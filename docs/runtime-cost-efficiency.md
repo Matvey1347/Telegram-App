@@ -358,3 +358,9 @@ cost and error report. Manual tests keep their existing retry options.
 The same per-draft budget applies at 100 channels. The cap adds no idle work,
 database reads, retention, or new Railway processes. It reduces external calls,
 image processing and receipt writes during active refills.
+
+CRM tag edits update one workspace-scoped row and invalidate the affected
+read models. Inbox facets return tag emoji from their existing grouped query.
+The select measures its content locally and fetches no data on resize.
+At 100 channels the edit has the same query count. Idle traffic, retention,
+and Neon and Railway background work are unchanged.
