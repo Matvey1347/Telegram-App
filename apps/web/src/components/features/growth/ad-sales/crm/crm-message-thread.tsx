@@ -62,14 +62,15 @@ function CrmThreadSession({
     return index;
   }, [messages]);
   const readOutboxMax = conversation.lastReadOutboxTelegramMessageId;
-  const peer = conversation.peer;
+  const peerId = conversation.peer?.id;
+  const peerPhoto = conversation.peer?.photoUrl;
   const chatMessages = useMemo(() => {
     const avatars = {
       account: accountAvatar,
-      peer: peer.photoUrl ? { type: "image" as const, id: peer.id, url: peer.photoUrl } : undefined,
+      peer: peerId && peerPhoto ? { type: "image" as const, id: peerId, url: peerPhoto } : undefined,
     };
     return messages.map((message) => toChatMessage(message, originals, readOutboxMax, reactionAssets, avatars));
-  }, [messages, originals, readOutboxMax, reactionAssets, accountAvatar, peer.id, peer.photoUrl]);
+  }, [messages, originals, readOutboxMax, reactionAssets, accountAvatar, peerId, peerPhoto]);
   const copilot = useRef<CrmCopilotHandle>(null);
   const composer = useRef<CrmMessageComposerHandle>(null);
   const chat = useCrmChatActions(conversation.id, canSendManual);

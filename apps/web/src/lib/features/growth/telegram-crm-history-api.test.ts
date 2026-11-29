@@ -9,7 +9,7 @@ describe("CRM history synchronization feedback", () => {
     const result = { imported: 2, scanned: 50, exhausted: false };
     vi.mocked(api.post).mockResolvedValue({ data: result });
     await expect(telegramCrmApi.importHistory("thread-a", { recent: true, limit: 100 })).resolves.toEqual(result);
-    expect(api.post).toHaveBeenCalledWith("/telegram-crm/conversations/thread-a/history", { recent: true, limit: 100 }, { feedback: { mode: "managed" } });
+    expect(api.post).toHaveBeenCalledWith("/telegram-crm/conversations/thread-a/history", { recent: true, limit: 100 }, { feedback: { mode: "silent" }, signal: undefined });
   });
   it("preserves sync failures for the thread retry state", async () => {
     vi.mocked(api.post).mockRejectedValue(new Error("Offline"));

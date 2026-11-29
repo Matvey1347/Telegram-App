@@ -180,7 +180,7 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     );
 
     await waitFor(() =>
-      expect(mocks.source).toHaveBeenCalledWith({ channelIds: ["channel-1"] }),
+      expect(mocks.source).toHaveBeenCalledWith({ templateId: "template-1" }),
     );
     expect(mocks.sendPostPreview).toHaveBeenCalledWith(
       expect.objectContaining({ title: "All Channels", text: "Channel One" }),
