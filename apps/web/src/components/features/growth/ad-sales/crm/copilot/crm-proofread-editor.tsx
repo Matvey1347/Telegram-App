@@ -30,12 +30,11 @@ export function CrmProofreadEditor({ conversationId, workspaceId, source, onAppl
     const previous = queryClient.getMutationCache().findAll({
       mutationKey: ["telegram-crm", "copilot-proofread", workspaceId, conversationId],
       exact: true,
-    }).at(-1);
-    const input = previous?.state.variables as CrmCopilotProofreadInput | undefined;
-    if (previous?.state.status === "pending") return;
-    proofread.mutate(input && input.text === source && input.language === language
-      ? input
-      : { text: source, language, operationId: `${new Date().toISOString().slice(0, 10)}:${crypto.randomUUID()}` });
+    });
+    if (previous.some((mutation) => mutation.state.status === "pending")) return;
+    const input = previous.map((mutation) => mutation.state.variables as CrmCopilotProofreadInput)
+      .findLast((input) => input.text === source && input.language === language);
+    proofread.mutate(input ?? { text: source, language, operationId: `${new Date().toISOString().slice(0, 10)}:${crypto.randomUUID()}` });
   };
   return (
     <div className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-950/60 p-3">
