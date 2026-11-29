@@ -1,4 +1,6 @@
 import { Api } from 'telegram';
+import sharp from 'sharp';
+import { CRM_FORWARD_PRESENTATION_VERSION } from '@telegram-system/shared';
 import { returnBigInt } from 'telegram/Helpers';
 import {
   closeTelegramMtprotoSession,
@@ -100,6 +102,48 @@ describe('TelegramCrmMtprotoAdapter', () => {
     },
   );
 
+  it('retries a failed avatar download and reuses the result for the same minimal peer', async () => {
+    const customerId = returnBigInt(42);
+    const sourceId = returnBigInt(51);
+    const photoId = returnBigInt(61);
+    const forward = (id: number, fwdFrom: Api.MessageFwdHeader) => new Api.Message({
+      id, peerId: new Api.PeerUser({ userId: customerId }), date: 2, fwdFrom,
+    });
+    const identified = new Api.MessageFwdHeader({ fromId: new Api.PeerUser({ userId: sourceId }), date: 1 });
+    const downloadFile = jest.fn().mockRejectedValueOnce(new Error('Telegram photo temporarily unavailable')).mockResolvedValue(
+      await sharp({ create: { width: 64, height: 64, channels: 3, background: '#3579ab' } }).png().toBuffer(),
+    );
+    const invoke = jest.fn().mockResolvedValue({
+      users: [new Api.User({
+        id: sourceId, firstName: 'Analytics Bot', min: true,
+        photo: new Api.UserProfilePhoto({ photoId, dcId: 1 }),
+      })],
+      chats: [],
+      messages: [forward(9, identified), forward(8, identified), forward(7, new Api.MessageFwdHeader({ fromName: 'Hidden sender', date: 1 }))],
+    });
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue({ invoke, downloadFile } as never);
+    const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
+    const input = { telegramUserId: '42', telegramAccessHash: '99', includeForwardAvatars: true };
+    const unavailable = await handle.getHistory(input);
+    expect(unavailable.messages[0].contentMetadata?.forwarded).toMatchObject({ author: 'Analytics Bot' });
+    expect(unavailable.messages[0].contentMetadata?.forwarded).not.toHaveProperty('avatarPresentation');
+    expect(
+      unavailable.messages[0].contentMetadata?.telegramForwardVersion,
+    ).toBeLessThan(CRM_FORWARD_PRESENTATION_VERSION);
+    const page = await handle.getHistory(input);
+    const metadata = page.messages.map(({ contentMetadata }) => contentMetadata);
+    expect(metadata[0]).toMatchObject({ telegramForwardVersion: CRM_FORWARD_PRESENTATION_VERSION, forwarded: {
+      author: 'Analytics Bot', avatarPresentation: { type: 'image', url: expect.stringMatching(/^data:image\/webp;base64,/) },
+    } });
+    expect(metadata[1]).toEqual(metadata[0]);
+    expect(metadata[2]?.forwarded).toEqual({ author: 'Hidden sender', date: new Date(1000).toISOString() });
+    expect(downloadFile).toHaveBeenCalledWith(expect.objectContaining({
+      peer: expect.any(Api.InputPeerUserFromMessage), photoId, big: false,
+    }), expect.objectContaining({ dcId: 1 }));
+    await handle.getHistory(input);
+    expect(downloadFile).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps the original promo sender and link rows when repairing saved history', async () => {
     const customerId = returnBigInt(42);
     const sourceId = returnBigInt(51);
@@ -141,6 +185,25 @@ describe('TelegramCrmMtprotoAdapter', () => {
         },
       }],
     });
+  });
+
+  it('downloads the real private bot avatar once per photo version', async () => {
+    const entity = new Api.User({
+      id: returnBigInt(51), accessHash: returnBigInt(99), bot: true, username: 'analytics_bot',
+      photo: new Api.UserProfilePhoto({ photoId: returnBigInt(11), dcId: 1 }),
+    });
+    const downloadProfilePhoto = jest.fn().mockResolvedValue(Buffer.from([0xff, 0xd8, 0xff]));
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue({
+      getDialogs: jest.fn().mockResolvedValue([{ entity, id: entity.id }]),
+      invoke: jest.fn().mockResolvedValue(new Api.messages.DialogFilters({ filters: [] })),
+      downloadProfilePhoto,
+    } as never);
+    const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
+    for (let pass = 0; pass < 2; pass++) {
+      const page = await handle.listPrivateDialogs({ limit: 10 });
+      expect(page.dialogs[0]?.peer.photoUrl).toBe('data:image/jpeg;base64,/9j/');
+    }
+    expect(downloadProfilePhoto).toHaveBeenCalledTimes(1);
   });
 
   it('closes one opened transport exactly once even under concurrent cleanup', async () => {
@@ -501,7 +564,7 @@ describe('TelegramCrmMtprotoAdapter', () => {
 });
 
 describe('CRM difference intentionally excluded Telegram users', () => {
-  it.each(['bot', 'self', 'deleted', 'support', 'service'] as const)(
+  it.each(['self', 'deleted', 'support', 'service'] as const)(
     'does not let %s traffic poison recovery, while retaining incomplete and unknown legitimate peers',
     async (kind) => {
       const excludedId = kind === 'service' ? 777000 : 88;

@@ -15,7 +15,7 @@ const databaseUrl = process.env.FINANCE_DATABASE_URL;
 const key = process.env[`FINANCE_STRIPE_${mode}_SECRET_KEY`];
 if (!databaseUrl) throw new Error('FINANCE_DATABASE_URL is required');
 if (apply && (!key || !key.startsWith(mode === 'TEST' ? 'sk_test_' : 'sk_live_'))) throw new Error(`Finance Stripe ${mode} key is required`);
-const catalog = JSON.parse(readFileSync(new URL('../src/billing/finance-billing-offers.json', import.meta.url), 'utf8'));
+const catalog = JSON.parse(readFileSync(new URL('../../../../../products/finance/assets/finance-billing-offers.json', import.meta.url), 'utf8'));
 const prisma = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl }) });
 const lock = new pg.Client({ connectionString: databaseUrl });
 let locked = false;

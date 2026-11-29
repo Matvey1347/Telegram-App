@@ -29,6 +29,29 @@ describe('TelegramCrmSettingsService', () => {
     expect(prisma.telegramAdCrmWorkspaceSettings.create).not.toHaveBeenCalled();
     expect(prisma.telegramAdCrmWorkspaceSettings.update).not.toHaveBeenCalled();
   });
+
+  it('validates import tags after taking the deletion lock and rejects a deleted tag', async () => {
+    const tx = {
+      $executeRaw: jest.fn(),
+      telegramAdvertiserTag: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramAdCrmWorkspaceSettings: { create: jest.fn(), update: jest.fn() },
+    };
+    const service = new TelegramCrmSettingsService(
+      { $transaction: (run: (db: typeof tx) => unknown) => run(tx) } as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      } as never,
+      {} as never,
+    );
+    await expect(
+      service.update('user-1', { importTagIds: ['deleted-tag'] }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.telegramAdvertiserTag.findMany.mock.invocationCallOrder[0],
+    );
+    expect(tx.telegramAdCrmWorkspaceSettings.create).not.toHaveBeenCalled();
+    expect(tx.telegramAdCrmWorkspaceSettings.update).not.toHaveBeenCalled();
+  });
 });
 
 describe('TelegramCrmSyncStateService', () => {

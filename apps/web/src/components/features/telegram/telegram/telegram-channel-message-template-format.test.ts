@@ -144,6 +144,20 @@ describe("renderTelegramChannelMessageTemplate", () => {
     ).toContain("https://t.me/+one-other");
   });
 
+  it("prefers each channel’s public link and keeps Premium emoji markup for new channels", () => {
+    const first = channel("one", "One");
+    const added = channel("new", "New");
+    const premium = "![📣](tg://emoji?id=12345678)";
+    for (const source of [first, added]) {
+      source.emojiSource = premium;
+      source.inviteLinks.push({ id: `${source.id}-public`, name: "Public", url: `https://t.me/+${source.id}-public`, isDefault: false, isPublicForChannel: true });
+    }
+    const options = { overrideInviteLinks: true, inviteLinkOverrides: { one: "revoked" } };
+    const rendered = renderTelegramChannelMessageTemplate(DEFAULT_CHANNEL_MESSAGE_TEMPLATE, [first, added], options);
+    expect(rendered).toContain(`${premium} [One](https://t.me/+one-public)`);
+    expect(rendered).toContain(`${premium} [New](https://t.me/+new-public)`);
+  });
+
   it("can hide formats and round the remaining prices", () => {
     const source = channel("one", "One");
     source.products = [

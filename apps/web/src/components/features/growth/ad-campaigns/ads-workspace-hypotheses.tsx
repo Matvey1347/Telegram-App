@@ -1,6 +1,6 @@
 "use client";
 
-import type { MouseEventHandler } from "react";
+import type { ComponentProps, MouseEventHandler } from "react";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
@@ -13,6 +13,7 @@ import {
   type AdCampaign,
   type AdCampaignKpiStatus,
   type AdHypothesis,
+  type ExchangeRate,
   type TelegramInviteLink,
 } from "@/lib/api";
 import { MoneyStack } from "@/components/ui/money-stack";
@@ -22,9 +23,13 @@ import {
   formatMetric,
   campaignPendingCount,
   campaignAttributedCount,
-  displayCampaignTitleWithDate,
 } from "./ads-workspace-campaign-summary";
+import { displayCampaignTitleWithDate } from "./campaign-display-title";
 import { SourceChip } from "./ads-workspace-source-chip";
+
+type CampaignMoneySettings = NonNullable<
+  ComponentProps<typeof MoneyStack>["settings"]
+>;
 
 function kpiMetricTextClass(status?: AdCampaignKpiStatus | null) {
   if (status === "good") return "text-emerald-300";
@@ -128,7 +133,6 @@ export function HypothesesSection({
   loading,
   error,
   moneySettings,
-  rates,
   onEdit,
   onDelete,
   onOpenCampaigns,
@@ -138,8 +142,7 @@ export function HypothesesSection({
   hypotheses: AdHypothesis[];
   loading: boolean;
   error: unknown;
-  moneySettings: any;
-  rates: any[] | undefined;
+  moneySettings: CampaignMoneySettings;
   onEdit: (hypothesis: AdHypothesis) => void;
   onDelete: (hypothesis: AdHypothesis) => void;
   onOpenCampaigns: (hypothesis: AdHypothesis) => void;
@@ -337,8 +340,8 @@ export function HypothesisCampaignsModal({
   onClose,
 }: {
   hypothesis: AdHypothesis | null;
-  moneySettings: any;
-  rates: any[] | undefined;
+  moneySettings: CampaignMoneySettings;
+  rates: ExchangeRate[] | undefined;
   onClose: () => void;
 }) {
   const detailQuery = useQuery({
@@ -477,8 +480,8 @@ export function CampaignSelectRow({
 }: {
   campaign: AdCampaign;
   checked: boolean;
-  moneySettings: any;
-  rates: any[] | undefined;
+  moneySettings: CampaignMoneySettings;
+  rates: ExchangeRate[] | undefined;
   onToggle: () => void;
 }) {
   const joined = campaign.analytics?.joinedCount ?? campaign.joinedCount ?? 0;
@@ -498,7 +501,7 @@ export function CampaignSelectRow({
       />
       <div className="min-w-0 flex-1">
         <p className="truncate font-semibold text-slate-100">
-          {displayCampaignTitleWithDate(campaign)}
+          {displayCampaignTitleWithDate(campaign, "prefix")}
         </p>
         <div className="mt-1 flex flex-wrap items-center gap-2">
           {campaign.telegramChannel ? (

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { CrmTagSummary } from "@telegram-system/shared";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
-import { CrmTagCreationProvider } from "./crm-tag-creation";
+import { CrmTagCreationProvider, useCrmTagCreation } from "./crm-tag-creation";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 
 vi.mock("@/components/icons/icon-picker", () => ({
@@ -57,7 +57,6 @@ it("creates and assigns a custom tag with its color and icon, then removes it in
 });
 
 it("edits an audience tag from a wider selector without selecting it", async () => {
-  const { useCrmTagCreation } = await import("./crm-tag-creation");
   const { CustomSelect } = await import("@/components/ui/custom-select");
   const { floatingMenuStyle } = await import("@/components/ui/select-shared");
   const renamed = { ...audience, name: "External media buying partners", color: "#22c55e" };
@@ -86,4 +85,32 @@ it("edits an audience tag from a wider selector without selecting it", async () 
   expect(floatingMenuStyle(new DOMRect(window.innerWidth - 120, 40, 100, 40), { minMenuWidth: 250, maxMenuHeight: 320 }))
     .toMatchObject({ left: window.innerWidth - 258, width: 250 });
   update.mockRestore();
+});
+
+it("shows a red delete action and requires confirmation before deleting a tag", async () => {
+  const { CustomSelect } = await import("@/components/ui/custom-select");
+  const remove = vi.spyOn(telegramCrmApi, "deleteTag").mockRejectedValueOnce(new Error("Temporary error")).mockResolvedValue(undefined);
+  const onDeleted = vi.fn();
+  const select = vi.fn();
+  function Filter() {
+    const manage = useCrmTagCreation();
+    return <CustomSelect value="" onChange={select} ariaLabel="Tag filter"
+      options={[{ label: "External", value: audience.id, editLabel: "Edit external", deleteLabel: "Delete external" }]}
+      onEditOption={() => manage?.({ edit: audience })} onDeleteOption={() => manage?.({ remove: audience, onDeleted })} />;
+  }
+
+  render(<QueryClientProvider client={new QueryClient()}><CrmTagCreationProvider><Filter /></CrmTagCreationProvider></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "Tag filter" }));
+  expect(screen.getByRole("button", { name: "Edit external" })).toHaveClass("bg-blue-600");
+  const button = screen.getByRole("button", { name: "Delete external" });
+  expect(button).toHaveClass("bg-red-600");
+  fireEvent.click(button);
+  expect(remove).not.toHaveBeenCalled();
+  expect(select).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Удалить тег" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось удалить тег");
+  fireEvent.click(screen.getByRole("button", { name: "Удалить тег" }));
+  await waitFor(() => expect(onDeleted).toHaveBeenCalledOnce());
+  expect(remove).toHaveBeenLastCalledWith(audience.id);
+  remove.mockRestore();
 });

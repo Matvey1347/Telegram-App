@@ -1,0 +1,280 @@
+import {
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
+
+describe('TelegramCrmTagCommandService', () => {
+  it('deletes a workspace tag and remembers removal of a built-in audience tag', async () => {
+    const remove = jest.fn().mockResolvedValue({ audienceKey: 'внеш' });
+    const upsert = jest.fn();
+    const tx = {
+      telegramAdvertiserTag: { delete: remove },
+      telegramAdCrmWorkspaceSettings: { upsert },
+      $executeRaw: jest.fn(),
+    };
+    const service = new TelegramCrmTagCommandService(
+      {
+        $transaction: async (run: (value: typeof tx) => unknown) => run(tx),
+      } as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      } as never,
+    );
+    await service.deleteTag('user-1', 'tag-1');
+    expect(remove).toHaveBeenCalledWith({
+      where: { id: 'tag-1', workspaceId: 'workspace-1', systemKey: null },
+      select: { audienceKey: true },
+    });
+    expect(upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { workspaceId: 'workspace-1' },
+        update: { disabledAudienceTagKeys: { push: 'внеш' } },
+      }),
+    );
+    expect(tx.$executeRaw).toHaveBeenCalledWith(
+      expect.arrayContaining([
+        expect.stringContaining('array_remove("importTagIds"'),
+      ]),
+      'tag-1',
+      'workspace-1',
+      'tag-1',
+    );
+  });
+
+  it('accepts a repeated deletion without changing import settings or invalidating the cache', async () => {
+    const tx = {
+      telegramAdvertiserTag: {
+        delete: jest.fn().mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError('Tag missing', {
+            code: 'P2025',
+            clientVersion: 'test',
+          }),
+        ),
+      },
+      telegramAdCrmWorkspaceSettings: { upsert: jest.fn() },
+      $executeRaw: jest.fn(),
+    };
+    const cache = { clearWorkspacePath: jest.fn() };
+    const service = new TelegramCrmTagCommandService(
+      {
+        $transaction: async (run: (value: typeof tx) => unknown) => run(tx),
+      } as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      } as never,
+      cache as never,
+    );
+
+    await expect(service.deleteTag('user-1', 'tag-1')).resolves.toBeUndefined();
+    expect(tx.telegramAdCrmWorkspaceSettings.upsert).not.toHaveBeenCalled();
+    expect(tx.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(cache.clearWorkspacePath).not.toHaveBeenCalled();
+  });
+
+  describe('updateTag', () => {
+    const update = jest.fn();
+    const authorization = {
+      require: jest.fn(),
+      context: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      can: jest.fn().mockResolvedValue(true),
+    };
+    const cache = { clearWorkspacePath: jest.fn() };
+    const service = new TelegramCrmTagCommandService(
+      { telegramAdvertiserTag: { update } } as never,
+      authorization as never,
+      cache as never,
+    );
+
+    beforeEach(() => {
+      update.mockReset();
+      authorization.require.mockReset();
+      cache.clearWorkspacePath.mockClear();
+    });
+
+    it('updates the existing workspace tag without changing its audience key', async () => {
+      update.mockResolvedValue({
+        id: 'tag-1',
+        name: 'Partner agencies',
+        color: '#38bdf8',
+        systemKey: null,
+        audienceKey: 'внеш',
+        emoji: '⭐',
+      });
+      await expect(
+        service.updateTag('user-1', 'tag-1', {
+          name: ' Partner agencies ',
+          color: '#38bdf8',
+          emoji: '⭐',
+        }),
+      ).resolves.toMatchObject({
+        id: 'tag-1',
+        name: 'Partner agencies',
+        assignmentMode: 'MANUAL',
+        emojiPresentation: { type: 'unicode', value: '⭐' },
+      });
+      expect(update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id: 'tag-1', workspaceId: 'workspace-1', systemKey: null },
+          data: { name: 'Partner agencies', color: '#38bdf8', emoji: '⭐' },
+        }),
+      );
+      expect(cache.clearWorkspacePath).toHaveBeenCalledWith(
+        'workspace-1',
+        '/telegram-crm/contacts',
+      );
+    });
+
+    it.each([
+      ['P2025', NotFoundException],
+      ['P2002', ConflictException],
+    ] as const)(
+      'reports %s without changing the contact cache',
+      async (code, exception) => {
+        update.mockRejectedValue(
+          new Prisma.PrismaClientKnownRequestError(code, {
+            code,
+            clientVersion: 'test',
+          }),
+        );
+        await expect(
+          service.updateTag('user-1', 'tag-1', { name: 'Valid name' }),
+        ).rejects.toBeInstanceOf(exception);
+        expect(cache.clearWorkspacePath).not.toHaveBeenCalled();
+      },
+    );
+
+    it('requires permission to edit workspace-wide tags', async () => {
+      authorization.require.mockRejectedValueOnce(new ForbiddenException());
+      await expect(
+        service.updateTag('user-1', 'tag-1', { name: 'Valid name' }),
+      ).rejects.toBeInstanceOf(ForbiddenException);
+      expect(authorization.require).toHaveBeenCalledWith(
+        'user-1',
+        'adSales.crm.editAny',
+      );
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
+  it('replaces manual tags while preserving automatically managed purchase tags', async () => {
+    const tx = {
+      $executeRaw: jest.fn(),
+      telegramAdvertiserTag: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'workflow-tag' }]),
+      },
+      telegramAdvertiserTagAssignment: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        createMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    };
+    const prisma = {
+      telegramAdvertiser: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'contact-1',
+          workspaceId: 'workspace-1',
+          ownerMemberId: 'member-1',
+          archivedAt: null,
+        }),
+      },
+      telegramAdvertiserTag: {
+        findMany: jest.fn().mockResolvedValueOnce([
+          {
+            id: 'workflow-tag',
+            name: 'Mutual promotion',
+            color: '#a78bfa',
+            systemKey: 'WORKFLOW:MUTUAL_PROMOTION',
+          },
+        ]),
+      },
+      $transaction: jest.fn(async (work: (value: unknown) => unknown) =>
+        work(tx),
+      ),
+    };
+    const service = new TelegramCrmTagCommandService(
+      prisma as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+        context: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace-1',
+          memberId: 'member-1',
+        }),
+        can: jest.fn().mockResolvedValue(true),
+        requireOwnOrAny: jest.fn(),
+      } as never,
+    );
+
+    const result = await service.setTags('user-1', 'contact-1', {
+      tagIds: ['workflow-tag'],
+    });
+
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.telegramAdvertiserTag.findMany.mock.invocationCallOrder[0],
+    );
+    expect(tx.telegramAdvertiserTagAssignment.deleteMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          advertiserId: 'contact-1',
+          tag: expect.any(Object),
+        }),
+      }),
+    );
+    expect(result).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'workflow-tag',
+          assignmentMode: 'MANUAL',
+        }),
+      ]),
+    );
+  });
+
+  it('rejects a tag from another workspace or an automatic tag', async () => {
+    const tx = {
+      $executeRaw: jest.fn(),
+      telegramAdvertiserTag: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramAdvertiserTagAssignment: {
+        deleteMany: jest.fn(),
+        createMany: jest.fn(),
+      },
+    };
+    const prisma = {
+      telegramAdvertiser: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'contact-1',
+          workspaceId: 'workspace-1',
+          ownerMemberId: 'member-1',
+          archivedAt: null,
+        }),
+      },
+      $transaction: (run: (db: typeof tx) => unknown) => run(tx),
+    };
+    const service = new TelegramCrmTagCommandService(
+      prisma as never,
+      {
+        require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+        context: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace-1',
+          memberId: 'member-1',
+        }),
+        can: jest.fn().mockResolvedValue(true),
+        requireOwnOrAny: jest.fn(),
+      } as never,
+    );
+
+    await expect(
+      service.setTags('user-1', 'contact-1', {
+        tagIds: ['automatic-or-foreign-tag'],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(
+      tx.telegramAdvertiserTagAssignment.deleteMany,
+    ).not.toHaveBeenCalled();
+    expect(
+      tx.telegramAdvertiserTagAssignment.createMany,
+    ).not.toHaveBeenCalled();
+  });
+});

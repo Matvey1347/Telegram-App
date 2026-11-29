@@ -274,6 +274,7 @@ export function CrmContactList({
                 label: `${crmTagDisplayName(facet)} (${facet.contactCount})`,
                 selectedLabel: crmTagDisplayName(facet),
                 editLabel: `Редактировать тег ${crmTagDisplayName(facet)}`,
+                deleteLabel: `Удалить тег ${crmTagDisplayName(facet)}`,
                 badgeClassName: "rounded-full border px-1.5 py-0.5",
                 badgeStyle: crmTagColorStyle(facet),
                 icon: <CrmTagIcon tag={facet} />,
@@ -285,6 +286,10 @@ export function CrmContactList({
             onEditOption={createTag && permissions.canEditAll ? (id) => {
               const tag = query.data?.availableTags.find((option) => option.id === id);
               if (tag && isCrmLocalTag(tag)) createTag({ edit: tag });
+            } : undefined}
+            onDeleteOption={createTag && permissions.canEditAll ? (id) => {
+              const tag = query.data?.availableTags.find((option) => option.id === id);
+              if (tag && isCrmLocalTag(tag)) createTag({ remove: tag, onDeleted: () => setTagIds((current) => current.filter((value) => value !== id)) });
             } : undefined}
             placeholder="Filter by tags"
             searchPlaceholder="Search tags"

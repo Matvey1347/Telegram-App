@@ -4,65 +4,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import {
   useInfiniteQuery,
   useMutation,
+  useMutationState,
   useQueryClient,
 } from "@tanstack/react-query";
+import { CRM_FORWARD_PRESENTATION_VERSION } from "@telegram-system/shared";
 import type {
   CrmChatActivity,
   CrmConversationListItem,
   CrmMessageListItem,
-  CrmCopilotSendApproval,
 } from "@telegram-system/shared";
 import { crmMessagesOptions } from "@/lib/features/growth/crm-chat-cache";
-import { chatRequestFailure } from "@/lib/features/growth/crm-chat-actions-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import {
-  appendCrmMessage,
-  markOptimisticCrmMessageFailed,
   reconcileCrmConversationUnread,
-  reconcileCrmMessage,
   telegramCrmKeys,
 } from "@/lib/features/growth/telegram-crm-query";
-import {
-  patchInboxConversation,
-  patchInboxMessage,
-} from "@/lib/features/growth/crm-inbox-cache";
-
-function optimisticMessage(
-  conversation: CrmConversationListItem,
-  text: string,
-  key: string,
-  ai?: CrmCopilotSendApproval,
-  replyToMessageId?: string,
-): CrmMessageListItem {
-  const now = new Date().toISOString();
-  return {
-    id: `optimistic:${key}`,
-    workspaceId: conversation.workspaceId,
-    conversationId: conversation.id,
-    telegramMessageId: `pending:${key}`,
-    telegramMessageIdNumeric: null,
-    clientIdempotencyKey: key,
-    mtprotoAccountId: conversation.mtprotoAccountId,
-    direction: "OUTBOUND",
-    origin: "MANUAL",
-    sentByMemberId: null,
-    text,
-    contentMetadata: ai || replyToMessageId ? { ...ai, ...(replyToMessageId ? { replyToMessageId } : {}) } : null,
-    sentAt: now,
-    editedAt: null,
-    readState: "UNKNOWN",
-    deliveryState: "PENDING",
-    createdAt: now,
-    sentByMember: null,
-  };
-}
+import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
+import { useCrmThreadSend } from "./use-crm-thread-send";
 
 export function useCrmThread(conversation: CrmConversationListItem) {
   const client = useQueryClient();
-  const sending = useRef(false);
   const loadingOlder = useRef(false);
   const attemptedRecent = useRef(false);
-  const [unknownSend, setUnknownSend] = useState(false);
   const [history, setHistory] = useState<{ exhausted: boolean; before?: number }>({
     exhausted: conversation.historyExhausted,
   });
@@ -95,7 +58,9 @@ export function useCrmThread(conversation: CrmConversationListItem) {
       if (revealNextPage !== false && refreshed.data?.pages.at(-1)?.hasMore) await query.fetchNextPage();
     },
   });
+  const recentHistoryKey = [...telegramCrmKeys.recentHistoryCheck(conversation.id), conversation.workspaceId];
   const refreshRecent = useMutation({
+    mutationKey: recentHistoryKey,
     mutationFn: (repair?: { before?: number }) => telegramCrmApi.importHistory(conversation.id, {
       limit: 100,
       recent: true,
@@ -113,37 +78,59 @@ export function useCrmThread(conversation: CrmConversationListItem) {
         client.setQueryData<Partial<Record<CrmChatActivity["kind"], CrmChatActivity>>>(telegramCrmKeys.conversationActivity(conversation.id),
           (current) => current?.presence ? current : { ...current, presence: result.presence });
       }
-      if (result.scanned > 0) await query.refetch();
+      if (result.imported > 0 || (result.updated ?? 0) > 0) await query.refetch();
     },
     retry: false,
   });
-  const { mutate: refreshCachedHistory, isPending: refreshingHistory } = refreshRecent;
+  // Strict Mode can detach the mount-time mutation observer before the request settles.
+  // The cache remains subscribed and records the final state for this conversation.
+  const recentHistoryAttempt = useMutationState({
+    filters: { mutationKey: recentHistoryKey, exact: true },
+    select: ({ state }) => ({
+      status: state.status,
+      variables: state.variables as { before?: number } | undefined,
+    }),
+  }).at(-1);
+  const refreshingHistory = recentHistoryAttempt?.status === "pending";
+  const { mutate: refreshCachedHistory } = refreshRecent;
   useEffect(() => {
     if (!query.isSuccess || refreshingHistory || importHistory.isPending || query.isFetching) return;
     const key = telegramCrmKeys.recentHistoryCheck(conversation.id);
     const lastChecked = client.getQueryData<number>(key);
-    if ((!lastChecked || Date.now() - lastChecked >= 30 * 60_000) && !attemptedRecent.current) {
+    const attemptKey = [...key, conversation.workspaceId, "attempt"];
+    const lastAttempt = client.getQueryData<number>(attemptKey);
+    if ((!lastChecked || Date.now() - lastChecked >= 30 * 60_000) && !attemptedRecent.current &&
+      (!lastAttempt || Date.now() - lastAttempt >= 5 * 60_000)) {
       attemptedRecent.current = true;
+      client.setQueryData(attemptKey, Date.now());
       refreshCachedHistory(undefined);
       return;
     }
     if (!lastChecked) return;
+    if (recentHistoryAttempt?.status === "error") return;
     // The latest Telegram page is reconciled above. Older stored pages may
     // still contain legacy rows after the user scrolls back.
-    const page = query.data.pages.slice(1).find((candidate) => candidate.items.some((message) => {
-      const meta = message.contentMetadata;
-      return !message.deletedAt && message.telegramMessageIdNumeric != null &&
-        ((meta?.forwarded && meta.telegramForwardVersion !== 2) ||
-          (!message.text && !meta?.media && (!meta?.mediaType || meta.mediaType === "MessageMediaEmpty")));
-    }));
-    if (!page) return;
-    const latestId = Math.max(0, ...page.items.map((message) => message.telegramMessageIdNumeric ?? 0));
-    if (latestId <= 0 || latestId >= 2_147_483_647) return;
-    const pageKey = [...key, latestId];
-    if (client.getQueryData(pageKey)) return;
-    client.setQueryData(pageKey, true);
-    refreshCachedHistory({ before: latestId + 1 });
-  }, [client, conversation.id, query.isSuccess, query.isFetching, query.data, importHistory.isPending, refreshCachedHistory, refreshingHistory]);
+    for (const page of query.data.pages.slice(1)) {
+      const latestId = Math.max(0, ...page.items.map((message) => message.telegramMessageIdNumeric ?? 0));
+      if (latestId <= 0 || latestId >= 2_147_483_647) continue;
+      const pageKey = [...key, latestId];
+      if (client.getQueryData(pageKey)) continue;
+      const needsRepair = page.items.some((message) => {
+        const meta = message.contentMetadata;
+        const forward = meta?.forwarded;
+        const missingAvatar = forward && typeof forward === "object" &&
+          "avatarKey" in forward && typeof forward.avatarKey === "string" &&
+          !("avatarPresentation" in forward && forward.avatarPresentation);
+        return !message.deletedAt && message.telegramMessageIdNumeric != null &&
+          ((forward && (meta.telegramForwardVersion !== CRM_FORWARD_PRESENTATION_VERSION || missingAvatar)) ||
+            (!message.text && !meta?.media && (!meta?.mediaType || meta.mediaType === "MessageMediaEmpty")));
+      });
+      if (!needsRepair) continue;
+      client.setQueryData(pageKey, true);
+      refreshCachedHistory({ before: latestId + 1 });
+      break;
+    }
+  }, [client, conversation.id, conversation.workspaceId, query.isSuccess, query.isFetching, query.data, importHistory.isPending, refreshCachedHistory, refreshingHistory, recentHistoryAttempt?.status]);
   const markRead = useMutation({
     mutationFn: (maxTelegramMessageId?: number) => telegramCrmApi.markConversationRead(conversation.id, maxTelegramMessageId),
     onSuccess: (result) => {
@@ -163,91 +150,24 @@ export function useCrmThread(conversation: CrmConversationListItem) {
       void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFolders(), exact: true, refetchType: "active" });
     },
   });
-  const send = useMutation({
-    mutationFn: ({
-      body,
-      key,
-      ai,
-      replyToMessageId,
-    }: {
-      body: string;
-      key: string;
-      ai?: CrmCopilotSendApproval;
-      replyToMessageId?: string;
-    }) =>
-      telegramCrmApi.sendManualMessage(conversation.id, {
-        text: body,
-        clientIdempotencyKey: key,
-        ...(ai ?? {}),
-        ...(replyToMessageId ? { replyToMessageId } : {}),
-      }),
-    onMutate: ({ body, key, ai, replyToMessageId }) => {
-      appendCrmMessage(
-        client,
-        conversation.id,
-        optimisticMessage(conversation, body, key, ai, replyToMessageId),
-      );
-    },
-    onSuccess: (result) => {
-      reconcileCrmMessage(client, conversation.id, result.message);
-      patchInboxMessage(client, result.message);
-    },
-    onError: (error, variables) => {
-      const isKnownRejection = chatRequestFailure(error).status === "FAILED";
-      if (isKnownRejection) markOptimisticCrmMessageFailed(client, conversation.id, variables.key);
-      else {
-        setUnknownSend(true);
-        client.setQueryData<import("@tanstack/react-query").InfiniteData<import("@telegram-system/shared").CrmMessagesCursorPage>>(telegramCrmKeys.messagesInfinite(conversation.id), (data) => data ? { ...data, pages: data.pages.map((page) => ({ ...page, items: page.items.map((item) => item.clientIdempotencyKey === variables.key ? { ...item, deliveryState: "UNKNOWN" } : item) })) } : data);
-      }
-    },
-    onSettled: () => {
-      sending.current = false;
-    },
-  });
-  const checkSend = useMutation({
-    mutationFn: () => send.variables ? telegramCrmApi.getManualSendReceipt(conversation.id, send.variables.key) : Promise.resolve(null),
-    onSuccess: (result) => {
-      if (!result) return;
-      reconcileCrmMessage(client, conversation.id, result.message);
-      patchInboxMessage(client, result.message);
-      setUnknownSend(false);
-    },
-  });
-  const sendText = async (
-    body: string,
-    key: string,
-    ai?: CrmCopilotSendApproval,
-    replyToMessageId?: string,
-  ) => {
-    if (
-      !query.isSuccess ||
-      !body.trim() ||
-      body.length > 4096 ||
-      sending.current ||
-      unknownSend
-    )
-      return false;
-    sending.current = true;
-    try {
-      await send.mutateAsync({ body: body.trim(), key, ai, replyToMessageId });
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  const sending = useCrmThreadSend(conversation, query.isSuccess);
   return {
     query,
     messages,
-    send,
-    unknownSend,
-    checkSend,
-    sendText,
+    ...sending,
     markRead,
     importHistory,
-    refreshRecent,
+    refreshRecent: {
+      mutate: refreshRecent.mutate,
+      mutateAsync: refreshRecent.mutateAsync,
+      variables: recentHistoryAttempt?.variables,
+      isPending: refreshingHistory,
+      isError: recentHistoryAttempt?.status === "error",
+      isSuccess: recentHistoryAttempt?.status === "success",
+    },
     hasOlder: query.hasNextPage || !history.exhausted,
     loadOlder: async () => {
-      if (loadingOlder.current || query.isFetchingNextPage || importHistory.isPending || refreshRecent.isPending) return;
+      if (loadingOlder.current || query.isFetchingNextPage || importHistory.isPending || refreshingHistory) return;
       loadingOlder.current = true;
       try {
         if (query.hasNextPage) {

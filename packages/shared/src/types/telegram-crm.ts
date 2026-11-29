@@ -4,6 +4,18 @@ import type { CrmManualSalesStatus } from "./telegram-crm-sales-workflow";
 import type { TelegramAdSaleReturnType } from "./telegram-ad-sales";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
+export const CRM_FORWARD_PRESENTATION_VERSION = 3;
+
+export type CrmForwardSource = {
+  author?: string;
+  username?: string;
+  peerId?: string;
+  postId?: number;
+  date: string;
+  avatarKey?: string;
+  avatarPresentation?: ResolvedEmoji;
+};
+
 export const CRM_CONTACT_STAGES = [
   "NEW",
   "LEAD",

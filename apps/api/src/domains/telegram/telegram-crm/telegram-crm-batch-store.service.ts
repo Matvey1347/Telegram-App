@@ -323,10 +323,14 @@ export class TelegramCrmBatchStoreService {
           },
           select: { id: true, unreadCount: true },
         });
-        for (const input of stored.inputs)
-          input.conversation.unreadCountOverride = currentUnread.find(
-            (row) => row.id === input.conversation.id,
-          )?.unreadCount;
+        const unreadCountById = new Map(
+          currentUnread.map(({ id, unreadCount }) => [id, unreadCount]),
+        );
+        for (const input of stored.inputs) {
+          input.conversation.unreadCountOverride = unreadCountById.get(
+            input.conversation.id,
+          );
+        }
       }
       if (!unresolved) {
         await this.advanceCheckpoint(tx, context, context.checkpoint);

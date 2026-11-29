@@ -1,4 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelMessageTemplatesApi } from "@/lib/features/telegram/telegram-channel-message-templates-api";
 import { renderSavedTelegramMessageTemplate } from "@/components/features/telegram/telegram/render-saved-telegram-message-template";
 import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
@@ -35,6 +36,29 @@ const composer = (onSend: (text: string, key: string) => Promise<boolean>, works
 beforeEach(() => localStorage.clear());
 
 describe("CRM message composer drafts", () => {
+  it("shows the saved template icon and inserts Premium emoji without losing its Telegram document ID", async () => {
+    const send = vi.fn().mockResolvedValue(true);
+    vi.spyOn(telegramChannelMessageTemplatesApi, "list").mockResolvedValue([
+      { id: "saved", title: "Internal", iconPresentation: { type: "unicode", value: "📁" } },
+    ] as Awaited<ReturnType<typeof telegramChannelMessageTemplatesApi.list>>);
+    const packs = vi.spyOn(telegramChannelsApi, "customEmojiPacks").mockResolvedValue({
+      packs: [{ emojis: [{ documentId: "12345678", alt: "📣", kind: "STATIC", assetUrl: "/premium.png" }] }],
+    } as Awaited<ReturnType<typeof telegramChannelsApi.customEmojiPacks>>);
+    const content = "![📣](tg://emoji?id=12345678) Channel";
+    vi.mocked(renderSavedTelegramMessageTemplate).mockResolvedValue(content);
+    render(composer(send));
+    enterText("/");
+    const option = await screen.findByRole("button", { name: "Internal" });
+    expect(option).toHaveTextContent("📁");
+    await userEvent.click(option);
+    const editor = screen.getByRole("textbox", { name: "Message text" });
+    await waitFor(() => expect(editor.querySelector("img")).toHaveAttribute("src", "/premium.png"));
+    fireEvent.input(editor);
+    await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+    expect(send.mock.calls[0][0]).toBe(content);
+    packs.mockRestore();
+  });
+
   it("loads matching workspace templates with # and inserts them without sending", async () => {
     const send = vi.fn().mockResolvedValue(true);
     const list = vi.spyOn(telegramChannelMessageTemplatesApi, "list").mockResolvedValue([

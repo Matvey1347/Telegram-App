@@ -143,6 +143,13 @@ describe('CRM runtime owner proxy', () => {
     ).toBe('local');
     expect(
       (
+        await supertest(app).options(
+          '/api/telegram-crm/conversations/id/reaction-assets',
+        )
+      ).text,
+    ).toBe('local');
+    expect(
+      (
         await supertest(app).get(
           '/api/telegram-crm/conversations/id/reaction-assets',
         )

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { publicWebEnvironment } from "@/config/public-env";
-import { PropsWithChildren, useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { usePathname } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { logout } from "@/lib/features/identity/auth";
@@ -33,24 +33,46 @@ import { useI18n } from "@/providers/i18n-provider";
 import { accountKeys, workspaceKeys } from "@/lib/query-keys";
 import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 
-export function AppShell({ children, regionalAction }: PropsWithChildren<{ regionalAction?: React.ReactNode }>) {
+const sidebarPreferenceEvent = "nexeloq-sidebar-preference";
+
+function subscribeToSidebarPreference(callback: () => void) {
+  window.addEventListener(sidebarPreferenceEvent, callback);
+  const syncStorage = (event: StorageEvent) => {
+    if (event.key !== "nexeloq-sidebar-collapsed" && event.key !== null) return;
+    document.documentElement.dataset.nexeloqSidebarCollapsed = String(event.newValue === "true");
+    callback();
+  };
+  window.addEventListener("storage", syncStorage);
+  return () => {
+    window.removeEventListener(sidebarPreferenceEvent, callback);
+    window.removeEventListener("storage", syncStorage);
+  };
+}
+
+function readSidebarPreference() {
+  return document.documentElement.dataset.nexeloqSidebarCollapsed === "true";
+}
+
+export function AppShell({ children }: {
+  children?: React.ReactNode | ((regionalControls: React.ReactNode) => React.ReactNode);
+}) {
   const { locale, setLocale, t } = useI18n();
   const pathname = usePathname();
   const qc = useQueryClient();
   const { pushToast, setProgress, clearProgress } = useAppToast();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
-  const [sidebarPeekBlocked, setSidebarPeekBlocked] = useState(false);
-  useEffect(() => {
-    const saved = window.localStorage.getItem("nexeloq-sidebar-collapsed") === "true";
-    const frame = requestAnimationFrame(() => setSidebarCollapsed(saved));
-    return () => cancelAnimationFrame(frame);
-  }, []);
+  const sidebarCollapsed = useSyncExternalStore(subscribeToSidebarPreference, readSidebarPreference, () => false);
+  const [sidebarPeekBlocked, setSidebarPeekBlocked] = useState(true);
   const toggleSidebar = () => {
     const next = !sidebarCollapsed;
-    localStorage.setItem("nexeloq-sidebar-collapsed", String(next));
+    document.documentElement.dataset.nexeloqSidebarCollapsed = String(next);
+    try {
+      localStorage.setItem("nexeloq-sidebar-collapsed", String(next));
+    } catch {
+      // The sidebar remains usable when storage is blocked.
+    }
     setSidebarPeekBlocked(next);
-    setSidebarCollapsed(next);
+    window.dispatchEvent(new Event(sidebarPreferenceEvent));
   };
   const [refreshing, setRefreshing] = useState(false);
   const [selectedWorkspaceId, setSelectedWorkspaceId] = useState<string>(() => {
@@ -214,6 +236,11 @@ export function AppShell({ children, regionalAction }: PropsWithChildren<{ regio
         "operations.notifications",
       ),
     );
+  const regionalControls = <>
+    <LanguageSwitcher />
+    <GlobalRefreshButton compact refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />
+  </>;
+
   return (
     <FinanceDisplayProvider
       userId={currentAccount?.id}
@@ -222,7 +249,7 @@ export function AppShell({ children, regionalAction }: PropsWithChildren<{ regio
       canChoose={canViewFinance}
       loadRates={pathname === "/" || pathname === "/finance" || pathname === "/workspace-members" || pathname === "/settings"}
     >
-    <div data-sidebar-collapsed={sidebarCollapsed} className={`${pwaStyles.layout} min-h-dvh overflow-x-hidden bg-neutral-950 text-neutral-100`}>
+    <div className={`${pwaStyles.layout} min-h-dvh overflow-x-hidden bg-neutral-950 text-neutral-100`}>
       <header className={pwaStyles.header}>
         <button
           type="button"
@@ -343,14 +370,11 @@ export function AppShell({ children, regionalAction }: PropsWithChildren<{ regio
         </div>
       </aside>
       <main className={pwaStyles.content}>
-        <div className={pwaStyles.regionalControls}>
-          {regionalAction}
-          <LanguageSwitcher />
-          <GlobalRefreshButton compact refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />
-        </div>
+        {typeof children !== "function" && <div className={pwaStyles.regionalControls}>{regionalControls}</div>}
         <div
           key={activeWorkspaceId || "no-workspace"}
           className={pwaStyles.pageContent}
+          data-inline-regional={typeof children === "function" || undefined}
         >
           <AppShellWorkspaceContext.Provider
             value={activeWorkspace || pathname === "/settings" ? {
@@ -359,7 +383,7 @@ export function AppShell({ children, regionalAction }: PropsWithChildren<{ regio
               onSwitchWorkspace: switchWorkspace,
             } : null}
           >
-            {children}
+            {typeof children === "function" ? children(regionalControls) : children}
           </AppShellWorkspaceContext.Provider>
         </div>
       </main>

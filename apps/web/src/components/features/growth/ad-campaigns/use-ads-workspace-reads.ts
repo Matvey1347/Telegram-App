@@ -76,6 +76,7 @@ export function useAdsWorkspaceReads({
   const moneySettings = currencySettings ?? {
     primaryCurrency: workspace?.primaryCurrency || "",
     secondaryCurrency: workspace?.secondaryCurrency || "",
+    tertiaryCurrency: "",
     currencyDisplayMode: workspace?.currencyDisplayMode || "code",
   };
   const { data: channels } = useQuery({

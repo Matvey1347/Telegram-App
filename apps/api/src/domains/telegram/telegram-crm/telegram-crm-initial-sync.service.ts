@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { CrmInitialSyncResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
@@ -9,6 +9,8 @@ import type {
   TelegramCrmMtprotoDialog,
   TelegramCrmMtprotoHandle,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
+
+import { TelegramCrmEmojiCache } from './telegram-crm-emoji-cache.service';
 
 const DIALOG_PAGE_SIZE = 100;
 const MAX_SCANNED_DIALOGS = 2_000;
@@ -29,6 +31,7 @@ export class TelegramCrmInitialSyncService {
     private readonly runtime: TelegramCrmRuntimeManager,
     private readonly batchStore: TelegramCrmBatchStoreService,
     private readonly events: TelegramCrmEventHub = new TelegramCrmEventHub(),
+    @Optional() private readonly emojiCache?: TelegramCrmEmojiCache,
   ) {}
 
   async run(userId: string, accountId: string) {
@@ -93,6 +96,13 @@ export class TelegramCrmInitialSyncService {
         failures.push(account.id);
       }
     }
+    try {
+      await this.emojiCache?.prune(workspaceId);
+    } catch {
+      this.logger.warn(
+        'CRM custom emoji cache pruning deferred to the next synchronization',
+      );
+    }
     if (failures.length) {
       throw new Error(
         `Telegram CRM sync failed for ${failures.length} of ${accounts.length} selected accounts`,
@@ -142,7 +152,12 @@ export class TelegramCrmInitialSyncService {
   ): Promise<CrmInitialSyncResult> {
     const existing = await this.prisma.telegramCrmAccountSyncState.findFirst({
       where: { mtprotoAccountId: accountId, workspaceId },
-      select: { initialImportStatus: true, initialImportCursor: true },
+      select: {
+        initialImportStatus: true,
+        initialImportCursor: true,
+        emojiBackfillCreatedAt: true,
+        emojiBackfillMessageId: true,
+      },
     });
     const refresh = existing?.initialImportStatus === 'COMPLETED';
     await this.prisma.telegramCrmAccountSyncState.upsert({
@@ -211,8 +226,15 @@ export class TelegramCrmInitialSyncService {
                 MAX_IMPORTED_DIALOGS - processedEligibleDialogs,
               ),
             });
-            if (!page.exhausted && (!page.nextCursor || page.nextCursor === cursor || page.scanned === 0)) {
-              throw new Error('Telegram dialog pagination stopped before the end of the list');
+            if (
+              !page.exhausted &&
+              (!page.nextCursor ||
+                page.nextCursor === cursor ||
+                page.scanned === 0)
+            ) {
+              throw new Error(
+                'Telegram dialog pagination stopped before the end of the list',
+              );
             }
             scannedDialogs += page.scanned;
             totalDialogs = Math.max(totalDialogs, page.total ?? scannedDialogs);
@@ -247,6 +269,26 @@ export class TelegramCrmInitialSyncService {
             });
             emitProgress('RUNNING');
             if (exhausted) break;
+          }
+          try {
+            const emojiCursor =
+              existing?.emojiBackfillMessageId &&
+              existing.emojiBackfillCreatedAt
+                ? {
+                    id: existing.emojiBackfillMessageId,
+                    createdAt: existing.emojiBackfillCreatedAt,
+                  }
+                : null;
+            await this.emojiCache?.warm(
+              workspaceId,
+              accountId,
+              emojiCursor,
+              handle,
+            );
+          } catch {
+            this.logger.warn(
+              'CRM custom emoji warm-up deferred to the next account synchronization',
+            );
           }
         },
       );

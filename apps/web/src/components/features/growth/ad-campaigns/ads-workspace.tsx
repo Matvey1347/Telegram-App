@@ -359,7 +359,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
           loading={showHypothesesInitialLoading}
           error={hypothesesError}
           moneySettings={moneySettings}
-          rates={rates}
           onEdit={async (hypothesis) => {
             const requestId = ++editingHypothesisRequest.current;
             setEditingHypothesis(hypothesis);

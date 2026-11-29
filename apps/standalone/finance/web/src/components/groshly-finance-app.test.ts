@@ -1,10 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { QueryClient } from "@tanstack/react-query";
+import { describe, expect, it, vi } from "vitest";
+import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { writeFinanceRateCache } from "@finance-web/groshly/rate-cache";
+import { groshlyDebtInput } from "./groshly-finance/planning-actions";
+import { groshlyLedgerActions } from "./groshly-finance/ledger-actions";
+import { loadMoreGroshly } from "./groshly-finance/load-more";
 import {
-  groshlyDebtInput,
   groshlyIdentityScope,
-  groshlySnapshot,
-} from "./groshly-finance-app";
+  type GroshlyReadModel,
+} from "./groshly-finance/use-read-model";
+import { groshlySnapshot } from "./groshly-finance/snapshot";
 
 const base = {
   profile: {
@@ -22,7 +27,7 @@ const base = {
     {
       id: "account-1",
       name: "Card",
-      iconPresentation: { type: "unicode", value: "💳" },
+      iconPresentation: { type: "unicode" as const, value: "💳" },
       type: "CARD" as const,
       currency: "PLN",
       balance: "100",
@@ -258,4 +263,143 @@ describe("Groshly debt API input", () => {
       accountId: "account-1", due: "2026-11-01", recordTransaction: false,
     }).recordTransaction).toBe(false);
   });
+});
+
+describe("Groshly ledger actions", () => {
+  it("preserves existing transactions when updating the transfer history", async () => {
+    const account = base.accounts[0];
+    const recipient = { ...account, id: "account-2", currency: "EUR" };
+    const startup = { ...base, authenticated: true, accounts: [account, recipient] };
+    const historyKey = ["finance", "history"] as const;
+    const transferHistoryKey = ["finance", "transfer-history"] as const;
+    const history = {
+      data: {
+        items: [{
+          id: "existing-expense",
+          accountId: account.id,
+          type: "EXPENSE",
+          purpose: "ORDINARY",
+          amount: "10",
+          currency: account.currency,
+          occurredAt: "2026-10-25T12:00:00.000Z",
+        }],
+        nextCursor: "older-expenses",
+      },
+    };
+    const queryClient = new QueryClient();
+    const model = {
+      financeData: {
+        data: startup,
+        refetch: async () => {
+          expect(queryClient.getQueryData(transferHistoryKey)).toEqual({
+            items: [transfer, ...loadedTransfers],
+            nextCursor: "older-transfers",
+          });
+          queryClient.setQueryData(transferHistoryKey, {
+            items: [transfer, ...loadedTransfers, pagedDuringRefetch],
+            nextCursor: "next-transfer-page",
+          });
+          return { data: startup };
+        },
+      },
+      history,
+      historyKey,
+      transferHistoryKey,
+      obligationsKey: ["finance", "obligations"],
+      obligations: {},
+      queryClient,
+    } as unknown as GroshlyReadModel;
+    const transfer = {
+      id: "new-transfer",
+      fromAccountId: account.id,
+      toAccountId: recipient.id,
+      fromAccount: account,
+      toAccount: recipient,
+      fromCurrency: account.currency,
+      toCurrency: recipient.currency,
+      fromAmount: "12",
+      toAmount: "2.5",
+      exchangeRate: "0.2083",
+      occurredAt: "2026-10-26T12:00:00.000Z",
+    };
+    const response = vi.spyOn(consumerFinanceLedgerApi, "createTransfer").mockResolvedValueOnce(transfer);
+    const loadedTransfers = Array.from({ length: 75 }, (_, index) => ({
+      ...transfer,
+      id: `previous-transfer-${index}`,
+      occurredAt: "2026-10-24T12:00:00.000Z",
+    }));
+    const pagedDuringRefetch = { ...transfer, id: "transfer-from-older-page" };
+    queryClient.setQueryData(transferHistoryKey, {
+      items: loadedTransfers,
+      nextCursor: "older-transfers",
+    });
+
+    try {
+      const { saveLedgerEntry } = groshlyLedgerActions("test-bot", model);
+      const snapshot = await saveLedgerEntry({
+        draft: {
+          accountId: account.id,
+          fromId: account.id,
+          toId: recipient.id,
+          type: "transfer",
+          amount: 12,
+          receivedAmount: 2.5,
+          title: "Budget",
+          date: "2026-10-26",
+        },
+      });
+
+      expect(snapshot.transactions).toEqual(expect.arrayContaining([
+        expect.objectContaining({ id: transfer.id, type: "transfer" }),
+        expect.objectContaining({ id: "existing-expense", type: "expense" }),
+        expect.objectContaining({ id: pagedDuringRefetch.id, type: "transfer" }),
+      ]));
+      expect(snapshot.cursors).toMatchObject({ transactions: "older-expenses" });
+      expect(queryClient.getQueryData(transferHistoryKey)).toEqual({
+        items: [transfer, ...loadedTransfers, pagedDuringRefetch],
+        nextCursor: "next-transfer-page",
+      });
+    } finally {
+      response.mockRestore();
+    }
+  });
+
+  it.each(["current", "changed"] as const)(
+    "keeps concurrent Finance cache updates when the paging cursor is %s",
+    async (cursorStatus) => {
+      const historyKey = ["finance", "ledger"] as const;
+      const queryClient = new QueryClient();
+      const original = {
+        id: "current-expense", accountId: base.accounts[0].id,
+        type: "EXPENSE" as const, purpose: "ORDINARY" as const,
+        amount: "10", currency: "PLN", occurredAt: "2026-10-25T12:00:00.000Z",
+      };
+      const initial = { items: [original], nextCursor: "older" };
+      queryClient.setQueryData(historyKey, initial);
+      const concurrent = { ...original, id: "saved-during-load" };
+      const older = { ...original, id: "older-expense" };
+      const response = vi.spyOn(consumerFinanceLedgerApi, "transactions").mockImplementationOnce(async () => {
+        queryClient.setQueryData(historyKey, {
+          items: [concurrent, original],
+          nextCursor: cursorStatus === "current" ? "older" : "new-start",
+        });
+        return { items: [original, older], nextCursor: "next" } as never;
+      });
+      const model = {
+        financeData: { data: { ...base, authenticated: true } },
+        history: { data: initial }, transferHistory: {}, obligations: {},
+        groshlyReadKey: ["finance", "startup"], historyKey,
+        transferHistoryKey: ["finance", "transfers"], obligationsKey: ["finance", "obligations"],
+        queryClient,
+      } as unknown as GroshlyReadModel;
+      try {
+        await loadMoreGroshly("test-bot", model, "transactions");
+        expect(queryClient.getQueryData(historyKey)).toEqual(cursorStatus === "current"
+          ? { items: [concurrent, original, older], nextCursor: "next" }
+          : { items: [concurrent, original], nextCursor: "new-start" });
+      } finally {
+        response.mockRestore();
+      }
+    },
+  );
 });

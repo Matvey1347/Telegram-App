@@ -1,6 +1,7 @@
 import { manualReceiptMetadata } from './telegram-crm-chat-store.service';
 import { isDeepStrictEqual } from 'node:util';
 import { Prisma } from '@prisma/client';
+import { CRM_FORWARD_PRESENTATION_VERSION } from '@telegram-system/shared';
 import type {
   CrmMessageBatchInput,
   CrmMessageBatchMode,
@@ -55,6 +56,20 @@ export async function applyCrmMessageEdits(
       ...manualReceiptMetadata(current.contentMetadata),
       ...(!input.metadataOnly ? { telegramText: true } : {}),
     };
+    const previousForward = previousMetadata.forwarded;
+    const nextForward = nextMetadata.forwarded;
+    if (previousForward && typeof previousForward === 'object' && !Array.isArray(previousForward) &&
+        nextForward && typeof nextForward === 'object' && !Array.isArray(nextForward)) {
+      const previous = previousForward as Prisma.JsonObject;
+      const next = nextForward as Prisma.InputJsonObject;
+      if (typeof previous.avatarKey === 'string' && previous.avatarKey === next.avatarKey &&
+          previous.avatarPresentation && !next.avatarPresentation) {
+        Object.assign(nextMetadata, {
+          forwarded: { ...next, avatarPresentation: previous.avatarPresentation },
+          telegramForwardVersion: CRM_FORWARD_PRESENTATION_VERSION,
+        });
+      }
+    }
     // A same-version partial Telegram projection cannot erase a known body.
     // A later edit may intentionally remove a caption.
     const keepBody = input.metadataOnly || (input.message.text == null && incomingDate === currentDate && current.text != null);

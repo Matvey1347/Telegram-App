@@ -1,12 +1,43 @@
 import { resolveTitleTemplate } from "@telegram-system/shared";
-import type { AdCampaign } from "@/lib/api";
+import type { AdCampaign } from "@/lib/api-types/growth/ad-campaigns";
+import {
+  formatAdCampaignLocalDate,
+  toAdCampaignInputDate,
+} from "./ad-campaign-route-state";
 
-function displayCampaignTitle(campaign: AdCampaign) {
-  const date = toInputDate(
-    campaign?.placementDate ||
-      campaign?.startedAt ||
-      (campaign as AdCampaign & { createdAt?: string })?.createdAt,
-  );
+type CampaignTitleFields = Pick<
+  AdCampaign,
+  | "placementDate"
+  | "startedAt"
+  | "createdAt"
+  | "title"
+  | "customTitleTemplate"
+  | "advertisingChannels"
+  | "promo"
+  | "telegramChannel"
+>;
+
+type CampaignDateBasis = "local" | "prefix" | "utc";
+
+function titleDate(campaign: CampaignTitleFields, dateBasis: CampaignDateBasis) {
+  const source =
+    campaign.placementDate || campaign.startedAt || campaign.createdAt;
+  if (dateBasis === "prefix") return toAdCampaignInputDate(source);
+  if (!source) return "";
+  const date = new Date(source);
+  if (Number.isNaN(date.getTime())) return "";
+  return dateBasis === "utc"
+    ? date.toISOString().slice(0, 10)
+    : formatAdCampaignLocalDate(date);
+}
+export function displayCampaignTitle(
+  campaign: CampaignTitleFields,
+  dateBasis: CampaignDateBasis,
+) {
+  return titleWithoutDatePrefix(campaign, titleDate(campaign, dateBasis));
+}
+
+function titleWithoutDatePrefix(campaign: CampaignTitleFields, date: string) {
   const customTitle = resolveTitleTemplate(campaign?.customTitleTemplate, {
     date,
   });
@@ -25,36 +56,22 @@ function displayCampaignTitle(campaign: AdCampaign) {
   return title;
 }
 
-export function displayCampaignTitleWithDate(campaign: AdCampaign) {
-  if (String(campaign?.customTitleTemplate || "").trim()) {
-    return displayCampaignTitle(campaign);
-  }
-  const date = toInputDate(
-    campaign?.placementDate ||
-      campaign?.startedAt ||
-      (campaign as AdCampaign & { createdAt?: string })?.createdAt,
-  );
-  return date
-    ? `${date} | ${displayCampaignTitle(campaign)}`
-    : displayCampaignTitle(campaign);
+export function displayCampaignTitleWithDate(
+  campaign: CampaignTitleFields,
+  dateBasis: "local" | "prefix" = "local",
+) {
+  const date = titleDate(campaign, dateBasis);
+  const title = titleWithoutDatePrefix(campaign, date);
+  return date && !String(campaign.customTitleTemplate || "").trim()
+    ? `${date} | ${title}`
+    : title;
 }
-
-function generatedCampaignDisplayTitle(campaign: AdCampaign) {
+function generatedCampaignDisplayTitle(campaign: CampaignTitleFields) {
   const sources = (campaign?.advertisingChannels || [])
-    .map((source) => source.title || ("name" in source ? String(source.name) : ""))
+    .map((source) => source.title || ("name" in source ? source.name : ""))
     .filter(Boolean);
   const promo = campaign?.promo?.title;
   const parts = [...sources.slice(0, 2), promo].filter(Boolean);
   if (parts.length) return [...new Set(parts)].join(" | ");
   return campaign?.telegramChannel?.title || "Campaign";
-}
-
-function toInputDate(value?: string | null) {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return "";
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
 }

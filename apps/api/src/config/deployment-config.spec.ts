@@ -34,7 +34,7 @@ describe('deployment config', () => {
       }),
     ).toThrow('trusted HTTP origin');
   });
-  it('enables the local reaction resolver only for development relays with a local bot', () => {
+  it('enables the reaction resolver in development with a local bot, with or without a relay', () => {
     const relay = {
       CRM_RUNTIME_PROXY_URL: 'https://api.example',
       TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: 'test',
@@ -52,7 +52,7 @@ describe('deployment config', () => {
       crmLocalReactionAssetsEnabled({
         TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN: 'test',
       }),
-    ).toBe(false);
+    ).toBe(true);
   });
   it('designates only one local API port for the shared CRM runtime', () => {
     const local = { CRM_RUNTIME_OWNER_API_PORT: '4000' };

@@ -4,6 +4,7 @@
 
 - `apps/api`: NestJS API composition host. Internal business modules live under `src/domains/{finance,growth,identity,operations,telegram,workspace}`; cross-domain infrastructure remains in `src/common`, `src/prisma`, and `src/telegram/shared`.
 - `apps/web`: Next.js App Router composition host. URL-preserving route groups live under `src/app/(domain)`; internal domain UI and clients live under `src/components/features` and `src/lib/features`; shared providers, UI primitives, and app-wide utilities remain at their top-level locations.
+- `apps/standalone/finance/{api,web}`: independent Finance composition hosts. They depend on the Finance product and are included in the repository architecture check.
 - `products/finance`: the independent consumer Finance product. Its API use cases live in `api/*`, its thin Telegram runtime adapter in `bot/*`, and its product-owned UI, state, localization, and clients in `web/*`.
 - Legacy `SimpleFinance*` Prisma records are retained as a non-runtime data layer
   until an approved data-retention migration; they are distinct from both

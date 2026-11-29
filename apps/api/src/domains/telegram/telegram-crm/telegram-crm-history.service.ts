@@ -85,6 +85,7 @@ export class TelegramCrmHistoryService {
           beforeTelegramMessageId: dto.beforeTelegramMessageId ??
             (dto.recent ? null : conversation.historyCursorTelegramMessageId),
           limit: dto.limit ?? 50,
+          includeForwardAvatars: true,
         });
       },
     );

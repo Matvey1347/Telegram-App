@@ -1,7 +1,9 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
+  HttpCode,
   Param,
   Patch,
   Post,
@@ -15,7 +17,9 @@ import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TelegramCrmContactCommandService } from './telegram-crm-contact-command.service';
+import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 import { TelegramCrmContactReadService } from './telegram-crm-contact-read.service';
+import { TelegramCrmAnalyticsService } from './telegram-crm-analytics.service';
 import { TelegramCrmConversationService } from './telegram-crm-conversation.service';
 import {
   CreateCrmContactDto,
@@ -43,7 +47,9 @@ import { TelegramCrmWorkspaceExportService } from './telegram-crm-workspace-expo
 export class TelegramCrmController {
   constructor(
     private readonly contactRead: TelegramCrmContactReadService,
+    private readonly contactAnalytics: TelegramCrmAnalyticsService,
     private readonly contactCommands: TelegramCrmContactCommandService,
+    private readonly tagCommands: TelegramCrmTagCommandService,
     private readonly peers: TelegramCrmPeerService,
     private readonly conversations: TelegramCrmConversationService,
     private readonly messages: TelegramCrmMessageReadService,
@@ -91,17 +97,23 @@ export class TelegramCrmController {
 
   @Get('analytics')
   analytics(@CurrentUser() user: JwtUser) {
-    return this.contactRead.analytics(user.sub);
+    return this.contactAnalytics.analytics(user.sub);
   }
 
   @Post('tags')
   createTag(@CurrentUser() user: JwtUser, @Body() dto: CreateCrmTagDto) {
-    return this.contactCommands.createTag(user.sub, dto);
+    return this.tagCommands.createTag(user.sub, dto);
   }
 
   @Patch('tags/:id')
   updateTag(@CurrentUser() user: JwtUser, @Param('id') id: string, @Body() dto: CreateCrmTagDto) {
-    return this.contactCommands.updateTag(user.sub, id, dto);
+    return this.tagCommands.updateTag(user.sub, id, dto);
+  }
+
+  @Delete('tags/:id')
+  @HttpCode(204)
+  deleteTag(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.tagCommands.deleteTag(user.sub, id);
   }
 
   @Get('contacts/:id')
@@ -151,7 +163,7 @@ export class TelegramCrmController {
     @Param('id') id: string,
     @Body() dto: SetCrmContactTagsDto,
   ) {
-    return this.contactCommands.setTags(user.sub, id, dto);
+    return this.tagCommands.setTags(user.sub, id, dto);
   }
 
   @Post('contacts/:id/archive')

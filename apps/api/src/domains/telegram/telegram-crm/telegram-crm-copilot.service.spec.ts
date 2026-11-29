@@ -193,6 +193,34 @@ function fixture() {
   };
 }
 
+describe('CRM draft proofreading', () => {
+  it('uses just the composer draft and the specified language', async () => {
+    const h = fixture();
+    const text = '![' + '📣](tg://emoji?id=12345678) Привт!';
+    const corrected = text.replace('Привт', 'Привіт');
+    h.gateway.execute.mockResolvedValue({ operation: { status: 'SUCCEEDED' }, result: { text: corrected } });
+    const { operationId } = h.options();
+    await expect(h.service.proofread('user', 'conversation', { operationId, text, language: 'uk' }))
+      .resolves.toEqual({ text: corrected });
+    expect(h.gateway.execute).toHaveBeenCalledWith(expect.objectContaining({
+      category: 'SALES_TEXT_PROOFREADING', operationId, businessObjectId: 'conversation',
+      input: JSON.stringify({ language: 'uk', draft: text }),
+    }));
+    expect(h.builder.build).not.toHaveBeenCalled();
+  });
+
+  it('rejects changed Telegram link targets and denies unapproved processing before calling the provider', async () => {
+    const h = fixture();
+    const { operationId } = h.options();
+    const input = { operationId, language: 'en' as const, text: 'Read https://example.com/original' };
+    h.gateway.execute.mockResolvedValue({ operation: { status: 'SUCCEEDED' }, result: { text: 'Read https://example.com/changed' } });
+    await expect(h.service.proofread('user', 'conversation', input)).rejects.toThrow('COPILOT_PROOFREAD_RESULT_UNAVAILABLE');
+    h.builder.suggestionOptions.mockResolvedValue({ includeNotes: false, processingReference: '' });
+    await expect(h.service.proofread('user', 'conversation', input)).rejects.toThrow('COPILOT_PROCESSING_NOT_APPROVED');
+    expect(h.gateway.execute).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('CRM Copilot explicit generation and draft lifecycle', () => {
   it('generates a server-owned next-reply preset and replays the same operation without another paid call', async () => {
     const h = fixture();

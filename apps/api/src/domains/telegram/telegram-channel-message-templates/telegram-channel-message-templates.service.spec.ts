@@ -184,6 +184,8 @@ describe('TelegramChannelMessageTemplatesService', () => {
         adBaseCurrency: 'UAH',
         updatedAt: new Date('2026-09-14T00:00:00.000Z'),
         defaultInviteLinkId: 'link-main',
+        publicInviteLinkId: 'link-open',
+        avatarEmojiIcon: { emoji: '![💼](tg://emoji?id=123456)' },
         presentationIcon: {
           id: 'icon-1',
           type: 'emoji',
@@ -194,6 +196,7 @@ describe('TelegramChannelMessageTemplatesService', () => {
         networkMembers: [{ network: { name: 'Business', icon: null } }],
         inviteLinks: [
           { id: 'link-main', name: 'Main', url: 'https://t.me/+main' },
+          { id: 'link-open', name: 'Public', url: 'https://t.me/+open' },
         ],
       },
     ]);
@@ -242,7 +245,7 @@ describe('TelegramChannelMessageTemplatesService', () => {
     ]);
     expect(result.channels[0]).toEqual(
       expect.objectContaining({
-        emojiSource: '💼',
+        emojiSource: '![💼](tg://emoji?id=123456)',
         networkGroups: [
           { name: 'Business', emojiSource: null, iconPresentation: null },
         ],
@@ -259,7 +262,10 @@ describe('TelegramChannelMessageTemplatesService', () => {
             currency: 'UAH',
           }),
         ],
-        inviteLinks: [expect.objectContaining({ isDefault: true })],
+        inviteLinks: [
+          expect.objectContaining({ isDefault: true, isPublicForChannel: false }),
+          expect.objectContaining({ isDefault: false, isPublicForChannel: true }),
+        ],
       }),
     );
     expect(result.channels[1].emojiSource).toBe('📣');

@@ -364,7 +364,7 @@ export function markOptimisticCrmMessageFailed(
             pages: current.pages.map((page) => ({
               ...page,
               items: page.items.map((item) =>
-                item.clientIdempotencyKey === clientIdempotencyKey
+                item.id === `optimistic:${clientIdempotencyKey}`
                   ? { ...item, deliveryState: "FAILED" as const }
                   : item,
               ),

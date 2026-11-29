@@ -425,13 +425,13 @@ Neon with advisory-lock polling.
 ## Import, incremental sync, and recovery
 
 Initial import is an explicit, bounded command. It scans Telegram dialogs in
-bounded pages and accepts only private human-user dialogs. Groups, channels,
-bots, self, deleted users, Telegram support/system identities, and service
-messages are excluded. Import creates or updates the canonical workspace Peer
-and the account-specific Conversation. For the selected CRM source flow it
-links a unique normalized username to the
-existing Contact, otherwise creates the imported Contact explicitly. The first
-sync fetches 51 recent Messages only for Conversations without a persisted
+bounded pages and accepts private user and bot dialogs. Groups, channels, self,
+deleted users, Telegram support/system identities, and service messages are
+excluded. Import creates or updates the canonical workspace Peer and the
+account-specific Conversation. For the selected CRM source flow it links a
+unique normalized username to the existing Contact. The flow can create a
+Contact for a human peer; importing bot history alone creates no sales Contact.
+The first sync fetches 51 recent Messages only for Conversations without a persisted
 history cursor; four Telegram requests may run concurrently and at most 20
 Conversation histories share one database transaction. The chat then serves
 50-row pages from Neon and shows `Load older` only when the stored 51st row
@@ -444,6 +444,15 @@ wire identifier for ordering and read ranges. New messages, edits, read updates,
 new dialogs, and peer metadata flow through one normalized adapter and a batch
 store. A replay creates no duplicate Messages, does not increment unread twice,
 and does not downgrade a manually sent Message to sync attribution.
+
+Opening a chat can reconcile its recent history. If the response reports zero
+inserts and zero updates, the client retains its cached pages and older-history
+cursor. A changed response revalidates the thread through its workspace-scoped
+query key. Realtime notifications continue to reconcile concurrent changes.
+
+The CRM adapter resolves forward links and formats dates for the CRM locale.
+Shared Chat UI receives those presentation values and action capabilities
+alongside the message data.
 
 GramJS `catchUp()` is not used as a recovery guarantee. The runtime explicitly
 runs bounded `updates.GetDifference` slices from the stored account checkpoint.

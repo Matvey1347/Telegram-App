@@ -2,19 +2,12 @@
 
 import { Fragment, useMemo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Button, ErrorState } from "@/components/ui/primitives";
+import colors from "./telegram-chat-colors.module.css";
 import { MessageBubble } from "./message-bubble";
 import type { ChatCapabilities, ChatMessage, ChatMessageActions } from "./types";
 
-export function crmChatDayLabel(day: Date, now = new Date()) {
-  if (day.toDateString() === now.toDateString()) return "Сегодня";
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  if (day.toDateString() === yesterday.toDateString()) return "Вчера";
-  return day.toLocaleDateString("ru", {
-    day: "numeric",
-    month: "long",
-    ...(day.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
-  });
+function defaultDayLabel(day: Date) {
+  return day.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" });
 }
 
 export function ChatThread({
@@ -23,6 +16,8 @@ export function ChatThread({
   composer,
   messages,
   contextMenuOnly = false,
+  formatDayLabel = defaultDayLabel,
+  presentation,
   capabilities,
   actions,
   loading = false,
@@ -41,6 +36,8 @@ export function ChatThread({
   composer?: ReactNode;
   messages: ChatMessage[];
   contextMenuOnly?: boolean;
+  formatDayLabel?: (day: Date) => string;
+  presentation?: ChatMessage["presentation"];
   capabilities: ChatCapabilities;
   actions?: ChatMessageActions;
   loading?: boolean;
@@ -134,8 +131,8 @@ export function ChatThread({
   }, [messages]);
 
   return (
-    <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-      {header ? <header className="shrink-0 border-b border-neutral-800 bg-neutral-900/95 px-3 py-2 md:px-4">{header}</header> : null}
+    <div className={`flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden ${presentation === "telegram" ? colors.thread : ""}`}>
+      {header ? <header className={`shrink-0 border-b px-3 py-2 md:px-4 ${presentation === "telegram" ? colors.chrome : "border-neutral-800 bg-neutral-900/95"}`}>{header}</header> : null}
       <div className="relative flex min-h-0 flex-1 flex-col">
       {historyOverlay ? <div className="pointer-events-none absolute inset-x-0 top-2 z-10 flex justify-center px-3">{historyOverlay}</div> : null}
       <div
@@ -177,7 +174,7 @@ export function ChatThread({
               />;
             });
             return <Fragment key={first.id}>
-              {showDay ? <li className="py-2 text-center text-xs text-neutral-400"><time className={contextMenuOnly ? "rounded-full bg-neutral-800 px-3 py-1 text-neutral-200" : undefined} dateTime={first.sentAt}>{contextMenuOnly ? crmChatDayLabel(day) : day.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}</time></li> : null}
+              {showDay ? <li className="py-2 text-center text-xs text-neutral-400"><time className={presentation === "telegram" ? colors.details : contextMenuOnly ? "rounded-full bg-neutral-800 px-3 py-1 text-neutral-200" : undefined} dateTime={first.sentAt}>{formatDayLabel(day)}</time></li> : null}
               {group.length > 1 ? <li className={`flex ${first.direction === "outgoing" ? "justify-end" : "justify-start"}`}>
                 <ol aria-label="Media album" className="flex min-w-0 max-w-full flex-wrap gap-2 rounded-xl border border-neutral-700 p-1.5">
                   {bubbles}

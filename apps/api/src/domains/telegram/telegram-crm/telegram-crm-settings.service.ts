@@ -9,6 +9,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmAccountAccessService } from './telegram-crm-account-access.service';
 import { UpdateCrmWorkspaceSettingsDto } from './telegram-crm.dto';
+import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 
 const settingsSelect = {
   workspaceId: true,
@@ -58,14 +59,25 @@ export class TelegramCrmSettingsService {
         dto.defaultCrmSenderAccountId,
       );
     }
+    return this.prisma.$transaction(async (tx) => {
+      await lockCrmTagSettings(tx, access.workspaceId);
+      return this.updateSettings(tx, access.workspaceId, dto);
+    });
+  }
+
+  private async updateSettings(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    dto: UpdateCrmWorkspaceSettingsDto,
+  ) {
     const importTagIds = dto.importTagIds
       ? [...new Set(dto.importTagIds)]
       : undefined;
     if (importTagIds?.length) {
-      const tags = await this.prisma.telegramAdvertiserTag.findMany({
+      const tags = await tx.telegramAdvertiserTag.findMany({
         where: {
           id: { in: importTagIds },
-          workspaceId: access.workspaceId,
+          workspaceId: workspaceId,
           systemKey: null,
         },
         select: { id: true },
@@ -76,36 +88,27 @@ export class TelegramCrmSettingsService {
         );
       }
     }
-    const effectiveImportTagIds =
-      importTagIds ??
-      currentImportTags(
-        await this.prisma.telegramAdCrmWorkspaceSettings.findUnique({
-          where: { workspaceId: access.workspaceId },
-          select: { importTagIds: true },
-        }),
-      );
+    const current = await tx.telegramAdCrmWorkspaceSettings.findUnique({
+      where: { workspaceId: workspaceId },
+      select: settingsSelect,
+    });
+    const effectiveImportTagIds = importTagIds ?? current?.importTagIds ?? [];
     if (dto.purchaseTagId) {
       if (!effectiveImportTagIds.includes(dto.purchaseTagId)) {
         throw new BadRequestException(
           'Purchase tag must be one of the import tags',
         );
       }
-      const tag = await this.prisma.telegramAdvertiserTag.findFirst({
+      const tag = await tx.telegramAdvertiserTag.findFirst({
         where: {
           id: dto.purchaseTagId,
-          workspaceId: access.workspaceId,
+          workspaceId: workspaceId,
           systemKey: null,
         },
         select: { id: true },
       });
       if (!tag) throw new BadRequestException('Purchase tag is invalid');
     }
-    const current = await this.prisma.telegramAdCrmWorkspaceSettings.findUnique(
-      {
-        where: { workspaceId: access.workspaceId },
-        select: settingsSelect,
-      },
-    );
     if (
       current &&
       (dto.defaultCrmSenderAccountId === undefined ||
@@ -118,8 +121,8 @@ export class TelegramCrmSettingsService {
       return this.map(current);
     }
     const row = current
-      ? await this.prisma.telegramAdCrmWorkspaceSettings.update({
-          where: { workspaceId: access.workspaceId },
+      ? await tx.telegramAdCrmWorkspaceSettings.update({
+          where: { workspaceId: workspaceId },
           data: {
             ...(dto.defaultCrmSenderAccountId === undefined
               ? {}
@@ -131,9 +134,9 @@ export class TelegramCrmSettingsService {
           },
           select: settingsSelect,
         })
-      : await this.prisma.telegramAdCrmWorkspaceSettings.create({
+      : await tx.telegramAdCrmWorkspaceSettings.create({
           data: {
-            workspaceId: access.workspaceId,
+            workspaceId: workspaceId,
             defaultCrmSenderAccountId: dto.defaultCrmSenderAccountId ?? null,
             importTagIds: importTagIds ?? [],
             purchaseTagId: dto.purchaseTagId ?? null,
@@ -141,7 +144,7 @@ export class TelegramCrmSettingsService {
           select: settingsSelect,
         });
     if (dto.purchaseTagId)
-      await this.applyPurchaseTag(access.workspaceId, dto.purchaseTagId);
+      await this.applyPurchaseTag(tx, workspaceId, dto.purchaseTagId);
     return this.map(row);
   }
 
@@ -167,8 +170,12 @@ export class TelegramCrmSettingsService {
     };
   }
 
-  private async applyPurchaseTag(workspaceId: string, tagId: string) {
-    const placements = await this.prisma.telegramAdSalePlacement.findMany({
+  private async applyPurchaseTag(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    tagId: string,
+  ) {
+    const placements = await tx.telegramAdSalePlacement.findMany({
       where: {
         workspaceId,
         status: {
@@ -199,7 +206,7 @@ export class TelegramCrmSettingsService {
       ),
     ];
     if (!advertiserIds.length) return;
-    await this.prisma.telegramAdvertiserTagAssignment.createMany({
+    await tx.telegramAdvertiserTagAssignment.createMany({
       data: advertiserIds.map((advertiserId) => ({
         workspaceId,
         advertiserId,
@@ -207,12 +214,9 @@ export class TelegramCrmSettingsService {
       })),
       skipDuplicates: true,
     });
-
   }
 }
 
-const currentImportTags = (row: { importTagIds: string[] } | null) =>
-  row?.importTagIds ?? [];
 const arraysEqual = (left: string[], right: string[]) =>
   left.length === right.length &&
   left.every((value, index) => value === right[index]);

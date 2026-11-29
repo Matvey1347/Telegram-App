@@ -1,0 +1,60 @@
+import { describe, expect, it } from "vitest";
+import { emptyCrossPromotionPost } from "./cross-promotion-plan-draft";
+import { canSubmitCrossPromotion } from "./cross-promotion-submit-validation";
+
+const post = { ...emptyCrossPromotionPost(), text: "A partner publication" };
+const noFormat = { formatIds: {}, times: {} };
+const argumentsFor = (
+  form: Partial<Parameters<typeof canSubmitCrossPromotion>[0]["form"]> = {},
+): Parameters<typeof canSubmitCrossPromotion>[0] => ({
+  kind: "DIRECT_MUTUAL",
+  form: {
+    title: "Mutual promotion",
+    publisherIds: ["publisher"],
+    partnerIds: [],
+    targets: [],
+    post,
+    date: "2026-12-01",
+    time: "12:00",
+    publisherSettings: noFormat,
+    partnerSettings: noFormat,
+    outboundMode: "PROMO",
+    outboundPost: emptyCrossPromotionPost(),
+    ...form,
+  },
+  productsByChannelId: {},
+  desiredPlacements: [{ placements: [{ scheduledAt: "2026-12-01T12:00:00Z" }] }],
+  publicationPost: post,
+  ownPosts: [],
+});
+
+describe("cross-promotion submit validation", () => {
+  it("accepts a publisher-only direct placement and rejects invalid dates", () => {
+    expect(canSubmitCrossPromotion(argumentsFor())).toBe(true);
+    expect(canSubmitCrossPromotion({ ...argumentsFor(), desiredPlacements: [{ placements: [{ scheduledAt: "" }] }] })).toBe(false);
+  });
+
+  it("requires a tracking link and content for custom partner placements", () => {
+    const target = { telegramChannelId: "partner", inviteLinkId: "tracking-link", promoId: "" };
+    const customForm = {
+      partnerIds: ["partner"],
+      targets: [target],
+      outboundMode: "CUSTOM" as const,
+    };
+    expect(canSubmitCrossPromotion(argumentsFor({ ...customForm, targets: [{ ...target, inviteLinkId: "" }], outboundPost: post }))).toBe(false);
+    expect(canSubmitCrossPromotion(argumentsFor(customForm))).toBe(false);
+    expect(canSubmitCrossPromotion(argumentsFor({ ...customForm, outboundPost: post }))).toBe(true);
+  });
+
+  it("rejects missing generated posts and additional blank posts", () => {
+    expect(canSubmitCrossPromotion({ ...argumentsFor(), kind: "OWN_CHANNELS", ownPosts: [post, undefined] })).toBe(false);
+    expect(canSubmitCrossPromotion(argumentsFor({ additionalPublisherPosts: [{ id: "second", post: emptyCrossPromotionPost(), settings: noFormat }] }))).toBe(false);
+  });
+
+  it("requires a selector value for channels that have publication formats", () => {
+    const productsByChannelId = { publisher: [{ id: "format" }] };
+    expect(canSubmitCrossPromotion({ ...argumentsFor(), productsByChannelId })).toBe(false);
+    const form = argumentsFor({ publisherSettings: { ...noFormat, formatIds: { publisher: "format" } } });
+    expect(canSubmitCrossPromotion({ ...form, productsByChannelId })).toBe(true);
+  });
+});

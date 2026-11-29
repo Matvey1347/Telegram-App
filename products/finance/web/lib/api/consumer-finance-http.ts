@@ -1,10 +1,10 @@
 import type { AxiosRequestConfig } from "axios";
-import { publicFinanceWebEnvironment } from "@finance-web/config/public-env";
+import { publicFinanceWebEnvironment } from "@consumer-finance/web/lib/config/public-env";
 import {
   createHttpTransport,
   createRequestCorrelationId,
-} from "@finance-web/lib/http/transport";
-import { resolveFinanceBrowserApiBase } from "@finance-web/lib/http/api-base";
+} from "@consumer-finance/web/lib/http/transport";
+import { resolveFinanceBrowserApiBase } from "@consumer-finance/web/lib/http/api-base";
 
 export function resolveConsumerFinanceApiBase(
   location = typeof window === "undefined" ? undefined : window.location,

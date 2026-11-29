@@ -1,0 +1,81 @@
+.thread {
+  background: #101820;
+  color: #f4f8fc;
+}
+
+.chrome {
+  background: #202c38;
+  border-color: #304151;
+}
+
+.editor {
+  background: #25313d;
+  border-color: #415365;
+  color: #f4f8fc;
+}
+
+.editor:focus-within {
+  border-color: #64b9fa;
+}
+
+.editor [contenteditable]:empty::before {
+  color: #adbed0;
+}
+
+.incoming {
+  background: #1e2b39;
+  color: #f4f8fc;
+}
+
+.outgoing {
+  background: #39659e;
+  color: #fff;
+}
+
+.incoming,
+.outgoing {
+  border-color: transparent;
+}
+
+.details {
+  color: #b3c5d8;
+}
+
+.outgoing .details {
+  color: #e1edfb;
+}
+
+.source {
+  color: #8dc9f5;
+}
+
+.outgoing .source {
+  color: #edf6ff;
+}
+
+.messageText a {
+  color: #82c9fa;
+}
+
+.outgoing .messageText a {
+  color: #edf6ff;
+}
+
+.reaction {
+  background: #31475d;
+  color: #e4effb;
+}
+
+.outgoing .reaction {
+  background: #284d7b;
+}
+
+.reaction[aria-pressed="true"] {
+  background: #2696e6;
+  color: #0a1e31;
+}
+
+.outgoing .reaction[aria-pressed="true"] {
+  background: #e5f3ff;
+  color: #24476b;
+}

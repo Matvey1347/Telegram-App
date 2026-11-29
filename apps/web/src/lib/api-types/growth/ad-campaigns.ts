@@ -50,6 +50,11 @@ export type AdvertisingChannel = {
   updatedAt?: string;
 };
 export type ImportedTelegramSource = TelegramChannel | AdvertisingChannel;
+type CampaignAdvertisingSource = ImportedTelegramSource & {
+  selectionId?: string;
+  sourceKind?: "person" | "own_channel" | "external_channel";
+  kind?: AdvertisingChannel["kind"] | "own_channel" | "external_channel";
+};
 export type AdCampaignHypothesisLink = {
   id: string;
   hypothesis: { id: string; name: string; status: AdHypothesisStatus };
@@ -212,7 +217,7 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
   promos?: Promo[];
   telegramInviteLink?: TelegramInviteLink | null;
   inviteLinks?: TelegramInviteLink[];
-  advertisingChannels: Array<TelegramChannel | AdvertisingChannel>;
+  advertisingChannels: CampaignAdvertisingSource[];
   price: number;
   costAmount?: number;
   exchangeRateToPrimary: number;
@@ -220,6 +225,7 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
   currency: Currency;
   placementDate?: string;
   startedAt?: string;
+  createdAt?: string;
   endedAt?: string;
   joinedCount: number;
   leftCount?: number;

@@ -30,7 +30,7 @@ import { FinanceStripeWebhookService } from "./billing/finance-stripe-webhook.se
     ConfigModule.forRoot({
       isGlobal: true,
       // Finance owns one product-local profile. Railway injects variables into
-      // process.env, while local hosts read products/finance/.env.local.
+      // the environment, while local hosts read products/finance/.env.local.
       envFilePath: [
         resolve(
           __dirname,

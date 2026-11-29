@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConsumerFinanceLanding } from "@consumer-finance/web/components/app/consumer-finance-landing";
-import offers from "../../../../../apps/standalone/finance/api/src/billing/finance-billing-offers.json";
+import offers from "../../../assets/finance-billing-offers.json";
 
 afterEach(() => { vi.unstubAllGlobals(); });
 

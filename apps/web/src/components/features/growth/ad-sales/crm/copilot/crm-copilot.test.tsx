@@ -5,6 +5,7 @@ import {
   renderHook,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createRef, type ReactNode } from "react";
@@ -74,8 +75,30 @@ describe("compact one-click CRM suggestions", () => {
     render(<CrmCopilot ref={ref} compactTrigger workspaceId="workspace-one" conversationId="chat-one" contactId="client-one" canSend onInsert={vi.fn()} />, { wrapper });
     expect(screen.queryByLabelText("AI Sales Copilot")).not.toBeInTheDocument();
     act(() => ref.current?.activate());
+    const modal = await screen.findByRole("dialog", { name: "AI-редактор" });
+    expect(crmCopilotApi.suggest).not.toHaveBeenCalled();
+    fireEvent.click(within(modal).getByRole("button", { name: "Сгенерировать ответ" }));
     expect(await screen.findByRole("textbox", { name: "AI suggested message" })).toHaveValue(copilotDraft.text);
     expect(crmCopilotApi.suggest).toHaveBeenCalledOnce();
+  });
+
+  it("corrects a draft in the chosen language and changes it only on apply", async () => {
+    const fix = vi.spyOn(crmCopilotApi, "proofread").mockResolvedValue({ text: "Привіт!" });
+    const { wrapper } = setup();
+    const ref = createRef<CrmCopilotHandle>();
+    const apply = vi.fn().mockReturnValue(true);
+    render(<CrmCopilot ref={ref} compactTrigger workspaceId="workspace-one" conversationId="chat-one" contactId="client-one" canSend onInsert={vi.fn()} onCorrect={apply} />, { wrapper });
+    act(() => ref.current?.activate("Привт!"));
+    const modal = await screen.findByRole("dialog", { name: "AI-редактор" });
+    fireEvent.click(within(modal).getByRole("button", { name: "Исправить ошибки" }));
+    fireEvent.click(within(modal).getByRole("button", { name: "Язык исправления" }));
+    fireEvent.click(await screen.findByRole("option", { name: "Українська" }));
+    fireEvent.click(within(modal).getByRole("button", { name: "Исправить текст" }));
+    expect(await within(modal).findByDisplayValue("Привіт!")).toBeVisible();
+    expect(fix).toHaveBeenCalledWith("chat-one", expect.objectContaining({ text: "Привт!", language: "uk" }));
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.click(within(modal).getByRole("button", { name: "Заменить черновик" }));
+    expect(apply).toHaveBeenCalledWith("Привт!", "Привіт!");
   });
 
   it("does no AI reads or generation merely on chat selection", () => {

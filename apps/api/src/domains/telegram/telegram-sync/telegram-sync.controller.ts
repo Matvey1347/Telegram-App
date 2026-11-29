@@ -12,9 +12,9 @@ import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { WorkspaceService } from '../../../common/workspace.service';
-import { PrismaService } from '../../../prisma/prisma.service';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import { DailyAnalyticsSyncService } from './daily-analytics-sync.service';
+import { DailyAnalyticsSyncRunReadService } from './daily-analytics-sync-run-read.service';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
 import { TelegramWorkspaceManualSyncDto } from './telegram-workspace-sync.dto';
 
@@ -23,7 +23,7 @@ import { TelegramWorkspaceManualSyncDto } from './telegram-workspace-sync.dto';
 export class TelegramSyncController {
   constructor(
     private workspaceService: WorkspaceService,
-    private prisma: PrismaService,
+    private readonly analyticsRuns: DailyAnalyticsSyncRunReadService,
     private dailyAnalyticsSyncService: DailyAnalyticsSyncService,
     private telegramWorkspaceFullSyncService: TelegramWorkspaceFullSyncService,
     private streamResponse: StreamResponseService,
@@ -82,10 +82,7 @@ export class TelegramSyncController {
     const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(
       user.sub,
     );
-    return this.prisma.dailyAnalyticsSyncRun.findFirst({
-      where: { workspaceId },
-      orderBy: { startedAt: 'desc' },
-    });
+    return this.analyticsRuns.lastRun(workspaceId);
   }
 
   @Get('daily-analytics/runs')
@@ -93,11 +90,6 @@ export class TelegramSyncController {
     const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(
       user.sub,
     );
-    const safeLimit = Math.max(1, Math.min(100, Number(limit || 20)));
-    return this.prisma.dailyAnalyticsSyncRun.findMany({
-      where: { workspaceId },
-      orderBy: { startedAt: 'desc' },
-      take: safeLimit,
-    });
+    return this.analyticsRuns.runs(workspaceId, limit);
   }
 }

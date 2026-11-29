@@ -147,6 +147,16 @@ describe('TelegramCrmBatchStoreService', () => {
     async (readType) => {
       const sourceKey =
         'account:account-current:conversation:conversation-current';
+      const storedInputs = [
+        {
+          conversation: { id: 'conversation-current', unreadCountOverride: 5 },
+          message: { direction: 'INBOUND' as const },
+        },
+        {
+          conversation: { id: 'missing-conversation', unreadCountOverride: 5 },
+          message: { direction: 'INBOUND' as const },
+        },
+      ];
       const intents = new Set<string>();
       const groups = new TelegramCrmNotificationGroups();
       const tx = {
@@ -193,7 +203,7 @@ describe('TelegramCrmBatchStoreService', () => {
           return Promise.resolve({
             created: [],
             edited: 0,
-            inputs: [],
+            inputs: storedInputs,
             notificationIds: ['intent-created-in-this-transaction'],
           });
         }),
@@ -243,6 +253,26 @@ describe('TelegramCrmBatchStoreService', () => {
         ],
       });
       expect(messages.store).toHaveBeenCalledTimes(1);
+      expect(messages.emitAfterCommit).toHaveBeenCalledWith(
+        'workspace-current',
+        expect.objectContaining({
+          inputs: [
+            expect.objectContaining({
+              conversation: {
+                id: 'conversation-current',
+                unreadCountOverride: 0,
+              },
+            }),
+            expect.objectContaining({
+              conversation: {
+                id: 'missing-conversation',
+                unreadCountOverride: undefined,
+              },
+            }),
+          ],
+        }),
+        'live',
+      );
       expect(tx.telegramCrmMessage.updateMany).toHaveBeenCalledTimes(1);
       expect(messages.reconcileIncomingNotificationGroups).toHaveBeenCalledWith(
         tx,

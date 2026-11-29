@@ -2,13 +2,13 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { ChevronLeft, Inbox, Mail, Search } from "lucide-react";
 import type { CrmBoardStatus } from "@telegram-system/shared";
 import { ChatShell } from "@/components/chat/chat-shell";
 import { ChatDetailsPanel } from "@/components/chat/chat-details-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
-import { CustomSelect, Input } from "@/components/ui/primitives";
+import { CustomSelect, Input, Tooltip } from "@/components/ui/primitives";
 import Link from "next/link";
 import { CrmConversationMenu } from "./crm-conversation-menu";
 import { CrmInboxPreview } from "./crm-inbox-preview";
@@ -23,9 +23,10 @@ import { CrmInboxDetails } from "./crm-inbox-details";
 import { useCrmTagCreation } from "./crm-tag-creation";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "./crm-tag-presentation";
 import { useInboxViewport } from "./use-inbox-viewport";
+import { CrmSavedMessages } from "./crm-saved-messages";
 import styles from "./crm-inbox.module.css";
 
-export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEditOwn = false, currentMemberId, conversationId, peerId }: {
+export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEditOwn = false, currentMemberId, conversationId, peerId, regionalControls }: {
   canManage: boolean;
   canSendManual: boolean;
   canViewSales?: boolean;
@@ -33,8 +34,8 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   currentMemberId?: string;
   conversationId: string | null;
   peerId: string | null;
+  regionalControls?: React.ReactNode;
 }) {
-  const router = useRouter();
   const createTag = useCrmTagCreation();
   const client = useQueryClient();
   const searchParams = useSearchParams();
@@ -94,6 +95,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     const unique = new Map((list.data?.pages.flatMap((page) => page.items) ?? []).map((item) => [item.id, item]));
     return [...unique.values()].sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || b.id.localeCompare(a.id));
   }, [list.data]);
+  const chatItems = useMemo(() => items.map(toChatConversation), [items]);
   const detail = useQuery({
     queryKey: telegramCrmKeys.conversationDetail(conversationId ?? "none"),
     queryFn: ({ signal }) => telegramCrmApi.getConversation(conversationId!, signal),
@@ -104,26 +106,26 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     void client.prefetchInfiniteQuery(crmMessagesOptions(id));
     void client.prefetchQuery({ queryKey: telegramCrmKeys.conversationDetail(id),
       queryFn: ({ signal }) => telegramCrmApi.getConversation(id, signal), staleTime: 60_000 });
-    navigated.current = true;
+    if (!conversationId) navigated.current = true;
     detailNavigated.current = false;
     // Replacing subsequent selections makes one browser Back return to the list.
     const href = `/ad-sales/inbox?conversationId=${encodeURIComponent(id)}`;
-    if (conversationId) router.replace(href, { scroll: false });
-    else router.push(href, { scroll: false });
+    if (conversationId) window.history.replaceState(null, "", href);
+    else window.history.pushState(null, "", href);
   };
   const closeDetails = () => {
-    if (detailNavigated.current) { detailNavigated.current = false; router.back(); }
-    else router.replace(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}`, { scroll: false });
+    if (detailNavigated.current) { detailNavigated.current = false; window.history.back(); }
+    else window.history.replaceState(null, "", `/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId!)}`);
   };
   const openDetails = () => {
     if (!conversationId) return;
     if (detailsOpen) { closeDetails(); return; }
     detailNavigated.current = true;
-    router.push(`/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId)}&details=1`, { scroll: false });
+    window.history.pushState(null, "", `/ad-sales/inbox?conversationId=${encodeURIComponent(conversationId)}&details=1`);
   };
   const back = () => {
-    if (navigated.current) { navigated.current = false; router.back(); }
-    else router.replace("/ad-sales/inbox", { scroll: false });
+    if (navigated.current) { navigated.current = false; window.history.back(); }
+    else window.history.replaceState(null, "", "/ad-sales/inbox");
   };
   const selectedItem = items.find((item) => item.id === conversationId);
   const previewItem = items.find(({ id }) => id === previewId);
@@ -138,19 +140,22 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   return <div ref={viewport} className={styles.inbox} data-selected={Boolean(conversationId)}>
     <div className={styles.toolbar}>
       <div className={styles.statusBar} role="group" aria-label="Статусы клиентов">
-        {[{ key: undefined, label: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass }) => {
-          const count = key ? facets.data?.statuses[key] : facets.data?.total;
-          return <button key={key ?? "all"} type="button" aria-pressed={!unread && status === key} onClick={() => { setStatus(key); setUnread(false); }}
-            className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${!unread && status === key ? `border-blue-500 bg-blue-500/20 ${key === undefined ? "text-blue-200" : "text-white"}` : crmStatusTone}`}>
-            <Icon size={16} aria-hidden="true" className={iconClass} />{label}
-            <span className="rounded-full bg-white/10 px-1.5 tabular-nums">{count ?? (facets.isError ? "—" : "…")}</span>
-          </button>;
-        })}
-        <button type="button" aria-pressed={unread} onClick={() => { setStatus(undefined); setUnread((active) => !active); }}
-          className={`inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium ${unread ? "border-blue-500 bg-blue-500/20 text-white" : crmStatusTone}`}>
-          <Mail size={16} aria-hidden="true" className="text-blue-400" />Непрочитанные
-          <span className="rounded-full bg-white/10 px-1.5 tabular-nums">{facets.data?.unread ?? (facets.isError ? "—" : "…")}</span>
-        </button>
+        {[{ key: undefined, label: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass }) => (
+          <InboxStatusButton key={key ?? "all"} label={label}
+            count={(key ? facets.data?.statuses[key] : facets.data?.total) ?? (facets.isError ? "—" : "…")}
+            active={!unread && status === key} onClick={() => { setStatus(key); setUnread(false); }}>
+            <Icon size={16} aria-hidden className={iconClass} />
+          </InboxStatusButton>
+        ))}
+        <InboxStatusButton label="Непрочитанные"
+          count={facets.data?.unread ?? (facets.isError ? "—" : "…")}
+          active={unread} onClick={() => { setStatus(undefined); setUnread((active) => !active); }}>
+          <Mail size={16} aria-hidden className="text-blue-400" />
+        </InboxStatusButton>
+      </div>
+      <div className={styles.toolbarActions}>
+        <CrmSavedMessages />
+        {regionalControls}
       </div>
     </div>
     <ChatShell selected={Boolean(conversationId)} list={<div className={styles.listLayout}>
@@ -165,18 +170,23 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
             const tag = tagOptions.find((option) => option.id === id);
             if (tag) createTag({ edit: tag });
           } : undefined}
+          onDeleteOption={createTag && canManage ? (id) => {
+            const tag = tagOptions.find((option) => option.id === id);
+            if (tag) createTag({ remove: tag, onDeleted: () => setTagId((current) => current === id ? "" : current) });
+          } : undefined}
           options={[{ value: "", label: "Теги", icon: <CrmTagIcon /> }, ...tagOptions.map((tag) => {
             const name = crmTagDisplayName(tag);
             return {
               value: tag.id,
               label: "count" in tag ? `${name} · ${tag.count}` : name,
               editLabel: `Редактировать тег ${name}`,
+              deleteLabel: `Удалить тег ${name}`,
               icon: <CrmTagIcon tag={tag} />,
             };
           })]} /></div>
       </div>
-      <ConversationList key={JSON.stringify(params)} items={items.map(toChatConversation)} selectedId={conversationId} onSelect={select}
-        onContextMenu={(id, point) => setMenu({ id, ...point })} onPreview={setPreviewId} preloadPages compact
+      <ConversationList key={JSON.stringify(params)} items={chatItems} selectedId={conversationId} onSelect={select}
+        onContextMenu={(id, point) => setMenu({ id, ...point })} onPreview={setPreviewId} compact dividers
         loading={list.isLoading} error={Boolean(list.error)} onRetry={() => void list.refetch()}
         emptyText="Чатов с такими параметрами нет." errorText="Не удалось загрузить чаты."
         hasMore={list.hasNextPage} loadingMore={list.isFetchingNextPage} onLoadMore={() => void list.fetchNextPage()} />
@@ -191,4 +201,21 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
       onPreview={() => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
     {!detailsOpen && preview}
   </div>;
+}
+
+
+function InboxStatusButton({ label, count, active, onClick, children }: {
+  label: string;
+  count: number | string;
+  active: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return <Tooltip content={label} side="bottom" className="shrink-0">
+    <button type="button" aria-label={`${label} ${count}`} aria-pressed={active} onClick={onClick}
+      className={`inline-flex h-8 items-center gap-1 rounded-lg border px-1.5 text-xs font-medium ${active ? "border-blue-500 bg-blue-500/20 text-blue-100" : crmStatusTone}`}>
+      {children}
+      <span aria-hidden className="rounded-full bg-white/10 px-1 tabular-nums">{count}</span>
+    </button>
+  </Tooltip>;
 }

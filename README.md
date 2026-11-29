@@ -9,7 +9,9 @@ owned products, and deliberately small shared foundations:
 
 - `apps/api` is the Nest composition host, Prisma owner, and Telegram platform.
 - `apps/web` is the Next composition host. Its App Router entries preserve the
-  public URLs and render product-owned feature containers.
+  public URLs and render internal feature containers.
+- `apps/standalone/finance/{api,web}` are the independent Finance entry points
+  for server startup and web routes. They compose `products/finance`.
 - `products/finance` owns the consumer Finance implementation: API use
   cases, its thin Telegram bot adapter, and Mini App/Web UI.
 - `packages/shared` contains stable, serializable cross-app contracts and pure
@@ -19,9 +21,10 @@ Within a product, folders are grouped by a concrete capability rather than by
 one large technical catch-all. For example, consumer Finance API has `ledger`,
 `planning`, `savings`, and `obligations`; frontend product code separates
 feature components, local UI primitives, localization, and API/cache helpers.
-The Nest and Next applications remain the only runtime entry points, so this
-layout does not add deployments, database connections, background work, or
-environment variables.
+Product modules run through those entry points. See the
+[product boundaries](docs/architecture/PRODUCT_BOUNDARIES.md) for dependency
+rules and [repository checks](docs/refactoring/REFACTOR_STATUS.md) for the
+architecture baseline and current verification.
 
 ### One global agent policy
 

@@ -23,6 +23,7 @@ export type ChatConversation = {
   unreadCount: number;
   muted?: boolean;
   status?: string;
+  statusIcon?: ReactNode;
   avatarPresentation?: ResolvedEmoji | null;
   tags?: Array<{ id: string; name: string; color: string | null; icon?: ReactNode }>;
 };
@@ -48,9 +49,9 @@ export type ChatMessage = {
   deliveryLabel?: string;
   deleted?: boolean;
   forwarded?: string;
-  forwardSource?: { author?: string; username?: string; postId?: number; icon?: ResolvedEmoji };
-  inlineLinks?: Array<Array<{ text: string; url?: string; telegramOnly?: boolean; style?: "primary" | "success" | "danger";
-    iconCustomEmojiId?: string; iconPresentation?: ResolvedEmoji }>>;
+  forwardSource?: { author?: string; href?: string; label?: string; icon?: ResolvedEmoji };
+  inlineLinks?: Array<Array<{ text: string; url?: string; unavailableReason?: string; style?: "primary" | "success" | "danger";
+    iconPresentation?: ResolvedEmoji }>>;
   mediaBeforeText?: boolean;
   presentation?: "telegram";
   albumId?: string;
@@ -58,7 +59,7 @@ export type ChatMessage = {
   status?: "sending" | "sent" | "delivered" | "read" | "failed" | "unknown";
   attachments?: ChatAttachment[];
   replyTo?: { id: string; text: string; author?: string } | null;
-  reactions?: Array<{ emoji: string; count: number; chosen?: boolean; displayEmoji?: string; iconPresentation?: ResolvedEmoji }>;
+  reactions?: Array<{ emoji: string; count: number; chosen?: boolean; displayEmoji?: string; iconPresentation?: ResolvedEmoji; reactorAvatar?: ResolvedEmoji }>;
   /** Optional safe renderer supplied by an adapter for supported text entities. */
   content?: ReactNode;
   caption?: ReactNode;

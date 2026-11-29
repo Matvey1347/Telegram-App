@@ -1,13 +1,14 @@
 import type { CrmChatActionRequest, CrmChatActionResult, CrmChatCapabilities, CrmReactionAssetsResponse } from "@telegram-system/shared";
+import { silentFeedbackConfig } from "@/lib/http/api-client";
 import { api } from "@/lib/api";
 
 const path = (id: string) => `/telegram-crm/conversations/${encodeURIComponent(id)}`;
 export const crmChatActionsApi = {
-  reactionAssets: async (id: string, messageIds: string[], documentIds: string[], signal?: AbortSignal) => (await api.post<CrmReactionAssetsResponse>(`${path(id)}/reaction-assets`, { messageIds, documentIds }, { signal })).data,
+  reactionAssets: async (id: string, messageIds: string[], documentIds: string[], signal?: AbortSignal) => (await api.post<CrmReactionAssetsResponse>(`${path(id)}/reaction-assets`, { messageIds, documentIds }, { ...silentFeedbackConfig, signal })).data,
   capabilities: async (id: string, signal?: AbortSignal) => (await api.get<CrmChatCapabilities>(`${path(id)}/chat-capabilities`, { signal })).data,
-  execute: async (id: string, body: CrmChatActionRequest) => (await api.post<CrmChatActionResult>(`${path(id)}/message-actions`, body)).data,
+  execute: async (id: string, body: CrmChatActionRequest) => (await api.post<CrmChatActionResult>(`${path(id)}/message-actions`, body, silentFeedbackConfig)).data,
   check: async (id: string, operationId: string) => (await api.get<CrmChatActionResult>(`${path(id)}/message-actions/${encodeURIComponent(operationId)}`)).data,
-  upload: async (id: string, body: FormData, signal?: AbortSignal) => (await api.post<CrmChatActionResult>(`${path(id)}/media`, body, { signal })).data,
+  upload: async (id: string, body: FormData, signal?: AbortSignal) => (await api.post<CrmChatActionResult>(`${path(id)}/media`, body, { ...silentFeedbackConfig, signal })).data,
   download: async (id: string, messageId: string, signal?: AbortSignal) => (await api.get<Blob>(`${path(id)}/messages/${encodeURIComponent(messageId)}/media`, { responseType: "blob", signal })).data,
 };
 export const chatOperationId = () => `${new Date().toISOString().slice(0, 10)}:${crypto.randomUUID()}`;

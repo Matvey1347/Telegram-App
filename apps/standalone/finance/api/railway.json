@@ -7,6 +7,7 @@
       "apps/standalone/finance/api/**",
       "products/finance/api/**",
       "products/finance/bot/**",
+      "products/finance/assets/finance-billing-offers.json",
       "packages/shared/**",
       "package.json",
       "pnpm-lock.yaml",

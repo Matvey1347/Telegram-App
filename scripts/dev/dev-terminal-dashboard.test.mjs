@@ -1,5 +1,8 @@
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import test from "node:test";
+import { stripVTControlCharacters } from "node:util";
+import stringWidth from "string-width";
 import {
   compactLine,
   createDevTerminalDashboard,
@@ -132,13 +135,14 @@ test("animates only while a service is starting", async () => {
   dashboard.update("api", "ready", "http://localhost:4000");
   const completedFrames = output.length;
   await new Promise((resolve) => setTimeout(resolve, 15));
+  const idleFrames = output.length;
   dashboard.dispose();
 
   assert.ok(animatedFrames > 1);
-  assert.equal(output.length, completedFrames);
+  assert.equal(idleFrames, completedFrames);
 });
 
-test("clears the TTY panel before printing a failure excerpt", () => {
+test("preserves a failure excerpt when closing the live panel", () => {
   const output = [];
   const errors = [];
   const dashboard = createDevTerminalDashboard({
@@ -151,8 +155,71 @@ test("clears the TTY panel before printing a failure excerpt", () => {
   dashboard.render();
   dashboard.fail("api", new Error("did not become ready"), ["ERROR in api.ts"]);
 
-  assert.match(output.join(""), /\x1B\[\d+A\x1B\[0J/u);
+  assert.match(output.at(-1), /ERROR in api.ts/u);
+  assert.deepEqual(errors, []);
+  dashboard.dispose();
+  assert.match(output.join(""), /\x1B\[\?1049l/u);
   assert.match(errors.join(""), /ERROR in api.ts/u);
+});
+
+test("redraws a ready dashboard on resize without appending frames", () => {
+  const output = [];
+  const stream = Object.assign(new EventEmitter(), {
+    isTTY: true,
+    columns: 90,
+    rows: 20,
+    write: (frame) => output.push(frame),
+  });
+  const dashboard = createDevTerminalDashboard({
+    stream,
+    interactive: true,
+    columns: [
+      { id: "nexeloq", label: "Nexeloq" },
+      { id: "finance", label: "Finance" },
+    ],
+  });
+  dashboard.register("web", { column: "nexeloq", label: "Web" });
+  dashboard.register("api", { column: "finance", label: "API" });
+  dashboard.update("web", "ready", "http://localhost:3000");
+  dashboard.update("api", "ready", "Готово 👩‍💻 網");
+  dashboard.notice("Local services ready");
+  assert.match(output[0], /\x1B\[\?1049h/u);
+  assert.match(output.at(-1), /Nexeloq +│ Finance/u);
+
+  for (const [columns, rows] of [
+    [42, 12],
+    [27, 4],
+    [12, 1],
+    [90, 20],
+    [42, 12],
+  ]) {
+    Object.assign(stream, { columns, rows });
+    const before = output.length;
+    stream.emit("resize");
+    assert.equal(output.length, before + 1);
+    const frame = output.at(-1);
+    assert.match(frame, /^\x1B\[H\x1B\[2J/u);
+    assert.doesNotMatch(frame, /\x1B\[\d+A|\x1B\[\?1049h/u);
+    const lines = stripVTControlCharacters(frame).split("\r\n");
+    assert.ok(lines.length <= rows);
+    assert.ok(lines.every((line) => stringWidth(line) < columns));
+    if (columns === 42) {
+      assert.match(frame, /Nexeloq +│\r\n/u);
+      assert.match(frame, /Finance +│\r\n/u);
+      assert.match(frame, /http:\/\/localhost:3000/u);
+    }
+  }
+
+  const beforeDispose = output.length;
+  dashboard.dispose();
+  const cleanup = output.slice(beforeDispose).join("");
+  assert.match(cleanup, /^\x1B\[\?25h\x1B\[\?1049l/u);
+  assert.equal(cleanup.match(/Local services ready/gu)?.length, 1);
+  assert.equal(stream.listenerCount("resize"), 0);
+  const afterDispose = output.length;
+  stream.emit("resize");
+  dashboard.dispose();
+  assert.equal(output.length, afterDispose);
 });
 
 test("captures only bounded diagnostic output from child processes", () => {

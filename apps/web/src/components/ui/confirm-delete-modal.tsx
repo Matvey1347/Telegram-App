@@ -12,6 +12,9 @@ export function ConfirmDeleteModal({
   entityName,
   label,
   description,
+  autoCloseOnConfirm = true,
+  pending = false,
+  error,
 }: {
   open: boolean;
   onClose: () => void;
@@ -19,6 +22,9 @@ export function ConfirmDeleteModal({
   entityName: string;
   label?: string;
   description?: string;
+  autoCloseOnConfirm?: boolean;
+  pending?: boolean;
+  error?: string;
 }) {
   if (!open) return null;
   return (
@@ -28,6 +34,9 @@ export function ConfirmDeleteModal({
       entityName={entityName}
       label={label}
       description={description}
+      autoCloseOnConfirm={autoCloseOnConfirm}
+      pending={pending}
+      error={error}
     />
   );
 }
@@ -38,12 +47,18 @@ function ConfirmDeleteModalContent({
   entityName,
   label,
   description,
+  autoCloseOnConfirm,
+  pending,
+  error,
 }: {
   onClose: () => void;
   onConfirm: () => void | Promise<unknown>;
   entityName: string;
   label?: string;
   description?: string;
+  autoCloseOnConfirm: boolean;
+  pending: boolean;
+  error?: string;
 }) {
   const t = useOptionalI18n()?.t;
   const resolvedLabel =
@@ -51,7 +66,7 @@ function ConfirmDeleteModalContent({
   return (
     <Modal
       open
-      onClose={onClose}
+      onClose={() => { if (!pending) onClose(); }}
       title={t?.("common.confirmDeletion") ?? "Confirm deletion"}
       titleIcon={<Trash2 size={18} aria-hidden="true" />}
     >
@@ -62,14 +77,17 @@ function ConfirmDeleteModalContent({
       {description ? (
         <p className="mb-3 text-sm text-amber-300">{description}</p>
       ) : null}
+      {error && <p role="alert" className="text-sm text-rose-300">{error}</p>}
       <div className="mt-4 flex justify-end gap-2">
-        <Button variant="secondary" onClick={onClose}>
+        <Button variant="secondary" disabled={pending} onClick={onClose}>
           {t?.("common.cancel") ?? "Cancel"}
         </Button>
         <Button
           variant="danger"
+          disabled={pending}
+          aria-busy={pending}
           onClick={() => {
-            onClose();
+            if (autoCloseOnConfirm) onClose();
             void Promise.resolve(onConfirm()).catch(() => undefined);
           }}
         >

@@ -30,7 +30,8 @@ import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
-import { Button, Modal } from "@/components/ui/primitives";
+import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
+import { canSubmitCrossPromotion, hasCrossPromotionPostContent } from "./cross-promotion-submit-validation";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
 const searchAdvertisers = (query: string) =>
@@ -285,15 +286,6 @@ export function CrossPromotionPlanModal({
     if (botFlow.terminalStatus && botTargetStorageKey)
       window.localStorage.removeItem(botTargetStorageKey);
   }, [botFlow.terminalStatus, botTargetStorageKey]);
-  const hasRequiredFormat = (channelId: string, formatId?: string) => {
-    const products = productsByChannelId[channelId] ?? [];
-    return !products.length || Boolean(formatId);
-  };
-  const hasOutboundPost = Boolean(
-    outboundPost.text.trim() ||
-    outboundPost.imageUrls.length ||
-    outboundPost.mediaItems?.length,
-  );
   const publishedPosts = initial?.publicationPost.publisherPublications?.map(
     (publication) => publication.post,
   ) ?? [initial?.publicationPost];
@@ -319,6 +311,7 @@ export function CrossPromotionPlanModal({
         hasInlineButtons(editedPost),
     ),
   );
+  const hasOutboundPost = hasCrossPromotionPostContent(outboundPost);
   const promoReady =
     targets.length > 0 &&
     targets.every(
@@ -358,9 +351,6 @@ export function CrossPromotionPlanModal({
     publicationId?: string,
     channelId?: string,
   ) => {
-    const hasPostContent = Boolean(
-      post.text.trim() || post.imageUrls.length || post.mediaItems?.length,
-    );
     const uniqueLinks = kind === "OWN_CHANNELS" && targets.some((target) =>
       publisherIds.some((id) => Boolean(target.publisherInviteLinks?.[id])));
     const ownPosts = kind === "OWN_CHANNELS"
@@ -392,83 +382,14 @@ export function CrossPromotionPlanModal({
       else setError("Update posts requiring replacement one at a time.");
       return;
     }
-    const channelNames = (channelIds: string[]) =>
-      channelIds
-        .map(
-          (channelId) =>
-            allChannels.find((channel) => channel.id === channelId)?.title ??
-            "Unknown channel",
-        )
-        .join(", ");
-    const missingPublisherFormats = publisherIds.filter(
-      (channelId) =>
-        !hasRequiredFormat(channelId, publisherSettings.formatIds[channelId]),
-    );
-    const missingPartnerFormats = partnerIds.filter(
-      (channelId) =>
-        !hasRequiredFormat(channelId, partnerSettings.formatIds[channelId]),
-    );
-    const missingAdditionalFormats = additionalPublisherPosts.flatMap(
-      (publication, index) => {
-        const missing = publisherIds.filter(
-          (channelId) =>
-            !hasRequiredFormat(
-              channelId,
-              publication.settings.formatIds[channelId],
-            ),
-        );
-        return missing.length
-          ? [
-              `Partner post ${index + 2}: choose a format for ${channelNames(missing)}.`,
-            ]
-          : [];
-      },
-    );
-    const validationErrors = [
-      !title.trim() ? "Enter a promotion title." : null,
-      !publisherIds.length ? "Choose at least one channel on My side." : null,
-      !date ? "Choose a publication date for Partner post 1." : null,
-      desiredPlacements.some(({ placements }) => placements.some(({ scheduledAt }) => !scheduledAt)) ? "Choose a valid date and time for each publication." : null,
-      !time ? "Choose a publication time for Partner post 1." : null,
-      missingPublisherFormats.length
-        ? `Partner post 1: choose a format for ${channelNames(missingPublisherFormats)}.`
-        : null,
-      kind === "DIRECT_MUTUAL" && !hasPostContent
-        ? "Partner post 1: add text or media before scheduling."
-        : null,
-      ...additionalPublisherPosts.flatMap((publication, index) =>
-        publication.post.text.trim() ||
-        publication.post.imageUrls.length ||
-        publication.post.mediaItems?.length
-          ? []
-          : [`Partner post ${index + 2}: add text or media before scheduling.`],
-      ),
-      ...missingAdditionalFormats,
-      partnerIds.length && !targets.length
-        ? "Add at least one promo placement on Partner side."
-        : null,
-      ...(kind === "DIRECT_MUTUAL" ? targets : []).flatMap((target, index) => [
-        !target.telegramChannelId
-          ? `Promo placement ${index + 1}: choose the promoted channel.`
-          : null,
-        outboundMode === "PROMO" && !target.promoId
-          ? `Promo placement ${index + 1}: choose a saved promo.`
-          : null,
-        !target.inviteLinkId
-          ? `Promo placement ${index + 1}: choose a tracking invite link.`
-          : null,
-      ]),
-      partnerIds.length && missingPartnerFormats.length
-        ? `Partner side: choose a format for ${channelNames(missingPartnerFormats)}.`
-        : null,
-      kind === "DIRECT_MUTUAL" && targets.length && outboundMode === "CUSTOM" && !hasOutboundPost
-        ? "My custom promo: add text or media before scheduling."
-        : null,
-      !publicationPost || ownPosts.some((draft) => !draft)
-        ? "Choose or compose the post and choose its tracking links."
-        : null,
-    ].filter((message): message is string => Boolean(message));
-    if (validationErrors.length) {
+    if (!canSubmitCrossPromotion({
+      form: draftValue,
+      kind,
+      productsByChannelId,
+      desiredPlacements,
+      publicationPost,
+      ownPosts,
+    })) {
       setShowValidationErrors(true);
       setError("Fix the highlighted fields before saving.");
       return;
@@ -748,51 +669,19 @@ export function CrossPromotionPlanModal({
           void botFlow.send(publisherPost);
         }}
       />
-      <Modal
+      <CrossPromotionPublishConfirmation
         open={Boolean(confirmPublishNow)}
+        isDraft={initial?.status === "DRAFT"}
+        saving={saving}
         onClose={() => setConfirmPublishNow(null)}
-        title={
-          initial?.status === "DRAFT"
-            ? "Publish draft now?"
-            : "Replace published posts now?"
-        }
-        size="sm"
-      >
-        <p className="text-sm text-neutral-300">
-          {initial?.status === "DRAFT"
-            ? "No live publication was found. Publish this draft to every selected channel now?"
-            : "This deletes the current Telegram post in every linked channel and immediately publishes the new version. This cannot be undone."}
-        </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button
-            variant="secondary"
-            onClick={() => setConfirmPublishNow(null)}
-          >
-            Cancel
-          </Button>
-          <Button
-            variant="danger"
-            disabled={saving}
-            onClick={() => {
-              setConfirmPublishNow(null);
-              void submit(
-                true,
-                confirmPublishNow === "all"
-                  ? undefined
-                  : (confirmPublishNow ?? undefined),
-              );
-            }}
-          >
-            {saving
-              ? initial?.status === "DRAFT"
-                ? "Publishing…"
-                : "Replacing…"
-              : initial?.status === "DRAFT"
-                ? "Publish now"
-                : "Delete and publish now"}
-          </Button>
-        </div>
-      </Modal>
+        onConfirm={() => {
+          setConfirmPublishNow(null);
+          void submit(
+            true,
+            confirmPublishNow === "all" ? undefined : (confirmPublishNow ?? undefined),
+          );
+        }}
+      />
     </>
   );
 }

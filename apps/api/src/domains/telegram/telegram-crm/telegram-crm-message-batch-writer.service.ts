@@ -44,6 +44,13 @@ type MessageRow = Prisma.TelegramCrmMessageGetPayload<{
   select: typeof crmMessageSelect;
 }>;
 
+function messageKey(
+  conversationId: string,
+  telegramMessageId: string | number,
+) {
+  return `${conversationId}:${telegramMessageId}`;
+}
+
 @Injectable()
 export class TelegramCrmMessageBatchWriter {
   private readonly afterCommit: TelegramCrmMessageAfterCommitPublisher;
@@ -110,13 +117,15 @@ export class TelegramCrmMessageBatchWriter {
     });
     const existingByKey = new Map(
       existing.map((message) => [
-        `${message.conversationId}:${message.telegramMessageId}`,
+        messageKey(message.conversationId, message.telegramMessageId),
         message,
       ]),
     );
     const fresh = inputs.filter(
       ({ conversation, message }) =>
-        !existingByKey.has(`${conversation.id}:${message.telegramMessageId}`),
+        !existingByKey.has(
+          messageKey(conversation.id, message.telegramMessageId),
+        ),
     );
     const inserted = fresh.length
       ? await tx.telegramCrmMessage.createManyAndReturn({
@@ -139,9 +148,7 @@ export class TelegramCrmMessageBatchWriter {
               message.telegramMessageId <=
                 (conversation.lastReadInboxTelegramMessageId ?? 0)
                 ? TelegramCrmReadState.READ
-                : !edited &&
-                    message.direction === 'INBOUND' &&
-                    mode === 'live'
+                : !edited && message.direction === 'INBOUND' && mode === 'live'
                   ? TelegramCrmReadState.UNREAD
                   : TelegramCrmReadState.UNKNOWN,
           })),
@@ -150,12 +157,12 @@ export class TelegramCrmMessageBatchWriter {
         })
       : [];
     const insertedKeys = new Set(
-      inserted.map(
-        (message) => `${message.conversationId}:${message.telegramMessageId}`,
+      inserted.map((message) =>
+        messageKey(message.conversationId, message.telegramMessageId),
       ),
     );
     const insertedInputs = fresh.filter(({ conversation, message }) =>
-      insertedKeys.has(`${conversation.id}:${message.telegramMessageId}`),
+      insertedKeys.has(messageKey(conversation.id, message.telegramMessageId)),
     );
     const { edited, editedMessages, editedInputs } = await applyCrmMessageEdits(
       tx,
@@ -174,6 +181,22 @@ export class TelegramCrmMessageBatchWriter {
           select: crmMessageSelect,
         })
       : [];
+    const newInputKeys = new Set(
+      newInputs.map(({ conversation, message }) =>
+        messageKey(conversation.id, message.telegramMessageId),
+      ),
+    );
+    const createdMessages: MessageRow[] = [];
+    const editedInserts: MessageRow[] = [];
+    for (const row of created) {
+      if (
+        newInputKeys.has(messageKey(row.conversationId, row.telegramMessageId))
+      ) {
+        createdMessages.push(row);
+      } else {
+        editedInserts.push(row);
+      }
+    }
     const notificationIds =
       this.projector && created.length
         ? (
@@ -182,38 +205,14 @@ export class TelegramCrmMessageBatchWriter {
               context.workspaceId,
               mode,
               newInputs,
-              created.filter((row) =>
-                newInputs.some(
-                  (input) =>
-                    String(input.message.telegramMessageId) ===
-                      row.telegramMessageId &&
-                    input.conversation.id === row.conversationId,
-                ),
-              ),
+              createdMessages,
             )
           ).map((item) => item.id)
         : [];
     return {
-      created: created.filter((row) =>
-        newInputs.some(
-          (input) =>
-            String(input.message.telegramMessageId) === row.telegramMessageId &&
-            input.conversation.id === row.conversationId,
-        ),
-      ),
+      created: createdMessages,
       edited: edited + insertedInputs.length - newInputs.length,
-      editedMessages: [
-        ...editedMessages,
-        ...created.filter(
-          (row) =>
-            !newInputs.some(
-              (input) =>
-                String(input.message.telegramMessageId) ===
-                  row.telegramMessageId &&
-                input.conversation.id === row.conversationId,
-            ),
-        ),
-      ],
+      editedMessages: [...editedMessages, ...editedInserts],
       inputs: [...insertedInputs, ...editedInputs],
       notificationIds,
     };
@@ -416,7 +415,10 @@ export class TelegramCrmMessageBatchWriter {
   private dedupe(inputs: CrmMessageBatchInput[]) {
     const result = new Map<string, CrmMessageBatchInput>();
     for (const input of inputs) {
-      const key = `${input.conversation.id}:${input.message.telegramMessageId}`;
+      const key = messageKey(
+        input.conversation.id,
+        input.message.telegramMessageId,
+      );
       const current = result.get(key);
       if (
         !current ||

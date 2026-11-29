@@ -72,6 +72,10 @@ export class TelegramCrmDialogBatchWriter {
         }
         const changedPeerDialogs = context.dialogs.filter(({ peer }) => {
           const current = existingByTelegramId.get(peer.telegramUserId);
+          if (peer.isBot && current?.photoUrl?.startsWith('data:image/') && !peer.photoUrl?.startsWith('data:image/')) {
+            return current.username !== peer.username || current.firstName !== peer.firstName ||
+              current.lastName !== peer.lastName;
+          }
           return Boolean(
             current &&
             !(
@@ -100,7 +104,9 @@ export class TelegramCrmDialogBatchWriter {
                     CAST(${peer.username} AS TEXT),
                     CAST(${peer.firstName} AS TEXT),
                     CAST(${peer.lastName} AS TEXT),
-                    CAST(${peer.photoUrl} AS TEXT)
+                    CAST(${peer.isBot && !peer.photoUrl?.startsWith('data:image/')
+                      ? existingByTelegramId.get(peer.telegramUserId)?.photoUrl ?? peer.photoUrl
+                      : peer.photoUrl} AS TEXT)
                   )`,
                 ),
               )}
@@ -116,8 +122,9 @@ export class TelegramCrmDialogBatchWriter {
           },
           select: { id: true, telegramUserId: true, contactId: true },
         });
+        const botIds = new Set(context.dialogs.flatMap(({ peer }) => peer.isBot ? [peer.telegramUserId] : []));
         const unlinkedPeers = context.autoContact
-          ? peers.filter((peer) => !peer.contactId)
+          ? peers.filter((peer) => !peer.contactId && !botIds.has(peer.telegramUserId))
           : [];
         if (unlinkedPeers.length && context.autoContact) {
           const dialogByUserId = new Map(

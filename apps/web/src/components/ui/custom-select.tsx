@@ -1,10 +1,10 @@
 "use client";
 
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
-import { OptionIcon, contentMenuWidth, floatingMenuStyle } from "./select-shared";
+import { OptionIcon, SelectOptionActions, contentMenuWidth, floatingMenuStyle } from "./select-shared";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, LoaderCircle, Pencil } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle } from "lucide-react";
 import { createPortal } from "react-dom";
 import { uiCopy, type UiLocale } from "@/lib/ui-i18n";
 import { type ResolvedEmoji } from "@telegram-system/shared";
@@ -12,6 +12,7 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 
 type SelectOption = {
   editLabel?: string;
+  deleteLabel?: string;
   value: string;
   label: string;
   labelContent?: React.ReactNode;
@@ -48,6 +49,7 @@ export function CustomSelect({
   onCreateOption,
   fitMenuContent = false,
   onEditOption,
+  onDeleteOption,
   className = "",
 }: {
   value?: string;
@@ -71,6 +73,7 @@ export function CustomSelect({
   onCreateOption?: (search: string) => void | Promise<void>;
   fitMenuContent?: boolean;
   onEditOption?: (value: string) => void;
+  onDeleteOption?: (value: string) => void;
   className?: string;
 }) {
   const i18n = useOptionalI18n(),
@@ -127,7 +130,7 @@ export function CustomSelect({
 
   useDismissiblePopover({ open, onDismiss: () => { setOpen(false); resetSearch(); }, triggerRef: rootRef, contentRef: dropdownRef });
 
-  const minMenuWidth = fitMenuContent ? contentMenuWidth(options.map(({ label }) => label), Boolean(onEditOption)) : 0;
+  const minMenuWidth = fitMenuContent ? contentMenuWidth(options.map(({ label }) => label), Number(Boolean(onEditOption)) + Number(Boolean(onDeleteOption))) : 0;
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -297,23 +300,21 @@ export function CustomSelect({
                         ) : null}
                       </button>
                     );
-                    if (!onEditOption || !opt.editLabel) return optionButton;
+                    const editLabel = onEditOption && opt.editLabel;
+                    const deleteLabel = onDeleteOption && opt.deleteLabel;
+                    if (!editLabel && !deleteLabel) return optionButton;
+                    const run = (action: (value: string) => void) => {
+                      setOpen(false);
+                      resetSearch();
+                      action(opt.value);
+                    };
                     return (
                       <div key={opt.value} className="flex items-stretch">
                         {optionButton}
-                        <button
-                          type="button"
-                          aria-label={opt.editLabel}
-                          title={opt.editLabel}
-                          className="grid min-w-9 shrink-0 place-items-center text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                          onClick={() => {
-                            setOpen(false);
-                            resetSearch();
-                            onEditOption(opt.value);
-                          }}
-                        >
-                          <Pencil size={15} />
-                        </button>
+                        <SelectOptionActions
+                          edit={editLabel && onEditOption ? { label: editLabel, run: () => run(onEditOption) } : undefined}
+                          remove={deleteLabel && onDeleteOption ? { label: deleteLabel, run: () => run(onDeleteOption) } : undefined}
+                        />
                       </div>
                     );
                   })}

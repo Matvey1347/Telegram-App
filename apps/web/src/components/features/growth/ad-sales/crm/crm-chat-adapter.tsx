@@ -1,5 +1,4 @@
-import { SYSTEM_BRAND } from "@/lib/app-brand";
-import { type CrmInboxConversationItem, type CrmMessageListItem, type ResolvedEmoji } from "@telegram-system/shared";
+import { type CrmForwardSource, type CrmInboxConversationItem, type CrmMessageListItem, type ResolvedEmoji } from "@telegram-system/shared";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { renderChatEntities } from "./crm-chat-entities";
 import type { CrmChatCapabilities } from "@telegram-system/shared";
@@ -21,31 +20,42 @@ export function crmConversationTitle(item: Pick<CrmInboxConversationItem, "conta
 }
 
 export function toChatConversation(item: CrmInboxConversationItem): ChatConversation {
+  const status = crmStatusColumns.find(({ key }) => key === item.clientStatus) ?? crmStatusColumns[0];
   return { id: item.id, title: crmConversationTitle(item),
     muted: (item.telegramMuteUntil ?? 0) > Date.now() / 1000,
     preview: item.lastMessage?.origin === "MANUAL" ? telegramPreviewPlainText(item.lastMessage.text ?? "") : item.lastMessage?.text ?? "No messages yet",
     lastActivityAt: item.lastMessageAt ?? undefined, unreadCount: item.unreadCount,
-    tags: item.tags?.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag), color: tag.color, icon: <CrmTagIcon tag={tag} /> })),
-    status: item.clientStatus ? crmStatusColumns.find(({ key }) => key === item.clientStatus)?.label : undefined,
+    tags: item.tags?.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag), color: tag.color, icon: tag.emojiPresentation ? <CrmTagIcon tag={tag} /> : undefined })),
+    status: status.label,
+    statusIcon: <status.Icon size={12} aria-hidden className={`shrink-0 ${status.iconClass}`} />,
     avatarPresentation: item.peer.photoUrl ? { type: "image", id: item.peer.id, url: item.peer.photoUrl, name: crmConversationTitle(item) } : null };
 }
 
-function chatInlineLinks(value: unknown): ChatMessage["inlineLinks"] {
+function chatInlineLinks(value: unknown, assets?: Record<string, ResolvedEmoji>): ChatMessage["inlineLinks"] {
   if (!Array.isArray(value)) return undefined;
   return value.flatMap((row: unknown) => {
     if (!Array.isArray(row)) return [];
-    const links = row.flatMap((link) => {
-      if (typeof link?.text !== "string" || !(link.telegramOnly === true ||
-        (typeof link.url === "string" && /^https?:\/\//i.test(link.url)))) return [];
-      const { text, url, style, iconCustomEmojiId, telegramOnly } = link;
-      return [{ text, url: telegramOnly ? undefined : url, telegramOnly: telegramOnly === true, style: ["primary", "success", "danger"].includes(style) ? style : undefined,
-        iconCustomEmojiId: typeof iconCustomEmojiId === "string" && /^\d{1,20}$/.test(iconCustomEmojiId) ? iconCustomEmojiId : undefined }];
+    const links = row.flatMap((item: unknown): NonNullable<ChatMessage["inlineLinks"]>[number] => {
+      if (!item || typeof item !== "object") return [];
+      const { text, url, style, iconCustomEmojiId, telegramOnly } = item as Record<string, unknown>;
+      if (typeof text !== "string") return [];
+      const safeUrl = typeof url === "string" && /^https?:\/\//i.test(url) ? url : undefined;
+      if (telegramOnly !== true && safeUrl === undefined) return [];
+      return [{
+        text,
+        url: telegramOnly === true ? undefined : safeUrl,
+        unavailableReason: telegramOnly === true ? "Доступно в Telegram" : undefined,
+        style: style === "primary" || style === "success" || style === "danger" ? style : undefined,
+        iconPresentation: typeof iconCustomEmojiId === "string" && /^\d{1,20}$/.test(iconCustomEmojiId)
+          ? assets?.[iconCustomEmojiId]
+          : undefined,
+      }];
     });
     return links.length ? [links] : [];
   });
 }
 
-export function toChatMessage(message: CrmMessageListItem, history: CrmMessageListItem[] | Map<number | string, CrmMessageListItem> = [], readOutboxMax?: number | null, assets?: Record<string, ResolvedEmoji>): ChatMessage {
+export function toChatMessage(message: CrmMessageListItem, history: CrmMessageListItem[] | Map<number | string, CrmMessageListItem> = [], readOutboxMax?: number | null, assets?: Record<string, ResolvedEmoji>, avatars?: { account?: ResolvedEmoji; peer?: ResolvedEmoji }): ChatMessage {
   const meta = message.contentMetadata;
   const media = meta?.media as { kind?: string; fileName?: string; size?: number; width?: number; height?: number } | undefined;
   const reference = meta?.replyToTelegramMessageId ?? meta?.replyToMessageId;
@@ -53,26 +63,33 @@ export function toChatMessage(message: CrmMessageListItem, history: CrmMessageLi
   const text = message.text ?? "";
   const entities = meta?.entities;
   const reactions = Array.isArray(meta?.reactions) ? meta.reactions.filter((item): item is { emoji: string; count: number; chosen?: boolean; displayEmoji?: string } => !!item && typeof item.emoji === "string" && typeof item.count === "number") : undefined;
-  const forwarded = meta?.forwarded as { author?: string; username?: string; avatarUrl?: string; postId?: number } | undefined;
+  const forwarded = meta?.forwarded as CrmForwardSource | undefined;
+  const sourceUsername = typeof forwarded?.username === "string" && /^[a-z0-9_]{1,32}$/i.test(forwarded.username)
+    ? forwarded.username
+    : undefined;
+  const sourceName = forwarded?.author || (sourceUsername ? `@${sourceUsername}` : undefined);
+  const sourcePostId = forwarded?.postId;
+  const sourcePath = Number.isSafeInteger(sourcePostId) && (sourcePostId ?? 0) > 0 ? `/${sourcePostId}` : "";
+  const avatar = forwarded?.avatarPresentation;
+  const sourceIcon: ResolvedEmoji | undefined = avatar?.type === "image" && /^data:image\/webp;base64,[a-z0-9+/=]+$/i.test(avatar.url)
+    ? avatar
+    : sourceUsername ? { type: "image", id: sourceUsername, url: `https://t.me/i/userpic/320/${sourceUsername}.jpg` } : undefined;
   const deleted = !!message.deletedAt;
   return { id: message.id, presentation: "telegram", text, albumId: !deleted && typeof meta?.albumId === "string" ? meta.albumId : undefined, direction: message.direction === "OUTBOUND" ? "outgoing" : "incoming", sentAt: message.sentAt,
     editedAt: message.editedAt ?? undefined, deleted,
     status: message.deliveryState === "PENDING" ? "sending" : message.deliveryState !== "FAILED" && message.direction === "OUTBOUND" && (message.readState === "READ" || (message.telegramMessageIdNumeric != null && readOutboxMax != null && message.telegramMessageIdNumeric <= readOutboxMax)) ? "read" : message.deliveryState === "UNKNOWN" && message.telegramMessageIdNumeric != null && message.direction === "OUTBOUND" ? "sent" : message.deliveryState.toLowerCase() as ChatMessage["status"],
     replyTo: meta?.replyToTelegramMessageId || meta?.replyToMessageId ? { id: original?.id ?? `unavailable:${meta.replyToTelegramMessageId}`, text: original?.deletedAt ? "Original message deleted" : original?.text ?? "Original message is outside loaded history" } : null,
     forwardSource: !deleted && forwarded ? {
-      ...forwarded,
-      ...(forwarded.username?.toLowerCase() === "nexeloq_bot"
-        ? { icon: { type: "image", id: "nexeloq_bot", name: "Nexeloq Bot", url: SYSTEM_BRAND.productionLogo } }
-        : forwarded.avatarUrl && /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(forwarded.avatarUrl)
-          ? { icon: { type: "image", id: message.id, name: forwarded.author ?? "", url: forwarded.avatarUrl } }
-          : {}),
+      author: sourceName,
+      href: sourceUsername ? `https://t.me/${sourceUsername}${sourcePath}` : undefined,
+      label: sourceName ? "Переслано от" : "Пересланное сообщение",
+      icon: sourceIcon,
     } : undefined,
-    inlineLinks: !deleted ? chatInlineLinks(meta?.inlineLinks)?.map((row) => row.map((link) => ({
-      ...link, iconPresentation: link.iconCustomEmojiId ? assets?.[link.iconCustomEmojiId] : undefined,
-    }))) : undefined,
+    inlineLinks: !deleted ? chatInlineLinks(meta?.inlineLinks, assets) : undefined,
     mediaBeforeText: !deleted && (media?.kind === "image" || media?.kind === "video"),
     reactions: !deleted ? reactions?.map((reaction) => ({
-      ...reaction, iconPresentation: reaction.emoji.startsWith("custom:") ? assets?.[reaction.emoji.slice(7)] : undefined,
+      ...reaction, reactorAvatar: reaction.count === 1 && typeof reaction.chosen === "boolean" ? (reaction.chosen ? avatars?.account : avatars?.peer) : undefined,
+      iconPresentation: reaction.emoji.startsWith("custom:") ? assets?.[reaction.emoji.slice(7)] : undefined,
     })) : undefined,
     actionCapabilities: { canEdit: !deleted && message.direction === "OUTBOUND" && !media && !meta?.aiDraftId, canDelete: !deleted, canReply: !deleted, canReact: !deleted, canForward: !deleted && !meta?.protectedContent },
     attachments: !deleted && media?.kind && ["image", "audio", "video", "file"].includes(media.kind) ? [{ id: message.id, kind: media.kind as "image" | "audio" | "video" | "file", name: media.fileName ?? "Telegram attachment", previewOnScroll: media.kind === "image", dimensions: media.width && media.height && media.width > 0 && media.height > 0 ? { width: media.width, height: media.height } : undefined, sizeLabel: media.size ? `${(media.size / 1024).toFixed(1)} KB` : undefined, load: (signal) => crmChatActionsApi.download(message.conversationId, message.id, signal) }] : undefined,

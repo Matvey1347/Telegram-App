@@ -1,4 +1,5 @@
 import { normalizeCrmPeerActivity } from "./telegram-crm-peer-activity";
+import type { ResolvedEmoji } from "@telegram-system/shared";
 import { BadRequestException } from '@nestjs/common';
 import { Api } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
@@ -59,6 +60,7 @@ export function indexCrmForwardEntities(entities: (Api.TypeUser | Api.TypeChat)[
 export function parseTelegramCrmMessage(
   value: Api.TypeMessage,
   entities?: CrmForwardEntities,
+  avatars?: ReadonlyMap<string, ResolvedEmoji>,
 ): TelegramCrmMtprotoMessage | null {
   if (!(value instanceof Api.Message)) return null;
   const telegramUserId = peerUserId(value.peerId);
@@ -70,7 +72,7 @@ export function parseTelegramCrmMessage(
     text: value.message || null,
     sentAt: new Date(value.date * 1_000),
     editedAt: value.editDate ? new Date(value.editDate * 1_000) : null,
-    contentMetadata: crmMessageMetadata(value, entities),
+    contentMetadata: crmMessageMetadata(value, entities, avatars),
   };
 }
 
@@ -89,6 +91,7 @@ export function parseTelegramCrmPeer(
     telegramUserId,
     telegramAccessHash: telegramLongString(user.accessHash),
     username: user.username || null,
+    ...(user.bot ? { isBot: true } : {}),
     firstName: user.firstName || null,
     lastName: user.lastName || null,
     phone: user.phone ? `+${user.phone}` : null,

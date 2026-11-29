@@ -77,6 +77,7 @@ describe('TelegramCrmHistoryService', () => {
       telegramAccessHash: 'access-hash',
       beforeTelegramMessageId: 700,
       limit: 50,
+      includeForwardAvatars: true,
     });
     expect(batchStore.importHistory).toHaveBeenCalledWith(
       expect.objectContaining({

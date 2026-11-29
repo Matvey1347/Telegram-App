@@ -1139,6 +1139,7 @@ model Workspace {
   telegramCrmConversations               TelegramCrmConversation[]
   telegramCrmFolders                     TelegramCrmFolder[]
   telegramCrmMessages                    TelegramCrmMessage[]
+  telegramCrmEmojiAssets                 TelegramCrmEmojiAsset[]
   telegramCrmAccountSyncStates           TelegramCrmAccountSyncState[]
   telegramAdPlacementAdvertiserResults   TelegramAdPlacementAdvertiserResult[]
   postGroups                             PostGroup[]
@@ -3093,6 +3094,7 @@ model TelegramAdCrmWorkspaceSettings {
   highValueCustomerThreshold        Decimal                @default(0)
   defaultCrmSenderAccountId         String?
   importTagIds                      String[]               @default([])
+  disabledAudienceTagKeys           String[]               @default([])
   purchaseTagId                     String?
   createdAt                         DateTime               @default(now())
   updatedAt                         DateTime               @updatedAt
@@ -3238,7 +3240,19 @@ model TelegramCrmMessage {
   @@unique([conversationId, clientIdempotencyKey], map: "TelegramCrmMessage_conversation_clientIdempotency_key")
   @@index([workspaceId, mtprotoAccountId, telegramMessageIdNumeric], map: "TelegramCrmMessage_workspace_account_numeric_idx")
   @@index([conversationId, sentAt, id], map: "TelegramCrmMessage_conversation_sentAt_id_idx")
+  // The sparse custom-emoji backfill index is defined in SQL because it uses JSONPath.
   @@index([conversationId, direction, telegramMessageIdNumeric], map: "TelegramCrmMessage_conversation_direction_numeric_idx")
+}
+
+model TelegramCrmEmojiAsset {
+  workspaceId String
+  documentId  String
+  payload     Bytes
+  createdAt   DateTime @default(now())
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, documentId])
+  @@index([workspaceId, createdAt, documentId], map: "TelegramCrmEmojiAsset_workspace_created_idx")
 }
 
 model TelegramCrmAccountSyncState {
@@ -3249,6 +3263,8 @@ model TelegramCrmAccountSyncState {
   incrementalCheckpoint String?
   folderRefreshVersion Int @default(0)
   folderReconciledVersion Int @default(0)
+  emojiBackfillCreatedAt DateTime?
+  emojiBackfillMessageId String?
   recoveryCheckpoint    String?
   status                TelegramCrmSyncStatus          @default(IDLE)
   lastErrorCode         String?

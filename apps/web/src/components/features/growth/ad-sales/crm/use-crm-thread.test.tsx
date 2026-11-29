@@ -1,10 +1,10 @@
 import type { PropsWithChildren } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, renderHook, waitFor } from "@testing-library/react";
-import type { CrmConversationListItem, CrmMessageListItem } from "@telegram-system/shared";
+import { CRM_FORWARD_PRESENTATION_VERSION, type CrmConversationListItem, type CrmMessageListItem } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
-import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { reconcileCrmMessage, telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useCrmThread } from "./use-crm-thread";
 
 const conversation = {
@@ -19,11 +19,12 @@ const sentMessage = (text: string, key: string): CrmMessageListItem => ({
   readState: "UNKNOWN", deliveryState: "SENT", createdAt: "2026-10-30T12:00:00.000Z",
   sentByMemberId: null, sentByMember: null,
 });
-const setup = (alreadyChecked = false) => {
+const setup = (alreadyChecked = false, seed?: (client: QueryClient) => void, strict = false) => {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
   if (alreadyChecked) client.setQueryData(telegramCrmKeys.recentHistoryCheck(conversation.id), Date.now());
+  seed?.(client);
   const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
-  return { ...renderHook(() => useCrmThread(conversation), { wrapper }), client };
+  return { ...renderHook(() => useCrmThread(conversation), { wrapper, reactStrictMode: strict }), client };
 };
 
 beforeEach(() => {
@@ -54,12 +55,67 @@ describe("CRM history reconciliation", () => {
     expect(telegramCrmApi.importHistory).toHaveBeenCalledExactlyOnceWith(conversation.id, { recent: true, limit: 100 });
   });
 
+  it("keeps stored history visible and skips another failed background check on immediate reopen", async () => {
+    vi.mocked(telegramCrmApi.importHistory).mockRejectedValue(new Error("Temporary Telegram failure"));
+    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [sentMessage("Stored message", "saved")], hasMore: false, nextCursor: null });
+    const first = setup();
+    await waitFor(() => expect(first.result.current.refreshRecent.isError).toBe(true));
+    expect(first.result.current.messages[0]?.text).toBe("Stored message");
+    first.unmount();
+    const reopened = setup(false, (client) => {
+      for (const [key, data] of first.client.getQueriesData({ queryKey: ["telegram-crm"] })) client.setQueryData(key, data);
+    });
+    await waitFor(() => expect(reopened.result.current.query.isSuccess).toBe(true));
+    expect(reopened.result.current.messages[0]?.text).toBe("Stored message");
+    expect(telegramCrmApi.importHistory).toHaveBeenCalledOnce();
+  });
+
+  it.each([1, 10, 20])("keeps %i loaded pages without refetching after an unchanged Telegram scan", async (pageCount) => {
+    vi.mocked(telegramCrmApi.importHistory).mockResolvedValue({
+      conversationId: conversation.id, imported: 0, updated: 0, scanned: 100,
+      nextBeforeTelegramMessageId: 101, exhausted: false,
+    });
+    const { result } = setup(false, (client) => {
+      const pages = Array.from({ length: pageCount }, (_, index) => ({
+        items: [{ ...sentMessage(`Message ${index}`, String(index)), id: String(index) }],
+        nextCursor: index < pageCount - 1 ? String(index + 1) : null,
+        hasMore: index < pageCount - 1,
+      }));
+      client.setQueryData(telegramCrmKeys.messagesInfinite(conversation.id), {
+        pages,
+        pageParams: pages.map((_, index) => index === 0 ? null : String(index)),
+      });
+    });
+    await waitFor(() => expect(result.current.refreshRecent.isSuccess).toBe(true));
+    expect(result.current.messages).toHaveLength(pageCount);
+    expect(result.current.hasOlder).toBe(true);
+    expect(telegramCrmApi.listMessages).not.toHaveBeenCalled();
+  });
+
+  it("allows loading older pages after Strict Mode replays the cached conversation mount", async () => {
+    const recent = sentMessage("Recent message", "recent");
+    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({
+      items: [{ ...recent, id: "older-message", telegramMessageIdNumeric: 499, text: "Older message" }], nextCursor: null, hasMore: false,
+    });
+    const { result } = setup(false, (client) => {
+      client.setQueryData(telegramCrmKeys.messagesInfinite(conversation.id), {
+        pages: [{ items: [recent], nextCursor: "older", hasMore: true }],
+        pageParams: [null],
+      });
+    }, true);
+
+    await waitFor(() => expect(result.current.refreshRecent.isSuccess).toBe(true));
+    await act(async () => { await result.current.loadOlder(); });
+    await waitFor(() => expect(result.current.messages.map(({ text }) => text)).toEqual(["Older message", "Recent message"]));
+    expect(telegramCrmApi.importHistory).toHaveBeenCalledOnce();
+  });
+
   it("silently repairs an old short acknowledgment once when opening a chat", async () => {
     vi.mocked(telegramCrmApi.listMessages)
       .mockResolvedValueOnce({ items: [{ ...sentMessage("Old message", "old"), text: null }], nextCursor: null, hasMore: false })
       .mockResolvedValue({ items: [sentMessage("Recovered from Telegram", "old")], nextCursor: null, hasMore: false });
     vi.mocked(telegramCrmApi.importHistory).mockResolvedValue({
-      conversationId: conversation.id, imported: 0, scanned: 1, nextBeforeTelegramMessageId: null, exhausted: true,
+      conversationId: conversation.id, imported: 0, updated: 1, scanned: 1, nextBeforeTelegramMessageId: null, exhausted: true,
     });
     const { result, rerender } = setup();
     await waitFor(() => expect(result.current.messages[0]?.text).toBe("Recovered from Telegram"));
@@ -72,7 +128,7 @@ describe("CRM history reconciliation", () => {
       telegramMessageId: "200", telegramMessageIdNumeric: 200,
       contentMetadata: { forwarded: { author: "Promo bot" } } };
     const repaired = { ...oldPromo, contentMetadata: {
-      ...oldPromo.contentMetadata, telegramForwardVersion: 2,
+      ...oldPromo.contentMetadata, telegramForwardVersion: CRM_FORWARD_PRESENTATION_VERSION,
       inlineLinks: [[{ text: "Open channel", url: "https://t.me/example" }]],
     } };
     let imported = false;
@@ -81,7 +137,7 @@ describe("CRM history reconciliation", () => {
       : { items: [sentMessage("Newest", "saved")], nextCursor: "older-page", hasMore: true });
     vi.mocked(telegramCrmApi.importHistory).mockImplementation(async () => {
       imported = true;
-      return { conversationId: conversation.id, imported: 0, scanned: 1, nextBeforeTelegramMessageId: null, exhausted: true };
+      return { conversationId: conversation.id, imported: 0, updated: 1, scanned: 1, nextBeforeTelegramMessageId: null, exhausted: true };
     });
     const { result } = setup(true);
     await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
@@ -90,6 +146,35 @@ describe("CRM history reconciliation", () => {
     expect(telegramCrmApi.importHistory).toHaveBeenCalledExactlyOnceWith(conversation.id, {
       limit: 100, recent: true, beforeTelegramMessageId: 201,
     });
+  });
+
+  it("continues to later loaded pages when a bounded avatar repair leaves the first page incomplete", async () => {
+    const missingAvatar = (id: number) => ({
+      ...sentMessage("Forwarded", String(id)),
+      id: String(id),
+      telegramMessageIdNumeric: id,
+      contentMetadata: {
+        telegramForwardVersion: CRM_FORWARD_PRESENTATION_VERSION,
+        forwarded: { date: "2026-10-30T12:00:00.000Z", avatarKey: "peer:photo" },
+      },
+    });
+    const { result } = setup(true, (client) => {
+      client.setQueryData(telegramCrmKeys.messagesInfinite(conversation.id), {
+        pages: [300, 200, 100].map((id) => ({
+          items: [missingAvatar(id)], nextCursor: null, hasMore: false,
+        })),
+        pageParams: [null, "older", "oldest"],
+      });
+    });
+    await waitFor(() => expect(result.current.refreshRecent.isSuccess).toBe(true));
+    await waitFor(() => expect(telegramCrmApi.importHistory).toHaveBeenCalledTimes(2));
+    expect(telegramCrmApi.importHistory).toHaveBeenNthCalledWith(1, conversation.id, {
+      limit: 100, recent: true, beforeTelegramMessageId: 201,
+    });
+    expect(telegramCrmApi.importHistory).toHaveBeenNthCalledWith(2, conversation.id, {
+      limit: 100, recent: true, beforeTelegramMessageId: 101,
+    });
+    expect(telegramCrmApi.listMessages).not.toHaveBeenCalled();
   });
 
   it("keeps cached messages visible after a failed reconciliation and allows explicit retry", async () => {
@@ -102,6 +187,27 @@ describe("CRM history reconciliation", () => {
     await act(async () => { await result.current.refreshRecent.mutateAsync(undefined); });
     expect(result.current.refreshRecent.isSuccess).toBe(true);
     expect(telegramCrmApi.importHistory).toHaveBeenCalledTimes(2);
+  });
+
+  it("retains the failed older repair cursor when reopening a conversation and retrying", async () => {
+    vi.mocked(telegramCrmApi.importHistory).mockRejectedValueOnce(new Error("Telegram unavailable"));
+    const { client, result, unmount } = setup(true);
+    await act(async () => { await expect(result.current.refreshRecent.mutateAsync({ before: 201 })).rejects.toThrow("Telegram unavailable"); });
+    unmount();
+
+    const wrapper = ({ children }: PropsWithChildren) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const reopened = renderHook(() => useCrmThread(conversation), { wrapper });
+    expect(reopened.result.current.refreshRecent.isError).toBe(true);
+    await act(async () => {
+      const { mutateAsync, variables } = reopened.result.current.refreshRecent;
+      await mutateAsync(variables);
+    });
+
+    expect(telegramCrmApi.importHistory).toHaveBeenCalledTimes(2);
+    expect(telegramCrmApi.importHistory).toHaveBeenLastCalledWith(conversation.id, {
+      limit: 100, recent: true, beforeTelegramMessageId: 201,
+    });
+    await waitFor(() => expect(reopened.result.current.refreshRecent.isSuccess).toBe(true));
   });
 
   it("shows an imported older page in one interaction and uses the repaired Telegram cursor", async () => {
@@ -250,6 +356,37 @@ describe("useCrmThread send behavior", () => {
     await waitFor(() => expect(result.current.unknownSend).toBe(false));
     expect(result.current.messages[0].deliveryState).toBe("SENT");
     expect(send).toHaveBeenCalledOnce();
+  });
+
+  it.each(["SENT", "DELIVERED"] as const)(
+    "keeps the authoritative %s receipt when the HTTP send fails afterwards",
+    async (deliveryState) => {
+      const { client, result } = setup(true);
+      await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+      const message = { ...sentMessage("Confirmed by realtime", "receipt-key"), deliveryState };
+      const send = vi.spyOn(telegramCrmApi, "sendManualMessage").mockImplementation(async () => {
+        reconcileCrmMessage(client, conversation.id, message);
+        throw new Error("HTTP response lost");
+      });
+      await act(async () => { expect(await result.current.sendText("Confirmed by realtime", "receipt-key")).toBe(true); });
+      await waitFor(() => expect(result.current.messages).toEqual([message]));
+      expect(result.current.unknownSend).toBe(false);
+      await act(async () => { expect(await result.current.sendText("Confirmed by realtime", "receipt-key")).toBe(true); });
+      expect(send).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("uses a realtime receipt that arrives after the failed HTTP send when checking the outcome", async () => {
+    vi.spyOn(telegramCrmApi, "sendManualMessage").mockRejectedValue(new Error("HTTP response lost"));
+    const check = vi.spyOn(telegramCrmApi, "getManualSendReceipt").mockResolvedValue(null);
+    const { client, result } = setup(true);
+    await waitFor(() => expect(result.current.query.isSuccess).toBe(true));
+    const message = sentMessage("Confirmed later", "receipt-key");
+    await act(async () => { expect(await result.current.sendText("Confirmed later", "receipt-key")).toBe(false); });
+    act(() => { reconcileCrmMessage(client, conversation.id, message); });
+    await act(async () => { expect((await result.current.checkSend.mutateAsync())?.message).toEqual(message); });
+    expect(result.current.unknownSend).toBe(false);
+    expect(check).not.toHaveBeenCalled();
   });
 
   it("orders Telegram messages sent in the same second by Telegram message id", async () => {

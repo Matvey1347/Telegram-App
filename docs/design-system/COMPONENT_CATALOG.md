@@ -23,6 +23,12 @@ Before adding a primitive or domain wrapper, search for an existing selector, da
 - Use domain wrappers for entity selection when data loading/search is involved.
 - Pass `uiLocale` to searchable shared controls so search, empty and helper copy follow the active product locale.
 
+### `Checkbox`
+
+Use the UI Kit checkbox with an associated label for independent boolean
+choices. Checked boxes use the primary blue fill and a checkmark. The native
+input preserves focus, keyboard interaction, disabled state and form behavior.
+
 ### `CustomSelect`, `MultiSelect`
 
 - Import: `@/components/ui/primitives`
@@ -95,14 +101,18 @@ Before adding a primitive or domain wrapper, search for an existing selector, da
 - Hosts supply typed models, capabilities, action callbacks, editor and details
   slots. Keep transport mapping, business rules, query state and drafts in the
   owning feature. Never enable an action without its server implementation.
+- Day labels can use the host's locale formatter. Forwarded messages accept
+  display data and an optional link resolved by the host.
 - Reuse the existing Telegram editor/picker through the composer slot.
 - See [CRM Inbox 2.0](../plans/crm-inbox-2.md) for the first adapter, mobile
   behavior, test-only Support scenario and capability matrix.
 
-### CRM Inbox folders
+### CRM Inbox filters
 
-- The CRM host places `CrmInboxFolders` beside the conversation list. It displays account-specific Telegram folders and server-calculated unread-message counts; choosing Unread returns to all folders.
-- Folder selection and unread aggregates use the workspace-scoped CRM query layer. Visible-message auto-read uses the shared chat viewport and existing body-overlay lock; Telegram read watermarks remain owned by CRM.
+- The CRM host shows workspace-scoped status and tag filters above the list.
+  Telegram folder reads and invalidation remain part of the CRM data layer.
+- Visible-message auto-read uses the shared chat viewport and body-overlay lock.
+  CRM owns Telegram read watermarks.
 
 ### `MemberSelect`
 

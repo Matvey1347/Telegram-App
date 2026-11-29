@@ -4,7 +4,7 @@ import { createContext, useContext, useState, type ReactNode } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CrmTagSummary } from "@telegram-system/shared";
 import { IconPicker } from "@/components/icons/icon-picker";
-import { Button, Input, Modal } from "@/components/ui/primitives";
+import { Button, ConfirmDeleteModal, Input, Modal } from "@/components/ui/primitives";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmTagDisplayName } from "./crm-tag-presentation";
@@ -23,6 +23,8 @@ type EditableTag = Pick<CrmTagSummary, "id" | "name" | "color"> & {
 type Creation = {
   name?: string;
   edit?: EditableTag;
+  remove?: EditableTag;
+  onDeleted?: () => void;
   onCreated?: (tag: CrmTagSummary) => Promise<unknown>;
 };
 const CreationContext = createContext<((options?: Creation) => void) | null>(null);
@@ -35,8 +37,29 @@ export function CrmTagCreationProvider({ children }: { children: ReactNode }) {
   const [request, setRequest] = useState<Creation | null>(null);
   return <CreationContext.Provider value={(options = {}) => setRequest(options)}>
     {children}
-    {request && <CrmTagCreation request={request} onClose={() => setRequest(null)} />}
+    {request?.remove ? <CrmTagDeletion tag={request.remove} onDeleted={request.onDeleted} onClose={() => setRequest(null)} />
+      : request && <CrmTagCreation request={request} onClose={() => setRequest(null)} />}
   </CreationContext.Provider>;
+}
+
+function CrmTagDeletion({ tag, onDeleted, onClose }: { tag: EditableTag; onDeleted?: () => void; onClose: () => void }) {
+  const client = useQueryClient();
+  const deletion = useMutation({
+    mutationFn: () => telegramCrmApi.deleteTag(tag.id),
+    onSuccess: () => {
+      client.setQueryData<CrmTagSummary[]>(telegramCrmKeys.tags(), (tags) => tags?.filter(({ id }) => id !== tag.id));
+      for (const key of [telegramCrmKeys.tags(), telegramCrmKeys.inboxFacets(), telegramCrmKeys.contactLists(),
+        telegramCrmKeys.contactDetails(), telegramCrmKeys.inboxConversations(), telegramCrmKeys.inboxLists(), telegramCrmKeys.settings()]) {
+        void client.invalidateQueries({ queryKey: key });
+      }
+      onDeleted?.();
+      onClose();
+    },
+  });
+  return <ConfirmDeleteModal open entityName={crmTagDisplayName(tag)}
+    label="Удалить тег" description="Тег будет удалён у всех клиентов рабочего пространства."
+    onConfirm={() => deletion.mutate()} onClose={onClose} autoCloseOnConfirm={false}
+    pending={deletion.isPending} error={deletion.isError ? "Не удалось удалить тег. Попробуйте ещё раз." : undefined} />;
 }
 
 function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () => void }) {

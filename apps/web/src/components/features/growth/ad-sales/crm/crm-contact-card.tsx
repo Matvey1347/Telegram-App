@@ -201,7 +201,7 @@ function ContactTag({ tag }: { tag: CrmTagSummary }) {
       }}
       title={tag.name}
     >
-      <CrmTagIcon tag={tag} />
+      {tag.emojiPresentation && <CrmTagIcon tag={tag} />}
       <span className="truncate">{crmTagDisplayName(tag)}</span>
     </span>
   );

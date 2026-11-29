@@ -2,11 +2,12 @@
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { RotateCw, Sparkles, X } from "lucide-react";
 import type { CrmCopilotDraft } from "@telegram-system/shared";
-import { Button } from "@/components/ui/primitives";
+import { Button, Modal } from "@/components/ui/primitives";
 import { CrmCopilotDraftEditor } from "./crm-copilot-draft";
+import { CrmProofreadEditor } from "./crm-proofread-editor";
 import { useCrmCopilot } from "./use-crm-copilot";
 
-export type CrmCopilotHandle = { review: (id: string, text: string) => void; activate: () => void };
+export type CrmCopilotHandle = { review: (id: string, text: string) => void; activate: (text?: string) => void };
 function failureMessage(draft: CrmCopilotDraft) {
   const warnings = draft.warnings.join(" ");
   if (/POLICY|PERMISSION|ACCESS|PROCESSING/.test(warnings))
@@ -28,12 +29,15 @@ export const CrmCopilot = forwardRef<
     canSend: boolean;
     compactTrigger?: boolean;
     onInsert: (draft: CrmCopilotDraft) => void;
+    onCorrect?: (original: string, result: string) => boolean;
   }
 >(function CrmCopilot(
-  { workspaceId, conversationId, contactId, canSend, onInsert, compactTrigger = false },
+  { workspaceId, conversationId, contactId, canSend, onInsert, onCorrect, compactTrigger = false },
   ref,
 ) {
   const copilot = useCrmCopilot(workspaceId, conversationId, contactId);
+  const [sourceText, setSourceText] = useState("");
+  const [proofreading, setProofreading] = useState(false);
   const [review, setReview] = useState<{ id: string; text: string } | null>(
     null,
   );
@@ -61,17 +65,22 @@ export const CrmCopilot = forwardRef<
     else void copilot.drafts.refetch();
   };
   useImperativeHandle(ref, () => ({
-    review: (id, text) => { setReview({ id, text }); copilot.setOpen(true); },
-    activate: () => {
+    review: (id, text) => { setProofreading(false); setReview({ id, text }); copilot.setOpen(true); },
+    activate: (text = "") => {
       if (!canSend || copilot.generation.isPending || copilot.update.isPending || (recoveryRequired && copilot.drafts.isFetching)) return;
-      if (recoveryRequired) checkGeneration(); else generate();
+      if (compactTrigger) {
+        setSourceText(text);
+        setReview(null);
+        setProofreading(false);
+        copilot.setOpen(true);
+      } else if (recoveryRequired) checkGeneration(); else generate();
     },
   }));
-  if (compactTrigger && !copilot.open) return null;
-  return (
+  const dismiss = () => { copilot.cancel(); copilot.setOpen(false); };
+  const editor = (
     <section
       aria-label="AI Sales Copilot"
-      className="min-h-0 shrink overflow-hidden border-t border-neutral-800 bg-blue-950/10 px-3 py-2"
+      className={compactTrigger ? "space-y-3" : "min-h-0 shrink overflow-hidden border-t border-neutral-800 bg-blue-950/10 px-3 py-2"}
     >
       <div className="flex flex-wrap items-center gap-2">
         <Button
@@ -82,7 +91,7 @@ export const CrmCopilot = forwardRef<
             copilot.update.isPending ||
             (recoveryRequired && copilot.drafts.isFetching)
           }
-          onClick={recoveryRequired ? checkGeneration : generate}
+          onClick={() => { setProofreading(false); if (recoveryRequired) checkGeneration(); else generate(); }}
           className="!min-h-9 text-xs"
         >
           <Sparkles size={15} aria-hidden />
@@ -90,9 +99,13 @@ export const CrmCopilot = forwardRef<
             ? "Генерирую ответ…"
             : recoveryRequired
               ? "Проверить генерацию"
-              : "Сгенерировать ответ"}
+              : ready && compactTrigger ? "Перегенерировать ответ" : "Сгенерировать ответ"}
         </Button>
-        {!copilot.open ? (
+        {compactTrigger && onCorrect && sourceText.trim() ? (
+          <Button variant="secondary" disabled={copilot.generation.isPending || copilot.update.isPending}
+            aria-pressed={proofreading} onClick={() => setProofreading(true)}>Исправить ошибки</Button>
+        ) : null}
+        {!compactTrigger && (!copilot.open ? (
           <span className="text-xs text-neutral-500">
             {recoveryRequired
               ? "Результат предыдущего запроса ещё не подтверждён"
@@ -108,10 +121,17 @@ export const CrmCopilot = forwardRef<
           >
             <X size={16} />
           </button>
-        )}
+        ))}
       </div>
-      {copilot.open ? (
-        <div className="mt-2 max-h-[24dvh] space-y-2 overflow-y-auto overscroll-contain">
+      {proofreading && onCorrect ? (
+        <CrmProofreadEditor conversationId={conversationId} workspaceId={workspaceId} source={sourceText}
+          onApply={(result) => {
+            if (!onCorrect(sourceText, result)) return false;
+            dismiss();
+            return true;
+          }} />
+      ) : copilot.open ? (
+        <div className={compactTrigger ? "space-y-3" : "mt-2 max-h-[24dvh] space-y-2 overflow-y-auto overscroll-contain"}>
           {copilot.generation.isPending ? (
             <p role="status" className="text-xs text-neutral-400">
               Готовлю персональный ответ по контексту…
@@ -121,6 +141,7 @@ export const CrmCopilot = forwardRef<
             <CrmCopilotDraftEditor
               key={`${selected.id}:${selected.revision}:${review?.text ?? ""}`}
               draft={selected}
+              compact={compactTrigger}
               initialText={review?.text}
               pending={copilot.update.isPending}
               contextChanged={copilot.changed}
@@ -130,7 +151,7 @@ export const CrmCopilot = forwardRef<
                 if (result) setReview(null);
                 return result;
               }}
-              onInsert={onInsert}
+              onInsert={(draft) => { onInsert(draft); if (compactTrigger) dismiss(); }}
             />
           ) : null}
           {!copilot.generation.isPending && selected?.status === "FAILED" ? (
@@ -196,4 +217,9 @@ export const CrmCopilot = forwardRef<
       ) : null}
     </section>
   );
+  return compactTrigger
+    ? <Modal open={copilot.open} onClose={dismiss} title="AI-редактор" size="md" titleIcon={<Sparkles size={18} />}>
+        {editor}
+      </Modal>
+    : editor;
 });

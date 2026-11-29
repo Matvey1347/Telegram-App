@@ -1,8 +1,10 @@
 import type { MetadataRoute } from "next";
+import { isFinanceDevelopment } from "@finance-web/config/server-env";
 
 export function buildFinanceManifest(): MetadataRoute.Manifest {
-  const icon = process.env.NODE_ENV === "development" ? "/brand/groshly-dev-icon.png" : "/brand/groshly-icon.png";
-  const smallIcon = process.env.NODE_ENV === "development" ? "/brand/groshly-dev-icon-192.png" : "/brand/groshly-icon-192.png";
+  const development = isFinanceDevelopment();
+  const icon = development ? "/brand/groshly-dev-icon.png" : "/brand/groshly-icon.png";
+  const smallIcon = development ? "/brand/groshly-dev-icon-192.png" : "/brand/groshly-icon-192.png";
   return {
     id: "/?app=finance",
     name: "Groshly",

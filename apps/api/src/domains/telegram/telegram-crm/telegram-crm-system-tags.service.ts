@@ -5,12 +5,20 @@ import {
   TelegramAdSaleStatus,
 } from '@prisma/client';
 import { CRM_AUDIENCE_TAG_NAMES, type CrmTagSummary } from '@telegram-system/shared';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type {
   TelegramCrmMtprotoDialogFolder,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 
 type DbClient = PrismaService | Prisma.TransactionClient;
+
+export function lockCrmTagSettings(
+  db: Prisma.TransactionClient,
+  workspaceId: string,
+) {
+  return acquirePostgresTransactionLock(db, `crm-tag-settings:${workspaceId}`);
+}
 
 export const CRM_WORKFLOW_TAGS = [
   {
@@ -128,18 +136,46 @@ export class TelegramCrmSystemTagsService {
     return syncPurchasedCrmTags(db, workspaceId, advertiserId);
   }
 
-  async ensureLocalContactTags(workspaceId: string, existing: readonly CrmTagRow[]) {
-    const identities = new Set(existing.map((tag) => tag.audienceKey ?? tag.name));
+  async ensureLocalContactTags(
+    workspaceId: string,
+    existing: readonly CrmTagRow[],
+  ) {
+    const identities = new Set(
+      existing.map((tag) => tag.audienceKey ?? tag.name),
+    );
     const missing = [
       { name: 'внеш', audienceKey: 'внеш', color: '#38bdf8', position: 40 },
       { name: 'внут', audienceKey: 'внут', color: '#a78bfa', position: 41 },
     ].filter(({ audienceKey }) => !identities.has(audienceKey));
     if (!missing.length) return false;
-    const result = await this.prisma.telegramAdvertiserTag.createMany({
-      data: missing.map((tag) => ({ ...tag, workspaceId })),
-      skipDuplicates: true,
+    const settings =
+      await this.prisma.telegramAdCrmWorkspaceSettings.findUnique({
+        where: { workspaceId },
+        select: { disabledAudienceTagKeys: true },
+      });
+    if (
+      missing.every(({ audienceKey }) =>
+        settings?.disabledAudienceTagKeys.includes(audienceKey),
+      )
+    )
+      return false;
+    return this.prisma.$transaction(async (tx) => {
+      await lockCrmTagSettings(tx, workspaceId);
+      const current = await tx.telegramAdCrmWorkspaceSettings.findUnique({
+        where: { workspaceId },
+        select: { disabledAudienceTagKeys: true },
+      });
+      const enabled = missing.filter(
+        ({ audienceKey }) =>
+          !current?.disabledAudienceTagKeys.includes(audienceKey),
+      );
+      if (!enabled.length) return false;
+      const result = await tx.telegramAdvertiserTag.createMany({
+        data: enabled.map((tag) => ({ ...tag, workspaceId })),
+        skipDuplicates: true,
+      });
+      return result.count > 0;
     });
-    return result.count > 0;
   }
 }
 

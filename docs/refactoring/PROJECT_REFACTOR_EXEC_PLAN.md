@@ -1,5 +1,36 @@
 # Project Refactor ExecPlan
 
+## 2026-11-29 Independent post-refactoring audit
+
+The [audit report](POST_REFACTOR_AUDIT.md) records confirmed defects, regression
+evidence and remaining constraints. The audit fixed CRM receipt ordering,
+forward-history repair and tag transaction races, Finance session and
+pagination ordering, diagnostic limit validation and CommonJS boundary
+coverage. Verification uses local fixtures and isolated PostgreSQL.
+
+## 2026-11-29 Repository quality pass
+
+The baseline includes the existing uncommitted CRM toolbar, tag deletion, bot
+history, theme and avatar work. Its files remain in the workspace and its
+tracked diff and untracked inputs were backed up locally. This pass uses local
+verification only. Production deployments, published Telegram messages and
+destructive database operations are outside scope.
+
+1. Recorded baseline checks, sizes, active workspaces and compatibility
+   entry points in [Refactor status](REFACTOR_STATUS.md).
+2. Traced CRM Inbox from MTProto through persistence and SSE to the query
+   cache and Chat UI. Extracted CRM presentation and send state, reduced
+   unchanged-history refetches and verified cursor reconciliation.
+3. Moved diagnostic reads behind a service, route logic into feature
+   containers, and Finance-only dependencies into the product.
+4. Reused dialog primitives, removed the unused CRM hook and consolidated the
+   campaign-title formatters with tests for their date policy.
+5. Added standalone hosts to architecture verification, removed resolved
+   exceptions and refreshed the graph and MCP configuration.
+6. Recorded mock-browser QA, local database tests and Turing's review in
+   [Refactor status](REFACTOR_STATUS.md). Remaining work covers lint,
+   responsibility splits and CRM presentation.
+
 ## 2026-11-20 Script layout and large-file decomposition
 
 See [refactor status](REFACTOR_STATUS.md) for the pre-change architecture

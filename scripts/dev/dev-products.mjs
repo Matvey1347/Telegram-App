@@ -737,6 +737,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     }
     await Promise.all(products.map((product) => startProduct(product)));
   } catch (error) {
+    dashboard.dispose();
     console.error(error instanceof Error ? error.message : String(error));
     await stop(1);
   }

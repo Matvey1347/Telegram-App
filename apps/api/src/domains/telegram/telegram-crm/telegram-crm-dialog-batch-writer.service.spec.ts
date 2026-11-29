@@ -113,7 +113,8 @@ describe('TelegramCrmDialogBatchWriter', () => {
     );
   });
 
-  it('reuses one workspace Peer across accounts, keeps exact unread, and never auto-creates a Contact', async () => {
+  it('imports the same bot conversation for separate accounts without creating a sales contact', async () => {
+    const botDialog = { ...dialog, peer: { ...dialog.peer, isBot: true as const } };
     const tx = {
       telegramAdCrmWorkspaceSettings: {
         findUnique: jest.fn().mockResolvedValue({ importTagIds: [] }),
@@ -161,13 +162,15 @@ describe('TelegramCrmDialogBatchWriter', () => {
     await writer.store({
       workspaceId: 'workspace-1',
       accountId: 'account-1',
-      dialogs: [dialog],
+      dialogs: [botDialog],
+      autoContact: { ownerMemberId: "member-1", createdByUserId: "user-1" },
       advanceCheckpoint,
     });
     await writer.store({
       workspaceId: 'workspace-1',
       accountId: 'account-2',
-      dialogs: [dialog],
+      dialogs: [botDialog],
+      autoContact: { ownerMemberId: "member-1", createdByUserId: "user-1" },
       advanceCheckpoint,
     });
 

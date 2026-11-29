@@ -62,6 +62,7 @@ export type TelegramMessageTemplateInviteLink = {
   name: string;
   url: string;
   isDefault: boolean;
+  isPublicForChannel?: boolean;
 };
 
 export type TelegramMessageTemplateProduct = {

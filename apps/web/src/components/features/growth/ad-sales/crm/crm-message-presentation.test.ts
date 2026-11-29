@@ -1,5 +1,7 @@
 import type { CrmMessageListItem } from "@telegram-system/shared";
 import { describe, expect, it } from "vitest";
+import { toChatMessage } from "./crm-chat-adapter";
+import { crmChatDayLabel } from "./crm-chat-day-label";
 import { crmMessageOriginLabel } from "./crm-message-presentation";
 
 const message = (patch: Partial<CrmMessageListItem>): CrmMessageListItem => ({
@@ -52,5 +54,49 @@ describe("crmMessageOriginLabel", () => {
         }),
       ),
     ).toBe("Manual · Member: Alice");
+  });
+});
+
+describe("CRM chat presentation", () => {
+  it("labels calendar days in the local time zone", () => {
+    const now = new Date(2026, 10, 28, 10);
+    expect(crmChatDayLabel(new Date(2026, 10, 28, 1), now)).toBe("Сегодня");
+    expect(crmChatDayLabel(new Date(2026, 10, 27, 23), now)).toBe("Вчера");
+    expect(crmChatDayLabel(new Date(2026, 10, 25), now)).toBe("25 ноября");
+    expect(crmChatDayLabel(new Date(2025, 10, 25), now)).toContain("2025");
+  });
+
+  it("maps public sources and Telegram actions into safe chat presentation", () => {
+    const presentation = toChatMessage(message({
+      contentMetadata: {
+        forwarded: { username: "creative_bot", postId: 7 },
+        inlineLinks: [[
+          { text: "Open", url: "https://example.com", style: "success" },
+          { text: "Unsafe link", url: "javascript:alert(1)" },
+          { text: "Callback", telegramOnly: true },
+        ]],
+      },
+    }));
+
+    expect(presentation.forwardSource).toMatchObject({
+      author: "@creative_bot",
+      href: "https://t.me/creative_bot/7",
+      icon: { url: "https://t.me/i/userpic/320/creative_bot.jpg" },
+    });
+    expect(presentation.inlineLinks).toEqual([[
+      { text: "Open", url: "https://example.com", style: "success" },
+      { text: "Callback", unavailableReason: "Доступно в Telegram" },
+    ]]);
+  });
+
+  it("keeps the name of a private source without adding a link or avatar", () => {
+    const presentation = toChatMessage(message({
+      contentMetadata: { forwarded: { author: "Private sender", username: "private/redirect" } },
+    }));
+
+    expect(presentation.forwardSource).toEqual({
+      author: "Private sender",
+      label: "Переслано от",
+    });
   });
 });

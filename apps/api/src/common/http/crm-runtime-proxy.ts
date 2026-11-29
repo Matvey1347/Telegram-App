@@ -67,7 +67,7 @@ export function createCrmRuntimeProxy(
       return next();
     if (
       options.localReactionAssets &&
-      req.method === 'POST' &&
+      (req.method === 'POST' || req.method === 'OPTIONS') &&
       /^\/api\/telegram-crm\/conversations\/[^/?]+\/reaction-assets(?:\?|$)/.test(
         path,
       )

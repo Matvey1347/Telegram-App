@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ForbiddenException,
-  ConflictException,
   Injectable,
   NotFoundException,
   Optional,
@@ -15,20 +14,17 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
   CreateCrmContactDto,
-  CreateCrmTagDto,
   SetCrmReplyAlertMuteDto,
   UpdateCrmContactDto,
-  SetCrmContactTagsDto,
 } from './telegram-crm.dto';
 import { crmContactSelect, mapCrmContact } from './telegram-crm-contact.mapper';
 import { TelegramCrmInternalNotificationProjector } from './telegram-crm-internal-notification-projector.service';
 import { loadCrmReplySummaries } from './telegram-crm-reply-summary';
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import {
-  crmTagSelect,
-  mapCrmTag,
-  CRM_VISIBLE_TAG_WHERE,
-} from './telegram-crm-system-tags.service';
+  requireCrmWriteContext,
+  requireWritableCrmContact,
+} from './telegram-crm-contact-write-access';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
 
@@ -42,110 +38,8 @@ export class TelegramCrmContactCommandService {
     @Optional() private readonly events?: TelegramCrmEventHub,
   ) {}
 
-  async createTag(userId: string, dto: CreateCrmTagDto) {
-    const access = await this.writeContext(userId);
-    const name = dto.name.trim();
-    if (!name) throw new BadRequestException('Tag name is required');
-    const tag = await this.prisma.telegramAdvertiserTag.upsert({
-      where: { workspaceId_name: { workspaceId: access.workspaceId, name } },
-      create: {
-        workspaceId: access.workspaceId,
-        name,
-        color: dto.color ?? null,
-        emoji: dto.emoji ?? null,
-        position: 1000,
-      },
-      update: {},
-      select: crmTagSelect,
-    });
-    this.responseCache?.clearWorkspacePath(
-      access.workspaceId,
-      '/telegram-crm/contacts',
-    );
-    return mapCrmTag(tag);
-  }
-
-  async updateTag(userId: string, id: string, dto: CreateCrmTagDto) {
-    await this.authorization.require(userId, 'adSales.crm.editAny');
-    const { workspaceId } = await this.writeContext(userId);
-    const name = dto.name.trim();
-    if (!name) throw new BadRequestException('Tag name is required');
-    try {
-      const tag = await this.prisma.telegramAdvertiserTag.update({
-        where: { id, workspaceId, systemKey: null },
-        data: { name, color: dto.color, emoji: dto.emoji },
-        select: crmTagSelect,
-      });
-      this.responseCache?.clearWorkspacePath(workspaceId, '/telegram-crm/contacts');
-      return mapCrmTag(tag);
-    } catch (error) {
-      if (error instanceof Prisma.PrismaClientKnownRequestError) {
-        if (error.code === 'P2025') throw new NotFoundException('Editable tag not found');
-        if (error.code === 'P2002') throw new ConflictException('A tag with this name already exists');
-      }
-      throw error;
-    }
-  }
-
-  async setTags(userId: string, contactId: string, dto: SetCrmContactTagsDto) {
-    const contact = await this.requireWritableContact(userId, contactId);
-    const tagIds = [...new Set(dto.tagIds)];
-    const tags = tagIds.length
-      ? await this.prisma.telegramAdvertiserTag.findMany({
-          where: {
-            id: { in: tagIds },
-            workspaceId: contact.workspaceId,
-            ...CRM_VISIBLE_TAG_WHERE,
-          },
-          select: { id: true },
-        })
-      : [];
-    if (tags.length !== tagIds.length) {
-      throw new BadRequestException(
-        'One or more tags are invalid or managed automatically',
-      );
-    }
-    await this.prisma.$transaction(async (tx) => {
-      await tx.telegramAdvertiserTagAssignment.deleteMany({
-        where: {
-          workspaceId: contact.workspaceId,
-          advertiserId: contact.id,
-          tagId: { notIn: tagIds },
-          tag: {
-            ...CRM_VISIBLE_TAG_WHERE,
-          },
-        },
-      });
-      if (tagIds.length) {
-        await tx.telegramAdvertiserTagAssignment.createMany({
-          data: tagIds.map((tagId) => ({
-            workspaceId: contact.workspaceId,
-            advertiserId: contact.id,
-            tagId,
-            assignedByUserId: userId,
-          })),
-          skipDuplicates: true,
-        });
-      }
-    });
-    const assigned = await this.prisma.telegramAdvertiserTag.findMany({
-      where: {
-        workspaceId: contact.workspaceId,
-        ...CRM_VISIBLE_TAG_WHERE,
-        advertisers: { some: { advertiserId: contact.id } },
-      },
-      orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],
-      select: crmTagSelect,
-    });
-    this.responseCache?.clearWorkspacePath(
-      contact.workspaceId,
-      '/telegram-crm/contacts',
-    );
-    return assigned.map((tag) => mapCrmTag(tag));
-  }
-
   async create(userId: string, dto: CreateCrmContactDto) {
-    const access = await this.writeContext(userId);
+    const access = await requireCrmWriteContext(this.authorization, userId);
     const ownerMemberId = await this.resolveCreateOwner(
       userId,
       access.workspaceId,
@@ -207,7 +101,12 @@ export class TelegramCrmContactCommandService {
   }
 
   async update(userId: string, contactId: string, dto: UpdateCrmContactDto) {
-    const existing = await this.requireWritableContact(userId, contactId);
+    const existing = await requireWritableCrmContact(
+      this.prisma,
+      this.authorization,
+      userId,
+      contactId,
+    );
     if (dto.avatarIconId) {
       const icon = await this.prisma.icon.findFirst({
         where: {
@@ -346,7 +245,12 @@ export class TelegramCrmContactCommandService {
     contactId: string,
     dto: SetCrmReplyAlertMuteDto,
   ) {
-    const existing = await this.requireWritableContact(userId, contactId);
+    const existing = await requireWritableCrmContact(
+      this.prisma,
+      this.authorization,
+      userId,
+      contactId,
+    );
     const contact = await this.prisma.telegramAdvertiser.update({
       where: { id: existing.id },
       data: { replyAlertMutedAt: dto.muted ? new Date() : null },
@@ -379,7 +283,12 @@ export class TelegramCrmContactCommandService {
     contactId: string,
     archived: boolean,
   ) {
-    const existing = await this.requireWritableContact(userId, contactId);
+    const existing = await requireWritableCrmContact(
+      this.prisma,
+      this.authorization,
+      userId,
+      contactId,
+    );
     const row = await this.prisma.telegramAdvertiser.update({
       where: { id: existing.id },
       data: {
@@ -391,39 +300,6 @@ export class TelegramCrmContactCommandService {
       select: crmContactSelect,
     });
     return mapCrmContact(row);
-  }
-
-  private async writeContext(userId: string) {
-    await this.authorization.require(userId, 'adSales.crm.view');
-    const access = await this.authorization.context(userId);
-    if (
-      !(await this.authorization.can(userId, 'adSales.crm.editOwn')) &&
-      !(await this.authorization.can(userId, 'adSales.crm.editAny'))
-    ) {
-      throw new ForbiddenException('Insufficient CRM edit permission');
-    }
-    return access;
-  }
-
-  private async requireWritableContact(userId: string, contactId: string) {
-    const access = await this.writeContext(userId);
-    const row = await this.prisma.telegramAdvertiser.findFirst({
-      where: { id: contactId, workspaceId: access.workspaceId },
-      select: {
-        id: true,
-        workspaceId: true,
-        ownerMemberId: true,
-        archivedAt: true,
-      },
-    });
-    if (!row) throw new NotFoundException('CRM Contact not found');
-    await this.authorization.requireOwnOrAny(
-      userId,
-      { assignedMemberId: row.ownerMemberId },
-      'adSales.crm.editOwn',
-      'adSales.crm.editAny',
-    );
-    return row;
   }
 
   private async resolveCreateOwner(

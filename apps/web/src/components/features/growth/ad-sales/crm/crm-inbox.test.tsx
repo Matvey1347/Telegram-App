@@ -8,7 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramUserAccountsApi } from "@/lib/api";
-import { getCrmInboxFacets, getCrmChatNotifications, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications } from "@/lib/features/growth/crm-inbox-api";
+import { getCrmInboxFacets, getCrmChatNotifications, getCrmChatPresence, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications } from "@/lib/features/growth/crm-inbox-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmInbox } from "./crm-inbox";
@@ -143,6 +143,10 @@ describe("CrmInbox", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     vi.clearAllMocks();
+    vi.spyOn(window.history, "pushState").mockImplementation(() => {});
+    vi.spyOn(window.history, "replaceState").mockImplementation(() => {});
+    vi.spyOn(window.history, "back").mockImplementation(() => {});
+
     navigation.query = "";
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.spyOn(telegramCrmApi, "listMessages").mockResolvedValue({ items: [], hasMore: false, nextCursor: null });
@@ -152,6 +156,7 @@ describe("CrmInbox", () => {
     vi.mocked(getCrmChatNotifications).mockResolvedValue({ muteUntil: null });
     vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [], totalUnread: 0 });
     vi.spyOn(telegramCrmApi, "getConversation").mockResolvedValue(conversation);
+    vi.mocked(getCrmChatPresence).mockResolvedValue({ presence: null });
     vi.spyOn(telegramCrmApi, "getContact").mockResolvedValue({
       id: "client-one",
       displayName: "Saved client",
@@ -184,6 +189,31 @@ describe("CrmInbox", () => {
     expect(screen.getByText("Loading messages…")).toBeInTheDocument();
   });
 
+  it("uses an icon and count for each status and puts Saved Messages in the same toolbar", async () => {
+    renderInbox(null, null);
+    const status = await screen.findByRole("button", { name: "Все 5" });
+    expect(status).toHaveTextContent(/^5$/);
+    await userEvent.hover(status);
+    expect(await screen.findByText("Все")).toBeInTheDocument();
+    const saved = screen.getByRole("button", { name: "Сохранённые сообщения" });
+    expect(saved).toHaveClass("!size-8", "bg-blue-600");
+    expect(status.closest('[role="group"]')?.parentElement).toContainElement(saved);
+  });
+
+  it("shows a client status next to the full accessible conversation name", async () => {
+    const title = "A very long customer name that needs to fit in the inbox list";
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [{ ...listed("chat-status", title), clientStatus: "NO_REPLY" }],
+      nextCursor: null,
+      hasMore: false,
+    });
+    renderInbox(null, null);
+    const row = await screen.findByRole("option", { name: /A very long customer name.*Не ответил/ });
+    expect(row.querySelector('[title="Не ответил"]')).toHaveTextContent("Не ответил");
+    expect(row.querySelector('[title="Не ответил"] svg')).toBeInTheDocument();
+    expect(row.querySelector('[title="Не ответил"]')?.previousElementSibling).toHaveTextContent(title);
+  });
+
   it("filters by the CRM status and ignores Telegram folders", async () => {
     renderInbox(null, null);
     const button = screen.getByRole("button", { name: /Не ответил/ });
@@ -207,7 +237,7 @@ describe("CrmInbox", () => {
     await userEvent.click(await screen.findByRole("menuitem", { name: "Предпросмотр" }));
     expect(await screen.findByRole("dialog", { name: "Preview contact" })).toBeInTheDocument();
     expect(telegramCrmApi.listMessages).toHaveBeenCalledWith("chat-preview", null, 50, expect.any(AbortSignal));
-    expect(navigation.push).not.toHaveBeenCalled();
+    expect(window.history.pushState).not.toHaveBeenCalled();
   });
 
   it("uses the exact Telegram dialog for read and mute actions", async () => {
@@ -231,7 +261,7 @@ describe("CrmInbox", () => {
     await userEvent.click(screen.getByRole("menuitem", { name: "Отметить прочитанным" }));
     await waitFor(() => expect(mark).toHaveBeenCalledWith("chat-actions"));
     expect(importHistory).not.toHaveBeenCalled();
-    expect(navigation.push).not.toHaveBeenCalled();
+    expect(window.history.pushState).not.toHaveBeenCalled();
   });
 
   it("loads an exact authorized deep link even when the mounted first list page is empty", async () => {
@@ -308,23 +338,21 @@ describe("CrmInbox", () => {
     );
     const view = renderInbox(null, null);
     await userEvent.click(await screen.findByRole("option", { name: /Alice/ }));
-    expect(navigation.push).toHaveBeenCalledWith(
-      "/ad-sales/inbox?conversationId=chat-a",
-      { scroll: false },
+    expect(window.history.pushState).toHaveBeenCalledWith(
+      null, "", "/ad-sales/inbox?conversationId=chat-a",
     );
     view.select("chat-a");
     await screen.findByText("Exact thread chat-a");
     await userEvent.click(screen.getByRole("option", { name: /Bob/ }));
-    expect(navigation.replace).toHaveBeenCalledWith(
-      "/ad-sales/inbox?conversationId=chat-b",
-      { scroll: false },
+    expect(window.history.replaceState).toHaveBeenCalledWith(
+      null, "", "/ad-sales/inbox?conversationId=chat-b",
     );
     view.select("chat-b");
     await screen.findByText("Exact thread chat-b");
     await userEvent.click(
       screen.getByRole("button", { name: "Back to inbox" }),
     );
-    expect(navigation.back).toHaveBeenCalledOnce();
+    expect(window.history.back).toHaveBeenCalledOnce();
     view.select(null);
     expect(
       screen.getByText("Your conversations, in one place"),
@@ -337,10 +365,23 @@ describe("CrmInbox", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Back to inbox" }),
     );
-    expect(navigation.replace).toHaveBeenCalledWith("/ad-sales/inbox", {
-      scroll: false,
+    expect(window.history.replaceState).toHaveBeenCalledWith(null, "", "/ad-sales/inbox");
+    expect(window.history.back).not.toHaveBeenCalled();
+  });
+
+  it("keeps the back action inside CRM after switching away from a deep link", async () => {
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [listed("other-chat", "Other chat")],
+      nextCursor: null,
+      hasMore: false,
     });
-    expect(navigation.back).not.toHaveBeenCalled();
+    vi.mocked(telegramCrmApi.getConversation).mockImplementation(async (id) => ({ ...conversation, id }));
+    const view = renderInbox();
+    await userEvent.click(await screen.findByRole("option", { name: /Other chat/ }));
+    view.select("other-chat");
+    await userEvent.click(await screen.findByRole("button", { name: "Back to inbox" }));
+    expect(window.history.replaceState).toHaveBeenLastCalledWith(null, "", "/ad-sales/inbox");
+    expect(window.history.back).not.toHaveBeenCalled();
   });
 
   it("offers recovery for a failed list request", async () => {
@@ -370,9 +411,8 @@ describe("CrmInbox", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Показать данные клиента" }),
     );
-    expect(navigation.push).toHaveBeenCalledWith(
-      "/ad-sales/inbox?conversationId=conversation-exact&details=1",
-      { scroll: false },
+    expect(window.history.pushState).toHaveBeenCalledWith(
+      null, "", "/ad-sales/inbox?conversationId=conversation-exact&details=1",
     );
     navigation.query = "details=1";
     view.select("conversation-exact", "peer-one");
@@ -384,7 +424,7 @@ describe("CrmInbox", () => {
     await userEvent.click(
       screen.getByRole("button", { name: "Скрыть данные клиента" }),
     );
-    expect(navigation.back).toHaveBeenCalledOnce();
+    expect(window.history.back).toHaveBeenCalledOnce();
     await waitFor(() =>
       expect(telegramCrmApi.getConversation).toHaveBeenCalledTimes(1),
     );

@@ -36,6 +36,7 @@ export function ConversationList({
   loadingMore = false,
   preloadPages = false,
   compact = false,
+  dividers = false,
 }: {
   items: ChatConversation[];
   selectedId?: string | null;
@@ -52,6 +53,7 @@ export function ConversationList({
   loadingMore?: boolean;
   preloadPages?: boolean;
   compact?: boolean;
+  dividers?: boolean;
 }) {
   const rowHeight = compact ? 64 : ROW_HEIGHT;
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -172,12 +174,13 @@ export function ConversationList({
                   onClick={() => { if (!longPress.consume()) { setFocusedId(item.id); onSelect(item.id); } }}
                   onContextMenu={onContextMenu ? (event) => { event.preventDefault(); if (!longPress.consume()) { setFocusedId(item.id); onContextMenu(item.id, { x: event.clientX, y: event.clientY }); } } : undefined}
                   style={{ height: rowHeight }}
-                  className={`flex w-full min-w-0 select-none items-center gap-3 [-webkit-touch-callout:none] rounded-xl border border-transparent px-3 text-left transition-colors hover:bg-neutral-800/70 ${item.id === selectedId ? "border-blue-400/35 bg-blue-500/20" : ""} ${focusedId === item.id ? "ring-1 ring-inset ring-blue-500/60" : ""}`}
+                  className={`relative flex w-full min-w-0 select-none items-center gap-3 [-webkit-touch-callout:none] rounded-xl border border-transparent px-3 text-left transition-colors hover:bg-neutral-800/70 ${item.id === selectedId ? "border-blue-400/35 bg-blue-500/20" : ""} ${focusedId === item.id ? "ring-1 ring-inset ring-blue-500/60" : ""} ${dividers && item.id !== selectedId && index < items.length - 1 ? "after:pointer-events-none after:absolute after:inset-s-[61px] after:inset-e-3 after:bottom-0 after:border-b after:border-neutral-700/45" : ""}`}
                 >
                   <IconAvatar icon={item.avatarPresentation} label={item.title} size={compact ? "md" : "lg"} className="!rounded-full" decorative />
                   <span className="min-w-0 flex-1">
-                    <span className="flex items-baseline gap-2">
-                      <span className="truncate text-sm font-semibold text-neutral-100">{item.title}</span>
+                    <span className="flex min-w-0 items-center gap-1.5">
+                      <span title={item.title} className="min-w-0 truncate text-sm font-semibold text-neutral-100">{item.title}</span>
+                      {item.status && item.statusIcon && <span title={item.status} className="inline-flex min-w-0 max-w-[52%] shrink-0 items-center gap-1 rounded-full bg-neutral-700/55 px-1.5 py-0.5 text-[10px] leading-none text-neutral-200">{item.statusIcon}<span className="truncate">{item.status}</span></span>}
                       {item.muted && <BellOff size={13} className="shrink-0 text-neutral-400" aria-label="Уведомления выключены" />}
                       <time dateTime={item.lastActivityAt ?? undefined} className="ml-auto shrink-0 text-[10px] text-neutral-400">{activityTime(item.lastActivityAt)}</time>
                     </span>
@@ -185,9 +188,9 @@ export function ConversationList({
                       <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">{item.preview || "No message preview"}</span>
                       {item.unreadCount > 0 ? <span className="grid size-5 shrink-0 place-items-center rounded-full bg-blue-500 tabular-nums text-[10px] font-semibold text-white" aria-label={`${item.unreadCount} unread`}>{item.unreadCount > 99 ? "99+" : item.unreadCount}</span> : null}
                     </span>
-                    {Boolean(item.tags?.length || item.status || item.subtitle) && <span className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden text-[10px] text-neutral-400">
-                      {item.tags?.length && item.status ? <span className="shrink-0">{item.status}</span> : null}
-                      {item.tags?.length ? item.tags.map((tag) => <span key={tag.id} title={tag.name} className="inline-flex min-w-0 items-center gap-1 rounded-full border px-1.5" style={/^#[0-9a-f]{6}$/i.test(tag.color ?? "") ? { borderColor: `${tag.color}80`, backgroundColor: `${tag.color}22`, color: tag.color! } : undefined}>{tag.icon}<span className="truncate">{tag.name}</span></span>) : <span className="truncate">{[item.status, item.subtitle].filter(Boolean).join(" · ")}</span>}
+                    {Boolean(item.tags?.length || (!item.statusIcon && item.status) || item.subtitle) && <span className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden text-[10px] text-neutral-400">
+                      {item.tags?.length && item.status && !item.statusIcon ? <span className="shrink-0">{item.status}</span> : null}
+                      {item.tags?.length ? item.tags.map((tag) => <span key={tag.id} title={tag.name} className="inline-flex min-w-0 items-center gap-1 rounded-full border px-1.5" style={/^#[0-9a-f]{6}$/i.test(tag.color ?? "") ? { borderColor: `${tag.color}80`, backgroundColor: `${tag.color}22`, color: tag.color! } : undefined}>{tag.icon}<span className="truncate">{tag.name}</span></span>) : <span className="truncate">{[!item.statusIcon && item.status, item.subtitle].filter(Boolean).join(" · ")}</span>}
                     </span>}
                   </span>
                 </button>

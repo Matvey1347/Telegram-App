@@ -53,6 +53,24 @@ connections, reconnect storms, JSON work, egress and disabled workers that are
 still alive. Reuse connections inside a bounded operation and keep services
 able to sleep or move to a serverless-style runtime later.
 
+### CRM history and message batches
+
+An opened thread already reconciles a bounded recent window. If Telegram
+returns no changes, the CRM client keeps its cached pages. A thread with 20
+loaded pages previously dispatched up to 20 redundant history requests in this
+case and now dispatches zero. A changed thread still revalidates its pages.
+
+Message batch classification builds one set keyed by conversation and external
+message ID and classifies saved rows in linear time. A synthetic CPU benchmark
+with 1,500 saved rows and 1,000 incoming keys spread across 100 dialogs measured
+13.3 ms before and 0.75 ms after for two membership passes. The benchmark
+excludes PostgreSQL and network time.
+
+Batch size, indexed query scope, retention, and the number of database calls
+are stable. An idle workspace and a 100-channel workspace introduce zero new
+periodic work, writes, or connections. Fewer redundant reads can reduce network
+traffic and database wakeups. Production CPU, RAM, and latency were not measured.
+
 ## Background job standard
 
 Every job documents why it is background rather than event-driven, its minimum
@@ -166,18 +184,32 @@ writes, worker pages are bounded, and remote deletion is grouped by workspace
 and channel. Media egress scales with channel count; aggregate media/fan-out
 limits must be reviewed before increasing any batch ceiling.
 
-## Local CRM reaction previews
+## CRM custom emoji assets
 
-When a development API proxies CRM to an older runtime owner, the local System
-Bot can resolve authorized reaction documents without opening a second MTProto
-session. This path is disabled in production and has no polling or persistence.
-Only opened chats request assets; the client batches up to five document IDs,
-with one Bot API lookup and at most two file requests per uncached document.
-The process cache is capped at 128 entries and 8 MiB; raw files are capped at
-256 KiB and decompressed animations at 1 MiB. At 100 independently opened chats
-with five unique uncached reactions each, the upper estimate is 100 lookup
-calls plus 1,000 file metadata/download calls, with cache hits reducing this.
-Idle Railway and Neon usage remain unchanged; there are no database writes.
+The authorized asset endpoint intersects requested document IDs with live
+messages in the workspace and conversation. It reads compressed assets from
+the workspace cache before calling Telegram. If a development API has a
+local System Bot, it can resolve a cache miss without opening a second MTProto
+session. If neither transport is available, the UI keeps cached assets and
+falls back to the emoji's text.
+
+The existing CRM account sync continues the emoji scan across stored chats.
+A partial index limits that scan to messages with custom emoji metadata. A
+sync reads up to 400 such rows per account and normally resolves at most 15
+uncached assets in batches of five. A single message may exceed the normal
+budget, so its assets are processed together. No timer or publication worker
+is added. A sync that finds no new rows performs no checkpoint writes.
+Optional emoji hydration failures do not fail the message sync.
+
+Inserts are idempotent per workspace and document. The next scheduled
+workspace sweep retains the newest 256 assets, up to 96 MiB of compressed
+payloads after pruning. Workspace deletion cascades to cached assets.
+Across 100 independently opened chats with five unique uncached documents
+each, the upper estimate is 100 document lookups and 500 MTProto downloads
+(or up to 1,000 metadata and download calls through the local Bot API).
+Cached assets make no Telegram requests. The work scales with distinct
+document IDs in CRM chats and enabled CRM accounts. Publication channel
+count does not change the baseline.
 
 ## Frontend rules
 
@@ -364,3 +396,38 @@ read models. Inbox facets return tag emoji from their existing grouped query.
 The select measures its content locally and fetches no data on resize.
 At 100 channels the edit has the same query count. Idle traffic, retention,
 and Neon and Railway background work are unchanged.
+
+Opening or paging through CRM Telegram history can download up to six new
+forwarded source photos per existing request, independent of the workspace's
+channel count. One hundred separate cold history reads can start at most 600
+photo downloads. The per-account handle coalesces concurrent requests for the
+same photo, caching at most 96 resized images capped at 3 KiB each. A failed
+download leaves the sender name available and can retry on the next history
+refresh. Refreshed avatars live in the existing message snapshot and share its
+retention. Live updates and initial sync add zero photo requests. There are no
+new idle database reads, writes, polling timers, or Railway workers.
+
+Private Telegram bot dialogs use the existing CRM sync pages and history budget.
+Bot messages use the same upsert and retention paths as other chats, and the
+import skips the automatic sales-contact creation step for bots. No worker,
+schedule, or per-channel query was added. The existing page cap still applies
+with 100 connected Telegram channels.
+
+Tag deletion is a workspace-scoped transaction. Assignments cascade through
+their existing foreign key, and at most one workspace settings row changes.
+A deleted default audience key is retained in that row. Tag-list reads only
+check the settings when a default tag is absent. The toolbar adds no network
+or database activity of its own.
+
+### CRM bot profile photos and proofreading
+
+Existing dialog synchronization refreshes up to 12 uncached bot profile photos
+per page. Each returned image is capped at 24 KiB. The MTProto handle retains up
+to 128 photo versions, and a failed or skipped download preserves the earlier
+profile image. There is no per-row browser request to resolve bot identities.
+For 100 chats in one page, the upper estimate is 12 extra Telegram downloads
+only if those chats include at least that many uncached bot photos.
+
+Proofreading is an explicit CRM editor action with one budgeted AI operation.
+Opening the editor does not dispatch a generation request. Recovery reuses the
+original operation ID. The established AI result retention applies.

@@ -3,15 +3,105 @@ import { TelegramCrmSystemTagsService } from './telegram-crm-system-tags.service
 describe('TelegramCrmSystemTagsService', () => {
   it('creates only the missing local client tags', async () => {
     const createMany = jest.fn().mockResolvedValue({ count: 1 });
-    const service = new TelegramCrmSystemTagsService({ telegramAdvertiserTag: { createMany } } as never);
-    const existing = { id: 'tag-a', name: 'внеш', audienceKey: 'внеш', color: null, emoji: null, systemKey: null };
-    await expect(service.ensureLocalContactTags('workspace-a', [existing])).resolves.toBe(true);
+    const db = {
+      telegramAdvertiserTag: { createMany },
+      telegramAdCrmWorkspaceSettings: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+      $executeRaw: jest.fn(),
+    };
+    const service = new TelegramCrmSystemTagsService({
+      ...db,
+      $transaction: (run: (tx: typeof db) => unknown) => run(db),
+    } as never);
+    const existing = {
+      id: 'tag-a',
+      name: 'внеш',
+      audienceKey: 'внеш',
+      color: null,
+      emoji: null,
+      systemKey: null,
+    };
+    await expect(
+      service.ensureLocalContactTags('workspace-a', [existing]),
+    ).resolves.toBe(true);
     expect(createMany).toHaveBeenCalledWith({
-      data: [{ workspaceId: 'workspace-a', name: 'внут', audienceKey: 'внут', color: '#a78bfa', position: 41 }],
+      data: [
+        {
+          workspaceId: 'workspace-a',
+          name: 'внут',
+          audienceKey: 'внут',
+          color: '#a78bfa',
+          position: 41,
+        },
+      ],
       skipDuplicates: true,
     });
     createMany.mockClear();
-    await expect(service.ensureLocalContactTags('workspace-a', [{ ...existing, name: 'Renamed audience' }, { ...existing, name: 'внут', audienceKey: 'внут' }])).resolves.toBe(false);
+    await expect(
+      service.ensureLocalContactTags('workspace-a', [
+        { ...existing, name: 'Renamed audience' },
+        { ...existing, name: 'внут', audienceKey: 'внут' },
+      ]),
+    ).resolves.toBe(false);
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('honors a deletion committed after the preflight read', async () => {
+    const createMany = jest.fn();
+    const tx = {
+      $executeRaw: jest.fn(),
+      telegramAdvertiserTag: { createMany },
+      telegramAdCrmWorkspaceSettings: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ disabledAudienceTagKeys: ['внеш'] }),
+      },
+    };
+    const service = new TelegramCrmSystemTagsService({
+      telegramAdCrmWorkspaceSettings: {
+        findUnique: jest.fn().mockResolvedValue(null),
+      },
+      $transaction: (run: (client: typeof tx) => unknown) => run(tx),
+    } as never);
+    const internal = {
+      id: 'tag-b',
+      name: 'Internal',
+      audienceKey: 'внут',
+      color: null,
+      emoji: null,
+      systemKey: null,
+    };
+    await expect(
+      service.ensureLocalContactTags('workspace-a', [internal]),
+    ).resolves.toBe(false);
+    expect(tx.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      tx.telegramAdCrmWorkspaceSettings.findUnique.mock.invocationCallOrder[0],
+    );
+    expect(createMany).not.toHaveBeenCalled();
+  });
+
+  it('does not restore a built-in tag deleted in this workspace', async () => {
+    const createMany = jest.fn();
+    const service = new TelegramCrmSystemTagsService({
+      telegramAdvertiserTag: { createMany },
+      telegramAdCrmWorkspaceSettings: {
+        findUnique: jest
+          .fn()
+          .mockResolvedValue({ disabledAudienceTagKeys: ['внеш'] }),
+      },
+    } as never);
+    const internal = {
+      id: 'tag-b',
+      name: 'Internal',
+      audienceKey: 'внут',
+      color: null,
+      emoji: null,
+      systemKey: null,
+    };
+    await expect(
+      service.ensureLocalContactTags('workspace-a', [internal]),
+    ).resolves.toBe(false);
     expect(createMany).not.toHaveBeenCalled();
   });
 

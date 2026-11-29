@@ -78,3 +78,10 @@ export type CrmCopilotContextView = {
 export type CrmCopilotDrafts = { items: CrmCopilotDraft[] };
 export type CrmCopilotDraftPatch = { revision: number; action: 'SAVE' | 'APPROVE' | 'DISCARD'; text?: string };
 export type CrmCopilotSendApproval = { aiDraftId: string; aiDraftRevision: number };
+
+export type CrmCopilotProofreadInput = {
+  operationId: string;
+  text: string;
+  language: Exclude<CrmCopilotLanguage, "AUTO">;
+};
+export type CrmCopilotProofreadResult = { text: string };

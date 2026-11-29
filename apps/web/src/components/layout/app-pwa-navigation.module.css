@@ -151,26 +151,26 @@
 }
 
 @media (min-width: 1024px) {
-  .layout[data-sidebar-collapsed="true"] .content {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .content {
     width: calc(100% - 4rem);
     margin-left: 4rem;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar {
     z-index: 45;
     transition: width 160ms ease, padding 160ms ease;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) {
     width: 4rem;
     padding-inline: 0.625rem;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-expanded-only] {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-expanded-only] {
     display: none;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-label] {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-label] {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -178,13 +178,13 @@
     clip-path: inset(50%);
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) nav {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) nav {
     scrollbar-width: none;
     padding-inline: 0;
     overflow-x: hidden;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-item] {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-item] {
     width: 2.5rem;
     height: 2.5rem;
     margin-inline: auto;
@@ -193,11 +193,11 @@
     padding: 0;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-header] {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-header] {
     justify-content: center;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-profile] {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-profile] {
     justify-content: center;
     padding-inline: 0;
   }
@@ -229,7 +229,7 @@
     right: 1.25rem;
   }
 
-  .pageContent:not(:has(> [data-app-page-header]:first-child, > :first-child > [data-app-page-header]:first-child)) {
+  .pageContent:not([data-inline-regional]):not(:has(> [data-app-page-header]:first-child, > :first-child > [data-app-page-header]:first-child)) {
     padding-top: 2.75rem;
   }
 
@@ -238,15 +238,15 @@
     padding-right: 11rem;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-utilities] {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-utilities] {
     flex-direction: column;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-toggle] {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-toggle] {
     order: -1;
   }
 
-  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-profile-frame] {
+  :global(html[data-nexeloq-sidebar-collapsed="true"]) .layout .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-profile-frame] {
     border-color: transparent;
     background: transparent;
   }

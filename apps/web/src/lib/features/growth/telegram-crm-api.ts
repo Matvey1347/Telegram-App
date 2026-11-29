@@ -34,6 +34,7 @@ import type {
   CrmUnansweredRecipientsPage,
   CrmWorkspaceSettings,
 } from "@telegram-system/shared";
+import { silentFeedbackConfig } from "@/lib/http/api-client";
 import { api } from "@/lib/api";
 
 export type CrmContactsParams = {
@@ -132,6 +133,9 @@ export const telegramCrmApi = {
     (await api.post<CrmTagSummary>("/telegram-crm/tags", payload)).data,
   updateTag: async (id: string, payload: { name: string; color?: string | null; emoji?: string | null }) =>
     (await api.patch<CrmTagSummary>(`/telegram-crm/tags/${id}`, payload)).data,
+  deleteTag: async (id: string) => {
+    await api.delete(`/telegram-crm/tags/${encodeURIComponent(id)}`);
+  },
   getContact: async (contactId: string, signal?: AbortSignal) =>
     (
       await api.get<CrmContactDetail>(`/telegram-crm/contacts/${contactId}`, {
@@ -288,7 +292,7 @@ export const telegramCrmApi = {
       await api.post<CrmConversationReadResult>(
         `/telegram-crm/conversations/${conversationId}/read`,
         maxTelegramMessageId === undefined ? undefined : { maxTelegramMessageId },
-        { signal, feedback: { mode: "managed" } } as Parameters<typeof api.post>[2],
+        { ...silentFeedbackConfig, signal },
       )
     ).data,
   importHistory: async (
@@ -300,7 +304,7 @@ export const telegramCrmApi = {
       await api.post<CrmHistoryImportResult>(
         `/telegram-crm/conversations/${conversationId}/history`,
         payload,
-        { signal, feedback: { mode: "managed" } } as Parameters<typeof api.post>[2],
+        { ...silentFeedbackConfig, signal },
       )
     ).data,
   getUnread: async (signal?: AbortSignal) =>

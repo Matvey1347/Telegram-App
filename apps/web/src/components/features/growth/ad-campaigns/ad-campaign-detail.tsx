@@ -20,7 +20,6 @@ import {
   formatNumber,
   dataQualityClass,
   statusClass,
-  displayCampaignTitle,
   AnalyticsPanel,
   AdmissionViewAnalyticsPanel,
   InfoPill,
@@ -28,8 +27,12 @@ import {
   InfoRow,
 } from "./ad-campaign-detail-panels";
 
+import { displayCampaignTitle } from "./campaign-display-title";
+
 function errorMessage(error: unknown, fallback: string) {
-  const message = (error as any)?.response?.data?.message;
+  const message = (
+    error as { response?: { data?: { message?: unknown } } } | null
+  )?.response?.data?.message;
   if (Array.isArray(message)) return message.join(", ");
   return typeof message === "string" && message.trim() ? message : fallback;
 }
@@ -69,11 +72,11 @@ export function AdCampaignDetail({ id }: { id: string }) {
     <AppShell>
       {campaign ? (
         <PageTabHead
-          title={`Campaign · ${displayCampaignTitle(campaign)} · Telegram System`}
+          title={`Campaign · ${displayCampaignTitle(campaign, "utc")} · Telegram System`}
         />
       ) : null}
       <PageHeader
-        title={campaign ? displayCampaignTitle(campaign) : "Ad Campaign"}
+        title={campaign ? displayCampaignTitle(campaign, "utc") : "Ad Campaign"}
         subtitle={campaign?.telegramChannel?.title || "Campaign analytics"}
         action={
           <Link
@@ -164,7 +167,7 @@ export function AdCampaignDetail({ id }: { id: string }) {
                   <div className="grid gap-2">
                     {(campaign.advertisingChannels || []).length ? (
                       (campaign.advertisingChannels || []).map(
-                        (source: any) => (
+                        (source) => (
                           <AttributionPreview
                             key={source.selectionId || source.id}
                             item={source}
@@ -201,7 +204,7 @@ export function AdCampaignDetail({ id }: { id: string }) {
                         ? campaign.inviteLinks
                             .map((inviteLink) => inviteLink.name)
                             .join(", ")
-                        : (campaign as any).telegramInviteLink?.name ||
+                        : campaign.telegramInviteLink?.name ||
                           campaign.telegramInviteLinkId ||
                           "-"
                     }

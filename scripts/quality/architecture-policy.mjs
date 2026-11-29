@@ -11,6 +11,8 @@ const CONSUMER_FINANCE_UI_ROOT =
   "products/finance/web/components";
 const CONSUMER_FINANCE_WEB_LIB_ROOT = "products/finance/web/lib";
 const CONSUMER_FINANCE_WEB_ROOT = "products/finance/web";
+const STANDALONE_FINANCE_API_ROOT = "apps/standalone/finance/api/src";
+const STANDALONE_FINANCE_WEB_ROOT = "apps/standalone/finance/web/src";
 const INTERNAL_FINANCE_WEB_LIB_ROOT = "apps/web/src/lib/features/finance";
 
 function normalize(value) {
@@ -26,8 +28,9 @@ export function staticImports(source) {
   const declaration =
     /\b(?:import|export)\s+(?:type\s+)?(?:[^'";]*?\sfrom\s*)?['"]([^'"]+)['"]/g;
   const dynamic = /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
+  const commonJs = /(?<![\w$.])require\s*\(\s*['"]([^'"]+)['"]\s*\)/g;
 
-  for (const expression of [declaration, dynamic]) {
+  for (const expression of [declaration, dynamic, commonJs]) {
     let match;
     while ((match = expression.exec(source)) !== null) imports.push(match[1]);
   }
@@ -36,6 +39,7 @@ export function staticImports(source) {
 
 export function resolveImport(sourceFile, specifier) {
   const aliases = [
+    ["@finance-web/", STANDALONE_FINANCE_WEB_ROOT],
     ["@api/", "apps/api/src"],
     ["@consumer-finance/api/", CONSUMER_FINANCE_API_ROOT],
     ["@consumer-finance/bot/", BOT_FINANCE_ROOT],
@@ -79,14 +83,6 @@ function allowPattern(rule, file, maxOccurrences, reason, removalSlice) {
 }
 
 allowPattern(
-  "controller-prisma",
-  "apps/api/src/domains/telegram/telegram-sync/telegram-sync.controller.ts",
-  2,
-  "Legacy diagnostics controller performs a Prisma read directly.",
-  "Telegram sync refactor: move diagnostic reads behind a focused service.",
-);
-
-allowPattern(
   "frontend-polling",
   `${consumerUiRoot}/app/consumer-finance-login.tsx`,
   1,
@@ -100,38 +96,6 @@ allowPattern(
   "A visible AI Posting console checks one persisted, active run every five seconds when its original stream is unavailable.",
   "Stop at completion, a stale server checkpoint, repeated request failure or unmount. Replace if a shared resumable stream becomes available.",
 );
-const pageSlice =
-  "Frontend page decomposition: move queries, mutations and API access into a feature container.";
-const pageHookAllowances = [
-  ["(telegram)/system-bot/connect/page.tsx", 3],
-  ["(telegram)/telegram-channel-networks/[id]/page.tsx", 5],
-  ["(workspace)/settings/page.tsx", 5],
-];
-for (const [suffix, count] of pageHookAllowances) {
-  allowPattern(
-    "page-query-orchestration",
-    `apps/web/src/app/(internal)/${suffix}`,
-    count,
-    "Legacy App Router page owns React Query orchestration.",
-    pageSlice,
-  );
-}
-
-const pageApiAllowances = [
-  ["(telegram)/system-bot/connect/page.tsx", 1],
-  ["(telegram)/telegram-channel-networks/[id]/page.tsx", 1],
-  ["(workspace)/settings/page.tsx", 1],
-];
-for (const [suffix, count] of pageApiAllowances) {
-  allowPattern(
-    "page-api-import",
-    `apps/web/src/app/(internal)/${suffix}`,
-    count,
-    "Legacy App Router page imports a domain API/helper directly.",
-    pageSlice,
-  );
-}
-
 function importException(source, target) {
   return LEGACY_IMPORT_EXCEPTIONS.get(`${source}::${target}`);
 }
@@ -154,6 +118,7 @@ function patternViolation(file, rule, count, message) {
 
 function isConsumerFinanceWeb(file) {
   return (
+    within(file, STANDALONE_FINANCE_WEB_ROOT) ||
     within(file, CONSUMER_FINANCE_APP_ROOT) ||
     within(file, CONSUMER_FINANCE_WEB_ROOT) ||
     within(file, CONSUMER_FINANCE_WEB_LIB_ROOT) ||
@@ -163,6 +128,7 @@ function isConsumerFinanceWeb(file) {
 
 function apiProduct(file) {
   if (
+    within(file, STANDALONE_FINANCE_API_ROOT) ||
     within(file, BOT_FINANCE_ROOT) ||
     within(file, CONSUMER_FINANCE_API_ROOT)
   ) {
@@ -218,10 +184,19 @@ function importRule(source, specifier, target) {
     return `Only the Telegram bot composition root may import ${targetProduct} product internals.`;
   }
 
+  if (
+    (within(target, STANDALONE_FINANCE_API_ROOT) && !within(source, STANDALONE_FINANCE_API_ROOT)) ||
+    (within(target, STANDALONE_FINANCE_WEB_ROOT) && !within(source, STANDALONE_FINANCE_WEB_ROOT))
+  ) {
+    return "Standalone Finance host internals are owned by their composition host.";
+  }
+
   const sourceConsumerApi =
+    within(source, STANDALONE_FINANCE_API_ROOT) ||
     within(source, BOT_FINANCE_ROOT) ||
     within(source, CONSUMER_FINANCE_API_ROOT);
   const targetConsumerApi =
+    within(target, STANDALONE_FINANCE_API_ROOT) ||
     within(target, BOT_FINANCE_ROOT) ||
     within(target, CONSUMER_FINANCE_API_ROOT);
   const sourceInternalApi = within(source, INTERNAL_FINANCE_API_ROOT);
@@ -359,7 +334,10 @@ export function inspectArchitectureSource(file, source) {
     normalizedFile === "apps/api/src/main.ts" ||
     normalizedFile === "apps/api/src/prisma/prisma.service.ts" ||
     within(normalizedFile, "apps/api/src/config") ||
-    within(normalizedFile, "apps/web/src/config");
+    within(normalizedFile, "apps/web/src/config") ||
+    within(normalizedFile, `${CONSUMER_FINANCE_WEB_LIB_ROOT}/config`) ||
+    within(normalizedFile, `${STANDALONE_FINANCE_API_ROOT}/config`) ||
+    within(normalizedFile, `${STANDALONE_FINANCE_WEB_ROOT}/config`);
   if (!approvedEnvironmentBoundary) {
     const failure = patternViolation(
       normalizedFile,
@@ -384,7 +362,9 @@ export function inspectArchitectureSource(file, source) {
   if (
     clientConstructorCount > 0 &&
     normalizedFile !== "apps/web/src/lib/api.ts" &&
-    !within(normalizedFile, "apps/web/src/lib/http")
+    !within(normalizedFile, "apps/web/src/lib/http") &&
+    !within(normalizedFile, `${CONSUMER_FINANCE_WEB_LIB_ROOT}/http`) &&
+    !within(normalizedFile, `${STANDALONE_FINANCE_WEB_ROOT}/lib/http`)
   ) {
     failures.push(
       `${normalizedFile} creates a duplicate HTTP client outside the approved transport boundary (${clientConstructorCount} occurrence${clientConstructorCount === 1 ? "" : "s"}).`,
@@ -416,7 +396,8 @@ export function inspectArchitectureSource(file, source) {
 
     const apiImportCount = imports.filter(
       (specifier) =>
-        specifier === "@/lib/api" || specifier.startsWith("@/lib/features/"),
+        specifier === "@/lib/api" || specifier.startsWith("@/lib/features/") ||
+        specifier.startsWith("@consumer-finance/web/lib/api/"),
     ).length;
     const apiFailure = patternViolation(
       normalizedFile,

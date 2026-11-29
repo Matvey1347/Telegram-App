@@ -6,6 +6,8 @@
     "dev": "pnpm --dir ../../.. dev:finance"
   },
   "dependencies": {
+    "@emoji-mart/data": "^1.2.1",
+    "@vvo/tzdb": "^6.176.0",
     "@nestjs/common": "^11.0.1",
     "@nestjs/config": "^4.0.4",
     "@nestjs/platform-express": "^11.0.1",

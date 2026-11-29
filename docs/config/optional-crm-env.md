@@ -17,3 +17,10 @@ These settings are deliberately omitted from the starter `.env.example` because 
 | `INTERNAL_LEAD_QUALIFICATION_ENABLED` | Disabled unless explicitly set to `true`; gates AI lead qualification. |
 
 The shared AI Gateway still uses `INTERNAL_AI_ENABLED` and `INTERNAL_AI_OPENAI_API_KEY` from the main environment template. Workspace grants and provider/model/budget selection remain in Operations > AI.
+
+The CRM AI editor uses `SALES_REPLY_SUGGESTION` for contextual replies and
+`SALES_TEXT_PROOFREADING` for corrections. Enable and budget these categories
+in the workspace AI configuration. Both require the existing approved CRM AI
+processing grant. Proofreading sends the draft and selected language, with no
+chat history or customer context. It uses the existing operation receipt for
+retries and preserves link targets and custom emoji tokens.

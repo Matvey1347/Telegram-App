@@ -280,6 +280,13 @@ function roundViews(value: number, mode: TelegramMessageTemplateViewsRounding) {
   return Math.round(value / step) * step;
 }
 
+export function resolveTemplateInviteLink(channel: TelegramMessageTemplateChannelSource, overrideId?: string) {
+  return channel.inviteLinks.find((link) => link.id === overrideId) ??
+    channel.inviteLinks.find((link) => link.isPublicForChannel) ??
+    channel.inviteLinks.find((link) => link.isDefault) ??
+    channel.inviteLinks[0];
+}
+
 function renderChannel(
   source: string,
   channel: TelegramMessageTemplateChannelSource,
@@ -300,10 +307,7 @@ function renderChannel(
   const overrideId = overrideInviteLinks
     ? inviteLinkOverrides[channel.id]
     : undefined;
-  const inviteLink =
-    channel.inviteLinks.find((link) => link.id === overrideId) ||
-    channel.inviteLinks.find((link) => link.isDefault) ||
-    channel.inviteLinks[0];
+  const inviteLink = resolveTemplateInviteLink(channel, overrideId);
   const productSource =
     hideProductName && !source.includes("{{#description}}")
       ? source.replace(/\r?\n(?={{#products}})/, " — ")

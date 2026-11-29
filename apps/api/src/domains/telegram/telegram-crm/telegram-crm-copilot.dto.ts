@@ -18,6 +18,7 @@ import {
   type CrmCopilotCategory,
   type CrmCopilotTone,
   type CrmCopilotLanguage,
+  type CrmCopilotProofreadInput,
 } from '@telegram-system/shared';
 export class CrmCopilotContextQueryDto {
   @IsOptional()
@@ -65,4 +66,10 @@ export class CrmCopilotPatchDto {
   @Type(() => Number) @IsInt() @Min(1) revision!: number;
   @IsIn(['SAVE', 'APPROVE', 'DISCARD']) action!: 'SAVE' | 'APPROVE' | 'DISCARD';
   @IsOptional() @IsString() @MaxLength(3000) text?: string;
+}
+
+
+export class CrmCopilotProofreadDto extends CrmCopilotSuggestDto implements CrmCopilotProofreadInput {
+  @IsIn(['uk', 'ru', 'en']) language!: CrmCopilotProofreadInput['language'];
+  @IsString() @MaxLength(4096) text!: string;
 }

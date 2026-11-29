@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Search } from "lucide-react";
-import { emojiIcons, type EmojiCategory } from "@finance-web/lib/emoji-icons";
+import { emojiIcons, type EmojiCategory } from "@consumer-finance/web/lib/emoji-icons";
 import { emojiSearchKey, loadEmojiSearch, normalizeEmojiSearch } from "@finance-web/lib/emoji-search";
 
 const groups: Array<{ id: EmojiCategory; icon: string; uk: string; en: string }> = [

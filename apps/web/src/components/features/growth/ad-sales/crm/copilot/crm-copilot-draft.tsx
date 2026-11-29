@@ -15,6 +15,7 @@ export function CrmCopilotDraftEditor({
   pending,
   contextChanged,
   canSend,
+  compact = false,
 }: {
   draft: CrmCopilotDraft;
   initialText?: string;
@@ -27,6 +28,7 @@ export function CrmCopilotDraftEditor({
   pending: boolean;
   contextChanged: boolean;
   canSend: boolean;
+  compact?: boolean;
 }) {
   const [text, setText] = useState(initialText ?? draft.text);
   const [using, setUsing] = useState(false);
@@ -82,19 +84,19 @@ export function CrmCopilotDraftEditor({
           onClick={() => void handleUseText()}
         >
           <Check size={15} aria-hidden />
-          {using ? "Подготовка…" : "Использовать"}
+          {using ? "Подготовка…" : compact ? "Заменить черновик" : "Использовать"}
         </Button>
-        <Button
+        {!compact && <Button
           variant="secondary"
           disabled={pending || using || blocked}
           onClick={() => setExplaining(true)}
         >
           <ThumbsDown size={15} aria-hidden />
           Не подходит
-        </Button>
-        <span className="text-xs text-neutral-500">
+        </Button>}
+        {!compact && <span className="text-xs text-neutral-500">
           Текст можно изменить. Отправка — вашей кнопкой Send.
-        </span>
+        </span>}
       </div>
       {explaining ? <div className="space-y-2">
         <Textarea aria-label="Что не так с ответом" rows={2} maxLength={1000} value={feedback} onChange={(event) => setFeedback(event.target.value)} placeholder="Что исправить в следующем ответе?" />

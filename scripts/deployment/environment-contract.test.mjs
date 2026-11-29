@@ -69,6 +69,15 @@ test("script-only flags stay out of the permanent environment profile", () => {
   }
 });
 
+test("standalone Finance API watches its shared billing catalog", () => {
+  const asset = "products/finance/assets/finance-billing-offers.json";
+  const config = JSON.parse(
+    readFileSync("apps/standalone/finance/api/railway.json", "utf8"),
+  );
+  assert.ok(existsSync(asset));
+  assert.ok(config.build.watchPatterns.includes(asset));
+});
+
 test("local System Bot requires opt-in and validated tunnel credentials", async () => {
   const scripts = JSON.parse(readFileSync("package.json", "utf8")).scripts;
   const localProducts = readFileSync("scripts/dev/dev-products.mjs", "utf8");

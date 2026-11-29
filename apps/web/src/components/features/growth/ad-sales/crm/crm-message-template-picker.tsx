@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { FileText, Slash } from "lucide-react";
+import { IconAvatar } from "@/components/icons/icon-avatar";
 import { renderSavedTelegramMessageTemplate } from "@/components/features/telegram/telegram/render-saved-telegram-message-template";
 import { telegramChannelMessageTemplatesApi, telegramMessageTemplateKeys } from "@/lib/features/telegram/telegram-channel-message-templates-api";
 
@@ -37,7 +38,7 @@ export function CrmMessageTemplatePicker({ text, token, onInsert }: {
       {matches.map((item) => (
         <button key={item.id} type="button" disabled={insert.isPending} onClick={() => insert.mutate(item)}
           className="flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left hover:bg-neutral-800 disabled:opacity-50">
-          <FileText size={16} className="shrink-0 text-sky-400" aria-hidden />
+          {item.iconPresentation ? <span aria-hidden className="flex"><IconAvatar icon={item.iconPresentation} label="" size="xs" decorative bordered={false} /></span> : <FileText size={16} className="shrink-0 text-sky-400" aria-hidden />}
           <span className="truncate">{item.title || "Список каналов"}</span>
         </button>
       ))}

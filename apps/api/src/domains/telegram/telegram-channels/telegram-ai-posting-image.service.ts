@@ -1,4 +1,4 @@
-import { isUnletteredPostcard, letterTelegramAiPostingPostcard, postcardReviewInstruction, type PostcardLettering } from './telegram-ai-posting-postcard';
+import { isUnletteredPostcard, postcardReviewInstruction, type PostcardLettering } from './telegram-ai-posting-postcard';
 import { BadGatewayException, HttpException, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
@@ -11,7 +11,12 @@ import {
 import { imageSearchRounds, searchPostingWebsiteImages } from './telegram-ai-posting-image-search';
 import { TelegramAiPostingRunStopped } from './telegram-ai-posting-progress';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { decodeAiPostingRunPublications } from './telegram-ai-posting-run-data';
+import {
+  loadUsedTelegramAiPostingImages,
+  normalizedPersistedImageUrl,
+  persistTelegramAiPostingImage,
+  type StoredImage,
+} from './telegram-ai-posting-image-storage';
 import { parseTelegramAiPostingJson } from './telegram-ai-posting-json';
 import { buildTelegramAiPostingImagePrompt, prefersColorEditorialImages, telegramAiPostingVisualReview, type TelegramAiPostingVisualDirection } from './telegram-ai-posting-visual-direction';
 export { buildTelegramAiPostingImagePrompt } from './telegram-ai-posting-visual-direction';
@@ -47,7 +52,7 @@ type ImageOperation = {
 export type TelegramAiPostingMediaReadiness = 'READY' | 'MISSING' | 'FAILED';
 
 type ImageResolution = {
-  image: { url: string; sourceId: string; previewUrl?: string | null; fingerprint?: string; visualFingerprint?: string; originalUrl?: string } | null;
+  image: StoredImage | null;
   readiness: TelegramAiPostingMediaReadiness;
   failureCode?: string;
   operation?: ImageOperation;
@@ -125,62 +130,13 @@ function imageOperation(response: Awaited<ReturnType<AiGateway['execute']>>, att
   return { stage: 'image', mediaStep, attempt, operationId, category, model, status, actualCost, pricingStatus, inputTokens, cachedInputTokens, outputTokens };
 }
 
-const storageFailureCodes: Record<string, string> = {
-  'B2 storage configuration is incomplete.':
-    'AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING',
-  'Failed to authorize immutable object storage.':
-    'AI_POSTING_IMAGE_STORAGE_AUTH_FAILED',
-  'Failed to resolve immutable object storage bucket.':
-    'AI_POSTING_IMAGE_STORAGE_BUCKET_FAILED',
-  'Immutable object storage bucket was not found.':
-    'AI_POSTING_IMAGE_STORAGE_BUCKET_FAILED',
-  'Failed to check immutable object existence.':
-    'AI_POSTING_IMAGE_STORAGE_CHECK_FAILED',
-  'Failed to prepare immutable object upload.':
-    'AI_POSTING_IMAGE_STORAGE_UPLOAD_PREPARE_FAILED',
-  'Failed to persist immutable object.':
-    'AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED',
-  'Unsupported immutable image content type.':
-    'AI_POSTING_IMAGE_STORAGE_CONTENT_TYPE_UNSUPPORTED',
-};
-
 function imageGatewayErrorCode(error: unknown) {
   const response = error instanceof HttpException ? error.getResponse() : undefined;
   const code = response && typeof response === 'object' && 'message' in response ? response.message : response;
   return typeof code === 'string' ? code : '';
 }
 
-function imageStorageFailureCode(error: unknown) {
-  const response = error instanceof HttpException ? error.getResponse() : null;
-  if (response && typeof response === 'object' && 'storageCode' in response &&
-    typeof response.storageCode === 'string' && /^[a-z_]{1,40}$/.test(response.storageCode))
-    return `AI_POSTING_IMAGE_STORAGE_UPLOAD_FAILED_${response.storageCode.toUpperCase()}`;
-  const message =
-    typeof response === 'string'
-      ? response
-      : response && typeof response === 'object' && 'message' in response
-        ? (response as { message?: unknown }).message
-        : null;
-  return typeof message === 'string'
-    ? (storageFailureCodes[message] ?? 'AI_POSTING_IMAGE_STORAGE_FAILED')
-    : 'AI_POSTING_IMAGE_STORAGE_FAILED';
-}
-
 const MAX_IMAGE_BYTES = 10 * 1024 * 1024;
-
-function normalizedPersistedImageUrl(value: unknown): string | null {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  try {
-    const url = new URL(value);
-    return (url.protocol === 'https:' || url.protocol === 'http:') &&
-      !url.username &&
-      !url.password
-      ? url.toString()
-      : null;
-  } catch {
-    return null;
-  }
-}
 
 function validBase64(value: string) {
   return Boolean(
@@ -270,7 +226,7 @@ export class TelegramAiPostingImageService {
         readiness: 'FAILED',
         failureCode: 'AI_POSTING_IMAGE_AVATAR_UNAVAILABLE',
       };
-    const history = input.mediaRunState?.history ?? this.usedChannelImages(input.workspaceId, input.channelId);
+    const history = input.mediaRunState?.history ?? loadUsedTelegramAiPostingImages(this.prisma, input.workspaceId, input.channelId);
     if (input.mediaRunState) input.mediaRunState.history = history;
     const used = new Set(await history);
     for (const key of input.usedImages ?? []) used.add(telegramAiPostingImageUrlKey(key));
@@ -313,7 +269,7 @@ export class TelegramAiPostingImageService {
       await input.assertActive?.();
       const { candidate, bytes, format, identity } = search.selected;
       return {
-        ...await this.persistImage(input, bytes, format, avatar, {
+        ...await persistTelegramAiPostingImage(this.media, input, bytes, format, avatar, {
           sourceId: candidate.sourceId,
           ...(this.prisma ? { ...identity, originalUrl: candidate.url } : {}),
         }),
@@ -676,115 +632,12 @@ export class TelegramAiPostingImageService {
     if (!claimTelegramAiPostingImage(input.mediaRunState?.imageClaims, identity))
       return { image: null, readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_DUPLICATE', operation, searchOperations };
     return {
-      ...await this.persistImage(input, bytes, metadata.format, avatar, {
+      ...await persistTelegramAiPostingImage(this.media, input, bytes, metadata.format, avatar, {
         sourceId: 'openai-image-generation',
         ...(this.prisma ? identity : {}),
       }),
       operation, searchOperations,
     };
-  }
-
-  private async persistImage(
-    input: ImageRequest,
-    bytes: Buffer,
-    format: string | undefined,
-    avatar: Buffer | null,
-    identity: Omit<NonNullable<ImageResolution['image']>, 'url' | 'previewUrl'>,
-  ): Promise<ImageResolution> {
-    if (input.postcard) {
-      try {
-        bytes = await letterTelegramAiPostingPostcard(bytes, input.postcard);
-        format = 'jpeg';
-      } catch {
-        return { image: null, readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_OUTPUT_INVALID' };
-      }
-    }
-    try {
-      const brandedBytes = avatar
-        ? await addTelegramAiPostingAvatarWatermark(
-            bytes,
-            avatar,
-            input.watermarkSizePercent,
-            input.watermarkOpacityPercent,
-            input.watermarkX,
-            input.watermarkY,
-          )
-        : bytes;
-      const [url] = await this.media.persistImageBytes([
-        {
-          bytes: brandedBytes,
-          contentType: avatar
-            ? 'image/jpeg'
-            : format
-              ? `image/${format}`
-              : undefined,
-        },
-      ]);
-      const persistedUrl = normalizedPersistedImageUrl(url);
-      if (!persistedUrl)
-        return {
-          image: null,
-          readiness: 'FAILED',
-          failureCode: 'AI_POSTING_IMAGE_STORAGE_FAILED',
-        };
-      const previewUrl = input.aiPosting?.postingMode === "TEST" && !avatar
-            ? persistedUrl
-            : await this.originalPreview(input.aiPosting?.postingMode, avatar, bytes);
-      return {
-        image: {
-          url: persistedUrl,
-          ...identity,
-          ...(previewUrl ? { previewUrl } : {}),
-        },
-        readiness: 'READY',
-      };
-    } catch (error) {
-      return {
-        image: null,
-        readiness: 'FAILED',
-        failureCode: imageStorageFailureCode(error),
-      };
-    }
-  }
-
-  private async usedChannelImages(workspaceId: string, telegramChannelId: string) {
-    const used = new Set<string>();
-    if (!this.prisma) return used;
-    const where = { workspaceId, telegramChannelId };
-    const [posts, managed, runs] = await Promise.all([
-      this.prisma.telegramPost.findMany({ where, select: { imageUrls: true } }),
-      this.prisma.telegramManagedPost.findMany({ where, select: { imageUrls: true } }),
-      this.prisma.telegramAiPostingTestRun.findMany({ where, select: { publications: true } }),
-    ]);
-    const add = (value: unknown) => {
-      if (typeof value !== 'string' || !value) return;
-      used.add(telegramAiPostingImageUrlKey(value));
-      const hash = value.match(/\/([a-f0-9]{64})\.[a-z]+(?:[?#]|$)/i)?.[1];
-      if (hash) used.add(hash);
-    };
-    for (const post of [...posts, ...managed]) post.imageUrls.forEach(add);
-    for (const run of runs) {
-      for (const item of decodeAiPostingRunPublications(run.publications).publications) {
-        if (!item || typeof item !== 'object') continue;
-        const post = item as Record<string, unknown>;
-        for (const key of ['imageUrl', 'imagePreviewUrl', 'imageFingerprint', 'imageVisualFingerprint', 'imageOriginalUrl']) add(post[key]);
-      }
-    }
-    return used;
-  }
-
-  private async originalPreview(
-    mode: string | undefined,
-    avatar: Buffer | null,
-    bytes: Buffer,
-  ): Promise<string | null> {
-    if (mode !== 'TEST' || !avatar) return null;
-    try {
-      const [url] = await this.media.persistImageBytes([{ bytes }]);
-      return normalizedPersistedImageUrl(url);
-    } catch {
-      return null;
-    }
   }
 
   private qualityAccepted(width?: number, height?: number) {

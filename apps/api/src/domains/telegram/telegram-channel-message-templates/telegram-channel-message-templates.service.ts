@@ -334,6 +334,8 @@ export class TelegramChannelMessageTemplatesService {
         adBaseCurrency: true,
         updatedAt: true,
         defaultInviteLinkId: true,
+        publicInviteLinkId: true,
+        avatarEmojiIcon: { select: { emoji: true } },
         presentationIcon: true,
         networkMembers: {
           select: {
@@ -420,7 +422,7 @@ export class TelegramChannelMessageTemplatesService {
           username: channel.username || null,
           photoUrl: channel.photoUrl || null,
           tgStatUrl: channel.tgStatUrl || null,
-          emojiSource: channel.presentationIcon?.emoji || '📣',
+          emojiSource: channel.avatarEmojiIcon?.emoji || channel.presentationIcon?.emoji || '📣',
           subscribersCount:
             channel.currentSubscribersCount != null &&
             channel.currentSubscribersCount > 0
@@ -442,6 +444,7 @@ export class TelegramChannelMessageTemplatesService {
           inviteLinks: channel.inviteLinks.map((link) => ({
             ...link,
             isDefault: link.id === channel.defaultInviteLinkId,
+            isPublicForChannel: link.id === channel.publicInviteLinkId,
           })),
           products: channelProducts,
         };

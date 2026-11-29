@@ -1,10 +1,18 @@
 "use client";
 
+import { useQuery } from "@tanstack/react-query";
+import type { TelegramCustomEmojiPackSummary } from "@telegram-system/shared";
+import { telegramChannelsApi } from "@/lib/api";
+import { workspaceKeys } from "@/lib/query-keys";
+import { telegramCustomEmojiPreviewHtml, useTelegramCustomEmojiLottie } from "@/components/features/telegram/telegram/telegram-post-preview-content";
+import colors from "@/components/chat/telegram-chat-colors.module.css";
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Bold, Italic, Underline, Strikethrough, EyeOff, Code, Quote, Type, ChevronsUpDown, FileCode2 } from "lucide-react";
 import { CrmEmojiPicker } from "./crm-emoji-panel";
 import { customEmojiToken } from "@/components/features/telegram/telegram/telegram-custom-emoji";
 import { renderCrmDraft, serializeCrmDraft } from "./crm-rich-text";
+
+const emptyPacks: TelegramCustomEmojiPackSummary[] = [];
 
 function Action({ label, children, disabled, onClick }: { label: string; children: ReactNode; disabled?: boolean; onClick: () => void }) {
   return <button type="button" aria-label={label} title={label} disabled={disabled} onMouseDown={(event) => event.preventDefault()} onClick={onClick} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-neutral-300 hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-50">{children}</button>;
@@ -22,6 +30,24 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
     lastEmitted.current = value;
     selection.current = null;
   }, [value]);
+  const { data } = useQuery({
+    queryKey: workspaceKeys.telegramCustomEmojiPacks(),
+    queryFn: () => telegramChannelsApi.customEmojiPacks(),
+    enabled: /tg:\/\/emoji\?id=\d+/.test(value),
+    staleTime: 5 * 60_000,
+  });
+  const packs = data?.packs ?? emptyPacks;
+  useLayoutEffect(() => {
+    if (!packs.length) return;
+    const emojis = new Map(packs.flatMap(({ emojis }) => emojis.map((emoji) => [emoji.documentId, emoji])));
+    for (const node of editor.current?.querySelectorAll<HTMLElement>("[data-emoji-document-id]") ?? []) {
+      const documentId = node.dataset.emojiDocumentId!;
+      const emoji = emojis.get(documentId);
+      if (!emoji || node.firstElementChild) continue;
+      node.innerHTML = telegramCustomEmojiPreviewHtml(node.textContent ?? emoji.alt, documentId, emoji);
+    }
+  }, [packs, value]);
+  useTelegramCustomEmojiLottie(editor, value, packs);
   const remember = () => {
     const range = window.getSelection();
     if (range?.rangeCount && editor.current?.contains(range.anchorNode) && editor.current.contains(range.focusNode)) selection.current = range.getRangeAt(0).cloneRange();
@@ -109,7 +135,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
     </div> : null}
     <div className="flex min-w-0 items-end gap-1">
       {leading}
-      <div className="order-1 flex min-w-0 flex-1 items-end rounded-3xl border border-neutral-700 bg-neutral-900 px-1 focus-within:border-blue-500">
+      <div className={`order-1 flex min-w-0 flex-1 items-end rounded-3xl border px-1 ${colors.editor}`}>
       <div ref={editor} role="textbox" aria-label="Message text" aria-multiline="true" aria-placeholder="Write a message…" aria-disabled={disabled || undefined} contentEditable={!disabled} suppressContentEditableWarning data-placeholder="Write a message…" onInput={() => { if (!composing.current) commit(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; commit(); }} onMouseUp={remember} onKeyUp={remember} onBlur={remember} onContextMenu={() => { remember(); if (selection.current && !selection.current.collapsed) setFormatOpen(true); }} onPaste={(event) => {
         event.preventDefault(); remember();
         const text = event.clipboardData.getData("text/plain");
@@ -128,7 +154,7 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
           return;
         }
         if ((event.metaKey || event.ctrlKey) && !event.shiftKey && ["b", "i"].includes(event.key.toLowerCase())) { event.preventDefault(); remember(); format(event.key.toLowerCase() === "b" ? "bold" : "italic"); }
-      }} className="min-h-10 max-h-28 min-w-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none] whitespace-pre-wrap break-words px-2 py-2 text-base leading-6 text-white outline-none empty:before:pointer-events-none empty:before:text-neutral-500 empty:before:content-[attr(data-placeholder)] md:text-sm" />
+      }} className="telegram-preview-text min-h-10 max-h-28 min-w-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none] whitespace-pre-wrap break-words px-2 py-2 text-base leading-6 text-white outline-none empty:before:pointer-events-none empty:before:text-neutral-500 empty:before:content-[attr(data-placeholder)] md:text-sm" />
       <Action label="Formatting" disabled={disabled} onClick={() => { remember(); setFormatOpen(!formatOpen); }}><Type size={18} /></Action>
       <CrmEmojiPicker disabled={disabled} onOpenChange={(open) => { if (open) remember(); }}
         onSelect={(choice) => {

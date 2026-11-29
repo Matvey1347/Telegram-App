@@ -34,8 +34,10 @@ export default async function RootLayout({
 }>) {
   const locale = normalizeAppLocale((await cookies()).get(APP_LOCALE_COOKIE)?.value);
   return (
-    <html lang={locale}>
+    <html lang={locale} suppressHydrationWarning>
       <head>
+        {/* Apply the saved desktop preference before the shell can paint. */}
+        <script dangerouslySetInnerHTML={{ __html: `try{if(localStorage.getItem("nexeloq-sidebar-collapsed")==="true")document.documentElement.dataset.nexeloqSidebarCollapsed="true"}catch{}` }} />
         <TelegramWebAppSdk />
       </head>
       <body>

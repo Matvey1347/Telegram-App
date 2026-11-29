@@ -1,7 +1,6 @@
 import type { ReactNode } from "react";
 import { Card } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
-import { resolveTitleTemplate } from "@telegram-system/shared";
 import type { AdCampaign } from "@/lib/api";
 import { formatDateTime as formatDisplayDateTime } from "@/lib/date-format";
 
@@ -52,49 +51,13 @@ export function formatMoneyValue(value: unknown, currency: string) {
   return `${formatNumber(parsed, 2)} ${currency}`;
 }
 
-export function displayCampaignTitle(campaign: any) {
-  const date =
-    campaign?.placementDate || campaign?.startedAt || campaign?.createdAt
-      ? new Date(
-          campaign.placementDate || campaign.startedAt || campaign.createdAt,
-        )
-          .toISOString()
-          .slice(0, 10)
-      : "";
-  const customTitle = resolveTitleTemplate(campaign?.customTitleTemplate, {
-    date,
-  });
-  if (customTitle) return customTitle;
-  let title = String(campaign?.title || "").trim();
-  title = title.replace(/^Telegram ad campaign:\s*/i, "").trim();
-  if (date) {
-    title = title
-      .replace(new RegExp(`^${date}\\s*\\|\\s*`), "")
-      .replace(new RegExp(`^${date}\\b\\s*[-|:]?\\s*`), "")
-      .trim();
-  }
-  if (!title || /^Campaign\s+\d{4}-\d{2}-\d{2}$/i.test(title)) {
-    return generatedCampaignDisplayTitle(campaign);
-  }
-  return title;
-}
-
-function generatedCampaignDisplayTitle(campaign: any) {
-  const sources = (campaign?.advertisingChannels || [])
-    .map((source: any) => source.title || source.name)
-    .filter(Boolean);
-  const promo = campaign?.promo?.title;
-  const parts = [...sources.slice(0, 2), promo].filter(Boolean);
-  if (parts.length) return [...new Set(parts)].join(" | ");
-  return campaign?.telegramChannel?.title || "Campaign";
-}
-
 function hasMetricValue(value: unknown) {
   const parsed = toNumber(value);
   return parsed != null && parsed !== 0;
 }
 
-function analyticsMetrics(campaign: any, currency: string) {
+function analyticsMetrics(campaign: AdCampaign, currency: string) {
+  const cpa = campaign.cpa ?? campaign.analytics?.costPerJoinedSubscriber;
   const rows = [
     {
       label: "New subscribers",
@@ -118,12 +81,8 @@ function analyticsMetrics(campaign: any, currency: string) {
     },
     {
       label: "CPA",
-      value:
-        (campaign as any).cpa ?? campaign.analytics?.costPerJoinedSubscriber,
-      display: formatMoneyValue(
-        (campaign as any).cpa ?? campaign.analytics?.costPerJoinedSubscriber,
-        currency,
-      ),
+      value: cpa,
+      display: formatMoneyValue(cpa, currency),
     },
     {
       label: "Active CPA",
@@ -158,7 +117,7 @@ export function AnalyticsPanel({
   campaign,
   currency,
 }: {
-  campaign: any;
+  campaign: AdCampaign;
   currency: string;
 }) {
   const metrics = analyticsMetrics(campaign, currency);
@@ -335,12 +294,26 @@ export function InfoPill({
   );
 }
 
+type AttributionItem = {
+  title?: string | null;
+  name?: string | null;
+  photoUrl?: string | null;
+  imageUrl?: string | null;
+  username?: string | null;
+  telegramUsername?: string | null;
+  currentSubscribersCount?: number | null;
+  subscribersCount?: number | null;
+  telegramChatId?: string | null;
+  label?: string | null;
+  sourceKind?: string | null;
+};
+
 export function AttributionPreview({
   item,
   kind,
   fallback,
 }: {
-  item: any;
+  item?: AttributionItem | null;
   kind: "channel" | "person";
   fallback: string;
 }) {
@@ -365,7 +338,10 @@ export function AttributionPreview({
   );
 }
 
-function attributionSubtitle(item: any, kind: "channel" | "person") {
+function attributionSubtitle(
+  item: AttributionItem | null | undefined,
+  kind: "channel" | "person",
+) {
   if (!item) return "";
   const username = item.username || item.telegramUsername;
   if (username) return `@${String(username).replace(/^@/, "")}`;

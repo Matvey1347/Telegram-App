@@ -119,6 +119,27 @@ function fixture(count = 1) {
 }
 
 describe('Authoritative CRM history enrichment', () => {
+  it('preserves the loaded avatar during a partial refresh of the same source photo', async () => {
+    const h = fixture();
+    const forward = { author: 'Analytics bot', peerId: '17', avatarKey: '17:29' };
+    const avatar = { type: 'image', id: '17:29', url: 'data:image/webp;base64,UklGRg==' };
+    h.current.contentMetadata = {
+      forwarded: { ...forward, avatarPresentation: avatar },
+      telegramForwardVersion: 3,
+    };
+    await h.writer.store(
+      h.tx as never,
+      context,
+      [h.history({ forwarded: forward, telegramForwardVersion: 2 })],
+      'history',
+    );
+
+    expect(h.current.contentMetadata).toMatchObject({
+      forwarded: { ...forward, avatarPresentation: avatar },
+      telegramForwardVersion: 3,
+    });
+  });
+
   it.each([null, {}])(
     'replaces empty legacy metadata %s with its fetched attachment',
     async (previous) => {

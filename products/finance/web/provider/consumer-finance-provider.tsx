@@ -11,7 +11,7 @@ import { type PropsWithChildren, useEffect, useState } from "react";
 import { FinanceFeedbackProvider } from "@consumer-finance/web/components/ui/finance-feedback";
 import { FinanceBrandEnvironment } from "./finance-brand-environment";
 import financeStyles from "@consumer-finance/web/components/ui/finance-ui.module.css";
-import { registerFinanceServiceWorker } from "@finance-web/lib/pwa/service-worker";
+import { registerFinanceServiceWorker } from "@consumer-finance/web/lib/pwa/service-worker";
 
 const CONSUMER_FINANCE_QUERY_CACHE_KEY = "consumer-finance-react-query-cache";
 // v3 drops startup snapshots: they cannot render until the server verifies

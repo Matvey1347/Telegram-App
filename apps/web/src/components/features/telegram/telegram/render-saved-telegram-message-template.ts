@@ -3,9 +3,9 @@ import { telegramChannelMessageTemplatesApi } from "@/lib/features/telegram/tele
 import { renderTelegramChannelMessageTemplate } from "./telegram-channel-message-template-format";
 
 export async function renderSavedTelegramMessageTemplate(template: TelegramChannelMessageTemplate) {
-  const { channels } = await telegramChannelMessageTemplatesApi.source({ channelIds: template.channelIds });
+  const { channels } = await telegramChannelMessageTemplatesApi.source({ templateId: template.id });
   return renderTelegramChannelMessageTemplate(template.bodyTemplate, channels, {
     ...template,
-    channelOrder: template.channelIds,
+    channelOrder: channels.map(({ id }) => id),
   });
 }

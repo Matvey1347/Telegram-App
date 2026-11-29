@@ -8,7 +8,7 @@ const EXCLUDED_USER_CACHE_LIMIT = 1024;
 export function isCrmExcludedTelegramUser(user: Api.User) {
   return (
     user.id.toString() === TELEGRAM_SERVICE_USER_ID ||
-    Boolean(user.bot || user.self || user.deleted || user.support)
+    Boolean(user.self || user.deleted || user.support)
   );
 }
 

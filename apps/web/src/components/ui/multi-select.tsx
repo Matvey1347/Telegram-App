@@ -1,16 +1,17 @@
 "use client";
 
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
-import { OptionIcon, contentMenuWidth, floatingMenuStyle } from "./select-shared";
+import { OptionIcon, SelectOptionActions, contentMenuWidth, floatingMenuStyle } from "./select-shared";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, LoaderCircle, Pencil } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle } from "lucide-react";
 import { createPortal } from "react-dom";
 import { type ResolvedEmoji } from "@telegram-system/shared";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 type MultiSelectOption = {
   editLabel?: string;
+  deleteLabel?: string;
   value: string;
   label: string;
   selectedLabel?: string;
@@ -35,6 +36,7 @@ export function MultiSelect({
   disabled = false,
   fitMenuContent = false,
   onEditOption,
+  onDeleteOption,
   className = "",
   allSelectedLabel,
   compactSelectedAfter = 2,
@@ -57,6 +59,7 @@ export function MultiSelect({
   disabled?: boolean;
   fitMenuContent?: boolean;
   onEditOption?: (value: string) => void;
+  onDeleteOption?: (value: string) => void;
   className?: string;
   allSelectedLabel?: string;
   compactSelectedAfter?: number | null;
@@ -83,7 +86,7 @@ export function MultiSelect({
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties | null>(null);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   useDismissiblePopover({ open, onDismiss: () => { setOpen(false); setSearch(""); }, triggerRef: rootRef, contentRef: menuRef });
-  const minMenuWidth = fitMenuContent ? contentMenuWidth(options.map(({ label }) => label), Boolean(onEditOption)) : 0;
+  const minMenuWidth = fitMenuContent ? contentMenuWidth(options.map(({ label }) => label), Number(Boolean(onEditOption)) + Number(Boolean(onDeleteOption))) : 0;
 
   useLayoutEffect(() => {
     if (!open) return;
@@ -275,23 +278,21 @@ export function MultiSelect({
                         ) : null}
                       </button>
                     );
-                    if (!onEditOption || !option.editLabel) return optionButton;
+                    const editLabel = onEditOption && option.editLabel;
+                    const deleteLabel = onDeleteOption && option.deleteLabel;
+                    if (!editLabel && !deleteLabel) return optionButton;
+                    const run = (action: (value: string) => void) => {
+                      setOpen(false);
+                      setSearch("");
+                      action(option.value);
+                    };
                     return (
                       <div key={option.value} className="flex items-stretch">
                         {optionButton}
-                        <button
-                          type="button"
-                          aria-label={option.editLabel}
-                          title={option.editLabel}
-                          className="grid min-w-9 shrink-0 place-items-center text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                          onClick={() => {
-                            setOpen(false);
-                            setSearch("");
-                            onEditOption(option.value);
-                          }}
-                        >
-                          <Pencil size={15} />
-                        </button>
+                        <SelectOptionActions
+                          edit={editLabel && onEditOption ? { label: editLabel, run: () => run(onEditOption) } : undefined}
+                          remove={deleteLabel && onDeleteOption ? { label: deleteLabel, run: () => run(onDeleteOption) } : undefined}
+                        />
                       </div>
                     );
                   })}

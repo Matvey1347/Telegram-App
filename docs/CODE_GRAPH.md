@@ -7,7 +7,7 @@ This repository uses the official [Graphify](https://github.com/Graphify-Labs/gr
 Install the CLI once with `uv`:
 
 ```sh
-uv tool install 'graphifyy[watch]'
+uv tool install 'graphifyy[watch,sql]'
 ```
 
 Build or refresh the graph from the repository root:
@@ -48,7 +48,7 @@ After a refactor that removes many symbols, use `pnpm graph update --force` so G
 
 ## Use the graph in Codex
 
-The official project-scoped Graphify skill is installed at `.codex/skills/graphify/`; reload the project in Codex for the `/graphify` skill and MCP tools to appear. The project MCP server in `.codex/config.toml` reads `graphify-out/graph.json`. For routine code questions, query the graph first when the task involves unfamiliar modules, architecture, callers, or cross-file flow; then confirm details in source and tests. Use `pnpm graph update` for routine refreshes; `/graphify .` runs Graphify's full skill workflow.
+The official project-scoped Graphify skill is installed at `.codex/skills/graphify/`; reload the project in Codex for the `/graphify` skill and MCP tools to appear. Launch Codex from the repository root with `graphify-mcp` on its PATH. The project MCP server in `.codex/config.toml` reads `graphify-out/graph.json`. For routine code questions, query the graph first when the task involves unfamiliar modules, architecture, callers, or cross-file flow; then confirm details in source and tests. Use `pnpm graph update` for routine refreshes; `/graphify .` runs Graphify's full skill workflow.
 
 Useful local CLI examples:
 

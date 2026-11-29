@@ -1,0 +1,339 @@
+import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
+import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
+import type {
+  ConsumerFinanceHistoryPage,
+  ConsumerFinanceTransaction,
+  ConsumerFinanceTransfer,
+  ConsumerFinanceTransferPage,
+  ConsumerFinanceStartup,
+} from "@telegram-system/shared";
+import { groshlySnapshot } from "./snapshot";
+import type { GroshlyReadModel } from "./use-read-model";
+
+export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
+  const {
+    financeData,
+    groshlyReadKey,
+    historyKey,
+    transferHistoryKey,
+    obligationsKey,
+    history,
+    transferHistory,
+    obligations,
+    queryClient,
+    refreshSnapshot,
+  } = model;
+
+  const archiveEntity = async (input: {
+    kind: "account" | "category";
+    id: string;
+    restore: boolean;
+  }) => {
+    if (input.kind === "account") {
+      if (input.restore) {
+        await consumerFinanceLedgerApi.restoreAccount(botId, input.id);
+      } else {
+        await consumerFinanceLedgerApi.archiveAccount(botId, input.id);
+      }
+    } else if (input.restore) {
+      await consumerFinanceLedgerApi.restoreCategory(botId, input.id);
+    } else {
+      await consumerFinanceLedgerApi.archiveCategory(botId, input.id);
+    }
+    return refreshSnapshot();
+  };
+  const saveLedgerEntry = async (input: {
+    draft: {
+      accountId: string;
+      amount: string | number;
+      categoryId?: string | null;
+      date?: string;
+      emoji?: string | null;
+      fromId: string;
+      necessity?: string;
+      receivedAmount?: string | number;
+      sharedEnabled?: boolean;
+      sharedRows?: { amount: string | number; person: string }[];
+      title: string;
+      toId: string;
+      type: string;
+    };
+    editing?: { id: string } | null;
+    recurring?: {
+      id: string;
+      expectedOccurrenceAt: string;
+      expectedVersion: number;
+    };
+  }) => {
+    if (!financeData.data?.authenticated)
+      throw new Error("Finance data is unavailable");
+    const { draft, editing, recurring } = input;
+    const occurredAt = `${draft.date || new Date().toISOString().slice(0, 10)}T12:00:00.000Z`;
+    let savedTransaction: ConsumerFinanceTransaction | undefined;
+    let savedTransfer: ConsumerFinanceTransfer | undefined;
+    if (recurring) {
+      await consumerFinanceObligationsApi.confirmRegularPayment(
+        botId,
+        recurring.id,
+        {
+          expectedOccurrenceAt: recurring.expectedOccurrenceAt,
+          expectedVersion: recurring.expectedVersion,
+          amount: String(draft.amount),
+          accountId: draft.accountId,
+          categoryId: draft.categoryId || null,
+          description: draft.title,
+          emoji: draft.emoji,
+          occurredAt,
+          ...(draft.necessity
+            ? {
+                necessity:
+                  draft.necessity === "essential"
+                    ? "REQUIRED"
+                    : draft.necessity === "desired"
+                      ? "DISCRETIONARY"
+                      : "UNSPECIFIED",
+              }
+            : {}),
+        },
+      );
+    } else if (draft.type === "transfer") {
+      const payload = {
+        fromAccountId: draft.fromId,
+        toAccountId: draft.toId,
+        amount: String(draft.amount),
+        toAmount: String(draft.receivedAmount),
+        description: draft.title,
+        occurredAt,
+      };
+      if (editing?.id)
+        savedTransfer = await consumerFinanceLedgerApi.updateTransfer(
+          botId,
+          String(editing.id),
+          payload,
+        );
+      else
+        savedTransfer = await consumerFinanceLedgerApi.createTransfer(
+          botId,
+          payload,
+        );
+    } else if (
+      draft.sharedEnabled &&
+      Array.isArray(draft.sharedRows) &&
+      draft.sharedRows.length
+    ) {
+      if (editing?.id)
+        throw new Error("Shared expense edits are not supported");
+      const shares = draft.sharedRows.filter((row) => Number(row.amount) > 0);
+      await consumerFinanceObligationsApi.createSharedExpense(botId, {
+        accountId: draft.accountId,
+        categoryId: draft.categoryId || undefined,
+        amount: String(draft.amount),
+        ownShare: String(
+          Math.max(
+            0,
+            Number(draft.amount) -
+              shares.reduce((sum, row) => sum + Number(row.amount), 0),
+          ),
+        ),
+        description: draft.title,
+        occurredAt,
+        participants: shares.map((row) => ({
+          name: row.person,
+          amount: String(row.amount),
+          dueDate: draft.date || new Date().toISOString().slice(0, 10),
+        })),
+      });
+    } else {
+      const payload = {
+        accountId: draft.accountId,
+        categoryId: draft.categoryId || undefined,
+        type:
+          draft.type === "income" ? ("INCOME" as const) : ("EXPENSE" as const),
+        amount: String(draft.amount),
+        description: draft.title,
+        occurredAt,
+        ...(draft.necessity
+          ? {
+              necessity:
+                draft.necessity === "essential"
+                  ? ("REQUIRED" as const)
+                  : draft.necessity === "desired"
+                    ? ("DISCRETIONARY" as const)
+                    : ("UNSPECIFIED" as const),
+            }
+          : {}),
+      };
+      if (editing?.id)
+        savedTransaction = await consumerFinanceLedgerApi.updateTransaction(
+          botId,
+          String(editing.id),
+          payload,
+        );
+      else
+        savedTransaction = await consumerFinanceLedgerApi.createTransaction(
+          botId,
+          payload,
+        );
+    }
+    if (savedTransfer) {
+      await queryClient.cancelQueries({ queryKey: transferHistoryKey });
+      const currentTransfers =
+        queryClient.getQueryData<ConsumerFinanceTransferPage>(
+          transferHistoryKey,
+        );
+      const nextTransfers: ConsumerFinanceTransferPage = {
+        items: [
+          savedTransfer,
+          ...(currentTransfers?.items ?? []).filter(
+            (item) => item.id !== savedTransfer?.id,
+          ),
+        ].sort((left, right) =>
+          right.occurredAt.localeCompare(left.occurredAt),
+        ),
+        nextCursor: currentTransfers?.nextCursor ?? null,
+      };
+      queryClient.setQueryData(transferHistoryKey, nextTransfers);
+      const result = await financeData.refetch({ throwOnError: true });
+      if (!result.data?.authenticated)
+        throw new Error("Finance data is unavailable");
+      return groshlySnapshot({
+        ...result.data,
+        transactions: queryClient.getQueryData<ConsumerFinanceHistoryPage>(
+          historyKey,
+        ) ??
+          history.data ?? { items: [], nextCursor: null },
+        transfers:
+          queryClient.getQueryData<ConsumerFinanceTransferPage>(
+            transferHistoryKey,
+          ) ?? nextTransfers,
+        obligations:
+          queryClient.getQueryData<NonNullable<typeof obligations.data>>(
+            obligationsKey,
+          ) ?? obligations.data,
+      });
+    }
+    if (savedTransaction) {
+      await Promise.all([
+        queryClient.cancelQueries({ queryKey: groshlyReadKey }),
+        queryClient.cancelQueries({ queryKey: historyKey }),
+      ]);
+      const currentFinance =
+        queryClient.getQueryData<ConsumerFinanceStartup>(groshlyReadKey);
+      if (!currentFinance?.authenticated)
+        throw new Error("Finance data is unavailable");
+      const currentHistory =
+        queryClient.getQueryData<ConsumerFinanceHistoryPage>(historyKey);
+      const previous = currentHistory?.items.find(
+        (item) => item.id === savedTransaction.id,
+      );
+      const nextHistory: ConsumerFinanceHistoryPage = {
+        items: [
+          savedTransaction,
+          ...(currentHistory?.items ?? []).filter(
+            (item) => item.id !== savedTransaction.id,
+          ),
+        ],
+        nextCursor: currentHistory?.nextCursor ?? null,
+      };
+      const accountDelta = (
+        transaction: ConsumerFinanceTransaction,
+        sign: number,
+      ) =>
+        (transaction.type === "INCOME" ? 1 : -1) *
+        Number(transaction.amount) *
+        sign;
+      const nextFinance = {
+        ...currentFinance,
+        accounts: currentFinance.accounts.map((account) => {
+          const change =
+            (previous?.accountId === account.id
+              ? accountDelta(previous, -1)
+              : 0) +
+            (savedTransaction?.accountId === account.id
+              ? accountDelta(savedTransaction, 1)
+              : 0);
+          return change
+            ? {
+                ...account,
+                balance: (
+                  Math.round((Number(account.balance) + change) * 100) / 100
+                ).toFixed(2),
+              }
+            : account;
+        }),
+      };
+      queryClient.setQueryData(groshlyReadKey, nextFinance);
+      queryClient.setQueryData(historyKey, nextHistory);
+      if (!currentHistory)
+        void queryClient.invalidateQueries({
+          queryKey: historyKey,
+          refetchType: "active",
+        });
+      return groshlySnapshot({
+        ...nextFinance,
+        transactions: nextHistory,
+        transfers: transferHistory.data,
+        obligations:
+          queryClient.getQueryData<NonNullable<typeof obligations.data>>(
+            obligationsKey,
+          ) ?? obligations.data,
+      });
+    }
+    return refreshSnapshot();
+  };
+  const deleteLedgerEntry = async ({
+    id,
+    type,
+  }: {
+    id: string;
+    type: string;
+  }) => {
+    if (type === "transfer") {
+      await consumerFinanceLedgerApi.deleteTransfer(botId, id);
+      return refreshSnapshot();
+    }
+    await consumerFinanceLedgerApi.deleteTransaction(botId, id);
+    await Promise.all([
+      queryClient.cancelQueries({ queryKey: groshlyReadKey }),
+      queryClient.cancelQueries({ queryKey: historyKey }),
+    ]);
+    const currentFinance =
+      queryClient.getQueryData<ConsumerFinanceStartup>(groshlyReadKey);
+    const currentHistory =
+      queryClient.getQueryData<ConsumerFinanceHistoryPage>(historyKey);
+    const removed = currentHistory?.items.find((item) => item.id === id);
+    if (!currentHistory || !removed || !currentFinance?.authenticated)
+      return refreshSnapshot();
+    const nextHistory = {
+      ...currentHistory,
+      items: currentHistory.items.filter((item) => item.id !== id),
+    };
+    const delta = (removed.type === "INCOME" ? -1 : 1) * Number(removed.amount);
+    const nextFinance = {
+      ...currentFinance,
+      accounts: currentFinance.accounts.map((account) =>
+        account.id === removed.accountId
+          ? {
+              ...account,
+              balance: (
+                Math.round((Number(account.balance) + delta) * 100) / 100
+              ).toFixed(2),
+            }
+          : account,
+      ),
+    };
+    queryClient.setQueryData(groshlyReadKey, nextFinance);
+    queryClient.setQueryData(historyKey, nextHistory);
+    return groshlySnapshot({
+      ...nextFinance,
+      transactions: nextHistory,
+      transfers: transferHistory.data,
+      obligations:
+        queryClient.getQueryData<NonNullable<typeof obligations.data>>(
+          obligationsKey,
+        ) ?? obligations.data,
+    });
+  };
+
+  return { archiveEntity, saveLedgerEntry, deleteLedgerEntry };
+}

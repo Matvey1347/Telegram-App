@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { GroshlyEmojiPicker } from "./groshly-emoji-picker";
-import { emojiIcons } from "@finance-web/lib/emoji-icons";
+import { emojiIcons } from "@consumer-finance/web/lib/emoji-icons";
 
 vi.mock("@finance-web/lib/emoji-search", async (importOriginal) => ({
   ...await importOriginal<typeof import("@finance-web/lib/emoji-search")>(),

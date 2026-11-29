@@ -1,5 +1,6 @@
 import { Api } from 'telegram';
-import { getPeerId, strippedPhotoToJpg } from 'telegram/Utils';
+import { getPeerId } from 'telegram/Utils';
+import { CRM_FORWARD_PRESENTATION_VERSION, type CrmForwardSource, type ResolvedEmoji } from '@telegram-system/shared';
 
 export function crmSafeFileName(value: string) {
   return (
@@ -134,52 +135,44 @@ export function crmMessageMedia(value?: Api.TypeMessageMedia) {
 
 export type CrmForwardEntities = ReadonlyMap<string, Api.TypeUser | Api.TypeChat>;
 
-function crmForwardSource(value: Api.Message, entities?: CrmForwardEntities) {
+export function crmForwardPeer(value: Api.Message, entities?: CrmForwardEntities) {
+  const header = value.fwdFrom;
+  if (!header || header.fromName) return undefined;
+  const peerId = header.fromId ? getPeerId(header.fromId) : undefined;
+  return (peerId ? entities?.get(peerId) ?? value._entities?.get(peerId) : undefined) ??
+    value.forward?.sender ?? value.forward?.chat;
+}
+
+function crmForwardSource(
+  value: Api.Message,
+  source: Api.TypeUser | Api.TypeChat | undefined,
+  avatars?: ReadonlyMap<string, ResolvedEmoji>,
+): CrmForwardSource | undefined {
   const header = value.fwdFrom;
   if (!header) return undefined;
-  const peerId = header.fromId ? getPeerId(header.fromId) : undefined;
-  const source = value.forward?.sender ?? value.forward?.chat ??
-    (peerId ? entities?.get(peerId) ?? value._entities?.get(peerId) : undefined);
-  const userName =
-    source instanceof Api.User
-      ? [source.firstName, source.lastName].filter(Boolean).join(' ')
-      : undefined;
-  const author =
-    header.fromName ||
-    userName ||
-    (source instanceof Api.Channel || source instanceof Api.Chat
-      ? source.title
-      : undefined);
-  const username =
-    !header.fromName &&
-    (source instanceof Api.User || source instanceof Api.Channel)
-      ? source.username
-      : undefined;
-  const photo =
-    !header.fromName &&
-    (source instanceof Api.User ||
-      source instanceof Api.Channel ||
-      source instanceof Api.Chat)
-      ? source.photo
-      : undefined;
-  const thumbnail =
-    photo instanceof Api.UserProfilePhoto || photo instanceof Api.ChatPhoto
-      ? photo.strippedThumb
-      : undefined;
-  const avatarUrl =
-    thumbnail &&
-    thumbnail.length >= 3 &&
-    thumbnail.length <= 1024 &&
-    thumbnail[0] === 1
-      ? `data:image/jpeg;base64,${strippedPhotoToJpg(thumbnail).toString('base64')}`
-      : undefined;
+  const peerId = !header.fromName && header.fromId ? getPeerId(header.fromId) : undefined;
+  const username = source instanceof Api.User || source instanceof Api.Channel
+    ? source.username ?? source.usernames?.find((entry) => entry.active)?.username
+    : undefined;
+  const name = source instanceof Api.User
+    ? [source.firstName, source.lastName].filter(Boolean).join(' ')
+    : source instanceof Api.Channel || source instanceof Api.Chat ? source.title : undefined;
+  const author = header.fromName || name || header.postAuthor;
+  const photo = source instanceof Api.User || source instanceof Api.Channel || source instanceof Api.Chat
+    ? source.photo
+    : undefined;
+  const avatarKey = peerId && (photo instanceof Api.UserProfilePhoto || photo instanceof Api.ChatPhoto)
+    ? `${peerId}:${photo.photoId}`
+    : undefined;
+  const avatar = peerId ? avatars?.get(peerId) : undefined;
   return {
-    ...(avatarUrl ? { avatarUrl } : {}),
     date: new Date(header.date * 1000).toISOString(),
     ...(author ? { author: author.slice(0, 200) } : {}),
     ...(username ? { username } : {}),
-    ...(username && header.channelPost ? { postId: header.channelPost } : {}),
-    ...(!header.fromName && peerId ? { peerId } : {}),
+    ...(username && source instanceof Api.Channel && header.channelPost ? { postId: header.channelPost } : {}),
+    ...(peerId ? { peerId } : {}),
+    ...(avatarKey ? { avatarKey } : {}),
+    ...(avatar ? { avatarPresentation: avatar } : {}),
   };
 }
 
@@ -204,7 +197,11 @@ function crmInlineLinks(markup?: Api.TypeReplyMarkup) {
   });
 }
 
-export function crmMessageMetadata(value: Api.Message, entitiesByPeer?: CrmForwardEntities) {
+export function crmMessageMetadata(
+  value: Api.Message,
+  entitiesByPeer?: CrmForwardEntities,
+  avatars?: ReadonlyMap<string, ResolvedEmoji>,
+) {
   const entities = crmMessageEntities(value.entities, value.message);
   const reactions = crmMessageReactions(value.reactions);
   const media = crmMessageMedia(value.media);
@@ -212,7 +209,16 @@ export function crmMessageMetadata(value: Api.Message, entitiesByPeer?: CrmForwa
     value.replyTo instanceof Api.MessageReplyHeader
       ? value.replyTo.replyToMsgId
       : undefined;
-  const forwarded = crmForwardSource(value, entitiesByPeer);
+  const forwardPeer = crmForwardPeer(value, entitiesByPeer);
+  const forwarded = crmForwardSource(value, forwardPeer, avatars);
+  const forwardPresentationComplete =
+    forwarded &&
+    (!forwarded.peerId ||
+      (avatars &&
+        (forwardPeer instanceof Api.User ||
+          forwardPeer instanceof Api.Chat ||
+          forwardPeer instanceof Api.Channel) &&
+        (!forwarded.avatarKey || forwarded.avatarPresentation)));
   const inlineLinks = crmInlineLinks(value.replyMarkup);
   const metadata = {
     ...(value.media ? { mediaType: value.media.className } : {}),
@@ -222,7 +228,14 @@ export function crmMessageMetadata(value: Api.Message, entitiesByPeer?: CrmForwa
     ...(media ? { media } : {}),
     ...(reply ? { replyToTelegramMessageId: reply } : {}),
     ...(value.noforwards ? { protectedContent: true } : {}),
-    ...(forwarded ? { forwarded, telegramForwardVersion: 2 } : {}),
+    ...(forwarded
+      ? {
+          forwarded,
+          telegramForwardVersion: forwardPresentationComplete
+            ? CRM_FORWARD_PRESENTATION_VERSION
+            : 2,
+        }
+      : {}),
     ...(inlineLinks.length ? { inlineLinks } : {}),
   };
   return Object.keys(metadata).length ? metadata : null;

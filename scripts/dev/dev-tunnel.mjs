@@ -120,6 +120,7 @@ async function stop(exitCode = 0) {
     }
   }
   await terminateDevChildren(children);
+  dashboard.dispose();
   process.exit(exitCode);
 }
 

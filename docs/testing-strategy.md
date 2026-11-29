@@ -74,6 +74,14 @@ Keep this list short and high-value. Suggested smoke coverage:
 
 Do not require a full E2E flow for every small button or copy change.
 
+CRM Inbox structural changes need a browser smoke at widths 320, 390, 768,
+1024 and 1440 pixels. Use synthetic conversations and intercept all API
+requests. Verify navigation, details, virtualized history, keyboard
+interaction, and one optimistic send reconciled with a mock receipt. Reuse the
+focused PostgreSQL tests for database scope and concurrency. When running
+those tests explicitly, configure an isolated loopback database and keep the
+web smoke disconnected from live providers.
+
 ## Required coverage for new work
 
 Every new feature or bug fix should include:

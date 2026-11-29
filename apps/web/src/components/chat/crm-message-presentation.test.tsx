@@ -1,6 +1,7 @@
-import { render, screen, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
-import { ChatThread, crmChatDayLabel } from "./chat-thread";
+import { fireEvent, render, screen, within } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import colors from "./telegram-chat-colors.module.css";
+import { ChatThread } from "./chat-thread";
 import { MessageBubble } from "./message-bubble";
 import type { ChatCapabilities } from "./types";
 
@@ -14,15 +15,16 @@ describe("CRM forwarded creatives", () => {
     render(<ul><MessageBubble capabilities={readOnly} contextMenuOnly message={{
       id: "creative", presentation: "telegram", text: "Creative caption", direction: "outgoing",
       sentAt: "2026-11-25T13:00:00.000Z",
-      forwardSource: { author: "Creative Bot", username: "creative_bot", postId: 7, icon: { type: "image", id: "bot", name: "Creative Bot", url: "/bot.png" } },
+      forwardSource: { author: "Creative Bot", href: "https://t.me/creative_bot/7", icon: { type: "image", id: "bot", name: "Creative Bot", url: "/bot.png" } },
       mediaBeforeText: true,
       attachments: [{ id: "photo", kind: "image", name: "Creative photo", url: "/photo.jpeg" }],
-      inlineLinks: [[{ text: "See offer", url: "https://example.com/offer", style: "success" }, { text: "Unsafe action", url: "javascript:alert(1)" }, { text: "Bot action", telegramOnly: true }]],
+      inlineLinks: [[{ text: "See offer", url: "https://example.com/offer", style: "success" }, { text: "Unsafe action", url: "javascript:alert(1)" }, { text: "Bot action", unavailableReason: "Open in source app" }]],
     }} /></ul>);
     const source = screen.getByRole("link", { name: /Creative Bot/ });
     const caption = screen.getByText("Creative caption");
     const photo = screen.getByRole("link", { name: "Creative photo" });
     expect(source).toHaveAttribute("href", "https://t.me/creative_bot/7");
+    expect(source.parentElement).toHaveClass("px-3");
     expect(source.compareDocumentPosition(photo) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(photo.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByRole("link", { name: "See offer" })).toHaveAttribute("href", "https://example.com/offer");
@@ -33,6 +35,40 @@ describe("CRM forwarded creatives", () => {
     expect(caption.closest("article")?.parentElement).toHaveClass("w-[320px]");
     expect(screen.queryByRole("link", { name: "Unsafe action" })).not.toBeInTheDocument();
     expect(screen.getByText("Bot action").closest("[aria-disabled]")).toBeInTheDocument();
+  });
+
+  it("applies the CRM chat palette and keeps a private sender's name without an empty avatar", () => {
+    const message = { presentation: "telegram", sentAt: "2026-11-25T13:00:00.000Z" } as const;
+    render(<ChatThread presentation="telegram" capabilities={readOnly} messages={[
+      { ...message, id: "in", direction: "incoming", text: "Incoming", forwardSource: { author: "Private sender", label: "Переслано от" } },
+      { ...message, id: "out", direction: "outgoing", text: "Outgoing" },
+    ]} />);
+    expect(screen.getByRole("region", { name: "Message history" }).closest(`.${colors.thread}`)).not.toBeNull();
+    const incoming = screen.getByRole("article", { name: "Incoming message" });
+    expect(incoming).toHaveClass(colors.incoming);
+    expect(within(incoming).getByText("Переслано от")).toBeInTheDocument();
+    expect(within(incoming).getByText("Private sender")).toBeInTheDocument();
+    expect(incoming.querySelector("img")).toBeNull();
+    expect(screen.getByRole("article", { name: "Outgoing message" })).toHaveClass(colors.outgoing);
+  });
+
+  it("renders a picked reaction as a pill with the reactor avatar and removes it directly", () => {
+    const message = {
+      id: "message-with-reaction", direction: "outgoing", presentation: "telegram",
+      text: "A visible message", sentAt: "2026-11-25T13:00:00.000Z",
+      reactions: [{ emoji: "🔥", count: 1, chosen: true,
+        reactorAvatar: { type: "image", id: "my-account", url: "/avatar.png" },
+      }],
+    } as const;
+    const model = { ...message, reactions: [...message.reactions] };
+    const onQuickReact = vi.fn();
+    render(<ul><MessageBubble message={model} capabilities={{ ...readOnly, canReact: true }} actions={{ onQuickReact }} /></ul>);
+    const reaction = screen.getByRole("button", { name: "🔥: 1", pressed: true });
+    expect(reaction).toHaveClass(colors.reaction);
+    expect(reaction.querySelector("img")).toHaveAttribute("src", "/avatar.png");
+    expect(reaction.parentElement).toContainElement(reaction.closest("article")?.querySelector("time") ?? null);
+    fireEvent.click(reaction);
+    expect(onQuickReact).toHaveBeenCalledWith(model, "🔥");
   });
 
   it("groups consecutive album messages while retaining their individual identities", () => {
@@ -48,11 +84,10 @@ describe("CRM forwarded creatives", () => {
     expect(within(album).queryByText("Standalone")).not.toBeInTheDocument();
   });
 
-  it("labels calendar days in the time zone used by the chat", () => {
-    const now = new Date(2026, 10, 28, 10);
-    expect(crmChatDayLabel(new Date(2026, 10, 28, 1), now)).toBe("Сегодня");
-    expect(crmChatDayLabel(new Date(2026, 10, 27, 23), now)).toBe("Вчера");
-    expect(crmChatDayLabel(new Date(2026, 10, 25), now)).toBe("25 ноября");
-    expect(crmChatDayLabel(new Date(2025, 10, 25), now)).toContain("2025");
+  it("uses the provided day formatter independently of message actions", () => {
+    render(<ChatThread capabilities={readOnly} formatDayLabel={(day) => `Day ${day.getDate()}`} messages={[
+      { id: "msg", text: "Message", direction: "incoming", sentAt: new Date(2026, 10, 25, 12).toISOString() },
+    ]} />);
+    expect(screen.getByText("Day 25")).toBeInTheDocument();
   });
 });

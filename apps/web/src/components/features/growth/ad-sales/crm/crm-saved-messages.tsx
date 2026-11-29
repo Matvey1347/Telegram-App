@@ -29,7 +29,7 @@ export function CrmSavedMessages() {
   const [open, setOpen] = useState(false);
 
   return <>
-    <Button variant="secondary" className="!size-9 !min-h-0 !p-0" aria-label="Сохранённые сообщения" title="Сохранённые сообщения" onClick={() => setOpen(true)}>
+    <Button variant="primary" className="!size-8 !min-h-0 !p-0" aria-label="Сохранённые сообщения" title="Сохранённые сообщения" onClick={() => setOpen(true)}>
       <MessagesSquare size={16} aria-hidden />
     </Button>
     {open && <SavedMessagesModal onClose={() => setOpen(false)} />}

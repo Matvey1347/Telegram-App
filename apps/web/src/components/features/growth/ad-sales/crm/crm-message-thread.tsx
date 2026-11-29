@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
-import type { CrmConversationListItem, CrmMessageListItem } from "@telegram-system/shared";
+import type { CrmConversationListItem, CrmMessageListItem, ResolvedEmoji } from "@telegram-system/shared";
 import { ChatThread } from "@/components/chat/chat-thread";
+import { crmChatDayLabel } from "./crm-chat-day-label";
 import { chatDetailsAreMobile, useChatDetailsMobile } from "@/components/chat/use-chat-details-mobile";
 import { Button } from "@/components/ui/primitives";
 import { Sparkles } from "lucide-react";
@@ -30,6 +31,7 @@ type ThreadProps = {
   sendDisabledReason?: string;
   detailsOpen?: boolean;
   header?: ReactNode;
+  accountAvatar?: ResolvedEmoji;
 };
 
 /** Keyed session prevents state from following a rapid conversation switch. */
@@ -48,6 +50,7 @@ function CrmThreadSession({
   sendDisabledReason,
   detailsOpen = false,
   header,
+  accountAvatar,
 }: ThreadProps) {
   const thread = useCrmThread(conversation);
   const t = useCrmSalesCopy();
@@ -58,9 +61,19 @@ function CrmThreadSession({
     for (const message of messages) { index.set(message.id, message); if (message.telegramMessageIdNumeric != null) index.set(message.telegramMessageIdNumeric, message); }
     return index;
   }, [messages]);
+  const readOutboxMax = conversation.lastReadOutboxTelegramMessageId;
+  const peer = conversation.peer;
+  const chatMessages = useMemo(() => {
+    const avatars = {
+      account: accountAvatar,
+      peer: peer.photoUrl ? { type: "image" as const, id: peer.id, url: peer.photoUrl } : undefined,
+    };
+    return messages.map((message) => toChatMessage(message, originals, readOutboxMax, reactionAssets, avatars));
+  }, [messages, originals, readOutboxMax, reactionAssets, accountAvatar, peer.id, peer.photoUrl]);
   const copilot = useRef<CrmCopilotHandle>(null);
   const composer = useRef<CrmMessageComposerHandle>(null);
   const chat = useCrmChatActions(conversation.id, canSendManual);
+  const [refreshRequested, setRefreshRequested] = useState(false);
   const [reply, setReply] = useState<ChatMessage | null>(null);
   const [selection, setSelection] = useState<MessageActionSelection | null>(null);
   const mobileDetails = useChatDetailsMobile();
@@ -89,13 +102,11 @@ function CrmThreadSession({
     if (message) setSelection({ kind, message });
   };
   return (
-    <ChatThread
+    <ChatThread presentation="telegram" formatDayLabel={crmChatDayLabel}
       contextMenuOnly
       threadId={conversation.id}
       onNearBottomChange={onNearBottomChange}
-      messages={thread.messages.map((message) =>
-        toChatMessage(message, originals, conversation.lastReadOutboxTelegramMessageId, reactionAssets),
-      )}
+      messages={chatMessages}
       actions={{ onReply: setReply, onEdit: (message) => selectAction("EDIT", message), onDelete: (message) => selectAction("DELETE", message), onReact: (message) => selectAction("REACTION", message),
         reactionChoices: chat.capabilities?.reactionEmoji,
         onQuickReact: (message, emoji) => void chat.execute({
@@ -165,14 +176,14 @@ function CrmThreadSession({
           {thread.unknownSend ? <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-amber-300"><span>Send result is unknown. Do not resend the text. A missing receipt does not prove that Telegram rejected it.</span><Button variant="secondary" disabled={thread.checkSend.isPending} onClick={() => {
             const key = thread.send.variables?.key;
             void thread.checkSend.mutateAsync().then((result) => { if (result && key) composer.current?.clearSent(key); }).catch(() => undefined);
-          }}>Check send result</Button><Button variant="secondary" disabled={thread.refreshRecent.isPending} onClick={() => void thread.refreshRecent.mutateAsync(undefined).catch(() => undefined)}>Refresh Telegram history</Button></div> : null}
+          }}>Check send result</Button><Button variant="secondary" disabled={thread.refreshRecent.isPending} onClick={() => { setRefreshRequested(true); thread.refreshRecent.mutate(undefined); }}>Refresh Telegram history</Button></div> : null}
           {reply ? <div className="flex items-center gap-2 border-t border-blue-800 px-3 py-2 text-xs text-blue-200"><span className="min-w-0 flex-1 truncate">Reply: {reply.text || "Attachment"}</span><Button variant="secondary" onClick={() => setReply(null)} disabled={thread.send.isPending}>Cancel reply</Button></div> : null}
           {thread.importHistory.error ? (
             <div role="alert" className="px-3 py-2 text-xs text-rose-300">
               Telegram history could not be loaded. Use Load older to retry.
             </div>
           ) : null}
-          {thread.refreshRecent.isError && !thread.unknownSend ? (
+          {refreshRequested && thread.refreshRecent.isError ? (
             <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-rose-300">
               <span>{t("crmThread.historyRefreshFailed")}</span>
               <Button variant="secondary" className="text-xs" onClick={() => thread.refreshRecent.mutate(thread.refreshRecent.variables)}>{t("crmThread.retryHistory")}</Button>
@@ -185,7 +196,8 @@ function CrmThreadSession({
             contactId={conversation.contactId}
             canSend={canSendManual}
             compactTrigger
-            onInsert={(draft) => composer.current?.insertApproved(draft)}
+            onInsert={(draft) => composer.current?.insertApproved(draft, true)}
+            onCorrect={(original, result) => composer.current?.replaceText(original, result) ?? false}
           />
           {canSendManual ? (
             <CrmMessageComposer
@@ -204,7 +216,7 @@ function CrmThreadSession({
                 const sent = await chat.upload(body, signal);
                 if (sent) setReply(null);
                 return sent;
-              }} /><button type="button" aria-label="Сгенерировать ответ" title="Сгенерировать ответ" className="order-none inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-blue-300 hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={chat.blocked || thread.send.isPending || thread.unknownSend || !thread.query.isSuccess} onClick={() => copilot.current?.activate()}><Sparkles size={18} aria-hidden /></button></>}
+              }} /><button type="button" aria-label="AI-редактор" title="AI-редактор" className="order-none inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-blue-300 hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400 disabled:opacity-40" disabled={chat.blocked || thread.send.isPending || thread.unknownSend || !thread.query.isSuccess} onClick={() => copilot.current?.activate(composer.current?.text() ?? "")}><Sparkles size={18} aria-hidden /></button></>}
               onReviewAiEdit={(id, text) => copilot.current?.review(id, text)}
             />
           ) : (

@@ -25,6 +25,7 @@ import { TelegramChannelMessageTemplateOrder } from "./telegram-channel-message-
 import { TelegramTextEditor } from "./telegram-text-editor";
 import { TelegramCustomEmojiPickerModal } from "./telegram-custom-emoji-picker-modal";
 import { TelegramCustomEmojiPacksModal } from "./telegram-custom-emoji-packs-modal";
+import { resolveTemplateInviteLink } from "./telegram-channel-message-template-format";
 import { customEmojiToken } from "./telegram-custom-emoji";
 
 type Layout = ReturnType<typeof readTelegramChannelMessageTemplateLayout>;
@@ -303,7 +304,7 @@ export function TelegramChannelMessageTemplateSettings({
                 Choose a different invite link per channel
               </span>
               <span className="block text-xs text-neutral-400">
-                Off uses the main link configured in Appearance.
+                By default, templates use each channel’s public invite link.
               </span>
             </span>
           </label>
@@ -315,9 +316,7 @@ export function TelegramChannelMessageTemplateSettings({
                     channelId={channel.id}
                     links={channel.inviteLinks}
                     value={
-                      inviteLinkOverrides[channel.id] ||
-                      channel.defaultInviteLinkId ||
-                      ""
+                      resolveTemplateInviteLink(channel, inviteLinkOverrides[channel.id])?.id ?? ""
                     }
                     onChange={(linkId) =>
                       onInviteLinkOverridesChange({

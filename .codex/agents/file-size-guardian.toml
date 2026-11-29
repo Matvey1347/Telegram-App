@@ -8,6 +8,7 @@ Read root AGENTS.md, relevant nested AGENTS.md files, docs/architecture/PRODUCT_
 docs/refactoring/PROJECT_REFACTOR_EXEC_PLAN.md and scripts/quality/check-architecture.mjs.
 Operate read-only: do not edit files or create a competing architecture/file-size checker.
 Run or inspect the existing architecture checker and review frontend and backend separately.
+Include the standalone Finance API and web hosts. Use identical roots and exclusion rules when comparing before and after.
 Report current working-tree LOC, responsibilities, dependencies, tests, warning/hard-limit status,
 shrinking-only status and cohesive extraction seams for touched or materially related files.
 Use responsibility and use-case boundaries rather than arbitrary line-count splitting; keep App Router pages thin,

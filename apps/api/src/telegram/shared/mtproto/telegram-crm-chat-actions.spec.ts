@@ -487,7 +487,7 @@ describe('CRM media and formatting validation', () => {
 });
 
 describe('CRM forwarded creative metadata', () => {
-  it('keeps the source identity, thumbnail and URL keyboard in their Telegram order', () => {
+  it('keeps the source identity and URL keyboard in their Telegram order', () => {
     const user = new Api.User({
       id: 55 as never,
       firstName: 'Creative Bot',
@@ -508,7 +508,6 @@ describe('CRM forwarded creative metadata', () => {
       forwarded: {
         author: 'Creative Bot',
         username: 'creative_bot',
-        avatarUrl: expect.stringMatching(/^data:image\/jpeg;base64,/),
       },
       inlineLinks: [[{ text: 'See the offer', url: 'https://example.com/offer' }]],
     });

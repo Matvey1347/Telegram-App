@@ -117,7 +117,7 @@ export class AiAdmissionService {
     if (
       !request.durableVersion ||
       !request.businessObjectId ||
-      !['LEAD_AD_CLASSIFICATION', 'LEAD_CONTACT_EXTRACTION'].includes(
+      !['LEAD_AD_CLASSIFICATION', 'LEAD_CONTACT_EXTRACTION', 'SALES_TEXT_PROOFREADING'].includes(
         request.category,
       )
     )
@@ -166,6 +166,9 @@ export class AiAdmissionService {
 
   private async admitOperation(request: AiExecutionRequest) {
     const now = new Date();
+    if (request.category === 'SALES_TEXT_PROOFREADING' && (
+      request.mode !== 'MANUAL' || request.durableVersion !== 'crm-proofread-v1'
+    )) throw new BadRequestException('AI_REQUEST_INVALID');
     if (request.postingImageSearch && (
       request.category !== 'TELEGRAM_POSTING_REVIEW' || !request.aiPosting || request.image || request.audio ||
       request.postingReview || request.durableVersion || request.input.length > 2400 ||
@@ -281,7 +284,7 @@ export class AiAdmissionService {
       (request.durableVersion !== undefined &&
         (!/^[A-Za-z0-9_.-]{1,80}$/.test(request.durableVersion) ||
           !request.businessObjectId ||
-          !['LEAD_AD_CLASSIFICATION', 'LEAD_CONTACT_EXTRACTION'].includes(
+          !['LEAD_AD_CLASSIFICATION', 'LEAD_CONTACT_EXTRACTION', 'SALES_TEXT_PROOFREADING'].includes(
             request.category,
           )))
     )

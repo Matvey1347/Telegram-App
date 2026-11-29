@@ -27,6 +27,11 @@ previous Finance data. See [local databases](../local-development-database.md).
 | `pnpm dev:finance:tunnel` | Groshly Web/API, LOCAL Finance bot, Cloudflare Quick Tunnel | 3001, 4001, gateway 4100 |
 | `pnpm dev:all:tunnel` | Both web/API pairs, two Quick Tunnels, LOCAL Finance and System bots | 3000, 4000, 3001, 4001 |
 
+In an interactive terminal, the launcher updates one live dashboard when the
+window changes size. Product columns stack in narrow windows. When you stop
+the launcher, the terminal restores its previous screen and prints the final
+status and startup notices.
+
 These commands check the effective `DATABASE_URL`, its local Compose binding
 and their listener ports before migration. They run
 `pnpm --filter api run db:deploy:safe` on that database before starting either

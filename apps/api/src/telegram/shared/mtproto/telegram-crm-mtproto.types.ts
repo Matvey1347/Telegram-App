@@ -16,6 +16,7 @@ export type TelegramCrmMtprotoPeer = {
   /** Available only when Telegram exposes the number to this account. */
   phone?: string | null;
   photoUrl: string | null;
+  isBot?: true;
 };
 
 export type TelegramCrmMtprotoMessage = {
@@ -215,6 +216,7 @@ export interface TelegramCrmMtprotoHandle {
     telegramUserId: string;
     telegramAccessHash: string;
     beforeTelegramMessageId?: number | null;
+    includeForwardAvatars?: boolean;
     limit?: number;
   }): Promise<TelegramCrmMtprotoHistoryPage>;
   resolvePrivatePeer(input: {

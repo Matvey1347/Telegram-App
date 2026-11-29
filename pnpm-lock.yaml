@@ -20,6 +20,9 @@ importers:
       react-dom:
         specifier: 19.2.4
         version: 19.2.4(react@19.2.4)
+      string-width:
+        specifier: 5.1.2
+        version: 5.1.2
 
   apps/api:
     dependencies:
@@ -289,9 +292,6 @@ importers:
 
   apps/standalone/finance/web:
     dependencies:
-      '@emoji-mart/data':
-        specifier: ^1.2.1
-        version: 1.2.1
       '@tanstack/react-query':
         specifier: ^5.101.2
         version: 5.101.2(react@19.2.4)
@@ -301,9 +301,6 @@ importers:
       '@telegram-system/shared':
         specifier: workspace:^
         version: link:../../../../packages/shared
-      '@vvo/tzdb':
-        specifier: ^6.176.0
-        version: 6.198.0
       axios:
         specifier: ^1.16.1
         version: 1.16.1
@@ -497,6 +494,9 @@ importers:
 
   products/finance:
     dependencies:
+      '@emoji-mart/data':
+        specifier: ^1.2.1
+        version: 1.2.1
       '@nestjs/common':
         specifier: ^11.0.1
         version: 11.1.24(class-transformer@0.5.1)(class-validator@0.15.1)(reflect-metadata@0.2.2)(rxjs@7.8.2)
@@ -518,6 +518,9 @@ importers:
       '@telegram-system/shared':
         specifier: workspace:^
         version: link:../../packages/shared
+      '@vvo/tzdb':
+        specifier: ^6.176.0
+        version: 6.198.0
       axios:
         specifier: ^1.16.1
         version: 1.16.1

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft, Info } from "lucide-react";
 import { ErrorState } from "@/components/ui/primitives";
@@ -38,6 +38,12 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   const selected = query.data;
   const activity = useCrmConversationActivity(conversationId, !!selected && (!peerId || selected.telegramCrmPeerId === peerId));
   const account = accounts.data?.find((item) => item.id === selected?.mtprotoAccountId);
+  const peerTelegramUserId = selected?.peer.telegramUserId;
+  const accountAvatar = useMemo(() =>
+    account?.photoUrl && account.telegramUserId !== peerTelegramUserId
+      ? { type: "image" as const, id: account.id, url: account.photoUrl, name: account.label }
+      : undefined,
+  [account, peerTelegramUserId]);
   const doNotContact = workflow.data?.outreachBlockedReason === "DO_NOT_CONTACT";
   const canSend = Boolean(!doNotContact && !workflow.isLoading && !workflow.error && canSendManual && account?.status === "connected" && account.isActive && account.crmSendEnabled);
   const disabledReason = doNotContact ? t("crmSales.dnc") : workflow.isLoading ? t("crmSales.loading") : workflow.error ? t("crmSales.loadError") : !canSendManual ? "You do not have permission to send manual CRM messages."
@@ -55,6 +61,7 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   if (query.error || !selected) return <div className="flex h-full min-h-0 flex-col"><div className="p-2">{back}</div><div className="m-auto w-full"><ErrorState text="Не удалось загрузить переписку" onRetry={() => void query.refetch()} /></div></div>;
   if (peerId && selected.telegramCrmPeerId !== peerId) return <div className="p-4">{back}<p role="alert" className="mt-4 text-sm text-amber-300">This link no longer matches the selected Telegram contact.</p></div>;
   return <CrmMessageThread conversation={selected} canSendManual={canSend} sendDisabledReason={disabledReason} detailsOpen={detailsOpen}
+    accountAvatar={accountAvatar}
     header={<div className="flex min-w-0 items-center gap-2">
       {back}
       <button type="button" aria-label={detailsOpen ? "Закрыть профиль" : "Открыть профиль"} aria-expanded={Boolean(detailsOpen)} onClick={onOpenDetails} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-0.5 text-left hover:bg-neutral-800/70">

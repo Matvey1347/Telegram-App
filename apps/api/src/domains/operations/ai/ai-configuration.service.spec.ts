@@ -1,4 +1,5 @@
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { AI_CATEGORIES } from '@telegram-system/shared';
 import { Prisma } from '@prisma/client';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
@@ -77,7 +78,7 @@ describe('internal AI configuration', () => {
       monthlyBudget: null,
       maxRequestCost: null,
     });
-    expect(result.categories).toHaveLength(12);
+    expect(result.categories.map(({ category }) => category)).toEqual(AI_CATEGORIES);
     expect(
       result.categories.every((c) => !c.enabled && !c.automaticEnabled),
     ).toBe(true);

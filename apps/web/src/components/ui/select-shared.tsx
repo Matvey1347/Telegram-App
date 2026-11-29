@@ -1,4 +1,6 @@
 "use client";
+import { Pencil, Trash2 } from "lucide-react";
+import { Button } from "./buttons";
 import type { ResolvedEmoji } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -65,9 +67,23 @@ export function OptionIcon({
   );
 }
 
-export function contentMenuWidth(labels: string[], withEdit: boolean) {
+export function SelectOptionActions({ edit, remove }: {
+  edit?: { label: string; run: () => void };
+  remove?: { label: string; run: () => void };
+}) {
+  return <div className="flex shrink-0 items-center gap-1 pr-1.5">
+    {edit && <Button type="button" variant="primary" className="size-7 !p-0" aria-label={edit.label} title={edit.label} onClick={edit.run}>
+      <Pencil aria-hidden />
+    </Button>}
+    {remove && <Button type="button" variant="danger" className="size-7 !p-0" aria-label={remove.label} title={remove.label} onClick={remove.run}>
+      <Trash2 aria-hidden />
+    </Button>}
+  </div>;
+}
+
+export function contentMenuWidth(labels: string[], actionCount: number) {
   const longest = Math.max(0, ...labels.map((label) => Array.from(label).length));
-  return Math.max(224, Math.min(512, longest * 9 + (withEdit ? 96 : 64)));
+  return Math.max(224, Math.min(512, longest * 9 + (64 + actionCount * 32)));
 }
 
 export function floatingMenuStyle(

@@ -6,14 +6,11 @@ import {
 } from '@nestjs/common';
 import {
   Prisma,
-  TelegramAdSaleStatus,
-  TelegramAdSalePaymentStatus,
   TelegramCrmContactStage,
   TelegramCrmConversationState,
 } from '@prisma/client';
 import type {
   CrmContactDetail,
-  CrmAnalyticsSummary,
   CrmChatContactContext,
   CrmContactsListResult,
   CrmTagSummary,
@@ -27,7 +24,6 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
-  type ActiveDealTotals,
   CRM_OPEN_TASK_STATUSES,
   type ContactListRow,
   crmChatContactContextSelect,
@@ -36,9 +32,12 @@ import {
   mapCrmContactDetail,
   mapCrmChatContactContext,
   mapCrmContactListItem,
-  type PaymentSummaryRow,
 } from './telegram-crm-contact-read-model';
 import { CrmContactsQueryDto } from './telegram-crm.dto';
+import {
+  loadCrmActiveDealTotals,
+  loadCrmContactPaymentSummary,
+} from './telegram-crm-contact-deal-amounts';
 import { loadCrmReadNoReplyPage } from './telegram-crm-follow-up-read';
 import {
   isUnassignedCrmContact,
@@ -154,7 +153,8 @@ export class TelegramCrmContactReadService {
       tagged,
       untagged,
     ] = await Promise.all([
-      this.activeDealTotals(
+      loadCrmActiveDealTotals(
+        this.prisma,
         access.workspaceId,
         rows.flatMap((row) => (row.sales[0] ? [row.sales[0].id] : [])),
       ),
@@ -233,121 +233,6 @@ export class TelegramCrmContactReadService {
     return rows.map((tag) => mapCrmTag(tag));
   }
 
-  async analytics(userId: string): Promise<CrmAnalyticsSummary> {
-    const access = await this.authorization.require(userId, 'adSales.crm.view');
-    const ownership = await this.authorization.scope(
-      userId,
-      'adSales.crm.viewOwn',
-      'adSales.crm.viewAny',
-    );
-    const ownedWhere =
-      'assignedMemberId' in ownership
-        ? { ownerMemberId: ownership.assignedMemberId }
-        : {};
-    const workspace = await this.prisma.workspace.findUniqueOrThrow({
-      where: { id: access.workspaceId },
-      select: { primaryCurrency: true },
-    });
-    const contacts = await this.prisma.telegramAdvertiser.findMany({
-      where: {
-        workspaceId: access.workspaceId,
-        archivedAt: null,
-        ...ownedWhere,
-        },
-      select: {
-        id: true,
-        createdAt: true,
-        tags: { where: { tag: CRM_VISIBLE_TAG_WHERE }, select: { tagId: true }, take: 1 },
-      },
-    });
-    const taggedContacts = contacts.filter((contact) => contact.tags.length);
-    const contactIds = taggedContacts.map((contact) => contact.id);
-    // Payments are the source of truth here. Advertiser revenue aggregates are
-    // maintained for CRM lists, but can lag behind payment corrections.
-    const payments = contactIds.length
-      ? await this.prisma.telegramAdSalePayment.findMany({
-          where: {
-            workspaceId: access.workspaceId,
-            status: { not: TelegramAdSalePaymentStatus.VOIDED },
-            sale: {
-              status: { not: TelegramAdSaleStatus.CANCELLED },
-              advertiserId: { in: contactIds },
-            },
-          },
-          select: {
-            amountInPrimaryCurrency: true,
-            paidAt: true,
-            telegramAdSaleId: true,
-            sale: { select: { advertiserId: true } },
-          },
-        })
-      : [];
-    const firstPaymentByContact = new Map<string, Date>();
-    const paidSaleIds = new Set<string>();
-    const revenue = payments.reduce((sum, payment) => {
-      const contactId = payment.sale.advertiserId;
-      if (contactId) {
-        const firstPayment = firstPaymentByContact.get(contactId);
-        if (!firstPayment || payment.paidAt < firstPayment) {
-          firstPaymentByContact.set(contactId, payment.paidAt);
-        }
-      }
-      if (new Prisma.Decimal(payment.amountInPrimaryCurrency).greaterThan(0)) {
-        paidSaleIds.add(payment.telegramAdSaleId);
-      }
-      return sum.add(payment.amountInPrimaryCurrency);
-    }, new Prisma.Decimal(0));
-    const now = new Date();
-    const start = new Date(now.getFullYear(), now.getMonth() - 11, 1);
-    const months = Array.from(
-      { length: 12 },
-      (_, offset) =>
-        new Date(start.getFullYear(), start.getMonth() + offset, 1),
-    );
-    const monthKey = (value: Date) =>
-      `${value.getFullYear()}-${String(value.getMonth() + 1).padStart(2, '0')}`;
-    const points = months.map((month) => {
-      const end = new Date(month.getFullYear(), month.getMonth() + 1, 1);
-      const taggedClients = taggedContacts.filter(
-        (contact) => contact.createdAt < end,
-      ).length;
-      const allClients = contacts.filter(
-        (contact) => contact.createdAt < end,
-      ).length;
-      const untaggedClients = contacts.filter(
-        (contact) => !contact.tags.length && contact.createdAt < end,
-      ).length;
-      const buyers = [...firstPaymentByContact.values()].filter(
-        (firstPayment) => firstPayment < end,
-      ).length;
-      return {
-        date: monthKey(month),
-        allClients,
-        taggedClients,
-        untaggedClients,
-        buyers,
-        conversionRate: allClients
-          ? Math.round((buyers / allClients) * 1000) / 10
-          : 0,
-      };
-    });
-    const buyers = firstPaymentByContact.size;
-    return {
-      allClients: contacts.length,
-      taggedClients: taggedContacts.length,
-      untaggedClients: contacts.length - taggedContacts.length,
-      buyers,
-      conversionRate: contacts.length
-        ? Math.round((buyers / contacts.length) * 1000) / 10
-        : 0,
-      averagePaidOrderValue: paidSaleIds.size
-        ? revenue.div(paidSaleIds.size).toFixed(2)
-        : '0.00',
-      currency: workspace.primaryCurrency,
-      points,
-    };
-  }
-
   async get(userId: string, contactId: string): Promise<CrmContactDetail> {
     const access = await this.authorization.require(userId, 'adSales.crm.view');
     const ownership = await this.authorization.scope(
@@ -367,7 +252,7 @@ export class TelegramCrmContactReadService {
     });
     if (!row) throw new NotFoundException('CRM Contact not found');
     const [paymentSummary, dealCount, unread] = await Promise.all([
-      this.paymentSummary(access.workspaceId, contactId),
+      loadCrmContactPaymentSummary(this.prisma, access.workspaceId, contactId),
       this.prisma.telegramAdSale.count({
         where: { workspaceId: access.workspaceId, advertiserId: contactId },
       }),
@@ -572,90 +457,5 @@ export class TelegramCrmContactReadService {
     };
     if (query.followUpView === 'WROTE_NO_REPLY') return wroteNoReply;
     return wroteNoReply;
-  }
-
-  private async activeDealTotals(workspaceId: string, dealIds: string[]) {
-    if (!dealIds.length) return new Map<string, ActiveDealTotals>();
-    const [placements, payments] = await Promise.all([
-      this.prisma.telegramAdSalePlacement.groupBy({
-        by: ['telegramAdSaleId'],
-        where: { workspaceId, telegramAdSaleId: { in: dealIds } },
-        _sum: { agreedPrice: true },
-      }),
-      this.prisma.telegramAdSalePayment.groupBy({
-        by: ['telegramAdSaleId'],
-        where: {
-          workspaceId,
-          telegramAdSaleId: { in: dealIds },
-          status: TelegramAdSalePaymentStatus.ACTIVE,
-        },
-        _sum: { amount: true },
-      }),
-    ]);
-    const agreedByDeal = new Map(
-      placements.map((row) => [
-        row.telegramAdSaleId,
-        row._sum.agreedPrice ?? new Prisma.Decimal(0),
-      ]),
-    );
-    const paidByDeal = new Map(
-      payments.map((row) => [
-        row.telegramAdSaleId,
-        row._sum.amount ?? new Prisma.Decimal(0),
-      ]),
-    );
-    return new Map(
-      dealIds.map((dealId) => {
-        const agreed = agreedByDeal.get(dealId) ?? new Prisma.Decimal(0);
-        const paid = paidByDeal.get(dealId) ?? new Prisma.Decimal(0);
-        return [
-          dealId,
-          {
-            agreedAmount: agreed.toString(),
-            paidAmount: paid.toString(),
-            paymentStatus: this.paymentStatus(paid, agreed),
-          },
-        ];
-      }),
-    );
-  }
-
-  private paymentSummary(workspaceId: string, contactId: string) {
-    return this.prisma.$queryRaw<PaymentSummaryRow[]>(Prisma.sql`
-      SELECT
-        sale."settlementCurrency" AS currency,
-        SUM(COALESCE(placement_totals.agreed, 0)) AS "agreedAmount",
-        SUM(COALESCE(payment_totals.paid, 0)) AS "paidAmount",
-        SUM(GREATEST(
-          COALESCE(placement_totals.agreed, 0) - COALESCE(payment_totals.paid, 0),
-          0
-        )) AS "outstandingAmount"
-      FROM "TelegramAdSale" sale
-      LEFT JOIN LATERAL (
-        SELECT SUM(placement."agreedPrice") AS agreed
-        FROM "TelegramAdSalePlacement" placement
-        WHERE placement."telegramAdSaleId" = sale.id
-      ) placement_totals ON TRUE
-      LEFT JOIN LATERAL (
-        SELECT SUM(payment.amount) AS paid
-        FROM "TelegramAdSalePayment" payment
-        WHERE payment."telegramAdSaleId" = sale.id
-          AND payment.status::text = ${TelegramAdSalePaymentStatus.ACTIVE}
-      ) payment_totals ON TRUE
-      WHERE sale."workspaceId" = ${workspaceId}
-        AND sale."advertiserId" = ${contactId}
-      GROUP BY sale."settlementCurrency"
-      ORDER BY sale."settlementCurrency" ASC
-    `);
-  }
-
-  private paymentStatus(
-    paid: Prisma.Decimal,
-    agreed: Prisma.Decimal,
-  ): ActiveDealTotals['paymentStatus'] {
-    if (paid.eq(0)) return 'UNPAID';
-    if (paid.lt(agreed)) return 'PARTIALLY_PAID';
-    if (paid.eq(agreed)) return 'PAID';
-    return 'OVERPAID';
   }
 }

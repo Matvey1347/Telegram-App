@@ -12,11 +12,9 @@
     "prebuild": "node ../../../../scripts/build/assets/sync-finance-brand-assets.mjs"
   },
   "dependencies": {
-    "@emoji-mart/data": "^1.2.1",
     "@tanstack/react-query": "^5.101.2",
     "@telegram-system/finance": "workspace:^",
     "@telegram-system/shared": "workspace:^",
-    "@vvo/tzdb": "^6.176.0",
     "axios": "^1.16.1",
     "lucide-react": "^1.17.0",
     "next": "16.2.6",

@@ -22,6 +22,7 @@ import {
   CrmCopilotContextQueryDto,
   CrmCopilotGenerateDto,
   CrmCopilotPatchDto,
+  CrmCopilotProofreadDto,
   CrmCopilotSuggestDto,
 } from './telegram-crm-copilot.dto';
 import { persistedCopilotFacts } from './telegram-crm-copilot-policy';
@@ -103,6 +104,13 @@ export class TelegramCrmCopilotController {
       request.removeListener('aborted', abort);
       response?.removeListener('close', abort);
     }
+  }
+  @Post('proofread') proofread(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() input: CrmCopilotProofreadDto,
+  ) {
+    return this.service.proofread(user.sub, id, input);
   }
   @Patch('drafts/:draftId') patch(
     @CurrentUser() user: JwtUser,

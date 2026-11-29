@@ -31,6 +31,15 @@ test("rejects platform imports of product implementation", () => {
   assert.match(failures.join("\n"), /core\/platform cannot import finance/);
 });
 
+test("enforces standalone ownership for CommonJS dependencies", () => {
+  const source = "const config = require('../../../apps/standalone/finance/web/src/config/server-env');";
+  assert.match(
+    inspectArchitectureSource("products/finance/web/bootstrap.ts", source).join("\n"),
+    /Standalone Finance host internals/,
+  );
+  assert.deepEqual(staticImports("auth.require('adSales.crm.view')"), []);
+});
+
 test("keeps internal Finance separate from consumer Finance", () => {
   const failures = inspectArchitectureSource(
     "products/finance/api/catalog/new-use-case.ts",
@@ -205,4 +214,33 @@ test("allows product code to depend on platform adapters and shared contracts", 
     `,
   );
   assert.deepEqual(failures, []);
+});
+
+test("standalone Finance is the composition host for its own product", () => {
+  const host = "apps/standalone/finance/web/src";
+  assert.equal(resolveImport(`${host}/app/page.tsx`, "@finance-web/components/app"), `${host}/components/app`);
+  assert.deepEqual(inspectArchitectureSource(`${host}/components/app.tsx`, `
+    import { Login } from "@consumer-finance/web/components/app/login";
+    import { client } from "@finance-web/lib/http/transport";
+  `), []);
+  assert.match(inspectArchitectureSource(`${host}/components/app.tsx`,
+    'import { Card } from "@/components/ui/primitives";').join("\n"), /cannot import Telegram System/);
+  assert.match(inspectArchitectureSource("products/finance/web/components/app.tsx",
+    'import { client } from "@finance-web/lib/http/transport";').join("\n"), /composition host/);
+  assert.match(inspectArchitectureSource("apps/standalone/finance/api/src/ledger.service.ts",
+    'import { Ledger } from "@api/domains/finance/ledger";').join("\n"), /separate products/);
+});
+
+test("applies local configuration and HTTP construction boundaries to standalone Finance", () => {
+  const host = "apps/standalone/finance/web/src";
+  assert.deepEqual(inspectArchitectureSource(`${host}/config/public-env.ts`, "export const api = process.env.URL;"), []);
+  assert.deepEqual(inspectArchitectureSource(`${host}/lib/http/transport.ts`, "export const client = axios.create();"), []);
+  const invalid = inspectArchitectureSource(`${host}/app/page.tsx`, `
+    import { api } from "@consumer-finance/web/lib/api/ledger";
+    const url = process.env.URL;
+    const client = axios.create();
+  `).join("\n");
+  assert.match(invalid, /configuration boundary/);
+  assert.match(invalid, /duplicate HTTP client/);
+  assert.match(invalid, /imports domain API/);
 });

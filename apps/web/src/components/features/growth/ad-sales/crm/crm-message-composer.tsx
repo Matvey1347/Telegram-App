@@ -1,4 +1,6 @@
 "use client";
+
+import colors from "@/components/chat/telegram-chat-colors.module.css";
 import { useCopilotText } from "./copilot/copilot-copy";
 
 import { forwardRef, useImperativeHandle, useState, type ReactNode } from "react";
@@ -24,7 +26,9 @@ import {
 } from "./crm-composer-draft";
 export type CrmMessageComposerHandle = {
   clearSent: (key: string) => void;
-  insertApproved: (draft: CrmCopilotDraft) => void;
+  insertApproved: (draft: CrmCopilotDraft, replace?: boolean) => void;
+  text: () => string;
+  replaceText: (original: string, corrected: string) => boolean;
 };
 
 export const CrmMessageComposer = forwardRef<
@@ -95,10 +99,16 @@ export const CrmMessageComposer = forwardRef<
     key: current.ai ? `ai:${current.ai.aiDraftId}:${current.ai.aiDraftRevision}` : crypto.randomUUID(),
   }));
   useImperativeHandle(ref, () => ({
-    insertApproved: (draft) => {
+    text: () => value.text,
+    replaceText: (original, corrected) => {
+      if (sending || value.text !== original) return false;
+      updateText(corrected);
+      return true;
+    },
+    insertApproved: (draft, replace = false) => {
       const next = approvedComposerDraft(draft);
       if (!next || sending) return;
-      if (value.text.trim() || drafts.pendingDrafts.length)
+      if ((!replace && value.text.trim()) || drafts.pendingDrafts.length)
         setPendingInsert(next);
       else insert(next);
     },
@@ -131,7 +141,7 @@ export const CrmMessageComposer = forwardRef<
     }
   };
   return (
-    <div className="shrink-0 border-t border-neutral-800 bg-neutral-900/95 px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 md:px-3">
+    <div className={`shrink-0 border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 md:px-3 ${colors.chrome}`}>
       {context}
       {drafts.pendingDrafts.length ? (
         <div className="max-h-52 overflow-y-auto">

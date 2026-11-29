@@ -72,6 +72,73 @@ const row = {
 const context = { workspaceId: 'workspace-1', accountId: 'account-1' };
 
 describe('TelegramCrmMessageBatchWriter', () => {
+  it('keeps new-message and metadata events separate when dialog message IDs overlap', async () => {
+    const metadataRow = {
+      ...row,
+      id: 'message-metadata',
+      conversationId: 'conversation-2',
+    };
+    const anotherRow = {
+      ...row,
+      id: 'message-another',
+      telegramMessageId: '502',
+      telegramMessageIdNumeric: 502,
+    };
+    const first = input();
+    const metadata = input({
+      metadataOnly: true,
+      conversation: { ...first.conversation, id: metadataRow.conversationId },
+    });
+    const another = input({
+      message: { ...first.message, telegramMessageId: 502 },
+    });
+    // The database is allowed to return fetched rows in a different order
+    // from the Telegram input batch.
+    const rows = [anotherRow, metadataRow, row];
+    const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([]),
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      telegramCrmDeletedMessage: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramCrmMessage: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce(rows),
+        createManyAndReturn: jest.fn().mockResolvedValue(rows),
+      },
+    };
+    const projector = {
+      project: jest.fn().mockResolvedValue([{ id: 'notice-1' }]),
+    };
+    const writer = new TelegramCrmMessageBatchWriter(
+      { emit: jest.fn() } as never,
+      undefined,
+      projector as never,
+    );
+
+    const stored = await writer.store(
+      tx as never,
+      context,
+      [first, metadata, another],
+      'live',
+    );
+
+    expect(stored).toMatchObject({
+      created: [anotherRow, row],
+      edited: 1,
+      editedMessages: [metadataRow],
+      inputs: [first, metadata, another],
+      notificationIds: ['notice-1'],
+    });
+    expect(projector.project).toHaveBeenCalledWith(
+      tx,
+      context.workspaceId,
+      'live',
+      [first, another],
+      [anotherRow, row],
+    );
+  });
+
   it('deduplicates a live batch, stores TELEGRAM_SYNC attribution, and increments unread exactly once', async () => {
     const tx = {
       $queryRaw: jest.fn().mockResolvedValue([]),

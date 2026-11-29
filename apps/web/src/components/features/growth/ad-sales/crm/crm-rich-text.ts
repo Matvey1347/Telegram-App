@@ -9,7 +9,7 @@ function appendInline(parent: Node, text: string) {
     parent.appendChild(document.createTextNode(text.slice(position, match.index)));
     if (match[1] !== undefined) {
       const emoji = document.createElement('span');
-      emoji.dataset.raw = match[0]; emoji.contentEditable = 'false'; emoji.textContent = match[1];
+      emoji.dataset.raw = match[0]; emoji.dataset.emojiDocumentId = match[2]; emoji.contentEditable = 'false'; emoji.textContent = match[1];
       parent.appendChild(emoji); position = pattern.lastIndex; continue;
     }
     if (match[3] !== undefined) {
@@ -95,6 +95,7 @@ export function serializeCrmDraft(root: Node): string {
     if (node.nodeType === Node.TEXT_NODE) return node.textContent ?? '';
     if (!(node instanceof HTMLElement)) return '';
     if (node.tagName === 'BR') return node.dataset.crmCaret === undefined ? '\n' : '';
+    if (node.dataset.emojiDocumentId && node.dataset.raw) return node.dataset.raw;
     if (node.dataset.raw) {
       const visible = node.dataset.raw.startsWith('![') ? /^!\[([^\]]*)\]/.exec(node.dataset.raw)?.[1] : node.dataset.raw.slice(1);
       if (node.textContent === visible) return node.dataset.raw;

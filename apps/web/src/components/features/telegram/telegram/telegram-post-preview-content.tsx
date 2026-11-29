@@ -95,6 +95,24 @@ function renderRichBlocks(
   return value;
 }
 
+export function telegramCustomEmojiPreviewHtml(
+  alt: string,
+  documentId: string,
+  emoji?: TelegramCustomEmojiPackSummary["emojis"][number],
+) {
+  const label = escapeHtml(alt);
+  const media = emoji
+    ? emoji.kind === "VIDEO" && emoji.assetUrl
+      ? `<video src="${escapeHtml(emoji.assetUrl)}" autoplay loop muted playsinline aria-label="${label}"></video>`
+      : emoji.kind === "STATIC" && emoji.assetUrl
+        ? `<img src="${escapeHtml(emoji.assetUrl)}" alt="${label}">`
+        : emoji.kind === "ANIMATED" && emoji.renderAssetUrl
+          ? `<span class="tg-custom-emoji-lottie" data-lottie-url="${escapeHtml(emoji.renderAssetUrl)}" aria-label="${label}">${label}</span>`
+          : label
+    : label;
+  return `<span class="tg-custom-emoji" data-telegram-custom-emoji-id="${escapeHtml(documentId)}" data-alt="${label}" contenteditable="false">${media}</span>`;
+}
+
 export function previewHtml(
   raw: string,
   customEmojiPacks: TelegramCustomEmojiPackSummary[],
@@ -137,19 +155,7 @@ export function previewHtml(
       /!\[([^\]\n]*)\]\(tg:\/\/emoji\?id=([0-9]+)\)/g,
       (_match, alt: string, documentId: string) => {
         const emoji = customEmojiById.get(documentId);
-        const label = escapeHtml(alt);
-        const media = emoji
-          ? emoji.kind === "VIDEO" && emoji.assetUrl
-            ? `<video src="${escapeHtml(emoji.assetUrl)}" autoplay loop muted playsinline aria-label="${label}"></video>`
-            : emoji.kind === "STATIC" && emoji.assetUrl
-              ? `<img src="${escapeHtml(emoji.assetUrl)}" alt="${label}">`
-              : emoji.kind === "ANIMATED" && emoji.renderAssetUrl
-                ? `<span class="tg-custom-emoji-lottie" data-lottie-url="${escapeHtml(emoji.renderAssetUrl)}" aria-label="${label}">${label}</span>`
-                : label
-          : label;
-        return token(
-          `<span class="tg-custom-emoji" data-telegram-custom-emoji-id="${escapeHtml(documentId)}" data-alt="${label}" contenteditable="false">${media}</span>`,
-        );
+        return token(telegramCustomEmojiPreviewHtml(alt, documentId, emoji));
       },
     );
   value = value.replace(
@@ -311,6 +317,7 @@ export function useTelegramCustomEmojiLottie(
     let active = true;
     const animations: Array<{ destroy: () => void }> = [];
     const nodes = [...root.querySelectorAll<HTMLElement>("[data-lottie-url]")];
+    if (!nodes.length) return;
     void import("lottie-web")
       .then(({ default: lottie }) => {
         nodes.forEach(async (node) => {

@@ -38,6 +38,10 @@ deliver its payload, but it must not import the application's presenters,
 localization, menu construction, services, hooks, cache behavior, or UI.
 
 Consumer Finance business and HTTP code lives under `products/finance/api`.
+Its web client, browser Telegram bridge, emoji data and HTTP transport live
+under `products/finance/web`. Both standalone Finance hosts depend on their
+product. Product modules can share product assets such as the billing offers
+catalog without importing a standalone host.
 Its `products/finance/bot` directory is a thin Telegram update/presentation
 adapter, not a home for ledger, identity, billing, analytics, AI, or HTTP
 business logic. The adapter depends inward on the Finance product and outward
@@ -135,9 +139,9 @@ The checker intentionally does not act as a TypeScript compiler. Workspace
 isolation, transaction preservation, broad invalidation, per-row requests,
 circular dependency behavior, and semantic shared-code quality still require
 tests and integration review. The source scan targets conventional ESM
-imports and direct hook/config spellings used by this repository; aliases,
-CommonJS `require`, and import-like text in comments remain review concerns
-rather than reasons to grow the checker into a custom parser.
+imports, literal CommonJS `require`, and direct hook/config spellings used by
+this repository. Computed import paths and import-like text in comments
+require source review.
 
 ## Runtime cost
 

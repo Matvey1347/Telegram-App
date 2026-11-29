@@ -2,7 +2,5 @@
 enabled = true
 
 [mcp_servers.graphify]
-command = "/Users/someoneinteresting/.local/bin/graphify-mcp"
+command = "graphify-mcp"
 args = ["graphify-out/graph.json"]
-cwd = "/Users/someoneinteresting/Documents/Telegram-App"
-

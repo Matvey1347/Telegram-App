@@ -78,12 +78,16 @@ describe('Telegram CRM MTProto normalizer', () => {
 
   it.each([
     { id: 777000, accessHash: 1 },
-    { id: 10, accessHash: 1, bot: true },
     { id: 11, accessHash: 1, self: true },
     { id: 12, accessHash: 1, deleted: true },
     { id: 13, accessHash: 1, support: true },
   ])('excludes service and non-private CRM users: %j', (input) => {
     expect(parseTelegramCrmPeer(new Api.User(input as never))).toBeNull();
+  });
+
+  it('keeps an account-backed bot as a private Telegram peer', () => {
+    expect(parseTelegramCrmPeer(new Api.User({ id: 10 as never, accessHash: 17 as never, bot: true, username: 'help_bot' })))
+      .toMatchObject({ telegramUserId: '10', isBot: true, username: 'help_bot' });
   });
 
   it('normalizes the explicit gap signal and ignores short chat updates', () => {
@@ -146,8 +150,8 @@ describe('CRM live peer eligibility metadata', () => {
         new Api.UserEmpty({ id: 53 as never }),
       ],
     });
-    expect(normalizeTelegramCrmRaw(raw, excluded)).toHaveLength(3);
-    expect(normalizeTelegramCrmRaw(message(42), excluded)).toEqual([]);
+    expect(normalizeTelegramCrmRaw(raw, excluded)).toHaveLength(4);
+    expect(normalizeTelegramCrmRaw(message(42), excluded)).toHaveLength(1);
     expect(normalizeTelegramCrmRaw(message(777000), excluded)).toEqual([]);
     const many = new Api.Updates({
       updates: [message(10000)],
@@ -160,7 +164,7 @@ describe('CRM live peer eligibility metadata', () => {
           new Api.User({
             id: (10000 + index) as never,
             accessHash: index as never,
-            bot: true,
+            deleted: true,
           }),
       ),
     });

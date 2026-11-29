@@ -154,7 +154,10 @@ export function trustedProxyHops(
 export function crmChatRollout(
   environment: DeploymentEnvironment = process.env,
 ) {
-  const flag = (key: 'CRM_CHAT_ACTIONS_ENABLED' | 'CRM_CHAT_MEDIA_ENABLED', fallback: boolean) => {
+  const flag = (
+    key: 'CRM_CHAT_ACTIONS_ENABLED' | 'CRM_CHAT_MEDIA_ENABLED',
+    fallback: boolean,
+  ) => {
     const value = nonBlank(environment[key])?.toLowerCase();
     if (value && value !== 'true' && value !== 'false')
       throw new Error(`${key} must be true or false`);
@@ -166,13 +169,12 @@ export function crmChatRollout(
   };
 }
 
-/** A local proxy may resolve reaction files with the dedicated local bot. */
+/** A development API may resolve custom emoji with its dedicated local bot. */
 export function crmLocalReactionAssetsEnabled(
   environment: DeploymentEnvironment = process.env,
 ) {
   return (
     !isProductionEnvironment(environment) &&
-    Boolean(nonBlank(environment.CRM_RUNTIME_PROXY_URL)) &&
     Boolean(nonBlank(environment.TELEGRAM_SYSTEM_BOT_LOCAL_TOKEN))
   );
 }

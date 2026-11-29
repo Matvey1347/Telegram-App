@@ -1,6 +1,7 @@
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { TelegramBotReactionAssets } from '@api/telegram/shared/bot/telegram-bot-reaction-assets';
 import { TelegramSystemBotConfigService } from '../telegram-system-bot/telegram-system-bot-config.service';
+import { TelegramCrmEmojiCache } from './telegram-crm-emoji-cache.service';
 import { TelegramCrmReactionAssetsService } from './telegram-crm-reaction-assets.service';
 import { TelegramCrmFolderRefreshService } from './telegram-crm-folder-refresh.service';
 import { TelegramCrmInboxFoldersService } from './telegram-crm-inbox-folders.service';
@@ -57,7 +58,9 @@ import { TelegramCrmAccountCapabilitiesService } from './telegram-crm-account-ca
 import { TelegramCrmAccountController } from './telegram-crm-account.controller';
 import { TelegramCrmAccountAccessService } from './telegram-crm-account-access.service';
 import { TelegramCrmContactCommandService } from './telegram-crm-contact-command.service';
+import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 import { TelegramCrmContactReadService } from './telegram-crm-contact-read.service';
+import { TelegramCrmAnalyticsService } from './telegram-crm-analytics.service';
 import { TelegramCrmController } from './telegram-crm.controller';
 import { TelegramCrmConversationService } from './telegram-crm-conversation.service';
 import { TelegramCrmManualMessagePolicyService } from './telegram-crm-manual-message-policy.service';
@@ -124,6 +127,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmManualSendIntentService,
     TelegramCrmChatAccess,
     TelegramCrmReactionAssetsService,
+    TelegramCrmEmojiCache,
     TelegramBotApiClient,
     TelegramBotReactionAssets,
     TelegramSystemBotConfigService,
@@ -172,7 +176,9 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmAccountAccessService,
     TelegramCrmAccountCapabilitiesService,
     TelegramCrmContactCommandService,
+    TelegramCrmTagCommandService,
     TelegramCrmContactReadService,
+    TelegramCrmAnalyticsService,
     TelegramCrmContactExportService,
     TelegramCrmWorkspaceExportService,
     TelegramCrmConversationService,

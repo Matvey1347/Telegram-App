@@ -1,6 +1,6 @@
 import { useEffect, useRef } from "react";
 import { ArrowRight, Check } from "lucide-react";
-import offers from "../../../../../apps/standalone/finance/api/src/billing/finance-billing-offers.json";
+import offers from "../../../assets/finance-billing-offers.json";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeLandingCopy } from "@consumer-finance/web/components/i18n/landing";
 

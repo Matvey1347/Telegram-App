@@ -1,19 +1,28 @@
+import type { TelegramCrmMtprotoHandle } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
+import type { ResolvedEmoji } from '@telegram-system/shared';
 import * as config from '../../../config/deployment-config';
 import { TelegramCrmReactionAssetsService } from './telegram-crm-reaction-assets.service';
 
+type AssetsHandle = Pick<TelegramCrmMtprotoHandle, 'getReactionAssets'>;
+type AssetOperation = (
+  handle: AssetsHandle,
+) => Promise<Record<string, ResolvedEmoji>>;
+
 describe('TelegramCrmReactionAssetsService', () => {
   it('resolves only IDs in messages from the authorized conversation and checks access before and after runtime work', async () => {
-    const findMany = jest.fn().mockResolvedValue([
-      {
-        contentMetadata: {
-          reactions: [
-            { emoji: 'custom:123', count: 1 },
-            { emoji: '👍', count: 1 },
-            { emoji: 'custom:456', count: 2 },
-          ],
+    const findMany = jest
+      .fn<Promise<unknown[]>, [unknown]>()
+      .mockResolvedValue([
+        {
+          contentMetadata: {
+            reactions: [
+              { emoji: 'custom:123', count: 1 },
+              { emoji: '👍', count: 1 },
+              { emoji: 'custom:456', count: 2 },
+            ],
+          },
         },
-      },
-    ]);
+      ]);
     const access = {
       conversation: jest.fn().mockResolvedValue({
         row: { workspaceId: 'w', mtprotoAccountId: 'a' },
@@ -25,8 +34,8 @@ describe('TelegramCrmReactionAssetsService', () => {
     const runtime = {
       withAccountHandle: jest
         .fn()
-        .mockImplementation(async (_w, _a, _p, fn) =>
-          fn({ getReactionAssets }),
+        .mockImplementation((_w, _a, _p, run: AssetOperation) =>
+          run({ getReactionAssets }),
         ),
     };
     const service = new TelegramCrmReactionAssetsService(
@@ -35,15 +44,13 @@ describe('TelegramCrmReactionAssetsService', () => {
       runtime as never,
     );
     const result = await service.get('user', 'conversation', ['message']);
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: expect.objectContaining({
-          workspaceId: 'w',
-          conversationId: 'conversation',
-          id: { in: ['message'] },
-        }),
-      }),
-    );
+    expect(findMany.mock.calls[0]?.[0]).toMatchObject({
+      where: {
+        workspaceId: 'w',
+        conversationId: 'conversation',
+        id: { in: ['message'] },
+      },
+    });
     expect(access.conversation).toHaveBeenCalledTimes(3);
     expect(getReactionAssets).toHaveBeenCalledWith(['123', '456'], undefined);
     expect(result.items).toHaveProperty('123');
@@ -88,7 +95,10 @@ describe('requested reaction document IDs', () => {
       {
         contentMetadata: {
           reactions: [{ emoji: 'custom:123' }, { emoji: 'custom:456' }],
-          entities: [{ type: 'customEmoji', documentId: '789' }, { type: 'bold', documentId: '999' }],
+          entities: [
+            { type: 'customEmoji', documentId: '789' },
+            { type: 'bold', documentId: '999' },
+          ],
         },
       },
     ]);
@@ -101,8 +111,8 @@ describe('requested reaction document IDs', () => {
     const runtime = {
       withAccountHandle: jest
         .fn()
-        .mockImplementation(async (_w, _a, _p, fn) =>
-          fn({ getReactionAssets }),
+        .mockImplementation((_w, _a, _p, run: AssetOperation) =>
+          run({ getReactionAssets }),
         ),
     };
     const service = new TelegramCrmReactionAssetsService(
@@ -162,4 +172,48 @@ describe('local proxy reaction lookup', () => {
       enabled.mockRestore();
     }
   });
+});
+
+it('keeps previously synced message emoji visible when Telegram is temporarily unavailable', async () => {
+  const saved = { type: 'unicode', value: '👀' };
+  const cache = {
+    read: jest.fn().mockResolvedValue({ '123': saved }),
+    store: jest.fn().mockResolvedValue(undefined),
+  };
+  const access = {
+    conversation: jest
+      .fn()
+      .mockResolvedValue({ row: { workspaceId: 'w', mtprotoAccountId: 'a' } }),
+  };
+  const runtime = {
+    withAccountHandle: jest
+      .fn()
+      .mockRejectedValue(new Error('transport unavailable')),
+  };
+  const service = new TelegramCrmReactionAssetsService(
+    {
+      telegramCrmMessage: {
+        findMany: jest.fn().mockResolvedValue([
+          {
+            contentMetadata: {
+              entities: [
+                { type: 'customEmoji', documentId: '123' },
+                { type: 'customEmoji', documentId: '456' },
+              ],
+            },
+          },
+        ]),
+      },
+    } as never,
+    access as never,
+    runtime as never,
+    undefined,
+    undefined,
+    cache as never,
+  );
+  await expect(
+    service.get('user', 'chat', ['message'], undefined, ['123', '456', '999']),
+  ).resolves.toEqual({ items: { '123': saved } });
+  expect(cache.read).toHaveBeenCalledWith('w', ['123', '456']);
+  expect(access.conversation).toHaveBeenCalledTimes(2);
 });
