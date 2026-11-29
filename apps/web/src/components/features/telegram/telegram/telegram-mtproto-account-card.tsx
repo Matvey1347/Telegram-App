@@ -3,7 +3,8 @@
 import { formatDateTime } from "@/lib/date-format";
 
 import { useState, type ReactNode } from "react";
-import { Link2, RefreshCw, Settings2, Share2, Trash2 } from "lucide-react";
+import { Link2, QrCode, RefreshCw, Settings2, Share2, Trash2 } from "lucide-react";
+import { publicWebEnvironment } from "@/config/public-env";
 import type { TelegramUserAccount } from "@/lib/api";
 import { Button } from "@/components/ui/primitives";
 import { ChannelPreview } from "./channel-preview";
@@ -76,6 +77,15 @@ export function TelegramMtprotoAccountCard({
                 icon={<Settings2 size={17} />}
                 onClick={() => setCapabilitiesOpen(true)}
               />
+              {publicWebEnvironment.isDevelopment &&
+              publicWebEnvironment.databaseEnvironment === "local" &&
+              account.crmSyncEnabled && account.status === "connected" && !sessionRefreshRequired ? (
+                <TelegramCardMenuAction
+                  label="Обновить локальную сессию по QR"
+                  icon={<QrCode size={17} />}
+                  onClick={onRefreshQr}
+                />
+              ) : null}
               <TelegramCardMenuAction
                 danger
                 label="Delete account"

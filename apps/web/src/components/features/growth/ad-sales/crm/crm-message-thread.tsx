@@ -20,7 +20,9 @@ import { CrmMessageActionDialog, type MessageActionSelection } from "./crm-messa
 import { CrmChatMediaControls } from "./crm-chat-media-controls";
 import { useCrmChatActions } from "./use-crm-chat-actions";
 import type { ChatMessage } from "@/components/chat/types";
+import { CrmQuickForwardRecipients } from "./crm-forward-recipients";
 import { crmText } from "./crm-copy";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 
 type ThreadProps = {
   conversation: CrmConversationListItem;
@@ -48,6 +50,7 @@ function CrmThreadSession({
   header,
 }: ThreadProps) {
   const thread = useCrmThread(conversation);
+  const t = useCrmSalesCopy();
   const messages = thread.messages;
   const reactionAssets = useCrmReactionAssets(conversation.workspaceId, conversation.id, messages);
   const originals = useMemo(() => {
@@ -72,7 +75,7 @@ function CrmThreadSession({
     return numeric != null && (latest === null || numeric > latest) ? numeric : latest;
   }, null), [visibleMessageIds, originals]);
   useCrmAutoRead({
-    enabled: !(detailsOpen && (mobileDetails || chatDetailsAreMobile())) && !selection && thread.query.isSuccess && !thread.query.isFetching && !thread.query.error && thread.refreshRecent.isSuccess && !thread.refreshRecent.isPending && !thread.refreshRecent.error,
+    enabled: !(detailsOpen && (mobileDetails || chatDetailsAreMobile())) && !selection && thread.query.isSuccess && !thread.query.isFetching && !thread.query.error,
     nearBottom,
     unreadCount: conversation.unreadCount,
     latestVisibleId,
@@ -87,19 +90,27 @@ function CrmThreadSession({
   };
   return (
     <ChatThread
+      contextMenuOnly
       threadId={conversation.id}
       onNearBottomChange={onNearBottomChange}
-      messages={thread.messages.map((message) => {
-        const model = toChatMessage(message, originals, conversation.lastReadOutboxTelegramMessageId);
-        return { ...model, reactions: model.reactions?.map((reaction) => ({ ...reaction, iconPresentation: reactionAssets[reaction.emoji.slice(7)] })) };
-      })}
-      actions={{ onReply: setReply, onEdit: (message) => selectAction("EDIT", message), onDelete: (message) => selectAction("DELETE", message), onReact: (message) => selectAction("REACTION", message), onForward: (message) => selectAction("FORWARD", message) }}
+      messages={thread.messages.map((message) =>
+        toChatMessage(message, originals, conversation.lastReadOutboxTelegramMessageId, reactionAssets),
+      )}
+      actions={{ onReply: setReply, onEdit: (message) => selectAction("EDIT", message), onDelete: (message) => selectAction("DELETE", message), onReact: (message) => selectAction("REACTION", message),
+        reactionChoices: chat.capabilities?.reactionEmoji,
+        onQuickReact: (message, emoji) => void chat.execute({
+          kind: "REACTION", messageId: message.id,
+          emoji: message.reactions?.some((reaction) => reaction.emoji === emoji && reaction.chosen) ? null : emoji,
+        }), onForward: (message) => selectAction("FORWARD", message),
+        forwardRecipients: (message, dismiss) => <CrmQuickForwardRecipients workspaceId={conversation.workspaceId}
+          accountId={conversation.mtprotoAccountId} sourceId={conversation.id} onSelect={(destinationConversationId) => {
+            dismiss();
+            void chat.execute({ kind: "FORWARD", messageId: message.id, destinationConversationId });
+          }} /> }}
       capabilities={capabilities}
-      historyOverlay={thread.refreshRecent.isPending ? <p role="status" className="rounded-full border border-neutral-700 bg-neutral-900/95 px-3 py-1.5 text-xs text-neutral-300 shadow-sm"><span>Синхронизация сообщений</span><span aria-hidden="true" className="crm-loading-dots"><span>.</span><span>.</span><span>.</span></span></p> : null}
       header={
         <>
           {header}
-          {thread.refreshRecent.error ? <div role="alert" className="mt-1 flex flex-wrap items-center gap-2 text-xs text-rose-300"><span>Не удалось обновить сообщения из Telegram.</span><Button variant="secondary" disabled={thread.importHistory.isPending} onClick={() => thread.refreshRecent.mutate()}>Повторить синхронизацию</Button></div> : null}
           {conversation.unreadCount > 0 ? (
             <div className="mt-1 flex justify-end">
               <Button
@@ -146,7 +157,7 @@ function CrmThreadSession({
       }}
       composer={
         <>
-          {selection ? <CrmMessageActionDialog key={`${selection.kind}:${selection.message.id}`} selection={selection} accountId={conversation.mtprotoAccountId} capabilities={chat.capabilities} pending={chat.pending} blocked={chat.blocked} onExecute={chat.execute} onClose={() => setSelection(null)} /> : null}
+          {selection ? <CrmMessageActionDialog key={`${selection.kind}:${selection.message.id}`} selection={selection} workspaceId={conversation.workspaceId} accountId={conversation.mtprotoAccountId} capabilities={chat.capabilities} pending={chat.pending} blocked={chat.blocked} onExecute={chat.execute} onClose={() => setSelection(null)} /> : null}
           {chat.receipt ? <div role={chat.receipt.status === "CONFIRMED" ? "status" : "alert"} className="flex flex-wrap items-center gap-2 border-t border-neutral-800 px-3 py-2 text-xs">
             <span>{chat.receipt.status === "UNKNOWN" ? "Result unknown. Do not repeat the operation; check its result." : chat.receipt.status === "FAILED" ? `Operation failed: ${chat.receipt.errorCode ?? "Telegram rejected the action"}` : "Telegram confirmed the operation."}</span>
             {chat.receipt.status === "UNKNOWN" ? <Button variant="secondary" disabled={chat.pending} onClick={() => void chat.check()}>Check result</Button> : <Button variant="secondary" onClick={chat.dismiss}>Dismiss</Button>}
@@ -154,11 +165,17 @@ function CrmThreadSession({
           {thread.unknownSend ? <div role="alert" className="flex flex-wrap items-center gap-2 px-3 py-2 text-xs text-amber-300"><span>Send result is unknown. Do not resend the text. A missing receipt does not prove that Telegram rejected it.</span><Button variant="secondary" disabled={thread.checkSend.isPending} onClick={() => {
             const key = thread.send.variables?.key;
             void thread.checkSend.mutateAsync().then((result) => { if (result && key) composer.current?.clearSent(key); }).catch(() => undefined);
-          }}>Check send result</Button><Button variant="secondary" disabled={thread.refreshRecent.isPending} onClick={() => void thread.refreshRecent.mutateAsync().catch(() => undefined)}>Refresh Telegram history</Button></div> : null}
+          }}>Check send result</Button><Button variant="secondary" disabled={thread.refreshRecent.isPending} onClick={() => void thread.refreshRecent.mutateAsync(undefined).catch(() => undefined)}>Refresh Telegram history</Button></div> : null}
           {reply ? <div className="flex items-center gap-2 border-t border-blue-800 px-3 py-2 text-xs text-blue-200"><span className="min-w-0 flex-1 truncate">Reply: {reply.text || "Attachment"}</span><Button variant="secondary" onClick={() => setReply(null)} disabled={thread.send.isPending}>Cancel reply</Button></div> : null}
           {thread.importHistory.error ? (
             <div role="alert" className="px-3 py-2 text-xs text-rose-300">
               Telegram history could not be loaded. Use Load older to retry.
+            </div>
+          ) : null}
+          {thread.refreshRecent.isError && !thread.unknownSend ? (
+            <div role="alert" className="flex items-center gap-2 px-3 py-2 text-xs text-rose-300">
+              <span>{t("crmThread.historyRefreshFailed")}</span>
+              <Button variant="secondary" className="text-xs" onClick={() => thread.refreshRecent.mutate(thread.refreshRecent.variables)}>{t("crmThread.retryHistory")}</Button>
             </div>
           ) : null}
           <CrmCopilot

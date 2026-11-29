@@ -165,6 +165,7 @@ export class TelegramCrmMessageAfterCommitPublisher {
       ownerMemberId: string | null;
       unreadCount: number;
       unreadChanged: boolean;
+      outboxReadThrough?: number;
     }>,
   ) {
     if (reads.some((read) => read.contactId)) {
@@ -190,6 +191,7 @@ export class TelegramCrmMessageAfterCommitPublisher {
         contactId: read.contactId,
         ownerMemberId: read.ownerMemberId,
         unreadCount: read.unreadCount,
+        ...(read.outboxReadThrough === undefined ? {} : { outboxReadThrough: read.outboxReadThrough }),
       });
       if (read.unreadChanged) {
         this.events.emit({

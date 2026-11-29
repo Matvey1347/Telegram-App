@@ -19,13 +19,44 @@ vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
 }));
 
+const { display } = vi.hoisted(() => ({
+  display: { currency: undefined as string | undefined, rates: undefined as unknown },
+}));
+vi.mock("@/providers/finance-display-provider", () => ({
+  useFinanceDisplay: () => display,
+}));
+
 const getSummaryMock = vi.mocked(getDashboardSummary);
 
 beforeEach(() => {
   getSummaryMock.mockReset();
+  display.currency = undefined;
+  display.rates = undefined;
 });
 
 describe("dashboard", () => {
+  it("shows all dashboard money in the selected currency, including profit and chart totals", () => {
+    display.currency = "USD";
+    display.rates = [{ baseCurrency: "UAH", targetCurrency: "USD", rate: 0.025 }];
+    const { container } = render(<DashboardOverview data={{
+      primaryCurrency: "UAH",
+      activeSubscribersEstimate: 20,
+      revenuePerActiveSubscriber: 123,
+      incomeForPeriod: 2460,
+      expensesForPeriod: 400,
+      profitForPeriod: 2060,
+      investedCapitalForPeriod: 100,
+      excludedBalanceAdjustmentsForPeriod: 0,
+      expensesBreakdownForPeriod: { channels: 200, other: 200 },
+      spendingMix: { advertising: 200, channelPurchases: 0, otherChannelExpenses: 0 },
+    } as DashboardSummary} />);
+
+    expect(screen.getByText("51.50 $")).toBeInTheDocument();
+    expect(screen.getByText("3.08 $")).toBeInTheDocument();
+    expect(within(screen.getByRole("region", { name: "All spending" })).getByText("10.00 $")).toBeInTheDocument();
+    expect(container).not.toHaveTextContent("₴");
+  });
+
   it("uses the complete current calendar month", () => {
     expect(currentCalendarMonthPeriod(new Date(2026, 1, 12, 15))).toEqual({
       dateFrom: "2026-02-01",
@@ -165,12 +196,8 @@ describe("dashboard", () => {
     const botConversion = within(screen.getByRole("region", { name: "Bot conversion" }));
     expect(botConversion.getByText("33.3%")).toBeInTheDocument();
     expect(botConversion.getByText("1,000 bot requests / 3,000 measured inbound requests")).toBeInTheDocument();
-    expect(botConversion.getByText("10,000")).toBeInTheDocument();
-    fireEvent.change(botConversion.getByRole("spinbutton", { name: "Planned inbound requests" }), { target: { value: "6000" } });
-    expect(botConversion.getByText("2,000")).toBeInTheDocument();
-    fireEvent.change(botConversion.getByRole("spinbutton", { name: "Planned inbound requests" }), { target: { value: "" } });
-    expect(botConversion.getByText("—")).toBeInTheDocument();
-    const unsubscribeRates = within(screen.getByRole("region", { name: "Unsubscribe rate by source" }));
+    expect(botConversion.queryByRole("spinbutton")).toBeNull();
+    const unsubscribeRates = within(screen.getByRole("region", { name: "Unsubscribes by source" }));
     expect(unsubscribeRates.getByText("3.2%")).toBeInTheDocument();
     expect(screen.getByText("Deals in the selected period · 4")).toBeInTheDocument();
     expect(screen.queryByRole("region", { name: "Channel expense categories" })).not.toBeInTheDocument();

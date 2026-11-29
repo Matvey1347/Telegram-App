@@ -52,7 +52,7 @@ describe('BotBillingAnalyticsService', () => {
     });
   });
 
-  it('counts priced receipts and older profile-attributed events in the selected runtime', async () => {
+  it('counts priced receipts and older profile-attributed events across runtimes', async () => {
     const prisma = {
       telegramBotRuntimeInstance: {
         findFirst: jest.fn().mockResolvedValue({ id: 'runtime-local' }),
@@ -102,7 +102,7 @@ describe('BotBillingAnalyticsService', () => {
     };
     const service = new BotBillingAnalyticsService(prisma as never);
     await expect(
-      service.aiUsage('workspace-1', 'bot-1', 'LOCAL'),
+      service.aiUsage('workspace-1', 'bot-1'),
     ).resolves.toMatchObject({
       requests: 2,
       estimatedCostMicros: 90,
@@ -110,15 +110,12 @@ describe('BotBillingAnalyticsService', () => {
       byModel: [{ model: 'gpt-5-mini', requests: 2 }],
       byUser: [{ telegramBotUserId: 'user-1', username: 'alice', planName: 'Plus', requests: 2 }],
     });
+    expect(prisma.telegramBotRuntimeInstance.findFirst).not.toHaveBeenCalled();
     expect(prisma.aiUsageEvent.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
-          workspaceId: 'workspace-1',
-          botIntegrationId: 'bot-1',
-          OR: [
-            { runtimeInstanceId: 'runtime-local' },
-            { runtimeInstanceId: null, profile: { is: { botIntegrationId: 'bot-1', telegramUser: { runtimeInstanceId: 'runtime-local' } } } },
-          ],
+          AND: [expect.objectContaining({ OR: expect.arrayContaining([{ workspaceId: 'workspace-1', botIntegrationId: 'bot-1' }]) })],
+          provider: 'OPENAI',
         }),
       }),
     );

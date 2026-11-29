@@ -53,6 +53,7 @@ export type BotBillingOverviewView = {
   analytics: BotBillingAnalyticsView & { conversionRate: number };
   aiUsage: {
     periodStart: string;
+    lastRecordedAt?: string | null;
     requests: number;
     inputTokens: number;
     cachedInputTokens: number;

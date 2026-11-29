@@ -41,6 +41,8 @@ export type TelegramAiPostingAnalytics = {
     operations: number;
     failedOperations: number;
     retryOperations: number;
+    failedKnownCost: string;
+    retryKnownCost: string;
   };
   byStage: Array<{
     stage: 'text' | 'image' | 'planning' | 'checks' | 'other';
@@ -49,7 +51,7 @@ export type TelegramAiPostingAnalytics = {
     unpricedOperations: number;
   }>;
   byMode: Array<{
-    mode: 'TEST' | 'AUTOMATIC';
+    mode: 'TEST' | 'AUTOMATIC' | 'OTHER';
     knownCost: string;
     operations: number;
     unpricedOperations: number;
@@ -57,7 +59,9 @@ export type TelegramAiPostingAnalytics = {
   rejectedTests: { knownCost: string; unpricedOperations: number };
   readyPosts: number;
   unpricedReadyPosts: number;
+  readyPostsWithCostBreakdown: number;
   costPerReadyPost: string | null;
+  totalCostPerReadyPost: string | null;
   monthlyForecast: { knownCost: string; unpricedOperations: number; basisDays: 7 };
   budgets: {
     daily: { limit: string | null; spent: string; reserved: string; remaining: string | null; exhausted: boolean };

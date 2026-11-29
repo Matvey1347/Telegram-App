@@ -25,6 +25,6 @@ import { AiUsageController } from './ai-usage.controller';
     AiUsageReadService,
     AiUsageRetentionService,
   ],
-  exports: [AiGateway, AiUsageRetentionService],
+  exports: [AiDeploymentConfig, AiGateway, AiUsageRetentionService],
 })
 export class AiModule {}

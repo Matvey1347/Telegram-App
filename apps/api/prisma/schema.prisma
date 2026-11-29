@@ -2700,6 +2700,12 @@ model TelegramAdInventoryDailySnapshot {
   @@index([date, bookedSlots], map: "tg_ad_inv_daily_date_booked_idx")
 }
 
+enum TelegramAdSaleReturnType {
+  UNSPECIFIED
+  GOOD
+  POOR
+}
+
 model TelegramAdSale {
   id                         String                 @id @default(cuid())
   workspaceId                String
@@ -2716,6 +2722,8 @@ model TelegramAdSale {
   notes                      String?
   status                     TelegramAdSaleStatus   @default(DRAFT)
   origin                     TelegramAdSaleOrigin   @default(DIRECT)
+  returnType                 TelegramAdSaleReturnType @default(UNSPECIFIED)
+  returnComment              String?                @db.VarChar(2000)
   crmDealStage               TelegramAdCrmDealStage @default(NEW_LEAD)
   expectedCloseAt            DateTime?
   lostReason                 String?
@@ -2863,6 +2871,7 @@ model TelegramAdvertiser {
   source                             String?
   stage                              TelegramCrmContactStage        @default(NEW)
   manualSalesStatus                  TelegramCrmManualSalesStatus?
+  salesStatusChangedAt               DateTime?
   ownerMemberId                      String?
   avatarIconId                       String?
   createdByUserId                    String?
@@ -2937,7 +2946,9 @@ model TelegramAdvertiserTag {
   workspaceId String
   name        String
   color       String?
+  emoji       String?
   systemKey   String?
+  audienceKey String?
   position    Int      @default(0)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
@@ -2948,6 +2959,7 @@ model TelegramAdvertiserTag {
 
   @@unique([workspaceId, name])
   @@unique([workspaceId, systemKey])
+  @@unique([workspaceId, audienceKey])
   @@index([workspaceId, position])
 }
 
@@ -3132,12 +3144,15 @@ model TelegramCrmConversation {
   unreadSnapshotPts Int?
   unreadSnapshotTopMessageId       Int?
   unreadCount                     Int                          @default(0)
+  telegramMuteUntil               Int?
   ignoreInUnread                  Boolean                      @default(false)
   readState                       TelegramCrmReadState         @default(UNKNOWN)
   lastReadTelegramMessageId       String?
   lastReadInboxTelegramMessageId  Int?
   lastReadOutboxTelegramMessageId Int?
   lastReadAt                      DateTime?
+  scheduledTelegramMessageIds     Int[]                        @default([])
+  scheduledTelegramRevision       Int                          @default(0)
   incrementalSyncCheckpoint       String?
   recoveryCheckpoint              String?
   lastMeaningfulSyncAt            DateTime?

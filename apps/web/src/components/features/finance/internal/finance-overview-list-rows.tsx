@@ -65,6 +65,7 @@ export function FinanceTransactionRow({
         </div>
       </div>
       <CurrencyAmount
+        displayOnly={readOnly}
         amount={
           transaction.type === "expense"
             ? -Number(transaction.amount)

@@ -32,6 +32,7 @@ describe('loadCrmContactSalesSummaries', () => {
         advertiserTelegram: '@Artur_Pikhulia',
         advertiserTelegramSnapshot: null,
         status: 'COMPLETED',
+        returnType: 'GOOD',
         createdAt: new Date('2026-08-28T12:00:00.000Z'),
         placements: [
           { agreedPrice: new Prisma.Decimal(700) },
@@ -69,6 +70,7 @@ describe('loadCrmContactSalesSummaries', () => {
       totalPlacementsCount: 2,
       revenueByCurrency: [{ currency: 'UAH', amount: '735' }],
       lastDealAt: '2026-08-28T12:00:00.000Z',
+      lastDealReturnType: 'GOOD',
       dealMembers: [
         {
           id: 'member-1',

@@ -1,7 +1,7 @@
 "use client";
 
 import { Plus, X } from "lucide-react";
-import { forwardRef, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
+import { forwardRef, type ChangeEvent, type ClipboardEvent, type KeyboardEvent, type ReactNode, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { authApi, telegramChannelsApi, type TelegramManagedPost, type TelegramManagedPostLinkTarget } from "@/lib/api";
 import { IconAvatar } from "@/components/icons/icon-avatar";
@@ -44,6 +44,7 @@ export type TelegramTextEditorProps = {
   customEmojiPacks?: TelegramCustomEmojiPackSummary[];
   onManageCustomEmojiPacks?: () => void;
   singleRowToolbar?: boolean;
+  renderEmojiPicker?: (options: { onSelect: (emoji: string) => void; onClose: () => void }) => ReactNode;
 };
 
 export type TelegramTextEditorHandle = {
@@ -58,7 +59,7 @@ type EditorSnapshot = {
   selectionEnd: number;
 };
 
-export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramTextEditorProps>(function TelegramTextEditor({ value, onChange, placeholder, characterCountLabel, disabled, rows = 12, channelId, currentPostId, enableInternalPostLinks = false, internalLinkUsage = "publishNow", internalLinkScheduledAt, highlightInternalLinkTargetId, highlightRequestKey = 0, availableInternalPosts, buttonRows = [], onButtonRowsChange, canPublishInlineButtons = true, onCheckInlineButtonPublishingAccess, enableCustomEmoji = false, customEmojiPacks, onManageCustomEmojiPacks, singleRowToolbar = false }, ref) {
+export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramTextEditorProps>(function TelegramTextEditor({ value, onChange, placeholder, characterCountLabel, disabled, rows = 12, channelId, currentPostId, enableInternalPostLinks = false, internalLinkUsage = "publishNow", internalLinkScheduledAt, highlightInternalLinkTargetId, highlightRequestKey = 0, availableInternalPosts, buttonRows = [], onButtonRowsChange, canPublishInlineButtons = true, onCheckInlineButtonPublishingAccess, enableCustomEmoji = false, customEmojiPacks, onManageCustomEmojiPacks, singleRowToolbar = false, renderEmojiPicker }, ref) {
   const { t, ensureNamespaces } = useI18n();
   const { pushToast } = useAppToast();
   useEffect(() => {
@@ -498,6 +499,15 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
     await insertImagesAtSelection(files);
   };
 
+  const insertEmojiMarkup = (emoji: string) => {
+    const textarea = textareaRef.current;
+    if (!textarea) return;
+    const start = textarea.selectionStart;
+    const end = textarea.selectionEnd;
+    commitValue(`${value.slice(0, start)}${emoji}${value.slice(end)}`, start + emoji.length);
+    setCustomEmojiPickerOpen(false);
+  };
+
   return (
     <div className="relative overflow-visible rounded-lg border border-neutral-700 bg-neutral-900 focus-within:border-neutral-700 focus-within:ring-0">
       <TelegramTextEditorToolbar
@@ -522,25 +532,18 @@ export const TelegramTextEditor = forwardRef<TelegramTextEditorHandle, TelegramT
         onChange={handleInlineImageSelect}
       />
       {onButtonRowsChange ? <TelegramInlineKeyboardEditor buttonRows={buttonRows} onChange={onButtonRowsChange} disabled={disabled} open={buttonsEditorOpen} onOpenChange={setButtonsEditorOpen} canPublishInlineButtons={canPublishInlineButtons} onCheckPublishingAccess={onCheckInlineButtonPublishingAccess} customEmojiPacks={effectiveCustomEmojiPacks} onPremiumEmojiPickerOpen={() => setPremiumEmojiRequested(true)} premiumEmojiLoading={customEmojiPacksQuery.isLoading} premiumEmojiError={customEmojiPacksQuery.isError} onRetryPremiumEmoji={() => void customEmojiPacksQuery.refetch()} /> : null}
-      <TelegramCustomEmojiPickerModal
+      {renderEmojiPicker ? customEmojiPickerOpen && renderEmojiPicker({ onClose: () => setCustomEmojiPickerOpen(false), onSelect: insertEmojiMarkup }) : <TelegramCustomEmojiPickerModal
         open={customEmojiPickerOpen}
         onClose={() => setCustomEmojiPickerOpen(false)}
         packs={effectiveCustomEmojiPacks}
         onSelect={insertCustomEmoji}
-        onSelectStandard={(emoji) => {
-          const textarea = textareaRef.current;
-          if (!textarea) return;
-          const start = textarea.selectionStart;
-          const end = textarea.selectionEnd;
-          commitValue(`${value.slice(0, start)}${emoji}${value.slice(end)}`, start + emoji.length);
-          setCustomEmojiPickerOpen(false);
-        }}
+        onSelectStandard={insertEmojiMarkup}
         onManage={onManageCustomEmojiPacks}
         onPremiumTabOpen={() => setPremiumEmojiRequested(true)}
         premiumLoading={customEmojiPacksQuery.isLoading}
         premiumError={customEmojiPacksQuery.isError}
         onRetryPremium={() => void customEmojiPacksQuery.refetch()}
-      />
+      />}
       <TelegramTextEditorShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
       {pullQuoteAuthorOpen ? (
         <div className="absolute left-2 right-2 top-12 z-30 rounded-lg border border-neutral-700 bg-neutral-950 p-3 shadow-2xl">

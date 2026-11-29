@@ -1,30 +1,72 @@
 "use client";
 
-import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { X } from "lucide-react";
+import { Smile } from "lucide-react";
+import { IconAvatar } from "@/components/icons/icon-avatar";
+import { IconPicker } from "@/components/icons/icon-picker";
 import { telegramChannelsApi } from "@/lib/api";
-import { emojiIcons } from "@/lib/emoji-icons";
 import { workspaceKeys } from "@/lib/query-keys";
-import { customEmojiToken, TelegramCustomEmojiRenderer } from "@/components/features/telegram/telegram/telegram-custom-emoji";
+import { customEmojiToken } from "@/components/features/telegram/telegram/telegram-custom-emoji";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 
-/** Embedded in the composer, so choosing an emoji never discards the draft. */
-export function CrmEmojiPanel({ onInsert, onClose }: { onInsert: (text: string) => void; onClose: () => void }) {
-  const [tab, setTab] = useState<"standard" | "premium">("standard");
-  const [search, setSearch] = useState("");
-  const query = search.trim().toLowerCase();
-  const packs = useQuery({ queryKey: workspaceKeys.telegramCustomEmojiPacks(), queryFn: () => telegramChannelsApi.customEmojiPacks(), enabled: tab === "premium" });
-  const standard = useMemo(() => emojiIcons.filter((item) => !query || item.name.toLowerCase().includes(query) || item.emoji.includes(query)).slice(0, 160), [query]);
-  const matchingPacks = (packs.data?.packs ?? []).map((pack) => ({ ...pack, emojis: pack.emojis.filter((emoji) => !query || emoji.alt.toLowerCase().includes(query)) })).filter((pack) => pack.emojis.length);
-  return <section aria-label="Emoji picker" className="mt-1 rounded-xl border border-neutral-700 bg-neutral-900 p-2" onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); onClose(); } }}>
-    <div className="flex items-center gap-1 border-b border-neutral-800 pb-1" role="group" aria-label="Emoji categories">
-      {(["standard", "premium"] as const).map((item) => <button key={item} type="button" aria-pressed={tab === item} onClick={() => setTab(item)} className={`min-h-10 rounded-md px-3 text-sm ${tab === item ? "bg-neutral-700 text-white" : "text-neutral-400 hover:bg-neutral-800"}`}>{item === "standard" ? "Emoji" : "Premium"}</button>)}
-      <button type="button" aria-label="Close emoji picker" onClick={onClose} className="ml-auto inline-flex h-10 w-10 items-center justify-center rounded-md text-neutral-400 hover:bg-neutral-800"><X size={18} /></button>
-    </div>
-    <input type="search" aria-label="Search emoji" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Search emoji" className="mt-2 h-10 w-full rounded-lg border border-neutral-700 bg-neutral-950 px-3 text-sm text-white outline-none focus:border-blue-500" />
-    <div className="mt-2 h-52 overflow-y-auto overscroll-contain" aria-live="polite">
-      {tab === "standard" ? <div className="grid grid-cols-7 gap-1 sm:grid-cols-8">{standard.map((item) => <button key={`${item.emoji}-${item.name}`} type="button" aria-label={`Insert ${item.name}`} title={item.name} onMouseDown={(event) => event.preventDefault()} onClick={() => onInsert(item.emoji)} className="inline-flex min-h-10 items-center justify-center rounded-md text-xl hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400">{item.emoji}</button>)}</div> : packs.isLoading ? <p role="status" className="p-3 text-sm text-neutral-400">Loading Premium emoji…</p> : packs.isError ? <div role="alert" className="p-3 text-sm text-rose-300">Could not load Premium emoji. <button type="button" onClick={() => void packs.refetch()} className="text-blue-300 underline">Retry</button></div> : matchingPacks.length ? matchingPacks.map((pack) => <section key={pack.id}><p className="px-1 py-2 text-xs text-neutral-400">{pack.title}</p><div className="grid grid-cols-7 gap-1 sm:grid-cols-8">{pack.emojis.map((emoji) => <button key={emoji.documentId} type="button" aria-label={`Insert ${emoji.alt || "Premium emoji"}`} onMouseDown={(event) => event.preventDefault()} onClick={() => onInsert(customEmojiToken(emoji))} className="inline-flex min-h-10 items-center justify-center rounded-md hover:bg-neutral-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-blue-400"><TelegramCustomEmojiRenderer emoji={emoji} /></button>)}</div></section>) : <p className="p-3 text-sm text-neutral-400">No matching Premium emoji.</p>}
-      {tab === "standard" && !standard.length ? <p className="p-3 text-sm text-neutral-400">No matching emoji.</p> : null}
-    </div>
-  </section>;
+type EmojiChoice = { emoji: string; documentId?: string } | null;
+
+export function CrmEmojiPicker({ onSelect, onOpenChange, onDismiss, reaction = false, autoOpen = false, disabled }: {
+  onSelect: (value: EmojiChoice) => void;
+  onOpenChange?: (open: boolean) => void;
+  onDismiss?: () => void;
+  reaction?: boolean;
+  autoOpen?: boolean;
+  disabled?: boolean;
+}) {
+  const t = useCrmSalesCopy();
+  const label = t(reaction ? "crmThread.chooseReaction" : "crmThread.insertEmoji");
+  return (
+    <IconPicker bare iconOnly defaultOpen={reaction || autoOpen} disabled={disabled}
+      allowImages={false} buttonLabel={label} onOpenChange={onOpenChange} onDismiss={onDismiss}
+      triggerContent={<Smile size={18} />}
+      className="h-10 w-10 shrink-0 rounded-full hover:bg-neutral-800"
+      removeLabel={reaction ? t("crmThread.removeReaction") : null}
+      onEmojiChange={(emoji) => onSelect(emoji ? { emoji } : null)}
+      onChange={(_, icon) => {
+        if (icon?.type === "unicode") onSelect({ emoji: icon.value, documentId: icon.telegramCustomEmojiId ?? undefined });
+      }}
+      extraTab={{ label: "Premium", render: (search, close) => <PremiumEmojiChoices
+        search={search} disabled={disabled} onSelect={(value) => { close(); onSelect(value); }} /> }}
+    />
+  );
+}
+
+export function renderCrmEditorEmojiPicker({ onSelect, onClose }: { onSelect: (emoji: string) => void; onClose: () => void }) {
+  return <CrmEmojiPicker autoOpen onDismiss={onClose} onSelect={(choice) => {
+    if (choice) onSelect(choice.documentId ? customEmojiToken({ alt: choice.emoji, documentId: choice.documentId }) : choice.emoji);
+  }} />;
+}
+
+function PremiumEmojiChoices({ search, disabled, onSelect }: {
+  search: string;
+  disabled?: boolean;
+  onSelect: (value: NonNullable<EmojiChoice>) => void;
+}) {
+  const t = useCrmSalesCopy();
+  const packs = useQuery({ queryKey: workspaceKeys.telegramCustomEmojiPacks(), queryFn: () => telegramChannelsApi.customEmojiPacks() });
+  if (packs.isPending) return <p role="status" className="p-3 text-sm text-neutral-400">{t("crmThread.loadingPremium")}</p>;
+  if (packs.isError) return <div role="alert" className="p-3 text-sm text-rose-300">
+    {t("crmThread.premiumLoadFailed")} <button type="button" onClick={() => void packs.refetch()} className="text-blue-300 underline">{t("crmThread.retryHistory")}</button>
+  </div>;
+  const choices = packs.data.packs.map((pack) => ({ ...pack, emojis: pack.emojis.filter((emoji) => !search || emoji.alt.toLowerCase().includes(search)) }))
+    .filter((pack) => pack.emojis.length);
+  if (!choices.length) return <p className="p-3 text-sm text-neutral-400">{t("crmThread.emptyPremium")}</p>;
+  return <div className="min-h-0 overflow-y-auto">
+    {choices.map((pack) => <section key={pack.id}>
+      <p className="px-1 py-2 text-xs text-neutral-400">{pack.title}</p>
+      <div className="grid grid-cols-8 gap-1">{pack.emojis.map((emoji) => <button
+        key={emoji.documentId} type="button" aria-label={emoji.alt || "Premium"} disabled={disabled}
+        onClick={() => onSelect({ emoji: emoji.alt, documentId: emoji.documentId })}
+        className="flex min-h-9 items-center justify-center rounded-md hover:bg-neutral-800 focus-visible:ring-2 focus-visible:ring-blue-500">
+        <IconAvatar size="xs" bordered={false} className="!bg-transparent" icon={{ type: "unicode", value: emoji.alt, telegramCustomEmojiId: emoji.documentId,
+          telegramCustomEmojiKind: emoji.kind, telegramCustomEmojiAssetUrl: emoji.assetUrl, telegramCustomEmojiRenderAssetUrl: emoji.renderAssetUrl }} />
+      </button>)}</div>
+    </section>)}
+  </div>;
 }

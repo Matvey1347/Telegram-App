@@ -1,5 +1,7 @@
 import type { TelegramInviteLinkAccountPreference } from "./telegram-capabilities";
 import type { PaginatedResponse } from "../pagination";
+import type { CrmManualSalesStatus } from "./telegram-crm-sales-workflow";
+import type { TelegramAdSaleReturnType } from "./telegram-ad-sales";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
 export const CRM_CONTACT_STAGES = [
@@ -194,6 +196,8 @@ export type CrmContact = {
   description: string | null;
   source: string | null;
   stage: CrmContactStage;
+  manualSalesStatus?: CrmManualSalesStatus | null;
+  salesStatusChangedAt?: string | null;
   ownerMemberId: string | null;
   avatarIconId?: string | null;
   avatarPresentation?: ResolvedEmoji | null;
@@ -209,6 +213,7 @@ export type CrmContact = {
 };
 
 export type CrmContactListItem = CrmContact & {
+  hasScheduledTelegramMessages?: boolean;
   tags: CrmTagSummary[];
   isUnassignedClient: boolean;
   replySummary: CrmReplySummary;
@@ -238,6 +243,7 @@ export type CrmContactListItem = CrmContact & {
     purchaseAudience?: "BUSINESS" | "IMPROVEMENT" | "ALL" | null;
     purchaseAudienceIcon?: ResolvedEmoji | null;
     lastDealAt: string | null;
+    lastDealReturnType?: TelegramAdSaleReturnType | null;
     dealMembers: CrmMemberSummary[];
   };
 };

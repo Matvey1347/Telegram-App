@@ -1,4 +1,5 @@
 import { Api } from 'telegram';
+import { returnBigInt } from 'telegram/Helpers';
 import {
   closeTelegramMtprotoSession,
   createTelegramMtprotoSession,
@@ -27,15 +28,15 @@ describe('TelegramCrmMtprotoAdapter', () => {
           date: 1,
         });
       const client = {
-        getMessages: jest
+        invoke: jest
           .fn()
-          .mockResolvedValueOnce([
+          .mockResolvedValueOnce({ users: [], chats: [], messages: [
             kind === 'filtered-only'
               ? new Api.MessageEmpty({ id: 12 })
               : privateMessage(12),
             new Api.MessageEmpty({ id: 11 }),
-          ])
-          .mockResolvedValueOnce([privateMessage(10)]),
+          ] })
+          .mockResolvedValueOnce({ users: [], chats: [], messages: [privateMessage(10)] }),
       };
       jest
         .mocked(createTelegramMtprotoSession)
@@ -66,10 +67,7 @@ describe('TelegramCrmMtprotoAdapter', () => {
         nextBeforeTelegramMessageId: null,
         messages: [{ telegramMessageId: 10 }],
       });
-      expect(client.getMessages).toHaveBeenLastCalledWith(expect.anything(), {
-        limit: 2,
-        offsetId: 11,
-      });
+      expect(client.invoke).toHaveBeenLastCalledWith(expect.objectContaining({ limit: 2, offsetId: 11 }));
     },
   );
 
@@ -80,7 +78,7 @@ describe('TelegramCrmMtprotoAdapter', () => {
     'rejects a full history page that cannot advance its cursor %#',
     async ({ ids, before }) => {
       const client = {
-        getMessages: jest.fn().mockResolvedValue(ids.map((id) => ({ id }))),
+        invoke: jest.fn().mockResolvedValue({ users: [], chats: [], messages: ids.map((id) => ({ id })) }),
       };
       jest
         .mocked(createTelegramMtprotoSession)
@@ -98,9 +96,52 @@ describe('TelegramCrmMtprotoAdapter', () => {
           limit: 2,
         }),
       ).rejects.toThrow('CRM_HISTORY_CURSOR_UNAVAILABLE');
-      expect(client.getMessages).toHaveBeenCalledTimes(1);
+      expect(client.invoke).toHaveBeenCalledTimes(1);
     },
   );
+
+  it('keeps the original promo sender and link rows when repairing saved history', async () => {
+    const customerId = returnBigInt(42);
+    const sourceId = returnBigInt(51);
+    const message = new Api.Message({
+      id: 8,
+      peerId: new Api.PeerUser({ userId: customerId }),
+      message: 'Original caption',
+      date: 2,
+      fwdFrom: new Api.MessageFwdHeader({
+        fromId: new Api.PeerUser({ userId: sourceId }), date: 1,
+      }),
+      replyMarkup: new Api.ReplyInlineMarkup({ rows: [
+        new Api.KeyboardButtonRow({ buttons: [
+          new Api.KeyboardButtonUrl({ text: 'Open channel', url: 'https://t.me/example' }),
+        ] }),
+      ] }),
+    });
+    const invoke = jest.fn().mockResolvedValue({
+      users: [
+        new Api.User({ id: customerId, status: new Api.UserStatusRecently({}) }),
+        new Api.User({ id: sourceId, firstName: 'Promo bot', username: 'example_bot' }),
+      ],
+      chats: [],
+      messages: [message],
+    });
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue({ invoke } as never);
+    const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
+
+    const page = await handle.getHistory({ telegramUserId: '42', telegramAccessHash: '99' });
+
+    expect(page).toMatchObject({
+      presence: { kind: 'presence', state: 'RECENTLY' },
+      messages: [{
+        text: 'Original caption',
+        contentMetadata: {
+          telegramForwardVersion: 2,
+          forwarded: { author: 'Promo bot', username: 'example_bot' },
+          inlineLinks: [[{ text: 'Open channel', url: 'https://t.me/example' }]],
+        },
+      }],
+    });
+  });
 
   it('closes one opened transport exactly once even under concurrent cleanup', async () => {
     const client = {
@@ -228,6 +269,45 @@ describe('TelegramCrmMtprotoAdapter', () => {
     expect(client.getDialogs).toHaveBeenCalledWith(
       expect.not.objectContaining({ ignoreMigrated: true }),
     );
+  });
+
+  it('reads queued messages even when Telegram omits the optional outgoing flag', async () => {
+    const peerId = new Api.PeerUser({ userId: 42 as never });
+    const invoke = jest.fn().mockResolvedValue(new Api.messages.Messages({
+      messages: [new Api.Message({ id: 71, date: 200, peerId }), new Api.MessageEmpty({ id: 72, peerId })],
+      users: [],
+      chats: [],
+    }));
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue({ invoke } as never);
+    const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
+
+    await expect(handle.getScheduledMessageIds?.({ telegramUserId: '42', telegramAccessHash: '420' }))
+      .resolves.toEqual([71]);
+    expect(invoke).toHaveBeenCalledWith(expect.any(Api.messages.GetScheduledHistory));
+  });
+
+  it('carries the channel offset over pages without importing the channel as a client', async () => {
+    const entity = new Api.Channel({ id: 52 as never, accessHash: 520 as never, title: 'Channel' });
+    const inputEntity = new Api.InputPeerChannel({ channelId: 52 as never, accessHash: 520 as never });
+    const message = new Api.Message({ id: 17, date: 200, peerId: new Api.PeerChannel({ channelId: 52 as never }) });
+    const rows = Object.assign([{ entity, inputEntity, message }], { total: 2 });
+    const client = {
+      getDialogs: jest.fn().mockResolvedValueOnce(rows).mockResolvedValueOnce([]),
+      invoke: jest.fn().mockResolvedValue(new Api.messages.DialogFilters({ filters: [] })),
+      addEventHandler: jest.fn(),
+      removeEventHandler: jest.fn(),
+    };
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue(client as never);
+    const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
+
+    const first = await handle.listPrivateDialogs({ limit: 1 });
+    expect(first.dialogs).toEqual([]);
+    expect(first.nextCursor).toBeTruthy();
+    await handle.listPrivateDialogs({ limit: 1, cursor: first.nextCursor });
+    expect(client.getDialogs).toHaveBeenLastCalledWith(expect.objectContaining({
+      offsetId: 17,
+      offsetPeer: expect.objectContaining({ className: 'InputPeerChannel' }),
+    }));
   });
 
   it('maps an account dialog folder onto imported private dialogs', async () => {

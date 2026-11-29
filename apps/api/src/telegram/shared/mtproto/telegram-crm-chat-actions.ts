@@ -61,35 +61,38 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
   }
 
   async getReadState(input: TelegramCrmChatPeer) {
+    const snapshot = (await this.getReadStates([input])).get(input.telegramUserId);
+    if (!snapshot) throw new Error('CHAT_DIALOG_READ_STATE_UNAVAILABLE');
+    return snapshot;
+  }
+
+  async getReadStates(peers: TelegramCrmChatPeer[]) {
     const result = await this.client.invoke(
       new Api.messages.GetPeerDialogs({
-        peers: [new Api.InputDialogPeer({ peer: this.peer(input) })],
+        peers: peers.map((peer) => this.peer(peer)),
       }),
     );
-    const dialog = result.dialogs.find(
-      (row): row is Api.Dialog =>
-        row instanceof Api.Dialog &&
-        row.peer instanceof Api.PeerUser &&
-        row.peer.userId.toString() === input.telegramUserId,
-    );
-    if (
-      !dialog ||
-      !Number.isSafeInteger(dialog.unreadCount) ||
-      dialog.unreadCount < 0 ||
-      !Number.isSafeInteger(result.state.pts) ||
-      result.state.pts < 0 ||
-      !Number.isSafeInteger(dialog.topMessage) ||
-      dialog.topMessage < 0 ||
-      !Number.isSafeInteger(dialog.readInboxMaxId) ||
-      dialog.readInboxMaxId < 0
-    )
-      throw new Error('CHAT_DIALOG_READ_STATE_UNAVAILABLE');
-    return {
-      pts: result.state.pts,
-      topMessageId: dialog.topMessage,
-      unreadCount: dialog.unreadCount,
-      readInboxMaxId: dialog.readInboxMaxId,
-    };
+    const requested = new Set(peers.map((peer) => peer.telegramUserId));
+    const snapshots = new Map<string, {
+      pts: number;
+      topMessageId: number;
+      unreadCount: number;
+      readInboxMaxId: number;
+    }>();
+    for (const dialog of result.dialogs) {
+      if (!(dialog instanceof Api.Dialog) || !(dialog.peer instanceof Api.PeerUser)) continue;
+      const userId = dialog.peer.userId.toString();
+      if (!requested.has(userId) ||
+          ![result.state.pts, dialog.topMessage, dialog.unreadCount, dialog.readInboxMaxId]
+            .every((value) => Number.isSafeInteger(value) && value >= 0)) continue;
+      snapshots.set(userId, {
+        pts: result.state.pts,
+        topMessageId: dialog.topMessage,
+        unreadCount: dialog.unreadCount,
+        readInboxMaxId: dialog.readInboxMaxId,
+      });
+    }
+    return snapshots;
   }
 
   async getMessage(input: Parameters<TelegramCrmChatActions['getMessage']>[0]) {
@@ -305,12 +308,7 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
     )
       throw new PayloadTooLargeException('CHAT_MEDIA_LIMIT_10_MIB');
     return this.transfer(async () => {
-      const iterator = this.client.iterDownload({
-        file: current.media,
-        requestSize: 64 * 1024,
-        chunkSize: 64 * 1024,
-        msgData: [this.peer(input), input.telegramMessageId],
-      });
+      const iterator = this.client.iterDownload(current, { requestSize: 64 * 1024 });
       const chunks: Buffer[] = [];
       let size = 0;
       try {
@@ -321,7 +319,7 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
           chunks.push(chunk);
         }
       } finally {
-        await iterator.close();
+        await iterator.return();
       }
       return {
         data: Buffer.concat(chunks, size),

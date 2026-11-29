@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ChevronLeft } from "lucide-react";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 
 /** Only reconstruct a CRM Inbox destination; never forward an arbitrary return URL. */
@@ -22,5 +22,5 @@ export function CrmSaleReturnLink() {
   const params = useSearchParams();
   const t = useCrmSalesCopy();
   const href = safeInboxReturnPath(params.get("returnTo"));
-  return href ? <Link href={href} className="flex min-h-11 items-center gap-2 border-t border-neutral-800 px-4 text-sm text-blue-300"><ArrowLeft size={16} />{t("crmSales.backToInbox")}</Link> : null;
+  return href ? <Link href={href} className="flex min-h-11 items-center gap-2 border-t border-neutral-800 px-4 text-sm text-blue-300"><ChevronLeft size={16} />{t("crmSales.backToInbox")}</Link> : null;
 }

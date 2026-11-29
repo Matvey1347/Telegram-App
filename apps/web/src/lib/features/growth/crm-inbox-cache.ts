@@ -16,6 +16,8 @@ export function mergeInboxFirstPage(current: CrmInboxData | undefined, page: Crm
 }
 
 export function inboxItemMatches(item: CrmInboxConversationItem, params: CrmInboxConversationParams) {
+  if (params.clientStatus && item.clientStatus !== params.clientStatus) return false;
+  if (params.tagId && !item.tags?.some(({ id }) => id === params.tagId)) return false;
   if (params.filter === "AI_LEADS") return false;
   if (params.folderId && !item.folders?.some((folder) => folder.id === params.folderId && (!folder.excludeRead || item.unreadCount > 0))) return false;
   if (item.state !== (params.filter === "ARCHIVED" ? "ARCHIVED" : "ACTIVE")) return false;

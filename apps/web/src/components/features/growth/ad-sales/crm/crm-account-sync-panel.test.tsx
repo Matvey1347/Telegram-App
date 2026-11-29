@@ -5,9 +5,7 @@ import { CrmAccountSyncPanel } from "./crm-account-sync-panel";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
-  listTags: vi.fn(),
-  getSettings: vi.fn(),
-  updateSettings: vi.fn(),
+  syncTelegramSchedules: vi.fn(),
   updateAccountCapabilities: vi.fn(),
   initialSync: vi.fn(),
   startOperation: vi.fn(),
@@ -24,9 +22,7 @@ vi.mock("@/lib/features/growth/telegram-crm-api", () => ({
   telegramCrmApi: {
     updateAccountCapabilities: mocks.updateAccountCapabilities,
     initialSync: mocks.initialSync,
-    listTags: mocks.listTags,
-    getSettings: mocks.getSettings,
-    updateSettings: mocks.updateSettings,
+    syncTelegramSchedules: mocks.syncTelegramSchedules,
   },
 }));
 
@@ -64,26 +60,12 @@ describe("CrmAccountSyncPanel", () => {
       },
     ]);
     mocks.updateAccountCapabilities.mockReset().mockResolvedValue({});
-    mocks.getSettings
-      .mockReset()
-      .mockResolvedValue({ purchaseTagId: null, importTagIds: [] });
-    mocks.updateSettings
-      .mockReset()
-      .mockResolvedValue({ purchaseTagId: null, importTagIds: [] });
-    mocks.listTags.mockReset().mockResolvedValue([
-      {
-        id: "telegram-folder-tag",
-        name: "Buyers",
-        color: "#22c55e",
-        systemKey: "TELEGRAM_FOLDER:account-1:7",
-        isSystem: true,
-        assignmentMode: "AUTOMATIC",
-        emojiPresentation: null,
-      },
-    ]);
+    mocks.syncTelegramSchedules.mockReset().mockResolvedValue({ nextCursor: null, checked: 2, failed: 0 });
     mocks.initialSync.mockReset().mockResolvedValue({
       importedConversations: 2,
       importedMessages: 3,
+      exhausted: true,
+      nextCursor: null,
     });
     mocks.operationUpdate.mockReset();
     mocks.operationSucceed.mockReset();
@@ -112,6 +94,7 @@ describe("CrmAccountSyncPanel", () => {
       expect(mocks.initialSync).toHaveBeenCalledWith("account-1"),
     );
     expect(mocks.initialSync).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(mocks.syncTelegramSchedules).toHaveBeenCalledExactlyOnceWith("account-1", undefined));
     expect(mocks.startOperation).toHaveBeenCalledWith(
       expect.objectContaining({
         title: "Telegram CRM sync",
@@ -120,26 +103,44 @@ describe("CrmAccountSyncPanel", () => {
     );
     expect(mocks.operationUpdate).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: expect.stringContaining(
-          "importing dialogs, messages, and Telegram folder tags",
-        ),
+        message: expect.stringContaining("Проверено чатов 2"),
       }),
     );
     expect(mocks.operationSucceed).toHaveBeenCalledWith(
       expect.objectContaining({
-        message: expect.stringContaining("folder tags refreshed"),
+        message: expect.stringContaining("Проверено 2 чатов"),
       }),
     );
   });
 
-  it("offers only Telegram folder tags for the CRM import cohort", async () => {
+  it("continues importing dialogs before scanning every schedule page", async () => {
+    mocks.initialSync.mockResolvedValueOnce({
+      importedConversations: 1,
+      importedMessages: 1,
+      exhausted: false,
+      nextCursor: "next-dialog",
+    });
+    mocks.syncTelegramSchedules
+      .mockResolvedValueOnce({ nextCursor: "next-chat", checked: 12, failed: 0, scheduledDialogs: 2, updatedDialogs: 2 })
+      .mockResolvedValueOnce({ nextCursor: null, checked: 4, failed: 0, scheduledDialogs: 1, updatedDialogs: 1 });
     renderPanel();
-    fireEvent.click(
-      await screen.findByRole("button", { name: "Select Telegram tags" }),
-    );
+    const sync = await screen.findByRole("button", { name: "Sync now" });
+    await waitFor(() => expect(sync).toBeEnabled());
+    fireEvent.click(sync);
 
-    expect(await screen.findByPlaceholderText("Search tags")).toBeVisible();
-    expect(screen.getByText("Buyers")).toBeVisible();
+    await waitFor(() => expect(mocks.operationSucceed).toHaveBeenCalledWith(expect.objectContaining({
+      message: expect.stringContaining("Проверено 16 чатов. С очередью 3. Обновлено 3."),
+    })));
+    expect(await screen.findByRole("status")).toHaveTextContent("Проверено 16 чатов. С очередью 3. Обновлено 3.");
+    expect(mocks.initialSync).toHaveBeenCalledTimes(2);
+    expect(mocks.syncTelegramSchedules).toHaveBeenLastCalledWith("account-1", "next-chat");
+  });
+
+  it("keeps CRM tags out of Telegram source settings", async () => {
+    renderPanel();
+    await screen.findByRole("heading", { name: "CRM source settings" });
+    expect(screen.queryByText("Import tags")).not.toBeInTheDocument();
+    expect(screen.queryByText("Purchase tag")).not.toBeInTheDocument();
   });
 
   it("keeps a visible retry-safe alert when synchronization fails", async () => {
@@ -148,11 +149,7 @@ describe("CrmAccountSyncPanel", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
 
-    expect(
-      await screen.findByText(
-        "Conversation sync failed. You can safely retry it.",
-      ),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole("alert")).toHaveTextContent("Telegram unavailable");
     expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled();
     expect(mocks.operationFail).toHaveBeenCalledWith(
       expect.objectContaining({

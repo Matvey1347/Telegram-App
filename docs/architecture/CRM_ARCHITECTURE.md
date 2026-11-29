@@ -5,9 +5,8 @@
 This document defines the Stage 1 persistence, contract, authorization, and
 the Stage 2 multi-account MTProto CRM runtime and Inbox use cases, the Stage 3
 Contact-centered web application, and the Stage 5 operations Notification
-Center and Web Push integration. It does not add customer-message automation,
-a new worker service, polling, historical event replay, or a background-sync
-PWA runtime.
+Center and Web Push integration. The CRM runtime also serves the client
+status board and the operator-confirmed batch follow-up.
 
 The existing Ad Sales product remains intact. `TelegramAdvertiser` is the
 physical backing record for a CRM Contact, and `TelegramAdSale` remains the
@@ -66,6 +65,63 @@ CRM React Query state uses its own workspace-scoped, non-persisted key family.
 Realtime events patch the affected Message, Conversation, Contact, Inbox, or
 unread cache; there is no API polling or root-wide CRM invalidation. After a
 bounded stream reconnect, only the active surface is revalidated.
+
+### Client status board and follow-up
+
+The client board and Inbox derive status from the same manual status, latest
+inbound and outbound timestamps and Telegram scheduled queue. A refusal takes
+precedence, followed by scheduled messages and manual review. Any linked
+client with no newer reply moves to unanswered after 72 hours from the later
+of the last outbound message and the manual move. Clients without a qualifying
+status appear in the first, unclassified column. Unread is an independent Inbox
+filter. Inbox facets count each client once across conversations and provide the
+next due classification time for a single browser refresh while Inbox is open.
+The Board computes the same transition for its loaded contacts.
+The batch follow-up lists eligible contacts in cursor order and rechecks the
+latest outbound timestamp, reply, permissions, and scheduled queue at send
+time. It uses the existing CRM send intent with a stable key per unanswered
+outbound. Sending requires operator confirmation and runs while the operator's
+tab stays open.
+
+A manual sync in CRM settings checks existing Telegram schedules after
+importing conversations. Schedule history is read only for linked private
+conversations, in pages of 12, with one MTProto call per conversation.
+Unchanged snapshots incur no writes. Revision checks preserve concurrent live
+changes. Telegram queue events subsequently update those conversation records.
+A confirmed send restores the in-progress status for eligible clients.
+Cancellation removes a queue entry without changing the manual status.
+CRM contact tags are local. The migration copies existing external and internal
+memberships. Users can assign, remove or create local tags with a color and
+Unicode icon. Subsequent Telegram folder syncs do not rewrite local assignments.
+
+CRM settings exposes a separate history repair action. It snapshots accessible
+conversation identifiers, then reimports history sequentially in pages of up to
+100 through the normal account runtime. Stable Telegram message identity, edit
+checks and deletion markers preserve links and suppress duplicate inserts.
+The operation can stop between requests and reports added, updated, scanned
+and failed counts. Valid Telegram album identifiers group adjacent media while
+retaining individual message actions. URL buttons and disclosed forward sources
+are displayed from MTProto data. Telegram can strip buttons from a forward or
+hide the author, and the CRM cannot reconstruct those details reliably.
+
+### Inbox latency
+
+Inbox starts the conversation and first message page together. Cached thread
+pages stay in workspace-scoped browser memory for up to ten minutes when idle.
+A successful Telegram history reconciliation suppresses repeated reconciliation
+of the same conversation for five minutes. Reconnect uses the existing
+authorized SSE stream. Read receipts advance the cached outbound watermark
+directly. Typing and presence use the same stream, with no persistent activity
+records, no writes for activity-only batches, and the existing visibility
+checks. Activity is published only when the CRM stream has subscribers.
+
+Opted-in photo previews download at most two visible images at a time. File,
+audio, and video downloads use the authorized on-demand path. These changes
+add no idle DB or provider polling. At 100 linked conversations, a manual
+schedule scan performs 100 MTProto history reads. The number of managed
+Telegram channels does not affect the scan. Typical runtime costs depend on
+activity event batches and media viewed, with no AI calls or added runtime
+service.
 
 ### Workspace CRM export for AI
 

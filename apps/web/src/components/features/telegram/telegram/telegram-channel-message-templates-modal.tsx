@@ -1,5 +1,7 @@
 "use client";
 
+import { renderSavedTelegramMessageTemplate } from "./render-saved-telegram-message-template";
+
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -40,7 +42,6 @@ import {
 } from "./telegram-channel-message-template-draft";
 import { TelegramChannelMessageTemplateEditor } from "./telegram-channel-message-template-editor";
 import { TelegramChannelAvatarList } from "./telegram-channel-avatar-list";
-import { renderTelegramChannelMessageTemplate } from "./telegram-channel-message-template-format";
 import { telegramSystemBotApi } from "@/lib/api";
 import { useAppToast } from "@/providers/toast-provider";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
@@ -149,38 +150,7 @@ export function TelegramChannelMessageTemplatesModal({
   });
   const sendSaved = useMutation({
     mutationFn: async (template: TelegramChannelMessageTemplate) => {
-      const source = await telegramChannelMessageTemplatesApi.source({
-        channelIds: template.channelIds,
-      });
-      const text = renderTelegramChannelMessageTemplate(
-        template.bodyTemplate,
-        source.channels,
-        {
-          channelOrder: template.channelIds,
-          groupChannels: template.groupChannels,
-          groupMode: template.groupMode,
-          channelGroupLabels: template.channelGroupLabels,
-          channelGroupHeaderTemplate: template.channelGroupHeaderTemplate,
-          introText: template.introText,
-          audienceSummaryTemplate: template.audienceSummaryTemplate,
-          outroText: template.outroText,
-          overrideInviteLinks: template.overrideInviteLinks,
-          inviteLinkOverrides: template.inviteLinkOverrides,
-          excludedProductNames: template.excludedProductNames,
-          showProductViews: template.showProductViews,
-          viewProductNames: template.viewProductNames,
-          showTotalViews: template.showTotalViews,
-          viewsEmoji: template.viewsEmoji,
-          totalViewsLabel: template.totalViewsLabel,
-          viewsRounding: template.viewsRounding,
-          priceRounding: template.priceRounding,
-          productNameOverrides: template.productNameOverrides,
-          bundleOfferEnabled: template.bundleOfferEnabled,
-          bundleDiscountPercent: template.bundleDiscountPercent,
-          bundleBasePriceOverrides: template.bundleBasePriceOverrides,
-          bundleOfferTemplate: template.bundleOfferTemplate,
-        },
-      );
+      const text = await renderSavedTelegramMessageTemplate(template);
       return telegramSystemBotApi.sendPostPreview({
         title: template.title || "Channel list",
         text,

@@ -96,6 +96,7 @@ export function DealOverview(props: {
   origin: TelegramAdSale["origin"];
   sellerMemberId: string;
   buyerContact: string;
+  returnField: React.ReactNode;
   selectedAdvertiserId: string | null;
   selectedClient: { id: string; displayName: string; telegramUsername?: string | null; photoUrl?: string | null } | null;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
@@ -165,6 +166,7 @@ export function DealOverview(props: {
             />
           </FormField>
         </div>
+        {props.returnField}
         {props.sale.externalChannelOwner && (
           <p className="text-sm text-neutral-300">External channels · {props.sale.externalChannelOwner}</p>
         )}

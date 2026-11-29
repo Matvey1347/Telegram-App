@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   IsBoolean,
+  IsDateString,
   IsIn,
   IsInt,
   IsOptional,
@@ -48,7 +49,16 @@ export class MarkCrmConversationReadDto {
   maxTelegramMessageId?: number;
 }
 
+export class UpdateCrmConversationNotificationsDto {
+  @IsIn([0, 3600, 28800, 259200, 2_147_483_647])
+  muteSeconds!: number;
+}
+
 export class SendCrmManualMessageDto {
+  @IsOptional()
+  @IsDateString({ strict: true })
+  followUpWaterline?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(100)

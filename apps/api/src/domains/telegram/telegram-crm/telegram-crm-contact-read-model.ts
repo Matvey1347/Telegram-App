@@ -32,7 +32,7 @@ import {
   mapCrmMemberSummary,
   mapCrmPeerSummary,
 } from './telegram-crm-read-model.mapper';
-import { crmTagSelect, mapCrmTag } from './telegram-crm-system-tags.service';
+import { CRM_VISIBLE_TAG_WHERE, crmTagSelect, mapCrmTag } from './telegram-crm-system-tags.service';
 
 export const CRM_OPEN_TASK_STATUSES = [
   TelegramAdvertiserTaskStatus.OPEN,
@@ -47,7 +47,7 @@ export const crmContactListSelect = {
   totalSalesCount: true,
   ownerMember: { select: crmMemberSummarySelect },
   tags: {
-    where: {},
+    where: { tag: CRM_VISIBLE_TAG_WHERE },
     orderBy: [
       { tag: { position: 'asc' as const } },
       { createdAt: 'asc' as const },
@@ -96,6 +96,7 @@ export const crmContactListSelect = {
   },
   _count: {
     select: {
+      crmConversations: { where: { scheduledTelegramMessageIds: { isEmpty: false } } },
       sales: { where: ACTIVE_DEAL_WHERE },
     },
   },
@@ -126,7 +127,7 @@ export const crmContactDetailSelect = {
     },
   },
   tags: {
-    where: {},
+    where: { tag: CRM_VISIBLE_TAG_WHERE },
     orderBy: { createdAt: 'desc' as const },
     take: CONTACT_DETAIL_RELATION_LIMIT,
     select: { tag: { select: crmTagSelect } },
@@ -210,6 +211,7 @@ export function mapCrmContactListItem(
     ...mapCrmContact(row),
     tags: row.tags.map(({ tag }) => mapCrmTag(tag)),
     isUnassignedClient: isUnassignedCrmContact(row),
+    hasScheduledTelegramMessages: (row._count.crmConversations ?? 0) > 0,
     replySummary: replySummaries.get(row.id) ?? {
       hasTelegramConversation: false,
       status: 'NONE',

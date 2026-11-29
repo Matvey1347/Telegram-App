@@ -5,6 +5,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { accountsApi, memberFinanceApi, workspaceMembersApi } from "@/lib/api";
 import { WorkspaceMemberFinance } from "./workspace-member-finance";
 
+const { display } = vi.hoisted(() => ({
+  display: { currency: undefined as string | undefined, rates: undefined as unknown },
+}));
+vi.mock("@/providers/finance-display-provider", () => ({
+  useFinanceDisplay: () => display,
+}));
+
 const member = {
   id: "member-1",
   user: { id: "user-1", name: "Seller", email: "seller@example.com" },
@@ -46,6 +53,8 @@ function renderFinance(
 describe("WorkspaceMemberFinance", () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    display.currency = undefined;
+    display.rates = undefined;
     vi.spyOn(accountsApi, "list").mockResolvedValue([] as never);
     vi.spyOn(memberFinanceApi, "details").mockResolvedValue({
       timeline: [
@@ -112,6 +121,21 @@ describe("WorkspaceMemberFinance", () => {
     expect(screen.getByText("💳")).toBeInTheDocument();
     expect(workspaceMembersApi.investments).toHaveBeenCalledWith("member-1");
     expect(screen.queryByRole("button", { name: "Pay salary" })).toBeNull();
+  });
+
+  it("shows one currency in the Members ledger and converts salary input at submission", async () => {
+    display.currency = "USD";
+    display.rates = [{ baseCurrency: "UAH", targetCurrency: "USD", rate: 0.025 }];
+    const invest = vi.spyOn(memberFinanceApi, "investSalary").mockResolvedValue({} as never);
+    const user = userEvent.setup();
+    renderFinance(true);
+    await user.click(screen.getByRole("button", { name: /Commission payable/ }));
+    expect(await screen.findByText("7.50 $")).toBeInTheDocument();
+    expect(screen.queryByText(/₴/)).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Invest salary" }));
+    await user.type(screen.getByRole("spinbutton", { name: "Amount, USD" }), "1.25");
+    await user.click(screen.getByRole("button", { name: "Confirm" }));
+    expect(invest).toHaveBeenCalledWith("member-1", { amount: 50 });
   });
 
   it("exposes salary decisions only to an owner", async () => {

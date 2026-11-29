@@ -27,7 +27,7 @@ import {
 } from "@/components/ui/primitives";
 import { getDashboardSummary, type DashboardSummary } from "@/lib/api";
 import { formatDate } from "@/lib/date-format";
-import { formatFinanceAmount, sumDisplayBalances } from "@/lib/features/finance/money";
+import { amountInDisplayCurrency, formatFinanceAmount, sumDisplayBalances } from "@/lib/features/finance/money";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -158,7 +158,7 @@ export function DashboardOverview({ data }: { data: DashboardSummary }) {
     ? sumDisplayBalances(data.accountBalances, currency, display.rates)
     : null;
   const money = (value: number | null | undefined, source = primaryCurrency) => (
-    <CurrencyAmount amount={value} currency={source} className="" fallbackCurrency={primaryCurrency} />
+    <CurrencyAmount displayOnly amount={value} currency={source} className="" fallbackCurrency={primaryCurrency} />
   );
   const hasAudience = Number(data.activeSubscribersEstimate) > 0;
   const incomeBreakdown = data.incomeBreakdownForPeriod ?? {
@@ -169,6 +169,7 @@ export function DashboardOverview({ data }: { data: DashboardSummary }) {
     channels: 0,
     other: data.expensesForPeriod,
   };
+  const channelRevenue = amountInDisplayCurrency(incomeBreakdown.channels, primaryCurrency, currency, display.rates);
   const details = data.categoryBreakdown ?? [];
   const detailGroups = (
     flow: "income" | "expense",
@@ -178,7 +179,7 @@ export function DashboardOverview({ data }: { data: DashboardSummary }) {
 
   return (
     <div className="mt-6 space-y-6">
-      <div className={data.accountBalances ? "grid gap-4 xl:grid-cols-[2fr_1fr]" : undefined}>
+      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
         <Card className="overflow-hidden border-emerald-900/70 bg-emerald-950/20">
           <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
             <div>
@@ -195,7 +196,7 @@ export function DashboardOverview({ data }: { data: DashboardSummary }) {
             <div className="max-w-md text-sm text-neutral-400 md:text-right">
               {hasAudience ? (
                 <>
-                  {formatFinanceAmount(incomeBreakdown.channels, primaryCurrency)} channel revenue divided by{" "}
+                  {channelRevenue === null ? "—" : formatFinanceAmount(channelRevenue, currency)} channel revenue divided by{" "}
                   {data.activeSubscribersEstimate.toLocaleString()} active
                   subscribers.
                 </>
@@ -203,6 +204,15 @@ export function DashboardOverview({ data }: { data: DashboardSummary }) {
                 "Active subscriber data is required to calculate this metric."
               )}
             </div>
+          </div>
+        </Card>
+        <Card>
+          <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
+            <Scale size={18} aria-hidden />
+            {ru ? "Прибыль за период" : "Profit for the period"}
+          </h3>
+          <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+            {money(data.profitForPeriod)}
           </div>
         </Card>
         {data.accountBalances && (

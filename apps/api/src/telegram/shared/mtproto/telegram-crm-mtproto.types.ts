@@ -31,6 +31,7 @@ export type TelegramCrmMtprotoMessage = {
 export type TelegramCrmMtprotoDialog = {
   peer: TelegramCrmMtprotoPeer;
   telegramDialogId: string;
+  muteUntil?: number | null;
   unreadCount: number;
   lastMessage: TelegramCrmMtprotoMessage | null;
   folderIds?: number[];
@@ -57,6 +58,7 @@ export type TelegramCrmMtprotoDialogPage = {
 };
 
 export type TelegramCrmMtprotoHistoryPage = {
+  presence?: Extract<import("@telegram-system/shared").CrmChatActivity, { kind: "presence" }>;
   messages: TelegramCrmMtprotoMessage[];
   nextBeforeTelegramMessageId: number | null;
   exhausted: boolean;
@@ -82,6 +84,9 @@ export type TelegramCrmChatReadState = {
 };
 
 export type TelegramCrmChatActions = {
+  getReadStates?: (
+    peers: TelegramCrmChatPeer[],
+  ) => Promise<Map<string, TelegramCrmChatReadState>>;
   getReadState?: (
     input: TelegramCrmChatPeer,
   ) => Promise<TelegramCrmChatReadState>;
@@ -128,7 +133,19 @@ export type TelegramCrmChatActions = {
   ): Promise<{ data: Buffer; fileName: string; mimeType: string }>;
 };
 
+export type TelegramCrmScheduleUpdate =
+  | { type: 'schedule.added'; telegramUserId: string; scheduledId: number }
+  | { type: 'schedule.removed'; telegramUserId: string; scheduledIds: number[]; sentIds: number[] };
+
+export type TelegramCrmActivityUpdate = {
+  type: 'peer.activity';
+  telegramUserId: string;
+  activity: import('@telegram-system/shared').CrmChatActivity;
+};
+
 export type TelegramCrmMtprotoUpdate =
+  | TelegramCrmActivityUpdate
+  | TelegramCrmScheduleUpdate
   | {
       type: 'folders.changed';
       telegramUserIds?: string[];
@@ -193,6 +210,7 @@ export interface TelegramCrmMtprotoHandle {
     telegramAccessHash: string;
     included: boolean;
   }): Promise<void>;
+  getScheduledMessageIds?(input: TelegramCrmChatPeer): Promise<number[]>;
   getHistory(input: {
     telegramUserId: string;
     telegramAccessHash: string;
@@ -213,6 +231,12 @@ export interface TelegramCrmMtprotoHandle {
     randomId: bigint;
     replyToTelegramMessageId?: number;
   }): Promise<TelegramCrmMtprotoMessage>;
+  peerPresence?(input: TelegramCrmChatPeer): Promise<Extract<import('@telegram-system/shared').CrmChatActivity, { kind: 'presence' }> | null>;
+  notificationSettings?(input: {
+    telegramUserId: string;
+    telegramAccessHash: string;
+    muteSeconds?: number;
+  }): Promise<{ muteUntil: number | null }>;
   markRead(input: {
     telegramUserId: string;
     telegramAccessHash: string;

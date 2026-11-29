@@ -65,12 +65,18 @@ export function OptionIcon({
   );
 }
 
+export function contentMenuWidth(labels: string[], withEdit: boolean) {
+  const longest = Math.max(0, ...labels.map((label) => Array.from(label).length));
+  return Math.max(224, Math.min(512, longest * 9 + (withEdit ? 96 : 64)));
+}
+
 export function floatingMenuStyle(
   rect: DOMRect,
   {
     direction = "auto",
     maxMenuHeight,
-  }: { direction?: "auto" | "up"; maxMenuHeight: number },
+    minMenuWidth = 0,
+  }: { direction?: "auto" | "up"; maxMenuHeight: number; minMenuWidth?: number },
 ): React.CSSProperties {
   const gap = 4;
   const padding = 8;
@@ -87,7 +93,7 @@ export function floatingMenuStyle(
   const triggerLeft = rect.left + viewportLeft;
   const triggerTop = rect.top + viewportTop;
   const triggerBottom = rect.bottom + viewportTop;
-  const width = Math.min(rect.width, viewportWidth - padding * 2);
+  const width = Math.min(Math.max(rect.width, minMenuWidth), Math.max(0, viewportWidth - padding * 2));
   const left = Math.min(
     Math.max(triggerLeft, viewportLeft + padding),
     viewportRight - width - padding,

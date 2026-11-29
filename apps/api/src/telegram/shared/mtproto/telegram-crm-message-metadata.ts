@@ -1,4 +1,5 @@
 import { Api } from 'telegram';
+import { getPeerId, strippedPhotoToJpg } from 'telegram/Utils';
 
 export function crmSafeFileName(value: string) {
   return (
@@ -89,8 +90,9 @@ export function crmMessageMedia(value?: Api.TypeMessageMedia) {
       (a): a is Api.DocumentAttributeFilename =>
         a instanceof Api.DocumentAttributeFilename,
     );
+    const raster = /^image\/(?:jpeg|png|gif|webp|avif)$/i.test(doc.mimeType);
     return {
-      kind: audio ? 'audio' : video ? 'video' : 'file',
+      kind: audio ? 'audio' : video ? 'video' : raster ? 'image' : 'file',
       fileName: crmSafeFileName(
         filename?.fileName ?? (audio?.voice ? 'voice.ogg' : 'attachment'),
       ),
@@ -99,7 +101,7 @@ export function crmMessageMedia(value?: Api.TypeMessageMedia) {
       ...(audio
         ? { duration: audio.duration, voice: Boolean(audio.voice) }
         : {}),
-      ...(video ? { duration: video.duration } : {}),
+      ...(video ? { duration: video.duration, width: video.w, height: video.h } : {}),
     };
   }
   if (
@@ -113,17 +115,96 @@ export function crmMessageMedia(value?: Api.TypeMessageMedia) {
           ? s.sizes
           : [],
     );
+    const dimensions = value.photo.sizes
+      .filter((size): size is Api.PhotoSize | Api.PhotoSizeProgressive | Api.PhotoCachedSize =>
+        (size instanceof Api.PhotoSize || size instanceof Api.PhotoSizeProgressive || size instanceof Api.PhotoCachedSize)
+        && size.w > 0 && size.h > 0)
+      .reduce<typeof value.photo.sizes[number] | undefined>((largest, size) =>
+        !largest || !('w' in largest) || size.w * size.h > largest.w * largest.h ? size : largest, undefined);
     return {
       kind: 'image',
       fileName: 'photo.jpg',
       mimeType: 'image/jpeg',
       size: Math.max(0, ...sizes),
+      ...(dimensions && 'w' in dimensions ? { width: dimensions.w, height: dimensions.h } : {}),
     };
   }
   return null;
 }
 
-export function crmMessageMetadata(value: Api.Message) {
+export type CrmForwardEntities = ReadonlyMap<string, Api.TypeUser | Api.TypeChat>;
+
+function crmForwardSource(value: Api.Message, entities?: CrmForwardEntities) {
+  const header = value.fwdFrom;
+  if (!header) return undefined;
+  const peerId = header.fromId ? getPeerId(header.fromId) : undefined;
+  const source = value.forward?.sender ?? value.forward?.chat ??
+    (peerId ? entities?.get(peerId) ?? value._entities?.get(peerId) : undefined);
+  const userName =
+    source instanceof Api.User
+      ? [source.firstName, source.lastName].filter(Boolean).join(' ')
+      : undefined;
+  const author =
+    header.fromName ||
+    userName ||
+    (source instanceof Api.Channel || source instanceof Api.Chat
+      ? source.title
+      : undefined);
+  const username =
+    !header.fromName &&
+    (source instanceof Api.User || source instanceof Api.Channel)
+      ? source.username
+      : undefined;
+  const photo =
+    !header.fromName &&
+    (source instanceof Api.User ||
+      source instanceof Api.Channel ||
+      source instanceof Api.Chat)
+      ? source.photo
+      : undefined;
+  const thumbnail =
+    photo instanceof Api.UserProfilePhoto || photo instanceof Api.ChatPhoto
+      ? photo.strippedThumb
+      : undefined;
+  const avatarUrl =
+    thumbnail &&
+    thumbnail.length >= 3 &&
+    thumbnail.length <= 1024 &&
+    thumbnail[0] === 1
+      ? `data:image/jpeg;base64,${strippedPhotoToJpg(thumbnail).toString('base64')}`
+      : undefined;
+  return {
+    ...(avatarUrl ? { avatarUrl } : {}),
+    date: new Date(header.date * 1000).toISOString(),
+    ...(author ? { author: author.slice(0, 200) } : {}),
+    ...(username ? { username } : {}),
+    ...(username && header.channelPost ? { postId: header.channelPost } : {}),
+    ...(!header.fromName && peerId ? { peerId } : {}),
+  };
+}
+
+function crmInlineLinks(markup?: Api.TypeReplyMarkup) {
+  if (!(markup instanceof Api.ReplyInlineMarkup)) return [];
+  return markup.rows.slice(0, 20).flatMap(({ buttons }) => {
+    const links = buttons.slice(0, 8).flatMap((button) => {
+      if (!('text' in button) || !button.text.trim()) return [];
+      const url = button instanceof Api.KeyboardButtonUrl ? button.url : undefined;
+      if (url !== undefined && (!/^https?:\/\//i.test(url) || url.length > 2048)) return [];
+      const style = 'style' in button && button.style instanceof Api.KeyboardButtonStyle ? button.style : undefined;
+      const icon = style?.icon?.toString();
+      return [{
+        text: button.text.slice(0, 200),
+        ...(url ? { url } : { telegramOnly: true }),
+        ...(style?.bgSuccess ? { style: 'success' } : style?.bgDanger ? { style: 'danger' } :
+          style?.bgPrimary ? { style: 'primary' } : {}),
+        ...(icon && /^\d{1,20}$/.test(icon) ? { iconCustomEmojiId: icon } : {}),
+      }];
+    });
+    return links.length ? [links] : [];
+  });
+}
+
+export function crmMessageMetadata(value: Api.Message, entitiesByPeer?: CrmForwardEntities) {
   const entities = crmMessageEntities(value.entities, value.message);
   const reactions = crmMessageReactions(value.reactions);
   const media = crmMessageMedia(value.media);
@@ -131,23 +212,18 @@ export function crmMessageMetadata(value: Api.Message) {
     value.replyTo instanceof Api.MessageReplyHeader
       ? value.replyTo.replyToMsgId
       : undefined;
+  const forwarded = crmForwardSource(value, entitiesByPeer);
+  const inlineLinks = crmInlineLinks(value.replyMarkup);
   const metadata = {
     ...(value.media ? { mediaType: value.media.className } : {}),
+    ...(value.groupedId ? { albumId: value.groupedId.toString() } : {}),
     ...(entities.length ? { entities } : {}),
     ...(reactions.length ? { reactions } : {}),
     ...(media ? { media } : {}),
     ...(reply ? { replyToTelegramMessageId: reply } : {}),
     ...(value.noforwards ? { protectedContent: true } : {}),
-    ...(value.fwdFrom
-      ? {
-          forwarded: {
-            date: new Date(value.fwdFrom.date * 1000).toISOString(),
-            ...(value.fwdFrom.fromName
-              ? { author: value.fwdFrom.fromName.slice(0, 200) }
-              : {}),
-          },
-        }
-      : {}),
+    ...(forwarded ? { forwarded, telegramForwardVersion: 2 } : {}),
+    ...(inlineLinks.length ? { inlineLinks } : {}),
   };
   return Object.keys(metadata).length ? metadata : null;
 }

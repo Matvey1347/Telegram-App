@@ -2,11 +2,11 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CrmConversationListItem } from "@telegram-system/shared";
-import { Button } from "@/components/ui/primitives";
+import { IconAvatar } from "@/components/icons/icon-avatar";
+import { Button, ErrorState } from "@/components/ui/primitives";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { CrmContactNotes } from "./crm-contact-notes";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { CrmInboxPurchases } from "./crm-inbox-purchases";
 
@@ -65,11 +65,15 @@ export function CrmInboxDetails({
       currentMemberId &&
       contact.data?.ownerMemberId === currentMemberId,
     );
+  const { peer } = conversation;
+  const name = contact.data?.displayName || [peer.firstName, peer.lastName].filter(Boolean).join(" ") || peer.username || "Telegram";
   return (
-    <div className="space-y-4 text-sm">
-      {contact.data?.displayName ? (
-        <span className="sr-only">{contact.data.displayName}</span>
-      ) : null}
+    <div className="space-y-3 text-sm">
+      <div className="grid justify-items-center gap-1 border-b border-neutral-800 pb-3 text-center">
+        <IconAvatar label={name} icon={peer.photoUrl ? { type: "image", id: peer.id, name, url: peer.photoUrl } : null} size="lg" className="!size-12 !rounded-full" />
+        <div className="font-semibold">{name}</div>
+        {peer.username && <a className="text-blue-300 hover:underline" href={`https://t.me/${encodeURIComponent(peer.username.replace(/^@/, ""))}`} target="_blank" rel="noreferrer">@{peer.username.replace(/^@/, "")}</a>}
+      </div>
       <section className="space-y-2">
         {contact.error ? (
           <p role="alert" className="text-xs text-amber-200">
@@ -86,7 +90,7 @@ export function CrmInboxDetails({
       {!contactId ? (
         <div className="space-y-3">
           <p className="text-xs text-neutral-400">
-            Свяжите переписку с клиентом, чтобы добавлять заметки и теги.
+            Свяжите переписку с клиентом, чтобы назначать теги.
           </p>
           {canManage ? (
             <Button
@@ -104,11 +108,9 @@ export function CrmInboxDetails({
         </div>
       ) : (
         <>
-          {tagContact.data ? <CrmContactTagsEditor key={tagContact.data.id} contact={tagContact.data} canEdit={canEdit} /> : tagContact.error ? <p role="alert">Не удалось загрузить теги. <button onClick={() => void tagContact.refetch()} className="text-blue-300">Повторить</button></p> : <p role="status">Загрузка тегов…</p>}
-          <section className="space-y-3 border-t border-neutral-800 pt-3">
-            <h3 className="font-medium text-neutral-200">Заметки и история</h3>
-            <CrmContactNotes contact={{ id: contactId }} canEdit={canEdit} />
-          </section>
+          {tagContact.data ? <CrmContactTagsEditor key={tagContact.data.id} contact={tagContact.data} canEdit={canEdit} inline />
+            : tagContact.error ? <ErrorState text="Не удалось загрузить теги" onRetry={() => void tagContact.refetch()} />
+            : <p role="status">Загрузка тегов…</p>}
           {canViewSales ? (
             <CrmInboxPurchases
                 contactId={contactId}

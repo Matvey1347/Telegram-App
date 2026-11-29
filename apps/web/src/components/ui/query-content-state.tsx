@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Button, EmptyState, ErrorState, LoadingState } from "./primitives";
+import { EmptyState, ErrorState, LoadingState } from "./primitives";
 
 type QueryContentStateProps = {
   children: ReactNode;
@@ -32,16 +32,6 @@ export function QueryContentState({
   if (!isEmpty) return <>{children}</>;
   if (isLoading)
     return <>{loadingContent ?? <LoadingState text={loadingText} />}</>;
-  if (isError)
-    return (
-      <div className="space-y-2">
-        <ErrorState text={errorText} />
-        {onRetry ? (
-          <Button variant="secondary" onClick={onRetry}>
-            Retry
-          </Button>
-        ) : null}
-      </div>
-    );
+  if (isError) return <ErrorState text={errorText} onRetry={onRetry} />;
   return <EmptyState text={emptyText} />;
 }

@@ -160,7 +160,7 @@ function AiUsagePanel({ data }: { data: BotBillingOverviewView["aiUsage"] }) {
               AI usage · current month
             </h2>
             <p className="text-xs text-neutral-500">
-              Actual provider usage for this bot and selected runtime
+              Recorded provider usage for this bot across Local and Production
             </p>
           </div>
         </div>
@@ -188,6 +188,12 @@ function AiUsagePanel({ data }: { data: BotBillingOverviewView["aiUsage"] }) {
           </div>
         ))}
       </div>
+      {!data.requests && (
+        <p className="mt-3 text-xs text-neutral-400">
+          No AI receipts recorded for this bot this month.
+          {data.lastRecordedAt && ` Last recorded request: ${new Date(data.lastRecordedAt).toLocaleDateString()}.`}
+        </p>
+      )}
       {data.unpricedRequests ? (
         <p className="mt-3 text-xs text-amber-300">
           {data.unpricedRequests} request(s) have no provider token usage or

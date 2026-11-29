@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { useInfiniteQuery, useMutation, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { ArrowLeft, Check, RotateCcw, X } from "lucide-react";
+import { ChevronLeft, Check, RotateCcw, X } from "lucide-react";
 import type { SupportMessage, SupportThreadPage, SupportTicket } from "@telegram-system/shared";
 import { ChatThread } from "@/components/chat/chat-thread";
 import type { ChatMessage } from "@/components/chat/types";
@@ -163,7 +163,7 @@ export function SupportThread({ ticket, productBadge, onBack, onReopen }: {
       header={<>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 items-center gap-2">
-            <Button variant="secondary" aria-label="Back to tickets" onClick={onBack}><ArrowLeft size={16} aria-hidden /></Button>
+            <Button variant="secondary" aria-label="Back to tickets" onClick={onBack}><ChevronLeft size={16} aria-hidden /></Button>
             <SupportParticipantAvatar ticket={ticket} kind="sender" label={ticket.senderName} size="md" />
             <div className="min-w-0">
               <h2 className="truncate text-sm font-semibold text-white">{ticket.senderName}</h2>

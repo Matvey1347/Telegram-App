@@ -6,6 +6,10 @@ import { filter, Observable, Subject } from 'rxjs';
 export class TelegramCrmEventHub {
   private readonly events = new Subject<CrmRealtimeEvent>();
 
+  get observed() {
+    return this.events.observed;
+  }
+
   emit(event: CrmRealtimeEvent) {
     this.events.next(event);
   }

@@ -21,9 +21,10 @@ export type ChatConversation = {
   preview?: string;
   lastActivityAt?: string | null;
   unreadCount: number;
+  muted?: boolean;
   status?: string;
   avatarPresentation?: ResolvedEmoji | null;
-  folders?: Array<{ id: string; name: string; color: string | null }>;
+  tags?: Array<{ id: string; name: string; color: string | null }>;
 };
 
 export type ChatAttachment = {
@@ -33,6 +34,8 @@ export type ChatAttachment = {
   /** URLs are supplied on demand by the adapter, never resolved by Chat UI. */
   url?: string | null;
   sizeLabel?: string;
+  dimensions?: { width: number; height: number };
+  previewOnScroll?: boolean;
   load?: (signal: AbortSignal) => Promise<Blob>;
 };
 
@@ -45,6 +48,12 @@ export type ChatMessage = {
   deliveryLabel?: string;
   deleted?: boolean;
   forwarded?: string;
+  forwardSource?: { author?: string; username?: string; postId?: number; icon?: ResolvedEmoji };
+  inlineLinks?: Array<Array<{ text: string; url?: string; telegramOnly?: boolean; style?: "primary" | "success" | "danger";
+    iconCustomEmojiId?: string; iconPresentation?: ResolvedEmoji }>>;
+  mediaBeforeText?: boolean;
+  presentation?: "telegram";
+  albumId?: string;
   actionCapabilities?: Partial<Pick<ChatCapabilities, "canReply" | "canEdit" | "canDelete" | "canReact" | "canForward">>;
   status?: "sending" | "sent" | "delivered" | "read" | "failed" | "unknown";
   attachments?: ChatAttachment[];
@@ -62,6 +71,9 @@ export type ChatMessageActions = {
   onEdit?: (message: ChatMessage) => void;
   onDelete?: (message: ChatMessage) => void;
   onReact?: (message: ChatMessage) => void;
+  reactionChoices?: readonly string[];
+  onQuickReact?: (message: ChatMessage, emoji: string) => void;
+  forwardRecipients?: (message: ChatMessage, dismiss: () => void) => ReactNode;
   onForward?: (message: ChatMessage) => void;
   onJumpToReply?: (messageId: string) => void;
 };

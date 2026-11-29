@@ -1,3 +1,4 @@
+import { CRM_VISIBLE_TAG_WHERE } from './telegram-crm-system-tags.service';
 import { Prisma } from '@prisma/client';
 import { TelegramCrmContactReadService } from './telegram-crm-contact-read.service';
 
@@ -329,12 +330,12 @@ describe('TelegramCrmContactReadService', () => {
 
     expect(prisma.telegramAdvertiser.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ tags: { none: {} } }),
+        where: expect.objectContaining({ tags: { none: { tag: CRM_VISIBLE_TAG_WHERE } } }),
       }),
     );
   });
 
-  it('includes Telegram folder tags in CRM tag facets', async () => {
+  it('offers local CRM tags independently of Telegram folders', async () => {
     const tagFindMany = jest.fn().mockResolvedValue([]);
     const service = new TelegramCrmContactReadService(
       {
@@ -343,7 +344,7 @@ describe('TelegramCrmContactReadService', () => {
       {
         require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
       } as never,
-      { ensureWorkflowTags: jest.fn() } as never,
+      { ensureLocalContactTags: jest.fn() } as never,
     );
 
     await service.listTags('user-1');
@@ -352,7 +353,7 @@ describe('TelegramCrmContactReadService', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           workspaceId: 'workspace-1',
-          systemKey: { startsWith: 'TELEGRAM_FOLDER:' },
+          ...CRM_VISIBLE_TAG_WHERE,
         }),
       }),
     );

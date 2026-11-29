@@ -1,5 +1,8 @@
+import { normalizeCrmPeerActivity } from "./telegram-crm-peer-activity";
 import { BadRequestException } from '@nestjs/common';
 import { Api } from 'telegram';
+import { returnBigInt } from 'telegram/Helpers';
+import { getPeerId } from 'telegram/Utils';
 import type {
   TelegramCrmMtprotoCheckpoint,
   TelegramCrmMtprotoMessage,
@@ -8,7 +11,9 @@ import type {
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 
 import {
+  crmMessageEntities,
   crmMessageMetadata,
+  type CrmForwardEntities,
   crmMessageReactions,
 } from './telegram-crm-message-metadata';
 
@@ -22,6 +27,8 @@ export type TelegramCrmDialogCursor = {
   offsetDate: number;
   offsetId: number;
   offsetUserId?: string;
+  offsetChannelId?: string;
+  offsetChatId?: string;
   offsetAccessHash?: string;
 };
 
@@ -42,8 +49,16 @@ function peerUserId(peer: Api.TypePeer | undefined) {
   return peer instanceof Api.PeerUser ? telegramLongString(peer.userId) : null;
 }
 
+export function indexCrmForwardEntities(entities: (Api.TypeUser | Api.TypeChat)[]): CrmForwardEntities {
+  return new Map(entities.flatMap((entity) =>
+    entity instanceof Api.User || entity instanceof Api.Channel || entity instanceof Api.Chat
+      ? [[getPeerId(entity), entity] as const] : [],
+  ));
+}
+
 export function parseTelegramCrmMessage(
   value: Api.TypeMessage,
+  entities?: CrmForwardEntities,
 ): TelegramCrmMtprotoMessage | null {
   if (!(value instanceof Api.Message)) return null;
   const telegramUserId = peerUserId(value.peerId);
@@ -55,7 +70,7 @@ export function parseTelegramCrmMessage(
     text: value.message || null,
     sentAt: new Date(value.date * 1_000),
     editedAt: value.editDate ? new Date(value.editDate * 1_000) : null,
-    contentMetadata: crmMessageMetadata(value),
+    contentMetadata: crmMessageMetadata(value, entities),
   };
 }
 
@@ -107,6 +122,8 @@ export function decodeTelegramCrmDialogCursor(
       ...(typeof parsed.offsetUserId === 'string'
         ? { offsetUserId: parsed.offsetUserId }
         : {}),
+      ...(typeof parsed.offsetChannelId === 'string' ? { offsetChannelId: parsed.offsetChannelId } : {}),
+      ...(typeof parsed.offsetChatId === 'string' ? { offsetChatId: parsed.offsetChatId } : {}),
       ...(typeof parsed.offsetAccessHash === 'string'
         ? { offsetAccessHash: parsed.offsetAccessHash }
         : {}),
@@ -114,6 +131,27 @@ export function decodeTelegramCrmDialogCursor(
   } catch {
     throw new BadRequestException('Invalid Telegram dialog cursor');
   }
+}
+
+export function crmDialogOffsetPeer(offset: TelegramCrmDialogCursor): Api.TypeInputPeer | undefined {
+  if (offset.offsetChannelId && offset.offsetAccessHash) return new Api.InputPeerChannel({
+    channelId: returnBigInt(offset.offsetChannelId), accessHash: returnBigInt(offset.offsetAccessHash),
+  });
+  if (offset.offsetChatId) return new Api.InputPeerChat({ chatId: returnBigInt(offset.offsetChatId) });
+  if (offset.offsetUserId && offset.offsetAccessHash) return new Api.InputPeerUser({
+    userId: returnBigInt(offset.offsetUserId), accessHash: returnBigInt(offset.offsetAccessHash),
+  });
+}
+
+export function crmDialogOffset(peer?: Api.TypeInputPeer) {
+  if (peer instanceof Api.InputPeerChannel) return {
+    offsetChannelId: telegramLongString(peer.channelId), offsetAccessHash: telegramLongString(peer.accessHash),
+  };
+  if (peer instanceof Api.InputPeerChat) return { offsetChatId: telegramLongString(peer.chatId) };
+  if (peer instanceof Api.InputPeerUser) return {
+    offsetUserId: telegramLongString(peer.userId), offsetAccessHash: telegramLongString(peer.accessHash),
+  };
+  return {};
 }
 
 export function telegramCrmCheckpoint(state: {
@@ -132,7 +170,12 @@ export function telegramCrmCheckpoint(state: {
 
 export function normalizeTelegramCrmUpdate(
   update: Api.TypeUpdate,
+  entities?: CrmForwardEntities,
 ): TelegramCrmMtprotoUpdate | null {
+  if (update instanceof Api.UpdateUserTyping || update instanceof Api.UpdateUserStatus) {
+    const activity = normalizeCrmPeerActivity(update);
+    return activity ? { type: 'peer.activity', telegramUserId: telegramLongString(update.userId), activity } : null;
+  }
   if (update instanceof Api.UpdateNotifySettings) {
     if (update.peer instanceof Api.NotifyUsers)
       return { type: 'folders.changed' };
@@ -164,11 +207,27 @@ export function normalizeTelegramCrmUpdate(
     update instanceof Api.UpdateDialogFilterOrder
   )
     return { type: 'folders.changed' };
+  if (update instanceof Api.UpdateNewScheduledMessage) {
+    const message = update.message;
+    const telegramUserId = message instanceof Api.Message ? peerUserId(message.peerId) : null;
+    return telegramUserId
+      ? { type: 'schedule.added', telegramUserId, scheduledId: message.id }
+      : null;
+  }
+  if (update instanceof Api.UpdateDeleteScheduledMessages) {
+    const telegramUserId = peerUserId(update.peer);
+    return telegramUserId ? {
+      type: 'schedule.removed',
+      telegramUserId,
+      scheduledIds: update.messages,
+      sentIds: update.messages.filter((_, index) => (update.sentMessages?.[index] ?? 0) > 0),
+    } : null;
+  }
   if (
     update instanceof Api.UpdateNewMessage ||
     update instanceof Api.UpdateEditMessage
   ) {
-    const message = parseTelegramCrmMessage(update.message);
+    const message = parseTelegramCrmMessage(update.message, entities);
     if (!message) return null;
     return {
       type:
@@ -283,8 +342,9 @@ function normalizeCrmRawUpdates(raw: unknown) {
     return update ? [update] : [];
   }
   if (raw instanceof Api.Updates || raw instanceof Api.UpdatesCombined) {
+    const entities = indexCrmForwardEntities([...raw.users, ...raw.chats]);
     return raw.updates
-      .map((update) => normalizeTelegramCrmUpdate(update))
+      .map((update) => normalizeTelegramCrmUpdate(update, entities))
       .filter((update): update is TelegramCrmMtprotoUpdate => Boolean(update));
   }
   const update = normalizeTelegramCrmUpdate(raw as Api.TypeUpdate);
@@ -294,16 +354,23 @@ function normalizeCrmRawUpdates(raw: unknown) {
 export function extractTelegramCrmSentMessage(
   result: Api.TypeUpdates,
   telegramUserId: string,
+  outgoing?: { text: string; entities?: Api.TypeMessageEntity[]; replyToTelegramMessageId?: number },
 ) {
   if (result instanceof Api.UpdateShortSentMessage) {
+    // A short acknowledgment confirms the sent ID without echoing the body.
+    const entities = outgoing ? crmMessageEntities(result.entities ?? outgoing.entities, outgoing.text) : [];
+    const reply = outgoing?.replyToTelegramMessageId;
     return {
       telegramMessageId: result.id,
       telegramUserId,
       direction: 'OUTBOUND' as const,
-      text: null,
+      text: outgoing?.text || null,
       sentAt: new Date(result.date * 1_000),
       editedAt: null,
-      contentMetadata: null,
+      contentMetadata: entities.length || reply ? {
+        ...(entities.length ? { entities } : {}),
+        ...(reply ? { replyToTelegramMessageId: reply } : {}),
+      } : null,
     };
   }
   const updates = 'updates' in result ? result.updates : [];

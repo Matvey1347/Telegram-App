@@ -17,7 +17,7 @@ describe('TelegramAiPostingAnalyticsService', () => {
       aiBudgetPeriod: { findMany: jest.fn().mockResolvedValue([]) },
     };
     const workspace: any = {
-      resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace'),
+      require: jest.fn().mockResolvedValue({ workspaceId: 'workspace' }),
     };
     return {
       service: new TelegramAiPostingAnalyticsService(prisma, workspace),
@@ -76,6 +76,7 @@ describe('TelegramAiPostingAnalyticsService', () => {
     });
     expect(result.rejectedTests.knownCost).toBe('0.400000000000');
     expect(result.costPerReadyPost).toBe('0.4');
+    expect(result.totalCostPerReadyPost).toBe('0.625');
     expect(result.monthlyForecast.knownCost).toBe('3');
     expect(result.budgets.daily.limit).toBe('2.5');
     expect(prisma.$queryRaw).toHaveBeenCalledTimes(6);
@@ -133,7 +134,9 @@ describe('TelegramAiPostingAnalyticsService', () => {
       'rejectedTests',
       'readyPosts',
       'unpricedReadyPosts',
+      'readyPostsWithCostBreakdown',
       'costPerReadyPost',
+      'totalCostPerReadyPost',
       'monthlyForecast',
       'budgets',
     ]);

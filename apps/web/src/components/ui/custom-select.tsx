@@ -1,16 +1,17 @@
 "use client";
 
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
-import { OptionIcon, floatingMenuStyle } from "./select-shared";
+import { OptionIcon, contentMenuWidth, floatingMenuStyle } from "./select-shared";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
-import { Check, ChevronDown, LoaderCircle } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Pencil } from "lucide-react";
 import { createPortal } from "react-dom";
 import { uiCopy, type UiLocale } from "@/lib/ui-i18n";
 import { type ResolvedEmoji } from "@telegram-system/shared";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 type SelectOption = {
+  editLabel?: string;
   value: string;
   label: string;
   labelContent?: React.ReactNode;
@@ -43,7 +44,10 @@ export function CustomSelect({
   loadingLabel = "Loading options…",
   canCreateOption,
   createOptionLabel,
+  allowEmptyCreate = false,
   onCreateOption,
+  fitMenuContent = false,
+  onEditOption,
   className = "",
 }: {
   value?: string;
@@ -62,8 +66,11 @@ export function CustomSelect({
   loading?: boolean;
   loadingLabel?: string;
   canCreateOption?: (search: string) => boolean;
+  allowEmptyCreate?: boolean;
   createOptionLabel?: (search: string) => React.ReactNode;
   onCreateOption?: (search: string) => void | Promise<void>;
+  fitMenuContent?: boolean;
+  onEditOption?: (value: string) => void;
   className?: string;
 }) {
   const i18n = useOptionalI18n(),
@@ -92,7 +99,7 @@ export function CustomSelect({
     : options;
   const normalizedSearch = search.trim();
   const showCreateOption = Boolean(
-    normalizedSearch &&
+    (normalizedSearch || allowEmptyCreate) &&
     onCreateOption &&
     (canCreateOption?.(normalizedSearch) ?? true),
   );
@@ -120,6 +127,8 @@ export function CustomSelect({
 
   useDismissiblePopover({ open, onDismiss: () => { setOpen(false); resetSearch(); }, triggerRef: rootRef, contentRef: dropdownRef });
 
+  const minMenuWidth = fitMenuContent ? contentMenuWidth(options.map(({ label }) => label), Boolean(onEditOption)) : 0;
+
   useLayoutEffect(() => {
     if (!open) return;
 
@@ -130,6 +139,7 @@ export function CustomSelect({
       setDropdownStyle(
         floatingMenuStyle(trigger.getBoundingClientRect(), {
           direction: dropdownDirection === "up" ? "up" : "auto",
+          minMenuWidth,
           maxMenuHeight: 320,
         }),
       );
@@ -146,7 +156,7 @@ export function CustomSelect({
       window.visualViewport?.removeEventListener("resize", updateDropdownStyle);
       window.visualViewport?.removeEventListener("scroll", updateDropdownStyle);
     };
-  }, [dropdownDirection, open]);
+  }, [minMenuWidth, dropdownDirection, open]);
 
   const toneClass = (tone?: SelectOption["tone"]) =>
     tone === "success"
@@ -252,15 +262,15 @@ export function CustomSelect({
                   filteredOptions.map((opt) => {
                     const isSelected = opt.value === value;
                     return (
+                      <div key={opt.value} className="flex items-stretch">
                       <button
-                        key={opt.value}
                         type="button"
                         onClick={() => {
                           onChange(opt.value);
                           setOpen(false);
                           resetSearch();
                         }}
-                        className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-800"
+                        className="flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-800"
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
                           <OptionIcon
@@ -272,7 +282,7 @@ export function CustomSelect({
                             fallback={opt.iconFallback}
                           />
                           <span
-                            className={`min-w-0 truncate ${toneClass(opt.tone)} ${opt.badgeClassName ?? ""}`}
+                            className={`min-w-0 ${fitMenuContent ? "[overflow-wrap:anywhere]" : "truncate"} ${toneClass(opt.tone)} ${opt.badgeClassName ?? ""}`}
                           >
                             {opt.labelContent ?? opt.label}
                           </span>
@@ -286,6 +296,10 @@ export function CustomSelect({
                           <Check size={14} className="text-blue-300" />
                         ) : null}
                       </button>
+                      {onEditOption && opt.editLabel && <button type="button" aria-label={opt.editLabel} title={opt.editLabel}
+                        className="grid min-w-9 shrink-0 place-items-center text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                        onClick={() => { setOpen(false); resetSearch(); onEditOption(opt.value); }}><Pencil size={15} /></button>}
+                      </div>
                     );
                   })}
                 {!loading && showCreateOption ? (
@@ -300,7 +314,7 @@ export function CustomSelect({
                     >
                       +
                     </span>
-                    <span className="truncate">
+                    <span className={fitMenuContent ? "[overflow-wrap:anywhere]" : "truncate"}>
                       {createOptionLabel?.(normalizedSearch) ??
                         `Add ${normalizedSearch}`}
                     </span>

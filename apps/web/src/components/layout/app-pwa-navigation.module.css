@@ -19,7 +19,8 @@
     display: flex;
     height: calc(3.5rem + env(safe-area-inset-top));
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-start;
+    gap: 0.75rem;
     padding-top: env(safe-area-inset-top);
     padding-left: max(0.75rem, env(safe-area-inset-left));
     padding-right: max(0.75rem, env(safe-area-inset-right));
@@ -53,7 +54,7 @@
 @media (min-width: 1024px) {
   .sidebar,
   .content {
-    --desktop-sidebar-width: 21rem;
+    --desktop-sidebar-width: 17rem;
   }
 
   .sidebar {
@@ -147,4 +148,128 @@
     animation: none;
     transition: none;
   }
+}
+
+@media (min-width: 1024px) {
+  .layout[data-sidebar-collapsed="true"] .content {
+    width: calc(100% - 4rem);
+    margin-left: 4rem;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar {
+    z-index: 45;
+    transition: width 160ms ease, padding 160ms ease;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) {
+    width: 4rem;
+    padding-inline: 0.625rem;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-expanded-only] {
+    display: none;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-label] {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) nav {
+    scrollbar-width: none;
+    padding-inline: 0;
+    overflow-x: hidden;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-item] {
+    width: 2.5rem;
+    height: 2.5rem;
+    margin-inline: auto;
+    border-radius: 100%;
+    justify-content: center;
+    padding: 0;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-header] {
+    justify-content: center;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-profile] {
+    justify-content: center;
+    padding-inline: 0;
+  }
+}
+
+.pageContent {
+  min-width: 0;
+  width: 100%;
+}
+
+.regionalControls {
+  position: fixed;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  right: max(0.75rem, env(safe-area-inset-right));
+  z-index: 21;
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+}
+
+@media (min-width: 1024px) {
+  .content {
+    position: relative;
+  }
+
+  .regionalControls {
+    position: absolute;
+    top: 1.25rem;
+    right: 1.25rem;
+  }
+
+  .pageContent:not(:has(> [data-app-page-header]:first-child, > :first-child > [data-app-page-header]:first-child)) {
+    padding-top: 2.75rem;
+  }
+
+  .pageContent > [data-app-page-header]:first-child,
+  .pageContent > :first-child > [data-app-page-header]:first-child {
+    padding-right: 11rem;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-utilities] {
+    flex-direction: column;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-toggle] {
+    order: -1;
+  }
+
+  .layout[data-sidebar-collapsed="true"] .sidebar:is([data-sidebar-peek-blocked="true"], :not(:hover, :has(:focus-visible))) [data-sidebar-profile-frame] {
+    border-color: transparent;
+    background: transparent;
+  }
+}
+
+.searchPanel {
+  right: -4.5rem;
+}
+
+@media (min-width: 1024px) {
+  .searchPanel {
+    left: 0;
+    right: auto;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .searchPanel {
+    animation: global-search-open 160ms ease-out;
+  }
+}
+
+@keyframes global-search-open {
+  from { opacity: 0; transform: translateY(-0.25rem) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
 }

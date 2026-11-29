@@ -7,10 +7,12 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import type {
+  CrmChatActivity,
   CrmConversationListItem,
   CrmMessageListItem,
   CrmCopilotSendApproval,
 } from "@telegram-system/shared";
+import { crmMessagesOptions } from "@/lib/features/growth/crm-chat-cache";
 import { chatRequestFailure } from "@/lib/features/growth/crm-chat-actions-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import {
@@ -58,21 +60,13 @@ function optimisticMessage(
 export function useCrmThread(conversation: CrmConversationListItem) {
   const client = useQueryClient();
   const sending = useRef(false);
-  const recentRequested = useRef(false);
   const loadingOlder = useRef(false);
+  const attemptedRecent = useRef(false);
   const [unknownSend, setUnknownSend] = useState(false);
-  const [history, setHistory] = useState({
+  const [history, setHistory] = useState<{ exhausted: boolean; before?: number }>({
     exhausted: conversation.historyExhausted,
-    before: undefined as number | undefined,
   });
-  const query = useInfiniteQuery({
-    queryKey: telegramCrmKeys.messagesInfinite(conversation.id),
-    queryFn: ({ pageParam, signal }) =>
-      telegramCrmApi.listMessages(conversation.id, pageParam, 50, signal),
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => (page.hasMore ? page.nextCursor : undefined),
-    staleTime: 60_000,
-  });
+  const query = useInfiniteQuery(crmMessagesOptions(conversation.id));
   const messages = useMemo(() => {
     const unique = new Map<string, CrmMessageListItem>();
     for (const page of query.data?.pages ?? [])
@@ -84,13 +78,13 @@ export function useCrmThread(conversation: CrmConversationListItem) {
           : a.id.localeCompare(b.id)),
     );
   }, [query.data]);
-  const importHistory = useMutation({
+  const importHistory = useMutation<Awaited<ReturnType<typeof telegramCrmApi.importHistory>>, Error, boolean>({
     mutationFn: () =>
       telegramCrmApi.importHistory(conversation.id, {
         limit: 51,
         ...(history.before ? { beforeTelegramMessageId: history.before } : {}),
       }),
-    onSuccess: async (result) => {
+    onSuccess: async (result, revealNextPage) => {
       setHistory({
         exhausted: result.exhausted,
         before: result.nextBeforeTelegramMessageId ?? undefined,
@@ -98,26 +92,58 @@ export function useCrmThread(conversation: CrmConversationListItem) {
       // Refetch the saved pages, then reveal newly imported rows in the same
       // interaction instead of requiring a second Load older click.
       const refreshed = await query.refetch();
-      if (refreshed.data?.pages.at(-1)?.hasMore) await query.fetchNextPage();
+      if (revealNextPage !== false && refreshed.data?.pages.at(-1)?.hasMore) await query.fetchNextPage();
     },
   });
   const refreshRecent = useMutation({
-    mutationFn: () => telegramCrmApi.importHistory(conversation.id, { limit: 100, recent: true }),
-    onSuccess: async (result) => {
-      setHistory({
-        exhausted: result.exhausted,
-        before: result.nextBeforeTelegramMessageId ?? undefined,
-      });
+    mutationFn: (repair?: { before?: number }) => telegramCrmApi.importHistory(conversation.id, {
+      limit: 100,
+      recent: true,
+      ...(repair?.before ? { beforeTelegramMessageId: repair.before } : {}),
+    }),
+    onSuccess: async (result, repair) => {
+      if (!repair) {
+        client.setQueryData(telegramCrmKeys.recentHistoryCheck(conversation.id), Date.now());
+        setHistory({
+          exhausted: result.exhausted,
+          before: result.nextBeforeTelegramMessageId ?? undefined,
+        });
+      }
+      if (result.presence) {
+        client.setQueryData<Partial<Record<CrmChatActivity["kind"], CrmChatActivity>>>(telegramCrmKeys.conversationActivity(conversation.id),
+          (current) => current?.presence ? current : { ...current, presence: result.presence });
+      }
       if (result.scanned > 0) await query.refetch();
     },
     retry: false,
   });
-  const refreshRecentMutate = refreshRecent.mutate;
+  const { mutate: refreshCachedHistory, isPending: refreshingHistory } = refreshRecent;
   useEffect(() => {
-    if (!query.isSuccess || recentRequested.current) return;
-    recentRequested.current = true;
-    refreshRecentMutate();
-  }, [query.isSuccess, refreshRecentMutate]);
+    if (!query.isSuccess || refreshingHistory || importHistory.isPending || query.isFetching) return;
+    const key = telegramCrmKeys.recentHistoryCheck(conversation.id);
+    const lastChecked = client.getQueryData<number>(key);
+    if ((!lastChecked || Date.now() - lastChecked >= 30 * 60_000) && !attemptedRecent.current) {
+      attemptedRecent.current = true;
+      refreshCachedHistory(undefined);
+      return;
+    }
+    if (!lastChecked) return;
+    // The latest Telegram page is reconciled above. Older stored pages may
+    // still contain legacy rows after the user scrolls back.
+    const page = query.data.pages.slice(1).find((candidate) => candidate.items.some((message) => {
+      const meta = message.contentMetadata;
+      return !message.deletedAt && message.telegramMessageIdNumeric != null &&
+        ((meta?.forwarded && meta.telegramForwardVersion !== 2) ||
+          (!message.text && !meta?.media && (!meta?.mediaType || meta.mediaType === "MessageMediaEmpty")));
+    }));
+    if (!page) return;
+    const latestId = Math.max(0, ...page.items.map((message) => message.telegramMessageIdNumeric ?? 0));
+    if (latestId <= 0 || latestId >= 2_147_483_647) return;
+    const pageKey = [...key, latestId];
+    if (client.getQueryData(pageKey)) return;
+    client.setQueryData(pageKey, true);
+    refreshCachedHistory({ before: latestId + 1 });
+  }, [client, conversation.id, query.isSuccess, query.isFetching, query.data, importHistory.isPending, refreshCachedHistory, refreshingHistory]);
   const markRead = useMutation({
     mutationFn: (maxTelegramMessageId?: number) => telegramCrmApi.markConversationRead(conversation.id, maxTelegramMessageId),
     onSuccess: (result) => {
@@ -133,6 +159,7 @@ export function useCrmThread(conversation: CrmConversationListItem) {
         readState: result.unreadCount ? "UNREAD" : "READ",
       });
       void client.invalidateQueries({ queryKey: telegramCrmKeys.unread() });
+      void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
       void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFolders(), exact: true, refetchType: "active" });
     },
   });
@@ -223,8 +250,14 @@ export function useCrmThread(conversation: CrmConversationListItem) {
       if (loadingOlder.current || query.isFetchingNextPage || importHistory.isPending || refreshRecent.isPending) return;
       loadingOlder.current = true;
       try {
-        if (query.hasNextPage) await query.fetchNextPage();
-        else if (!history.exhausted) await importHistory.mutateAsync();
+        if (query.hasNextPage) {
+          const next = await query.fetchNextPage();
+          const before = history.before;
+          const crossesRemoteCursor = before !== undefined && next.data?.pages.at(-1)?.items.some(
+            (message) => message.telegramMessageIdNumeric != null && message.telegramMessageIdNumeric < before,
+          );
+          if (crossesRemoteCursor) await importHistory.mutateAsync(false);
+        } else if (!history.exhausted) await importHistory.mutateAsync(true);
       } catch {
         // The mutation/query retains the error for the retryable thread state.
       } finally {

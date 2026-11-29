@@ -280,16 +280,15 @@ export class TelegramAiPostingImageService {
     const searchOnly = input.imageMode === 'found' ||
       (input.imageMode === 'hybrid' && input.preferencePurpose === 'SEARCH');
     const fallback = hasSearch && (input.fallbackToGeneration ?? !searchOnly);
-    const canUseSearchReferences = input.preferencePurpose !== 'GENERATION';
-    const reviewReference = canUseSearchReferences ? referenceImage : null;
+    const reviewReference = input.preferencePurpose !== 'GENERATION' ? referenceImage : null;
     const onlyReferenceReview = !hasSearch && referenceImage && input.generationDescription
       && input.preferencePurpose !== 'SEARCH';
     const searched = hasSearch
       ? await this.searchImages(input, used, reviewReference, reference.grid)
       : undefined;
-    const referenceReview = onlyReferenceReview || (fallback &&
+    const referenceReview = input.mode !== 'AUTOMATIC' && (onlyReferenceReview || (fallback &&
       input.preferencePurpose !== 'SEARCH' && !searched?.selected && !searched?.failureCode &&
-      !searched?.referenceDirection && referenceImage && input.generationDescription)
+      !searched?.referenceDirection && referenceImage && input.generationDescription))
       ? await this.reviewImageOptions(input, [], referenceImage, reference.grid, input.aiPosting?.attempt ?? 1)
       : undefined;
     const search = {
@@ -344,7 +343,7 @@ export class TelegramAiPostingImageService {
       generationReference, reference.grid, search.referenceIndex,
     ).catch(() => null);
     const generated = await this.generateImage(generationInput, used, input.postcard ? null : anchor || generationReference, avatar, Boolean(anchor));
-    if (!['AI_POSTING_IMAGE_DUPLICATE', 'AI_POSTING_IMAGE_OUTPUT_INVALID', 'AI_POSTING_IMAGE_QUALITY_INVALID'].includes(generated.failureCode ?? '')) {
+    if (input.mode === 'AUTOMATIC' || !['AI_POSTING_IMAGE_DUPLICATE', 'AI_POSTING_IMAGE_OUTPUT_INVALID', 'AI_POSTING_IMAGE_QUALITY_INVALID'].includes(generated.failureCode ?? '')) {
       return { ...generated, ...searchDetails, searchOperations: [...searchDetails.searchOperations, ...(generated.searchOperations ?? [])] };
     }
     const retry = await this.generateImage({
@@ -387,6 +386,7 @@ export class TelegramAiPostingImageService {
         try {
           if (['pinterest', 'website', 'openai'].includes(query.catalog)) {
             if (!input.aiPosting || paidSearchBlocked) return { query: { ...query, candidates: 0, unavailable: true }, candidates: [] };
+            paidSearchBlocked = input.mode === 'AUTOMATIC';
             const { response, candidates } = await searchPostingWebsiteImages(
               input.execute ?? this.gateway.execute.bind(this.gateway),
               { ...input, mode: input.mode ?? 'MANUAL' }, query, attempt,
@@ -454,7 +454,7 @@ export class TelegramAiPostingImageService {
         review.selected = undefined;
       round.outcome = review.selected ? 'SELECTED' : review.reviewUnavailable || review.failureCode ? 'REVIEW_UNAVAILABLE' : 'NO_MATCH';
       if (review.observation) round.observation = review.observation;
-      if (review.selected || review.failureCode)
+      if (review.selected || review.failureCode || (input.mode === 'AUTOMATIC' && reviewNeeded))
         return { ...review, operations, mediaSearch };
     }
     return { operations, mediaSearch, referenceDirection, referenceIndex };
@@ -656,14 +656,15 @@ export class TelegramAiPostingImageService {
     } catch {
       return { image: null, readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_OUTPUT_INVALID', operation };
     }
-    if (!this.qualityAccepted(metadata.width, metadata.height))
-      return { image: null, readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID', operation };
+    const validationFailure = !this.qualityAccepted(metadata.width, metadata.height)
+      ? 'AI_POSTING_IMAGE_QUALITY_INVALID' : hasTelegramAiPostingImage(used, identity) ? 'AI_POSTING_IMAGE_DUPLICATE' : null;
+    if (validationFailure) return { image: null, readiness: 'FAILED', failureCode: validationFailure, operation };
     const candidates: SearchCandidate[] = [{ candidate: { url: '', sourceId: 'openai-image-generation', sourceType: 'generated' }, bytes, format: metadata.format, identity }];
     const attempt = input.aiPosting?.attempt ?? 1;
     const firstReview = input.visualDirection || input.postcard
       ? await this.reviewImageOptions(input, candidates, null, undefined, attempt)
       : undefined;
-    const repeatReview = input.postcard && firstReview?.reviewUnavailable && !firstReview.failureCode &&
+    const repeatReview = input.mode !== 'AUTOMATIC' && input.postcard && firstReview?.reviewUnavailable && !firstReview.failureCode &&
       (!firstReview.operation || firstReview.operation.status !== 'UNKNOWN')
       ? await this.reviewImageOptions(input, candidates, null, undefined, attempt)
       : undefined;
@@ -672,7 +673,7 @@ export class TelegramAiPostingImageService {
     if (reviewed && !reviewed.selected)
       return { image: null, readiness: 'FAILED', failureCode: reviewed.failureCode ?? (reviewed.reviewUnavailable ? 'AI_POSTING_IMAGE_PROVIDER_FAILED' : 'AI_POSTING_IMAGE_QUALITY_INVALID'), operation, searchOperations, costUnknown: reviewed.costUnknown };
     await input.assertActive?.();
-    if (hasTelegramAiPostingImage(used, identity) || !claimTelegramAiPostingImage(input.mediaRunState?.imageClaims, identity))
+    if (!claimTelegramAiPostingImage(input.mediaRunState?.imageClaims, identity))
       return { image: null, readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_DUPLICATE', operation, searchOperations };
     return {
       ...await this.persistImage(input, bytes, metadata.format, avatar, {

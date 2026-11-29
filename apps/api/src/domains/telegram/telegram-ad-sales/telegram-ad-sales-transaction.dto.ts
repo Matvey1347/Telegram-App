@@ -6,6 +6,7 @@ import {
   TelegramAdPlacementStatus,
   TelegramAdSaleOrigin,
   TelegramAdSaleStatus,
+  TelegramAdSaleReturnType,
 } from '@prisma/client';
 import {
   Allow,
@@ -70,6 +71,15 @@ export class SaveTelegramAdSaleDraftDto {
 }
 
 export class UpdateTelegramAdSaleDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsEnum(TelegramAdSaleReturnType)
+  returnType?: TelegramAdSaleReturnType;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  returnComment?: string | null;
+
   @IsOptional() @IsString() advertiserId?: string | null;
   @IsOptional() @IsString() advertiserName?: string;
   @IsOptional() @IsString() advertiserTelegram?: string | null;

@@ -121,7 +121,7 @@ export class BotBillingReadModels {
           plan: { select: { id: true, name: true } },
         },
       }),
-      this.analytics.aiUsage(bot.workspaceId, botIntegrationId, environment),
+      this.analytics.aiUsage(bot.workspaceId, botIntegrationId),
     ]);
     const analytics = this.analytics.calculate(
       registeredUsers,

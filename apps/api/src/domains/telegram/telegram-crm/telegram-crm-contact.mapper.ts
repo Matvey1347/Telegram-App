@@ -41,6 +41,8 @@ export const crmContactSelect = {
   description: true,
   source: true,
   stage: true,
+  manualSalesStatus: true,
+  salesStatusChangedAt: true,
   ownerMemberId: true,
   avatarIconId: true,
   avatarIcon: {
@@ -79,6 +81,8 @@ export function mapCrmContact(row: ContactRow): CrmContact {
     description: row.description,
     source: row.source,
     stage: row.stage,
+    manualSalesStatus: row.manualSalesStatus ?? null,
+    salesStatusChangedAt: row.salesStatusChangedAt?.toISOString() ?? null,
     ownerMemberId: row.ownerMemberId,
     avatarIconId: row.avatarIconId,
     avatarPresentation: iconToResolvedEmoji(row.avatarIcon),

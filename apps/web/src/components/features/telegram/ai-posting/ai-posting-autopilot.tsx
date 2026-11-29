@@ -6,6 +6,7 @@ import { Button, Card } from "@/components/ui/primitives";
 import { api } from "@/lib/api";
 import { telegramAiPostingKeys } from "@/lib/query-keys";
 import { useI18n } from "@/providers/i18n-provider";
+import { AiPostingCosts } from "./ai-posting-costs";
 import { AiPostingAutopilotActivity } from "./ai-posting-autopilot-activity";
 
 export function AiPostingAutopilot({ channelId }: { channelId: string }) {
@@ -126,6 +127,7 @@ export function AiPostingAutopilot({ channelId }: { channelId: string }) {
                 : "telegram.posts.aiPostingAutopilot.enable",
             )}
           </Button>
+          <AiPostingCosts key={channelId} channelId={channelId} />
           <AiPostingAutopilotActivity
             state={data}
             refreshing={state.isFetching || update.isPending}

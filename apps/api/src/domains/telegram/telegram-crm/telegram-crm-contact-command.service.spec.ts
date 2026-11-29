@@ -1,4 +1,5 @@
-import { BadRequestException, ForbiddenException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { TelegramCrmContactCommandService } from './telegram-crm-contact-command.service';
 
 describe('TelegramCrmContactCommandService', () => {
@@ -26,6 +27,64 @@ describe('TelegramCrmContactCommandService', () => {
     _count: { sales: 0 },
   };
 
+  describe('updateTag', () => {
+    const update = jest.fn();
+    const authorization = {
+      require: jest.fn(),
+      context: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      can: jest.fn().mockResolvedValue(true),
+    };
+    const cache = { clearWorkspacePath: jest.fn() };
+    const service = new TelegramCrmContactCommandService(
+      { telegramAdvertiserTag: { update } } as never,
+      authorization as never,
+      {} as never,
+      cache as never,
+    );
+
+    beforeEach(() => {
+      update.mockReset();
+      authorization.require.mockReset();
+      cache.clearWorkspacePath.mockClear();
+    });
+
+    it('updates the existing workspace tag without changing its audience key', async () => {
+      update.mockResolvedValue({
+        id: 'tag-1', name: 'Partner agencies', color: '#38bdf8',
+        systemKey: null, audienceKey: 'внеш', emoji: '⭐',
+      });
+      await expect(service.updateTag('user-1', 'tag-1', {
+        name: ' Partner agencies ', color: '#38bdf8', emoji: '⭐',
+      })).resolves.toMatchObject({
+        id: 'tag-1', name: 'Partner agencies', assignmentMode: 'MANUAL',
+        emojiPresentation: { type: 'unicode', value: '⭐' },
+      });
+      expect(update).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'tag-1', workspaceId: 'workspace-1', systemKey: null },
+        data: { name: 'Partner agencies', color: '#38bdf8', emoji: '⭐' },
+      }));
+      expect(cache.clearWorkspacePath).toHaveBeenCalledWith('workspace-1', '/telegram-crm/contacts');
+    });
+
+    it.each([
+      ['P2025', NotFoundException],
+      ['P2002', ConflictException],
+    ] as const)('reports %s without changing the contact cache', async (code, exception) => {
+      update.mockRejectedValue(new Prisma.PrismaClientKnownRequestError(code, {
+        code, clientVersion: 'test',
+      }));
+      await expect(service.updateTag('user-1', 'tag-1', { name: 'Valid name' })).rejects.toBeInstanceOf(exception);
+      expect(cache.clearWorkspacePath).not.toHaveBeenCalled();
+    });
+
+    it('requires permission to edit workspace-wide tags', async () => {
+      authorization.require.mockRejectedValueOnce(new ForbiddenException());
+      await expect(service.updateTag('user-1', 'tag-1', { name: 'Valid name' })).rejects.toBeInstanceOf(ForbiddenException);
+      expect(authorization.require).toHaveBeenCalledWith('user-1', 'adSales.crm.editAny');
+      expect(update).not.toHaveBeenCalled();
+    });
+  });
+
   it('replaces manual tags while preserving automatically managed purchase tags', async () => {
     const tx = {
       telegramAdvertiserTagAssignment: {
@@ -46,15 +105,7 @@ describe('TelegramCrmContactCommandService', () => {
         findMany: jest
           .fn()
           .mockResolvedValueOnce([{ id: 'workflow-tag' }])
-          .mockResolvedValueOnce([])
-          .mockResolvedValueOnce([])
           .mockResolvedValueOnce([
-            {
-              id: 'automatic-tag',
-              name: 'Network · Business',
-              color: '#60a5fa',
-              systemKey: 'NETWORK:network-1',
-            },
             {
               id: 'workflow-tag',
               name: 'Mutual promotion',
@@ -98,10 +149,6 @@ describe('TelegramCrmContactCommandService', () => {
     );
     expect(result).toEqual(
       expect.arrayContaining([
-        expect.objectContaining({
-          id: 'automatic-tag',
-          assignmentMode: 'AUTOMATIC',
-        }),
         expect.objectContaining({
           id: 'workflow-tag',
           assignmentMode: 'MANUAL',

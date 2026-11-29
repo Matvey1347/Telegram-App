@@ -92,18 +92,12 @@ export class BotBillingAnalyticsService {
   async aiUsage(
     workspaceId: string,
     botIntegrationId: string,
-    environment?: 'LOCAL' | 'PRODUCTION',
   ) {
-    const runtime = environment
-      ? await this.prisma.telegramBotRuntimeInstance.findFirst({
-          where: { workspaceId, botIntegrationId, environment },
-          select: { id: true },
-        })
-      : null;
     const periodStart = this.aiUsagePeriodStart();
-    const where = environment && !runtime
-      ? { ...this.aiUsageScope(workspaceId, botIntegrationId, periodStart), runtimeInstanceId: { in: [] } }
-      : this.aiUsageScope(workspaceId, botIntegrationId, periodStart, runtime?.id);
+    const where = {
+      ...this.aiUsageScope(workspaceId, botIntegrationId, periodStart),
+      provider: 'OPENAI',
+    } satisfies Prisma.AiUsageEventWhereInput;
     const [summary, models, users] = await Promise.all([
       this.prisma.aiUsageEvent.aggregate({
         where,
@@ -135,6 +129,13 @@ export class BotBillingAnalyticsService {
         take: 100,
       }),
     ]);
+    const latest = summary._count._all === 0
+      ? await this.prisma.aiUsageEvent.findFirst({
+          where: { ...where, createdAt: { lt: periodStart } },
+          orderBy: { createdAt: 'desc' },
+          select: { createdAt: true },
+        })
+      : null;
     const userIds = users.flatMap((row) =>
       row.telegramBotUserId ? [row.telegramBotUserId] : [],
     );
@@ -155,10 +156,6 @@ export class BotBillingAnalyticsService {
                     { status: BotSubscriptionStatus.ACTIVE },
                     { status: BotSubscriptionStatus.CANCELED, currentPeriodEnd: { gt: new Date() } },
                   ] },
-                  { OR: [
-                    { providerSubscription: null },
-                    { providerSubscription: { is: { mode: environment === 'LOCAL' ? BotBillingProviderMode.TEST : BotBillingProviderMode.LIVE } } },
-                  ] },
                 ],
               },
               orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
@@ -171,6 +168,7 @@ export class BotBillingAnalyticsService {
     const identityById = new Map(identities.map((user) => [user.id, user]));
     return {
       periodStart: periodStart.toISOString(),
+      lastRecordedAt: latest?.createdAt.toISOString() ?? null,
       requests: summary._count._all,
       inputTokens: summary._sum.inputTokens || 0,
       cachedInputTokens: summary._sum.cachedInputTokens || 0,
@@ -236,10 +234,21 @@ export class BotBillingAnalyticsService {
     runtimeId?: string,
   ): Prisma.AiUsageEventWhereInput {
     return {
-      workspaceId,
-      botIntegrationId,
       createdAt: { gte: periodStart },
       status: { not: 'PENDING' },
+      AND: [{ OR: [
+        { workspaceId, botIntegrationId },
+        {
+          workspaceId,
+          botIntegrationId: null,
+          profile: { is: { botIntegrationId, botIntegration: { workspaceId } } },
+        },
+        {
+          workspaceId: null,
+          OR: [{ botIntegrationId }, { botIntegrationId: null }],
+          profile: { is: { botIntegrationId, botIntegration: { workspaceId } } },
+        },
+      ] }],
       ...(runtimeId && {
         OR: [
           { runtimeInstanceId: runtimeId },

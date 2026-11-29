@@ -262,7 +262,7 @@ describe('TelegramCrmSalesWorkflowService', () => {
       manualStatus: null,
     });
     expect(prisma.telegramAdvertiser.update).toHaveBeenCalledWith(
-      expect.objectContaining({ data: { manualSalesStatus: null } }),
+      expect.objectContaining({ data: expect.objectContaining({ manualSalesStatus: null, salesStatusChangedAt: expect.any(Date) }) }),
     );
     expect(prisma.telegramCrmConversation.findFirst).toHaveBeenCalled();
   });

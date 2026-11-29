@@ -12,6 +12,14 @@ export type CrmTelegramCheckpoint = {
   seq: number;
 };
 
+export type CrmScheduleSyncPage = {
+  nextCursor: string | null;
+  checked: number;
+  failed: number;
+  scheduledDialogs: number;
+  updatedDialogs: number;
+};
+
 export type CrmInitialSyncResult = {
   accountId: string;
   scannedDialogs: number;
@@ -27,7 +35,17 @@ type CrmRealtimeBase = {
   occurredAt: string;
 };
 
+export type CrmChatActivity =
+  | { kind: "typing"; activeUntil: string | null }
+  | { kind: "presence"; state: "ONLINE" | "OFFLINE" | "RECENTLY" | "LAST_WEEK" | "LAST_MONTH" | "UNKNOWN"; at: string | null };
+
 export type CrmRealtimeEvent =
+  | (CrmRealtimeBase & {
+      type: "conversation.activity";
+      conversationId: string;
+      ownerMemberId: string | null;
+      activity: CrmChatActivity;
+    })
   | (CrmRealtimeBase & { type: "folders.updated"; ownerMemberId: null })
   | (CrmRealtimeBase & {
       type: "message.deleted";
@@ -48,6 +66,7 @@ export type CrmRealtimeEvent =
     })
   | (CrmRealtimeBase & {
       type: "conversation.unreadChanged" | "readChanged";
+      outboxReadThrough?: number;
       conversationId: string;
       contactId: string | null;
       ownerMemberId: string | null;
@@ -58,6 +77,8 @@ export type CrmRealtimeEvent =
       contactId: string;
       ownerMemberId: string | null;
       manualSalesStatus?: CrmManualSalesStatus | null;
+      salesScheduleChanged?: boolean;
+      salesStatusChangedAt?: string;
       nextContactAt?: string | null;
       archivedAt?: string | null;
     })
@@ -83,3 +104,31 @@ export type CrmRealtimeEvent =
 
 /** Ephemeral, authorized original Premium reaction assets keyed by Telegram document ID. */
 export type CrmReactionAssetsResponse = { items: Record<string, ResolvedEmoji> };
+
+function crmMetadataRecord(value: unknown): Record<string, unknown> | undefined {
+  return value && typeof value === "object" && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : undefined;
+}
+
+/** Asset requests may reference only IDs present in the authorized message. */
+export function crmMessageCustomEmojiIds(value: unknown) {
+  const metadata = crmMetadataRecord(value);
+  const ids = new Set<string>();
+  const add = (id: unknown) => {
+    if (typeof id === "string" && /^\d{1,20}$/.test(id)) ids.add(id);
+  };
+  for (const value of Array.isArray(metadata?.reactions) ? metadata.reactions : []) {
+    const emoji = crmMetadataRecord(value)?.emoji;
+    if (typeof emoji === "string" && emoji.startsWith("custom:")) add(emoji.slice(7));
+  }
+  for (const value of Array.isArray(metadata?.entities) ? metadata.entities : []) {
+    const entity = crmMetadataRecord(value);
+    if (entity?.type === "customEmoji") add(entity.documentId);
+  }
+  for (const row of Array.isArray(metadata?.inlineLinks) ? metadata.inlineLinks : []) {
+    if (!Array.isArray(row)) continue;
+    for (const link of row) add(crmMetadataRecord(link)?.iconCustomEmojiId);
+  }
+  return [...ids];
+}

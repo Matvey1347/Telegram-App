@@ -512,7 +512,11 @@ export type TelegramAdSaleChannelBreakdown = {
   status: TelegramAdPlacementStatus;
 };
 
+export type TelegramAdSaleReturnType = "UNSPECIFIED" | "GOOD" | "POOR";
+
 export type TelegramAdSale = {
+  returnType?: TelegramAdSaleReturnType;
+  returnComment?: string | null;
   externalChannelOwner?: string | null;
   id: string;
   workspaceId: string;

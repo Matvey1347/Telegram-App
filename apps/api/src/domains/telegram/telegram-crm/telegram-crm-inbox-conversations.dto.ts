@@ -11,6 +11,8 @@ import {
 } from 'class-validator';
 import {
   CRM_INBOX_FILTERS,
+  CRM_BOARD_STATUSES,
+  type CrmBoardStatus,
   type CrmInboxFilter,
 } from '@telegram-system/shared';
 
@@ -18,6 +20,19 @@ export class CrmInboxConversationsQueryDto {
   @IsOptional()
   @IsIn(CRM_INBOX_FILTERS)
   filter?: CrmInboxFilter = 'ALL';
+
+  @IsOptional()
+  @IsIn(CRM_BOARD_STATUSES)
+  clientStatus?: CrmBoardStatus;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(128)
+  tagId?: string;
+
+  @IsOptional()
+  @IsIn(['crm'])
+  presentation?: 'crm';
 
   @IsOptional()
   @IsString()

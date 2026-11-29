@@ -10,6 +10,7 @@ import { TelegramCrmDialogFolders } from './telegram-crm-dialog-folders';
 import { TelegramLeadChannelReader } from './telegram-lead-channel-reader';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
+import { normalizeCrmPresence } from './telegram-crm-peer-activity';
 import { returnBigInt } from 'telegram/Helpers';
 import {
   closeTelegramMtprotoSession,
@@ -27,9 +28,12 @@ import type {
   TelegramCrmMtprotoUpdate,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import {
+  crmDialogOffset,
+  crmDialogOffsetPeer,
   decodeTelegramCrmDialogCursor,
   encodeTelegramCrmDialogCursor,
   extractTelegramCrmSentMessage,
+  indexCrmForwardEntities,
   normalizeTelegramCrmRaw,
   normalizeTelegramCrmUpdate,
   parseTelegramCrmMessage,
@@ -53,7 +57,9 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     this.leadDiscovery = new TelegramLeadChannelReader(client);
   }
 
-  getReactionAssets(ids: string[], signal?: AbortSignal) { return this.reactionAssets.get(ids, signal); }
+  getReactionAssets(ids: string[], signal?: AbortSignal) {
+    return this.reactionAssets.get(ids, signal);
+  }
 
   listPrivatePeerDialogs(peers: Parameters<typeof readCrmPeerDialogs>[2]) {
     return readCrmPeerDialogs(this.client, this.dialogFolders, peers);
@@ -74,13 +80,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       // every normal dialog whose message date is greater than zero.
       offsetDate: cursor ? offset.offsetDate : undefined,
       offsetId: offset.offsetId,
-      offsetPeer:
-        offset.offsetUserId && offset.offsetAccessHash
-          ? new Api.InputPeerUser({
-              userId: returnBigInt(offset.offsetUserId),
-              accessHash: returnBigInt(offset.offsetAccessHash),
-            })
-          : undefined,
+      offsetPeer: crmDialogOffsetPeer(offset),
     });
     const loadedFolderFilters =
       await this.dialogFolders.getDialogFolderFilters(!cursor);
@@ -96,6 +96,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       dialogs.push({
         peer,
         telegramDialogId: telegramLongString(dialog.id),
+        muteUntil: dialog.dialog instanceof Api.Dialog ? dialog.dialog.notifySettings.muteUntil ?? null : undefined,
         unreadCount: Math.max(0, dialog.unreadCount || 0),
         lastMessage,
         folderMembershipIds: loadedFolderFilters
@@ -112,10 +113,6 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     }
     const last = rows.at(-1);
     const lastMessage = last?.message;
-    const lastPeer =
-      last?.entity instanceof Api.User
-        ? parseTelegramCrmPeer(last.entity)
-        : null;
     const exhausted = rows.length < pageSize;
     return {
       dialogs,
@@ -129,12 +126,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
           : encodeTelegramCrmDialogCursor({
               offsetDate: lastMessage.date,
               offsetId: lastMessage.id,
-              ...(lastPeer
-                ? {
-                    offsetUserId: lastPeer.telegramUserId,
-                    offsetAccessHash: lastPeer.telegramAccessHash,
-                  }
-                : {}),
+              ...crmDialogOffset(last?.inputEntity),
             }),
     };
   }
@@ -145,6 +137,23 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     return this.dialogFolders.setDialogFolderMembership(input);
   }
 
+  async getScheduledMessageIds(input: {
+    telegramUserId: string;
+    telegramAccessHash: string;
+  }) {
+    const history = await this.client.invoke(
+      new Api.messages.GetScheduledHistory({
+        peer: this.inputPeer(input.telegramUserId, input.telegramAccessHash),
+        hash: returnBigInt(0),
+      }),
+    );
+    if (!('messages' in history))
+      throw new Error('Telegram scheduled history was not returned');
+    return history.messages.flatMap((message) =>
+      message instanceof Api.Message ? [message.id] : [],
+    );
+  }
+
   async getHistory(input: {
     telegramUserId: string;
     telegramAccessHash: string;
@@ -153,12 +162,22 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
   }) {
     const limit = Math.min(100, Math.max(1, input.limit ?? 50));
     const peer = this.inputPeer(input.telegramUserId, input.telegramAccessHash);
-    const rows = await this.client.getMessages(peer, {
+    const response = await this.client.invoke(new Api.messages.GetHistory({
+      peer,
       limit,
       offsetId: input.beforeTelegramMessageId ?? 0,
-    });
+      offsetDate: 0,
+      addOffset: 0,
+      maxId: 0,
+      minId: 0,
+      hash: returnBigInt(0),
+    }));
+    if (!('messages' in response)) throw new BadRequestException('CRM_HISTORY_UNAVAILABLE');
+    const { messages: rows } = response;
+    const sources = indexCrmForwardEntities([...response.users, ...response.chats]);
+    const user = sources.get(input.telegramUserId);
     const messages = rows
-      .map((row) => parseTelegramCrmMessage(row as Api.TypeMessage))
+      .map((row) => parseTelegramCrmMessage(row, sources))
       .filter((row): row is TelegramCrmMtprotoMessage => Boolean(row));
     const exhausted = rows.length < limit;
     const cursor = Math.min(
@@ -177,6 +196,9 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       messages,
       exhausted,
       nextBeforeTelegramMessageId: exhausted ? null : cursor,
+      ...(user instanceof Api.User && user.status
+        ? { presence: normalizeCrmPresence(user.status) }
+        : {}),
     };
   }
 
@@ -278,10 +300,50 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     const sentMessage = extractTelegramCrmSentMessage(
       result,
       input.telegramUserId,
+      { text: message, entities, replyToTelegramMessageId: input.replyToTelegramMessageId },
     );
     if (!sentMessage)
       throw new Error('Telegram did not return the sent message');
     return sentMessage;
+  }
+
+  async peerPresence(input: { telegramUserId: string; telegramAccessHash: string }) {
+    const users = await this.client.invoke(new Api.users.GetUsers({
+      id: [new Api.InputUser({
+        userId: returnBigInt(input.telegramUserId),
+        accessHash: returnBigInt(input.telegramAccessHash),
+      })],
+    }));
+    const user = users[0];
+    return user instanceof Api.User && user.status ? normalizeCrmPresence(user.status) : null;
+  }
+
+  async notificationSettings(input: {
+    telegramUserId: string;
+    telegramAccessHash: string;
+    muteSeconds?: number;
+  }) {
+    const now = Math.floor(Date.now() / 1000);
+    const peer = this.inputPeer(input.telegramUserId, input.telegramAccessHash);
+    if (input.muteSeconds !== undefined) {
+      const muteUntil =
+        input.muteSeconds === 0
+          ? 0
+          : Math.min(2_147_483_647, now + input.muteSeconds);
+      const accepted = await this.client.invoke(
+        new Api.account.UpdateNotifySettings({
+          peer,
+          settings: new Api.InputPeerNotifySettings({ muteUntil }),
+        }),
+      );
+      if (!accepted)
+        throw new Error('Telegram rejected the notification setting');
+    }
+    const settings = await this.client.invoke(
+      new Api.account.GetNotifySettings({ peer }),
+    );
+    const muteUntil = settings.muteUntil ?? 0;
+    return { muteUntil: muteUntil > now ? muteUntil : null };
   }
 
   async markRead(input: {

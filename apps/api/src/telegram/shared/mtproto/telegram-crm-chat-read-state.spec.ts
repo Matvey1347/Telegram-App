@@ -55,9 +55,9 @@ describe('Telegram CRM targeted current dialog read state', () => {
     const request = invoke.mock.calls[0][0];
     expect(request).toBeInstanceOf(Api.messages.GetPeerDialogs);
     expect(request.peers).toHaveLength(1);
-    const input = request.peers[0] as Api.InputDialogPeer;
-    expect(input.peer).toBeInstanceOf(Api.InputPeerUser);
-    expect((input.peer as Api.InputPeerUser).userId.toString()).toBe('765');
+    const input = request.peers[0] as Api.InputPeerUser;
+    expect(input).toBeInstanceOf(Api.InputPeerUser);
+    expect(input.userId.toString()).toBe('765');
   });
   it.each(
     [[], [dialog('999')], [dialog('765', -1)], [dialog('765', 0, -1)]].map(

@@ -154,15 +154,15 @@ export function trustedProxyHops(
 export function crmChatRollout(
   environment: DeploymentEnvironment = process.env,
 ) {
-  const flag = (key: 'CRM_CHAT_ACTIONS_ENABLED' | 'CRM_CHAT_MEDIA_ENABLED') => {
+  const flag = (key: 'CRM_CHAT_ACTIONS_ENABLED' | 'CRM_CHAT_MEDIA_ENABLED', fallback: boolean) => {
     const value = nonBlank(environment[key])?.toLowerCase();
     if (value && value !== 'true' && value !== 'false')
       throw new Error(`${key} must be true or false`);
-    return value === 'true';
+    return value ? value === 'true' : fallback;
   };
   return {
-    actions: flag('CRM_CHAT_ACTIONS_ENABLED'),
-    media: flag('CRM_CHAT_MEDIA_ENABLED'),
+    actions: flag('CRM_CHAT_ACTIONS_ENABLED', true),
+    media: flag('CRM_CHAT_MEDIA_ENABLED', true),
   };
 }
 

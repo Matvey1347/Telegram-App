@@ -39,6 +39,9 @@ export const telegramCrmKeys = {
     ["telegram-crm", "contacts", "chat-context", contactId] as const,
   inboxLists: () => ["telegram-crm", "inbox", "list"] as const,
   inboxConversations: () => ["telegram-crm", "inbox-conversations"] as const,
+  conversationPresence: (id: string) => ["telegram-crm", "conversation-presence", id] as const,
+  conversationNotifications: (id: string) => ["telegram-crm", "conversation-notifications", id] as const,
+  inboxFacets: () => ["telegram-crm", "inbox-facets"] as const,
   inboxFolders: () => ["telegram-crm", "inbox-folders"] as const,
   inboxConversationsList: (params: CrmInboxConversationParams) =>
     ["telegram-crm", "inbox-conversations", params] as const,
@@ -49,11 +52,12 @@ export const telegramCrmKeys = {
     [...telegramCrmKeys.conversations(), "list"] as const,
   conversationList: (params: CrmConversationsParams) =>
     ["telegram-crm", "conversations", "list", params] as const,
+  conversationActivity: (conversationId: string) => ["telegram-crm", "conversation-activity", conversationId] as const,
   conversationDetail: (conversationId: string) =>
     [...telegramCrmKeys.conversations(), "detail", conversationId] as const,
   reactionAssets: (workspaceId: string, conversationId: string, fingerprint: string) => ["telegram-crm", "reaction-assets", workspaceId, conversationId, fingerprint] as const,
   chatCapabilities: (conversationId: string) => ["telegram-crm", "chat-capabilities", conversationId] as const,
-  forwardDestinations: (accountId: string, page: number) => ["telegram-crm", "forward-destinations", accountId, page] as const,
+  recentHistoryCheck: (conversationId: string) => ["telegram-crm", "recent-history-check", conversationId] as const,
   messages: () => ["telegram-crm", "messages"] as const,
   messagesInfinite: (conversationId: string) =>
     [...telegramCrmKeys.messages(), "infinite", conversationId] as const,

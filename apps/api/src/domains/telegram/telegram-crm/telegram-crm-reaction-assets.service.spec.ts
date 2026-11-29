@@ -83,11 +83,12 @@ describe('TelegramCrmReactionAssetsService', () => {
 });
 
 describe('requested reaction document IDs', () => {
-  it('intersects requested IDs with reactions of authorized messages', async () => {
+  it('intersects requested IDs with custom reactions and inline emoji of authorized messages', async () => {
     const findMany = jest.fn().mockResolvedValue([
       {
         contentMetadata: {
           reactions: [{ emoji: 'custom:123' }, { emoji: 'custom:456' }],
+          entities: [{ type: 'customEmoji', documentId: '789' }, { type: 'bold', documentId: '999' }],
         },
       },
     ]);
@@ -111,9 +112,10 @@ describe('requested reaction document IDs', () => {
     );
     await service.get('user', 'conversation', ['message'], undefined, [
       '456',
+      '789',
       '999',
     ]);
-    expect(getReactionAssets).toHaveBeenCalledWith(['456'], undefined);
+    expect(getReactionAssets).toHaveBeenCalledWith(['456', '789'], undefined);
   });
 });
 

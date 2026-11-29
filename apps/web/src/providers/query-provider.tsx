@@ -61,6 +61,7 @@ const workspaceScopedQueryKeys = new Set<string>([
   "telegram-channel-analytics",
   "telegram-channel-analytics-sources",
   "telegram-channel-posts",
+  "telegram-channel-message-templates",
   "telegram-channel-audience",
   "telegram-channel-financial-summary",
   "telegram-channel-audience-snapshots",

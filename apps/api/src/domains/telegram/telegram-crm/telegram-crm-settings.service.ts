@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Optional } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import {
   Prisma,
   TelegramAdPlacementStatus,
@@ -9,7 +9,6 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmAccountAccessService } from './telegram-crm-account-access.service';
 import { UpdateCrmWorkspaceSettingsDto } from './telegram-crm.dto';
-import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 
 const settingsSelect = {
   workspaceId: true,
@@ -30,7 +29,6 @@ export class TelegramCrmSettingsService {
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly accountAccess: TelegramCrmAccountAccessService,
-    @Optional() private readonly runtime?: TelegramCrmRuntimeManager,
   ) {}
 
   async get(userId: string) {
@@ -68,7 +66,7 @@ export class TelegramCrmSettingsService {
         where: {
           id: { in: importTagIds },
           workspaceId: access.workspaceId,
-          systemKey: { startsWith: 'TELEGRAM_FOLDER:' },
+          systemKey: null,
         },
         select: { id: true },
       });
@@ -96,7 +94,7 @@ export class TelegramCrmSettingsService {
         where: {
           id: dto.purchaseTagId,
           workspaceId: access.workspaceId,
-          systemKey: { startsWith: 'TELEGRAM_FOLDER:' },
+          systemKey: null,
         },
         select: { id: true },
       });
@@ -209,39 +207,7 @@ export class TelegramCrmSettingsService {
       })),
       skipDuplicates: true,
     });
-    const tag = await this.prisma.telegramAdvertiserTag.findUnique({
-      where: { id: tagId },
-      select: { systemKey: true },
-    });
-    const match = tag?.systemKey?.match(/^TELEGRAM_FOLDER:([^:]+):(\d+)$/);
-    if (!match || !this.runtime) return;
-    const [, accountId, folderId] = match;
-    const conversations = await this.prisma.telegramCrmConversation.findMany({
-      where: {
-        workspaceId,
-        contactId: { in: advertiserIds },
-        mtprotoAccountId: accountId,
-        telegramAccessHash: { not: null },
-      },
-      select: {
-        telegramAccessHash: true,
-        peer: { select: { telegramUserId: true } },
-      },
-    });
-    for (const conversation of conversations) {
-      await this.runtime.withAccountHandle(
-        workspaceId,
-        accountId,
-        'sync',
-        (handle) =>
-          handle.setDialogFolderMembership({
-            folderId: Number(folderId),
-            telegramUserId: conversation.peer.telegramUserId,
-            telegramAccessHash: conversation.telegramAccessHash!,
-            included: true,
-          }),
-      );
-    }
+
   }
 }
 

@@ -207,7 +207,15 @@ describe('TelegramCrmHistoryService', () => {
     expect(handle.getHistory).toHaveBeenCalledWith(
       expect.objectContaining({ beforeTelegramMessageId: null, limit: 100 }),
     );
-    expect(store.importHistory).toHaveBeenCalledWith(
+    await service.import('user-1', conversation.id, {
+      recent: true,
+      beforeTelegramMessageId: 500,
+      limit: 100,
+    });
+    expect(handle.getHistory).toHaveBeenLastCalledWith(
+      expect.objectContaining({ beforeTelegramMessageId: 500, limit: 100 }),
+    );
+    expect(store.importHistory).toHaveBeenLastCalledWith(
       expect.objectContaining({ preserveHistoryCursor: true }),
     );
   });

@@ -2,30 +2,22 @@
 
 import { useDeferredValue, useMemo, useState } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Download } from "lucide-react";
+import { Download, LayoutGrid, Columns3 } from "lucide-react";
 import {
-  keepPreviousData,
-  useMutation,
   useQuery,
-  useQueryClient,
 } from "@tanstack/react-query";
 import type {
   CrmContactListItem,
   CrmContactSegment,
-  CrmContactsListResult,
 } from "@telegram-system/shared";
 import {
   Button,
   EmptyState,
+  ErrorState,
   Input,
-  MasonryGrid,
   MultiSelect,
   Select,
 } from "@/components/ui/primitives";
-import {
-  Pagination,
-  THREE_COLUMN_GRID_PAGE_SIZES,
-} from "@/components/ui/pagination";
 import { authApi, workspaceMembersApi } from "@/lib/api";
 import { authKeys, memberKeys } from "@/lib/query-keys";
 import {
@@ -34,13 +26,14 @@ import {
 } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmText } from "./crm-copy";
+import { useCrmTagCreation } from "./crm-tag-creation";
 import { crmPermissions } from "./crm-permissions";
 import {
   CrmContactActionModal,
   type CrmContactAction,
 } from "./crm-contact-action-modal";
 import { CrmContactCard } from "./crm-contact-card";
-import { CrmWorkspaceExportButton } from "./crm-workspace-export-button";
+import { CrmStatusBoard } from "./crm-status-board";
 import {
   crmContactChatPreview,
   type CrmContactChatPreview,
@@ -50,11 +43,10 @@ import {
   CrmMinimizedChatLauncher,
 } from "./crm-contact-card-support";
 import {
-  CrmTagEmoji,
-  CrmTelegramFolderBadge,
+  CrmTagIcon,
   crmTagDisplayName,
   crmTagColorStyle,
-  isCrmContactTag,
+  isCrmLocalTag,
 } from "./crm-tag-presentation";
 
 export { CrmContactCard } from "./crm-contact-card";
@@ -66,15 +58,13 @@ export function CrmContactList({
   initialContactId?: string;
   initialConversationId?: string;
 } = {}) {
-  const queryClient = useQueryClient();
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const [deepInfoOpen,setDeepInfoOpen] = useState(!!initialContactId && !initialConversationId);
   const [search, setSearch] = useState("");
   const deferredSearch = useDeferredValue(search.trim());
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(12);
+  const [view, setView] = useState<"board" | "cards">("board");
   const [tagIds, setTagIds] = useState<string[]>([]);
   const [segment, setSegment] = useState<CrmContactSegment>("ALL");
   const [exportError, setExportError] = useState<string | null>(null);
@@ -175,24 +165,34 @@ export function CrmContactList({
     staleTime: 5 * 60_000,
   });
   const permissions = crmPermissions(me.data?.workspace.access);
+  const createTag = useCrmTagCreation();
   const currentMemberId = members.data?.find(
     (member) => member.isCurrentUser,
   )?.id;
   const params = useMemo<CrmContactsParams>(
     () => ({
-      page,
-      pageSize,
+      page: 1,
+      pageSize: 100,
       search: deferredSearch || undefined,
       archived: false,
       tagIds: tagIds.length ? tagIds : undefined,
       ...(segment === "ALL" ? {} : { segment }),
     }),
-    [deferredSearch, page, pageSize, segment, tagIds],
+    [deferredSearch, segment, tagIds],
   );
   const query = useQuery({
     queryKey: telegramCrmKeys.contactList(params),
-    queryFn: ({ signal }) => telegramCrmApi.listContacts(params, signal),
-    placeholderData: keepPreviousData,
+    queryFn: async ({ signal }) => {
+      const first = await telegramCrmApi.listContacts(params, signal);
+      const contacts = new Map(first.items.map((contact) => [contact.id, contact]));
+      for (let page = 2; page <= first.pagination.totalPages; page += 1) {
+        const next = await telegramCrmApi.listContacts({ ...params, page }, signal);
+        for (const contact of next.items) contacts.set(contact.id, contact);
+        if (page >= next.pagination.totalPages) break;
+      }
+      return { ...first, items: [...contacts.values()] };
+    },
+    staleTime: 60_000,
   });
   // Warm this tiny catalog while the list is visible. The Tags modal can then
   // open from the card's already-loaded tags without a loading screen.
@@ -238,52 +238,6 @@ export function CrmContactList({
       setExporting(false);
     }
   };
-  const replyMute = useMutation({
-    mutationFn: ({ contactId, muted }: { contactId: string; muted: boolean }) =>
-      telegramCrmApi.setReplyAlertMuted(contactId, { muted }),
-    onMutate: async ({ contactId, muted }) => {
-      await queryClient.cancelQueries({
-        queryKey: telegramCrmKeys.contactLists(),
-      });
-      const snapshots = queryClient.getQueriesData<CrmContactsListResult>({
-        queryKey: telegramCrmKeys.contactLists(),
-      });
-      queryClient.setQueriesData<CrmContactsListResult>(
-        { queryKey: telegramCrmKeys.contactLists() },
-        (current) =>
-          current
-            ? {
-                ...current,
-                items: current.items.map((item) =>
-                  item.id === contactId
-                    ? { ...item, replySummary: { ...item.replySummary, muted } }
-                    : item,
-                ),
-              }
-            : current,
-      );
-      return { snapshots };
-    },
-    onSuccess: (result, variables) =>
-      queryClient.setQueriesData<CrmContactsListResult>(
-        { queryKey: telegramCrmKeys.contactLists() },
-        (current) =>
-          current
-            ? {
-                ...current,
-                items: current.items.map((item) =>
-                  item.id === variables.contactId
-                    ? { ...item, replySummary: result.replySummary }
-                    : item,
-                ),
-              }
-            : current,
-      ),
-    onError: (_error, _variables, context) =>
-      context?.snapshots.forEach(([key, data]) =>
-        queryClient.setQueryData(key, data),
-      ),
-  });
 
   return (
     <section>
@@ -294,14 +248,12 @@ export function CrmContactList({
               ? `${(query.data.counts?.tagged ?? 0) + (query.data.counts?.untagged ?? 0)} all clients · ${query.data.counts?.tagged ?? 0} with tags · ${query.data.counts?.untagged ?? 0} without tags`
               : "All clients, clients with tags, and clients without tags"}
           </p>
-          <CrmWorkspaceExportButton />
         </div>
         <div className="flex w-full shrink-0 flex-col gap-2 sm:flex-row lg:max-w-2xl">
           <Select
             value={segment}
             onChange={(event) => {
               setSegment(event.target.value as CrmContactSegment);
-              setPage(1);
             }}
             aria-label="Client segment"
             className="min-w-44"
@@ -311,30 +263,29 @@ export function CrmContactList({
             <option value="UNTAGGED">Without tags</option>
           </Select>
           <MultiSelect
+            fitMenuContent
             value={tagIds}
             onChange={(value) => {
               setTagIds(value);
-              setPage(1);
             }}
-            options={(query.data?.availableTags ?? []).filter(isCrmContactTag).map((facet) => {
+            options={(query.data?.availableTags ?? []).filter(isCrmLocalTag).map((facet) => {
               return {
                 value: facet.id,
                 label: `${crmTagDisplayName(facet)} (${facet.contactCount})`,
                 selectedLabel: crmTagDisplayName(facet),
+                editLabel: `Редактировать тег ${crmTagDisplayName(facet)}`,
                 badgeClassName: "rounded-full border px-1.5 py-0.5",
                 badgeStyle: crmTagColorStyle(facet),
-                icon: (
-                  <span className="inline-flex items-center gap-1">
-                    <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: facet.color ?? "#737373" }}
-                    />
-                    <CrmTagEmoji tag={facet} />
-                    <CrmTelegramFolderBadge tag={facet} />
-                  </span>
-                ),
+                icon: <CrmTagIcon tag={facet} />,
               };
             })}
+            allowEmptyCreate
+            createOptionLabel={() => "Добавить тег"}
+            onCreateOption={createTag && (permissions.canEditAll || permissions.canEditOwn) ? (name) => createTag({ name }) : undefined}
+            onEditOption={createTag && permissions.canEditAll ? (id) => {
+              const tag = query.data?.availableTags.find((option) => option.id === id);
+              if (tag && isCrmLocalTag(tag)) createTag({ edit: tag });
+            } : undefined}
             placeholder="Filter by tags"
             searchPlaceholder="Search tags"
             className="min-w-0 flex-1"
@@ -343,7 +294,6 @@ export function CrmContactList({
             value={search}
             onChange={(event) => {
               setSearch(event.target.value);
-              setPage(1);
             }}
             placeholder="Search contacts"
             aria-label="Search contacts"
@@ -362,25 +312,19 @@ export function CrmContactList({
           </Button>
         </div>
       </div>
+      <div role="group" aria-label="Вид списка клиентов" className="mb-3 flex gap-2">
+        <Button variant={view === "board" ? "primary" : "secondary"} aria-pressed={view === "board"} onClick={() => setView("board")}><Columns3 size={16} />Доска</Button>
+        <Button variant={view === "cards" ? "primary" : "secondary"} aria-pressed={view === "cards"} onClick={() => setView("cards")}><LayoutGrid size={16} />Карточки</Button>
+      </div>
       {exportError ? <p className="mb-3 text-sm text-rose-300">{exportError}</p> : null}
-      {showContactsSkeleton ? <CrmContactsSkeleton count={pageSize} /> : null}
-      {query.error ? (
-        <div className="py-6 text-center">
-          <p className="mb-2 text-sm text-rose-300">
-            Contacts could not be loaded.
-          </p>
-          <Button variant="secondary" onClick={() => query.refetch()}>
-            Retry
-          </Button>
-        </div>
-      ) : null}
+      {showContactsSkeleton ? <CrmContactsSkeleton count={12} /> : null}
+      {query.error && !query.data && <ErrorState text="Contacts could not be loaded." onRetry={() => void query.refetch()} />}
       {!showContactsSkeleton && !query.error && !query.data?.items.length ? (
         <EmptyState text={crmText("states.emptyContacts")} />
       ) : null}
       {!showContactsSkeleton && query.data?.items.length ? (
         <div aria-label="Contacts">
-          <MasonryGrid>
-            {query.data.items.map((contact) => {
+          <CrmStatusBoard view={view} contacts={query.data.items} canSend={permissions.canSendManual} renderCard={(contact, moveStatus) => {
               const canEdit =
                 !contact.isUnassignedClient &&
                 (permissions.canEditAll ||
@@ -392,32 +336,11 @@ export function CrmContactList({
                   contact={contact}
                   canViewSales={permissions.canViewSales}
                   canEdit={Boolean(canEdit)}
-                  replyMutePending={
-                    replyMute.isPending &&
-                    replyMute.variables?.contactId === contact.id
-                  }
-                  onReplyMuteChange={(muted) =>
-                    replyMute.mutate({ contactId: contact.id, muted })
-                  }
+                  onMoveStatus={moveStatus}
                   onAction={(action) => openAction(contact, action)}
                 />
               );
-            })}
-          </MasonryGrid>
-        </div>
-      ) : null}
-      {!showContactsSkeleton && query.data ? (
-        <div className={chatMinimized ? "pr-20" : undefined}>
-          <Pagination
-            {...query.data.pagination}
-            pageSizeOptions={THREE_COLUMN_GRID_PAGE_SIZES}
-            onPageChange={setPage}
-            onPageSizeChange={(size) => {
-              setPage(1);
-              setPageSize(size);
-            }}
-            loading={query.isFetching}
-          />
+          }} canMove={(contact) => !contact.isUnassignedClient && (permissions.canEditAll || (permissions.canEditOwn && currentMemberId === contact.ownerMemberId))} />
         </div>
       ) : null}
       {deepInfoOpen && initialContactId ? <CrmContactActionModal contactId={initialContactId} action="info" onClose={()=>setDeepInfoOpen(false)}/> : null}

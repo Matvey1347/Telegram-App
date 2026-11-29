@@ -14,7 +14,7 @@ import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowLeft, Send } from "lucide-react";
+import { ChevronLeft, Send } from "lucide-react";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { telegramSystemBotApi } from "@/lib/api";
@@ -164,7 +164,7 @@ export function CreativeEditor({
         disabled={pending}
         onClick={back}
       >
-        <ArrowLeft aria-hidden="true" />
+        <ChevronLeft aria-hidden="true" />
         {labels.back}
       </Button>
       {drafts.pendingDrafts.length ? (

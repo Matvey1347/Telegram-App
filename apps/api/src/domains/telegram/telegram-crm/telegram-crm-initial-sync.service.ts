@@ -211,6 +211,9 @@ export class TelegramCrmInitialSyncService {
                 MAX_IMPORTED_DIALOGS - processedEligibleDialogs,
               ),
             });
+            if (!page.exhausted && (!page.nextCursor || page.nextCursor === cursor || page.scanned === 0)) {
+              throw new Error('Telegram dialog pagination stopped before the end of the list');
+            }
             scannedDialogs += page.scanned;
             totalDialogs = Math.max(totalDialogs, page.total ?? scannedDialogs);
             const dialogs = page.dialogs;
@@ -243,7 +246,7 @@ export class TelegramCrmInitialSyncService {
               data: { initialImportCursor: cursor },
             });
             emitProgress('RUNNING');
-            if (exhausted || !cursor || page.scanned === 0) break;
+            if (exhausted) break;
           }
         },
       );

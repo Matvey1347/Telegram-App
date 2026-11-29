@@ -2,17 +2,18 @@
 
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CircleHelp, RefreshCw } from "lucide-react";
+import { RefreshCw, Save } from "lucide-react";
 import type { TelegramUserAccount } from "@/lib/api";
 import { telegramUserAccountsApi } from "@/lib/api";
-import { Button, MultiSelect, Tooltip } from "@/components/ui/primitives";
+import { Button, MultiSelect } from "@/components/ui/primitives";
 import { scheduledTaskKeys, telegramAccountKeys } from "@/lib/query-keys";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useAppToast } from "@/providers/toast-provider";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
-import { CrmTagMultiSelect } from "./crm-tag-multi-select";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+
+import { CrmHistoryRepairButton } from "./crm-history-repair-button";
 
 export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
   const queryClient = useQueryClient();
@@ -31,23 +32,6 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
     .map((item) => item.id);
   const [selectedDraft, setSelectedDraft] = useState<string[] | null>(null);
   const selected = selectedDraft ?? savedSelected;
-  const settings = useQuery({
-    queryKey: telegramCrmKeys.settings(),
-    queryFn: () => telegramCrmApi.getSettings(),
-  });
-  const tags = useQuery({
-    queryKey: telegramCrmKeys.tags(),
-    queryFn: ({ signal }) => telegramCrmApi.listTags(signal),
-  });
-  const [purchaseTagDraft, setPurchaseTagDraft] = useState<string[] | null>(
-    null,
-  );
-  const [importTagDraft, setImportTagDraft] = useState<string[] | null>(null);
-  const importTagIds = importTagDraft ?? settings.data?.importTagIds ?? [];
-  const purchaseTagId =
-    purchaseTagDraft ??
-    (settings.data?.purchaseTagId ? [settings.data.purchaseTagId] : []);
-
   const save = useMutation({
     mutationFn: async () => {
       const selectedSet = new Set(selected);
@@ -59,20 +43,10 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
           crmSyncEnabled: selectedSet.has(account.id),
         });
       }
-      if (purchaseTagDraft !== null) {
-        await telegramCrmApi.updateSettings({
-          ...(importTagDraft === null ? {} : { importTagIds }),
-          purchaseTagId: purchaseTagId[0] ?? null,
-        });
-      } else if (importTagDraft !== null) {
-        await telegramCrmApi.updateSettings({ importTagIds });
-      }
       return { changed };
     },
     onSuccess: async () => {
       setSelectedDraft(null);
-      setPurchaseTagDraft(null);
-      setImportTagDraft(null);
       queryClient.setQueryData<TelegramUserAccount[]>(
         telegramAccountKeys.accounts(),
         (current = []) =>
@@ -109,11 +83,12 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
     },
   });
   const sync = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (mode: "all" | "schedules") => {
       if (hasUnsavedChanges) {
         await save.mutateAsync();
       }
       const results = [];
+      const schedules = { checked: 0, found: 0, updated: 0, failed: 0 };
       const operation = startOperation({
         id: "telegram-crm-manual-sync",
         title: "Telegram CRM sync",
@@ -125,12 +100,38 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       try {
         for (const [index, accountId] of selected.entries()) {
           operation.update({
-            message: `Syncing account ${index + 1} of ${selected.length}: importing dialogs, messages, and Telegram folder tags…`,
+            message: `Синхронизация аккаунта ${index + 1} из ${selected.length}`,
             current: index,
             total: selected.length,
           });
-          results.push(await telegramCrmApi.initialSync(accountId));
+          if (mode === "all") {
+            let exhausted: boolean;
+            do {
+              const result = await telegramCrmApi.initialSync(accountId);
+              results.push(result);
+              exhausted = result.exhausted;
+              if (!exhausted && !result.nextCursor) {
+                throw new Error("Telegram остановил импорт до конца списка диалогов.");
+              }
+            } while (!exhausted);
+          }
+          let cursor: string | undefined;
+          do {
+            const page = await telegramCrmApi.syncTelegramSchedules(accountId, cursor);
+            schedules.checked += page.checked;
+            schedules.failed += page.failed;
+            schedules.found += page.scheduledDialogs ?? 0;
+            schedules.updated += page.updatedDialogs ?? 0;
+            operation.update({
+              message: `Проверено чатов ${schedules.checked}. С запланированными сообщениями ${schedules.found}.`,
+              current: index,
+              total: selected.length,
+            });
+            cursor = page.nextCursor ?? undefined;
+          } while (cursor);
         }
+        if (schedules.failed) throw new Error(`Не удалось проверить ${schedules.failed} из ${schedules.checked} чатов.`);
+        const scheduleSummary = `Проверено ${schedules.checked} чатов. С очередью ${schedules.found}. Обновлено ${schedules.updated}.`;
         const importedConversations = results.reduce(
           (total, result) => total + result.importedConversations,
           0,
@@ -139,13 +140,15 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
           (total, result) => total + result.importedMessages,
           0,
         );
+        const summary = mode === "schedules" ? scheduleSummary
+          : `Импортировано ${importedConversations} чатов и ${importedMessages} сообщений. ${scheduleSummary}`;
         operation.succeed({
-          title: "Telegram CRM sync complete",
-          message: `Synchronized ${selected.length} account${selected.length === 1 ? "" : "s"}: ${importedConversations} conversations, ${importedMessages} messages, and folder tags refreshed.`,
+          title: mode === "schedules" ? "Очередь Telegram обновлена" : "Telegram CRM sync complete",
+          message: summary,
           progressSummary: { successful: selected.length, failed: 0 },
           icon: { emoji: "✅" },
         });
-        return results;
+        return summary;
       } catch (error) {
         operation.fail({
           title: "Telegram CRM sync failed",
@@ -158,6 +161,8 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
     },
     onSettled: async () => {
       await Promise.all([
+        queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() }),
+        queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() }),
         queryClient.invalidateQueries({
           queryKey: telegramCrmKeys.contactLists(),
         }),
@@ -171,9 +176,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
   const hasUnsavedChanges =
     connected.some(
       (account) => account.crmSyncEnabled !== selected.includes(account.id),
-    ) ||
-    purchaseTagDraft !== null ||
-    importTagDraft !== null;
+    );
 
   return (
     <section className="rounded-2xl border border-neutral-800 bg-neutral-950/60 p-5">
@@ -237,93 +240,6 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             }
           />
         </div>
-        <div>
-          <div className="mb-1 flex items-center gap-1.5 text-sm font-medium text-white">
-            <span>{i18n?.t("crm.settings.import_tags") ?? "Import tags"}</span>
-            <Tooltip
-              content={
-                i18n?.t("crm.settings.import_tags_help") ??
-                "Only contacts in these Telegram folders are shown as CRM clients and counted in analytics."
-              }
-              side="top"
-              align="left"
-            >
-              <button
-                type="button"
-                aria-label={`${i18n?.t("crm.settings.import_tags") ?? "Import tags"} info`}
-                className="inline-flex text-neutral-500 transition hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <CircleHelp size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
-          </div>
-          <CrmTagMultiSelect
-            value={importTagIds}
-            onChange={(value) => {
-              setImportTagDraft(value);
-              if (purchaseTagId[0] && !value.includes(purchaseTagId[0]))
-                setPurchaseTagDraft([]);
-            }}
-            disabled={
-              !canEdit ||
-              settings.isLoading ||
-              tags.isLoading ||
-              save.isPending ||
-              sync.isPending
-            }
-            tags={(tags.data ?? []).filter((tag) =>
-              tag.systemKey?.startsWith("TELEGRAM_FOLDER:"),
-            )}
-            placeholder={
-              tags.isLoading
-                ? (i18n?.t("crm.settings.loading_telegram_tags") ??
-                  "Loading Telegram tags…")
-                : (i18n?.t("crm.settings.select_telegram_tags") ??
-                  "Select Telegram tags")
-            }
-            compactSelectedAfter={null}
-          />
-        </div>
-        <div>
-          <div className="mb-1 flex items-center gap-1.5 text-sm font-medium text-white">
-            <span>{i18n?.t("crm.settings.purchase_tag") ?? "Purchase tag"}</span>
-            <Tooltip
-              content={
-                i18n?.t("crm.settings.purchase_tag_help") ??
-                "Applied automatically to buyers. A Telegram-folder tag also moves their Telegram chat into that folder."
-              }
-              side="top"
-              align="left"
-            >
-              <button
-                type="button"
-                aria-label={`${i18n?.t("crm.settings.purchase_tag") ?? "Purchase tag"} info`}
-                className="inline-flex text-neutral-500 transition hover:text-neutral-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <CircleHelp size={15} aria-hidden="true" />
-              </button>
-            </Tooltip>
-          </div>
-          <CrmTagMultiSelect
-            value={purchaseTagId}
-            onChange={(value) => setPurchaseTagDraft(value.slice(-1))}
-            disabled={
-              !canEdit ||
-              settings.isLoading ||
-              tags.isLoading ||
-              save.isPending ||
-              sync.isPending
-            }
-            tags={(tags.data ?? []).filter((tag) =>
-              importTagIds.includes(tag.id),
-            )}
-            placeholder={
-              tags.isLoading
-                ? (i18n?.t("crm.settings.loading_tags") ?? "Loading tags…")
-                : (i18n?.t("crm.settings.select_tags") ?? "Select tags")
-            }
-          />
-        </div>
       </div>
       {!accounts.isLoading && !connected.length ? (
         <p className="mt-4 text-sm text-amber-300">
@@ -331,13 +247,16 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             "Connect an MTProto account in Telegram resources first."}
         </p>
       ) : null}
-      {settings.isError || tags.isError || accounts.isError ? (
+      {accounts.isError ? (
         <p role="alert" className="mt-4 text-sm text-rose-300">
           {i18n?.t("crm.settings.load_error") ??
             "CRM source settings could not be loaded. Refresh and try again."}
         </p>
       ) : null}
       <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-neutral-800 pt-4">
+        <Button type="button" variant="secondary" disabled={!canEdit || save.isPending || sync.isPending || accounts.isLoading || !selected.length}
+          onClick={() => sync.mutate("schedules")}>Обновить запланированные</Button>
+        <CrmHistoryRepairButton accountIds={savedSelected} disabled={!canEdit || save.isPending || sync.isPending || accounts.isLoading} />
         <Button
           type="button"
           variant="secondary"
@@ -350,6 +269,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
           }
           onClick={() => save.mutate()}
         >
+          <Save size={16} aria-hidden="true" />
           {save.isPending
             ? (i18n?.t("crm.settings.saving") ?? "Saving…")
             : (i18n?.t("crm.settings.save") ?? "Save settings")}
@@ -363,7 +283,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             accounts.isLoading ||
             !selected.length
           }
-          onClick={() => sync.mutate()}
+          onClick={() => sync.mutate("all")}
         >
           <RefreshCw
             size={16}
@@ -382,9 +302,10 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             "CRM sources could not be saved."}
         </p>
       ) : null}
+      {sync.data ? <p role="status" className="mt-3 text-sm text-neutral-300">{sync.data}</p> : null}
       {sync.error ? (
-        <p className="mt-3 text-sm text-rose-300">
-          {i18n?.t("crm.settings.sync_error") ??
+        <p role="alert" className="mt-3 text-sm text-rose-300">
+          {(sync.error instanceof Error && sync.error.message) || i18n?.t("crm.settings.sync_error") ||
             "Conversation sync failed. You can safely retry it."}
         </p>
       ) : null}

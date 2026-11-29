@@ -120,7 +120,7 @@ export class TelegramCrmMessageBatchWriter {
     );
     const inserted = fresh.length
       ? await tx.telegramCrmMessage.createManyAndReturn({
-          data: fresh.map(({ conversation, message }) => ({
+          data: fresh.map(({ conversation, message, edited }) => ({
             workspaceId: context.workspaceId,
             conversationId: conversation.id,
             telegramMessageId: String(message.telegramMessageId),
@@ -137,10 +137,9 @@ export class TelegramCrmMessageBatchWriter {
             readState:
               message.direction === 'INBOUND' &&
               message.telegramMessageId <=
-                (fresh.find((entry) => entry.message === message)?.conversation
-                  .lastReadInboxTelegramMessageId ?? 0)
+                (conversation.lastReadInboxTelegramMessageId ?? 0)
                 ? TelegramCrmReadState.READ
-                : !fresh.find((entry) => entry.message === message)?.edited &&
+                : !edited &&
                     message.direction === 'INBOUND' &&
                     mode === 'live'
                   ? TelegramCrmReadState.UNREAD
@@ -243,6 +242,7 @@ export class TelegramCrmMessageBatchWriter {
       ownerMemberId: string | null;
       unreadCount: number;
       unreadChanged: boolean;
+      outboxReadThrough?: number;
     }>,
   ) {
     this.afterCommit.reads(workspaceId, reads);

@@ -1,3 +1,4 @@
+import type { ResolvedEmoji } from "./resolved-emoji";
 import type { AiCategory, AiProvider } from "./ai-configuration";
 export const AI_OPERATION_STATUSES = ["RUNNING", "SUCCEEDED", "FAILED", "UNKNOWN", "RECONCILED"] as const;
 export type AiOperationStatus = (typeof AI_OPERATION_STATUSES)[number];
@@ -38,6 +39,9 @@ export type AiUsageDashboard = {
   timeline: Array<{ date: string } & AiUsageTotals>;
   byFeature: Array<{ category: AiCategory } & AiUsageTotals>;
   byModel: Array<{ model: string; provider: AiProvider } & AiUsageTotals>;
+  byProduct?: Array<{ product: "CHANNELS" | "FINANCE_BOT" | "OTHER"; requests: number; knownCost: string; unpricedRequests: number }>;
+  byExecution?: Array<{ source: "LOCAL" | "PRODUCTION"; requests: number; knownCost: string }>;
+  byPostingChannel?: Array<{ channelId: string; title: string; iconPresentation?: ResolvedEmoji | null; mode: "TEST" | "AUTOMATIC" | "OTHER"; requests: number; knownCost: string; unpricedRequests: number }>;
   budgets: AiBudgetBalance[]; pendingRequests: number; unresolvedRequests: number;
 };
 export type AiOperationsPage = { items: AiOperationView[]; nextCursor: string | null; hasMore: boolean };

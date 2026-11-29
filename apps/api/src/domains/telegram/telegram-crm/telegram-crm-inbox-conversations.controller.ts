@@ -26,6 +26,11 @@ export class TelegramCrmInboxConversationsController {
     return this.conversations.setIgnoreInUnread(user.sub, id, dto.ignored);
   }
 
+  @Get('facets')
+  facets(@CurrentUser() user: JwtUser) {
+    return this.conversations.facets(user.sub);
+  }
+
   @Get('conversations')
   list(
     @CurrentUser() user: JwtUser,

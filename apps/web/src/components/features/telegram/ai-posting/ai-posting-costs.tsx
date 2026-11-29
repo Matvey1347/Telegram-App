@@ -1,0 +1,52 @@
+import { useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import type { TelegramAiPostingAnalytics } from "@telegram-system/shared";
+import { api } from "@/lib/api";
+import { telegramAiPostingKeys } from "@/lib/query-keys";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+import { Button } from "@/components/ui/primitives";
+
+export function AiPostingCosts({ channelId }: { channelId: string }) {
+  const [open, setOpen] = useState(false);
+  const ru = useOptionalI18n()?.locale === "ru";
+  const t = (en: string, local: string) => ru ? local : en;
+  const costs = useQuery({
+    queryKey: telegramAiPostingKeys.costs(channelId),
+    queryFn: async ({ signal }) => (await api.get<TelegramAiPostingAnalytics>(
+      `/telegram-channels/${channelId}/ai-posting/autopilot/costs`, { signal },
+    )).data,
+    staleTime: 60_000,
+    enabled: open,
+  });
+  const money = (amount: string | null | undefined) => amount == null ? "—" :
+    new Intl.NumberFormat(ru ? "ru" : "en", { style: "currency", currency: "USD", maximumFractionDigits: 4 }).format(Number(amount));
+  const data = costs.data;
+  return (
+    <details onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-lg border border-neutral-800 p-3">
+      <summary className="cursor-pointer text-sm font-medium">{t("AI costs · last 30 days", "Расходы AI · последние 30 дней")}</summary>
+      {open && costs.isPending && <p role="status" className="mt-2 text-sm text-neutral-400">{t("Loading costs…", "Загрузка расходов…")}</p>}
+      {open && costs.isError && <div role="alert" className="mt-2 flex items-center gap-2 text-sm text-rose-300">{t("Could not load costs.", "Не удалось загрузить расходы.")} <Button variant="secondary" onClick={() => void costs.refetch()}>{t("Retry", "Повторить")}</Button></div>}
+      {open && data && <>
+        <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
+          {[
+            [t("Testing", "Тестирование"), money(data.byMode.find(row => row.mode === "TEST")?.knownCost ?? "0")],
+            [t("Autopilot", "Автопилот"), money(data.byMode.find(row => row.mode === "AUTOMATIC")?.knownCost ?? "0")],
+            [t("Rejected tests", "Отклонённые тесты"), money(data.rejectedTests.knownCost)],
+            [t("Failed requests", "Запросы с ошибками"), money(data.expenses.failedKnownCost)],
+            [t("Retries", "Повторные попытки"), money(data.expenses.retryKnownCost)],
+            [t("Ready drafts generated", "Создано готовых черновиков"), data.readyPosts],
+            [t("Average direct cost per ready post", "Средняя прямая цена готового поста"), money(data.costPerReadyPost)],
+            [t("Total spend per ready post", "Все расходы на один готовый пост"), money(data.totalCostPerReadyPost)],
+          ].map(([label, value]) => <div key={label}><dt className="text-neutral-400">{label}</dt><dd className="font-medium tabular-nums">{value}</dd></div>)}
+        </dl>
+        {data.readyPostsWithCostBreakdown < data.readyPosts && <p className="mt-2 text-xs text-neutral-400">
+          {t("Direct cost uses posts with a saved cost breakdown", "Прямая цена рассчитана по постам с сохранённой разбивкой")} · {data.readyPostsWithCostBreakdown} / {data.readyPosts}
+        </p>}
+        <p className="mt-3 text-xs text-neutral-400">
+          {t("Total spend per ready post includes testing, failed attempts and planning. Only known costs are included. Failed requests and retries can overlap.", "Полная цена включает тесты, неудачные попытки и планирование. В сумме только учтённые расходы. Ошибки и повторы могут пересекаться.")}
+          {data.expenses.unpricedOperations > 0 && ` ${t("Operations without a confirmed price", "Операций без подтверждённой цены")} · ${data.expenses.unpricedOperations}`}
+        </p>
+      </>}
+    </details>
+  );
+}

@@ -2,6 +2,34 @@ import type { CrmConversationState } from './telegram-crm';
 
 export const CRM_MANUAL_SALES_STATUSES = ['INTERESTED', 'CLOSED', 'DO_NOT_CONTACT', 'HUMAN_REVIEW'] as const;
 export type CrmManualSalesStatus = (typeof CRM_MANUAL_SALES_STATUSES)[number];
+export const CRM_BOARD_MANUAL_STATUSES = ['INTERESTED', 'CLOSED', 'HUMAN_REVIEW'] as const;
+export type CrmBoardManualStatus = (typeof CRM_BOARD_MANUAL_STATUSES)[number];
+export const CRM_BOARD_STATUSES = ['UNCLASSIFIED', ...CRM_BOARD_MANUAL_STATUSES, 'NO_REPLY', 'SCHEDULED'] as const;
+export type CrmBoardStatus = (typeof CRM_BOARD_STATUSES)[number];
+
+export const CRM_AUDIENCE_TAG_NAMES = ["внеш", "внут"] as const;
+
+export const CRM_NO_REPLY_DELAY_MS = 3 * 24 * 60 * 60_000;
+
+export function deriveCrmBoardStatus(contact: {
+  manualSalesStatus?: CrmManualSalesStatus | null;
+  salesStatusChangedAt?: string | null;
+  lastInboundAt: string | null;
+  lastOutboundAt: string | null;
+  hasScheduledTelegramMessages?: boolean;
+}, now = Date.now()): CrmBoardStatus {
+  if (contact.manualSalesStatus === 'CLOSED' || contact.manualSalesStatus === 'DO_NOT_CONTACT') return 'CLOSED';
+  if (contact.hasScheduledTelegramMessages) return 'SCHEDULED';
+  if (contact.manualSalesStatus === 'HUMAN_REVIEW') return 'HUMAN_REVIEW';
+  const fallback = contact.manualSalesStatus === 'INTERESTED' ? 'INTERESTED' : 'UNCLASSIFIED';
+  if (!contact.lastOutboundAt) return fallback;
+
+  const outbound = Date.parse(contact.lastOutboundAt);
+  const inbound = contact.lastInboundAt ? Date.parse(contact.lastInboundAt) : -Infinity;
+  const changed = contact.salesStatusChangedAt ? Date.parse(contact.salesStatusChangedAt) : -Infinity;
+  const waitingSince = Math.max(outbound, changed);
+  return outbound > inbound && now - waitingSince >= CRM_NO_REPLY_DELAY_MS ? 'NO_REPLY' : fallback;
+}
 export type CrmSalesAttentionStatus = CrmManualSalesStatus | 'NEEDS_REPLY' | 'WAITING_FOR_CLIENT' | 'FOLLOW_UP_DUE';
 export type CrmFollowUpSummary = {
   id: string;

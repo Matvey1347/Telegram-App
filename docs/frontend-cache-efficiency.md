@@ -45,19 +45,29 @@ and complex financial operations may reconcile the wider snapshot.
 
 ## Internal Finance display currency
 
-The sidebar preference is saved per browser user and workspace. It starts at
+The page header’s display currency preference is saved per browser user and workspace. It starts at
 the workspace accounting currency. Changing it recomputes read-only amounts
 from cached native balances and the shared latest rates. Read-only rows
 show the original amount first and its equivalent below when currencies
 differ. The Accounts total is shown in the selected currency. Account and
 transaction forms use their original currencies. The display preference
-does not send a settings mutation or refetch the ledger.
+does not send a settings mutation or refetch the ledger. Dashboard and Members
+present one currency per amount, using the selected currency throughout. Member
+salary inputs convert to the workspace accounting currency before submission.
 
 The Accounts total reads all visible accounts for the selected tab, independent
 of card pagination. One compact account read and up to three grouped ledger
 reads return one balance per native currency. Account and ledger mutations
 invalidate the aggregate with the existing accounts query family. There are
 no recurring jobs, writes, or channel-dependent reads (including at 100 channels).
+
+## CRM chat history
+
+The open thread shows cached messages while reconciling up to 100 recent
+Telegram messages. A successful check is reused for 30 minutes while its query
+cache is retained. Opening the inbox alone does not import history. Scrolling
+back requests older Telegram messages when it reaches an unverified cursor.
+There is no background polling or per-channel work.
 
 ## Anti-patterns
 

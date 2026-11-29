@@ -85,13 +85,15 @@ check. No page may create horizontal viewport scrolling.
 The sidebar groups work by user intent:
 
 - Overview: dashboard and the consolidated Finance workspace.
-- Telegram: channels, posts and bots.
+- Telegram: resources, calendar, publications and bots.
 - Growth: ad sales and ad campaigns.
-- Operations: scheduled tasks, trash and role-gated system logs.
-- Workspace: members, settings and personal account.
+- Operations: AI spending, scheduled tasks, trash and role-gated system logs.
+- Settings: workspace switching and creation, workspace settings, and members.
 
-Active state matches detail routes as well as exact list routes. Collapsible
-groups expose `aria-expanded`; the active route uses `aria-current="page"`.
+Active state matches detail routes as well as exact list routes and uses
+`aria-current="page"`. The compact sidebar shows the same links as icons.
+Search opens from the sidebar. Language, display currency and refresh share the
+top-right controls on internal pages.
 Finance is one workspace. Accounts, transactions, categories and transfers are
 sections within it. Currencies remain a focused screen linked from Finance.
 

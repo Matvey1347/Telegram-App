@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { LoaderCircle, Plus, Search, Upload } from "lucide-react";
@@ -14,6 +14,7 @@ import {
 } from "@/lib/emoji-icons";
 import { Button, Input } from "@/components/ui/primitives";
 import { IconAvatar } from "./icon-avatar";
+import { useIconPickerPosition } from "./use-icon-picker-position";
 import {
   clipboardImageFile,
   IconImageUploadPanel,
@@ -49,9 +50,15 @@ type IconPickerProps = {
   allowImages?: boolean;
   onPendingChange?: (pending: boolean) => void;
   uiLocale?: UiLocale;
+  defaultOpen?: boolean;
+  onOpenChange?: (open: boolean) => void;
+  onDismiss?: () => void;
+  triggerContent?: ReactNode;
+  removeLabel?: string | null;
+  extraTab?: { label: string; render: (search: string, close: () => void) => ReactNode };
 };
 const tabOrder = ["icons", "upload"] as const;
-type Tab = (typeof tabOrder)[number];
+type Tab = (typeof tabOrder)[number] | "extra";
 function stripExtension(fileName: string) {
   return fileName.replace(/\.[^.]+$/, "");
 }
@@ -124,13 +131,18 @@ export function IconPicker({
   allowImages = true,
   onPendingChange,
   uiLocale,
+  defaultOpen = false, onOpenChange, onDismiss, triggerContent, removeLabel, extraTab,
 }: IconPickerProps) {
   const i18n = useOptionalI18n();
   const effectiveUiLocale = uiLocale ?? i18n?.locale;
   const ui = uiCopy(effectiveUiLocale);
   const resolvedButtonLabel = buttonLabel ?? ui.addIcon;
   const qc = useQueryClient();
-  const [open, setOpen] = useState(false);
+  const [open, setIsOpen] = useState(defaultOpen);
+  const setOpen = useCallback((next: boolean) => {
+    setIsOpen(next);
+    onOpenChange?.(next);
+  }, [onOpenChange]);
   const [tab, setTab] = useState<Tab>("icons");
   const [search, setSearch] = useState("");
   const [upload, setUpload] = useState<IconUploadPreview | null>(null);
@@ -141,7 +153,6 @@ export function IconPicker({
   );
   const [activeSection, setActiveSection] = useState<IconSection>("recent");
   const [standardIconsReady, setStandardIconsReady] = useState(false);
-  const [panelStyle, setPanelStyle] = useState<React.CSSProperties>({});
   const [optimisticIcon, setOptimisticIcon] = useState<Icon | null>(null);
   const mountedRef = useRef(true);
   const previousIconIdRef = useRef(iconId);
@@ -351,50 +362,8 @@ export function IconPicker({
     return () => window.clearTimeout(timeout);
   }, [open, tab]);
 
-  useEffect(() => {
-    if (!open) return;
-    const updatePosition = () => {
-      const triggerRect = triggerRef.current?.getBoundingClientRect();
-      if (!triggerRect) return;
-      const viewportWidth = window.innerWidth;
-      const viewportHeight = window.innerHeight;
-      const width = 360;
-      const height = Math.min(480, viewportHeight - 32);
-      const gap = 8;
-      const left = Math.min(
-        Math.max(16, triggerRect.left),
-        Math.max(16, viewportWidth - width - 16),
-      );
-      const spaceBelow = viewportHeight - triggerRect.bottom;
-      const spaceAbove = triggerRect.top;
-      const openUp = spaceBelow < height && spaceAbove > spaceBelow;
-      const top = openUp
-        ? Math.max(16, triggerRect.top - height - gap)
-        : Math.min(viewportHeight - height - 16, triggerRect.bottom + gap);
-      setPanelStyle({
-        position: "fixed",
-        top,
-        left,
-        width,
-        maxHeight: height,
-      });
-    };
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (panelRef.current?.contains(target)) return;
-      if (triggerRef.current?.contains(target)) return;
-      setOpen(false);
-    };
-    updatePosition();
-    window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    document.addEventListener("mousedown", onPointerDown);
-    return () => {
-      window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-      document.removeEventListener("mousedown", onPointerDown);
-    };
-  }, [open]);
+  const dismiss = useCallback(() => { setOpen(false); onDismiss?.(); }, [onDismiss, setOpen]);
+  const panelStyle = useIconPickerPosition(open, triggerRef, panelRef, dismiss);
 
   const handleFile = useCallback(
     (file?: File) => {
@@ -583,6 +552,7 @@ export function IconPicker({
         aria-label={
           ariaLabel ?? (currentIcon ? ui.changeIcon : resolvedButtonLabel)
         }
+        aria-expanded={open}
         onClick={() => {
           if (disabled) return;
           if (open) {
@@ -600,7 +570,7 @@ export function IconPicker({
               : `flex items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-sm text-neutral-100 hover:bg-neutral-800 ${className}`
         }${disabled ? " cursor-not-allowed opacity-50" : ""}`}
       >
-        {currentIcon ? (
+        {triggerContent ?? (currentIcon ? (
           <IconAvatar
             icon={currentIcon}
             label={currentIcon.name ?? undefined}
@@ -617,7 +587,7 @@ export function IconPicker({
           </span>
         ) : (
           <Plus size={bare ? 14 : 16} />
-        )}
+        ))}
         {!compact && !bare && !iconOnly ? (
           <span>{currentIcon ? ui.changeIcon : resolvedButtonLabel}</span>
         ) : null}
@@ -650,8 +620,12 @@ export function IconPicker({
                             {ui[item]}
                           </button>
                         ))}
+                      {extraTab && <button type="button" aria-pressed={tab === "extra"} onClick={() => setTab("extra")}
+                        className={`rounded-md px-2.5 py-1 text-sm ${tab === "extra" ? "bg-neutral-800 text-white" : "text-neutral-400"}`}>
+                        {extraTab.label}
+                      </button>}
                     </div>
-                    <button
+                    {removeLabel !== null && <button
                       type="button"
                       onClick={() => {
                         setOptimisticIcon(null);
@@ -664,12 +638,12 @@ export function IconPicker({
                       }}
                       className="mr-1 text-sm text-neutral-400 hover:text-white"
                     >
-                      {ui.remove}
-                    </button>
+                      {removeLabel ?? ui.remove}
+                    </button>}
                   </div>
 
                   <div className="mb-1.5 flex items-center gap-2">
-                    {tab === "icons" ? (
+                    {tab !== "upload" ? (
                       <div className="relative min-w-0 flex-1">
                         <Search
                           size={16}
@@ -677,6 +651,7 @@ export function IconPicker({
                         />
                         <Input
                           value={search}
+                          autoFocus={defaultOpen}
                           onChange={(e) => setSearch(e.target.value)}
                           placeholder={ui.searchIcon}
                           className="pl-9 py-2"
@@ -745,6 +720,7 @@ export function IconPicker({
                   />
                 ) : null}
 
+                {tab === "extra" && extraTab?.render(normalizedSearch, closePicker)}
                 {tab === "upload" ? (
                   <IconImageUploadPanel
                     copy={ui}

@@ -47,12 +47,7 @@ export async function readLeadPilotMedia(
     media.size > maxBytes
   )
     throw new PayloadTooLargeException('LEAD_MEDIA_TOO_LARGE');
-  const iterator = client.iterDownload({
-    file: message.media,
-    requestSize: 64 * 1024,
-    chunkSize: 64 * 1024,
-    msgData: [peer, messageId],
-  });
+  const iterator = client.iterDownload(message, { requestSize: 64 * 1024 });
   const chunks: Buffer[] = [];
   let size = 0;
   try {
@@ -67,6 +62,6 @@ export async function readLeadPilotMedia(
     return { data: Buffer.concat(chunks, size), mime: media.mimeType, post };
   } finally {
     for (const chunk of chunks) chunk.fill(0);
-    await iterator.close();
+    await iterator.return();
   }
 }

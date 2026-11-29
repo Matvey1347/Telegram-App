@@ -48,6 +48,7 @@
     "db:studio": "pnpm --filter api exec prisma studio",
     "db:seed": "pnpm --filter api exec prisma db seed",
     "ai:sync": "node scripts/ai/sync-local-ai-costs.mjs",
+    "ai:sync:finance": "node scripts/ai/sync-finance-ai-usage.mjs",
     "ai:sync:check": "node scripts/ai/sync-local-ai-costs.mjs --check",
     "hooks:install": "git config core.hooksPath .githooks",
     "release:check": "pnpm ai:sync:check && node scripts/quality/check-changed.mjs --release",

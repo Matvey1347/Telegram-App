@@ -2,26 +2,25 @@
 
 import { type ReactNode } from "react";
 import Link from "next/link";
+import { deriveCrmBoardStatus } from "@telegram-system/shared";
 import type {
+  CrmBoardManualStatus,
   CrmContactListItem,
   CrmTagSummary,
 } from "@telegram-system/shared";
 import {
-  BellRing,
-  CircleDollarSign,
   Contact,
-  MessageSquare,
   Tags,
   UserRound,
   X,
 } from "lucide-react";
+import { AdSaleReturnBadge } from "../ad-sale-return-field";
 import { safeContactUrl, safeInstagramProfile } from "./manual/safe-contact-url";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
-import {
-  TelegramCardActionsMenu,
-  TelegramCardMenuAction,
-} from "@/components/features/telegram/telegram/telegram-card-actions-menu";
+import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
+import { ActionSubmenu } from "@/components/ui/action-submenu";
+import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import {
   CrmContactRevenue,
   CrmCardPreviewPopover,
@@ -29,8 +28,8 @@ import {
 } from "./crm-contact-card-support";
 import type { CrmContactAction } from "./crm-contact-action-modal";
 import {
-  CrmTagEmoji,
-  CrmTelegramFolderBadge,
+  CrmTagIcon,
+  isCrmLocalTag,
   crmTagDisplayName,
 } from "./crm-tag-presentation";
 import {
@@ -38,10 +37,14 @@ import {
   type CrmContactChannelName,
 } from "./crm-contact-channel-mark";
 
+import { CrmMoveStatusMenu } from "./crm-move-status-menu";
+
 export function CrmContactCard({
   contact,
   canViewSales,
+  canEdit = false,
   onAction,
+  onMoveStatus,
 }: {
   contact: CrmContactListItem;
   canViewSales: boolean;
@@ -50,12 +53,13 @@ export function CrmContactCard({
   canEdit?: boolean;
   replyMutePending?: boolean;
   onReplyMuteChange?: (muted: boolean) => void;
+  onMoveStatus?: (status: CrmBoardManualStatus | null) => void;
   onAction: (action: CrmContactAction) => void;
 }) {
   const telegramUsername = contact.telegramUsername?.replace(/^@+/, "") || null;
   const displayName = contact.displayName.replace(/^@+/, "").trim();
   const hasDeals = contact.salesSummary.totalSalesCount > 0;
-  const cardTags = contact.tags;
+  const cardTags = contact.tags.filter(isCrmLocalTag);
   return (
     <article
       className={`break-inside-avoid rounded-xl border p-3 shadow-sm transition-colors ${
@@ -146,20 +150,10 @@ export function CrmContactCard({
         )}
         {!contact.isUnassignedClient ? (
           <div className="flex shrink-0 items-center gap-1">
-            {contact.nextContactAt ? (
-              <button
-                type="button"
-                onClick={() => onAction("reminder")}
-                aria-label={`Open reminder for ${contact.displayName}`}
-                title={`Reminder: ${new Date(contact.nextContactAt).toLocaleString()}`}
-                className="inline-flex h-8 w-8 items-center justify-center rounded-md text-amber-300 transition hover:bg-amber-950/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
-              >
-                <BellRing size={16} aria-hidden="true" />
-              </button>
-            ) : null}
             <ContactActionsMenu
               contact={contact}
-              canViewSales={canViewSales}
+              canEdit={canEdit}
+              onMoveStatus={onMoveStatus}
               onAction={onAction}
             />
           </div>
@@ -190,7 +184,7 @@ export function CrmContactCard({
           ))}
         </div>
       ) : null}
-      <DealSummary contact={contact} hasDeals={hasDeals} />
+      {canViewSales && <DealSummary contact={contact} hasDeals={hasDeals} />}
     </article>
   );
 }
@@ -207,9 +201,8 @@ function ContactTag({ tag }: { tag: CrmTagSummary }) {
       }}
       title={tag.name}
     >
-      <CrmTagEmoji tag={tag} />
+      <CrmTagIcon tag={tag} />
       <span className="truncate">{crmTagDisplayName(tag)}</span>
-      <CrmTelegramFolderBadge tag={tag} />
     </span>
   );
 }
@@ -283,6 +276,7 @@ function DealSummary({
             </span>
           }
         />
+        <AdSaleReturnBadge type={contact.salesSummary.lastDealReturnType ?? "UNSPECIFIED"} />
       </div>
       <div className="flex min-w-0 flex-col items-end text-right">
         <p className="text-[10px] uppercase text-neutral-500">📣</p>
@@ -302,50 +296,20 @@ function DealSummary({
   );
 }
 
-const contactActions: Array<{
-  id: CrmContactAction;
-  label: string;
-  icon: typeof MessageSquare;
-  requiresSales?: boolean;
-}> = [
-  { id: "conversations", label: "Conversations", icon: MessageSquare },
-  { id: "deals", label: "Deals", icon: CircleDollarSign, requiresSales: true },
-  { id: "reminder", label: "Reminder", icon: BellRing },
-  { id: "tags", label: "Tags", icon: Tags },
-  { id: "info", label: "Contact info", icon: Contact },
-];
-
-function ContactActionsMenu({
-  contact,
-  canViewSales,
-  onAction,
-}: {
+function ContactActionsMenu({ contact, canEdit, onMoveStatus, onAction }: {
   contact: CrmContactListItem;
-  canViewSales: boolean;
+  canEdit: boolean;
+  onMoveStatus?: (status: CrmBoardManualStatus | null) => void;
   onAction: (action: CrmContactAction) => void;
 }) {
-  return (
-    <TelegramCardActionsMenu label={`Actions for ${contact.displayName}`}>
-      {contactActions
-        .filter(
-          (action) =>
-            (!action.requiresSales || canViewSales) &&
-            (action.id !== "conversations" ||
-              Boolean(contact.replySummary.hasTelegramConversation)),
-        )
-        .map((action) => {
-          const Icon = action.icon;
-          return (
-            <TelegramCardMenuAction
-              key={action.id}
-              label={action.label}
-              icon={<Icon size={17} />}
-              onClick={() => onAction(action.id)}
-            />
-          );
-        })}
-    </TelegramCardActionsMenu>
-  );
+  return <ActionMenu label={`Actions for ${contact.displayName}`}
+    triggerClassName="grid size-8 place-items-center rounded-md text-neutral-300 hover:bg-neutral-800">
+    {canEdit ? <ActionSubmenu label="Назначить теги" icon={<Tags size={17} />}>
+      <div className="p-1.5"><CrmContactTagsEditor contact={contact} canEdit inline /></div>
+    </ActionSubmenu> : <ActionMenuItem icon={<Tags size={17} />} onClick={() => onAction("tags")}>Теги</ActionMenuItem>}
+    <ActionMenuItem icon={<Contact size={17} />} onClick={() => onAction("info")}>О клиенте</ActionMenuItem>
+    {onMoveStatus && <CrmMoveStatusMenu status={contact.manualSalesStatus} effectiveStatus={deriveCrmBoardStatus(contact)} onMove={onMoveStatus} closeOnMove />}
+  </ActionMenu>;
 }
 
 function OwnerPreview({ contact }: { contact: CrmContactListItem }) {

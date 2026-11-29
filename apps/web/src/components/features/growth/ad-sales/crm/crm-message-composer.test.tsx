@@ -1,8 +1,20 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { telegramChannelMessageTemplatesApi } from "@/lib/features/telegram/telegram-channel-message-templates-api";
+import { renderSavedTelegramMessageTemplate } from "@/components/features/telegram/telegram/render-saved-telegram-message-template";
+import { act, fireEvent, render as renderView, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { createRef } from "react";
+import { createRef, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CrmMessageComposer, type CrmMessageComposerHandle } from "./crm-message-composer";
+
+function render(ui: ReactNode) {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  return renderView(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
+}
+
+vi.mock("@/components/features/telegram/telegram/render-saved-telegram-message-template", () => ({
+  renderSavedTelegramMessageTemplate: vi.fn(),
+}));
 
 vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({
   TelegramTextEditor: ({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) => (
@@ -23,6 +35,25 @@ const composer = (onSend: (text: string, key: string) => Promise<boolean>, works
 beforeEach(() => localStorage.clear());
 
 describe("CRM message composer drafts", () => {
+  it("loads matching workspace templates with # and inserts them without sending", async () => {
+    const send = vi.fn().mockResolvedValue(true);
+    const list = vi.spyOn(telegramChannelMessageTemplatesApi, "list").mockResolvedValue([
+      { id: "partner", title: "Партнёры" },
+      { id: "welcome", title: "Знакомство" },
+    ] as Awaited<ReturnType<typeof telegramChannelMessageTemplatesApi.list>>);
+    vi.mocked(renderSavedTelegramMessageTemplate).mockResolvedValue("Список каналов");
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}>{composer(send)}</QueryClientProvider>);
+    expect(list).not.toHaveBeenCalled();
+    enterText("Добрый день #парт");
+    const option = await screen.findByRole("button", { name: "Партнёры" });
+    expect(screen.queryByRole("button", { name: "Знакомство" })).not.toBeInTheDocument();
+    await userEvent.click(option);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent("Добрый день Список каналов"));
+    expect(send).not.toHaveBeenCalled();
+    list.mockRestore();
+  });
+
   it("formats selected multiline text as a code block in the compact editor", async () => {
     const send = vi.fn().mockResolvedValue(true);
     render(composer(send));

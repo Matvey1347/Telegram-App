@@ -44,6 +44,7 @@ import {
   WorkspaceMemberModal,
   type MemberFormValues,
 } from "./workspace-member-modal";
+import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { WorkspaceMemberFinance } from "./workspace-member-finance";
 
 const ROLE_LABELS: Record<WorkspaceRole, string> = {
@@ -453,10 +454,7 @@ export function WorkspaceMembersSection({
                   <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-neutral-800 pt-2 text-xs">
                     <span className="text-neutral-500">Invested</span>
                     <span className="font-semibold tabular-nums text-neutral-100">
-                      {Number(totalInvested).toLocaleString(undefined, {
-                        maximumFractionDigits: 2,
-                      })}{" "}
-                      {financeSummary?.primaryCurrency}
+                      <CurrencyAmount displayOnly amount={totalInvested} currency={financeSummary?.primaryCurrency} />
                       <span className="ml-2 font-normal text-neutral-500">
                         {investmentSharePercent.toFixed(2)}%
                       </span>

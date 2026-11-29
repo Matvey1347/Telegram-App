@@ -17,6 +17,8 @@ import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.servic
 import { TelegramCrmIncomingNotificationProjector } from './telegram-crm-incoming-notification-projector.service';
 import { OperationsNotificationPublisherService } from '../../operations/notifications/operations-notification-publisher.service';
 import { ResponseCacheService } from '../../../common/response-cache.service';
+import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
+import { repairCrmUnreadAfterRecovery } from './telegram-crm-unread-recovery';
 
 @Injectable()
 export class TelegramCrmReadService {
@@ -31,7 +33,84 @@ export class TelegramCrmReadService {
     private readonly notificationPublisher?: OperationsNotificationPublisherService,
     @Optional()
     private readonly responseCache?: ResponseCacheService,
+    @Optional()
+    private readonly batchWriter?: TelegramCrmMessageBatchWriter,
   ) {}
+
+  async peerPresence(userId: string, conversationId: string) {
+    const { workspaceId, conversation } = await this.telegramDialog(userId, conversationId);
+    return this.runtime.withAccountHandle(workspaceId, conversation.mtprotoAccountId, 'sync', async (handle) => {
+      if (!handle.peerPresence) return { presence: null };
+      const peer = conversation.telegramAccessHash
+        ? { telegramUserId: conversation.peer.telegramUserId, telegramAccessHash: conversation.telegramAccessHash }
+        : await handle.resolvePrivatePeer(conversation.peer);
+      const [presence] = await Promise.all([
+        handle.peerPresence(peer),
+        conversation.unreadCount > 0 && this.batchWriter && handle.chatActions
+          ? repairCrmUnreadAfterRecovery(
+            this.prisma, this.batchWriter, { workspaceId, id: conversation.mtprotoAccountId },
+            handle.chatActions, () => true, conversationId,
+          ).catch(() => undefined)
+          : undefined,
+      ]);
+      return { presence };
+    });
+  }
+
+  async notificationSettings(userId: string, conversationId: string, muteSeconds?: number) {
+    const { workspaceId, conversation, owner } = await this.telegramDialog(userId, conversationId);
+    if (muteSeconds !== undefined)
+      await this.authorization.requireOwnOrAny(
+        userId, owner, 'adSales.crm.editOwn', 'adSales.crm.editAny',
+      );
+    const result = await this.runtime.withAccountHandle(
+      workspaceId,
+      conversation.mtprotoAccountId,
+      'sync',
+      async (handle) => {
+        if (!handle.notificationSettings)
+          throw new BadRequestException('Telegram notification settings are unavailable');
+        const peer = conversation.telegramAccessHash
+          ? { telegramUserId: conversation.peer.telegramUserId, telegramAccessHash: conversation.telegramAccessHash }
+          : await handle.resolvePrivatePeer(conversation.peer);
+        return handle.notificationSettings({ ...peer, muteSeconds });
+      },
+    );
+    if (muteSeconds !== undefined) {
+      await this.prisma.telegramCrmConversation.updateMany({
+        where: { id: conversationId, workspaceId, ...(result.muteUntil === null
+          ? { telegramMuteUntil: { not: null } }
+          : { OR: [{ telegramMuteUntil: null }, { telegramMuteUntil: { not: result.muteUntil } }] }) },
+        data: { telegramMuteUntil: result.muteUntil },
+      });
+      this.events.emit({
+        type: 'folders.updated',
+        workspaceId,
+        occurredAt: new Date().toISOString(),
+        ownerMemberId: null,
+      });
+    }
+    return result;
+  }
+
+  private async telegramDialog(userId: string, conversationId: string) {
+    const { workspaceId } = await this.authorization.require(userId, 'adSales.crm.view');
+    const conversation = await this.prisma.telegramCrmConversation.findFirst({
+      where: { id: conversationId, workspaceId },
+      select: {
+        mtprotoAccountId: true,
+        unreadCount: true,
+        telegramAccessHash: true,
+        peer: { select: { telegramUserId: true, username: true } },
+        contact: { select: { ownerMemberId: true } },
+      },
+    });
+    if (!conversation) throw new NotFoundException('CRM Conversation not found');
+    const owner = { assignedMemberId: conversation.contact?.ownerMemberId ?? null };
+    await this.authorization.requireOwnOrAny(userId, owner, 'adSales.crm.viewOwn', 'adSales.crm.viewAny');
+    return { workspaceId, conversation, owner };
+
+  }
 
   async markRead(
     userId: string,

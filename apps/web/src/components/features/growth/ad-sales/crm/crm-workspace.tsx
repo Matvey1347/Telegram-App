@@ -20,6 +20,8 @@ import {
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmContactList } from "./crm-contact-list";
 import { CrmAccountSyncPanel } from "./crm-account-sync-panel";
+import { CrmTagCreationProvider } from "./crm-tag-creation";
+import { CrmSavedMessages } from "./crm-saved-messages";
 import { CrmInbox } from "./crm-inbox";
 import { CrmNavigation } from "./crm-navigation";
 import type { AdSalesSurface } from "./crm-routes";
@@ -157,9 +159,10 @@ export function CrmWorkspace({
       </AppShell>
     );
   return (
-    <AppShell>
+    <AppShell regionalAction={surface.kind === "inbox" ? <CrmSavedMessages /> : undefined}>
+      <CrmTagCreationProvider>
       <PageTabHead title="CRM" emoji="💬" color="#0f766e" />
-      <div>
+      {surface.kind !== "inbox" && <div>
         <PageHeader
           title={title}
           subtitle={`${subtitle}${unread.data?.total ? ` ${unread.data.total} unread.` : ""}`}
@@ -183,7 +186,7 @@ export function CrmWorkspace({
           canViewSettings={hasCrmView}
           inboxUnread={unread.data?.inbox}
         />
-      </div>
+      </div>}
       {surface.kind === "settings" ? (
         <CrmAccountSyncPanel canEdit={permissions.canEditAll} />
       ) : null}
@@ -195,7 +198,16 @@ export function CrmWorkspace({
       ) : null}
       {surface.kind === "inbox" ? (
         hasCrmView ? (
-          <CrmInbox
+          <div className="min-w-0">
+            <CrmNavigation
+              canViewInbox={hasCrmView}
+              canViewSales={canViewSales}
+              canViewSettings={hasCrmView}
+              inboxUnread={unread.data?.inbox}
+              inboxLayout
+              threadOpen={Boolean(surface.conversationId)}
+            />
+            <CrmInbox
             key={me.data.workspace.id}
             canManage={permissions.canEditAll}
             canSendManual={permissions.canSendManual}
@@ -204,7 +216,8 @@ export function CrmWorkspace({
             currentMemberId={account.data?.workspaceMemberId}
             conversationId={surface.conversationId}
             peerId={surface.peerId}
-          />
+            />
+          </div>
         ) : (
           <p className="rounded-xl border border-amber-800 bg-amber-950/25 p-4 text-sm text-amber-200">
             Inbox requires permission to view all CRM contacts.
@@ -388,6 +401,7 @@ export function CrmWorkspace({
           </div>
         </form>
       </Modal>
+      </CrmTagCreationProvider>
     </AppShell>
   );
 }

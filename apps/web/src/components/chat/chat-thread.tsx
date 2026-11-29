@@ -1,15 +1,28 @@
 "use client";
 
-import { Fragment, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { Button } from "@/components/ui/primitives";
+import { Fragment, useMemo, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Button, ErrorState } from "@/components/ui/primitives";
 import { MessageBubble } from "./message-bubble";
 import type { ChatCapabilities, ChatMessage, ChatMessageActions } from "./types";
+
+export function crmChatDayLabel(day: Date, now = new Date()) {
+  if (day.toDateString() === now.toDateString()) return "Сегодня";
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  if (day.toDateString() === yesterday.toDateString()) return "Вчера";
+  return day.toLocaleDateString("ru", {
+    day: "numeric",
+    month: "long",
+    ...(day.getFullYear() !== now.getFullYear() ? { year: "numeric" } : {}),
+  });
+}
 
 export function ChatThread({
   header,
   historyOverlay,
   composer,
   messages,
+  contextMenuOnly = false,
   capabilities,
   actions,
   loading = false,
@@ -27,6 +40,7 @@ export function ChatThread({
   historyOverlay?: ReactNode;
   composer?: ReactNode;
   messages: ChatMessage[];
+  contextMenuOnly?: boolean;
   capabilities: ChatCapabilities;
   actions?: ChatMessageActions;
   loading?: boolean;
@@ -105,6 +119,20 @@ export function ChatThread({
     reportNearBottom(element.scrollHeight - element.scrollTop - element.clientHeight < 80, element);
   }, [messages, threadId, reportNearBottom]);
 
+  const groups = useMemo(() => {
+    const result: ChatMessage[][] = [];
+    for (const message of messages) {
+      const group = result.at(-1);
+      const previous = group?.at(-1);
+      if (group && message.albumId && previous?.albumId === message.albumId && previous.direction === message.direction) {
+        group.push(message);
+      } else {
+        result.push([message]);
+      }
+    }
+    return result;
+  }, [messages]);
+
   return (
     <div className="flex h-full min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
       {header ? <header className="shrink-0 border-b border-neutral-800 bg-neutral-900/95 px-3 py-2 md:px-4">{header}</header> : null}
@@ -123,19 +151,20 @@ export function ChatThread({
       >
         {hasOlder && onLoadOlder ? <div className="mb-4 text-center"><Button variant="secondary" disabled={loadingOlder} onClick={onLoadOlder}>{loadingOlder ? "Loading…" : "Load older messages"}</Button></div> : null}
         {loading && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">Loading messages…</p> : null}
-        {error ? <div role="alert" className="space-y-3 py-6 text-center text-sm text-rose-300"><p>Messages could not be loaded.</p>{onRetry ? <Button variant="secondary" onClick={onRetry}>Retry</Button> : null}</div> : null}
+        {error && <ErrorState text="Messages could not be loaded." onRetry={onRetry} />}
         {!loading && !error && !messages.length ? <p role="status" className="py-12 text-center text-sm text-neutral-400">{emptyText}</p> : null}
         <ol aria-label="Messages" className="space-y-3">
-          {messages.map((message, index) => {
-            const actionId = `${threadId ?? ""}:${message.id}`;
-            const day = new Date(message.sentAt);
-            const previous = index > 0 ? new Date(messages[index - 1].sentAt) : null;
+          {groups.map((group, index) => {
+            const first = group[0];
+            const day = new Date(first.sentAt);
+            const previous = index > 0 ? new Date(groups[index - 1].at(-1)!.sentAt) : null;
             const showDay = !Number.isNaN(day.getTime()) && (!previous || Number.isNaN(previous.getTime()) || day.toDateString() !== previous.toDateString());
-            return (
-              <Fragment key={message.id}>
-              {showDay ? <li className="py-2 text-center text-xs text-neutral-400"><time dateTime={message.sentAt}>{day.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}</time></li> : null}
-              <MessageBubble
+            const bubbles = group.map((message) => {
+              const actionId = `${threadId ?? ""}:${message.id}`;
+              return <MessageBubble
+                key={message.id}
                 message={message}
+                contextMenuOnly={contextMenuOnly}
                 capabilities={capabilities}
                 actions={{ ...actions, onJumpToReply: (id) => {
                   const original = Array.from(scrollRef.current?.querySelectorAll<HTMLElement>("[data-message-id]") ?? []).find((item) => item.dataset.messageId === id);
@@ -143,11 +172,18 @@ export function ChatThread({
                   else actions?.onJumpToReply?.(id);
                 } }}
                 actionsOpen={activeActionsId === actionId}
-                onActionsOpenChange={(open) => setActiveActionsId((current) => open ? actionId : current === actionId ? null : current)}
+                onActionsOpenChange={actions || !contextMenuOnly ? (open) => setActiveActionsId((current) => open ? actionId : current === actionId ? null : current) : undefined}
                 onRetry={capabilities.canSend && message.status === "failed" && retryMessage ? () => retryMessage(message) : undefined}
-              />
-              </Fragment>
-            );
+              />;
+            });
+            return <Fragment key={first.id}>
+              {showDay ? <li className="py-2 text-center text-xs text-neutral-400"><time className={contextMenuOnly ? "rounded-full bg-neutral-800 px-3 py-1 text-neutral-200" : undefined} dateTime={first.sentAt}>{contextMenuOnly ? crmChatDayLabel(day) : day.toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" })}</time></li> : null}
+              {group.length > 1 ? <li className={`flex ${first.direction === "outgoing" ? "justify-end" : "justify-start"}`}>
+                <ol aria-label="Media album" className="flex min-w-0 max-w-full flex-wrap gap-2 rounded-xl border border-neutral-700 p-1.5">
+                  {bubbles}
+                </ol>
+              </li> : bubbles}
+            </Fragment>;
           })}
         </ol>
       </div>

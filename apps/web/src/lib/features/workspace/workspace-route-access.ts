@@ -38,7 +38,6 @@ const featureRoutePrefixes: readonly [
   ["/accounts", ["finance"]],
   ["/transactions", ["finance"]],
   ["/transfers", ["finance"]],
-  ["/investments", ["finance"]],
   ["/categories", ["finance"]],
   ["/scheduled-tasks", ["operations"]],
   ["/trash", ["operations"]],

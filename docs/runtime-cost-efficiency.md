@@ -317,3 +317,44 @@ bounded indexed snapshot lookups for direct links of overlapping ads within the
 existing batched read. With 100 channels the database request count is unchanged;
 work scales with the linked channels and overlapping placements, without any
 new idle Neon queries or Railway worker.
+
+
+### AI spending by source
+
+The AI usage overview groups the existing daily cube by channel, posting mode
+and execution source in one statement. Finance bot receipts are a separate
+product segment, and their estimates are excluded from workspace AI budget
+balances. The channel breakdown loads only when expanded and is bounded to
+90 days using workspace and channel indexes. It does not fetch per-channel
+details from the overview. At 100 channels there is one grouped overview read
+and one channel read only for an opened panel. No new polling, provider calls,
+recurring writes or retention changes are needed.
+
+### CRM Inbox read state
+
+On successful MTProto recovery, CRM checks the latest 100 dialogs with a
+nonzero local unread count and a known access hash for that connected account.
+The check runs once per live handle after a successful response. It uses one
+indexed account-scoped candidate query and at most one Telegram request. Only
+changed snapshots open transactions and publish existing read events. The cap
+is per account, independent of the number of Telegram channels. Recovery does
+not create polling, a new worker, or retained records.
+
+Opening a CRM thread reads stored history and reuses the existing realtime
+stream. The chat list preloads one additional cursor page at first, then fetches
+near the end of the loaded list. Templates load on demand. Already loaded
+Inbox and message pages use the workspace-scoped, in-memory query cache.
+
+### AI Posting autopilot retry costs
+
+Each automatic refill budgets one draft attempt per missing draft in the run.
+Partial results still enter stock and the next regular run can fill any deficit.
+For each draft, image selection uses at most one paid web search and one
+review of found candidates. If the configured mode allows fallback, there is
+at most one image generation and one generated-image review. The reference
+sheet can still guide generation. Each rejected image remains in the run's
+cost and error report. Manual tests keep their existing retry options.
+
+The same per-draft budget applies at 100 channels. The cap adds no idle work,
+database reads, retention, or new Railway processes. It reduces external calls,
+image processing and receipt writes during active refills.

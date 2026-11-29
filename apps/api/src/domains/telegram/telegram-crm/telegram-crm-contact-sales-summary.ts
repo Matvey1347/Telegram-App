@@ -25,6 +25,7 @@ export type CrmContactSalesSummary = {
   purchaseAudience: 'BUSINESS' | 'IMPROVEMENT' | 'ALL' | null;
   purchaseAudienceIcon: ReturnType<typeof iconToResolvedEmoji>;
   lastDealAt: string | null;
+  lastDealReturnType?: import("@telegram-system/shared").TelegramAdSaleReturnType | null;
   dealMembers: CrmMemberSummary[];
 };
 
@@ -121,6 +122,7 @@ export async function loadCrmContactSalesSummaries(
       advertiserTelegramSnapshot: true,
       status: true,
       createdAt: true,
+      returnType: true,
       assignedMember: { select: crmMemberSummarySelect },
       placements: {
         select: {
@@ -204,6 +206,7 @@ export async function loadCrmContactSalesSummaries(
       }
     }
     summary.lastDealAt = sale.createdAt.toISOString();
+    summary.lastDealReturnType = sale.returnType ?? "UNSPECIFIED";
     const member = mapCrmMemberSummary(sale.assignedMember);
     if (member && !summary.dealMembers.some(({ id }) => id === member.id)) {
       summary.dealMembers.push(member);

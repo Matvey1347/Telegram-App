@@ -1,0 +1,89 @@
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import type { CrmTagSummary } from "@telegram-system/shared";
+import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
+import { CrmTagCreationProvider } from "./crm-tag-creation";
+import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
+
+vi.mock("@/components/icons/icon-picker", () => ({
+  IconPicker: ({ onEmojiChange }: { onEmojiChange: (emoji: string) => void }) =>
+    <button type="button" onClick={() => onEmojiChange("📌")}>Выбрать эмодзи</button>,
+}));
+
+const audience: CrmTagSummary = { id: "external", name: "внеш", color: null, systemKey: null, isSystem: false, assignmentMode: "MANUAL" };
+const legacy: CrmTagSummary = { ...audience, id: "old", name: "Legacy" };
+
+it("saves a local audience tag immediately and preserves other stored manual tags", async () => {
+  const listTags = vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([audience, legacy]);
+  const save = vi.spyOn(telegramCrmApi, "setContactTags").mockResolvedValue([legacy, audience]);
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}>
+    <CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [legacy] }} />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Внешний" }));
+  await waitFor(() => expect(save).toHaveBeenCalledWith("client", ["old", "external"]));
+  await waitFor(() => expect(screen.getByRole("checkbox", { name: "Внешний" })).toBeChecked());
+  expect(screen.getByRole("checkbox", { name: "Legacy" })).toBeChecked();
+  expect(screen.queryByRole("button", { name: /Save tags/i })).not.toBeInTheDocument();
+  listTags.mockRestore();
+  save.mockRestore();
+});
+
+it("creates and assigns a custom tag with its color and icon, then removes it independently", async () => {
+  const custom: CrmTagSummary = { ...legacy, id: "follow-up", name: "Follow-up", color: "#38bdf8",
+    emojiPresentation: { type: "unicode", value: "📌" } };
+  const list = vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([legacy]);
+  const create = vi.spyOn(telegramCrmApi, "createTag").mockResolvedValue(custom);
+  const save = vi.spyOn(telegramCrmApi, "setContactTags").mockResolvedValueOnce([legacy, custom]).mockResolvedValueOnce([legacy]);
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><CrmTagCreationProvider><CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [legacy] }} /></CrmTagCreationProvider></QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Добавить тег" }));
+  fireEvent.change(screen.getByLabelText("Название"), { target: { value: "Follow-up" } });
+  fireEvent.click(screen.getByRole("button", { name: "Выбрать эмодзи" }));
+  fireEvent.click(screen.getByRole("button", { name: "Создать тег" }));
+  await waitFor(() => expect(create).toHaveBeenCalledWith({ name: "Follow-up", color: "#38bdf8", emoji: "📌" }));
+  const checkbox = await screen.findByRole("checkbox", { name: /Follow-up/ });
+  await waitFor(() => expect(checkbox).toBeEnabled());
+  expect(checkbox).toBeChecked();
+  fireEvent.click(checkbox);
+  await waitFor(() => expect(checkbox).not.toBeChecked());
+  expect(screen.getByRole("checkbox", { name: "Legacy" })).toBeChecked();
+  expect(save).toHaveBeenNthCalledWith(1, "client", ["old", "follow-up"]);
+  expect(save).toHaveBeenNthCalledWith(2, "client", ["old"]);
+  list.mockRestore();
+  create.mockRestore();
+  save.mockRestore();
+});
+
+it("edits an audience tag from a wider selector without selecting it", async () => {
+  const { useCrmTagCreation } = await import("./crm-tag-creation");
+  const { CustomSelect } = await import("@/components/ui/custom-select");
+  const { floatingMenuStyle } = await import("@/components/ui/select-shared");
+  const renamed = { ...audience, name: "External media buying partners", color: "#22c55e" };
+  const update = vi.spyOn(telegramCrmApi, "updateTag").mockResolvedValue(renamed);
+  const select = vi.fn();
+  function Filter() {
+    const open = useCrmTagCreation();
+    return <CustomSelect ariaLabel="CRM tags" value="" onChange={select} fitMenuContent
+      onEditOption={() => open?.({ edit: audience })}
+      options={[{ value: audience.id, label: "External media buying partners", editLabel: "Edit external tag" }]} />;
+  }
+
+  const client = new QueryClient();
+  render(<QueryClientProvider client={client}><CrmTagCreationProvider><Filter /></CrmTagCreationProvider></QueryClientProvider>);
+  fireEvent.click(screen.getByRole("button", { name: "CRM tags" }));
+  expect(screen.getByText("External media buying partners")).toHaveClass("[overflow-wrap:anywhere]");
+  fireEvent.click(screen.getByRole("button", { name: "Edit external tag" }));
+  expect(select).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("Название")).toHaveValue("Внешний");
+  fireEvent.change(screen.getByLabelText("Название"), { target: { value: renamed.name } });
+  fireEvent.click(screen.getByRole("button", { name: "Зелёный" }));
+  fireEvent.click(screen.getByRole("button", { name: "Сохранить тег" }));
+  await waitFor(() => expect(update).toHaveBeenCalledWith(audience.id, { name: renamed.name, color: "#22c55e", emoji: null }));
+  expect(floatingMenuStyle(new DOMRect(40, 40, 100, 40), { minMenuWidth: 250, maxMenuHeight: 320 }))
+    .toMatchObject({ left: 40, width: 250 });
+  expect(floatingMenuStyle(new DOMRect(window.innerWidth - 120, 40, 100, 40), { minMenuWidth: 250, maxMenuHeight: 320 }))
+    .toMatchObject({ left: window.innerWidth - 258, width: 250 });
+  update.mockRestore();
+});

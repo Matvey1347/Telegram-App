@@ -40,7 +40,11 @@ export async function syncCrmDialogFolders(
       ? [{ conversationId, folderIds: [...new Set(folderIds)] }]
       : [];
   });
-  if (input.folders === undefined && !snapshots.length) return;
+  const muteSnapshots = input.dialogs.flatMap((dialog) => {
+    const id = conversationIdByUserId.get(dialog.peer.telegramUserId);
+    return id && dialog.muteUntil !== undefined ? [{ id, until: dialog.muteUntil }] : [];
+  });
+  if (input.folders === undefined && !snapshots.length && !muteSnapshots.length) return;
   await acquirePostgresTransactionLock(
     tx,
     `crm-folders:${input.workspaceId}:${input.accountId}`,
@@ -50,6 +54,17 @@ export async function syncCrmDialogFolders(
     workspaceId: input.workspaceId,
     mtprotoAccountId: input.accountId,
   };
+  if (muteSnapshots.length) {
+    await tx.$executeRaw(Prisma.sql`
+      UPDATE "TelegramCrmConversation" AS conversation
+      SET "telegramMuteUntil" = snapshot.until
+      FROM (VALUES ${Prisma.join(muteSnapshots.map(({ id, until }) => Prisma.sql`(${id}::text, ${until}::int)`))}) AS snapshot(id, until)
+      WHERE conversation.id = snapshot.id
+        AND conversation."workspaceId" = ${scope.workspaceId}
+        AND conversation."mtprotoAccountId" = ${scope.mtprotoAccountId}
+        AND conversation."telegramMuteUntil" IS DISTINCT FROM snapshot.until
+    `);
+  }
   let folders = await tx.telegramCrmFolder.findMany({
     where: scope,
     select: crmFolderSelect,

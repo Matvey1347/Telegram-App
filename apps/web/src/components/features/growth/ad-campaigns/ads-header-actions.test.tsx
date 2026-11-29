@@ -37,7 +37,7 @@ it("opens the encyclopedia from the Promo header beside the create action", asyn
       <AppShellWorkspaceContext.Provider
         value={{
           workspaceId: "studio",
-          availableWorkspaces: [{ id: "studio" }],
+          availableWorkspaces: [{ id: "studio", name: "Studio", role: "owner" }],
           onSwitchWorkspace: vi.fn(),
         }}
       >

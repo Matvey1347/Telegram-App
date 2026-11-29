@@ -843,6 +843,57 @@ describe('TelegramAiPostingImageService', () => {
     expect(gateway.execute).toHaveBeenCalledTimes(1);
   });
 
+  it('reviews found candidates once and falls back to one generated image in autopilot', async () => {
+    sources.searchOpenImages.mockResolvedValue([
+      { url: 'https://example.org/unrelated.png', sourceId: 'openverse', sourceType: 'image-search' },
+    ]);
+    gateway.execute.mockResolvedValueOnce({
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { reply: '{"candidateIndex":0}' },
+    });
+    const result = await service.resolve({
+      ...request('hybrid'), mode: 'AUTOMATIC', publicationText: 'How to write a budget',
+    });
+
+    expect(result).toMatchObject({ readiness: 'READY', image: { sourceId: 'openai-image-generation' } });
+    expect(result.mediaSearch?.rounds.map(({ outcome }) => outcome)).toEqual(['NO_MATCH']);
+    expect(gateway.execute.mock.calls.map(([call]) => call.category)).toEqual([
+      'TELEGRAM_POSTING_REVIEW', 'TELEGRAM_POSTING_IMAGE',
+    ]);
+  });
+
+  it('caps paid web search even when the configured catalogs return no results', async () => {
+    gateway.execute.mockResolvedValueOnce({
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { images: [] },
+    });
+    const result = await service.resolve({
+      ...request('hybrid'), mode: 'AUTOMATIC',
+      imageSearchSources: ['https://www.pinterest.com', 'https://example.org'],
+      searchQuery: 'woman writing notebook, hands writing desk, woman journaling',
+    });
+
+    expect(result.readiness).toBe('READY');
+    expect(result.searchOperations?.map(({ mediaStep }) => mediaStep)).toEqual(['WEB_SEARCH']);
+    expect(gateway.execute).toHaveBeenCalledTimes(2);
+  });
+
+  it('rejects an autopilot image that fails review without buying or saving a replacement', async () => {
+    gateway.execute.mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')));
+    gateway.execute.mockResolvedValueOnce({
+      operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+      result: { reply: '{"candidateIndex":0}' },
+    });
+
+    const result = await service.resolve({
+      ...request('ai'), mode: 'AUTOMATIC', visualDirection: 'landscape',
+    });
+
+    expect(result).toMatchObject({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID' });
+    expect(gateway.execute).toHaveBeenCalledTimes(2);
+    expect(media.persistImageBytes).not.toHaveBeenCalled();
+  });
+
   it('does not fall back to AI in found mode when candidates are rejected', async () => {
     sources.downloadImage.mockRejectedValue(new Error('unavailable'));
 

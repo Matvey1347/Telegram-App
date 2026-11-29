@@ -19,6 +19,7 @@ import {
 import {
   Button,
   EmptyState,
+  ErrorState,
   LoadingState,
   Modal,
 } from "@/components/ui/primitives";
@@ -195,14 +196,7 @@ function CrmContactDetailActionModal({
         <LoadingState text="Loading contact…" />
       ) : null}
       {detail.error || (!detail.isLoading && !contact && !initialContact) ? (
-        <div>
-          <EmptyState text="Contact could not be loaded." />
-          <div className="mt-3 text-center">
-            <Button variant="secondary" onClick={() => detail.refetch()}>
-              Retry
-            </Button>
-          </div>
-        </div>
+        <ErrorState text="Contact could not be loaded." onRetry={() => void detail.refetch()} />
       ) : null}
       {action === "tags" && initialContact ? (
         <CrmContactTagsEditor contact={initialContact} canEdit={canEdit} />

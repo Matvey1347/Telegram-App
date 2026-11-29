@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, MessagesSquare, RefreshCw } from "lucide-react";
+import { Download, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import type {
   TelegramChannelsTab,
@@ -11,7 +11,6 @@ export function TelegramChannelsHeaderActions({
   hasChannels,
   onCreateNetwork,
   onConnectAccount,
-  onOpenTemplates,
   onSyncAll,
   onExport,
   onImport,
@@ -20,7 +19,6 @@ export function TelegramChannelsHeaderActions({
   hasChannels: boolean;
   onCreateNetwork: () => void;
   onConnectAccount: () => void;
-  onOpenTemplates: () => void;
   onSyncAll: () => void;
   onExport: () => void;
   onImport: () => void;
@@ -33,14 +31,6 @@ export function TelegramChannelsHeaderActions({
   }
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      <Button
-        type="button"
-        onClick={onOpenTemplates}
-        className="inline-flex items-center gap-2"
-      >
-        <MessagesSquare size={16} />
-        Message templates
-      </Button>
       <Button
         type="button"
         onClick={onSyncAll}

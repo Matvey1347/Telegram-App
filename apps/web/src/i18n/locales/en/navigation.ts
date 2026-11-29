@@ -40,6 +40,8 @@ const navigation = {
   "navigation.workspace": "Workspace",
   "navigation.selectWorkspace": "Select workspace",
   "navigation.createWorkspace": "Create workspace",
+  "navigation.emoji": "Emoji",
+  "navigation.createWorkspaceError": "Could not create the workspace.",
   "navigation.workspaceName": "Workspace name",
   "navigation.searchEverything": "Search everything",
   "navigation.myProfile": "My profile",

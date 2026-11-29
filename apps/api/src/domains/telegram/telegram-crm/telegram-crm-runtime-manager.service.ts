@@ -545,7 +545,7 @@ export class TelegramCrmRuntimeManager
           managed.handle,
           updates,
         ),
-        checkpoint: processedCheckpoint,
+        checkpoint: updates.every((update) => update.type === 'peer.activity') ? undefined : processedCheckpoint,
       });
       if (!result.needsRecovery && processedCheckpoint) {
         managed.checkpoint = processedCheckpoint;

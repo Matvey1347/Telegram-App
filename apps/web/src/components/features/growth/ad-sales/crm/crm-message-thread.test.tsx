@@ -7,6 +7,7 @@ import type {
 } from "@telegram-system/shared";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { authApi, telegramChannelsApi } from "@/lib/api";
 import { TestI18nProvider } from "@/test/render-with-i18n";
@@ -98,35 +99,16 @@ describe("CrmMessageThread header", () => {
     expect(screen.queryByText("via @tgManage770")).not.toBeInTheDocument();
   });
 
-  it("shows an automatic reconciliation failure with a retry while retaining saved messages", async () => {
-    vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
-    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
-    vi.spyOn(telegramCrmApi, "importHistory").mockRejectedValue({ response: { status: 409, data: { message: "Telegram CRM runtime is active in another application instance. Retry shortly." } } });
-    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [onlyMessage], nextCursor: null, hasMore: false });
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
-    const markRead = vi.spyOn(telegramCrmApi, "markConversationRead");
-    render(<QueryClientProvider client={client}><CrmMessageThread conversation={{ ...conversation, unreadCount: 1 }} canSendManual={false} /></QueryClientProvider>);
-    expect(await screen.findByRole("alert")).toHaveTextContent("Не удалось обновить сообщения из Telegram");
-    expect(screen.getByText("Only saved message")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Повторить синхронизацию" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Refresh recent messages" })).not.toBeInTheDocument();
-    expect(markRead).not.toHaveBeenCalled();
-  });
-
-  it("marks a visible message read only after recent Telegram history succeeds", async () => {
+  it("marks visible saved messages read without importing Telegram history", async () => {
     vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 0, bottom: 100, left: 0, right: 100, width: 100, height: 100, x: 0, y: 0, toJSON: () => ({}) } as DOMRect);
     vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [onlyMessage], nextCursor: null, hasMore: false });
-    let resolveHistory!: (value: Awaited<ReturnType<typeof telegramCrmApi.importHistory>>) => void;
-    vi.mocked(telegramCrmApi.importHistory).mockReturnValueOnce(new Promise((resolve) => { resolveHistory = resolve; }));
     const markRead = vi.spyOn(telegramCrmApi, "markConversationRead").mockResolvedValue({ conversationId: conversation.id, lastReadInboxTelegramMessageId: 1, readMessageCount: 1, unreadCount: 0 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     render(<QueryClientProvider client={client}><CrmMessageThread conversation={{ ...conversation, unreadCount: 1 }} canSendManual={false} /></QueryClientProvider>);
     await screen.findByText("Only saved message");
-    await waitFor(() => expect(telegramCrmApi.importHistory).toHaveBeenCalled());
-    expect(markRead).not.toHaveBeenCalled();
-    await act(async () => resolveHistory({ conversationId: conversation.id, imported: 0, scanned: 0, nextBeforeTelegramMessageId: null, exhausted: true }));
     await waitFor(() => expect(markRead).toHaveBeenCalledExactlyOnceWith(conversation.id, 1));
+    expect(telegramCrmApi.importHistory).toHaveBeenCalledWith(conversation.id, { limit: 100, recent: true });
   });
 
   it("waits while the client details panel covers the chat and resumes when it closes", async () => {
@@ -139,7 +121,7 @@ describe("CrmMessageThread header", () => {
     const tree = (detailsOpen: boolean) => <QueryClientProvider client={client}><CrmMessageThread conversation={{ ...conversation, unreadCount: 1 }} canSendManual={false} detailsOpen={detailsOpen} /></QueryClientProvider>;
     const view = render(tree(true));
     await screen.findByText("Only saved message");
-    await waitFor(() => expect(telegramCrmApi.importHistory).toHaveBeenCalled());
+    expect(telegramCrmApi.importHistory).toHaveBeenCalledWith(conversation.id, { limit: 100, recent: true });
     expect(markRead).not.toHaveBeenCalled();
     view.rerender(tree(false));
     await waitFor(() => expect(markRead).toHaveBeenCalledExactlyOnceWith(conversation.id, 1));
@@ -167,7 +149,7 @@ describe("CrmMessageThread header", () => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
     render(<QueryClientProvider client={client}><CrmMessageThread conversation={{ ...conversation, unreadCount: 1 }} canSendManual={false} detailsOpen /></QueryClientProvider>);
     await screen.findByText("Only saved message");
-    await waitFor(() => expect(telegramCrmApi.importHistory).toHaveBeenCalled());
+    expect(telegramCrmApi.importHistory).toHaveBeenCalledWith(conversation.id, { limit: 100, recent: true });
     expect(markRead).not.toHaveBeenCalled();
     act(() => { mobile = false; listeners.forEach((callback) => callback()); });
     await waitFor(() => expect(markRead).toHaveBeenCalledExactlyOnceWith(conversation.id, 1));
@@ -184,7 +166,7 @@ describe("CrmMessageThread header", () => {
     const tree = (unreadCount: number) => <QueryClientProvider client={client}><TestI18nProvider><CrmMessageThread conversation={{ ...conversation, unreadCount }} canSendManual /></TestI18nProvider></QueryClientProvider>;
     const view = render(tree(0));
     await screen.findByText("Only saved message");
-    await waitFor(() => expect(telegramCrmApi.importHistory).toHaveBeenCalled());
+    expect(telegramCrmApi.importHistory).toHaveBeenCalledWith(conversation.id, { limit: 100, recent: true });
     await userEvent.click(screen.getByRole("button", { name: "Formatting" }));
     await userEvent.click(screen.getByRole("button", { name: openLabel }));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -281,7 +263,7 @@ describe("CrmMessageThread header", () => {
     expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent("");
   });
 
-  it("automatically reconciles recent messages, then imports older history at the DB boundary", async () => {
+  it("imports older history at the DB boundary only on request", async () => {
     vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({
       items: [
         { ...onlyMessage, id: "message-2", telegramMessageId: "2" },
@@ -292,13 +274,7 @@ describe("CrmMessageThread header", () => {
     });
     const importHistory = vi
       .spyOn(telegramCrmApi, "importHistory")
-      .mockResolvedValueOnce({
-        conversationId: conversation.id,
-        imported: 0,
-        scanned: 100,
-        nextBeforeTelegramMessageId: 101,
-        exhausted: false,
-      }).mockResolvedValue({
+      .mockResolvedValue({
         conversationId: conversation.id,
         imported: 0,
         scanned: 1,
@@ -311,6 +287,7 @@ describe("CrmMessageThread header", () => {
         mutations: { retry: false },
       },
     });
+    client.setQueryData(telegramCrmKeys.recentHistoryCheck(conversation.id), Date.now());
     render(
       <QueryClientProvider client={client}>
         <CrmMessageThread
@@ -321,14 +298,14 @@ describe("CrmMessageThread header", () => {
     );
 
     expect(await screen.findAllByText("Only saved message")).toHaveLength(2);
-    await waitFor(() => expect(importHistory).toHaveBeenCalledWith(conversation.id, { limit: 100, recent: true }));
+    expect(importHistory).not.toHaveBeenCalled();
     const loadOlder = await screen.findByRole("button", { name: "Load older messages" });
     await waitFor(() => expect(loadOlder).not.toBeDisabled());
     fireEvent.click(loadOlder);
     await waitFor(() =>
       expect(importHistory).toHaveBeenCalledWith(conversation.id, {
         limit: 51,
-        beforeTelegramMessageId: 101,
+        beforeTelegramMessageId: undefined,
       }),
     );
   });
@@ -351,16 +328,34 @@ describe("CrmMessageThread header", () => {
       </QueryClientProvider>,
     );
 
-    const actionButtons = await screen.findAllByRole("button", {
-      name: "Message actions",
-    });
-    fireEvent.click(actionButtons[0]);
+    await screen.findByText("First");
+    expect(screen.queryByRole("button", { name: "Message actions" })).not.toBeInTheDocument();
+    fireEvent.contextMenu(screen.getByRole("article", { name: "Outgoing message" }));
+    expect(screen.getAllByRole("menuitem", { name: "Copy text" })).toHaveLength(1);
+    fireEvent.keyDown(screen.getByRole("article", { name: "Incoming message" }), { key: "F10", shiftKey: true });
     expect(screen.getAllByRole("menuitem", { name: "Copy text" })).toHaveLength(1);
 
-    fireEvent.click(actionButtons[1]);
-    expect(screen.getAllByRole("menuitem", { name: "Copy text" })).toHaveLength(1);
-    expect(actionButtons[0]).toHaveAttribute("aria-expanded", "false");
-    expect(actionButtons[1]).toHaveAttribute("aria-expanded", "true");
+  });
+
+  it("offers reply and sends a quick reaction from the message context menu", async () => {
+    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [onlyMessage], nextCursor: null, hasMore: false });
+    vi.mocked(crmChatActionsApi.capabilities).mockResolvedValue({
+      canReply: true, canReact: true, canEdit: false, canDelete: false, canDeleteForEveryone: false,
+      canForward: false, canUpload: false, canSendVoice: false, maxUploadBytes: 0,
+      voiceMimeTypes: [], reactionEmoji: ["👍"],
+    });
+    const execute = vi.spyOn(crmChatActionsApi, "execute").mockResolvedValue({
+      status: "CONFIRMED", conversationId: conversation.id, operationId: "reaction",
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><CrmMessageThread conversation={conversation} canSendManual /></QueryClientProvider>);
+    await screen.findByText("Only saved message");
+    fireEvent.contextMenu(screen.getByRole("article", { name: "Incoming message" }));
+    expect(await screen.findByRole("menuitem", { name: "Reply" })).toBeInTheDocument();
+    await userEvent.click(await screen.findByRole("button", { name: "Реакция 👍" }));
+    expect(execute).toHaveBeenCalledWith(conversation.id, expect.objectContaining({
+      kind: "REACTION", messageId: onlyMessage.id, emoji: "👍", operationId: expect.any(String),
+    }));
   });
 
   it("loads workspace Premium emoji only after the CRM picker switches tabs", async () => {

@@ -13,7 +13,7 @@ export function useInboxViewport(selected: boolean) {
     const update = () => {
       const fullscreen = selected && window.innerWidth <= 768;
       const top = fullscreen ? viewport?.offsetTop ?? 0 : element.getBoundingClientRect().top;
-      const bottom = fullscreen ? 0 : 16;
+      const bottom = fullscreen ? 0 : window.innerWidth <= 768 ? 68 : 16;
       const available = fullscreen ? viewport?.height ?? window.innerHeight : window.innerHeight - top - bottom;
       element.style.setProperty("--inbox-height", `${Math.max(180, available)}px`);
       element.style.setProperty("--inbox-top", `${top}px`);

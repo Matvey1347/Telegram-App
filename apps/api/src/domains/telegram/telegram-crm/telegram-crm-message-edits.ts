@@ -50,12 +50,17 @@ export async function applyCrmMessageEdits(
       !Array.isArray(current.contentMetadata)
         ? current.contentMetadata
         : {};
-    const nextMetadata = {
+    const nextMetadata: Prisma.InputJsonObject = {
       ...input.message.contentMetadata,
       ...manualReceiptMetadata(current.contentMetadata),
       ...(!input.metadataOnly ? { telegramText: true } : {}),
     };
-    const nextText = input.metadataOnly ? current.text : input.message.text;
+    // A same-version partial Telegram projection cannot erase a known body.
+    // A later edit may intentionally remove a caption.
+    const keepBody = input.metadataOnly || (input.message.text == null && incomingDate === currentDate && current.text != null);
+    if (keepBody && Array.isArray(previousMetadata.entities) && !nextMetadata.entities)
+      Object.assign(nextMetadata, { entities: previousMetadata.entities });
+    const nextText = keepBody ? current.text : input.message.text;
     const nextEditedAt = input.metadataOnly
       ? current.editedAt
       : input.message.editedAt;

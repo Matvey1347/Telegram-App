@@ -1,7 +1,7 @@
 "use client";
 
 import { Upload } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import type {
   TelegramCustomEmoji,
   TelegramCustomEmojiPackSummary,
@@ -23,6 +23,7 @@ type Props = {
   premiumError?: boolean;
   onRetryPremium?: () => void;
   standardTabLabel?: string;
+  footer?: ReactNode;
 };
 
 export function TelegramCustomEmojiPickerModal({
@@ -37,6 +38,7 @@ export function TelegramCustomEmojiPickerModal({
   premiumError = false,
   onRetryPremium,
   standardTabLabel,
+  footer,
 }: Props) {
   const { t } = useI18n();
   const [tab, setTab] = useState<"STANDARD" | "PREMIUM">("STANDARD");
@@ -73,6 +75,7 @@ export function TelegramCustomEmojiPickerModal({
       onClose={onClose}
       title={t("telegram.posts.editorComponents.emojiPicker.title")}
       size="xs"
+      footer={footer}
     >
       <div className="space-y-2">
         <div className="flex gap-1 border-b border-neutral-800">

@@ -2,7 +2,9 @@
 import { useCopilotText } from "./copilot/copilot-copy";
 
 import { forwardRef, useImperativeHandle, useState, type ReactNode } from "react";
+import { CrmMessageTemplatePicker, crmTemplateToken } from "./crm-message-template-picker";
 import { CrmCompactEditor } from "./crm-compact-editor";
+import { renderCrmEditorEmojiPicker } from "./crm-emoji-panel";
 import { Send } from "lucide-react";
 import { TelegramTextEditor } from "@/components/features/telegram/telegram/telegram-text-editor";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
@@ -62,6 +64,7 @@ export const CrmMessageComposer = forwardRef<
     null,
   );
   const [editorOpen, setEditorOpen] = useState(false);
+  const [dismissedTemplateText, setDismissedTemplateText] = useState<string | null>(null);
   const drafts = useWorkspaceModalDrafts({
     namespace: `crm-message:${conversationId}`,
     workspaceId,
@@ -85,6 +88,7 @@ export const CrmMessageComposer = forwardRef<
     setValue(draft);
     setPendingInsert(null);
   };
+  const templateToken = !disabled && !sending && dismissedTemplateText !== value.text ? crmTemplateToken(value.text) : undefined;
   const dirtyAi = composerAiChanged(value);
   const updateText = (text: string) => setValue((current) => ({
     ...current, text,
@@ -107,6 +111,7 @@ export const CrmMessageComposer = forwardRef<
       disabled ||
       sending ||
       dirtyAi ||
+      templateToken !== undefined ||
       !value.text.trim() ||
       value.text.length > 4096 ||
       drafts.pendingDrafts.length
@@ -138,12 +143,26 @@ export const CrmMessageComposer = forwardRef<
           />
         </div>
       ) : (
-        <div>
+        <div onKeyDown={(event) => {
+          if (event.key === "Escape" && templateToken !== undefined) {
+            event.stopPropagation();
+            setDismissedTemplateText(value.text);
+          }
+        }}>
+          {templateToken !== undefined && (
+            <CrmMessageTemplatePicker key={value.text} text={value.text} token={templateToken} onInsert={(original, text) => {
+              setValue((current) => current.text !== original ? current : ({
+                ...current,
+                text,
+                key: current.ai ? current.key : crypto.randomUUID(),
+              }));
+            }} />
+          )}
           <CrmCompactEditor value={value.text} onChange={updateText} disabled={sending || disabled} onSubmit={() => void submit()} onExpand={() => setEditorOpen(true)}
             leading={extraControls?.(Boolean(value.text))}
-            trailing={alwaysShowSend || value.text ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40" aria-label="Send message" title="Send message" disabled={disabled || sending || dirtyAi || !value.text.trim() || value.text.length > 4096 || drafts.pendingDrafts.length > 0} onClick={() => void submit()}><Send size={18} aria-hidden /></button> : null} />
+            trailing={alwaysShowSend || value.text ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40" aria-label="Send message" title="Send message" disabled={disabled || sending || dirtyAi || templateToken !== undefined || !value.text.trim() || value.text.length > 4096 || drafts.pendingDrafts.length > 0} onClick={() => void submit()}><Send size={18} aria-hidden /></button> : null} />
           <Modal open={editorOpen} onClose={() => setEditorOpen(false)} title="Edit message" size="xl">
-            <TelegramTextEditor value={value.text} onChange={updateText} disabled={sending || disabled} rows={8} placeholder="Write a message…" characterCountLabel={(count) => `${count} / 4096`} enableCustomEmoji />
+            <TelegramTextEditor renderEmojiPicker={renderCrmEditorEmojiPicker} value={value.text} onChange={updateText} disabled={sending || disabled} rows={8} placeholder="Write a message…" characterCountLabel={(count) => `${count} / 4096`} enableCustomEmoji />
             <div className="mt-3 flex justify-end"><Button onClick={() => setEditorOpen(false)}>Done</Button></div>
           </Modal>
         </div>

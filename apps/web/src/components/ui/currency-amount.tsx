@@ -12,6 +12,7 @@ export function CurrencyAmount({
   conversionClassName = "text-xs font-normal tracking-normal text-neutral-400",
   fallbackCurrency,
   rates,
+  displayOnly = false,
 }: {
   amount?: number | string | null;
   currency?: string | null;
@@ -19,6 +20,7 @@ export function CurrencyAmount({
   conversionClassName?: string;
   fallbackCurrency?: string;
   rates?: ExchangeRate[];
+  displayOnly?: boolean;
 }) {
   const display = useFinanceDisplay();
   const locale = useOptionalI18n()?.locale;
@@ -32,6 +34,15 @@ export function CurrencyAmount({
     ? amountInDisplayCurrency(native, source, target, display.rates ?? rates)
     : null;
   const unavailable = locale === "ru" ? "Курс недоступен" : "Exchange rate unavailable";
+
+  if (displayOnly && target) {
+    const value = target === source ? native : equivalent;
+    return (
+      <span className={className} title={value === null ? unavailable : undefined}>
+        {value === null ? "—" : formatFinanceAmount(value, target)}
+      </span>
+    );
+  }
 
   return (
     <span className={className}>

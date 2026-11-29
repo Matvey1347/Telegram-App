@@ -273,9 +273,7 @@ export function resolveRouteTabIdentity({
   if (pathname === "/promos") {
     return { title: pageTitle("Promos"), emoji: "🎟️", color: "#92400e" };
   }
-  if (pathname === "/investments") {
-    return { title: pageTitle("Investments"), emoji: "💼", color: "#166534" };
-  }
+
 
   return {
     title: APP_NAME,

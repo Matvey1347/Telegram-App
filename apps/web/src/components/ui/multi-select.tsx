@@ -1,15 +1,16 @@
 "use client";
 
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
-import { OptionIcon, floatingMenuStyle } from "./select-shared";
+import { OptionIcon, contentMenuWidth, floatingMenuStyle } from "./select-shared";
 import { overlayPortalHost } from "./overlay-portal-host";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Check, ChevronDown, LoaderCircle } from "lucide-react";
+import { Check, ChevronDown, LoaderCircle, Pencil } from "lucide-react";
 import { createPortal } from "react-dom";
 import { type ResolvedEmoji } from "@telegram-system/shared";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 type MultiSelectOption = {
+  editLabel?: string;
   value: string;
   label: string;
   selectedLabel?: string;
@@ -32,11 +33,14 @@ export function MultiSelect({
   placeholderClassName,
   searchPlaceholder,
   disabled = false,
+  fitMenuContent = false,
+  onEditOption,
   className = "",
   allSelectedLabel,
   compactSelectedAfter = 2,
   canCreateOption,
   createOptionLabel,
+  allowEmptyCreate = false,
   onCreateOption,
   creatingOption = false,
   loading = false,
@@ -51,10 +55,13 @@ export function MultiSelect({
   placeholderClassName?: string;
   searchPlaceholder?: string;
   disabled?: boolean;
+  fitMenuContent?: boolean;
+  onEditOption?: (value: string) => void;
   className?: string;
   allSelectedLabel?: string;
   compactSelectedAfter?: number | null;
   canCreateOption?: (search: string) => boolean;
+  allowEmptyCreate?: boolean;
   createOptionLabel?: (search: string) => React.ReactNode;
   onCreateOption?: (search: string) => void | Promise<void>;
   creatingOption?: boolean;
@@ -76,6 +83,8 @@ export function MultiSelect({
   const [menuStyle, setMenuStyle] = useState<React.CSSProperties | null>(null);
   const [portalHost, setPortalHost] = useState<HTMLElement | null>(null);
   useDismissiblePopover({ open, onDismiss: () => { setOpen(false); setSearch(""); }, triggerRef: rootRef, contentRef: menuRef });
+  const minMenuWidth = fitMenuContent ? contentMenuWidth(options.map(({ label }) => label), Boolean(onEditOption)) : 0;
+
   useLayoutEffect(() => {
     if (!open) return;
     const update = () => {
@@ -84,6 +93,7 @@ export function MultiSelect({
       setPortalHost(overlayPortalHost(trigger));
       setMenuStyle(
         floatingMenuStyle(trigger.getBoundingClientRect(), {
+          minMenuWidth,
           maxMenuHeight: 360,
         }),
       );
@@ -99,7 +109,7 @@ export function MultiSelect({
       window.visualViewport?.removeEventListener("resize", update);
       window.visualViewport?.removeEventListener("scroll", update);
     };
-  }, [open]);
+  }, [minMenuWidth, open]);
   const selectedSet = useMemo(() => new Set(value), [value]);
   const selectedOptions = options.filter((option) =>
     selectedSet.has(option.value),
@@ -114,7 +124,7 @@ export function MultiSelect({
   const normalizedSearch = search.trim();
   const showCreateOption = Boolean(
     onCreateOption &&
-    normalizedSearch &&
+    (normalizedSearch || allowEmptyCreate) &&
     (canCreateOption?.(normalizedSearch) ?? true),
   );
   const resolvedCreateOptionLabel =
@@ -239,11 +249,11 @@ export function MultiSelect({
                   filteredOptions.map((option) => {
                     const checked = selectedSet.has(option.value);
                     return (
+                      <div key={option.value} className="flex items-stretch">
                       <button
-                        key={option.value}
                         type="button"
                         onClick={() => toggleValue(option.value)}
-                        className="flex w-full items-center justify-between px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800"
+                        className="flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800"
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <OptionIcon
@@ -253,7 +263,7 @@ export function MultiSelect({
                             fallback={option.iconFallback}
                           />
                           <span
-                            className={`truncate ${option.badgeClassName ?? ""}`}
+                            className={`min-w-0 ${fitMenuContent ? "[overflow-wrap:anywhere]" : "truncate"} ${option.badgeClassName ?? ""}`}
                             style={option.badgeStyle}
                           >
                             {option.label}
@@ -264,6 +274,10 @@ export function MultiSelect({
                           <Check size={14} className="text-blue-300" />
                         ) : null}
                       </button>
+                      {onEditOption && option.editLabel && <button type="button" aria-label={option.editLabel} title={option.editLabel}
+                        className="grid min-w-9 shrink-0 place-items-center text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                        onClick={() => { setOpen(false); setSearch(""); onEditOption(option.value); }}><Pencil size={15} /></button>}
+                      </div>
                     );
                   })}
                 {!loading && showCreateOption ? (

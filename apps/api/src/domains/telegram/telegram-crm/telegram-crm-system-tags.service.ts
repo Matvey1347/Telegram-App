@@ -1,14 +1,12 @@
-import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { Injectable } from '@nestjs/common';
 import {
   Prisma,
   TelegramAdPlacementStatus,
   TelegramAdSaleStatus,
 } from '@prisma/client';
-import type { CrmTagSummary } from '@telegram-system/shared';
+import { CRM_AUDIENCE_TAG_NAMES, type CrmTagSummary } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import type {
-  TelegramCrmMtprotoDialog,
   TelegramCrmMtprotoDialogFolder,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 
@@ -45,7 +43,6 @@ export const CRM_VISIBLE_TAG_WHERE = {
   OR: [
     { systemKey: null },
     { systemKey: { in: CRM_WORKFLOW_TAG_SYSTEM_KEYS } },
-    { systemKey: { startsWith: TELEGRAM_FOLDER_TAG_PREFIX } },
   ],
 } satisfies Prisma.TelegramAdvertiserTagWhereInput;
 
@@ -79,16 +76,19 @@ export const crmTagSelect = {
   name: true,
   color: true,
   systemKey: true,
+  audienceKey: true,
+  emoji: true,
 } satisfies Prisma.TelegramAdvertiserTagSelect;
 
 export type CrmTagRow = Prisma.TelegramAdvertiserTagGetPayload<{
   select: typeof crmTagSelect;
 }>;
 
-export function mapCrmTag(tag: CrmTagRow): CrmTagSummary {
+export function mapCrmTag({ emoji, audienceKey, ...tag }: CrmTagRow): CrmTagSummary {
   return {
     ...tag,
-    isSystem: Boolean(tag.systemKey),
+    ...(emoji ? { emojiPresentation: { type: 'unicode', value: emoji, name: tag.name } } : {}),
+    isSystem: Boolean(tag.systemKey || audienceKey) || CRM_AUDIENCE_TAG_NAMES.some((name) => name === tag.name),
     assignmentMode:
       tag.systemKey?.startsWith('NETWORK:') ||
       tag.systemKey?.startsWith('CHANNEL:') ||
@@ -128,187 +128,18 @@ export class TelegramCrmSystemTagsService {
     return syncPurchasedCrmTags(db, workspaceId, advertiserId);
   }
 
-  async syncTelegramFolderTags(
-    input: {
-      workspaceId: string;
-      accountId: string;
-      folders?: TelegramCrmMtprotoDialogFolder[];
-      dialogs: TelegramCrmMtprotoDialog[];
-      selectedTagIds?: string[];
-      contactIdByTelegramUserId: Map<string, string | null>;
-    },
-    db: DbClient = this.prisma,
-  ) {
-    if (!input.folders) return;
-    if ('$executeRaw' in db)
-      await acquirePostgresTransactionLock(
-        db,
-        `crm-folder-tags:${input.workspaceId}`,
-      );
-    const definitions = input.folders.map((folder) =>
-      telegramFolderTagDefinition(input.accountId, folder),
-    );
-    const systemKeys = definitions.map((definition) => definition.systemKey);
-    const existing = systemKeys.length
-      ? await db.telegramAdvertiserTag.findMany({
-          where: {
-            workspaceId: input.workspaceId,
-            OR: [
-              { systemKey: { in: systemKeys } },
-              {
-                name: { in: definitions.map((definition) => definition.name) },
-              },
-            ],
-          },
-          select: {
-            id: true,
-            systemKey: true,
-            name: true,
-            color: true,
-            position: true,
-          },
-        })
-      : [];
-    const existingByKey = new Map(
-      existing.flatMap((tag) => (tag.systemKey ? [[tag.systemKey, tag]] : [])),
-    );
-    const missing = definitions.filter(
-      (definition) => !existingByKey.has(definition.systemKey),
-    );
-    if (missing.length) {
-      await db.telegramAdvertiserTag.createMany({
-        data: missing.map((definition) => ({
-          workspaceId: input.workspaceId,
-          ...definition,
-        })),
-        skipDuplicates: true,
-      });
-    }
-    const names = new Map(existing.map((tag) => [tag.name, tag.systemKey]));
-    // Newly inserted definitions also own their names before existing tags rename.
-    for (const definition of missing) {
-      if (!names.has(definition.name))
-        names.set(definition.name, definition.systemKey);
-    }
-    const safeDefinitions = definitions.map((definition) => {
-      const current = existingByKey.get(definition.systemKey);
-      if (
-        current &&
-        names.has(definition.name) &&
-        names.get(definition.name) !== definition.systemKey
-      )
-        return { ...definition, name: current.name };
-      names.set(definition.name, definition.systemKey);
-      return definition;
+  async ensureLocalContactTags(workspaceId: string, existing: readonly CrmTagRow[]) {
+    const identities = new Set(existing.map((tag) => tag.audienceKey ?? tag.name));
+    const missing = [
+      { name: 'внеш', audienceKey: 'внеш', color: '#38bdf8', position: 40 },
+      { name: 'внут', audienceKey: 'внут', color: '#a78bfa', position: 41 },
+    ].filter(({ audienceKey }) => !identities.has(audienceKey));
+    if (!missing.length) return false;
+    const result = await this.prisma.telegramAdvertiserTag.createMany({
+      data: missing.map((tag) => ({ ...tag, workspaceId })),
+      skipDuplicates: true,
     });
-    const changed = safeDefinitions.filter((definition) => {
-      const current = existingByKey.get(definition.systemKey);
-      return (
-        current &&
-        (current.name !== definition.name ||
-          current.color !== definition.color ||
-          current.position !== definition.position)
-      );
-    });
-    await Promise.all(
-      changed.map((definition) =>
-        db.telegramAdvertiserTag.updateMany({
-          where: {
-            workspaceId: input.workspaceId,
-            systemKey: definition.systemKey,
-          },
-          data: {
-            name: definition.name,
-            color: definition.color,
-            position: definition.position,
-          },
-        }),
-      ),
-    );
-    const tags = systemKeys.length
-      ? await db.telegramAdvertiserTag.findMany({
-          where: {
-            workspaceId: input.workspaceId,
-            systemKey: { in: systemKeys },
-          },
-          select: { id: true, systemKey: true },
-        })
-      : [];
-    const tagIdByFolderId = new Map(
-      tags.flatMap((tag) => {
-        const folderId = tag.systemKey?.split(':').at(-1);
-        return folderId ? [[Number(folderId), tag.id]] : [];
-      }),
-    );
-    const desired = new Map<string, Set<string>>();
-    for (const dialog of input.dialogs) {
-      const contactId = input.contactIdByTelegramUserId.get(
-        dialog.peer.telegramUserId,
-      );
-      if (!contactId) continue;
-      const tagIds = (dialog.folderIds ?? []).flatMap((folderId) => {
-        const tagId = tagIdByFolderId.get(folderId);
-        return tagId &&
-          (input.selectedTagIds === undefined ||
-            input.selectedTagIds.includes(tagId))
-          ? [tagId]
-          : [];
-      });
-      if (tagIds.length) desired.set(contactId, new Set(tagIds));
-      else if (!desired.has(contactId)) desired.set(contactId, new Set());
-    }
-    const contactIds = [...desired.keys()];
-    if (!contactIds.length) return;
-    const prefix = `${TELEGRAM_FOLDER_TAG_PREFIX}${input.accountId}:`;
-    const current = await db.telegramAdvertiserTagAssignment.findMany({
-      where: {
-        workspaceId: input.workspaceId,
-        advertiserId: { in: contactIds },
-        tag: { systemKey: { startsWith: prefix } },
-      },
-      select: { advertiserId: true, tagId: true },
-    });
-    const currentKeys = new Set(
-      current.map(
-        (assignment) => `${assignment.advertiserId}:${assignment.tagId}`,
-      ),
-    );
-    const wanted = [...desired.entries()].flatMap(([advertiserId, tagIds]) =>
-      [...tagIds].map((tagId) => ({ advertiserId, tagId })),
-    );
-    const wantedKeys = new Set(
-      wanted.map(
-        (assignment) => `${assignment.advertiserId}:${assignment.tagId}`,
-      ),
-    );
-    const stale = current.filter(
-      (assignment) =>
-        !wantedKeys.has(`${assignment.advertiserId}:${assignment.tagId}`),
-    );
-    if (stale.length) {
-      await db.telegramAdvertiserTagAssignment.deleteMany({
-        where: {
-          workspaceId: input.workspaceId,
-          OR: stale.map((assignment) => ({
-            advertiserId: assignment.advertiserId,
-            tagId: assignment.tagId,
-          })),
-        },
-      });
-    }
-    const missingAssignments = wanted.filter(
-      (assignment) =>
-        !currentKeys.has(`${assignment.advertiserId}:${assignment.tagId}`),
-    );
-    if (missingAssignments.length) {
-      await db.telegramAdvertiserTagAssignment.createMany({
-        data: missingAssignments.map((assignment) => ({
-          workspaceId: input.workspaceId,
-          ...assignment,
-        })),
-        skipDuplicates: true,
-      });
-    }
+    return result.count > 0;
   }
 }
 

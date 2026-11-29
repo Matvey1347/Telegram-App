@@ -1,14 +1,17 @@
 "use client";
 
 import { MoreVertical } from "lucide-react";
-import { useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useRef, useState, type ReactNode } from "react";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
+
+export const ActionMenuPanel = createContext<{ registerPanel: (panel: HTMLDivElement) => () => void; dismiss: () => void } | null>(null);
 
 export function ActionMenu({
   label,
   children,
   trigger,
   triggerClassName,
+  hideTrigger = false,
   menuClassName,
   open: controlledOpen,
   onOpenChange,
@@ -17,6 +20,7 @@ export function ActionMenu({
   children: ReactNode;
   trigger?: ReactNode;
   triggerClassName?: string;
+  hideTrigger?: boolean;
   menuClassName?: string;
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
@@ -28,15 +32,23 @@ export function ActionMenu({
     onOpenChange?.(next);
   };
   const root = useRef<HTMLDivElement>(null);
+  const childPanel = useRef<HTMLDivElement>(null);
+  const registerPanel = useCallback((panel: HTMLDivElement) => {
+    childPanel.current = panel;
+    return () => {
+      if (childPanel.current === panel) childPanel.current = null;
+    };
+  }, []);
   useDismissiblePopover({
     open,
     onDismiss: () => setOpen(false),
     triggerRef: root,
+    contentRef: childPanel,
   });
 
   return (
     <div ref={root} className="relative shrink-0">
-      <button
+      {!hideTrigger && <button
         type="button"
         aria-label={label}
         aria-haspopup="menu"
@@ -46,14 +58,14 @@ export function ActionMenu({
         className={triggerClassName ?? "inline-flex h-10 w-10 items-center justify-center rounded-lg text-neutral-400 transition hover:bg-neutral-800 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"}
       >
         {trigger ?? <MoreVertical size={19} aria-hidden="true" />}
-      </button>
+      </button>}
       {open ? (
         <div
           role="menu"
           className={menuClassName ?? "absolute right-0 top-11 z-50 w-52 rounded-lg border border-neutral-700 bg-neutral-950 p-1.5 shadow-2xl"}
           onClick={() => setOpen(false)}
         >
-          {children}
+          <ActionMenuPanel.Provider value={{ registerPanel, dismiss: () => setOpen(false) }}>{children}</ActionMenuPanel.Provider>
         </div>
       ) : null}
     </div>

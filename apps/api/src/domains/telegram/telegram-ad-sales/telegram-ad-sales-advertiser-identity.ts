@@ -186,7 +186,7 @@ export async function createAdvertiserActivity(
 }
 
 export async function recalculateAdvertiserStats(
-  operations: Pick<TelegramAdSalesOperations, 'prisma' | 'purchaseFolderSync'>,
+  operations: Pick<TelegramAdSalesOperations, 'prisma'>,
   workspaceId: string,
   advertiserId: string,
   tx: Prisma.TransactionClient | PrismaService = this.prisma,
@@ -252,9 +252,6 @@ export async function recalculateAdvertiserStats(
     },
   });
   await syncPurchasedCrmTags(tx, workspaceId, advertiserId);
-  if (tx === operations.prisma) {
-    await operations.purchaseFolderSync?.sync(workspaceId, advertiserId);
-  }
 }
 
 export async function resolveAdvertiserForSale(

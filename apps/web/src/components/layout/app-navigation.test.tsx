@@ -1,5 +1,5 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { AppNavigation } from "./app-navigation";
 
 describe("AppNavigation permissions", () => {
@@ -7,8 +7,6 @@ describe("AppNavigation permissions", () => {
     render(
       <AppNavigation
         pathname="/ad-sales/leads"
-        openGroups={{ growth: true }}
-        onToggleGroup={vi.fn()}
         canViewAdmin={false}
         effectiveFeatureIds={["adSales.leads"]}
         effectivePermissionKeys={["adSales.leads.view"]}
@@ -29,8 +27,6 @@ describe("AppNavigation permissions", () => {
     render(
       <AppNavigation
         pathname="/"
-        openGroups={{ telegram: true, growth: true, operations: true }}
-        onToggleGroup={vi.fn()}
         canViewAdmin={false}
         effectiveFeatureIds={["dashboard", "posts"]}
       />,
@@ -45,8 +41,6 @@ describe("AppNavigation permissions", () => {
     render(
       <AppNavigation
         pathname="/roles"
-        openGroups={{ telegram: false, growth: false, operations: true }}
-        onToggleGroup={vi.fn()}
         canViewAdmin
       />,
     );
@@ -58,8 +52,6 @@ describe("AppNavigation permissions", () => {
     render(
       <AppNavigation
         pathname="/telegram-posts"
-        openGroups={{ telegram: true, growth: true, operations: true }}
-        onToggleGroup={vi.fn()}
         canViewAdmin={false}
         effectiveFeatureIds={["posts"]}
         effectivePermissionKeys={[]}
@@ -72,19 +64,17 @@ describe("AppNavigation permissions", () => {
     );
     expect(screen.getByRole("link", { name: "Calendar" })).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Telegram/i }),
+      screen.getByRole("region", { name: "Telegram" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "AI Posting" })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Growth/i })).toBeNull();
-    expect(screen.queryByRole("button", { name: /Operations/i })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Growth" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "Operations" })).toBeNull();
   });
 
   it("shows CRM when either CRM or legacy sales is available", () => {
     const { rerender } = render(
       <AppNavigation
         pathname="/ad-sales"
-        openGroups={{ growth: true }}
-        onToggleGroup={vi.fn()}
         canViewAdmin={false}
         effectiveFeatureIds={["adSales.crm"]}
         effectivePermissionKeys={[]}
@@ -94,8 +84,6 @@ describe("AppNavigation permissions", () => {
     rerender(
       <AppNavigation
         pathname="/ad-sales/sales"
-        openGroups={{ growth: true }}
-        onToggleGroup={vi.fn()}
         canViewAdmin={false}
         effectiveFeatureIds={["adSales.sales"]}
         effectivePermissionKeys={[]}
@@ -105,22 +93,18 @@ describe("AppNavigation permissions", () => {
   });
 
   it("keeps notifications, roles and the retired assets page out of the sidebar", () => {
-    const toggle = vi.fn();
-    render(<AppNavigation pathname="/settings/notifications" openGroups={{ settings: true }} onToggleGroup={toggle} canViewAdmin />);
+    render(<AppNavigation pathname="/settings/notifications" canViewAdmin />);
     expect(screen.queryByRole("link", { name: "Notifications" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Assets" })).toBeNull();
     expect(screen.queryByRole("link", { name: "Roles" })).toBeNull();
     expect(screen.getByRole("link", { name: "AI Usage" })).toHaveAttribute("href", "/settings/ai-usage");
-    screen.getByRole("button", { name: "Settings" }).click();
-    expect(toggle).toHaveBeenCalledWith("settings", false);
+    expect(screen.getByRole("link", { name: "Settings" })).toHaveAttribute("href", "/settings");
   });
 
-  it("consolidates Growth ads and Operations under Ads and Settings", () => {
+  it("consolidates Growth ads and Operations under Ads and Operations", () => {
     render(
       <AppNavigation
         pathname="/ad-campaigns/mutual-promotion"
-        openGroups={{ growth: true }}
-        onToggleGroup={vi.fn()}
         canViewAdmin
         effectiveFeatureIds={[
           "advertising",
@@ -136,24 +120,25 @@ describe("AppNavigation permissions", () => {
       "page",
     );
     expect(screen.getAllByRole("link", { name: "ADS" })).toHaveLength(1);
-    expect(screen.getByRole("button", { name: "Settings" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Settings" })).toBeInTheDocument();
     expect(screen.queryByText("Mutual promotion")).not.toBeInTheDocument();
     expect(screen.queryByText("System logs")).not.toBeInTheDocument();
-    expect(screen.queryByText("Scheduled tasks")).not.toBeInTheDocument();
-    expect(screen.queryByText("Trash")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Scheduled tasks" })).toBeVisible();
+    expect(screen.getByRole("link", { name: "Trash" })).toBeVisible();
     expect(screen.queryByText("Roles & access")).not.toBeInTheDocument();
 
-    const growth = screen.getByRole("button", { name: /Growth/i });
-    const workspace = screen.getByRole("button", {
-      name: "Settings",
-    });
-    expect(
-      growth.compareDocumentPosition(workspace) &
-        Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(growth).toHaveClass(
-      "focus-visible:ring-inset",
-      "focus-visible:outline-none",
-    );
+    const operations = screen.getByRole("region", { name: "Operations" });
+    expect(operations).toContainElement(screen.getByRole("link", { name: "AI Usage" }));
+    expect(operations).toContainElement(screen.getByRole("link", { name: "Scheduled tasks" }));
+    expect(operations).toContainElement(screen.getByRole("link", { name: "Trash" }));
+  });
+
+  it("shows Calendar second in Telegram without a disclosure control", () => {
+    render(<AppNavigation pathname="/publication-calendar" canViewAdmin />);
+    const telegram = screen.getByRole("region", { name: "Telegram" });
+    expect([...telegram.querySelectorAll("a")].map((link) => link.textContent)).toEqual([
+      "Resources", "Calendar", "Posts", "Bots",
+    ]);
+    expect(telegram.querySelector("button")).toBeNull();
   });
 });

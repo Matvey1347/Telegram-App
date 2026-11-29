@@ -22,7 +22,6 @@ const peerMetadata = {
   photoUrl: null,
 };
 const peer = { id: 'peer-1', telegramUserId: '42', contactId: null };
-const systemTags = { syncTelegramFolderTags: jest.fn() };
 const conversation = (accountId: string) => ({
   id: `conversation-${accountId}`,
   telegramCrmPeerId: 'peer-1',
@@ -95,7 +94,6 @@ describe('TelegramCrmDialogBatchWriter', () => {
         ),
       } as never,
       messages as never,
-      systemTags as never,
     );
 
     await writer.store({
@@ -157,7 +155,6 @@ describe('TelegramCrmDialogBatchWriter', () => {
     const writer = new TelegramCrmDialogBatchWriter(
       prisma as never,
       messages as never,
-      systemTags as never,
     );
     const advanceCheckpoint = jest.fn();
 

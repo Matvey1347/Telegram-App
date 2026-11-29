@@ -1,8 +1,12 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect, useId, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import { Search } from "lucide-react";
-import type { GlobalSearchResult } from "@/lib/api";
+import { globalSearchApi, type GlobalSearchResult } from "@/lib/api";
+import styles from "./app-pwa-navigation.module.css";
 import { useI18n } from "@/providers/i18n-provider";
 
 function SearchResultIcon({ result }: { result: GlobalSearchResult }) {
@@ -31,11 +35,12 @@ function SearchResultIcon({ result }: { result: GlobalSearchResult }) {
   );
 }
 
-export function GlobalSearchBox({
+function GlobalSearchBox({
   query,
   onQueryChange,
   focused,
   onFocusedChange,
+  onResultSelected,
   results,
   isFetching,
 }: {
@@ -43,19 +48,24 @@ export function GlobalSearchBox({
   onQueryChange: (value: string) => void;
   focused: boolean;
   onFocusedChange: (value: boolean) => void;
+  onResultSelected: () => void;
   results: GlobalSearchResult[];
   isFetching: boolean;
 }) {
   const { t } = useI18n();
+  const input = useRef<HTMLInputElement>(null);
+  useEffect(() => { input.current?.focus(); }, []);
   const showResults = focused && query.trim().length >= 2;
   return (
-    <div className="relative mb-3">
+    <div className="relative">
       <div className="relative">
         <Search
           size={15}
           className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-500"
         />
         <input
+          ref={input}
+          aria-label={t("navigation.searchEverything")}
           value={query}
           onChange={(event) => onQueryChange(event.target.value)}
           onFocus={() => onFocusedChange(true)}
@@ -83,8 +93,7 @@ export function GlobalSearchBox({
                   key={`${result.type}-${result.id}`}
                   href={result.href}
                   onClick={() => {
-                    onFocusedChange(false);
-                    onQueryChange("");
+                    onResultSelected();
                   }}
                   className="flex min-w-0 items-center gap-2 rounded-md px-2 py-2 text-sm text-neutral-200 hover:bg-neutral-900"
                 >
@@ -109,6 +118,53 @@ export function GlobalSearchBox({
           ) : null}
         </div>
       ) : null}
+    </div>
+  );
+}
+
+export function GlobalSearchButton() {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [debouncedQuery, setDebouncedQuery] = useState("");
+  const [focused, setFocused] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const id = useId();
+  const close = () => {
+    setOpen(false);
+    setQuery("");
+    setDebouncedQuery("");
+    setFocused(false);
+  };
+  useDismissiblePopover({ open, onDismiss: close, triggerRef: trigger, contentRef: popup });
+  useEffect(() => {
+    if (!open) return;
+    const timeout = window.setTimeout(() => setDebouncedQuery(query.trim()), 220);
+    return () => window.clearTimeout(timeout);
+  }, [open, query]);
+  const results = useQuery({
+    queryKey: ["global-search", debouncedQuery],
+    queryFn: () => globalSearchApi.search(debouncedQuery),
+    enabled: open && debouncedQuery.length >= 2,
+  });
+
+  return (
+    <div className="relative">
+      <button ref={trigger} type="button" aria-label={t("navigation.searchEverything")} title={t("navigation.searchEverything")}
+        aria-expanded={open} aria-controls={open ? id : undefined} aria-haspopup="dialog"
+        className="grid size-8 cursor-pointer place-items-center rounded-lg border border-neutral-800 text-neutral-300 hover:bg-neutral-800"
+        onClick={() => open ? close() : setOpen(true)}>
+        <Search size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <div ref={popup} id={id} role="dialog" aria-label={t("navigation.searchEverything")}
+          className={`${styles.searchPanel} absolute top-full z-50 mt-2 w-[min(19rem,calc(100vw-2.75rem))] lg:w-[26rem] rounded-xl border border-neutral-800 bg-neutral-950 p-2 shadow-xl`}>
+          <GlobalSearchBox query={query} onQueryChange={setQuery} focused={focused}
+            onFocusedChange={setFocused} onResultSelected={close}
+            results={results.data ?? []} isFetching={results.isFetching || query.trim() !== debouncedQuery} />
+        </div>
+      )}
     </div>
   );
 }

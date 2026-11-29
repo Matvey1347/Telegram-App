@@ -1,16 +1,14 @@
 "use client";
 
 import { useQueries } from "@tanstack/react-query";
-import type { CrmMessageListItem, ResolvedEmoji } from "@telegram-system/shared";
+import { crmMessageCustomEmojiIds, type CrmMessageListItem, type ResolvedEmoji } from "@telegram-system/shared";
 import { crmChatActionsApi } from "./crm-chat-actions-api";
 import { telegramCrmKeys } from "./telegram-crm-query";
 
 /** One bounded request per group of messages containing custom reactions. */
 export function useCrmReactionAssets(workspaceId: string, conversationId: string, messages: CrmMessageListItem[]) {
   const candidates = messages.flatMap((message) => {
-    const reactions = message.contentMetadata?.reactions;
-    if (!Array.isArray(reactions)) return [];
-    const ids = reactions.flatMap((reaction) => typeof reaction?.emoji === "string" && /^custom:\d+$/.test(reaction.emoji) ? [reaction.emoji.slice(7)] : []);
+    const ids = crmMessageCustomEmojiIds(message.contentMetadata);
     return ids.length ? [{ id: message.id, fingerprint: ids.sort().join(",") }] : [];
   });
   const pages = Array.from({ length: Math.ceil(candidates.length / 50) }, (_, index) => candidates.slice(index * 50, index * 50 + 50));

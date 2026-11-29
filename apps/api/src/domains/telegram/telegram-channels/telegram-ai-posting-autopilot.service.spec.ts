@@ -14,7 +14,7 @@ describe('TelegramAiPostingAutopilotService', () => {
     id: 'settings', workspaceId: 'ws', telegramChannelId: 'channel',
     configurationVersion: 3, autopilotNextRunAt: new Date(), autopilotRetryOfRunId: null,
   };
-  function setup() {
+  function setup(postingAutopilotEnabled = true) {
     const prisma = {
       telegramAiPostingSettings: { findMany: jest.fn().mockResolvedValue([row]), findFirst: jest.fn(), updateMany: jest.fn() },
       telegramAiPostingAutopilotRun: { create: jest.fn().mockResolvedValue({ id: 'run' }), update: jest.fn(), deleteMany: jest.fn() },
@@ -27,9 +27,17 @@ describe('TelegramAiPostingAutopilotService', () => {
         ? channel : { retryDueDeliveries: async () => ({ delivered: 0, failed: 0 }), nextDueDeliveryAt: async () => null }),
     };
     const notifications = { emitRunSummary: jest.fn(), emitRunFailure: jest.fn() };
-    const service = new TelegramAiPostingAutopilotService(prisma as never, moduleRef as never, {} as never, notifications as never);
+    const service = new TelegramAiPostingAutopilotService(prisma as never, moduleRef as never, {} as never, notifications as never, { postingAutopilotEnabled } as never);
     return { service, prisma, channel, notifications, moduleRef };
   }
+
+  it('does not claim jobs or query due work when local autopilot is disabled', async () => {
+    const { service, prisma } = setup(false);
+    await expect(service.nextDueAt()).resolves.toBeNull();
+    await expect(service.processDueBatch()).resolves.toMatchObject({ processed: 0, generated: 0 });
+    expect(prisma.telegramAiPostingSettings.findFirst).not.toHaveBeenCalled();
+    expect(prisma.telegramAiPostingSettings.findMany).not.toHaveBeenCalled();
+  });
 
   it('runs under the claimed workspace context, releases its lease and reports the result', async () => {
     const { service, prisma, channel, notifications, moduleRef } = setup();

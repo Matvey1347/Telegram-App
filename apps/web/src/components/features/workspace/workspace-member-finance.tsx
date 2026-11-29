@@ -9,7 +9,8 @@ import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { accountsApi, memberFinanceApi, workspaceMembersApi } from "@/lib/api";
 import type { MemberFinanceSummary } from "@/lib/api-types";
 import { formatDate } from "@/lib/date-format";
-import { formatFinanceAmount } from "@/lib/features/finance/money";
+import { amountInDisplayCurrency } from "@/lib/features/finance/money";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import {
   Button,
   CustomSelect,
@@ -43,7 +44,13 @@ export function WorkspaceMemberFinance({
   const [ledgerTab, setLedgerTab] =
     useState<InvestmentLedgerTab>("investments");
   const [salaryAction, setSalaryAction] = useState<SalaryAction | null>(null);
-  const [amount, setAmount] = useState("");
+  const [amount, setAmount] = useState<{ text: string; currency: string } | null>(null);
+  const display = useFinanceDisplay();
+  const currency = summary?.primaryCurrency;
+  const inputCurrency = display.currency ?? currency ?? "USD";
+  const amountText = amount?.currency === inputCurrency ? amount.text : "";
+  const converted = amountInDisplayCurrency(amountText || null, inputCurrency, currency ?? inputCurrency, display.rates);
+  const enteredAmount = converted === null ? 0 : Math.round(converted * 100) / 100;
   const [accountId, setAccountId] = useState("");
   const investments = useQuery({
     queryKey: memberFinanceKeys.investmentTransactions(member.id),
@@ -62,13 +69,13 @@ export function WorkspaceMemberFinance({
   });
   const mutation = useMutation({
     mutationFn: () => {
-      const value = Number(amount);
+      const value = enteredAmount;
       return salaryAction === "pay"
         ? memberFinanceApi.pay(member.id, { amount: value, accountId })
         : memberFinanceApi.investSalary(member.id, { amount: value });
     },
     onSuccess: async () => {
-      setAmount("");
+      setAmount(null);
       setAccountId("");
       setSalaryAction(null);
       await Promise.all([
@@ -85,14 +92,12 @@ export function WorkspaceMemberFinance({
     },
   });
 
-  if (!summary) return null;
+  if (!summary || !currency) return null;
 
-  const currency = summary.primaryCurrency;
   const total = summary.investments.total;
   const principal = Math.max(0, summary.investments.principal);
   const reinvested = summary.investments.investorEarnings;
   const maximum = summary.commissionPayable;
-  const enteredAmount = Number(amount);
   const hasPayableCommission = maximum > 0;
   const hasFinanceData = total > 0 || hasPayableCommission;
 
@@ -100,7 +105,7 @@ export function WorkspaceMemberFinance({
 
   const closeSalaryAction = () => {
     setSalaryAction(null);
-    setAmount("");
+    setAmount(null);
     setAccountId("");
   };
 
@@ -118,7 +123,7 @@ export function WorkspaceMemberFinance({
               payable
             </span>
             <strong className="tabular-nums text-emerald-300">
-              <CurrencyAmount amount={maximum} currency={currency} className="" />
+              <CurrencyAmount displayOnly amount={maximum} currency={currency} className="" />
             </strong>
           </div>
         ) : null}
@@ -126,9 +131,9 @@ export function WorkspaceMemberFinance({
           <div
             className={`${hasPayableCommission ? "mt-3" : ""} grid grid-cols-2 gap-2 text-[11px] text-neutral-500`}
           >
-            <span>Invested <CurrencyAmount amount={principal} currency={currency} className="" /></span>
+            <span>Invested <CurrencyAmount displayOnly amount={principal} currency={currency} className="" /></span>
             <span className="text-right">
-              Reinvested <CurrencyAmount amount={reinvested} currency={currency} className="" />
+              Reinvested <CurrencyAmount displayOnly amount={reinvested} currency={currency} className="" />
             </span>
           </div>
         ) : null}
@@ -280,16 +285,17 @@ export function WorkspaceMemberFinance({
         }
       >
         <p className="text-sm text-neutral-400">
-          Available commission: {formatFinanceAmount(maximum, currency)}
+          Available commission: <CurrencyAmount displayOnly amount={maximum} currency={currency} />
         </p>
         <div className="mt-4 grid gap-3 sm:grid-cols-2">
-          <FormField label={`Amount, ${currency}`}>
+          <FormField label={`Amount, ${inputCurrency}`}>
             <Input
               type="number"
+              aria-label={`Amount, ${inputCurrency}`}
               min="0.01"
               step="0.01"
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
+              value={amountText}
+              onChange={(event) => setAmount({ text: event.target.value, currency: inputCurrency })}
               autoFocus
             />
           </FormField>
@@ -326,7 +332,7 @@ export function WorkspaceMemberFinance({
           <Button
             type="button"
             disabled={
-              !enteredAmount ||
+              enteredAmount <= 0 ||
               enteredAmount > maximum ||
               (salaryAction === "pay" && !accountId) ||
               mutation.isPending
@@ -412,7 +418,7 @@ function ReinvestmentRow({
           </div>
         </div>
       </div>
-      <CurrencyAmount
+      <CurrencyAmount displayOnly
         amount={entry.amount}
         currency={currency}
         className={`font-semibold ${isWithdrawal ? "text-rose-300" : "text-emerald-300"}`}
@@ -434,7 +440,7 @@ function Metric({
     <div className="rounded-xl bg-neutral-950 p-2.5">
       <div className="text-[11px] text-neutral-500">{label}</div>
       <div className="mt-1 text-sm font-semibold tabular-nums text-white">
-        <CurrencyAmount amount={value} currency={currency} />
+        <CurrencyAmount displayOnly amount={value} currency={currency} />
       </div>
     </div>
   );

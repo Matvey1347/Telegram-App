@@ -23,6 +23,8 @@ import { leadAccess } from "@/lib/features/growth/lead-discovery-query";
 import { crmPermissions } from "./crm-permissions";
 import { useLayoutEffect, useRef } from "react";
 
+import styles from "./crm-navigation.module.css";
+
 const primary = [
   ["nav.contacts", "/ad-sales", Users],
   ["nav.deals", "/ad-sales/sales", CircleDollarSign],
@@ -35,11 +37,15 @@ export function CrmNavigation({
   canViewSales,
   canViewSettings,
   inboxUnread,
+  inboxLayout = false,
+  threadOpen = false,
 }: {
   canViewInbox?: boolean;
   canViewSales?: boolean;
   canViewSettings?: boolean;
   inboxUnread?: number;
+  inboxLayout?: boolean;
+  threadOpen?: boolean;
 }) {
   const t = useLeadText();
   const i18n = useOptionalI18n();
@@ -84,9 +90,10 @@ export function CrmNavigation({
   return (
     <nav
       aria-label="CRM navigation"
-      className="mb-5 overflow-hidden rounded-[18px] border border-neutral-800 bg-[#111111]"
+      className={inboxLayout ? styles.inboxNavigation : "mb-5 overflow-hidden rounded-[18px] border border-neutral-800 bg-[#111111]"}
+      data-thread-open={threadOpen}
     >
-      <div ref={tabsRef} className="relative flex overflow-x-auto px-2">
+      <div ref={tabsRef} className={inboxLayout ? styles.links : "relative flex overflow-x-auto px-2"}>
         {showInbox ? (
           <Link
             href="/ad-sales/inbox"
@@ -153,8 +160,7 @@ export function CrmNavigation({
           </Link>
         ) : null}
       </div>
-      <CrmSaleReturnLink />
-      <CrmAiUsage />
+      {!inboxLayout && <><CrmSaleReturnLink /><CrmAiUsage /></>}
     </nav>
   );
 }

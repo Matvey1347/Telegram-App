@@ -1,3 +1,8 @@
+import { repairCrmUnreadAfterRecovery } from './telegram-crm-unread-recovery';
+import type { TelegramCrmChatActions } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
+import { publishCrmPeerActivity } from './telegram-crm-peer-activity';
+import { applyCrmTelegramScheduleUpdate } from './telegram-crm-telegram-schedule';
+import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { TelegramCrmChatStore } from './telegram-crm-chat-store.service';
 import {
   applyCrmLiveDeletions,
@@ -35,6 +40,7 @@ export class TelegramCrmBatchStoreService {
     private readonly dialogs: TelegramCrmDialogBatchWriter,
     private readonly messages: TelegramCrmMessageBatchWriter,
     @Optional() private readonly chatStore?: TelegramCrmChatStore,
+    @Optional() private readonly events?: TelegramCrmEventHub,
   ) {}
 
   importDialogs(
@@ -52,6 +58,10 @@ export class TelegramCrmBatchStoreService {
     });
   }
 
+  repairUnreadAfterRecovery(account: { workspaceId: string; id: string }, actions: TelegramCrmChatActions, isCurrent: () => boolean) {
+    return repairCrmUnreadAfterRecovery(this.prisma, this.messages, account, actions, isCurrent);
+  }
+
   async applyUpdates(
     context: BatchContext & {
       updates: TelegramCrmMtprotoUpdate[];
@@ -61,6 +71,17 @@ export class TelegramCrmBatchStoreService {
     if (context.updates.some((update) => update.type === 'sync.gap')) {
       return { changed: 0, needsRecovery: true };
     }
+    const activities = context.updates.filter((update) => update.type === 'peer.activity');
+    const publishActivities = async () => {
+      if (activities.length && this.events?.observed) {
+        await publishCrmPeerActivity(this.prisma, this.events, context, activities).catch(() => undefined);
+      }
+    };
+    if (activities.length && activities.length === context.updates.length && !context.checkpoint) {
+      await publishActivities();
+      return { changed: 0, needsRecovery: false };
+    }
+    context = { ...context, updates: context.updates.filter((update) => update.type !== 'peer.activity') };
     const result = await this.prisma.$transaction(async (tx) => {
       const deleted = await applyCrmLiveDeletions(tx, context);
       const userIds = [
@@ -167,6 +188,7 @@ export class TelegramCrmBatchStoreService {
         ownerMemberId: string | null;
         unreadCount: number;
         unreadChanged: boolean;
+        outboxReadThrough?: number;
         inbox: boolean;
       }>;
       const changedPeers = new Map<
@@ -177,7 +199,21 @@ export class TelegramCrmBatchStoreService {
           ownerMemberId: string | null;
         }
       >();
+      const scheduledContacts = new Map<string, string | null>();
+      let unlinkedScheduleChanged = false;
+      const appliedReadMarkers = new Map<string, number>();
+      const appliedUnreadCounts = new Map<string, number>();
       for (const update of context.updates) {
+        if (update.type === 'schedule.added' || update.type === 'schedule.removed') {
+          const conversation = byUserId.get(update.telegramUserId);
+          if (!conversation) continue;
+          const changed = await applyCrmTelegramScheduleUpdate(tx, context, conversation, update);
+          if (changed) {
+            if (conversation.contactId) scheduledContacts.set(conversation.contactId, conversation.contact?.ownerMemberId ?? null);
+            else unlinkedScheduleChanged = true;
+          }
+          continue;
+        }
         if (update.type === 'peer.metadata') {
           const peer = metadataByUserId.get(update.telegramUserId);
           if (!peer) continue;
@@ -215,18 +251,19 @@ export class TelegramCrmBatchStoreService {
         }
         const conversation = byUserId.get(update.telegramUserId);
         if (!conversation) continue;
-        const previous =
-          update.type === 'history.inboxRead'
-            ? conversation.lastReadInboxTelegramMessageId
-            : conversation.lastReadOutboxTelegramMessageId;
         const inbox = update.type === 'history.inboxRead';
+        const readKey = `${conversation.id}:${update.type}`;
+        const previous = appliedReadMarkers.get(readKey) ?? (inbox
+          ? conversation.lastReadInboxTelegramMessageId
+          : conversation.lastReadOutboxTelegramMessageId);
+        const previousUnreadCount = appliedUnreadCounts.get(conversation.id) ?? conversation.unreadCount;
         const unreadCount = inbox
           ? Math.max(0, update.stillUnreadCount ?? 0)
-          : conversation.unreadCount;
+          : previousUnreadCount;
         if (
           previous != null &&
-          previous >= update.maxTelegramMessageId &&
-          (!inbox || unreadCount === conversation.unreadCount)
+          (previous > update.maxTelegramMessageId ||
+            (previous === update.maxTelegramMessageId && (!inbox || unreadCount === previousUnreadCount)))
         ) {
           continue;
         }
@@ -262,9 +299,12 @@ export class TelegramCrmBatchStoreService {
           contactId: conversation.contactId,
           ownerMemberId: conversation.contact?.ownerMemberId ?? null,
           unreadCount,
-          unreadChanged: inbox && unreadCount !== conversation.unreadCount,
+          unreadChanged: inbox && unreadCount !== previousUnreadCount,
+          ...(!inbox ? { outboxReadThrough: update.maxTelegramMessageId } : {}),
           inbox,
         });
+        appliedReadMarkers.set(readKey, update.maxTelegramMessageId);
+        if (inbox) appliedUnreadCounts.set(conversation.id, unreadCount);
       }
       if (
         stored.inputs.some(
@@ -309,10 +349,21 @@ export class TelegramCrmBatchStoreService {
         deleted,
         readEvents,
         changedPeers: [...changedPeers.values()],
+        scheduledContacts,
+        unlinkedScheduleChanged,
         unresolved,
         invalidatedNotificationMemberIds,
       };
     });
+    if (result.scheduledContacts.size) {
+      this.messages.invalidateContactReadCache(context.workspaceId);
+      for (const [contactId, ownerMemberId] of result.scheduledContacts) {
+        this.events?.emit({ type: 'contact.updated', workspaceId: context.workspaceId,
+          contactId, ownerMemberId, occurredAt: new Date().toISOString(), salesScheduleChanged: true });
+      }
+    }
+    if (result.unlinkedScheduleChanged) this.events?.emit({ type: "folders.updated", workspaceId: context.workspaceId,
+      ownerMemberId: null, occurredAt: new Date().toISOString() });
     for (const deletion of result.deleted)
       this.chatStore?.publishDeletion(deletion.conversation, deletion.result);
     this.messages.emitAfterCommit(context.workspaceId, result.stored, 'live');
@@ -325,6 +376,7 @@ export class TelegramCrmBatchStoreService {
       context.workspaceId,
       result.invalidatedNotificationMemberIds,
     );
+    await publishActivities();
     return {
       changed:
         result.stored.created.length +

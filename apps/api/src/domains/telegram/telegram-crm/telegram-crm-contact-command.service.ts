@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ForbiddenException,
+  ConflictException,
   Injectable,
   NotFoundException,
   Optional,
@@ -23,13 +24,12 @@ import { crmContactSelect, mapCrmContact } from './telegram-crm-contact.mapper';
 import { TelegramCrmInternalNotificationProjector } from './telegram-crm-internal-notification-projector.service';
 import { loadCrmReplySummaries } from './telegram-crm-reply-summary';
 import { ResponseCacheService } from '../../../common/response-cache.service';
-import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 import {
   crmTagSelect,
   mapCrmTag,
-  TELEGRAM_FOLDER_TAG_PREFIX,
-  TelegramCrmSystemTagsService,
+  CRM_VISIBLE_TAG_WHERE,
 } from './telegram-crm-system-tags.service';
+import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
 
 @Injectable()
@@ -39,8 +39,7 @@ export class TelegramCrmContactCommandService {
     private readonly authorization: WorkspaceAuthorizationService,
     private readonly notifications: TelegramCrmInternalNotificationProjector,
     @Optional() private readonly responseCache?: ResponseCacheService,
-    @Optional() private readonly systemTags?: TelegramCrmSystemTagsService,
-    @Optional() private readonly runtime?: TelegramCrmRuntimeManager,
+    @Optional() private readonly events?: TelegramCrmEventHub,
   ) {}
 
   async createTag(userId: string, dto: CreateCrmTagDto) {
@@ -53,6 +52,7 @@ export class TelegramCrmContactCommandService {
         workspaceId: access.workspaceId,
         name,
         color: dto.color ?? null,
+        emoji: dto.emoji ?? null,
         position: 1000,
       },
       update: {},
@@ -65,6 +65,28 @@ export class TelegramCrmContactCommandService {
     return mapCrmTag(tag);
   }
 
+  async updateTag(userId: string, id: string, dto: CreateCrmTagDto) {
+    await this.authorization.require(userId, 'adSales.crm.editAny');
+    const { workspaceId } = await this.writeContext(userId);
+    const name = dto.name.trim();
+    if (!name) throw new BadRequestException('Tag name is required');
+    try {
+      const tag = await this.prisma.telegramAdvertiserTag.update({
+        where: { id, workspaceId, systemKey: null },
+        data: { name, color: dto.color, emoji: dto.emoji },
+        select: crmTagSelect,
+      });
+      this.responseCache?.clearWorkspacePath(workspaceId, '/telegram-crm/contacts');
+      return mapCrmTag(tag);
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError) {
+        if (error.code === 'P2025') throw new NotFoundException('Editable tag not found');
+        if (error.code === 'P2002') throw new ConflictException('A tag with this name already exists');
+      }
+      throw error;
+    }
+  }
+
   async setTags(userId: string, contactId: string, dto: SetCrmContactTagsDto) {
     const contact = await this.requireWritableContact(userId, contactId);
     const tagIds = [...new Set(dto.tagIds)];
@@ -73,11 +95,7 @@ export class TelegramCrmContactCommandService {
           where: {
             id: { in: tagIds },
             workspaceId: contact.workspaceId,
-            OR: [
-              { systemKey: null },
-              { systemKey: { startsWith: 'WORKFLOW:' } },
-              { systemKey: { startsWith: TELEGRAM_FOLDER_TAG_PREFIX } },
-            ],
+            ...CRM_VISIBLE_TAG_WHERE,
           },
           select: { id: true },
         })
@@ -87,40 +105,14 @@ export class TelegramCrmContactCommandService {
         'One or more tags are invalid or managed automatically',
       );
     }
-    const currentFolderTags = await this.prisma.telegramAdvertiserTag.findMany({
-      where: {
-        workspaceId: contact.workspaceId,
-        systemKey: { startsWith: TELEGRAM_FOLDER_TAG_PREFIX },
-        advertisers: { some: { advertiserId: contact.id } },
-      },
-      select: crmTagSelect,
-    });
-    const requestedFolderTags =
-      await this.prisma.telegramAdvertiserTag.findMany({
-        where: {
-          workspaceId: contact.workspaceId,
-          id: { in: tagIds },
-          systemKey: { startsWith: TELEGRAM_FOLDER_TAG_PREFIX },
-        },
-        select: crmTagSelect,
-      });
-    await this.syncTelegramFolderMemberships({
-      workspaceId: contact.workspaceId,
-      contactId: contact.id,
-      current: currentFolderTags,
-      requested: requestedFolderTags,
-    });
     await this.prisma.$transaction(async (tx) => {
       await tx.telegramAdvertiserTagAssignment.deleteMany({
         where: {
           workspaceId: contact.workspaceId,
           advertiserId: contact.id,
+          tagId: { notIn: tagIds },
           tag: {
-            OR: [
-              { systemKey: null },
-              { systemKey: { startsWith: 'WORKFLOW:' } },
-              { systemKey: { startsWith: TELEGRAM_FOLDER_TAG_PREFIX } },
-            ],
+            ...CRM_VISIBLE_TAG_WHERE,
           },
         },
       });
@@ -139,6 +131,7 @@ export class TelegramCrmContactCommandService {
     const assigned = await this.prisma.telegramAdvertiserTag.findMany({
       where: {
         workspaceId: contact.workspaceId,
+        ...CRM_VISIBLE_TAG_WHERE,
         advertisers: { some: { advertiserId: contact.id } },
       },
       orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],
@@ -149,70 +142,6 @@ export class TelegramCrmContactCommandService {
       '/telegram-crm/contacts',
     );
     return assigned.map((tag) => mapCrmTag(tag));
-  }
-
-  private async syncTelegramFolderMemberships(input: {
-    workspaceId: string;
-    contactId: string;
-    current: Array<{ id: string; systemKey: string | null }>;
-    requested: Array<{ id: string; systemKey: string | null }>;
-  }) {
-    if (!this.runtime) return;
-    const current = new Set(input.current.map((tag) => tag.id));
-    const requested = new Set(input.requested.map((tag) => tag.id));
-    const changes = [
-      ...new Map(
-        [...input.current, ...input.requested].map((tag) => [tag.id, tag]),
-      ).values(),
-    ].flatMap((tag) => {
-      const parsed = this.telegramFolderKey(tag.systemKey);
-      if (!parsed || current.has(tag.id) === requested.has(tag.id)) return [];
-      return [{ ...parsed, included: requested.has(tag.id) }];
-    });
-    if (!changes.length) return;
-    const conversations = await this.prisma.telegramCrmConversation.findMany({
-      where: {
-        workspaceId: input.workspaceId,
-        contactId: input.contactId,
-        mtprotoAccountId: {
-          in: [...new Set(changes.map((change) => change.accountId))],
-        },
-      },
-      select: {
-        mtprotoAccountId: true,
-        telegramAccessHash: true,
-        peer: { select: { telegramUserId: true } },
-      },
-    });
-    for (const change of changes) {
-      const conversation = conversations.find(
-        (item) => item.mtprotoAccountId === change.accountId,
-      );
-      if (!conversation?.telegramAccessHash) {
-        // The same CRM tag can classify an Instagram lead or a contact owned
-        // by another Telegram account. Keep that local classification; there
-        // is simply no Telegram dialog to move for this account.
-        continue;
-      }
-      const telegramAccessHash = conversation.telegramAccessHash;
-      await this.runtime.withAccountHandle(
-        input.workspaceId,
-        change.accountId,
-        'sync',
-        (handle) =>
-          handle.setDialogFolderMembership({
-            folderId: change.folderId,
-            telegramUserId: conversation.peer.telegramUserId,
-            telegramAccessHash,
-            included: change.included,
-          }),
-      );
-    }
-  }
-
-  private telegramFolderKey(systemKey: string | null) {
-    const match = systemKey?.match(/^TELEGRAM_FOLDER:([^:]+):(\d+)$/);
-    return match ? { accountId: match[1], folderId: Number(match[2]) } : null;
   }
 
   async create(userId: string, dto: CreateCrmContactDto) {
@@ -304,6 +233,7 @@ export class TelegramCrmContactCommandService {
       }
     }
     const data: Prisma.TelegramAdvertiserUpdateInput = {
+      ...(dto.manualSalesStatus !== undefined ? { manualSalesStatus: dto.manualSalesStatus, salesStatusChangedAt: new Date() } : {}),
       ...(dto.displayName === undefined
         ? {}
         : { displayName: this.requiredText(dto.displayName, 'Display name') }),
@@ -381,6 +311,17 @@ export class TelegramCrmContactCommandService {
         existing.workspaceId,
         invalidatedMemberIds,
       );
+    }
+    if (dto.manualSalesStatus !== undefined) {
+      this.events?.emit({
+        type: 'contact.updated',
+        workspaceId: existing.workspaceId,
+        contactId: row.id,
+        ownerMemberId: row.ownerMemberId,
+        occurredAt: row.updatedAt.toISOString(),
+        manualSalesStatus: row.manualSalesStatus,
+        salesStatusChangedAt: row.salesStatusChangedAt?.toISOString(),
+      });
     }
     // Contact list/detail GETs are response-cached. Without clearing them an
     // ownership update appears to save successfully but the next card/detail

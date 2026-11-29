@@ -170,6 +170,7 @@ export const telegramChannelKeys = {
 };
 
 export const telegramAiPostingKeys = {
+  costs: (channelId: string) => ["telegram-ai-posting", channelId, "costs"] as const,
   autopilot: (channelId: string) => ["telegram-ai-posting", channelId, "autopilot"] as const,
   settings: (channelId: string) => ["telegram-ai-posting", channelId] as const,
   sourceChannels: (channelId: string) =>

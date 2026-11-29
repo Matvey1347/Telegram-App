@@ -11,6 +11,7 @@ import type {
   CrmContactExport,
   CrmContactSegment,
   CrmContactStage,
+  CrmBoardManualStatus,
   CrmTagSummary,
   CrmConversationListItem,
   CrmConversationReadResult,
@@ -22,6 +23,7 @@ import type {
   CrmInboxPromotionStage,
   CrmInboxStateResult,
   CrmInitialSyncResult,
+  CrmScheduleSyncPage,
   CrmManualMessageResult,
   CrmMessagesCursorPage,
   CrmPeer,
@@ -29,6 +31,7 @@ import type {
   CrmReplyAlertMuteResult,
   CrmRealtimeEvent,
   CrmUnreadSummary,
+  CrmUnansweredRecipientsPage,
   CrmWorkspaceSettings,
 } from "@telegram-system/shared";
 import { api } from "@/lib/api";
@@ -83,6 +86,7 @@ export type CreateCrmContactPayload = Pick<CrmContact, "displayName"> &
 export type UpdateCrmContactPayload = Partial<
   Omit<CreateCrmContactPayload, "displayName"> & {
     displayName: string;
+    manualSalesStatus: CrmBoardManualStatus | null;
   }
 >;
 
@@ -124,8 +128,10 @@ export const telegramCrmApi = {
     ).data,
   listTags: async (signal?: AbortSignal) =>
     (await api.get<CrmTagSummary[]>("/telegram-crm/tags", { signal })).data,
-  createTag: async (payload: { name: string; color?: string | null }) =>
+  createTag: async (payload: { name: string; color?: string | null; emoji?: string | null }) =>
     (await api.post<CrmTagSummary>("/telegram-crm/tags", payload)).data,
+  updateTag: async (id: string, payload: { name: string; color?: string | null; emoji?: string | null }) =>
+    (await api.patch<CrmTagSummary>(`/telegram-crm/tags/${id}`, payload)).data,
   getContact: async (contactId: string, signal?: AbortSignal) =>
     (
       await api.get<CrmContactDetail>(`/telegram-crm/contacts/${contactId}`, {
@@ -263,9 +269,11 @@ export const telegramCrmApi = {
         { params: { cursor: cursor || undefined, pageSize }, signal },
       )
     ).data,
+  listUnansweredRecipients: async (workspaceId: string, cursor?: string) =>
+    (await api.get<CrmUnansweredRecipientsPage>("/telegram-crm/follow-up/unanswered", { params: { workspaceId, cursor } })).data,
   sendManualMessage: async (
     conversationId: string,
-    payload: { text: string; clientIdempotencyKey: string; replyToMessageId?: string } & Partial<CrmCopilotSendApproval>,
+    payload: { text: string; clientIdempotencyKey: string; replyToMessageId?: string; followUpWaterline?: string } & Partial<CrmCopilotSendApproval>,
   ) =>
     (
       await api.post<CrmManualMessageResult>(
@@ -331,6 +339,12 @@ export const telegramCrmApi = {
         { signal },
       )
     ).data,
+  syncTelegramSchedules: async (accountId: string, cursor?: string) =>
+    (await api.post<CrmScheduleSyncPage>(
+      `/telegram-crm/accounts/${encodeURIComponent(accountId)}/scheduled-sync`,
+      null,
+      { params: { cursor }, feedback: { mode: "managed" } } as Parameters<typeof api.post>[2],
+    )).data,
   initialSync: async (accountId: string) =>
     (
       await api.post<CrmInitialSyncResult>(

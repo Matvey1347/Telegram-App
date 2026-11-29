@@ -9,14 +9,12 @@ import type {
   TelegramCrmMtprotoDialogFolder,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
-import { TelegramCrmSystemTagsService } from './telegram-crm-system-tags.service';
 
 @Injectable()
 export class TelegramCrmDialogBatchWriter {
   constructor(
     private readonly prisma: PrismaService,
     private readonly messages: TelegramCrmMessageBatchWriter,
-    private readonly systemTags: TelegramCrmSystemTagsService,
   ) {}
 
   async store(context: {
@@ -305,23 +303,6 @@ export class TelegramCrmDialogBatchWriter {
         }
         const peerByTelegramId = new Map(
           peers.map((peer) => [peer.telegramUserId, peer]),
-        );
-        const settings = await tx.telegramAdCrmWorkspaceSettings.findUnique({
-          where: { workspaceId: context.workspaceId },
-          select: { importTagIds: true },
-        });
-        await this.systemTags.syncTelegramFolderTags(
-          {
-            workspaceId: context.workspaceId,
-            accountId: context.accountId,
-            folders: context.folders,
-            dialogs: context.dialogs,
-            selectedTagIds: settings?.importTagIds ?? [],
-            contactIdByTelegramUserId: new Map(
-              peers.map((peer) => [peer.telegramUserId, peer.contactId]),
-            ),
-          },
-          tx,
         );
         const importedConversations = (
           await tx.telegramCrmConversation.createMany({

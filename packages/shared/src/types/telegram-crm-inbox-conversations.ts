@@ -1,5 +1,5 @@
 import type { ResolvedEmoji } from './resolved-emoji';
-import type { CrmManualSalesStatus, CrmSalesAttentionStatus } from "./telegram-crm-sales-workflow";
+import type { CrmBoardStatus, CrmManualSalesStatus, CrmSalesAttentionStatus } from "./telegram-crm-sales-workflow";
 import type {
   CrmAccountSummary,
   CrmContactStage,
@@ -32,6 +32,7 @@ export type CrmInboxConversationItem = {
     displayName: string;
     telegramUsername?: string | null;
     stage: CrmContactStage;
+    ownerMemberId?: string | null;
     nextContactAt: string | null;
     manualSalesStatus?: CrmManualSalesStatus | null;
     archivedAt?: string | null;
@@ -44,9 +45,12 @@ export type CrmInboxConversationItem = {
   lastMessageAt: string | null;
   lastInboundAt: string | null;
   lastOutboundAt: string | null;
+  telegramMuteUntil?: number | null;
   unreadCount: number;
   ignoreInUnread: boolean;
   readState: CrmReadState;
+  clientStatus?: CrmBoardStatus;
+  tags?: Array<{ id: string; name: string; color: string | null }>;
   attentionStatus?: CrmSalesAttentionStatus | null;
   /** Text is bounded to 240 characters; full content belongs to the thread. */
   lastMessage: CrmMessagePreview | null;
@@ -56,4 +60,12 @@ export type CrmInboxConversationsPage = {
   items: CrmInboxConversationItem[];
   nextCursor: string | null;
   hasMore: boolean;
+};
+
+export type CrmInboxFacets = {
+  total: number;
+  unread?: number;
+  nextStatusAt?: string | null;
+  statuses: Record<CrmBoardStatus, number>;
+  tags: Array<{ id: string; name: string; color: string | null; emojiPresentation?: ResolvedEmoji | null; count: number }>;
 };

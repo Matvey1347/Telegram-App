@@ -2,7 +2,7 @@ import type { CrmTagSummary } from "@telegram-system/shared";
 import type { ReactNode } from "react";
 import { MultiSelect } from "@/components/ui/primitives";
 import {
-  CrmTagEmoji,
+  CrmTagIcon,
   CrmTelegramFolderBadge,
   crmTagDisplayName,
   crmTagColorStyle,
@@ -37,6 +37,7 @@ export function CrmTagMultiSelect({
 }) {
   return (
     <MultiSelect
+      fitMenuContent
       value={value}
       onChange={onChange}
       disabled={disabled}
@@ -47,11 +48,7 @@ export function CrmTagMultiSelect({
         badgeStyle: crmTagColorStyle(tag),
         icon: (
           <span className="inline-flex items-center gap-1">
-            <span
-              className="h-2.5 w-2.5 rounded-full"
-              style={{ backgroundColor: tag.color ?? "#737373" }}
-            />
-            <CrmTagEmoji tag={tag} />
+            <CrmTagIcon tag={tag} />
             <CrmTelegramFolderBadge tag={tag} />
           </span>
         ),
@@ -61,6 +58,7 @@ export function CrmTagMultiSelect({
       canCreateOption={canCreateOption}
       createOptionLabel={createOptionLabel}
       onCreateOption={onCreateOption}
+      allowEmptyCreate={Boolean(onCreateOption)}
       creatingOption={creatingOption}
       compactSelectedAfter={compactSelectedAfter}
       className={className}

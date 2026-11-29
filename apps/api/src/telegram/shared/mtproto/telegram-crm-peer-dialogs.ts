@@ -20,13 +20,10 @@ export async function readCrmPeerDialogs(
   const result = await client.invoke(
     new Api.messages.GetPeerDialogs({
       peers: peers.map(
-        (peer) =>
-          new Api.InputDialogPeer({
-            peer: new Api.InputPeerUser({
-              userId: returnBigInt(peer.telegramUserId),
-              accessHash: returnBigInt(peer.telegramAccessHash),
-            }),
-          }),
+        (peer) => new Api.InputPeerUser({
+          userId: returnBigInt(peer.telegramUserId),
+          accessHash: returnBigInt(peer.telegramAccessHash),
+        }),
       ),
     }),
   );
@@ -66,6 +63,7 @@ export async function readCrmPeerDialogs(
         {
           peer,
           telegramDialogId: userId,
+          muteUntil: dialog.notifySettings.muteUntil ?? null,
           unreadCount: dialog.unreadCount,
           lastMessage: null,
           folderIds: filters

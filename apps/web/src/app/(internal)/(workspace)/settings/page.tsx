@@ -17,11 +17,19 @@ import { accountApi, authApi, workspacesApi } from "@/lib/api";
 import { accountKeys, workspaceKeys } from "@/lib/query-keys";
 import { WorkspaceMembersSection } from "@/components/features/workspace/workspace-members-section";
 
+import { WorkspaceSelectorSettings } from "@/components/features/workspace/workspace-selector-settings";
+import { useI18n } from "@/providers/i18n-provider";
+
 const IconPicker = dynamic(() =>
   import("@/components/icons/icon-picker").then((module) => module.IconPicker),
 );
 
 export default function SettingsPage() {
+  return <AppShell><WorkspaceSettings /></AppShell>;
+}
+
+function WorkspaceSettings() {
+  const { t } = useI18n();
   const qc = useQueryClient();
   const me = useQuery({ queryKey: ["auth", "me"], queryFn: authApi.me });
   const workspaceAccess = me.data?.workspace.access;
@@ -34,7 +42,7 @@ export default function SettingsPage() {
     (workspaceAccess
       ? workspaceAccess.featureIds.includes(featureId)
       : legacyAdmin);
-  const canManageWorkspace = hasFeature("workspace");
+  const canManageWorkspace = isOwner;
   const canViewMembers = hasFeature("members");
   const { data: workspaces } = useQuery({
     queryKey: workspaceKeys.workspaces(),
@@ -88,33 +96,29 @@ export default function SettingsPage() {
   }, [me.data]);
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Settings"
         subtitle="People, access, automation and workspace settings in one place."
       />
       {me.isLoading ? <LoadingState /> : null}
       <div className="space-y-4">
-        {canViewMembers ? (
-          <section>
-            <WorkspaceMembersSection embedded />
-          </section>
-        ) : null}
-        {canManageWorkspace ? (
-          <Card>
-            <h3 className="text-lg font-semibold">Workspace</h3>
-            <div className="mt-4 space-y-3">
+        <Card>
+          <div className="space-y-4">
+            <WorkspaceSelectorSettings />
+            {canManageWorkspace ? <div className="space-y-3 border-t border-neutral-800 pt-4">
               <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
                 <div>
                   <label className="mb-1 block text-sm text-neutral-300">
-                    Workspace emoji
+                    {t("navigation.emoji")}
                   </label>
                   <IconPicker
                     iconId={workspaceIconId}
                     icon={me.data?.workspace.avatarPresentation}
                     onChange={setWorkspaceIconId}
-                    buttonLabel="Choose workspace emoji"
-                    ariaLabel="Choose workspace emoji"
+                    compact
+                    iconOnly
+                    ariaLabel={t("navigation.emoji")}
                     className="!h-10 !min-w-10 !rounded-lg !border-neutral-700 !bg-neutral-950 px-2 text-lg"
                     iconClassName="!h-8 !w-8 !rounded-md !border-0 !bg-transparent"
                   />
@@ -165,8 +169,13 @@ export default function SettingsPage() {
                   </Button>
                 </div>
               </div>
-            </div>
-          </Card>
+            </div> : null}
+          </div>
+        </Card>
+        {canViewMembers ? (
+          <section>
+            <WorkspaceMembersSection embedded />
+          </section>
         ) : null}
       </div>
       <ConfirmDeleteModal
@@ -180,6 +189,6 @@ export default function SettingsPage() {
         label="Delete workspace"
         description="This will delete your channels, transactions, accounts, categories, members, and other data in this workspace. Advertising channels, promos, and ad campaigns are kept as part of the workspace cleanup scope and will not be removed outside this workspace."
       />
-    </AppShell>
+    </>
   );
 }

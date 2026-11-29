@@ -23,6 +23,7 @@ export type TelegramCrmRecoveryResult =
 @Injectable()
 export class TelegramCrmRecoveryService {
   private active = 0;
+  private readonly unreadRepaired = new WeakSet<TelegramCrmMtprotoHandle>();
   private readonly waiters: Array<() => void> = [];
 
   constructor(
@@ -189,6 +190,13 @@ export class TelegramCrmRecoveryService {
         }
         from = difference.checkpoint;
         if (difference.final) {
+          const actions = input.handle.chatActions;
+          if (actions?.getReadStates && !this.unreadRepaired.has(input.handle)) {
+            this.unreadRepaired.add(input.handle);
+            void this.batchStore.repairUnreadAfterRecovery(
+              input.account, actions, input.isCurrent ?? (() => true),
+            ).catch(() => this.unreadRepaired.delete(input.handle));
+          }
           return { outcome: 'SUCCESS', checkpoint: from };
         }
       }

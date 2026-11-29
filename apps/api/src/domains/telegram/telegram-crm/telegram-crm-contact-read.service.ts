@@ -86,12 +86,10 @@ export class TelegramCrmContactReadService {
             this.dueFilter(query),
           )
         : null;
-    const importTagIds = await this.importTagIds(access.workspaceId);
     const baseWhere = this.contactWhere(
       access.workspaceId,
       ownership,
       query,
-      importTagIds,
     );
     let rows: ContactListRow[];
     let totalItems: number;
@@ -132,11 +130,7 @@ export class TelegramCrmContactReadService {
         tagIds: undefined,
         segment: undefined,
       },
-      importTagIds,
     );
-    for (const row of rows) {
-      row.tags = row.tags.filter(({ tag }) => importTagIds.includes(tag.id));
-    }
     const crossPromotionIconIds = [
       ...new Set(
         rows.flatMap((row) =>
@@ -197,10 +191,10 @@ export class TelegramCrmContactReadService {
           })
         : Promise.resolve([]),
       this.prisma.telegramAdvertiser.count({
-        where: { ...facetWhere, tags: { some: {} } },
+        where: { ...facetWhere, tags: { some: { tag: CRM_VISIBLE_TAG_WHERE } } },
       }),
       this.prisma.telegramAdvertiser.count({
-        where: { ...facetWhere, tags: { none: {} } },
+        where: { ...facetWhere, tags: { none: { tag: CRM_VISIBLE_TAG_WHERE } } },
       }),
     ]);
     const iconById = new Map<string, ResolvedEmoji>();
@@ -229,14 +223,13 @@ export class TelegramCrmContactReadService {
 
   async listTags(userId: string): Promise<CrmTagSummary[]> {
     const access = await this.authorization.require(userId, 'adSales.crm.view');
-    const rows = await this.prisma.telegramAdvertiserTag.findMany({
-      where: {
-        workspaceId: access.workspaceId,
-        systemKey: { startsWith: 'TELEGRAM_FOLDER:' },
-      },
+    const load = () => this.prisma.telegramAdvertiserTag.findMany({
+      where: { workspaceId: access.workspaceId, ...CRM_VISIBLE_TAG_WHERE },
       orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],
       select: crmTagSelect,
     });
+    let rows = await load();
+    if (await this.systemTags?.ensureLocalContactTags(access.workspaceId, rows)) rows = await load();
     return rows.map((tag) => mapCrmTag(tag));
   }
 
@@ -251,24 +244,20 @@ export class TelegramCrmContactReadService {
       'assignedMemberId' in ownership
         ? { ownerMemberId: ownership.assignedMemberId }
         : {};
-    const [workspace, importTagIds] = await Promise.all([
-      this.prisma.workspace.findUniqueOrThrow({
-        where: { id: access.workspaceId },
-        select: { primaryCurrency: true },
-      }),
-      this.importTagIds(access.workspaceId),
-    ]);
+    const workspace = await this.prisma.workspace.findUniqueOrThrow({
+      where: { id: access.workspaceId },
+      select: { primaryCurrency: true },
+    });
     const contacts = await this.prisma.telegramAdvertiser.findMany({
       where: {
         workspaceId: access.workspaceId,
         archivedAt: null,
         ...ownedWhere,
-        ...this.crmClientScope(importTagIds),
-      },
+        },
       select: {
         id: true,
         createdAt: true,
-        tags: { select: { tagId: true }, take: 1 },
+        tags: { where: { tag: CRM_VISIBLE_TAG_WHERE }, select: { tagId: true }, take: 1 },
       },
     });
     const taggedContacts = contacts.filter((contact) => contact.tags.length);
@@ -462,14 +451,12 @@ export class TelegramCrmContactReadService {
     workspaceId: string,
     ownership: { assignedMemberId: string } | Record<string, never>,
     query: CrmContactsQueryDto,
-    importTagIds: string[],
   ): Prisma.TelegramAdvertiserWhereInput {
     const search = query.search?.trim();
     const due = this.dueFilter(query);
     const followUp = this.followUpFilter(query, due);
     return {
       workspaceId,
-      ...this.crmClientScope(importTagIds),
       ...('assignedMemberId' in ownership
         ? { ownerMemberId: ownership.assignedMemberId }
         : query.ownerMemberId
@@ -511,28 +498,9 @@ export class TelegramCrmContactReadService {
       ...(query.tagIds?.length
         ? { tags: { some: { tagId: { in: query.tagIds } } } }
         : {}),
-      ...(query.segment === 'TAGGED' ? { tags: { some: {} } } : {}),
-      ...(query.segment === 'UNTAGGED' ? { tags: { none: {} } } : {}),
+      ...(query.segment === 'TAGGED' ? { tags: { some: { tag: CRM_VISIBLE_TAG_WHERE } } } : {}),
+      ...(query.segment === 'UNTAGGED' ? { tags: { none: { tag: CRM_VISIBLE_TAG_WHERE } } } : {}),
     };
-  }
-
-  private crmClientScope(
-    _importTagIds: string[],
-  ): Prisma.TelegramAdvertiserWhereInput {
-    // Imported contacts without a folder tag remain operationally useful and
-    // must be visible as "without tags". They are excluded from tagged CRM
-    // analytics above, rather than being silently hidden from the list.
-    return {};
-  }
-
-  private async importTagIds(workspaceId: string) {
-    if (!this.prisma.telegramAdCrmWorkspaceSettings) return [];
-    const settings =
-      await this.prisma.telegramAdCrmWorkspaceSettings.findUnique({
-        where: { workspaceId },
-        select: { importTagIds: true },
-      });
-    return settings?.importTagIds ?? [];
   }
 
   private async listTagFacets(
@@ -545,7 +513,7 @@ export class TelegramCrmContactReadService {
     const rows = await this.prisma.telegramAdvertiserTag.findMany({
       where: {
         workspaceId,
-        id: { in: await this.importTagIds(workspaceId) },
+        ...CRM_VISIBLE_TAG_WHERE,
         advertisers: { some: { advertiser: contactWhere } },
       },
       orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],

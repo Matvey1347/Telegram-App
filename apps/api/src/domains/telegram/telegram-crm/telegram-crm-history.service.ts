@@ -82,10 +82,8 @@ export class TelegramCrmHistoryService {
         return handle.getHistory({
           telegramUserId: peer.telegramUserId,
           telegramAccessHash: peer.telegramAccessHash,
-          beforeTelegramMessageId: dto.recent
-            ? null
-            : (dto.beforeTelegramMessageId ??
-              conversation.historyCursorTelegramMessageId),
+          beforeTelegramMessageId: dto.beforeTelegramMessageId ??
+            (dto.recent ? null : conversation.historyCursorTelegramMessageId),
           limit: dto.limit ?? 50,
         });
       },
@@ -105,7 +103,9 @@ export class TelegramCrmHistoryService {
     return {
       conversationId,
       imported: stored.imported,
+      ...(stored.edited ? { updated: stored.edited } : {}),
       scanned: history.messages.length,
+      ...(dto.recent && history.presence ? { presence: history.presence } : {}),
       nextBeforeTelegramMessageId: history.nextBeforeTelegramMessageId,
       exhausted: history.exhausted,
     };

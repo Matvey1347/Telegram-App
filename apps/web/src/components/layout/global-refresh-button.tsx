@@ -17,7 +17,9 @@ export function GlobalRefreshButton({
     <button
       type="button"
       onClick={onRefresh}
-      className={`flex shrink-0 ${compact ? "h-8 w-8" : "h-10 w-10"} items-center justify-center rounded-lg border border-neutral-800 text-neutral-300 transition hover:bg-neutral-900 hover:text-white`}
+      disabled={refreshing}
+      aria-busy={refreshing}
+      className={`flex shrink-0 cursor-pointer disabled:cursor-wait ${compact ? "h-8 w-8" : "h-10 w-10"} items-center justify-center rounded-lg border border-neutral-800 text-neutral-300 transition hover:bg-neutral-900 hover:text-white`}
       aria-label={t("navigation.refreshData")}
       title={t("navigation.refreshData")}
     >

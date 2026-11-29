@@ -64,7 +64,7 @@ export function LanguageSwitcher() {
     `flex min-h-10 w-full items-center gap-2 rounded-lg border px-2.5 py-2 text-left text-sm transition hover:bg-neutral-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 disabled:opacity-60 ${selected ? "border-blue-500 bg-blue-950/30 text-white" : "border-neutral-800 bg-neutral-950/50 text-neutral-200"}`;
 
   return (
-    <div className="w-fit shrink-0 lg:relative" onBlur={(event) => {
+    <div className="relative w-fit shrink-0" onBlur={(event) => {
       if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) setOpen(false);
     }}>
       <button
@@ -75,7 +75,7 @@ export function LanguageSwitcher() {
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
         onClick={() => setOpen((current) => !current)}
-        className="flex h-8 shrink-0 items-center whitespace-nowrap justify-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/45 px-2.5 text-sm font-medium transition hover:bg-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
+        className="flex h-8 shrink-0 cursor-pointer items-center whitespace-nowrap justify-center gap-2 rounded-lg border border-neutral-800 bg-neutral-900/45 px-2.5 text-sm font-medium transition hover:bg-neutral-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-500"
       >
         <span aria-hidden="true">{activeCurrency?.flag ?? current.flag}</span>
         <span>{activeCurrency?.code ?? t(current.labelKey)}</span>
@@ -83,7 +83,7 @@ export function LanguageSwitcher() {
       </button>
       {open && (
         <div ref={panel} id={panelId} role="dialog" aria-label={title} tabIndex={-1}
-          className="absolute left-0 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2.75rem))] space-y-3 overflow-y-auto overscroll-contain rounded-xl border border-neutral-700 bg-neutral-900 p-3 shadow-xl outline-none max-h-[calc(100dvh-8rem-env(safe-area-inset-top))]">
+          className="absolute -right-9 top-full z-40 mt-2 w-[min(20rem,calc(100vw-2.75rem))] space-y-3 overflow-y-auto overscroll-contain rounded-xl border border-neutral-700 bg-neutral-900 p-3 shadow-xl outline-none max-h-[calc(100dvh-8rem-env(safe-area-inset-top))]">
           {canChoose && (
             <fieldset>
               <legend className="mb-2 text-sm font-medium">

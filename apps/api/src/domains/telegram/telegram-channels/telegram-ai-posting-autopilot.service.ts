@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -12,6 +13,7 @@ import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-pos
 import { classifyAutopilotError } from './telegram-ai-posting-autopilot-error';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
+import { AiDeploymentConfig } from '../../operations/ai/ai-deployment-config.service';
 import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-autopilot-channel.service';
 
 
@@ -23,9 +25,11 @@ export class TelegramAiPostingAutopilotService {
     private readonly moduleRef: ModuleRef,
     private readonly workspace: WorkspaceService,
     private readonly notifications: TelegramAiPostingAutopilotNotificationService,
+    @Optional() private readonly deployment?: AiDeploymentConfig,
   ) {}
 
   async nextDueAt() {
+    if (this.deployment?.postingAutopilotEnabled === false) return null;
     const now = new Date();
     const [next, leased, deliveryAt] = await Promise.all([
       this.prisma.telegramAiPostingSettings.findFirst({
@@ -59,6 +63,10 @@ export class TelegramAiPostingAutopilotService {
   }
 
   async processDueBatch(limit = 20) {
+    if (this.deployment?.postingAutopilotEnabled === false) return {
+      processed: 0, scheduled: 0, generated: 0, failed: 0,
+      notificationRetries: 0, notificationFailures: 0,
+    };
     const now = new Date();
     const due = await this.prisma.telegramAiPostingSettings.findMany({
       where: {

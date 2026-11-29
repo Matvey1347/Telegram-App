@@ -16,7 +16,7 @@ function setup() {
     contact: null,
     messages: [{ telegramMessageIdNumeric: 99 }],
   };
-  const handle = { markRead: jest.fn() };
+  const handle = { markRead: jest.fn(), notificationSettings: jest.fn() };
   const runtime = {
     withAccountHandle: jest.fn(
       async (
@@ -293,6 +293,41 @@ describe('explicit CRM read watermark', () => {
     await expect(service.markRead('user-a', 'conversation-a')).rejects.toThrow(
       'Forbidden',
     );
+    expect(runtime.withAccountHandle).not.toHaveBeenCalled();
+  });
+});
+
+describe('Telegram conversation notification settings', () => {
+  it('returns the state confirmed by the scoped Telegram account', async () => {
+    const { service, handle, prisma, authorization } = setup();
+    handle.notificationSettings.mockResolvedValue({ muteUntil: 2_147_483_647 });
+    await expect(
+      service.notificationSettings('user-a', 'conversation-a', 3600),
+    ).resolves.toEqual({ muteUntil: 2_147_483_647 });
+    expect(prisma.telegramCrmConversation.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'conversation-a', workspaceId: 'workspace-a' },
+      }),
+    );
+    expect(authorization.requireOwnOrAny).toHaveBeenLastCalledWith(
+      'user-a',
+      { assignedMemberId: null },
+      'adSales.crm.editOwn',
+      'adSales.crm.editAny',
+    );
+    expect(handle.notificationSettings).toHaveBeenCalledWith(
+      expect.objectContaining({ muteSeconds: 3600 }),
+    );
+  });
+
+  it('never starts MTProto when edit access is denied', async () => {
+    const { service, authorization, runtime } = setup();
+    authorization.requireOwnOrAny
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error('denied'));
+    await expect(
+      service.notificationSettings('user-a', 'conversation-a', 0),
+    ).rejects.toThrow('denied');
     expect(runtime.withAccountHandle).not.toHaveBeenCalled();
   });
 });

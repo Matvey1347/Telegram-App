@@ -1,4 +1,4 @@
-import type { CrmReactionAssetsResponse } from '@telegram-system/shared';
+import { crmMessageCustomEmojiIds, type CrmReactionAssetsResponse } from '@telegram-system/shared';
 import { Injectable, Optional } from '@nestjs/common';
 import { crmLocalReactionAssetsEnabled } from '../../../config/deployment-config';
 import { TelegramBotReactionAssets } from '@api/telegram/shared/bot/telegram-bot-reaction-assets';
@@ -35,29 +35,7 @@ export class TelegramCrmReactionAssetsService {
       select: { contentMetadata: true },
       take: 50,
     });
-    const ids = new Set<string>();
-    for (const message of messages) {
-      const metadata = message.contentMetadata;
-      if (
-        !metadata ||
-        typeof metadata !== 'object' ||
-        Array.isArray(metadata) ||
-        !Array.isArray(metadata.reactions)
-      )
-        continue;
-      for (const reaction of metadata.reactions) {
-        if (
-          !reaction ||
-          typeof reaction !== 'object' ||
-          Array.isArray(reaction)
-        )
-          continue;
-        const match =
-          typeof reaction.emoji === 'string' &&
-          /^custom:(\d{1,20})$/.exec(reaction.emoji);
-        if (match) ids.add(match[1]);
-      }
-    }
+    const ids = new Set(messages.flatMap((message) => crmMessageCustomEmojiIds(message.contentMetadata)));
     if (documentIds) {
       const requested = new Set(documentIds);
       for (const id of ids) if (!requested.has(id)) ids.delete(id);

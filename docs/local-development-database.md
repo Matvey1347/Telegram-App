@@ -33,6 +33,22 @@ Prisma migrations. Production migrations run only in Railway's deployment
 pre-deploy step (`pnpm db:deploy:safe`); local commands must not target
 `DATABASE_URL_PRODUCTION`.
 
+## Finance bot usage synchronization
+
+The Finance admin overview and AI Usage read terminal OpenAI receipts from
+`FinanceAiUsage`. The admin overview totals both bot runtimes for the current
+UTC month. Billing and user views continue to use their selected runtime.
+
+Run `pnpm ai:sync:finance` to compare the configured local and production
+databases, and `pnpm ai:sync:finance --execute` to synchronize their receipts.
+The command requires the same Finance bot and workspace identity in both
+databases. It sends only verified local-runtime receipts to production, then
+copies production receipts missing from the local database. Each receipt
+retains its original ID, timestamp, provider usage and calculated cost.
+New aggregate copies omit user, profile and runtime links so they cannot
+consume a user's Finance entitlement. Conflicting IDs stop the command.
+The two databases agree through the most recent successful synchronization.
+
 ## AI expense synchronization and release gate
 
 Railway cannot read the developer machine's database. Run this **locally** before
@@ -95,3 +111,7 @@ Manual QA: run dry-run, execute, repeat execute and check; compare pending count
 known costs and reserves. Test failed local acknowledgement in isolated local
 PostgreSQL schemas. Do not create synthetic production costs and do not refresh
 a real local snapshot merely to exercise the guard.
+
+Local API hosts skip background AI Posting autopilot by default. Set
+`INTERNAL_AI_LOCAL_AUTOPILOT=true` for an intentional local autopilot run.
+Manual AI Posting tests still use the normal limits and accounting.

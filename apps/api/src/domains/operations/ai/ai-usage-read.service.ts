@@ -11,6 +11,7 @@ import type {
   AiUsageDashboard,
   AiUsageFilter,
 } from '@telegram-system/shared';
+import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { AiModelRegistry } from './ai-model-registry';
@@ -100,6 +101,15 @@ export class AiUsageReadService {
           },
         }),
       ]);
+    const posting = rows.filter(({ kind }) => kind === 'posting');
+    const channels = posting.length ? await this.prisma.telegramChannel.findMany({
+      where: { workspaceId, id: { in: [...new Set(posting.map((row) => row.key))] } },
+      select: {
+        id: true,
+        presentationIcon: { select: { id: true, type: true, name: true, emoji: true, imageUrl: true } },
+      },
+    }) : [];
+    const channelIcons = new Map(channels.map((channel) => [channel.id, iconToResolvedEmoji(channel.presentationIcon)]));
     const summary = (key: string) =>
       usageTotals(
         rows.find((row) => row.kind === 'summary' && row.key === key),
@@ -149,6 +159,21 @@ export class AiUsageReadService {
           ...usageTotals(row),
         }))
         .sort((a, b) => a.model.localeCompare(b.model)),
+      byProduct: rows.filter(({ kind }) => kind === 'product').map((row) => ({
+        product: row.key as NonNullable<AiUsageDashboard['byProduct']>[number]['product'],
+        ...usageTotals(row),
+      })),
+      byExecution: rows.filter(({ kind }) => kind === 'execution').map((row) => ({
+        source: row.key as 'LOCAL' | 'PRODUCTION',
+        ...usageTotals(row),
+      })),
+      byPostingChannel: posting.map((row) => ({
+        channelId: row.key,
+        title: row.label ?? 'Unknown channel',
+        iconPresentation: channelIcons.get(row.key) ?? null,
+        mode: row.provider === 'TEST' || row.provider === 'AUTOMATIC' ? row.provider : 'OTHER',
+        ...usageTotals(row),
+      })),
       budgets: usageBudgets(
         now,
         query.category,
@@ -192,7 +217,9 @@ export class AiUsageReadService {
       SELECT "id", "operationId", "workspaceId", "category", "provider", "model", "providerModel",
         "createdAt", "finishedAt", "deadlineAt", "status", "pricingStatus", "actualCost", "reservedCost",
         "inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteTokens", "reasoningTokens", "totalTokens",
-        "durationMs", "errorCategory", "pricingVersion", "pricingEffectiveAt", "businessObjectId"
+        "durationMs", "errorCategory", "pricingVersion", "pricingEffectiveAt", "businessObjectId",
+        "audioDurationSeconds", "aiPostingChannelId", "aiPostingTestRunId", "aiPostingAutopilotRunId",
+        "aiPostingPublicationIndex", "aiPostingAttempt", "aiPostingMode", "aiPostingManagedPostId"
       FROM "AiOperation" WHERE "workspaceId" = ${workspaceId}
         ${range ? Prisma.sql`AND "createdAt" >= ${range.from} AND "createdAt" < ${range.end}` : Prisma.sql`AND "status" IN ('RUNNING', 'UNKNOWN')`}
         ${dimensionFilter(query)} ${operationStatusFilter(query.status, now)}

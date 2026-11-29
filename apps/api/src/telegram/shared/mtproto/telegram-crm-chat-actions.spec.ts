@@ -280,7 +280,7 @@ describe('Telegram CRM real chat transport', () => {
     const { actions, client } = setup(message);
     const close = jest.fn().mockResolvedValue(undefined);
     client.iterDownload.mockReturnValue({
-      close,
+      return: close,
       async *[Symbol.asyncIterator]() {
         await Promise.resolve();
         yield Buffer.from('text');
@@ -294,7 +294,7 @@ describe('Telegram CRM real chat transport', () => {
       mimeType: 'text/plain',
     });
     client.iterDownload.mockReturnValue({
-      close,
+      return: close,
       async *[Symbol.asyncIterator]() {
         await Promise.resolve();
         yield Buffer.alloc(11);
@@ -483,5 +483,34 @@ describe('CRM media and formatting validation', () => {
         reactions: [],
       },
     ]);
+  });
+});
+
+describe('CRM forwarded creative metadata', () => {
+  it('keeps the source identity, thumbnail and URL keyboard in their Telegram order', () => {
+    const user = new Api.User({
+      id: 55 as never,
+      firstName: 'Creative Bot',
+      username: 'creative_bot',
+      photo: new Api.UserProfilePhoto({ photoId: 56 as never, dcId: 1, strippedThumb: Buffer.from([1, 2, 2, 0]) }),
+    });
+    const message = raw({
+      fwdFrom: new Api.MessageFwdHeader({ date: 1 }),
+      replyMarkup: new Api.ReplyInlineMarkup({ rows: [
+        new Api.KeyboardButtonRow({ buttons: [
+          new Api.KeyboardButtonUrl({ text: 'See the offer', url: 'https://example.com/offer' }),
+          new Api.KeyboardButtonUrl({ text: 'Unsafe link', url: 'javascript:alert(1)' }),
+        ] }),
+      ] }),
+    });
+    Object.defineProperty(message, 'forward', { value: { sender: user } });
+    expect(parseTelegramCrmMessage(message)?.contentMetadata).toMatchObject({
+      forwarded: {
+        author: 'Creative Bot',
+        username: 'creative_bot',
+        avatarUrl: expect.stringMatching(/^data:image\/jpeg;base64,/),
+      },
+      inlineLinks: [[{ text: 'See the offer', url: 'https://example.com/offer' }]],
+    });
   });
 });

@@ -319,8 +319,8 @@ function Traffic({
       <h3 className="mb-4 text-lg font-semibold text-white">
         {t("Audience acquisition", "Привлечение аудитории")}
       </h3>
-      <DashboardTrafficRates sources={sources} labels={labels} t={t} count={count} percent={percent} />
-      <div className="mb-4 grid gap-3">
+      <DashboardTrafficRates sources={sources} t={t} count={count} percent={percent} />
+      <div className="mb-4 grid gap-3 lg:grid-cols-2">
         {(
           [
             [
@@ -336,7 +336,6 @@ function Traffic({
           <DashboardMixChart
             key={key}
             title={title}
-            expanded
             format={count}
             percent={percent}
             segments={sources
@@ -351,6 +350,11 @@ function Traffic({
                         value,
                         color: colors[index % colors.length],
                         Icon: sourceIcons[source.kind],
+                        metric: key === "departures" ? (
+                          <span title={t("Unsubscribes ÷ arrivals in the same period", "Отписки ÷ привлечённые за тот же период")}>
+                            {percent(source.arrivals && source.arrivals > 0 ? 100 * value / source.arrivals : null)}
+                          </span>
+                        ) : undefined,
                       },
                     ];
               })
@@ -368,7 +372,7 @@ function Traffic({
           <thead className="bg-neutral-900 text-neutral-300">
             <tr>
               {headings.map((heading) => (
-                <th key={heading} scope="col" className="px-3 py-2 font-medium">
+                <th key={heading} scope="col" className="px-2 py-1.5 text-xs font-medium">
                   {heading}
                 </th>
               ))}
@@ -377,7 +381,7 @@ function Traffic({
           <tbody className="divide-y divide-neutral-800 tabular-nums">
             {sources.map((source) => (
               <tr key={source.kind}>
-                <th scope="row" className="px-3 py-2.5 font-medium text-white">
+                <th scope="row" className="px-2 py-1.5 font-medium text-white">
                   <div className="flex items-center gap-2">
                     <TrafficIcon kind={source.kind} />
                     <div>

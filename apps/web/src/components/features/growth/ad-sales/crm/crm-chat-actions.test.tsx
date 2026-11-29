@@ -91,12 +91,22 @@ describe("entities, reply and action presentation", () => {
     expect(model.replyTo).toEqual({ id: message.id, text: "😀 hello" }); expect(model.actionCapabilities?.canForward).toBe(false);
     const deleted = toChatMessage({ ...message, deletedAt: "2026-11-01T11:00:00Z" }); expect(deleted.deleted).toBe(true); expect(deleted.actionCapabilities?.canReply).toBe(false);
   });
+  it("renders a Premium Emoji at its UTF-16 offset and preserves the token when editing", () => {
+    const text = "😀 📌\nDetails";
+    const entities = [{ type: "customEmoji", offset: 3, length: 2, documentId: "314" }];
+    const { rerender } = render(<div>{renderChatEntities(text, entities)}</div>);
+    expect(screen.getByText(/📌/)).toBeInTheDocument();
+    rerender(<div>{renderChatEntities(text, entities, { "314": { type: "image", id: "emoji", url: "/emoji.webp" } })}</div>);
+    expect(screen.getByRole("img", { name: "📌" })).toHaveAttribute("src", "/emoji.webp");
+    expect(messageEditorMarkup(text, entities)).toBe("😀 ![📌](tg://emoji?id=314)\nDetails");
+  });
   it("requires explicit delete confirmation and selected revoke mode", async () => {
-    const run = vi.fn().mockResolvedValue(true); const { wrapper } = setup(); render(<CrmMessageActionDialog selection={{ kind: "DELETE", message }} accountId="a-1" capabilities={caps} pending={false} blocked={false} onExecute={run} onClose={vi.fn()} />, { wrapper });
+    const run = vi.fn().mockResolvedValue(true); const { wrapper } = setup(); render(<CrmMessageActionDialog selection={{ kind: "DELETE", message }} accountId="a-1" workspaceId="workspace-a" capabilities={caps} pending={false} blocked={false} onExecute={run} onClose={vi.fn()} />, { wrapper });
+    expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
     expect(run).not.toHaveBeenCalled(); await userEvent.click(screen.getByLabelText("Delete for everyone")); await userEvent.click(screen.getByRole("button", { name: "Confirm deletion" })); expect(run).toHaveBeenCalledWith({ kind: "DELETE", messageId: message.id, revoke: true });
   });
   it("loads edit into separate existing editor and sends formatted markup on Save", async () => {
-    const run = vi.fn().mockResolvedValue(true); const { wrapper } = setup(); render(<CrmMessageActionDialog selection={{ kind: "EDIT", message }} accountId="a-1" capabilities={caps} pending={false} blocked={false} onExecute={run} onClose={vi.fn()} />, { wrapper });
+    const run = vi.fn().mockResolvedValue(true); const { wrapper } = setup(); render(<CrmMessageActionDialog selection={{ kind: "EDIT", message }} accountId="a-1" workspaceId="workspace-a" capabilities={caps} pending={false} blocked={false} onExecute={run} onClose={vi.fn()} />, { wrapper });
     expect(screen.getByLabelText("Edit text")).toHaveValue("😀 **hello**"); fireEvent.change(screen.getByLabelText("Edit text"), { target: { value: "**Updated**" } }); await userEvent.click(screen.getByRole("button", { name: "Save changes" })); expect(run).toHaveBeenCalledWith({ kind: "EDIT", messageId: message.id, text: "**Updated**" });
   });
 });

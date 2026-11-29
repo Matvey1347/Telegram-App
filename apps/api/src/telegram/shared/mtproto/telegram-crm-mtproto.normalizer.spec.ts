@@ -1,13 +1,65 @@
 import { BadRequestException } from '@nestjs/common';
 import { Api } from 'telegram';
+import { BinaryReader } from 'telegram/extensions/BinaryReader';
+import { returnBigInt } from 'telegram/Helpers';
 import {
   decodeTelegramCrmDialogCursor,
   encodeTelegramCrmDialogCursor,
+  extractTelegramCrmSentMessage,
   normalizeTelegramCrmRaw,
   parseTelegramCrmPeer,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.normalizer';
 
 describe('Telegram CRM MTProto normalizer', () => {
+  it('keeps the text and formatting of a compact send acknowledgment', () => {
+    const result = new Api.UpdateShortSentMessage({
+      id: 30, pts: 40, ptsCount: 1, date: 1_800_000_000,
+    });
+    expect(extractTelegramCrmSentMessage(result, '40', {
+      text: 'Здравствуйте',
+      entities: [new Api.MessageEntityBold({ offset: 0, length: 12 })],
+      replyToTelegramMessageId: 29,
+    })).toMatchObject({
+      telegramMessageId: 30,
+      text: 'Здравствуйте',
+      contentMetadata: { entities: [{ type: 'bold', offset: 0, length: 12 }], replyToTelegramMessageId: 29 },
+    });
+  });
+
+  it('decodes the original keyboard style and icon from Telegram TL bytes', () => {
+    const userId = BigInt(41) as never;
+    const sourceId = BigInt(42) as never;
+    const button = new Api.KeyboardButtonUrl({
+      text: 'Open creative',
+      url: 'https://example.test/post',
+      style: new Api.KeyboardButtonStyle({ bgSuccess: true, icon: returnBigInt('1000') }),
+    });
+    const decoded = new BinaryReader(button.getBytes()).tgReadObject() as Api.KeyboardButtonUrl;
+    const callback = new Api.KeyboardButtonCallback({ text: 'Bot action', data: Buffer.from('fixture') });
+    const message = new Api.Message({
+      groupedId: BigInt(1042) as never,
+      id: 39, peerId: new Api.PeerUser({ userId }), message: 'Creative', date: 10,
+      fwdFrom: new Api.MessageFwdHeader({ date: 9, fromId: new Api.PeerUser({ userId: sourceId }) }),
+      replyMarkup: new Api.ReplyInlineMarkup({ rows: [new Api.KeyboardButtonRow({ buttons: [decoded, callback] })] }),
+    });
+    const updates = new Api.Updates({
+      updates: [new Api.UpdateNewMessage({ message, pts: 10, ptsCount: 1 })],
+      users: [new Api.User({ id: sourceId, firstName: 'Source', username: 'source_example' })],
+      chats: [], date: 10, seq: 1,
+    });
+    expect(normalizeTelegramCrmRaw(updates)).toMatchObject([{
+      type: 'message.new',
+      message: { contentMetadata: {
+        forwarded: { author: 'Source', username: 'source_example' },
+        albumId: '1042',
+        inlineLinks: [[
+          { text: 'Open creative', url: 'https://example.test/post', style: 'success', iconCustomEmojiId: '1000' },
+          { text: 'Bot action', telegramOnly: true },
+        ]],
+      } },
+    }]);
+  });
+
   it('keeps Telegram long identifiers as lossless strings', () => {
     const peer = parseTelegramCrmPeer(
       new Api.User({

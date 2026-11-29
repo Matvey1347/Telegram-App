@@ -63,6 +63,11 @@ export type CrmContactMergeResult = {
   moved: Record<string, number>;
 };
 
+export type CrmUnansweredRecipientsPage = {
+  items: Array<{ conversationId: string; waterline: string }>;
+  nextCursor: string | null;
+};
+
 export type CrmManualMessageResult = {
   message: CrmMessageWithAttribution;
   idempotentReplay: boolean;
@@ -76,8 +81,10 @@ export type CrmConversationReadResult = {
 };
 
 export type CrmHistoryImportResult = {
+  presence?: Extract<import("./telegram-crm-runtime").CrmChatActivity, { kind: "presence" }>;
   conversationId: string;
   imported: number;
+  updated?: number;
   scanned: number;
   nextBeforeTelegramMessageId: number | null;
   exhausted: boolean;

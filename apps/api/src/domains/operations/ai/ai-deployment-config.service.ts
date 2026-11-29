@@ -6,6 +6,7 @@ import { ConfigService } from '@nestjs/config';
 export class AiDeploymentConfig {
   readonly enabled: boolean;
   readonly configured: boolean;
+  readonly postingAutopilotEnabled: boolean;
   readonly usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED';
   private readonly apiKey: string | undefined;
   constructor(config: ConfigService) {
@@ -18,6 +19,9 @@ export class AiDeploymentConfig {
       runtimeEnvironment === 'production' || railwayEnvironment === 'production'
         ? 'PRODUCTION'
         : 'LOCAL_UNSYNCED';
+    this.postingAutopilotEnabled =
+      this.usageSource === 'PRODUCTION' ||
+      config.get<string>('INTERNAL_AI_LOCAL_AUTOPILOT') === 'true';
     this.apiKey =
       config.get<string>('INTERNAL_AI_OPENAI_API_KEY')?.trim() || undefined;
     this.configured = Boolean(this.apiKey);

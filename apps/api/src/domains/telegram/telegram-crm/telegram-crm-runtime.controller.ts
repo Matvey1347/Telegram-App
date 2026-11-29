@@ -16,7 +16,10 @@ import {
   ImportCrmHistoryDto,
   MarkCrmConversationReadDto,
   SendCrmManualMessageDto,
+  UpdateCrmConversationNotificationsDto,
 } from './telegram-crm-inbox.dto';
+import { TelegramCrmUnansweredFollowUpService } from './telegram-crm-unanswered-follow-up.service';
+import { TelegramCrmScheduleSyncService } from './telegram-crm-schedule-sync.service';
 import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
 import { TelegramCrmReadService } from './telegram-crm-read.service';
@@ -30,6 +33,8 @@ export class TelegramCrmRuntimeController {
     private readonly sends: TelegramCrmManualSendService,
     private readonly reads: TelegramCrmReadService,
     private readonly intents: TelegramCrmManualSendIntentService,
+    private readonly scheduleSync: TelegramCrmScheduleSyncService,
+    private readonly unansweredFollowUp: TelegramCrmUnansweredFollowUpService,
   ) {}
 
   @Post('accounts/:accountId/initial-sync')
@@ -38,6 +43,24 @@ export class TelegramCrmRuntimeController {
     @Param('accountId') accountId: string,
   ) {
     return this.initialSync.run(user.sub, accountId);
+  }
+
+  @Post('accounts/:accountId/scheduled-sync')
+  syncScheduled(
+    @CurrentUser() user: JwtUser,
+    @Param('accountId') accountId: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.scheduleSync.sync(user.sub, accountId, cursor);
+  }
+
+  @Get('follow-up/unanswered')
+  listUnanswered(
+    @CurrentUser() user: JwtUser,
+    @Query('workspaceId') workspaceId: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.unansweredFollowUp.list(user.sub, workspaceId, cursor);
   }
 
   @Post('conversations/:id/messages')
@@ -56,6 +79,25 @@ export class TelegramCrmRuntimeController {
     @Query('clientIdempotencyKey') key: string,
   ) {
     return this.intents.lookup(user.sub, id, key);
+  }
+
+  @Get('conversations/:id/presence')
+  presence(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.reads.peerPresence(user.sub, id);
+  }
+
+  @Get('conversations/:id/notifications')
+  getNotifications(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.reads.notificationSettings(user.sub, id);
+  }
+
+  @Post('conversations/:id/notifications')
+  updateNotifications(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: UpdateCrmConversationNotificationsDto,
+  ) {
+    return this.reads.notificationSettings(user.sub, id, dto.muteSeconds);
   }
 
   @Post('conversations/:id/read')

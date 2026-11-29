@@ -316,8 +316,8 @@ describe('telegramMarkupToHtml', () => {
     expect(entities[0]).toMatchObject({
       offset: 6,
       length: 2,
-      documentId: '5368324170671202286',
     });
+    expect((entities[0] as Api.MessageEntityCustomEmoji).documentId.toString()).toBe('5368324170671202286');
   });
 });
 

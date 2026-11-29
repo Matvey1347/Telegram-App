@@ -75,7 +75,7 @@ export function PageHeader({
   action?: React.ReactNode;
 }) {
   return (
-    <div className="mb-5 flex flex-col gap-3 sm:mb-6 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+    <div data-app-page-header className="mb-5 flex min-w-0 flex-col gap-3 sm:mb-6 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
       <div>
         <h2 className="text-2xl font-semibold sm:text-3xl">{title}</h2>
         {subtitle ? (
@@ -85,7 +85,7 @@ export function PageHeader({
         ) : null}
       </div>
       {action ? (
-        <div className="w-full sm:w-auto [&>a]:inline-flex [&>a]:w-full [&>button]:w-full sm:[&>a]:w-auto sm:[&>button]:w-auto">
+        <div className="w-full min-w-0 sm:w-auto [&>a]:inline-flex [&>a]:w-full [&>button]:w-full sm:[&>a]:w-auto sm:[&>button]:w-auto">
           {action}
         </div>
       ) : null}

@@ -1,14 +1,22 @@
 "use client";
 
+import { CircleAlert, RotateCw } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+import { Button } from "./buttons";
 
-export function ErrorState({ text }: { text?: string }) {
-  const i18n = useOptionalI18n(),
-    resolvedText =
-      text ?? i18n?.t("common.error.short") ?? "Something went wrong.";
+export function ErrorState({ text, description, onRetry }: {
+  text?: string;
+  description?: string;
+  onRetry?: () => void;
+}) {
+  const i18n = useOptionalI18n();
+  const t = i18n?.t;
   return (
-    <div className="rounded-lg border border-rose-700 bg-rose-950/30 p-4 text-sm text-rose-200">
-      {resolvedText}
+    <div role="alert" className="mx-auto flex min-h-36 max-w-md flex-col items-center justify-center gap-3 px-5 py-8 text-center">
+      <CircleAlert size={32} className="text-rose-300/70" aria-hidden="true" />
+      <p className="text-base font-semibold text-neutral-100">{text ?? t?.("common.error.short") ?? "Something went wrong."}</p>
+      {description && <p className="text-sm text-neutral-400">{description}</p>}
+      {onRetry && <Button variant="primary" onClick={onRetry}><RotateCw size={15} aria-hidden="true" />{i18n?.locale === "ru" ? "Повторить" : "Retry"}</Button>}
     </div>
   );
 }

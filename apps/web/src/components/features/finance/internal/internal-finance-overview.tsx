@@ -1,6 +1,5 @@
 "use client";
 
-import Link from "next/link";
 import { useMemo, useState, type ReactNode } from "react";
 import {
   keepPreviousData,
@@ -373,7 +372,6 @@ export function InternalFinanceOverview() {
       <PageHeader
         title="Finance"
         subtitle="Manage accounts, transactions, categories and transfers in one place"
-        action={<Link href="/investments" className="min-h-9 items-center justify-center rounded-lg border border-neutral-700 px-3 text-sm font-medium hover:bg-neutral-800">Investments</Link>}
       />
       <Card className="mb-5">
         <div className="max-w-md">
@@ -710,7 +708,7 @@ function Section({
           {summary}
           {create ? (
             <Button
-              variant="secondary"
+              variant="primary"
               onClick={create}
               className="shrink-0 px-3 sm:px-4"
             >

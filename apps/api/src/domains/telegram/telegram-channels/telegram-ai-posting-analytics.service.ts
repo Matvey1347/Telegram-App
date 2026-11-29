@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { WorkspaceService } from '../../../common/workspace.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -19,7 +19,7 @@ const CATEGORY_STAGE: Record<string, string> = {
 export class TelegramAiPostingAnalyticsService {
   constructor(
     private readonly prisma: PrismaService,
-    private readonly workspace: WorkspaceService,
+    private readonly authorization: WorkspaceAuthorizationService,
   ) {}
 
   async read(
@@ -27,7 +27,7 @@ export class TelegramAiPostingAnalyticsService {
     channelId: string,
     query: { from?: string; to?: string },
   ) {
-    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const { workspaceId } = await this.authorization.require(userId, 'operations.viewAiUsage');
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId },
       select: { id: true },
@@ -57,27 +57,30 @@ export class TelegramAiPostingAnalyticsService {
     ] = await Promise.all([
       this.prisma.$queryRaw<Aggregate[]>(Prisma.sql`
           SELECT COUNT(*)::int AS operations,
-            COUNT(*) FILTER (WHERE status = 'FAILED')::int AS failedOperations,
-            COUNT(*) FILTER (WHERE COALESCE("aiPostingAttempt", 1) > 1)::int AS retryOperations,
-            COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS unpricedOperations,
-            COALESCE(SUM("actualCost"), 0)::text AS knownCost
+
+            COUNT(*) FILTER (WHERE status = 'FAILED')::int AS "failedOperations",
+            COALESCE(SUM("actualCost") FILTER (WHERE status = 'FAILED'), 0)::text AS "failedKnownCost",
+            COALESCE(SUM("actualCost") FILTER (WHERE COALESCE("aiPostingAttempt", 1) > 1), 0)::text AS "retryKnownCost",
+            COUNT(*) FILTER (WHERE COALESCE("aiPostingAttempt", 1) > 1)::int AS "retryOperations",
+            COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS "unpricedOperations",
+            COALESCE(SUM("actualCost"), 0)::text AS "knownCost"
           FROM "AiOperation"
           WHERE "workspaceId" = ${workspaceId} AND "aiPostingChannelId" = ${channelId}
             AND "createdAt" >= ${start} AND "createdAt" < ${exclusiveEnd}`),
       this.prisma.$queryRaw<StageAggregate[]>(Prisma.sql`
           SELECT category AS stage,
             COUNT(*)::int AS operations,
-            COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS unpricedOperations,
-            COALESCE(SUM("actualCost"), 0)::text AS knownCost
+            COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS "unpricedOperations",
+            COALESCE(SUM("actualCost"), 0)::text AS "knownCost"
           FROM "AiOperation"
           WHERE "workspaceId" = ${workspaceId} AND "aiPostingChannelId" = ${channelId}
             AND "createdAt" >= ${start} AND "createdAt" < ${exclusiveEnd}
           GROUP BY category`),
       this.prisma.$queryRaw<ModeAggregate[]>(Prisma.sql`
-          SELECT COALESCE("aiPostingMode", 'TEST') AS mode,
+          SELECT COALESCE("aiPostingMode", 'OTHER') AS mode,
             COUNT(*)::int AS operations,
-            COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS unpricedOperations,
-            COALESCE(SUM("actualCost"), 0)::text AS knownCost
+            COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS "unpricedOperations",
+            COALESCE(SUM("actualCost"), 0)::text AS "knownCost"
           FROM "AiOperation"
           WHERE "workspaceId" = ${workspaceId} AND "aiPostingChannelId" = ${channelId}
             AND "createdAt" >= ${start} AND "createdAt" < ${exclusiveEnd}
@@ -112,20 +115,31 @@ export class TelegramAiPostingAnalyticsService {
           )
           SELECT
             (SELECT COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL')) FROM rejected_operations)::int
-              + (SELECT COUNT(*) FROM rejected WHERE allocated_planning_cost IS NULL)::int AS unpricedOperations,
+              + (SELECT COUNT(*) FROM rejected WHERE allocated_planning_cost IS NULL)::int AS "unpricedOperations",
             (COALESCE((SELECT SUM("actualCost") FROM rejected_operations), 0)
-              + COALESCE((SELECT SUM(allocated_planning_cost::numeric) FROM rejected_planning), 0))::text AS knownCost`),
+              + COALESCE((SELECT SUM(allocated_planning_cost::numeric) FROM rejected_planning), 0))::text AS "knownCost"`),
       this.prisma.$queryRaw<ReadyAggregate[]>(Prisma.sql`
-          SELECT COUNT(*)::int AS readyPosts,
-            COUNT(*) FILTER (WHERE g."planningCost" IS NULL OR g."textCost" IS NULL OR g."imageCost" IS NULL OR g."reviewCost" IS NULL)::int AS unpricedReadyPosts,
-            COALESCE(SUM(COALESCE(g."planningCost", 0) + COALESCE(g."textCost", 0) + COALESCE(g."imageCost", 0) + COALESCE(g."reviewCost", 0)), 0)::text AS knownCost
-          FROM "TelegramAiPostingGeneration" g
-          JOIN "TelegramManagedPost" p ON p.id = g."managedPostId" AND p.status = 'DRAFT'
-          WHERE g."workspaceId" = ${workspaceId} AND g."telegramChannelId" = ${channelId}
-            AND g."createdAt" >= ${start} AND g."createdAt" < ${exclusiveEnd}`),
+          WITH ready AS (
+            SELECT g.* FROM "TelegramAiPostingGeneration" g
+            WHERE g."workspaceId" = ${workspaceId} AND g."telegramChannelId" = ${channelId}
+              AND g."createdAt" >= ${start} AND g."createdAt" < ${exclusiveEnd}
+          ), receipts AS (
+            SELECT DISTINCT "aiPostingManagedPostId" AS id FROM "AiOperation"
+            WHERE "workspaceId" = ${workspaceId} AND "aiPostingChannelId" = ${channelId}
+              AND "aiPostingManagedPostId" IS NOT NULL
+              AND "createdAt" >= ${start} AND "createdAt" < ${exclusiveEnd}
+          )
+          SELECT COUNT(*)::int AS "readyPosts",
+            (SELECT COUNT(*)::int FROM receipts o WHERE NOT EXISTS (
+              SELECT 1 FROM "TelegramAiPostingGeneration" g
+              WHERE g."managedPostId" = o.id AND g."workspaceId" = ${workspaceId} AND g."telegramChannelId" = ${channelId}
+            )) AS "receiptOnlyReadyPosts",
+            COUNT(*) FILTER (WHERE g."planningCost" IS NULL OR g."textCost" IS NULL OR g."imageCost" IS NULL OR g."reviewCost" IS NULL)::int AS "unpricedReadyPosts",
+            COALESCE(SUM(COALESCE(g."planningCost", 0) + COALESCE(g."textCost", 0) + COALESCE(g."imageCost", 0) + COALESCE(g."reviewCost", 0) + COALESCE(g."researchCost", 0)), 0)::text AS "knownCost"
+          FROM ready g`),
       this.prisma.$queryRaw<Aggregate[]>(Prisma.sql`
-          SELECT COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS unpricedOperations,
-            COALESCE(SUM("actualCost"), 0)::text AS knownCost
+          SELECT COUNT(*) FILTER (WHERE "actualCost" IS NULL AND "pricingStatus" NOT IN ('NOT_SENT', 'MANUAL'))::int AS "unpricedOperations",
+            COALESCE(SUM("actualCost"), 0)::text AS "knownCost"
           FROM "AiOperation"
           WHERE "workspaceId" = ${workspaceId} AND "aiPostingChannelId" = ${channelId}
             AND "createdAt" >= ${sevenDaysAgo} AND "createdAt" < ${new Date(utcDate(today).getTime() + DAY_MS)}`),
@@ -154,7 +168,8 @@ export class TelegramAiPostingAnalyticsService {
       unpricedReadyPosts: 0,
       knownCost: '0',
     };
-    const readyPosts = Number(readyTotal.readyPosts ?? 0);
+    const generatedWithBreakdown = Number(readyTotal.readyPosts ?? 0);
+    const readyPosts = generatedWithBreakdown + Number(readyTotal.receiptOnlyReadyPosts ?? 0);
     const daily = budgets.find((item) => item.period === 'DAY');
     const monthly = budgets.find((item) => item.period === 'MONTH');
     const knownCost = decimalString(summary.knownCost);
@@ -174,6 +189,8 @@ export class TelegramAiPostingAnalyticsService {
         operations: Number(summary.operations ?? 0),
         failedOperations: Number(summary.failedOperations ?? 0),
         retryOperations: Number(summary.retryOperations ?? 0),
+        failedKnownCost: decimalString(summary.failedKnownCost ?? '0'),
+        retryKnownCost: decimalString(summary.retryKnownCost ?? '0'),
       },
       byStage: stageRows.map((row) => ({
         stage: CATEGORY_STAGE[row.stage] ?? 'other',
@@ -182,7 +199,7 @@ export class TelegramAiPostingAnalyticsService {
         unpricedOperations: Number(row.unpricedOperations),
       })),
       byMode: modeRows.map((row) => ({
-        mode: row.mode === 'AUTOMATIC' ? 'AUTOMATIC' : 'TEST',
+        mode: row.mode === 'AUTOMATIC' || row.mode === 'TEST' ? row.mode : 'OTHER' as const,
         knownCost: decimalString(row.knownCost),
         operations: Number(row.operations),
         unpricedOperations: Number(row.unpricedOperations),
@@ -192,14 +209,18 @@ export class TelegramAiPostingAnalyticsService {
         unpricedOperations: Number(rejectedTotal.unpricedOperations ?? 0),
       },
       readyPosts,
-      unpricedReadyPosts: Number(readyTotal.unpricedReadyPosts ?? 0),
+      unpricedReadyPosts: Number(readyTotal.unpricedReadyPosts ?? 0) + Number(readyTotal.receiptOnlyReadyPosts ?? 0),
+      readyPostsWithCostBreakdown: generatedWithBreakdown,
       costPerReadyPost:
-        readyPosts > 0 && Number(readyTotal.unpricedReadyPosts ?? 0) === 0
+        generatedWithBreakdown > 0 && Number(readyTotal.unpricedReadyPosts ?? 0) === 0
           ? new Prisma.Decimal(readyTotal.knownCost ?? '0')
-              .div(readyPosts)
+              .div(generatedWithBreakdown)
               .toDecimalPlaces(12)
               .toString()
           : null,
+      totalCostPerReadyPost: readyPosts > 0
+        ? new Prisma.Decimal(knownCost).div(readyPosts).toDecimalPlaces(12).toString()
+        : null,
       monthlyForecast: {
         knownCost: monthlyKnown,
         unpricedOperations: Number(forecastTotal.unpricedOperations ?? 0),
@@ -222,11 +243,14 @@ type Aggregate = {
   operations?: number | bigint;
   failedOperations?: number | bigint;
   retryOperations?: number | bigint;
+  failedKnownCost?: string;
+  retryKnownCost?: string;
 };
 type StageAggregate = Aggregate & { stage: string };
 type ModeAggregate = Aggregate & { mode: string | null };
 type ReadyAggregate = {
   readyPosts: number | bigint;
+  receiptOnlyReadyPosts?: number | bigint;
   unpricedReadyPosts: number | bigint;
   knownCost: string | null;
 };

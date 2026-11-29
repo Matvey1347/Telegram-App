@@ -1,19 +1,16 @@
 import type { ReactNode } from "react";
-import { keepPreviousData, QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   CrmConversationListItem,
   CrmInboxConversationItem,
-  CrmInboxConversationsPage,
 } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { authApi, telegramUserAccountsApi } from "@/lib/api";
-import { listCrmInboxConversations, listCrmInboxFolders } from "@/lib/features/growth/crm-inbox-api";
+import { telegramUserAccountsApi } from "@/lib/api";
+import { getCrmInboxFacets, getCrmChatNotifications, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications } from "@/lib/features/growth/crm-inbox-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { leadPreparationApi } from "@/lib/features/growth/lead-preparation-api";
-import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { CrmInbox } from "./crm-inbox";
 
 const navigation = vi.hoisted(() => ({
@@ -42,6 +39,10 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/features/growth/crm-inbox-api", () => ({
   listCrmInboxConversations: vi.fn(),
   listCrmInboxFolders: vi.fn(),
+  getCrmInboxFacets: vi.fn(),
+  getCrmChatNotifications: vi.fn(),
+  getCrmChatPresence: vi.fn().mockResolvedValue({ presence: null }),
+  setCrmChatNotifications: vi.fn(),
 }));
 vi.mock("./crm-message-thread", () => ({
   CrmMessageThread: ({
@@ -115,9 +116,8 @@ const listed = (id: string, title: string): CrmInboxConversationItem => ({
 function renderInbox(
   conversationId: string | null = "conversation-exact",
   peerId: string | null = "peer-one",
-  keepPrevious = false,
   client = new QueryClient({
-    defaultOptions: { queries: { retry: false, ...(keepPrevious ? { placeholderData: keepPreviousData } : {}) }, mutations: { retry: false } },
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   }),
 ) {
   const tree = (id: string | null, peer: string | null) => (
@@ -146,6 +146,10 @@ describe("CrmInbox", () => {
     navigation.query = "";
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.spyOn(telegramCrmApi, "listMessages").mockResolvedValue({ items: [], hasMore: false, nextCursor: null });
+    vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 5,
+      statuses: { UNCLASSIFIED: 2, INTERESTED: 1, CLOSED: 0, HUMAN_REVIEW: 1, NO_REPLY: 1, SCHEDULED: 0 },
+      tags: [{ id: "tag-one", name: "внеш", color: null, count: 2 }] });
+    vi.mocked(getCrmChatNotifications).mockResolvedValue({ muteUntil: null });
     vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [], totalUnread: 0 });
     vi.spyOn(telegramCrmApi, "getConversation").mockResolvedValue(conversation);
     vi.spyOn(telegramCrmApi, "getContact").mockResolvedValue({
@@ -180,58 +184,54 @@ describe("CrmInbox", () => {
     expect(screen.getByText("Loading messages…")).toBeInTheDocument();
   });
 
-  it("shows server-wide folder counts and switches between a folder and all unread conversations", async () => {
-    vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [
-      { id: "folder-a", name: "VIP", color: "#ff0088", emojiPresentation: null, unreadCount: 7, excludeRead: false },
-      { id: "folder-b", name: "Partners", color: null, emojiPresentation: null, unreadCount: 2, excludeRead: false },
-    ], totalUnread: 17 });
+  it("filters by the CRM status and ignores Telegram folders", async () => {
     renderInbox(null, null);
-    const option = await screen.findByRole("button", { name: "VIP, 7 unread messages" });
-    expect(screen.getByRole("button", { name: "Partners, 2 unread messages" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "All chats, 17 unread messages" })).toBeInTheDocument();
-    await userEvent.click(option);
-    await waitFor(() => expect(listCrmInboxConversations).toHaveBeenCalledWith(expect.objectContaining({ folderId: "folder-a" }), null, expect.any(AbortSignal)));
-    expect(option).toHaveAttribute("aria-pressed", "true");
-    expect(screen.getAllByText("VIP")).toHaveLength(2);
-    await userEvent.click(screen.getByRole("button", { name: "Unread · 17" }));
-    await waitFor(() => expect(listCrmInboxConversations).toHaveBeenLastCalledWith({ filter: "UNREAD", search: undefined, limit: 50 }, null, expect.any(AbortSignal)));
-    expect(option).toHaveAttribute("aria-pressed", "false");
-    await userEvent.click(option);
-    expect(option).toHaveAttribute("aria-pressed", "true");
-    await userEvent.click(screen.getByRole("button", { name: "All chats, 17 unread messages" }));
-    expect(screen.getByRole("button", { name: "All" })).toHaveAttribute("aria-pressed", "true");
-    expect(listCrmInboxConversations).toHaveBeenCalledWith({ filter: "ALL", search: undefined, limit: 50 }, null, expect.any(AbortSignal));
+    const button = screen.getByRole("button", { name: /Не ответил/ });
+    await userEvent.click(button);
+    await waitFor(() => expect(listCrmInboxConversations).toHaveBeenCalledWith(
+      expect.objectContaining({ clientStatus: "NO_REPLY" }), null, expect.any(AbortSignal),
+    ));
+    expect(button).toHaveAttribute("aria-pressed", "true");
+    expect(listCrmInboxFolders).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "AI Leads" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /Все 5/ }));
+    expect(button).toHaveAttribute("aria-pressed", "false");
   });
 
-  it("reports folder loading errors and retries without inventing unread counts", async () => {
-    vi.mocked(listCrmInboxFolders).mockRejectedValueOnce(new Error("unavailable"));
-    renderInbox(null, null);
-    await userEvent.click(await screen.findByRole("button", { name: "Folders unavailable. Retry" }));
-    await waitFor(() => expect(listCrmInboxFolders).toHaveBeenCalledTimes(2));
-    expect(await screen.findByRole("button", { name: "All chats, 0 unread messages" })).toBeInTheDocument();
-  });
-
-  it("does not show the previous list while a different folder or Unread view loads", async () => {
-    vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [{ id: "folder-a", name: "VIP", color: null, emojiPresentation: null, unreadCount: 2, excludeRead: false }], totalUnread: 2 });
-    let resolveFolder!: (page: CrmInboxConversationsPage) => void;
-    let resolveUnread!: (page: CrmInboxConversationsPage) => void;
-    const folderPage = new Promise<CrmInboxConversationsPage>((resolve) => { resolveFolder = resolve; });
-    const unreadPage = new Promise<CrmInboxConversationsPage>((resolve) => { resolveUnread = resolve; });
-    vi.mocked(listCrmInboxConversations).mockImplementation(async (params) => {
-      if (params.folderId) return folderPage;
-      if (params.filter === "UNREAD") return unreadPage;
-      return { items: [listed("chat-a", "Alice")], hasMore: false, nextCursor: null };
+  it("previews a chat through the context action without opening the conversation", async () => {
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [listed("chat-preview", "Preview contact")], nextCursor: null, hasMore: false,
     });
-    renderInbox(null, null, true);
-    expect(await screen.findByRole("option", { name: /Alice/ })).toBeInTheDocument();
-    await userEvent.click(await screen.findByRole("button", { name: "VIP, 2 unread messages" }));
-    expect(screen.queryByRole("option", { name: /Alice/ })).not.toBeInTheDocument();
-    resolveFolder({ items: [listed("chat-b", "Bob")], hasMore: false, nextCursor: null });
-    expect(await screen.findByRole("option", { name: /Bob/ })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Unread · 2" }));
-    expect(screen.queryByRole("option", { name: /Bob/ })).not.toBeInTheDocument();
-    resolveUnread({ items: [listed("chat-c", "Carol")], hasMore: false, nextCursor: null });
-    expect(await screen.findByRole("option", { name: /Carol/ })).toBeInTheDocument();
+    renderInbox(null, null);
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Preview contact/ }));
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Предпросмотр" }));
+    expect(await screen.findByRole("dialog", { name: "Preview contact" })).toBeInTheDocument();
+    expect(telegramCrmApi.listMessages).toHaveBeenCalledWith("chat-preview", null, 50, expect.any(AbortSignal));
+    expect(navigation.push).not.toHaveBeenCalled();
+  });
+
+  it("uses the exact Telegram dialog for read and mute actions", async () => {
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [listed("chat-actions", "Action contact")], nextCursor: null, hasMore: false,
+    });
+    const importHistory = vi.spyOn(telegramCrmApi, "importHistory").mockResolvedValue({
+      conversationId: "chat-actions", imported: 0, scanned: 1, exhausted: false, nextBeforeTelegramMessageId: 11,
+    });
+    const mark = vi.spyOn(telegramCrmApi, "markConversationRead").mockResolvedValue({
+      conversationId: "chat-actions", lastReadInboxTelegramMessageId: 11, readMessageCount: 1, unreadCount: 0,
+    });
+    vi.mocked(setCrmChatNotifications).mockResolvedValue({ muteUntil: 2_147_483_647 });
+    renderInbox(null, null);
+    const chat = await screen.findByRole("option", { name: /Action contact/ });
+    fireEvent.contextMenu(chat);
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Выключить уведомления" }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Бессрочно" }));
+    expect(await screen.findByRole("menuitem", { name: "Включить уведомления" })).toBeInTheDocument();
+    expect(setCrmChatNotifications).toHaveBeenCalledWith("chat-actions", 2_147_483_647);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Отметить прочитанным" }));
+    await waitFor(() => expect(mark).toHaveBeenCalledWith("chat-actions"));
+    expect(importHistory).not.toHaveBeenCalled();
+    expect(navigation.push).not.toHaveBeenCalled();
   });
 
   it("loads an exact authorized deep link even when the mounted first list page is empty", async () => {
@@ -244,12 +244,12 @@ describe("CrmInbox", () => {
       expect.any(AbortSignal),
     );
     expect(listCrmInboxConversations).toHaveBeenCalledWith(
-      { filter: "ALL", search: undefined, limit: 50 },
+      expect.objectContaining({ filter: "ALL", limit: 100 }),
       null,
       expect.any(AbortSignal),
     );
     expect(
-      screen.getByRole("searchbox", { name: "Search conversations" }),
+      screen.getByRole("searchbox", { name: "Поиск по чатам" }),
     ).toBeInTheDocument();
   });
 
@@ -259,8 +259,7 @@ describe("CrmInbox", () => {
     });
     const key = telegramCrmKeys.inboxConversationsList({
       filter: "ALL",
-      search: undefined,
-      limit: 50,
+      limit: 100,
     });
     client.setQueryData(
       key,
@@ -268,7 +267,7 @@ describe("CrmInbox", () => {
       { updatedAt: Date.now() - 2 * 60_000 },
     );
 
-    renderInbox(null, null, false, client);
+    renderInbox(null, null, client);
 
     expect(await screen.findByRole("option", { name: /Cached contact/ })).toBeInTheDocument();
     expect(listCrmInboxConversations).not.toHaveBeenCalled();
@@ -344,52 +343,17 @@ describe("CrmInbox", () => {
     expect(navigation.back).not.toHaveBeenCalled();
   });
 
-  it("shows review candidates without requesting or fabricating conversations", async () => {
-    vi.mocked(authApi.me).mockResolvedValue({
-      workspace: {
-        id: "workspace-one",
-        access: { isOwner: true, permissionKeys: [] },
-      },
-    } as never);
-    vi.spyOn(leadDiscoveryApi, "config").mockResolvedValue({
-      enabled: false,
-      canManage: false,
-      canReview: false,
-      canAnalyze: false,
-      maxSources: 100,
-      maxPostsPerDay: 1000,
-      maxSourceImport: 100,
-      maxMaterialBatch: 20,
-    });
-    vi.spyOn(leadPreparationApi, "queue").mockResolvedValue({
-      items: [],
-      hasMore: false,
-      nextCursor: null,
-    });
-    renderInbox(null, null);
-    await userEvent.click(screen.getByRole("button", { name: "AI Leads" }));
-    expect(
-      await screen.findByText("No records match these filters."),
-    ).toBeInTheDocument();
-    await waitFor(() => expect(leadPreparationApi.queue).toHaveBeenCalled());
-    expect(
-      vi
-        .mocked(listCrmInboxConversations)
-        .mock.calls.some((call) => call[0].filter === "AI_LEADS"),
-    ).toBe(false);
-  });
-
   it("offers recovery for a failed list request", async () => {
     vi.mocked(listCrmInboxConversations).mockRejectedValueOnce(
       new Error("Network unavailable"),
     );
     const view = renderInbox(null, null);
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Conversations could not be loaded",
+      "Не удалось загрузить чаты",
     );
     await userEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(
-      await screen.findByText("No conversations match this view."),
+      await screen.findByText("Чатов с такими параметрами нет."),
     ).toBeInTheDocument();
     expect(listCrmInboxConversations).toHaveBeenCalledTimes(2);
     view.unmount();
@@ -404,7 +368,7 @@ describe("CrmInbox", () => {
     await screen.findByText("Exact thread conversation-exact");
     expect(telegramCrmApi.getChatContext).not.toHaveBeenCalled();
     await userEvent.click(
-      screen.getByRole("button", { name: "Client details" }),
+      screen.getByRole("button", { name: "Показать данные клиента" }),
     );
     expect(navigation.push).toHaveBeenCalledWith(
       "/ad-sales/inbox?conversationId=conversation-exact&details=1",
@@ -418,7 +382,7 @@ describe("CrmInbox", () => {
       expect.any(AbortSignal),
     );
     await userEvent.click(
-      screen.getByRole("button", { name: "Close details" }),
+      screen.getByRole("button", { name: "Скрыть данные клиента" }),
     );
     expect(navigation.back).toHaveBeenCalledOnce();
     await waitFor(() =>

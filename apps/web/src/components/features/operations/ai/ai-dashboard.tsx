@@ -1,4 +1,5 @@
 "use client";
+import { AiSpendingBreakdown } from "./ai-spending-breakdown";
 import { useAiText } from "./ai-copy";
 import type { AiUsageDashboard } from "@telegram-system/shared";
 import {
@@ -86,6 +87,7 @@ export function AiDashboard({ data }: { data: AiUsageDashboard }) {
           </p>
         ) : null}
       </Card>
+      {data.byProduct && <AiSpendingBreakdown data={data} />}
       <Card>
         <h3 className="text-lg font-semibold">{t("Daily known cost · USD")}</h3>
         <p className="text-xs text-neutral-400">

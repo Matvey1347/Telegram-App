@@ -1,10 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { CrmContactListItem } from "@telegram-system/shared";
 import {
   CrmContactsSkeleton,
   CrmMinimizedChatLauncher,
 } from "./crm-contact-card-support";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { CrmStatusBoard } from "./crm-status-board";
 import { CrmContactCard } from "./crm-contact-list";
 
 const contact: CrmContactListItem = {
@@ -109,6 +111,27 @@ const contact: CrmContactListItem = {
   },
 };
 
+describe("CrmStatusBoard", () => {
+  it("renders each client in exactly one column with manual movement available on touch", () => {
+    const waiting = { ...contact, lastInboundAt: null, lastOutboundAt: "2026-01-01T00:00:00Z", manualSalesStatus: "INTERESTED" as const };
+    const scheduled = { ...waiting, id: "second", displayName: "Scheduled client", hasScheduledTelegramMessages: true };
+    const rejected = { ...scheduled, id: "third", displayName: "Refused client", manualSalesStatus: "CLOSED" as const };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrmStatusBoard contacts={[waiting, scheduled, rejected]} canMove={() => true} canSend={false}
+          renderCard={(item, move) => <span>{item.displayName}{move && <button onClick={() => move("CLOSED")}>Переместить клиента</button>}</span>} />
+      </QueryClientProvider>,
+    );
+
+    const noReply = within(screen.getByRole("region", { name: "Не ответил" }));
+    expect(noReply.getByText(waiting.displayName)).toBeVisible();
+    expect(noReply.getByRole("button", { name: "Переместить клиента" })).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Запланированные" })).getByText(scheduled.displayName)).toBeVisible();
+    expect(within(screen.getByRole("region", { name: "Отказался покупать" })).getByText(rejected.displayName)).toBeVisible();
+    expect(screen.getAllByText(rejected.displayName)).toHaveLength(1);
+  });
+});
+
 describe("CrmContactCard", () => {
   it("uses compact cards when the client has no deals", () => {
     render(
@@ -203,7 +226,7 @@ describe("CrmContactCard", () => {
     ).toBeInTheDocument();
     fireEvent.click(owner);
     expect(screen.getByText("Contact manager: Matthew")).toBeInTheDocument();
-    expect(screen.getByText("Network · Business")).toBeInTheDocument();
+    expect(screen.queryByText("Network · Business")).not.toBeInTheDocument();
     expect(screen.queryByText("Can we book the next placement?")).toBeNull();
     expect(screen.queryByText(/via @sales/u)).toBeNull();
     expect(screen.getByRole("img", { name: "Ada Client" })).toHaveAttribute(
@@ -216,7 +239,7 @@ describe("CrmContactCard", () => {
     expect(screen.queryByText("📣 Channels")).toBeNull();
   });
 
-  it("keeps folder tags in the header and gives long names an ellipsis boundary", () => {
+  it("hides Telegram folder tags and gives long names an ellipsis boundary", () => {
     const longName = "A client name that should not widen every CRM card";
     render(
       <CrmContactCard
@@ -241,34 +264,31 @@ describe("CrmContactCard", () => {
 
     const name = screen.getByRole("heading", { name: longName });
     expect(name).toHaveClass("min-w-0", "flex-1", "truncate");
-    expect(name.parentElement).toContainElement(screen.getByText("Purchases"));
+    expect(screen.queryByText("Purchases")).not.toBeInTheDocument();
   });
 
-  it("shows every folder tag from the compact +N control", () => {
+  it("shows the local tags and hides Telegram folder tags", () => {
     render(
       <CrmContactCard
         contact={{
           ...contact,
           tags: [
-            "Inbox",
-            "Purchased",
-            "Priority",
-          ].map((name, index) => ({
-            id: `folder-tag-${index}`,
-            name,
-            color: "#22c55e",
-            systemKey: `TELEGRAM_FOLDER:${name.toLowerCase()}`,
-            isSystem: true,
-            assignmentMode: "AUTOMATIC" as const,
-          })),
+            ...["внеш", "внут"].map((name, index) => ({
+              id: `audience-${index}`, name, color: "#22c55e", systemKey: null,
+              isSystem: false, assignmentMode: "MANUAL" as const,
+            })),
+            { id: "legacy", name: "Priority", color: null, systemKey: "TELEGRAM_FOLDER:3",
+              isSystem: true, assignmentMode: "AUTOMATIC" },
+          ],
         }}
         canViewSales
         onAction={vi.fn()}
       />,
     );
 
-    fireEvent.click(screen.getByLabelText("Show all 3 contact tags"));
-    expect(screen.getByText("Priority")).toBeInTheDocument();
+    expect(screen.getByText("Внешний")).toBeVisible();
+    expect(screen.getByText("Внутренний")).toBeVisible();
+    expect(screen.queryByText("Priority")).not.toBeInTheDocument();
   });
 
   it("shows saved contact services on the card and highlights the active one", () => {
@@ -328,30 +348,17 @@ describe("CrmContactCard", () => {
     expect(screen.getByText("Channel Two")).toBeInTheDocument();
   });
 
-  it("opens focused client actions from the shared three-dot menu", () => {
-    const onAction = vi.fn();
-    render(
-      <CrmContactCard
-        contact={contact}
-        canViewSales
-        canCreateSales
-        onAction={onAction}
-      />,
-    );
-
-    fireEvent.click(
-      screen.getByRole("button", { name: "Actions for Ada Client" }),
-    );
-    expect(screen.queryByRole("menuitem", { name: "Payments" })).toBeNull();
-    expect(screen.getByRole("menuitem", { name: "Tags" })).toBeTruthy();
-    expect(screen.queryByRole("menuitem", { name: "Tasks" })).toBeNull();
-    expect(
-      screen.queryByRole("menuitem", { name: "Notes / Activities" }),
-    ).toBeNull();
-    expect(screen.queryByRole("menuitem", { name: "Automation" })).toBeNull();
-    expect(screen.queryByText(/Automated messages/i)).toBeNull();
-    fireEvent.click(screen.getByRole("menuitem", { name: "Deals" }));
-    expect(onAction).toHaveBeenCalledWith("deals");
+  it("moves a client from the compact card menu and hides legacy actions", () => {
+    const onMoveStatus = vi.fn();
+    render(<CrmContactCard contact={contact} canViewSales onMoveStatus={onMoveStatus} onAction={vi.fn()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Ada Client" }));
+    expect(screen.getByRole("menuitem", { name: "Теги" })).toBeVisible();
+    for (const name of ["Conversations", "Deals", "Reminder"]) {
+      expect(screen.queryByRole("menuitem", { name })).not.toBeInTheDocument();
+    }
+    fireEvent.pointerEnter(screen.getByRole("menuitem", { name: "Переместить в статус" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Отказался покупать" }));
+    expect(onMoveStatus).toHaveBeenCalledWith("CLOSED");
   });
 
   it("marks contacts without a Telegram chat and does not offer Conversations", () => {

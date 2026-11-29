@@ -135,6 +135,18 @@ function setup(rows: ReturnType<typeof row>[] = [], own = false) {
 }
 
 describe('TelegramCrmInboxConversationsService', () => {
+  it('uses workspace owner scope and local tags without requiring a presentation parameter', async () => {
+    const scheduled = row('client');
+    Object.assign(scheduled.contact!, { _count: { crmConversations: 1 } });
+    const { service, findMany } = setup([scheduled], true);
+    const result = await service.list('user', { clientStatus: 'SCHEDULED', tagId: 'crm-tag' });
+    const args = findMany.mock.calls[0][0];
+    expect(args.where).toMatchObject({ workspaceId: 'workspace-current', contact: { ownerMemberId: 'member-current' } });
+    expect(args.where.AND).toContainEqual({ contact: { tags: { some: { tagId: 'crm-tag', tag: expect.any(Object) } } } });
+    expect(args.select).not.toHaveProperty('folderMemberships');
+    expect(result.items[0].clientStatus).toBe('SCHEDULED');
+  });
+
   it('returns linked and unlinked exact dialogs with bounded compact previews', async () => {
     const { service, findMany } = setup([
       row('c3'),

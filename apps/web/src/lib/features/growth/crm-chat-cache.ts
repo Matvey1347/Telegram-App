@@ -1,8 +1,18 @@
-import type { InfiniteData, QueryClient } from "@tanstack/react-query";
+import { infiniteQueryOptions, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import type { CrmMessageListItem, CrmMessagesCursorPage } from "@telegram-system/shared";
 import { findInboxConversation, patchInboxConversation, mergeInboxFirstPage, type CrmInboxData } from "./crm-inbox-cache";
 import { listCrmInboxConversations, type CrmInboxConversationParams } from "./crm-inbox-api";
+import { telegramCrmApi } from "./telegram-crm-api";
 import { telegramCrmKeys } from "./telegram-crm-query";
+
+export const crmMessagesOptions = (conversationId: string) => infiniteQueryOptions({
+  queryKey: telegramCrmKeys.messagesInfinite(conversationId),
+  queryFn: ({ pageParam, signal }) => telegramCrmApi.listMessages(conversationId, pageParam, 50, signal),
+  initialPageParam: null as string | null,
+  getNextPageParam: (page) => page.hasMore ? page.nextCursor : undefined,
+  staleTime: 5 * 60_000,
+  gcTime: 10 * 60_000,
+});
 
 /** Edits/reactions change preview content, never message facts or sales attention. */
 export function patchEditedInboxMessage(client: QueryClient, message: CrmMessageListItem) {

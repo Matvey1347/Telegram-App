@@ -10,11 +10,6 @@ import { CrmInboxDetails } from "./crm-inbox-details";
 vi.mock("@/lib/features/growth/crm-sales-workflow-api", () => ({ crmSalesWorkflowApi: { purchases: vi.fn(), packages: vi.fn() } }));
 vi.mock("./crm-sales-controls", () => ({ CrmSalesControls: () => <p>Workflow controls</p> }));
 vi.mock("./crm-contact-tags-editor", () => ({ CrmContactTagsEditor: ({ canEdit }: { canEdit: boolean }) => <button disabled={!canEdit}>Edit tags</button> }));
-vi.mock("./crm-contact-notes", () => ({
-  CrmContactNotes: vi.fn(({ canEdit }: { canEdit: boolean }) => <button disabled={!canEdit}>Add test note</button>),
-}));
-
-
 const contact: CrmContactDetail = {
   id: "client-a", workspaceId: "workspace-a", displayName: "Saved CRM customer",
   companyName: null, telegramUsername: "saved_customer", phone: null, email: null,
@@ -46,10 +41,10 @@ beforeEach(() => {
 });
 
 describe("CRM inbox details permissions", () => {
-  it("keeps notes and hides empty purchases without exposing sales controls", async () => {
+  it("hides notes and empty purchases without exposing sales controls", async () => {
     vi.mocked(telegramCrmApi.getChatContext).mockImplementation(() => new Promise(() => undefined));
     renderDetails({ canManage: true, canViewSales: true });
-    expect(screen.getByRole("button", { name: "Add test note" })).not.toBeDisabled();
+    expect(screen.queryByText("Заметки и история")).not.toBeInTheDocument();
     expect(screen.queryByText("Workflow controls")).not.toBeInTheDocument();
     await screen.findByRole("button", { name: "Edit tags" });
     await waitFor(() => expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(1));
@@ -65,13 +60,10 @@ describe("CRM inbox details permissions", () => {
     { label: "read-only access to an owned client", canManage: false, canEditOwn: false, currentMemberId: "owner-a", editable: false },
     { label: "own-edit permission before member identity resolves", canManage: false, canEditOwn: true, currentMemberId: "", editable: false },
     { label: "manage-all permission and foreign owner", canManage: true, canEditOwn: false, currentMemberId: "another-member", editable: true },
-  ])("passes correct note permissions for $label", async ({ editable, ...permissions }) => {
+  ])("passes correct tag permissions for $label", async ({ editable, ...permissions }) => {
     renderDetails(permissions);
     await screen.findByText(contact.displayName);
 
-    const noteButton = screen.getByRole("button", { name: "Add test note" });
-    if (editable) expect(noteButton).not.toBeDisabled();
-    else expect(noteButton).toBeDisabled();
     expect(telegramCrmApi.getChatContext).toHaveBeenCalledWith(contact.id, expect.any(AbortSignal));
     expect(await screen.findByRole("button", { name: "Edit tags" })).toHaveProperty("disabled", !editable);
   });
@@ -95,6 +87,6 @@ describe("CRM inbox details permissions", () => {
     await waitFor(() => expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledTimes(2));
     expect(screen.queryByText("No linked sales recorded.")).not.toBeInTheDocument();
     expect(crmSalesWorkflowApi.purchases).toHaveBeenCalledWith(contact.id, null, expect.any(AbortSignal));
-    expect(screen.getByRole("button", { name: "Add test note" })).toBeInTheDocument();
+    expect(screen.queryByText("Заметки и история")).not.toBeInTheDocument();
   });
 });

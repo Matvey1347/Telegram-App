@@ -115,6 +115,8 @@ export function AdSalesSaleDetailsDialog({
           : "";
         const buyerChanged = draft.buyerContact !== currentBuyer || draft.advertiserId !== sale.advertiserId;
         const saleChanges = {
+          ...(draft.returnType === (sale.returnType ?? "UNSPECIFIED") ? {} : { returnType: draft.returnType }),
+          ...(draft.returnComment === (sale.returnComment ?? null) ? {} : { returnComment: draft.returnComment }),
           ...(draft.origin !== sale.origin
             ? { origin: draft.origin }
             : {}),
@@ -194,6 +196,7 @@ export function AdSalesSaleDetailsDialog({
             finance: true,
             dashboard: true,
             managedPosts: true,
+            crmContacts: true,
             channelSummaries: true,
             publicationCalendar: true,
             channelIds: updatedSale.placements.map(

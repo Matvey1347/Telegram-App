@@ -2,6 +2,7 @@ import {
   TelegramCrmManualSendIntentService,
   manualTextHash,
 } from './telegram-crm-manual-send-intent.service';
+import { assertCrmFollowUpEligible } from './telegram-crm-unanswered-follow-up.service';
 import { resolveManualReply } from './telegram-crm-manual-reply';
 import {
   BadRequestException,
@@ -77,7 +78,9 @@ export class TelegramCrmManualSendService {
       : undefined;
     if (approval && !this.copilot)
       throw new ConflictException('COPILOT_APPROVAL_UNAVAILABLE');
-    const key = dto.clientIdempotencyKey.trim();
+    const key = dto.followUpWaterline
+      ? `follow-up:${new Date(dto.followUpWaterline).toISOString()}`
+      : dto.clientIdempotencyKey.trim();
     if (!approval && key.startsWith('ai:'))
       throw new BadRequestException('COPILOT_APPROVAL_REQUIRED');
     if (!text) throw new BadRequestException('Message text is required');
@@ -217,6 +220,11 @@ export class TelegramCrmManualSendService {
           peer,
           dto.replyToMessageId,
         );
+        if (dto.followUpWaterline) {
+          await assertCrmFollowUpEligible(
+            this.prisma, access.workspaceId, conversation.id, conversation.contactId, dto.followUpWaterline,
+          );
+        }
         intent = await this.intents?.claim({
           workspaceId: access.workspaceId,
           conversationId: conversation.id,

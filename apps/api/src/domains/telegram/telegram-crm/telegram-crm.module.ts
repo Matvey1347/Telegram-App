@@ -81,6 +81,8 @@ import { TelegramCrmInboxController } from './telegram-crm-inbox.controller';
 import { TelegramCrmInboxReadService } from './telegram-crm-inbox-read.service';
 import { TelegramCrmInboxConversationsController } from './telegram-crm-inbox-conversations.controller';
 import { TelegramCrmInboxConversationsService } from './telegram-crm-inbox-conversations.service';
+import { TelegramCrmUnansweredFollowUpService } from './telegram-crm-unanswered-follow-up.service';
+import { TelegramCrmScheduleSyncService } from './telegram-crm-schedule-sync.service';
 import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
 import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
@@ -97,7 +99,6 @@ import { TelegramCrmNotificationGroups } from './telegram-crm-notification-group
 import { TelegramCrmInternalNotificationProjector } from './telegram-crm-internal-notification-projector.service';
 import { TelegramCrmConversationAttachService } from './telegram-crm-conversation-attach.service';
 import { TelegramCrmSystemTagsService } from './telegram-crm-system-tags.service';
-import { TelegramCrmPurchaseFolderSyncService } from './telegram-crm-purchase-folder-sync.service';
 import { TelegramCrmContactExportService } from './telegram-crm-contact-export.service';
 import { TelegramCrmWorkspaceExportService } from './telegram-crm-workspace-export.service';
 import { ScheduledTaskLockService } from '../../operations/scheduled-tasks/scheduled-task-lock.service';
@@ -177,7 +178,6 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmConversationService,
     TelegramCrmConversationAttachService,
     TelegramCrmSystemTagsService,
-    TelegramCrmPurchaseFolderSyncService,
     TelegramCrmManualMessagePolicyService,
     TelegramCrmManualMessageEligibilityService,
     TelegramCrmMessageReadService,
@@ -199,6 +199,8 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmInboxFoldersService,
     TelegramCrmFolderRefreshService,
     TelegramCrmInitialSyncService,
+    TelegramCrmScheduleSyncService,
+    TelegramCrmUnansweredFollowUpService,
     TelegramCrmManualSendService,
     TelegramCrmMessageBatchWriter,
     TelegramCrmReadService,
@@ -224,7 +226,6 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmMessageStoreService,
     TelegramCrmLegacyAuthorizationService,
     TelegramCrmInternalNotificationProjector,
-    TelegramCrmPurchaseFolderSyncService,
   ],
 })
 export class TelegramCrmModule {}

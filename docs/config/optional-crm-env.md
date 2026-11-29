@@ -7,8 +7,8 @@ These settings are deliberately omitted from the starter `.env.example` because 
 | `CRM_RUNTIME_ENABLED` | Enabled unless explicitly set to `false`. Set false on a relay/secondary API that must not own Telegram sessions. |
 | `CRM_RUNTIME_PROXY_URL` | Optional trusted API origin for relaying CRM HTTP/SSE traffic. |
 | `CRM_RUNTIME_OWNER_API_PORT` | Optional port profile used when multiple local API processes share one database; only the designated port may own Telegram sessions. |
-| `CRM_CHAT_ACTIONS_ENABLED` | Disabled unless explicitly set to `true`; enables authorized CRM Telegram actions. |
-| `CRM_CHAT_MEDIA_ENABLED` | Disabled unless explicitly set to `true`; gates authorized on-demand Telegram attachment reads. |
+| `CRM_CHAT_ACTIONS_ENABLED` | Defaults to `true` for authorized CRM Telegram actions. Set to `false` to disable them. |
+| `CRM_CHAT_MEDIA_ENABLED` | Enabled by default for authorized Telegram attachment reads. Set `false` to pause new media transfers. Upload still requires chat actions. |
 | `INTERNAL_AI_SALES_PROCESSING_ENABLED` | Disabled unless explicitly set to `true`; gates CRM Sales Copilot processing. |
 | `INTERNAL_AI_SALES_PROCESSING_GRANTS` | Approved workspace/contact grants for Sales Copilot. Workspace grants cover all CRM conversations in that workspace. Never put API keys here. |
 | `INTERNAL_LEAD_DISCOVERY_ENABLED` | Disabled unless explicitly set to `true`; gates lead discovery ingestion and analysis. |

@@ -234,9 +234,9 @@ describe("shared Chat UI adapters", () => {
 });
 
 describe("conversation list scale and navigation", () => {
-  it("loads older conversations near the bottom and shows folder labels", () => {
+  it("loads older conversations near the bottom and shows tag labels", () => {
     const load = vi.fn();
-    const { container } = render(<ConversationList items={[{ id: "a", title: "Alex", unreadCount: 0, folders: [{ id: "folder", name: "VIP", color: "#e44995" }] }]} onSelect={vi.fn()} hasMore onLoadMore={load} />);
+    const { container } = render(<ConversationList items={[{ id: "a", title: "Alex", unreadCount: 0, tags: [{ id: "label", name: "VIP", color: "#e44995" }] }]} onSelect={vi.fn()} hasMore onLoadMore={load} />);
     expect(screen.getByText("VIP")).toHaveStyle({ color: "rgb(228, 73, 149)" });
     const scroller = container.firstElementChild as HTMLElement;
     Object.defineProperties(scroller, { scrollHeight: { value: 1000 }, clientHeight: { value: 300 }, scrollTop: { value: 650, writable: true } });

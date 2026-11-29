@@ -1,6 +1,7 @@
 import type {
   TelegramAdPricingMode,
   TelegramAdSale,
+  TelegramAdSaleReturnType,
 } from "./telegram-ad-sales";
 
 export type TelegramAdSaleCheckoutPlacement = {
@@ -131,6 +132,8 @@ export type TelegramAdSaleEditWorkflowPayment = {
 
 export type TelegramAdSaleEditWorkflowRequest = {
   sale?: {
+    returnType?: TelegramAdSaleReturnType;
+    returnComment?: string | null;
     origin?: string;
     assignedMemberId?: string | null;
     sellerMemberId?: string | null;

@@ -31,7 +31,7 @@ function setup(row: Api.Message, bytes = Buffer.from([0xff, 0xd8, 0xff, 0])) {
   const client = {
     getMessages: jest.fn().mockResolvedValue([row]),
     iterDownload: jest.fn().mockReturnValue({
-      close,
+      return: close,
       async *[Symbol.asyncIterator]() {
         await Promise.resolve();
         yield bytes;

@@ -40,6 +40,8 @@ const navigation = {
   "navigation.workspace": "Рабочее пространство",
   "navigation.selectWorkspace": "Выберите пространство",
   "navigation.createWorkspace": "Создать пространство",
+  "navigation.emoji": "Эмодзи",
+  "navigation.createWorkspaceError": "Не удалось создать рабочее пространство.",
   "navigation.workspaceName": "Название пространства",
   "navigation.searchEverything": "Поиск по сервису",
   "navigation.myProfile": "Мой профиль",

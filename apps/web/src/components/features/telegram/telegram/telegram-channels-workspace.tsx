@@ -68,21 +68,12 @@ const TelegramChannelExportModal = dynamic(
     ),
   { loading: () => null },
 );
-const TelegramChannelMessageTemplatesModal = dynamic(
-  () =>
-    import("@/components/features/telegram/telegram/telegram-channel-message-templates-modal").then(
-      (module) => module.TelegramChannelMessageTemplatesModal,
-    ),
-  { loading: () => null },
-);
-
 const TELEGRAM_TAB_STORAGE_KEY = "telegram-channels:last-tab";
 export function TelegramChannelsWorkspace() {
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
   const [importOpen, setImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
-  const [messageTemplatesOpen, setMessageTemplatesOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [mtprotoCreateOpen, setMtprotoCreateOpen] = useState(false);
   const [tab, setPersistedTab] = usePersistedRouteTab({
@@ -138,7 +129,7 @@ export function TelegramChannelsWorkspace() {
     lifecycleTab,
     networkFormOpen,
     editingNetwork,
-    messageTemplatesOpen,
+    messageTemplatesOpen: false,
     exportOpen,
   });
   const {
@@ -221,7 +212,6 @@ export function TelegramChannelsWorkspace() {
         setNetworkFormOpen(true);
       }}
       onConnectAccount={() => setMtprotoCreateOpen(true)}
-      onOpenTemplates={() => setMessageTemplatesOpen(true)}
       onSyncAll={() => setWorkspaceSyncOpen(true)}
       onExport={() => setExportOpen(true)}
       onImport={() => setImportOpen(true)}
@@ -344,13 +334,6 @@ export function TelegramChannelsWorkspace() {
           isSubmitting={exporting}
           onClose={() => setExportOpen(false)}
           onSubmit={handleExport}
-        />
-      ) : null}
-      {messageTemplatesOpen ? (
-        <TelegramChannelMessageTemplatesModal
-          channels={channels || []}
-          networks={networks}
-          onClose={() => setMessageTemplatesOpen(false)}
         />
       ) : null}
       <ChannelSyncScopeModal

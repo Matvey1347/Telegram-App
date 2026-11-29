@@ -16,6 +16,8 @@ import {
 } from 'class-validator';
 import {
   CRM_CONTACT_STAGES,
+  CRM_BOARD_MANUAL_STATUSES,
+  type CrmBoardManualStatus,
   CRM_FOLLOW_UP_VIEWS,
   CRM_MESSAGE_DIRECTIONS,
   CRM_MESSAGE_ORIGINS,
@@ -70,7 +72,6 @@ export class CrmContactsQueryDto extends PaginationQueryDto {
 
 export class SetCrmContactTagsDto {
   @IsArray()
-  @ArrayMaxSize(200)
   @IsString({ each: true })
   tagIds!: string[];
 }
@@ -82,6 +83,12 @@ export class CreateCrmTagDto {
   @IsString()
   @Matches(/^#[0-9a-fA-F]{6}$/)
   color?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  @Matches(/^(?:\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})*)*|\p{Regional_Indicator}{2}|[#*0-9]\uFE0F?\u20E3)$/u)
+  emoji?: string | null;
 }
 
 export class CreateCrmContactDto {
@@ -119,6 +126,7 @@ export class CreateCrmContactDto {
 }
 
 export class UpdateCrmContactDto {
+  @IsOptional() @IsIn(CRM_BOARD_MANUAL_STATUSES) manualSalesStatus?: CrmBoardManualStatus | null;
   @IsOptional() @IsString() avatarIconId?: string | null;
   @IsOptional() @IsString() @MaxLength(160) displayName?: string;
   @IsOptional()

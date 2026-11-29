@@ -231,9 +231,8 @@ export class TelegramAiPostingAutopilotChannelService {
             requested: amount,
             stockTarget: cadence.targetReadyDrafts,
           });
-          // Allow one extra batch of attempts to replace failures during the same run.
-          const attemptLimit = amount + Math.min(amount, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE);
-          for (let attempted = 0; attempted < attemptLimit && freshIds.length < amount; ) {
+          // A failed draft still consumes a slot in this refill's generation budget.
+          for (let attempted = 0; attempted < amount; ) {
             const current = await lease();
             if (!current) {
               stopped = true;
@@ -253,8 +252,7 @@ export class TelegramAiPostingAutopilotChannelService {
             }
             const count = Math.min(
               MAX_TELEGRAM_AI_POSTING_BATCH_SIZE,
-              amount - freshIds.length,
-              attemptLimit - attempted,
+              amount - attempted,
             );
             attempted += count;
             const readyBeforeBatch = freshIds.length;

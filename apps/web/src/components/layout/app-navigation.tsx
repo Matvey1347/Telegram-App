@@ -7,10 +7,6 @@ import {
   CalendarDays,
   ChartNoAxesCombined,
   Trash2,
-  ChevronDown,
-  ChevronRight,
-  Megaphone,
-  MessageCircle,
   Settings,
 } from "lucide-react";
 import { workspaceFeatureIcons } from "@/lib/features/workspace/workspace-feature-icons";
@@ -29,9 +25,7 @@ type NavigationItem = {
 };
 
 type NavigationGroup = {
-  key: "telegram" | "growth" | "settings";
   label: TranslationKey;
-  icon: LucideIcon;
   children: readonly NavigationItem[];
 };
 
@@ -52,9 +46,7 @@ const primaryItems: readonly NavigationItem[] = [
 
 const groups: readonly NavigationGroup[] = [
   {
-    key: "telegram",
     label: "navigation.telegram",
-    icon: MessageCircle,
     children: [
       {
         label: "navigation.resources",
@@ -63,15 +55,15 @@ const groups: readonly NavigationGroup[] = [
         featureId: "channels",
       },
       {
-        label: "navigation.posts",
-        href: "/telegram-posts",
-        icon: workspaceFeatureIcons.posts,
-        featureId: "posts",
-      },
-      {
         label: "navigation.publicationCalendar",
         href: "/publication-calendar",
         icon: CalendarDays,
+        featureId: "posts",
+      },
+      {
+        label: "navigation.posts",
+        href: "/telegram-posts",
+        icon: workspaceFeatureIcons.posts,
         featureId: "posts",
       },
       {
@@ -83,9 +75,7 @@ const groups: readonly NavigationGroup[] = [
     ],
   },
   {
-    key: "growth",
     label: "navigation.growth",
-    icon: Megaphone,
     children: [
       {
         label: "navigation.crm",
@@ -102,11 +92,12 @@ const groups: readonly NavigationGroup[] = [
     ],
   },
   {
-    key: "settings",
     label: "navigation.workspaceSettings",
-    icon: Settings,
+    children: [{ label: "navigation.workspaceSettings", href: "/settings", icon: Settings }],
+  },
+  {
+    label: "navigation.operations",
     children: [
-      { label: "navigation.workspaceGeneral", href: "/settings", icon: Settings, featureIds: ["workspace", "operations", "members"] },
       { label: "navigation.aiUsage", href: "/settings/ai-usage", icon: ChartNoAxesCombined, permissionIds: ["operations.viewAiUsage", "operations.manageAi"] },
       { label: "navigation.scheduledTasks", href: "/scheduled-tasks", icon: CalendarClock, featureId: "operations" },
       { label: "navigation.trash", href: "/trash", icon: Trash2, featureId: "operations", permissionIds: ["operations.restoreTrash"] },
@@ -134,30 +125,28 @@ function ItemLink({
   return (
     <Link
       href={item.href}
+      title={t(item.label)}
+      data-sidebar-item
       aria-current={active ? "page" : undefined}
-      className={`flex min-h-10 items-center gap-2.5 rounded-xl px-3 py-2 text-sm transition ${
+      className={`flex min-h-10 items-center gap-2.5 cursor-pointer rounded-lg border border-transparent px-3 py-2 text-sm transition ${
         active
-          ? "bg-neutral-800 text-white"
+          ? "!border-blue-400/45 bg-blue-500/15 text-blue-100"
           : "text-neutral-300 hover:bg-neutral-900 hover:text-white"
       }`}
     >
-      <Icon size={17} aria-hidden="true" />
-      <span className="truncate">{t(item.label)}</span>
+      <Icon size={17} className="shrink-0" aria-hidden="true" />
+      <span data-sidebar-label className="truncate">{t(item.label)}</span>
     </Link>
   );
 }
 
 export function AppNavigation({
   pathname,
-  openGroups,
-  onToggleGroup,
   canViewAdmin,
   effectiveFeatureIds,
   effectivePermissionKeys,
 }: {
   pathname: string;
-  openGroups: Record<string, boolean>;
-  onToggleGroup: (key: string, open: boolean) => void;
   canViewAdmin: boolean;
   effectiveFeatureIds?: readonly string[];
   effectivePermissionKeys?: readonly string[];
@@ -199,77 +188,19 @@ export function AppNavigation({
         ),
     }))
     .filter((group) => group.children.length > 0);
-  const visibleItemCount =
-    visiblePrimaryItems.length +
-    visibleGroups.reduce((total, group) => total + group.children.length, 0);
-  const onlyVisibleItem =
-    visibleItemCount === 1
-      ? (visiblePrimaryItems[0] ?? visibleGroups[0]?.children[0])
-      : null;
-
   return (
-    <nav
-      aria-label={t("navigation.primary")}
-      className="app-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto pr-1"
-    >
-      {onlyVisibleItem ? (
-        <ItemLink item={onlyVisibleItem} pathname={pathname} />
-      ) : (
-        visiblePrimaryItems.map((item) => (
-          <ItemLink key={item.href} item={item} pathname={pathname} />
-        ))
-      )}
-
-      {!onlyVisibleItem && visibleGroups.length ? (
-        <div className="space-y-2 pt-3">
-          {visibleGroups.map((group) => {
-            const active = group.children.some((item) =>
-              routeIsActive(pathname, item.href),
-            );
-            const open = openGroups[group.key] ?? active;
-            const GroupIcon = group.icon;
-            const panelId = `sidebar-group-${group.key}`;
-            return (
-              <section
-                key={group.key}
-                className="border-t border-neutral-900 pt-2"
-              >
-                <button
-                  type="button"
-                  onClick={() => onToggleGroup(group.key, !open)}
-                  aria-expanded={open}
-                  aria-controls={panelId}
-                  className={`flex min-h-10 w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium uppercase tracking-wide transition hover:bg-neutral-900 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-blue-500 ${
-                    active ? "text-neutral-200" : "text-neutral-500"
-                  }`}
-                >
-                  <GroupIcon size={15} aria-hidden="true" />
-                  <span className="min-w-0 flex-1 truncate text-left">
-                    {t(group.label)}
-                  </span>
-                  {open ? (
-                    <ChevronDown size={15} />
-                  ) : (
-                    <ChevronRight size={15} />
-                  )}
-                </button>
-                {open ? (
-                  <div id={panelId} className="mt-1 space-y-1 pl-2">
-                    {group.children.map((item) => (
-                      <ItemLink
-                        key={item.href}
-                        item={item}
-                        pathname={pathname}
-                      />
-                    ))}
-                  </div>
-                ) : null}
-              </section>
-            );
-          })}
-        </div>
-      ) : null}
-
+    <nav aria-label={t("navigation.primary")} className="app-scrollbar min-h-0 flex-1 space-y-1 overflow-y-auto pr-1">
+      {visiblePrimaryItems.map((item) => <ItemLink key={item.href} item={item} pathname={pathname} />)}
+      {visibleGroups.map((group) => (
+        <section key={group.label} aria-label={t(group.label)} className="mt-2 space-y-1 border-t border-neutral-800 pt-2">
+          {group.label !== "navigation.workspaceSettings" && (
+            <h2 data-sidebar-expanded-only className="px-3 py-1 text-xs font-medium uppercase tracking-wide text-neutral-400">
+              {t(group.label)}
+            </h2>
+          )}
+          {group.children.map((item) => <ItemLink key={item.href} item={item} pathname={pathname} />)}
+        </section>
+      ))}
     </nav>
   );
 }

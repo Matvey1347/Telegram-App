@@ -14,6 +14,7 @@ import { DealFinanceTransactionDeleteModal } from "./deal-finance-transaction-de
 import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
+import { AdSaleReturnField } from "./ad-sale-return-field";
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
 
 type SaveDraft = {
@@ -42,6 +43,8 @@ type SaveDraft = {
   origin: TelegramAdSale["origin"];
   sellerMemberId: string | null;
   buyerContact: string;
+  returnType: NonNullable<TelegramAdSale["returnType"]>;
+  returnComment: string | null;
   advertiserId: string | null;
 };
 
@@ -89,6 +92,8 @@ export function SaleDetailsModal(props: {
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [origin, setOrigin] = useState<TelegramAdSale["origin"]>("DIRECT");
   const [sellerMemberId, setSellerMemberId] = useState("");
+  const [returnType, setReturnType] = useState<SaveDraft["returnType"]>("UNSPECIFIED");
+  const [returnComment, setReturnComment] = useState("");
   const [buyerContact, setBuyerContact] = useState("");
   const [selectedAdvertiserId, setSelectedAdvertiserId] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -118,6 +123,8 @@ export function SaleDetailsModal(props: {
         : "",
     );
     setSelectedAdvertiserId(props.sale.advertiserId);
+    setReturnType(props.sale.returnType ?? "UNSPECIFIED");
+    setReturnComment(props.sale.returnComment ?? "");
     setSelectedId(null);
     setSharedPostOpen(false);
     setPaymentOpen(false);
@@ -271,6 +278,8 @@ export function SaleDetailsModal(props: {
         origin,
         sellerMemberId: sellerMemberId || null,
         buyerContact: buyerContact.trim(),
+        returnType,
+        returnComment: returnComment.trim() || null,
         advertiserId: selectedAdvertiserId,
         placements: placementsToSave.map((p) => {
           const original = sale.placements.find((item) => item.id === p.id);
@@ -399,6 +408,7 @@ export function SaleDetailsModal(props: {
           origin={origin}
           sellerMemberId={sellerMemberId}
           buyerContact={buyerContact}
+          returnField={<AdSaleReturnField type={returnType} comment={returnComment} onType={setReturnType} onComment={setReturnComment} />}
           selectedAdvertiserId={selectedAdvertiserId}
           selectedClient={
             sale.advertiserId

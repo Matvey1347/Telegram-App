@@ -1,8 +1,11 @@
-import type { CrmInboxConversationsPage, CrmInboxFilter, CrmInboxFoldersResult } from "@telegram-system/shared";
+import type { CrmChatActivity, CrmBoardStatus, CrmInboxConversationsPage, CrmInboxFilter, CrmInboxFacets, CrmInboxFoldersResult } from "@telegram-system/shared";
 import { api } from "@/lib/api";
 
 export type CrmInboxConversationParams = {
   filter: CrmInboxFilter;
+  clientStatus?: CrmBoardStatus;
+  tagId?: string;
+  presentation?: "crm";
   search?: string;
   folderId?: string;
   limit?: number;
@@ -24,4 +27,23 @@ export async function listCrmInboxConversations(
 
 export async function setCrmUnreadIgnored(id: string, ignored: boolean) {
   return (await api.post<{ id: string; ignoreInUnread: boolean }>(`/telegram-crm/inbox/conversations/${encodeURIComponent(id)}/unread-ignore`, { ignored }, { feedback: { mode: "managed" } } as Parameters<typeof api.post>[2])).data;
+}
+
+export async function getCrmInboxFacets(signal?: AbortSignal) {
+  return (await api.get<CrmInboxFacets>("/telegram-crm/inbox/facets", { signal })).data;
+}
+
+export async function getCrmChatNotifications(id: string, signal?: AbortSignal) {
+  return (await api.get<{ muteUntil: number | null }>(`/telegram-crm/conversations/${encodeURIComponent(id)}/notifications`, { signal })).data;
+}
+
+export async function setCrmChatNotifications(id: string, muteSeconds: number) {
+  return (await api.post<{ muteUntil: number | null }>(`/telegram-crm/conversations/${encodeURIComponent(id)}/notifications`, { muteSeconds })).data;
+}
+
+
+export async function getCrmChatPresence(id: string, signal?: AbortSignal) {
+  return (await api.get<{ presence: Extract<CrmChatActivity, { kind: "presence" }> | null }>(
+    `/telegram-crm/conversations/${encodeURIComponent(id)}/presence`, { signal }
+  )).data;
 }

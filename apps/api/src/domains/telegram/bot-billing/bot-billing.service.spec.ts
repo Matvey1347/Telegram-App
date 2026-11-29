@@ -15,6 +15,7 @@ function setup() {
       findFirst: jest.fn().mockResolvedValue(null),
     },
     aiUsageEvent: {
+      findFirst: jest.fn().mockResolvedValue(null),
       aggregate: jest.fn().mockResolvedValue({
         _count: { _all: 0, estimatedCostMicros: 0 },
         _sum: {},
@@ -96,7 +97,7 @@ describe('BotBillingService overview', () => {
     });
   });
 
-  it('reads subscriptions, payment events, and AI receipts in the selected runtime', async () => {
+  it('scopes billing by runtime and combines the bot’s AI receipts', async () => {
     const { prisma, service } = setup();
     prisma.botSubscription.findMany.mockResolvedValue([]);
     prisma.telegramBotRuntimeInstance.findFirst.mockResolvedValue({ id: 'local-runtime' });
@@ -121,7 +122,7 @@ describe('BotBillingService overview', () => {
     );
     expect(prisma.aiUsageEvent.aggregate).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ OR: expect.arrayContaining([{ runtimeInstanceId: 'local-runtime' }]) }),
+        where: expect.objectContaining({ provider: 'OPENAI', status: { not: 'PENDING' } }),
       }),
     );
   });
@@ -186,7 +187,9 @@ describe('BotBillingService user support', () => {
     expect(prisma.aiUsageEvent.groupBy).toHaveBeenCalledTimes(1);
     expect(prisma.aiUsageEvent.groupBy).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({
-        workspaceId: 'workspace-1', botIntegrationId: 'bot-1',
+        AND: [expect.objectContaining({
+          OR: expect.arrayContaining([{ workspaceId: 'workspace-1', botIntegrationId: 'bot-1' }]),
+        })],
         telegramBotUserId: { in: ['telegram-user-1'] },
       }),
     }));

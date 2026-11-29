@@ -77,7 +77,6 @@ import { AdSalesAnalyticsDatasetParams, TelegramAdSalesAnalyticsDatasetReader } 
 import { TelegramAdSalesSaleReadService } from './telegram-ad-sales-sale-read.service';
 import { hydrateManagedTelegramPosts } from './telegram-ad-sales-managed-post-metrics';
 import { TelegramCrmInternalNotificationProjector } from '../telegram-crm/telegram-crm-internal-notification-projector.service';
-import { TelegramCrmPurchaseFolderSyncService } from '../telegram-crm/telegram-crm-purchase-folder-sync.service';
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
 import * as saleProjections from './telegram-ad-sales-sale-projections';
 import * as advertiserIdentity from './telegram-ad-sales-advertiser-identity';
@@ -120,8 +119,6 @@ export class TelegramAdSalesService {
     private readonly botConfirmation: TelegramAdSaleBotNotificationService,
     @Optional()
     private readonly notificationProjector?: TelegramCrmInternalNotificationProjector,
-    @Optional()
-    private readonly purchaseFolderSync?: TelegramCrmPurchaseFolderSyncService,
     @Optional()
     private readonly crmAuthorization?: TelegramCrmLegacyAuthorizationService,
   ) {
@@ -566,8 +563,10 @@ export class TelegramAdSalesService {
   createSale(userId: string, dto: CreateTelegramAdSaleDto) {
     return saleRecords.createSale(this.operations, userId, dto);
   }
-  updateSale(userId: string, id: string, dto: UpdateTelegramAdSaleDto) {
-    return saleRecords.updateSale(this.operations, userId, id, dto);
+  async updateSale(userId: string, id: string, dto: UpdateTelegramAdSaleDto) {
+    const sale = await saleRecords.updateSale(this.operations, userId, id, dto);
+    if (dto.returnType !== undefined) this.responseCache.clearWorkspacePath(sale.workspaceId, '/telegram-crm/contacts');
+    return sale;
   }
   deleteSale(userId: string, id: string) {
     return saleRecords.deleteSale(this.operations, userId, id);
@@ -741,7 +740,6 @@ export class TelegramAdSalesService {
       get pricingReader() { return service.pricingReader; },
       get prisma() { return service.prisma; },
       publishPlacement: (...args: Parameters<TelegramAdSalesService['publishPlacement']>) => service.publishPlacement(...args),
-      get purchaseFolderSync() { return service.purchaseFolderSync; },
       recalculateAdvertiserStats: (...args: Parameters<TelegramAdSalesService['recalculateAdvertiserStats']>) => service.recalculateAdvertiserStats(...args),
       reconcilePlacementMetrics: (...args: Parameters<TelegramAdSalesService['reconcilePlacementMetrics']>) => service.reconcilePlacementMetrics(...args),
       resolveAdvertiserForSale: (...args: Parameters<TelegramAdSalesService['resolveAdvertiserForSale']>) => service.resolveAdvertiserForSale(...args),

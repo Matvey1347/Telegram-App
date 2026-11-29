@@ -12,6 +12,8 @@ export type DashboardMixSegment = {
   Icon: LucideIcon;
   iconPresentation?: ResolvedEmoji | null;
   key?: string;
+  metric?: ReactNode;
+  detail?: ReactNode;
 };
 
 function ringPoint(percent: number) {
@@ -118,7 +120,7 @@ export function DashboardMixChart({
                 {format(active.value)}
               </span>
               <span className="text-xs text-neutral-400">
-                {percent(share(active.value))}
+                {active.metric ?? percent(share(active.value))}
               </span>
             </>
           ) : (
@@ -130,13 +132,13 @@ export function DashboardMixChart({
       </div>
       <dl className="grid gap-1.5 text-sm @[29rem]:grid-cols-2">
         {segments.map(
-          ({ key, label, value, color, Icon, iconPresentation }) => {
+          ({ key, label, value, color, Icon, iconPresentation, metric, detail }) => {
             const id = key ?? label;
             return (
               <div
                 key={id}
                 tabIndex={0}
-                className={`min-w-0 rounded-md px-2 py-1 focus-visible:outline focus-visible:outline-sky-500 ${highlighted === id ? "bg-neutral-800" : ""}`}
+                className={`min-w-0 cursor-pointer rounded-md px-2 py-1 focus-visible:outline focus-visible:outline-sky-500 ${highlighted === id ? "bg-neutral-800" : ""}`}
                 onPointerEnter={() => setHighlighted(id)}
                 onPointerLeave={() => setHighlighted(null)}
                 onFocus={() => setHighlighted(id)}
@@ -158,7 +160,8 @@ export function DashboardMixChart({
                 <dd className="flex flex-wrap gap-x-2 pl-6 tabular-nums text-white">
                   {format(value)}
                   <span className="text-neutral-400">
-                    {percent(share(value))}
+                    {metric ?? percent(share(value))}
+                    {detail && <> · {detail}</>}
                   </span>
                 </dd>
               </div>

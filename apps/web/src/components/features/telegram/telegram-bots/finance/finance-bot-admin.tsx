@@ -2,7 +2,7 @@
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import {
-  ArrowLeft,
+  ChevronLeft,
   BarChart3,
   CreditCard,
   Megaphone,
@@ -68,7 +68,7 @@ export function FinanceBotAdmin({
         href="/telegram-bots"
         className="mb-3 inline-flex items-center gap-2 text-sm text-neutral-300 hover:text-white"
       >
-        <ArrowLeft size={16} aria-hidden /> Back to bots
+        <ChevronLeft size={16} aria-hidden /> Back to bots
       </Link>
       <PageHeader
         title="Finance Bot"

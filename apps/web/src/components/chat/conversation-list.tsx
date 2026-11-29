@@ -2,7 +2,9 @@
 
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { Button } from "@/components/ui/primitives";
+import { BellOff } from "lucide-react";
+import { Button, ErrorState } from "@/components/ui/primitives";
+import { useChatLongPress } from "./use-chat-long-press";
 import type { ChatConversation } from "./types";
 
 const ROW_HEIGHT = 88;
@@ -23,28 +25,38 @@ export function ConversationList({
   selectedId,
   onSelect,
   onContextMenu,
+  onPreview,
   emptyText = "No conversations found.",
   loading = false,
   error = false,
+  errorText = "Conversations could not be loaded.",
   onRetry,
   onLoadMore,
   hasMore = false,
   loadingMore = false,
+  preloadPages = false,
+  compact = false,
 }: {
   items: ChatConversation[];
   selectedId?: string | null;
   onSelect: (id: string) => void;
-  onContextMenu?: (id: string) => void;
+  onContextMenu?: (id: string, point: { x: number; y: number }) => void;
+  onPreview?: (id: string) => void;
   emptyText?: string;
   loading?: boolean;
   error?: boolean;
+  errorText?: string;
   onRetry?: () => void;
   onLoadMore?: () => void;
   hasMore?: boolean;
   loadingMore?: boolean;
+  preloadPages?: boolean;
+  compact?: boolean;
 }) {
+  const rowHeight = compact ? 64 : ROW_HEIGHT;
   const scrollRef = useRef<HTMLDivElement>(null);
   const listId = useId();
+  const longPress = useChatLongPress();
   const [viewport, setViewport] = useState({ top: 0, height: INITIAL_HEIGHT });
   const [focusedId, setFocusedId] = useState<string | null>(null);
   const requestingMore = useRef(false);
@@ -53,10 +65,10 @@ export function ConversationList({
     0,
     items.findIndex((item) => item.id === (focusedId ?? selectedId)),
   );
-  const start = Math.max(0, Math.min(items.length - 1, Math.floor(viewport.top / ROW_HEIGHT) - OVERSCAN));
+  const start = Math.max(0, Math.min(items.length - 1, Math.floor(viewport.top / rowHeight) - OVERSCAN));
   const end = Math.min(
     items.length,
-    Math.ceil((viewport.top + viewport.height) / ROW_HEIGHT) + OVERSCAN,
+    Math.ceil((viewport.top + viewport.height) / rowHeight) + OVERSCAN,
   );
 
   useEffect(() => {
@@ -69,10 +81,22 @@ export function ConversationList({
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!preloadPages || error || !hasMore || loadingMore || !onLoadMore || requestingMore.current) return;
+    const element = scrollRef.current;
+    if (!element || (items.length > 100 && element.scrollHeight - element.scrollTop - element.clientHeight >= 1400)) return;
+    const timer = window.setTimeout(() => {
+      if (requestingMore.current) return;
+      requestingMore.current = true;
+      onLoadMore();
+    }, 160);
+    return () => window.clearTimeout(timer);
+  }, [preloadPages, error, hasMore, loadingMore, onLoadMore, items.length]);
+
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!items.length) return;
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
-      if (onContextMenu) { event.preventDefault(); onContextMenu(items[activeIndex].id); }
+      if (onContextMenu) { event.preventDefault(); const rect = event.currentTarget.querySelector(`[id="${listId}-${activeIndex}"]`)?.getBoundingClientRect(); onContextMenu(items[activeIndex].id, { x: rect?.left ?? 0, y: rect?.top ?? 0 }); }
       return;
     }
     let next = activeIndex;
@@ -89,11 +113,11 @@ export function ConversationList({
     setFocusedId(items[next].id);
     const element = scrollRef.current;
     if (!element) return;
-    const top = next * ROW_HEIGHT;
+    const top = next * rowHeight;
     const height = element.clientHeight || viewport.height;
     if (top < element.scrollTop) element.scrollTop = top;
-    else if (top + ROW_HEIGHT > element.scrollTop + height)
-      element.scrollTop = top + ROW_HEIGHT - height;
+    else if (top + rowHeight > element.scrollTop + height)
+      element.scrollTop = top + rowHeight - height;
     setViewport({ top: element.scrollTop, height });
   };
 
@@ -104,7 +128,7 @@ export function ConversationList({
       onScroll={(event) => {
         const element = event.currentTarget;
         setViewport({ top: element.scrollTop, height: element.clientHeight || INITIAL_HEIGHT });
-        if (hasMore && onLoadMore && !loadingMore && !requestingMore.current && element.scrollHeight - element.scrollTop - element.clientHeight < 120) {
+        if (hasMore && !error && onLoadMore && !loadingMore && !requestingMore.current && element.scrollHeight - element.scrollTop - element.clientHeight < (preloadPages ? Math.max(1400, element.clientHeight * 2) : 120)) {
           requestingMore.current = true;
           onLoadMore();
         }
@@ -115,12 +139,8 @@ export function ConversationList({
           {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-[76px] animate-pulse rounded-lg bg-neutral-800/60" />)}
         </div>
       ) : null}
-      {error ? (
-        <div role="alert" className="space-y-3 p-4 text-sm text-rose-300">
-          <p>Conversations could not be loaded.</p>
-          {onRetry ? <Button variant="secondary" onClick={onRetry}>Retry</Button> : null}
-        </div>
-      ) : null}
+      {error && !items.length && <div className="grid min-h-full place-items-center"><ErrorState text={errorText} onRetry={onRetry} /></div>}
+      {error && items.length > 0 && <ErrorState text="Could not load more conversations." onRetry={onRetry} />}
       {!loading && !error && !items.length ? <p role="status" className="px-4 py-12 text-center text-sm text-neutral-400">{emptyText}</p> : null}
       {items.length ? (
         <div
@@ -130,9 +150,9 @@ export function ConversationList({
           tabIndex={0}
           onKeyDown={navigate}
           className="relative outline-offset-[-2px]"
-          style={{ height: items.length * ROW_HEIGHT }}
+          style={{ height: items.length * rowHeight }}
         >
-          <div style={{ transform: `translateY(${start * ROW_HEIGHT}px)` }}>
+          <div style={{ transform: `translateY(${start * rowHeight}px)` }}>
             {items.slice(start, end).map((item, offset) => {
               const index = start + offset;
               return (
@@ -145,23 +165,30 @@ export function ConversationList({
                   aria-posinset={index + 1}
                   aria-setsize={items.length}
                   tabIndex={-1}
-                  onClick={() => { setFocusedId(item.id); onSelect(item.id); }}
-                  onContextMenu={onContextMenu ? (event) => { event.preventDefault(); setFocusedId(item.id); onContextMenu(item.id); } : undefined}
-                  className={`flex h-[88px] w-full min-w-0 items-center gap-3 border-b border-neutral-800/70 px-3 text-left transition-colors hover:bg-neutral-800/70 ${item.id === selectedId ? "bg-blue-950/40" : ""} ${focusedId === item.id ? "ring-1 ring-inset ring-blue-500/60" : ""}`}
+                  onPointerDown={onPreview ? (event) => longPress.begin(event, () => onPreview(item.id)) : undefined}
+                  onPointerMove={longPress.move}
+                  onPointerUp={longPress.cancel}
+                  onPointerCancel={longPress.cancel}
+                  onClick={() => { if (!longPress.consume()) { setFocusedId(item.id); onSelect(item.id); } }}
+                  onContextMenu={onContextMenu ? (event) => { event.preventDefault(); if (!longPress.consume()) { setFocusedId(item.id); onContextMenu(item.id, { x: event.clientX, y: event.clientY }); } } : undefined}
+                  style={{ height: rowHeight }}
+                  className={`flex w-full min-w-0 select-none items-center gap-3 [-webkit-touch-callout:none] rounded-xl border border-transparent px-3 text-left transition-colors hover:bg-neutral-800/70 ${item.id === selectedId ? "border-blue-400/35 bg-blue-500/20" : ""} ${focusedId === item.id ? "ring-1 ring-inset ring-blue-500/60" : ""}`}
                 >
-                  <IconAvatar icon={item.avatarPresentation} label={item.title} size="lg" className="!rounded-full" decorative />
+                  <IconAvatar icon={item.avatarPresentation} label={item.title} size={compact ? "md" : "lg"} className="!rounded-full" decorative />
                   <span className="min-w-0 flex-1">
                     <span className="flex items-baseline gap-2">
                       <span className="truncate text-sm font-semibold text-neutral-100">{item.title}</span>
+                      {item.muted && <BellOff size={13} className="shrink-0 text-neutral-400" aria-label="Уведомления выключены" />}
                       <time dateTime={item.lastActivityAt ?? undefined} className="ml-auto shrink-0 text-[10px] text-neutral-400">{activityTime(item.lastActivityAt)}</time>
                     </span>
                     <span className="mt-1 flex min-w-0 items-center gap-2">
                       <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">{item.preview || "No message preview"}</span>
-                      {item.unreadCount > 0 ? <span className="rounded-full bg-blue-500 px-1.5 py-0.5 text-[10px] font-semibold text-white" aria-label={`${item.unreadCount} unread`}>{item.unreadCount > 999 ? "999+" : item.unreadCount}</span> : null}
+                      {item.unreadCount > 0 ? <span className="grid size-5 shrink-0 place-items-center rounded-full bg-blue-500 tabular-nums text-[10px] font-semibold text-white" aria-label={`${item.unreadCount} unread`}>{item.unreadCount > 99 ? "99+" : item.unreadCount}</span> : null}
                     </span>
-                    <span className="mt-1 flex min-w-0 items-center gap-1 overflow-hidden text-[10px] text-neutral-400">
-                      {item.folders?.length ? item.folders.map((folder) => <span key={folder.id} title={folder.name} className="truncate rounded-full border px-1.5" style={/^#[0-9a-f]{6}$/i.test(folder.color ?? "") ? { borderColor: `${folder.color}80`, backgroundColor: `${folder.color}22`, color: folder.color! } : undefined}>{folder.name}</span>) : <span className="truncate">{[item.status, item.subtitle].filter(Boolean).join(" · ")}</span>}
-                    </span>
+                    {Boolean(item.tags?.length || item.status || item.subtitle) && <span className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden text-[10px] text-neutral-400">
+                      {item.tags?.length && item.status ? <span className="shrink-0">{item.status}</span> : null}
+                      {item.tags?.length ? item.tags.map((tag) => <span key={tag.id} title={tag.name} className="truncate rounded-full border px-1.5" style={/^#[0-9a-f]{6}$/i.test(tag.color ?? "") ? { borderColor: `${tag.color}80`, backgroundColor: `${tag.color}22`, color: tag.color! } : undefined}>{tag.name}</span>) : <span className="truncate">{[item.status, item.subtitle].filter(Boolean).join(" · ")}</span>}
+                    </span>}
                   </span>
                 </button>
               );
@@ -169,7 +196,7 @@ export function ConversationList({
           </div>
         </div>
       ) : null}
-      {hasMore && onLoadMore ? <div className="p-3"><Button variant="secondary" className="w-full" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? "Loading…" : "Load older conversations"}</Button></div> : null}
+      {hasMore && onLoadMore && !preloadPages ? <div className="p-3"><Button variant="secondary" className="w-full" disabled={loadingMore} onClick={onLoadMore}>{loadingMore ? "Loading…" : "Load older conversations"}</Button></div> : null}
     </div>
   );
 }

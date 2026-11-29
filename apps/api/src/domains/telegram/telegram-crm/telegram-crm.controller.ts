@@ -99,6 +99,11 @@ export class TelegramCrmController {
     return this.contactCommands.createTag(user.sub, dto);
   }
 
+  @Patch('tags/:id')
+  updateTag(@CurrentUser() user: JwtUser, @Param('id') id: string, @Body() dto: CreateCrmTagDto) {
+    return this.contactCommands.updateTag(user.sub, id, dto);
+  }
+
   @Get('contacts/:id')
   getContact(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.contactRead.get(user.sub, id);

@@ -175,11 +175,12 @@ export class TelegramCrmSalesWorkflowService {
       if (contact.manualSalesStatus === input.manualStatus) return null;
       const updated = await tx.telegramAdvertiser.update({
         where: { id: contact.id, workspaceId: access.workspaceId },
-        data: { manualSalesStatus: input.manualStatus },
+        data: { manualSalesStatus: input.manualStatus, salesStatusChangedAt: new Date() },
         select: {
           id: true,
           ownerMemberId: true,
           manualSalesStatus: true,
+          salesStatusChangedAt: true,
           archivedAt: true,
           nextContactAt: true,
         },
@@ -205,6 +206,7 @@ export class TelegramCrmSalesWorkflowService {
         ownerMemberId: changed.ownerMemberId,
         occurredAt: new Date().toISOString(),
         manualSalesStatus: changed.manualSalesStatus,
+        salesStatusChangedAt: changed.salesStatusChangedAt?.toISOString(),
         nextContactAt: changed.nextContactAt?.toISOString() ?? null,
         archivedAt: changed.archivedAt?.toISOString() ?? null,
       });
