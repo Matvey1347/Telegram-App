@@ -1,3 +1,4 @@
+import { telegramVideoMimeType } from "@telegram-system/shared";
 import { type CrmForwardSource, type CrmInboxConversationItem, type CrmMessageListItem, type ResolvedEmoji } from "@telegram-system/shared";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { renderChatEntities } from "./crm-chat-entities";
@@ -59,7 +60,9 @@ function chatInlineLinks(value: unknown, assets?: Record<string, ResolvedEmoji>)
 
 export function toChatMessage(message: CrmMessageListItem, history: CrmMessageListItem[] | Map<number | string, CrmMessageListItem> = [], readOutboxMax?: number | null, assets?: Record<string, ResolvedEmoji>, avatars?: { account?: ResolvedEmoji; peer?: ResolvedEmoji }): ChatMessage {
   const meta = message.contentMetadata;
-  const media = meta?.media as { kind?: string; fileName?: string; size?: number; width?: number; height?: number } | undefined;
+  const media = meta?.media as { kind?: string; fileName?: string; mimeType?: string; size?: number; width?: number; height?: number } | undefined;
+  const mediaKind = media?.kind === "file" && telegramVideoMimeType(media.mimeType, media.fileName)
+    ? "video" : media?.kind;
   const reference = meta?.replyToTelegramMessageId ?? meta?.replyToMessageId;
   const original = reference !== undefined ? history instanceof Map ? history.get(reference as number | string) : history.find((item) => item.telegramMessageIdNumeric === reference || item.id === reference) : undefined;
   const text = message.text ?? "";
@@ -88,12 +91,21 @@ export function toChatMessage(message: CrmMessageListItem, history: CrmMessageLi
       icon: sourceIcon,
     } : undefined,
     inlineLinks: !deleted ? chatInlineLinks(meta?.inlineLinks, assets) : undefined,
-    mediaBeforeText: !deleted && (media?.kind === "image" || media?.kind === "video"),
+    mediaBeforeText: !deleted && (mediaKind === "image" || mediaKind === "video"),
     reactions: !deleted ? reactions?.map((reaction) => ({
       ...reaction, reactorAvatar: reaction.count === 1 && typeof reaction.chosen === "boolean" ? (reaction.chosen ? avatars?.account : avatars?.peer) : undefined,
       iconPresentation: reaction.emoji.startsWith("custom:") ? assets?.[reaction.emoji.slice(7)] : undefined,
     })) : undefined,
     actionCapabilities: { canEdit: !deleted && message.direction === "OUTBOUND" && !media && !meta?.aiDraftId, canDelete: !deleted, canReply: !deleted, canReact: !deleted, canForward: !deleted && !meta?.protectedContent },
-    attachments: !deleted && media?.kind && ["image", "audio", "video", "file"].includes(media.kind) ? [{ id: message.id, kind: media.kind as "image" | "audio" | "video" | "file", name: media.fileName ?? "Telegram attachment", previewOnScroll: media.kind === "image", dimensions: media.width && media.height && media.width > 0 && media.height > 0 ? { width: media.width, height: media.height } : undefined, sizeLabel: media.size ? `${(media.size / 1024).toFixed(1)} KB` : undefined, load: (signal) => crmChatActionsApi.download(message.conversationId, message.id, signal) }] : undefined,
+    attachments: !deleted && media && mediaKind && ["image", "audio", "video", "file"].includes(mediaKind) ? [{
+      id: message.id,
+      kind: mediaKind as "image" | "audio" | "video" | "file",
+      name: media.fileName ?? "Telegram attachment",
+      previewOnScroll: mediaKind === "image",
+      dimensions: media.width && media.height && media.width > 0 && media.height > 0 ? { width: media.width, height: media.height } : undefined,
+      sizeLabel: media.size ? `${(media.size / 1024).toFixed(1)} KB` : undefined,
+      load: (signal) => crmChatActionsApi.download(message.conversationId, message.id, signal),
+      openVideo: mediaKind === "video" ? (signal) => crmChatActionsApi.openVideo(message.conversationId, message.id, signal) : undefined,
+    }] : undefined,
     content: deleted ? undefined : Array.isArray(entities) ? renderChatEntities(text, entities, assets) : message.origin === "MANUAL" && !meta?.telegramText ? <span dangerouslySetInnerHTML={{ __html: renderTelegramPreviewInlineMarkup(text) }} /> : undefined };
 }

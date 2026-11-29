@@ -192,15 +192,15 @@ describe("CrmInbox", () => {
     expect(screen.getByText("Loading messages…")).toBeInTheDocument();
   });
 
-  it("uses an icon and count for each status and puts Saved Messages in the same toolbar", async () => {
+  it("labels status filters and puts Saved Messages beside tags", async () => {
     renderInbox(null, null);
     const status = await screen.findByRole("button", { name: "Все 5" });
-    expect(status).toHaveTextContent(/^5$/);
-    await userEvent.hover(status);
-    expect(await screen.findByText("Все")).toBeInTheDocument();
+    expect(within(status).getByText("Все")).toBeInTheDocument();
+    expect(within(status).getByText("5")).toBeInTheDocument();
     const saved = screen.getByRole("button", { name: "Сохранённые сообщения" });
     expect(saved).toHaveClass("!size-8", "bg-blue-600");
-    expect(status.closest('[role="group"]')?.parentElement).toContainElement(saved);
+    expect(saved.parentElement).toContainElement(screen.getByRole("searchbox", { name: "Поиск по чатам" }));
+    expect(saved.parentElement).toContainElement(screen.getByRole("button", { name: "Фильтр по тегам CRM" }));
   });
 
   it("shows a client status next to the full accessible conversation name", async () => {

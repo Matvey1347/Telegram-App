@@ -38,6 +38,7 @@ export type ChatAttachment = {
   dimensions?: { width: number; height: number };
   previewOnScroll?: boolean;
   load?: (signal: AbortSignal) => Promise<Blob>;
+  openVideo?: (signal: AbortSignal) => Promise<{ url: string; downloadUrl: string }>;
 };
 
 export type ChatMessage = {

@@ -136,30 +136,30 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   return <div ref={viewport} className={styles.inbox} data-selected={Boolean(conversationId)}>
     <div className={styles.toolbar}>
       <div className={styles.statusBar} role="group" aria-label="Статусы клиентов">
-        {[{ key: undefined, label: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass }) => (
+        {[{ key: undefined, label: "Все", compactLabel: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass, ...option }) => (
           <InboxStatusButton key={key ?? "all"} label={label}
+            compactLabel={"compactLabel" in option ? option.compactLabel : undefined}
             count={(key ? facets.data?.statuses[key] : facets.data?.total) ?? (facets.isError ? "—" : "…")}
             active={!archived && !unread && status === key} onClick={() => { setStatus(key); setUnread(false); setArchived(false); }}>
             <Icon size={16} aria-hidden className={iconClass} />
           </InboxStatusButton>
         ))}
-        <InboxStatusButton label="Непрочитанные"
+        <InboxStatusButton label="Непрочитанные" compactLabel="Непрочит."
           count={facets.data?.unread ?? (facets.isError ? "—" : "…")}
           active={unread} onClick={() => { setStatus(undefined); setArchived(false); setUnread((active) => !active); }}>
           <Mail size={16} aria-hidden className="text-blue-400" />
         </InboxStatusButton>
       </div>
       <div className={styles.toolbarActions}>
-        <CrmSavedMessages />
         {regionalControls}
       </div>
     </div>
     <ChatShell selected={Boolean(conversationId)} list={<div className={styles.listLayout}>
       <div className={styles.listContent}>
-      <div className="flex shrink-0 items-center gap-2 border-b border-neutral-800 p-3">
-        <Link href="/ad-sales" aria-label="К клиентам" className="grid size-9 shrink-0 place-items-center rounded-lg border border-neutral-800 hover:bg-neutral-800"><ChevronLeft size={18} /></Link>
-        <div className="relative min-w-0 flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3 text-neutral-500" /><Input className="pl-9" type="search" aria-label="Поиск по чатам" placeholder="Поиск по чатам" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
-        <div className="w-[clamp(5.5rem,32%,8.5rem)] shrink-0"><CustomSelect ariaLabel="Фильтр по тегам CRM" value={tagId} onChange={setTagId} searchable fitMenuContent
+      <div className={styles.listToolbar}>
+        <Link href="/ad-sales" aria-label="К клиентам" className="hidden size-9 shrink-0 lg:grid place-items-center rounded-lg border border-neutral-800 hover:bg-neutral-800"><ChevronLeft size={18} /></Link>
+        <div className="relative min-w-0 flex-1"><Search size={16} className="pointer-events-none absolute left-3 top-3 text-neutral-500" /><Input className="pl-9 max-lg:!text-base" type="search" aria-label="Поиск по чатам" placeholder="Поиск по чатам" maxLength={100} value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+        <div className={styles.tagFilter}><CustomSelect ariaLabel="Фильтр по тегам CRM" value={tagId} onChange={setTagId} searchable fitMenuContent
           allowEmptyCreate createOptionLabel={() => "Добавить тег"}
           onCreateOption={createTag && (canManage || canEditOwn) ? (name) => createTag({ name }) : undefined}
           onEditOption={createTag && canManage ? (id) => {
@@ -180,6 +180,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
               icon: <CrmTagIcon tag={tag} />,
             };
           })]} /></div>
+        <CrmSavedMessages />
       </div>
       <button type="button" className="mx-3 my-2 flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-neutral-800 px-3 text-sm text-neutral-300 hover:bg-neutral-800"
         aria-expanded={archived} onClick={() => { setArchived(!archived); setUnread(false); setStatus(undefined); setTagId(""); setSearch(""); }}>
@@ -225,17 +226,19 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
 }
 
 
-function InboxStatusButton({ label, count, active, onClick, children }: {
+function InboxStatusButton({ label, compactLabel, count, active, onClick, children }: {
   label: string;
+  compactLabel?: string;
   count: number | string;
   active: boolean;
   onClick: () => void;
   children: React.ReactNode;
 }) {
-  return <Tooltip content={label} side="bottom" className="shrink-0">
+  return <Tooltip content={label} side="bottom" className={styles.statusItem}>
     <button type="button" aria-label={`${label} ${count}`} aria-pressed={active} onClick={onClick}
-      className={`inline-flex h-8 items-center gap-1 rounded-lg border px-1.5 text-xs font-medium ${active ? "border-blue-500 bg-blue-500/20 text-blue-100" : crmStatusTone}`}>
+      className={`${styles.statusButton} ${active ? "border-blue-500 bg-blue-500/20 text-blue-100" : crmStatusTone}`}>
       {children}
+      <span className={styles.statusLabel} aria-hidden>{compactLabel ?? label}</span>
       <span aria-hidden className="rounded-full bg-white/10 px-1 tabular-nums">{count}</span>
     </button>
   </Tooltip>;

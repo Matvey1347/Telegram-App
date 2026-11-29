@@ -26,6 +26,7 @@ import type {
 /** Operates on the existing client. No session, timer, media store or queued transfer. */
 export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
   private static transfers = 0;
+  private static videoTransfers = 0;
   constructor(private readonly client: TelegramClient) {}
 
   private peer(input: TelegramCrmChatPeer) {
@@ -323,6 +324,54 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
       }
       return sent;
     });
+  }
+
+  async streamVideo(
+    input: Parameters<NonNullable<TelegramCrmChatActions['streamVideo']>>[0],
+    consume: Parameters<NonNullable<TelegramCrmChatActions['streamVideo']>>[1],
+  ) {
+    if (TelegramCrmChatActionTransport.videoTransfers >= 2)
+      throw new ConflictException('CHAT_VIDEO_BUSY');
+    TelegramCrmChatActionTransport.videoTransfers++;
+    try {
+      input.signal.throwIfAborted();
+      const current = await this.requireRaw(input);
+      const media = crmMessageMedia(current.media);
+      if (media?.kind !== 'video' || !current.media || current.noforwards ||
+          ('ttlSeconds' in current.media && current.media.ttlSeconds))
+        throw new ForbiddenException('MEDIA_UNAVAILABLE');
+      if (!Number.isSafeInteger(media.size) || media.size <= 0)
+        throw new BadRequestException('CHAT_VIDEO_SIZE_INVALID');
+
+      const client = this.client;
+      await consume({
+        size: media.size,
+        fileName: media.fileName,
+        mimeType: /^video\/[a-z0-9][a-z0-9.+-]*$/i.test(media.mimeType)
+          ? media.mimeType : 'application/octet-stream',
+        async *read(start, end) {
+          const requestSize = end - start < 64 * 1024 ? 4096 : 256 * 1024;
+          // Aligned reads cannot straddle Telegram's 1 MiB chunk boundary.
+          const aligned = start - (start % requestSize);
+          let position = aligned;
+          for await (const chunk of client.iterDownload(current, {
+            offset: aligned,
+            requestSize,
+            signal: input.signal,
+          })) {
+            input.signal.throwIfAborted();
+            const from = Math.max(0, start - position);
+            const until = Math.min(chunk.length, end + 1 - position);
+            if (until > from) yield chunk.subarray(from, until);
+            position += chunk.length;
+            if (position > end) return;
+          }
+          throw new Error('CHAT_VIDEO_STREAM_INCOMPLETE');
+        },
+      });
+    } finally {
+      TelegramCrmChatActionTransport.videoTransfers--;
+    }
   }
 
   async downloadMedia(

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { File, Image as ImageIcon, Mic, Video } from "lucide-react";
 import { Modal } from "@/components/ui/primitives";
+import { ChatVideoPreview } from "./chat-video-preview";
 import { useVisibleImagePreview } from "./use-visible-image-preview";
 import type { ChatAttachment } from "./types";
 
@@ -11,6 +12,13 @@ const icons = { image: ImageIcon, audio: Mic, video: Video, file: File };
 
 /** The adapter authorizes access to each attachment. */
 export function AttachmentPreview({ attachment, integrateMedia = false }: { attachment: ChatAttachment; integrateMedia?: boolean }) {
+  if (attachment.kind === "video" && attachment.openVideo) {
+    return <ChatVideoPreview key={attachment.id} attachment={attachment} integrateMedia={integrateMedia} />;
+  }
+  return <DownloadableAttachment attachment={attachment} integrateMedia={integrateMedia} />;
+}
+
+function DownloadableAttachment({ attachment, integrateMedia }: { attachment: ChatAttachment; integrateMedia: boolean }) {
   const { element, preview } = useVisibleImagePreview(attachment);
   const Icon = icons[attachment.kind];
   const [url, setUrl] = useState<string | null>(null);

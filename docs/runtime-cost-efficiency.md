@@ -446,3 +446,10 @@ boundary and never repeats the deletion. CRM stores a single watermark per
 deleted conversation and keeps outgoing idempotency proofs with the bodies
 scrubbed. Incoming batches reuse their existing conversation row lock to
 ignore delayed deleted history. The feature adds no idle calls or timers.
+
+CRM video opens on a user click with an HTTP-only capability scoped to one
+message. Every stream rechecks conversation and media access. Range reads use
+256 KiB Telegram chunks and backpressure, with two concurrent video transfers
+per process and abort on disconnect. There is no media prefetch, polling,
+database blob, or background transcoding job. At 100 chats this adds zero
+idle work and reads media only for active playback or downloads.

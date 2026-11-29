@@ -129,6 +129,15 @@ export type TelegramCrmChatActions = {
       replyToTelegramMessageId?: number;
     },
   ): Promise<TelegramCrmMtprotoMessage>;
+  streamVideo?(
+    input: TelegramCrmChatPeer & { telegramMessageId: number; signal: AbortSignal },
+    consume: (media: {
+      size: number;
+      fileName: string;
+      mimeType: string;
+      read: (start: number, end: number) => AsyncIterable<Buffer>;
+    }) => Promise<void>,
+  ): Promise<void>;
   downloadMedia(
     input: TelegramCrmChatPeer & {
       telegramMessageId: number;
