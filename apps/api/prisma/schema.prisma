@@ -1,6 +1,5 @@
 generator client {
   provider        = "prisma-client-js"
-  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -2963,7 +2962,7 @@ model TelegramAdvertiserTag {
 
   conversations TelegramCrmConversationTagAssignment[]
   @@unique([id, workspaceId], map: "TelegramAdvertiserTag_id_workspaceId_key")
-  @@unique([workspaceId, name], map: "TelegramAdvertiserTag_workspaceId_manual_name_key", where: { systemKey: null })
+  // Manual tag names are unique per workspace via the partial index from 20261129200000_crm_manual_tag_name_scope.
   @@unique([workspaceId, systemKey])
   @@unique([workspaceId, audienceKey])
   @@index([workspaceId, position])
