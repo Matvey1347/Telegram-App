@@ -8,7 +8,7 @@ import {
   MaxLength,
   Matches,
 } from 'class-validator';
-import type { CrmChatActionRequest } from '@telegram-system/shared';
+import type { CrmChatActionRequest, CrmDeleteConversationRequest } from '@telegram-system/shared';
 export class CrmReactionAssetsDto {
   @IsArray()
   @ArrayMaxSize(50)
@@ -38,4 +38,9 @@ export class CrmChatMediaDto {
   @IsIn(['IMAGE', 'FILE', 'VOICE']) kind!: 'IMAGE' | 'FILE' | 'VOICE';
   @IsOptional() @IsString() @MaxLength(1024) caption?: string;
   @IsOptional() @IsString() @MaxLength(100) replyToMessageId?: string;
+}
+
+export class CrmDeleteConversationDto implements CrmDeleteConversationRequest {
+  @IsString() @MaxLength(80) operationId!: string;
+  @IsOptional() @IsBoolean() revoke?: boolean;
 }

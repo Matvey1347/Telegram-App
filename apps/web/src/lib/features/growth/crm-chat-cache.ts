@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import type { CrmConversationListItem, CrmMessageListItem, CrmMessagesCursorPage, CrmPeerSummary, ResolvedEmoji } from "@telegram-system/shared";
+import type { CrmConversationListItem, CrmConversationState, CrmMessageListItem, CrmMessagesCursorPage, CrmPeerSummary, ResolvedEmoji } from "@telegram-system/shared";
 import { findInboxConversation, patchInboxConversation, mergeInboxFirstPage, type CrmInboxData } from "./crm-inbox-cache";
 import { listCrmInboxConversations, type CrmInboxConversationParams } from "./crm-inbox-api";
 import { telegramCrmApi } from "./telegram-crm-api";
@@ -61,4 +61,21 @@ export function reconcileDeletedInboxHeads(client: QueryClient) {
       client.setQueryData<CrmInboxData>(query.queryKey, (current) => mergeInboxFirstPage(current, page));
     }).catch(() => { /* Keep stale data for reconnect or manual refresh; do not retry/poll. */ });
   }
+}
+
+/** Drop erased history from mounted and cached threads before refreshing derived counters. */
+export async function reconcileDeletedConversation(client: QueryClient, id: string, state: CrmConversationState) {
+  const messages = { queryKey: telegramCrmKeys.messagesInfinite(id), exact: true };
+  const lists = { queryKey: telegramCrmKeys.inboxConversations() };
+  await Promise.all([client.cancelQueries(messages), client.cancelQueries(lists)]);
+  patchInboxConversation(client, id, { state, lastMessage: null, lastMessageAt: null });
+  client.setQueryData<InfiniteData<CrmMessagesCursorPage, string | null>>(messages.queryKey, (data) =>
+    data ? { pages: [{ items: [], hasMore: false, nextCursor: null }], pageParams: [null] } : data);
+  void client.invalidateQueries({ ...messages, refetchType: state === "IGNORED" ? "none" : "active" });
+  void client.invalidateQueries({ queryKey: telegramCrmKeys.conversationDetail(id) });
+  void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
+  void client.invalidateQueries({ queryKey: telegramCrmKeys.unread() });
+  void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFolders() });
+  if (state === "IGNORED") void client.invalidateQueries({ ...lists, refetchType: "none" });
+  else reconcileDeletedInboxHeads(client);
 }

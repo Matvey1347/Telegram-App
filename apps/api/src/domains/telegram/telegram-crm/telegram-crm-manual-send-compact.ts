@@ -13,7 +13,9 @@ export async function advanceCrmManualSendCompact(
 ) {
   await tx.$executeRaw(Prisma.sql`
     UPDATE "TelegramCrmConversation"
-    SET "lastMessageAt" = GREATEST("lastMessageAt", ${input.sentAt}),
+    SET state = CASE WHEN state = 'IGNORED' AND "historyDeletedThroughMessageId" IS NOT NULL
+          THEN 'ACTIVE'::"TelegramCrmConversationState" ELSE state END,
+        "lastMessageAt" = GREATEST("lastMessageAt", ${input.sentAt}),
         "lastOutboundAt" = GREATEST("lastOutboundAt", ${input.sentAt}),
         "outboundMessageCount" = "outboundMessageCount" + ${input.increment ? 1 : 0},
         "lastMeaningfulSyncAt" = NOW(), "updatedAt" = NOW()

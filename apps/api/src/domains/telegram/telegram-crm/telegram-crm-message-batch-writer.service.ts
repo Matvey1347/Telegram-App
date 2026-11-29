@@ -11,6 +11,7 @@ import { ResponseCacheService } from '../../../common/response-cache.service';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { TelegramCrmIncomingNotificationProjector } from './telegram-crm-incoming-notification-projector.service';
 import { TelegramCrmMessageAfterCommitPublisher } from './telegram-crm-message-after-commit-publisher.service';
+import { excludePurgedCrmHistory } from './telegram-crm-history-deletion-filter';
 import { crmMessageSelect } from './telegram-crm-message.mapper';
 
 export type CrmMessageBatchMode = 'snapshot' | 'live' | 'history';
@@ -75,12 +76,8 @@ export class TelegramCrmMessageBatchWriter {
     rawInputs: CrmMessageBatchInput[],
     mode: CrmMessageBatchMode,
   ) {
-    let inputs = this.dedupe(rawInputs);
-    if (!inputs.length)
-      return { created: [] as MessageRow[], edited: 0, inputs };
-    await tx.$queryRaw(
-      Prisma.sql`SELECT id FROM "TelegramCrmConversation" WHERE "workspaceId"=${context.workspaceId} AND id IN (${Prisma.join([...new Set(inputs.map((input) => input.conversation.id))].sort())}) ORDER BY id FOR UPDATE`,
-    );
+    let inputs = await excludePurgedCrmHistory(tx, context.workspaceId, this.dedupe(rawInputs));
+    if (!inputs.length) return { created: [] as MessageRow[], edited: 0, inputs };
     const tombstones = await tx.telegramCrmDeletedMessage.findMany({
       where: {
         workspaceId: context.workspaceId,
@@ -306,26 +303,29 @@ export class TelegramCrmMessageBatchWriter {
   ) {
     if (!fresh.length) return;
     const groups = this.messageGroups(fresh);
+    const reopening = Prisma.sql`conversation.state = 'IGNORED' AND conversation."historyDeletedThroughMessageId" IS NOT NULL`;
     const unreadIncrement = Prisma.sql`(SELECT COUNT(*)::INTEGER FROM jsonb_array_elements_text(incoming."inboundIds") AS ids(value) WHERE ids.value::INTEGER > COALESCE(conversation."unreadSnapshotTopMessageId",0) AND ids.value::INTEGER > COALESCE(conversation."lastReadInboxTelegramMessageId",0))`;
     await tx.$executeRaw(Prisma.sql`
       UPDATE "TelegramCrmConversation" AS conversation
       SET
+        state = CASE WHEN ${reopening}
+          THEN 'ACTIVE'::"TelegramCrmConversationState" ELSE conversation.state END,
         "inboundMessageCount" = conversation."inboundMessageCount" + incoming."inboundCount",
         "outboundMessageCount" = conversation."outboundMessageCount" + incoming."outboundCount",
         "lastMessageAt" = CASE
-          WHEN ${mode === 'history'} THEN conversation."lastMessageAt"
+          WHEN ${mode === 'history'} AND NOT (${reopening}) THEN conversation."lastMessageAt"
           WHEN conversation."lastMessageAt" IS NULL OR incoming."lastMessageAt" > conversation."lastMessageAt"
             THEN incoming."lastMessageAt"
           ELSE conversation."lastMessageAt"
         END,
         "lastInboundAt" = CASE
-          WHEN ${mode === 'history'} OR incoming."lastInboundAt" IS NULL THEN conversation."lastInboundAt"
+          WHEN (${mode === 'history'} AND NOT (${reopening})) OR incoming."lastInboundAt" IS NULL THEN conversation."lastInboundAt"
           WHEN conversation."lastInboundAt" IS NULL OR incoming."lastInboundAt" > conversation."lastInboundAt"
             THEN incoming."lastInboundAt"
           ELSE conversation."lastInboundAt"
         END,
         "lastOutboundAt" = CASE
-          WHEN ${mode === 'history'} OR incoming."lastOutboundAt" IS NULL THEN conversation."lastOutboundAt"
+          WHEN (${mode === 'history'} AND NOT (${reopening})) OR incoming."lastOutboundAt" IS NULL THEN conversation."lastOutboundAt"
           WHEN conversation."lastOutboundAt" IS NULL OR incoming."lastOutboundAt" > conversation."lastOutboundAt"
             THEN incoming."lastOutboundAt"
           ELSE conversation."lastOutboundAt"

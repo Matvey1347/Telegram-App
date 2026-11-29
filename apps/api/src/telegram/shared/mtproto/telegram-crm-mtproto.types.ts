@@ -104,6 +104,8 @@ export type TelegramCrmChatActions = {
       revoke: boolean;
     },
   ): Promise<{ confirmed: true }>;
+  deleteHistory?: (peer: TelegramCrmChatPeer, maxId: number, revoke: boolean) => Promise<void>;
+  hasHistoryThrough?: (peer: TelegramCrmChatPeer, maxId: number) => Promise<boolean>;
   setReaction(
     input: TelegramCrmChatPeer & {
       telegramMessageId: number;

@@ -3155,6 +3155,7 @@ model TelegramCrmConversation {
   state                           TelegramCrmConversationState @default(ACTIVE)
   manualSalesStatus               TelegramCrmManualSalesStatus?
   salesStatusChangedAt            DateTime?
+  historyDeletedThroughMessageId  Int?
   historyCursorTelegramMessageId  Int?
   historyExhausted                Boolean                      @default(false)
   lastMessageAt                   DateTime?
@@ -3246,6 +3247,7 @@ model TelegramCrmMessage {
   text                     String?
   contentMetadata          Json?
   sentAt                   DateTime
+  hiddenByHistoryDeletion  Boolean @default(false)
   deletedAt                DateTime?
   editedAt                 DateTime?
   readState                TelegramCrmReadState        @default(UNKNOWN)

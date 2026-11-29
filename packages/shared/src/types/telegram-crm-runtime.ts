@@ -53,6 +53,7 @@ export type CrmRealtimeEvent =
       conversationId: string;
       ownerMemberId: string | null;
       state?: CrmConversationState;
+      historyDeleted?: boolean;
       manualSalesStatus?: CrmManualSalesStatus | null;
       salesStatusChangedAt?: string;
       tags?: CrmTagSummary[];

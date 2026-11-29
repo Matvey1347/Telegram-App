@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Param,
   Post,
   Res,
@@ -20,9 +21,11 @@ import {
   TelegramCrmChatOperations,
   CRM_CHAT_MEDIA_LIMIT,
 } from './telegram-crm-chat-operations.service';
+import { TelegramCrmConversationDeletion } from './telegram-crm-conversation-deletion.service';
 import { TelegramCrmChatMedia } from './telegram-crm-chat-media.service';
 import {
   CrmReactionAssetsDto,
+  CrmDeleteConversationDto,
   CrmChatActionDto,
   CrmChatMediaDto,
 } from './telegram-crm-chat.dto';
@@ -34,6 +37,7 @@ export class TelegramCrmChatController {
   constructor(
     private readonly operations: TelegramCrmChatOperations,
     private readonly media: TelegramCrmChatMedia,
+    private readonly conversationDeletion: TelegramCrmConversationDeletion,
     private readonly reactionAssets: TelegramCrmReactionAssetsService,
   ) {}
   @Post('reaction-assets') reactionAssetsForMessages(
@@ -57,6 +61,22 @@ export class TelegramCrmChatController {
     @Param('conversationId') id: string,
   ) {
     return this.operations.capabilities(user.sub, id);
+  }
+  @Post('delete-history') deleteHistory(
+    @CurrentUser() user: JwtUser,
+    @Param('conversationId') id: string,
+    @Body() input: CrmDeleteConversationDto,
+  ) {
+    return this.conversationDeletion.execute(user.sub, id, input);
+  }
+  @Get('delete-history/:operationId')
+  @Header('Cache-Control', 'private, no-store')
+  deletionStatus(
+    @CurrentUser() user: JwtUser,
+    @Param('conversationId') id: string,
+    @Param('operationId') operationId: string,
+  ) {
+    return this.conversationDeletion.status(user.sub, id, operationId);
   }
   @Post('message-actions') action(
     @CurrentUser() user: JwtUser,

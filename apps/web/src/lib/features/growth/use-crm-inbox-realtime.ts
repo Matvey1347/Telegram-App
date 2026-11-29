@@ -5,7 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import type { CrmChatActivity, CrmContactListItem, CrmContactsListResult, CrmConversationListItem, CrmRealtimeEvent, CrmSalesWorkflow, CrmUnreadSummary } from "@telegram-system/shared";
 import { listCrmInboxConversations, type CrmInboxConversationParams } from "./crm-inbox-api";
 import { findInboxConversation, mergeInboxFirstPage, patchInboxConversation, patchInboxMessage, type CrmInboxData } from "./crm-inbox-cache";
-import { patchDeletedChatMessages, patchEditedInboxMessage } from "./crm-chat-cache";
+import { patchDeletedChatMessages, patchEditedInboxMessage, reconcileDeletedConversation } from "./crm-chat-cache";
 import { patchInboxContactSales, patchInboxDialogStatus } from "./crm-sales-workflow-cache";
 import { patchCrmContactCaches, reconcileCrmConversationUnread, reconcileCrmMessage, telegramCrmKeys } from "./telegram-crm-query";
 import { useTelegramCrmRealtime } from "./use-telegram-crm-realtime";
@@ -95,6 +95,11 @@ export function useCrmInboxRealtime(workspaceId: string | undefined, active: boo
         return;
       }
       if (event.type === "conversation.metadataChanged") {
+        if (event.historyDeleted && event.state) {
+          refreshController.current?.abort();
+          void reconcileDeletedConversation(client, event.conversationId, event.state);
+          return;
+        }
         const item = findInboxConversation(client, event.conversationId);
         if (item) {
           if (event.manualSalesStatus !== undefined) {

@@ -27,12 +27,15 @@ export type CrmChatActionRequest = {
   destinationConversationId?: string;
 };
 
+export type CrmDeleteConversationRequest = Pick<CrmChatActionRequest, "operationId" | "revoke">;
+
 export type CrmChatActionResult = {
   operationId: string;
   status: "CONFIRMED" | "UNKNOWN" | "FAILED";
   conversationId: string;
   message?: CrmMessageListItem | null;
   deletedMessageIds?: string[];
+  conversationState?: "ACTIVE" | "ARCHIVED" | "IGNORED";
   errorCode?: string;
 };
 

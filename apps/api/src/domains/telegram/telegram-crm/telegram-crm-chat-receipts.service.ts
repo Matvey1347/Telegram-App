@@ -111,6 +111,7 @@ export class TelegramCrmChatReceipts {
     const result = (row.result ?? {}) as {
       messageId?: string;
       deletedMessageIds?: string[];
+      conversationState?: CrmChatActionResult['conversationState'];
       errorCode?: string;
       conversationId?: string;
     };
@@ -134,6 +135,7 @@ export class TelegramCrmChatReceipts {
       ...(result.deletedMessageIds
         ? { deletedMessageIds: result.deletedMessageIds }
         : {}),
+      ...(result.conversationState ? { conversationState: result.conversationState } : {}),
       ...(result.errorCode ? { errorCode: result.errorCode } : {}),
     };
   }

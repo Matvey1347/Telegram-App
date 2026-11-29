@@ -60,6 +60,19 @@ function setup(message = raw()) {
 }
 
 describe('Telegram CRM real chat transport', () => {
+  it('removes a private dialog through a fixed message boundary until Telegram has no remaining batch', async () => {
+    const { actions, client } = setup();
+    const invoke = client.invoke as jest.Mock;
+    invoke.mockResolvedValueOnce(new Api.messages.AffectedHistory({ pts: 3, ptsCount: 2, offset: 10 }));
+    invoke.mockResolvedValueOnce(new Api.messages.AffectedHistory({ pts: 4, ptsCount: 1, offset: 0 }));
+    await actions.deleteHistory(peer, 62, false);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    for (const [request] of client.invoke.mock.calls) {
+      expect(request).toBeInstanceOf(Api.messages.DeleteHistory);
+      expect(request).toMatchObject({ maxId: 62, revoke: false, justClear: false });
+    }
+  });
+
   it('uses real edit entities and preserves Unicode offsets and native deadline failure', async () => {
     const { actions, client } = setup();
     await actions.editText({

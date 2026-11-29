@@ -11,6 +11,7 @@ import { telegramUserAccountsApi } from "@/lib/api";
 import { getCrmInboxFacets, getCrmChatNotifications, getCrmChatPresence, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications, setCrmConversationTags } from "@/lib/features/growth/crm-inbox-api";
 import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
+import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmInbox } from "./crm-inbox";
 
@@ -277,6 +278,30 @@ describe("CrmInbox", () => {
     expect(back).toHaveAttribute("aria-expanded", "true");
     await userEvent.click(back);
     expect(screen.getByRole("button", { name: "Архив чатов" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("requires confirmation and removes the conversation only after Telegram confirms", async () => {
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [listed("chat-to-delete", "Chat to delete")], nextCursor: null, hasMore: false,
+    });
+    const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (_id, { operationId }) => ({
+      operationId, status: "UNKNOWN", conversationId: "chat-to-delete",
+    }));
+    const check = vi.spyOn(crmChatActionsApi, "checkHistoryDeletion").mockImplementation(async (_id, operationId) => ({
+      operationId, status: "CONFIRMED", conversationId: "chat-to-delete", conversationState: "IGNORED",
+    }));
+    renderInbox(null, null);
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Chat to delete/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
+    const confirmation = within(screen.getByRole("dialog", { name: "Delete conversation" }));
+    expect(confirmation.getByText("Chat to delete")).toBeInTheDocument();
+    expect(remove).not.toHaveBeenCalled();
+    await userEvent.click(confirmation.getByRole("button", { name: "Delete conversation" }));
+    expect(await screen.findByRole("option", { name: /Chat to delete/ })).toBeInTheDocument();
+    await userEvent.click(await confirmation.findByRole("button", { name: "Check deletion result" }));
+    expect(check).toHaveBeenCalledWith("chat-to-delete", remove.mock.calls[0][1].operationId);
+    expect(remove).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.queryByRole("option", { name: /Chat to delete/ })).not.toBeInTheDocument());
   });
 
   it("does not show a status badge or move action for an archived conversation", async () => {

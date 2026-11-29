@@ -10,10 +10,11 @@ import { ChatDetailsPanel } from "@/components/chat/chat-details-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
 import { CustomSelect, Input, Tooltip } from "@/components/ui/primitives";
 import Link from "next/link";
+import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 import { CrmConversationMenu } from "./crm-conversation-menu";
 import { CrmInboxPreview } from "./crm-inbox-preview";
 import { crmStatusColumns, crmStatusTone } from "./crm-status-presentation";
-import { crmMessagesOptions } from "@/lib/features/growth/crm-chat-cache";
+import { crmMessagesOptions, reconcileDeletedConversation } from "@/lib/features/growth/crm-chat-cache";
 import { getCrmInboxFacets } from "@/lib/features/growth/crm-inbox-api";
 import { useCrmInboxConversations } from "@/lib/features/growth/use-crm-inbox-conversations";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
@@ -45,6 +46,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const [status, setStatus] = useState<CrmBoardStatus | undefined>();
   const [tagId, setTagId] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; snapshot: CrmInboxConversationItem } | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), staleTime: 60_000 });
   const fallbackTags = useQuery({
@@ -126,6 +128,8 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     ? [previewPeer.firstName, previewPeer.lastName].filter(Boolean).join(" ") || previewPeer.username || "Telegram"
     : undefined;
   const menuItem = items.find(({ id }) => id === menu?.id) ?? menu?.snapshot;
+  const canEditMenu = Boolean(menuItem && (canManage || (canEditOwn && currentMemberId &&
+    menuItem.contact?.ownerMemberId === currentMemberId)));
   const validDetail = detail.data && (!peerId || detail.data.telegramCrmPeerId === peerId);
   const preview = previewId && previewTitle ? <CrmInboxPreview conversationId={previewId} title={previewTitle}
     onClose={() => setPreviewId(null)} onOpen={() => { setPreviewId(null); if (previewId === conversationId) closeDetails(); else select(previewId); }} /> : null;
@@ -202,8 +206,20 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         {validDetail ? <CrmInboxDetails key={detail.data!.id} conversation={detail.data!} canManage={canManage} canEditOwn={canEditOwn} currentMemberId={currentMemberId} canViewSales={canViewSales} /> : <p className="text-sm text-neutral-400">{detail.error ? "Не удалось загрузить данные клиента." : "Загружаем данные клиента…"}</p>}
         {preview}
       </ChatDetailsPanel> : undefined} />
-    {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canManage || Boolean(canEditOwn && currentMemberId && menuItem.contact?.ownerMemberId === currentMemberId)}
+    {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu}
+      onDelete={canEditMenu && canSendManual ? () => setDeleteTarget({ id: menu.id, title: crmConversationTitle(menuItem) }) : undefined}
       onPreview={() => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
+    {deleteTarget && <CrmDeleteConversationDialog key={deleteTarget.id} {...deleteTarget}
+      onClose={() => setDeleteTarget(null)} onConfirmed={(state) => {
+        if (state === "IGNORED" && conversationId === deleteTarget.id) {
+          navigated.current = false;
+          detailNavigated.current = false;
+          window.history.replaceState(null, "", "/ad-sales/inbox");
+        }
+        setPreviewId((current) => current === deleteTarget.id ? null : current);
+        void reconcileDeletedConversation(client, deleteTarget.id, state);
+        setDeleteTarget(null);
+      }} />}
     {!detailsOpen && preview}
   </div>;
 }

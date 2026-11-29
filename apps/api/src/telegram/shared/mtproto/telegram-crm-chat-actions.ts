@@ -149,6 +149,45 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
     return { confirmed: true as const };
   }
 
+  async deleteHistory(input: TelegramCrmChatPeer, maxId: number, revoke: boolean) {
+    const peer = this.peer(input);
+    if (revoke) {
+      const entity = await this.client.getEntity(peer).catch((error: unknown) => {
+        throw new BadRequestException('CHAT_HISTORY_PEER_UNAVAILABLE', { cause: error });
+      });
+      if (!(entity instanceof Api.User) || entity.bot || entity.self)
+        throw new BadRequestException('CHAT_HISTORY_REVOKE_UNAVAILABLE');
+    }
+    // A fixed boundary protects messages arriving while Telegram drains chunks.
+    let previousPts: number | undefined;
+    for (;;) {
+      let result: Api.messages.AffectedHistory;
+      try {
+        result = await this.client.invoke(new Api.messages.DeleteHistory({
+          peer, maxId, justClear: false, revoke,
+        }));
+      } catch (error) {
+        if (previousPts === undefined) throw error;
+        throw new Error('CHAT_HISTORY_PARTIALLY_DELETED', { cause: error });
+      }
+      if (result.offset === 0) return;
+      if (previousPts !== undefined && result.pts <= previousPts)
+        throw new Error('CHAT_HISTORY_DELETION_INCOMPLETE');
+      previousPts = result.pts;
+    }
+  }
+
+  async hasHistoryThrough(input: TelegramCrmChatPeer, maxId: number) {
+    const history = await this.client.invoke(new Api.messages.GetHistory({
+      peer: this.peer(input), limit: 1, offsetId: 0, offsetDate: 0,
+      addOffset: 0, maxId: maxId === 2147483647 ? 0 : maxId + 1, minId: 0,
+      hash: returnBigInt(0),
+    }));
+    if (!('messages' in history))
+      throw new Error('CHAT_HISTORY_OUTCOME_UNKNOWN');
+    return history.messages.some((message) => !(message instanceof Api.MessageEmpty) && message.id <= maxId);
+  }
+
   async setReaction(
     input: Parameters<TelegramCrmChatActions['setReaction']>[0],
   ) {

@@ -72,6 +72,17 @@ const row = {
 const context = { workspaceId: 'workspace-1', accountId: 'account-1' };
 
 describe('TelegramCrmMessageBatchWriter', () => {
+  it('discards delayed history at or below a conversation deletion watermark', async () => {
+    const events = { emit: jest.fn() };
+    const writer = new TelegramCrmMessageBatchWriter(events as never);
+    const sync = { $queryRaw: jest.fn().mockResolvedValue([{ id: 'conversation-1', through: 501 }]) };
+    const stale = input();
+    await expect(writer.store(sync as never, context, [stale], 'history')).resolves.toEqual({
+      created: [], edited: 0, inputs: [],
+    });
+    expect(events.emit).not.toHaveBeenCalled();
+  });
+
   it('keeps new-message and metadata events separate when dialog message IDs overlap', async () => {
     const metadataRow = {
       ...row,
