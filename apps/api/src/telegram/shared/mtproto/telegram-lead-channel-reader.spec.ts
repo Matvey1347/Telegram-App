@@ -147,7 +147,7 @@ describe('shared live-handle channel read transport (mocked Telegram only)', () 
   });
   it('maps a real GramJS flood-wait error without reporting source access lost', async () => {
     const { client, reader } = setup();
-    client.getEntity.mockRejectedValue(new FloodWaitError({ capture: 30 }));
+    client.getEntity.mockRejectedValue(new FloodWaitError({ capture: 30, request: new Api.contacts.ResolveUsername({ username: "synthetic_source" }) }));
     await expect(reader.resolve('@synthetic_source')).rejects.toThrow(
       'LEAD_TELEGRAM_RATE_LIMITED',
     );
@@ -255,6 +255,7 @@ describe('shared live-handle channel read transport (mocked Telegram only)', () 
           unreadCount: 0,
           unreadMentionsCount: 0,
           unreadReactionsCount: 0,
+          unreadPollVotesCount: 0,
           notifySettings: new Api.PeerNotifySettings({}),
           pts: 30,
         }),

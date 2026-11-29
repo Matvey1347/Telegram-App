@@ -11,6 +11,7 @@ const dialog = (userId: string, unreadCount = 2, readInboxMaxId = 40) =>
     unreadCount,
     unreadMentionsCount: 0,
     unreadReactionsCount: 0,
+    unreadPollVotesCount: 0,
     notifySettings: new Api.PeerNotifySettings({}),
   });
 function setup(dialogs: Api.TypeDialog[]) {

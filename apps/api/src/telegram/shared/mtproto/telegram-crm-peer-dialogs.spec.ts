@@ -15,6 +15,7 @@ function fixture(hash?: number) {
     unreadCount: 0,
     unreadMentionsCount: 0,
     unreadReactionsCount: 0,
+    unreadPollVotesCount: 0,
     notifySettings: new Api.PeerNotifySettings({}),
     pts: 1,
   });

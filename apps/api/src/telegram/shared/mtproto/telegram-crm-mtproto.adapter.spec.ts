@@ -275,6 +275,7 @@ describe('TelegramCrmMtprotoAdapter', () => {
     const peerId = new Api.PeerUser({ userId: 42 as never });
     const invoke = jest.fn().mockResolvedValue(new Api.messages.Messages({
       messages: [new Api.Message({ id: 71, date: 200, peerId }), new Api.MessageEmpty({ id: 72, peerId })],
+      topics: [],
       users: [],
       chats: [],
     }));
@@ -287,7 +288,7 @@ describe('TelegramCrmMtprotoAdapter', () => {
   });
 
   it('carries the channel offset over pages without importing the channel as a client', async () => {
-    const entity = new Api.Channel({ id: 52 as never, accessHash: 520 as never, title: 'Channel' });
+    const entity = new Api.Channel({ id: 52 as never, accessHash: 520 as never, title: 'Channel', photo: new Api.ChatPhotoEmpty(), date: 200 });
     const inputEntity = new Api.InputPeerChannel({ channelId: 52 as never, accessHash: 520 as never });
     const message = new Api.Message({ id: 17, date: 200, peerId: new Api.PeerChannel({ channelId: 52 as never }) });
     const rows = Object.assign([{ entity, inputEntity, message }], { total: 2 });

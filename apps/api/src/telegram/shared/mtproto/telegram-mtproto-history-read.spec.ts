@@ -106,6 +106,7 @@ describe('Telegram history completeness transport', () => {
       new Api.messages.MessagesSlice({
         count: 2,
         messages: [],
+        topics: [],
         chats: [],
         users: [],
       }),
