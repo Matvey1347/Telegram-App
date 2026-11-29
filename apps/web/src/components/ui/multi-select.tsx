@@ -248,12 +248,12 @@ export function MultiSelect({
                 {!loading &&
                   filteredOptions.map((option) => {
                     const checked = selectedSet.has(option.value);
-                    return (
-                      <div key={option.value} className="flex items-stretch">
+                    const optionButton = (
                       <button
+                        key={option.value}
                         type="button"
                         onClick={() => toggleValue(option.value)}
-                        className="flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800"
+                        className="flex w-full min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm text-neutral-200 hover:bg-neutral-800"
                       >
                         <span className="flex min-w-0 items-center gap-2">
                           <OptionIcon
@@ -274,9 +274,24 @@ export function MultiSelect({
                           <Check size={14} className="text-blue-300" />
                         ) : null}
                       </button>
-                      {onEditOption && option.editLabel && <button type="button" aria-label={option.editLabel} title={option.editLabel}
-                        className="grid min-w-9 shrink-0 place-items-center text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                        onClick={() => { setOpen(false); setSearch(""); onEditOption(option.value); }}><Pencil size={15} /></button>}
+                    );
+                    if (!onEditOption || !option.editLabel) return optionButton;
+                    return (
+                      <div key={option.value} className="flex items-stretch">
+                        {optionButton}
+                        <button
+                          type="button"
+                          aria-label={option.editLabel}
+                          title={option.editLabel}
+                          className="grid min-w-9 shrink-0 place-items-center text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                          onClick={() => {
+                            setOpen(false);
+                            setSearch("");
+                            onEditOption(option.value);
+                          }}
+                        >
+                          <Pencil size={15} />
+                        </button>
                       </div>
                     );
                   })}

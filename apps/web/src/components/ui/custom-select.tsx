@@ -261,16 +261,16 @@ export function CustomSelect({
                 {!loading &&
                   filteredOptions.map((opt) => {
                     const isSelected = opt.value === value;
-                    return (
-                      <div key={opt.value} className="flex items-stretch">
+                    const optionButton = (
                       <button
+                        key={opt.value}
                         type="button"
                         onClick={() => {
                           onChange(opt.value);
                           setOpen(false);
                           resetSearch();
                         }}
-                        className="flex min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-800"
+                        className="flex w-full min-w-0 flex-1 items-center justify-between px-3 py-2 text-left text-sm hover:bg-neutral-800"
                       >
                         <span className="flex min-w-0 flex-1 items-center gap-2">
                           <OptionIcon
@@ -296,9 +296,24 @@ export function CustomSelect({
                           <Check size={14} className="text-blue-300" />
                         ) : null}
                       </button>
-                      {onEditOption && opt.editLabel && <button type="button" aria-label={opt.editLabel} title={opt.editLabel}
-                        className="grid min-w-9 shrink-0 place-items-center text-neutral-400 hover:bg-neutral-800 hover:text-white"
-                        onClick={() => { setOpen(false); resetSearch(); onEditOption(opt.value); }}><Pencil size={15} /></button>}
+                    );
+                    if (!onEditOption || !opt.editLabel) return optionButton;
+                    return (
+                      <div key={opt.value} className="flex items-stretch">
+                        {optionButton}
+                        <button
+                          type="button"
+                          aria-label={opt.editLabel}
+                          title={opt.editLabel}
+                          className="grid min-w-9 shrink-0 place-items-center text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                          onClick={() => {
+                            setOpen(false);
+                            resetSearch();
+                            onEditOption(opt.value);
+                          }}
+                        >
+                          <Pencil size={15} />
+                        </button>
                       </div>
                     );
                   })}

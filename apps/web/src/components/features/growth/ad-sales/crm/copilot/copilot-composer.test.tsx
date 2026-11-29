@@ -6,6 +6,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { createRef } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   CrmMessageComposer,
@@ -41,14 +42,16 @@ function mount() {
   const review = vi.fn();
   return {
     ...render(
-      <CrmMessageComposer
-        ref={ref}
-        workspaceId="workspace-one"
-        conversationId="chat-one"
-        sending={false}
-        onSend={send}
-        onReviewAiEdit={review}
-      />,
+      <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <CrmMessageComposer
+          ref={ref}
+          workspaceId="workspace-one"
+          conversationId="chat-one"
+          sending={false}
+          onSend={send}
+          onReviewAiEdit={review}
+        />
+      </QueryClientProvider>,
     ),
     ref,
     send,
