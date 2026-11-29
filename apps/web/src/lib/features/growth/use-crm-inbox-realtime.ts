@@ -6,17 +6,19 @@ import type { CrmChatActivity, CrmContactListItem, CrmContactsListResult, CrmCon
 import { listCrmInboxConversations, type CrmInboxConversationParams } from "./crm-inbox-api";
 import { findInboxConversation, mergeInboxFirstPage, patchInboxConversation, patchInboxMessage, type CrmInboxData } from "./crm-inbox-cache";
 import { patchDeletedChatMessages, patchEditedInboxMessage } from "./crm-chat-cache";
-import { patchInboxContactSales } from "./crm-sales-workflow-cache";
+import { patchInboxContactSales, patchInboxDialogStatus } from "./crm-sales-workflow-cache";
 import { patchCrmContactCaches, reconcileCrmConversationUnread, reconcileCrmMessage, telegramCrmKeys } from "./telegram-crm-query";
 import { useTelegramCrmRealtime } from "./use-telegram-crm-realtime";
 
 export function useCrmInboxRealtime(workspaceId: string | undefined, active: boolean) {
   const client = useQueryClient();
+  const connected = useRef(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshController = useRef<AbortController | null>(null);
   const statusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const folderTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => {
+    connected.current = false;
     if (refreshTimer.current) clearTimeout(refreshTimer.current);
     refreshTimer.current = null;
     refreshController.current?.abort();
@@ -92,6 +94,22 @@ export function useCrmInboxRealtime(workspaceId: string | undefined, active: boo
         }
         return;
       }
+      if (event.type === "conversation.metadataChanged") {
+        const item = findInboxConversation(client, event.conversationId);
+        if (item) {
+          if (event.manualSalesStatus !== undefined) {
+            patchInboxDialogStatus(client, item, event.manualSalesStatus, event.salesStatusChangedAt);
+          }
+          patchInboxConversation(client, item.id, {
+            ...(event.tags ? { tags: event.tags } : {}),
+            ...(event.state ? { state: event.state } : {}),
+          });
+        } else reconcileLists();
+        reconcileStatuses();
+        void client.invalidateQueries({ queryKey: telegramCrmKeys.conversationDetail(event.conversationId) });
+        void client.invalidateQueries({ queryKey: telegramCrmKeys.salesWorkflow(event.conversationId) });
+        return;
+      }
       if (event.type === "message.received" || event.type === "message.deleted" || event.type === "readChanged" ||
           event.type === "conversation.unreadChanged" || event.type === "inbox.updated" || event.type === "contact.updated" ||
           event.type === "folders.updated" ||
@@ -155,7 +173,7 @@ export function useCrmInboxRealtime(workspaceId: string | undefined, active: boo
       } else if (event.type === "contact.updated") {
         if (event.manualSalesStatus !== undefined || event.salesScheduleChanged) reconcileStatuses();
         if (event.salesScheduleChanged) reconcileLists();
-        const facts = { ...(event.manualSalesStatus !== undefined ? { manualSalesStatus: event.manualSalesStatus } : {}),
+        const facts = { ...(event.salesStatusChangedAt ? { salesStatusChangedAt: event.salesStatusChangedAt } : {}), ...(event.manualSalesStatus !== undefined ? { manualSalesStatus: event.manualSalesStatus } : {}),
           ...(event.nextContactAt !== undefined ? { nextContactAt: event.nextContactAt } : {}),
           ...(event.archivedAt !== undefined ? { archivedAt: event.archivedAt } : {}) };
         if (Object.keys(facts).length) {
@@ -171,7 +189,16 @@ export function useCrmInboxRealtime(workspaceId: string | undefined, active: boo
       }
     },
     onReconnect: () => {
-      reconcileVisibleLists();
+      if (connected.current) {
+        // Archive/restore events may have been missed while disconnected.
+        // Replace active query pages so removed dialogs do not survive a head merge.
+        void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" }, { cancelRefetch: false });
+        void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets(), refetchType: "active" });
+        void client.invalidateQueries({ queryKey: telegramCrmKeys.unread(), refetchType: "active" });
+      } else {
+        connected.current = true;
+        reconcileVisibleLists();
+      }
       reconcileFolders();
       void client.invalidateQueries({ queryKey: telegramCrmKeys.contactLists(), refetchType: "active" });
       void client.invalidateQueries({ queryKey: telegramCrmKeys.salesWorkflows(), refetchType: "active" });

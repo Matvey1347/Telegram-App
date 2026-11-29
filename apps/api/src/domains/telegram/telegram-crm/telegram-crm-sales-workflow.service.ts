@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -11,6 +12,7 @@ import {
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { crmConversationWriteScope } from './telegram-crm-contact-write-access';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { loadNextCrmFollowUp } from '../telegram-ad-sales/telegram-ad-sales-crm-task-schedule';
 
@@ -21,6 +23,7 @@ const workflowSelect = {
   state: true,
   lastInboundAt: true,
   lastOutboundAt: true,
+  manualSalesStatus: true,
   contact: {
     select: {
       id: true,
@@ -69,10 +72,9 @@ export class TelegramCrmSalesWorkflowService {
       this.authorization.can(userId, 'adSales.crm.editOwn'),
     ]);
     const canEdit = Boolean(
-      row.contact &&
-      (editAny || (editOwn && row.contact.ownerMemberId === access.memberId)),
+      editAny || (editOwn && row.contact?.ownerMemberId === access.memberId),
     );
-    const manualStatus = row.contact?.manualSalesStatus ?? null;
+    const manualStatus = (row.contact ? row.contact.manualSalesStatus : row.manualSalesStatus) ?? null;
     const nextContactAt =
       (next
         ? (next.snoozedUntil ?? next.remindAt ?? next.dueAt)
@@ -126,41 +128,42 @@ export class TelegramCrmSalesWorkflowService {
     conversationId: string,
     input: CrmSalesStatusInput,
   ) {
-    const access = await this.authorization.require(userId, 'adSales.crm.view');
-    const scope = await this.authorization.scope(
-      userId,
-      'adSales.crm.editOwn',
-      'adSales.crm.editAny',
-    );
-    const visibility = await this.authorization.scope(
-      userId,
-      'adSales.crm.viewOwn',
-      'adSales.crm.viewAny',
-    );
-    const ownerMemberId =
-      'assignedMemberId' in scope
-        ? scope.assignedMemberId
-        : 'assignedMemberId' in visibility
-          ? visibility.assignedMemberId
-          : undefined;
+    const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
     const changed = await this.prisma.$transaction(async (tx) => {
       const conversation = await tx.telegramCrmConversation.findFirst({
-        where: { id: conversationId, workspaceId: access.workspaceId },
-        select: { contactId: true },
+        where: { id: conversationId, workspaceId: workspaceId },
+        select: { contactId: true, state: true },
       });
       if (!conversation)
         throw new NotFoundException('CRM conversation not found');
-      if (!conversation.contactId)
-        throw new BadRequestException(
-          'Link a CRM client before changing sales status',
-        );
+      if (conversation.state === 'ARCHIVED') {
+        throw new ConflictException('Restore the conversation before changing its status');
+      }
+      if (!conversation.contactId) {
+        if (ownerMemberId) throw new NotFoundException('CRM conversation not found');
+        if (input.manualStatus === 'DO_NOT_CONTACT') {
+          throw new BadRequestException('Do not contact requires a linked CRM contact');
+        }
+        const [current] = await tx.$queryRaw<Array<{ manualSalesStatus: CrmSalesStatusInput['manualStatus'] }>>
+          `SELECT "manualSalesStatus" FROM "TelegramCrmConversation"
+            WHERE "id" = ${conversationId} AND "workspaceId" = ${workspaceId} AND "contactId" IS NULL
+            FOR UPDATE`;
+        if (!current) throw new ConflictException('CRM conversation was linked to a contact');
+        if (current.manualSalesStatus === input.manualStatus) return null;
+        const salesStatusChangedAt = new Date();
+        await tx.telegramCrmConversation.update({
+          where: { id: conversationId, workspaceId, contactId: null },
+          data: { manualSalesStatus: input.manualStatus, salesStatusChangedAt },
+        });
+        return { conversationId, salesStatusChangedAt, manualSalesStatus: input.manualStatus };
+      }
       await tx.$queryRaw(
-        Prisma.sql`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${conversation.contactId} AND "workspaceId" = ${access.workspaceId} FOR UPDATE`,
+        Prisma.sql`SELECT "id" FROM "TelegramAdvertiser" WHERE "id" = ${conversation.contactId} AND "workspaceId" = ${workspaceId} FOR UPDATE`,
       );
       const contact = await tx.telegramAdvertiser.findFirst({
         where: {
           id: conversation.contactId,
-          workspaceId: access.workspaceId,
+          workspaceId: workspaceId,
           ...(ownerMemberId ? { ownerMemberId } : {}),
         },
         select: {
@@ -174,7 +177,7 @@ export class TelegramCrmSalesWorkflowService {
       if (!contact) throw new NotFoundException('CRM client not found');
       if (contact.manualSalesStatus === input.manualStatus) return null;
       const updated = await tx.telegramAdvertiser.update({
-        where: { id: contact.id, workspaceId: access.workspaceId },
+        where: { id: contact.id, workspaceId: workspaceId },
         data: { manualSalesStatus: input.manualStatus, salesStatusChangedAt: new Date() },
         select: {
           id: true,
@@ -187,7 +190,7 @@ export class TelegramCrmSalesWorkflowService {
       });
       await tx.telegramAdvertiserActivity.create({
         data: {
-          workspaceId: access.workspaceId,
+          workspaceId: workspaceId,
           advertiserId: contact.id,
           actorUserId: userId,
           type: 'STATUS_CHANGED',
@@ -198,10 +201,20 @@ export class TelegramCrmSalesWorkflowService {
       });
       return updated;
     });
-    if (changed)
+    if (changed && 'conversationId' in changed) {
+      this.events.emit({
+        type: 'conversation.metadataChanged',
+        workspaceId,
+        conversationId,
+        ownerMemberId: null,
+        occurredAt: new Date().toISOString(),
+        manualSalesStatus: changed.manualSalesStatus,
+        salesStatusChangedAt: changed.salesStatusChangedAt.toISOString(),
+      });
+    } else if (changed)
       this.events.emit({
         type: 'contact.updated',
-        workspaceId: access.workspaceId,
+        workspaceId: workspaceId,
         contactId: changed.id,
         ownerMemberId: changed.ownerMemberId,
         occurredAt: new Date().toISOString(),

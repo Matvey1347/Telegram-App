@@ -4,6 +4,7 @@ import type {
 } from "@telegram-system/shared";
 export type ComposerAiApproval = CrmCopilotSendApproval & {
   approvedText: string;
+  requiresApproval?: true;
 };
 export type ComposerDraft = {
   text: string;
@@ -32,13 +33,29 @@ export function normalizeComposerDraft(value: unknown): ComposerDraft | null {
             aiDraftId: d.ai.aiDraftId,
             aiDraftRevision: d.ai.aiDraftRevision,
             approvedText: d.ai.approvedText,
+            ...(d.ai.requiresApproval === true ? { requiresApproval: true } : {}),
           },
         }
       : {}),
   };
 }
 export const composerAiChanged = (draft: ComposerDraft) =>
-  !!draft.ai && draft.text.trim() !== draft.ai.approvedText.trim();
+  !!draft.ai && (draft.ai.requiresApproval === true || draft.text.trim() !== draft.ai.approvedText.trim());
+
+export function candidateComposerDraft(draft: CrmCopilotDraft): ComposerDraft | null {
+  if (!["READY", "APPROVED", "REVIEW_REQUIRED", "STALE"].includes(draft.status) ||
+      !draft.canEdit || !draft.text.trim() || draft.text.length > 3000) return null;
+  return {
+    text: draft.text,
+    key: `ai:${draft.id}:${draft.revision}`,
+    ai: {
+      aiDraftId: draft.id,
+      aiDraftRevision: draft.revision,
+      approvedText: "",
+      requiresApproval: true,
+    },
+  };
+}
 export function approvedComposerDraft(
   draft: CrmCopilotDraft,
 ): ComposerDraft | null {

@@ -12,6 +12,8 @@ export function CrmCopilotDraftEditor({
   initialText,
   onPatch,
   onInsert,
+  onInsertCandidate,
+  approving = false,
   pending,
   contextChanged,
   canSend,
@@ -25,6 +27,8 @@ export function CrmCopilotDraftEditor({
     text?: string,
   ) => Promise<CrmCopilotDraft | undefined>;
   onInsert: (draft: CrmCopilotDraft) => void;
+  onInsertCandidate?: (draft: CrmCopilotDraft) => void;
+  approving?: boolean;
   pending: boolean;
   contextChanged: boolean;
   canSend: boolean;
@@ -43,9 +47,14 @@ export function CrmCopilotDraftEditor({
   const blocked =
     !draft.canEdit ||
     !["READY", "REVIEW_REQUIRED", "APPROVED", "STALE"].includes(draft.status);
+  const useCandidate = compact && !approving && !!onInsertCandidate;
+  const cannotUse = using || pending || blocked || (!useCandidate && stale) || !canSend || !text.trim();
   const handleUseText = async () => {
-    if (using || pending || blocked || stale || !canSend || !text.trim())
+    if (cannotUse) return;
+    if (useCandidate) {
+      onInsertCandidate({ ...draft, text });
       return;
+    }
     setUsing(true);
     try {
       const approved = await onPatch(draft, "APPROVE", text.trim());
@@ -65,26 +74,24 @@ export function CrmCopilotDraftEditor({
         onChange={(event) => setText(event.target.value)}
         className="max-h-36 resize-y text-sm"
       />
-      {reviewRequired ? (
+      {!compact && reviewRequired ? (
         <p role="status" className="text-xs text-amber-200">
           Проверьте цену и условия в тексте: неподтверждённые суммы нужно убрать
           или уточнить.
         </p>
       ) : null}
-      {stale ? (
+      {(!compact || approving) && stale ? (
         <p role="status" className="text-xs text-amber-200">
           Переписка или условия изменились. Сгенерируйте новый ответ.
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          disabled={
-            !canSend || pending || using || blocked || stale || !text.trim()
-          }
+          disabled={cannotUse}
           onClick={() => void handleUseText()}
         >
           <Check size={15} aria-hidden />
-          {using ? "Подготовка…" : compact ? "Заменить черновик" : "Использовать"}
+          {using ? "Подготовка…" : approving ? "Одобрить для отправки" : compact ? "Заменить черновик" : "Использовать"}
         </Button>
         {!compact && <Button
           variant="secondary"

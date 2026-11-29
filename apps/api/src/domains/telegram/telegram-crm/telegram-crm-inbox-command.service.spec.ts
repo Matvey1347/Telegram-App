@@ -1,4 +1,4 @@
-import { ConflictException } from '@nestjs/common';
+import { ConflictException, NotFoundException } from '@nestjs/common';
 import { TelegramCrmInboxCommandService } from './telegram-crm-inbox-command.service';
 
 const callArgument = (mock: { mock: { calls: unknown[][] } }): unknown =>
@@ -35,11 +35,12 @@ describe('TelegramCrmInboxCommandService', () => {
       workspaceId: 'workspace-1',
       memberId: 'member-1',
     }),
+    scope: jest.fn().mockResolvedValue({}),
   };
 
   beforeEach(() => jest.clearAllMocks());
 
-  it('promotes one canonical Peer and links all of its account Conversations with automation disabled', async () => {
+  it.each([false, true])('transfers dialog organization during promotion (existing contact: %s)', async (existing) => {
     const lastMessageAt = new Date('2026-08-31T12:00:00.000Z');
     const lastInboundAt = new Date('2026-08-31T11:00:00.000Z');
     const lastOutboundAt = new Date('2026-08-31T13:00:00.000Z');
@@ -55,16 +56,25 @@ describe('TelegramCrmInboxCommandService', () => {
         }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
+      $executeRaw: jest.fn(),
       telegramAdvertiser: {
-        findFirst: jest.fn().mockResolvedValue(null),
+        findFirst: jest.fn().mockResolvedValue(existing ? contact : null),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(contact),
         create: jest.fn().mockResolvedValue(contact),
+        update: jest.fn().mockResolvedValue(contact),
       },
       telegramCrmConversation: {
         aggregate: jest.fn().mockResolvedValue({
           _max: { lastMessageAt, lastInboundAt, lastOutboundAt },
         }),
+        findFirst: jest.fn().mockResolvedValue({ manualSalesStatus: 'VIP', salesStatusChangedAt: lastOutboundAt }),
         updateMany: jest.fn().mockResolvedValue({ count: 2 }),
       },
+      telegramCrmConversationTagAssignment: {
+        findMany: jest.fn().mockResolvedValue([{ tagId: 'preferred' }]),
+        deleteMany: jest.fn(),
+      },
+      telegramAdvertiserTagAssignment: { createMany: jest.fn() },
     };
     const prisma = {
       $transaction: jest.fn(
@@ -89,17 +99,30 @@ describe('TelegramCrmInboxCommandService', () => {
         stage: 'QUALIFIED',
       },
     });
-    const createContactCall = callArgument(tx.telegramAdvertiser.create);
-    expect(createContactCall).toMatchObject({
-      data: {
-        workspaceId: 'workspace-1',
-        ownerMemberId: 'member-1',
-        source: 'TELEGRAM_INBOX',
-        lastContactAt: lastOutboundAt,
-        lastInboundAt,
-        lastOutboundAt,
-      },
+    if (existing) {
+      expect(tx.telegramAdvertiser.create).not.toHaveBeenCalled();
+      expect(tx.telegramAdvertiser.update).not.toHaveBeenCalled();
+    } else {
+      const createContactCall = callArgument(tx.telegramAdvertiser.create);
+      expect(createContactCall).toMatchObject({
+        data: {
+          workspaceId: 'workspace-1',
+          ownerMemberId: 'member-1',
+          source: 'TELEGRAM_INBOX',
+          lastContactAt: lastOutboundAt,
+          lastInboundAt,
+          lastOutboundAt,
+        },
+      });
+      expect(tx.telegramAdvertiser.update).toHaveBeenCalledWith(expect.objectContaining({
+        data: { manualSalesStatus: 'VIP', salesStatusChangedAt: lastOutboundAt },
+      }));
+    }
+    expect(tx.telegramAdvertiserTagAssignment.createMany).toHaveBeenCalledWith({
+      data: [{ advertiserId: contact.id, tagId: 'preferred', workspaceId: 'workspace-1', assignedByUserId: 'user-1' }],
+      skipDuplicates: true,
     });
+    expect(tx.telegramCrmConversationTagAssignment.deleteMany).toHaveBeenCalled();
     expect(tx.telegramCrmPeer.updateMany).toHaveBeenCalledWith({
       where: {
         id: 'peer-1',
@@ -126,6 +149,7 @@ describe('TelegramCrmInboxCommandService', () => {
 
   it('rejects the CAS loser before linking Conversations or emitting events', async () => {
     const tx = {
+      $executeRaw: jest.fn(),
       telegramCrmPeer: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'peer-1',
@@ -169,6 +193,39 @@ describe('TelegramCrmInboxCommandService', () => {
     ).rejects.toBeInstanceOf(ConflictException);
     expect(tx.telegramCrmConversation.updateMany).not.toHaveBeenCalled();
     expect(events.emit).not.toHaveBeenCalled();
+  });
+
+  it('archives or restores the exact writable conversation and only emits on change', async () => {
+    const conversation = { state: 'ACTIVE', contact: null };
+    const tx = {
+      telegramCrmConversation: {
+        findFirst: jest.fn().mockResolvedValue(conversation),
+        updateMany: jest.fn(async ({ data }) => {
+          conversation.state = data.state;
+          return { count: 1 };
+        }),
+      },
+    };
+    const events = { emit: jest.fn() };
+    const service = new TelegramCrmInboxCommandService({
+      $transaction: (work: (db: typeof tx) => unknown) => work(tx),
+    } as never, authorization as never, events as never);
+
+    await expect(service.setArchived('user-1', 'bot-dialog', true)).resolves.toEqual({ state: 'ARCHIVED' });
+    await expect(service.setArchived('user-1', 'bot-dialog', true)).resolves.toEqual({ state: 'ARCHIVED' });
+    await expect(service.setArchived('user-1', 'bot-dialog', false)).resolves.toEqual({ state: 'ACTIVE' });
+    expect(tx.telegramCrmConversation.updateMany.mock.calls.map(([input]) => input)).toEqual([
+      { where: { workspaceId: 'workspace-1', id: 'bot-dialog', state: 'ACTIVE' }, data: { state: 'ARCHIVED' } },
+      { where: { workspaceId: 'workspace-1', id: 'bot-dialog', state: 'ARCHIVED' }, data: { state: 'ACTIVE' } },
+    ]);
+    expect(events.emit).toHaveBeenCalledTimes(2);
+
+    conversation.state = 'IGNORED';
+    await expect(service.setArchived('user-1', 'bot-dialog', false)).rejects.toBeInstanceOf(ConflictException);
+    tx.telegramCrmConversation.findFirst.mockResolvedValue(null);
+    await expect(service.setArchived('user-1', 'foreign', true)).rejects.toBeInstanceOf(NotFoundException);
+    expect(tx.telegramCrmConversation.updateMany).toHaveBeenCalledTimes(2);
+    expect(events.emit).toHaveBeenCalledTimes(2);
   });
 
   it.each(['IGNORED', 'ARCHIVED'] as const)(

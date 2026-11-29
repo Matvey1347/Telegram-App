@@ -77,7 +77,12 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
           operations.filter(
             (o) =>
               o.workspaceId === where.workspaceId &&
-              (!where.category || where.category === o.category) &&
+              (!where.category ||
+                (typeof where.category === 'string'
+                  ? where.category === o.category
+                  : where.category.startsWith
+                    ? o.category.startsWith(where.category.startsWith)
+                    : !o.category.startsWith(where.category.not.startsWith))) &&
               (typeof where.status === 'string'
                 ? o.status === where.status
                 : where.status.in.includes(o.status)) &&
@@ -519,6 +524,25 @@ describe('AI locked admission and settlement', () => {
       'AI_CAPACITY_EXHAUSTED',
     );
   });
+  it('admits a sales reply when only publication operations have filled their unresolved allowance', async () => {
+    const h = harness();
+    h.workspace.dailyBudget = decimal('1');
+    const { operation } = await h.admission.admit(h.request());
+    h.operations.length = 0;
+    for (let index = 0; index < 32; index++)
+      h.operations.push({
+        ...operation,
+        id: randomUUID(),
+        operationId: randomUUID(),
+        category: 'TELEGRAM_POSTING_TEXT',
+        status: 'UNKNOWN',
+        deadlineAt: new Date(0),
+      });
+    const sales = () => ({ ...h.request(), category: 'SALES_REPLY_SUGGESTION' as const });
+    await expect(h.admission.admit(sales())).resolves.toMatchObject({ replayed: false });
+    await expect(h.admission.admit(h.request())).rejects.toThrow('AI_CAPACITY_EXHAUSTED');
+  });
+
   it('holds actual usage with unsupported cache writes and only reconciles expired RUNNING', async () => {
     const h = harness();
     h.workspace.dailyBudget = decimal('1');

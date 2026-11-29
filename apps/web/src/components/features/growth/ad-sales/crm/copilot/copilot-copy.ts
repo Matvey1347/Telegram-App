@@ -75,9 +75,9 @@ const keys: Record<string, TranslationKey> = {
     "copilot.generation_outcome_is_uncertain_or_unavailable_no_automatic_paid_retry_occurs_check_the_same_operation_or_explicitly_request_a_new_suggestion_manual_chat_remains_available",
   "Retry drafts": "copilot.retry_drafts",
   "Insert approved AI text?": "copilot.insert_approved_ai_text",
-  "Your existing message drafts will be kept. Create a separate composer draft with the approved AI text?":
-    "copilot.your_existing_message_drafts_will_be_kept_create_a_separate_composer_draft_with_the_approved_ai_text",
-  "Create AI composer draft": "copilot.create_ai_composer_draft",
+  "Replace the current draft with the approved AI text?":
+    "copilot.replace_current_message_draft_with_approved_ai_text",
+  "Replace message draft": "copilot.replace_message_draft",
   "Keep current draft": "copilot.keep_current_draft",
   "Review edited AI text": "copilot.review_edited_ai_text",
   "AI text changed — save and approve again before sending.":

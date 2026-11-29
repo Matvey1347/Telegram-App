@@ -138,6 +138,20 @@ describe('CRM Copilot policy and factual provenance', () => {
     ).toContain('PRICE_NOT_VERIFIED');
   });
   it.each([
+    'Що саме важливіше: охоплення чи один із каналів у пріоритеті?',
+    'Напиши, що саме важливіше: охоплення чи один із каналів у пріоритеті — і я зберу пропозицію.',
+    'Что важнее: охват или один из каналов в приоритете?',
+    'What matters more: reach or one of the channels?',
+  ])('accepts a neutral preference question without treating it as a commercial claim', (text) => {
+    expect(copilotTextWarnings(text, context)).toEqual([]);
+    expect(copilotTextWarnings(`${text} Гарантую 50%.`, context))
+      .toContain('UNVERIFIED_COMMERCIAL_ASSERTION');
+  });
+  it('still flags a channel quantity stated outside a neutral preference question', () => {
+    expect(copilotTextWarnings('Я забронюю один із каналів.', context))
+      .toContain('SPELLED_NUMBER_REQUIRES_VERIFICATION');
+  });
+  it.each([
     'Знижка 10%',
     'Гарантовано отримайте продажі',
     'CPM 5 USD',

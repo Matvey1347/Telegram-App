@@ -14,6 +14,7 @@ import {
 import {
   readWorkspaceModalDrafts,
   removeWorkspaceModalDraft,
+  workspaceModalDraftStorageKey,
   writeWorkspaceModalDraft,
   type WorkspaceDraftPreview,
   type WorkspaceDraftStorageConfig,
@@ -35,6 +36,7 @@ type DraftOptions<T> = {
   createInitialValue: () => T;
   schemaVersion: number;
   initialDraftId?: string | null;
+  singleDraft?: boolean;
   normalize?: (
     value: unknown,
     sourceSchemaVersion: number,
@@ -48,6 +50,8 @@ type DraftOptions<T> = {
   preview?: WorkspaceDraftPreview;
   previewFor?: (value: T) => WorkspaceDraftPreview | undefined;
 };
+
+const CLEAR_SINGLE_DRAFT_EVENT = "telegram-system:clear-single-draft";
 
 function newEnvelope<T>(value: T, schemaVersion: number) {
   const now = new Date().toISOString();
@@ -74,10 +78,13 @@ function initializeDraftSession<T>(
   setCurrent: Dispatch<SetStateAction<WorkspaceFormDraft<T> | null>>,
   initialDraftId?: string | null,
 ) {
-  if (initialDraftId !== undefined) {
-    const draft = initialDraftId === null
-      ? undefined
-      : readWorkspaceModalDrafts(window.localStorage, config).find(({ id }) => id === initialDraftId);
+  if (config.singleDraft || initialDraftId !== undefined) {
+    const drafts = initialDraftId === null && !config.singleDraft
+      ? []
+      : readWorkspaceModalDrafts(window.localStorage, config);
+    const draft = config.singleDraft
+      ? drafts.find(({ form }) => latest.current.isMeaningful(form))
+      : drafts.find(({ id }) => id === initialDraftId);
     const value = draft?.form ?? latest.current.createInitialValue();
     setCurrent(draft ?? newEnvelope(value, schemaVersion));
     setPending([]);
@@ -116,6 +123,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     createInitialValue,
     schemaVersion,
     initialDraftId,
+    singleDraft,
     normalize,
     legacyNamespaces,
     legacyKeys,
@@ -137,6 +145,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     onRestore,
     isMeaningful,
     previewFor,
+    value,
   });
   useLayoutEffect(() => {
     latestRef.current = {
@@ -144,8 +153,9 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
       onRestore,
       isMeaningful,
       previewFor,
+      value,
     };
-  }, [createInitialValue, isMeaningful, onRestore, previewFor]);
+  }, [createInitialValue, isMeaningful, onRestore, previewFor, value]);
   const legacyNamespacesKey = JSON.stringify(legacyNamespaces ?? []);
   const legacyKeysKey = JSON.stringify(legacyKeys ?? []);
   const config = useMemo<WorkspaceDraftStorageConfig<T>>(
@@ -156,6 +166,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
       normalize: normalize ?? ((candidate) => candidate as T),
       legacyNamespaces: JSON.parse(legacyNamespacesKey) as string[],
       legacyKeys: JSON.parse(legacyKeysKey) as string[],
+      singleDraft,
     }),
     [
       legacyKeysKey,
@@ -163,6 +174,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
       namespace,
       normalize,
       schemaVersion,
+      singleDraft,
       workspaceId,
     ],
   );
@@ -262,6 +274,25 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     setCurrentDraft(null);
   }, [config, currentDraft, enabled]);
 
+  const storageKey = workspaceModalDraftStorageKey(namespace, workspaceId);
+  useLayoutEffect(() => {
+    if (!open || !enabled || !singleDraft) return;
+    const handleClear = (event: Event) => {
+      const { key, matches } = (event as CustomEvent<{ key: string; matches: (value: T) => boolean }>).detail;
+      const latest = latestRef.current;
+      if (key === storageKey && matches(latest.value)) latest.onRestore(latest.createInitialValue());
+    };
+    window.addEventListener(CLEAR_SINGLE_DRAFT_EVENT, handleClear);
+    return () => window.removeEventListener(CLEAR_SINGLE_DRAFT_EVENT, handleClear);
+  }, [enabled, open, singleDraft, storageKey]);
+
+  const clearMatchingSingleDraft = useCallback((matches: (value: T) => boolean) => {
+    if (!enabled || !singleDraft) return;
+    const [saved] = readWorkspaceModalDrafts(window.localStorage, config);
+    if (saved && matches(saved.form)) removeWorkspaceModalDraft(window.localStorage, config, saved.id);
+    window.dispatchEvent(new CustomEvent(CLEAR_SINGLE_DRAFT_EVENT, { detail: { key: storageKey, matches } }));
+  }, [config, enabled, singleDraft, storageKey]);
+
   const showDraftPicker = useCallback(() => {
     if (!enabled || !currentDraft) return;
     if (latestRef.current.isMeaningful(value)) {
@@ -282,6 +313,7 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     deleteDraft,
     createNewDraft: startCleanDraft,
     clearCurrentDraft,
+    clearMatchingSingleDraft,
     showDraftPicker,
   };
 }

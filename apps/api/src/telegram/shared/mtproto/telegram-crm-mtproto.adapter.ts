@@ -1,4 +1,5 @@
 import { TelegramCrmForwardAvatars } from './telegram-crm-forward-avatars';
+import { TelegramCrmProfilePhotos } from './telegram-crm-profile-photos';
 import { CrmReactionAssets } from './telegram-crm-reaction-assets';
 import { readCrmPeerDialogs } from './telegram-crm-peer-dialogs';
 import { parseCrmOutgoingText } from './telegram-crm-chat-text';
@@ -48,7 +49,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
   private readonly excludedUsers = new Set<string>();
   private readonly forwardAvatars: TelegramCrmForwardAvatars;
   private readonly reactionAssets: CrmReactionAssets;
-  private readonly botPhotos = new Map<string, string>();
+  private readonly profilePhotos: TelegramCrmProfilePhotos;
   private readonly dialogFolders: TelegramCrmDialogFolders;
   readonly leadDiscovery: TelegramLeadChannelReader;
   readonly chatActions: TelegramCrmChatActionTransport;
@@ -56,6 +57,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
   constructor(private readonly client: TelegramClient) {
     this.chatActions = new TelegramCrmChatActionTransport(client);
     this.forwardAvatars = new TelegramCrmForwardAvatars(client);
+    this.profilePhotos = new TelegramCrmProfilePhotos(client);
     this.reactionAssets = new CrmReactionAssets(client);
     this.dialogFolders = new TelegramCrmDialogFolders(client);
     this.leadDiscovery = new TelegramLeadChannelReader(client);
@@ -88,29 +90,15 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     });
     const loadedFolderFilters =
       await this.dialogFolders.getDialogFolderFilters(!cursor);
-    const dialogs: TelegramCrmMtprotoDialog[] = [];
-    let remainingBotPhotos = 12;
-    for (const dialog of rows) {
+    const privateDialogs = rows.flatMap((dialog) => {
       const entity = dialog.entity;
-      if (!(entity instanceof Api.User)) continue;
-      const peer = parseTelegramCrmPeer(entity);
-      if (!peer) continue;
-      if (entity.bot && entity.photo instanceof Api.UserProfilePhoto) {
-        const key = `${peer.telegramUserId}:${entity.photo.photoId.toString()}`;
-        let photo = this.botPhotos.get(key);
-        if (!photo && remainingBotPhotos > 0) {
-          remainingBotPhotos -= 1;
-          photo = (await this.profilePhotoDataUrl(entity)) ?? undefined;
-          if (photo) {
-            this.botPhotos.set(key, photo);
-            if (this.botPhotos.size > 128) {
-              const oldest = this.botPhotos.keys().next().value;
-              if (oldest) this.botPhotos.delete(oldest);
-            }
-          }
-        }
-        if (photo) peer.photoUrl = photo;
-      }
+      const peer = entity instanceof Api.User ? parseTelegramCrmPeer(entity) : null;
+      return entity instanceof Api.User && peer ? [{ dialog, entity, peer }] : [];
+    });
+    const photos = await this.profilePhotos.readPage(privateDialogs.map(({ entity }) => entity));
+    const dialogs: TelegramCrmMtprotoDialog[] = [];
+    for (const { dialog, entity, peer } of privateDialogs) {
+      peer.photoUrl = photos.get(entity) ?? peer.photoUrl;
       const lastMessage = dialog.message
         ? parseTelegramCrmMessage(dialog.message)
         : null;
@@ -180,6 +168,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     telegramAccessHash: string;
     beforeTelegramMessageId?: number | null;
     includeForwardAvatars?: boolean;
+    includePeerPhoto?: boolean;
     limit?: number;
   }) {
     const limit = Math.min(100, Math.max(1, input.limit ?? 50));
@@ -198,7 +187,10 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     const { messages: rows } = response;
     const sources = indexCrmForwardEntities([...response.users, ...response.chats]);
     const user = sources.get(input.telegramUserId);
-    const avatars = input.includeForwardAvatars ? await this.forwardAvatars.readPage(rows, sources, peer) : undefined;
+    const [avatars, peerPhotoUrl] = await Promise.all([
+      input.includeForwardAvatars ? this.forwardAvatars.readPage(rows, sources, peer) : undefined,
+      input.includePeerPhoto && user instanceof Api.User ? this.profilePhotos.read(user, peer) : undefined,
+    ]);
     const messages = rows
       .map((row) => parseTelegramCrmMessage(row, sources, avatars))
       .filter((row): row is TelegramCrmMtprotoMessage => Boolean(row));
@@ -219,6 +211,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       messages,
       exhausted,
       nextBeforeTelegramMessageId: exhausted ? null : cursor,
+      ...(peerPhotoUrl ? { peerPhotoUrl } : {}),
       ...(user instanceof Api.User && user.status
         ? { presence: normalizeCrmPresence(user.status) }
         : {}),
@@ -269,20 +262,8 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       ...peer,
       // A public userpic URL exists only for usernames. Download the actual
       // profile photo so contacts resolved by phone receive their avatar too.
-      photoUrl: (await this.profilePhotoDataUrl(entity)) ?? peer.photoUrl,
+      photoUrl: (await this.profilePhotos.read(entity)) ?? peer.photoUrl,
     };
-  }
-
-  private async profilePhotoDataUrl(entity: Api.User) {
-    try {
-      const photo = await this.client.downloadProfilePhoto(entity, {
-        isBig: false,
-      });
-      if (!Buffer.isBuffer(photo) || photo.length === 0 || photo.length > 24 * 1024) return null;
-      return `data:image/jpeg;base64,${photo.toString('base64')}`;
-    } catch {
-      return null;
-    }
   }
 
   async sendText(input: {

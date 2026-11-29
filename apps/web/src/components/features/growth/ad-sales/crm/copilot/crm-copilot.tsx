@@ -1,4 +1,5 @@
 "use client";
+import { isAxiosError } from "axios";
 import { forwardRef, useImperativeHandle, useState } from "react";
 import { RotateCw, Sparkles, X } from "lucide-react";
 import type { CrmCopilotDraft } from "@telegram-system/shared";
@@ -10,6 +11,8 @@ import { useCrmCopilot } from "./use-crm-copilot";
 export type CrmCopilotHandle = { review: (id: string, text: string) => void; activate: (text?: string) => void };
 function failureMessage(draft: CrmCopilotDraft) {
   const warnings = draft.warnings.join(" ");
+  if (draft.warnings.includes("AI_CAPACITY_EXHAUSTED"))
+    return "Рабочее пространство достигло лимита незавершённых операций ИИ. Попробуйте ещё раз позже.";
   if (/POLICY|PERMISSION|ACCESS|PROCESSING/.test(warnings))
     return "ИИ недоступен: проверьте доступ к этому workspace и клиенту.";
   if (/BUDGET|LIMIT/.test(warnings))
@@ -29,14 +32,16 @@ export const CrmCopilot = forwardRef<
     canSend: boolean;
     compactTrigger?: boolean;
     onInsert: (draft: CrmCopilotDraft) => void;
+    onInsertCandidate?: (draft: CrmCopilotDraft) => void;
     onCorrect?: (original: string, result: string) => boolean;
   }
 >(function CrmCopilot(
-  { workspaceId, conversationId, contactId, canSend, onInsert, onCorrect, compactTrigger = false },
+  { workspaceId, conversationId, contactId, canSend, onInsert, onInsertCandidate, onCorrect, compactTrigger = false },
   ref,
 ) {
   const copilot = useCrmCopilot(workspaceId, conversationId, contactId);
   const [sourceText, setSourceText] = useState("");
+  const [requested, setRequested] = useState(false);
   const [proofreading, setProofreading] = useState(false);
   const [review, setReview] = useState<{ id: string; text: string } | null>(
     null,
@@ -54,21 +59,30 @@ export const CrmCopilot = forwardRef<
   const uncertain =
     selected && ["UNKNOWN", "GENERATING"].includes(selected.status);
   const generate = () => {
+    setRequested(true);
     setReview(null);
     void copilot.generate();
   };
-  const recoveryRequired = Boolean(uncertain || copilot.generation.isError);
+  const generationError = copilot.generation.error;
+  const processingDenied = isAxiosError<{ message?: string }>(generationError)
+    && generationError.response?.status === 403
+    && generationError.response.data?.message === "COPILOT_PROCESSING_BASIS_REQUIRED";
+  const receiptUncertain = copilot.generation.isError && !processingDenied;
+  const recoveryRequired = Boolean(uncertain || receiptUncertain);
   const checkGeneration = () => {
+    setRequested(true);
     copilot.setOpen(true);
-    if (copilot.generation.isError && copilot.canRetry)
+    if (receiptUncertain && copilot.canRetry)
       void copilot.generate(true);
     else void copilot.drafts.refetch();
   };
   useImperativeHandle(ref, () => ({
-    review: (id, text) => { setProofreading(false); setReview({ id, text }); copilot.setOpen(true); },
+    review: (id, text) => { copilot.update.reset(); setRequested(false); setProofreading(false); setReview({ id, text }); copilot.setOpen(true); },
     activate: (text = "") => {
       if (!canSend || copilot.generation.isPending || copilot.update.isPending || (recoveryRequired && copilot.drafts.isFetching)) return;
       if (compactTrigger) {
+        copilot.update.reset();
+        setRequested(false);
         setSourceText(text);
         setReview(null);
         setProofreading(false);
@@ -77,6 +91,10 @@ export const CrmCopilot = forwardRef<
     },
   }));
   const dismiss = () => { copilot.cancel(); copilot.setOpen(false); };
+  const showRequestFeedback = !compactTrigger || requested;
+  const retryIcon = recoveryRequired || Boolean(ready && compactTrigger);
+  const assertionRejected = isAxiosError<{ message?: string }>(copilot.update.error)
+    && copilot.update.error.response?.data?.message === "COPILOT_UNVERIFIED_ASSERTIONS";
   const editor = (
     <section
       aria-label="AI Sales Copilot"
@@ -84,7 +102,6 @@ export const CrmCopilot = forwardRef<
     >
       <div className="flex flex-wrap items-center gap-2">
         <Button
-          variant="secondary"
           disabled={
             !canSend ||
             copilot.generation.isPending ||
@@ -94,7 +111,7 @@ export const CrmCopilot = forwardRef<
           onClick={() => { setProofreading(false); if (recoveryRequired) checkGeneration(); else generate(); }}
           className="!min-h-9 text-xs"
         >
-          <Sparkles size={15} aria-hidden />
+          {retryIcon ? <RotateCw size={15} aria-hidden /> : <Sparkles size={15} aria-hidden />}
           {copilot.generation.isPending
             ? "Генерирую ответ…"
             : recoveryRequired
@@ -142,6 +159,7 @@ export const CrmCopilot = forwardRef<
               key={`${selected.id}:${selected.revision}:${review?.text ?? ""}`}
               draft={selected}
               compact={compactTrigger}
+              approving={Boolean(review)}
               initialText={review?.text}
               pending={copilot.update.isPending}
               contextChanged={copilot.changed}
@@ -152,9 +170,13 @@ export const CrmCopilot = forwardRef<
                 return result;
               }}
               onInsert={(draft) => { onInsert(draft); if (compactTrigger) dismiss(); }}
+              onInsertCandidate={onInsertCandidate && ((draft) => {
+                onInsertCandidate(draft);
+                dismiss();
+              })}
             />
           ) : null}
-          {!copilot.generation.isPending && selected?.status === "FAILED" ? (
+          {!copilot.generation.isPending && showRequestFeedback && selected?.status === "FAILED" ? (
             <p role="alert" className="text-xs text-amber-200">
               {failureMessage(selected)}
             </p>
@@ -164,7 +186,7 @@ export const CrmCopilot = forwardRef<
               Учтём эту оценку при следующей генерации.
             </p>
           ) : null}
-          {!copilot.generation.isPending && uncertain ? (
+          {!copilot.generation.isPending && showRequestFeedback && uncertain ? (
             <div role="status" className="space-y-2 text-xs text-amber-200">
               <p>
                 Ответ ещё готовится или его результат не подтверждён. Проверьте
@@ -179,7 +201,13 @@ export const CrmCopilot = forwardRef<
               </Button>
             </div>
           ) : null}
-          {copilot.generation.isError ? (
+          {showRequestFeedback && processingDenied ? (
+            <p role="alert" className="text-xs text-amber-200">
+              Для этого чата не настроено разрешение на обработку переписки ИИ.
+              После настройки разрешения администратором можно снова нажать «Сгенерировать ответ».
+            </p>
+          ) : null}
+          {showRequestFeedback && receiptUncertain ? (
             <div role="alert" className="space-y-2 text-xs text-amber-200">
               <p>
                 Не удалось получить результат запроса. Сначала проверьте его,
@@ -197,8 +225,9 @@ export const CrmCopilot = forwardRef<
           ) : null}
           {copilot.update.isError ? (
             <p role="alert" className="text-xs text-amber-200">
-              Не удалось использовать ответ. Возможно, изменились переписка,
-              условия или права доступа.
+              {assertionRejected
+                ? "Уточните неподтверждённые условия в тексте перед отправкой."
+                : "Не удалось использовать ответ. Возможно, изменились переписка, условия или права доступа."}
             </p>
           ) : null}
           {copilot.drafts.isError && !selected ? (

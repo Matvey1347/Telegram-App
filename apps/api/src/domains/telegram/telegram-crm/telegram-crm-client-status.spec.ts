@@ -64,7 +64,10 @@ describe('CRM client status', () => {
     if (sent) {
       expect(tx.telegramAdvertiser.updateMany).toHaveBeenCalledWith(expect.objectContaining({
         data: expect.objectContaining({ manualSalesStatus: 'INTERESTED' }),
-        where: expect.objectContaining({ workspaceId: 'workspace', id: 'client' }),
+        where: expect.objectContaining({
+          workspaceId: 'workspace', id: 'client',
+          OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } }],
+        }),
       }));
     }
   });

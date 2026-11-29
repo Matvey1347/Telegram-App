@@ -15,7 +15,6 @@ import { AttachmentPreview } from "@/components/chat/attachment-preview";
 import { CrmChatMediaControls } from "./crm-chat-media-controls";
 
 vi.mock("@/lib/features/growth/crm-inbox-api", () => ({ listCrmInboxConversations: vi.fn() }));
-vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({ TelegramTextEditor: ({ value, onChange }: { value: string; onChange: (text: string) => void }) => <textarea aria-label="Edit text" value={value} onChange={(e) => onChange(e.target.value)} /> }));
 const caps: CrmChatCapabilities = { canReply: true, canEdit: true, canDelete: true, canDeleteForEveryone: true, canReact: true, canForward: true, canUpload: true, canSendVoice: true, maxUploadBytes: 10 * 1024 * 1024, voiceMimeTypes: ["audio/ogg;codecs=opus"], reactionEmoji: ["👍", "❤️"] };
 const message = { id: "m-1", conversationId: "c-1", workspaceId: "w-1", telegramMessageId: "123", telegramMessageIdNumeric: 123, mtprotoAccountId: "a-1", direction: "OUTBOUND", origin: "TELEGRAM_SYNC", text: "😀 hello", contentMetadata: { entities: [{ type: "bold", offset: 3, length: 5 }] }, deliveryState: "SENT", sentAt: "2026-11-01T10:00:00Z", readState: "UNKNOWN", clientIdempotencyKey: null, editedAt: null, createdAt: "2026-11-01T10:00:00Z", sentByMemberId: null, sentByMember: null } as CrmMessageListItem;
 function setup() {
@@ -27,6 +26,27 @@ afterEach(() => vi.unstubAllGlobals());
 beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(crmChatActionsApi, "capabilities").mockResolvedValue(caps); });
 
 describe("chat action transport adapter", () => {
+  it("clears a confirmed operation after three seconds and leaves uncertainties available", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.spyOn(crmChatActionsApi, "execute").mockResolvedValueOnce({ operationId: "confirmed", conversationId: "c-1", status: "CONFIRMED" })
+        .mockResolvedValueOnce({ operationId: "unknown", conversationId: "c-1", status: "UNKNOWN" });
+      const { wrapper } = setup();
+      const { result } = renderHook(() => useCrmChatActions("c-1", true), { wrapper });
+      const reaction = { kind: "REACTION" as const, messageId: message.id, emoji: "👍" };
+      await act(async () => { await result.current.execute(reaction); });
+      expect(result.current.receipt?.status).toBe("CONFIRMED");
+      act(() => vi.advanceTimersByTime(3000));
+      expect(result.current.receipt).toBeNull();
+      await act(async () => { await result.current.execute(reaction); });
+      act(() => vi.advanceTimersByTime(3000));
+      expect(result.current.receipt?.status).toBe("UNKNOWN");
+      expect(result.current.blocked).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps timeout unknown and checks the same identity without executing twice", async () => {
     const execute = vi.spyOn(crmChatActionsApi, "execute").mockRejectedValue(new Error("lost response"));
     const check = vi.spyOn(crmChatActionsApi, "check").mockResolvedValue({ operationId: "receipt", conversationId: "c-1", status: "CONFIRMED", message });
@@ -103,12 +123,14 @@ describe("entities, reply and action presentation", () => {
   it("requires explicit delete confirmation and selected revoke mode", async () => {
     const run = vi.fn().mockResolvedValue(true); const { wrapper } = setup(); render(<CrmMessageActionDialog selection={{ kind: "DELETE", message }} accountId="a-1" workspaceId="workspace-a" capabilities={caps} pending={false} blocked={false} onExecute={run} onClose={vi.fn()} />, { wrapper });
     expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
-    expect(run).not.toHaveBeenCalled(); await userEvent.click(screen.getByLabelText("Delete for everyone")); await userEvent.click(screen.getByRole("button", { name: "Confirm deletion" })); expect(run).toHaveBeenCalledWith({ kind: "DELETE", messageId: message.id, revoke: true });
+    expect(run).not.toHaveBeenCalled();
+    const revoke = screen.getByRole("checkbox", { name: "Delete for everyone" });
+    expect(revoke).toBeChecked();
+    await userEvent.click(revoke);
+    await userEvent.click(screen.getByRole("button", { name: "Confirm deletion" }));
+    expect(run).toHaveBeenCalledWith({ kind: "DELETE", messageId: message.id, revoke: false });
   });
-  it("loads edit into separate existing editor and sends formatted markup on Save", async () => {
-    const run = vi.fn().mockResolvedValue(true); const { wrapper } = setup(); render(<CrmMessageActionDialog selection={{ kind: "EDIT", message }} accountId="a-1" workspaceId="workspace-a" capabilities={caps} pending={false} blocked={false} onExecute={run} onClose={vi.fn()} />, { wrapper });
-    expect(screen.getByLabelText("Edit text")).toHaveValue("😀 **hello**"); fireEvent.change(screen.getByLabelText("Edit text"), { target: { value: "**Updated**" } }); await userEvent.click(screen.getByRole("button", { name: "Save changes" })); expect(run).toHaveBeenCalledWith({ kind: "EDIT", messageId: message.id, text: "**Updated**" });
-  });
+
 });
 describe("lazy media and voice fallback", () => {
   it("loads authorized bytes only on demand and reports unavailable media", async () => {

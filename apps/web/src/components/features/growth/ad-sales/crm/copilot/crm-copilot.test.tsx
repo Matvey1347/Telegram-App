@@ -80,9 +80,64 @@ describe("compact one-click CRM suggestions", () => {
     fireEvent.click(within(modal).getByRole("button", { name: "Сгенерировать ответ" }));
     expect(await screen.findByRole("textbox", { name: "AI suggested message" })).toHaveValue(copilotDraft.text);
     expect(crmCopilotApi.suggest).toHaveBeenCalledOnce();
+    fireEvent.click(within(modal).getByRole("button", { name: "Перегенерировать ответ" }));
+    await waitFor(() => expect(crmCopilotApi.suggest).toHaveBeenCalledTimes(2));
+    const [initial, retry] = vi.mocked(crmCopilotApi.suggest).mock.calls;
+    expect(initial[1].operationId).not.toBe(retry[1].operationId);
   });
 
-  it("corrects a draft in the chosen language and changes it only on apply", async () => {
+  it("places a review-required suggestion in the composer without an approval request", async () => {
+    const { wrapper } = setup();
+    const ref = createRef<CrmCopilotHandle>();
+    const onInsertCandidate = vi.fn();
+    const onInsert = vi.fn();
+    const draft = { ...copilotDraft, status: "REVIEW_REQUIRED" as const, warnings: ["UNVERIFIED_FINANCIAL_ASSERTION"] };
+    vi.mocked(crmCopilotApi.list).mockResolvedValue({ items: [draft] });
+    render(<CrmCopilot ref={ref} compactTrigger workspaceId="workspace-one" conversationId="chat-one"
+      contactId="client-one" canSend onInsert={onInsert} onInsertCandidate={onInsertCandidate} />, { wrapper });
+    act(() => ref.current?.activate());
+    const input = await screen.findByRole("textbox", { name: "AI suggested message" });
+    expect(screen.queryByText(/Проверьте цену/)).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Перегенерировать ответ" })
+      .querySelector("svg")).toHaveClass("lucide-rotate-cw");
+    fireEvent.change(input, { target: { value: "Уточню условия." } });
+    fireEvent.click(screen.getByRole("button", { name: "Заменить черновик" }));
+    expect(onInsertCandidate).toHaveBeenCalledWith(expect.objectContaining({ text: "Уточню условия.", id: draft.id }));
+    expect(onInsert).not.toHaveBeenCalled();
+    expect(crmCopilotApi.update).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "AI-редактор" })).not.toBeInTheDocument());
+
+    act(() => ref.current?.review(draft.id, "Уточню условия."));
+    vi.mocked(crmCopilotApi.update).mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 409, data: { message: "COPILOT_UNVERIFIED_ASSERTIONS" } },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Одобрить для отправки" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Уточните неподтверждённые условия");
+    expect(onInsert).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "AI suggested message" }),
+      { target: { value: "Расскажу подробнее." } });
+    fireEvent.click(screen.getByRole("button", { name: "Одобрить для отправки" }));
+    await waitFor(() => expect(onInsert).toHaveBeenCalledWith(expect.objectContaining({ status: "APPROVED", text: "Расскажу подробнее." })));
+    expect(crmCopilotApi.update).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not show a prior capacity warning just by opening the compact editor", async () => {
+    const { wrapper } = setup();
+    const ref = createRef<CrmCopilotHandle>();
+    vi.mocked(crmCopilotApi.list).mockResolvedValue({
+      items: [{ ...copilotDraft, status: "FAILED", text: "", warnings: ["AI_CAPACITY_EXHAUSTED"] }],
+    });
+    render(<CrmCopilot ref={ref} compactTrigger workspaceId="workspace-one" conversationId="chat-one"
+      contactId="client-one" canSend onInsert={vi.fn()} />, { wrapper });
+    act(() => ref.current?.activate());
+    await waitFor(() => expect(crmCopilotApi.list).toHaveBeenCalled());
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(crmCopilotApi.suggest).not.toHaveBeenCalled();
+  });
+
+  it("corrects a draft in its original language and changes it only on apply", async () => {
     const fix = vi.spyOn(crmCopilotApi, "proofread").mockResolvedValue({ text: "Привіт!" });
     const { wrapper } = setup();
     const ref = createRef<CrmCopilotHandle>();
@@ -91,11 +146,10 @@ describe("compact one-click CRM suggestions", () => {
     act(() => ref.current?.activate("Привт!"));
     const modal = await screen.findByRole("dialog", { name: "AI-редактор" });
     fireEvent.click(within(modal).getByRole("button", { name: "Исправить ошибки" }));
-    fireEvent.click(within(modal).getByRole("button", { name: "Язык исправления" }));
-    fireEvent.click(await screen.findByRole("option", { name: "Українська" }));
+    expect(within(modal).queryByText("Язык исправления")).not.toBeInTheDocument();
     fireEvent.click(within(modal).getByRole("button", { name: "Исправить текст" }));
     expect(await within(modal).findByDisplayValue("Привіт!")).toBeVisible();
-    expect(fix).toHaveBeenCalledWith("chat-one", expect.objectContaining({ text: "Привт!", language: "uk" }));
+    expect(fix).toHaveBeenCalledWith("chat-one", expect.objectContaining({ text: "Привт!", language: "AUTO" }));
     expect(apply).not.toHaveBeenCalled();
     fireEvent.click(within(modal).getByRole("button", { name: "Заменить черновик" }));
     expect(apply).toHaveBeenCalledWith("Привт!", "Привіт!");
@@ -128,6 +182,31 @@ describe("compact one-click CRM suggestions", () => {
       ),
     ).not.toBeInTheDocument();
   });
+  it("explains when unresolved workspace operations prevent a new generation", async () => {
+    vi.mocked(crmCopilotApi.suggest).mockResolvedValueOnce({
+      ...copilotDraft, status: "FAILED", text: "", warnings: ["AI_CAPACITY_EXHAUSTED"],
+    });
+    mount();
+    generate();
+    expect(await screen.findByText(/лимита незавершённых операций ИИ/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Проверить запрос" })).not.toBeInTheDocument();
+  });
+
+  it("shows a definitive processing denial without offering to recover a receipt", async () => {
+    const suggest = vi.mocked(crmCopilotApi.suggest);
+    suggest.mockRejectedValueOnce({
+      isAxiosError: true,
+      response: { status: 403, data: { message: "COPILOT_PROCESSING_BASIS_REQUIRED" } },
+    });
+    mount();
+    generate();
+    expect(await screen.findByText(/не настроено разрешение на обработку/)).toBeVisible();
+    expect(screen.queryByRole("button", { name: "Проверить запрос" })).not.toBeInTheDocument();
+    generate();
+    expect(await screen.findByRole("textbox", { name: "AI suggested message" })).toHaveValue(copilotDraft.text);
+    expect(suggest.mock.calls[0][1].operationId).not.toBe(suggest.mock.calls[1][1].operationId);
+  });
+
   it("aborts an in-flight request when the panel is closed", async () => {
     let signal: AbortSignal | undefined;
     vi.mocked(crmCopilotApi.suggest).mockImplementation((_chat, _body, currentSignal) => {

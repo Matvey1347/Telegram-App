@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { CRM_NO_REPLY_DELAY_MS, deriveCrmBoardStatus, deriveCrmSalesAttention } from '@telegram-system/shared';
+import { CRM_NO_REPLY_DELAY_MS, deriveCrmBoardStatus, deriveCrmSalesAttention, isCrmPriorityStatus } from '@telegram-system/shared';
 import type {
   CrmBoardStatus,
   CrmInboxConversationItem,
@@ -30,6 +30,14 @@ const localContactTags = {
   select: { tag: { select: { id: true, name: true, color: true, emoji: true } } },
 } satisfies Prisma.TelegramAdvertiserTagAssignmentFindManyArgs;
 
+const ordinaryStatus = {
+  OR: [{ manualSalesStatus: null }, { manualSalesStatus: { notIn: ['VIP', 'VP'] } }],
+} satisfies Prisma.TelegramCrmConversationWhereInput;
+
+const ordinaryDialog = {
+  OR: [{ contactId: null, ...ordinaryStatus }, { contact: ordinaryStatus }],
+} satisfies Prisma.TelegramCrmConversationWhereInput;
+
 const inboxSelect = {
   mtprotoAccount: { select: crmAccountSummarySelect },
   peer: { select: { ...crmPeerSummarySelect, _count: { select: {
@@ -38,6 +46,9 @@ const inboxSelect = {
   id: true,
   workspaceId: true,
   state: true,
+  manualSalesStatus: true,
+  salesStatusChangedAt: true,
+  tags: localContactTags,
   mtprotoAccountId: true,
   lastMessageAt: true,
   lastInboundAt: true,
@@ -71,6 +82,11 @@ const inboxSelect = {
   },
 } satisfies Prisma.TelegramCrmConversationSelect;
 
+const compactInboxSelect = {
+  ...inboxSelect,
+  mtprotoAccount: { select: { ...crmAccountSummarySelect, photoUrl: false } },
+} satisfies Prisma.TelegramCrmConversationSelect;
+
 const legacyInboxSelect = { ...inboxSelect,
   folderMemberships: {
     where: { folder: { isActive: true } },
@@ -82,7 +98,8 @@ const legacyInboxSelect = { ...inboxSelect,
   },
 } satisfies Prisma.TelegramCrmConversationSelect;
 
-type InboxRow = Prisma.TelegramCrmConversationGetPayload<{ select: typeof inboxSelect }> &
+type InboxRow = Prisma.TelegramCrmConversationGetPayload<{ select: typeof compactInboxSelect }> &
+  { mtprotoAccount: { photoUrl?: string | null } } &
   Partial<Pick<Prisma.TelegramCrmConversationGetPayload<{ select: typeof legacyInboxSelect }>, 'folderMemberships'>>;
 type InboxCursor = { lastMessageAt: Date | null; id: string };
 
@@ -113,7 +130,7 @@ export class TelegramCrmInboxConversationsService {
     const cursor = query.cursor ? this.decodeCursor(query.cursor) : null;
     const filter = query.filter ?? 'ALL';
     // Leads use /lead-discovery/candidates, not synthetic Telegram conversations.
-    if (filter === 'AI_LEADS')
+    if (filter === 'AI_LEADS' || (filter === 'ARCHIVED' && query.clientStatus))
       return { items: [], nextCursor: null, hasMore: false };
     const limit = Math.min(100, Math.max(1, query.limit ?? 50));
     const search = query.search?.trim().replace(/^@+/, '').slice(0, 100);
@@ -122,7 +139,10 @@ export class TelegramCrmInboxConversationsService {
     ];
     if (cursor) and.push(this.cursorWhere(cursor));
     if (query.clientStatus) and.push(this.clientStatusWhere(query.clientStatus));
-    if (query.tagId) and.push({ contact: { tags: { some: { tagId: query.tagId, tag: inboxTagWhere } } } });
+    if (query.tagId) {
+      const tags = { some: { tagId: query.tagId, tag: inboxTagWhere } };
+      and.push({ OR: [{ contact: { tags } }, { contactId: null, tags }] });
+    }
     if (query.folderId) {
       const folder = await this.prisma.telegramCrmFolder.findFirst({
         where: {
@@ -172,9 +192,10 @@ export class TelegramCrmInboxConversationsService {
       ],
       take: limit + 1,
     } satisfies Prisma.TelegramCrmConversationFindManyArgs;
-    const rows: InboxRow[] = query.folderId && query.presentation !== 'crm'
-      ? await this.prisma.telegramCrmConversation.findMany({ ...args, select: legacyInboxSelect })
-      : await this.prisma.telegramCrmConversation.findMany({ ...args, select: inboxSelect });
+    const select = query.presentation === 'crm'
+      ? compactInboxSelect
+      : query.folderId ? legacyInboxSelect : inboxSelect;
+    const rows: InboxRow[] = await this.prisma.telegramCrmConversation.findMany({ ...args, select });
     const hasMore = rows.length > limit;
     const page = rows.slice(0, limit);
     return {
@@ -217,13 +238,13 @@ export class TelegramCrmInboxConversationsService {
   private filterWhere(
     filter: CrmInboxFilter,
   ): Prisma.TelegramCrmConversationWhereInput {
-    if (filter === 'UNREAD') return { unreadCount: { gt: 0 }, ignoreInUnread: false };
+    if (filter === 'UNREAD') return { unreadCount: { gt: 0 }, ignoreInUnread: false, AND: [ordinaryDialog] };
     if (filter === 'FOLLOW_UP') {
       return {
         contact: {
           OR: [
             { manualSalesStatus: null },
-            { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT'] } },
+            { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
           ],
           archivedAt: null,
           nextContactAt: { lte: new Date() },
@@ -235,7 +256,7 @@ export class TelegramCrmInboxConversationsService {
         AND: [
           {
             OR: [
-              { contactId: null },
+              { contactId: null, manualSalesStatus: null },
               { contact: { manualSalesStatus: null, archivedAt: null } },
             ],
           },
@@ -268,26 +289,45 @@ export class TelegramCrmInboxConversationsService {
   }
 
   private clientStatusWhere(status: CrmBoardStatus): Prisma.TelegramCrmConversationWhereInput {
+    if (isCrmPriorityStatus(status)) return { OR: [
+      { contact: { manualSalesStatus: status } },
+      { contactId: null, manualSalesStatus: status },
+    ] };
     const declined = { manualSalesStatus: { in: ['CLOSED', 'DO_NOT_CONTACT'] } } satisfies Prisma.TelegramAdvertiserWhereInput;
     const hasScheduled = { crmConversations: { some: { scheduledTelegramMessageIds: { isEmpty: false } } } } satisfies Prisma.TelegramAdvertiserWhereInput;
     const notDeclined = { OR: [{ manualSalesStatus: null }, { NOT: declined }] } satisfies Prisma.TelegramAdvertiserWhereInput;
     const noScheduled = { NOT: hasScheduled } satisfies Prisma.TelegramAdvertiserWhereInput;
-    if (status === 'CLOSED') return { contact: declined };
+    if (status === 'CLOSED') return { OR: [{ contact: declined }, { contactId: null, ...declined }] };
     if (status === 'SCHEDULED') return { OR: [
-      { contact: { AND: [notDeclined, hasScheduled] } },
-      { contactId: null, peer: { conversations: { some: { contactId: null, scheduledTelegramMessageIds: { isEmpty: false } } } } },
+      { contact: { AND: [notDeclined, ordinaryStatus, hasScheduled] } },
+      { contactId: null, AND: [notDeclined, ordinaryStatus], peer: { conversations: { some: { contactId: null, scheduledTelegramMessageIds: { isEmpty: false } } } } },
     ] };
-    if (status === 'HUMAN_REVIEW') return { contact: { manualSalesStatus: 'HUMAN_REVIEW', ...noScheduled } };
+    const noPeerScheduled = { peer: { conversations: { none: { contactId: null, scheduledTelegramMessageIds: { isEmpty: false } } } } } satisfies Prisma.TelegramCrmConversationWhereInput;
+    if (status === 'HUMAN_REVIEW') return { OR: [
+      { contact: { manualSalesStatus: 'HUMAN_REVIEW', ...noScheduled } },
+      { contactId: null, manualSalesStatus: 'HUMAN_REVIEW', ...noPeerScheduled },
+    ] };
     const cutoff = new Date(Date.now() - CRM_NO_REPLY_DELAY_MS);
+    const waiting = { OR: [{ manualSalesStatus: 'INTERESTED' as const }, { manualSalesStatus: null }], lastOutboundAt: { lte: cutoff } };
+    const unchanged = { OR: [{ salesStatusChangedAt: null }, { salesStatusChangedAt: { lte: cutoff } }] };
     const noReply = {
-      OR: [{ manualSalesStatus: 'INTERESTED' }, { manualSalesStatus: null }],
-      lastOutboundAt: { lte: cutoff },
+      ...waiting,
       AND: [
-        { OR: [{ salesStatusChangedAt: null }, { salesStatusChangedAt: { lte: cutoff } }] },
+        unchanged,
         { OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: this.prisma.telegramAdvertiser.fields.lastOutboundAt } }] },
       ],
     } satisfies Prisma.TelegramAdvertiserWhereInput;
-    if (status === 'NO_REPLY') return { contact: { ...noReply, ...noScheduled } };
+    const noReplyForDialog = {
+      ...waiting,
+      AND: [
+        unchanged,
+        { OR: [{ lastInboundAt: null }, { lastInboundAt: { lt: this.prisma.telegramCrmConversation.fields.lastOutboundAt } }] },
+      ],
+    } satisfies Prisma.TelegramCrmConversationWhereInput;
+    if (status === 'NO_REPLY') return { OR: [
+      { contact: { ...noReply, ...noScheduled } },
+      { contactId: null, ...noReplyForDialog, ...noPeerScheduled },
+    ] };
     const classifiedContact = { contact: {
       AND: [noScheduled, {
         manualSalesStatus: status === 'INTERESTED' ? 'INTERESTED' : null,
@@ -299,10 +339,19 @@ export class TelegramCrmInboxConversationsService {
         ],
       }],
     } } satisfies Prisma.TelegramCrmConversationWhereInput;
-    if (status === 'INTERESTED') return classifiedContact;
     return { OR: [
       classifiedContact,
-      { contactId: null, peer: { conversations: { none: { contactId: null, scheduledTelegramMessageIds: { isEmpty: false } } } } },
+      {
+        contactId: null,
+        ...noPeerScheduled,
+        manualSalesStatus: status === 'INTERESTED' ? 'INTERESTED' : null,
+        OR: [
+          { lastOutboundAt: null },
+          { lastOutboundAt: { gt: cutoff } },
+          { salesStatusChangedAt: { gt: cutoff } },
+          { lastInboundAt: { gte: this.prisma.telegramCrmConversation.fields.lastOutboundAt } },
+        ],
+      },
     ] };
   }
 
@@ -325,11 +374,12 @@ export class TelegramCrmInboxConversationsService {
       ? Boolean(row.contact._count?.crmConversations)
       : Boolean(row.peer._count?.conversations);
     const preview = mapCrmMessagePreview(row.messages[0]);
+    const statusSource = row.contact ?? row;
     const clientStatus = deriveCrmBoardStatus({
-      manualSalesStatus: row.contact?.manualSalesStatus,
-      salesStatusChangedAt: row.contact?.salesStatusChangedAt?.toISOString(),
-      lastInboundAt: row.contact?.lastInboundAt?.toISOString() ?? null,
-      lastOutboundAt: row.contact?.lastOutboundAt?.toISOString() ?? null,
+      manualSalesStatus: statusSource.manualSalesStatus,
+      salesStatusChangedAt: statusSource.salesStatusChangedAt?.toISOString(),
+      lastInboundAt: statusSource.lastInboundAt?.toISOString() ?? null,
+      lastOutboundAt: statusSource.lastOutboundAt?.toISOString() ?? null,
       hasScheduledTelegramMessages: hasScheduled,
     });
     return {
@@ -343,15 +393,18 @@ export class TelegramCrmInboxConversationsService {
       ignoreInUnread: row.ignoreInUnread,
       telegramMuteUntil: row.telegramMuteUntil ?? null,
       readState: row.readState,
-      clientStatus,
-      tags: row.contact?.tags?.map(({ tag: { emoji, ...tag } }) => ({
+      clientStatus: row.state === 'ACTIVE' ? clientStatus : undefined,
+      manualSalesStatus: statusSource.manualSalesStatus ?? null,
+      salesStatusChangedAt: statusSource.salesStatusChangedAt?.toISOString() ?? null,
+      hasScheduledTelegramMessages: hasScheduled,
+      tags: statusSource.tags?.map(({ tag: { emoji, ...tag } }) => ({
         ...tag,
         ...(emoji ? { emojiPresentation: { type: 'unicode', value: emoji } } : {}),
       })) ?? [],
       attentionStatus: deriveCrmSalesAttention({
         state: row.state,
         archivedAt: row.contact?.archivedAt?.toISOString() ?? null,
-        manualStatus: row.contact?.manualSalesStatus ?? null,
+        manualStatus: statusSource.manualSalesStatus ?? null,
         nextContactAt: row.contact?.nextContactAt?.toISOString() ?? null,
         lastInboundAt: row.lastInboundAt?.toISOString() ?? null,
         lastOutboundAt: row.lastOutboundAt?.toISOString() ?? null,
@@ -388,7 +441,10 @@ export class TelegramCrmInboxConversationsService {
             : [],
       ),
       peer: mapCrmPeerSummary(row.peer),
-      account: mapCrmAccountSummary(row.mtprotoAccount),
+      account: mapCrmAccountSummary({
+        ...row.mtprotoAccount,
+        photoUrl: row.mtprotoAccount.photoUrl ?? null,
+      }),
       lastMessage: preview
         ? { ...preview, text: preview.text?.slice(0, 240) ?? null }
         : null,

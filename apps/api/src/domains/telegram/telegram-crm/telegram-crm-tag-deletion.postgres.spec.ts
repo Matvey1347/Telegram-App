@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
+import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   crmTagSelect,
@@ -30,7 +31,45 @@ if (database) {
   }
 }
 
-(database ? describe : describe.skip)('CRM tag deletion on PostgreSQL', () => {
+(database ? describe : describe.skip)('CRM tag commands on PostgreSQL', () => {
+  it('renames audience tags to names already used by hidden Telegram folders', async () => {
+    const db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: database! }),
+    });
+    const workspaceId = randomUUID();
+    const authorization = {
+      require: jest.fn().mockResolvedValue({ workspaceId }),
+      context: jest.fn().mockResolvedValue({ workspaceId }),
+      can: jest.fn().mockResolvedValue(true),
+    };
+    const service = new TelegramCrmTagCommandService(
+      db as unknown as PrismaService,
+      authorization as never,
+    );
+    try {
+      await db.workspace.create({ data: { id: workspaceId, name: 'CRM tag scope test' } });
+      for (const [position, audienceKey] of ['внеш', 'внут'].entries()) {
+        const name = `Folder ${position}`;
+        const folder = await db.telegramAdvertiserTag.create({
+          data: { workspaceId, name, systemKey: `TELEGRAM_FOLDER:account:${position}` },
+        });
+        const local = await db.telegramAdvertiserTag.create({
+          data: { workspaceId, name: audienceKey, audienceKey },
+        });
+        const payload = { name, color: '#3b82f6' };
+        await expect(service.updateTag('author', local.id, payload)).resolves.toMatchObject({ id: local.id, ...payload });
+        await expect(service.createTag('author', payload)).resolves.toMatchObject({ id: local.id });
+        await expect(db.telegramAdvertiserTag.findUnique({ where: { id: folder.id } })).resolves.toMatchObject({ name });
+        await expect(db.telegramAdvertiserTag.findUnique({ where: { id: local.id } })).resolves.toMatchObject({ audienceKey });
+      }
+      const extra = await service.createTag('author', { name: 'Additional tag' });
+      await expect(service.updateTag('author', extra.id, { name: 'Folder 0' })).rejects.toMatchObject({ status: 409 });
+    } finally {
+      await db.workspace.deleteMany({ where: { id: workspaceId } });
+      await db.$disconnect();
+    }
+  });
+
   it('keeps the audience tag deleted if lazy creation read an earlier settings snapshot', async () => {
     const db = new PrismaClient({
       adapter: new PrismaPg({ connectionString: database! }),

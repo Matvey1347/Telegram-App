@@ -9,6 +9,8 @@ import { Prisma } from '@prisma/client';
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { SetCrmConversationTagsDto } from './telegram-crm-inbox-conversations.dto';
+import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 import { CreateCrmTagDto, SetCrmContactTagsDto } from './telegram-crm.dto';
 import {
   crmTagSelect,
@@ -17,6 +19,7 @@ import {
   CRM_VISIBLE_TAG_WHERE,
 } from './telegram-crm-system-tags.service';
 import {
+  crmConversationWriteScope,
   requireCrmWriteContext,
   requireWritableCrmContact,
 } from './telegram-crm-contact-write-access';
@@ -27,23 +30,30 @@ export class TelegramCrmTagCommandService {
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
     @Optional() private readonly responseCache?: ResponseCacheService,
+    @Optional() private readonly events?: TelegramCrmEventHub,
   ) {}
 
   async createTag(userId: string, dto: CreateCrmTagDto) {
     const access = await requireCrmWriteContext(this.authorization, userId);
     const name = dto.name.trim();
     if (!name) throw new BadRequestException('Tag name is required');
-    const tag = await this.prisma.telegramAdvertiserTag.upsert({
-      where: { workspaceId_name: { workspaceId: access.workspaceId, name } },
-      create: {
-        workspaceId: access.workspaceId,
-        name,
-        color: dto.color ?? null,
-        emoji: dto.emoji ?? null,
-        position: 1000,
-      },
-      update: {},
-      select: crmTagSelect,
+    const tag = await this.prisma.$transaction(async (tx) => {
+      const { workspaceId } = access;
+      await lockCrmTagSettings(tx, workspaceId);
+      await tx.telegramAdvertiserTag.createMany({
+        data: {
+          workspaceId,
+          name,
+          color: dto.color ?? null,
+          emoji: dto.emoji ?? null,
+          position: 1000,
+        },
+        skipDuplicates: true,
+      });
+      return tx.telegramAdvertiserTag.findFirstOrThrow({
+        where: { workspaceId, name, systemKey: null },
+        select: crmTagSelect,
+      });
     });
     this.responseCache?.clearWorkspacePath(
       access.workspaceId,
@@ -120,6 +130,69 @@ export class TelegramCrmTagCommandService {
       workspaceId,
       '/telegram-crm/contacts',
     );
+  }
+
+  async setConversationTags(userId: string, conversationId: string, dto: SetCrmConversationTagsDto) {
+    const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
+    const tagIds = [...new Set(dto.tagIds)];
+    const result = await this.prisma.$transaction(async (tx) => {
+      const conversation = await tx.telegramCrmConversation.findFirst({
+        where: { id: conversationId, workspaceId, ...(ownerMemberId ? { contact: { ownerMemberId } } : {}) },
+        select: { contactId: true, contact: { select: { ownerMemberId: true } } },
+      });
+      if (!conversation) throw new NotFoundException('CRM conversation not found');
+      if (conversation.contactId) {
+        return { kind: 'linked' as const, contactId: conversation.contactId, ownerMemberId: conversation.contact?.ownerMemberId ?? null };
+      }
+      await lockCrmTagSettings(tx, workspaceId);
+      const [unlinked] = await tx.$queryRaw<Array<{ id: string }>>
+        `SELECT "id" FROM "TelegramCrmConversation"
+          WHERE "id" = ${conversationId} AND "workspaceId" = ${workspaceId} AND "contactId" IS NULL
+          FOR UPDATE`;
+      if (!unlinked) throw new ConflictException('CRM conversation was linked to a contact');
+      const tags = tagIds.length ? await tx.telegramAdvertiserTag.findMany({
+        where: { workspaceId, id: { in: tagIds }, systemKey: null },
+        orderBy: [{ position: 'asc' }, { name: 'asc' }, { id: 'asc' }],
+        select: crmTagSelect,
+      }) : [];
+      if (tags.length !== tagIds.length) {
+        throw new BadRequestException('One or more tags are invalid or managed automatically');
+      }
+      const previous = await tx.telegramCrmConversationTagAssignment.findMany({
+        where: { workspaceId, conversationId },
+        select: { tagId: true },
+      });
+      const desired = new Set(tagIds);
+      const current = new Set(previous.map(({ tagId }) => tagId));
+      const remove = previous.filter(({ tagId }) => !desired.has(tagId)).map(({ tagId }) => tagId);
+      const append = tagIds.filter((tagId) => !current.has(tagId));
+      if (remove.length) {
+        await tx.telegramCrmConversationTagAssignment.deleteMany({
+          where: { workspaceId, conversationId, tagId: { in: remove } },
+        });
+      }
+      if (append.length) {
+        await tx.telegramCrmConversationTagAssignment.createMany({
+          data: append.map((tagId) => ({ workspaceId, conversationId, tagId })),
+          skipDuplicates: true,
+        });
+      }
+      return { kind: 'dialog' as const, tags: tags.map((tag) => mapCrmTag(tag)), changed: Boolean(remove.length || append.length) };
+    });
+    const assignment = result.kind === 'linked'
+      ? await this.setTags(userId, result.contactId, dto)
+      : result.tags;
+    if (result.kind === 'linked' || result.changed) {
+      this.events?.emit({
+        type: 'conversation.metadataChanged',
+        workspaceId,
+        conversationId,
+        ownerMemberId: result.kind === 'linked' ? result.ownerMemberId ?? null : null,
+        occurredAt: new Date().toISOString(),
+        tags: assignment,
+      });
+    }
+    return assignment;
   }
 
   async setTags(userId: string, contactId: string, dto: SetCrmContactTagsDto) {

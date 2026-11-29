@@ -70,6 +70,6 @@ export class CrmCopilotPatchDto {
 
 
 export class CrmCopilotProofreadDto extends CrmCopilotSuggestDto implements CrmCopilotProofreadInput {
-  @IsIn(['uk', 'ru', 'en']) language!: CrmCopilotProofreadInput['language'];
+  @IsOptional() @IsIn(['AUTO', 'uk', 'ru', 'en']) language?: CrmCopilotProofreadInput['language'];
   @IsString() @MaxLength(4096) text!: string;
 }

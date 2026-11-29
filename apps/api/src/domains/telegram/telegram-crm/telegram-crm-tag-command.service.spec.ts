@@ -8,6 +8,44 @@ import { Prisma } from '@prisma/client';
 import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 
 describe('TelegramCrmTagCommandService', () => {
+  it('assigns only changed workspace-local tags to an unlinked conversation', async () => {
+    const tag = {
+      id: 'tag-a', name: 'Preferred', color: null, emoji: null,
+      systemKey: null, audienceKey: null,
+    };
+    const existing = [{ tagId: 'tag-b' }];
+    const tx = {
+      $executeRaw: jest.fn(),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'bot-dialog' }]),
+      telegramCrmConversation: { findFirst: jest.fn().mockResolvedValue({ contactId: null }) },
+      telegramAdvertiserTag: { findMany: jest.fn().mockResolvedValue([tag]) },
+      telegramCrmConversationTagAssignment: {
+        findMany: jest.fn().mockResolvedValue(existing),
+        deleteMany: jest.fn(async () => { existing.length = 0; }),
+        createMany: jest.fn(async ({ data }) => { existing.push(...data.map(({ tagId }) => ({ tagId }))); }),
+      },
+    };
+    const events = { emit: jest.fn() };
+    const service = new TelegramCrmTagCommandService({
+      $transaction: (work: (db: typeof tx) => unknown) => work(tx),
+    } as never, {
+      require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }),
+      scope: jest.fn().mockResolvedValue({}),
+    } as never, undefined, events as never);
+
+    const request = { tagIds: ['tag-a', 'tag-a'] };
+    await expect(service.setConversationTags('user-1', 'bot-dialog', request)).resolves.toEqual([
+      expect.objectContaining({ id: 'tag-a', assignmentMode: 'MANUAL' }),
+    ]);
+    expect(existing).toEqual([{ tagId: 'tag-a' }]);
+    await service.setConversationTags('user-1', 'bot-dialog', request);
+    tx.telegramAdvertiserTag.findMany.mockResolvedValue([]);
+    await expect(service.setConversationTags('user-1', 'bot-dialog', { tagIds: ['foreign'] })).rejects.toBeInstanceOf(BadRequestException);
+    expect(tx.telegramCrmConversationTagAssignment.deleteMany).toHaveBeenCalledTimes(1);
+    expect(tx.telegramCrmConversationTagAssignment.createMany).toHaveBeenCalledTimes(1);
+    expect(events.emit).toHaveBeenCalledTimes(1);
+  });
+
   it('deletes a workspace tag and remembers removal of a built-in audience tag', async () => {
     const remove = jest.fn().mockResolvedValue({ audienceKey: 'внеш' });
     const upsert = jest.fn();

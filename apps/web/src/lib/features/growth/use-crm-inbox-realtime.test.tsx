@@ -66,6 +66,17 @@ describe("CRM realtime integration", () => {
     expect(invalidation).toHaveBeenCalledWith({ queryKey: telegramCrmKeys.salesWorkflows(), refetchType: "active" });
     expect(invalidation.mock.calls.some(([filter]) => filter?.queryKey?.includes("purchases") || filter?.queryKey?.includes("package-sales-context"))).toBe(false);
   });
+  it("replaces cached archive pages after a later handshake", async () => {
+    const { client } = setup();
+    const invalidate = vi.spyOn(client, "invalidateQueries");
+    act(() => handlers.onReconnect?.());
+    invalidate.mockClear();
+    act(() => handlers.onReconnect?.());
+    expect(invalidate).toHaveBeenCalledWith(
+      { queryKey: telegramCrmKeys.inboxConversations(), refetchType: "active" },
+      { cancelRefetch: false },
+    );
+  });
   it("coalesces unknown conversations and cancels pending reconciliation on unmount", async () => {
     const { unmount } = setup();
     act(() => { handlers.onEvent(event({ conversationId: "unknown", message: { ...message, conversationId: "unknown" } })); handlers.onEvent(event({ conversationId: "unknown", message: { ...message, conversationId: "unknown" } })); });

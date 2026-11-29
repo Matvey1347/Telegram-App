@@ -3,6 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type {
   CrmInboxPromotionResult,
   CrmInboxStateResult,
@@ -15,6 +16,8 @@ import {
 } from './telegram-crm-inbox.dto';
 import { crmContactSelect, mapCrmContact } from './telegram-crm-contact.mapper';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
+import { crmConversationWriteScope } from './telegram-crm-contact-write-access';
+import { lockCrmTagSettings } from './telegram-crm-system-tags.service';
 import { findCanonicalAdvertiser } from './telegram-advertiser-identity-resolver';
 
 const latestDate = (...values: Array<Date | null>) => {
@@ -56,6 +59,8 @@ export class TelegramCrmInboxCommandService {
       if (!peer) throw new NotFoundException('CRM Inbox peer not found');
       if (peer.contactId)
         throw new ConflictException('CRM Inbox peer is already promoted');
+      // Use the same lock order as conversation tag edits before linking rows.
+      await lockCrmTagSettings(tx, access.workspaceId);
       const signals = await tx.telegramCrmConversation.aggregate({
         where: {
           workspaceId: access.workspaceId,
@@ -122,7 +127,16 @@ export class TelegramCrmInboxCommandService {
         },
         data: { contactId: contact.id },
       });
-      return { contact, linkedConversationCount: linked.count };
+      const promoted = linked.count
+        ? await this.transferConversationOrganization(tx, {
+            workspaceId: access.workspaceId,
+            telegramCrmPeerId: peer.id,
+            contactId: contact.id,
+            userId,
+            newContact: !existing,
+          })
+        : undefined;
+      return { contact: promoted ?? contact, linkedConversationCount: linked.count };
     });
     this.events.emit({
       type: 'contact.updated',
@@ -145,6 +159,101 @@ export class TelegramCrmInboxCommandService {
       peerId,
       linkedConversationCount: result.linkedConversationCount,
     };
+  }
+
+  private async transferConversationOrganization(
+    tx: Prisma.TransactionClient,
+    { workspaceId, telegramCrmPeerId, contactId, userId, newContact }: {
+      workspaceId: string;
+      telegramCrmPeerId: string;
+      contactId: string;
+      userId: string;
+      newContact: boolean;
+    },
+  ) {
+    const conversations = { workspaceId, telegramCrmPeerId, contactId };
+    const withDecision = {
+      ...conversations,
+      OR: [{ manualSalesStatus: { not: null } }, { salesStatusChangedAt: { not: null } }],
+    };
+    const decision = await tx.telegramCrmConversation.findFirst({
+      where: withDecision,
+      orderBy: [{ salesStatusChangedAt: { sort: 'desc', nulls: 'last' } }, { id: 'desc' }],
+      select: { manualSalesStatus: true, salesStatusChangedAt: true },
+    });
+    const assignments = await tx.telegramCrmConversationTagAssignment.findMany({
+      where: { workspaceId, conversation: conversations },
+      select: { tagId: true },
+      distinct: ['tagId'],
+    });
+    if (assignments.length) {
+      await tx.telegramAdvertiserTagAssignment.createMany({
+        data: assignments.map(({ tagId }) => ({ workspaceId, advertiserId: contactId, tagId, assignedByUserId: userId })),
+        skipDuplicates: true,
+      });
+      await tx.telegramCrmConversationTagAssignment.deleteMany({
+        where: { workspaceId, conversation: conversations },
+      });
+    }
+    if (!decision) return;
+    await tx.telegramCrmConversation.updateMany({
+      where: withDecision,
+      data: { manualSalesStatus: null, salesStatusChangedAt: null },
+    });
+    if (newContact) {
+      return tx.telegramAdvertiser.update({
+        where: { id: contactId, workspaceId },
+        data: decision,
+        select: crmContactSelect,
+      });
+    }
+  }
+
+  async setArchived(userId: string, conversationId: string, archived: boolean) {
+    const { workspaceId, ownerMemberId } = await crmConversationWriteScope(this.authorization, userId);
+    const state = archived ? 'ARCHIVED' : 'ACTIVE';
+    const previous = archived ? 'ACTIVE' : 'ARCHIVED';
+    const where = {
+      id: conversationId,
+      workspaceId,
+      ...(ownerMemberId ? { contact: { ownerMemberId } } : {}),
+    };
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const conversation = await tx.telegramCrmConversation.findFirst({
+        where,
+        select: { state: true, contact: { select: { ownerMemberId: true } } },
+      });
+      if (!conversation) throw new NotFoundException('CRM conversation not found');
+      if (conversation.state !== previous && conversation.state !== state) {
+        throw new ConflictException('CRM conversation cannot be archived or restored');
+      }
+      if (conversation.state === state) return null;
+      const update = await tx.telegramCrmConversation.updateMany({
+        where: { ...where, state: previous },
+        data: { state },
+      });
+      if (!update.count) {
+        const current = await tx.telegramCrmConversation.findFirst({
+          where,
+          select: { state: true },
+        });
+        if (!current) throw new NotFoundException('CRM conversation not found');
+        if (current.state === state) return null;
+        throw new ConflictException('CRM conversation state changed');
+      }
+      return { ownerMemberId: conversation.contact?.ownerMemberId ?? null };
+    });
+    if (changed) {
+      this.events.emit({
+        type: 'conversation.metadataChanged',
+        workspaceId,
+        conversationId,
+        ownerMemberId: changed.ownerMemberId,
+        occurredAt: new Date().toISOString(),
+        state,
+      });
+    }
+    return { state };
   }
 
   async setState(

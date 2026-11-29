@@ -103,6 +103,26 @@ describe("AI composer provenance", () => {
     });
     expect(messageAiApproval({ aiDraftId: "a" })).toBeUndefined();
   });
+  it("inserts a Copilot candidate as a protected composer draft and requires approval before Send", async () => {
+    const { ref, send, review } = mount();
+    const text = "Reply waiting for commercial review";
+    const candidate = { ...copilotDraft, text, status: "REVIEW_REQUIRED" as const };
+    enterComposerText("Replace the current draft");
+    act(() => ref.current?.insertCandidate(candidate));
+    expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent(text);
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Review edited AI text" }));
+    expect(review).toHaveBeenCalledWith(candidate.id, text);
+    expect(send).not.toHaveBeenCalled();
+
+    act(() => ref.current?.insertApproved({ ...approved, text }, { text, aiDraftId: approved.id }));
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => expect(send).toHaveBeenCalledWith(text, "ai:draft-one:4", {
+      aiDraftId: approved.id,
+      aiDraftRevision: approved.revision,
+    }));
+  });
+
   it("requires explicit manual Send after insertion and carries approval", async () => {
     const { ref, send } = mount();
     act(() => ref.current?.insertApproved(approved));
@@ -138,7 +158,18 @@ describe("AI composer provenance", () => {
       }),
     ).toBe(true);
   });
-  it("never overwrites an existing draft without confirmation and keeps it saved", async () => {
+  it("starts a regular message after the AI draft is erased", async () => {
+    const { ref, send } = mount();
+    act(() => ref.current?.insertApproved(approved));
+    enterComposerText("");
+    expect(localStorage.getItem("crm-message:chat-one:workspace-one")).toBeNull();
+    enterComposerText("A fresh manual draft");
+    fireEvent.click(screen.getByRole("button", { name: "Send message" }));
+    await waitFor(() => {
+      expect(send).toHaveBeenCalledWith("A fresh manual draft", expect.any(String));
+    });
+  });
+  it("replaces an existing draft only after confirmation", async () => {
     const { ref } = mount();
     enterComposerText("Keep my independent message");
     act(() => ref.current?.insertApproved(approved));
@@ -149,7 +180,7 @@ describe("AI composer provenance", () => {
       "Keep my independent message",
     );
     fireEvent.click(
-      screen.getByRole("button", { name: "Create AI composer draft" }),
+      screen.getByRole("button", { name: "Replace message draft" }),
     );
     expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent(
       approved.text,
@@ -157,10 +188,10 @@ describe("AI composer provenance", () => {
     await waitFor(() =>
       expect(
         localStorage.getItem("crm-message:chat-one:workspace-one"),
-      ).toContain("Keep my independent message"),
+      ).not.toContain("Keep my independent message"),
     );
   });
-  it("restores approval metadata and canonical identity through the shared draft picker", async () => {
+  it("restores AI approval metadata and send identity directly in the editor", async () => {
     const first = mount();
     act(() => first.ref.current?.insertApproved(approved));
     await waitFor(() =>
@@ -170,11 +201,7 @@ describe("AI composer provenance", () => {
     );
     first.unmount();
     const next = mount();
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: /Continue draft Message draft/,
-      }),
-    );
+    expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent(approved.text);
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() =>
       expect(next.send).toHaveBeenCalledWith(approved.text, "ai:draft-one:4", {

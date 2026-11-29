@@ -43,6 +43,7 @@ export const crmCopilotApi = {
       await api.patch<CrmCopilotDraft>(
         `${path(id)}/drafts/${encodeURIComponent(draftId)}`,
         body,
+        silentFeedbackConfig,
       )
     ).data,
 };

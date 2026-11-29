@@ -74,6 +74,16 @@ describe("CRM sales controls", () => {
     expect(screen.queryByRole("button", { name: "Schedule follow-up" })).not.toBeInTheDocument();
     expect(crmSalesWorkflowApi.setStatus).not.toHaveBeenCalled();
   });
+  it("hides the stored decision while viewing an archived conversation", async () => {
+    vi.mocked(crmSalesWorkflowApi.get).mockResolvedValue({
+      ...workflow, conversationState: "ARCHIVED", manualStatus: "VIP",
+      attentionStatus: null, commercialOutreachAllowed: false, outreachBlockedReason: "INACTIVE",
+    });
+    setup();
+    await screen.findByText("No follow-up scheduled.");
+    expect(screen.queryByRole("button", { name: "Sales status" })).not.toBeInTheDocument();
+    expect(screen.queryByText("VIP")).not.toBeInTheDocument();
+  });
   it("uses a touch-sized compact action menu with the same command path", async () => {
     setup(true);
     await waitFor(() => expect(crmSalesWorkflowApi.get).toHaveBeenCalledOnce());

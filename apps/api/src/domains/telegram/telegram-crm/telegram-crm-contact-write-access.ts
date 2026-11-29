@@ -42,3 +42,25 @@ export async function requireWritableCrmContact(
   );
   return row;
 }
+
+/** Match the intersection of Inbox visibility and edit permissions. */
+export async function crmConversationWriteScope(
+  authorization: WorkspaceAuthorizationService,
+  userId: string,
+) {
+  const access = await authorization.require(userId, 'adSales.crm.view');
+  const writable = await authorization.scope(
+    userId,
+    'adSales.crm.editOwn',
+    'adSales.crm.editAny',
+  );
+  const visible = await authorization.scope(
+    userId,
+    'adSales.crm.viewOwn',
+    'adSales.crm.viewAny',
+  );
+  const ownerMemberId = 'assignedMemberId' in writable
+    ? writable.assignedMemberId
+    : 'assignedMemberId' in visible ? visible.assignedMemberId : undefined;
+  return { workspaceId: access.workspaceId, ownerMemberId };
+}

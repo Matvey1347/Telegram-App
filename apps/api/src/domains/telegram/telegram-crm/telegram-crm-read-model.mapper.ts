@@ -4,6 +4,7 @@ import type {
   CrmMemberSummary,
   CrmMessagePreview,
   CrmPeerSummary,
+  ResolvedEmoji,
 } from '@telegram-system/shared';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 
@@ -76,7 +77,14 @@ export const mapCrmMemberSummary = (
       }
     : null;
 
-export const mapCrmPeerSummary = (row: PeerSummaryRow): CrmPeerSummary => row;
+export function crmPeerAvatar(id: string, url: string): ResolvedEmoji & { type: 'image' } {
+  return { type: 'image', id, url };
+}
+
+export const mapCrmPeerSummary = (row: PeerSummaryRow): CrmPeerSummary => ({
+  ...row,
+  avatarPresentation: row.photoUrl ? crmPeerAvatar(row.id, row.photoUrl) : null,
+});
 
 export const mapCrmMessagePreview = (
   row: MessagePreviewRow | null | undefined,

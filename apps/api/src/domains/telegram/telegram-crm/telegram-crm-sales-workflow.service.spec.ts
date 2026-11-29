@@ -1,5 +1,5 @@
 import {
-  BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
@@ -38,12 +38,16 @@ function setup(manualStatus: CrmManualSalesStatus | null = null, own = false) {
     workspaceId: 'workspace-current',
     contactId: contact.id,
     state: 'ACTIVE',
+    manualSalesStatus: null as CrmManualSalesStatus | null,
     lastInboundAt: now,
     lastOutboundAt: null,
     contact,
   };
   const prisma = {
-    telegramCrmConversation: { findFirst: jest.fn().mockResolvedValue(row) },
+    telegramCrmConversation: {
+      findFirst: jest.fn().mockResolvedValue(row),
+      update: jest.fn(async ({ data }) => Object.assign(row, data)),
+    },
     telegramAdvertiser: {
       findFirst: jest.fn().mockResolvedValue(contact),
       update: jest
@@ -223,6 +227,14 @@ describe('TelegramCrmSalesWorkflowService', () => {
       outreachBlockedReason: 'INACTIVE',
     });
   });
+  it('rejects a status change until an archived chat is restored', async () => {
+    const { service, prisma, row } = setup('VIP');
+    row.state = 'ARCHIVED';
+    await expect(service.setStatus('user-current', row.id, { manualStatus: 'INTERESTED' }))
+      .rejects.toThrow('Restore the conversation before changing its status');
+    expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
+  });
+
   it('writes one meaningful manual decision and event with exact workspace ownership', async () => {
     const { service, prisma, events } = setup(null, true);
     await service.setStatus('user-current', 'conversation-current', {
@@ -278,19 +290,46 @@ describe('TelegramCrmSalesWorkflowService', () => {
     expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
     expect(events.emit).not.toHaveBeenCalled();
   });
-  it('requires a linked contact and editing permission', async () => {
-    const { service, prisma, authorization } = setup();
-    prisma.telegramCrmConversation.findFirst.mockResolvedValue({
-      contactId: null,
+  it('stores a manual status on an unlinked chat without creating a contact', async () => {
+    const { service, prisma, events, row } = setup();
+    prisma.telegramCrmConversation.findFirst.mockResolvedValue({ ...row, contactId: null, contact: null });
+    prisma.$queryRaw.mockResolvedValue([{ manualSalesStatus: null }]);
+    prisma.telegramCrmConversation.update.mockImplementation(async ({ data }) => {
+      const unlinked = { ...row, contactId: null, contact: null, ...data };
+      prisma.telegramCrmConversation.findFirst.mockResolvedValue(unlinked);
+      return unlinked;
     });
+    await expect(service.setStatus('user-current', row.id, { manualStatus: 'VIP' })).resolves.toMatchObject({
+      contactId: null,
+      canEdit: true,
+      manualStatus: 'VIP',
+      commercialOutreachAllowed: false,
+    });
+    expect(prisma.telegramCrmConversation.update).toHaveBeenCalledWith({
+      where: { id: row.id, workspaceId: row.workspaceId, contactId: null },
+      data: { manualSalesStatus: 'VIP', salesStatusChangedAt: expect.any(Date) },
+    });
+    expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
+    expect(events.emit).toHaveBeenCalledWith(expect.objectContaining({
+      type: 'conversation.metadataChanged', conversationId: row.id, manualSalesStatus: 'VIP',
+    }));
+  });
+  it('rejects unlinked writes with own-only scope or when a contact was linked concurrently', async () => {
+    const { service, prisma, authorization, events } = setup(null, true);
+    prisma.telegramCrmConversation.findFirst.mockResolvedValue({ contactId: null });
     await expect(
       service.setStatus('user-current', 'unlinked', { manualStatus: 'CLOSED' }),
-    ).rejects.toBeInstanceOf(BadRequestException);
+    ).rejects.toBeInstanceOf(NotFoundException);
+    authorization.scope.mockResolvedValue({});
+    await expect(
+      service.setStatus('user-current', 'unlinked', { manualStatus: 'CLOSED' }),
+    ).rejects.toBeInstanceOf(ConflictException);
     authorization.scope.mockRejectedValue(new ForbiddenException());
     await expect(
       service.setStatus('user-current', 'hidden', { manualStatus: 'CLOSED' }),
     ).rejects.toBeInstanceOf(ForbiddenException);
-    expect(prisma.telegramAdvertiser.update).not.toHaveBeenCalled();
+    expect(prisma.telegramCrmConversation.update).not.toHaveBeenCalled();
+    expect(events.emit).not.toHaveBeenCalled();
   });
   it('does not publish a decision whose transaction failed', async () => {
     const { service, prisma, events } = setup();

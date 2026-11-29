@@ -1,51 +1,57 @@
-import { useEffect, useState, type CSSProperties, type RefObject } from "react";
+import { useLayoutEffect, useState, type CSSProperties, type RefObject } from "react";
+import { overlayPortalHost } from "@/components/ui/overlay-portal-host";
+
+export type IconPickerAnchor = {
+  bounds: Pick<DOMRectReadOnly, "left" | "top" | "bottom">;
+  element: HTMLElement | null;
+};
 
 export function useIconPickerPosition(
   open: boolean,
   trigger: RefObject<HTMLButtonElement | null>,
-  panel: RefObject<HTMLDivElement | null>,
-  dismiss: () => void,
+  anchor?: IconPickerAnchor,
 ) {
-  const [style, setStyle] = useState<CSSProperties>({});
-  useEffect(() => {
+  const [placement, setPlacement] = useState<{ style: CSSProperties; host: HTMLElement }>();
+  useLayoutEffect(() => {
     if (!open) return;
+    const viewport = window.visualViewport;
+    const host = overlayPortalHost(anchor?.element ?? trigger.current);
     const updatePosition = () => {
-      const rect = trigger.current?.getBoundingClientRect();
+      const rect = anchor?.bounds ?? trigger.current?.getBoundingClientRect();
       if (!rect) return;
-      const width = Math.min(360, window.innerWidth - 32);
-      const height = Math.min(480, window.innerHeight - 32);
-      const below = window.innerHeight - rect.bottom;
-      const up = below < height && rect.top > below;
-      setStyle({
-        position: "fixed",
-        top: up ? Math.max(16, rect.top - height - 8) : Math.min(window.innerHeight - height - 16, rect.bottom + 8),
-        left: Math.min(Math.max(16, rect.left), window.innerWidth - width - 16),
-        width,
-        maxHeight: height,
+      const margin = anchor ? 8 : 16;
+      const viewportLeft = viewport?.offsetLeft ?? 0;
+      const viewportTop = viewport?.offsetTop ?? 0;
+      const viewportWidth = viewport?.width ?? window.innerWidth;
+      const viewportHeight = viewport?.height ?? window.innerHeight;
+      const width = Math.min(360, Math.max(0, viewportWidth - margin * 2));
+      const height = Math.min(480, Math.max(0, viewportHeight - margin * 2));
+      const above = rect.top - viewportTop;
+      const below = viewportTop + viewportHeight - rect.bottom;
+      const up = below < height && above > below;
+      const preferredTop = up ? rect.top - height - 8 : rect.bottom + 8;
+      setPlacement({
+        host,
+        style: {
+          position: "fixed",
+          top: Math.max(viewportTop + margin, Math.min(preferredTop, viewportTop + viewportHeight - height - margin)),
+          left: Math.max(viewportLeft + margin, Math.min(rect.left, viewportLeft + viewportWidth - width - margin)),
+          width,
+          maxHeight: height,
+        },
       });
-    };
-    const onPointerDown = (event: MouseEvent) => {
-      const target = event.target as Node;
-      if (!panel.current?.contains(target) && !trigger.current?.contains(target)) dismiss();
-    };
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && (panel.current?.contains(document.activeElement) || trigger.current === document.activeElement)) {
-        event.stopPropagation();
-        dismiss();
-        trigger.current?.focus();
-      }
     };
     updatePosition();
     window.addEventListener("resize", updatePosition);
-    window.addEventListener("scroll", updatePosition, true);
-    document.addEventListener("mousedown", onPointerDown);
-    document.addEventListener("keydown", onKeyDown, true);
+    if (!anchor) window.addEventListener("scroll", updatePosition, true);
+    viewport?.addEventListener("resize", updatePosition);
+    viewport?.addEventListener("scroll", updatePosition);
     return () => {
       window.removeEventListener("resize", updatePosition);
-      window.removeEventListener("scroll", updatePosition, true);
-      document.removeEventListener("mousedown", onPointerDown);
-      document.removeEventListener("keydown", onKeyDown, true);
+      if (!anchor) window.removeEventListener("scroll", updatePosition, true);
+      viewport?.removeEventListener("resize", updatePosition);
+      viewport?.removeEventListener("scroll", updatePosition);
     };
-  }, [open, trigger, panel, dismiss]);
-  return style;
+  }, [open, trigger, anchor]);
+  return placement;
 }

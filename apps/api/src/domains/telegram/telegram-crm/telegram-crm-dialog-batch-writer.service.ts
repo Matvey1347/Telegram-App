@@ -70,21 +70,16 @@ export class TelegramCrmDialogBatchWriter {
             })
           ).count;
         }
-        const changedPeerDialogs = context.dialogs.filter(({ peer }) => {
+        const changedPeerDialogs = context.dialogs.flatMap(({ peer }) => {
           const current = existingByTelegramId.get(peer.telegramUserId);
-          if (peer.isBot && current?.photoUrl?.startsWith('data:image/') && !peer.photoUrl?.startsWith('data:image/')) {
-            return current.username !== peer.username || current.firstName !== peer.firstName ||
-              current.lastName !== peer.lastName;
-          }
-          return Boolean(
-            current &&
-            !(
-              current.username === peer.username &&
-              current.firstName === peer.firstName &&
-              current.lastName === peer.lastName &&
-              current.photoUrl === peer.photoUrl
-            ),
-          );
+          if (!current) return [];
+          const photoUrl = current.photoUrl?.startsWith('data:image/') && (
+            !peer.photoUrl?.startsWith('data:image/') ||
+            (current.photoUrl.startsWith('data:image/webp;') && !peer.photoUrl.startsWith('data:image/webp;'))
+          ) ? current.photoUrl : peer.photoUrl;
+          return current.username === peer.username && current.firstName === peer.firstName &&
+            current.lastName === peer.lastName && current.photoUrl === photoUrl
+            ? [] : [{ ...peer, photoUrl }];
         });
         if (changedPeerDialogs.length) {
           await tx.$executeRaw(Prisma.sql`
@@ -93,20 +88,20 @@ export class TelegramCrmDialogBatchWriter {
               "username" = incoming."username",
               "firstName" = incoming."firstName",
               "lastName" = incoming."lastName",
-              "photoUrl" = incoming."photoUrl",
+              "photoUrl" = CASE WHEN peer."photoUrl" LIKE 'data:image/webp;%'
+                AND COALESCE(incoming."photoUrl", '') NOT LIKE 'data:image/webp;%'
+                THEN peer."photoUrl" ELSE incoming."photoUrl" END,
               "updatedAt" = NOW()
             FROM (
               VALUES ${Prisma.join(
                 changedPeerDialogs.map(
-                  ({ peer }) =>
+                  (peer) =>
                     Prisma.sql`(
                     CAST(${peer.telegramUserId} AS TEXT),
                     CAST(${peer.username} AS TEXT),
                     CAST(${peer.firstName} AS TEXT),
                     CAST(${peer.lastName} AS TEXT),
-                    CAST(${peer.isBot && !peer.photoUrl?.startsWith('data:image/')
-                      ? existingByTelegramId.get(peer.telegramUserId)?.photoUrl ?? peer.photoUrl
-                      : peer.photoUrl} AS TEXT)
+                    CAST(${peer.photoUrl} AS TEXT)
                   )`,
                 ),
               )}

@@ -28,6 +28,20 @@ describe("compact inbox cache", () => {
     patchInboxConversation(client, "dialog-a", { ignoreInUnread: false });
     expect(client.getQueryData<CrmInboxData>(unread)?.pages[0].items).toHaveLength(1);
   });
+  it("restores a priority badge from archive without putting the dialog in Unread", () => {
+    const client = new QueryClient();
+    const active = seed(client);
+    const unread = seed(client, "UNREAD");
+    const archived = telegramCrmKeys.inboxConversationsList({ filter: "ARCHIVED" });
+    client.setQueryData<CrmInboxData>(archived, { pages: [{ items: [], hasMore: false, nextCursor: null }], pageParams: [null] });
+    patchInboxConversation(client, "dialog-a", { clientStatus: "VIP", manualSalesStatus: "VIP" });
+    patchInboxConversation(client, "dialog-a", { state: "ARCHIVED" });
+    expect(client.getQueryData<CrmInboxData>(active)?.pages[0].items).toEqual([]);
+    expect(client.getQueryData<CrmInboxData>(archived)?.pages[0].items[0].clientStatus).toBeUndefined();
+    patchInboxConversation(client, "dialog-a", { state: "ACTIVE" });
+    expect(client.getQueryData<CrmInboxData>(active)?.pages[0].items[0].clientStatus).toBe("VIP");
+    expect(client.getQueryData<CrmInboxData>(unread)?.pages[0].items).toEqual([]);
+  });
   it("patches known messages and preserves server pagination without fabricating unopened history", () => {
     const client = new QueryClient(); const key = seed(client);
     expect(patchInboxMessage(client, message)).toBe(true);

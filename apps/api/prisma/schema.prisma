@@ -1,5 +1,6 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["partialIndexes"]
 }
 
 datasource db {
@@ -282,6 +283,8 @@ enum TelegramCrmManualSalesStatus {
   CLOSED
   DO_NOT_CONTACT
   HUMAN_REVIEW
+  VIP
+  VP
 }
 
 enum TelegramCrmConversationState {
@@ -2958,10 +2961,25 @@ model TelegramAdvertiserTag {
   advertisers TelegramAdvertiserTagAssignment[]
   purchaseTagSettings TelegramAdCrmWorkspaceSettings[] @relation("TelegramCrmPurchaseTag")
 
-  @@unique([workspaceId, name])
+  conversations TelegramCrmConversationTagAssignment[]
+  @@unique([id, workspaceId], map: "TelegramAdvertiserTag_id_workspaceId_key")
+  @@unique([workspaceId, name], map: "TelegramAdvertiserTag_workspaceId_manual_name_key", where: { systemKey: null })
   @@unique([workspaceId, systemKey])
   @@unique([workspaceId, audienceKey])
   @@index([workspaceId, position])
+}
+
+model TelegramCrmConversationTagAssignment {
+  conversationId String
+  tagId          String
+  workspaceId    String
+  createdAt      DateTime @default(now())
+
+  conversation TelegramCrmConversation @relation(fields: [conversationId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "CrmConversationTag_conversation_workspace_fkey")
+  tag TelegramAdvertiserTag @relation(fields: [tagId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "CrmConversationTag_tag_workspace_fkey")
+
+  @@id([conversationId, tagId])
+  @@index([workspaceId, tagId], map: "CrmConversationTag_workspace_tag_idx")
 }
 
 model TelegramAdvertiserTagAssignment {
@@ -3136,6 +3154,8 @@ model TelegramCrmConversation {
   telegramDialogId                String
   telegramAccessHash              String?
   state                           TelegramCrmConversationState @default(ACTIVE)
+  manualSalesStatus               TelegramCrmManualSalesStatus?
+  salesStatusChangedAt            DateTime?
   historyCursorTelegramMessageId  Int?
   historyExhausted                Boolean                      @default(false)
   lastMessageAt                   DateTime?
@@ -3167,6 +3187,7 @@ model TelegramCrmConversation {
   mtprotoAccount TelegramUserAccountIntegration @relation(fields: [mtprotoAccountId, workspaceId], references: [id, workspaceId], onDelete: Restrict, map: "TelegramCrmConversation_account_workspace_fkey")
   messages       TelegramCrmMessage[]
   aiDrafts       TelegramCrmAiDraft[]
+  tags TelegramCrmConversationTagAssignment[]
   folderMemberships TelegramCrmConversationFolder[]
 
   @@unique([workspaceId, telegramCrmPeerId, mtprotoAccountId], map: "TelegramCrmConversation_workspaceId_peer_account_key")

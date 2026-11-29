@@ -33,6 +33,7 @@ export type WorkspaceDraftStorageConfig<T> = {
   ) => T | null;
   legacyNamespaces?: string[];
   legacyKeys?: string[];
+  singleDraft?: boolean;
 };
 
 const COLLECTION_VERSION = 3;
@@ -167,9 +168,12 @@ export function readWorkspaceModalDrafts<T>(
     }
   }
   if (!collected.length) return [];
-  const migrated = safeWrite(storage, primaryKey, serialize(collected));
+  const drafts = config.singleDraft
+    ? collected.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 1)
+    : collected;
+  const migrated = safeWrite(storage, primaryKey, serialize(drafts));
   if (migrated) migratedKeys.forEach((key) => safeRemove(storage, key));
-  return collected;
+  return drafts;
 }
 
 export function writeWorkspaceModalDraft<T>(
@@ -199,7 +203,7 @@ export function writeWorkspaceModalDraft<T>(
   const stored = safeWrite(
     storage,
     workspaceModalDraftStorageKey(config.namespace, config.workspaceId),
-    serialize(drafts),
+    serialize(config.singleDraft ? [persisted] : drafts),
   );
   return stored ? persisted : (existing ?? draft);
 }

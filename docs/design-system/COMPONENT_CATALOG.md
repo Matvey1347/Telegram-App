@@ -104,6 +104,9 @@ input preserves focus, keyboard interaction, disabled state and form behavior.
 - Day labels can use the host's locale formatter. Forwarded messages accept
   display data and an optional link resolved by the host.
 - Reuse the existing Telegram editor/picker through the composer slot.
+- The message reaction picker inherits its anchor from the activated reaction
+  control. CRM confirms successful actions briefly in the chat history overlay
+  and leaves unresolved results available for verification.
 - See [CRM Inbox 2.0](../plans/crm-inbox-2.md) for the first adapter, mobile
   behavior, test-only Support scenario and capability matrix.
 
@@ -208,4 +211,4 @@ Clients manual mode composes a compact list and contact detail workflow under `f
 
 ### Shared Chat UI actions and lazy media
 
-`components/chat/*` exposes neutral per-message capabilities/callbacks, typed attachments, reply context and accessible action menus. CRM owns Telegram operations, entity mapping, permissions, DNC, provenance and cache reconciliation. Reuse the existing rich editor for edit; preserve normal composer drafts. Media loading is explicit and adapter-authorized; UNKNOWN operations require result checks rather than blind Retry. A test-only Support adapter verifies differing capabilities. See [chat action plan](../plans/telegram-chat-actions.md).
+`components/chat/*` exposes neutral per-message capabilities/callbacks, typed attachments, reply context and accessible action menus. CRM owns Telegram operations, entity mapping, permissions, DNC, provenance and cache reconciliation. CRM edits sent messages inline and keeps the normal composer draft available after editing. Both composer modes reuse the rich editor in the expanded dialog so formatting and Premium emoji stay visible. Media loading is explicit and adapter-authorized; UNKNOWN operations require result checks rather than blind Retry. A test-only Support adapter verifies differing capabilities. See [chat action plan](../plans/telegram-chat-actions.md).

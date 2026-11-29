@@ -45,7 +45,7 @@ export async function applyCrmTelegramScheduleUpdate(
         workspaceId: scope.workspaceId,
         OR: [
           { manualSalesStatus: null },
-          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT'] } },
+          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
         ],
       },
       data: { manualSalesStatus: 'INTERESTED', salesStatusChangedAt: new Date() },

@@ -20,15 +20,17 @@ export function crmConversationTitle(item: Pick<CrmInboxConversationItem, "conta
 }
 
 export function toChatConversation(item: CrmInboxConversationItem): ChatConversation {
-  const status = crmStatusColumns.find(({ key }) => key === item.clientStatus) ?? crmStatusColumns[0];
+  const status = item.state === "ACTIVE"
+    ? crmStatusColumns.find(({ key }) => key === (item.clientStatus ?? "UNCLASSIFIED"))
+    : undefined;
   return { id: item.id, title: crmConversationTitle(item),
     muted: (item.telegramMuteUntil ?? 0) > Date.now() / 1000,
     preview: item.lastMessage?.origin === "MANUAL" ? telegramPreviewPlainText(item.lastMessage.text ?? "") : item.lastMessage?.text ?? "No messages yet",
     lastActivityAt: item.lastMessageAt ?? undefined, unreadCount: item.unreadCount,
     tags: item.tags?.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag), color: tag.color, icon: tag.emojiPresentation ? <CrmTagIcon tag={tag} /> : undefined })),
-    status: status.label,
-    statusIcon: <status.Icon size={12} aria-hidden className={`shrink-0 ${status.iconClass}`} />,
-    avatarPresentation: item.peer.photoUrl ? { type: "image", id: item.peer.id, url: item.peer.photoUrl, name: crmConversationTitle(item) } : null };
+    status: status?.label,
+    statusIcon: status && <status.Icon size={12} aria-hidden className={`shrink-0 ${status.iconClass}`} />,
+    avatarPresentation: item.peer.avatarPresentation ?? (item.peer.photoUrl ? { type: "image", id: item.peer.id, url: item.peer.photoUrl, name: crmConversationTitle(item) } : null) };
 }
 
 function chatInlineLinks(value: unknown, assets?: Record<string, ResolvedEmoji>): ChatMessage["inlineLinks"] {

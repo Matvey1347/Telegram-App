@@ -3,6 +3,13 @@ import { describe, expect, it } from "vitest";
 import { AppNavigation } from "./app-navigation";
 
 describe("AppNavigation permissions", () => {
+  it("places Settings after the operations links", () => {
+    render(<AppNavigation pathname="/" canViewAdmin />);
+    const items = screen.getAllByRole("link");
+    expect(items.at(-2)).toHaveAccessibleName("Trash");
+    expect(items.at(-1)).toHaveAccessibleName("Settings");
+  });
+
   it("keeps one CRM entry and lands leads-only roles in their permitted workspace", () => {
     render(
       <AppNavigation

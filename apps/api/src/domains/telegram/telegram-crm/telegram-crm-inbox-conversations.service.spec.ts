@@ -12,7 +12,7 @@ type InboxQuery = {
     contact?: unknown;
     AND: Array<{ OR?: unknown[]; [key: string]: unknown }>;
   };
-  select: { messages: unknown };
+  select: { messages: unknown; mtprotoAccount: { select: { photoUrl: boolean } } };
   take: number;
 };
 
@@ -77,7 +77,7 @@ const row = (id: string, lastMessageAt: Date | null = time, linked = true) => ({
     id: 'account-current',
     label: 'Sales',
     username: null,
-    photoUrl: null,
+    photoUrl: null as string | null,
   },
   messages: lastMessageAt
     ? [
@@ -142,9 +142,42 @@ describe('TelegramCrmInboxConversationsService', () => {
     const result = await service.list('user', { clientStatus: 'SCHEDULED', tagId: 'crm-tag' });
     const args = findMany.mock.calls[0][0];
     expect(args.where).toMatchObject({ workspaceId: 'workspace-current', contact: { ownerMemberId: 'member-current' } });
-    expect(args.where.AND).toContainEqual({ contact: { tags: { some: { tagId: 'crm-tag', tag: expect.any(Object) } } } });
+    const tags = { some: { tagId: 'crm-tag', tag: expect.any(Object) } };
+    expect(args.where.AND).toContainEqual({ OR: [{ contact: { tags } }, { contactId: null, tags }] });
     expect(args.select).not.toHaveProperty('folderMemberships');
     expect(result.items[0].clientStatus).toBe('SCHEDULED');
+  });
+
+  it('keeps the legacy account photo and excludes it from the compact CRM read', async () => {
+    const withPhoto = row('client');
+    withPhoto.mtprotoAccount.photoUrl = 'data:image/png;base64,dGVzdA==';
+    const withoutPhoto = row('client');
+    const { service, findMany } = setup();
+    findMany.mockResolvedValueOnce([withPhoto]).mockResolvedValueOnce([withoutPhoto]);
+
+    const legacy = await service.list('user', {});
+    expect(findMany.mock.calls[0][0].select.mtprotoAccount.select.photoUrl).toBe(true);
+    expect(legacy.items[0].account.photoUrl).toBe(withPhoto.mtprotoAccount.photoUrl);
+
+    const compact = await service.list('user', { presentation: 'crm' });
+    expect(findMany.mock.calls[1][0].select.mtprotoAccount.select.photoUrl).toBe(false);
+    expect(compact.items[0].account).toMatchObject({ id: 'account-current', label: 'Sales', photoUrl: null });
+  });
+
+  it.each(['VIP', 'VP'] as const)('keeps a priority status on an unread bot with scheduled messages', async (manualSalesStatus) => {
+    const bot = {
+      ...row('bot', time, false),
+      manualSalesStatus,
+      unreadCount: 2,
+      peer: { ...row('bot').peer, _count: { conversations: 1 } },
+      tags: [{ tag: { id: 'tag', name: 'Internal', color: null, emoji: null } }],
+    };
+    const { service, findMany } = setup([bot]);
+    const result = await service.list('user', { clientStatus: manualSalesStatus });
+    expect(result.items[0]).toMatchObject({ clientStatus: manualSalesStatus, unreadCount: 2, tags: [{ id: 'tag' }] });
+    expect(findMany.mock.calls[0][0].where.AND).toContainEqual({
+      OR: [{ contact: { manualSalesStatus } }, { contactId: null, manualSalesStatus }],
+    });
   });
 
   it('returns linked and unlinked exact dialogs with bounded compact previews', async () => {
@@ -339,7 +372,7 @@ describe('TelegramCrmInboxConversationsService', () => {
       contact: {
         OR: [
           { manualSalesStatus: null },
-          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT'] } },
+          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
         ],
         archivedAt: null,
         nextContactAt: { lte: expect.any(Date) as unknown },
@@ -378,9 +411,26 @@ describe('TelegramCrmInboxConversationsService', () => {
       const where = findMany.mock.calls[0][0].where;
       expect(where.state).toBe(filter === 'ARCHIVED' ? 'ARCHIVED' : 'ACTIVE');
       if (filter === 'UNREAD')
-        expect(where.AND).toContainEqual({ unreadCount: { gt: 0 }, ignoreInUnread: false });
+        expect(where.AND).toContainEqual(expect.objectContaining({
+          unreadCount: { gt: 0 }, ignoreInUnread: false,
+          AND: [{ OR: [{ contactId: null, OR: expect.any(Array) }, { contact: { OR: expect.any(Array) } }] }],
+        }));
     },
   );
+
+  it('keeps archived dialogs out of status filters while preserving the stored decision', async () => {
+    const dialog = { ...row('archive'), state: 'ARCHIVED' as const, contact: {
+      ...row('archive').contact!, manualSalesStatus: 'VIP' as const,
+    } };
+    const { service, findMany } = setup([dialog]);
+    await expect(service.list('user', { filter: 'ARCHIVED', clientStatus: 'VIP' })).resolves.toEqual({
+      items: [], nextCursor: null, hasMore: false,
+    });
+    expect(findMany).not.toHaveBeenCalled();
+    const result = await service.list('user', { filter: 'ARCHIVED' });
+    expect(result.items[0].clientStatus).toBeUndefined();
+    expect(result.items[0].manualSalesStatus).toBe('VIP');
+  });
 
   it('returns a truthful empty AI Leads queue after authorization without a DB scan', async () => {
     const { service, findMany, authorization } = setup();
@@ -458,7 +508,7 @@ describe('Inbox follow-up with manual business decisions', () => {
           contact: expect.objectContaining({
             OR: [
               { manualSalesStatus: null },
-              { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT'] } },
+              { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
             ],
           }) as unknown,
         }),

@@ -96,6 +96,12 @@ and namespace. Pass the selected ID as `initialDraftId` to the form's draft
 session. Pass `null` for Create new, or leave it undefined to use the form's
 own draft picker. Starting a clean form keeps saved drafts in that collection.
 
+The CRM message composer uses the same session with `singleDraft: true`.
+Each workspace and conversation has one browser-local composer draft. The
+latest saved draft opens in the editor automatically. Older collections resolve
+to the most recently updated draft. Confirmed sends clear only the matching
+draft, including when the chat was reopened while the send was pending.
+
 ## Required tests
 
 Cover the observable feature behavior: untouched seed, close/reopen restore,

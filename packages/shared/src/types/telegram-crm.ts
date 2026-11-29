@@ -125,6 +125,7 @@ export type CrmPeerSummary = {
   firstName: string | null;
   lastName: string | null;
   photoUrl: string | null;
+  avatarPresentation?: ResolvedEmoji | null;
 };
 
 export type CrmMessagePreview = {

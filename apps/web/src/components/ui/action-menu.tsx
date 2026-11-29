@@ -1,7 +1,9 @@
 "use client";
 
 import { MoreVertical } from "lucide-react";
-import { createContext, useCallback, useRef, useState, type ReactNode } from "react";
+import { createContext, useCallback, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { overlayPortalHost } from "./overlay-portal-host";
 import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 
 export const ActionMenuPanel = createContext<{ registerPanel: (panel: HTMLDivElement) => () => void; dismiss: () => void } | null>(null);
@@ -13,6 +15,7 @@ export function ActionMenu({
   triggerClassName,
   hideTrigger = false,
   menuClassName,
+  point,
   open: controlledOpen,
   onOpenChange,
 }: {
@@ -22,6 +25,7 @@ export function ActionMenu({
   triggerClassName?: string;
   hideTrigger?: boolean;
   menuClassName?: string;
+  point?: { x: number; y: number; keyboard?: boolean };
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
 }) {
@@ -33,6 +37,8 @@ export function ActionMenu({
   };
   const root = useRef<HTMLDivElement>(null);
   const childPanel = useRef<HTMLDivElement>(null);
+  const popup = useRef<HTMLDivElement>(null);
+  const [host, setHost] = useState<HTMLElement | null>(null);
   const registerPanel = useCallback((panel: HTMLDivElement) => {
     childPanel.current = panel;
     return () => {
@@ -42,9 +48,51 @@ export function ActionMenu({
   useDismissiblePopover({
     open,
     onDismiss: () => setOpen(false),
-    triggerRef: root,
+    triggerRef: point ? popup : root,
     contentRef: childPanel,
+    restoreFocus: point ? () => root.current?.closest("article")?.focus() : undefined,
   });
+
+  useLayoutEffect(() => {
+    setHost(open && point ? overlayPortalHost(root.current) : null);
+  }, [open, point]);
+
+  useLayoutEffect(() => {
+    if (!open || !point || !host || !popup.current) return;
+    const panel = popup.current;
+    const position = () => {
+      const { width, height } = panel.getBoundingClientRect();
+      const left = Math.max(8, Math.min(point.x, window.innerWidth - width - 8));
+      const top = Math.max(8, Math.min(point.y, window.innerHeight - height - 8));
+      panel.style.left = `${left}px`;
+      panel.style.top = `${top}px`;
+    };
+    position();
+    if (point.keyboard) panel.querySelector<HTMLElement>("button:not([disabled])")?.focus();
+    const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(position);
+    observer?.observe(panel);
+    window.addEventListener("resize", position);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", position);
+    };
+  }, [host, open, point]);
+
+  const panel = open ? (
+    <div
+      ref={popup}
+      role="menu"
+      aria-label={label}
+      className={menuClassName ?? "absolute right-0 top-11 z-50 w-52 rounded-lg border border-neutral-700 bg-neutral-950 p-1.5 shadow-2xl"}
+      style={point ? { position: "fixed", zIndex: 70 } : undefined}
+      onClick={(event) => {
+        if (point) event.stopPropagation();
+        setOpen(false);
+      }}
+    >
+      <ActionMenuPanel.Provider value={{ registerPanel, dismiss: () => setOpen(false) }}>{children}</ActionMenuPanel.Provider>
+    </div>
+  ) : null;
 
   return (
     <div ref={root} className="relative shrink-0">
@@ -59,15 +107,7 @@ export function ActionMenu({
       >
         {trigger ?? <MoreVertical size={19} aria-hidden="true" />}
       </button>}
-      {open ? (
-        <div
-          role="menu"
-          className={menuClassName ?? "absolute right-0 top-11 z-50 w-52 rounded-lg border border-neutral-700 bg-neutral-950 p-1.5 shadow-2xl"}
-          onClick={() => setOpen(false)}
-        >
-          <ActionMenuPanel.Provider value={{ registerPanel, dismiss: () => setOpen(false) }}>{children}</ActionMenuPanel.Provider>
-        </div>
-      ) : null}
+      {point ? host && createPortal(panel, host) : panel}
     </div>
   );
 }

@@ -12,6 +12,7 @@ export function useCrmSalesCopy(): TranslationFunction {
 export const salesStatusCopyKeys = {
   NEEDS_REPLY: "crmSales.status.needsReply", WAITING_FOR_CLIENT: "crmSales.status.waiting",
   FOLLOW_UP_DUE: "crmSales.status.followUpDue", INTERESTED: "crmSales.status.interested",
+  VIP: "crmSales.status.vip", VP: "crmSales.status.vp",
   CLOSED: "crmSales.status.closed", DO_NOT_CONTACT: "crmSales.status.doNotContact", HUMAN_REVIEW: "crmSales.status.humanReview",
 } as const;
 export function salesStatusLabel(status: CrmSalesAttentionStatus | null | undefined, t: TranslationFunction) {

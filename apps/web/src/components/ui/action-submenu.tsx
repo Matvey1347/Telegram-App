@@ -6,10 +6,11 @@ import { createPortal } from "react-dom";
 import { ActionMenuPanel } from "./action-menu";
 import { overlayPortalHost } from "./overlay-portal-host";
 
-export function ActionSubmenu({ label, icon, children, onOpenChange, onSelect }: {
+export function ActionSubmenu({ label, icon, children, open: controlledOpen, onOpenChange, onSelect }: {
   label: string;
   icon: ReactNode;
   children: ReactNode | ((dismiss: () => void) => ReactNode);
+  open?: boolean;
   onOpenChange?: (open: boolean) => void;
   onSelect?: () => void;
 }) {
@@ -19,7 +20,7 @@ export function ActionSubmenu({ label, icon, children, onOpenChange, onSelect }:
   const panel = useRef<HTMLDivElement>(null);
   const panelId = useId();
   const [host, setHost] = useState<HTMLElement | null>(null);
-  const open = host !== null;
+  const open = host !== null && (controlledOpen ?? true);
   const focusPanel = useRef(false);
   const closeTimer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(closeTimer.current), []);
@@ -64,12 +65,12 @@ export function ActionSubmenu({ label, icon, children, onOpenChange, onSelect }:
     <div
       onPointerEnter={cancelClose}
       onPointerLeave={() => {
-        if (panel.current?.contains(document.activeElement)) return;
+        if (controlledOpen !== undefined || panel.current?.contains(document.activeElement)) return;
         cancelClose();
         closeTimer.current = window.setTimeout(() => changeOpen(false), 180);
       }}
       onBlur={(event) => {
-        if (!event.currentTarget.contains(event.relatedTarget) && !panel.current?.contains(event.relatedTarget)) changeOpen(false);
+        if (controlledOpen === undefined && !event.currentTarget.contains(event.relatedTarget) && !panel.current?.contains(event.relatedTarget)) changeOpen(false);
       }}
     >
       <button
@@ -79,12 +80,14 @@ export function ActionSubmenu({ label, icon, children, onOpenChange, onSelect }:
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? panelId : undefined}
-        onPointerEnter={(event) => { if (event.pointerType !== "touch") changeOpen(true); }}
+        onPointerEnter={(event) => { if (controlledOpen === undefined && event.pointerType !== "touch") changeOpen(true); }}
         onClick={(event) => {
           if (onSelect) { onSelect(); return; }
           event.stopPropagation();
+          if (controlledOpen !== undefined && open) { changeOpen(false); return; }
+          focusPanel.current = !open;
           changeOpen(true);
-          panel.current?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
+          if (open) panel.current?.querySelector<HTMLElement>("button:not([disabled]), input:not([disabled])")?.focus();
         }}
         onKeyDown={(event) => {
           if (event.key !== "ArrowRight") return;
@@ -98,7 +101,7 @@ export function ActionSubmenu({ label, icon, children, onOpenChange, onSelect }:
         <span className="flex-1">{label}</span>
         <ChevronRight size={15} aria-hidden="true" />
       </button>
-      {host && createPortal(
+      {open && host && createPortal(
         <div
           ref={panel}
           id={panelId}

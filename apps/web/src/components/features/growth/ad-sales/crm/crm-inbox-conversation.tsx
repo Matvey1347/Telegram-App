@@ -60,12 +60,18 @@ export function CrmInboxConversation({ conversationId, peerId, canSendManual, on
   </div>;
   if (query.error || !selected) return <div className="flex h-full min-h-0 flex-col"><div className="p-2">{back}</div><div className="m-auto w-full"><ErrorState text="Не удалось загрузить переписку" onRetry={() => void query.refetch()} /></div></div>;
   if (peerId && selected.telegramCrmPeerId !== peerId) return <div className="p-4">{back}<p role="alert" className="mt-4 text-sm text-amber-300">This link no longer matches the selected Telegram contact.</p></div>;
+  const cachedPhoto = photoUrl?.startsWith("data:image/webp;") &&
+    !selected.peer.photoUrl?.startsWith("data:image/webp;") ? photoUrl : null;
+  const selectedPhoto = cachedPhoto ?? selected.peer.photoUrl ?? photoUrl;
+  const avatar = (!cachedPhoto && selected.peer.avatarPresentation) || (selectedPhoto ? {
+    type: "image" as const, id: selected.peer.id, url: selectedPhoto, name,
+  } : null);
   return <CrmMessageThread conversation={selected} canSendManual={canSend} sendDisabledReason={disabledReason} detailsOpen={detailsOpen}
     accountAvatar={accountAvatar}
     header={<div className="flex min-w-0 items-center gap-2">
       {back}
       <button type="button" aria-label={detailsOpen ? "Закрыть профиль" : "Открыть профиль"} aria-expanded={Boolean(detailsOpen)} onClick={onOpenDetails} className="flex min-w-0 flex-1 items-center gap-2 rounded-xl py-0.5 text-left hover:bg-neutral-800/70">
-        <IconAvatar label={name} size="md" className="!rounded-full" icon={selected.peer.photoUrl ? { type: "image", id: selected.peer.id, url: selected.peer.photoUrl, name } : null} />
+        <IconAvatar label={name} size="md" className="!rounded-full" icon={avatar} />
         <span className="min-w-0">
           <span className="block truncate text-sm font-semibold text-white">{name}</span>
           {activity && <span className="block truncate text-xs text-neutral-400">{activity}</span>}

@@ -1,14 +1,14 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CrmBoardManualStatus, CrmBoardStatus, CrmManualSalesStatus } from "@telegram-system/shared";
-import { Bell, BellOff, CheckCheck, Clock3, Eye, Tag } from "lucide-react";
+import type { CrmBoardManualStatus, CrmBoardStatus, CrmManualSalesStatus, CrmInboxTag, CrmTagSummary } from "@telegram-system/shared";
+import { Archive, ArchiveRestore, Bell, BellOff, CheckCheck, Clock3, Eye, Tag } from "lucide-react";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { ActionSubmenu } from "@/components/ui/action-submenu";
-import { getCrmChatNotifications, setCrmChatNotifications } from "@/lib/features/growth/crm-inbox-api";
-import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
+import { getCrmChatNotifications, setCrmChatNotifications, setCrmConversationArchive } from "@/lib/features/growth/crm-inbox-api";
+import { findInboxConversation, patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
 import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
 import { reconcileCrmSalesWorkflow } from "@/lib/features/growth/crm-sales-workflow-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
@@ -23,13 +23,15 @@ const muteOptions = [
   { seconds: 2_147_483_647, label: "Бессрочно" },
 ];
 
-export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, canEdit, onPreview, point, onDismiss }: {
+export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, archived, tags, canEdit, onPreview, point, onDismiss }: {
   id: string;
   contactId?: string;
   status?: CrmManualSalesStatus | null;
   effectiveStatus?: CrmBoardStatus;
   muteUntil?: number | null;
   canEdit: boolean;
+  archived?: boolean;
+  tags?: CrmInboxTag[];
   onPreview: () => void;
   point: { x: number; y: number };
   onDismiss: () => void;
@@ -37,7 +39,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   const client = useQueryClient();
   const [openedAt] = useState(Date.now);
   const [section, setSection] = useState<"mute" | null>(null);
-  const [tagsOpen, setTagsOpen] = useState(false);
+  const [submenu, setSubmenu] = useState<"tags" | "status" | null>(null);
   const queryKey = telegramCrmKeys.conversationNotifications(id);
   const settings = useQuery({
     queryKey,
@@ -48,7 +50,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   const contact = useQuery({
     queryKey: telegramCrmKeys.contactDetail(contactId ?? "unassigned"),
     queryFn: ({ signal }) => telegramCrmApi.getContact(contactId!, signal),
-    enabled: Boolean(contactId && tagsOpen),
+    enabled: Boolean(contactId && submenu === "tags"),
     staleTime: 60_000,
   });
   const notifications = useMutation({
@@ -74,9 +76,24 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
     onSuccess: (workflow) => {
       reconcileCrmSalesWorkflow(client, workflow);
       void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
+    },
+  });
+  const archive = useMutation({
+    mutationFn: () => setCrmConversationArchive(id, !archived),
+    onSuccess: ({ state }) => {
+      patchInboxConversation(client, id, { state });
+      void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
+      void client.invalidateQueries({ queryKey: telegramCrmKeys.conversationDetail(id) });
+      void client.invalidateQueries({ queryKey: telegramCrmKeys.salesWorkflow(id) });
       onDismiss();
     },
   });
+  const dialogTags = useMemo<CrmTagSummary[]>(() => (tags ?? []).map((tag) => ({
+    ...tag, assignmentMode: "MANUAL", isSystem: false, systemKey: null,
+  })), [tags]);
+  const moveStatus = move.data ? move.data.manualStatus : status;
+  const displayedStatus = findInboxConversation(client, id)?.clientStatus
+    ?? (move.data ? moveStatus === "DO_NOT_CONTACT" ? "CLOSED" : moveStatus ?? "UNCLASSIFIED" : effectiveStatus);
   const muted = ((settings.data ? settings.data.muteUntil : muteUntil) ?? 0) > openedAt / 1000;
   const left = Math.max(8, Math.min(point.x, window.innerWidth - 264));
   const top = Math.max(8, Math.min(point.y, window.innerHeight - Math.min(360, window.innerHeight * 0.7) - 8));
@@ -96,13 +113,18 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
           {!settings.isSuccess && <ActionMenuItem icon={<Bell size={16} />} disabled={notifications.isPending}
             onClick={() => notifications.mutate(0)}>Включить уведомления</ActionMenuItem>}
         </>}
-        {contactId && canEdit && <>
-          <ActionSubmenu label="Назначить теги" icon={<Tag size={16} />} onOpenChange={setTagsOpen}>
-            <div className="px-2 py-1">{contact.data ? <CrmContactTagsEditor contact={contact.data} canEdit inline />
+        {canEdit && <ActionMenuItem icon={archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
+          disabled={archive.isPending} onClick={() => archive.mutate()}>{archived ? "Вернуть из архива" : "В архив"}</ActionMenuItem>}
+        {canEdit && <>
+          <ActionSubmenu label="Назначить теги" icon={<Tag size={16} />} open={submenu === "tags"} onOpenChange={(open) => setSubmenu(open ? "tags" : null)}>
+            <div className="px-2 py-1">{!contactId ? <CrmContactTagsEditor contact={{ id, tags: dialogTags }} conversationId={id} canEdit inline />
+              : contact.data ? <CrmContactTagsEditor contact={contact.data} canEdit inline />
               : <p role={contact.isError ? "alert" : "status"} className="py-2 text-xs text-neutral-400">{contact.isError ? "Теги недоступны" : "Загрузка тегов…"}</p>}</div>
           </ActionSubmenu>
-          <CrmMoveStatusMenu status={status} effectiveStatus={effectiveStatus} disabled={move.isPending} onMove={move.mutate} />
+          {!archived && <CrmMoveStatusMenu status={moveStatus} effectiveStatus={displayedStatus} disabled={move.isPending}
+            open={submenu === "status"} onOpenChange={(open) => setSubmenu(open ? "status" : null)} onMove={move.mutate} />}
         </>}
+        {archive.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить архив чата.</p>}
         {move.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить статус.</p>}
         {markRead.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось отметить чат прочитанным в Telegram.</p>}
         {notifications.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Telegram не подтвердил изменение уведомлений.</p>}

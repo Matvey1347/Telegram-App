@@ -14,7 +14,8 @@ import {
 } from "@/lib/emoji-icons";
 import { Button, Input } from "@/components/ui/primitives";
 import { IconAvatar } from "./icon-avatar";
-import { useIconPickerPosition } from "./use-icon-picker-position";
+import { type IconPickerAnchor, useIconPickerPosition } from "./use-icon-picker-position";
+import { useDismissiblePopover } from "@/hooks/use-dismissible-popover";
 import {
   clipboardImageFile,
   IconImageUploadPanel,
@@ -51,6 +52,7 @@ type IconPickerProps = {
   onPendingChange?: (pending: boolean) => void;
   uiLocale?: UiLocale;
   defaultOpen?: boolean;
+  anchor?: IconPickerAnchor;
   onOpenChange?: (open: boolean) => void;
   onDismiss?: () => void;
   triggerContent?: ReactNode;
@@ -131,14 +133,15 @@ export function IconPicker({
   allowImages = true,
   onPendingChange,
   uiLocale,
-  defaultOpen = false, onOpenChange, onDismiss, triggerContent, removeLabel, extraTab,
+  anchor, defaultOpen = false, onOpenChange, onDismiss, triggerContent, removeLabel, extraTab,
 }: IconPickerProps) {
   const i18n = useOptionalI18n();
   const effectiveUiLocale = uiLocale ?? i18n?.locale;
   const ui = uiCopy(effectiveUiLocale);
   const resolvedButtonLabel = buttonLabel ?? ui.addIcon;
   const qc = useQueryClient();
-  const [open, setIsOpen] = useState(defaultOpen);
+  const startsOpen = defaultOpen || Boolean(anchor);
+  const [open, setIsOpen] = useState(startsOpen);
   const setOpen = useCallback((next: boolean) => {
     setIsOpen(next);
     onOpenChange?.(next);
@@ -363,7 +366,14 @@ export function IconPicker({
   }, [open, tab]);
 
   const dismiss = useCallback(() => { setOpen(false); onDismiss?.(); }, [onDismiss, setOpen]);
-  const panelStyle = useIconPickerPosition(open, triggerRef, panelRef, dismiss);
+  const placement = useIconPickerPosition(open, triggerRef, anchor);
+  useDismissiblePopover({
+    open,
+    triggerRef,
+    contentRef: panelRef,
+    onDismiss: dismiss,
+    restoreFocus: anchor ? () => anchor.element?.focus({ preventScroll: true }) : undefined,
+  });
 
   const handleFile = useCallback(
     (file?: File) => {
@@ -545,7 +555,7 @@ export function IconPicker({
 
   return (
     <>
-      <button
+      {!anchor && <button
         type="button"
         ref={triggerRef}
         disabled={disabled}
@@ -591,13 +601,15 @@ export function IconPicker({
         {!compact && !bare && !iconOnly ? (
           <span>{currentIcon ? ui.changeIcon : resolvedButtonLabel}</span>
         ) : null}
-      </button>
+      </button>}
 
-      {open && typeof document !== "undefined"
+      {open && placement
         ? createPortal(
             <div
               ref={panelRef}
-              style={panelStyle}
+              role={anchor ? "dialog" : undefined}
+              aria-label={anchor ? resolvedButtonLabel : undefined}
+              style={placement.style}
               className="z-[100] flex overflow-hidden rounded-2xl border border-neutral-700 bg-neutral-900 shadow-2xl"
             >
               <div className="flex min-h-0 flex-1 flex-col px-3 py-3">
@@ -651,7 +663,7 @@ export function IconPicker({
                         />
                         <Input
                           value={search}
-                          autoFocus={defaultOpen}
+                          autoFocus={startsOpen}
                           onChange={(e) => setSearch(e.target.value)}
                           placeholder={ui.searchIcon}
                           className="pl-9 py-2"
@@ -760,7 +772,7 @@ export function IconPicker({
                 ) : null}
               </div>
             </div>,
-            document.body,
+            placement.host,
           )
         : null}
     </>

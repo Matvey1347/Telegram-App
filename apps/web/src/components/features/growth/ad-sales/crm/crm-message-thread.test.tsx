@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   CrmConversationListItem,
@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
-import { authApi, telegramChannelsApi } from "@/lib/api";
+import { authApi, iconsApi, telegramChannelsApi } from "@/lib/api";
 import { TestI18nProvider } from "@/test/render-with-i18n";
 import { CrmMessageThread } from "./crm-message-thread";
 
@@ -68,6 +68,7 @@ describe("CrmMessageThread header", () => {
     vi.spyOn(document, "hasFocus").mockReturnValue(true);
     localStorage.clear();
     vi.spyOn(crmChatActionsApi, "capabilities").mockResolvedValue({ canReply: false, canEdit: false, canDelete: false, canDeleteForEveryone: false, canReact: false, canForward: false, canUpload: false, canSendVoice: false, maxUploadBytes: 10485760, voiceMimeTypes: [], reactionEmoji: [] });
+    vi.spyOn(iconsApi, "list").mockResolvedValue([]);
     vi.spyOn(authApi, "me").mockResolvedValue({ user: {}, workspace: { id: "workspace-1" } } as never);
     vi.spyOn(telegramCrmApi, "listMessages").mockResolvedValue({
       items: [],
@@ -75,6 +76,82 @@ describe("CrmMessageThread header", () => {
       hasMore: false,
     });
     vi.spyOn(telegramCrmApi, "importHistory").mockResolvedValue({ conversationId: conversation.id, imported: 0, scanned: 0, nextBeforeTelegramMessageId: null, exhausted: true });
+  });
+
+  it("edits a sent message inline and keeps the original composer draft on Telegram failure and confirmation", async () => {
+    const sent = { ...onlyMessage, direction: "OUTBOUND" as const, text: "Sent text",
+      contentMetadata: { entities: [{ type: "bold", offset: 0, length: 4 }] } };
+    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [sent], nextCursor: null, hasMore: false });
+    vi.mocked(crmChatActionsApi.capabilities).mockResolvedValue({
+      ...await vi.mocked(crmChatActionsApi.capabilities)(conversation.id), canEdit: true,
+    });
+    const execute = vi.spyOn(crmChatActionsApi, "execute")
+      .mockResolvedValueOnce({ operationId: "failed", conversationId: conversation.id, status: "FAILED" })
+      .mockResolvedValueOnce({ operationId: "saved", conversationId: conversation.id, status: "CONFIRMED" });
+    const client = new QueryClient();
+    render(<QueryClientProvider client={client}><CrmMessageThread conversation={conversation} canSendManual /></QueryClientProvider>);
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message text" })).toHaveAttribute("contenteditable", "true"));
+    enterComposerText("Ordinary draft");
+    fireEvent.contextMenu(await screen.findByRole("article", { name: "Outgoing message" }), { clientX: 200, clientY: 200 });
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message text" }).querySelector("strong")).toHaveTextContent("Sent");
+    enterComposerText("Changed text");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText(/Operation failed/)).toBeInTheDocument();
+    expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent("Changed text");
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent("Ordinary draft"));
+    expect(execute).toHaveBeenLastCalledWith(conversation.id, expect.objectContaining({
+      kind: "EDIT", messageId: sent.id, text: "Changed text",
+    }));
+  });
+
+  it("opens Telegram bold text crossing a quote as editable formatted content", async () => {
+    const sent = { ...onlyMessage, direction: "OUTBOUND" as const, text: "Heading\nQuoted text",
+      contentMetadata: { telegramText: true, entities: [
+        { type: "bold", offset: 0, length: 19 },
+        { type: "blockquote", offset: 8, length: 11 },
+      ] } };
+    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [sent], nextCursor: null, hasMore: false });
+    vi.mocked(crmChatActionsApi.capabilities).mockResolvedValue({
+      ...await vi.mocked(crmChatActionsApi.capabilities)(conversation.id), canEdit: true,
+    });
+    const execute = vi.spyOn(crmChatActionsApi, "execute").mockResolvedValue({ operationId: "saved", conversationId: conversation.id, status: "CONFIRMED" });
+    render(<QueryClientProvider client={new QueryClient()}><CrmMessageThread conversation={conversation} canSendManual /></QueryClientProvider>);
+    fireEvent.contextMenu(await screen.findByRole("article", { name: "Outgoing message" }), { clientX: 200, clientY: 200 });
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Edit" }));
+    const editor = screen.getByRole("textbox", { name: "Message text" });
+    expect(editor.querySelector("strong")).toHaveTextContent("Heading");
+    const quote = editor.querySelector("[data-quote-block] strong")!;
+    expect(quote).toHaveTextContent("Quoted text");
+    expect(editor).not.toHaveTextContent(/\*\*|:::quote/);
+    quote.textContent = "Edited quote";
+    fireEvent.input(editor);
+    await userEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(execute).toHaveBeenCalledWith(conversation.id, expect.objectContaining({
+      kind: "EDIT", messageId: sent.id, text: "**Heading**\n:::quote\n**Edited quote**\n:::",
+    }));
+  });
+
+  it.each([true, false])("uses the delete-for-everyone capability and defaults eligible deletes to both participants (%s)", async (canDeleteForEveryone) => {
+    const sent = { ...onlyMessage, direction: "OUTBOUND" as const };
+    vi.mocked(telegramCrmApi.listMessages).mockResolvedValue({ items: [sent], nextCursor: null, hasMore: false });
+    vi.mocked(crmChatActionsApi.capabilities).mockResolvedValue({
+      ...await vi.mocked(crmChatActionsApi.capabilities)(conversation.id), canDelete: true, canDeleteForEveryone,
+    });
+    const execute = vi.spyOn(crmChatActionsApi, "execute").mockResolvedValue({
+      operationId: "deleted", conversationId: conversation.id, status: "CONFIRMED",
+    });
+    render(<QueryClientProvider client={new QueryClient()}><CrmMessageThread conversation={conversation} canSendManual /></QueryClientProvider>);
+    fireEvent.contextMenu(await screen.findByRole("article", { name: "Outgoing message" }), { clientX: 200, clientY: 200 });
+    await userEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
+    const dialog = screen.getByRole("dialog", { name: "Delete message" });
+    const checkbox = within(dialog).queryByRole("checkbox", { name: "Delete for everyone" });
+    if (canDeleteForEveryone) expect(checkbox).toBeChecked();
+    else expect(checkbox).not.toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole("button", { name: "Confirm deletion" }));
+    expect(execute).toHaveBeenLastCalledWith(conversation.id, expect.objectContaining({ kind: "DELETE", revoke: canDeleteForEveryone }));
   });
 
   it("does not repeat the MTProto account text above the messages", async () => {
@@ -352,10 +429,23 @@ describe("CrmMessageThread header", () => {
     await screen.findByText("Only saved message");
     fireEvent.contextMenu(screen.getByRole("article", { name: "Incoming message" }));
     expect(await screen.findByRole("menuitem", { name: "Reply" })).toBeInTheDocument();
+    const arrow = screen.getByRole("button", { name: "Choose reaction" });
+    vi.spyOn(arrow, "getBoundingClientRect").mockReturnValue(new DOMRect(258, 176, 32, 32));
+    await userEvent.click(arrow);
+    expect(screen.getByRole("dialog", { name: "Choose reaction" })).toHaveStyle({ left: "258px", top: "216px" });
+    await userEvent.keyboard("{Escape}");
+    expect(screen.getByRole("article", { name: "Incoming message" })).toHaveFocus();
+
+    fireEvent.contextMenu(screen.getByRole("article", { name: "Incoming message" }));
     await userEvent.click(await screen.findByRole("button", { name: "Реакция 👍" }));
     expect(execute).toHaveBeenCalledWith(conversation.id, expect.objectContaining({
       kind: "REACTION", messageId: onlyMessage.id, emoji: "👍", operationId: expect.any(String),
     }));
+    const confirmed = await screen.findByText("Telegram confirmed the action");
+    expect(confirmed).toHaveAttribute("role", "status");
+    expect(confirmed).toHaveClass("bg-emerald-950");
+    expect(confirmed.parentElement?.parentElement).toContainElement(screen.getByRole("region", { name: "Message history" }));
+    expect(screen.queryByRole("button", { name: "Dismiss" })).not.toBeInTheDocument();
   });
 
   it("loads workspace Premium emoji only after the CRM picker switches tabs", async () => {
@@ -379,7 +469,8 @@ describe("CrmMessageThread header", () => {
     await screen.findByText("No messages in this conversation yet.");
     fireEvent.click(screen.getByRole("button", { name: "Formatting" }));
     fireEvent.click(screen.getByRole("button", { name: "More formatting" }));
-    fireEvent.click(screen.getByRole("button", { name: "Emoji" }));
+    const editorDialog = screen.getByRole("dialog", { name: "Edit message" });
+    fireEvent.click(within(editorDialog).getByRole("button", { name: "Insert emoji" }));
     expect(customEmojiPacks).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button", { name: "Premium" }));
     await waitFor(() => expect(customEmojiPacks).toHaveBeenCalledOnce());

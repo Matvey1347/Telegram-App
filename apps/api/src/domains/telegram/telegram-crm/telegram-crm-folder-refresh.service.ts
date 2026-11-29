@@ -3,6 +3,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramCrmMtprotoHandle } from '../../../telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
+import { syncCrmFolderPeerPhotos } from './telegram-crm-folder-peer-photos';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
 
 /** Event-triggered, bounded metadata reconciliation using the already owned transport. */
@@ -380,6 +381,8 @@ export class TelegramCrmFolderRefreshService {
             conversations.map((row) => [row.peer.telegramUserId, row.id]),
           ),
         );
+        if (!isCurrent()) throw new Error('CRM_FOLDER_REFRESH_SUPERSEDED');
+        await syncCrmFolderPeerPhotos(tx, account, page.dialogs);
         if (!isCurrent()) throw new Error('CRM_FOLDER_REFRESH_SUPERSEDED');
       });
       if (page.exhausted) {

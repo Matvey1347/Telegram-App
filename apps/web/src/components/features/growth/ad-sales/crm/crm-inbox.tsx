@@ -1,10 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useInfiniteQuery, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSearchParams } from "next/navigation";
-import { ChevronLeft, Inbox, Mail, Search } from "lucide-react";
-import type { CrmBoardStatus } from "@telegram-system/shared";
+import { Archive, ChevronRight, ChevronLeft, Inbox, Mail, Search } from "lucide-react";
+import type { CrmBoardStatus, CrmInboxConversationItem } from "@telegram-system/shared";
 import { ChatShell } from "@/components/chat/chat-shell";
 import { ChatDetailsPanel } from "@/components/chat/chat-details-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
@@ -14,7 +14,8 @@ import { CrmConversationMenu } from "./crm-conversation-menu";
 import { CrmInboxPreview } from "./crm-inbox-preview";
 import { crmStatusColumns, crmStatusTone } from "./crm-status-presentation";
 import { crmMessagesOptions } from "@/lib/features/growth/crm-chat-cache";
-import { getCrmInboxFacets, listCrmInboxConversations } from "@/lib/features/growth/crm-inbox-api";
+import { getCrmInboxFacets } from "@/lib/features/growth/crm-inbox-api";
+import { useCrmInboxConversations } from "@/lib/features/growth/use-crm-inbox-conversations";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmConversationTitle, toChatConversation } from "./crm-chat-adapter";
@@ -40,9 +41,10 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const client = useQueryClient();
   const searchParams = useSearchParams();
   const [unread, setUnread] = useState(false);
+  const [archived, setArchived] = useState(false);
   const [status, setStatus] = useState<CrmBoardStatus | undefined>();
   const [tagId, setTagId] = useState("");
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; snapshot: CrmInboxConversationItem } | null>(null);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), staleTime: 60_000 });
   const fallbackTags = useQuery({
@@ -73,24 +75,14 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     return () => clearTimeout(timer);
   }, [search]);
   const params = useMemo(() => ({
-    filter: unread ? "UNREAD" as const : "ALL" as const,
+    filter: archived ? "ARCHIVED" as const : unread ? "UNREAD" as const : "ALL" as const,
     search: debouncedSearch || undefined,
     clientStatus: status,
     tagId: tagId || undefined,
     limit: 100,
-  }), [status, tagId, debouncedSearch, unread]);
-  const list = useInfiniteQuery({
-    queryKey: telegramCrmKeys.inboxConversationsList(params),
-    queryFn: ({ pageParam, signal }) => listCrmInboxConversations(params, pageParam, signal),
-    initialPageParam: null as string | null,
-    placeholderData: undefined,
-    getNextPageParam: (page) => page.hasMore ? page.nextCursor : undefined,
-    // Keep the workspace-scoped inbox immediately available during CRM tab
-    // navigation. The authenticated realtime stream reconciles active lists
-    // on every connect/reconnect, and Inbox data stays memory-only.
-    staleTime: 5 * 60_000,
-    gcTime: 10 * 60_000,
-  });
+  }), [status, tagId, debouncedSearch, unread, archived]);
+  const loadAll = !archived && !unread && !status && !tagId && !debouncedSearch;
+  const list = useCrmInboxConversations(params, loadAll);
   const items = useMemo(() => {
     const unique = new Map((list.data?.pages.flatMap((page) => page.items) ?? []).map((item) => [item.id, item]));
     return [...unique.values()].sort((a, b) => (b.lastMessageAt ?? "").localeCompare(a.lastMessageAt ?? "") || b.id.localeCompare(a.id));
@@ -133,7 +125,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const previewTitle = previewItem ? crmConversationTitle(previewItem) : previewPeer
     ? [previewPeer.firstName, previewPeer.lastName].filter(Boolean).join(" ") || previewPeer.username || "Telegram"
     : undefined;
-  const menuItem = items.find(({ id }) => id === menu?.id);
+  const menuItem = items.find(({ id }) => id === menu?.id) ?? menu?.snapshot;
   const validDetail = detail.data && (!peerId || detail.data.telegramCrmPeerId === peerId);
   const preview = previewId && previewTitle ? <CrmInboxPreview conversationId={previewId} title={previewTitle}
     onClose={() => setPreviewId(null)} onOpen={() => { setPreviewId(null); if (previewId === conversationId) closeDetails(); else select(previewId); }} /> : null;
@@ -143,13 +135,13 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         {[{ key: undefined, label: "Все", Icon: Inbox, iconClass: "" }, ...crmStatusColumns].map(({ key, label, Icon, iconClass }) => (
           <InboxStatusButton key={key ?? "all"} label={label}
             count={(key ? facets.data?.statuses[key] : facets.data?.total) ?? (facets.isError ? "—" : "…")}
-            active={!unread && status === key} onClick={() => { setStatus(key); setUnread(false); }}>
+            active={!archived && !unread && status === key} onClick={() => { setStatus(key); setUnread(false); setArchived(false); }}>
             <Icon size={16} aria-hidden className={iconClass} />
           </InboxStatusButton>
         ))}
         <InboxStatusButton label="Непрочитанные"
           count={facets.data?.unread ?? (facets.isError ? "—" : "…")}
-          active={unread} onClick={() => { setStatus(undefined); setUnread((active) => !active); }}>
+          active={unread} onClick={() => { setStatus(undefined); setArchived(false); setUnread((active) => !active); }}>
           <Mail size={16} aria-hidden className="text-blue-400" />
         </InboxStatusButton>
       </div>
@@ -185,11 +177,24 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
             };
           })]} /></div>
       </div>
+      <button type="button" className="mx-3 my-2 flex min-h-9 shrink-0 items-center justify-center gap-2 rounded-lg border border-neutral-800 px-3 text-sm text-neutral-300 hover:bg-neutral-800"
+        aria-expanded={archived} onClick={() => { setArchived(!archived); setUnread(false); setStatus(undefined); setTagId(""); setSearch(""); }}>
+        {archived ? <ChevronLeft size={16} aria-hidden /> : <Archive size={16} aria-hidden />}
+        {archived ? "Вернуться к чатам" : "Архив чатов"}
+        {!archived && typeof facets.data?.archived === "number" && <span className="text-xs tabular-nums text-neutral-400">{facets.data.archived}</span>}
+        {!archived && <ChevronRight size={15} aria-hidden />}
+      </button>
       <ConversationList key={JSON.stringify(params)} items={chatItems} selectedId={conversationId} onSelect={select}
-        onContextMenu={(id, point) => setMenu({ id, ...point })} onPreview={setPreviewId} compact dividers
-        loading={list.isLoading} error={Boolean(list.error)} onRetry={() => void list.refetch()}
+        onContextMenu={(id, point) => {
+          const snapshot = items.find((item) => item.id === id);
+          if (snapshot) setMenu({ id, ...point, snapshot });
+        }} onPreview={setPreviewId} compact dividers
+        loading={list.isLoading} error={list.isError} onRetry={() => {
+          if (list.isFetchNextPageError) void list.fetchNextPage({ cancelRefetch: false });
+          else void list.refetch();
+        }}
         emptyText="Чатов с такими параметрами нет." errorText="Не удалось загрузить чаты."
-        hasMore={list.hasNextPage} loadingMore={list.isFetchingNextPage} onLoadMore={() => void list.fetchNextPage()} />
+        hasMore={!loadAll && list.hasNextPage} loadingMore={list.isFetchingNextPage} onLoadMore={() => void list.fetchNextPage({ cancelRefetch: false })} />
       </div>
     </div>} thread={conversationId ? <CrmInboxConversation key={conversationId} conversationId={conversationId} peerId={peerId} detailsOpen={detailsOpen}
       canSendManual={canSendManual} displayName={selectedItem ? crmConversationTitle(selectedItem) : undefined} photoUrl={selectedItem?.peer.photoUrl} onBack={back} onOpenDetails={openDetails} /> : <div className="m-auto p-6 text-center"><Inbox size={36} className="mx-auto mb-4 text-neutral-600" /><h2 className="text-lg font-medium text-neutral-200">Your conversations, in one place</h2><p className="mt-2 text-sm text-neutral-500">Choose a conversation to read or reply.</p></div>}
@@ -197,7 +202,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         {validDetail ? <CrmInboxDetails key={detail.data!.id} conversation={detail.data!} canManage={canManage} canEditOwn={canEditOwn} currentMemberId={currentMemberId} canViewSales={canViewSales} /> : <p className="text-sm text-neutral-400">{detail.error ? "Не удалось загрузить данные клиента." : "Загружаем данные клиента…"}</p>}
         {preview}
       </ChatDetailsPanel> : undefined} />
-    {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.contact?.manualSalesStatus} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canManage || Boolean(canEditOwn && currentMemberId && menuItem.contact?.ownerMemberId === currentMemberId)}
+    {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canManage || Boolean(canEditOwn && currentMemberId && menuItem.contact?.ownerMemberId === currentMemberId)}
       onPreview={() => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
     {!detailsOpen && preview}
   </div>;

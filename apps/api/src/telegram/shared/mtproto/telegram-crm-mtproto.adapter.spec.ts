@@ -187,23 +187,48 @@ describe('TelegramCrmMtprotoAdapter', () => {
     });
   });
 
-  it('downloads the real private bot avatar once per photo version', async () => {
+  it.each([true, false])('downloads a private profile once per photo version (bot=%s)', async (bot) => {
     const entity = new Api.User({
-      id: returnBigInt(51), accessHash: returnBigInt(99), bot: true, username: 'analytics_bot',
+      id: returnBigInt(51), accessHash: returnBigInt(99), bot,
       photo: new Api.UserProfilePhoto({ photoId: returnBigInt(11), dcId: 1 }),
     });
-    const downloadProfilePhoto = jest.fn().mockResolvedValue(Buffer.from([0xff, 0xd8, 0xff]));
+    const image = await sharp({ create: { width: 160, height: 160, channels: 3, background: 'orange' } }).jpeg().toBuffer();
+    const downloadFile = jest.fn().mockResolvedValue(image);
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue({
+      getDialogs: jest.fn().mockResolvedValue([{ entity, id: entity.id }]),
+      invoke: jest.fn().mockImplementation((request) => request instanceof Api.messages.GetHistory
+        ? { users: [entity], chats: [], messages: [] }
+        : new Api.messages.DialogFilters({ filters: [] })),
+      downloadFile,
+    } as never);
+    const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
+    const { dialogs } = await handle.listPrivateDialogs({ limit: 10 });
+    const photo = dialogs[0]?.peer.photoUrl;
+    expect(photo).toMatch(/^data:image\/webp;base64,/);
+    await expect(sharp(Buffer.from(photo!.split(',')[1], 'base64')).metadata()).resolves.toMatchObject({ width: 96, height: 96 });
+    await expect(handle.getHistory({
+      telegramUserId: '51', telegramAccessHash: '99', includePeerPhoto: true,
+    })).resolves.toMatchObject({ peerPhotoUrl: photo });
+    expect(downloadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves a Telegram fallback after a failed download and cools down retries', async () => {
+    const entity = new Api.User({
+      id: returnBigInt(51), accessHash: returnBigInt(99), username: 'fallback_test',
+      photo: new Api.UserProfilePhoto({ photoId: returnBigInt(11), dcId: 1 }),
+    });
+    const downloadFile = jest.fn().mockRejectedValue(new Error('Telegram unavailable'));
     jest.mocked(createTelegramMtprotoSession).mockResolvedValue({
       getDialogs: jest.fn().mockResolvedValue([{ entity, id: entity.id }]),
       invoke: jest.fn().mockResolvedValue(new Api.messages.DialogFilters({ filters: [] })),
-      downloadProfilePhoto,
+      downloadFile,
     } as never);
     const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
     for (let pass = 0; pass < 2; pass++) {
-      const page = await handle.listPrivateDialogs({ limit: 10 });
-      expect(page.dialogs[0]?.peer.photoUrl).toBe('data:image/jpeg;base64,/9j/');
+      const { dialogs } = await handle.listPrivateDialogs({ limit: 10 });
+      expect(dialogs[0]?.peer.photoUrl).toBe('https://t.me/i/userpic/320/fallback_test.jpg');
     }
-    expect(downloadProfilePhoto).toHaveBeenCalledTimes(1);
+    expect(downloadFile).toHaveBeenCalledTimes(1);
   });
 
   it('closes one opened transport exactly once even under concurrent cleanup', async () => {

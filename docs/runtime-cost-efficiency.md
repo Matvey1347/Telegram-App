@@ -419,14 +419,19 @@ A deleted default audience key is retained in that row. Tag-list reads only
 check the settings when a default tag is absent. The toolbar adds no network
 or database activity of its own.
 
-### CRM bot profile photos and proofreading
+### CRM profile photos and proofreading
 
-Existing dialog synchronization refreshes up to 12 uncached bot profile photos
-per page. Each returned image is capped at 24 KiB. The MTProto handle retains up
-to 128 photo versions, and a failed or skipped download preserves the earlier
-profile image. There is no per-row browser request to resolve bot identities.
-For 100 chats in one page, the upper estimate is 12 extra Telegram downloads
-only if those chats include at least that many uncached bot photos.
+Existing CRM dialog reads fetch at most 12 uncached Telegram profile photos per
+page, with at most four concurrent downloads and a shared 2.4-second deadline.
+Each persisted WebP is capped at 6 KiB. The account handle keeps at most 128
+versions and suppresses failed downloads for five minutes. Folder refresh
+batches changed images per page, and opening a conversation can repair its
+avatar in the existing recent-history request. The workspace peer row supplies
+the CRM list and chat header with ready-to-render bytes. No idle requests,
+background schedule, per-row browser calls or database writes for unchanged
+photos are added. At 100 chats, an existing uncached dialog page starts at
+most 12 downloads. The existing one-time backfill still supplies verified
+forwarded avatars for matching missing photos in the same workspace.
 
 Proofreading is an explicit CRM editor action with one budgeted AI operation.
 Opening the editor does not dispatch a generation request. Recovery reuses the

@@ -16,11 +16,24 @@ These settings are deliberately omitted from the starter `.env.example` because 
 | `INTERNAL_LEAD_DISCOVERY_GRANTS` | Approved workspace/account/channel grants for lead discovery. |
 | `INTERNAL_LEAD_QUALIFICATION_ENABLED` | Disabled unless explicitly set to `true`; gates AI lead qualification. |
 
-The shared AI Gateway still uses `INTERNAL_AI_ENABLED` and `INTERNAL_AI_OPENAI_API_KEY` from the main environment template. Workspace grants and provider/model/budget selection remain in Operations > AI.
+The shared AI Gateway still uses `INTERNAL_AI_ENABLED` and `INTERNAL_AI_OPENAI_API_KEY` from the main environment template. Provider, model and budget selection remain in Operations > AI. An administrator
+configures grants on the API host using the [Sales Copilot grant format](../plans/ai-sales-copilot.md#source-processing-and-permissions).
+When using a local snapshot, use the approved local workspace or contact IDs.
+Restart the local API after changing its environment.
 
 The CRM AI editor uses `SALES_REPLY_SUGGESTION` for contextual replies and
 `SALES_TEXT_PROOFREADING` for corrections. Enable and budget these categories
 in the workspace AI configuration. Both require the existing approved CRM AI
-processing grant. Proofreading sends the draft and selected language, with no
-chat history or customer context. It uses the existing operation receipt for
+processing grant. Proofreading sends only the draft and automatically preserves its language. It uses the existing operation receipt for
 retries and preserves link targets and custom emoji tokens.
+
+A one-click suggestion without a matching approval returns
+`COPILOT_PROCESSING_BASIS_REQUIRED` before collecting prompt messages or
+reserving usage. The editor shows the configuration error and lets the manager
+generate again after approval is configured. Transport failures with uncertain
+outcomes still use the original operation ID when checking the result.
+
+The gateway caps unresolved Sales CRM operations separately from other AI
+operations. Live-concurrency limits and the workspace budget still apply
+across both groups. Operations → AI lists outstanding reservations. Reconcile
+them using verified provider evidence.

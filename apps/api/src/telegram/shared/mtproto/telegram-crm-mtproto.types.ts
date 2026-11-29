@@ -59,6 +59,7 @@ export type TelegramCrmMtprotoDialogPage = {
 };
 
 export type TelegramCrmMtprotoHistoryPage = {
+  peerPhotoUrl?: string;
   presence?: Extract<import("@telegram-system/shared").CrmChatActivity, { kind: "presence" }>;
   messages: TelegramCrmMtprotoMessage[];
   nextBeforeTelegramMessageId: number | null;
@@ -217,6 +218,7 @@ export interface TelegramCrmMtprotoHandle {
     telegramAccessHash: string;
     beforeTelegramMessageId?: number | null;
     includeForwardAvatars?: boolean;
+    includePeerPhoto?: boolean;
     limit?: number;
   }): Promise<TelegramCrmMtprotoHistoryPage>;
   resolvePrivatePeer(input: {

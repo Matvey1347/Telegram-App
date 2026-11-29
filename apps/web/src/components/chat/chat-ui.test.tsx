@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ChatThread } from "./chat-thread";
@@ -37,6 +37,61 @@ describe("shared Chat UI adapters", () => {
       expect(bubble).toHaveClass("w-fit");
       expect(within(bubble).getByText(message.text).querySelector("time")).toHaveAttribute("datetime", message.sentAt);
     }
+  });
+
+  it("portals message actions to the pointer and opens the full reaction picker", () => {
+    const message = mockBotSupportAdapter.message;
+    const onReact = vi.fn();
+    render(<ChatThread messages={[message]} contextMenuOnly capabilities={{ ...crmCapabilities, canReact: true }}
+      actions={{ onReact, onQuickReact: vi.fn(), reactionChoices: ["🔥", "👍", "❤️", "👏", "😀", "🥰"] }} />);
+    const bubble = screen.getByRole("article", { name: "Incoming message" });
+    fireEvent.contextMenu(bubble, { clientX: 274, clientY: 161 });
+    const menu = screen.getByRole("menu", { name: "Message actions" });
+    expect(menu).toHaveStyle({ position: "fixed", left: "274px", top: "161px" });
+    expect(bubble).not.toContainElement(menu);
+    expect(within(menu).getByRole("button", { name: "Реакция 🥰" })).toBeVisible();
+    const button = within(menu).getByRole("button", { name: "Choose reaction" });
+    const bounds = new DOMRect(294, 178, 32, 32);
+    vi.spyOn(button, "getBoundingClientRect").mockReturnValue(bounds);
+    fireEvent.click(button);
+    expect(onReact).toHaveBeenCalledExactlyOnceWith(message, { bounds, element: bubble });
+    expect(screen.queryByRole("menu", { name: "Message actions" })).not.toBeInTheDocument();
+  });
+
+  it("anchors a touch long press and lets a scrolling gesture pass through", () => {
+    vi.useFakeTimers();
+    try {
+      render(<ChatThread messages={[mockBotSupportAdapter.message]} contextMenuOnly
+        capabilities={crmCapabilities} actions={{ onCopy: vi.fn() }} />);
+      const bubble = screen.getByRole("article", { name: "Incoming message" });
+      const touch = (type: string, x: number, y: number) => fireEvent(bubble, Object.assign(
+        new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }),
+        { pointerType: "touch", isPrimary: true },
+      ));
+      touch("pointerdown", 92, 186);
+      touch("pointermove", 92, 210);
+      act(() => vi.advanceTimersByTime(475));
+      expect(screen.queryByRole("menu", { name: "Message actions" })).not.toBeInTheDocument();
+
+      touch("pointerdown", 92, 186);
+      act(() => vi.advanceTimersByTime(475));
+      expect(screen.getByRole("menu", { name: "Message actions" })).toHaveStyle({ left: "92px", top: "186px" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("returns focus to the message after dismissing the keyboard menu", () => {
+    render(<ChatThread messages={[mockBotSupportAdapter.message]} contextMenuOnly
+      capabilities={crmCapabilities} actions={{ onCopy: vi.fn() }} />);
+    const bubble = screen.getByRole("article", { name: "Incoming message" });
+    bubble.focus();
+    fireEvent.keyDown(bubble, { key: "F10", shiftKey: true });
+    const action = screen.getByRole("menuitem", { name: "Copy text" });
+    expect(action).toHaveFocus();
+    fireEvent.keyDown(action, { key: "Escape" });
+    expect(screen.queryByRole("menu", { name: "Message actions" })).not.toBeInTheDocument();
+    expect(bubble).toHaveFocus();
   });
 
   it("reports whether the viewer is at the bottom of message history", () => {
@@ -234,6 +289,24 @@ describe("shared Chat UI adapters", () => {
 });
 
 describe("conversation list scale and navigation", () => {
+  it("opens chat actions on touch so archive and status are reachable without a mouse", () => {
+    vi.useFakeTimers();
+    try {
+      const onContextMenu = vi.fn();
+      const onPreview = vi.fn();
+      render(<ConversationList items={[{ id: "bot", title: "Bot", unreadCount: 0 }]}
+        onSelect={vi.fn()} onPreview={onPreview} onContextMenu={onContextMenu} />);
+      const row = screen.getByRole("option", { name: /Bot/ });
+      fireEvent(row, Object.assign(new MouseEvent("pointerdown", { bubbles: true, clientX: 44, clientY: 98 }),
+        { pointerType: "touch", isPrimary: true }));
+      act(() => vi.advanceTimersByTime(500));
+      expect(onContextMenu).toHaveBeenCalledWith("bot", { x: 44, y: 98 });
+      expect(onPreview).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("loads older conversations near the bottom and shows tag labels", () => {
     const load = vi.fn();
     const { container } = render(<ConversationList items={[{ id: "a", title: "Alex", unreadCount: 0, tags: [{ id: "label", name: "VIP", color: "#e44995" }] }]} onSelect={vi.fn()} hasMore onLoadMore={load} />);
@@ -243,6 +316,19 @@ describe("conversation list scale and navigation", () => {
     fireEvent.scroll(scroller);
     fireEvent.scroll(scroller);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps tags and status on the same title row for a long conversation name", () => {
+    const title = "A long conversation title that can shrink to fit its badges";
+    render(<ConversationList items={[{
+      id: "dialog", title, unreadCount: 0, status: "VIP", statusIcon: <span aria-hidden>★</span>,
+      tags: [{ id: "external", name: "Внешний", color: "#2563eb" }, { id: "internal", name: "Внутренний", color: null }],
+    }]} onSelect={vi.fn()} compact />);
+    const name = screen.getByText(title);
+    expect(name).toHaveClass("truncate");
+    expect(name.parentElement).toContainElement(screen.getByText("VIP"));
+    expect(name.parentElement).toContainElement(screen.getByText("Внешний"));
+    expect(name.parentElement).toContainElement(screen.getByText("Внутренний"));
   });
 
   it.each([100, 1000])("renders a bounded window for %i conversations and navigates to the last one", async (count) => {

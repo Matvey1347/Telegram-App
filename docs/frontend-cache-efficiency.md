@@ -91,8 +91,16 @@ including the 100-entity case.
 
 Inbox selection and details use same-page history entries. They update the URL
 and preserve deep links and browser Back without another App Router server
-payload. The list requests additional pages near the scroll boundary or when
-the user selects Load older conversations. Stored messages render immediately.
+payload. The unfiltered Inbox and the forward dialog share one in-memory query.
+After the first page renders, they serially load the remaining cursor pages.
+Forward search and status filters use the cached rows, and both lists virtualize
+their visible rows. Filtered Inbox views retain scroll-driven paging. The active
+Inbox stream updates cached conversations and reconciles the first page after
+reconnect. The compact CRM presentation selects peer avatars but omits the
+connected account's redundant inline photo, which could add about 71 MB across
+480 rows in the development snapshot. At 100 rows per page that inbox takes five
+serial requests on a cold load and reuses the cached pages when forwarding.
+Stored messages render immediately.
 A failure in an optional background history check has a five-minute retry
 cooldown across chat switches and leaves the visible history in place.
 
@@ -101,3 +109,22 @@ up to five IDs, with a matching message as proof of access. The in-memory keys
 include workspace, conversation and document IDs. Asset requests have no global
 mutation feedback or focus retries. The UI uses the original text while an
 asset is unavailable.
+
+### CRM saved message templates
+
+Opening the shortcut picker warms up to four matching saved-template sources.
+Hovering or focusing another choice warms that choice. Insertion and the System
+Bot preview reuse the same in-memory source query, keyed by saved-template ID.
+The source stays fresh for one minute and existing channel/template mutations
+invalidate it. Opening a chat without using the picker makes no source requests.
+
+### CRM archive and priority statuses
+
+The Inbox archive opens a separate cursor query and loads pages on demand. Archived rows have no effective status and are excluded from status filters and counts. Restoring a row resumes its stored status.
+Archive, status and tag responses patch existing cached rows; the conversation
+metadata event updates other open Inbox views in the same workspace. The
+summary refreshes without reloading conversation history.
+
+VIP and ВП are explicit statuses. They take precedence over scheduled messages
+and automatic reply status, and the unread filter excludes them. The unread
+badge on an individual row still reflects the Telegram message count.

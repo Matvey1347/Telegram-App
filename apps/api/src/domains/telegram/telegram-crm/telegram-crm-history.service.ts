@@ -1,5 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { CrmHistoryImportResult } from '@telegram-system/shared';
+import { crmPeerAvatar } from './telegram-crm-read-model.mapper';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
@@ -30,7 +31,7 @@ export class TelegramCrmHistoryService {
         telegramAccessHash: true,
         historyCursorTelegramMessageId: true,
         historyExhausted: true,
-        peer: { select: { telegramUserId: true, username: true } },
+        peer: { select: { id: true, photoUrl: true, telegramUserId: true, username: true } },
         contact: { select: { ownerMemberId: true } },
       },
     });
@@ -86,6 +87,7 @@ export class TelegramCrmHistoryService {
             (dto.recent ? null : conversation.historyCursorTelegramMessageId),
           limit: dto.limit ?? 50,
           includeForwardAvatars: true,
+          ...(dto.recent && !dto.beforeTelegramMessageId ? { includePeerPhoto: true } : {}),
         });
       },
     );
@@ -101,9 +103,18 @@ export class TelegramCrmHistoryService {
       exhausted: history.exhausted,
       ...(dto.recent ? { preserveHistoryCursor: true } : {}),
     });
+    let peerAvatar;
+    if (history.peerPhotoUrl && history.peerPhotoUrl !== conversation.peer.photoUrl) {
+      const changed = await this.prisma.telegramCrmPeer.updateMany({
+        where: { id: conversation.peer.id, workspaceId: access.workspaceId, photoUrl: conversation.peer.photoUrl },
+        data: { photoUrl: history.peerPhotoUrl },
+      });
+      if (changed.count) peerAvatar = crmPeerAvatar(conversation.peer.id, history.peerPhotoUrl);
+    }
     return {
       conversationId,
       imported: stored.imported,
+      ...(peerAvatar ? { peerAvatar } : {}),
       ...(stored.edited ? { updated: stored.edited } : {}),
       scanned: history.messages.length,
       ...(dto.recent && history.presence ? { presence: history.presence } : {}),

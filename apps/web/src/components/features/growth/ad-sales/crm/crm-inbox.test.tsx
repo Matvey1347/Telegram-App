@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type {
   CrmConversationListItem,
@@ -8,7 +8,8 @@ import type {
 } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramUserAccountsApi } from "@/lib/api";
-import { getCrmInboxFacets, getCrmChatNotifications, getCrmChatPresence, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications } from "@/lib/features/growth/crm-inbox-api";
+import { getCrmInboxFacets, getCrmChatNotifications, getCrmChatPresence, listCrmInboxConversations, listCrmInboxFolders, setCrmChatNotifications, setCrmConversationTags } from "@/lib/features/growth/crm-inbox-api";
+import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmInbox } from "./crm-inbox";
@@ -43,6 +44,7 @@ vi.mock("@/lib/features/growth/crm-inbox-api", () => ({
   getCrmChatNotifications: vi.fn(),
   getCrmChatPresence: vi.fn().mockResolvedValue({ presence: null }),
   setCrmChatNotifications: vi.fn(),
+  setCrmConversationTags: vi.fn(),
 }));
 vi.mock("./crm-message-thread", () => ({
   CrmMessageThread: ({
@@ -151,7 +153,7 @@ describe("CrmInbox", () => {
     vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([]);
     vi.spyOn(telegramCrmApi, "listMessages").mockResolvedValue({ items: [], hasMore: false, nextCursor: null });
     vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 5,
-      statuses: { UNCLASSIFIED: 2, INTERESTED: 1, CLOSED: 0, HUMAN_REVIEW: 1, NO_REPLY: 1, SCHEDULED: 0 },
+      statuses: { UNCLASSIFIED: 2, INTERESTED: 1, CLOSED: 0, HUMAN_REVIEW: 1, NO_REPLY: 1, SCHEDULED: 0, VIP: 0, VP: 0 },
       tags: [{ id: "tag-one", name: "внеш", color: null, count: 2 }] });
     vi.mocked(getCrmChatNotifications).mockResolvedValue({ muteUntil: null });
     vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [], totalUnread: 0 });
@@ -226,6 +228,69 @@ describe("CrmInbox", () => {
     expect(screen.queryByRole("button", { name: "AI Leads" })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /Все 5/ }));
     expect(button).toHaveAttribute("aria-pressed", "false");
+  });
+
+  it("puts VIP and VP immediately before unclassified conversations", async () => {
+    renderInbox(null, null);
+    await screen.findByRole("button", { name: "Без статуса 2" });
+    const toolbar = screen.getByRole("group", { name: "Статусы клиентов" });
+    expect(within(toolbar).getAllByRole("button").slice(1, 4).map((button) => button.getAttribute("aria-label")))
+      .toEqual(["VIP 0", "ВП 0", "Без статуса 2"]);
+  });
+
+  it("keeps editing tabs open during successive tag and status writes", async () => {
+    const tag = { id: "test-tag", name: "Внешний", color: null, systemKey: null, isSystem: false, assignmentMode: "MANUAL" as const };
+    vi.mocked(telegramCrmApi.listTags).mockResolvedValue([tag]);
+    vi.mocked(setCrmConversationTags).mockResolvedValueOnce([tag]).mockResolvedValueOnce([]);
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({ items: [{ ...listed("bot-actions", "Bot actions"), contact: null,
+      peer: { ...conversation.peer, firstName: "Bot actions" } }], nextCursor: null, hasMore: false });
+    const status = vi.spyOn(crmSalesWorkflowApi, "setStatus").mockResolvedValue({
+      conversationId: "bot-actions", contactId: null, manualStatus: "VIP", attentionStatus: "VIP",
+      canEdit: true, conversationState: "ACTIVE", nextFollowUp: null, nextContactAt: null,
+      commercialOutreachAllowed: false, outreachBlockedReason: "UNLINKED",
+    });
+    renderInbox(null, null);
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Bot actions/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Назначить теги" }));
+    const checkbox = await screen.findByRole("checkbox", { name: "Внешний" });
+    await userEvent.click(checkbox);
+    await waitFor(() => { expect(checkbox).toBeEnabled(); expect(checkbox).toBeChecked(); });
+    await userEvent.click(checkbox);
+    await waitFor(() => expect(checkbox).not.toBeChecked());
+    expect(setCrmConversationTags).toHaveBeenLastCalledWith("bot-actions", []);
+    await userEvent.click(screen.getByRole("menuitem", { name: "Переместить в статус" }));
+    const menu = screen.getByRole("menu", { name: "Переместить в статус" });
+    await userEvent.click(within(menu).getByRole("menuitem", { name: "VIP" }));
+    await waitFor(() => expect(status).toHaveBeenCalledWith("bot-actions", { manualStatus: "VIP" }));
+    expect(menu).toBeVisible();
+    expect(screen.queryByRole("menu", { name: "Назначить теги" })).not.toBeInTheDocument();
+  });
+
+  it("opens the compact Archive list and returns to active conversations", async () => {
+    renderInbox(null, null);
+    const archive = screen.getByRole("button", { name: "Архив чатов" });
+    await userEvent.click(archive);
+    await waitFor(() => expect(listCrmInboxConversations).toHaveBeenCalledWith(
+      expect.objectContaining({ filter: "ARCHIVED" }), null, expect.any(AbortSignal),
+    ));
+    const back = screen.getByRole("button", { name: "Вернуться к чатам" });
+    expect(back).toHaveAttribute("aria-expanded", "true");
+    await userEvent.click(back);
+    expect(screen.getByRole("button", { name: "Архив чатов" })).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("does not show a status badge or move action for an archived conversation", async () => {
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [{ ...listed("old-chat", "Archived customer"), state: "ARCHIVED", clientStatus: "VIP" }],
+      nextCursor: null, hasMore: false,
+    });
+    renderInbox(null, null);
+    await userEvent.click(screen.getByRole("button", { name: "Архив чатов" }));
+    const row = await screen.findByRole("option", { name: /Archived customer/ });
+    expect(row).not.toHaveTextContent(/VIP|Без статуса/);
+    fireEvent.contextMenu(row);
+    expect(screen.getByRole("menuitem", { name: "Вернуть из архива" })).toBeVisible();
+    expect(screen.queryByRole("menuitem", { name: "Переместить в статус" })).not.toBeInTheDocument();
   });
 
   it("previews a chat through the context action without opening the conversation", async () => {

@@ -1,4 +1,4 @@
-import type { CrmChatActivity, CrmBoardStatus, CrmInboxConversationsPage, CrmInboxFilter, CrmInboxFacets, CrmInboxFoldersResult } from "@telegram-system/shared";
+import type { CrmChatActivity, CrmBoardStatus, CrmInboxConversationsPage, CrmInboxFilter, CrmInboxFacets, CrmInboxFoldersResult, CrmTagSummary, CrmConversationState } from "@telegram-system/shared";
 import { api } from "@/lib/api";
 
 export type CrmInboxConversationParams = {
@@ -21,7 +21,7 @@ export async function listCrmInboxConversations(
   signal?: AbortSignal,
 ) {
   return (await api.get<CrmInboxConversationsPage>("/telegram-crm/inbox/conversations", {
-    params: { ...params, cursor: cursor || undefined }, signal,
+    params: { ...params, presentation: params.presentation ?? "crm", cursor: cursor || undefined }, signal,
   })).data;
 }
 
@@ -47,3 +47,14 @@ export async function getCrmChatPresence(id: string, signal?: AbortSignal) {
     `/telegram-crm/conversations/${encodeURIComponent(id)}/presence`, { signal }
   )).data;
 }
+
+
+export async function setCrmConversationArchive(id: string, archived: boolean) {
+  return (await api.post<{ state: CrmConversationState }>(`/telegram-crm/inbox/conversations/${encodeURIComponent(id)}/archive`, { archived }, silentMutation)).data;
+}
+
+export async function setCrmConversationTags(id: string, tagIds: string[]) {
+  return (await api.post<CrmTagSummary[]>(`/telegram-crm/inbox/conversations/${encodeURIComponent(id)}/tags`, { tagIds }, silentMutation)).data;
+}
+
+const silentMutation = { feedback: { mode: "managed" } } as Parameters<typeof api.post>[2];

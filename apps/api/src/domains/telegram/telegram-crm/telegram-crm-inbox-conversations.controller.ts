@@ -4,7 +4,9 @@ import {
   type JwtUser,
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
-import { CrmInboxConversationsQueryDto, SetCrmUnreadIgnoredDto } from './telegram-crm-inbox-conversations.dto';
+import { CrmInboxConversationsQueryDto, SetCrmConversationArchiveDto, SetCrmConversationTagsDto, SetCrmUnreadIgnoredDto } from './telegram-crm-inbox-conversations.dto';
+import { TelegramCrmInboxCommandService } from './telegram-crm-inbox-command.service';
+import { TelegramCrmTagCommandService } from './telegram-crm-tag-command.service';
 import { TelegramCrmInboxFoldersService } from './telegram-crm-inbox-folders.service';
 import { TelegramCrmInboxConversationsService } from './telegram-crm-inbox-conversations.service';
 
@@ -14,6 +16,8 @@ export class TelegramCrmInboxConversationsController {
   constructor(
     private readonly conversations: TelegramCrmInboxConversationsService,
     private readonly folders: TelegramCrmInboxFoldersService,
+    private readonly commands: TelegramCrmInboxCommandService,
+    private readonly tags: TelegramCrmTagCommandService,
   ) {}
 
   @Get('folders')
@@ -24,6 +28,16 @@ export class TelegramCrmInboxConversationsController {
   @Post('conversations/:id/unread-ignore')
   setUnreadIgnored(@CurrentUser() user: JwtUser, @Param('id') id: string, @Body() dto: SetCrmUnreadIgnoredDto) {
     return this.conversations.setIgnoreInUnread(user.sub, id, dto.ignored);
+  }
+
+  @Post('conversations/:id/archive')
+  setArchive(@CurrentUser() user: JwtUser, @Param('id') id: string, @Body() dto: SetCrmConversationArchiveDto) {
+    return this.commands.setArchived(user.sub, id, dto.archived);
+  }
+
+  @Post('conversations/:id/tags')
+  setTags(@CurrentUser() user: JwtUser, @Param('id') id: string, @Body() dto: SetCrmConversationTagsDto) {
+    return this.tags.setConversationTags(user.sub, id, dto);
   }
 
   @Get('facets')

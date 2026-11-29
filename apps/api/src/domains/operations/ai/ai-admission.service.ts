@@ -478,6 +478,11 @@ export class AiAdmissionService {
         tx.aiOperation.count({
           where: {
             workspaceId: request.workspaceId,
+            // Retain every reservation in the workspace budget. Bound the
+            // unresolved backlog independently for interactive CRM and other AI.
+            category: request.category.startsWith('SALES_')
+              ? { startsWith: 'SALES_' }
+              : { not: { startsWith: 'SALES_' } },
             status: { in: ['RUNNING', 'UNKNOWN'] },
           },
         }),

@@ -55,9 +55,15 @@ export function copilotTextWarnings(
   context: CopilotPolicyContext,
 ): string[] {
   const warnings: string[] = [];
+  // A question about priorities and a choice among channels are not forecasts.
+  // Mask only the choice phrase, leaving any actual amounts or promises intact.
+  const assertionText = text.replace(
+    /(?<!\p{L})(?:(?:що|что)\s+(?:(?:саме|именно)\s+)?(?:важливіше|важнее)\s*:\s*(?:охоплення|охват)\s+(?:чи|або|или)\s+один\s+(?:із|з|из)\s+(?:каналів|каналов)(?:\s+(?:у|в)\s+(?:пріоритеті|приоритете))?|what\s+matters\s+more\s*[:,]?\s*(?:the\s+)?reach\s+or\s+one\s+of\s+(?:the\s+)?channels)(?=\s*(?:[?—–]|$))/giu,
+    '',
+  );
   if (
     /(?<!\p{L})(?:сто|ста|сотня|сотні|сотен|сотни|тисяч\p{L}*|тысяч\p{L}*|мільйон\p{L}*|миллион\p{L}*|hundred|thousand|million|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|двадцят\p{L}*|двадцат\p{L}*|тридцят\p{L}*|тридцат\p{L}*|сорок\p{L}*|п[’']ятдесят\p{L}*|пятьдесят\p{L}*|шістдесят\p{L}*|шестьдесят\p{L}*|сімдесят\p{L}*|семьдесят\p{L}*|вісімдесят\p{L}*|восемьдесят\p{L}*|дев[’']яност\p{L}*|девяност\p{L}*|одинадцят\p{L}*|одиннадцат\p{L}*|дванадцят\p{L}*|двенадцат\p{L}*|тринадцят\p{L}*|тринадцат\p{L}*|чотирнадцят\p{L}*|четырнадцат\p{L}*|п[’']ятнадцят\p{L}*|пятнадцат\p{L}*|шістнадцят\p{L}*|шестнадцат\p{L}*|сімнадцят\p{L}*|семнадцат\p{L}*|вісімнадцят\p{L}*|восемнадцат\p{L}*|дев[’']ятнадцят\p{L}*|девятнадцат\p{L}*|двісті|двести|триста|чотириста|четыреста|п[’']ятсот|пятьсот|шістсот|шестьсот|сімсот|семьсот|вісімсот|восемьсот|дев[’']ятсот|девятьсот|один|одна|два|дві|две|три|чотири|четыре|п[’']?ять|пять|шість|шесть|сім|семь|вісім|восемь|девять|дев[’']ять|десять)(?!\p{L})/iu.test(
-      text,
+      assertionText,
     )
   )
     warnings.push('SPELLED_NUMBER_REQUIRES_VERIFICATION');
@@ -78,7 +84,7 @@ export function copilotTextWarnings(
     warnings.push('MESSAGE_LENGTH_INVALID');
   if (
     /(?:гарант\w*|guarantee|конверс\w*|conversion|\bCPM\b|охват\w*|охоплен\w*|reach|знижк\w*|скидк\w*|discount|\d\s*%|вільн\w*\s+дат|свободн\w*\s+дат|available\s+(?:date|slot)|\d{1,2}[./-]\d{1,2})/iu.test(
-      text,
+      assertionText,
     )
   )
     warnings.push('UNVERIFIED_COMMERCIAL_ASSERTION');

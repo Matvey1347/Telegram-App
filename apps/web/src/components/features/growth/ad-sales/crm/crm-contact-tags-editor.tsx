@@ -4,6 +4,8 @@ import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CrmContact, CrmTagSummary } from "@telegram-system/shared";
 import { Button, Checkbox, ErrorState } from "@/components/ui/primitives";
+import { setCrmConversationTags } from "@/lib/features/growth/crm-inbox-api";
+import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import {
   patchCrmContactCaches,
@@ -17,12 +19,14 @@ export function CrmContactTagsEditor({
   contact,
   canEdit,
   inline = false,
+  conversationId,
 }: {
   contact: Pick<CrmContact, "id"> & {
     tags: CrmTagSummary[];
   };
   canEdit: boolean;
   inline?: boolean;
+  conversationId?: string;
 }) {
   const queryClient = useQueryClient();
   const create = useCrmTagCreation();
@@ -35,18 +39,17 @@ export function CrmContactTagsEditor({
   const assignedTags = confirmed?.previous === contact.tags ? confirmed.tags : contact.tags;
   const selected = assignedTags.filter(isCrmLocalTag).map((tag) => tag.id);
   const save = useMutation({
-    mutationFn: (ids: string[]) => telegramCrmApi.setContactTags(contact.id, [
+    mutationFn: (ids: string[]) => conversationId ? setCrmConversationTags(conversationId, ids) : telegramCrmApi.setContactTags(contact.id, [
       ...ids,
       ...assignedTags.filter((tag) => tag.assignmentMode === "MANUAL" && !isCrmLocalTag(tag)).map((tag) => tag.id),
     ]),
     onSuccess: (assigned) => {
       setConfirmed({ previous: contact.tags, tags: assigned });
-      patchCrmContactCaches(queryClient, { id: contact.id, tags: assigned });
-      void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
+      if (conversationId) patchInboxConversation(queryClient, conversationId, { tags: assigned });
+      else patchCrmContactCaches(queryClient, { id: contact.id, tags: assigned });
+      if (!conversationId) void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
       void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
-      void queryClient.invalidateQueries({
-        queryKey: telegramCrmKeys.contactLists(),
-      });
+      if (!conversationId) void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() });
     },
   });
   const createAndAssign = (name?: string) => create?.({
@@ -58,7 +61,7 @@ export function CrmContactTagsEditor({
   const disabled = !canEdit || save.isPending;
   return (
     <div className="space-y-2">
-      {inline && <p className="text-sm font-medium text-neutral-200">Теги клиента</p>}
+      {inline && <p className="text-sm font-medium text-neutral-200">{conversationId ? "Теги чата" : "Теги клиента"}</p>}
       {inline && tags.isPending && !options.length && <p role="status" className="text-sm text-neutral-400">Загружаем теги…</p>}
       {inline && tags.isSuccess && !options.length && <p className="text-sm text-neutral-400">Нет доступных тегов.</p>}
       {inline ? options.map((tag) => <label key={tag.id} className="flex min-h-9 items-center gap-2 text-sm text-neutral-200">

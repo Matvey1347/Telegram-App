@@ -40,26 +40,66 @@ export function renderChatEntities(text: string, value: unknown, assets?: Record
 }
 
 const escapeMarkup = (text: string) => text.replace(/[\\`*_[\]()#+~|>:]/g, "\\$&");
-/** Existing managed editor syntax; no HTML is injected or interpreted. */
-export function messageEditorMarkup(text: string, value: unknown) {
-  const entities = chatEntities(value, text);
-  const markers: Record<string, [string, string]> = { bold: ["**", "**"], italic: ["__", "__"], underline: ["++", "++"], strike: ["~~", "~~"], code: ["`", "`"], pre: ["```\n", "\n```"], spoiler: ["||", "||"], blockquote: [":::quote\n", "\n:::"] };
-  const valid = entities.filter((e) => markers[e.type] || (e.type === "textUrl" && e.url && safeLink(e.url)));
+const inlineMarkers: Record<string, [string, string]> = {
+  bold: ["**", "**"], italic: ["__", "__"], underline: ["++", "++"],
+  strike: ["~~", "~~"], code: ["`", "`"], spoiler: ["||", "||"],
+};
+
+function inlineEditorMarkup(text: string, entities: Entity[], start: number, end: number) {
+  if (start === end) return "";
+  const inline = entities.flatMap((entity) => {
+    if (entity.offset >= end || entity.offset + entity.length <= start) return [];
+    const marker = Object.hasOwn(inlineMarkers, entity.type) ? inlineMarkers[entity.type] : undefined;
+    const pair = marker ?? (entity.type === "textUrl" && entity.url && safeLink(entity.url)
+      ? ["[", `](${entity.url})`] : undefined);
+    return pair ? [{ start: Math.max(start, entity.offset), end: Math.min(end, entity.offset + entity.length), pair }] : [];
+  }).sort((a, b) => a.start - b.start || b.end - a.end);
   const emoji = new Map(entities.flatMap((entity) =>
-    entity.type === "customEmoji" && typeof entity.documentId === "string" && /^\d{1,20}$/.test(entity.documentId)
+    entity.type === "customEmoji" && entity.offset >= start && entity.offset + entity.length <= end &&
+      typeof entity.documentId === "string" && /^\d{1,20}$/.test(entity.documentId)
       ? [[entity.offset, { end: entity.offset + entity.length, id: entity.documentId }] as const] : [],
   ));
   let output = "";
-  let emojiEnd = 0;
-  for (let position = 0; position <= text.length; position++) {
-    for (const e of valid.filter((e) => e.offset + e.length === position).sort((a, b) => b.offset - a.offset)) output += e.type === "textUrl" ? `](${e.url})` : markers[e.type][1];
-    for (const e of valid.filter((e) => e.offset === position).sort((a, b) => b.length - a.length)) output += e.type === "textUrl" ? "[" : markers[e.type][0];
+  let emojiEnd = start;
+  for (let position = start; position <= end; position++) {
+    for (const item of inline.filter((item) => item.end === position).reverse()) output += item.pair[1];
+    for (const item of inline.filter((item) => item.start === position)) output += item.pair[0];
     const custom = emoji.get(position);
     if (custom) {
       const fallback = text.slice(position, custom.end).replace(/[\[\]\n]/g, "");
       output += `![${fallback}](tg://emoji?id=${custom.id})`;
       emojiEnd = custom.end;
-    } else if (position < text.length && position >= emojiEnd) output += escapeMarkup(text[position]);
+    } else if (position < end && position >= emojiEnd) output += escapeMarkup(text[position]);
   }
   return output;
+}
+
+/** Construct block syntax first so inline entities spanning a quote stay visible on both sides. */
+export function messageEditorMarkup(text: string, value: unknown) {
+  const entities = chatEntities(value, text);
+  const inline = (start: number, end: number) => {
+    let position = start;
+    return text.slice(start, end).split("\n").map((line) => {
+      const markup = inlineEditorMarkup(text, entities, position, position + line.length);
+      position += line.length + 1;
+      return markup;
+    }).join("\n");
+  };
+  let position = 0;
+  let output = "";
+  for (const block of entities.filter(({ type }) => type === "blockquote" || type === "pre").sort((a, b) => a.offset - b.offset)) {
+    if (block.offset < position) continue;
+    const end = block.offset + block.length;
+    const bodyEnd = text[end - 1] === "\n" ? end - 1 : end;
+    output += inline(position, block.offset);
+    if (output && !output.endsWith("\n")) output += "\n";
+    if (block.type === "blockquote") output += `:::quote\n${inline(block.offset, bodyEnd)}\n:::`;
+    else {
+      const language = block.language?.replace(/[^a-z0-9_+#-]/gi, "") ?? "";
+      output += `\`\`\`${language}\n${text.slice(block.offset, bodyEnd)}\`\`\``;
+    }
+    if (end > bodyEnd || (end < text.length && text[end] !== "\n")) output += "\n";
+    position = end;
+  }
+  return output + inline(position, text.length);
 }

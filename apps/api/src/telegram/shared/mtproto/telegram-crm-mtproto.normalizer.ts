@@ -3,7 +3,7 @@ import type { ResolvedEmoji } from "@telegram-system/shared";
 import { BadRequestException } from '@nestjs/common';
 import { Api } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
-import { getPeerId } from 'telegram/Utils';
+import { getPeerId, strippedPhotoToJpg } from 'telegram/Utils';
 import type {
   TelegramCrmMtprotoCheckpoint,
   TelegramCrmMtprotoMessage,
@@ -87,6 +87,12 @@ export function parseTelegramCrmPeer(
   ) {
     return null;
   }
+  const useThumbnail = user.bot || !user.username;
+  const stripped = useThumbnail && user.photo instanceof Api.UserProfilePhoto
+    ? user.photo.strippedThumb : undefined;
+  const thumbnail = stripped && stripped.length >= 4 && stripped.length <= 1024 && stripped[0] === 1
+    ? `data:image/jpeg;base64,${strippedPhotoToJpg(stripped).toString('base64')}`
+    : null;
   return {
     telegramUserId,
     telegramAccessHash: telegramLongString(user.accessHash),
@@ -95,9 +101,8 @@ export function parseTelegramCrmPeer(
     firstName: user.firstName || null,
     lastName: user.lastName || null,
     phone: user.phone ? `+${user.phone}` : null,
-    photoUrl: user.username
-      ? `https://t.me/i/userpic/320/${user.username}.jpg`
-      : null,
+    photoUrl: thumbnail ??
+      (user.username ? `https://t.me/i/userpic/320/${user.username}.jpg` : null),
   };
 }
 

@@ -2,6 +2,8 @@ import type { ResolvedEmoji } from "./resolved-emoji";
 import type { CrmManualSalesStatus } from "./telegram-crm-sales-workflow";
 import type {
   CrmConversation,
+  CrmConversationState,
+  CrmTagSummary,
   CrmMessageWithAttribution,
 } from "./telegram-crm";
 
@@ -45,6 +47,15 @@ export type CrmRealtimeEvent =
       conversationId: string;
       ownerMemberId: string | null;
       activity: CrmChatActivity;
+    })
+  | (CrmRealtimeBase & {
+      type: "conversation.metadataChanged";
+      conversationId: string;
+      ownerMemberId: string | null;
+      state?: CrmConversationState;
+      manualSalesStatus?: CrmManualSalesStatus | null;
+      salesStatusChangedAt?: string;
+      tags?: CrmTagSummary[];
     })
   | (CrmRealtimeBase & { type: "folders.updated"; ownerMemberId: null })
   | (CrmRealtimeBase & {

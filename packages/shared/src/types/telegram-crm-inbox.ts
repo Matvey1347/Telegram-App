@@ -1,3 +1,4 @@
+import type { ResolvedEmoji } from "./resolved-emoji";
 import type { PaginatedResponse } from "../pagination";
 import type {
   CrmAccountSummary,
@@ -81,6 +82,7 @@ export type CrmConversationReadResult = {
 };
 
 export type CrmHistoryImportResult = {
+  peerAvatar?: Extract<ResolvedEmoji, { type: "image" }>;
   presence?: Extract<import("./telegram-crm-runtime").CrmChatActivity, { kind: "presence" }>;
   conversationId: string;
   imported: number;

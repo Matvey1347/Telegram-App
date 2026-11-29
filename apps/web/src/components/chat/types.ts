@@ -66,12 +66,17 @@ export type ChatMessage = {
   notice?: ReactNode;
 };
 
+export type ChatActionAnchor = {
+  bounds: Pick<DOMRectReadOnly, "left" | "top" | "bottom">;
+  element: HTMLElement | null;
+};
+
 export type ChatMessageActions = {
   onCopy?: (message: ChatMessage) => void | Promise<void>;
   onReply?: (message: ChatMessage) => void;
   onEdit?: (message: ChatMessage) => void;
   onDelete?: (message: ChatMessage) => void;
-  onReact?: (message: ChatMessage) => void;
+  onReact?: (message: ChatMessage, anchor: ChatActionAnchor) => void;
   reactionChoices?: readonly string[];
   onQuickReact?: (message: ChatMessage, emoji: string) => void;
   forwardRecipients?: (message: ChatMessage, dismiss: () => void) => ReactNode;

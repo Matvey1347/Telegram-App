@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CrmChatActionRequest, CrmChatActionResult } from "@telegram-system/shared";
 import { crmChatActionsApi, chatOperationId, chatRequestFailure } from "@/lib/features/growth/crm-chat-actions-api";
@@ -14,6 +14,13 @@ export function useCrmChatActions(conversationId: string, canSend: boolean) {
   const currentKind = useRef<string | undefined>(undefined);
   const [pending, setPending] = useState(false);
   const [receipt, setReceipt] = useState<CrmChatActionResult | null>(null);
+  useEffect(() => {
+    if (receipt?.status !== "CONFIRMED") return;
+    const timeout = window.setTimeout(() => {
+      setReceipt((current) => current === receipt ? null : current);
+    }, 3000);
+    return () => window.clearTimeout(timeout);
+  }, [receipt]);
   const capabilities = useQuery({ queryKey: telegramCrmKeys.chatCapabilities(conversationId), queryFn: ({ signal }) => crmChatActionsApi.capabilities(conversationId, signal), staleTime: 60_000 });
   const apply = (result: CrmChatActionResult, kind?: string) => {
     setReceipt(result);
@@ -55,10 +62,16 @@ export function useCrmChatActions(conversationId: string, canSend: boolean) {
       return run(id, () => crmChatActionsApi.upload(conversationId, body, signal), "MEDIA");
     },
     check: async () => {
-      if (!receipt || busy.current) return;
+      if (!receipt || busy.current) return false;
       busy.current = true; setPending(true);
-      try { apply(await crmChatActionsApi.check(conversationId, receipt.operationId), currentKind.current); }
-      catch { /* Keep uncertainty; checking cannot authorize a second provider send. */ }
+      try {
+        const result = await crmChatActionsApi.check(conversationId, receipt.operationId);
+        apply(result, currentKind.current);
+        return result.status === "CONFIRMED" && currentKind.current === "EDIT";
+      } catch {
+        // Keep uncertainty; checking cannot authorize a second provider send.
+        return false;
+      }
       finally { busy.current = false; setPending(false); }
     },
   };

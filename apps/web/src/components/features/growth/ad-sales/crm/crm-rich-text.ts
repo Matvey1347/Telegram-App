@@ -3,7 +3,7 @@ const markers: Record<string, string> = { '**': 'strong', '__': 'em', '++': 'u',
 const reverse: Record<string, string> = { STRONG: '**', B: '**', EM: '__', I: '__', U: '++', S: '~~', STRIKE: '~~', CODE: '`' };
 
 function appendInline(parent: Node, text: string) {
-  const pattern = /!\[([^\]\n]*)\]\(tg:\/\/emoji\?id=(\d+)\)|\[([^\]\n]+)\]\((https?:\/\/[^\s)]+)\)|\\([\\`*_\[\]()#+~|>:])|\*\*|__|\+\+|~~|\|\||`/g;
+  const pattern = /!\[([^\]\n]*)\]\(tg:\/\/emoji\?id=(\d+)\)|\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)|\\([\\`*_\[\]()#+~|>:])|\*\*|__|\+\+|~~|\|\||`/g;
   let position = 0;
   for (let match = pattern.exec(text); match; match = pattern.exec(text)) {
     parent.appendChild(document.createTextNode(text.slice(position, match.index)));
@@ -79,12 +79,19 @@ function appendTable(parent: HTMLElement, header: string, body: string) {
 export function renderCrmDraft(element: HTMLElement, value: string) {
   element.replaceChildren();
   if (!value) return;
-  const blocks = /```([^\n\r`]*)\n([\s\S]*?)```|^:::table([^\n]*)\n([\s\S]*?)\n:::/gm;
+  const blocks = /```([^\n\r`]*)\n([\s\S]*?)```|^:::(table|quote)([^\n]*)\n([\s\S]*?)\n:::/gm;
   let position = 0;
   for (let match = blocks.exec(value); match; match = blocks.exec(value)) {
     appendPlain(element, value.slice(position, match.index));
     if (match[1] !== undefined) appendCode(element, match[1], match[2]);
-    else appendTable(element, match[3], match[4]);
+    else if (match[3] === "table") appendTable(element, match[4], match[5]);
+    else {
+      const quote = document.createElement("span");
+      quote.dataset.quoteBlock = match[4];
+      quote.className = "my-1 block border-l-2 border-blue-400 pl-2";
+      appendPlain(quote, match[5]);
+      element.appendChild(quote);
+    }
     position = blocks.lastIndex;
   }
   appendPlain(element, value.slice(position));
@@ -106,7 +113,8 @@ export function serializeCrmDraft(root: Node): string {
       return `:::table${node.dataset.tableBlock}\n${rows.map((row) => `|${[...row.children].filter((cell): cell is HTMLElement => cell instanceof HTMLElement && cell.dataset.tableCell === "true").map(children).join("|")}|`).join("\n")}\n:::`;
     }
     const inner = children(node);
-    if (node.dataset.quote === 'true' || node.tagName === 'BLOCKQUOTE') return inner.split('\n').map((line) => `> ${line}`).join('\n');
+    if (node.dataset.quoteBlock !== undefined) return `:::quote${node.dataset.quoteBlock}\n${inner}\n:::`;
+    if (node.dataset.quote === 'true'  || node.tagName === 'BLOCKQUOTE') return inner.split('\n').map((line) => `> ${line}`).join('\n');
     if (node.dataset.link) return `[${inner}](${node.dataset.link})`;
     const marker = node.dataset.marker ?? reverse[node.tagName];
     if (marker && inner) return `${marker}${inner}${marker}`;

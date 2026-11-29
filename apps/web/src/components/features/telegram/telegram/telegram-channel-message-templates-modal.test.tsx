@@ -26,6 +26,7 @@ vi.mock(
       all: ["templates"],
       list: () => ["templates", "list"],
       source: (ids: string[]) => ["templates", "source", ...ids],
+      savedSource: (id: string) => ["templates", "source", "saved", id],
     },
     telegramChannelMessageTemplatesApi: {
       list: mocks.list,

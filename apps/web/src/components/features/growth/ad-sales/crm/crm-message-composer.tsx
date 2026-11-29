@@ -6,12 +6,11 @@ import { useCopilotText } from "./copilot/copilot-copy";
 import { forwardRef, useImperativeHandle, useState, type ReactNode } from "react";
 import { CrmMessageTemplatePicker, crmTemplateToken } from "./crm-message-template-picker";
 import { CrmCompactEditor } from "./crm-compact-editor";
-import { renderCrmEditorEmojiPicker } from "./crm-emoji-panel";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import { Send } from "lucide-react";
-import { TelegramTextEditor } from "@/components/features/telegram/telegram/telegram-text-editor";
-import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
 import { Button, Modal } from "@/components/ui/primitives";
+import { CrmExpandedMessageEditor, CrmInlineMessageEditor, type CrmInlineEdit } from "./crm-message-editor";
 
 import type {
   CrmCopilotDraft,
@@ -19,14 +18,18 @@ import type {
 } from "@telegram-system/shared";
 import {
   approvedComposerDraft,
+  candidateComposerDraft,
   composerAiChanged,
   emptyComposerDraft as emptyDraft,
   normalizeComposerDraft as normalizeDraft,
   type ComposerDraft,
 } from "./crm-composer-draft";
+export type CrmComposerApprovalSource = { text: string; aiDraftId: string };
+
 export type CrmMessageComposerHandle = {
   clearSent: (key: string) => void;
-  insertApproved: (draft: CrmCopilotDraft, replace?: boolean) => void;
+  insertCandidate: (draft: CrmCopilotDraft) => void;
+  insertApproved: (draft: CrmCopilotDraft, expected?: CrmComposerApprovalSource) => void;
   text: () => string;
   replaceText: (original: string, corrected: string) => boolean;
 };
@@ -39,6 +42,7 @@ export const CrmMessageComposer = forwardRef<
     sending: boolean;
     alwaysShowSend?: boolean;
     context?: ReactNode;
+    edit?: CrmInlineEdit;
     extraControls?: (hasText: boolean) => ReactNode;
     disabled?: boolean;
     onSend: (
@@ -55,6 +59,7 @@ export const CrmMessageComposer = forwardRef<
     sending,
     alwaysShowSend = false,
     context,
+    edit,
     extraControls,
     disabled = false,
     onSend,
@@ -63,13 +68,14 @@ export const CrmMessageComposer = forwardRef<
   ref,
 ) {
   const t = useCopilotText();
+  const crmCopy = useCrmSalesCopy();
   const [value, setValue] = useState<ComposerDraft>(emptyDraft);
   const [pendingInsert, setPendingInsert] = useState<ComposerDraft | null>(
     null,
   );
   const [editorOpen, setEditorOpen] = useState(false);
   const [dismissedTemplateText, setDismissedTemplateText] = useState<string | null>(null);
-  const drafts = useWorkspaceModalDrafts({
+  const { clearMatchingSingleDraft } = useWorkspaceModalDrafts({
     namespace: `crm-message:${conversationId}`,
     workspaceId,
     open: true,
@@ -77,24 +83,21 @@ export const CrmMessageComposer = forwardRef<
     value,
     createInitialValue: emptyDraft,
     schemaVersion: 1,
+    singleDraft: true,
     normalize: normalizeDraft,
     onRestore: setValue,
     isMeaningful: (draft) => Boolean(draft.text.trim()),
-    preview: { title: "Message draft", subtitle: value.text.slice(0, 100) },
   });
-  const clear = () => {
-    drafts.clearCurrentDraft();
-    drafts.createNewDraft();
-    setValue(emptyDraft());
-  };
+  const clearSent = (key: string) => clearMatchingSingleDraft((draft) =>
+    draft.key === key && !composerAiChanged(draft),
+  );
   const insert = (draft: ComposerDraft) => {
-    drafts.createNewDraft();
     setValue(draft);
     setPendingInsert(null);
   };
-  const templateToken = !disabled && !sending && dismissedTemplateText !== value.text ? crmTemplateToken(value.text) : undefined;
+  const templateToken = !edit && !disabled && !sending && dismissedTemplateText !== value.text ? crmTemplateToken(value.text) : undefined;
   const dirtyAi = composerAiChanged(value);
-  const updateText = (text: string) => setValue((current) => ({
+  const updateText = (text: string) => setValue((current) => text === "" ? emptyDraft() : ({
     ...current, text,
     key: current.ai ? `ai:${current.ai.aiDraftId}:${current.ai.aiDraftRevision}` : crypto.randomUUID(),
   }));
@@ -105,16 +108,21 @@ export const CrmMessageComposer = forwardRef<
       updateText(corrected);
       return true;
     },
-    insertApproved: (draft, replace = false) => {
+    insertCandidate: (draft) => {
+      const next = candidateComposerDraft(draft);
+      if (!next || sending || edit) return;
+      insert(next);
+    },
+    insertApproved: (draft, expected) => {
       const next = approvedComposerDraft(draft);
       if (!next || sending) return;
-      if ((!replace && value.text.trim()) || drafts.pendingDrafts.length)
-        setPendingInsert(next);
+      const canReplace = expected
+        ? value.text === expected.text && value.ai?.aiDraftId === expected.aiDraftId && draft.id === expected.aiDraftId
+        : !value.text.trim();
+      if (!canReplace || edit) setPendingInsert(next);
       else insert(next);
     },
-    clearSent: (key) => {
-      if (key === value.key && !composerAiChanged(value)) clear();
-    },
+    clearSent,
   }));
   const submit = async () => {
     if (
@@ -123,8 +131,7 @@ export const CrmMessageComposer = forwardRef<
       dirtyAi ||
       templateToken !== undefined ||
       !value.text.trim() ||
-      value.text.length > 4096 ||
-      drafts.pendingDrafts.length
+      value.text.length > 4096
     )
       return;
     const key = value.key || crypto.randomUUID();
@@ -137,52 +144,45 @@ export const CrmMessageComposer = forwardRef<
           })
         : onSend(value.text, key))
     ) {
-      clear();
+      clearSent(key);
     }
   };
+  const chromeClass = `shrink-0 border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 md:px-3 ${colors.chrome}`;
+  if (edit) return <div className={chromeClass}>
+    <CrmInlineMessageEditor key={edit.messageId} edit={edit} disabled={disabled || sending} />
+  </div>;
   return (
-    <div className={`shrink-0 border-t px-2 pb-[max(0.5rem,env(safe-area-inset-bottom))] pt-2 md:px-3 ${colors.chrome}`}>
+    <div className={chromeClass}>
       {context}
-      {drafts.pendingDrafts.length ? (
-        <div className="max-h-52 overflow-y-auto">
-          <ModalDraftPicker
-            drafts={drafts.pendingDrafts}
-            onContinue={drafts.continueDraft}
-            onDelete={drafts.deleteDraft}
-            onCreateNew={drafts.createNewDraft}
-          />
-        </div>
-      ) : (
-        <div onKeyDown={(event) => {
-          if (event.key === "Escape" && templateToken !== undefined) {
-            event.stopPropagation();
-            setDismissedTemplateText(value.text);
-          }
-        }}>
-          {templateToken !== undefined && (
-            <CrmMessageTemplatePicker key={value.text} text={value.text} token={templateToken} onInsert={(original, text) => {
-              setValue((current) => current.text !== original ? current : ({
-                ...current,
-                text,
-                key: current.ai ? current.key : crypto.randomUUID(),
-              }));
-            }} />
-          )}
-          <CrmCompactEditor value={value.text} onChange={updateText} disabled={sending || disabled} onSubmit={() => void submit()} onExpand={() => setEditorOpen(true)}
-            leading={extraControls?.(Boolean(value.text))}
-            trailing={alwaysShowSend || value.text ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40" aria-label="Send message" title="Send message" disabled={disabled || sending || dirtyAi || templateToken !== undefined || !value.text.trim() || value.text.length > 4096 || drafts.pendingDrafts.length > 0} onClick={() => void submit()}><Send size={18} aria-hidden /></button> : null} />
-          <Modal open={editorOpen} onClose={() => setEditorOpen(false)} title="Edit message" size="xl">
-            <TelegramTextEditor renderEmojiPicker={renderCrmEditorEmojiPicker} value={value.text} onChange={updateText} disabled={sending || disabled} rows={8} placeholder="Write a message…" characterCountLabel={(count) => `${count} / 4096`} enableCustomEmoji />
-            <div className="mt-3 flex justify-end"><Button onClick={() => setEditorOpen(false)}>Done</Button></div>
-          </Modal>
-        </div>
-      )}
+      <div onKeyDown={(event) => {
+        if (event.key === "Escape" && templateToken !== undefined) {
+          event.stopPropagation();
+          setDismissedTemplateText(value.text);
+        }
+      }}>
+        {templateToken !== undefined && (
+          <CrmMessageTemplatePicker key={value.text} text={value.text} token={templateToken} onInsert={(original, text) => {
+            setValue((current) => current.text !== original ? current : ({
+              ...current,
+              text,
+              key: current.ai ? current.key : crypto.randomUUID(),
+            }));
+          }} />
+        )}
+        <CrmCompactEditor value={value.text} onChange={updateText} disabled={sending || disabled} onSubmit={() => void submit()} onExpand={() => setEditorOpen(true)}
+          leading={extraControls?.(Boolean(value.text))}
+          trailing={alwaysShowSend || value.text ? <button type="button" className="order-3 inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sky-500 text-white hover:bg-sky-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-300 disabled:opacity-40" aria-label="Send message" title="Send message" disabled={disabled || sending || dirtyAi || templateToken !== undefined || !value.text.trim() || value.text.length > 4096} onClick={() => void submit()}><Send size={18} aria-hidden /></button> : null} />
+        <CrmExpandedMessageEditor open={editorOpen} value={value.text} onChange={updateText}
+          disabled={sending || disabled} onClose={() => setEditorOpen(false)} />
+      </div>
       {value.ai ? (
         <div className="flex flex-wrap items-center gap-2 px-2 py-1 text-xs text-blue-200">
           <span>
-            {dirtyAi
-              ? "AI text changed — save and approve again before sending."
-              : "Approved AI text · manual Send required"}
+            {value.ai.requiresApproval
+              ? crmCopy("crmThread.reviewAiDraft")
+              : dirtyAi
+                ? crmCopy("crmThread.reviewAiChanges")
+                : crmCopy("crmThread.approvedAiDraft")}
           </span>
           {dirtyAi && onReviewAiEdit ? (
             <Button
@@ -202,13 +202,11 @@ export const CrmMessageComposer = forwardRef<
         size="sm"
       >
         <p className="mb-4 text-sm text-neutral-300">
-          {t(
-            "Your existing message drafts will be kept. Create a separate composer draft with the approved AI text?",
-          )}
+          {t("Replace the current draft with the approved AI text?")}
         </p>
         <div className="flex flex-wrap gap-2">
           <Button onClick={() => pendingInsert && insert(pendingInsert)}>
-            {t("Create AI composer draft")}
+            {t("Replace message draft")}
           </Button>
           <Button variant="secondary" onClick={() => setPendingInsert(null)}>
             {t("Keep current draft")}

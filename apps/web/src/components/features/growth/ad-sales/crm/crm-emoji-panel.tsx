@@ -1,28 +1,29 @@
 "use client";
 
+import type { ChatActionAnchor } from "@/components/chat/types";
 import { useQuery } from "@tanstack/react-query";
 import { Smile } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { telegramChannelsApi } from "@/lib/api";
 import { workspaceKeys } from "@/lib/query-keys";
-import { customEmojiToken } from "@/components/features/telegram/telegram/telegram-custom-emoji";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 
 type EmojiChoice = { emoji: string; documentId?: string } | null;
 
-export function CrmEmojiPicker({ onSelect, onOpenChange, onDismiss, reaction = false, autoOpen = false, disabled }: {
+export function CrmEmojiPicker({ onSelect, onOpenChange, onDismiss, reaction = false, autoOpen = false, disabled, anchor }: {
   onSelect: (value: EmojiChoice) => void;
   onOpenChange?: (open: boolean) => void;
   onDismiss?: () => void;
   reaction?: boolean;
   autoOpen?: boolean;
   disabled?: boolean;
+  anchor?: ChatActionAnchor;
 }) {
   const t = useCrmSalesCopy();
   const label = t(reaction ? "crmThread.chooseReaction" : "crmThread.insertEmoji");
   return (
-    <IconPicker bare iconOnly defaultOpen={reaction || autoOpen} disabled={disabled}
+    <IconPicker bare iconOnly defaultOpen={reaction || autoOpen} disabled={disabled} anchor={anchor}
       allowImages={false} buttonLabel={label} onOpenChange={onOpenChange} onDismiss={onDismiss}
       triggerContent={<Smile size={18} />}
       className="h-10 w-10 shrink-0 rounded-full hover:bg-neutral-800"
@@ -35,12 +36,6 @@ export function CrmEmojiPicker({ onSelect, onOpenChange, onDismiss, reaction = f
         search={search} disabled={disabled} onSelect={(value) => { close(); onSelect(value); }} /> }}
     />
   );
-}
-
-export function renderCrmEditorEmojiPicker({ onSelect, onClose }: { onSelect: (emoji: string) => void; onClose: () => void }) {
-  return <CrmEmojiPicker autoOpen onDismiss={onClose} onSelect={(choice) => {
-    if (choice) onSelect(choice.documentId ? customEmojiToken({ alt: choice.emoji, documentId: choice.documentId }) : choice.emoji);
-  }} />;
 }
 
 function PremiumEmojiChoices({ search, disabled, onSelect }: {

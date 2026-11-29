@@ -23,53 +23,75 @@ export async function readCrmInboxFacets(
       count: number;
     }>
   >(Prisma.sql`
-    WITH people AS (
-      SELECT c."contactId", CASE WHEN c."contactId" IS NULL THEN c."telegramCrmPeerId" END AS peer,
-        bool_or(c."unreadCount" > 0 AND NOT c."ignoreInUnread") AS unread
+    WITH visible AS (
+      SELECT c.id, c.state, c."contactId", c."telegramCrmPeerId", c."manualSalesStatus",
+        c."lastOutboundAt", c."lastInboundAt", c."salesStatusChangedAt", c."unreadCount", c."ignoreInUnread",
+        a."manualSalesStatus" AS "contactStatus",
+        a."lastOutboundAt" AS "contactOutbound", a."lastInboundAt" AS "contactInbound",
+        a."salesStatusChangedAt" AS "contactStatusChanged"
       FROM "TelegramCrmConversation" c
       LEFT JOIN "TelegramAdvertiser" a ON a.id = c."contactId" AND a."workspaceId" = c."workspaceId"
-      WHERE c."workspaceId" = ${workspaceId} AND c.state = 'ACTIVE'
+      WHERE c."workspaceId" = ${workspaceId} AND c.state IN ('ACTIVE', 'ARCHIVED')
       ${memberId === undefined ? Prisma.empty : Prisma.sql`AND a."ownerMemberId" = ${memberId}`}
-      GROUP BY 1, 2
+    ), people AS (
+      SELECT c."contactId", c.id AS dialog,
+        CASE WHEN c."contactId" IS NULL THEN c."telegramCrmPeerId" END AS peer,
+        CASE WHEN c."contactId" IS NULL THEN c."manualSalesStatus" ELSE c."contactStatus" END AS manual,
+        CASE WHEN c."contactId" IS NULL THEN c."lastOutboundAt" ELSE c."contactOutbound" END AS outbound,
+        CASE WHEN c."contactId" IS NULL THEN c."lastInboundAt" ELSE c."contactInbound" END AS inbound,
+        CASE WHEN c."contactId" IS NULL THEN c."salesStatusChangedAt" ELSE c."contactStatusChanged" END AS changed,
+        c."unreadCount" > 0 AND NOT c."ignoreInUnread" AS unread
+      FROM visible c WHERE c.state = 'ACTIVE'
     ), local_tags AS (
       SELECT t.id, t.name, t.color, t.emoji
       FROM "TelegramAdvertiserTag" t
       WHERE t."workspaceId" = ${workspaceId} AND t."systemKey" IS NULL
     ), statuses AS (
       SELECT CASE
-        WHEN a."manualSalesStatus" IN ('CLOSED','DO_NOT_CONTACT') THEN 'CLOSED'
+        WHEN p.manual IN ('VIP', 'VP') THEN p.manual::text
+        WHEN p.manual IN ('CLOSED','DO_NOT_CONTACT') THEN 'CLOSED'
         WHEN EXISTS (SELECT 1 FROM "TelegramCrmConversation" s WHERE s."workspaceId" = ${workspaceId}
-          AND (s."contactId" = a.id OR (s."contactId" IS NULL AND s."telegramCrmPeerId" = p.peer))
+          AND (s."contactId" = p."contactId" OR (s."contactId" IS NULL AND s."telegramCrmPeerId" = p.peer))
           AND cardinality(s."scheduledTelegramMessageIds") > 0) THEN 'SCHEDULED'
-        WHEN a."manualSalesStatus" = 'HUMAN_REVIEW' THEN 'HUMAN_REVIEW'
-        WHEN (a."manualSalesStatus" = 'INTERESTED' OR (a."manualSalesStatus" IS NULL)) AND a."lastOutboundAt" <= ${cutoff}
-          AND (a."salesStatusChangedAt" IS NULL OR a."salesStatusChangedAt" <= ${cutoff})
-          AND (a."lastInboundAt" IS NULL OR a."lastInboundAt" < a."lastOutboundAt") THEN 'NO_REPLY'
-        WHEN a."manualSalesStatus" = 'INTERESTED' THEN 'INTERESTED'
+        WHEN p.manual = 'HUMAN_REVIEW' THEN 'HUMAN_REVIEW'
+        WHEN (p.manual = 'INTERESTED' OR p.manual IS NULL) AND p.outbound <= ${cutoff}
+          AND (p.changed IS NULL OR p.changed <= ${cutoff})
+          AND (p.inbound IS NULL OR p.inbound < p.outbound) THEN 'NO_REPLY'
+        WHEN p.manual = 'INTERESTED' THEN 'INTERESTED'
         ELSE 'UNCLASSIFIED'
-      END AS key,
-      CASE WHEN (a."manualSalesStatus" IS NULL OR a."manualSalesStatus" = 'INTERESTED')
-        AND a."lastOutboundAt" IS NOT NULL
-        AND (a."lastInboundAt" IS NULL OR a."lastInboundAt" < a."lastOutboundAt")
-        THEN greatest(a."lastOutboundAt", a."salesStatusChangedAt") + INTERVAL '72 hours'
+      END AS key, p.unread,
+      CASE WHEN (p.manual IS NULL OR p.manual = 'INTERESTED')
+        AND p.outbound IS NOT NULL
+        AND (p.inbound IS NULL OR p.inbound < p.outbound)
+        THEN greatest(p.outbound, p.changed) + INTERVAL '72 hours'
       END AS "dueAt"
-      FROM people p LEFT JOIN "TelegramAdvertiser" a ON a.id = p."contactId" AND a."workspaceId" = ${workspaceId}
+      FROM people p
     )
     SELECT 'status' AS kind, key, NULL::text AS name, NULL::text AS color, NULL::text AS emoji, count(*)::int AS count
     FROM statuses GROUP BY key
     UNION ALL
-    SELECT 'unread', '', NULL, NULL, NULL, count(*)::int FROM people WHERE unread
+    SELECT 'unread', '', NULL, NULL, NULL, count(*)::int FROM statuses WHERE unread AND key NOT IN ('VIP','VP')
+    UNION ALL
+    SELECT 'archived', '', NULL, NULL, NULL, count(*)::int FROM visible WHERE state = 'ARCHIVED'
     UNION ALL
     SELECT 'transition', '', to_char(min("dueAt"), 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), NULL, NULL, 0
     FROM statuses WHERE key IN ('INTERESTED', 'UNCLASSIFIED') AND "dueAt" > ${now}
     UNION ALL
-    SELECT 'tag', t.id, t.name, t.color, t.emoji, count(p."contactId")::int
+    SELECT 'tag', t.id, t.name, t.color, t.emoji, (p.count + d.count)::int
     FROM local_tags t
-    LEFT JOIN "TelegramAdvertiserTagAssignment" ta ON ta."tagId" = t.id AND ta."workspaceId" = ${workspaceId}
-    LEFT JOIN people p ON p."contactId" = ta."advertiserId"
-    GROUP BY t.id, t.name, t.color, t.emoji
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS count FROM "TelegramAdvertiserTagAssignment" ta
+      JOIN people p ON p."contactId" = ta."advertiserId"
+      WHERE ta."tagId" = t.id AND ta."workspaceId" = ${workspaceId}
+    ) p ON true
+    LEFT JOIN LATERAL (
+      SELECT count(*)::int AS count FROM "TelegramCrmConversationTagAssignment" da
+      JOIN people d ON d.dialog = da."conversationId" AND d."contactId" IS NULL
+      WHERE da."tagId" = t.id AND da."workspaceId" = ${workspaceId}
+    ) d ON true
   `);
   return {
+    archived: rows.find(({ kind }) => kind === 'archived')?.count ?? 0,
     unread: rows.find(({ kind }) => kind === 'unread')?.count ?? 0,
     nextStatusAt: rows.find(({ kind }) => kind === 'transition')?.name ?? null,
     total: rows

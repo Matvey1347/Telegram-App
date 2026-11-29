@@ -57,6 +57,9 @@ export type CrmInboxConversationItem = {
   ignoreInUnread: boolean;
   readState: CrmReadState;
   clientStatus?: CrmBoardStatus;
+  manualSalesStatus?: CrmManualSalesStatus | null;
+  salesStatusChangedAt?: string | null;
+  hasScheduledTelegramMessages?: boolean;
   tags?: CrmInboxTag[];
   attentionStatus?: CrmSalesAttentionStatus | null;
   /** Text is bounded to 240 characters; full content belongs to the thread. */
@@ -71,6 +74,7 @@ export type CrmInboxConversationsPage = {
 
 export type CrmInboxFacets = {
   total: number;
+  archived?: number;
   unread?: number;
   nextStatusAt?: string | null;
   statuses: Record<CrmBoardStatus, number>;

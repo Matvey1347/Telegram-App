@@ -150,7 +150,7 @@ export function TelegramChannelMessageTemplatesModal({
   });
   const sendSaved = useMutation({
     mutationFn: async (template: TelegramChannelMessageTemplate) => {
-      const text = await renderSavedTelegramMessageTemplate(template);
+      const text = await renderSavedTelegramMessageTemplate(queryClient, template);
       return telegramSystemBotApi.sendPostPreview({
         title: template.title || "Channel list",
         text,

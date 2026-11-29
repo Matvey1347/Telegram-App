@@ -7,7 +7,7 @@ const conversation = {
   telegramAccessHash: 'access-hash',
   historyCursorTelegramMessageId: 700,
   historyExhausted: false,
-  peer: { telegramUserId: '42', username: 'alice' },
+  peer: { id: 'peer-1', telegramUserId: '42', username: 'alice', photoUrl: null },
   contact: null,
 };
 
@@ -86,6 +86,30 @@ describe('TelegramCrmHistoryService', () => {
         exhausted: false,
       }),
     );
+  });
+
+  it.each([0, 1])('returns a repaired avatar only if the workspace photo write succeeds (%d)', async (count) => {
+    const peerPhotoUrl = 'data:image/webp;base64,photo';
+    const updateMany = jest.fn().mockResolvedValue({ count });
+    const handle = { getHistory: jest.fn().mockResolvedValue({ messages: [], exhausted: true, peerPhotoUrl }) };
+    const service = new TelegramCrmHistoryService(
+      {
+        telegramCrmConversation: { findFirst: jest.fn().mockResolvedValue(conversation) },
+        telegramCrmPeer: { updateMany },
+      } as never,
+      { require: jest.fn().mockResolvedValue({ workspaceId: 'workspace-1' }), requireOwnOrAny: jest.fn() } as never,
+      { withAccountHandle: (_w: string, _a: string, _p: string, operation: (value: typeof handle) => unknown) => operation(handle) } as never,
+      { importHistory: jest.fn().mockResolvedValue({ imported: 0 }) } as never,
+    );
+
+    const result = await service.import('user-1', conversation.id, { recent: true });
+
+    expect(handle.getHistory).toHaveBeenCalledWith(expect.objectContaining({ includePeerPhoto: true }));
+    expect(updateMany).toHaveBeenCalledWith({
+      where: { id: 'peer-1', workspaceId: 'workspace-1', photoUrl: null },
+      data: { photoUrl: peerPhotoUrl },
+    });
+    expect(result.peerAvatar).toEqual(count ? { type: 'image', id: 'peer-1', url: peerPhotoUrl } : undefined);
   });
 
   it('does no Telegram or database write after history is exhausted', async () => {

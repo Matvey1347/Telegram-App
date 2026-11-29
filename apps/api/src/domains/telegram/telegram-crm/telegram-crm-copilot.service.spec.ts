@@ -209,6 +209,18 @@ describe('CRM draft proofreading', () => {
     expect(h.builder.build).not.toHaveBeenCalled();
   });
 
+  it('detects the draft language automatically when no hint is supplied', async () => {
+    const h = fixture();
+    const { operationId } = h.options();
+    h.gateway.execute.mockResolvedValue({ operation: { status: 'SUCCEEDED' }, result: { text: 'Привіт!' } });
+    await expect(h.service.proofread('user', 'conversation', { operationId, text: 'Привт!' }))
+      .resolves.toEqual({ text: 'Привіт!' });
+    expect(h.gateway.execute).toHaveBeenCalledWith(expect.objectContaining({
+      instructions: expect.stringContaining('Infer language from the draft'),
+      input: JSON.stringify({ language: 'AUTO', draft: 'Привт!' }),
+    }));
+  });
+
   it('rejects changed Telegram link targets and denies unapproved processing before calling the provider', async () => {
     const h = fixture();
     const { operationId } = h.options();
@@ -222,6 +234,17 @@ describe('CRM draft proofreading', () => {
 });
 
 describe('CRM Copilot explicit generation and draft lifecycle', () => {
+  it('rejects one-click generation without an approved grant before collecting messages', async () => {
+    const h = fixture();
+    h.builder.suggestionOptions.mockResolvedValue({ includeNotes: false, processingReference: '' });
+    await expect(
+      h.service.suggest('author', 'conversation', { operationId: h.options().operationId }),
+    ).rejects.toThrow('COPILOT_PROCESSING_BASIS_REQUIRED');
+    expect(h.builder.build).not.toHaveBeenCalled();
+    expect(h.rows).toHaveLength(0);
+    expect(h.gateway.execute).not.toHaveBeenCalled();
+  });
+
   it('generates a server-owned next-reply preset and replays the same operation without another paid call', async () => {
     const h = fixture();
     const input = { operationId: h.options().operationId };

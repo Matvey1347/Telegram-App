@@ -1,11 +1,15 @@
 import type { CrmConversationState } from './telegram-crm';
 
-export const CRM_MANUAL_SALES_STATUSES = ['INTERESTED', 'CLOSED', 'DO_NOT_CONTACT', 'HUMAN_REVIEW'] as const;
+export const CRM_MANUAL_SALES_STATUSES = ['INTERESTED', 'CLOSED', 'DO_NOT_CONTACT', 'HUMAN_REVIEW', 'VIP', 'VP'] as const;
 export type CrmManualSalesStatus = (typeof CRM_MANUAL_SALES_STATUSES)[number];
-export const CRM_BOARD_MANUAL_STATUSES = ['INTERESTED', 'CLOSED', 'HUMAN_REVIEW'] as const;
+export const CRM_BOARD_MANUAL_STATUSES = ['INTERESTED', 'CLOSED', 'HUMAN_REVIEW', 'VIP', 'VP'] as const;
 export type CrmBoardManualStatus = (typeof CRM_BOARD_MANUAL_STATUSES)[number];
 export const CRM_BOARD_STATUSES = ['UNCLASSIFIED', ...CRM_BOARD_MANUAL_STATUSES, 'NO_REPLY', 'SCHEDULED'] as const;
 export type CrmBoardStatus = (typeof CRM_BOARD_STATUSES)[number];
+
+export function isCrmPriorityStatus(status: CrmBoardStatus | CrmManualSalesStatus | null | undefined): status is 'VIP' | 'VP' {
+  return status === 'VIP' || status === 'VP';
+}
 
 export const CRM_AUDIENCE_TAG_NAMES = ["внеш", "внут"] as const;
 
@@ -18,6 +22,7 @@ export function deriveCrmBoardStatus(contact: {
   lastOutboundAt: string | null;
   hasScheduledTelegramMessages?: boolean;
 }, now = Date.now()): CrmBoardStatus {
+  if (isCrmPriorityStatus(contact.manualSalesStatus)) return contact.manualSalesStatus;
   if (contact.manualSalesStatus === 'CLOSED' || contact.manualSalesStatus === 'DO_NOT_CONTACT') return 'CLOSED';
   if (contact.hasScheduledTelegramMessages) return 'SCHEDULED';
   if (contact.manualSalesStatus === 'HUMAN_REVIEW') return 'HUMAN_REVIEW';

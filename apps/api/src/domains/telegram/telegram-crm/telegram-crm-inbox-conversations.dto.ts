@@ -1,5 +1,7 @@
 import { Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
+  IsArray,
   IsBoolean,
   IsIn,
   IsInt,
@@ -60,4 +62,17 @@ export class CrmInboxConversationsQueryDto {
 export class SetCrmUnreadIgnoredDto {
   @IsBoolean()
   ignored!: boolean;
+}
+
+export class SetCrmConversationArchiveDto {
+  @IsBoolean()
+  archived!: boolean;
+}
+
+export class SetCrmConversationTagsDto {
+  @IsArray()
+  @ArrayMaxSize(200)
+  @IsString({ each: true })
+  @MaxLength(128, { each: true })
+  tagIds!: string[];
 }

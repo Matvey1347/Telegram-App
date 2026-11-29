@@ -9,17 +9,21 @@ export function useDismissiblePopover({
   onDismiss,
   triggerRef,
   contentRef,
+  restoreFocus,
 }: {
   open: boolean;
   onDismiss: () => void;
   triggerRef: RefObject<DismissibleElement>;
   contentRef?: RefObject<DismissibleElement>;
+  restoreFocus?: () => void;
 }) {
   const onDismissRef = useRef(onDismiss);
+  const restoreFocusRef = useRef(restoreFocus);
 
   useEffect(() => {
     onDismissRef.current = onDismiss;
-  }, [onDismiss]);
+    restoreFocusRef.current = restoreFocus;
+  }, [onDismiss, restoreFocus]);
 
   useEffect(() => {
     if (!open) return;
@@ -36,6 +40,7 @@ export function useDismissiblePopover({
       event.preventDefault();
       event.stopPropagation();
       onDismissRef.current();
+      if (restoreFocusRef.current) return restoreFocusRef.current();
       const root = triggerRef.current;
       const selector = 'button:not([disabled]),input:not([disabled]):not([type="hidden"]),[tabindex]:not([tabindex="-1"])';
       const trigger = root?.matches(selector) ? root : root?.querySelector<HTMLElement>(selector);

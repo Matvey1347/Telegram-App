@@ -13,7 +13,7 @@ import type {
   CrmConversationListItem,
   CrmMessageListItem,
 } from "@telegram-system/shared";
-import { crmMessagesOptions } from "@/lib/features/growth/crm-chat-cache";
+import { crmMessagesOptions, patchCrmPeerAvatar } from "@/lib/features/growth/crm-chat-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import {
   reconcileCrmConversationUnread,
@@ -74,6 +74,7 @@ export function useCrmThread(conversation: CrmConversationListItem) {
           before: result.nextBeforeTelegramMessageId ?? undefined,
         });
       }
+      if (result.peerAvatar) patchCrmPeerAvatar(client, conversation, result.peerAvatar);
       if (result.presence) {
         client.setQueryData<Partial<Record<CrmChatActivity["kind"], CrmChatActivity>>>(telegramCrmKeys.conversationActivity(conversation.id),
           (current) => current?.presence ? current : { ...current, presence: result.presence });

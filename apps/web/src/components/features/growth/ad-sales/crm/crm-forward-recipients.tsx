@@ -1,14 +1,17 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useInfiniteQuery, useQueryClient } from "@tanstack/react-query";
+import { useMemo, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import type { CrmBoardStatus, CrmInboxConversationItem } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { Button, CustomSelect, Input } from "@/components/ui/primitives";
 import { inboxItemMatches, type CrmInboxData } from "@/lib/features/growth/crm-inbox-cache";
-import { listCrmInboxConversations, type CrmInboxConversationParams } from "@/lib/features/growth/crm-inbox-api";
+import { crmAllInboxParams, useCrmInboxConversations } from "@/lib/features/growth/use-crm-inbox-conversations";
+import { ActionMenuItem } from "@/components/ui/action-menu";
+import { ConversationList } from "@/components/chat/conversation-list";
+import { Forward, Inbox, Search } from "lucide-react";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { crmConversationTitle } from "./crm-chat-adapter";
+import { crmConversationTitle, toChatConversation } from "./crm-chat-adapter";
 import { crmStatusColumns } from "./crm-status-presentation";
 
 type RecipientProps = {
@@ -19,9 +22,7 @@ type RecipientProps = {
   disabled?: boolean;
 };
 
-const baseParams = { filter: "ALL", limit: 100 } as const;
-
-function available(rows: CrmInboxConversationItem[], { workspaceId, accountId, sourceId }: RecipientProps) {
+function available(rows: CrmInboxConversationItem[], { workspaceId, accountId, sourceId }: Pick<RecipientProps, "workspaceId" | "accountId" | "sourceId">) {
   const unique = new Map(rows.map((item) => [item.id, item]));
   return [...unique.values()].filter((item) =>
     item.workspaceId === workspaceId && item.account.id === accountId && item.id !== sourceId &&
@@ -51,55 +52,66 @@ function Recipient({ item, disabled, onSelect, menu }: {
   </button>;
 }
 
-export function CrmQuickForwardRecipients(props: RecipientProps) {
+export function CrmQuickForwardRecipients({ onBrowse, ...props }: RecipientProps & { onBrowse?: () => void }) {
   const client = useQueryClient();
   const rows = client.getQueriesData<CrmInboxData>({ queryKey: telegramCrmKeys.inboxConversations() })
     .flatMap(([, data]) => data?.pages.flatMap(({ items }) => items) ?? []);
   const recipients = available(rows, props);
-  return recipients.length ? recipients.slice(0, 12).map((item) =>
-    <Recipient key={item.id} item={item} menu disabled={props.disabled} onSelect={props.onSelect} />,
-  ) : <p className="px-2 py-1 text-xs text-neutral-400">Click Forward to find a conversation.</p>;
+  return <>
+    {recipients.slice(0, 12).map((item) =>
+      <Recipient key={item.id} item={item} menu disabled={props.disabled} onSelect={props.onSelect} />,
+    )}
+    {onBrowse && <div className={recipients.length ? "mt-1 border-t border-neutral-700 pt-1" : undefined}>
+      <ActionMenuItem disabled={props.disabled} icon={<Forward size={16} aria-hidden />} onClick={onBrowse}>
+        Search all chats
+      </ActionMenuItem>
+    </div>}
+  </>;
 }
 
 export function CrmForwardRecipients(props: RecipientProps) {
-  const client = useQueryClient();
+  const { accountId, sourceId, workspaceId, disabled, onSelect } = props;
   const [search, setSearch] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
   const [status, setStatus] = useState<CrmBoardStatus>();
-  const base = client.getQueryData<CrmInboxData>(telegramCrmKeys.inboxConversationsList(baseParams));
-  const hasAll = base?.pages.at(-1)?.hasMore === false;
-  useEffect(() => {
-    const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 250);
-    return () => window.clearTimeout(timer);
-  }, [search]);
-  const params: CrmInboxConversationParams = {
-    ...baseParams,
-    clientStatus: status,
-    search: debouncedSearch || undefined,
-  };
-  const query = useInfiniteQuery({
-    queryKey: telegramCrmKeys.inboxConversationsList(params),
-    queryFn: ({ pageParam, signal }) => listCrmInboxConversations(params, pageParam, signal),
-    enabled: !hasAll,
-    staleTime: 5 * 60_000,
-    initialPageParam: null as string | null,
-    getNextPageParam: (page) => page.hasMore ? page.nextCursor : undefined,
-  });
-  const localFilter = { ...params, search: search.trim() || undefined };
-  const rows = client.getQueriesData<CrmInboxData>({ queryKey: telegramCrmKeys.inboxConversations() })
-    .flatMap(([, data]) => data?.pages.flatMap(({ items }) => items) ?? []);
-  const recipients = available(rows, props).filter((item) => inboxItemMatches(item, localFilter));
+  const [selected, setSelected] = useState<string>();
+  const query = useCrmInboxConversations(crmAllInboxParams, true);
+  const eligible = useMemo(() => available(
+    query.data?.pages.flatMap((page) => page.items) ?? [],
+    { workspaceId, accountId, sourceId },
+  ), [accountId, query.data, sourceId, workspaceId]);
+  const items = useMemo(() => eligible
+    .filter((item) => inboxItemMatches(item, { ...crmAllInboxParams, clientStatus: status, search: search.trim() || undefined }))
+    .map((item) => ({ ...toChatConversation(item), tags: undefined, unreadCount: 0 })),
+  [eligible, search, status]);
+  const selection = items.find((item) => item.id === selected);
+  const retry = () => query.isFetchNextPageError
+    ? void query.fetchNextPage({ cancelRefetch: false })
+    : void query.refetch();
+
   return <div className="space-y-3">
-    <label className="block text-sm">Search clients and chats<Input value={search} maxLength={100} onChange={(event) => setSearch(event.target.value)} /></label>
-    <CustomSelect value={status ?? ""} onChange={(value) => setStatus((value || undefined) as CrmBoardStatus | undefined)}
-      ariaLabel="Filter by status" searchable={false}
-      options={[{ value: "", label: "All statuses" }, ...crmStatusColumns.map(({ key, label }) => ({ value: key, label }))]} />
-    <div className="max-h-72 overflow-y-auto">
-      {recipients.map((item) => <Recipient key={item.id} item={item} disabled={props.disabled} onSelect={props.onSelect} />)}
-      {!recipients.length && !query.isFetching && !query.isError && <p className="py-2 text-sm text-neutral-400">No matching conversations.</p>}
+    <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,40%)] items-center gap-2">
+      <label className="relative min-w-0">
+        <Search size={15} aria-hidden className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-neutral-400" />
+        <Input aria-label="Search clients and chats" placeholder="Search chats" maxLength={100}
+          className="w-full !pl-9" value={search} onChange={(event) => setSearch(event.target.value)} />
+      </label>
+      <CustomSelect value={status ?? ""} onChange={(value) => setStatus((value || undefined) as CrmBoardStatus | undefined)}
+        ariaLabel="Filter by status" searchable={false} fitMenuContent options={[
+          { value: "", label: "All statuses", icon: <Inbox size={15} className="text-blue-300" aria-hidden /> },
+          ...crmStatusColumns.map(({ key, label, Icon, iconClass }) => ({ value: key, label, icon: <Icon size={15} className={iconClass} aria-hidden /> })),
+        ]} />
     </div>
-    {query.isFetching && <p role="status" className="text-xs text-neutral-400">Loading conversations…</p>}
-    {query.isError && <Button variant="secondary" onClick={() => void query.refetch()}>Retry loading conversations</Button>}
-    {!hasAll && query.hasNextPage && <Button variant="secondary" disabled={query.isFetching} onClick={() => void query.fetchNextPage()}>Load more conversations</Button>}
+    <div className="flex h-[min(20rem,50dvh)] flex-col overflow-hidden rounded-lg border border-neutral-800">
+      <ConversationList compact items={items} selectedId={selection?.id} loading={query.isPending || query.isFetchingNextPage} error={query.isError}
+        emptyText="No matching conversations." onRetry={retry} onSelect={(id) => { if (!disabled) setSelected(id); }} />
+    </div>
+    <div className="flex min-h-9 items-center justify-between gap-2">
+      <span className="text-xs text-neutral-400" role="status">
+        {(query.isPending || query.isFetchingNextPage) && "Loading conversations…"}
+      </span>
+      <Button disabled={disabled || !selection} onClick={() => { if (selection) onSelect(selection.id); }}>
+        <Forward size={15} aria-hidden /> Forward
+      </Button>
+    </div>
   </div>;
 }

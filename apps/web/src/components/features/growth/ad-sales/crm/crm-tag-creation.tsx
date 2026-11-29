@@ -1,10 +1,12 @@
 "use client";
 
 import { createContext, useContext, useState, type ReactNode } from "react";
+import { isAxiosError } from "axios";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CrmTagSummary } from "@telegram-system/shared";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { Button, ConfirmDeleteModal, Input, Modal } from "@/components/ui/primitives";
+import { patchInboxTag } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { crmTagDisplayName } from "./crm-tag-presentation";
@@ -88,7 +90,7 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
       void client.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() });
       if (existing) {
         void client.invalidateQueries({ queryKey: telegramCrmKeys.contactDetails() });
-        void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
+        patchInboxTag(client, tag);
         void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxLists() });
       } else {
         await request.onCreated?.(tag);
@@ -96,6 +98,9 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
     },
     onSuccess: onClose,
   });
+  const nameConflict = isAxiosError<{ message?: string }>(create.error)
+    && create.error.response?.status === 409
+    && create.error.response.data?.message === "A tag with this name already exists";
   return <Modal open title={existing ? "Редактировать тег" : "Создать тег"} size="sm" onClose={() => { if (!create.isPending) onClose(); }}>
     <form className="space-y-4" onSubmit={(event) => {
       event.preventDefault();
@@ -113,7 +118,9 @@ function CrmTagCreation({ request, onClose }: { request: Creation; onClose: () =
       </fieldset>
       <IconPicker buttonLabel="Выбрать эмодзи" allowImages={false} disabled={create.isPending}
         icon={emoji ? { type: "unicode", value: emoji } : null} onEmojiChange={setEmoji} onChange={() => undefined} />
-      {create.isError && <p role="alert" className="text-sm text-rose-300">Не удалось сохранить тег. Попробуйте ещё раз.</p>}
+      {create.isError && <p role="alert" className="text-sm text-rose-300">{nameConflict
+        ? "Тег с таким названием уже есть в этом рабочем пространстве."
+        : "Не удалось сохранить тег. Попробуйте ещё раз."}</p>}
       <div className="flex justify-end">
         <Button type="submit" disabled={!name.trim() || create.isPending}>{existing ? "Сохранить тег" : "Создать тег"}</Button>
       </div>

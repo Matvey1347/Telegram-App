@@ -7,20 +7,18 @@ import userEvent from "@testing-library/user-event";
 import { createRef, type ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CrmMessageComposer, type CrmMessageComposerHandle } from "./crm-message-composer";
+import { copilotDraft } from "./copilot/copilot-fixtures.test-support";
+import { I18nProvider } from "@/providers/i18n-provider";
+import commonRu from "@/i18n/locales/ru/common";
 
 function render(ui: ReactNode) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return renderView(ui, { wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider> });
 }
 
-vi.mock("@/components/features/telegram/telegram/render-saved-telegram-message-template", () => ({
+vi.mock("@/components/features/telegram/telegram/render-saved-telegram-message-template", async (importOriginal) => ({
+  ...await importOriginal<typeof import("@/components/features/telegram/telegram/render-saved-telegram-message-template")>(),
   renderSavedTelegramMessageTemplate: vi.fn(),
-}));
-
-vi.mock("@/components/features/telegram/telegram/telegram-text-editor", () => ({
-  TelegramTextEditor: ({ value, onChange, disabled }: { value: string; onChange: (value: string) => void; disabled?: boolean }) => (
-    <textarea aria-label="Message text" value={value} disabled={disabled} onChange={(event) => onChange(event.target.value)} />
-  ),
 }));
 
 const storageKey = (workspace = "workspace-a", conversation = "conversation-a") => `crm-message:${conversation}:${workspace}`;
@@ -36,6 +34,30 @@ const composer = (onSend: (text: string, key: string) => Promise<boolean>, works
 beforeEach(() => localStorage.clear());
 
 describe("CRM message composer drafts", () => {
+  it("uses the selected language for the message placeholder", () => {
+    render(<I18nProvider initialLocale="ru" preloadedCatalogs={{ common: commonRu }}>
+      {composer(vi.fn())}
+    </I18nProvider>);
+    expect(screen.getByRole("textbox", { name: "Message text" })).toHaveAttribute(
+      "data-placeholder", "Написать сообщение…",
+    );
+  });
+
+  it("keeps text typed while AI approval was pending", async () => {
+    const ref = createRef<CrmMessageComposerHandle>();
+    const source = { text: copilotDraft.text, aiDraftId: copilotDraft.id };
+    render(<CrmMessageComposer ref={ref} workspaceId="workspace-a" conversationId="conversation-a" sending={false} onSend={vi.fn()} />);
+    act(() => ref.current?.insertCandidate(copilotDraft));
+    expect(screen.getByText("Review and approve the AI reply before sending.")).toBeInTheDocument();
+    enterText("New draft text");
+    act(() => ref.current?.insertApproved({ ...copilotDraft, status: "APPROVED", revision: 4 }, source));
+
+    expect(screen.getByRole("dialog", { name: "Insert approved AI text?" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Keep current draft" }));
+    expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent("New draft text");
+    expect(screen.getByRole("button", { name: "Send message" })).toBeDisabled();
+  });
+
   it("shows the saved template icon and inserts Premium emoji without losing its Telegram document ID", async () => {
     const send = vi.fn().mockResolvedValue(true);
     vi.spyOn(telegramChannelMessageTemplatesApi, "list").mockResolvedValue([
@@ -96,13 +118,17 @@ describe("CRM message composer drafts", () => {
   });
   it("keeps the same draft while editing in the expanded editor", async () => {
     const send = vi.fn().mockResolvedValue(true);
-    render(composer(send));
-    enterText("Hello");
+    const ref = createRef<CrmMessageComposerHandle>();
+    render(<CrmMessageComposer ref={ref} workspaceId="workspace-a" conversationId="conversation-a" sending={false} onSend={send} />);
+    act(() => ref.current?.replaceText("", "**Hello**"));
     await userEvent.click(screen.getByRole("button", { name: "Formatting" }));
     await userEvent.click(screen.getByRole("button", { name: "More formatting" }));
     const editors = screen.getAllByRole("textbox", { name: "Message text" });
-    expect(editors[editors.length - 1]).toHaveValue("Hello");
-    fireEvent.change(editors[editors.length - 1], { target: { value: "Hello again" } });
+    const expanded = editors[editors.length - 1];
+    expect(expanded.querySelector("strong")).toHaveTextContent("Hello");
+    expect(expanded).not.toHaveTextContent("**");
+    expanded.textContent = "Hello again";
+    fireEvent.input(expanded);
     await userEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(screen.getByRole("textbox", { name: "Message text" })).toHaveTextContent("Hello again");
     await userEvent.click(screen.getByRole("button", { name: "Send message" }));
@@ -169,7 +195,7 @@ describe("CRM message composer drafts", () => {
     const retrySession = ref.current;
     first.unmount();
     render(composer(send));
-    await userEvent.click(await screen.findByRole("button", { name: "Create new" }));
+    expect(screen.getByRole("textbox")).toHaveTextContent("Original failed message");
     enterText("New draft for the same customer");
     await waitFor(() => expect(localStorage.getItem(storageKey())).toContain("New draft for the same customer"));
     act(() => retrySession?.clearSent(key));
@@ -178,7 +204,7 @@ describe("CRM message composer drafts", () => {
     expect(screen.getByRole("textbox")).toHaveTextContent("New draft for the same customer");
   });
 
-  it("isolates drafts by both workspace and conversation and restores through Continue", async () => {
+  it("restores each conversation directly and isolates the same ID in different workspaces", async () => {
     const send = vi.fn().mockResolvedValue(false);
     const view = render(composer(send));
     enterText("Workspace A customer draft");
@@ -191,22 +217,56 @@ describe("CRM message composer drafts", () => {
     enterText("Another conversation draft");
     await waitFor(() => expect(localStorage.getItem(storageKey("workspace-a", "conversation-b"))).toContain("Another conversation draft"));
     view.rerender(composer(send));
-    expect(await screen.findByText("Saved drafts")).toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "Continue draft Message draft" }));
+    expect(screen.queryByText("Saved drafts")).not.toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveTextContent("Workspace A customer draft");
     expect(send).not.toHaveBeenCalled();
   });
 
-  it("deletes a saved draft and starts a clean editor", async () => {
+  it("removes the saved draft when its text is cleared", async () => {
     const send = vi.fn().mockResolvedValue(false);
     const first = render(composer(send));
     enterText("Discard this saved text");
     await waitFor(() => expect(localStorage.getItem(storageKey())).toContain("Discard this saved text"));
     first.unmount();
     render(composer(send));
-    await userEvent.click(await screen.findByRole("button", { name: "Delete draft Message draft" }));
+    expect(screen.getByRole("textbox")).toHaveTextContent("Discard this saved text");
+    enterText("");
     expect(await screen.findByRole("textbox")).toHaveTextContent("");
+    expect(localStorage.getItem(storageKey())).toBeNull();
+  });
+
+  it("opens the latest legacy draft with formatting and keeps a single draft as it is edited", () => {
+    const legacy = (id: string, updatedAt: string, text: string) => ({
+      id, updatedAt, schemaVersion: 1, form: { text, key: id },
+    });
+    localStorage.setItem(storageKey(), JSON.stringify({ version: 3, drafts: [
+      legacy("old", "2026-01-01T12:00:00.000Z", "Old draft"),
+      legacy("new", "2026-01-02T12:00:00.000Z", "**Formatted** draft"),
+      legacy("middle", "2026-01-01T18:00:00.000Z", "Another draft"),
+    ] }));
+    const send = vi.fn();
+    const first = render(composer(send));
+    expect(screen.getByRole("textbox").querySelector("strong")).toHaveTextContent("Formatted");
+    expect(screen.queryByText("Saved drafts")).not.toBeInTheDocument();
+    enterText("Continued editing");
+    expect(JSON.parse(localStorage.getItem(storageKey())!).drafts).toHaveLength(1);
+    first.unmount();
+    render(composer(send));
+    expect(screen.getByRole("textbox")).toHaveTextContent("Continued editing");
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("clears the restored text if the old send finishes after reopening the same chat", async () => {
+    let resolve!: (sent: boolean) => void;
+    const send = vi.fn(() => new Promise<boolean>((done) => { resolve = done; }));
+    const first = render(composer(send));
+    enterText("Sending while switching chats");
+    await userEvent.click(screen.getByRole("button", { name: "Send message" }));
+    first.unmount();
+    render(composer(send));
+    expect(screen.getByRole("textbox")).toHaveTextContent("Sending while switching chats");
+    await act(async () => { resolve(true); });
+    expect(screen.getByRole("textbox")).toHaveTextContent("");
     expect(localStorage.getItem(storageKey())).toBeNull();
   });
 
@@ -221,7 +281,6 @@ describe("CRM message composer drafts", () => {
     expect(screen.getByRole("textbox")).toHaveTextContent("Retryable customer message");
     first.unmount();
     render(composer(send));
-    await userEvent.click(await screen.findByRole("button", { name: "Continue draft Message draft" }));
     await userEvent.click(screen.getByRole("button", { name: "Send message" }));
     expect(send).toHaveBeenLastCalledWith("Retryable customer message", firstKey);
   });

@@ -85,6 +85,18 @@ describe('Telegram CRM MTProto normalizer', () => {
     expect(parseTelegramCrmPeer(new Api.User(input as never))).toBeNull();
   });
 
+  it('uses Telegram’s inline photo for a username-less dialog', () => {
+    const peer = parseTelegramCrmPeer(new Api.User({
+      id: 10 as never,
+      accessHash: 17 as never,
+      firstName: 'Service account',
+      photo: new Api.UserProfilePhoto({
+        dcId: 1, photoId: 21 as never, strippedThumb: Buffer.from([1, 8, 8, 0xff, 0x00]),
+      }),
+    }));
+    expect(peer).toMatchObject({ username: null, photoUrl: expect.stringMatching(/^data:image\/jpeg;base64,/) });
+  });
+
   it('keeps an account-backed bot as a private Telegram peer', () => {
     expect(parseTelegramCrmPeer(new Api.User({ id: 10 as never, accessHash: 17 as never, bot: true, username: 'help_bot' })))
       .toMatchObject({ telegramUserId: '10', isBot: true, username: 'help_bot' });

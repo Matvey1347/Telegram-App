@@ -1,5 +1,5 @@
 import { infiniteQueryOptions, type InfiniteData, type QueryClient } from "@tanstack/react-query";
-import type { CrmMessageListItem, CrmMessagesCursorPage } from "@telegram-system/shared";
+import type { CrmConversationListItem, CrmMessageListItem, CrmMessagesCursorPage, CrmPeerSummary, ResolvedEmoji } from "@telegram-system/shared";
 import { findInboxConversation, patchInboxConversation, mergeInboxFirstPage, type CrmInboxData } from "./crm-inbox-cache";
 import { listCrmInboxConversations, type CrmInboxConversationParams } from "./crm-inbox-api";
 import { telegramCrmApi } from "./telegram-crm-api";
@@ -13,6 +13,32 @@ export const crmMessagesOptions = (conversationId: string) => infiniteQueryOptio
   staleTime: 5 * 60_000,
   gcTime: 10 * 60_000,
 });
+
+/** Update existing list pages and the active header from the same authoritative photo. */
+export function patchCrmPeerAvatar(
+  client: QueryClient,
+  conversation: Pick<CrmConversationListItem, "id" | "workspaceId">,
+  avatar: Extract<ResolvedEmoji, { type: "image" }>,
+) {
+  const patch = (peer: CrmPeerSummary): CrmPeerSummary => ({
+    ...peer, photoUrl: avatar.url, avatarPresentation: avatar,
+  });
+  client.setQueriesData<CrmInboxData>({ queryKey: telegramCrmKeys.inboxConversations() }, (data) => {
+    if (!data) return data;
+    let changed = false;
+    const pages = data.pages.map((page) => {
+      if (!page.items.some((item) => item.workspaceId === conversation.workspaceId && item.peer.id === avatar.id)) return page;
+      changed = true;
+      return { ...page, items: page.items.map((item) =>
+        item.workspaceId === conversation.workspaceId && item.peer.id === avatar.id
+          ? { ...item, peer: patch(item.peer) } : item) };
+    });
+    return changed ? { ...data, pages } : data;
+  });
+  client.setQueryData<CrmConversationListItem>(telegramCrmKeys.conversationDetail(conversation.id), (data) =>
+    data?.workspaceId === conversation.workspaceId && data.peer.id === avatar.id
+      ? { ...data, peer: patch(data.peer) } : data);
+}
 
 /** Edits/reactions change preview content, never message facts or sales attention. */
 export function patchEditedInboxMessage(client: QueryClient, message: CrmMessageListItem) {

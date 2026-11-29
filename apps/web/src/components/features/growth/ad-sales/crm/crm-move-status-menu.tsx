@@ -4,14 +4,16 @@ import { ActionMenuItem } from "@/components/ui/action-menu";
 import { ActionSubmenu } from "@/components/ui/action-submenu";
 import { crmStatusColumns } from "./crm-status-presentation";
 
-export function CrmMoveStatusMenu({ status, effectiveStatus, disabled, onMove, closeOnMove }: {
+export function CrmMoveStatusMenu({ status, effectiveStatus, disabled, onMove, closeOnMove, open, onOpenChange }: {
   status?: CrmManualSalesStatus | null;
   effectiveStatus?: CrmBoardStatus;
   disabled?: boolean;
   onMove: (status: CrmBoardManualStatus | null) => void;
   closeOnMove?: boolean;
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }) {
-  return <ActionSubmenu label="Переместить в статус" icon={<ArrowRightLeft size={16} />}>
+  return <ActionSubmenu open={open} onOpenChange={onOpenChange} label="Переместить в статус" icon={<ArrowRightLeft size={16} />}>
     {(dismiss) => crmStatusColumns.map(({ key, label, Icon, iconClass }) => {
       const automatic = key === "NO_REPLY" || key === "SCHEDULED";
       const manualStatus = key === "UNCLASSIFIED" ? null : key;

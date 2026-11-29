@@ -1,3 +1,4 @@
+import { useState } from "react";
 import colors from "./telegram-chat-colors.module.css";
 import { useChatLongPress } from "./use-chat-long-press";
 import { Check, CheckCheck, Clock3, ArrowUpRight, Forward, TriangleAlert } from "lucide-react";
@@ -25,6 +26,11 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
   onActionsOpenChange?: (open: boolean) => void;
 }) {
   const longPress = useChatLongPress();
+  const [point, setPoint] = useState<{ x: number; y: number; keyboard?: boolean }>();
+  const openAt = (x: number, y: number, keyboard = false) => {
+    setPoint({ x, y, keyboard });
+    onActionsOpenChange?.(true);
+  };
   const telegram = message.presentation === "telegram";
   const visualMedia = telegram && message.mediaBeforeText && !message.deleted;
   const hasKeyboard = !message.deleted && Boolean(message.inlineLinks?.length);
@@ -62,27 +68,36 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
         : "w-fit min-w-0 max-w-[89%] md:max-w-[80%]"}>
       <article
         tabIndex={message.deleted ? undefined : 0}
-        onContextMenu={(event) => { if (!message.deleted && onActionsOpenChange) { event.preventDefault(); onActionsOpenChange(true); } }}
+        onContextMenu={(event) => {
+          if (message.deleted || !onActionsOpenChange || !event.currentTarget.contains(event.target as Node)) return;
+          event.preventDefault();
+          openAt(event.clientX, event.clientY);
+        }}
         onKeyDown={(event) => {
           if (!message.deleted && (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10"))) {
             event.preventDefault();
-            onActionsOpenChange?.(true);
+            const bounds = event.currentTarget.getBoundingClientRect();
+            openAt(bounds.left + 8, bounds.top + 8, true);
           }
         }}
         onPointerDown={(event) => {
           if (contextMenuOnly && !message.deleted && onActionsOpenChange && !(event.target as Element).closest("button,a,input,video,audio")) {
-            longPress.begin(event, () => onActionsOpenChange(true));
+            const { clientX, clientY } = event;
+            longPress.begin(event, () => openAt(clientX, clientY));
           }
         }}
         onPointerMove={longPress.move}
         onPointerUp={longPress.cancel}
         onPointerCancel={longPress.cancel}
-        onClickCapture={(event) => { if (longPress.consume()) { event.preventDefault(); event.stopPropagation(); } }}
+        onClickCapture={(event) => { if (event.currentTarget.contains(event.target as Node) && longPress.consume()) { event.preventDefault(); event.stopPropagation(); } }}
         aria-label={outgoing ? "Outgoing message" : "Incoming message"}
         className={`relative ${telegram ? "w-full" : "w-fit max-w-full"} min-w-0 rounded-2xl border px-3 py-2 ${contextMenuOnly ? "pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]" : outgoing ? "pr-9" : "pl-9"} ${visualMedia ? "!px-0" : ""} ${outgoing ? "rounded-br-sm" : "rounded-bl-sm"} ${telegram ? (outgoing ? colors.outgoing : colors.incoming) : (outgoing ? "border-emerald-800/70 bg-emerald-950/70" : "border-slate-700/70 bg-slate-800")}`}
       >
         {!message.deleted && <div data-message-menu-edge={outgoing ? "right" : "left"} className={`absolute top-1.5 ${outgoing ? "right-1" : "left-1"}`}>
-          <MessageActions message={message} capabilities={capabilities} actions={actions} hideTrigger={contextMenuOnly} open={actionsOpen} onOpenChange={onActionsOpenChange} />
+          <MessageActions message={message} capabilities={capabilities} actions={actions} hideTrigger={contextMenuOnly} point={point} open={actionsOpen} onOpenChange={(open) => {
+            setPoint(undefined);
+            onActionsOpenChange?.(open);
+          }} />
         </div>}
         {source ? <div className={`mb-2 flex min-w-0 items-center gap-1.5 text-xs ${telegram ? colors.source : "text-blue-200"} ${visualMedia ? "px-3" : ""}`}>
           {!telegram && <Forward size={14} aria-hidden="true" />}
@@ -104,7 +119,12 @@ export function MessageBubble({ message, capabilities, actions, onRetry, actions
             return <button type="button" key={reaction.emoji}
               aria-pressed={Boolean(reaction.chosen)} aria-label={`${label}: ${reaction.count}`}
               disabled={!capabilities.canReact || message.actionCapabilities?.canReact === false || !(actions?.onQuickReact || actions?.onReact)}
-              onClick={() => actions?.onQuickReact ? actions.onQuickReact(message, reaction.emoji) : actions?.onReact?.(message)}
+              onClick={(event) => actions?.onQuickReact
+                ? actions.onQuickReact(message, reaction.emoji)
+                : actions?.onReact?.(message, {
+                  bounds: event.currentTarget.getBoundingClientRect(),
+                  element: event.currentTarget,
+                })}
               className={`inline-flex min-h-7 items-center gap-1 rounded-full px-2 py-0.5 text-xs ${telegram ? colors.reaction : reaction.chosen ? "bg-blue-800" : "bg-white/10"}`}>
               {reaction.iconPresentation ? <IconAvatar icon={reaction.iconPresentation} label={label} decorative bordered={false} size="xs" className="!size-4 !bg-transparent" /> :
                 <span aria-hidden>{reaction.displayEmoji ?? (custom ? "◌" : reaction.emoji)}</span>}

@@ -19,6 +19,26 @@ function activityTime(value?: string | null) {
     : date.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+function ConversationTags({ tags }: { tags: NonNullable<ChatConversation["tags"]> }) {
+  return (
+    <span className="flex min-w-0 max-w-[45%] items-center gap-1 overflow-hidden">
+      {tags.map((tag) => (
+        <span
+          key={tag.id}
+          title={tag.name}
+          className="inline-flex min-w-0 items-center gap-1 rounded-full border px-1.5 text-[10px] leading-tight [&>svg]:shrink-0"
+          style={/^#[0-9a-f]{6}$/i.test(tag.color ?? "")
+            ? { borderColor: `${tag.color}80`, backgroundColor: `${tag.color}22`, color: tag.color! }
+            : undefined}
+        >
+          {tag.icon}
+          <span className="truncate">{tag.name}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
 /** A bounded DOM window keeps long server-paginated lists cheap to render. */
 export function ConversationList({
   items,
@@ -167,7 +187,15 @@ export function ConversationList({
                   aria-posinset={index + 1}
                   aria-setsize={items.length}
                   tabIndex={-1}
-                  onPointerDown={onPreview ? (event) => longPress.begin(event, () => onPreview(item.id)) : undefined}
+                  onPointerDown={onContextMenu || onPreview ? (event) => {
+                    const point = { x: event.clientX, y: event.clientY };
+                    longPress.begin(event, () => {
+                      if (onContextMenu) {
+                        setFocusedId(item.id);
+                        onContextMenu(item.id, point);
+                      } else onPreview?.(item.id);
+                    });
+                  } : undefined}
                   onPointerMove={longPress.move}
                   onPointerUp={longPress.cancel}
                   onPointerCancel={longPress.cancel}
@@ -179,8 +207,9 @@ export function ConversationList({
                   <IconAvatar icon={item.avatarPresentation} label={item.title} size={compact ? "md" : "lg"} className="!rounded-full" decorative />
                   <span className="min-w-0 flex-1">
                     <span className="flex min-w-0 items-center gap-1.5">
-                      <span title={item.title} className="min-w-0 truncate text-sm font-semibold text-neutral-100">{item.title}</span>
+                      <span title={item.title} className="min-w-[1ch] shrink-[3] truncate text-sm font-semibold text-neutral-100">{item.title}</span>
                       {item.status && item.statusIcon && <span title={item.status} className="inline-flex min-w-0 max-w-[52%] shrink-0 items-center gap-1 rounded-full bg-neutral-700/55 px-1.5 py-0.5 text-[10px] leading-none text-neutral-200">{item.statusIcon}<span className="truncate">{item.status}</span></span>}
+                      {item.tags?.length ? <ConversationTags tags={item.tags} /> : null}
                       {item.muted && <BellOff size={13} className="shrink-0 text-neutral-400" aria-label="Уведомления выключены" />}
                       <time dateTime={item.lastActivityAt ?? undefined} className="ml-auto shrink-0 text-[10px] text-neutral-400">{activityTime(item.lastActivityAt)}</time>
                     </span>
@@ -188,10 +217,11 @@ export function ConversationList({
                       <span className="min-w-0 flex-1 truncate text-xs text-neutral-400">{item.preview || "No message preview"}</span>
                       {item.unreadCount > 0 ? <span className="grid size-5 shrink-0 place-items-center rounded-full bg-blue-500 tabular-nums text-[10px] font-semibold text-white" aria-label={`${item.unreadCount} unread`}>{item.unreadCount > 99 ? "99+" : item.unreadCount}</span> : null}
                     </span>
-                    {Boolean(item.tags?.length || (!item.statusIcon && item.status) || item.subtitle) && <span className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden text-[10px] text-neutral-400">
-                      {item.tags?.length && item.status && !item.statusIcon ? <span className="shrink-0">{item.status}</span> : null}
-                      {item.tags?.length ? item.tags.map((tag) => <span key={tag.id} title={tag.name} className="inline-flex min-w-0 items-center gap-1 rounded-full border px-1.5" style={/^#[0-9a-f]{6}$/i.test(tag.color ?? "") ? { borderColor: `${tag.color}80`, backgroundColor: `${tag.color}22`, color: tag.color! } : undefined}>{tag.icon}<span className="truncate">{tag.name}</span></span>) : <span className="truncate">{[!item.statusIcon && item.status, item.subtitle].filter(Boolean).join(" · ")}</span>}
-                    </span>}
+                    {Boolean((!item.statusIcon && item.status) || item.subtitle) && (
+                      <span className="mt-0.5 block truncate text-[10px] text-neutral-400">
+                        {[!item.statusIcon && item.status, item.subtitle].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
                   </span>
                 </button>
               );

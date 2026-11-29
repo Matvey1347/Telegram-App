@@ -82,6 +82,6 @@ export type CrmCopilotSendApproval = { aiDraftId: string; aiDraftRevision: numbe
 export type CrmCopilotProofreadInput = {
   operationId: string;
   text: string;
-  language: Exclude<CrmCopilotLanguage, "AUTO">;
+  language?: CrmCopilotLanguage;
 };
 export type CrmCopilotProofreadResult = { text: string };
