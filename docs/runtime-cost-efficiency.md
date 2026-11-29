@@ -317,3 +317,17 @@ bounded indexed snapshot lookups for direct links of overlapping ads within the
 existing batched read. With 100 channels the database request count is unchanged;
 work scales with the linked channels and overlapping placements, without any
 new idle Neon queries or Railway worker.
+
+### AI Posting autopilot retry costs
+
+Each automatic refill budgets one draft attempt per missing draft in the run.
+Partial results still enter stock and the next regular run can fill any deficit.
+For each draft, image selection uses at most one paid web search and one
+review of found candidates. If the configured mode allows fallback, there is
+at most one image generation and one generated-image review. The reference
+sheet can still guide generation. Each rejected image remains in the run's
+cost and error report. Manual tests keep their existing retry options.
+
+The same per-draft budget applies at 100 channels. The cap adds no idle work,
+database reads, retention, or new Railway processes. It reduces external calls,
+image processing and receipt writes during active refills.
