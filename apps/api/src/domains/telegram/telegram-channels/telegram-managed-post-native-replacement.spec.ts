@@ -32,6 +32,10 @@ describe('native schedule recreation orchestration', () => {
       failed: jest.fn().mockResolvedValue(undefined),
     };
     const prisma = {
+      $transaction: jest.fn((evaluate: (tx: unknown) => unknown): unknown => evaluate(prisma)),
+      telegramManagedPostScheduleAdmission: {
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       telegramManagedPost: {
         count: jest.fn().mockResolvedValue(1),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
@@ -64,6 +68,7 @@ describe('native schedule recreation orchestration', () => {
                 groupedId: null,
               },
             ]);
+            await params.beforeSend?.();
             await params.replacement!.beforeChange();
             await params.replacement!.afterCancel?.();
             return ['22'];
@@ -118,6 +123,21 @@ describe('native schedule recreation orchestration', () => {
     expect(h.store.start.mock.invocationCallOrder[0]).toBeLessThan(
       h.store.acknowledged.mock.invocationCallOrder[0],
     );
+  });
+
+  it('leaves the old Telegram schedule intact when admission rejects the replacement', async () => {
+    const h = setup();
+    const reason = new Error('Duplicate schedule');
+    await expect(run(() => publishNativeManagedPost({
+      ...h,
+      post,
+      sourceId: 'priority',
+      params: { scheduleAt: date, beforeSend: () => Promise.reject(reason) },
+      onCancel: jest.fn(),
+    } as never))).rejects.toBe(reason);
+    expect(h.store.start).not.toHaveBeenCalled();
+    expect(h.store.cancelled).not.toHaveBeenCalled();
+    expect(h.store.acknowledged).not.toHaveBeenCalled();
   });
 
   it('journals confirmed-missing schedules without cancelling nonexistent IDs', async () => {

@@ -1,3 +1,4 @@
+import { admitManagedPostSchedule, releaseManagedPostSchedule } from './telegram-managed-post-schedule-admission';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
@@ -110,6 +111,51 @@ integration('Publication durable ownership with real PostgreSQL', () => {
   });
   afterAll(async () => {
     await Promise.all([db?.$disconnect(), secondDb?.$disconnect()]);
+  });
+
+  it('admits one concurrent schedule for identical posts and keeps an uncertain send fenced', async () => {
+    const first = await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+    const second = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: first.assignedMemberId,
+        title: 'A different internal title',
+        text: first.text,
+      },
+    });
+    const at = new Date('2090-04-13T09:18:22.125Z');
+    try {
+      const attempts = await Promise.allSettled([
+        db.$transaction((tx) => admitManagedPostSchedule(tx, first, at)),
+        secondDb.$transaction((tx) =>
+          admitManagedPostSchedule(tx, second, new Date(at.getTime() + 160))),
+      ]);
+      expect(attempts.map((item) => item.status).sort()).toEqual(['fulfilled', 'rejected']);
+      const [winner] = await db.telegramManagedPostScheduleAdmission.findMany({ where: { workspaceId } });
+      const other = winner.postId === first.id ? second : first;
+      await expect(db.$transaction((tx) => admitManagedPostSchedule(tx, other, at)))
+        .rejects.toThrow(/needs reconciliation/);
+
+      await db.$transaction(async (tx) => {
+        await tx.telegramManagedPost.update({
+          where: { id: winner.postId },
+          data: { status: 'SCHEDULED', scheduledAt: at },
+        });
+        await releaseManagedPostSchedule(tx, winner.postId);
+      });
+      await expect(db.$transaction((tx) => admitManagedPostSchedule(tx, other, at)))
+        .rejects.toThrow(/already scheduled/);
+      const staleWinner = winner.postId === first.id ? first : second;
+      await expect(db.$transaction((tx) => admitManagedPostSchedule(tx, staleWinner, at)))
+        .rejects.toThrow(/changed during scheduling/);
+      await db.$transaction((tx) =>
+        admitManagedPostSchedule(tx, other, new Date(at.getTime() + 1_000)));
+      expect(await db.telegramManagedPostScheduleAdmission.count({ where: { workspaceId } })).toBe(1);
+    } finally {
+      await db.telegramManagedPostScheduleAdmission.deleteMany({ where: { workspaceId } });
+      await db.telegramManagedPost.delete({ where: { id: second.id } });
+    }
   });
 
   function input(ordinal = 0): ManagedPostSendInput {
