@@ -27,7 +27,7 @@ const inboxTagWhere = { systemKey: null } satisfies Prisma.TelegramAdvertiserTag
 const localContactTags = {
   where: { tag: inboxTagWhere },
   orderBy: { tag: { position: 'asc' } },
-  select: { tag: { select: { id: true, name: true, color: true } } },
+  select: { tag: { select: { id: true, name: true, color: true, emoji: true } } },
 } satisfies Prisma.TelegramAdvertiserTagAssignmentFindManyArgs;
 
 const inboxSelect = {
@@ -344,7 +344,10 @@ export class TelegramCrmInboxConversationsService {
       telegramMuteUntil: row.telegramMuteUntil ?? null,
       readState: row.readState,
       clientStatus,
-      tags: row.contact?.tags?.map(({ tag }) => tag) ?? [],
+      tags: row.contact?.tags?.map(({ tag: { emoji, ...tag } }) => ({
+        ...tag,
+        ...(emoji ? { emojiPresentation: { type: 'unicode', value: emoji } } : {}),
+      })) ?? [],
       attentionStatus: deriveCrmSalesAttention({
         state: row.state,
         archivedAt: row.contact?.archivedAt?.toISOString() ?? null,

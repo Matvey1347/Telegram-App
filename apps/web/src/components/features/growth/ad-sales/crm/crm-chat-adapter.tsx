@@ -4,6 +4,7 @@ import { crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
 import { renderChatEntities } from "./crm-chat-entities";
 import type { CrmChatCapabilities } from "@telegram-system/shared";
 import { crmStatusColumns } from "./crm-status-presentation";
+import { CrmTagIcon, crmTagDisplayName } from "./crm-tag-presentation";
 import type { ChatCapabilities, ChatConversation, ChatMessage } from "@/components/chat/types";
 import { renderTelegramPreviewInlineMarkup, telegramPreviewPlainText } from "@/components/features/telegram/telegram/telegram-post-preview-markup";
 
@@ -23,7 +24,8 @@ export function toChatConversation(item: CrmInboxConversationItem): ChatConversa
   return { id: item.id, title: crmConversationTitle(item),
     muted: (item.telegramMuteUntil ?? 0) > Date.now() / 1000,
     preview: item.lastMessage?.origin === "MANUAL" ? telegramPreviewPlainText(item.lastMessage.text ?? "") : item.lastMessage?.text ?? "No messages yet",
-    lastActivityAt: item.lastMessageAt ?? undefined, unreadCount: item.unreadCount, tags: item.tags,
+    lastActivityAt: item.lastMessageAt ?? undefined, unreadCount: item.unreadCount,
+    tags: item.tags?.map((tag) => ({ id: tag.id, name: crmTagDisplayName(tag), color: tag.color, icon: <CrmTagIcon tag={tag} /> })),
     status: item.clientStatus ? crmStatusColumns.find(({ key }) => key === item.clientStatus)?.label : undefined,
     avatarPresentation: item.peer.photoUrl ? { type: "image", id: item.peer.id, url: item.peer.photoUrl, name: crmConversationTitle(item) } : null };
 }

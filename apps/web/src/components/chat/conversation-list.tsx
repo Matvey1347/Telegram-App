@@ -187,7 +187,7 @@ export function ConversationList({
                     </span>
                     {Boolean(item.tags?.length || item.status || item.subtitle) && <span className="mt-0.5 flex min-w-0 items-center gap-1 overflow-hidden text-[10px] text-neutral-400">
                       {item.tags?.length && item.status ? <span className="shrink-0">{item.status}</span> : null}
-                      {item.tags?.length ? item.tags.map((tag) => <span key={tag.id} title={tag.name} className="truncate rounded-full border px-1.5" style={/^#[0-9a-f]{6}$/i.test(tag.color ?? "") ? { borderColor: `${tag.color}80`, backgroundColor: `${tag.color}22`, color: tag.color! } : undefined}>{tag.name}</span>) : <span className="truncate">{[item.status, item.subtitle].filter(Boolean).join(" · ")}</span>}
+                      {item.tags?.length ? item.tags.map((tag) => <span key={tag.id} title={tag.name} className="inline-flex min-w-0 items-center gap-1 rounded-full border px-1.5" style={/^#[0-9a-f]{6}$/i.test(tag.color ?? "") ? { borderColor: `${tag.color}80`, backgroundColor: `${tag.color}22`, color: tag.color! } : undefined}>{tag.icon}<span className="truncate">{tag.name}</span></span>) : <span className="truncate">{[item.status, item.subtitle].filter(Boolean).join(" · ")}</span>}
                     </span>}
                   </span>
                 </button>

@@ -24,6 +24,13 @@ export type CrmInboxFolderSummary = { id: string; name: string; color: string | 
 export type CrmInboxFoldersResult = { items: CrmInboxFolderSummary[]; totalUnread: number; visibleUnread?: number };
 
 /** One exact Telegram account/peer dialog, including linked CRM clients. */
+export type CrmInboxTag = {
+  id: string;
+  name: string;
+  color: string | null;
+  emojiPresentation?: ResolvedEmoji | null;
+};
+
 export type CrmInboxConversationItem = {
   id: string;
   workspaceId: string;
@@ -50,7 +57,7 @@ export type CrmInboxConversationItem = {
   ignoreInUnread: boolean;
   readState: CrmReadState;
   clientStatus?: CrmBoardStatus;
-  tags?: Array<{ id: string; name: string; color: string | null }>;
+  tags?: CrmInboxTag[];
   attentionStatus?: CrmSalesAttentionStatus | null;
   /** Text is bounded to 240 characters; full content belongs to the thread. */
   lastMessage: CrmMessagePreview | null;
@@ -67,5 +74,5 @@ export type CrmInboxFacets = {
   unread?: number;
   nextStatusAt?: string | null;
   statuses: Record<CrmBoardStatus, number>;
-  tags: Array<{ id: string; name: string; color: string | null; emojiPresentation?: ResolvedEmoji | null; count: number }>;
+  tags: Array<CrmInboxTag & { count: number }>;
 };

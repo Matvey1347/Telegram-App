@@ -24,7 +24,7 @@ export type ChatConversation = {
   muted?: boolean;
   status?: string;
   avatarPresentation?: ResolvedEmoji | null;
-  tags?: Array<{ id: string; name: string; color: string | null }>;
+  tags?: Array<{ id: string; name: string; color: string | null; icon?: ReactNode }>;
 };
 
 export type ChatAttachment = {
