@@ -182,13 +182,13 @@ describe("compact one-click CRM suggestions", () => {
       ),
     ).not.toBeInTheDocument();
   });
-  it("explains when unresolved workspace operations prevent a new generation", async () => {
+  it("explains when concurrent requests prevent a new generation", async () => {
     vi.mocked(crmCopilotApi.suggest).mockResolvedValueOnce({
       ...copilotDraft, status: "FAILED", text: "", warnings: ["AI_CAPACITY_EXHAUSTED"],
     });
     mount();
     generate();
-    expect(await screen.findByText(/лимита незавершённых операций ИИ/)).toBeVisible();
+    expect(await screen.findByText(/лимит одновременных запросов к ИИ/)).toBeVisible();
     expect(screen.queryByRole("button", { name: "Проверить запрос" })).not.toBeInTheDocument();
   });
 
