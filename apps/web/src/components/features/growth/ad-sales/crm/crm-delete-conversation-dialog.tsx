@@ -5,6 +5,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Button, Checkbox, Modal } from "@/components/ui/primitives";
 import type { CrmChatActionResult } from "@telegram-system/shared";
 import { chatOperationId, chatRequestFailure, crmChatActionsApi } from "@/lib/features/growth/crm-chat-actions-api";
+import { useCrmConversationPresence } from "./use-crm-conversation-activity";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 
 export function CrmDeleteConversationDialog({ id, title, onClose, onConfirmed }: {
@@ -14,7 +15,10 @@ export function CrmDeleteConversationDialog({ id, title, onClose, onConfirmed }:
   onConfirmed: (state: NonNullable<CrmChatActionResult["conversationState"]>) => void;
 }) {
   const t = useCrmSalesCopy();
-  const [revoke, setRevoke] = useState(false);
+  const [deleteForEveryone, setDeleteForEveryone] = useState(true);
+  const profile = useCrmConversationPresence(id);
+  const peerKind = profile.data?.peerKind;
+  const revoke = peerKind === "PERSON" && deleteForEveryone;
   const [receipt, setReceipt] = useState<CrmChatActionResult>();
   const checkId = receipt?.status === "UNKNOWN" ? receipt.operationId : undefined;
   const action = useMutation({
@@ -38,14 +42,20 @@ export function CrmDeleteConversationDialog({ id, title, onClose, onConfirmed }:
       <strong className="block break-words">{title}</strong>
       {t("crmThread.deleteConversationBody")}
     </p>
-    <label className="mb-4 flex items-center gap-2 text-sm">
-      <Checkbox checked={revoke} onChange={(event) => setRevoke(event.target.checked)} disabled={action.isPending || Boolean(checkId)} />
+    {peerKind === "PERSON" && <label className="mb-4 flex items-center gap-2 text-sm">
+      <Checkbox checked={deleteForEveryone} onChange={(event) => setDeleteForEveryone(event.target.checked)} disabled={action.isPending || Boolean(checkId)} />
       {t("crmThread.deleteConversationForEveryone")}
-    </label>
+    </label>}
+    {!peerKind && !checkId && (profile.isFetching
+      ? <p role="status" className="mb-3 text-xs text-neutral-400">{t("crmThread.checkingPeerKind")}</p>
+      : <div className="mb-3 flex flex-wrap items-center gap-2">
+        <p role="alert" className="text-xs text-rose-300">{t("crmThread.peerKindUnavailable")}</p>
+        <Button variant="secondary" onClick={() => void profile.refetch()}>{t("crmThread.retryPeerKind")}</Button>
+      </div>)}
     {action.isPending && <p role="status" className="mb-3 text-xs text-neutral-400">{t("crmThread.actionPending")}</p>}
     {receipt?.status === "UNKNOWN" && <p role="alert" className="mb-3 text-xs text-amber-300">{t("crmThread.deleteConversationUnknown")}</p>}
     {receipt?.status === "FAILED" && <p role="alert" className="mb-3 text-xs text-rose-300">{t("crmThread.deleteConversationFailed")}</p>}
-    <Button variant={checkId ? "secondary" : "danger"} disabled={action.isPending} onClick={() => action.mutate()}>
+    <Button variant={checkId ? "secondary" : "danger"} disabled={action.isPending || (!peerKind && !checkId)} onClick={() => action.mutate()}>
       {t(checkId ? "crmThread.checkConversationDeletion" : "crmThread.deleteConversation")}
     </Button>
   </Modal>;

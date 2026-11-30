@@ -26,6 +26,8 @@ import { useCrmTagCreation } from "./crm-tag-creation";
 import { CrmTagIcon, crmTagDisplayName, isCrmLocalTag } from "./crm-tag-presentation";
 import { useInboxViewport } from "./use-inbox-viewport";
 import { CrmSavedMessages } from "./crm-saved-messages";
+import { CrmSuccessNotice } from "./crm-success-notice";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import styles from "./crm-inbox.module.css";
 
 export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEditOwn = false, currentMemberId, conversationId, peerId, regionalControls }: {
@@ -39,6 +41,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   regionalControls?: React.ReactNode;
 }) {
   const createTag = useCrmTagCreation();
+  const t = useCrmSalesCopy();
   const client = useQueryClient();
   const searchParams = useSearchParams();
   const [unread, setUnread] = useState(false);
@@ -47,6 +50,12 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const [tagId, setTagId] = useState("");
   const [menu, setMenu] = useState<{ id: string; x: number; y: number; snapshot: CrmInboxConversationItem } | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
+  const [deletionNotice, setDeletionNotice] = useState<number | null>(null);
+  useEffect(() => {
+    if (!deletionNotice) return;
+    const timer = window.setTimeout(() => setDeletionNotice(null), 5_000);
+    return () => window.clearTimeout(timer);
+  }, [deletionNotice]);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const facets = useQuery({ queryKey: telegramCrmKeys.inboxFacets(), queryFn: ({ signal }) => getCrmInboxFacets(signal), staleTime: 60_000 });
   const fallbackTags = useQuery({
@@ -219,8 +228,14 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         }
         setPreviewId((current) => current === deleteTarget.id ? null : current);
         void reconcileDeletedConversation(client, deleteTarget.id, state);
+        setDeletionNotice(Date.now());
         setDeleteTarget(null);
       }} />}
+    {deletionNotice && (
+      <div className={styles.successNotice}>
+        <CrmSuccessNotice message={t("crmThread.conversationDeleted")} onDismiss={() => setDeletionNotice(null)} />
+      </div>
+    )}
     {!detailsOpen && preview}
   </div>;
 }

@@ -133,3 +133,9 @@ The compact CRM uses the same inbox, message and details queries as desktop.
 Changing viewport or opening the keyboard only adjusts pane visibility and
 available height. Video playback starts on demand and remains outside React
 Query so bringing an inbox back into view does not reload its media.
+
+The chat header and conversation deletion dialog share the presence query.
+Telegram's user profile response classifies the peer alongside presence, so
+opening a conversation still uses one lookup. Opening the deletion dialog from
+the list requests a profile only when the existing snapshot is missing or
+stale. No per-row fetch, polling, or persistent bot cache is added.

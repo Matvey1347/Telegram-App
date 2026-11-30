@@ -111,6 +111,7 @@ export function failureStageLabel(code: string) {
 }
 
 export const failureMessage: Record<string, string> = {
+  AI_CAPACITY_EXHAUSTED: "ИИ временно не может принять запрос на этом этапе. Попробуйте повторить генерацию позже.",
   AI_POSTING_PLAN_INVALID: "ИИ дважды вернул неполный или неверный план тем. Попробуйте повторить генерацию.",
   AI_POSTING_TEXT_EMPTY: "Текст пустой.",
   AI_POSTING_IMAGE_SEARCH_SHARE_LIMIT: "Подходящее фото не найдено. Текст сохранён: лимит AI-изображений для этого запуска исчерпан.",

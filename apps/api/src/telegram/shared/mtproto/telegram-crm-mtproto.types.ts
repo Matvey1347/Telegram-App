@@ -1,4 +1,4 @@
-import type { ResolvedEmoji } from '@telegram-system/shared';
+import type { CrmChatPresenceSnapshot, ResolvedEmoji } from '@telegram-system/shared';
 import type { TelegramLeadChannelHandle } from './telegram-lead-channel.types';
 
 export type TelegramCrmMtprotoCredentials = {
@@ -246,7 +246,7 @@ export interface TelegramCrmMtprotoHandle {
     randomId: bigint;
     replyToTelegramMessageId?: number;
   }): Promise<TelegramCrmMtprotoMessage>;
-  peerPresence?(input: TelegramCrmChatPeer): Promise<Extract<import('@telegram-system/shared').CrmChatActivity, { kind: 'presence' }> | null>;
+  peerPresence?(input: TelegramCrmChatPeer): Promise<CrmChatPresenceSnapshot>;
   notificationSettings?(input: {
     telegramUserId: string;
     telegramAccessHash: string;

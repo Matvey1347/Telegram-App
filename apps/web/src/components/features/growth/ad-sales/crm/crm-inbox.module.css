@@ -1,4 +1,5 @@
 .inbox {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 0.5rem;
@@ -78,4 +79,20 @@
   .statusButton svg { width: 0.875rem; height: 0.875rem; }
   .statusLabel { display: block; flex: 1; min-width: 0; overflow: hidden; line-height: 1.1; text-align: left; }
   .tagFilter { flex-basis: clamp(5rem, 27%, 8.25rem); }
+}
+
+
+.successNotice {
+  position: absolute;
+  z-index: 3;
+  inset: 3.5rem 0 auto;
+  display: flex;
+  justify-content: center;
+  padding-inline: 0.75rem;
+  pointer-events: none;
+}
+
+@media (max-width: 1023px) {
+  .inbox[data-selected="false"] .successNotice { top: 0.5rem; }
+  .inbox[data-selected="true"] .successNotice { top: calc(3.75rem + env(safe-area-inset-top)); }
 }

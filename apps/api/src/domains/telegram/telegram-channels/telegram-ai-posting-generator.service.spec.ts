@@ -1,12 +1,12 @@
 import { BadGatewayException, ConflictException, ServiceUnavailableException } from '@nestjs/common';
-import { telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
+import { createTelegramAiPostingInvocation, telegramAiPostingBatchExecutor } from './telegram-ai-posting-generation-invoke';
 import { TelegramAiPostingGeneratorService } from './telegram-ai-posting-generator.service';
 import { TelegramAiPostingTestRunService } from './telegram-ai-posting-test-run.service';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
 import { renderTelegramAiPostingText } from './telegram-ai-posting-render';
 import { telegramAiPostingEditorialSelection } from './telegram-ai-posting-editorial-selection';
 import { telegramAiPostingPlanPrompt } from './telegram-ai-posting-topic-plan';
-import { telegramAiPostingGenerationFailures } from './telegram-ai-posting-generation-outcome';
+import { telegramAiPostingGenerationFailures, telegramAiPostingRunCosts, type TelegramAiPostingRunOperation } from './telegram-ai-posting-generation-outcome';
 import {
   parseTelegramAiPostingJson,
   parseTelegramAiPostingDraft,
@@ -500,6 +500,24 @@ describe('TelegramAiPostingGeneratorService', () => {
       status: 'rejected', reason: expect.objectContaining({ message: 'AI_CAPACITY_EXHAUSTED' }),
     }));
     expect(execute).toHaveBeenCalledTimes(10);
+  });
+
+  it.each([
+    ['AI_CAPACITY_EXHAUSTED', 'NOT_SENT', '0'],
+    ['AI_SETTLEMENT_UNCERTAIN', 'PENDING', null],
+  ])('records planning cost correctly after %s', async (code, pricingStatus, cost) => {
+    const operations: TelegramAiPostingRunOperation[] = [];
+    const invocation = createTelegramAiPostingInvocation({
+      userId: 'user', workspaceId: 'workspace', channelId: 'channel', testRunId: 'run',
+      mode: 'MANUAL', monthlyBudget: null, operations,
+      progress: { emit: jest.fn() },
+      checkpoint: jest.fn().mockResolvedValue(undefined),
+      execute: jest.fn().mockRejectedValue(new ServiceUnavailableException(code)),
+    });
+
+    await expect(invocation.invoke('planning', 'TELEGRAM_POSTING_PLAN', 'prompt')).rejects.toThrow(code);
+    expect(operations).toMatchObject([{ status: 'FAILED', pricingStatus }]);
+    expect(telegramAiPostingRunCosts(operations).planning?.toString() ?? null).toBe(cost);
   });
 
   it('loads the assigned main invite link for the generated channel ending', async () => {

@@ -37,6 +37,11 @@ type CrmRealtimeBase = {
   occurredAt: string;
 };
 
+export type CrmChatPresenceSnapshot = {
+  presence: Extract<CrmChatActivity, { kind: "presence" }> | null;
+  peerKind: "PERSON" | "BOT" | "SELF" | null;
+};
+
 export type CrmChatActivity =
   | { kind: "typing"; activeUntil: string | null }
   | { kind: "presence"; state: "ONLINE" | "OFFLINE" | "RECENTLY" | "LAST_WEEK" | "LAST_MONTH" | "UNKNOWN"; at: string | null };

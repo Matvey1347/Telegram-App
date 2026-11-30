@@ -43,7 +43,7 @@ vi.mock("@/lib/features/growth/crm-inbox-api", () => ({
   listCrmInboxFolders: vi.fn(),
   getCrmInboxFacets: vi.fn(),
   getCrmChatNotifications: vi.fn(),
-  getCrmChatPresence: vi.fn().mockResolvedValue({ presence: null }),
+  getCrmChatPresence: vi.fn().mockResolvedValue({ presence: null, peerKind: "PERSON" }),
   setCrmChatNotifications: vi.fn(),
   setCrmConversationTags: vi.fn(),
 }));
@@ -159,7 +159,7 @@ describe("CrmInbox", () => {
     vi.mocked(getCrmChatNotifications).mockResolvedValue({ muteUntil: null });
     vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [], totalUnread: 0 });
     vi.spyOn(telegramCrmApi, "getConversation").mockResolvedValue(conversation);
-    vi.mocked(getCrmChatPresence).mockResolvedValue({ presence: null });
+    vi.mocked(getCrmChatPresence).mockResolvedValue({ presence: null, peerKind: "PERSON" });
     vi.spyOn(telegramCrmApi, "getContact").mockResolvedValue({
       id: "client-one",
       displayName: "Saved client",
@@ -296,12 +296,51 @@ describe("CrmInbox", () => {
     const confirmation = within(screen.getByRole("dialog", { name: "Delete conversation" }));
     expect(confirmation.getByText("Chat to delete")).toBeInTheDocument();
     expect(remove).not.toHaveBeenCalled();
+    expect(await confirmation.findByRole("checkbox", { name: "Also delete for the other person" })).toBeChecked();
     await userEvent.click(confirmation.getByRole("button", { name: "Delete conversation" }));
+    expect(remove).toHaveBeenCalledWith("chat-to-delete", expect.objectContaining({ revoke: true }));
     expect(await screen.findByRole("option", { name: /Chat to delete/ })).toBeInTheDocument();
     await userEvent.click(await confirmation.findByRole("button", { name: "Check deletion result" }));
     expect(check).toHaveBeenCalledWith("chat-to-delete", remove.mock.calls[0][1].operationId);
     expect(remove).toHaveBeenCalledTimes(1);
     await waitFor(() => expect(screen.queryByRole("option", { name: /Chat to delete/ })).not.toBeInTheDocument());
+    expect(await screen.findByText("Conversation deleted")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "Dismiss notification" }));
+    expect(screen.queryByText("Conversation deleted")).not.toBeInTheDocument();
+  });
+
+  it("labels a Telegram bot in the header and hides the delete-for-everyone checkbox", async () => {
+    vi.mocked(getCrmChatPresence).mockResolvedValue({ presence: null, peerKind: "BOT" });
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [listed("conversation-exact", "News feed")], nextCursor: null, hasMore: false,
+    });
+    const remove = vi.spyOn(crmChatActionsApi, "deleteHistory").mockImplementation(async (_id, { operationId }) => ({
+      operationId, status: "CONFIRMED", conversationId: "conversation-exact", conversationState: "IGNORED",
+    }));
+    renderInbox();
+    expect(await screen.findByText("Bot", { exact: true })).toBeInTheDocument();
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /News feed/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
+    const confirmation = within(screen.getByRole("dialog", { name: "Delete conversation" }));
+    expect(confirmation.queryByRole("checkbox")).not.toBeInTheDocument();
+    await userEvent.click(confirmation.getByRole("button", { name: "Delete conversation" }));
+    expect(remove).toHaveBeenCalledWith("conversation-exact", expect.objectContaining({ revoke: false }));
+    expect(await screen.findByText("Conversation deleted")).toBeInTheDocument();
+  });
+
+  it("does not delete until Telegram identifies the chat type", async () => {
+    vi.mocked(getCrmChatPresence).mockResolvedValue({ presence: null, peerKind: null });
+    vi.mocked(listCrmInboxConversations).mockResolvedValue({
+      items: [listed("unknown-chat", "Unknown profile")], nextCursor: null, hasMore: false,
+    });
+    const remove = vi.spyOn(crmChatActionsApi, "deleteHistory");
+    renderInbox(null, null);
+    fireEvent.contextMenu(await screen.findByRole("option", { name: /Unknown profile/ }));
+    await userEvent.click(screen.getByRole("menuitem", { name: "Delete conversation" }));
+    const confirmation = within(screen.getByRole("dialog", { name: "Delete conversation" }));
+    expect(await confirmation.findByRole("alert")).toHaveTextContent("Telegram could not verify");
+    expect(confirmation.getByRole("button", { name: "Delete conversation" })).toBeDisabled();
+    expect(remove).not.toHaveBeenCalled();
   });
 
   it("does not show a status badge or move action for an archived conversation", async () => {
