@@ -12,7 +12,7 @@ export type CrmCopilotHandle = { review: (id: string, text: string) => void; act
 function failureMessage(draft: CrmCopilotDraft) {
   const warnings = draft.warnings.join(" ");
   if (draft.warnings.includes("AI_CAPACITY_EXHAUSTED"))
-    return "Рабочее пространство достигло лимита незавершённых операций ИИ. Попробуйте ещё раз позже.";
+    return "Достигнут лимит одновременных запросов к ИИ. Попробуйте ещё раз позже.";
   if (/POLICY|PERMISSION|ACCESS|PROCESSING/.test(warnings))
     return "ИИ недоступен: проверьте доступ к этому workspace и клиенту.";
   if (/BUDGET|LIMIT/.test(warnings))
