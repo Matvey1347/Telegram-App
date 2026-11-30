@@ -11,11 +11,13 @@ export function useInboxViewport(selected: boolean) {
     const viewport = window.visualViewport;
     const previousOverflow = document.body.style.overflow;
     const update = () => {
-      const fullscreen = selected && window.innerWidth <= 768;
+      const fullscreen = selected && window.innerWidth <= 1023;
       const top = fullscreen ? viewport?.offsetTop ?? 0 : element.getBoundingClientRect().top;
-      const bottom = fullscreen ? 0 : window.innerWidth <= 768 ? 68 : 16;
-      const available = fullscreen ? viewport?.height ?? window.innerHeight : window.innerHeight - top - bottom;
-      element.style.setProperty("--inbox-height", `${Math.max(180, available)}px`);
+      const footer = element.parentElement?.querySelector<HTMLElement>("[data-crm-inbox-navigation]");
+      const footerHeight = footer?.getBoundingClientRect().height ?? 0;
+      const bottom = fullscreen ? 0 : footerHeight || 16;
+      const available = fullscreen ? viewport?.height ?? window.innerHeight : (viewport ? viewport.height + viewport.offsetTop : window.innerHeight) - top - bottom;
+      element.style.setProperty("--inbox-height", `${Math.max(1, available)}px`);
       element.style.setProperty("--inbox-top", `${top}px`);
       document.body.style.overflow = fullscreen ? "hidden" : previousOverflow;
     };

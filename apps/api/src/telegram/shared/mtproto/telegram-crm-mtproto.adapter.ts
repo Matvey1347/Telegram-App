@@ -1,3 +1,4 @@
+import type { CrmChatPresenceSnapshot } from '@telegram-system/shared';
 import { TelegramCrmForwardAvatars } from './telegram-crm-forward-avatars';
 import { TelegramCrmProfilePhotos } from './telegram-crm-profile-photos';
 import { CrmReactionAssets } from './telegram-crm-reaction-assets';
@@ -311,7 +312,7 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     return sentMessage;
   }
 
-  async peerPresence(input: { telegramUserId: string; telegramAccessHash: string }) {
+  async peerPresence(input: { telegramUserId: string; telegramAccessHash: string }): Promise<CrmChatPresenceSnapshot> {
     const users = await this.client.invoke(new Api.users.GetUsers({
       id: [new Api.InputUser({
         userId: returnBigInt(input.telegramUserId),
@@ -319,7 +320,13 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
       })],
     }));
     const user = users[0];
-    return user instanceof Api.User && user.status ? normalizeCrmPresence(user.status) : null;
+    if (!(user instanceof Api.User))
+      return { presence: null, peerKind: null };
+    const peerKind = user.bot ? 'BOT' : user.self ? 'SELF' : 'PERSON';
+    return {
+      peerKind,
+      presence: peerKind !== 'BOT' && user.status ? normalizeCrmPresence(user.status) : null,
+    };
   }
 
   async notificationSettings(input: {

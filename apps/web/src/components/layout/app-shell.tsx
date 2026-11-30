@@ -261,7 +261,8 @@ export function AppShell({ children }: {
         >
           <Menu size={20} />
         </button>
-        <SystemBrandLogo compact />
+        <div className={pwaStyles.headerBrand}><SystemBrandLogo compact /></div>
+        {typeof children === "function" && <div className={pwaStyles.headerRegional}>{regionalControls}</div>}
       </header>
       {mobileMenuOpen ? (
         <button
@@ -369,7 +370,7 @@ export function AppShell({ children }: {
           </div>
         </div>
       </aside>
-      <main className={pwaStyles.content}>
+      <main className={pwaStyles.content} data-crm-inbox={pathname === "/ad-sales/inbox" || undefined}>
         {typeof children !== "function" && <div className={pwaStyles.regionalControls}>{regionalControls}</div>}
         <div
           key={activeWorkspaceId || "no-workspace"}

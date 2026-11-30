@@ -6,6 +6,9 @@ import type { TelegramAiPostingRunOperation as Run } from './telegram-ai-posting
 import type { TelegramAiPostingProgress } from './telegram-ai-posting-progress';
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
 
+const isCapacityError = (error: unknown) =>
+  error instanceof Error && error.message === 'AI_CAPACITY_EXHAUSTED';
+
 export function createTelegramAiPostingInvocation(input: {
   userId: string;
   workspaceId: string;
@@ -126,7 +129,11 @@ export function createTelegramAiPostingInvocation(input: {
     } catch (error) {
       const failedOperation = telegramAiPostingOperationFromError<Run>(error);
       operations[operationIndex] = {
-        ...(failedOperation ?? { ...pendingOperation, status: 'FAILED' }),
+        ...(failedOperation ?? {
+          ...pendingOperation,
+          status: 'FAILED',
+          pricingStatus: isCapacityError(error) ? 'NOT_SENT' : pendingOperation.pricingStatus,
+        }),
         ...(publicationIndex === undefined ? {} : { publicationIndex }),
       };
       await checkpoint(false);
@@ -205,8 +212,6 @@ export function telegramAiPostingBatchExecutor(
   execute: AiGateway['execute'],
   assertActive?: () => Promise<void>,
 ): AiGateway['execute'] {
-  const isCapacityError = (error: unknown) =>
-    error instanceof Error && error.message === 'AI_CAPACITY_EXHAUSTED';
   const running = new Map<Promise<boolean>, AiCategory>();
   const waitForRelease = (attempts: Array<Promise<boolean>>) => Promise.any(
     attempts.map(async (attempt) => {

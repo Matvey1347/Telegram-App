@@ -2,13 +2,13 @@
 
 import { useSyncExternalStore } from "react";
 
-export const CHAT_DETAILS_MOBILE_QUERY = "(max-width: 768px)";
+export const CHAT_DETAILS_MOBILE_QUERY = "(max-width: 1023px)";
 
 export function chatDetailsAreMobile() {
   if (typeof window === "undefined") return false;
   return typeof window.matchMedia === "function"
     ? window.matchMedia(CHAT_DETAILS_MOBILE_QUERY).matches
-    : window.innerWidth <= 768;
+    : window.innerWidth <= 1023;
 }
 
 function subscribe(onChange: () => void) {

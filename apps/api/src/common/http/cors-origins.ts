@@ -10,6 +10,7 @@ export const apiCorsAllowedHeaders = [
   'X-Replace-Active-Import',
   'Cache-Control',
   'Pragma',
+  'Range',
   'ngrok-skip-browser-warning',
 ] as const;
 

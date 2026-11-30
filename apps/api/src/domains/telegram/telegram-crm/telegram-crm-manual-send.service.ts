@@ -254,8 +254,8 @@ export class TelegramCrmManualSendService {
     };
     try {
       transactionResult = await this.prisma.$transaction(async (tx) => {
-        await tx.$queryRaw(
-          Prisma.sql`SELECT id FROM "TelegramCrmConversation" WHERE id=${conversation.id} AND "workspaceId"=${access.workspaceId} FOR UPDATE`,
+        const locked = await tx.$queryRaw<Array<{ through: number | null }>>(
+          Prisma.sql`SELECT "historyDeletedThroughMessageId" AS through FROM "TelegramCrmConversation" WHERE id=${conversation.id} AND "workspaceId"=${access.workspaceId} FOR UPDATE`,
         );
         const tombstone = await tx.telegramCrmDeletedMessage.findUnique({
           where: {
@@ -300,7 +300,8 @@ export class TelegramCrmManualSendService {
             'Telegram message is already attributed to another origin',
           );
         }
-        const deletedAt = echo?.deletedAt ?? (tombstone ? new Date() : null);
+        const historyDeleted = sent.telegramMessageId <= (locked?.[0]?.through ?? 0);
+        const deletedAt = echo?.deletedAt ?? (tombstone || historyDeleted ? new Date() : null);
         const receiptMetadata = {
           ...approval,
           manualRequestHash: manualTextHash(text),
@@ -320,6 +321,7 @@ export class TelegramCrmManualSendService {
                 clientIdempotencyKey: key,
                 telegramMessageIdNumeric: sent.telegramMessageId,
                 deletedAt,
+                ...(historyDeleted ? { hiddenByHistoryDeletion: true } : {}),
                 text: deletedAt ? null : sent.text,
                 sentAt: sent.sentAt,
                 deliveryState: TelegramCrmDeliveryState.SENT,
@@ -339,6 +341,7 @@ export class TelegramCrmManualSendService {
                 origin: TelegramCrmMessageOrigin.MANUAL,
                 sentByMemberId: access.memberId,
                 deletedAt,
+                ...(historyDeleted ? { hiddenByHistoryDeletion: true } : {}),
                 text: deletedAt ? null : sent.text,
                 sentAt: sent.sentAt,
                 deliveryState: TelegramCrmDeliveryState.SENT,

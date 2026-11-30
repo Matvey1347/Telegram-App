@@ -1125,7 +1125,10 @@ describe("AiPostingTestConsole", () => {
     expect(await screen.findByText("Идея: Topic version 2")).toBeInTheDocument();
   });
 
-  it("offers full regeneration for a failed publication topic", async () => {
+  it.each([
+    ["AI_POSTING_REVIEW_REJECTED", "Текст не прошёл редакционную проверку после нескольких попыток."],
+    ["AI_CAPACITY_EXHAUSTED", "ИИ временно не может принять запрос на этом этапе. Попробуйте повторить генерацию позже."],
+  ])("explains %s and offers full regeneration", async (code, message) => {
     vi.mocked(api.get).mockResolvedValue({
       data: [
         {
@@ -1134,8 +1137,7 @@ describe("AiPostingTestConsole", () => {
           failures: [
             {
               topic: "A channel specific topic",
-              code: "AI_POSTING_REVIEW_REJECTED",
-              reasons: ["The review rejected the first draft."],
+              code,
             },
           ],
         },
@@ -1151,6 +1153,7 @@ describe("AiPostingTestConsole", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: "Следующая публикация" }));
 
+    expect(screen.getByText(message)).toBeInTheDocument();
     fireEvent.click(
       await screen.findByRole("button", {
         name: "Повторить генерацию (новый запуск)",

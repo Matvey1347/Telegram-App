@@ -1,3 +1,4 @@
+import { telegramVideoMimeType } from '@telegram-system/shared';
 import { Api } from 'telegram';
 import { getPeerId } from 'telegram/Utils';
 import { CRM_FORWARD_PRESENTATION_VERSION, type CrmForwardSource, type ResolvedEmoji } from '@telegram-system/shared';
@@ -91,13 +92,14 @@ export function crmMessageMedia(value?: Api.TypeMessageMedia) {
       (a): a is Api.DocumentAttributeFilename =>
         a instanceof Api.DocumentAttributeFilename,
     );
+    const detectedVideo = telegramVideoMimeType(doc.mimeType, filename?.fileName);
     const raster = /^image\/(?:jpeg|png|gif|webp|avif)$/i.test(doc.mimeType);
     return {
-      kind: audio ? 'audio' : video ? 'video' : raster ? 'image' : 'file',
+      kind: audio ? 'audio' : video || detectedVideo ? 'video' : raster ? 'image' : 'file',
       fileName: crmSafeFileName(
-        filename?.fileName ?? (audio?.voice ? 'voice.ogg' : 'attachment'),
+        filename?.fileName ?? (audio?.voice ? 'voice.ogg' : detectedVideo === 'video/mp4' ? 'video.mp4' : 'attachment'),
       ),
-      mimeType: doc.mimeType.slice(0, 100),
+      mimeType: (detectedVideo ?? doc.mimeType).slice(0, 100),
       size: Number(doc.size.toString()),
       ...(audio
         ? { duration: audio.duration, voice: Boolean(audio.voice) }

@@ -180,9 +180,9 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
       <Button type="button" disabled={disabled || !/^(?:https?:\/\/|mailto:)[^\s)]+$/i.test(link.trim())}
         onClick={() => { format("link", link.trim()); setLink(null); }}>{t("crmThread.insertLink")}</Button>
     </div>}
-    <div className="flex min-w-0 items-end gap-1">
+    <div className="flex min-w-0 items-end gap-0.5 [&>button]:max-lg:!size-8">
       {leading}
-      <div className={`order-1 flex min-w-0 flex-1 items-end rounded-3xl border px-1 ${colors.editor}`}>
+      <div className={`order-1 flex min-w-0 flex-1 items-end rounded-3xl border px-1 [&_button]:max-lg:!size-8 ${colors.editor}`}>
       <div ref={editor} role="textbox" aria-label="Message text" tabIndex={disabled ? -1 : 0} aria-multiline="true" aria-placeholder={placeholder} aria-disabled={disabled || undefined} contentEditable={!disabled} suppressContentEditableWarning data-placeholder={placeholder} onInput={() => { if (!composing.current) commit(); }} onCompositionStart={() => { composing.current = true; }} onCompositionEnd={() => { composing.current = false; commit(); }} onMouseUp={remember} onKeyUp={remember} onBlur={remember} onContextMenu={() => { remember(); if (selection.current && !selection.current.collapsed) setFormatOpen(true); }} onPaste={(event) => {
         event.preventDefault(); remember();
         const text = event.clipboardData.getData("text/plain");
@@ -201,13 +201,13 @@ export function CrmCompactEditor({ value, onChange, disabled, onExpand, onSubmit
           return;
         }
         if ((event.metaKey || event.ctrlKey) && !event.shiftKey && ["b", "i"].includes(event.key.toLowerCase())) { event.preventDefault(); remember(); format(event.key.toLowerCase() === "b" ? "bold" : "italic"); }
-      }} className={`telegram-preview-text ${expanded ? "min-h-40 max-h-[45dvh]" : "min-h-10 max-h-28"} min-w-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none] whitespace-pre-wrap break-words px-2 py-2 text-base leading-6 text-white outline-none empty:before:pointer-events-none empty:before:text-neutral-500 empty:before:content-[attr(data-placeholder)] md:text-sm`} />
+      }} className={`telegram-preview-text ${expanded ? "min-h-40 max-h-[45dvh]" : "min-h-10 max-h-28"} min-w-0 flex-1 overflow-y-auto overscroll-y-contain [overflow-anchor:none] whitespace-pre-wrap break-words px-2 py-2 text-base leading-6 text-white outline-none empty:before:block empty:before:truncate empty:before:pointer-events-none empty:before:text-neutral-500 empty:before:content-[attr(data-placeholder)] lg:text-sm`} />
       {!expanded && <Action label="Formatting" disabled={disabled} onClick={() => { remember(); setFormatOpen(!formatOpen); }}><Type size={18} /></Action>}
       <CrmEmojiPicker disabled={disabled} onOpenChange={(open) => { if (open) remember(); }}
         onSelect={(choice) => {
           if (!choice) return;
           insert(choice.documentId ? customEmojiToken({ alt: choice.emoji, documentId: choice.documentId }) : choice.emoji);
-          if (window.innerWidth <= 768) editor.current?.blur();
+          if (window.innerWidth <= 1023) editor.current?.blur();
         }} />
       </div>
       {trailing}

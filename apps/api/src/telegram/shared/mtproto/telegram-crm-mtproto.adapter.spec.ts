@@ -19,6 +19,25 @@ jest.mock(
 describe('TelegramCrmMtprotoAdapter', () => {
   beforeEach(() => jest.clearAllMocks());
 
+  it.each([
+    { bot: true, self: false, expected: 'BOT' },
+    { bot: false, self: true, expected: 'SELF' },
+    { bot: false, self: false, expected: 'PERSON' },
+  ])('returns Telegram peer type $expected from the existing presence request', async ({ bot, self, expected }) => {
+    const userId = returnBigInt(42);
+    const invoke = jest.fn().mockResolvedValue([
+      new Api.User({ id: userId, bot, self, username: 'updates', status: new Api.UserStatusRecently({}) }),
+    ]);
+    jest.mocked(createTelegramMtprotoSession).mockResolvedValue({ invoke } as never);
+    const handle = await new TelegramCrmMtprotoAdapter().open({ apiId: '1', apiHash: 'hash', session: 'session' });
+    expect(await handle.peerPresence?.({ telegramUserId: '42', telegramAccessHash: '99' })).toEqual({
+      peerKind: expected,
+      presence: bot ? null : { kind: 'presence', state: 'RECENTLY', at: null },
+    });
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke.mock.calls[0][0]).toBeInstanceOf(Api.users.GetUsers);
+  });
+
   it.each(['filtered-only', 'oldest-filtered'])(
     'advances a full %s history page by raw Telegram IDs',
     async (kind) => {

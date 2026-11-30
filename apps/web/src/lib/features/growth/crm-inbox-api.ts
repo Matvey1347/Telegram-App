@@ -1,4 +1,4 @@
-import type { CrmChatActivity, CrmBoardStatus, CrmInboxConversationsPage, CrmInboxFilter, CrmInboxFacets, CrmInboxFoldersResult, CrmTagSummary, CrmConversationState } from "@telegram-system/shared";
+import type { CrmChatPresenceSnapshot, CrmBoardStatus, CrmInboxConversationsPage, CrmInboxFilter, CrmInboxFacets, CrmInboxFoldersResult, CrmTagSummary, CrmConversationState } from "@telegram-system/shared";
 import { api } from "@/lib/api";
 
 export type CrmInboxConversationParams = {
@@ -43,7 +43,7 @@ export async function setCrmChatNotifications(id: string, muteSeconds: number) {
 
 
 export async function getCrmChatPresence(id: string, signal?: AbortSignal) {
-  return (await api.get<{ presence: Extract<CrmChatActivity, { kind: "presence" }> | null }>(
+  return (await api.get<CrmChatPresenceSnapshot>(
     `/telegram-crm/conversations/${encodeURIComponent(id)}/presence`, { signal }
   )).data;
 }

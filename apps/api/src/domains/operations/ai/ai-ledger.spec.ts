@@ -77,16 +77,9 @@ function harness(usageSource: 'PRODUCTION' | 'LOCAL_UNSYNCED' = 'LOCAL_UNSYNCED'
           operations.filter(
             (o) =>
               o.workspaceId === where.workspaceId &&
-              (!where.category ||
-                (typeof where.category === 'string'
-                  ? where.category === o.category
-                  : where.category.startsWith
-                    ? o.category.startsWith(where.category.startsWith)
-                    : !o.category.startsWith(where.category.not.startsWith))) &&
-              (typeof where.status === 'string'
-                ? o.status === where.status
-                : where.status.in.includes(o.status)) &&
-              (!where.deadlineAt || o.deadlineAt > where.deadlineAt.gt),
+              (!where.category || where.category === o.category) &&
+              o.status === where.status &&
+              o.deadlineAt > where.deadlineAt.gt,
           ).length,
       ),
       create: jest.fn(async ({ data }) => {
@@ -501,7 +494,7 @@ describe('AI locked admission and settlement', () => {
     expect(results.map((r) => r.status)).toEqual(['fulfilled', 'rejected']);
     expect(h.operations).toHaveLength(1);
   });
-  it('bounds live category requests separately from unresolved expired requests', async () => {
+  it('bounds live category requests and ignores expired leases for concurrency', async () => {
     const h = harness();
     h.workspace.dailyBudget = decimal('1');
     const admitted = await h.admission.admit(h.request());
@@ -512,35 +505,33 @@ describe('AI locked admission and settlement', () => {
     admitted.operation.deadlineAt = new Date(Date.now() - 1);
     await h.admission.admit(h.request());
     expect(h.operations).toHaveLength(3);
-    for (const row of h.operations) row.deadlineAt = new Date(0);
-    while (h.operations.length < 32)
-      h.operations.push({
-        ...admitted.operation,
-        id: randomUUID(),
-        operationId: randomUUID(),
-        status: 'UNKNOWN',
-      });
-    await expect(h.admission.admit(h.request())).rejects.toThrow(
-      'AI_CAPACITY_EXHAUSTED',
-    );
   });
-  it('admits a sales reply when only publication operations have filled their unresolved allowance', async () => {
+
+  it('admits new posting immediately with 32 uncertain operations and retains their reserves', async () => {
     const h = harness();
     h.workspace.dailyBudget = decimal('1');
-    const { operation } = await h.admission.admit(h.request());
-    h.operations.length = 0;
-    for (let index = 0; index < 32; index++)
+    const request = (): AiExecutionRequest => ({
+      ...h.request(),
+      category: 'TELEGRAM_POSTING_PLAN',
+      businessObjectId: 'channel',
+      aiPosting: { channelId: 'channel', postingMode: 'TEST' },
+    });
+    const { operation } = await h.admission.admit(request());
+    operation.status = 'UNKNOWN';
+    for (let index = 1; index < 32; index++) {
       h.operations.push({
         ...operation,
         id: randomUUID(),
         operationId: randomUUID(),
-        category: 'TELEGRAM_POSTING_TEXT',
-        status: 'UNKNOWN',
-        deadlineAt: new Date(0),
       });
-    const sales = () => ({ ...h.request(), category: 'SALES_REPLY_SUGGESTION' as const });
-    await expect(h.admission.admit(sales())).resolves.toMatchObject({ replayed: false });
-    await expect(h.admission.admit(h.request())).rejects.toThrow('AI_CAPACITY_EXHAUSTED');
+    }
+
+    const accountingBefore = [...h.buckets.values()].map((bucket) => bucket.reserved);
+    const { operation: next } = await h.admission.admit(request());
+    expect(h.operations.filter(({ status }) => status === 'UNKNOWN')).toHaveLength(32);
+    expect([...h.buckets.values()].map((bucket, index) =>
+      bucket.reserved.eq(accountingBefore[index].add(next.reservedCost)),
+    )).toEqual(Array(accountingBefore.length).fill(true));
   });
 
   it('holds actual usage with unsupported cache writes and only reconciles expired RUNNING', async () => {

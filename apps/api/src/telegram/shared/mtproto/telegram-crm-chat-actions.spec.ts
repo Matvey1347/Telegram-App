@@ -60,6 +60,19 @@ function setup(message = raw()) {
 }
 
 describe('Telegram CRM real chat transport', () => {
+  it('removes a private dialog through a fixed message boundary until Telegram has no remaining batch', async () => {
+    const { actions, client } = setup();
+    const invoke = client.invoke as jest.Mock;
+    invoke.mockResolvedValueOnce(new Api.messages.AffectedHistory({ pts: 3, ptsCount: 2, offset: 10 }));
+    invoke.mockResolvedValueOnce(new Api.messages.AffectedHistory({ pts: 4, ptsCount: 1, offset: 0 }));
+    await actions.deleteHistory(peer, 62, false);
+    expect(invoke).toHaveBeenCalledTimes(2);
+    for (const [request] of client.invoke.mock.calls) {
+      expect(request).toBeInstanceOf(Api.messages.DeleteHistory);
+      expect(request).toMatchObject({ maxId: 62, revoke: false, justClear: false });
+    }
+  });
+
   it('uses real edit entities and preserves Unicode offsets and native deadline failure', async () => {
     const { actions, client } = setup();
     await actions.editText({
@@ -304,6 +317,39 @@ describe('Telegram CRM real chat transport', () => {
       actions.downloadMedia({ ...peer, telegramMessageId: 10, maxBytes: 10 }),
     ).rejects.toThrow('CHAT_MEDIA_LIMIT_10_MIB');
     expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('seeks in large video documents using Telegram-aligned offsets and returns only the requested bytes', async () => {
+    const message = raw({
+      media: new Api.MessageMediaDocument({
+        document: new Api.Document({
+          id: 1 as never,
+          accessHash: 2 as never,
+          fileReference: Buffer.alloc(0),
+          date: 1,
+          dcId: 2,
+          mimeType: 'application/octet-stream',
+          size: { toString: () => '30000000' } as never,
+          attributes: [new Api.DocumentAttributeFilename({ fileName: 'original.mp4' })],
+        }),
+      }),
+    });
+    const { actions, client } = setup(message);
+    const start = 1_048_575;
+    client.iterDownload.mockImplementation(async function* () {
+      yield Buffer.alloc(4096, 1);
+      yield Buffer.alloc(4096, 2);
+    });
+    const signal = new AbortController().signal;
+    await actions.streamVideo({ ...peer, telegramMessageId: 10, signal }, async (media) => {
+      expect(media).toMatchObject({ mimeType: 'video/mp4', size: 30_000_000 });
+      const chunks: Buffer[] = [];
+      for await (const chunk of media.read(start, start + 2)) chunks.push(chunk);
+      expect(Buffer.concat(chunks)).toEqual(Buffer.from([1, 2, 2]));
+    });
+    expect(client.iterDownload).toHaveBeenCalledWith(message, {
+      offset: 1_044_480, requestSize: 4096, signal,
+    });
   });
 });
 

@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { CrmBoardManualStatus, CrmBoardStatus, CrmManualSalesStatus, CrmInboxTag, CrmTagSummary } from "@telegram-system/shared";
-import { Archive, ArchiveRestore, Bell, BellOff, CheckCheck, Clock3, Eye, Tag } from "lucide-react";
+import { Archive, ArchiveRestore, Bell, BellOff, CheckCheck, Clock3, Eye, Tag, Trash2 } from "lucide-react";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { ActionSubmenu } from "@/components/ui/action-submenu";
 import { getCrmChatNotifications, setCrmChatNotifications, setCrmConversationArchive } from "@/lib/features/growth/crm-inbox-api";
@@ -14,6 +14,7 @@ import { reconcileCrmSalesWorkflow } from "@/lib/features/growth/crm-sales-workf
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
+import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmMoveStatusMenu } from "./crm-move-status-menu";
 
 const muteOptions = [
@@ -23,7 +24,7 @@ const muteOptions = [
   { seconds: 2_147_483_647, label: "Бессрочно" },
 ];
 
-export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, archived, tags, canEdit, onPreview, point, onDismiss }: {
+export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, archived, tags, canEdit, onDelete, onPreview, point, onDismiss }: {
   id: string;
   contactId?: string;
   status?: CrmManualSalesStatus | null;
@@ -33,9 +34,11 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   archived?: boolean;
   tags?: CrmInboxTag[];
   onPreview: () => void;
+  onDelete?: () => void;
   point: { x: number; y: number };
   onDismiss: () => void;
 }) {
+  const t = useCrmSalesCopy();
   const client = useQueryClient();
   const [openedAt] = useState(Date.now);
   const [section, setSection] = useState<"mute" | null>(null);
@@ -124,6 +127,9 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
           {!archived && <CrmMoveStatusMenu status={moveStatus} effectiveStatus={displayedStatus} disabled={move.isPending}
             open={submenu === "status"} onOpenChange={(open) => setSubmenu(open ? "status" : null)} onMove={move.mutate} />}
         </>}
+        {onDelete && <ActionMenuItem icon={<Trash2 size={16} />} danger onClick={() => { onDismiss(); onDelete(); }}>
+          {t("crmThread.deleteConversation")}
+        </ActionMenuItem>}
         {archive.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить архив чата.</p>}
         {move.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось изменить статус.</p>}
         {markRead.isError && <p role="alert" className="px-2.5 py-2 text-xs text-rose-300">Не удалось отметить чат прочитанным в Telegram.</p>}

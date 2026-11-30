@@ -436,3 +436,20 @@ forwarded avatars for matching missing photos in the same workspace.
 Proofreading is an explicit CRM editor action with one budgeted AI operation.
 Opening the editor does not dispatch a generation request. Recovery reuses the
 original operation ID. The established AI result retention applies.
+
+### CRM conversation history deletion
+
+Deletion uses the connected Telegram account and runs only after explicit
+confirmation. One peer snapshot defines the message boundary. Telegram may
+return several batches for large histories. A result check reads the same
+boundary and never repeats the deletion. CRM stores a single watermark per
+deleted conversation and keeps outgoing idempotency proofs with the bodies
+scrubbed. Incoming batches reuse their existing conversation row lock to
+ignore delayed deleted history. The feature adds no idle calls or timers.
+
+CRM video opens on a user click with an HTTP-only capability scoped to one
+message. Every stream rechecks conversation and media access. Range reads use
+256 KiB Telegram chunks and backpressure, with two concurrent video transfers
+per process and abort on disconnect. There is no media prefetch, polling,
+database blob, or background transcoding job. At 100 chats this adds zero
+idle work and reads media only for active playback or downloads.

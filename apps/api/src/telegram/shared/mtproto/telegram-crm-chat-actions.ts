@@ -26,6 +26,7 @@ import type {
 /** Operates on the existing client. No session, timer, media store or queued transfer. */
 export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
   private static transfers = 0;
+  private static videoTransfers = 0;
   constructor(private readonly client: TelegramClient) {}
 
   private peer(input: TelegramCrmChatPeer) {
@@ -147,6 +148,45 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
       }),
     );
     return { confirmed: true as const };
+  }
+
+  async deleteHistory(input: TelegramCrmChatPeer, maxId: number, revoke: boolean) {
+    const peer = this.peer(input);
+    if (revoke) {
+      const entity = await this.client.getEntity(peer).catch((error: unknown) => {
+        throw new BadRequestException('CHAT_HISTORY_PEER_UNAVAILABLE', { cause: error });
+      });
+      if (!(entity instanceof Api.User) || entity.bot || entity.self)
+        throw new BadRequestException('CHAT_HISTORY_REVOKE_UNAVAILABLE');
+    }
+    // A fixed boundary protects messages arriving while Telegram drains chunks.
+    let previousPts: number | undefined;
+    for (;;) {
+      let result: Api.messages.AffectedHistory;
+      try {
+        result = await this.client.invoke(new Api.messages.DeleteHistory({
+          peer, maxId, justClear: false, revoke,
+        }));
+      } catch (error) {
+        if (previousPts === undefined) throw error;
+        throw new Error('CHAT_HISTORY_PARTIALLY_DELETED', { cause: error });
+      }
+      if (result.offset === 0) return;
+      if (previousPts !== undefined && result.pts <= previousPts)
+        throw new Error('CHAT_HISTORY_DELETION_INCOMPLETE');
+      previousPts = result.pts;
+    }
+  }
+
+  async hasHistoryThrough(input: TelegramCrmChatPeer, maxId: number) {
+    const history = await this.client.invoke(new Api.messages.GetHistory({
+      peer: this.peer(input), limit: 1, offsetId: 0, offsetDate: 0,
+      addOffset: 0, maxId: maxId === 2147483647 ? 0 : maxId + 1, minId: 0,
+      hash: returnBigInt(0),
+    }));
+    if (!('messages' in history))
+      throw new Error('CHAT_HISTORY_OUTCOME_UNKNOWN');
+    return history.messages.some((message) => !(message instanceof Api.MessageEmpty) && message.id <= maxId);
   }
 
   async setReaction(
@@ -284,6 +324,54 @@ export class TelegramCrmChatActionTransport implements TelegramCrmChatActions {
       }
       return sent;
     });
+  }
+
+  async streamVideo(
+    input: Parameters<NonNullable<TelegramCrmChatActions['streamVideo']>>[0],
+    consume: Parameters<NonNullable<TelegramCrmChatActions['streamVideo']>>[1],
+  ) {
+    if (TelegramCrmChatActionTransport.videoTransfers >= 2)
+      throw new ConflictException('CHAT_VIDEO_BUSY');
+    TelegramCrmChatActionTransport.videoTransfers++;
+    try {
+      input.signal.throwIfAborted();
+      const current = await this.requireRaw(input);
+      const media = crmMessageMedia(current.media);
+      if (media?.kind !== 'video' || !current.media || current.noforwards ||
+          ('ttlSeconds' in current.media && current.media.ttlSeconds))
+        throw new ForbiddenException('MEDIA_UNAVAILABLE');
+      if (!Number.isSafeInteger(media.size) || media.size <= 0)
+        throw new BadRequestException('CHAT_VIDEO_SIZE_INVALID');
+
+      const client = this.client;
+      await consume({
+        size: media.size,
+        fileName: media.fileName,
+        mimeType: /^video\/[a-z0-9][a-z0-9.+-]*$/i.test(media.mimeType)
+          ? media.mimeType : 'application/octet-stream',
+        async *read(start, end) {
+          const requestSize = end - start < 64 * 1024 ? 4096 : 256 * 1024;
+          // Aligned reads cannot straddle Telegram's 1 MiB chunk boundary.
+          const aligned = start - (start % requestSize);
+          let position = aligned;
+          for await (const chunk of client.iterDownload(current, {
+            offset: aligned,
+            requestSize,
+            signal: input.signal,
+          })) {
+            input.signal.throwIfAborted();
+            const from = Math.max(0, start - position);
+            const until = Math.min(chunk.length, end + 1 - position);
+            if (until > from) yield chunk.subarray(from, until);
+            position += chunk.length;
+            if (position > end) return;
+          }
+          throw new Error('CHAT_VIDEO_STREAM_INCOMPLETE');
+        },
+      });
+    } finally {
+      TelegramCrmChatActionTransport.videoTransfers--;
+    }
   }
 
   async downloadMedia(

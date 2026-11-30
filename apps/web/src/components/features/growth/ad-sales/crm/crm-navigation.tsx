@@ -90,7 +90,7 @@ export function CrmNavigation({
   return (
     <nav
       aria-label="CRM navigation"
-      className={inboxLayout ? styles.inboxNavigation : "mb-5 overflow-hidden rounded-[18px] border border-neutral-800 bg-[#111111]"}
+      data-crm-inbox-navigation={inboxLayout || undefined} className={inboxLayout ? styles.inboxNavigation : "mb-5 overflow-hidden rounded-[18px] border border-neutral-800 bg-[#111111]"}
       data-thread-open={threadOpen}
     >
       <div ref={tabsRef} className={inboxLayout ? styles.links : "relative flex overflow-x-auto px-2"}>

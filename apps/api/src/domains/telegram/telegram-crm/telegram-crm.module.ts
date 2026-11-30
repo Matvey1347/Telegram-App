@@ -10,9 +10,11 @@ import { TelegramCrmManualSendIntentService } from './telegram-crm-manual-send-i
 import { TelegramCrmChatAccess } from './telegram-crm-chat-access.service';
 import { TelegramCrmChatStore } from './telegram-crm-chat-store.service';
 import { TelegramCrmChatReceipts } from './telegram-crm-chat-receipts.service';
+import { TelegramCrmConversationDeletion } from './telegram-crm-conversation-deletion.service';
 import { TelegramCrmChatOperations } from './telegram-crm-chat-operations.service';
 import { TelegramCrmChatMedia } from './telegram-crm-chat-media.service';
 import { TelegramCrmChatTransferGuard } from './telegram-crm-chat-transfer.guard';
+import { TelegramCrmVideoController } from './telegram-crm-video.controller';
 import { TelegramCrmChatController } from './telegram-crm-chat.controller';
 import { TelegramLeadPreparationController } from './lead-discovery/lead-preparation.controller';
 import { TelegramLeadPreparationQueueService } from './lead-discovery/lead-preparation-queue.service';
@@ -111,6 +113,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
   imports: [OperationsNotificationsModule, AiModule],
   controllers: [
     TelegramCrmChatController,
+    TelegramCrmVideoController,
     TelegramLeadPreparationController,
     TelegramLeadDiscoveryController,
     TelegramCrmCopilotController,
@@ -134,6 +137,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramCrmChatStore,
     TelegramCrmChatReceipts,
     TelegramCrmChatOperations,
+    TelegramCrmConversationDeletion,
     TelegramCrmChatMedia,
     TelegramCrmChatTransferGuard,
 

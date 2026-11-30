@@ -9,7 +9,7 @@ import {
   TelegramCrmMessageDirection,
   TelegramCrmReadState,
 } from '@prisma/client';
-import type { CrmConversationReadResult } from '@telegram-system/shared';
+import type { CrmChatPresenceSnapshot, CrmConversationReadResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
@@ -37,14 +37,14 @@ export class TelegramCrmReadService {
     private readonly batchWriter?: TelegramCrmMessageBatchWriter,
   ) {}
 
-  async peerPresence(userId: string, conversationId: string) {
+  async peerPresence(userId: string, conversationId: string): Promise<CrmChatPresenceSnapshot> {
     const { workspaceId, conversation } = await this.telegramDialog(userId, conversationId);
     return this.runtime.withAccountHandle(workspaceId, conversation.mtprotoAccountId, 'sync', async (handle) => {
-      if (!handle.peerPresence) return { presence: null };
+      if (!handle.peerPresence) return { presence: null, peerKind: null };
       const peer = conversation.telegramAccessHash
         ? { telegramUserId: conversation.peer.telegramUserId, telegramAccessHash: conversation.telegramAccessHash }
         : await handle.resolvePrivatePeer(conversation.peer);
-      const [presence] = await Promise.all([
+      const [snapshot] = await Promise.all([
         handle.peerPresence(peer),
         conversation.unreadCount > 0 && this.batchWriter && handle.chatActions
           ? repairCrmUnreadAfterRecovery(
@@ -53,7 +53,7 @@ export class TelegramCrmReadService {
           ).catch(() => undefined)
           : undefined,
       ]);
-      return { presence };
+      return snapshot;
     });
   }
 

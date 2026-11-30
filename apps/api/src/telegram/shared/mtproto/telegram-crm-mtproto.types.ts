@@ -1,4 +1,4 @@
-import type { ResolvedEmoji } from '@telegram-system/shared';
+import type { CrmChatPresenceSnapshot, ResolvedEmoji } from '@telegram-system/shared';
 import type { TelegramLeadChannelHandle } from './telegram-lead-channel.types';
 
 export type TelegramCrmMtprotoCredentials = {
@@ -104,6 +104,8 @@ export type TelegramCrmChatActions = {
       revoke: boolean;
     },
   ): Promise<{ confirmed: true }>;
+  deleteHistory?: (peer: TelegramCrmChatPeer, maxId: number, revoke: boolean) => Promise<void>;
+  hasHistoryThrough?: (peer: TelegramCrmChatPeer, maxId: number) => Promise<boolean>;
   setReaction(
     input: TelegramCrmChatPeer & {
       telegramMessageId: number;
@@ -127,6 +129,15 @@ export type TelegramCrmChatActions = {
       replyToTelegramMessageId?: number;
     },
   ): Promise<TelegramCrmMtprotoMessage>;
+  streamVideo?(
+    input: TelegramCrmChatPeer & { telegramMessageId: number; signal: AbortSignal },
+    consume: (media: {
+      size: number;
+      fileName: string;
+      mimeType: string;
+      read: (start: number, end: number) => AsyncIterable<Buffer>;
+    }) => Promise<void>,
+  ): Promise<void>;
   downloadMedia(
     input: TelegramCrmChatPeer & {
       telegramMessageId: number;
@@ -235,7 +246,7 @@ export interface TelegramCrmMtprotoHandle {
     randomId: bigint;
     replyToTelegramMessageId?: number;
   }): Promise<TelegramCrmMtprotoMessage>;
-  peerPresence?(input: TelegramCrmChatPeer): Promise<Extract<import('@telegram-system/shared').CrmChatActivity, { kind: 'presence' }> | null>;
+  peerPresence?(input: TelegramCrmChatPeer): Promise<CrmChatPresenceSnapshot>;
   notificationSettings?(input: {
     telegramUserId: string;
     telegramAccessHash: string;

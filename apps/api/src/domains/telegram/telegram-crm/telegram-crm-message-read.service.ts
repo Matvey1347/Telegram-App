@@ -74,6 +74,7 @@ export class TelegramCrmMessageReadService {
     const limit = query.limit ?? query.pageSize ?? DEFAULT_MESSAGE_PAGE_SIZE;
     const rows = await this.prisma.telegramCrmMessage.findMany({
       where: {
+        hiddenByHistoryDeletion: false,
         conversationId,
         workspaceId: access.workspaceId,
         conversation: {

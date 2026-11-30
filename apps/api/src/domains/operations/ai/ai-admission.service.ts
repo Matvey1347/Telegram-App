@@ -459,7 +459,7 @@ export class AiAdmissionService {
             reservedCost.gt(config.maxRequestCost)))
       )
         throw new ConflictException('AI_REQUEST_BUDGET_EXCEEDED');
-      const [active, categoryActive, unresolved] = await Promise.all([
+      const [active, categoryActive] = await Promise.all([
         tx.aiOperation.count({
           where: {
             workspaceId: request.workspaceId,
@@ -475,23 +475,8 @@ export class AiAdmissionService {
             deadlineAt: { gt: now },
           },
         }),
-        tx.aiOperation.count({
-          where: {
-            workspaceId: request.workspaceId,
-            // Retain every reservation in the workspace budget. Bound the
-            // unresolved backlog independently for interactive CRM and other AI.
-            category: request.category.startsWith('SALES_')
-              ? { startsWith: 'SALES_' }
-              : { not: { startsWith: 'SALES_' } },
-            status: { in: ['RUNNING', 'UNKNOWN'] },
-          },
-        }),
       ]);
-      if (
-        active >= 8 ||
-        categoryActive >= config.concurrencyLimit ||
-        unresolved >= 32
-      )
+      if (active >= 8 || categoryActive >= config.concurrencyLimit)
         throw new ServiceUnavailableException('AI_CAPACITY_EXHAUSTED');
       const budgetScopes: Array<{ scope: string; limit?: string | null }> = [
         { scope: 'WORKSPACE' },

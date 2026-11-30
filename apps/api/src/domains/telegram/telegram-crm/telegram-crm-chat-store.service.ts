@@ -37,8 +37,8 @@ export class TelegramCrmChatStore {
   ): Promise<CrmMessageListItem> {
     let changed = false;
     const row = await this.prisma.$transaction(async (tx) => {
-      await tx.$queryRaw(
-        Prisma.sql`SELECT id FROM "TelegramCrmConversation" WHERE id=${conversation.id} AND "workspaceId"=${conversation.workspaceId} FOR UPDATE`,
+      const locked = await tx.$queryRaw<Array<{ through: number | null }>>(
+        Prisma.sql`SELECT "historyDeletedThroughMessageId" AS through FROM "TelegramCrmConversation" WHERE id=${conversation.id} AND "workspaceId"=${conversation.workspaceId} FOR UPDATE`,
       );
       const tombstone = await tx.telegramCrmDeletedMessage.findUnique({
         where: {
@@ -48,6 +48,8 @@ export class TelegramCrmChatStore {
           },
         },
       });
+      if (remote.telegramMessageId <= (locked?.[0]?.through ?? 0))
+        throw new Error('CHAT_REMOTE_RESULT_ALREADY_DELETED');
       if (tombstone) throw new Error('CHAT_REMOTE_RESULT_ALREADY_DELETED');
       const existing = await tx.telegramCrmMessage.findUnique({
         where: {
