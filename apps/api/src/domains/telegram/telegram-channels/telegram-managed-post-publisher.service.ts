@@ -135,7 +135,9 @@ export class TelegramManagedPostPublisherService {
     if (!rescheduleContext.getStore() && foundPost.status === 'SCHEDULED' &&
         (foundPost.scheduleMode === 'TELEGRAM_NATIVE' || foundPost.telegramScheduledMessageIds.length)) {
       return withOrdinaryNativeReplacement({
-        prisma: this.prisma, post: foundPost, scheduleAt, telegramChatId: channel.telegramChatId,
+        prisma: this.prisma, post: foundPost, scheduleAt,
+        access: this.telegramChannelAccessService, mtprotoClient: this.mtprotoClient,
+        channelReference: this.telegramChannelAccessService.mtprotoChannelReference(channel),
         publish: (next) => this.publishManagedPost(workspaceId, channelId, postId, next,
           longTextMode, actorUserId, true, onRescheduleProgress),
       });

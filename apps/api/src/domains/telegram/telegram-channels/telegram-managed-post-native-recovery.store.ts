@@ -141,13 +141,14 @@ export class TelegramManagedPostNativeRecoveryStore {
     scheduledAt: Date;
     updatedAt: Date;
     sourceId: string | null;
+    verifiedOverdueReplacement?: boolean;
   }) {
     try {
       const row = await this.prisma.telegramManagedPostNativeRecovery.findFirst(
         { where: { ...this.scope(input), status: 'PREPARED' } },
       );
       const now = new Date();
-      if (!row || row.scheduledAt <= now || (previous && previous.scheduledAt <= now)) throw conflict();
+      if (!row || row.scheduledAt <= now || (previous && !previous.verifiedOverdueReplacement && previous.scheduledAt <= now)) throw conflict();
       const updated =
         await this.prisma.telegramManagedPostNativeRecovery.updateMany({
           where: {

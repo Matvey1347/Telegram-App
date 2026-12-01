@@ -4,6 +4,7 @@ import {
   rescheduleContext,
   loadTelegramPublishedHistory,
   loadTelegramScheduledQueues,
+  verifyOverdueNativeReplacement,
   type ReschedulerAccountContext,
 } from './telegram-managed-post-rescheduler.remote';
 
@@ -209,6 +210,27 @@ describe('rescheduler request-scoped Telegram snapshots', () => {
     });
     expect(result.remoteScheduledCount).toBe(45);
   });
+
+  it.each(['verified', 'wrong-time', 'published', 'incomplete'])(
+    'moves an overdue queue entry only with exact evidence (%s)',
+    async (evidence) => {
+      const h = harness();
+      const item = { ...post(0, 'old-sender'), workspaceId: 'workspace', telegramChannelId: 'channel' };
+      h.recoveryPublisherIds.mockResolvedValue(['priority']);
+      h.mtprotoClient.getScheduledHistory.mockResolvedValue([{
+        id: item.telegramScheduledMessageIds[0], text: item.text, hasMedia: false,
+        date: new Date(item.scheduledAt.getTime() + (evidence === 'wrong-time' ? 1000 : 0)).toISOString(),
+      }]);
+      h.mtprotoClient.getManagedPostMessages.mockResolvedValue({
+        ...history,
+        recentPublished: evidence === 'published' ? [{ text: item.text, hasMedia: false }] : [],
+        recentPublishedComplete: evidence !== 'incomplete',
+      } as never);
+      const verify = verifyOverdueNativeReplacement(h.deps, item as never, channelReference);
+      if (evidence === 'verified') await expect(verify).resolves.toBe('priority');
+      else await expect(verify).rejects.toThrow();
+    },
+  );
 
   it('uses the next publisher after the priority queue cannot be read', async () => {
     const h = harness();

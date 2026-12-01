@@ -20,10 +20,16 @@ every stored ID, the visible content and media, and the saved timestamp. It
 tries other eligible accounts for unresolved posts and reads each account's
 queue once on the normal path. An unreadable or incomplete alternate queue
 cannot establish that the original schedule is missing. The original source remains part of the post revision
-check. The operator relay and single-post edit retain their original-sender
-checks. A source-permission rejection occurs before Telegram mutation and
+check. The operator relay and ordinary edits of future native schedules retain
+their original-sender checks. A source-permission rejection occurs before Telegram mutation and
 releases the per-post claim. The bulk input, snapshot and receipt limits stay
-the same.
+the same. An explicit new time in the editor can recover an overdue ordinary
+post if Telegram still shows every old ID at the original time and complete
+published history excludes a matching post. Replacement verifies the same
+IDs again, saves cancellation acknowledgement and keeps the chosen future
+deadline. The bulk action still cannot assign a new time to an overdue post.
+This adds at most one queue read per tried publisher and one bounded history
+read per explicit overdue edit, with no background work.
 
 A combined native replacement reads the exact old messages on the selected new
 account, validates their complete identity, prepares reusable Telegram photo or

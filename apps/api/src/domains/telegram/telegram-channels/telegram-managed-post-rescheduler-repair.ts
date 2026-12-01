@@ -55,15 +55,9 @@ export async function assertMissingNativeScheduleRepairable(input: {
     throw new Error(
       'Post has delivery evidence; reconcile the send journal or publication before restoring its schedule.',
     );
-  const expected = input.identity.normalizedPlainText(post.text || '');
-  const matchingContent = (message: { text: string; hasMedia: boolean }) => {
-    const visible = normalizeTelegramPlainText(message.text || '');
-    // Include partial text: a previous multipart schedule may have survived
-    // with new IDs. Ambiguous content is a reason to inspect, never to replay.
-    return expected && visible
-      ? expected.includes(visible) || visible.includes(expected)
-      : !expected && message.hasMedia;
-  };
+  const matchingContent = nativePostContentMatch(
+    input.identity.normalizedPlainText(post.text || ''),
+  );
   if (!input.history?.recentPublishedComplete)
     throw new Error(
       'Published history is incomplete; cannot exclude an early Telegram publication.',
@@ -76,6 +70,16 @@ export async function assertMissingNativeScheduleRepairable(input: {
     throw new Error(
       'Telegram contains a matching unlinked scheduled message; reconcile its identity before creating a replacement.',
     );
+}
+
+export function nativePostContentMatch(expected: string) {
+  return (message: { text: string; hasMedia: boolean }) => {
+    const visible = normalizeTelegramPlainText(message.text || '');
+    // A surviving multipart piece can establish possible prior delivery.
+    return expected && visible
+      ? expected.includes(visible) || visible.includes(expected)
+      : !expected && message.hasMedia;
+  };
 }
 
 /** Fetch publication evidence for overdue posts and absent future native entries. */
