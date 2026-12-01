@@ -8,7 +8,7 @@ export function assertScheduledCancellationAck(
   const updates = result instanceof Api.UpdateShort ? [result.update] : 'updates' in result ? result.updates : [];
   const deleted = new Set(updates.flatMap((update) => {
     if (!(update instanceof Api.UpdateDeleteScheduledMessages) ||
-        update.sentMessages !== undefined ||
+        update.sentMessages?.length ||
         !(peer instanceof Api.InputPeerChannel) || !(update.peer instanceof Api.PeerChannel) ||
         !peer.channelId.equals(update.peer.channelId)) return [];
     return update.messages;

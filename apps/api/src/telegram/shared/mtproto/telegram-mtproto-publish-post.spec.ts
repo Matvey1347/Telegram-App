@@ -1,3 +1,4 @@
+import { BinaryReader } from 'telegram/extensions';
 import { Api, type TelegramClient } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
 import { CustomFile } from 'telegram/client/uploads';
@@ -144,7 +145,7 @@ describe('prepared native schedule replacement', () => {
     expect(h.deps.close).toHaveBeenCalledTimes(1);
   });
 
-  it.each([true, false])('requires confirmed deletion for ordinary replacement (ack = %p)', async (ack) => {
+  it.each(['deleted', 'sent', 'missing'])('requires confirmed deletion for ordinary replacement (%s)', async (result) => {
     const h = harness();
     h.params.replacement!.requireCancellationAcknowledgement = true;
     h.deps.resolve.mockResolvedValue({ entity: new Api.Channel({
@@ -153,11 +154,15 @@ describe('prepared native schedule replacement', () => {
     }), peer });
     h.invoke.mockImplementation(async (request) => {
       if (request instanceof Api.messages.GetScheduledMessages) return { messages: [rawMessage()] };
-      return ack ? new Api.UpdateShort({ date: 1, update: new Api.UpdateDeleteScheduledMessages({
-        peer: new Api.PeerChannel({ channelId: returnBigInt(42) }), messages: [101],
-      }) }) : {};
+      if (result === 'missing') return {};
+      const update = new Api.UpdateShort({ date: 1, update: new Api.UpdateDeleteScheduledMessages({
+        peer: new Api.PeerChannel({ channelId: returnBigInt(42) }),
+        messages: [101],
+        ...(result === 'sent' ? { sentMessages: [153] } : {}),
+      }) });
+      return new BinaryReader(update.getBytes()).tgReadObject();
     });
-    if (ack) {
+    if (result === 'deleted') {
       await expect(publishTelegramPost(h.deps, h.params)).resolves.toEqual(['202']);
       expect(h.sendFile).toHaveBeenCalledTimes(1);
     } else {
