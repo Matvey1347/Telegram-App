@@ -77,7 +77,7 @@ export function TelegramCrmAccountCapabilitiesModal({
   const priorityUpdate = useMutation({
     mutationFn: (isPriorityPublisher: boolean) =>
       telegramUserAccountsApi.update(account.id, { isPriorityPublisher }),
-    onSuccess: (next) => {
+    onSuccess: async (next) => {
       queryClient.setQueryData<TelegramUserAccount[]>(
         telegramAccountKeys.accounts(),
         (current = []) =>
@@ -90,6 +90,10 @@ export function TelegramCrmAccountCapabilitiesModal({
             ...(item.id === account.id ? { mtprotoPublishingEnabled: next.mtprotoPublishingEnabled } : {}),
           })),
       );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: telegramChannelKeys.selects() }),
+        queryClient.invalidateQueries({ queryKey: telegramChannelKeys.publishingCapabilities() }),
+      ]);
     },
   });
   const values = capabilities.data;
