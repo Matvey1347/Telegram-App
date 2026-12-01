@@ -20,8 +20,8 @@ export type ReschedulerAccountContext = {
   scheduledMessages?: Awaited<
     ReturnType<TelegramMtprotoClient['getScheduledHistory']>
   >;
-  // A connected channel reader can confirm a known schedule positively. Its
-  // omissions must never authorize deletion, replacement or draft recovery.
+  // An alternate publisher may confirm IDs positively. Its omissions cannot
+  // establish absence from the original sender's queue.
   confirmationOnlyScheduledMessages?: Awaited<
     ReturnType<TelegramMtprotoClient['getScheduledHistory']>
   >;
@@ -169,6 +169,8 @@ export async function loadTelegramScheduledQueues(
         credentials,
         scheduledIds,
         scheduledMessages: remoteScheduled,
+        confirmationOnlyScheduledMessages: confirmation,
+        confirmationAccountId: readerId,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
@@ -305,6 +307,7 @@ export const rescheduleContext = new AsyncLocalStorage<{
   scheduledAt?: Date;
   confirmedMissingScheduleFor?: string;
   replacementFor?: string;
+  verifiedReplacementSourceId?: string;
   ordinaryReplacement?: boolean;
 }>();
 export async function assertRescheduleActive(

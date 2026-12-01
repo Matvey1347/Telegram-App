@@ -275,18 +275,11 @@ export function RescheduleChannelPostsButton({
               ))}
             </section>
           ) : null}
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={reschedule.isPending}
-              onClick={() => setOpen(false)}
-            >
-              {t("common.cancel")}
-            </Button>
+          <div className="flex justify-end">
             <Button
               type="button"
               disabled={reschedule.isPending}
+              className="min-w-0 w-full whitespace-normal sm:w-auto"
               onClick={() => reschedule.mutate()}
             >
               <RotateCw

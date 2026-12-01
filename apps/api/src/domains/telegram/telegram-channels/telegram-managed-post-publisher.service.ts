@@ -175,19 +175,16 @@ export class TelegramManagedPostPublisherService {
           hasInlineButtons: Boolean(buttonRows.length),
           requiresRichMessage,
         });
-    let source = selectManagedPostPublishingSource(sources, {
-      preferredMtprotoSourceId: sources.find((item) => item.isPriorityPublisher)
-        ?.sourceId,
-      existingScheduledSourceId:
-        scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
+    const replacement = rescheduleContext.getStore();
+    const eligibleSources = replacement?.replacementFor === post.id
+      ? sources.filter((candidate) =>
+          candidate.sourceId === (replacement.verifiedReplacementSourceId ?? post.sourceId) &&
+          candidate.sourceType === TelegramSourceType.MTPROTO)
+      : sources;
+    let source = selectManagedPostPublishingSource(eligibleSources, {
+      existingScheduledSourceId: scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
       requiresBotApi,
     });
-    if (rescheduleContext.getStore()?.replacementFor === post.id) {
-      source = selectManagedPostPublishingSource(
-        sources.filter((candidate) => candidate.sourceId === post.sourceId && candidate.sourceType === TelegramSourceType.MTPROTO),
-        { requiresBotApi: false },
-      );
-    }
     if (requiresBotApi && !source) {
       await this.telegramChannelAccessService.refreshSystemBotPublishingAccess(workspaceId, channel);
       sources = await this.sourceAccessService.sourcesForChannel(

@@ -139,6 +139,14 @@ describe('bounded native schedule recovery evidence', () => {
     expect(f.post.owner).toBe(f.input.owner);
     await f.store.start(f.input);
   });
+  it('requires an explicitly verified replacement source when changing senders', async () => {
+    const { store, input, post, getRow } = fixture();
+    const changed = { ...input, previousSourceId: post.sourceId };
+    await expect(store.prepare(changed)).rejects.toThrow('no replay');
+    await store.prepare({ ...changed, verifiedReplacementSourceId: input.sourceId });
+    expect(getRow()).toMatchObject({ status: 'PREPARED', sourceId: input.sourceId });
+  });
+
   it('keeps unknown attempts blocked even after a different claim owner is admitted', async () => {
     const f = fixture();
     await f.store.prepare(f.input);

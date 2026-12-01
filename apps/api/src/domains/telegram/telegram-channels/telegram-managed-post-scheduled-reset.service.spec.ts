@@ -4,6 +4,7 @@ import {
   TelegramManagedPostStatus,
   TelegramSourceType,
 } from '@prisma/client';
+import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
@@ -578,6 +579,45 @@ describe('TelegramManagedPostScheduledResetService', () => {
     expect(result.results?.[0].stage).toBe('RESCHEDULED');
     expect(publication.publishManagedPost).toHaveBeenCalledTimes(1);
     expect(mtproto.getManagedPostMessages).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    'pins the alternate publisher only when the exact Telegram schedule date matches (%s)',
+    async (matchesDate) => {
+      const post = { ...scheduledPost(), scheduledAt: new Date(Date.now() + 120_000) };
+      const { access, mtproto, publication, service } = harness({ posts: [post] });
+      access.connectedAccount
+        .mockResolvedValueOnce({ id: 'alternate' })
+        .mockRejectedValue(new Error('Original account unavailable'));
+      mtproto.getScheduledHistory.mockResolvedValue([{
+        id: '101',
+        text: post.text,
+        hasMedia: false,
+        date: new Date(post.scheduledAt.getTime() + (matchesDate ? 0 : 60_000)).toISOString(),
+      }]);
+      publication.publishManagedPost.mockImplementation(async () => {
+        expect(rescheduleContext.getStore()?.verifiedReplacementSourceId)
+          .toBe(matchesDate ? 'alternate' : undefined);
+        return { id: post.id };
+      });
+      const result = await service.rescheduleChannelScheduledPosts('user-1', 'channel-1');
+      expect(result.rescheduledCount).toBe(Number(matchesDate));
+      expect(result.failedCount).toBe(Number(!matchesDate));
+      expect(publication.publishManagedPost).toHaveBeenCalledTimes(Number(matchesDate));
+    },
+  );
+
+  it('releases the claim when source selection rejects before Telegram can change', async () => {
+    const post = { ...scheduledPost(), scheduledAt: new Date(Date.now() + 120_000) };
+    const { publication, prisma, service } = harness({ posts: [post] });
+    publication.publishManagedPost.mockRejectedValue(
+      telegramPostsBadRequest('TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE', 'No connected source has posting permission'),
+    );
+    const result = await service.rescheduleChannelScheduledPosts('user-1', 'channel-1');
+    expect(result.results?.[0].message).toBe('No connected source has posting permission');
+    expect(prisma.telegramManagedPost.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({ data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null } }),
+    );
   });
 
   it('reschedules an existing native message whose remote date differs from the planned instant', async () => {

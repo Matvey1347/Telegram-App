@@ -1,9 +1,12 @@
 import { recoverAcknowledgedNativeReplacement } from './telegram-managed-post-native-replacement';
 import { randomUUID } from 'node:crypto';
+import { structuredErrorPayload } from '../../../common/http/structured-http-error';
+import { recoveryAuthorization } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import {
   assertMissingNativeScheduleRepairable,
   assertExistingNativeScheduleIdentity,
   nativeScheduleContentMatches,
+  exactNativeScheduleMatches,
   historyCandidatesForReschedule,
   overlappingNativeSchedules,
   requestedRescheduleOutcomes,
@@ -230,16 +233,15 @@ export class TelegramManagedPostReschedulerService {
         post.scheduleMode === 'LOCAL'
           ? preservedScheduleStage(post, accountContext, overlap)
           : undefined;
+      const verifiedReplacementSourceId =
+        future && !overlap && !recoveryAuthorization.getStore() &&
+        exactNativeScheduleMatches(post, accountContext?.confirmationOnlyScheduledMessages)
+          ? accountContext?.confirmationAccountId
+          : undefined;
       const knownNativeIdentity =
         !overlap &&
-        (nativeScheduleContentMatches(
-          post,
-          accountContext?.scheduledMessages,
-        ) ||
-          nativeScheduleContentMatches(
-            post,
-            accountContext?.confirmationOnlyScheduledMessages,
-          ));
+        (Boolean(verifiedReplacementSourceId) ||
+          nativeScheduleContentMatches(post, accountContext?.scheduledMessages));
       if (preserved) {
         if (preserved === 'LOCAL_SCHEDULE_PRESERVED')
           locallyScheduledCount += 1;
@@ -447,6 +449,7 @@ export class TelegramManagedPostReschedulerService {
             scheduledAt,
             replacementFor: knownNativeIdentity ? post.id : undefined,
             ordinaryReplacement: knownNativeIdentity,
+            verifiedReplacementSourceId,
             confirmedMissingScheduleFor:
               !knownNativeIdentity &&
               scheduledIds.every((id) => !remoteScheduledIds.has(id))
@@ -469,6 +472,9 @@ export class TelegramManagedPostReschedulerService {
         rescheduledCount += 1;
         progressFor(current, post, 'RESCHEDULED');
       } catch (error) {
+        // This error is raised before the publisher can start a Telegram mutation.
+        if (structuredErrorPayload(error, '', '').code === 'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE')
+          uncertain = false;
         failedPostIds.push(post.id);
         progressFor(
           current,

@@ -248,8 +248,8 @@ export function assertExistingNativeScheduleIdentity(
 }
 
 /** IDs and timestamps alone cannot confirm a different post's remote content. */
-function exactNativeScheduleMatches(
-  post: TelegramManagedPost,
+export function exactNativeScheduleMatches(
+  post: Pick<TelegramManagedPost, 'scheduledAt' | 'telegramScheduledMessageIds' | 'text' | 'imageUrls' | 'mediaItems'>,
   snapshot: ReschedulerAccountContext['scheduledMessages'],
 ) {
   if (

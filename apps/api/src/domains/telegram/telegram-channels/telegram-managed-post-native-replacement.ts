@@ -42,7 +42,11 @@ export async function publishNativeReplacement(input: {
     ...identity,
     sourceId: input.sourceId,
     scheduledAt: input.params.scheduleAt,
-    ...(context.ordinaryReplacement ? { previousScheduledAt: input.post.scheduledAt, previousSourceId: input.post.sourceId } : {}),
+    ...(context.ordinaryReplacement ? {
+      previousScheduledAt: input.post.scheduledAt,
+      previousSourceId: input.post.sourceId,
+      verifiedReplacementSourceId: context.verifiedReplacementSourceId,
+    } : {}),
     oldMessageIds: input.post.telegramScheduledMessageIds,
   });
   const ids = await input.mtproto.publishPost({
@@ -71,7 +75,7 @@ export async function publishNativeReplacement(input: {
             beforeChange: async () => {
               await assertRescheduleActive(input.prisma, input.post.id);
               const previous = context.ordinaryReplacement
-                ? { scheduledAt: input.post.scheduledAt!, updatedAt: input.post.updatedAt, sourceId: input.sourceId }
+                ? { scheduledAt: input.post.scheduledAt!, updatedAt: input.post.updatedAt, sourceId: input.post.sourceId }
                 : undefined;
               if (previous) await input.store.start(identity, previous);
               else await input.store.start(identity);

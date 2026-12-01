@@ -14,6 +14,14 @@ Their omissions never prove an unavailable sender has no schedule. Each post has
 its own claim and replacement; the queue is never cancelled wholesale. Advertising,
 VP, batches and foreign stored-ID aliases are excluded before remote changes.
 
+The deployed bulk endpoint can use the current recovery publisher when its
+queue confirms every stored ID, the visible content and media, and the saved
+Telegram timestamp. The original source remains part of the post revision
+check. The operator relay and single-post edit retain their original-sender
+checks. A source-permission rejection occurs before Telegram mutation and
+releases the per-post claim. The bulk input, snapshot and receipt limits stay
+the same.
+
 A combined native replacement reads the exact old messages on the selected new
 account, validates their complete identity, prepares reusable Telegram photo or
 document references and all text before cancellation, then deletes the old IDs
