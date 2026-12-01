@@ -204,6 +204,7 @@ describe("Groshly special transactions", () => {
 
   it("shows localized category names and returns from chart drilldown", () => {
     const data = snapshot();
+    data.transactions = data.transactions.map((transaction) => ({ ...transaction, date: today() }));
     render(<App initialData={data} />);
     fireEvent.click(screen.getAllByRole("button", { name: /Insights/ })[0]);
     const groceries = screen.getByRole("button", { name: /Groceries:/ });
