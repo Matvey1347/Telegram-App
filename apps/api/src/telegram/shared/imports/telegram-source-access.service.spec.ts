@@ -102,6 +102,28 @@ describe('TelegramSourceAccessService publishing capabilities', () => {
     expect(capabilities.canPublishInlineButtons).toBe(true);
   });
 
+  it('shows the priority publisher capabilities ahead of a more recently checked account', async () => {
+    const prisma = {
+      telegramChannelSourceAccess: {
+        findMany: jest.fn().mockResolvedValue(['recent', 'priority'].map((sourceId) => ({
+          channelId: 'channel-1', sourceId, sourceType: TelegramSourceType.MTPROTO, canPostMessages: true,
+        }))),
+      },
+      telegramBotIntegration: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramUserAccountIntegration: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'recent', lastCheckedAt: new Date('2026-11-30'), captionLengthMax: 1024 },
+          { id: 'priority', lastCheckedAt: new Date('2026-11-01'), isPriorityPublisher: true, captionLengthMax: 2048 },
+        ]),
+      },
+    };
+    const service = new TelegramSourceAccessService(prisma as never);
+    await expect(service.publishingCapabilitiesForChannel('workspace-1', 'channel-1')).resolves.toMatchObject({
+      source: { sourceId: 'priority' },
+      captionLengthMax: 2048,
+    });
+  });
+
   it('does not claim inline-button support from an MTProto-only source', async () => {
     const prisma = {
       telegramChannelSourceAccess: {

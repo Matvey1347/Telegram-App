@@ -147,7 +147,8 @@ function harness(options?: {
     }),
     telegramMessageUrlsForPost: jest.fn().mockReturnValue([]),
   };
-  const recoveryAccess = { ...access, connectedRecoveryAccount: (workspace: string, channel: string) => access.connectedAccount(workspace, channel, undefined) };
+  const recoveryPublisherIds = jest.fn().mockResolvedValue(['account-1']);
+  const recoveryAccess = { ...access, recoveryPublisherIds };
   const revisions = {
     createManagedPostRevisions: jest.fn().mockResolvedValue(undefined),
     createManagedPostRevision: jest.fn().mockResolvedValue(undefined),
@@ -186,6 +187,7 @@ function harness(options?: {
     cancellation,
     service,
     access,
+    recoveryPublisherIds,
     prisma,
     tx,
     mtproto,
@@ -585,7 +587,8 @@ describe('TelegramManagedPostScheduledResetService', () => {
     'pins the alternate publisher only when the exact Telegram schedule date matches (%s)',
     async (matchesDate) => {
       const post = { ...scheduledPost(), scheduledAt: new Date(Date.now() + 120_000) };
-      const { access, mtproto, publication, service } = harness({ posts: [post] });
+      const { access, mtproto, publication, recoveryPublisherIds, service } = harness({ posts: [post] });
+      recoveryPublisherIds.mockResolvedValue(['alternate']);
       access.connectedAccount
         .mockResolvedValueOnce({ id: 'alternate' })
         .mockRejectedValue(new Error('Original account unavailable'));

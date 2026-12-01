@@ -255,6 +255,7 @@ export function exactNativeScheduleMatches(
   if (
     !snapshot ||
     !post.scheduledAt ||
+    !post.telegramScheduledMessageIds.length ||
     !nativeScheduleContentMatches(post, snapshot)
   )
     return false;

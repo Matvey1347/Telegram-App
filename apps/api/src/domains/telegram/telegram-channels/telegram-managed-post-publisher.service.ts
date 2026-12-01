@@ -181,7 +181,10 @@ export class TelegramManagedPostPublisherService {
           candidate.sourceId === (replacement.verifiedReplacementSourceId ?? post.sourceId) &&
           candidate.sourceType === TelegramSourceType.MTPROTO)
       : sources;
-    let source = selectManagedPostPublishingSource(eligibleSources, {
+    const scheduleSources = requireTelegramNativeSchedule
+      ? eligibleSources.filter((candidate) => candidate.permissions.canDeleteMessages)
+      : eligibleSources;
+    let source = selectManagedPostPublishingSource(scheduleSources, {
       existingScheduledSourceId: scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
       requiresBotApi,
     });
@@ -229,20 +232,12 @@ export class TelegramManagedPostPublisherService {
       }
       source = journaledSource;
     }
-    if (!source) {
+    if (!source || (requireTelegramNativeSchedule && source.sourceType !== TelegramSourceType.MTPROTO)) {
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-        'No connected source has posting permission',
-      );
-    }
-    if (
-      requireTelegramNativeSchedule &&
-      (source.sourceType !== TelegramSourceType.MTPROTO ||
-        !source.permissions.canDeleteMessages)
-    ) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-        'A connected Telegram user account with publishing and deletion permission is required to add this post to Telegram Scheduled Messages and remove it when the folder ends',
+        requireTelegramNativeSchedule
+          ? 'A connected Telegram user account with publishing and deletion permission is required to schedule this post in Telegram'
+          : 'No connected source has posting permission',
       );
     }
     if (scheduleAt && source.sourceType !== TelegramSourceType.MTPROTO) {

@@ -7,14 +7,14 @@ describe('recovery reader selection', () => {
         {
           sourceId: 'obsolete',
           sourceType: 'MTPROTO',
-          permissions: { canPostMessages: true },
+          permissions: { canPostMessages: true, canDeleteMessages: true },
           mtprotoPublishingEnabled: true,
           isPriorityPublisher: false,
         },
         {
           sourceId: 'priority',
           sourceType: 'MTPROTO',
-          permissions: { canPostMessages: true },
+          permissions: { canPostMessages: true, canDeleteMessages: true },
           mtprotoPublishingEnabled: true,
           isPriorityPublisher: true,
         },
@@ -30,22 +30,17 @@ describe('recovery reader selection', () => {
       {} as never,
       {} as never,
     );
-    const connected = jest
-      .spyOn(service, 'connectedAccount')
-      .mockResolvedValue({ id: 'priority' } as never);
-    await expect(
-      service.connectedRecoveryAccount('workspace', 'channel'),
-    ).resolves.toMatchObject({ id: 'priority' });
-    expect(connected).toHaveBeenCalledWith('workspace', 'channel', 'priority');
+    await expect(service.recoveryPublisherIds('workspace', 'channel'))
+      .resolves.toEqual(['priority', 'obsolete']);
   });
 
-  it('retains connected-account validation after choosing the priority source', async () => {
+  it('excludes a priority administrator without permission to replace a schedule', async () => {
     const sources = {
       sourcesForChannel: jest.fn().mockResolvedValue([
         {
           sourceId: 'priority',
           sourceType: 'MTPROTO',
-          permissions: { canPostMessages: true },
+          permissions: { canPostMessages: true, canDeleteMessages: false },
           mtprotoPublishingEnabled: true,
           isPriorityPublisher: true,
         },
@@ -61,11 +56,6 @@ describe('recovery reader selection', () => {
       {} as never,
       {} as never,
     );
-    jest
-      .spyOn(service, 'connectedAccount')
-      .mockRejectedValue(new Error('Account disconnected'));
-    await expect(
-      service.connectedRecoveryAccount('workspace', 'channel'),
-    ).rejects.toThrow('Account disconnected');
+    await expect(service.recoveryPublisherIds('workspace', 'channel')).resolves.toEqual([]);
   });
 });

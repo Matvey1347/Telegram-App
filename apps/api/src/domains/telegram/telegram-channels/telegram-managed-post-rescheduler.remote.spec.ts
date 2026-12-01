@@ -37,11 +37,7 @@ function harness() {
     connectedAccount: jest.fn().mockResolvedValue({ id: 'sender' }),
     accountCredentials: jest.fn().mockReturnValue(credentials),
   };
-  const recoveryAccess = {
-    ...access,
-    connectedRecoveryAccount: (workspace: string, channel: string) =>
-      access.connectedAccount(workspace, channel, undefined),
-  };
+  const recoveryPublisherIds = jest.fn().mockResolvedValue(['sender']);
   const mtprotoClient = {
     getScheduledHistory: jest.fn().mockResolvedValue([{ id: 'scheduled-1' }]),
     getScheduledMessagesByIds: jest.fn(),
@@ -49,8 +45,9 @@ function harness() {
   };
   return {
     access,
+    recoveryPublisherIds,
     mtprotoClient,
-    deps: { access: recoveryAccess, mtprotoClient } as unknown as Dependencies,
+    deps: { access: { ...access, recoveryPublisherIds }, mtprotoClient } as unknown as Dependencies,
   };
 }
 const queueInput = (
@@ -124,7 +121,7 @@ describe('rescheduler request-scoped Telegram snapshots', () => {
     expect(h.access.connectedAccount).toHaveBeenCalledWith(
       'workspace',
       'channel',
-      undefined,
+      'sender',
     );
     const published = await loadTelegramPublishedHistory(h.deps, {
       channelReference,
@@ -141,6 +138,7 @@ describe('rescheduler request-scoped Telegram snapshots', () => {
 
   it('reads an alternate reader once to confirm known IDs without replacing original absence evidence', async () => {
     const h = harness();
+    h.recoveryPublisherIds.mockResolvedValue(['alternate']);
     h.access.connectedAccount.mockImplementation(
       (_workspace: string, _channel: string, accountId?: string) =>
         Promise.resolve({
@@ -181,9 +179,10 @@ describe('rescheduler request-scoped Telegram snapshots', () => {
 
   it('confirms all future native posts through one linked reader without opening an inaccessible original sender', async () => {
     const h = harness();
+    h.recoveryPublisherIds.mockResolvedValue(['priority-reader', 'fallback-reader']);
     h.access.connectedAccount.mockImplementation(
       (_workspace: string, _channel: string, accountId?: string) => {
-        if (accountId)
+        if (accountId !== 'priority-reader')
           return Promise.reject(new Error('original must not be opened'));
         return Promise.resolve({ id: 'priority-reader' });
       },
@@ -211,10 +210,33 @@ describe('rescheduler request-scoped Telegram snapshots', () => {
     expect(result.remoteScheduledCount).toBe(45);
   });
 
+  it('uses the next publisher after the priority queue cannot be read', async () => {
+    const h = harness();
+    h.recoveryPublisherIds.mockResolvedValue(['priority', 'fallback']);
+    h.access.connectedAccount.mockImplementation(
+      (_workspace: string, _channel: string, accountId: string) => Promise.resolve({ id: accountId }),
+    );
+    h.access.accountCredentials.mockImplementation((account: { id: string }) => ({
+      ...credentials, session: account.id,
+    }));
+    const item = { ...post(0, 'old'), scheduledAt: new Date(Date.now() + 120_000) };
+    h.mtprotoClient.getScheduledHistory
+      .mockRejectedValueOnce(new Error('Priority queue unavailable'))
+      .mockResolvedValueOnce([{
+        id: item.telegramScheduledMessageIds[0], text: item.text,
+        date: item.scheduledAt.toISOString(), hasMedia: false,
+      }]);
+    const result = await loadTelegramScheduledQueues(h.deps, queueInput([item]));
+    expect(result.verifiedPublishers.get(item)).toBe('fallback');
+    expect(h.mtprotoClient.getScheduledHistory.mock.calls.map(([params]) => params.session))
+      .toEqual(['priority', 'fallback']);
+  });
+
   it.each(['missing', 'wrong-text'])(
     'still reads the original sender when positive reader confirmation is %s',
     async (failure) => {
       const h = harness();
+      h.recoveryPublisherIds.mockResolvedValue(['priority-reader']);
       h.access.connectedAccount.mockImplementation(
         (_workspace: string, _channel: string, accountId?: string) =>
           Promise.resolve({ id: accountId || 'priority-reader' }),

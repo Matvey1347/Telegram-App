@@ -14,9 +14,12 @@ Their omissions never prove an unavailable sender has no schedule. Each post has
 its own claim and replacement; the queue is never cancelled wholesale. Advertising,
 VP, batches and foreign stored-ID aliases are excluded before remote changes.
 
-The deployed bulk endpoint can use the current recovery publisher when its
-queue confirms every stored ID, the visible content and media, and the saved
-Telegram timestamp. The original source remains part of the post revision
+The bulk endpoint checks the eligible account marked Priority publishing first.
+It uses that account when Telegram confirms its posting and deletion rights,
+every stored ID, the visible content and media, and the saved timestamp. It
+tries other eligible accounts for unresolved posts and reads each account's
+queue once on the normal path. An unreadable or incomplete alternate queue
+cannot establish that the original schedule is missing. The original source remains part of the post revision
 check. The operator relay and single-post edit retain their original-sender
 checks. A source-permission rejection occurs before Telegram mutation and
 releases the per-post claim. The bulk input, snapshot and receipt limits stay

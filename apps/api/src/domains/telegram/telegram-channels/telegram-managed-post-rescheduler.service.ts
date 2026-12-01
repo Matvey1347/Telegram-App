@@ -6,7 +6,6 @@ import {
   assertMissingNativeScheduleRepairable,
   assertExistingNativeScheduleIdentity,
   nativeScheduleContentMatches,
-  exactNativeScheduleMatches,
   historyCandidatesForReschedule,
   overlappingNativeSchedules,
   requestedRescheduleOutcomes,
@@ -159,7 +158,7 @@ export class TelegramManagedPostReschedulerService {
     };
 
     const channelReference = this.access.mtprotoChannelReference(channel);
-    const { accountContexts, accountIds, remoteScheduledCount } =
+    const { accountContexts, accountIds, remoteScheduledCount, verifiedPublishers, publisherQueues } =
       await loadTelegramScheduledQueues(
         { access: this.access, mtprotoClient: this.mtprotoClient },
         {
@@ -234,9 +233,8 @@ export class TelegramManagedPostReschedulerService {
           ? preservedScheduleStage(post, accountContext, overlap)
           : undefined;
       const verifiedReplacementSourceId =
-        future && !overlap && !recoveryAuthorization.getStore() &&
-        exactNativeScheduleMatches(post, accountContext?.confirmationOnlyScheduledMessages)
-          ? accountContext?.confirmationAccountId
+        future && !overlap && !recoveryAuthorization.getStore()
+          ? verifiedPublishers.get(post)
           : undefined;
       const knownNativeIdentity =
         !overlap &&
@@ -290,7 +288,7 @@ export class TelegramManagedPostReschedulerService {
             owner,
             snapshots: [
               accountContext?.scheduledMessages,
-              accountContext?.confirmationOnlyScheduledMessages,
+              ...publisherQueues,
             ],
           })
         ) {
