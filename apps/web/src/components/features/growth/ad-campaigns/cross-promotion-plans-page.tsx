@@ -3,7 +3,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Plus } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import type {
@@ -107,10 +107,14 @@ export function CrossPromotionPlansPage({
     queryFn: crossPromotionPlansApi.listAll,
   });
   const folderStatus: MutualPromotionFolderListStatus = planTab === "DRAFT" ? "ACTIVE" : planTab;
-  const folderListParams = { page: 1, pageSize: 100, status: folderStatus };
-  const foldersQuery = useQuery({
-    queryKey: mutualPromotionFolderKeys.list(folderListParams),
-    queryFn: () => mutualPromotionFoldersApi.list(folderListParams),
+  const folderListParams = { pageSize: 12, status: folderStatus };
+  const foldersQuery = useInfiniteQuery({
+    queryKey: [...mutualPromotionFolderKeys.list(folderListParams), "feed"],
+    queryFn: ({ pageParam }) => mutualPromotionFoldersApi.list({ ...folderListParams, page: pageParam }),
+    initialPageParam: 1,
+    placeholderData: undefined,
+    staleTime: 0,
+    getNextPageParam: ({ pagination }) => pagination.hasNextPage ? pagination.page + 1 : undefined,
     enabled: planTab !== "DRAFT",
   });
   useEffect(() => {
@@ -488,7 +492,18 @@ export function CrossPromotionPlansPage({
   // hides real placements behind an "Integrations" list.
   const plans = plansQuery.data ?? [];
   const visiblePlans = plansForCrossPromotionTab(plans, planTab);
-  const visibleFolders = planTab === "DRAFT" ? [] : (foldersQuery.data?.items ?? []);
+  const folderPages = foldersQuery.data?.pages ?? [];
+  const visibleFolders = planTab === "DRAFT" ? [] : Array.from(new Map(
+    folderPages.flatMap(({ items }) => items.map((folder) => [folder.id, folder] as const)),
+  ).values());
+  const entries = [
+    ...visibleFolders.map((folder) => ({ folder, date: folder.closedAt ?? folder.endsAt })),
+    ...visiblePlans.map((plan) => ({
+      plan, date: (plan.status === "COMPLETED" ? plan.trackingEndsAt : plan.updatedAt) ?? plan.scheduledAt,
+    })),
+  ];
+  if (planTab === "COMPLETED") entries.sort((a, b) => Date.parse(b.date) - Date.parse(a.date));
+  const loading = plansQuery.isLoading || (planTab !== "DRAFT" && foldersQuery.isLoading);
   return (
     <AppShell>
       <PageHeader
@@ -511,7 +526,7 @@ export function CrossPromotionPlansPage({
       {sectionTabs}
       <CrossPromotionPlanStatusTabs
         plans={plans}
-        folderCounts={foldersQuery.data?.statusCounts}
+        folderCounts={folderPages[0]?.statusCounts}
         value={planTab}
         onChange={setPlanTab}
         ariaLabel="Promotion status"
@@ -522,10 +537,9 @@ export function CrossPromotionPlansPage({
         {planTab !== "DRAFT" && foldersQuery.isError ? (
           <ErrorState text="Could not load promotion folders." />
         ) : null}
-        {plansQuery.isLoading || (planTab !== "DRAFT" && foldersQuery.isLoading) ? (
-          <LoadingState />
-        ) : !visiblePlans.length && !visibleFolders.length ? (
-          !plansQuery.isError && (planTab === "DRAFT" || !foldersQuery.isError) ? (
+        {loading ? <LoadingState /> : null}
+        {!entries.length ? (
+          !loading && !plansQuery.isError && (planTab === "DRAFT" || !foldersQuery.isError) ? (
             <EmptyState
               text={planTab === "ACTIVE"
                 ? i18n?.t("ads.no_active_promotions") ?? "No active promotions."
@@ -533,44 +547,60 @@ export function CrossPromotionPlansPage({
             />
           ) : null
         ) : (
-          <div className="columns-1 gap-3 xl:columns-2">
-            {visibleFolders.map((folder) => (
-              <div key={`folder:${folder.id}`} className="mb-3 break-inside-avoid">
-                <MutualPromotionFolderCard
-                  folder={folder}
-                  typeBadge={<PromotionTypeBadge kind="FOLDER" />}
-                  onOpen={() => setFolderFlow({ kind: "detail", folderId: folder.id, title: folder.title })}
-                  onDelete={() => setFolderFlow({ kind: "delete", folderId: folder.id, title: folder.title })}
-                  onRefreshInviteLinks={() => refreshFolderLinks.mutate(folder.id)}
-                  refreshingInviteLinks={
-                    refreshFolderLinks.isPending && refreshFolderLinks.variables === folder.id
-                  }
-                />
-              </div>
-            ))}
-            {visiblePlans.map((plan) => (
-              <div key={plan.id} className="mb-3 break-inside-avoid">
-                <CrossPromotionPlanCard
-                  plan={plan}
-                  onEdit={(source) => {
-                    setEditingPlan(source);
-                    setModalKind(source.kind);
-                    setOpen(true);
-                  }}
-                  onDelete={() => setDeletePlan(plan)}
-                  onResume={(source) => resumeMutation.mutate(source)}
-                  onSendToBot={(source) => sendToBotMutation.mutate(source.id)}
-                  sendingToBot={sendToBotMutation.isPending}
-                  onOpenPromo={setPreviewPromoId}
-                  onRefreshInviteLinks={(source) => refreshInviteLinksMutation.mutate(source.id)}
-                  refreshingInviteLinks={
-                    refreshInviteLinksMutation.isPending && refreshInviteLinksMutation.variables === plan.id
-                  }
-                />
-              </div>
-            ))}
+          <div className={planTab === "COMPLETED" ? "grid items-start gap-3 xl:grid-cols-2" : "columns-1 gap-3 xl:columns-2"}>
+            {entries.map((entry) => {
+              if ("folder" in entry) {
+                const { folder } = entry;
+                return (
+                  <div key={`folder:${folder.id}`} className="mb-3 break-inside-avoid">
+                    <MutualPromotionFolderCard
+                      folder={folder}
+                      typeBadge={<PromotionTypeBadge kind="FOLDER" />}
+                      onOpen={() => setFolderFlow({ kind: "detail", folderId: folder.id, title: folder.title })}
+                      onDelete={() => setFolderFlow({ kind: "delete", folderId: folder.id, title: folder.title })}
+                      onRefreshInviteLinks={() => refreshFolderLinks.mutate(folder.id)}
+                      refreshingInviteLinks={
+                        refreshFolderLinks.isPending && refreshFolderLinks.variables === folder.id
+                      }
+                    />
+                  </div>
+                );
+              }
+              const { plan } = entry;
+              return (
+                <div key={plan.id} className="mb-3 break-inside-avoid">
+                  <CrossPromotionPlanCard
+                    plan={plan}
+                    onEdit={(source) => {
+                      setEditingPlan(source);
+                      setModalKind(source.kind);
+                      setOpen(true);
+                    }}
+                    onDelete={() => setDeletePlan(plan)}
+                    onResume={(source) => resumeMutation.mutate(source)}
+                    onSendToBot={(source) => sendToBotMutation.mutate(source.id)}
+                    sendingToBot={sendToBotMutation.isPending}
+                    onOpenPromo={setPreviewPromoId}
+                    onRefreshInviteLinks={(source) => refreshInviteLinksMutation.mutate(source.id)}
+                    refreshingInviteLinks={
+                      refreshInviteLinksMutation.isPending && refreshInviteLinksMutation.variables === plan.id
+                    }
+                  />
+                </div>
+              );
+            })}
           </div>
         )}
+        {planTab !== "DRAFT" && foldersQuery.hasNextPage ? (
+          <Button
+            className="mt-4"
+            variant="secondary"
+            disabled={foldersQuery.isFetching}
+            onClick={() => void foldersQuery.fetchNextPage()}
+          >
+            {i18n?.t("ads.load_more_folders") ?? "Load more folders"}
+          </Button>
+        ) : null}
       </div>
       <Modal
         open={choosingKind}

@@ -136,6 +136,7 @@ export type MutualPromotionFolderListItem = {
   status: MutualPromotionFolderStatus;
   startsAt: string;
   endsAt: string;
+  closedAt?: string;
   notes: string | null;
   participantCount: number;
   publisherCount: number;

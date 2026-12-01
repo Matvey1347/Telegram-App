@@ -35,7 +35,7 @@ beforeEach(() => {
 });
 
 describe("dashboard", () => {
-  it("shows all dashboard money in the selected currency, including profit and chart totals", () => {
+  it("shows all dashboard money in the selected currency, including ad revenue and chart totals", () => {
     display.currency = "USD";
     display.rates = [{ baseCurrency: "UAH", targetCurrency: "USD", rate: 0.025 }];
     const { container } = render(<DashboardOverview data={{
@@ -44,15 +44,20 @@ describe("dashboard", () => {
       revenuePerActiveSubscriber: 123,
       incomeForPeriod: 2460,
       expensesForPeriod: 400,
-      profitForPeriod: 2060,
+      profitForPeriod: -400,
+      advertisingRevenueForPeriod: 2060,
       investedCapitalForPeriod: 100,
       excludedBalanceAdjustmentsForPeriod: 0,
       expensesBreakdownForPeriod: { channels: 200, other: 200 },
       spendingMix: { advertising: 200, channelPurchases: 0, otherChannelExpenses: 0 },
     } as DashboardSummary} />);
 
-    expect(screen.getByText("51.50 $")).toBeInTheDocument();
-    expect(screen.getByText("3.08 $")).toBeInTheDocument();
+    const sales = screen.getByRole("heading", { name: "Advertising sales revenue" });
+    expect(sales.parentElement).toHaveTextContent("51.50 $");
+    expect(screen.queryByText("-10.00 $")).toBeNull();
+    const subscriberRevenue = screen.getByRole("heading", { name: "Revenue per active subscriber" });
+    const amount = within(subscriberRevenue.parentElement!).getByText("3.08 $");
+    expect(amount.parentElement).toHaveClass("whitespace-nowrap");
     expect(within(screen.getByRole("region", { name: "All spending" })).getByText("10.00 $")).toBeInTheDocument();
     expect(container).not.toHaveTextContent("₴");
   });
@@ -85,6 +90,20 @@ describe("dashboard", () => {
     expect(screen.queryByRole("button", { name: "30d" })).toBeNull();
   });
 
+  it("shows a shared load error and retries the selected period", async () => {
+    getSummaryMock.mockRejectedValueOnce(new Error("Service unavailable"))
+      .mockResolvedValueOnce({ primaryCurrency: "UAH", advertisingRevenueForPeriod: 120 } as DashboardSummary);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(<QueryClientProvider client={client}><DashboardPage /></QueryClientProvider>);
+
+    const error = await screen.findByRole("alert");
+    expect(error).toHaveTextContent("Could not load the dashboard");
+    fireEvent.click(within(error).getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText("120.00 ₴")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(getSummaryMock).toHaveBeenLastCalledWith(currentCalendarMonthPeriod());
+  });
+
   it("reuses a ten-minute current-month summary without another request", async () => {
     const currentMonth = {
       primaryCurrency: "UAH",
@@ -112,6 +131,55 @@ describe("dashboard", () => {
 
     expect(await screen.findByText("2.00 ₴")).toBeInTheDocument();
     expect(getSummaryMock).not.toHaveBeenCalled();
+  });
+
+  it("places all three headline metrics above channel break-even and retains the price across periods", async () => {
+    const summary: Partial<DashboardSummary> = {
+      primaryCurrency: "UAH",
+      incomeForPeriod: 100,
+      activeSubscribersEstimate: 200,
+      revenuePerActiveSubscriber: 0.5,
+      advertisingRevenueForPeriod: 60,
+      accountBalances: [],
+      channelBreakEven: [{
+        id: "channel-1",
+        title: "News",
+        adRevenue: 100,
+        subscriberLoss: 12,
+        subscriberChange: null,
+        mutualPromotionArrivals: 2,
+        mutualPromotionCoverage: "measured",
+      }],
+    };
+    getSummaryMock.mockResolvedValue(summary as DashboardSummary);
+    const client = new QueryClient();
+
+    render(
+      <QueryClientProvider client={client}>
+        <DashboardPage />
+      </QueryClientProvider>,
+    );
+
+    const section = await screen.findByRole("region", { name: "Channel break-even" });
+    for (const name of [
+      "Revenue per active subscriber",
+      "Advertising sales revenue",
+      "Balance across all accounts",
+    ]) {
+      const heading = screen.getByRole("heading", { name });
+      expect(
+        heading.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING,
+      ).toBeTruthy();
+    }
+    const cashFlow = screen.getByRole("heading", { name: "Cash flow" });
+    expect(
+      section.compareDocumentPosition(cashFlow) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+
+    fireEvent.change(within(section).getByRole("textbox"), { target: { value: "2.5" } });
+    fireEvent.click(screen.getByRole("button", { name: "All time" }));
+    await waitFor(() => expect(getSummaryMock).toHaveBeenLastCalledWith(undefined));
+    expect(await screen.findByRole("textbox", { name: "Cost per request (UAH)" })).toHaveValue("2.5");
   });
 
   it("shows the dashboard skeleton while a newly selected period loads", async () => {

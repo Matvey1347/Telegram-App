@@ -19,6 +19,7 @@ import type {
 } from './dto';
 import { MutualPromotionStatisticsService } from './mutual-promotion-statistics.service';
 import { MutualPromotionAttributionHistoryService } from './mutual-promotion-attribution-history.service';
+import { promotionAvatarThumbnails, promotionAvatarUrl } from '../promotion-avatar-thumbnails';
 
 const detailInclude = {
   participants: {
@@ -130,12 +131,31 @@ export class MutualPromotionReadService {
     const status = query.status ?? 'ACTIVE';
     const count = (tab: MutualPromotionFolderListStatus) =>
       this.prisma.mutualPromotionFolder.count({ where: { workspaceId, ...statusFilters[tab] } });
-    const [rows, active, scheduled, completed] = await Promise.all([
-      this.prisma.mutualPromotionFolder.findMany({
-        where: { workspaceId, ...statusFilters[status] },
-        orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
-        skip: (page - 1) * pageSize,
-        take: pageSize,
+    const offset = (page - 1) * pageSize;
+    const loadRows = async () => {
+      const completedPage = status === 'COMPLETED'
+        ? await this.prisma.$queryRaw<Array<{ id: string; closedAt: Date }>>`
+            SELECT "id", COALESCE("cancelledAt", LEAST("completedAt", "endsAt")) AS "closedAt"
+            FROM "MutualPromotionFolder"
+            WHERE "workspaceId" = ${workspaceId}
+              AND ("status" IN ('COMPLETED', 'CANCELLED', 'DELETING')
+                OR ("status" IN ('ACTIVE', 'SCHEDULED') AND "endsAt" <= ${now}))
+            ORDER BY "closedAt" DESC, "id" DESC
+            LIMIT ${pageSize} OFFSET ${offset}
+          `
+        : undefined;
+      if (completedPage?.length === 0) return [];
+      const rows = await this.prisma.mutualPromotionFolder.findMany({
+        where: {
+          workspaceId,
+          ...statusFilters[status],
+          ...(completedPage ? { id: { in: completedPage.map(({ id }) => id) } } : {}),
+        },
+        ...(completedPage ? {} : {
+          orderBy: [{ startsAt: 'desc' }, { id: 'desc' }],
+          skip: offset,
+          take: pageSize,
+        }),
         include: {
           _count: { select: { participants: true, posts: true } },
           participants: {
@@ -175,20 +195,33 @@ export class MutualPromotionReadService {
             },
           },
         },
-      }),
+      });
+      if (!completedPage) return rows.map((row) => ({ row, closedAt: undefined }));
+      const byId = new Map(rows.map((row) => [row.id, row]));
+      return completedPage.flatMap(({ id, closedAt }) => {
+        const row = byId.get(id);
+        return row ? [{ row, closedAt }] : [];
+      });
+    };
+    const [rows, active, scheduled, completed] = await Promise.all([
+      loadRows(),
       count('ACTIVE'),
       count('SCHEDULED'),
       count('COMPLETED'),
     ]);
     const statusCounts = { ACTIVE: active, SCHEDULED: scheduled, COMPLETED: completed };
     const totalItems = statusCounts[status];
-    const items = rows.map((row) => ({
+    const thumbnails = await promotionAvatarThumbnails(
+      rows.flatMap(({ row }) => row.participants.map(({ telegramChannel }) => telegramChannel.photoUrl)),
+    );
+    const items = rows.map(({ row, closedAt }) => ({
       id: row.id,
       title: row.title,
       titleTemplate: row.titleTemplate,
       status: folderDisplayStatus(row, now),
       startsAt: row.startsAt.toISOString(),
       endsAt: row.endsAt.toISOString(),
+      ...(closedAt ? { closedAt: closedAt.toISOString() } : {}),
       notes: row.notes,
       participantCount: row._count.participants,
       publisherCount: row.participants.filter(
@@ -200,7 +233,7 @@ export class MutualPromotionReadService {
         id: participant.telegramChannel.id,
         title: participant.telegramChannel.title,
         username: participant.telegramChannel.username,
-        photoUrl: participant.telegramChannel.photoUrl,
+        photoUrl: promotionAvatarUrl(thumbnails, participant.telegramChannel.photoUrl),
         role: participant.role,
         kpi: channelKpi(participant.telegramChannel),
         stats: this.statistics.participant(

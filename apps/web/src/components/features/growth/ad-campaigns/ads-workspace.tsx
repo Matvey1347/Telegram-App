@@ -18,7 +18,7 @@ import { adCampaignsApi, adHypothesesApi, promosApi, type AdHypothesis, type Pro
 import { adCampaignKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
 import { useCampaignInviteLinkRefresh } from "@/components/features/growth/ad-campaigns/use-campaign-invite-link-refresh";
-import { Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
+import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
@@ -279,9 +279,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
 
       {showCampaignsInitialLoading ? <CampaignsTableSkeleton /> : null}
       {viewMode === "campaigns" && error ? (
-        <div className="mb-4 rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-          Failed to load campaigns.
-        </div>
+        <ErrorState text="Failed to load campaigns." />
       ) : null}
       {viewMode === "campaigns" &&
       !showCampaignsInitialLoading &&

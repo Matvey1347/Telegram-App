@@ -12,6 +12,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TemplateCardActions } from "./template-card-actions";
 import { ModalDraftPicker } from "@/components/ui/modal-draft-picker";
 import {
+  ErrorState,
   Button,
   Card,
   ConfirmDeleteModal,
@@ -308,7 +309,7 @@ function ScheduleOverview({
         <p className="text-sm text-neutral-400">Loading schedules…</p>
       ) : null}
       {error ? (
-        <p className="text-sm text-rose-300">Could not load schedules.</p>
+        <ErrorState text="Could not load schedules." />
       ) : null}
       {!loading && !error && !schedules.length ? (
         <Card className="border-dashed text-center text-sm text-neutral-400">

@@ -1028,6 +1028,8 @@ model Workspace {
   secondaryCurrency               String              @default("UAH") @db.VarChar(3)
   tertiaryCurrency                String              @default("UAH") @db.VarChar(3)
   currencyDisplayMode             CurrencyDisplayMode @default(code)
+  dashboardRequestPrice           Decimal?           @db.Decimal(18, 6)
+  dashboardRequestPriceCurrency   String?            @db.VarChar(3)
   avatarIconId                    String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)

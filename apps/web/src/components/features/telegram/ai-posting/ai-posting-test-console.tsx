@@ -27,7 +27,7 @@ import { AiPostingTestConsoleError } from "./ai-posting-test-console-error";
 import {
   telegramPostKeys,
 } from "@/lib/query-keys";
-import { Button, ConfirmDeleteModal } from "@/components/ui/primitives";
+import { ErrorState, Button, ConfirmDeleteModal } from "@/components/ui/primitives";
 import type {
   ResolvedEmoji,
   TelegramCustomEmojiPackSummary,
@@ -458,12 +458,7 @@ export function AiPostingTestConsole({
         </div>
       )}
       {runs.isError && (
-        <div
-          role="alert"
-          className="rounded-lg border border-rose-900 p-4 text-sm text-rose-200"
-        >
-          Не удалось загрузить историю тестов.
-        </div>
+        <ErrorState text="Не удалось загрузить историю тестов." onRetry={() => void runs.refetch()} />
       )}
       {displayedRuns.map((run) => (
         <AiPostingTestRunCard

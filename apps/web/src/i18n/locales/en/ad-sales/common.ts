@@ -44,6 +44,7 @@ const messages = {
   "ads.status_draft": "Draft",
   "ads.status_active": "Active",
   "ads.status_scheduled": "Scheduled",
+  "ads.load_more_folders": "Load more folders",
   "ads.status_completed": "Completed",
   "ads.status_deleting": "Finishing",
   "ads.status_cancelled": "Cancelled",

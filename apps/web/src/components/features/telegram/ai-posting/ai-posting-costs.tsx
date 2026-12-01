@@ -4,7 +4,7 @@ import type { TelegramAiPostingAnalytics } from "@telegram-system/shared";
 import { api } from "@/lib/api";
 import { telegramAiPostingKeys } from "@/lib/query-keys";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { Button } from "@/components/ui/primitives";
+import { ErrorState } from "@/components/ui/primitives";
 
 export function AiPostingCosts({ channelId }: { channelId: string }) {
   const [open, setOpen] = useState(false);
@@ -25,7 +25,7 @@ export function AiPostingCosts({ channelId }: { channelId: string }) {
     <details onToggle={(event) => setOpen(event.currentTarget.open)} className="rounded-lg border border-neutral-800 p-3">
       <summary className="cursor-pointer text-sm font-medium">{t("AI costs · last 30 days", "Расходы AI · последние 30 дней")}</summary>
       {open && costs.isPending && <p role="status" className="mt-2 text-sm text-neutral-400">{t("Loading costs…", "Загрузка расходов…")}</p>}
-      {open && costs.isError && <div role="alert" className="mt-2 flex items-center gap-2 text-sm text-rose-300">{t("Could not load costs.", "Не удалось загрузить расходы.")} <Button variant="secondary" onClick={() => void costs.refetch()}>{t("Retry", "Повторить")}</Button></div>}
+      {open && costs.isError && <ErrorState className="mt-2" text={t("Could not load costs.", "Не удалось загрузить расходы.")} onRetry={() => void costs.refetch()} retryLabel={t("Retry", "Повторить")} />}
       {open && data && <>
         <dl className="mt-3 grid gap-3 text-sm sm:grid-cols-2 xl:grid-cols-3">
           {[

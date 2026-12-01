@@ -117,6 +117,8 @@ export function telegramAiPostingEditorialSelection(
 export type TelegramAiPostingEditorialAssignment = {
   visualDirection?: TelegramAiPostingVisualDirection;
   visualMotif?: string;
+  postcardOrdinal?: number;
+  mediaPreferenceId?: string;
   sphereId?: string;
   rubricId?: string;
   lengthId?: string;

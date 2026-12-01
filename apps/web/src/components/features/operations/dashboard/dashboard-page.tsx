@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import type { DashboardRequestPrice } from "@telegram-system/shared";
 import { currencyPresentation } from "@telegram-system/shared";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -21,11 +22,12 @@ import {
   Button,
   Card,
   DateRangeInput,
+  ErrorState,
   FormField,
   PageHeader,
   Skeleton,
 } from "@/components/ui/primitives";
-import { getDashboardSummary, type DashboardSummary } from "@/lib/api";
+import { getDashboardSummary, setDashboardRequestPrice, type DashboardSummary } from "@/lib/api";
 import { formatDate } from "@/lib/date-format";
 import { amountInDisplayCurrency, formatFinanceAmount, sumDisplayBalances } from "@/lib/features/finance/money";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
@@ -37,12 +39,15 @@ import {
   type DashboardPeriod,
 } from "./dashboard-period";
 
+import { DashboardChannelBreakEven } from "./dashboard-channel-break-even";
 import { DashboardInsights } from "./dashboard-insights";
 
 type RangeMode = "month" | "all" | "custom";
 type DashboardCategory = DashboardSummary["categoryBreakdown"][number];
 
 export function DashboardPage() {
+  const queryClient = useQueryClient();
+  const ru = useOptionalI18n()?.locale === "ru";
   const defaultPeriod = useMemo(() => currentCalendarMonthPeriod(), []);
   const [rangeMode, setRangeMode] = useState<RangeMode>("month");
   const [customPeriod, setCustomPeriod] =
@@ -70,6 +75,19 @@ export function DashboardPage() {
     staleTime: 15 * 60_000,
   });
 
+  const savePrice = async (price: DashboardRequestPrice) => {
+    const workspace = localStorage.getItem("selected-workspace-id");
+    const saved = await setDashboardRequestPrice(price);
+    if (localStorage.getItem("selected-workspace-id") === workspace) {
+      queryClient.setQueriesData<DashboardSummary>({ queryKey: dashboardKeys.summary() }, (data) =>
+        data?.channelBreakEven && data.primaryCurrency === saved.currency
+          ? { ...data, dashboardRequestPrice: saved }
+          : data,
+      );
+    }
+    return saved;
+  };
+
   return (
     <AppShell>
       <PageHeader
@@ -86,14 +104,14 @@ export function DashboardPage() {
 
       {summary.isLoading && !summary.data ? <DashboardSkeleton /> : null}
       {summary.isError ? (
-        <Card className="mt-6 flex flex-wrap items-center justify-between gap-3 border-rose-900/70 text-rose-200">
-          <span>Failed to load dashboard data.</span>
-          <Button variant="secondary" onClick={() => summary.refetch()}>
-            Retry
-          </Button>
-        </Card>
+        <ErrorState
+          className="mt-6"
+          text={ru ? "Не удалось загрузить дашборд" : "Could not load the dashboard"}
+          description={ru ? "Данные за выбранный период пока недоступны." : "Data for the selected period is temporarily unavailable."}
+          onRetry={() => void summary.refetch()}
+        />
       ) : null}
-      {summary.data ? <DashboardOverview data={summary.data} /> : null}
+      <DashboardOverview data={summary.data} onSavePrice={savePrice} />
     </AppShell>
   );
 }
@@ -149,7 +167,26 @@ function PeriodFilter({
   );
 }
 
-export function DashboardOverview({ data }: { data: DashboardSummary }) {
+export function DashboardOverview({ data, onSavePrice }: {
+  data?: DashboardSummary;
+  onSavePrice?: (price: DashboardRequestPrice) => Promise<DashboardRequestPrice>;
+}) {
+  return (
+    <div className={data ? "mt-6 space-y-6" : undefined}>
+      {data && <DashboardMetrics data={data} />}
+      <DashboardChannelBreakEven
+        channels={data?.channelBreakEven}
+        currency={data?.primaryCurrency}
+        savedPrice={data?.dashboardRequestPrice}
+        canEditPrice={data?.canEditDashboardRequestPrice}
+        onSavePrice={onSavePrice}
+      />
+      {data && <DashboardDetails data={data} />}
+    </div>
+  );
+}
+
+function DashboardMetrics({ data }: { data: DashboardSummary }) {
   const display = useFinanceDisplay();
   const ru = useOptionalI18n()?.locale === "ru";
   const primaryCurrency = data.primaryCurrency ?? "USD";
@@ -165,11 +202,75 @@ export function DashboardOverview({ data }: { data: DashboardSummary }) {
     channels: data.incomeForPeriod,
     other: 0,
   };
+  const channelRevenue = amountInDisplayCurrency(incomeBreakdown.channels, primaryCurrency, currency, display.rates);
+
+  return (
+    <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+      <Card className="overflow-hidden border-emerald-900/70 bg-emerald-950/20">
+        <div className="flex items-center justify-between gap-2">
+          <h3 className="flex min-w-0 items-center gap-2 text-sm font-medium text-emerald-300">
+            <Users size={18} className="shrink-0" aria-hidden />
+            Revenue per active subscriber
+          </h3>
+          <span className="shrink-0 whitespace-nowrap text-2xl font-semibold tabular-nums tracking-tight text-white sm:text-3xl">
+            {money(data.revenuePerActiveSubscriber)}
+          </span>
+        </div>
+        <p className="mt-3 text-sm text-neutral-400">
+          {hasAudience ? (
+            <>
+              {channelRevenue === null ? "—" : formatFinanceAmount(channelRevenue, currency)} channel revenue divided by{" "}
+              {data.activeSubscribersEstimate.toLocaleString()} active subscribers.
+            </>
+          ) : (
+            "Active subscriber data is required to calculate this metric."
+          )}
+        </p>
+      </Card>
+      <Card>
+        <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
+          <Megaphone size={18} aria-hidden />
+          {ru ? "Выручка от продажи рекламы" : "Advertising sales revenue"}
+        </h3>
+        <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+          {money(data.advertisingRevenueForPeriod)}
+        </div>
+      </Card>
+      {data.accountBalances && (
+        <Card>
+          <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
+            <WalletCards size={18} aria-hidden />
+            {ru ? "Остаток на всех счетах" : "Balance across all accounts"}
+          </h3>
+          <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
+            {accountTotal === null ? "—" : formatFinanceAmount(accountTotal, currency)}
+          </div>
+          {accountTotal === null && (
+            <p className="mt-2 text-sm text-neutral-400">
+              {ru ? "Не хватает курса для расчёта остатка." : "An exchange rate is unavailable."}
+            </p>
+          )}
+        </Card>
+      )}
+    </div>
+  );
+}
+
+function DashboardDetails({ data }: { data: DashboardSummary }) {
+  const display = useFinanceDisplay();
+  const primaryCurrency = data.primaryCurrency ?? "USD";
+  const currency = display.currency ?? primaryCurrency;
+  const money = (value: number | null | undefined, source = primaryCurrency) => (
+    <CurrencyAmount displayOnly amount={value} currency={source} className="" fallbackCurrency={primaryCurrency} />
+  );
+  const incomeBreakdown = data.incomeBreakdownForPeriod ?? {
+    channels: data.incomeForPeriod,
+    other: 0,
+  };
   const expensesBreakdown = data.expensesBreakdownForPeriod ?? {
     channels: 0,
     other: data.expensesForPeriod,
   };
-  const channelRevenue = amountInDisplayCurrency(incomeBreakdown.channels, primaryCurrency, currency, display.rates);
   const details = data.categoryBreakdown ?? [];
   const detailGroups = (
     flow: "income" | "expense",
@@ -178,61 +279,7 @@ export function DashboardOverview({ data }: { data: DashboardSummary }) {
   const adjustmentGroups = details.filter((item) => item.flow === "adjustment");
 
   return (
-    <div className="mt-6 space-y-6">
-      <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-        <Card className="overflow-hidden border-emerald-900/70 bg-emerald-950/20">
-          <div className="flex flex-col gap-5 md:flex-row md:items-end md:justify-between">
-            <div>
-              <div className="mb-3 flex items-center gap-2 text-sm font-medium text-emerald-300">
-                <Users size={18} />
-                Revenue per active subscriber
-              </div>
-              <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-                {data.revenuePerActiveSubscriber == null
-                  ? "—"
-                  : money(data.revenuePerActiveSubscriber)}
-              </div>
-            </div>
-            <div className="max-w-md text-sm text-neutral-400 md:text-right">
-              {hasAudience ? (
-                <>
-                  {channelRevenue === null ? "—" : formatFinanceAmount(channelRevenue, currency)} channel revenue divided by{" "}
-                  {data.activeSubscribersEstimate.toLocaleString()} active
-                  subscribers.
-                </>
-              ) : (
-                "Active subscriber data is required to calculate this metric."
-              )}
-            </div>
-          </div>
-        </Card>
-        <Card>
-          <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
-            <Scale size={18} aria-hidden />
-            {ru ? "Прибыль за период" : "Profit for the period"}
-          </h3>
-          <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-            {money(data.profitForPeriod)}
-          </div>
-        </Card>
-        {data.accountBalances && (
-          <Card>
-            <h3 className="mb-3 flex items-center gap-2 text-sm font-medium text-neutral-300">
-              <WalletCards size={18} aria-hidden />
-              {ru ? "Остаток на всех счетах" : "Balance across all accounts"}
-            </h3>
-            <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
-              {accountTotal === null ? "—" : formatFinanceAmount(accountTotal, currency)}
-            </div>
-            {accountTotal === null && (
-              <p className="mt-2 text-sm text-neutral-400">
-                {ru ? "Не хватает курса для расчёта остатка." : "An exchange rate is unavailable."}
-              </p>
-            )}
-          </Card>
-        )}
-      </div>
-
+    <>
       <DashboardInsights data={data} money={money} />
 
       <Card>
@@ -330,7 +377,7 @@ export function DashboardOverview({ data }: { data: DashboardSummary }) {
           />
         </div>
       </Card>
-    </div>
+    </>
   );
 }
 

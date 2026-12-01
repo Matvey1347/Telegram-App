@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorState } from "@/components/ui/primitives";
 import { useCallback, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
@@ -71,9 +72,7 @@ export function TelegramPerformanceHistoryPanel({
       {historyQuery.isLoading || historyQuery.isFetching ? (
         <ChannelDynamicsSkeleton />
       ) : historyQuery.isError ? (
-        <div className="rounded-lg border border-rose-900/70 bg-rose-950/20 p-4 text-sm text-rose-200">
-          Failed to load {scopeLabel} history. Try another period or reopen the dynamics.
-        </div>
+        <ErrorState text={`Failed to load ${scopeLabel} history.`} onRetry={() => void historyQuery.refetch()} />
       ) : !historyQuery.data?.points?.length ? (
         <div className="rounded-lg border border-neutral-800 bg-neutral-950/30 p-4 text-sm text-neutral-400">
           No recorded {scopeLabel} history is available for this period yet.

@@ -1,4 +1,4 @@
-import { isUnletteredPostcard, postcardReviewInstruction, type PostcardLettering } from './telegram-ai-posting-postcard';
+import { isUnletteredPostcard, matchesEmbeddedPostcardGreeting, postcardImageSize, postcardReviewInstruction, usesEmbeddedPostcardGreeting, type PostcardLettering } from './telegram-ai-posting-postcard';
 import { BadGatewayException, HttpException, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import sharp from 'sharp';
@@ -226,6 +226,11 @@ export class TelegramAiPostingImageService {
         readiness: 'FAILED',
         failureCode: 'AI_POSTING_IMAGE_AVATAR_UNAVAILABLE',
       };
+    if (avatar && input.postcard) {
+      input = { ...input, postcard: { ...input.postcard, watermark: {
+        sizePercent: input.watermarkSizePercent, xPercent: input.watermarkX, yPercent: input.watermarkY,
+      } } };
+    }
     const history = input.mediaRunState?.history ?? loadUsedTelegramAiPostingImages(this.prisma, input.workspaceId, input.channelId);
     if (input.mediaRunState) input.mediaRunState.history = history;
     const used = new Set(await history);
@@ -304,6 +309,9 @@ export class TelegramAiPostingImageService {
     }
     const retry = await this.generateImage({
       ...generationInput,
+      ...(input.postcard && generated.failureCode === 'AI_POSTING_IMAGE_QUALITY_INVALID'
+        ? { postcard: { ...input.postcard, letteringMode: 'overlay' } }
+        : {}),
       prompt: `${generationInput.prompt ?? ''} Use a visibly different composition, point of view and lighting.${input.postcard ? ' Simplify the background and preserve the quiet area for lettering. Show one clear subject.' : ''}`,
       aiPosting: generationInput.aiPosting && { ...generationInput.aiPosting, attempt: (generationInput.aiPosting.attempt ?? 1) + 1 },
     }, used, null, avatar);
@@ -438,6 +446,8 @@ export class TelegramAiPostingImageService {
     const searchBrief = usable.length ? input.searchDescription : undefined;
     try {
       const letteringReview = Boolean(input.postcard && usable.length);
+      const embedded = usesEmbeddedPostcardGreeting(input.postcard) &&
+        usable.some(({ candidate }) => candidate.sourceType === 'generated');
       const sheet = await createTelegramAiPostingSearchReviewSheet(
         letteringReview ? null : reference,
         usable.map(({ bytes }) => bytes),
@@ -457,7 +467,7 @@ export class TelegramAiPostingImageService {
           usable.length
             ? letteringReview ? 'Inspect each panel labeled CANDIDATE. Report any existing lettering.' : 'Only the top row labeled CANDIDATE contains possible search results. The labeled REFERENCES section below it is for comparison only. Inspect the actual pixels of a candidate before comparing. Report its visible medium and subject in candidateObservation. Never select a reference slot.'
             : `The image contains only reference slots labeled REF. Return candidateIndex 0 and describe one concrete stylistic direction visible in the references, prioritizing the frame that best fits the generation brief and topic. ${input.postcard ? 'Describe only palette, lighting, visual medium and depth. Exclude depicted objects, subjects, settings and wording.' : ''}`,
-          input.postcard && usable.length && postcardReviewInstruction(input.postcard, input.topic),
+          input.postcard && usable.length && postcardReviewInstruction(input.postcard, input.topic, embedded),
           !input.postcard && (input.visualDirection ? telegramAiPostingVisualReview(input.visualDirection) : allowStyleVariation
             ? `There are ${usable.length} candidates. Select one only when you can name the relevant person, object, or action visible in the pixels. If the post opens on a concrete everyday action, the image must show that action or its central object in the same context. A loosely associated mood, a generic person or a historical scene is insufficient. For named people and products, verify identity; reject an uncertain match.`
             : `There are ${usable.length} candidates. Select only an image that matches the visual brief and illustrates the actual topic without repeating a reference composition.`),
@@ -486,7 +496,10 @@ export class TelegramAiPostingImageService {
         typeof candidateIndex === 'number' && Number.isInteger(candidateIndex) && candidateIndex > 0
         ? usable[candidateIndex - 1]
         : undefined;
-      const selected = input.postcard && !isUnletteredPostcard(verdict) ? undefined : chosen;
+      const validGreeting = !input.postcard || (embedded
+        ? matchesEmbeddedPostcardGreeting(verdict, input.postcard.wish)
+        : isUnletteredPostcard(verdict));
+      const selected = validGreeting ? chosen : undefined;
       return {
         selected,
         operation,
@@ -552,7 +565,7 @@ export class TelegramAiPostingImageService {
         ),
         businessObjectId: input.channelId,
         aiPosting: input.aiPosting,
-        ...(input.postcard && input.postcard.ordinal % 4 !== 3 ? { postingImageSize: '1024x1536' as const } : {}),
+        ...(input.postcard ? { postingImageSize: postcardImageSize(input.postcard) } : {}),
         ...(referenceImage
           ? { image: { mime: 'image/jpeg' as const, data: referenceImage } }
           : {}),
@@ -632,7 +645,9 @@ export class TelegramAiPostingImageService {
     if (!claimTelegramAiPostingImage(input.mediaRunState?.imageClaims, identity))
       return { image: null, readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_DUPLICATE', operation, searchOperations };
     return {
-      ...await persistTelegramAiPostingImage(this.media, input, bytes, metadata.format, avatar, {
+      ...await persistTelegramAiPostingImage(this.media, {
+        ...input, embeddedGreeting: usesEmbeddedPostcardGreeting(input.postcard),
+      }, bytes, metadata.format, avatar, {
         sourceId: 'openai-image-generation',
         ...(this.prisma ? identity : {}),
       }),

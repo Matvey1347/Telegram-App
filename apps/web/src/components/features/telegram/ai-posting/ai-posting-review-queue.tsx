@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { Button, Card, Textarea } from "@/components/ui/primitives";
+import { ErrorState, Button, Card, Textarea } from "@/components/ui/primitives";
 import { TelegramPostPreview } from "@/components/features/telegram/telegram/telegram-post-preview";
 
 type Publication = {
@@ -122,7 +122,7 @@ export function AiPostingReviewQueue({
       {query.isLoading ? (
         <p role="status" className="text-sm text-neutral-400">Загружаем очередь…</p>
       ) : query.isError ? (
-        <p role="alert" className="text-sm text-rose-300">Не удалось загрузить очередь.</p>
+        <ErrorState text="Не удалось загрузить очередь." />
       ) : pending.length ? (
         pending.map(({ run, post, index }) => {
           const itemKey = `${run.id}:${index}`;

@@ -65,7 +65,10 @@ describe("QueryContentState", () => {
     const retry = vi.fn();
     renderState({ isError: true, onRetry: retry });
 
-    await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+    const button = screen.getByRole("button", { name: "Retry" });
+    expect(screen.getByRole("alert")).toContainElement(button);
+    expect(button).toHaveAttribute("type", "button");
+    await userEvent.click(button);
 
     expect(retry).toHaveBeenCalledOnce();
   });

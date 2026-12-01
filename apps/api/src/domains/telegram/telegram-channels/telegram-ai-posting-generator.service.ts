@@ -366,18 +366,21 @@ export class TelegramAiPostingGeneratorService {
     const allOperations = () => [...planningOperations, ...slotOperations.flat()];
     const progress = createTelegramAiPostingProgress(count, testRunId, onProgress);
     const checkpointPublications = decodeAiPostingRunPublications(retrySlot?.publications);
+    let plannedSlots: Prisma.InputJsonObject[] = [];
+    let checkpointFailures: Prisma.InputJsonArray = [];
     let pendingCheckpoint = Promise.resolve();
     const checkpoint = (includeProgress = true) => {
       const write = pendingCheckpoint.then(async () => {
         const changed = await this.prisma.telegramAiPostingTestRun.updateMany({
           where: { id: testRunId, workspaceId, status: 'RUNNING' },
           data: {
+            ...(background && includeProgress ? { failures: checkpointFailures } : {}),
             operations: [...(retrySlot?.operations ?? []), ...allOperations()],
             ...(includeProgress ? {
               publications: {
                 ...encodeAiPostingRunPublications(checkpointPublications.publications, checkpointPublications.sourceDiagnostics),
                 progress: { ...progress.snapshot, stages: { ...progress.snapshot.stages } },
-                ...(background ? { background: true } : {}),
+                ...(background ? { background: true, plannedSlots } : {}),
               },
             } : {}),
           },
@@ -408,7 +411,8 @@ export class TelegramAiPostingGeneratorService {
         editorialMetadata && typeof editorialMetadata === 'object' ? [editorialMetadata] : [],
       );
       recent.push(...(inventory?.usage ?? []));
-      const isPostcard = Boolean(telegramAiPostingPostcardProfile(channel?.title));
+      const postcardProfile = telegramAiPostingPostcardProfile(channel?.title);
+      const isPostcard = Boolean(postcardProfile);
       const holidayRubric = isPostcard && Array.isArray(generationConfig.rubrics)
         ? generationConfig.rubrics.find((rubric) => rubric?.name === HOLIDAY_POSTCARD_RUBRIC)
         : undefined;
@@ -449,12 +453,18 @@ export class TelegramAiPostingGeneratorService {
       });
       const preferences = telegramAiPostingMediaPreferences(generationConfig);
       const byPreference = new Map(preferences.map((preference) => [preference.id, preference]));
+      const rotatePostcardStyles = postcardProfile === 'loved' &&
+        generationConfig.visualVariety === true && generationConfig.imageMode === 'ai';
+      const postcardStyles = preferences.filter(({ purpose }) => purpose !== 'SEARCH');
       const visualDirections = editorialSelections.map((_, index) =>
         retrySlot?.editorialAssignment?.visualDirection ??
-        (generationConfig.visualVariety === true ? telegramAiPostingVisualDirection(editorialOffset + (retrySlot?.publicationIndex ?? index)) : undefined),
+        (generationConfig.visualVariety === true && !rotatePostcardStyles ? telegramAiPostingVisualDirection(editorialOffset + (retrySlot?.publicationIndex ?? index)) : undefined),
       );
-      const assignedPreferences = editorialSelections.map(({ sphere, parentSphere }) =>
-        byPreference.get(sphere?.mediaPreferenceId ?? parentSphere?.mediaPreferenceId),
+      const assignedPreferences = editorialSelections.map(({ sphere, parentSphere }, index) =>
+        byPreference.get(retrySlot?.editorialAssignment?.mediaPreferenceId ?? '') ??
+        (rotatePostcardStyles && postcardStyles.length
+          ? postcardStyles[(retrySlot?.editorialAssignment?.postcardOrdinal ?? editorialOffset + (retrySlot?.publicationIndex ?? index)) % postcardStyles.length]
+          : byPreference.get(sphere?.mediaPreferenceId ?? parentSphere?.mediaPreferenceId)),
       );
       const topics: string[] = topicOverride ? [topicOverride] : [];
       if (!topicOverride && calendar) {
@@ -531,13 +541,34 @@ export class TelegramAiPostingGeneratorService {
         }
         mediaModes[index] = 'found';
       }
+      const slotPlans = topics.slice(0, count).map((topic, index) => {
+        const publicationIndex = retrySlot?.publicationIndex ?? index;
+        const postcardOrdinal = retrySlot?.editorialAssignment?.postcardOrdinal ?? editorialOffset + publicationIndex;
+        const visualDirection = visualDirections[index];
+        const selection = editorialSelections[index];
+        return {
+          publicationIndex, topic,
+          ...(mediaModes[index] ? { imageMode: mediaModes[index] } : {}),
+          editorialAssignment: {
+            ...(visualDirection ? { visualDirection, visualMotif: retrySlot?.editorialAssignment?.visualMotif ??
+              telegramAiPostingVisualMotif(visualDirection, postcardOrdinal) } : {}),
+            ...(isPostcard ? { postcardOrdinal } : {}),
+            ...(assignedPreferences[index]?.id ? { mediaPreferenceId: assignedPreferences[index].id } : {}),
+            ...(selection.sphere?.id ? { sphereId: selection.sphere.id } : {}),
+            ...(selection.rubric?.id ? { rubricId: selection.rubric.id } : {}),
+            ...(selection.lengths.length === 1 ? { lengthId: selection.lengths[0].id } : {}),
+          },
+        };
+      });
+      if (background) {
+        plannedSlots = slotPlans;
+        checkpointPublications.sourceDiagnostics = sourceContext.sourceDiagnostics;
+        await checkpoint();
+      }
       const activeMedia = new Set<Promise<void>>();
       const generateSlot = async (topic: string, offset: number) => {
-        const publicationIndex = retrySlot?.publicationIndex ?? offset;
-        const imageMode = mediaModes[offset];
-        const visualDirection = visualDirections[offset];
-        const visualMotif = retrySlot?.editorialAssignment?.visualMotif ??
-          (visualDirection ? telegramAiPostingVisualMotif(visualDirection, editorialOffset + publicationIndex) : undefined);
+        const { publicationIndex, imageMode, editorialAssignment } = slotPlans[offset];
+        const { visualDirection, visualMotif } = editorialAssignment;
         const operations = slotOperations[offset];
         const invocation = createTelegramAiPostingInvocation({ ...invocationContext, operations, publicationIndex });
         const editorialSelection = editorialSelections[offset];
@@ -562,11 +593,12 @@ export class TelegramAiPostingGeneratorService {
               channelUsername: channel?.username,
               channelTitle: channel?.title,
               topic,
-              postcardOrdinal: editorialOffset + publicationIndex,
+              postcardOrdinal: editorialAssignment.postcardOrdinal ?? editorialOffset + publicationIndex,
               occasionDate: holiday && offset === count - 1 ? holiday.date : undefined,
               imageMode,
               visualDirection,
               visualMotif,
+              assignedPreferenceId: assignedPreferences[offset]?.id,
               fallbackToGeneration: true,
               config: {
                 ...generationConfig, editorialSelection,
@@ -613,16 +645,13 @@ export class TelegramAiPostingGeneratorService {
           results.push({ ...generated, publicationIndex });
           const publication = { ...generated, publicationIndex, status: 'PENDING', rejectionReason: null, savedPostId: null };
           progress.emit({ stage: 'publication', status: mediaReady ? 'COMPLETED' : 'FAILED', publicationIndex, publication });
-          if (background) {
-            checkpointPublications.publications.push(publication);
-            await checkpoint();
-          }
           if (!mediaReady)
             failures.push({
               publicationIndex,
               topic,
               code: generated.mediaFailureCode ?? 'AI_POSTING_IMAGE_MISSING',
             });
+          if (background) checkpointPublications.publications.push(publication);
         } catch (error) {
           if (error instanceof TelegramAiPostingRunStopped) throw error;
           const code = telegramAiPostingGenerationErrorCode(error);
@@ -638,20 +667,18 @@ export class TelegramAiPostingGeneratorService {
             topic,
             code: telegramAiPostingGenerationErrorCode(error),
             ...(imageMode ? { imageMode } : {}),
-            editorialAssignment: {
-              ...(visualDirection ? { visualDirection, visualMotif } : {}),
-              ...(editorialSelection.sphere?.id ? { sphereId: editorialSelection.sphere.id } : {}),
-              ...(editorialSelection.rubric?.id ? { rubricId: editorialSelection.rubric.id } : {}),
-              ...(editorialSelection.lengths.length === 1 ? { lengthId: editorialSelection.lengths[0].id } : {}),
-            },
+            editorialAssignment,
             ...(telegramAiPostingGenerationErrorReasons(error).length
               ? { reasons: telegramAiPostingGenerationErrorReasons(error) }
               : {}),
           });
           progress.emit({ stage: 'publication', status: 'FAILED', publicationIndex });
-          if (background) await checkpoint();
         } finally {
           releaseMedia?.();
+        }
+        if (background) {
+          checkpointFailures = failures;
+          await checkpoint();
         }
       };
       const outcomes = await Promise.allSettled(topics.slice(0, count).map(generateSlot));

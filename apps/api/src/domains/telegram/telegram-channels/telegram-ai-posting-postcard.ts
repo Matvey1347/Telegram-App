@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { parse, type Font } from 'opentype.js';
 import sharp from 'sharp';
+import { telegramAiPostingWatermarkBounds } from './telegram-ai-posting-image-reference';
 import { telegramAiPostingVisibleText } from './telegram-ai-posting-render';
 
 export function telegramAiPostingPostcardProfile(title?: string | null) {
@@ -15,28 +16,90 @@ export type PostcardLettering = {
   wish: string;
   profile: NonNullable<ReturnType<typeof telegramAiPostingPostcardProfile>>;
   ordinal: number;
+  letteringMode?: 'overlay';
+  watermark?: { sizePercent?: number; xPercent?: number; yPercent?: number };
 };
 
-function letteringAtTop(card: PostcardLettering) {
-  return card.ordinal % 2 === 0;
+const lovedImageSizes = [
+  '1024x1536', '1536x1024', '1024x1024', '1024x1536', '1024x1024',
+  '1536x1024', '1024x1536', '1536x1024', '1024x1536', '1024x1024',
+] as const;
+
+export function postcardImageSize(card: PostcardLettering) {
+  return card.profile === 'loved'
+    ? lovedImageSizes[card.ordinal % lovedImageSizes.length]
+    : card.ordinal % 4 === 3 ? '1024x1024' : '1024x1536';
 }
 
-function letteringSpace(card: PostcardLettering) {
-  return letteringAtTop(card) ? 'upper quarter' : 'lower quarter';
+function darkInk(card: PostcardLettering) {
+  return card.profile === 'loved' && card.ordinal % 4 < 2;
 }
+
+export function usesEmbeddedPostcardGreeting(card?: PostcardLettering) {
+  return card?.profile === 'loved' && card.letteringMode !== 'overlay' && card.ordinal % 5 !== 2;
+}
+
+function letteringLayout(card: PostcardLettering, width: number, height: number) {
+  const margins = { top: height * 0.065, bottom: height * 0.065 };
+  const watermark = card.watermark && telegramAiPostingWatermarkBounds(
+    width, height, card.watermark.sizePercent, card.watermark.xPercent, card.watermark.yPercent,
+  );
+  if (watermark) {
+    const gap = Math.min(width, height) * 0.035;
+    if (watermark.top + watermark.ringSize / 2 < height / 2) {
+      margins.top = Math.max(margins.top, watermark.top + watermark.ringSize + gap);
+    } else {
+      margins.bottom = Math.max(margins.bottom, height - watermark.top + gap);
+    }
+  }
+  const preferred = card.ordinal % 2 === 0 ? 'top' : 'bottom';
+  const edge = margins[preferred] <= height * 0.34 ? preferred : preferred === 'top' ? 'bottom' : 'top';
+  const available = height - margins.top - margins.bottom;
+  return { edge, inset: margins[edge], band: Math.min(height * 0.35, available), watermark };
+}
+
+function letteringZone(card: PostcardLettering) {
+  const [width, height] = postcardImageSize(card).split('x').map(Number);
+  const { edge, inset, band, watermark } = letteringLayout(card, width, height);
+  const percent = (value: number, total: number) => Math.round(100 * value / total);
+  return [
+    `a quiet lettering band starting ${percent(inset, height)}% in from the ${edge} edge, extending up to another ${percent(band, height)}% towards the center`,
+    watermark && `Reserve a separate empty area for the channel watermark, positioned ${percent(watermark.left, width)}% from the left and ${percent(watermark.top, height)}% from the top, ${percent(watermark.ringSize, width)}% wide and ${percent(watermark.ringSize, height)}% tall. Leave a clear gap around it. The app adds the watermark later.`,
+  ].filter(Boolean).join('. ');
+}
+
+export function postcardOccasionScene(card?: PostcardLettering) {
+  if (card?.profile !== 'loved') return undefined;
+  if (/микола[йяює]/iu.test(card.wish)) {
+    return 'Show Saint Nicholas bringing a gift in a clear, uncluttered scene. Confine the figure, face, mitre, staff, child and lantern to the illustration outside the lettering band. Give the entire lettering band its own quiet, even background with open margins.';
+  }
+  if (/добраніч|(?:^|\s)ніч(?:\s|[!.])|снів|сном/iu.test(card.wish)) {
+    return 'Show a peaceful bedtime scene with moonlight at a window, a folded blanket or a sleeping pet. If the style calls for a still life, use the blanket or a lamp as the focal subject. Keep the bed clear of unrelated props. Exclude pears, other fruit and food from the entire scene.';
+  }
+  return undefined;
+}
+
+const lovedSceneRule = 'Every prominent object must support the greeting or belong naturally in the scene. For bedtime use a quiet window, folded blanket, moonlight or a sleeping pet. Reject unrelated fruit or oversized props on a bed or pillow. For Saint Nicholas keep the greeting clear of the face, mitre, staff and lantern.';
 
 export function postcardArtDirection(card: PostcardLettering) {
   return card.profile === 'daily'
     ? 'Expressive, richly detailed folk or storybook imagery, with a strong focal subject. For night use a luminous moon, stars or an endearing animal against deep indigo. For mornings or daytime use vivid seasonal foliage, berries, a flower garden or a playful animal. Use ornamental gold or blue accents only when they belong to the occasion.'
-    : 'Personal, intimate scenes with tangible materials and depth. For evening or night use warm lantern light against cool twilight, soft knit fabric, a sleeping animal or a quiet window. For morning or daytime use a sunlit garden, expressive florals or a lived-in seasonal still life. Use gentle colors and one clear subject; a storybook animal can be more expressive than an empty landscape.';
+    : 'Make a warm, personal card that someone would forward to a loved one. Follow the selected medium and its palette and composition. Use one clear focal idea appropriate to this occasion. Graphic, minimal and flat compositions are welcome where the medium calls for them.';
 }
 
 export function postcardGenerationInstruction(card: PostcardLettering) {
+  const embedded = usesEmbeddedPostcardGreeting(card);
   return [
     'Create original full-bleed art for a Ukrainian Telegram greeting card. ' + postcardArtDirection(card),
-    `Produce artwork without letters. Reserve a naturally quiet, consistently dark area in the ${letteringSpace(card)} for warm ivory lettering. Keep the main subject outside this text area. The quiet area should feel like part of the scene: shadow, dusk sky, softened foliage or an unlit wall.`,
-    'Render a deliberate foreground, main subject and atmospheric depth. Show the specific occasion through tangible visual details. Keep the night motifs for night greetings only; daytime, personal thanks and named celebrations each need their own distinct subject. Include a cup only if integral to the requested scene. Omit all logos, letters, signatures, borders and watermarks.',
-  ].join(' ');
+    card.profile === 'loved' && lovedSceneRule,
+    postcardOccasionScene(card),
+    embedded
+      ? `Render exactly this Ukrainian greeting once as part of the finished illustration: ${JSON.stringify(card.wish)}. Preserve spelling, apostrophes and punctuation. Design expressive lettering that fits the visual medium, such as bold hand lettering, calligraphy or display serif. Use large strokes and natural line breaks that read clearly in a phone-sized Telegram preview. This greeting is the only visible text.`
+      : 'Produce artwork without letters. The app will add large lettering separately.',
+    `Use ${letteringZone(card)}. Keep the main subject and important details outside the lettering band. Use strong, uniform contrast behind the full greeting; integrate the space using paper, sky, a solid field or soft light as appropriate.`,
+    !embedded && `Prepare the lettering band for ${darkInk(card) ? 'dark ink over a naturally pale area' : 'warm ivory lettering over a naturally dark area'}.`,
+    'Show the specific occasion through tangible visual details. Keep night motifs for night greetings. Include a cup only if integral to the requested scene. Omit logos, signatures, borders and watermarks.',
+  ].filter(Boolean).join(' ');
 }
 
 export function postcardWish(value: string) {
@@ -81,25 +144,33 @@ export async function letterTelegramAiPostingPostcard(bytes: Buffer, card: Postc
     .rotate().resize({ width: 1536, height: 1536, fit: 'inside', withoutEnlargement: true })
     .flatten({ background: '#fff' }).toBuffer({ resolveWithObject: true });
   const font = loadPostcardFont();
-  const top = letteringAtTop(card);
-  const maxWidth = width * 0.84;
-  const baseSize = Math.round(width * 0.08);
-  const longestWord = Math.max(...card.wish.split(/\s+/u).map((word) => font.getAdvanceWidth(word, baseSize)));
-  let size = Math.min(baseSize, baseSize * maxWidth / longestWord);
-  let lines = wrapWish(card.wish, font, maxWidth, size);
-  if (lines.length * size * 1.16 > height * 0.23) {
-    size = height * 0.23 / (lines.length * 1.16);
-    lines = wrapWish(card.wish, font, maxWidth, size);
+  const { edge, inset, band } = letteringLayout(card, width, height);
+  const top = edge === 'top';
+  const maxWidth = width * 0.86;
+  let min = 1;
+  let max = Math.round(width * 0.088);
+  while (min < max) {
+    const size = Math.ceil((min + max) / 2);
+    const lines = wrapWish(card.wish, font, maxWidth, size);
+    const fits = lines.length * size * 1.15 <= band &&
+      lines.every((line) => font.getAdvanceWidth(line, size) <= maxWidth);
+    if (fits) min = size;
+    else max = size - 1;
   }
-  const inset = height * 0.062;
-  const lineHeight = size * 1.16;
-  const bandHeight = Math.max(height * 0.31, lines.length * lineHeight + inset * 2);
-  const baseline = top ? inset + size * 0.83 : height - inset - (lines.length - 1) * lineHeight;
+  const size = min;
+  const lines = wrapWish(card.wish, font, maxWidth, size);
+  const lineHeight = size * 1.15;
+  const textHeight = lines.length * lineHeight;
+  const bandHeight = Math.min(height, inset + textHeight + size * 0.7);
+  const baseline = (top ? inset : height - inset - textHeight) + size * 0.9;
   const lettering = lines.map((line, index) => {
     const left = (width - font.getAdvanceWidth(line, size)) / 2;
     return font.getPath(line, left, baseline + index * lineHeight, size).toSVG(2);
   }).join('');
-  const overlay = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="shade" x1="0" x2="0" y1="${top ? 0 : 1}" y2="${top ? 1 : 0}"><stop stop-color="#120f16" stop-opacity=".86"/><stop offset=".63" stop-color="#120f16" stop-opacity=".66"/><stop offset="1" stop-color="#120f16" stop-opacity="0"/></linearGradient></defs><rect y="${top ? 0 : height - bandHeight}" width="${width}" height="${bandHeight}" fill="url(#shade)"/><g fill="#fff5dc">${lettering}</g></svg>`);
+  const shade = darkInk(card) ? '#fff7e6' : '#120f16';
+  const ink = darkInk(card) ? '#281c29' : '#fff5dc';
+  const hold = Math.min(1, (inset + textHeight) / bandHeight);
+  const overlay = Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}"><defs><linearGradient id="shade" x1="0" x2="0" y1="${top ? 0 : 1}" y2="${top ? 1 : 0}"><stop stop-color="${shade}" stop-opacity=".85"/><stop offset="${hold}" stop-color="${shade}" stop-opacity=".85"/><stop offset="1" stop-color="${shade}" stop-opacity="0"/></linearGradient></defs><rect y="${top ? 0 : height - bandHeight}" width="${width}" height="${bandHeight}" fill="url(#shade)"/><g fill="${ink}">${lettering}</g></svg>`);
   return sharp(data).composite([{ input: overlay }]).jpeg({ quality: 94, chromaSubsampling: '4:4:4' }).toBuffer();
 }
 
@@ -108,12 +179,24 @@ export function postcardLettering(title: string | null | undefined, wish: string
   return profile && wish && validPostcardWish(wish) ? { profile, wish, ordinal } : undefined;
 }
 
-export function postcardReviewInstruction(card: PostcardLettering, topic: string) {
+export function postcardReviewInstruction(card: PostcardLettering, topic: string, embedded = false) {
   return [
     `Evaluate the artwork for a Ukrainian greeting card about ${topic}.`,
-    `Accept only a sharp, carefully composed scene with a clear subject, coherent details and room for lettering in the ${letteringSpace(card)}. The printer will add the greeting separately.`,
-    'Reject existing text, watermarks, unrelated scenes, distracting visual clutter and obvious anatomical or rendering artifacts. In candidateObservation describe the visible subject. For blank artwork explicitly return embeddedGreeting false and visibleGreeting "". If nothing qualifies, return candidateIndex 0.',
-  ].join(' ');
+    card.profile === 'loved' && lovedSceneRule,
+    postcardOccasionScene(card),
+    'Inspect what is actually visible. Reject the candidate immediately if it violates any required scene exclusion.',
+    `Accept only a sharp, coherent scene with a relevant subject and ${letteringZone(card)}. The whole lettering band must have an even, low-detail background and be fully clear of faces, characters, and important objects.`,
+    embedded
+      ? `Accept only if the greeting reads exactly ${JSON.stringify(card.wish)} and every line is large, clear and well contrasted at phone size. Reject merged strokes, text over faces or important details, and text inside the reserved watermark area. Transcribe the actual greeting into visibleGreeting and set embeddedGreeting true when lettering is visible.`
+      : 'Reject existing text. For blank artwork explicitly return embeddedGreeting false and visibleGreeting "".',
+    'Reject watermarks, unrelated scenes, distracting visual clutter and obvious visual artifacts. In candidateObservation describe the visible subject. If nothing qualifies, return candidateIndex 0.',
+  ].filter(Boolean).join(' ');
+}
+
+export function matchesEmbeddedPostcardGreeting(verdict: Record<string, unknown> | null, wish: string) {
+  const normalize = (text: string) => text.normalize('NFC').replace(/\s+/gu, ' ').trim();
+  return verdict?.embeddedGreeting === true && typeof verdict.visibleGreeting === 'string' &&
+    normalize(verdict.visibleGreeting) === normalize(wish);
 }
 
 export function isUnletteredPostcard(verdict: Record<string, unknown> | null) {

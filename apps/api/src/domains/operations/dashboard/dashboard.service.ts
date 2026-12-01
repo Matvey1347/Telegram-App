@@ -1,4 +1,5 @@
-import { Injectable } from '@nestjs/common';
+import type { DashboardRequestPrice } from '@telegram-system/shared';
+import { ForbiddenException, Injectable } from '@nestjs/common';
 import {
   inviteLinkJoinedSubscribers,
   sumInviteLinkAttributedSubscribers,
@@ -18,6 +19,7 @@ import {
   dashboardIsoDay,
   dashboardPeriodDays,
 } from './dashboard-period';
+import { buildChannelBreakEven } from './dashboard-channel-break-even';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
 import { dashboardSpendingMix, summarizeDashboardTraffic } from './dashboard-insights';
 import { DashboardReadService } from './dashboard-read.service';
@@ -26,12 +28,14 @@ import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 import {
   buildDashboardCategoryBreakdown,
   buildDashboardCashFlowBreakdown,
+  isDashboardAdvertisingRevenueTransaction,
   isDashboardBalanceAdjustmentTransaction,
   isDashboardInvestmentTransaction,
   isDashboardRevenueTransaction,
   revenuePerActiveSubscriber,
 } from './dashboard-financial-metrics';
 import {
+  canReadChannelBreakEven,
   dashboardReadAccess,
   filterDashboardSurface,
   type DashboardReadAccess,
@@ -81,7 +85,20 @@ export class DashboardService {
       to,
       access,
     );
-    return filterDashboardSurface(summary, access, context.featureIds);
+    return filterDashboardSurface({
+      ...summary,
+      canEditDashboardRequestPrice: context.isOwner || context.permissionKeys.includes('finance.manage'),
+    }, access, context.featureIds);
+  }
+
+  async setRequestPrice(userId: string, price: DashboardRequestPrice) {
+    const context = await this.authorization?.require(userId, 'finance.manage');
+    if (!context || !canReadChannelBreakEven(dashboardReadAccess(
+      context.featureIds, context.permissionKeys, context.isOwner,
+    )) || (!context.isOwner && !context.permissionKeys.includes('dashboard.view'))) {
+      throw new ForbiddenException();
+    }
+    return this.reads.setRequestPrice(context.workspaceId, price);
   }
 
   async summaryForWorkspace(workspaceId: string) {
@@ -99,8 +116,10 @@ export class DashboardService {
     const insightsResult = Promise.all([
       insights && access?.sales ? insights.salesForPeriod(workspaceId, from, to, access.finance) : undefined,
       insights && access?.traffic ? insights.trafficForPeriod(workspaceId, from, to) : undefined,
+      canReadChannelBreakEven(access) ? insights?.subscriberChangeForPeriod(workspaceId, from, to) : undefined,
+      canReadChannelBreakEven(access) ? insights?.mutualPromotionForPeriod(workspaceId, from, to) : undefined,
     ]);
-    const [[salesMix, trafficLinks], dashboardData, reinvestedEarningsForPeriod] = await Promise.all([
+    const [[salesMix, trafficLinks, subscriberChanges, promotionArrivals], dashboardData, reinvestedEarningsForPeriod] = await Promise.all([
       insightsResult,
       access
         ? this.reads.load(workspaceId, from, to, access)
@@ -453,6 +472,8 @@ export class DashboardService {
         )
       : [];
 
+    const spendingMix = dashboardSpendingMix(periodExpenseTransactions);
+
     return {
       period: {
         dateFrom: dashboardIsoDay(from),
@@ -469,8 +490,23 @@ export class DashboardService {
       revenuePerActiveSubscriber: incomePerActiveSubscriber,
       expensesForPeriod: expenses,
       expensesBreakdownForPeriod: cashFlowBreakdown.expenses,
-      spendingMix: dashboardSpendingMix(periodExpenseTransactions),
+      spendingMix,
       salesMix,
+      dashboardRequestPrice: canReadChannelBreakEven(access) &&
+        workspace.dashboardRequestPrice != null &&
+        workspace.dashboardRequestPriceCurrency === workspace.primaryCurrency
+        ? { amount: Number(workspace.dashboardRequestPrice), currency: workspace.primaryCurrency }
+        : null,
+      channelBreakEven: subscriberChanges && trafficLinks
+        ? buildChannelBreakEven({
+            workspaceId,
+            channels: ownChannels,
+            revenue: periodRevenueTransactions,
+            trafficLinks,
+            promotionArrivals,
+            subscriberChanges,
+          })
+        : undefined,
       trafficSources: trafficLinks && summarizeDashboardTraffic(trafficLinks, {
         FOLDERS: folderCosts.length
           ? folderCosts.reduce((sum, transaction) => sum + dec(transaction.amountInPrimaryCurrency), 0)
@@ -480,6 +516,12 @@ export class DashboardService {
           : null,
       }),
       profitForPeriod: income - expenses,
+      advertisingRevenueForPeriod: periodRevenueTransactions.reduce(
+        (sum, transaction) => isDashboardAdvertisingRevenueTransaction(transaction, workspaceId)
+          ? sum + dec(transaction.amountInPrimaryCurrency)
+          : sum,
+        0,
+      ),
       investedCapital: totalInvestedPrimary,
       investedCapitalForPeriod: investedForPeriod,
       investmentBreakdownForPeriod,

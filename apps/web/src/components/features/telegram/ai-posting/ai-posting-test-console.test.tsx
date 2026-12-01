@@ -1199,14 +1199,17 @@ describe("AiPostingTestConsole", () => {
     expect(screen.getByText("Editorial review failed")).toBeInTheDocument();
   });
 
-  it("allows retry when a run failed before a topic was selected", async () => {
+  it.each([
+    { status: "FAILED", code: "AI_POSTING_GENERATION_FAILED", label: "Повторить генерацию (новый запуск)" },
+    { status: "INTERRUPTED", code: "AI_POSTING_GENERATION_INTERRUPTED", label: "Повторить эту публикацию" },
+  ])("allows retry before a topic was selected when the run is $status", async ({ status, code, label }) => {
     vi.mocked(api.get).mockResolvedValue({
       data: [
         {
           ...previewRun(),
-          status: "FAILED",
+          status,
           publications: [],
-          failures: [{ code: "AI_POSTING_GENERATION_FAILED" }],
+          failures: [{ code }],
         },
       ],
     });
@@ -1219,7 +1222,7 @@ describe("AiPostingTestConsole", () => {
     );
     fireEvent.click(
       await screen.findByRole("button", {
-        name: "Повторить генерацию (новый запуск)",
+        name: label,
       }),
     );
     await waitFor(() =>

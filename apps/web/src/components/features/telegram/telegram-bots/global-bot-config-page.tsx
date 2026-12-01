@@ -3,9 +3,10 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { BotBillingProviderConfigView } from "@telegram-system/shared";
-import { Check, CircleAlert, RefreshCw, Star } from "lucide-react";
+import { Check, CircleAlert, Star } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import {
+  ErrorState,
   Button,
   Card,
   FormField,
@@ -39,21 +40,7 @@ export function GlobalBotConfigPage() {
         <LoadingState text="Loading integrations" />
       ) : null}
       {providers.isError ? (
-        <Card className="border-rose-900/70 bg-rose-950/20">
-          <p className="text-sm text-rose-200">
-            Could not load workspace defaults.
-          </p>
-          <Button
-            className="mt-3"
-            variant="secondary"
-            onClick={() => {
-              void providers.refetch();
-            }}
-          >
-            <RefreshCw size={16} />
-            Retry
-          </Button>
-        </Card>
+        <ErrorState text="Could not load workspace defaults." onRetry={() => void providers.refetch()} />
       ) : null}
       {providers.data ? (
         <div className="space-y-4">

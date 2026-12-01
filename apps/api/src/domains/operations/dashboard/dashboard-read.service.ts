@@ -1,8 +1,9 @@
-import { Injectable } from '@nestjs/common';
+import type { DashboardRequestPrice } from '@telegram-system/shared';
+import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, TransactionType } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
-import type { DashboardReadAccess } from './dashboard-surface';
+import { canReadChannelBreakEven, type DashboardReadAccess } from './dashboard-surface';
 
 const dec = (value: unknown) => Number(value ?? 0);
 const REVENUE_CATEGORY_KEY = 'channel_advertising_revenue';
@@ -33,6 +34,37 @@ function campaignPeriodWhere(
 @Injectable()
 export class DashboardReadService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async setRequestPrice(workspaceId: string, price: DashboardRequestPrice) {
+    if (new Prisma.Decimal(price.amount).decimalPlaces() > 6) {
+      throw new BadRequestException('Request price supports up to 6 decimal places.');
+    }
+    const data = {
+      dashboardRequestPrice: price.amount,
+      dashboardRequestPriceCurrency: price.currency,
+    };
+    const updated = await this.prisma.workspace.updateMany({
+      where: {
+        id: workspaceId,
+        primaryCurrency: price.currency,
+        OR: [
+          { dashboardRequestPrice: null },
+          { dashboardRequestPrice: { not: price.amount } },
+          { dashboardRequestPriceCurrency: null },
+          { dashboardRequestPriceCurrency: { not: price.currency } },
+        ],
+      },
+      data,
+    });
+    if (updated.count === 0) {
+      const matching = await this.prisma.workspace.findFirst({
+        where: { id: workspaceId, primaryCurrency: price.currency, ...data },
+        select: { id: true },
+      });
+      if (!matching) throw new ConflictException('Dashboard price or currency changed. Refresh and try again.');
+    }
+    return price;
+  }
 
   async load(
     workspaceId: string,
@@ -67,9 +99,15 @@ export class DashboardReadService {
       access.finance
         ? this.prisma.workspace.findUniqueOrThrow({
             where: { id: workspaceId },
-            select: { primaryCurrency: true, secondaryCurrency: true },
+            select: {
+              primaryCurrency: true,
+              secondaryCurrency: true,
+              ...(canReadChannelBreakEven(access)
+                ? { dashboardRequestPrice: true, dashboardRequestPriceCurrency: true }
+                : {}),
+            },
           })
-        : Promise.resolve({ primaryCurrency: '', secondaryCurrency: '' }),
+        : Promise.resolve({ primaryCurrency: '', secondaryCurrency: '', dashboardRequestPrice: null, dashboardRequestPriceCurrency: null }),
       access.finance
         ? this.prisma.account.findMany({
             where: {
@@ -107,6 +145,22 @@ export class DashboardReadService {
               amountInPrimaryCurrency: true,
               description: true,
               telegramChannelId: true,
+              telegramAdSalePayment: {
+                select: {
+                  id: true,
+                  workspaceId: true,
+                  status: true,
+                  allocations: canReadChannelBreakEven(access)
+                    ? {
+                        where: { workspaceId, placement: { workspaceId } },
+                        select: {
+                          amount: true,
+                          placement: { select: { telegramChannelId: true } },
+                        },
+                      }
+                    : false,
+                },
+              },
               adCampaignId: true,
               mutualPromotionParticipantId: true,
               category: true,
@@ -206,6 +260,7 @@ export class DashboardReadService {
               presentationIcon: {
                 select: { id: true, type: true, name: true, emoji: true },
               },
+              isTest: true,
               currentSubscribersCount: true,
               isActive: true,
               purchaseTransaction: access.finance

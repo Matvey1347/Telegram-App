@@ -129,58 +129,42 @@ describe('MutualPromotionReadService', () => {
     });
   });
 
-  it('lists a folder whose period ended in Completed even if its stored status is Active', async () => {
+  it('pages recently closed folders before hydrating their summaries', async () => {
     const endsAt = new Date('2026-11-20T12:00:00.000Z');
-    jest.useFakeTimers().setSystemTime(endsAt);
-    const findMany = jest.fn().mockResolvedValue([
-      {
-        id: 'expired-folder',
-        status: 'ACTIVE',
-        title: 'Folder',
-        startsAt: new Date('2026-11-19T12:00:00.000Z'),
-        endsAt,
-        participants: [],
-        _count: { posts: 0, participants: 0 },
-        createdAt: endsAt,
-        updatedAt: endsAt,
-      },
+    const cancelledAt = new Date('2026-11-21T12:00:00.000Z');
+    jest.useFakeTimers().setSystemTime(cancelledAt);
+    const expired = {
+      id: 'expired-folder', status: 'ACTIVE', title: 'Folder',
+      startsAt: new Date('2026-11-19T12:00:00.000Z'), endsAt, participants: [],
+      _count: { posts: 0, participants: 0 }, createdAt: endsAt, updatedAt: endsAt,
+    };
+    const cancelled = { ...expired, id: 'cancelled-folder', status: 'CANCELLED' };
+    const findMany = jest.fn().mockResolvedValue([expired, cancelled]);
+    const queryRaw = jest.fn().mockResolvedValue([
+      { id: cancelled.id, closedAt: cancelledAt }, { id: expired.id, closedAt: endsAt },
     ]);
-    const count = jest
-      .fn()
-      .mockResolvedValueOnce(0)
-      .mockResolvedValueOnce(0)
-      .mockResolvedValueOnce(1);
+    const count = jest.fn().mockResolvedValueOnce(0).mockResolvedValueOnce(0).mockResolvedValueOnce(5);
     const service = new MutualPromotionReadService(
-      { mutualPromotionFolder: { findMany, count } } as never,
-      {
-        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
-      } as never,
+      { $queryRaw: queryRaw, mutualPromotionFolder: { findMany, count } } as never,
+      { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1') } as never,
       new MutualPromotionStatisticsService(),
       {} as never,
     );
 
-    const result = await service.list('user-1', { status: 'COMPLETED' });
+    const result = await service.list('user-1', { status: 'COMPLETED', page: 2, pageSize: 2 });
 
-    expect(result.items[0].status).toBe('COMPLETED');
-    expect(result.statusCounts).toEqual({
-      ACTIVE: 0,
-      SCHEDULED: 0,
-      COMPLETED: 1,
-    });
-    expect(findMany).toHaveBeenCalledWith(
-      expect.objectContaining({
-        where: {
-          workspaceId: 'workspace-1',
-          OR: [
-            { status: { in: ['COMPLETED', 'CANCELLED', 'DELETING'] } },
-            {
-              status: { in: ['ACTIVE', 'SCHEDULED'] },
-              endsAt: { lte: endsAt },
-            },
-          ],
-        },
-      }),
+    expect(result.items.map(({ id, status, closedAt }) => ({ id, status, closedAt }))).toEqual([
+      { id: cancelled.id, status: 'CANCELLED', closedAt: cancelledAt.toISOString() },
+      { id: expired.id, status: 'COMPLETED', closedAt: endsAt.toISOString() },
+    ]);
+    expect(result.statusCounts).toEqual({ ACTIVE: 0, SCHEDULED: 0, COMPLETED: 5 });
+    expect(queryRaw).toHaveBeenCalledWith(
+      expect.arrayContaining([expect.stringContaining('ORDER BY "closedAt" DESC, "id" DESC')]),
+      'workspace-1', cancelledAt, 2, 2,
     );
+    expect(findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ workspaceId: 'workspace-1', id: { in: [cancelled.id, expired.id] } }),
+    }));
   });
 
   it('loads every preferred folder link and falls back to the main link', async () => {

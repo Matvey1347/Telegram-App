@@ -7,6 +7,7 @@ import type { TelegramAdProduct } from "@telegram-system/shared";
 import type { CurrencySettings, TelegramChannel } from "@/lib/api";
 import { telegramAdSalesApi, telegramChannelsApi } from "@/lib/api";
 import {
+  ErrorState,
   Button,
   ConfirmDeleteModal,
   CurrencySelect,
@@ -326,15 +327,7 @@ export function ChannelEconomicsEditor({
             <Skeleton className="h-12 w-full" />
           </div>
         ) : setupQuery.isError ? (
-          <div className="mt-3 flex items-center justify-between rounded-md border border-red-900/60 p-3 text-sm text-red-200">
-            <span>Could not load placement formats.</span>
-            <Button
-              variant="secondary"
-              onClick={() => void setupQuery.refetch()}
-            >
-              Retry
-            </Button>
-          </div>
+          <ErrorState text="Could not load placement formats." onRetry={() => void setupQuery.refetch()} />
         ) : products.length ? (
           <div className="mt-3 divide-y divide-neutral-800 overflow-hidden rounded-md border border-neutral-800">
             {products.map((product) => (

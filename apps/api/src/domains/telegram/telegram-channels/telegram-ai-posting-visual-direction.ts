@@ -1,4 +1,4 @@
-import { postcardGenerationInstruction, type PostcardLettering } from './telegram-ai-posting-postcard';
+import { postcardGenerationInstruction, postcardOccasionScene, type PostcardLettering } from './telegram-ai-posting-postcard';
 const directions = {
   'still-life': 'A real editorial STILL LIFE where one or two specific objects dominate. Vary materials, angles and backgrounds. Avoid repeating a notebook and cup on a wooden table. No visible person or hands.',
   illustration: 'An unmistakably drawn ILLUSTRATION with visible ink, block print, graphic cut paper or gouache. Draw an expressive scene or character. Reject photographic realism, faux photo renderings, and any teacup-and-notebook composition.',
@@ -79,6 +79,7 @@ export function buildTelegramAiPostingImagePrompt(
   hasReference: boolean,
   singleReference = false,
 ) {
+  const postcardScene = postcardOccasionScene(input.postcard);
   const candid = !input.postcard && !input.visualDirection && prefersColorEditorialImages(input);
   return [
     `Create one new editorial visual for a Telegram post about ${input.topic}.`,
@@ -88,9 +89,10 @@ export function buildTelegramAiPostingImagePrompt(
       ? `Treat the attached ${singleReference ? 'reference photograph or artwork' : 'reference sheet'} as the primary visual direction. Match its recurring framing, camera distance, movement, light, color or monochrome treatment, contrast, texture and mood. Use the closest coherent reference as the main guide. Use the reference only for visual treatment. The new scene must directly represent this post. Change the location, subject and action of the reference. Preserve only visual attributes such as light, framing and grain. Render one frame. Do not replicate a reference, copy faces or reproduce text.`
       : '',
     candid && 'Use natural color. A black-and-white reference guides composition and expression only. Keep the new image in color.',
+    postcardScene && `Required scene and composition: ${postcardScene} These scene and postcard layout instructions take priority over examples in style guidance. Use style guidance for medium, palette and texture.`,
     input.visualPreference ? `Selected visual direction: ${input.visualPreference}` : '',
     input.generationDescription ? `Generation brief, including required framing and exclusions: ${input.generationDescription}` : '',
-    !input.revisionDirection && (input.visualDirection && !input.postcard ? `Optional subject inspiration, only if compatible with the required form: ${input.prompt}` : `Required subject and action for this topic: ${input.prompt}`),
+    !postcardScene && !input.revisionDirection && (input.visualDirection && !input.postcard ? `Optional subject inspiration, only if compatible with the required form: ${input.prompt}` : `Required subject and action for this topic: ${input.prompt}`),
     !hasReference && !input.visualPreference && !input.generationDescription
       ? candid
         ? 'For photographic directions, use an unposed, everyday documentary frame with available light, natural skin texture and gestures that fit the idea. Avoid model poses, glamour and stock-photo staging. Keep explicitly requested non-photographic styles.'

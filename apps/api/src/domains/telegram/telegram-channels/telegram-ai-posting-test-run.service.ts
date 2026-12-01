@@ -8,7 +8,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { AI_POSTING_BACKGROUND_RUN_FILTER, AI_POSTING_STALE_RUN_MS, serializeTelegramAiPostingRunProgress } from './telegram-ai-posting-progress';
+import { AI_POSTING_BACKGROUND_RUN_FILTER, AI_POSTING_STALE_RUN_MS, readTelegramAiPostingRunProgress, recoverInterruptedAiPostingRun, serializeTelegramAiPostingRunProgress } from './telegram-ai-posting-progress';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiGateway } from '../../operations/ai/ai-gateway';
@@ -84,7 +84,9 @@ export class TelegramAiPostingTestRunService {
         reviewCost: true,
       },
     });
-    return runs.map((run) => {
+    return Promise.all(runs.map(async (storedRun) => {
+      const recovered = await recoverInterruptedAiPostingRun(this.prisma, { workspaceId, telegramChannelId: channelId }, storedRun);
+      const run = recovered ? { ...storedRun, ...recovered } : storedRun;
       const decoded = decodeAiPostingRunPublications(run.publications);
       return {
         ...run,
@@ -103,16 +105,11 @@ export class TelegramAiPostingTestRunService {
         }),
         sourceDiagnostics: decoded.sourceDiagnostics,
       };
-    });
+    }));
   }
   async readRunProgress(userId: string, channelId: string, runId: string) {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
-    const run = await this.prisma.telegramAiPostingTestRun.findFirst({
-      where: { id: runId, workspaceId, telegramChannelId: channelId },
-      select: { status: true, updatedAt: true, requestedCount: true, publications: true },
-    });
-    if (!run) throw new NotFoundException('AI Posting test run not found');
-    return serializeTelegramAiPostingRunProgress(run);
+    return readTelegramAiPostingRunProgress(this.prisma, { workspaceId, telegramChannelId: channelId }, runId);
   }
 
   async stopRun(userId: string, channelId: string, runId: string) {

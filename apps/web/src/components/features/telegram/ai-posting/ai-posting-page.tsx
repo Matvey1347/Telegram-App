@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Save, Pencil, RotateCcw } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ErrorState,
   Button,
   Card,
   CustomSelect,
@@ -312,9 +313,7 @@ export function AiPostingPage({
           Загружаем настройки…
         </Card>
       ) : settings.isError ? (
-        <Card className={section + " text-sm text-rose-300"}>
-          Не удалось загрузить настройки. Обновите страницу.
-        </Card>
+        <ErrorState text="Не удалось загрузить настройки." onRetry={() => void settings.refetch()} />
       ) : (
         <>
           <AiPostingReviewQueue

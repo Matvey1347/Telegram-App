@@ -31,6 +31,7 @@ type PreparedAttribution = {
   itemsByChannel: Map<string, TelegramChannelTrafficAttributionItem[]>;
   linksByChannel: Map<string, TrafficAttributionInviteLinkRow[]>;
   linkKinds: Map<string, DashboardTrafficKind>;
+  configuredMutualPromotionLinks: Set<string>;
   currency: string;
 };
 
@@ -206,6 +207,9 @@ export class TelegramChannelTrafficAttributionService {
     const activity = await this.reads.periodActivity(workspaceId, links.map((link) => link.id), from, to);
     const activityByLink = new Map(activity.map((row) => [row.inviteLinkId, row]));
     return links.map((link) => ({
+      channelId: link.telegramChannelId,
+      inviteLinkId: link.id,
+      configuredForMutualPromotion: prepared.configuredMutualPromotionLinks.has(link.id),
       kind: link.botRequestTrackingCampaigns?.length
         ? 'BOT' as const
         : prepared.linkKinds.get(link.id) ?? 'OTHER' as const,
@@ -225,6 +229,7 @@ export class TelegramChannelTrafficAttributionService {
         itemsByChannel: new Map(),
         linksByChannel: new Map(),
         linkKinds: new Map(),
+        configuredMutualPromotionLinks: new Set(),
         currency: 'USD',
       };
     }
@@ -556,6 +561,7 @@ export class TelegramChannelTrafficAttributionService {
       itemsByChannel,
       linksByChannel,
       linkKinds: new Map([...linkKinds, ...configuredLinkKinds]),
+      configuredMutualPromotionLinks: new Set(periodReport ? channels.flatMap((channel) => channel.mutualPromotionInviteLinkIds ?? []) : []),
       currency,
     };
   }

@@ -59,7 +59,7 @@ vi.mock("./cross-promotion-plan-card", () => ({
   CrossPromotionPlanCard: ({ plan, onSendToBot }: {
     plan: CrossPromotionPlan;
     onSendToBot: (plan: CrossPromotionPlan) => void;
-  }) => <button onClick={() => onSendToBot(plan)}>Send confirmation to bot</button>,
+  }) => <button onClick={() => onSendToBot(plan)} aria-label="Send confirmation to bot">{plan.title}</button>,
 }));
 
 describe("CrossPromotionPlansPage query loading", () => {
@@ -71,7 +71,7 @@ describe("CrossPromotionPlansPage query loading", () => {
       statusCounts: { ACTIVE: 0, SCHEDULED: 0, COMPLETED: 0 },
       pagination: {
         page: 1,
-        pageSize: 100,
+        pageSize: 12,
         totalItems: 0,
         totalPages: 1,
         hasNextPage: false,
@@ -155,7 +155,7 @@ describe("CrossPromotionPlansPage query loading", () => {
       statusCounts: { ACTIVE: 1, SCHEDULED: 2, COMPLETED: 3 },
       pagination: {
         page: 1,
-        pageSize: 100,
+        pageSize: 12,
         totalItems: 1,
         totalPages: 1,
         hasNextPage: false,
@@ -195,9 +195,53 @@ describe("CrossPromotionPlansPage query loading", () => {
     expect(window.location.href).toBe(originalUrl);
     await user.click(screen.getByRole("tab", { name: "Scheduled 2" }));
     await waitFor(() =>
-      expect(mutualPromotionFoldersApi.list).toHaveBeenCalledWith({ page: 1, pageSize: 100, status: "SCHEDULED" }),
+      expect(mutualPromotionFoldersApi.list).toHaveBeenCalledWith({ page: 1, pageSize: 12, status: "SCHEDULED" }),
     );
   });
+  it("renders a recent placement while completed folders load, then orders both by closing date", async () => {
+    const folder = {
+      id: "older", title: "Older folder", titleTemplate: null, status: "COMPLETED" as const,
+      startsAt: "2026-11-20T10:00:00Z", endsAt: "2026-11-25T10:00:00Z",
+      closedAt: "2026-11-25T10:00:00Z", notes: null, participantCount: 0,
+      publisherCount: 0, paidCount: 0, postCount: 0, channels: [],
+      createdAt: "2026-11-20T10:00:00Z", updatedAt: "2026-11-29T10:00:00Z",
+    };
+    const resolvePage = vi.fn<(page: number) => void>();
+    vi.mocked(mutualPromotionFoldersApi.list).mockImplementation((params) => new Promise((resolve) => {
+      const page = params?.page ?? 1;
+      const complete = () => resolve({
+        items: params?.status === "COMPLETED" ? [page === 1 ? folder : {
+          ...folder, id: "previous", title: "Previous folder", closedAt: "2026-11-24T10:00:00Z",
+        }] : [],
+        statusCounts: { ACTIVE: 0, SCHEDULED: 0, COMPLETED: 2 },
+        pagination: {
+          page, pageSize: 12, totalItems: 2, totalPages: 2,
+          hasNextPage: page === 1, hasPreviousPage: page === 2,
+        },
+      });
+      if (params?.status !== "COMPLETED") complete();
+      else resolvePage.mockImplementation(complete);
+    }));
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([{
+      id: "recent", title: "Recent placement", status: "COMPLETED", trackingEndsAt: "2026-11-26T10:00:00Z",
+    } as CrossPromotionPlan]);
+    render(<QueryClientProvider client={new QueryClient()}>
+      <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+    </QueryClientProvider>);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("tab", { name: /Completed/ }));
+    const placement = await screen.findByText("Recent placement");
+    expect(screen.queryByRole("button", { name: "Open folder Older folder" })).toBeNull();
+    resolvePage(1);
+    const older = await screen.findByRole("button", { name: "Open folder Older folder" });
+    expect(placement.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Load more folders" }));
+    expect(mutualPromotionFoldersApi.list).toHaveBeenLastCalledWith({ status: "COMPLETED", page: 2, pageSize: 12 });
+    resolvePage(2);
+    expect(await screen.findByRole("button", { name: "Open folder Previous folder" })).toBeVisible();
+    expect(older).toBeVisible();
+  });
+
   it("shows draft inboxes before opening a form and resumes the selected draft by ID", async () => {
     const publishedAt = "2026-11-01T09:00:00.000Z";
     for (const [key, title] of [

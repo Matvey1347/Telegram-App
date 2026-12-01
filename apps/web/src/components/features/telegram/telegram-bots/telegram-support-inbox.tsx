@@ -12,7 +12,7 @@ import type {
   SupportProduct,
   SupportTicket,
 } from "@telegram-system/shared";
-import { Button } from "@/components/ui/primitives";
+import { ErrorState, Button } from "@/components/ui/primitives";
 import { WORKSPACE_CHANGE_EVENT } from "@/providers/notification-navigation-coordinator";
 import {
   supportKeys,
@@ -169,10 +169,7 @@ export function TelegramSupportInbox({
             <div className="app-scrollbar min-h-0 flex-1 space-y-2 overflow-y-auto p-3" aria-label="Support tickets">
               {list.isPending && <p role="status">Loading tickets…</p>}
               {list.isError && (
-                <div role="alert">
-                  <p>Could not load support tickets.</p>
-                  <Button onClick={() => void list.refetch()}>Retry</Button>
-                </div>
+                <ErrorState text="Could not load support tickets." onRetry={() => void list.refetch()} />
               )}
               {!list.isPending && !list.isError && tickets.length === 0 && (
                 <p className="text-sm text-neutral-400">

@@ -161,8 +161,8 @@ export function ConversationList({
           {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-[76px] animate-pulse rounded-lg bg-neutral-800/60" />)}
         </div>
       ) : null}
-      {error && !items.length && <div className="grid min-h-full place-items-center"><ErrorState text={errorText} onRetry={onRetry} /></div>}
-      {error && items.length > 0 && <ErrorState text="Could not load more conversations." onRetry={onRetry} />}
+      {error && !items.length && <div className="grid min-h-full place-items-center p-3"><ErrorState text={errorText} onRetry={onRetry} /></div>}
+      {error && items.length > 0 && <div className="p-3"><ErrorState text="Could not load more conversations." onRetry={onRetry} /></div>}
       {!loading && !error && !items.length ? <p role="status" className="px-4 py-12 text-center text-sm text-neutral-400">{emptyText}</p> : null}
       {items.length ? (
         <div

@@ -1,12 +1,15 @@
-import type { DashboardRetainedEarnings, DashboardSalesMix, DashboardSpendingMix, DashboardTrafficSource } from "@telegram-system/shared";
+import type { DashboardChannelBreakEven, DashboardAdvertisingRevenue, DashboardRequestPrice, DashboardRetainedEarnings, DashboardSalesMix, DashboardSpendingMix, DashboardTrafficSource } from "@telegram-system/shared";
 import type { Currency, Icon, ResolvedEmoji } from "../core";
 import type { TransactionType } from "../finance/finance";
 import type { AdCampaign } from "../growth/ad-campaigns";
 
-export type DashboardSummary = DashboardRetainedEarnings & {
+export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingRevenue & {
   spendingMix?: DashboardSpendingMix;
   trafficSources?: DashboardTrafficSource[];
   salesMix?: DashboardSalesMix;
+  channelBreakEven?: DashboardChannelBreakEven[];
+  dashboardRequestPrice?: DashboardRequestPrice | null;
+  canEditDashboardRequestPrice?: boolean;
   period: { dateFrom: string; dateTo: string };
   totalBalancePrimary: number;
   totalBalanceSecondary: number;

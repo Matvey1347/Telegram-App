@@ -84,6 +84,12 @@ input preserves focus, keyboard interaction, disabled state and form behavior.
 - Use for repeated framed content and standard states.
 - Avoid cards inside cards.
 
+### `ErrorState`
+
+- Import from `@/components/ui/primitives` for loading failures in pages, panels, and dialogs.
+- Provide the failed resource as `text`. Pass `onRetry` when the screen can retry the failed operation.
+- Keep field-level validation in `FormError`.
+
 ### Metric Cards
 
 - Use an existing metric card pattern or create a focused shared wrapper when repeated.

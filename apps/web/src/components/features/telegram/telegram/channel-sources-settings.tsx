@@ -5,7 +5,7 @@ import type { TelegramChannel } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import {
-  Button,
+  ErrorState,
   EmptyState,
   LoadingState,
   ToggleRow,
@@ -46,12 +46,7 @@ export function ChannelSourcesSettings({
       />
       {sources.isLoading ? <LoadingState /> : null}
       {sources.isError ? (
-        <div className="flex items-center justify-between rounded-lg border border-rose-900/60 p-3 text-sm text-rose-300">
-          Could not load channel sources.
-          <Button variant="secondary" onClick={() => void sources.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <ErrorState text="Could not load channel sources." onRetry={() => void sources.refetch()} />
       ) : null}
       {!sources.isLoading &&
       !sources.isError &&

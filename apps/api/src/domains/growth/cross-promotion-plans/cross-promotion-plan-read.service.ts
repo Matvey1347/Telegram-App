@@ -10,6 +10,7 @@ import {
 } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { publisherPlacements } from './cross-promotion-plan-input';
+import { promotionAvatarThumbnails, promotionAvatarUrl } from '../promotion-avatar-thumbnails';
 
 // Permanent Telegram posts can outlive the campaign shown in the promotion inbox.
 function maxMeasuredCount(values: Array<number | null>) {
@@ -62,10 +63,14 @@ export class CrossPromotionPlanReadService {
   }
 
   public async shape(workspaceId: string, row: CrossPromotionPlan) {
-    return (await this.shapeMany(workspaceId, [row]))[0];
+    return (await this.shapeMany(workspaceId, [row], false))[0];
   }
 
-  public async shapeMany(workspaceId: string, rows: CrossPromotionPlan[]) {
+  public async shapeMany(
+    workspaceId: string,
+    rows: CrossPromotionPlan[],
+    compactAvatars = true,
+  ) {
     if (!rows.length) return [];
     const targetsByPlan = new Map(
       rows.map((row) => [
@@ -343,6 +348,12 @@ export class CrossPromotionPlanReadService {
     );
     const promoById = new Map(promos.map((promo) => [promo.id, promo]));
     const linkById = new Map(links.map((link) => [link.id, link]));
+    const thumbnails = compactAvatars
+      ? await promotionAvatarThumbnails([
+          ...channels.map(({ photoUrl }) => photoUrl),
+          ...advertisers.map(({ crmPeers }) => crmPeers.find((peer) => peer.photoUrl)?.photoUrl),
+        ])
+      : new Map<string, string | null>();
     const advertiserById = new Map(
       advertisers.map((advertiser) => [
         advertiser.id,
@@ -350,8 +361,10 @@ export class CrossPromotionPlanReadService {
           id: advertiser.id,
           displayName: advertiser.displayName,
           telegramUsername: advertiser.telegramUsername,
-          photoUrl:
-            advertiser.crmPeers.find((peer) => peer.photoUrl)?.photoUrl ?? null,
+          photoUrl: promotionAvatarUrl(
+            thumbnails,
+            advertiser.crmPeers.find((peer) => peer.photoUrl)?.photoUrl,
+          ),
         },
       ]),
     );
@@ -521,7 +534,7 @@ export class CrossPromotionPlanReadService {
             inviteLinkId: target.inviteLinkId,
             publisherChannelId: target.publisherChannelId,
             title: channel?.title ?? 'Unavailable channel',
-            photoUrl: channel?.photoUrl ?? null,
+            photoUrl: promotionAvatarUrl(thumbnails, channel?.photoUrl),
             promoId: target.promoId ?? null,
             promoTitle:
               (target.promoId ? promo?.title : 'Custom promo') ??
@@ -602,7 +615,7 @@ export class CrossPromotionPlanReadService {
           return {
             telegramChannelId: channelId,
             title: channel?.title ?? 'Unavailable channel',
-            photoUrl: channel?.photoUrl ?? null,
+            photoUrl: promotionAvatarUrl(thumbnails, channel?.photoUrl),
             subscribersLost:
               before == null || after == null
                 ? null
@@ -616,7 +629,7 @@ export class CrossPromotionPlanReadService {
           return {
             telegramChannelId: channelId,
             title: channel?.title ?? 'Unavailable channel',
-            photoUrl: channel?.photoUrl ?? null,
+            photoUrl: promotionAvatarUrl(thumbnails, channel?.photoUrl),
           };
         }),
       };

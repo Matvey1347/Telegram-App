@@ -19,7 +19,7 @@ import type {
 import type { TelegramChannel } from "@/lib/api";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
-import { Button, Modal, Skeleton, Table } from "@/components/ui/primitives";
+import { ErrorState, Button, Modal, Skeleton, Table } from "@/components/ui/primitives";
 import { TelegramEntityAvatar } from "./telegram-entity-avatar";
 
 const sourceColors: Record<TelegramChannelTrafficSourceKind, string> = {
@@ -200,12 +200,7 @@ export function TrafficAttributionModal({
           <Skeleton className="h-40 w-full" />
         </div>
       ) : query.isError ? (
-        <div className="flex items-center justify-between gap-3 rounded-lg border border-rose-900/60 bg-rose-950/20 p-4 text-sm text-rose-200">
-          <span>Could not load traffic attribution.</span>
-          <Button variant="secondary" onClick={() => void query.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <ErrorState text="Could not load traffic attribution." onRetry={() => void query.refetch()} />
       ) : query.data ? (
         <div className="space-y-4">
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">

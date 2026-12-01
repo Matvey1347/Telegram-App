@@ -12,6 +12,7 @@ import { formatDate } from "@/lib/date-format";
 import { amountInDisplayCurrency } from "@/lib/features/finance/money";
 import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import {
+  ErrorState,
   Button,
   CustomSelect,
   EmptyState,
@@ -222,12 +223,7 @@ export function WorkspaceMemberFinance({
               </div>
             ) : null}
             {ledgerTab === "investments" && investments.isError ? (
-              <div className="flex items-center justify-between gap-3 p-3 text-sm text-rose-300">
-                <span>Could not load this member’s investment transactions</span>
-                <Button variant="secondary" onClick={() => investments.refetch()}>
-                  Retry
-                </Button>
-              </div>
+              <ErrorState text="Could not load this member’s investment transactions" onRetry={() => void investments.refetch()} />
             ) : null}
             {ledgerTab === "investments" && investments.data?.map((transaction) => (
               <FinanceTransactionRow
@@ -249,12 +245,7 @@ export function WorkspaceMemberFinance({
               </div>
             ) : null}
             {ledgerTab === "reinvestments" && reinvestments.isError ? (
-              <div className="flex items-center justify-between gap-3 p-3 text-sm text-rose-300">
-                <span>Could not load this member’s reinvestment sources</span>
-                <Button variant="secondary" onClick={() => reinvestments.refetch()}>
-                  Retry
-                </Button>
-              </div>
+              <ErrorState text="Could not load this member’s reinvestment sources" onRetry={() => void reinvestments.refetch()} />
             ) : null}
             {ledgerTab === "reinvestments"
               ? reinvestmentEntries(reinvestments.data?.timeline).map((entry) => (

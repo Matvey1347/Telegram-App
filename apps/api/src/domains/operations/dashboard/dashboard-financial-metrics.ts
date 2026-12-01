@@ -1,4 +1,5 @@
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { isBuyChannelsCategory, isChannelAdvertisingRevenueCategory } from '../../finance/transactions/transaction-presentation';
 import { dashboardCategoryKey } from './dashboard-surface';
 
 type DashboardTransaction = {
@@ -37,7 +38,6 @@ type DashboardTransaction = {
 const CHANNEL_REVENUE_KEYS = new Set(['channel_advertising_revenue']);
 const CHANNEL_EXPENSE_KEYS = new Set([
   'advertising',
-  'buy_channels',
   'telegram_ad_sales_reversal',
 ]);
 const BALANCE_ADJUSTMENT_KEYS = new Set([
@@ -53,6 +53,23 @@ export function isDashboardRevenueTransaction(
     dashboardCategoryKey(transaction) !== 'investment' &&
     !isDashboardBalanceAdjustmentTransaction(transaction)
   );
+}
+
+export function isDashboardAdvertisingRevenueTransaction(
+  transaction: DashboardTransaction & {
+    telegramAdSalePayment?: { status: string; workspaceId: string } | null;
+  },
+  workspaceId: string,
+) {
+  if (!isDashboardRevenueTransaction(transaction)) return false;
+  const payment = transaction.telegramAdSalePayment;
+  return payment
+    ? payment.status === 'ACTIVE' && payment.workspaceId === workspaceId
+    : isChannelAdvertisingRevenueCategory({
+        type: 'income',
+        key: dashboardCategoryKey(transaction),
+        name: transaction.categoryRef?.name ?? transaction.category,
+      });
 }
 
 export function isDashboardBalanceAdjustmentTransaction(
@@ -71,6 +88,19 @@ export function isDashboardChannelRevenueTransaction(
   );
 }
 
+export function isDashboardChannelPurchaseTransaction(
+  transaction: DashboardTransaction,
+) {
+  return (
+    transaction.type === 'expense' &&
+    isBuyChannelsCategory({
+      type: 'expense',
+      key: dashboardCategoryKey(transaction),
+      name: transaction.categoryRef?.name ?? transaction.category,
+    })
+  );
+}
+
 export function isDashboardChannelExpenseTransaction(
   transaction: DashboardTransaction,
 ) {
@@ -82,6 +112,7 @@ export function isDashboardChannelExpenseTransaction(
       transaction.adCampaignId ||
       transaction.mutualPromotionParticipantId,
     ) ||
+      isDashboardChannelPurchaseTransaction(transaction) ||
       CHANNEL_EXPENSE_KEYS.has(dashboardCategoryKey(transaction)))
   );
 }

@@ -1,7 +1,13 @@
+import type { ResolvedEmoji } from "./resolved-emoji";
 import type { TelegramChannelTrafficSourceKind } from "./telegram-channel-traffic-attribution";
 
 export type DashboardRetainedEarnings = {
   reinvestedEarningsForPeriod?: number;
+};
+
+export type DashboardAdvertisingRevenue = {
+  /** Advertising receipts in the workspace currency for the selected period. */
+  advertisingRevenueForPeriod?: number;
 };
 
 export type DashboardTrafficKind = Exclude<
@@ -21,6 +27,25 @@ export type DashboardTrafficSource = {
   spend: number | null;
   costPerRequest: number | null;
   costPerSubscriber: number | null;
+};
+
+export type DashboardRequestPrice = { amount: number; currency: string };
+
+export type DashboardChannelBreakEven = {
+  id: string;
+  title: string;
+  avatarPresentation?: ResolvedEmoji | null;
+  adRevenue: number;
+  subscriberLoss: number | null;
+  subscriberChange: {
+    opening: number;
+    closing: number;
+    openingAt: string;
+    closingAt: string;
+    partial: boolean;
+  } | null;
+  mutualPromotionArrivals: number | null;
+  mutualPromotionCoverage: "none" | "partial" | "measured";
 };
 
 export type DashboardSpendingMix = {

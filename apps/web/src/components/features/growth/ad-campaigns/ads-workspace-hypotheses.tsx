@@ -17,7 +17,7 @@ import {
   type TelegramInviteLink,
 } from "@/lib/api";
 import { MoneyStack } from "@/components/ui/money-stack";
-import { EmptyState, LoadingState, Modal } from "@/components/ui/primitives";
+import { ErrorState, EmptyState, LoadingState, Modal } from "@/components/ui/primitives";
 import { NativeMoney } from "@/components/ui/native-money";
 import {
   formatMetric,
@@ -156,9 +156,7 @@ export function HypothesesSection({
     <>
       {loading ? <LoadingState /> : null}
       {error ? (
-        <div className="mb-4 rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-          Failed to load hypotheses.
-        </div>
+        <ErrorState text="Failed to load hypotheses." />
       ) : null}
       {!loading && !error && !hypotheses.length ? (
         <EmptyState text="No hypotheses yet." />
@@ -361,9 +359,7 @@ export function HypothesisCampaignsModal({
     >
       {detailQuery.isLoading ? <LoadingState /> : null}
       {detailQuery.error ? (
-        <div className="rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-          Failed to load hypothesis campaigns.
-        </div>
+        <ErrorState text="Failed to load hypothesis campaigns." onRetry={() => void detailQuery.refetch()} />
       ) : null}
       {detailQuery.data?.campaigns?.length ? (
         <AdCampaignsTable
@@ -409,9 +405,7 @@ export function HypothesisInviteLinkHistoryModal({
     >
       {historyQuery.isLoading ? <LoadingState /> : null}
       {historyQuery.error ? (
-        <div className="rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-          Failed to load hypothesis trend.
-        </div>
+        <ErrorState text="Failed to load hypothesis trend." onRetry={() => void historyQuery.refetch()} />
       ) : null}
       {history ? (
         <div className="space-y-4">

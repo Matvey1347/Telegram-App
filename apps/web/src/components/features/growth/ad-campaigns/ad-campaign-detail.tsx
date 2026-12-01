@@ -7,6 +7,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import { MoneyStack } from "@/components/ui/money-stack";
 import {
+  ErrorState,
   Button,
   Card,
   LoadingState,
@@ -89,9 +90,7 @@ export function AdCampaignDetail({ id }: { id: string }) {
       />
       {isLoading ? <LoadingState /> : null}
       {error ? (
-        <div className="rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-          Failed to load campaign.
-        </div>
+        <ErrorState text="Failed to load campaign." />
       ) : null}
       {campaign ? (
         <div className="mx-auto max-w-6xl space-y-3">

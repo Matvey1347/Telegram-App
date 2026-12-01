@@ -4,7 +4,10 @@ import type {
   DashboardTrafficSource,
 } from '@telegram-system/shared';
 import type { InviteLinkPeriodActivity } from '../../telegram/telegram-channels/telegram-channel-traffic-period';
-import { isDashboardChannelExpenseTransaction } from './dashboard-financial-metrics';
+import {
+  isDashboardChannelExpenseTransaction,
+  isDashboardChannelPurchaseTransaction,
+} from './dashboard-financial-metrics';
 import { dashboardCategoryKey } from './dashboard-surface';
 
 type Expense = Parameters<typeof isDashboardChannelExpenseTransaction>[0];
@@ -31,12 +34,11 @@ export function dashboardSpendingMix(
   for (const expense of expenses) {
     if (!isDashboardChannelExpenseTransaction(expense)) continue;
     const key = dashboardCategoryKey(expense);
-    const bucket =
-      key === 'buy_channels'
-        ? 'channelPurchases'
-        : key === 'advertising' || expense.adCampaignId
-          ? 'advertising'
-          : 'otherChannelExpenses';
+    const bucket = isDashboardChannelPurchaseTransaction(expense)
+      ? 'channelPurchases'
+      : key === 'advertising' || expense.adCampaignId
+        ? 'advertising'
+        : 'otherChannelExpenses';
     mix[bucket] += Number(expense.amountInPrimaryCurrency ?? 0);
   }
   return mix;

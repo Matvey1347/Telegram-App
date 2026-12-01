@@ -46,6 +46,7 @@ const messages = {
   "ads.status_draft": "Черновики",
   "ads.status_active": "Активные",
   "ads.status_scheduled": "Запланированные",
+  "ads.load_more_folders": "Ещё папки",
   "ads.status_completed": "Завершённые",
   "ads.status_deleting": "Завершение",
   "ads.status_cancelled": "Отменено",

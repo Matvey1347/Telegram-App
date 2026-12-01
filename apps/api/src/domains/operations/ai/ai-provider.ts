@@ -42,7 +42,7 @@ export class AiProvider {
     chatPlan = false,
     revisionDraft = false,
     postingImageSearch?: { domain?: string },
-    postingImageSize: '1024x1024' | '1024x1536' = '1024x1024',
+    postingImageSize: '1024x1024' | '1024x1536' | '1536x1024' = '1024x1024',
   ): Promise<AiProviderOutcome> {
     let generationStarted = false;
     const controller = new AbortController();

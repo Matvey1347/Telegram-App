@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorState } from "@/components/ui/primitives";
 import { type ReactNode, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { TelegramPublicationSlotOccurrence } from "@telegram-system/shared";
@@ -187,16 +188,7 @@ export function CommonAdSlotOptions({
         <p className="text-xs text-neutral-400">Loading slots…</p>
       ) : null}
       {occurrencesByChannel === undefined && query.isError ? (
-        <p role="alert" className="text-xs text-rose-300">
-          Could not load slots.{" "}
-          <button
-            type="button"
-            className="underline"
-            onClick={() => void query.refetch()}
-          >
-            Retry
-          </button>
-        </p>
+        <ErrorState text="Could not load slots." onRetry={() => void query.refetch()} />
       ) : null}
       {occurrencesByChannel !== undefined || query.isSuccess ? (
         availableOptions.length ? (

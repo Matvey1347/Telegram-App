@@ -15,6 +15,7 @@ import {
 } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import {
+  ErrorState,
   Button,
   CustomSelect,
   Card,
@@ -236,12 +237,7 @@ export function PublicationNotificationSettings({
       </header>
       {settings.isLoading && <LoadingState />}
       {settings.isError && (
-        <p role="alert" className="text-sm text-rose-300">
-          Не удалось загрузить настройки.{" "}
-          <button className="underline" onClick={() => void settings.refetch()}>
-            Повторить
-          </button>
-        </p>
+        <ErrorState text="Не удалось загрузить настройки." onRetry={() => void settings.refetch()} retryLabel="Повторить" />
       )}
       {value && (
         <>
@@ -404,15 +400,7 @@ export function PublicationNotificationSettings({
           )}
           {preview.isLoading && <LoadingState />}
           {preview.isError && (
-            <p role="alert" className="text-sm text-rose-300">
-              Не удалось загрузить предпросмотр.{" "}
-              <button
-                className="underline"
-                onClick={() => void preview.refetch()}
-              >
-                Повторить
-              </button>
-            </p>
+            <ErrorState text="Не удалось загрузить предпросмотр." onRetry={() => void preview.refetch()} retryLabel="Повторить" />
           )}
           {preview.data && (
             <div

@@ -8,6 +8,7 @@ import { useMemo, useState } from "react";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
 import {
+  ErrorState,
   Button,
   EmptyState,
   EntityCard,
@@ -122,9 +123,7 @@ export function TelegramNetworkDetailWorkspace({ id }: { id: string }) {
       />
       {isLoading ? <LoadingState /> : null}
       {error ? (
-        <div className="rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-          Failed to load network.
-        </div>
+        <ErrorState text="Failed to load network." />
       ) : null}
       {summary ? (
         <>

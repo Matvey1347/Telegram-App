@@ -272,6 +272,27 @@ timeline load. Historical contributions are needed to attribute each receipt
 to the investors present on that date. The account total reuses the balances
 already in the dashboard response and adds no client request.
 
+The advertising revenue card reuses the valued period ledger. Payment status
+is selected in the same batched ledger read so voided receipts are excluded.
+The card adds no separate endpoint, scheduled work, or per-channel request.
+
+The channel break-even report adds one batched VP read over overlapping
+placements. It uses stored opening and closing counters and indexed
+invite-link observations, then returns one result per link for the API to
+combine with the existing traffic read. A changed request price updates one
+workspace row on blur or Enter. The response patches dashboard cache entries
+without fetching a second summary. Price editing adds zero periodic requests,
+and at 100 channels the report adds no per-channel round trips or workers.
+
+The Dashboard channel break-even section reuses the invite-link activity and
+period ledger read. It adds one batched subscriber-change read using bounded indexed audience
+snapshot lookups and batches payment allocations with period receipts. At 100 owned channels, the
+response adds up to 100 compact rows, with a fixed number of database reads
+and no additional client request per channel. Entering a price recalculates
+the estimate in the browser. The dashboard adds zero idle polling, database
+writes, saved history, or calls to Telegram. Neon can still sleep between
+visits and Railway has no additional worker or resident workload.
+
 ### Publication coverage notifications
 
 A subscribed workspace has one indexed due timestamp. The existing due-driven

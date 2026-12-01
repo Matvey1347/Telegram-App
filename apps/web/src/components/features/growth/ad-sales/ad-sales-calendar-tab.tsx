@@ -8,7 +8,7 @@ import type { TelegramAdAvailabilitySlot } from "@telegram-system/shared";
 import { CalendarSlotCard } from "@/components/features/growth/ad-sales/calendar-slot-card";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { Skeleton } from "@/components/ui/primitives";
+import { ErrorState, Skeleton } from "@/components/ui/primitives";
 import type { CurrencySettings, TelegramChannel } from "@/lib/api";
 import {
   buildAdCalendarSlots,
@@ -547,9 +547,7 @@ export function CalendarTab(props: {
                             <Skeleton className="h-10 w-full" />
                           </>
                         ) : failedChannelIds.has(channel.id) ? (
-                          <p className="text-xs text-rose-300">
-                            Could not load slots.
-                          </p>
+                          <ErrorState text="Could not load slots." />
                         ) : (
                           <>
                             <div className="mb-1.5 flex items-start justify-between gap-2">

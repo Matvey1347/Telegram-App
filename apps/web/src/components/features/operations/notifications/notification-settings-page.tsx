@@ -6,6 +6,7 @@ import { Bot, ExternalLink, Link2, Link2Off, RefreshCw, UsersRound } from "lucid
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { AppShell } from "@/components/layout/app-shell";
 import {
+  ErrorState,
   Card,
   LoadingState,
   PageHeader,
@@ -98,9 +99,7 @@ export function NotificationSettingsPage() {
         {me.isLoading ? (
           <LoadingState />
         ) : me.isError ? (
-          <p role="alert" className="text-sm text-rose-300">
-            Не удалось загрузить настройки рабочего пространства.
-          </p>
+          <ErrorState text="Не удалось загрузить настройки рабочего пространства." onRetry={() => void me.refetch()} />
         ) : !canManage ? (
           <p role="alert" className="text-sm text-rose-300">
             Управлять настройками уведомлений могут только владельцы и
@@ -204,9 +203,7 @@ export function NotificationSettingsPage() {
                   </ActionMenu>
                 </header>
                 {account.isError ? (
-                  <p role="alert" className="text-sm text-rose-300">
-                    Не удалось загрузить аккаунт уведомлений. Обновите статус.
-                  </p>
+                  <ErrorState text="Не удалось загрузить аккаунт уведомлений. Обновите статус." />
                 ) : null}
                 {accountLink ? (
                   <div className="space-y-2 rounded-lg border border-blue-900/70 bg-blue-950/20 p-3">
@@ -305,9 +302,7 @@ export function NotificationSettingsPage() {
                   </ActionMenu>
                 </header>
                 {group.isError ? (
-                  <p role="alert" className="text-sm text-rose-300">
-                    Не удалось загрузить группу. Обновите статус.
-                  </p>
+                  <ErrorState text="Не удалось загрузить группу. Обновите статус." />
                 ) : null}
                 {groupLink ? (
                   <div className="space-y-2 rounded-lg border border-blue-900/70 bg-blue-950/20 p-3">

@@ -11,6 +11,7 @@ import {
   type TelegramChannelNetwork,
 } from "@/lib/api";
 import {
+  ErrorState,
   Button,
   EmptyState,
   FormField,
@@ -51,9 +52,7 @@ export function TelegramNetworksSection({
     <>
       {loading ? <LoadingState /> : null}
       {error ? (
-        <div className="rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-          Failed to load networks.
-        </div>
+        <ErrorState text="Failed to load networks." />
       ) : null}
       {!loading && !error && !networks.length ? (
         <EmptyState text="No channel networks yet." />
