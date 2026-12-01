@@ -16,6 +16,7 @@ import { PageTabHead } from "@/components/layout/page-tab-head";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import {
+  ErrorState,
   Button,
   CustomSelect,
   DateRangeInput,
@@ -335,10 +336,7 @@ export function PublicationPlanCalendarPage() {
         <EmptyState text="No publication plans yet. Create and assign a publication plan to see its occupancy calendar." />
       ) : null}
       {calendarQuery.isError ? (
-        <div className="rounded-xl border border-rose-800 bg-rose-950/30 p-4 text-sm text-rose-100">
-          Could not load plan occupancy. Try changing the period or reload the
-          page.
-        </div>
+        <ErrorState text="Could not load plan occupancy." onRetry={() => void calendarQuery.refetch()} />
       ) : null}
       {selected && !calendarLoading ? (
         <section className="rounded-[22px] border border-neutral-800 bg-[#171717]">

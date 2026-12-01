@@ -1,5 +1,7 @@
 import { recoverAcknowledgedNativeReplacement } from './telegram-managed-post-native-replacement';
 import { randomUUID } from 'node:crypto';
+import { structuredErrorPayload } from '../../../common/http/structured-http-error';
+import { recoveryAuthorization } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import {
   assertMissingNativeScheduleRepairable,
   assertExistingNativeScheduleIdentity,
@@ -156,7 +158,7 @@ export class TelegramManagedPostReschedulerService {
     };
 
     const channelReference = this.access.mtprotoChannelReference(channel);
-    const { accountContexts, accountIds, remoteScheduledCount } =
+    const { accountContexts, accountIds, remoteScheduledCount, verifiedPublishers, publisherQueues } =
       await loadTelegramScheduledQueues(
         { access: this.access, mtprotoClient: this.mtprotoClient },
         {
@@ -230,16 +232,14 @@ export class TelegramManagedPostReschedulerService {
         post.scheduleMode === 'LOCAL'
           ? preservedScheduleStage(post, accountContext, overlap)
           : undefined;
+      const verifiedReplacementSourceId =
+        future && !overlap && !recoveryAuthorization.getStore()
+          ? verifiedPublishers.get(post)
+          : undefined;
       const knownNativeIdentity =
         !overlap &&
-        (nativeScheduleContentMatches(
-          post,
-          accountContext?.scheduledMessages,
-        ) ||
-          nativeScheduleContentMatches(
-            post,
-            accountContext?.confirmationOnlyScheduledMessages,
-          ));
+        (Boolean(verifiedReplacementSourceId) ||
+          nativeScheduleContentMatches(post, accountContext?.scheduledMessages));
       if (preserved) {
         if (preserved === 'LOCAL_SCHEDULE_PRESERVED')
           locallyScheduledCount += 1;
@@ -288,7 +288,7 @@ export class TelegramManagedPostReschedulerService {
             owner,
             snapshots: [
               accountContext?.scheduledMessages,
-              accountContext?.confirmationOnlyScheduledMessages,
+              ...publisherQueues,
             ],
           })
         ) {
@@ -447,6 +447,7 @@ export class TelegramManagedPostReschedulerService {
             scheduledAt,
             replacementFor: knownNativeIdentity ? post.id : undefined,
             ordinaryReplacement: knownNativeIdentity,
+            verifiedReplacementSourceId,
             confirmedMissingScheduleFor:
               !knownNativeIdentity &&
               scheduledIds.every((id) => !remoteScheduledIds.has(id))
@@ -469,6 +470,9 @@ export class TelegramManagedPostReschedulerService {
         rescheduledCount += 1;
         progressFor(current, post, 'RESCHEDULED');
       } catch (error) {
+        // This error is raised before the publisher can start a Telegram mutation.
+        if (structuredErrorPayload(error, '', '').code === 'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE')
+          uncertain = false;
         failedPostIds.push(post.id);
         progressFor(
           current,

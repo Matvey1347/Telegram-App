@@ -22,6 +22,7 @@ import {
   type TelegramChannelSyncSelection,
 } from "@/lib/api";
 import {
+  ErrorState,
   ConfirmDeleteModal,
   EmptyState,
   LoadingState,
@@ -257,7 +258,7 @@ export function TelegramChannelsWorkspace() {
           </div>
           {channelsInitialLoading ? <LoadingState /> : null}
           {channelsInitialError ? (
-            <div className="text-red-300">Failed to load channels</div>
+            <ErrorState text="Failed to load channels" />
           ) : null}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {filteredChannels.map((channel: TelegramChannel) => (

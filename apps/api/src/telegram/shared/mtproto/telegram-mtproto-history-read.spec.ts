@@ -116,6 +116,13 @@ describe('Telegram history completeness transport', () => {
     );
   });
 
+  it('rejects a publishing queue read before retrieving the queue when posting is unavailable', async () => {
+    const { client, remote } = transport();
+    await expect(client.getScheduledHistory({ ...credentials, requirePostingAccess: true }))
+      .rejects.toThrow('posting rights');
+    expect(remote.invoke).not.toHaveBeenCalled();
+  });
+
   it('accepts an explicitly empty complete scheduled queue', async () => {
     const { client } = transport();
     await expect(client.getScheduledHistory(credentials)).resolves.toEqual([]);

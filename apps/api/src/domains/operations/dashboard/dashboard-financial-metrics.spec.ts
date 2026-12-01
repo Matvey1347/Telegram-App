@@ -2,6 +2,7 @@ import {
   buildDashboardCategoryBreakdown,
   buildDashboardCashFlowBreakdown,
   isDashboardRevenueTransaction,
+  isDashboardAdvertisingRevenueTransaction,
 } from './dashboard-financial-metrics';
 
 describe('dashboard financial metrics', () => {
@@ -98,5 +99,43 @@ describe('dashboard financial metrics', () => {
         },
       ],
     });
+  });
+
+  it('counts posted ad proceeds and legacy ad income without unrelated revenue or voided receipts', () => {
+    const row = {
+      type: 'income',
+      amountInPrimaryCurrency: 10,
+      category: 'Ad Sales',
+    };
+    const accepted = (
+      patch: Partial<
+        Parameters<typeof isDashboardAdvertisingRevenueTransaction>[0]
+      >,
+    ) =>
+      isDashboardAdvertisingRevenueTransaction(
+        { ...row, ...patch },
+        'workspace',
+      );
+    expect(accepted({})).toBe(true);
+    expect(
+      accepted({
+        category: 'Sponsorship',
+        telegramAdSalePayment: { status: 'ACTIVE', workspaceId: 'workspace' },
+      }),
+    ).toBe(true);
+    expect(
+      accepted({
+        telegramAdSalePayment: { status: 'VOIDED', workspaceId: 'workspace' },
+      }),
+    ).toBe(false);
+    expect(
+      accepted({
+        telegramAdSalePayment: { status: 'ACTIVE', workspaceId: 'other' },
+      }),
+    ).toBe(false);
+    expect(
+      accepted({ category: 'Bot subscriptions', telegramChannelId: 'channel' }),
+    ).toBe(false);
+    expect(accepted({ type: 'expense' })).toBe(false);
   });
 });

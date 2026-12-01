@@ -1,4 +1,4 @@
-import { selectManagedPostPublishingSource } from './managed-post-publishing-source';
+import { orderedMtprotoPublishingSources } from '@api/telegram/shared/imports/telegram-publishing-source-order';
 import { telegramAccountCredentials, type EncryptedTelegramAccountCredentials } from '@api/telegram/shared/mtproto/telegram-account-credentials';
 import {
   BadRequestException,
@@ -534,20 +534,11 @@ export class TelegramChannelAccessService {
     return account;
   }
 
-  public async connectedRecoveryAccount(
-    workspaceId: string,
-    channelId: string,
-  ) {
-    const sources = await this.sourceAccessService.sourcesForChannel(
-      workspaceId,
-      channelId,
-    );
-    const source = selectManagedPostPublishingSource(sources, {
-      requiresBotApi: false,
-    });
-    if (source?.sourceType !== TelegramSourceType.MTPROTO)
-      throw new BadRequestException('No MTProto recovery source is available');
-    return this.connectedAccount(workspaceId, channelId, source.sourceId);
+  public async recoveryPublisherIds(workspaceId: string, channelId: string) {
+    const sources = await this.sourceAccessService.sourcesForChannel(workspaceId, channelId);
+    return orderedMtprotoPublishingSources(
+      sources.filter((source) => source.permissions.canDeleteMessages),
+    ).map((source) => source.sourceId);
   }
 
   public sourceDisplayName(account: {

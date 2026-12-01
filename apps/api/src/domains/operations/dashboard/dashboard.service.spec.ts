@@ -120,6 +120,22 @@ describe('DashboardService', () => {
               icon: null,
             },
           },
+          {
+            date: new Date('2026-01-02T13:00:00'),
+            type: 'expense',
+            amountInPrimaryCurrency: 400,
+            telegramChannelId: null,
+            category: 'Buy channels (legacy)',
+            categoryRef: null,
+          },
+          {
+            date: new Date('2026-01-02T14:00:00'),
+            type: 'expense',
+            amountInPrimaryCurrency: 25,
+            telegramChannelId: 'channel-1',
+            category: 'Advertising',
+            categoryRef: { key: 'advertising', name: 'Advertising' },
+          },
         ],
         periodCampaigns: [campaign],
         channels: [channel],
@@ -207,9 +223,10 @@ describe('DashboardService', () => {
         incomeBreakdownForPeriod: { channels: 300, other: 60 },
         excludedBalanceAdjustmentsForPeriod: 5_773,
         revenuePerActiveSubscriber: 300 / 60,
-        expensesForPeriod: 100,
-        expensesBreakdownForPeriod: { channels: 0, other: 100 },
-        profitForPeriod: 260,
+        expensesForPeriod: 525,
+        expensesBreakdownForPeriod: { channels: 425, other: 100 },
+        profitForPeriod: -165,
+        advertisingRevenueForPeriod: 300,
         investedCapital: 500,
         investedCapitalForPeriod: 50,
         operatingProfitAllTime: 200,
@@ -237,7 +254,7 @@ describe('DashboardService', () => {
       360,
     );
     expect(result.dailyTrend.at(-1)?.cumulativeProfitAfterInvestments).toBe(
-      -730,
+      -1155,
     );
     expect(result.bestCampaigns[0]).toEqual(
       expect.objectContaining({ joinedCount: 7, cpa: 200 / 7 }),
@@ -436,5 +453,39 @@ describe('DashboardService', () => {
       'dashboard.view',
     );
     expect(reads.load).not.toHaveBeenCalled();
+  });
+
+  it('saves the request price in the authorized workspace and rejects read-only access', async () => {
+    const price = { amount: 7, currency: 'UAH' };
+    const authorization = {
+      require: jest.fn().mockResolvedValue({
+        workspaceId: 'authorized',
+        isOwner: true,
+        featureIds: [
+          'dashboard',
+          'finance',
+          'channels',
+          'advertising',
+          'adSales.sales',
+        ],
+        permissionKeys: [],
+      }),
+    };
+    const reads = { setRequestPrice: jest.fn().mockResolvedValue(price) };
+    const service = new DashboardService(
+      {} as never,
+      {} as never,
+      reads as never,
+      authorization as never,
+    );
+    await expect(service.setRequestPrice('owner', price)).resolves.toEqual(
+      price,
+    );
+    expect(reads.setRequestPrice).toHaveBeenCalledWith('authorized', price);
+    authorization.require.mockRejectedValueOnce(new Error('Read only'));
+    await expect(service.setRequestPrice('viewer', price)).rejects.toThrow(
+      'Read only',
+    );
+    expect(reads.setRequestPrice).toHaveBeenCalledTimes(1);
   });
 });

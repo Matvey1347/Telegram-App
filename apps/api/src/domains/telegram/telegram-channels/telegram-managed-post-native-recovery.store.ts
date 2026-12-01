@@ -14,6 +14,7 @@ export type NativeRecoveryPrepareInput = NativeRecoveryIdentity & {
   oldMessageIds: string[];
   previousScheduledAt?: Date | null;
   previousSourceId?: string | null;
+  verifiedReplacementSourceId?: string;
 };
 
 const sameIds = (left: string[], right: string[]) =>
@@ -63,7 +64,8 @@ export class TelegramManagedPostNativeRecoveryStore {
           !post?.scheduledAt ||
           post.scheduledAt.getTime() !== (input.previousScheduledAt ?? input.scheduledAt).getTime() ||
           (input.previousSourceId !== undefined &&
-            (post.sourceId !== input.previousSourceId || input.sourceId !== input.previousSourceId)) ||
+            (post.sourceId !== input.previousSourceId ||
+              input.sourceId !== (input.verifiedReplacementSourceId ?? input.previousSourceId))) ||
           !sameIds(post.telegramScheduledMessageIds, input.oldMessageIds)
         )
           throw conflict();
@@ -138,14 +140,15 @@ export class TelegramManagedPostNativeRecoveryStore {
   async start(input: NativeRecoveryIdentity, previous?: {
     scheduledAt: Date;
     updatedAt: Date;
-    sourceId: string;
+    sourceId: string | null;
+    verifiedOverdueReplacement?: boolean;
   }) {
     try {
       const row = await this.prisma.telegramManagedPostNativeRecovery.findFirst(
         { where: { ...this.scope(input), status: 'PREPARED' } },
       );
       const now = new Date();
-      if (!row || row.scheduledAt <= now || (previous && previous.scheduledAt <= now)) throw conflict();
+      if (!row || row.scheduledAt <= now || (previous && !previous.verifiedOverdueReplacement && previous.scheduledAt <= now)) throw conflict();
       const updated =
         await this.prisma.telegramManagedPostNativeRecovery.updateMany({
           where: {

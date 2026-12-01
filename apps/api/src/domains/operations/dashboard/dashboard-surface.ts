@@ -60,6 +60,10 @@ export function dashboardReadAccess(
   };
 }
 
+export function canReadChannelBreakEven(access?: DashboardReadAccess) {
+  return Boolean(access?.finance && access.sales && access.traffic);
+}
+
 const KEYS_BY_FEATURE = {
   finance: [
     'totalBalancePrimary',
@@ -73,6 +77,7 @@ const KEYS_BY_FEATURE = {
     'expensesForPeriod',
     'expensesBreakdownForPeriod',
     'profitForPeriod',
+    'advertisingRevenueForPeriod',
     'investedCapital',
     'investedCapitalForPeriod',
     'investmentBreakdownForPeriod',
@@ -129,6 +134,11 @@ export function filterDashboardSurface<T extends Record<string, unknown>>(
   }
   if (!(access.finance && access.channels)) {
     delete filtered.revenuePerActiveSubscriber;
+  }
+  if (!canReadChannelBreakEven(access)) {
+    delete filtered.channelBreakEven;
+    delete filtered.dashboardRequestPrice;
+    delete filtered.canEditDashboardRequestPrice;
   }
   filtered.availableWidgetIds = [
     ...(featureIds.includes('dashboard') ? ['workspaceOverview'] : []),

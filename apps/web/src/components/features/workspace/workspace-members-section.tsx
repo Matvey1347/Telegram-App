@@ -25,6 +25,7 @@ import { IconPicker } from "@/components/icons/icon-picker";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import {
+  ErrorState,
   Button,
   Card,
   EmptyState,
@@ -298,12 +299,7 @@ export function WorkspaceMembersSection({
       <FormError message={error} />
       {isLoading ? <LoadingState /> : null}
       {memberFinance.isError ? (
-        <div className="mb-3 flex items-center justify-between gap-3 rounded-lg border border-rose-900/60 bg-rose-950/20 px-3 py-2 text-sm text-rose-200">
-          <span>Could not load salary and investment balances.</span>
-          <Button variant="secondary" onClick={() => memberFinance.refetch()}>
-            Retry
-          </Button>
-        </div>
+        <ErrorState text="Could not load salary and investment balances." onRetry={() => void memberFinance.refetch()} />
       ) : null}
 
       <div

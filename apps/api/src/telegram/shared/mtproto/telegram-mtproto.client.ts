@@ -718,6 +718,7 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
+    requirePostingAccess?: boolean;
   }): Promise<TelegramScheduledMessage[]> {
     return this.publicationTransport.getScheduledHistory(params);
   }

@@ -1,6 +1,9 @@
+import { telegramPostsBadRequest } from './telegram-posts.errors';
 import type { TelegramManagedPost } from '@prisma/client';
-import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
+import { exactNativeScheduleMatches, nativePostContentMatch } from './telegram-managed-post-rescheduler-repair';
+import { normalizeManagedPostMarkup } from './telegram-managed-post-identity-text';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { recoveryAuthorization } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { RescheduleChannelScheduledPostProgress } from '@telegram-system/shared';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -20,12 +23,11 @@ export type ReschedulerAccountContext = {
   scheduledMessages?: Awaited<
     ReturnType<TelegramMtprotoClient['getScheduledHistory']>
   >;
-  // A connected channel reader can confirm a known schedule positively. Its
-  // omissions must never authorize deletion, replacement or draft recovery.
+  // An alternate publisher may confirm IDs positively. Its omissions cannot
+  // establish absence from the original sender's queue.
   confirmationOnlyScheduledMessages?: Awaited<
     ReturnType<TelegramMtprotoClient['getScheduledHistory']>
   >;
-  confirmationAccountId?: string;
   error?: string;
 };
 
@@ -53,6 +55,7 @@ export async function loadTelegramScheduledQueues(
         Pick<TelegramManagedPost, 'text' | 'imageUrls' | 'mediaItems'>
     >;
     total: number;
+    verifyPastScheduledIdentity?: boolean;
     onProgress?: ProgressHandler;
   },
 ) {
@@ -73,6 +76,7 @@ export async function loadTelegramScheduledQueues(
   >();
   const readQueue = (
     credentials: NonNullable<ReschedulerAccountContext['credentials']>,
+    verifyPublishing = false,
   ) => {
     let queue = queueByReader.get(credentials.session);
     if (!queue) {
@@ -80,6 +84,7 @@ export async function loadTelegramScheduledQueues(
         .getScheduledHistory({
           ...credentials,
           channel: input.channelReference,
+          ...(verifyPublishing ? { requirePostingAccess: true, requireDeletionAccess: true } : {}),
         })
         .then((messages) => {
           remoteScheduledCount += messages.length;
@@ -98,21 +103,49 @@ export async function loadTelegramScheduledQueues(
     input.total,
   );
 
+  const allowAlternatePublisher = !recoveryAuthorization.getStore();
   let readerId: string | undefined;
   let readerCredentials: ReschedulerAccountContext['credentials'];
   let confirmation: ReschedulerAccountContext['scheduledMessages'];
+  const publisherQueues: NonNullable<ReschedulerAccountContext['scheduledMessages']>[] = [];
+  const verifiedPublishers = new Map<RemotePost, string>();
+  const accounts = new Map<string, ReturnType<TelegramChannelAccessService['connectedAccount']>>();
+  const readAccount = (accountId: string) => {
+    let account = accounts.get(accountId);
+    if (!account) {
+      account = deps.access.connectedAccount(input.workspaceId, input.channelId, accountId || undefined);
+      accounts.set(accountId, account);
+    }
+    return account;
+  };
   if (nativePosts.length) {
-    try {
-      const reader = await deps.access.connectedRecoveryAccount(
-        input.workspaceId,
-        input.channelId,
-      );
-      readerId = reader.id;
-      readerCredentials = deps.access.accountCredentials(reader);
-      confirmation = await readQueue(readerCredentials);
-    } catch {
-      // The linked reader is an optimization; original sender reads remain
-      // authoritative when positive confirmation is unavailable or incomplete.
+    const publisherIds = await deps.access.recoveryPublisherIds(input.workspaceId, input.channelId)
+      .catch(() => []);
+    const pending = new Set(nativePosts.filter((post) =>
+      post.scheduleMode !== 'LOCAL' && post.scheduledAt &&
+      (input.verifyPastScheduledIdentity || post.scheduledAt > new Date()),
+    ));
+    for (const publisherId of publisherIds) {
+      try {
+        const credentials = deps.access.accountCredentials(await readAccount(publisherId));
+        readerCredentials ??= credentials;
+        const messages = await readQueue(credentials, allowAlternatePublisher);
+        if (!confirmation) {
+          readerId = publisherId;
+          readerCredentials = credentials;
+          confirmation = messages;
+        }
+        publisherQueues.push(messages);
+        for (const post of pending) {
+          if (exactNativeScheduleMatches(post, messages)) {
+            verifiedPublishers.set(post, publisherId);
+            pending.delete(post);
+          }
+        }
+        if (!pending.size) break;
+      } catch {
+        // A failed read cannot establish absence or authorize a remote change.
+      }
     }
   }
 
@@ -125,15 +158,10 @@ export async function loadTelegramScheduledQueues(
       scheduledIds: new Set(),
       error: 'Original sender queue not read; positive confirmation only',
       confirmationOnlyScheduledMessages: confirmation,
-      confirmationAccountId: readerId,
     };
     if (
-      confirmation && readerId !== accountId &&
-      senderPosts.every(
-        (post) =>
-          post.scheduleMode !== 'LOCAL' && post.scheduledAt && post.scheduledAt > new Date() &&
-          nativeScheduleContentMatches(post, confirmation),
-      )
+      allowAlternatePublisher && confirmation && readerId !== accountId &&
+      senderPosts.every((post) => verifiedPublishers.has(post))
     ) {
       accountContexts.set(accountId, positiveContext);
       continue;
@@ -147,11 +175,7 @@ export async function loadTelegramScheduledQueues(
         0,
         input.total,
       );
-      const account = await deps.access.connectedAccount(
-        input.workspaceId,
-        input.channelId,
-        accountId || undefined,
-      );
+      const account = await readAccount(accountId);
       const credentials = deps.access.accountCredentials(account);
       const remoteScheduled = await readQueue(credentials);
       const scheduledIds = new Set(
@@ -169,6 +193,7 @@ export async function loadTelegramScheduledQueues(
         credentials,
         scheduledIds,
         scheduledMessages: remoteScheduled,
+        confirmationOnlyScheduledMessages: confirmation,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error';
@@ -181,7 +206,6 @@ export async function loadTelegramScheduledQueues(
         ...(confirmation
           ? {
               confirmationOnlyScheduledMessages: confirmation,
-              confirmationAccountId: readerId,
             }
           : {}),
       });
@@ -196,7 +220,7 @@ export async function loadTelegramScheduledQueues(
     }
   }
 
-  return { accountContexts, accountIds, remoteScheduledCount };
+  return { accountContexts, accountIds, remoteScheduledCount, verifiedPublishers, publisherQueues };
 }
 
 export async function loadTelegramPublishedHistory(
@@ -298,6 +322,36 @@ export async function loadTelegramPublishedHistory(
   return { publishedByAccount, publishedHistoryErrors };
 }
 
+/** An explicit new future time can replace an overdue entry still present in Telegram. */
+export async function verifyOverdueNativeReplacement(
+  deps: RemoteDependencies,
+  post: TelegramManagedPost,
+  channelReference: Parameters<typeof loadTelegramScheduledQueues>[1]['channelReference'],
+) {
+  if (recoveryAuthorization.getStore())
+    throw telegramPostsBadRequest('TELEGRAM_POST_NOT_SCHEDULED', 'Overdue native replacement requires the deployed Telegram runtime');
+  const { accountContexts, verifiedPublishers, publisherQueues } =
+    await loadTelegramScheduledQueues(deps, {
+      workspaceId: post.workspaceId, channelId: post.telegramChannelId,
+      channelReference, posts: [post], total: 1, verifyPastScheduledIdentity: true,
+    });
+  const sourceId = verifiedPublishers.get(post);
+  if (!sourceId)
+    throw telegramPostsBadRequest('TELEGRAM_POST_NOT_SCHEDULED', 'No eligible publisher can verify every overdue Telegram scheduled ID at its original time');
+  const matchingContent = nativePostContentMatch(normalizeManagedPostMarkup(post.text ?? ''));
+  if (publisherQueues.some((queue) => queue.some((message) =>
+    !post.telegramScheduledMessageIds.includes(message.id) && matchingContent(message),
+  )))
+    throw telegramPostsBadRequest('TELEGRAM_POST_NOT_SCHEDULED', 'A separate scheduled post matches the overdue content; reconcile its identity first');
+  const { publishedByAccount } = await loadTelegramPublishedHistory(deps, {
+    channelReference, overduePosts: [post], accountContexts, now: new Date(), total: 1,
+  });
+  const history = publishedByAccount.get(post.sourceId ?? '');
+  if (!history?.recentPublishedComplete || history.recentPublished.some(matchingContent))
+    throw telegramPostsBadRequest('TELEGRAM_POST_NOT_SCHEDULED', 'Could not exclude a prior Telegram publication for the overdue post');
+  return sourceId;
+}
+
 /** Reuses the post delivery claim; expired reschedule preparation cannot send. */
 export const rescheduleContext = new AsyncLocalStorage<{
   owner: string;
@@ -305,7 +359,9 @@ export const rescheduleContext = new AsyncLocalStorage<{
   scheduledAt?: Date;
   confirmedMissingScheduleFor?: string;
   replacementFor?: string;
+  verifiedReplacementSourceId?: string;
   ordinaryReplacement?: boolean;
+  verifiedOverdueReplacement?: boolean;
 }>();
 export async function assertRescheduleActive(
   prisma: PrismaService,

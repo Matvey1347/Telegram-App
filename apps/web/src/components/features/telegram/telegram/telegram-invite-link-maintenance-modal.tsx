@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button, FormField, Modal, Select } from "@/components/ui/primitives";
+import { ErrorState, Button, FormField, Modal, Select } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 
@@ -102,9 +102,7 @@ export function TelegramInviteLinkMaintenanceModal({
           a join request.
         </p>
         {sources.isError ? (
-          <p role="alert" className="text-sm text-rose-300">
-            Could not load connected accounts.
-          </p>
+          <ErrorState text="Could not load connected accounts." onRetry={() => void sources.refetch()} />
         ) : null}
         {!sources.isLoading && !sources.isError && !accounts.length ? (
           <p className="text-sm text-amber-300">

@@ -4,19 +4,30 @@ import { CircleAlert, RotateCw } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { Button } from "./buttons";
 
-export function ErrorState({ text, description, onRetry }: {
+export function ErrorState({ text, description, onRetry, retryLabel, className = "" }: {
   text?: string;
   description?: string;
   onRetry?: () => void;
+  retryLabel?: string;
+  className?: string;
 }) {
   const i18n = useOptionalI18n();
   const t = i18n?.t;
   return (
-    <div role="alert" className="mx-auto flex min-h-36 max-w-md flex-col items-center justify-center gap-3 px-5 py-8 text-center">
-      <CircleAlert size={32} className="text-rose-300/70" aria-hidden="true" />
-      <p className="text-base font-semibold text-neutral-100">{text ?? t?.("common.error.short") ?? "Something went wrong."}</p>
-      {description && <p className="text-sm text-neutral-400">{description}</p>}
-      {onRetry && <Button variant="primary" onClick={onRetry}><RotateCw size={15} aria-hidden="true" />{i18n?.locale === "ru" ? "Повторить" : "Retry"}</Button>}
+    <div role="alert" className={`mx-auto flex min-h-36 w-full max-w-md flex-col items-center justify-center gap-3 rounded-xl border border-neutral-800 bg-neutral-900 px-5 py-6 text-center ${className}`}>
+      <span className="flex size-11 items-center justify-center rounded-xl border border-rose-500/25 bg-rose-500/10 text-rose-300">
+        <CircleAlert size={22} aria-hidden="true" />
+      </span>
+      <div className="space-y-1">
+        <p className="text-base font-semibold text-neutral-100">{text ?? t?.("common.error.short") ?? "Something went wrong."}</p>
+        {description && <p className="text-sm text-neutral-400">{description}</p>}
+      </div>
+      {onRetry && (
+        <Button type="button" onClick={onRetry}>
+          <RotateCw aria-hidden="true" />
+          {retryLabel ?? (i18n?.locale === "ru" ? "Повторить" : "Retry")}
+        </Button>
+      )}
     </div>
   );
 }

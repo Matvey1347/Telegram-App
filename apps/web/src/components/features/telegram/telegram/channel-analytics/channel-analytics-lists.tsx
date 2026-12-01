@@ -5,6 +5,7 @@ import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/camp
 import { InviteLinksTable } from "@/components/features/telegram/telegram/invite-links-table";
 import { Pagination } from "@/components/ui/pagination";
 import {
+  ErrorState,
   FormField,
   Input,
   TableLoadingState,
@@ -205,9 +206,7 @@ export function ChannelPostMetricsSection({
                 />
               ) : null}
               {postsError ? (
-                <div className="rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-                  Failed to load posts.
-                </div>
+                <ErrorState text="Failed to load posts." />
               ) : null}
               {!showPostsLoading && !postsError && visiblePosts.length ? (
                 <>

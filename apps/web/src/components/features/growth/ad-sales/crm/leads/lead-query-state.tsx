@@ -1,7 +1,7 @@
 "use client";
 import { useLeadText } from "./lead-copy";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import { Button } from "@/components/ui/primitives";
+import { ErrorState } from "@/components/ui/primitives";
 export function LeadQueryState({
   loading,
   error,
@@ -27,19 +27,11 @@ export function LeadQueryState({
     );
   if (error)
     return (
-      <div
-        role="alert"
-        className="rounded-lg border border-rose-900 p-4 text-sm"
-      >
-        {ru ? "Не удалось загрузить данные. Проверьте доступ и повторите попытку." : "Lead Discovery could not be loaded. Check access and retry."}{" "}
-        <Button
-          className="max-w-full !whitespace-normal"
-          variant="secondary"
-          onClick={onRetry}
-        >
-          {t("Retry")}
-        </Button>
-      </div>
+      <ErrorState
+        text={ru ? "Не удалось загрузить данные" : "Lead Discovery could not be loaded"}
+        description={ru ? "Проверьте доступ и повторите попытку." : "Check access and retry."}
+        onRetry={onRetry}
+      />
     );
   if (empty)
     return (

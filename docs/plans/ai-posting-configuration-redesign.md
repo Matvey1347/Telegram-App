@@ -141,3 +141,38 @@ publication's cost. Unknown charges remain unpriced. Neither path adds polling
 or scheduled jobs. Hybrid allocation uses one short channel-scoped transaction
 per run. Recovery reuses the existing run, checks, and media path without
 running topic planning again.
+
+### Postcard rotation and interrupted tests
+
+For «Улюблені листівки» in AI image mode, visual variety rotates the channel's
+generation-capable media preferences in settings order. Postcard rendering
+rotates portrait, landscape and square canvases, top and bottom alignment,
+and dark or ivory ink. A planned slot retains its style and canvas assignment
+for a retry when that style is still configured.
+
+The channel generates the Ukrainian greeting as part of the artwork in eight
+of ten planned slots. Its lettering follows the illustration and must remain
+large and readable at Telegram preview size. The visual review transcribes the
+actual greeting and checks the spelling, contrast, and clearance from the
+watermark and main subject. In the other slots, and in the manual fallback for
+rejected lettering, the app places the greeting over a quiet, high-contrast
+area and positions the text outside the configured watermark bounds.
+
+Prominent objects should belong to the scene and greeting. A bedtime card can
+use a quiet window, folded blanket or sleeping pet. Unrelated fruit on the bed
+is rejected. Saint Nicholas cards keep lettering clear of his face, mitre,
+staff and lantern. The rule uses the existing image review and retry budget.
+
+Background tests checkpoint planned slots with their editorial assignments.
+When a background run has passed the existing stale window, reading the run
+or starting the next batch settles it as interrupted. The update checks the
+observed run version and checkpoint time. Completed previews and known
+failures remain available. Unfinished slots can be retried individually in
+the original run. If a legacy slot has no recorded topic, it plans one
+replacement. The retry includes any missing image receipt from the usage
+ledger and retains unresolved charges as unknown.
+
+Recovery adds no workers, timers, idle queries or schema retention. A stale
+run can incur one state update with at most ten slots, and an explicit retry
+reads image receipts for that slot through the existing run index. At 100 idle
+channels there is no additional Neon or Railway work.

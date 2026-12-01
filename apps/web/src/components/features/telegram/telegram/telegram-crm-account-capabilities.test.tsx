@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { TelegramUserAccount } from "@/lib/api";
+import { telegramChannelKeys } from "@/lib/query-keys";
 import { TelegramCrmAccountCapabilitiesModal } from "./telegram-crm-account-capabilities";
 
 const mocks = vi.hoisted(() => ({
@@ -78,22 +79,16 @@ describe("TelegramCrmAccountCapabilitiesModal", () => {
   });
 
   it("offers publication priority without an on or off publishing toggle", async () => {
+    const client = new QueryClient({
+      defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+    });
+    const selection = telegramChannelKeys.select({ canPostMessagesOnly: true });
+    const capabilities = telegramChannelKeys.publishingCapabilities();
+    client.setQueryData(selection, []);
+    client.setQueryData(capabilities, []);
     render(
-      <QueryClientProvider
-        client={
-          new QueryClient({
-            defaultOptions: {
-              queries: { retry: false },
-              mutations: { retry: false },
-            },
-          })
-        }
-      >
-        <TelegramCrmAccountCapabilitiesModal
-          account={account}
-          open
-          onClose={vi.fn()}
-        />
+      <QueryClientProvider client={client}>
+        <TelegramCrmAccountCapabilitiesModal account={account} open onClose={vi.fn()} />
       </QueryClientProvider>,
     );
 
@@ -112,6 +107,10 @@ describe("TelegramCrmAccountCapabilitiesModal", () => {
         isPriorityPublisher: true,
       }),
     );
+    await waitFor(() => {
+      expect(client.getQueryState(selection)?.isInvalidated).toBe(true);
+      expect(client.getQueryState(capabilities)?.isInvalidated).toBe(true);
+    });
   });
 
   it("saves the invite-link default independently of publishing", async () => {

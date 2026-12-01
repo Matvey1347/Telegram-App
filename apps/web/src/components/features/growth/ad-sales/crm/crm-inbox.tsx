@@ -8,7 +8,7 @@ import type { CrmBoardStatus, CrmInboxConversationItem } from "@telegram-system/
 import { ChatShell } from "@/components/chat/chat-shell";
 import { ChatDetailsPanel } from "@/components/chat/chat-details-panel";
 import { ConversationList } from "@/components/chat/conversation-list";
-import { CustomSelect, Input, Tooltip } from "@/components/ui/primitives";
+import { CustomSelect, ErrorState, Input, Tooltip } from "@/components/ui/primitives";
 import Link from "next/link";
 import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 import { CrmConversationMenu } from "./crm-conversation-menu";
@@ -213,7 +213,9 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     </div>} thread={conversationId ? <CrmInboxConversation key={conversationId} conversationId={conversationId} peerId={peerId} detailsOpen={detailsOpen}
       canSendManual={canSendManual} displayName={selectedItem ? crmConversationTitle(selectedItem) : undefined} photoUrl={selectedItem?.peer.photoUrl} onBack={back} onOpenDetails={openDetails} /> : <div className="m-auto p-6 text-center"><Inbox size={36} className="mx-auto mb-4 text-neutral-600" /><h2 className="text-lg font-medium text-neutral-200">Your conversations, in one place</h2><p className="mt-2 text-sm text-neutral-500">Choose a conversation to read or reply.</p></div>}
       details={detailsOpen ? <ChatDetailsPanel hideTitle title={selectedItem ? crmConversationTitle(selectedItem) : "Client details"} onClose={closeDetails}>
-        {validDetail ? <CrmInboxDetails key={detail.data!.id} conversation={detail.data!} canManage={canManage} canEditOwn={canEditOwn} currentMemberId={currentMemberId} canViewSales={canViewSales} /> : <p className="text-sm text-neutral-400">{detail.error ? "Не удалось загрузить данные клиента." : "Загружаем данные клиента…"}</p>}
+        {validDetail ? <CrmInboxDetails key={detail.data!.id} conversation={detail.data!} canManage={canManage} canEditOwn={canEditOwn} currentMemberId={currentMemberId} canViewSales={canViewSales} /> : detail.error
+          ? <ErrorState text="Не удалось загрузить данные клиента." onRetry={() => void detail.refetch()} />
+          : <p className="text-sm text-neutral-400">Загружаем данные клиента…</p>}
         {preview}
       </ChatDetailsPanel> : undefined} />
     {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu}

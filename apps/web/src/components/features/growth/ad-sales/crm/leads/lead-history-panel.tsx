@@ -1,7 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Button } from "@/components/ui/primitives";
+import { Button, ErrorState } from "@/components/ui/primitives";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
 
@@ -90,16 +90,7 @@ export function LeadHistoryPanel({
       </p>
       {query.isLoading ? <p role="status">Загружаем состояние…</p> : null}
       {query.isError ? (
-        <p role="alert" className="text-amber-200">
-          Не удалось загрузить состояние сбора.{" "}
-          <button
-            type="button"
-            className="text-blue-300 underline"
-            onClick={() => void refresh()}
-          >
-            Повторить
-          </button>
-        </p>
+        <ErrorState text="Не удалось загрузить состояние сбора." onRetry={() => void refresh()} retryLabel="Повторить" />
       ) : null}
       {query.isSuccess ? (
         <>

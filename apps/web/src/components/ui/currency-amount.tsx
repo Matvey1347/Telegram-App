@@ -13,6 +13,7 @@ export function CurrencyAmount({
   fallbackCurrency,
   rates,
   displayOnly = false,
+  signDisplay,
 }: {
   amount?: number | string | null;
   currency?: string | null;
@@ -21,6 +22,7 @@ export function CurrencyAmount({
   fallbackCurrency?: string;
   rates?: ExchangeRate[];
   displayOnly?: boolean;
+  signDisplay?: Intl.NumberFormatOptions["signDisplay"];
 }) {
   const display = useFinanceDisplay();
   const locale = useOptionalI18n()?.locale;
@@ -39,17 +41,17 @@ export function CurrencyAmount({
     const value = target === source ? native : equivalent;
     return (
       <span className={className} title={value === null ? unavailable : undefined}>
-        {value === null ? "—" : formatFinanceAmount(value, target)}
+        {value === null ? "—" : formatFinanceAmount(value, target, signDisplay)}
       </span>
     );
   }
 
   return (
     <span className={className}>
-      {formatFinanceAmount(native, source)}
+      {formatFinanceAmount(native, source, signDisplay)}
       {showEquivalent ? (
         <span className={`block ${conversionClassName}`} title={equivalent === null ? unavailable : undefined}>
-          {equivalent === null ? "—" : `≈ ${formatFinanceAmount(equivalent, target)}`}
+          {equivalent === null ? "—" : `≈ ${formatFinanceAmount(equivalent, target, signDisplay)}`}
         </span>
       ) : null}
     </span>

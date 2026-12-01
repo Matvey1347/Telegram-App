@@ -352,4 +352,6 @@ export const scheduledTasksApi = createScheduledTasksApi(api);
 export type { TrashItem } from "./features/operations/trash-api";
 export const trashApi = createTrashApi(api);
 
-export const getDashboardSummary = createDashboardApi(api).getSummary;
+const dashboardApi = createDashboardApi(api);
+export const getDashboardSummary = dashboardApi.getSummary;
+export const setDashboardRequestPrice = dashboardApi.setRequestPrice;

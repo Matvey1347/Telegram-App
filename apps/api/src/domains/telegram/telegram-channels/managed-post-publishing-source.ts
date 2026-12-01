@@ -1,13 +1,8 @@
 import { TelegramSourceType } from '@prisma/client';
 
-type PublishSource = {
-  sourceId: string;
-  sourceType: TelegramSourceType;
-  permissions: { canPostMessages: boolean };
-  accountLastCheckedAt?: Date | string | null;
-  mtprotoPublishingEnabled?: boolean | null;
-  isPriorityPublisher?: boolean | null;
-};
+import { orderedMtprotoPublishingSources } from '@api/telegram/shared/imports/telegram-publishing-source-order';
+
+type PublishSource = Parameters<typeof orderedMtprotoPublishingSources>[0][number];
 
 export function managedPostRequiresBotApi(input: {
   hasInlineButtons: boolean;
@@ -25,17 +20,10 @@ export function managedPostRequiresBotApi(input: {
   return input.hasInlineButtons || input.requiresRichMessage;
 }
 
-function accountCheckTime(source: PublishSource) {
-  if (!source.accountLastCheckedAt) return 0;
-  const value = new Date(source.accountLastCheckedAt).getTime();
-  return Number.isFinite(value) ? value : 0;
-}
-
 export function selectManagedPostPublishingSource<T extends PublishSource>(
   sources: T[],
   options: {
     existingScheduledSourceId?: string | null;
-    preferredMtprotoSourceId?: string | null;
     requiresBotApi: boolean;
     preferredBotSourceId?: string;
   },
@@ -49,27 +37,5 @@ export function selectManagedPostPublishingSource<T extends PublishSource>(
   );
   if (options.requiresBotApi) return bot;
 
-  const mtprotoSources = sources
-    .filter(
-      (source) =>
-        source.sourceType === TelegramSourceType.MTPROTO &&
-        source.mtprotoPublishingEnabled !== false &&
-        source.permissions.canPostMessages,
-    )
-    .sort((left, right) => accountCheckTime(right) - accountCheckTime(left));
-  const existingScheduled = options.existingScheduledSourceId
-    ? sources.find(
-        (source) =>
-          source.sourceId === options.existingScheduledSourceId &&
-          source.sourceType === TelegramSourceType.MTPROTO &&
-          source.mtprotoPublishingEnabled !== false &&
-          source.permissions.canPostMessages,
-      )
-    : undefined;
-  const preferredMtproto = options.preferredMtprotoSourceId
-    ? mtprotoSources.find(
-        (source) => source.sourceId === options.preferredMtprotoSourceId,
-      )
-    : mtprotoSources.find((source) => source.isPriorityPublisher);
-  return preferredMtproto ?? existingScheduled ?? mtprotoSources[0] ?? bot;
+  return orderedMtprotoPublishingSources(sources, options.existingScheduledSourceId)[0] ?? bot;
 }

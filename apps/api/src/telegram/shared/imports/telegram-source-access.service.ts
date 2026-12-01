@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { orderedMtprotoPublishingSources } from './telegram-publishing-source-order';
 import {
   Prisma,
   TelegramChannelDataType,
@@ -445,6 +446,7 @@ export class TelegramSourceAccessService {
           messageLengthMax: true,
           premiumCheckedAt: true,
           lastCheckedAt: true,
+          isPriorityPublisher: true,
           premiumCapabilities: true,
         },
       }),
@@ -464,19 +466,14 @@ export class TelegramSourceAccessService {
           row.canPostMessages &&
           (botById.has(row.sourceId) || isBuiltInSystemBotSource(row.sourceId)),
       );
-      const preferredMtprotoSource = rows
-        .filter(
-          (row) =>
-            row.channelId === channelId &&
-            row.sourceType === TelegramSourceType.MTPROTO &&
-            row.canPostMessages &&
-            accountById.has(row.sourceId),
-        )
-        .sort((left, right) => {
-          const leftChecked = accountById.get(left.sourceId)?.lastCheckedAt;
-          const rightChecked = accountById.get(right.sourceId)?.lastCheckedAt;
-          return (rightChecked?.getTime() ?? 0) - (leftChecked?.getTime() ?? 0);
-        })[0];
+      const preferredMtprotoSource = orderedMtprotoPublishingSources(rows
+        .filter((row) => row.channelId === channelId && accountById.has(row.sourceId))
+        .map((row) => ({
+          ...row,
+          permissions: { canPostMessages: row.canPostMessages },
+          accountLastCheckedAt: accountById.get(row.sourceId)?.lastCheckedAt,
+          isPriorityPublisher: accountById.get(row.sourceId)?.isPriorityPublisher,
+        })))[0];
       const preferredSource =
         preferredMtprotoSource ??
         rows.find(

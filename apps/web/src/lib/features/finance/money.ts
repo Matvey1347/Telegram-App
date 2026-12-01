@@ -317,8 +317,12 @@ export function sumDisplayBalances(
   return total;
 }
 
-export function formatFinanceAmount(value: number, currency: string) {
-  const number = new Intl.NumberFormat(undefined, { style: "currency", currency })
+export function formatFinanceAmount(
+  value: number,
+  currency: string,
+  signDisplay?: Intl.NumberFormatOptions["signDisplay"],
+) {
+  const number = new Intl.NumberFormat(undefined, { style: "currency", currency, signDisplay })
     .formatToParts(value)
     .filter((part) => part.type !== "currency" && part.type !== "literal")
     .map((part) => part.value)

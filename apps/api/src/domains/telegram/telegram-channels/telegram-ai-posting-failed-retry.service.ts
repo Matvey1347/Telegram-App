@@ -44,11 +44,12 @@ export class TelegramAiPostingFailedRetryService {
     const failure = failures[failureIndex];
     if (!failure || typeof failure !== 'object' || Array.isArray(failure))
       throw new NotFoundException('AI_POSTING_FAILURE_NOT_RETRYABLE');
+    const interrupted = failure.code === 'AI_POSTING_GENERATION_INTERRUPTED';
     const topic = typeof failure.topic === 'string' ? failure.topic.trim().slice(0, 200) : '';
     const reasons = Array.isArray(failure.reasons)
       ? failure.reasons.filter((reason): reason is string => typeof reason === 'string')
       : undefined;
-    if (topic && (canRetryTelegramAiPostingText({ code: String(failure.code), reasons, retryText: failure.retryText === true }))) {
+    if ((topic || interrupted) && canRetryTelegramAiPostingText({ code: String(failure.code), reasons, retryText: failure.retryText === true })) {
       const publicationIndex = telegramAiPostingRunSlots({
         requestedCount: run.requestedCount,
         publications: decodeAiPostingRunPublications(run.publications).publications as Parameters<typeof telegramAiPostingRunSlots>[0]['publications'],
@@ -60,22 +61,48 @@ export class TelegramAiPostingFailedRetryService {
       const editorialAssignment = assignment && typeof assignment === 'object' && !Array.isArray(assignment) && Object.keys(assignment).length ? {
         visualDirection: readTelegramAiPostingVisualDirection(assignment.visualDirection),
         visualMotif: typeof assignment.visualMotif === 'string' ? assignment.visualMotif.slice(0, 240) : undefined,
+        postcardOrdinal: typeof assignment.postcardOrdinal === 'number' && Number.isSafeInteger(assignment.postcardOrdinal) && assignment.postcardOrdinal >= 0
+          ? assignment.postcardOrdinal : undefined,
+        mediaPreferenceId: typeof assignment.mediaPreferenceId === 'string' ? assignment.mediaPreferenceId : undefined,
         sphereId: typeof assignment.sphereId === 'string' ? assignment.sphereId : undefined,
         rubricId: typeof assignment.rubricId === 'string' ? assignment.rubricId : undefined,
         lengthId: typeof assignment.lengthId === 'string' ? assignment.lengthId : undefined,
       } : undefined;
+      const operations = Array.isArray(run.operations)
+        ? run.operations as unknown as TelegramAiPostingRetrySlot['operations'] : [];
+      if (interrupted) {
+        const imageReceipts = await this.prisma.aiOperation.findMany({
+          where: {
+            workspaceId, aiPostingChannelId: channelId, aiPostingTestRunId: runId,
+            aiPostingPublicationIndex: publicationIndex, category: 'TELEGRAM_POSTING_IMAGE',
+          },
+          select: {
+            operationId: true, category: true, model: true, status: true, pricingStatus: true,
+            actualCost: true, inputTokens: true, outputTokens: true, aiPostingAttempt: true, deadlineAt: true,
+          },
+        });
+        for (const receipt of imageReceipts) {
+          if (operations.some(({ operationId }) => operationId === receipt.operationId)) continue;
+          const { aiPostingAttempt, deadlineAt, actualCost, status, ...usage } = receipt;
+          operations.push({
+            ...usage, stage: 'image', publicationIndex, attempt: aiPostingAttempt ?? 1, mediaStep: 'GENERATE',
+            status: status === 'RUNNING' && deadlineAt <= new Date() ? 'UNKNOWN' : status,
+            actualCost: actualCost?.toString() ?? null,
+          });
+        }
+      }
       const slot: TelegramAiPostingRetrySlot = {
         ...run,
         id: runId,
         failures,
-        operations: Array.isArray(run.operations) ? run.operations as unknown as TelegramAiPostingRetrySlot['operations'] : [],
+        operations,
         failureIndex,
         editorialAssignment,
         legacyVote: !editorialAssignment && reasons?.some((reason) => /two separate voting options/iu.test(reason)),
         publicationIndex,
         imageMode: failure.imageMode === 'found' || failure.imageMode === 'ai' ? failure.imageMode : undefined,
       };
-      return this.generator.generate(userId, channelId, 1, 'MANUAL', undefined, onProgress, topic, slot);
+      return this.generator.generate(userId, channelId, 1, 'MANUAL', undefined, onProgress, topic || undefined, slot);
     }
     return this.generator.generate(
       userId,

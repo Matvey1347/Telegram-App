@@ -24,6 +24,7 @@ type StoredImageResult =
 
 type ImageStorageOptions = {
   postcard?: PostcardLettering;
+  embeddedGreeting?: boolean;
   watermarkSizePercent?: number;
   watermarkOpacityPercent?: number;
   watermarkX?: number;
@@ -93,7 +94,7 @@ export async function persistTelegramAiPostingImage(
   avatar: Buffer | null,
   identity: Omit<StoredImage, 'url' | 'previewUrl'>,
 ): Promise<StoredImageResult> {
-  if (input.postcard) {
+  if (input.postcard && !input.embeddedGreeting) {
     try {
       bytes = await letterTelegramAiPostingPostcard(bytes, input.postcard);
       format = 'jpeg';

@@ -61,6 +61,8 @@ export const dashboardKeys = {
           rangeMode,
           dateFrom ?? null,
           dateTo ?? null,
+          // The persisted report now uses channel subscriber totals and VP arrivals.
+          "v5",
         ] as const)
       : (["dashboard-summary"] as const),
 };

@@ -139,6 +139,31 @@ describe('bounded native schedule recovery evidence', () => {
     expect(f.post.owner).toBe(f.input.owner);
     await f.store.start(f.input);
   });
+  it('requires an explicitly verified replacement source when changing senders', async () => {
+    const { store, input, post, getRow } = fixture();
+    const changed = { ...input, previousSourceId: post.sourceId };
+    await expect(store.prepare(changed)).rejects.toThrow('no replay');
+    await store.prepare({ ...changed, verifiedReplacementSourceId: input.sourceId });
+    expect(getRow()).toMatchObject({ status: 'PREPARED', sourceId: input.sourceId });
+  });
+
+  it('admits a verified overdue replacement while retaining the original time in its claim', async () => {
+    const { store, input, post, getRow } = fixture();
+    post.scheduledAt = new Date(Date.now() - 60_000);
+    const previous = {
+      scheduledAt: post.scheduledAt,
+      updatedAt: new Date(),
+      sourceId: post.sourceId,
+    };
+    await store.prepare({
+      ...input, previousScheduledAt: previous.scheduledAt,
+      previousSourceId: previous.sourceId, verifiedReplacementSourceId: input.sourceId,
+    });
+    await expect(store.start(input, previous)).rejects.toThrow('no replay');
+    await store.start(input, { ...previous, verifiedOverdueReplacement: true });
+    expect(getRow()).toMatchObject({ status: 'STARTED', scheduledAt: input.scheduledAt });
+  });
+
   it('keeps unknown attempts blocked even after a different claim owner is admitted', async () => {
     const f = fixture();
     await f.store.prepare(f.input);

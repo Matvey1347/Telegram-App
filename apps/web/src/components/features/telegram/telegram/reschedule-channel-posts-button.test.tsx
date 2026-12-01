@@ -53,6 +53,7 @@ function mountAndStart() {
     </QueryClientProvider>,
   );
   fireEvent.click(screen.getByRole("button"));
+  expect(screen.queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
   fireEvent.click(screen.getAllByRole("button").at(-1)!);
 }
 

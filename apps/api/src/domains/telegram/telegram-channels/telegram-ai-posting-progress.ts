@@ -1,3 +1,6 @@
+import { NotFoundException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+import { decodeAiPostingRunPublications } from './telegram-ai-posting-run-data';
 import type { TelegramAiPostingRunProgress, TelegramAiPostingRunProgressRead } from '@telegram-system/shared';
 
 export const AI_POSTING_STALE_RUN_MS = 30 * 60_000;
@@ -79,4 +82,61 @@ export function serializeTelegramAiPostingRunProgress(run: {
       ...(stored?.background ? { stage: 'sources' } : {}),
     },
   };
+}
+
+type RecoverableRun = {
+  id: string;
+  status: string;
+  updatedAt: Date;
+  requestedCount: number;
+  publications: Prisma.JsonValue;
+  failures: Prisma.JsonValue;
+  version: number;
+};
+
+export async function recoverInterruptedAiPostingRun(
+  db: Pick<Prisma.TransactionClient, 'telegramAiPostingTestRun'>,
+  scope: { workspaceId: string; telegramChannelId: string },
+  run: RecoverableRun,
+) {
+  const stored = run.publications as { background?: boolean; plannedSlots?: Prisma.InputJsonObject[] } | null;
+  if (!stored?.background || serializeTelegramAiPostingRunProgress(run).status !== 'INTERRUPTED' || run.status !== 'RUNNING')
+    return null;
+
+  const { publications } = decodeAiPostingRunPublications(run.publications);
+  const knownFailures = Array.isArray(run.failures) ? run.failures : [];
+  const settled = new Set([...publications, ...knownFailures].flatMap((item) =>
+    item && typeof item === 'object' && 'publicationIndex' in item ? [item.publicationIndex] : [],
+  ));
+  const interruptedSlots = Array.from({ length: run.requestedCount }, (_, publicationIndex) => ({
+    ...stored.plannedSlots?.[publicationIndex], publicationIndex,
+  })).filter(({ publicationIndex }) => !settled.has(publicationIndex));
+  const failures = [...knownFailures, ...interruptedSlots.map((slot) => ({
+    ...slot, code: 'AI_POSTING_GENERATION_INTERRUPTED', retryText: true,
+  }))] as Prisma.InputJsonArray;
+  const changed = await db.telegramAiPostingTestRun.updateMany({
+    where: { ...scope, id: run.id, status: 'RUNNING', version: run.version, updatedAt: run.updatedAt },
+    data: { status: 'INTERRUPTED', failures, version: { increment: 1 } },
+  });
+  return changed.count ? { status: 'INTERRUPTED', version: run.version + 1, failures } : null;
+}
+
+export async function readTelegramAiPostingRunProgress(
+  db: Pick<Prisma.TransactionClient, 'telegramAiPostingTestRun'>,
+  scope: { workspaceId: string; telegramChannelId: string },
+  runId: string,
+) {
+  const lookup = () => db.telegramAiPostingTestRun.findFirst({
+    where: { ...scope, id: runId },
+    select: { id: true, status: true, version: true, updatedAt: true, requestedCount: true, publications: true, failures: true },
+  });
+  let run = await lookup();
+  if (run?.status === 'RUNNING' && (run.publications as { background?: boolean } | null)?.background &&
+    serializeTelegramAiPostingRunProgress(run).status === 'INTERRUPTED') {
+    const recovered = await recoverInterruptedAiPostingRun(db, scope, run);
+    if (recovered) return { status: recovered.status };
+    run = await lookup();
+  }
+  if (!run) throw new NotFoundException('AI Posting test run not found');
+  return serializeTelegramAiPostingRunProgress(run);
 }

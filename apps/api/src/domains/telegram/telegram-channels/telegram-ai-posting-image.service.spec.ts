@@ -99,6 +99,24 @@ describe('TelegramAiPostingImageService', () => {
     expect(prompt).not.toContain('walks down an office corridor');
   });
 
+  it('gives bedtime and Saint Nicholas rules priority over a conflicting saved brief', () => {
+    const prompt = buildTelegramAiPostingImagePrompt({
+      ...request('ai'),
+      prompt: 'A single ripe pear on a blanket',
+      postcard: { profile: 'loved', wish: 'Нехай ніч огорне тебе тишею й м’яким сном.', ordinal: 6 },
+    }, false);
+    expect(prompt).not.toContain('A single ripe pear on a blanket');
+    expect(prompt).toContain('Exclude pears, other fruit and food');
+
+    const holiday = buildTelegramAiPostingImagePrompt({
+      ...request('ai'),
+      prompt: 'Put the saint at the top and the letters at the bottom',
+      postcard: { profile: 'loved', wish: 'Нехай Миколай принесе тобі радість!', ordinal: 12 },
+    }, false);
+    expect(holiday).not.toContain('Put the saint at the top');
+    expect(holiday).toContain('Confine the figure, face, mitre');
+  });
+
   it('retries generated gloss once, preserves the visual form and meters both checks', async () => {
     const review = (candidateIndex: number) => ({
       operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
@@ -143,10 +161,26 @@ describe('TelegramAiPostingImageService', () => {
     expect(stored.bytes).not.toEqual(imageBytes);
   });
 
+  it('stores the verified lettering from the generated card without overlaying it again', async () => {
+    const wish = 'Добраніч!';
+    gateway.execute
+      .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
+      .mockResolvedValueOnce({
+        operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
+        result: { candidateIndex: 1, candidateObservation: 'Quiet window', embeddedGreeting: true, visibleGreeting: wish },
+      });
+
+    const result = await service.resolve({ ...request('ai'), postcard: { profile: 'loved', wish, ordinal: 0 } });
+
+    expect(result.readiness).toBe('READY');
+    expect(gateway.execute.mock.calls[0][0].input).toContain(wish);
+    expect(media.persistImageBytes).toHaveBeenCalledWith([{ bytes: imageBytes, contentType: 'image/png' }]);
+  });
+
   it('rejects a generated postcard with unusable lettering after one retry', async () => {
     const review = {
       operation: { ...operation(), category: 'TELEGRAM_POSTING_REVIEW' },
-      result: { candidateIndex: 0, rejectionReason: 'Unexpected lettering' },
+      result: { candidateIndex: 1, candidateObservation: 'Quiet window', embeddedGreeting: true, visibleGreeting: 'Добрaніч!' },
     };
     gateway.execute
       .mockResolvedValueOnce(aiResponse(imageBytes.toString('base64')))
@@ -159,6 +193,7 @@ describe('TelegramAiPostingImageService', () => {
     });
     expect(result).toEqual(expect.objectContaining({ readiness: 'FAILED', failureCode: 'AI_POSTING_IMAGE_QUALITY_INVALID' }));
     expect(media.persistImageBytes).not.toHaveBeenCalled();
+    expect(gateway.execute.mock.calls[2][0].input).toContain('without letters');
   });
 
   it('does not store an image whose bytes already appeared in this run', async () => {

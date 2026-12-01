@@ -8,7 +8,7 @@ import { useCallback, useState, type ReactNode } from "react";
 import { ArrowUp, MessageSquareReply, X } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { Card } from "@/components/ui/primitives";
+import { ErrorState, Card } from "@/components/ui/primitives";
 import { Textarea } from "@/components/ui/primitives";
 import { AiPostingChatPublication } from "./ai-posting-chat-publication";
 import { AiPostingChatAttachments } from "./ai-posting-chat-attachments";
@@ -176,12 +176,7 @@ export function AiPostingChat({
       </header>
       {history.isLoading && <p role="status">Загружаем историю…</p>}
       {history.isError && (
-        <div role="alert" className="mx-4 mt-3 flex items-center justify-between gap-3 rounded-lg border border-rose-900/60 bg-rose-950/30 px-3 py-2 text-sm text-rose-200">
-          <span>Не удалось загрузить историю чата.</span>
-          <button type="button" className="shrink-0 font-medium text-white underline underline-offset-2" onClick={() => void history.refetch()}>
-            Повторить
-          </button>
-        </div>
+        <ErrorState text="Не удалось загрузить историю чата." onRetry={() => void history.refetch()} retryLabel="Повторить" />
       )}
       <div
         aria-label="История чата"

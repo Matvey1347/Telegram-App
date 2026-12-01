@@ -2,6 +2,7 @@
 
 import { type Promo } from "@/lib/api";
 import {
+  ErrorState,
   EmptyState,
   LoadingState,
   MasonryGrid,
@@ -27,9 +28,7 @@ export function PromosSection({
     <>
       {loading ? <LoadingState /> : null}
       {error ? (
-        <div className="mb-4 rounded-lg border border-rose-700 p-3 text-sm text-rose-200">
-          Failed to load promos.
-        </div>
+        <ErrorState text="Failed to load promos." />
       ) : null}
       {!loading && !error && !promos.length ? (
         <EmptyState text="No promos yet." />

@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type { DashboardSalesMix } from '@telegram-system/shared';
+import { readDashboardMutualPromotion } from './dashboard-mutual-promotion';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
 
@@ -23,6 +24,61 @@ export class DashboardInsightsReadService {
       from,
       to,
     );
+  }
+
+  mutualPromotionForPeriod(workspaceId: string, from: Date, to: Date) {
+    return readDashboardMutualPromotion(this.prisma, workspaceId, from, to);
+  }
+
+  subscriberChangeForPeriod(workspaceId: string, from: Date, to: Date) {
+    return this.prisma.$queryRaw<{
+      telegramChannelId: string;
+      opening: number;
+      closing: number;
+      openingAt: Date;
+      closingAt: Date;
+      partial: boolean;
+    }[]>`
+      SELECT channel."id" AS "telegramChannelId",
+        COALESCE(before_period."subscribersCount", first_in_period."subscribersCount") AS opening,
+        latest."subscribersCount" AS closing,
+        COALESCE(before_period."collectedAt", first_in_period."collectedAt") AS "openingAt",
+        latest."collectedAt" AS "closingAt",
+        before_period."collectedAt" IS NULL AND channel."createdAt" < ${from} AS partial
+      FROM "TelegramChannel" channel
+      LEFT JOIN LATERAL (
+        SELECT sample."subscribersCount", sample."collectedAt"
+        FROM "TelegramChannelAudienceSnapshot" sample
+        WHERE sample."workspaceId" = ${workspaceId} AND sample."telegramChannelId" = channel."id"
+          AND sample."collectedAt" >= channel."createdAt" AND sample."collectedAt" <= ${from}
+          AND sample."subscribersCount" IS NOT NULL
+        ORDER BY sample."collectedAt" DESC, sample."id" DESC LIMIT 1
+      ) before_period ON TRUE
+      LEFT JOIN LATERAL (
+        SELECT sample."subscribersCount", sample."collectedAt"
+        FROM "TelegramChannelAudienceSnapshot" sample
+        WHERE before_period."collectedAt" IS NULL
+          AND sample."workspaceId" = ${workspaceId} AND sample."telegramChannelId" = channel."id"
+          AND sample."collectedAt" >= GREATEST(channel."createdAt", ${from})
+          AND sample."collectedAt" <= ${to} AND sample."subscribersCount" IS NOT NULL
+        ORDER BY sample."collectedAt" ASC, sample."id" DESC LIMIT 1
+      ) first_in_period ON TRUE
+      JOIN LATERAL (
+        SELECT sample."subscribersCount", sample."collectedAt"
+        FROM "TelegramChannelAudienceSnapshot" sample
+        WHERE sample."workspaceId" = ${workspaceId} AND sample."telegramChannelId" = channel."id"
+          AND sample."collectedAt" > COALESCE(before_period."collectedAt", first_in_period."collectedAt")
+          AND sample."collectedAt" >= ${from} AND sample."collectedAt" <= ${to}
+          AND sample."subscribersCount" IS NOT NULL
+        ORDER BY sample."collectedAt" DESC, sample."id" DESC LIMIT 1
+      ) latest ON TRUE
+      WHERE channel."workspaceId" = ${workspaceId}
+        AND channel."archivedAt" IS NULL AND NOT channel."isTest"
+        AND EXISTS (
+          SELECT 1 FROM "TelegramChannelAdminLink" admin
+          WHERE admin."workspaceId" = ${workspaceId} AND admin."telegramChannelId" = channel."id"
+        )
+    `;
   }
 
   async salesForPeriod(

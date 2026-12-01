@@ -8,7 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
-import { CustomSelect, FormField } from "@/components/ui/primitives";
+import { ErrorState, CustomSelect, FormField } from "@/components/ui/primitives";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
 
@@ -41,9 +41,7 @@ export function ChannelPublicationScheduleSettings({
     );
   if (schedules.isError || assignment.isError)
     return (
-      <p className="text-sm text-rose-300">
-        Could not load publication schedules.
-      </p>
+      <ErrorState text="Could not load publication schedules." />
     );
   if (!schedules.data?.length)
     return (

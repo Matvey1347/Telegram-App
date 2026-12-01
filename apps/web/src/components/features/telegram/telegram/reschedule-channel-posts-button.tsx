@@ -275,27 +275,22 @@ export function RescheduleChannelPostsButton({
               ))}
             </section>
           ) : null}
-          <div className="flex justify-end gap-2">
-            <Button
-              type="button"
-              variant="secondary"
-              disabled={reschedule.isPending}
-              onClick={() => setOpen(false)}
-            >
-              {t("common.cancel")}
-            </Button>
+          <div className="flex justify-end">
             <Button
               type="button"
               disabled={reschedule.isPending}
+              className="w-full sm:w-auto"
               onClick={() => reschedule.mutate()}
             >
               <RotateCw
                 size={16}
                 className={reschedule.isPending ? "animate-spin" : ""}
               />
-              {reschedule.isPending
-                ? t("telegram.posts.support.rescheduling")
-                : t("telegram.posts.support.rescheduleAll")}
+              <span className="min-w-0 whitespace-normal">
+                {reschedule.isPending
+                  ? t("telegram.posts.support.rescheduling")
+                  : t("telegram.posts.support.rescheduleAll")}
+              </span>
             </Button>
           </div>
         </div>

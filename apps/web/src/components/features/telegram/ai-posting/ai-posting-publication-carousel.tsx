@@ -153,6 +153,7 @@ export function AiPostingPublicationCarousel({
 
   if (!post) {
     const waiting = run.status === "RUNNING" && !failure;
+    const interrupted = failure?.code === "AI_POSTING_GENERATION_INTERRUPTED";
     const emptyText = failure ? isTelegramAiPostingEmptyTextFailure(failure) : false;
     const canRetryText = Boolean(failure?.topic && canRetryTelegramAiPostingText(failure));
     const attemptCost = failure ? failedPublicationCost(run, currentSlot) : undefined;
@@ -180,7 +181,7 @@ export function AiPostingPublicationCarousel({
               )}
               <Button variant="primary" className="mt-3" disabled={retryPending || run.status === "RUNNING"}
                 onClick={() => onRegenerateFailure(run, slot.failureIndex!)}>
-                <RotateCcw size={15} /> {canRetryText ? "Пересоздать текст" : "Повторить генерацию (новый запуск)"}
+                <RotateCcw size={15} /> {interrupted ? "Повторить эту публикацию" : canRetryText ? "Пересоздать текст" : "Повторить генерацию (новый запуск)"}
               </Button>
             </>
           )}

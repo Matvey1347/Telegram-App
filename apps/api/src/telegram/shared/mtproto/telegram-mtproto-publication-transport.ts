@@ -436,6 +436,7 @@ export class TelegramMtprotoPublicationTransport {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
+    requirePostingAccess?: boolean;
   }): Promise<TelegramScheduledMessage[]> {
     return withTelegramReadDeadline({
       timeoutMs: this.context.telegramMetadataTimeoutMs,
@@ -446,6 +447,12 @@ export class TelegramMtprotoPublicationTransport {
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
+        if (
+          params.requirePostingAccess &&
+          !resolved?.channel.isCreator &&
+          !resolved?.channel.adminRights?.postMessages
+        )
+          throw new BadRequestException('The selected Telegram account no longer has posting rights.');
         if (
           params.requireDeletionAccess &&
           !resolved?.channel.isCreator &&

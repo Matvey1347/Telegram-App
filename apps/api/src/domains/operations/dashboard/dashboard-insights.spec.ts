@@ -131,10 +131,12 @@ describe('dashboard insights', () => {
       {
         salesMix: {},
         trafficSources: [],
+        channelBreakEven: [],
         spendingMix: {},
         investmentBreakdownForPeriod: [],
         reinvestedEarningsForPeriod: 315,
         accountBalances: [],
+        advertisingRevenueForPeriod: 40,
       },
       access,
       features,
@@ -142,10 +144,12 @@ describe('dashboard insights', () => {
     for (const field of [
       'salesMix',
       'trafficSources',
+      'channelBreakEven',
       'spendingMix',
       'investmentBreakdownForPeriod',
       'reinvestedEarningsForPeriod',
       'accountBalances',
+      'advertisingRevenueForPeriod',
     ]) {
       expect(summary).not.toHaveProperty(field);
     }

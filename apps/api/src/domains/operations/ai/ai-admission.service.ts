@@ -34,7 +34,7 @@ export type AiExecutionRequest = {
   postingReview?: boolean;
   postcardReview?: boolean;
   postingImageSearch?: { domain?: string };
-  postingImageSize?: '1024x1536';
+  postingImageSize?: '1024x1024' | '1024x1536' | '1536x1024';
   audio?: { mime: 'audio/wav'; data: Buffer };
   /** Restricts this experimental manual media batch to one approved source. */
   mediaPilotSourceId?: string;

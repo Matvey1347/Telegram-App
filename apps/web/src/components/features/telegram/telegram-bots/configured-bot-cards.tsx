@@ -9,7 +9,7 @@ import type {
   TelegramBotRuntimeEnvironment,
 } from "@telegram-system/shared";
 import type { ReactNode } from "react";
-import { Card, Button } from "@/components/ui/primitives";
+import { ErrorState } from "@/components/ui/primitives";
 import { configuredBotsApi } from "@/lib/features/telegram/configured-bots-api";
 import { telegramAccountKeys } from "@/lib/query-keys";
 import { useAppToast } from "@/providers/toast-provider";
@@ -73,18 +73,7 @@ export function ConfiguredBotCards({
             support={support}
           />
         ) : overview.isError ? (
-          <Card className="border-rose-900/70 bg-rose-950/20">
-            <p className="text-sm text-rose-200">
-              Could not load system bot analytics.
-            </p>
-            <Button
-              className="mt-3"
-              variant="secondary"
-              onClick={() => void overview.refetch()}
-            >
-              Retry
-            </Button>
-          </Card>
+          <ErrorState text="Could not load system bot analytics." onRetry={() => void overview.refetch()} />
         ) : null}
         {children}
       </div>

@@ -129,7 +129,9 @@ export class TelegramManagedPostPublisherService {
     if (!rescheduleContext.getStore() && foundPost.status === 'SCHEDULED' &&
         (foundPost.scheduleMode === 'TELEGRAM_NATIVE' || foundPost.telegramScheduledMessageIds.length)) {
       return withOrdinaryNativeReplacement({
-        prisma: this.prisma, post: foundPost, scheduleAt, telegramChatId: channel.telegramChatId,
+        prisma: this.prisma, post: foundPost, scheduleAt,
+        access: this.telegramChannelAccessService, mtprotoClient: this.mtprotoClient,
+        channelReference: this.telegramChannelAccessService.mtprotoChannelReference(channel),
         publish: (next) => this.publishManagedPost(workspaceId, channelId, postId, next,
           longTextMode, actorUserId, true, onRescheduleProgress),
       });
@@ -169,19 +171,19 @@ export class TelegramManagedPostPublisherService {
           hasInlineButtons: Boolean(buttonRows.length),
           requiresRichMessage,
         });
-    let source = selectManagedPostPublishingSource(sources, {
-      preferredMtprotoSourceId: sources.find((item) => item.isPriorityPublisher)
-        ?.sourceId,
-      existingScheduledSourceId:
-        scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
+    const replacement = rescheduleContext.getStore();
+    const eligibleSources = replacement?.replacementFor === post.id
+      ? sources.filter((candidate) =>
+          candidate.sourceId === (replacement.verifiedReplacementSourceId ?? post.sourceId) &&
+          candidate.sourceType === TelegramSourceType.MTPROTO)
+      : sources;
+    const scheduleSources = requireTelegramNativeSchedule
+      ? eligibleSources.filter((candidate) => candidate.permissions.canDeleteMessages)
+      : eligibleSources;
+    let source = selectManagedPostPublishingSource(scheduleSources, {
+      existingScheduledSourceId: scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
       requiresBotApi,
     });
-    if (rescheduleContext.getStore()?.replacementFor === post.id) {
-      source = selectManagedPostPublishingSource(
-        sources.filter((candidate) => candidate.sourceId === post.sourceId && candidate.sourceType === TelegramSourceType.MTPROTO),
-        { requiresBotApi: false },
-      );
-    }
     if (requiresBotApi && !source) {
       await this.telegramChannelAccessService.refreshSystemBotPublishingAccess(workspaceId, channel);
       sources = await this.sourceAccessService.sourcesForChannel(
@@ -189,13 +191,8 @@ export class TelegramManagedPostPublisherService {
         channelId,
       );
       source = selectManagedPostPublishingSource(sources, {
-        preferredMtprotoSourceId: sources.find(
-          (item) => item.isPriorityPublisher,
-        )?.sourceId,
-        existingScheduledSourceId:
-          scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
         requiresBotApi: true,
-        });
+      });
     }
     if (requiresBotApi && !source) {
       throw telegramPostsBadRequest(
@@ -226,20 +223,12 @@ export class TelegramManagedPostPublisherService {
       }
       source = journaledSource;
     }
-    if (!source) {
+    if (!source || (requireTelegramNativeSchedule && source.sourceType !== TelegramSourceType.MTPROTO)) {
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-        'No connected source has posting permission',
-      );
-    }
-    if (
-      requireTelegramNativeSchedule &&
-      (source.sourceType !== TelegramSourceType.MTPROTO ||
-        !source.permissions.canDeleteMessages)
-    ) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-        'A connected Telegram user account with publishing and deletion permission is required to add this post to Telegram Scheduled Messages and remove it when the folder ends',
+        requireTelegramNativeSchedule
+          ? 'A connected Telegram user account with publishing and deletion permission is required to schedule this post in Telegram'
+          : 'No connected source has posting permission',
       );
     }
     if (scheduleAt && source.sourceType !== TelegramSourceType.MTPROTO) {

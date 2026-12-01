@@ -1,5 +1,6 @@
 "use client";
 
+import { ErrorState } from "@/components/ui/primitives";
 import { useEffect, useMemo } from "react";
 import type { TelegramChannelMessageTemplate } from "@telegram-system/shared";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -42,7 +43,7 @@ export function CrmMessageTemplatePicker({ text, token, onInsert }: {
     <section aria-label="Сохранённые сообщения" className="mb-2 max-h-52 overflow-auto rounded-xl border border-neutral-700 bg-neutral-900 p-2 text-sm">
       <p className="flex items-center gap-2 px-2 py-1 font-medium"><Slash size={16} /> Сохранённые сообщения</p>
       {templates.isPending && <p role="status" className="px-2 py-1 text-neutral-400">Загружаю шаблоны…</p>}
-      {templates.isError && <p role="alert" className="px-2 py-1 text-rose-300">Не удалось загрузить шаблоны.</p>}
+      {templates.isError && <ErrorState text="Не удалось загрузить шаблоны." onRetry={() => void templates.refetch()} />}
       {insert.isError && <p role="alert" className="px-2 py-1 text-rose-300">Не удалось подготовить шаблон. Повторите попытку.</p>}
       {templates.isSuccess && !matches.length && <p className="px-2 py-1 text-neutral-400">Шаблоны не найдены.</p>}
       {matches.map((item) => (

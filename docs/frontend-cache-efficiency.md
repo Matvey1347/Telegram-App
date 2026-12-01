@@ -139,3 +139,14 @@ Telegram's user profile response classifies the peer alongside presence, so
 opening a conversation still uses one lookup. Opening the deletion dialog from
 the list requests a profile only when the existing snapshot is missing or
 stale. No per-row fetch, polling, or persistent bot cache is added.
+
+## Mutual promotion lists
+
+The folder feed starts with 12 folders and fetches older pages on demand.
+Completed folders are ordered before pagination by cancellation or the end of
+the promotion, including expired folders awaiting lifecycle cleanup. Ready
+cards render as each of the folder and placement queries resolves. Both read
+models resize inline Telegram avatars once per distinct source per response
+with bounded concurrency. This keeps cards and invite metrics in the same
+request at 100 channels and reduces browser storage and Railway egress. The
+read uses no new polling, persistence, retention, or background workers.

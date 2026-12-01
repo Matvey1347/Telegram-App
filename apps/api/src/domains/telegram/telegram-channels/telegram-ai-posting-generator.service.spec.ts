@@ -336,7 +336,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       configuration: {}, configurationVersion: 1,
     });
-    prisma.telegramAiPostingTestRun.findFirst.mockResolvedValueOnce({ id: 'active-run', version: 1 });
+    prisma.telegramAiPostingTestRun.findFirst.mockResolvedValueOnce({ id: 'active-run', version: 1, status: 'RUNNING', updatedAt: new Date(), publications: { background: true } });
     const controller = new TelegramAiPostingController(
       {} as never, service, testRuns, {} as never, {} as never, {} as never, {} as never,
     );
