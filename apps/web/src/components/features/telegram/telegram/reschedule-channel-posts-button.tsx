@@ -279,16 +279,18 @@ export function RescheduleChannelPostsButton({
             <Button
               type="button"
               disabled={reschedule.isPending}
-              className="min-w-0 w-full whitespace-normal sm:w-auto"
+              className="w-full sm:w-auto"
               onClick={() => reschedule.mutate()}
             >
               <RotateCw
                 size={16}
                 className={reschedule.isPending ? "animate-spin" : ""}
               />
-              {reschedule.isPending
-                ? t("telegram.posts.support.rescheduling")
-                : t("telegram.posts.support.rescheduleAll")}
+              <span className="min-w-0 whitespace-normal">
+                {reschedule.isPending
+                  ? t("telegram.posts.support.rescheduling")
+                  : t("telegram.posts.support.rescheduleAll")}
+              </span>
             </Button>
           </div>
         </div>
