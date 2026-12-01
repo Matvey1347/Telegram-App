@@ -195,13 +195,8 @@ export class TelegramManagedPostPublisherService {
         channelId,
       );
       source = selectManagedPostPublishingSource(sources, {
-        preferredMtprotoSourceId: sources.find(
-          (item) => item.isPriorityPublisher,
-        )?.sourceId,
-        existingScheduledSourceId:
-          scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
         requiresBotApi: true,
-        });
+      });
     }
     if (requiresBotApi && !source) {
       throw telegramPostsBadRequest(
