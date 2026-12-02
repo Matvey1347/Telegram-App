@@ -193,6 +193,24 @@ describe("dashboard", () => {
       ),
     );
   });
+  it("shows a measured subtotal with coverage and does not compare incomplete totals", async () => {
+    vi.mocked(getDashboardComparison).mockResolvedValue({
+      ...comparison,
+      periods: comparison.periods.map((period, index) => ({
+        ...period,
+        overall: { ...period.overall, unsubscribed: index === 0 ? -15 : -10 },
+        coverage: {
+          unsubscribed: { measured: index === 0 ? 1 : 2, total: 2 },
+          breakEvenInvestment: { measured: 2, total: 2 },
+        },
+      })),
+    });
+    page();
+    const rows = await screen.findAllByRole("row", { name: /Unsubscribes/ });
+    expect(rows[0]).toHaveTextContent("Measured 1/2");
+    expect(rows[0]).toHaveTextContent("-15");
+    expect(rows[0]).not.toHaveTextContent("-5");
+  });
   it("shows historical evidence separately from explicit experiment success", async () => {
     page();
     expect(
@@ -220,9 +238,7 @@ describe("dashboard", () => {
       endedOn: "2026-11-30",
       outcome: "SUCCESS",
     });
-    fireEvent.click(
-      screen.getByRole("button", { name: "Successful" }),
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Successful" }));
     expect(
       await screen.findByText("Successful", { selector: "span" }),
     ).toBeInTheDocument();

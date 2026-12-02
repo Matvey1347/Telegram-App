@@ -58,14 +58,12 @@ describe('dashboard comparison', () => {
     const service = new DashboardComparisonService(
       prisma as never,
       {
-        require: jest
-          .fn()
-          .mockResolvedValue({
-            workspaceId: 'workspace',
-            featureIds: ['dashboard'],
-            permissionKeys: ['dashboard.view'],
-            isOwner: false,
-          }),
+        require: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace',
+          featureIds: ['dashboard'],
+          permissionKeys: ['dashboard.view'],
+          isOwner: false,
+        }),
       } as never,
       {} as never,
       {} as never,
@@ -102,6 +100,7 @@ describe('dashboard comparison', () => {
         findMany: jest.fn().mockResolvedValue([
           { id: 'a', title: 'First', photoUrl: null },
           { id: 'b', title: 'Second', photoUrl: null },
+          { id: 'c', title: 'No native graph', photoUrl: null },
         ]),
       },
       $queryRaw: jest.fn(async (query: { sql: string }) =>
@@ -119,14 +118,12 @@ describe('dashboard comparison', () => {
     const service = new DashboardComparisonService(
       prisma as never,
       {
-        require: jest
-          .fn()
-          .mockResolvedValue({
-            workspaceId: 'workspace',
-            featureIds: ['dashboard', 'channels'],
-            permissionKeys: ['channels.view'],
-            isOwner: false,
-          }),
+        require: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace',
+          featureIds: ['dashboard', 'channels'],
+          permissionKeys: ['channels.view'],
+          isOwner: false,
+        }),
       } as never,
       {} as never,
       {} as never,
@@ -143,10 +140,66 @@ describe('dashboard comparison', () => {
       reach48: null,
       reach72: null,
     });
+    expect(result.periods[0].coverage?.unsubscribed).toEqual({
+      measured: 2,
+      total: 3,
+    });
+    expect(result.periods[0].channels[2].metrics.unsubscribed).toBeNull();
     expect(prisma.telegramChannel.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ workspaceId: 'workspace' }),
       }),
     );
+  });
+  it('uses the current instant as maturity cutoff even for elapsed historical cohorts', async () => {
+    const now = new Date('2026-12-02T12:00:00Z');
+    jest.useFakeTimers().setSystemTime(now);
+    try {
+      const prisma = {
+        workspace: {
+          findUniqueOrThrow: jest
+            .fn()
+            .mockResolvedValue({ primaryCurrency: 'UAH' }),
+        },
+        telegramChannel: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ id: 'a', title: 'News', photoUrl: null }]),
+        },
+        $queryRaw: jest.fn(async () => []),
+      };
+      const service = new DashboardComparisonService(
+        prisma as never,
+        {
+          require: jest
+            .fn()
+            .mockResolvedValue({
+              workspaceId: 'w',
+              featureIds: ['dashboard', 'channels'],
+              permissionKeys: ['channels.view'],
+              isOwner: false,
+            }),
+        } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      await service.comparison('user', {
+        dateFrom: '2026-12-01',
+        dateTo: '2026-12-31',
+      });
+      const reachQueries = (
+        prisma.$queryRaw.mock.calls as unknown as [
+          { sql: string; values: unknown[] },
+        ][]
+      )
+        .map(([query]) => query)
+        .filter((query) => query.sql.includes('TelegramPostMetricSnapshot'));
+      expect(reachQueries).toHaveLength(3);
+      for (const query of reachQueries)
+        expect(query.values).toContainEqual(now);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

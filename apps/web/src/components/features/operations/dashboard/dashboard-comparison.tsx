@@ -12,15 +12,11 @@ import {
   ChartNoAxesCombined,
   ShoppingCart,
 } from "lucide-react";
-import {
-  Card,
-  FormField,
-  Input,
-  Button,
-  Select,
-} from "@/components/ui/primitives";
+import { Card, FormField, Select } from "@/components/ui/primitives";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { useOptionalI18n } from "@/providers/i18n-provider";
+
+import { DashboardRequestPriceInput } from "./dashboard-request-price-input";
 
 type Metric = {
   key: keyof DashboardComparisonMetrics;
@@ -53,6 +49,7 @@ type ComparisonRow = {
   label: string;
   values: (number | null)[];
   money?: boolean;
+  coverage?: ({ measured: number; total: number } | undefined)[];
 };
 function ComparisonTable({
   rows,
@@ -139,8 +136,21 @@ function ComparisonTable({
               {periods.map((period, index) => {
                 const amount = row.values[index] ?? null;
                 const prior = row.values[index + 1] ?? null;
+                const coverage = row.coverage?.[index];
+                const priorCoverage = row.coverage?.[index + 1];
+                const incomplete = Boolean(
+                  coverage && coverage.measured < coverage.total,
+                );
+                const priorIncomplete = Boolean(
+                  priorCoverage && priorCoverage.measured < priorCoverage.total,
+                );
                 const delta =
-                  amount == null || prior == null ? null : amount - prior;
+                  amount == null ||
+                  prior == null ||
+                  incomplete ||
+                  priorIncomplete
+                    ? null
+                    : amount - prior;
                 return (
                   <td
                     key={period.from}
@@ -149,6 +159,12 @@ function ComparisonTable({
                     <div className="font-semibold text-neutral-100">
                       {value(amount, row.money)}
                     </div>
+                    {incomplete && coverage && (
+                      <span className="mt-1 block text-xs text-amber-300">
+                        {ru ? "Измерено" : "Measured"} {coverage.measured}/
+                        {coverage.total}
+                      </span>
+                    )}
                     {delta != null && (
                       <span className="mt-1 flex items-center justify-end gap-1 text-xs text-neutral-400">
                         {delta > 0 ? (
@@ -166,72 +182,6 @@ function ComparisonTable({
           ))}
         </tbody>
       </table>
-    </div>
-  );
-}
-
-function RequestPrice({
-  price,
-  currency,
-  enabled,
-  save,
-}: {
-  price?: DashboardRequestPrice | null;
-  currency: string;
-  enabled?: boolean;
-  save: (price: DashboardRequestPrice) => Promise<DashboardRequestPrice>;
-}) {
-  const ru = useOptionalI18n()?.locale === "ru";
-  const [draft, setDraft] = useState<string | null>(null);
-  const [state, setState] = useState<"saving" | "saved" | "error" | null>(null);
-  const actualCurrency = price?.currency ?? currency;
-  const raw = draft ?? (price ? String(price.amount) : "");
-  const amount = Number(raw.replace(",", "."));
-  const valid = /^\d+(?:[.,]\d{0,6})?$/.test(raw) && amount <= 999_999_999;
-  if (!enabled && !price) return null;
-  return (
-    <div className="flex flex-wrap items-end gap-2">
-      <FormField
-        label={`${ru ? "Сохранённая цена заявки" : "Saved cost per request"} (${actualCurrency})`}
-      >
-        <Input
-          value={raw}
-          inputMode="decimal"
-          readOnly={!enabled}
-          disabled={state === "saving"}
-          onChange={(e) => {
-            setDraft(e.target.value);
-            setState(null);
-          }}
-        />
-      </FormField>
-      {enabled && (
-        <Button
-          disabled={!valid || amount === price?.amount || state === "saving"}
-          onClick={async () => {
-            setState("saving");
-            try {
-              await save({ amount, currency: actualCurrency });
-              setDraft(null);
-              setState("saved");
-            } catch {
-              setState("error");
-            }
-          }}
-        >
-          {ru ? "Сохранить" : "Save"}
-        </Button>
-      )}
-      {state === "error" && (
-        <span role="alert" className="text-sm text-rose-300">
-          {ru ? "Не удалось сохранить" : "Could not save"}
-        </span>
-      )}
-      {state === "saved" && (
-        <span role="status" className="text-sm text-emerald-300">
-          {ru ? "Сохранено" : "Saved"}
-        </span>
-      )}
     </div>
   );
 }
@@ -264,11 +214,22 @@ export function DashboardComparison({
     getMetrics: (
       period: DashboardComparisonResponse["periods"][number],
     ) => DashboardComparisonMetrics | undefined,
+    overall = false,
   ) =>
     METRICS.map((metric) => ({
       key: metric.key,
       label: ru ? metric.ru : metric.en,
       money: metric.money,
+      coverage:
+        overall &&
+        (metric.key === "unsubscribed" || metric.key === "breakEvenInvestment")
+          ? data.periods.map(
+              (period) =>
+                period.coverage?.[
+                  metric.key as "unsubscribed" | "breakEvenInvestment"
+                ],
+            )
+          : undefined,
       values: data.periods.map(
         (period) => getMetrics(period)?.[metric.key] ?? null,
       ),
@@ -291,11 +252,11 @@ export function DashboardComparison({
             </h2>
             <p className="mt-1 text-sm text-neutral-400">
               {ru
-                ? "Три сопоставимых периода. Под значением — изменение к предыдущему. «—» означает отсутствие подтверждённых данных."
-                : "Three comparable periods. Each value shows its change versus the preceding period. A dash means unverified or missing data."}
+                ? "Три сопоставимых периода. Под значением — изменение к предыдущему. «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
+                : "Three comparable periods. Each value shows its change versus the preceding period. A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
             </p>
           </div>
-          <RequestPrice
+          <DashboardRequestPriceInput
             key={savedPrice?.currency ?? data.currency}
             price={savedPrice}
             currency={data.currency}
@@ -307,7 +268,7 @@ export function DashboardComparison({
           {ru ? "Все каналы" : "All channels"}
         </h3>
         <ComparisonTable
-          rows={makeRows((period) => period.overall)}
+          rows={makeRows((period) => period.overall, true)}
           periods={data.periods}
           currency={data.currency}
           ru={russian}

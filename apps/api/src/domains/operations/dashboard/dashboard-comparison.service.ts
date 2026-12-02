@@ -33,10 +33,15 @@ import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 import { buildChannelBreakEven } from './dashboard-channel-break-even';
 
 type Channel = { id: string; title: string; photoUrl: string | null };
-const sumKnown = (values: (number | null)[]) =>
-  values.length && values.every((value) => value != null)
-    ? values.reduce((a, b) => a + b, 0)
-    : null;
+const measuredSum = (values: (number | null)[]) => {
+  const measured = values.filter((value) => value != null);
+  return {
+    value: measured.length
+      ? measured.reduce((sum, value) => sum + value, 0)
+      : null,
+    coverage: { measured: measured.length, total: values.length },
+  };
+};
 const reach = (rows: ReachObservation[], hours: number) => {
   const samples = rows.filter((row) => row.hours === hours);
   const count = samples.reduce((sum, row) => sum + row.count, 0);
@@ -215,6 +220,10 @@ export class DashboardComparisonService {
         partial: true,
         completedThrough: null,
         overall: unknown,
+        coverage: {
+          unsubscribed: { measured: 0, total: channels.length },
+          breakEvenInvestment: { measured: 0, total: channels.length },
+        },
         channels: channels.map((channel) => ({ ...channel, metrics: unknown })),
         sales: null,
       };
@@ -235,7 +244,9 @@ export class DashboardComparisonService {
         workspaceId,
         channelIds,
         range,
-        range.partial ? range.to : now,
+        // Mature observations belong to the publication cohort, even
+        // when their age point occurs after that cohort's period end.
+        now,
       ),
       access.sales
         ? readComparisonSales(
@@ -276,6 +287,10 @@ export class DashboardComparisonService {
         metrics,
       };
     });
+    const losses = measuredSum(rows.map(({ metrics }) => metrics.unsubscribed));
+    const replenishment = measuredSum(
+      rows.map(({ metrics }) => metrics.breakEvenInvestment),
+    );
     return {
       from: comparisonDate(range.from),
       to: comparisonDate(range.to),
@@ -283,16 +298,18 @@ export class DashboardComparisonService {
       completedThrough:
         completedEnd >= range.from ? comparisonDate(completedEnd) : null,
       channels: rows,
+      coverage: {
+        unsubscribed: losses.coverage,
+        breakEvenInvestment: replenishment.coverage,
+      },
       overall: {
         earned: financial?.total ?? null,
-        unsubscribed: sumKnown(rows.map(({ metrics }) => metrics.unsubscribed)),
+        unsubscribed: losses.value,
         reach24: reach(reachRows, 24),
         reach48: reach(reachRows, 48),
         reach72: reach(reachRows, 72),
         requestPrice: price,
-        breakEvenInvestment: sumKnown(
-          rows.map(({ metrics }) => metrics.breakEvenInvestment),
-        ),
+        breakEvenInvestment: replenishment.value,
       },
       sales,
     };

@@ -565,9 +565,11 @@ insight aggregates and projects only the three retained headline indicators.
 
 For ongoing date ranges, prior periods are clipped to the same elapsed clock
 time and anchored at the original period's start (calendar month starts for
-the month preset). Historical reach is compared at the equivalent maturation
-cutoff, and native daily departure totals exclude incomplete days in every
-period. The cohort table includes postcard and other owned channels; source
+the month preset). Historical reach uses genuine matured observations for posts published in
+the comparable cohort, even when the measurement occurs after that cohort ends;
+current immature ages remain unknown. Native daily departure totals exclude
+incomplete days in every period. Overall departure/replenishment subtotals show
+measured-channel coverage and incomplete totals do not claim comparable deltas. The cohort table includes postcard and other owned channels; source
 totals are null if one eligible link lacks a comparable observation. A
 selected theory's date-range-only read skips monthly history entirely.
 

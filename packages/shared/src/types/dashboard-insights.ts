@@ -84,6 +84,11 @@ export type DashboardComparisonPeriod = {
   partial?: boolean;
   completedThrough?: string | null;
   overall: DashboardComparisonMetrics;
+  /** Counts of channels with complete observations contributing to measured totals. */
+  coverage?: {
+    unsubscribed: { measured: number; total: number };
+    breakEvenInvestment: { measured: number; total: number };
+  };
   channels: Array<{
     id: string;
     title: string;
