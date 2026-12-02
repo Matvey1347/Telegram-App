@@ -7,6 +7,7 @@ import {
 
 describe('TelegramChannelsService invite link sync', () => {
   const prisma = {
+    crossPromotionPlan: { findMany: jest.fn() },
     telegramChannel: { updateMany: jest.fn() },
     workspaceMember: { findMany: jest.fn() },
     telegramUserAccountIntegration: { findMany: jest.fn() },
@@ -66,6 +67,7 @@ describe('TelegramChannelsService invite link sync', () => {
       sourceAccessService as never,
       analyticsService as never,
     );
+    prisma.crossPromotionPlan.findMany.mockResolvedValue([]);
     prisma.workspaceMember.findMany.mockResolvedValue([
       { id: 'member-1', telegramUsername: 'owner_admin' },
       { id: 'member-2', telegramUsername: 'sasha_admin' },
@@ -341,7 +343,7 @@ describe('TelegramChannelsService invite link sync', () => {
     });
   });
 
-  it('refreshes a tracked link omitted by the catalog through another connected account', async () => {
+  it.each(['campaign', 'vp'] as const)('refreshes a tracked %s link omitted by the catalog through another connected account', async (kind) => {
     const url = 'https://t.me/+tracked-fallback';
     const alternate = {
       id: 'alternate', label: 'Creator', username: null, firstName: null,
@@ -349,8 +351,11 @@ describe('TelegramChannelsService invite link sync', () => {
       apiHashIv: 'iv', apiHashAuthTag: 'tag', sessionEncrypted: 'sess',
       sessionIv: 'iv', sessionAuthTag: 'tag',
     };
+    if (kind === 'vp') prisma.crossPromotionPlan.findMany.mockResolvedValueOnce([
+      { targets: [{ inviteLinkId: 'tracked-vp', telegramChannelId: 'channel-1' }] },
+    ]);
     prisma.telegramInviteLink.findMany.mockResolvedValueOnce([
-      { url, adCampaignId: 'campaign', name: 'Tracked', creatorTelegramUserId: '200', createsJoinRequest: true },
+      { url, adCampaignId: kind === 'campaign' ? 'campaign' : null, name: 'Tracked', creatorTelegramUserId: '200', createsJoinRequest: true },
     ]);
     prisma.telegramUserAccountIntegration.findMany
       .mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([alternate]);
@@ -362,6 +367,11 @@ describe('TelegramChannelsService invite link sync', () => {
       channelReference: { telegramChatId: '123' },
       prefetchedRemote: { scope: 'PARTIAL_ADMINS', expectedTotalLinks: 1, admins: [], links: [], warnings: [] },
     });
+    if (kind === 'vp') expect(prisma.telegramInviteLink.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ workspaceId: 'ws-1', telegramChannelId: 'channel-1',
+        OR: expect.arrayContaining([{ id: { in: ['tracked-vp'] } }]),
+      }),
+    }));
     expect(mtprotoClient.getChannelInviteLink).toHaveBeenCalledTimes(2);
     expect(mtprotoClient.getChannelInviteLink).toHaveBeenLastCalledWith(expect.objectContaining({
       inviteLink: url, preferLivePending: true, knownInvite: expect.objectContaining({ telegramCreatorUserId: '200' }),

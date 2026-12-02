@@ -1,0 +1,152 @@
+import {
+  comparisonRanges,
+  comparisonMonthRanges,
+  completedComparisonEnd,
+} from './dashboard-comparison-period';
+import { DashboardComparisonService } from './dashboard-comparison.service';
+
+describe('dashboard comparison', () => {
+  it('uses three disjoint periods of identical inclusive length across a month boundary', () => {
+    const result = comparisonRanges(
+      { dateFrom: '2026-12-01', dateTo: '2026-12-07' },
+      new Date('2026-12-10'),
+    );
+    expect(
+      result.map(({ from, to }) => [from.toISOString(), to.toISOString()]),
+    ).toEqual([
+      ['2026-12-01T00:00:00.000Z', '2026-12-07T23:59:59.999Z'],
+      ['2026-11-24T00:00:00.000Z', '2026-11-30T23:59:59.999Z'],
+      ['2026-11-17T00:00:00.000Z', '2026-11-23T23:59:59.999Z'],
+    ]);
+    expect(
+      comparisonMonthRanges(new Date('2026-10-15'), new Date('2026-12-02')).map(
+        ({ from }) => from.toISOString().slice(0, 10),
+      ),
+    ).toEqual(['2026-12-01', '2026-11-01', '2026-10-01']);
+  });
+
+  it('aligns a partial calendar month to the same elapsed time in previous months', () => {
+    const now = new Date('2026-12-02T12:00:00Z');
+    const ranges = comparisonRanges(
+      { dateFrom: '2026-12-01', dateTo: '2026-12-31' },
+      now,
+    );
+    expect(
+      ranges.map(({ from, to }) => [from.toISOString(), to.toISOString()]),
+    ).toEqual([
+      ['2026-12-01T00:00:00.000Z', '2026-12-02T12:00:00.000Z'],
+      ['2026-11-01T00:00:00.000Z', '2026-11-02T12:00:00.000Z'],
+      ['2026-10-01T00:00:00.000Z', '2026-10-02T12:00:00.000Z'],
+    ]);
+    expect(completedComparisonEnd(ranges[1], now).toISOString()).toBe(
+      '2026-11-01T23:59:59.999Z',
+    );
+  });
+
+  it('does not leak channel, sales or transaction data when the dashboard role lacks those rights', async () => {
+    const prisma = {
+      workspace: {
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ primaryCurrency: 'UAH' }),
+      },
+      telegramChannel: { findMany: jest.fn() },
+      transaction: { findMany: jest.fn() },
+      telegramAdSale: { findMany: jest.fn() },
+      $queryRaw: jest.fn(),
+    };
+    const service = new DashboardComparisonService(
+      prisma as never,
+      {
+        require: jest
+          .fn()
+          .mockResolvedValue({
+            workspaceId: 'workspace',
+            featureIds: ['dashboard'],
+            permissionKeys: ['dashboard.view'],
+            isOwner: false,
+          }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const result = await service.comparison('user', {
+      dateFrom: '2026-12-01',
+      dateTo: '2026-12-07',
+    });
+    expect(result.periods[0]).toMatchObject({
+      channels: [],
+      sales: null,
+      overall: {
+        earned: null,
+        unsubscribed: null,
+        reach24: null,
+        breakEvenInvestment: null,
+      },
+    });
+    expect(prisma.telegramChannel.findMany).not.toHaveBeenCalled();
+    expect(prisma.transaction.findMany).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSale.findMany).not.toHaveBeenCalled();
+    expect(prisma.$queryRaw).not.toHaveBeenCalled();
+  });
+
+  it('reports gross departures negatively, uses the weighted post average and refuses to invent missing age-point views', async () => {
+    const prisma = {
+      workspace: {
+        findUniqueOrThrow: jest
+          .fn()
+          .mockResolvedValue({ primaryCurrency: 'UAH' }),
+      },
+      telegramChannel: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'a', title: 'First', photoUrl: null },
+          { id: 'b', title: 'Second', photoUrl: null },
+        ]),
+      },
+      $queryRaw: jest.fn(async (query: { sql: string }) =>
+        query.sql.includes('TelegramChannelStatsPoint')
+          ? [
+              { channelId: 'a', left: 21, joined: 150 },
+              { channelId: 'b', left: 3, joined: 0 },
+            ]
+          : [
+              { channelId: 'a', hours: 24, sum: 200, count: 1 },
+              { channelId: 'b', hours: 24, sum: 900, count: 3 },
+            ],
+      ),
+    };
+    const service = new DashboardComparisonService(
+      prisma as never,
+      {
+        require: jest
+          .fn()
+          .mockResolvedValue({
+            workspaceId: 'workspace',
+            featureIds: ['dashboard', 'channels'],
+            permissionKeys: ['channels.view'],
+            isOwner: false,
+          }),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const result = await service.comparison('user', {
+      dateFrom: '2026-10-01',
+      dateTo: '2026-10-07',
+    });
+    expect(result.periods[0].channels[0].metrics.unsubscribed).toBe(-21);
+    expect(result.periods[0].overall).toMatchObject({
+      unsubscribed: -24,
+      reach24: 275,
+      reach48: null,
+      reach72: null,
+    });
+    expect(prisma.telegramChannel.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ workspaceId: 'workspace' }),
+      }),
+    );
+  });
+});

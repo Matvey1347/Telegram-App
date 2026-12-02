@@ -30,7 +30,10 @@ export class DashboardInsightsReadService {
     return readDashboardMutualPromotion(this.prisma, workspaceId, from, to);
   }
 
-  subscriberChangeForPeriod(workspaceId: string, from: Date, to: Date) {
+  subscriberChangeForPeriod(workspaceId: string, from: Date, to: Date, channelIds?: string[]): Promise<{
+    telegramChannelId: string; opening: number; closing: number; openingAt: Date; closingAt: Date; partial: boolean;
+  }[]> {
+    if (channelIds?.length === 0) return Promise.resolve([]);
     return this.prisma.$queryRaw<{
       telegramChannelId: string;
       opening: number;
@@ -74,6 +77,7 @@ export class DashboardInsightsReadService {
       ) latest ON TRUE
       WHERE channel."workspaceId" = ${workspaceId}
         AND channel."archivedAt" IS NULL AND NOT channel."isTest"
+        ${channelIds ? Prisma.sql`AND channel.id IN (${Prisma.join(channelIds)})` : Prisma.empty}
         AND EXISTS (
           SELECT 1 FROM "TelegramChannelAdminLink" admin
           WHERE admin."workspaceId" = ${workspaceId} AND admin."telegramChannelId" = channel."id"

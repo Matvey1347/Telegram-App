@@ -20,8 +20,6 @@ import {
   extractAutoPrefilledPostTitle,
   extractFirstEmoji,
 } from "@/lib/features/telegram/telegram-post-title";
-import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
-import { useRegisterTelegramInviteLink } from "@/lib/features/telegram/use-register-telegram-invite-link";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import {
   useWorkspaceModalDrafts,
@@ -29,14 +27,12 @@ import {
 } from "@/hooks/use-workspace-modal-drafts";
 import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
 import {
-  PROMO_INVITE_LINK_TOKEN,
-  promoContainsInviteToken,
   replacePromoInviteLinksWithToken,
   replacePromoTelegramLinksWithToken,
-  renderPromoInviteLink,
   type ReusablePromoPost,
 } from "./promo-invite-template";
 import { PromoFormView } from "./promo-form-view";
+import { PromoQuickSendModal } from "./promo-quick-send-modal";
 
 import {
   emptyPromoPost as emptyPost,
@@ -59,6 +55,7 @@ export function PromoFormModal({
   channels,
   botAdsScope,
   saving,
+  defaultIsClient = false,
 }: {
   open: boolean;
   onClose: () => void;
@@ -68,11 +65,13 @@ export function PromoFormModal({
   channels: TelegramChannel[];
   botAdsScope?: string;
   saving?: boolean;
+  defaultIsClient?: boolean;
 }) {
   const [iconId, setIconId] = useState<string | null>(null);
   const [assignedMemberId, setAssignedMemberId] = useState<string | null>(null);
   const [channelId, setChannelId] = useState("");
-  const [inviteLinkId, setInviteLinkId] = useState("");
+  const [isClient, setIsClient] = useState(defaultIsClient);
+  const [quickSendOpen, setQuickSendOpen] = useState(false);
   const [titleValue, setTitleValue] = useState("");
   const [post, setPost] = useState<ReusablePromoPost>(emptyPost);
   const [error, setError] = useState("");
@@ -96,25 +95,26 @@ export function PromoFormModal({
       initial?.assignedMemberId ?? initial?.assignedMember?.id ?? null,
     );
     setChannelId(initial?.telegramChannelId ?? "");
-    setInviteLinkId(initial?.defaultInviteLinkId ?? "");
+    setIsClient(initial?.isClient ?? defaultIsClient);
+    setQuickSendOpen(false);
     setTitleValue(initial?.title ?? "");
     setPost(postFromPromo(initial));
     // Existing promos should open with their creative visible for a quick
     // preview. Keep the editor collapsed for a brand-new promo.
     setPostEditorExpanded(Boolean(initial));
     setError("");
-  }, [initial, open]);
+  }, [initial, open, defaultIsClient]);
 
   const draftValue = useMemo<PromoModalDraft>(
     () => ({
       iconId,
       assignedMemberId,
       channelId,
-      inviteLinkId,
+      isClient,
       title: titleValue,
       post,
     }),
-    [assignedMemberId, channelId, iconId, inviteLinkId, post, titleValue],
+    [assignedMemberId, channelId, iconId, isClient, post, titleValue],
   );
   const draftPreview = useMemo(
     () => ({
@@ -123,7 +123,7 @@ export function PromoFormModal({
         draftIconPresentation ??
         iconToResolvedEmoji(autoIcon) ??
         (iconId === initial?.iconId
-          ? initial?.iconPresentation ?? iconToResolvedEmoji(initial?.icon)
+          ? (initial?.iconPresentation ?? iconToResolvedEmoji(initial?.icon))
           : null),
     }),
     [
@@ -147,7 +147,7 @@ export function PromoFormModal({
       manualIconRef.current = Boolean(draft.iconId);
       setAssignedMemberId(draft.assignedMemberId);
       setChannelId(draft.channelId);
-      setInviteLinkId(draft.inviteLinkId);
+      setIsClient(draft.isClient);
       setTitleValue(draft.title);
       setPost(draft.post);
       setError("");
@@ -162,7 +162,7 @@ export function PromoFormModal({
     enabled: !initial,
     value: draftValue,
     preview: draftPreview,
-    createInitialValue: emptyPromoModalDraft,
+    createInitialValue: () => emptyPromoModalDraft(defaultIsClient),
     normalize: normalizePromoModalDraft,
     onRestore: restoreDraft,
     isMeaningful: isMeaningfulPromoModalDraft,
@@ -175,25 +175,11 @@ export function PromoFormModal({
     staleTime: 30_000,
   });
   const selectedChannel = channels.find((channel) => channel.id === channelId);
-  const inviteLinkOptions = useTelegramInviteLinkOptions({
-    channelId,
-    selectedId:
-      inviteLinkId || selectedChannel?.mutualPromotionInviteLinkIds?.[0],
-    seedLinks: initial?.defaultInviteLink ? [initial.defaultInviteLink] : [],
-    enabled: open,
-  });
-  const inviteLinks = inviteLinkOptions.links;
-  const registerInviteLink = useRegisterTelegramInviteLink({
-    channelId,
-    onRegistered: (link) => setInviteLinkId(link.id),
-  });
-  const selectedInvite = inviteLinks.find((link) => link.id === inviteLinkId);
+  // Legacy links are only used to recognize old saved creative URLs.
+  // The current link is chosen in the send modal, never stored on the promo.
   const postWithReusableLink = initial?.defaultInviteLink?.url
     ? replacePromoInviteLinksWithToken(post, [initial.defaultInviteLink.url])
     : post;
-  const renderedPost = selectedInvite?.url
-    ? renderPromoInviteLink(postWithReusableLink, selectedInvite.url)
-    : postWithReusableLink;
 
   const botFlow = useTelegramSystemBotPostFlow({
     mode: "single",
@@ -232,15 +218,14 @@ export function PromoFormModal({
         }
       }
     },
-    previewDraft:
-      !selectedInvite?.url && promoContainsInviteToken(postWithReusableLink)
-        ? null
-        : {
-            title: titleValue.trim() || "Promo",
-            ...renderedPost,
-            plainText: renderedPost.plainText ?? undefined,
-            formattedHtml: renderedPost.formattedHtml ?? undefined,
-          },
+    previewDraft: botAdsScope
+      ? {
+          title: titleValue.trim() || "Promo",
+          ...post,
+          plainText: post.plainText ?? undefined,
+          formattedHtml: post.formattedHtml ?? undefined,
+        }
+      : null,
     errorCopy: {
       read: "Could not load the forwarded promo from the bot. Finish any active import and try again.",
       preview: "Could not send the promo to the system bot.",
@@ -251,13 +236,6 @@ export function PromoFormModal({
   useEffect(() => {
     if (!open) void resetBotFlow();
   }, [open, resetBotFlow]);
-
-  useEffect(() => {
-    if (!open || inviteLinkId || !inviteLinkOptions.initialLink) return;
-    // Select the channel's default without loading the rest of its links.
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    setInviteLinkId(inviteLinkOptions.initialLink.id);
-  }, [inviteLinkId, inviteLinkOptions.initialLink, open]);
 
   const firstPostEmoji = extractFirstEmoji(post.text);
   const { mutate: createAutoEmoji } = useMutation({
@@ -288,12 +266,16 @@ export function PromoFormModal({
   }, [createAutoEmoji, firstPostEmoji, iconId, open]);
 
   const sendToBot = async () => {
-    if (!selectedInvite?.url && promoContainsInviteToken(post)) {
-      setError("Select an invite link before sending this reusable promo.");
+    setError("");
+    if (botAdsScope) {
+      await botFlow.send();
       return;
     }
-    setError("");
-    await botFlow.send();
+    if (!channelId) {
+      setError("Select a channel before sending this promo.");
+      return;
+    }
+    setQuickSendOpen(true);
   };
 
   const startBotImport = async () => {
@@ -302,12 +284,6 @@ export function PromoFormModal({
 
   const submit = async () => {
     if (saving || (!botAdsScope && !channelId) || !titleValue.trim()) return;
-    if (inviteLinkId && !selectedInvite) {
-      setError(
-        "The selected invite link is no longer available for this channel. Choose a current link.",
-      );
-      return;
-    }
     const mediaItems = normalizeTelegramPostMediaItems(
       post.mediaItems,
       post.imageUrls,
@@ -325,7 +301,7 @@ export function PromoFormModal({
         imageUrls: telegramPostPhotoUrls(mediaItems),
         mediaItems,
         buttonRows: post.buttonRows,
-        defaultInviteLinkId: selectedInvite?.id ?? null,
+        ...(botAdsScope ? {} : { isClient }),
       });
       drafts.clearCurrentDraft();
     } catch {
@@ -334,83 +310,88 @@ export function PromoFormModal({
   };
 
   return (
-    <PromoFormView
-      open={open}
-      modalTitle={title}
-      botAds={Boolean(botAdsScope)}
-      saving={saving}
-      initial={initial}
-      channels={channels}
-      pendingDrafts={drafts.pendingDrafts}
-      iconId={iconId}
-      icon={
-        draftIconPresentation ??
-        autoIcon ??
-        (iconId === initial?.iconId ? (initial.iconPresentation ?? initial.icon ?? null) : null)
-      }
-      assignedMemberId={assignedMemberId}
-      channelId={channelId}
-      inviteLinkId={inviteLinkId}
-      inviteLinks={inviteLinks}
-      inviteLinksLoading={inviteLinkOptions.loading}
-      post={post}
-      renderedPost={renderedPost}
-      selectedChannel={selectedChannel}
-      selectedInvite={selectedInvite ?? undefined}
-      postEditorExpanded={postEditorExpanded}
-      botConnected={Boolean(connectionQuery.data?.connected)}
-      botConnectionLoading={connectionQuery.isLoading}
-      importStatus={botFlow.importStatus}
-      sendStatus={botFlow.sendStatus}
-      dots={botFlow.dots}
-      botError={botFlow.error || undefined}
-      error={error}
-      titleValue={titleValue}
-      onClose={onClose}
-      onContinueDraft={(draft) => {
-        drafts.continueDraft(draft);
-        setPostEditorExpanded(false);
-      }}
-      onDeleteDraft={drafts.deleteDraft}
-      onCreateDraft={() => {
-        drafts.createNewDraft();
-        setPostEditorExpanded(false);
-      }}
-      onIconChange={(value, presentation) => {
-        manualIconRef.current = true;
-        setAutoIcon(null);
-        setDraftIconPresentation(presentation ?? null);
-        setIconId(value);
-      }}
-      onTitleChange={setTitleValue}
-      onChannelChange={(value) => {
-        setChannelId(value);
-        setInviteLinkId("");
-      }}
-      onMemberChange={(value) => setAssignedMemberId(value || null)}
-      onInviteLinkChange={setInviteLinkId}
-      onRequestInviteLinks={inviteLinkOptions.requestAll}
-      onRegisterInviteLink={async (url) => {
-        await registerInviteLink.mutateAsync(url);
-      }}
-      onToggleEditor={() => setPostEditorExpanded((expanded) => !expanded)}
-      onImport={() => void startBotImport()}
-      onPreviewTextChange={(text) =>
-        setPost((current) => ({
-          ...current,
-          text: selectedInvite?.url
-            ? text.split(selectedInvite.url).join(PROMO_INVITE_LINK_TOKEN)
-            : text,
-          plainText: undefined,
-          formattedHtml: undefined,
-        }))
-      }
-      onPostChange={setPost}
-      onReplaceTelegramLinks={() =>
-        setPost((current) => replacePromoTelegramLinksWithToken(current))
-      }
-      onSend={() => void sendToBot()}
-      onSubmit={() => void submit()}
-    />
+    <>
+      <PromoFormView
+        open={open && !quickSendOpen}
+        modalTitle={title}
+        botAds={Boolean(botAdsScope)}
+        saving={saving}
+        initial={initial}
+        channels={channels}
+        pendingDrafts={drafts.pendingDrafts}
+        iconId={iconId}
+        icon={
+          draftIconPresentation ??
+          autoIcon ??
+          (iconId === initial?.iconId
+            ? (initial.iconPresentation ?? initial.icon ?? null)
+            : null)
+        }
+        assignedMemberId={assignedMemberId}
+        channelId={channelId}
+        isClient={isClient}
+        post={post}
+        renderedPost={postWithReusableLink}
+        selectedChannel={selectedChannel}
+        postEditorExpanded={postEditorExpanded}
+        botConnected={Boolean(connectionQuery.data?.connected)}
+        botConnectionLoading={connectionQuery.isLoading}
+        importStatus={botFlow.importStatus}
+        sendStatus={botFlow.sendStatus}
+        dots={botFlow.dots}
+        botError={botFlow.error || undefined}
+        error={error}
+        titleValue={titleValue}
+        onClose={onClose}
+        onContinueDraft={(draft) => {
+          drafts.continueDraft(draft);
+          setPostEditorExpanded(false);
+        }}
+        onDeleteDraft={drafts.deleteDraft}
+        onCreateDraft={() => {
+          drafts.createNewDraft();
+          setPostEditorExpanded(false);
+        }}
+        onIconChange={(value, presentation) => {
+          manualIconRef.current = true;
+          setAutoIcon(null);
+          setDraftIconPresentation(presentation ?? null);
+          setIconId(value);
+        }}
+        onTitleChange={setTitleValue}
+        onChannelChange={setChannelId}
+        onMemberChange={(value) => setAssignedMemberId(value || null)}
+        onClientChange={setIsClient}
+        onToggleEditor={() => setPostEditorExpanded((expanded) => !expanded)}
+        onImport={() => void startBotImport()}
+        onPreviewTextChange={(text) =>
+          setPost((current) => ({
+            ...current,
+            text,
+            plainText: undefined,
+            formattedHtml: undefined,
+          }))
+        }
+        onPostChange={setPost}
+        onReplaceTelegramLinks={() =>
+          setPost((current) => replacePromoTelegramLinksWithToken(current))
+        }
+        onSend={() => void sendToBot()}
+        onSubmit={() => void submit()}
+      />
+      {open && quickSendOpen ? (
+        <PromoQuickSendModal
+          draft
+          promo={{
+            id: "unsaved-promo",
+            title: titleValue.trim() || "Promo",
+            telegramChannelId: channelId,
+            status: "draft",
+            ...postWithReusableLink,
+          }}
+          onClose={() => setQuickSendOpen(false)}
+        />
+      ) : null}
+    </>
   );
 }

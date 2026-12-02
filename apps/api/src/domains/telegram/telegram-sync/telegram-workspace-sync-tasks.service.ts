@@ -34,6 +34,7 @@ export class TelegramWorkspaceSyncTasksService {
             channel.id,
             {
               postLimit: 100,
+              captureAgeSnapshots: true,
               telegramUserAccountId:
                 channel.adminLinks[0]?.telegramUserAccountIntegrationId,
             },

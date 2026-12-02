@@ -15,6 +15,7 @@ import { currenciesApi } from "@/lib/api";
 import { networkKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { type AdCampaignsViewMode } from "@/components/features/growth/ad-campaigns/ad-campaign-route-state";
 import { usePagination } from "@/hooks/use-pagination";
+import { promoLibraryFilter, type PromoLibraryTab } from "./promo-library-tabs";
 
 const CAMPAIGN_READ_MODEL_VERSION = "campaign-metrics-v5";
 
@@ -28,7 +29,7 @@ export function useAdsWorkspaceReads({
   promosPagination,
   deferredSearch,
   channelScopeFilter,
-  showArchivedPromos,
+  promoTab,
   dateFrom,
   dateTo,
   sort,
@@ -48,7 +49,7 @@ export function useAdsWorkspaceReads({
   promosPagination: Pick<ReturnType<typeof usePagination>, "page" | "pageSize">;
   deferredSearch: string;
   channelScopeFilter: string;
-  showArchivedPromos: boolean;
+  promoTab: PromoLibraryTab;
   dateFrom: string;
   dateTo: string;
   sort: AdCampaignSort;
@@ -156,7 +157,7 @@ export function useAdsWorkspaceReads({
         pageSize: promosPagination.pageSize,
         search: deferredSearch,
         channelScopeFilter,
-        showArchivedPromos,
+        promoTab,
       },
     ],
     queryFn: () =>
@@ -165,7 +166,7 @@ export function useAdsWorkspaceReads({
         pageSize: promosPagination.pageSize,
         search: deferredSearch || undefined,
         telegramChannelIds: channelScopeFilter || undefined,
-        archived: showArchivedPromos,
+        ...promoLibraryFilter(promoTab),
       }),
     enabled: viewMode === "promos",
   });

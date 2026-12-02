@@ -15,6 +15,7 @@ import { withWorkspaceMemberAvatar } from '../../../common/workspace-member-pres
 import { CreatePromoDto, PromoQueryDto, UpdatePromoDto } from './dto';
 import { Prisma, PromoStatus } from '@prisma/client';
 import { adsChannelWhere } from '../ads-channel-scope';
+import { detachLegacyPromoInvite } from './promo-legacy-link';
 
 const PROMO_PREVIEW_TEXT_MAX_LENGTH = 360;
 
@@ -37,6 +38,7 @@ const promoDetailSelect = {
   defaultInviteLinkId: true,
   status: true,
   archivedAt: true,
+  isClient: true,
   assignedMemberId: true,
   createdByUserId: true,
   createdAt: true,
@@ -115,32 +117,15 @@ export class PromosService {
   private async workspace(userId: string) {
     return this.workspaceService.resolveWorkspaceIdForUser(userId);
   }
-  private async validateChannelAndInviteLink(
+  private async validateChannel(
     workspaceId: string,
     telegramChannelId: string,
-    defaultInviteLinkId?: string | null,
   ) {
-    const [channel, inviteLink] = await Promise.all([
-      this.prisma.telegramChannel.findFirst({
-        where: { id: telegramChannelId, workspaceId, archivedAt: null },
-        select: { id: true },
-      }),
-      defaultInviteLinkId
-        ? this.prisma.telegramInviteLink.findFirst({
-            where: {
-              id: defaultInviteLinkId,
-              telegramChannelId,
-              workspaceId,
-              isRevoked: false,
-            },
-            select: { id: true },
-          })
-        : Promise.resolve(null),
-    ]);
+    const channel = await this.prisma.telegramChannel.findFirst({
+      where: { id: telegramChannelId, workspaceId, archivedAt: null },
+      select: { id: true },
+    });
     if (!channel) throw new NotFoundException('Telegram channel not found');
-    if (defaultInviteLinkId && !inviteLink) {
-      throw new NotFoundException('Channel invite link not found');
-    }
   }
   async findAll(userId: string, query: PromoQueryDto = {}) {
     const workspaceId = await this.workspace(userId);
@@ -159,6 +144,9 @@ export class PromosService {
       ),
       assignedMemberId: query.assignedMemberId || undefined,
       archivedAt: query.archived === 'true' ? { not: null } : null,
+      ...(query.isClient !== undefined
+        ? { isClient: query.isClient === 'true' }
+        : {}),
       ...(search
         ? {
             OR: [
@@ -200,6 +188,7 @@ export class PromosService {
           buttonRows: true,
           status: true,
           archivedAt: true,
+          isClient: true,
           assignedMemberId: true,
           createdAt: true,
           updatedAt: true,
@@ -251,11 +240,7 @@ export class PromosService {
         dto.assignedMemberId,
       );
     const iconId = await this.resolveIconId(workspaceId, dto.iconId);
-    await this.validateChannelAndInviteLink(
-      workspaceId,
-      dto.telegramChannelId,
-      dto.defaultInviteLinkId,
-    );
+    await this.validateChannel(workspaceId, dto.telegramChannelId);
     const promo = await this.prisma.promo.create({
       data: {
         workspaceId,
@@ -296,27 +281,40 @@ export class PromosService {
           : await this.resolveIconId(existing.workspaceId, dto.iconId);
     const telegramChannelId =
       dto.telegramChannelId ?? existing.telegramChannelId;
-    const defaultInviteLinkId =
-      dto.defaultInviteLinkId === undefined
-        ? existing.defaultInviteLinkId
-        : dto.defaultInviteLinkId;
+    const reassigned = telegramChannelId !== existing.telegramChannelId;
+    const content = {
+      text: dto.text ?? existing.text,
+      plainText:
+        dto.plainText !== undefined
+          ? dto.plainText
+          : dto.text !== undefined
+            ? null
+            : existing.plainText,
+      formattedHtml:
+        dto.formattedHtml !== undefined
+          ? dto.formattedHtml
+          : dto.text !== undefined
+            ? null
+            : existing.formattedHtml,
+      buttonRows: dto.buttonRows ?? existing.buttonRows,
+    };
+    const detached = reassigned
+      ? detachLegacyPromoInvite(content, existing.defaultInviteLink?.url)
+      : {};
     const contentChanged =
-      dto.text !== undefined || dto.plainText !== undefined;
+      reassigned || dto.text !== undefined || dto.plainText !== undefined;
     const mediaChanged =
       dto.mediaItems !== undefined ||
       dto.imageUrls !== undefined ||
       dto.imageData !== undefined;
-    await this.validateChannelAndInviteLink(
-      existing.workspaceId,
-      telegramChannelId,
-      defaultInviteLinkId,
-    );
+    await this.validateChannel(existing.workspaceId, telegramChannelId);
     const promo = await this.prisma.promo.update({
       where: { id },
       data: {
         ...dto,
         mediaItems: dto.mediaItems,
         buttonRows: dto.buttonRows,
+        ...detached,
         imageData:
           dto.imageData !== undefined
             ? dto.imageData
@@ -326,15 +324,7 @@ export class PromosService {
         iconId,
         assignedMemberId,
         previewText: contentChanged
-          ? promoPreviewText({
-              text: dto.text ?? existing.text,
-              plainText:
-                dto.plainText !== undefined
-                  ? dto.plainText
-                  : dto.text !== undefined
-                    ? null
-                    : existing.plainText,
-            })
+          ? promoPreviewText({ ...content, ...detached })
           : undefined,
         previewImageUrl: mediaChanged
           ? promoPreviewImageUrl({

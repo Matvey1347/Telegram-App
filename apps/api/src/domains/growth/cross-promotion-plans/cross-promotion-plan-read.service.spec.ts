@@ -126,7 +126,7 @@ describe('CrossPromotionPlanReadService', () => {
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
-      telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
       telegramChannelAudienceSnapshot: {
         findMany: jest.fn().mockResolvedValue([]),
       },
@@ -202,6 +202,7 @@ describe('CrossPromotionPlanReadService', () => {
   it('uses workspace-scoped tracking-end counters for totals and placement deltas', async () => {
     const trackingEndsAt = new Date('2026-09-17T12:00:00.000Z');
     const telegramInviteLinkSnapshot = {
+      groupBy: jest.fn().mockResolvedValue([{ inviteLinkId: 'link-1', _max: { requestedCount: 72 } }]),
       findMany: jest.fn().mockResolvedValue([
         {
           inviteLinkId: 'link-1',
@@ -236,6 +237,8 @@ describe('CrossPromotionPlanReadService', () => {
             url: 'https://t.me/+target',
             joinedCount: 99,
             requestedCount: 50,
+            joinedObserved: true, requestedObserved: true,
+            joinedObservedAt: new Date(), requestedObservedAt: new Date(),
           },
         ]),
       },
@@ -295,6 +298,9 @@ describe('CrossPromotionPlanReadService', () => {
         inviteLinkTotalRequestedCount: 6,
         joinedCount: 5,
         requestedCount: 4,
+        currentJoinedCount: 99,
+        currentRequestedCount: 50,
+        peakRequestedCount: 72,
       }),
     );
     expect(telegramInviteLinkSnapshot.findMany).toHaveBeenCalledWith(
@@ -317,7 +323,7 @@ describe('CrossPromotionPlanReadService', () => {
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
-      telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
       telegramChannelAudienceSnapshot: {
         findMany: jest.fn().mockResolvedValue([]),
       },
@@ -395,7 +401,7 @@ describe('CrossPromotionPlanReadService', () => {
       },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
-      telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
       telegramChannelAudienceSnapshot: {
         findMany: jest.fn().mockResolvedValue([]),
       },

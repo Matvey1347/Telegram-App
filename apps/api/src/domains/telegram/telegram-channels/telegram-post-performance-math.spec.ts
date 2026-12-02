@@ -1,5 +1,6 @@
 import {
   computeTelegramPostPerformance,
+  collectibleAgeTargets,
   isSnapshotAtPerformanceAgePoint,
   selectMetricSnapshotAtWindow,
   visibleTelegramText,
@@ -74,6 +75,18 @@ describe('Telegram post performance calculation', () => {
         new Date('2026-01-02T03:00:00Z'),
       ),
     ).toBe(false);
+  });
+
+  it('records a 48-hour reach measurement on the existing two-hour sync cadence', () => {
+    const publishedAt = new Date('2026-01-01T00:00:00Z');
+    const now = new Date('2026-01-03T02:00:00Z');
+    const item = post('48h', publishedAt, 9999);
+    item.metricSnapshots = [
+      { collectedAt: now, viewsCount: 350, reactionsCount: null, forwardsCount: null, commentsCount: null },
+    ];
+    expect(collectibleAgeTargets(publishedAt, now).map(({ hours }) => hours)).toEqual([48]);
+    expect(computeTelegramPostPerformance(item, [], 'UTC', now).views48h).toBe(350);
+    expect(collectibleAgeTargets(publishedAt, new Date('2026-01-03T05:00:00Z'))).toEqual([]);
   });
 
   it('calculates saturated scores only after seven days', () => {

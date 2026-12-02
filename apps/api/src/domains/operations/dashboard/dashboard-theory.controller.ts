@@ -1,0 +1,50 @@
+import { Body, Controller, Get, Param, Post, UseGuards } from '@nestjs/common';
+import { IsIn, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { CurrentUser } from '../../../common/current-user.decorator';
+import type { JwtUser } from '../../../common/current-user.decorator';
+import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import type { DashboardTheoryOutcome } from '@telegram-system/shared';
+import { DashboardTheoryService } from './dashboard-theory.service';
+
+class CreateTheoryDto {
+  @IsString()
+  @MinLength(1)
+  @MaxLength(160)
+  title!: string;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  startedOn!: string;
+}
+
+class CompleteTheoryDto {
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  endedOn!: string;
+
+  @IsIn(['SUCCESS', 'FAILURE'])
+  outcome!: DashboardTheoryOutcome;
+}
+
+@UseGuards(JwtAuthGuard)
+@Controller('dashboard/theories')
+export class DashboardTheoryController {
+  constructor(private readonly service: DashboardTheoryService) {}
+
+  @Get()
+  list(@CurrentUser() user: JwtUser) {
+    return this.service.list(user.sub);
+  }
+
+  @Post()
+  create(@CurrentUser() user: JwtUser, @Body() dto: CreateTheoryDto) {
+    return this.service.create(user.sub, dto);
+  }
+
+  @Post(':id/complete')
+  complete(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: CompleteTheoryDto,
+  ) {
+    return this.service.complete(user.sub, id, dto);
+  }
+}

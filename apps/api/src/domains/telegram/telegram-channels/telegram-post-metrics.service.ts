@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { recomputeTelegramPostPerformanceForChannel } from './telegram-post-performance-recompute';
+import { missingReachMessageIds } from './telegram-post-reach-due';
 import { isSnapshotAtPerformanceAgePoint } from './telegram-post-performance-math';
 import {
   Prisma,
@@ -30,7 +31,7 @@ import { TelegramChannelCatalogService } from './telegram-channel-catalog.servic
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import {
-  dueAgeTargetsInPreviousHour,
+  collectibleAgeTargets,
   selectMetricSnapshotAtWindow,
 } from './telegram-post-performance-math';
 
@@ -124,6 +125,20 @@ export class TelegramPostMetricsService {
           Math.max(1, dto.postLimit || this.defaultPostSyncLimit),
         ),
       });
+      if (dto.captureAgeSnapshots && !dto.messageIds?.length) {
+        const dueIds = await missingReachMessageIds(this.prisma, workspaceId, channelId, metrics.map((post) => String(post.telegramMessageId)), new Date());
+        for (let offset = 0; offset < dueIds.length; offset += 100) {
+          try {
+            metrics.push(...await this.mtprotoClient.getChannelPostsMetrics({
+              ...this.telegramChannelAccessService.accountCredentials(account),
+              channel: channelReference,
+              messageIds: dueIds.slice(offset, offset + 100),
+            }));
+          } catch {
+            this.logger.warn(`Reach age-point lookup failed for channel=${channelId}; ordinary metrics will still be saved`);
+          }
+        }
+      }
       await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
         onProgress,
         progressStep.current,
@@ -364,11 +379,11 @@ export class TelegramPostMetricsService {
           this.metricValue(imageUrls);
       const ageSnapshotNeeded =
         captureAgeSnapshots &&
-        dueAgeTargetsInPreviousHour(post.postDate, new Date()).some(
+        collectibleAgeTargets(post.postDate, new Date()).some(
           (target) =>
             !selectMetricSnapshotAtWindow(
               post.postDate,
-              existing?.metricSnapshots ?? [],
+              (existing?.metricSnapshots ?? []).filter((snapshot) => snapshot.viewsCount != null),
               target.hours,
               target.toleranceHours,
               new Date(),

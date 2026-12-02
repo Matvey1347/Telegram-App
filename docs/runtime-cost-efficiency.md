@@ -497,3 +497,87 @@ links, not catalog size. Failed observations preserve counts and mark freshness;
 unchanged-state flag updates are conditional. Existing observation timestamps
 and snapshot change detection are retained. No production CPU/RAM/network
 measurement has yet been made.
+
+### Mutual-promotion invite reconciliation
+
+Cross-promotion JSON targets (including completed promotions) and legacy folder
+participants now participate in the existing exact-link reconciliation rather
+than relying on an incomplete Telegram admin catalog. One workspace-scoped
+query discovers target channels at the existing scheduled full sync; the
+channel-specific lookup uses the existing targets GIN index. Duplicate link IDs
+are deduplicated. With L distinct nonrevoked promotion links across 100
+channels, the normal case adds at most L exact Telegram reads in the existing
+sync, and at most L × A for A connected account fallback attempts. Links shared
+with campaigns are read once. No new polling, timers, connection pools or
+retention policies are introduced. Per-page request peaks use one grouped,
+workspace-scoped indexed snapshot read for the displayed links, not a history
+download or per-card HTTP request. An absent observation is shown as unknown.
+Peak is the highest actual pending count observed for the link and not a
+historical estimate; if a link is reused, its lifetime result is not attributed
+to a specific placement. Current link counters are shown separately from the
+existing placement-boundary deltas. Existing snapshots and freshness semantics
+are retained. Production CPU, RAM and network impact has not yet been measured.
+
+### Dashboard period comparisons and reach
+
+The existing workspace post-metrics task (120-minute default interval, user-configured)
+now preserves unchanged measurements when an actual post reaches a 24/48/72-hour
+age window (and the pre-existing 168-hour performance window). No additional
+timer or idle task is installed. The ordinary recent-post request is unchanged;
+a narrow indexed search per synced channel finds older due posts outside that
+request, excludes already observed age points, and only requests known missing
+message IDs (100 per RPC, at most 1,000 eligible rows/channel/run). A Telegram
+failure leaves the age point unknown; ordinary metrics continue to persist.
+Mature historical reach is read only from genuine observations within 2/4/6-hour
+tolerance; lifetime counters do not fill missing measurements. Existing
+TelegramPostMetricSnapshot retention and deletion semantics are unchanged,
+with at most four additional unchanged-counter snapshots per post across its
+first seven days. Existing AI performance rows include the measured 48-hour
+point as well, with bounded lazy version recomputation.
+
+For N=2/100/1,000 eligible channels at the default cadence there are 12 existing
+sync iterations/channel/day (24/1,200/12,000); added indexed due searches have
+the same bound, while channels where all due posts fit the recent request incur
+zero additional Telegram calls. Additional network calls are proportional to
+missing age observations in already-known posts, not idle channels. With no
+eligible workspace/channel, the existing automatic scheduler stays disarmed.
+There is no new job, pool, heartbeat, history table or broad frontend refetch.
+Production CPU/RAM/network measurements are pending deployment.
+
+Dashboard reads three disjoint equal-day periods, each with workspace-filtered
+native Telegram follower graph and indexed age-snapshot aggregates. The
+overall reach is the post-weighted mean for measured posts; missing age points
+stay unknown. Gross departures use native Left counts without subtracting
+admissions and require complete closed-day coverage; remaining replenishment
+cost uses max(0, Left - Joined) times the currently saved request price. A
+future date or current unfinished Telegram day cannot create fake observations.
+Sold deals are counted once by creation date and confirmed/completed status;
+the average check is the historically valued agreed placement amount, not an
+average of different currencies. Repeat clients are distinct known CRM IDs.
+The historical theory uses only existing subscriber boundaries (within 48h)
+and measured invite-link joined-counter changes (not pending changes), which
+are observed lower bounds when simultaneous changes cancel between samples.
+Historical monthly rows are bounded to the latest twelve observed months.
+The link attribution classification is prepared once and batched across all
+periods, restricting source calculations to bot and VP links. Existing dashboard
+headline uses the existing canonical summary computation but omits unrelated
+insight aggregates and projects only the three retained headline indicators.
+
+For ongoing date ranges, prior periods are clipped to the same elapsed clock
+time and anchored at the original period's start (calendar month starts for
+the month preset). Historical reach is compared at the equivalent maturation
+cutoff, and native daily departure totals exclude incomplete days in every
+period. The cohort table includes postcard and other owned channels; source
+totals are null if one eligible link lacks a comparable observation. A
+selected theory's date-range-only read skips monthly history entirely.
+
+Dashboard theory tests store only one small workspace-scoped record per
+explicit experiment (start and one atomic completion), no auto-seeding, no
+timer or history copy. Opening Dashboard has one compact headline query, one
+comparison query and one theory list. Selecting a different experiment date
+range uses the date-range-only evidence endpoint and its existing cache, without
+reloading monthly history; finance/channel mutations invalidate the existing
+dashboard summary key family. No idle polling or gallery-wide refetch is
+introduced. Client promo classification is indexed and does not require new
+background work; removed create/edit invite validation eliminates one lookup
+per submission. Existing snapshot retention is unchanged.

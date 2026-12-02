@@ -25,6 +25,7 @@ import {
 import { featureModalIcon } from "@/components/ui/feature-modal-icons";
 import { hasPromoPostContent, postFromPromo } from "./promo-form-model";
 import {
+  promoContainsInviteToken,
   replacePromoInviteLinksWithToken,
   renderPromoInviteLink,
 } from "./promo-invite-template";
@@ -32,8 +33,10 @@ import {
 export function PromoQuickSendModal({
   promo,
   onClose,
+  draft = false,
 }: {
   promo: Promo;
+  draft?: boolean;
   onClose: () => void;
 }) {
   const [inviteLinkId, setInviteLinkId] = useState("");
@@ -47,8 +50,9 @@ export function PromoQuickSendModal({
   const detail = useQuery({
     queryKey: ["promos", "detail", promo.id],
     queryFn: () => promosApi.get(promo.id),
+    enabled: !draft,
   });
-  const currentPromo = detail.data;
+  const currentPromo = draft ? promo : detail.data;
   const connection = useQuery({
     queryKey: telegramSystemBotKeys.connection(),
     queryFn: telegramSystemBotApi.connection,
@@ -56,16 +60,11 @@ export function PromoQuickSendModal({
   });
   const inviteOptions = useTelegramInviteLinkOptions({
     channelId: currentPromo?.telegramChannelId,
-    selectedId: inviteLinkId || currentPromo?.defaultInviteLinkId,
+    selectedId: inviteLinkId,
     // The create endpoint already returns the persisted, display-ready link.
     // Seeding it prevents the selector from issuing a second initial-link
     // request before it can render the user's newly created link.
-    seedLinks: [
-      ...(currentPromo?.defaultInviteLink
-        ? [currentPromo.defaultInviteLink]
-        : []),
-      ...(createdInviteLink ? [createdInviteLink] : []),
-    ],
+    seedLinks: createdInviteLink ? [createdInviteLink] : [],
     enabled: Boolean(currentPromo),
     search: inviteLinkSearch,
     searchMinimumLength: 2,
@@ -74,10 +73,10 @@ export function PromoQuickSendModal({
     channelId: currentPromo?.telegramChannelId ?? promo.telegramChannelId,
     onRegistered: (link) => setInviteLinkId(link.id),
   });
-  const preferredLinkId = inviteLinkId || currentPromo?.defaultInviteLinkId;
+  const preferredLinkId = inviteLinkId;
   const selectedLinkWasJustCreated = createdInviteLink?.id === preferredLinkId;
   const resolvingLink =
-    detail.isLoading ||
+    (!draft && detail.isLoading) ||
     Boolean(
       currentPromo &&
       inviteOptions.initialLoading &&
@@ -197,8 +196,18 @@ export function PromoQuickSendModal({
         ) : null}
         {inviteLinkMode === "existing" && selectedLink?.url ? (
           <div className="min-w-0 space-y-1 text-xs text-neutral-400">
-            <p>The bot will receive this link:</p>
-            <p className="break-all text-sky-300">{selectedLink.url}</p>
+            {promoContainsInviteToken(reusablePost) ? (
+              <>
+                <p>The bot will receive this link:</p>
+                <p className="break-all text-sky-300">{selectedLink.url}</p>
+              </>
+            ) : (
+              <p>
+                This creative has no reusable link placeholder. Its original
+                links will be preserved. Replace Telegram links with the invite
+                placeholder in the promo editor to insert the selected link.
+              </p>
+            )}
           </div>
         ) : null}
         {inviteOptions.error ? (

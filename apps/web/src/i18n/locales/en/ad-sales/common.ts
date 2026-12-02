@@ -31,6 +31,8 @@ const messages = {
 
   "ads.filters": "Filters",
   "ads.direct_exchange": "Direct exchange",
+  "ads.vp_peak_requests": "Peak requests",
+  "ads.vp_joined_via_link": "Joined via link",
   "ads.promotion_posts_kept": "Posts remain published",
   "ads.promotion_type": "Promotion type",
   "ads.promotion_mutual_title": "Mutual promotion",

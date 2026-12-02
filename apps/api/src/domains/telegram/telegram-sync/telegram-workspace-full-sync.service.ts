@@ -15,6 +15,7 @@ import type {
 } from '@telegram-system/shared';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
 import { TelegramChannelSyncOrchestrator } from '../telegram-channels/telegram-channel-sync.orchestrator';
 
 export type TelegramWorkspaceFullSyncActor =
@@ -44,7 +45,7 @@ export class TelegramWorkspaceFullSyncService {
       throw new BadRequestException('Select at least one sync section');
     }
     const startedAt = Date.now();
-    const [workspace, channels, actorUserId] = await Promise.all([
+    const [workspace, channels, actorUserId, trackedPromotionLinks] = await Promise.all([
       this.prisma.workspace.findUniqueOrThrow({
         where: { id: input.workspaceId },
         select: { name: true },
@@ -88,7 +89,7 @@ export class TelegramWorkspaceFullSyncService {
           ...(input.actor.type === 'SCHEDULED_TASK' ? {
             inviteLinks: {
               where: { isRevoked: false,
-                OR: [{ adCampaign: { endedAt: null } }, { botRequestTrackingCampaigns: { some: { adCampaign: { endedAt: null } } } }],
+                OR: [{ adCampaign: { endedAt: null } }, { botRequestTrackingCampaigns: { some: { adCampaign: { endedAt: null } } } }, { mutualPromotionParticipants: { some: { folder: { status: { notIn: ['DRAFT', 'CANCELLED'] } } } } }],
               },
               select: { id: true }, take: 1,
             },
@@ -97,6 +98,7 @@ export class TelegramWorkspaceFullSyncService {
         },
       }),
       this.actorUserId(input.workspaceId, input.actor),
+      input.actor.type === 'SCHEDULED_TASK' ? loadTrackedPromotionLinks(this.prisma, input.workspaceId) : Promise.resolve(new Map<string, Set<string>>()),
     ]);
 
     const contextId = ContextIdFactory.create();
@@ -143,7 +145,7 @@ export class TelegramWorkspaceFullSyncService {
           current,
           channels.length,
         );
-      const hasTrackedLinks = input.actor.type === 'SCHEDULED_TASK' && Boolean(channel.inviteLinks?.length);
+      const hasTrackedLinks = input.actor.type === 'SCHEDULED_TASK' && Boolean(channel.inviteLinks?.length || trackedPromotionLinks.has(channel.id));
       const hasSelection = input.selection
         ? Object.values(input.selection).some(Boolean)
         : [

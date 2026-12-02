@@ -3,6 +3,10 @@ jest.mock('../../growth/ad-campaigns/ad-campaign-invite-window-sync', () => ({
   loadDueCampaignInviteWindows: jest.fn().mockResolvedValue(new Map()),
 }));
 
+jest.mock('../telegram-channels/telegram-invite-tracked-promotions', () => ({
+  loadTrackedPromotionLinks: jest.fn().mockResolvedValue(new Map()),
+}));
+import { loadTrackedPromotionLinks } from '../telegram-channels/telegram-invite-tracked-promotions';
 import { loadDueCampaignInviteWindows } from '../../growth/ad-campaigns/ad-campaign-invite-window-sync';
 import { AdCampaignInviteWindowsService } from '../../growth/ad-campaigns/ad-campaign-invite-windows.service';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
@@ -106,6 +110,23 @@ describe('TelegramWorkspaceFullSyncService', () => {
     expect(canonicalSync).toHaveBeenCalledWith('actor', 'destination', {
       saveSelection: false, syncIncludeInviteLinks: true,
     });
+  });
+
+  it('enables invite reconciliation for a channel targeted by a completed VP', async () => {
+    jest.mocked(loadTrackedPromotionLinks).mockResolvedValueOnce(new Map([
+      ['destination', new Set(['vp-link'])],
+    ]));
+    const syncNow = jest.fn().mockResolvedValue({ status: 'success' });
+    const service = new TelegramWorkspaceFullSyncService({
+      workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Business' }) },
+      workspaceMember: { findFirst: jest.fn().mockResolvedValue({ userId: 'actor' }) },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([channel('destination', 'Destination', false)]) },
+    } as never, {
+      registerRequestByContextId: jest.fn(),
+      resolve: jest.fn().mockResolvedValue({ syncNow }),
+    } as never);
+    await service.syncWorkspace({ workspaceId: 'workspace', actor: { type: 'SCHEDULED_TASK' } });
+    expect(syncNow).toHaveBeenCalledWith('actor', 'destination', { saveSelection: false, syncIncludeInviteLinks: true });
   });
 
   it('filters disabled automatic sync channels before canonical sync is invoked', async () => {

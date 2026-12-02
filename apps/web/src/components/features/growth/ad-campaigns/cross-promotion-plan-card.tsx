@@ -1,6 +1,6 @@
 "use client";
 
-import { CalendarClock, Eye, Pencil, RefreshCw, Send, Trash2, UserPlus, type LucideIcon } from "lucide-react";
+import { CalendarClock, Eye, Pencil, RefreshCw, Send, Trash2, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramChannelAvatarList } from "@/components/features/telegram/telegram/telegram-channel-avatar-list";
@@ -180,18 +180,25 @@ export function CrossPromotionPlanCard({
           {plan.targetResults.map((target, index) => (
             <div
               key={`target:${target.telegramChannelId}:${target.inviteLinkId}`}
-              className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_minmax(0,1.2fr)] items-center gap-1.5 px-2.5 py-1.5 text-xs sm:gap-3"
+              className="flex min-w-0 flex-wrap items-center gap-2 px-2.5 py-1.5 text-xs sm:gap-3"
             >
-              <div className="flex min-w-0 items-center gap-1 rounded-full border border-neutral-700 bg-neutral-900 px-2 py-0.5" title={target.title}>
+              <div className="flex min-w-0 max-w-[45%] shrink-0 items-center gap-1" title={target.title}>
                 <TelegramEntityAvatar imageUrl={target.photoUrl} kind="channel" alt="" size="xs" />
                 <span className="truncate font-medium text-neutral-100">{target.title}
                   {target.publisherChannelId ? ` · ${plan.publisherResults.find((channel) => channel.telegramChannelId === target.publisherChannelId)?.title ?? ""}` : ""}
                 </span>
               </div>
               <Stat
-                label="During placement"
+                label={i18n?.t("ads.vp_peak_requests") ?? "Peak requests"}
+                showLabel
+                icon={UsersRound}
+                value={target.peakRequestedCount?.toLocaleString() ?? "—"}
+              />
+              <Stat
+                label={i18n?.t("ads.vp_joined_via_link") ?? "Joined via link"}
+                showLabel
                 icon={UserPlus}
-                value={`+${(target.joinedCount + target.requestedCount).toLocaleString()}`}
+                value={target.currentJoinedCount?.toLocaleString() ?? "—"}
                 tone="text-emerald-300"
               />
               <Stat
@@ -257,11 +264,11 @@ function PromoLink({
         size="xs"
         className="shrink-0 rounded-full"
       />
-      <span className="truncate">{title}</span>
+      <span className="min-w-0 truncate">{title}</span>
     </>
   );
   const className =
-    "flex min-w-0 items-center gap-1 truncate rounded-full border border-neutral-700 bg-neutral-900 px-2 py-0.5 text-left text-neutral-200";
+    "inline-flex min-w-0 max-w-full shrink items-center gap-1 truncate rounded-full border border-neutral-700 bg-neutral-900 px-2 py-0.5 text-left text-neutral-200";
   return promoId && onOpenPromo ? (
     <button
       type="button"
@@ -301,11 +308,13 @@ function Stat({
   icon: Icon,
   value,
   tone = "text-neutral-200",
+  showLabel = false,
 }: {
   label: string;
   icon: LucideIcon;
   value: string;
   tone?: string;
+  showLabel?: boolean;
 }) {
   return (
     <span
@@ -315,7 +324,7 @@ function Stat({
       className={`inline-flex min-w-0 items-center gap-1 whitespace-nowrap font-medium tabular-nums ${tone}`}
     >
       <Icon size={13} aria-hidden="true" className="shrink-0" />
-      <span aria-hidden="true">{value}</span>
+      <span aria-hidden="true">{showLabel ? <span className="mr-1 text-neutral-400">{label}</span> : null}{value}</span>
     </span>
   );
 }

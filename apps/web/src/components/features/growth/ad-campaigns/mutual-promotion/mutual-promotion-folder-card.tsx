@@ -105,8 +105,12 @@ function ChannelPerformance({ channels }: { channels: MutualPromotionFolderListI
           </div>
           <dl className="flex shrink-0 flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
             <ChannelStat
-              label="Joined + requests"
-              value={channel.stats.acquiredCount == null ? "—" : `+${formatCount(channel.stats.acquiredCount)}`}
+              label="Peak requests"
+              value={formatCount(channel.stats.peakRequestedCount ?? null)}
+            />
+            <ChannelStat
+              label="Joined via link"
+              value={formatCount(channel.stats.currentJoinedCount ?? null)}
               tone="text-emerald-300"
             />
             {channel.role === "PUBLISHER" ? (

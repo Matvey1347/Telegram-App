@@ -9,7 +9,12 @@ import { useOptionalI18n } from "@/providers/i18n-provider";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 
 export type PromoChoice = Pick<Promo, "id" | "title"> &
-  Partial<Pick<Promo, "iconPresentation" | "archivedAt" | "status" | "text">>;
+  Partial<
+    Pick<
+      Promo,
+      "iconPresentation" | "archivedAt" | "status" | "text" | "isClient"
+    >
+  >;
 
 const isArchived = (promo: PromoChoice) =>
   Boolean(promo.archivedAt || promo.status === "archived");
@@ -23,14 +28,28 @@ export function usePromoChoices(channelId: string, enabled: boolean) {
     queryFn: async () => {
       const pages = await Promise.all(
         [false, true].map((archived) =>
-          promosApi.listPage({ page: 1, pageSize: 100, telegramChannelId: channelId, archived }),
+          promosApi.listPage({
+            page: 1,
+            pageSize: 100,
+            telegramChannelId: channelId,
+            archived,
+          }),
         ),
       );
-      const remaining = await Promise.all(pages.flatMap(({ pagination }, index) =>
-        Array.from({ length: Math.max(0, (pagination?.totalPages ?? 1) - 1) }, (_, page) =>
-          promosApi.listPage({ page: page + 2, pageSize: 100, telegramChannelId: channelId, archived: index === 1 }),
+      const remaining = await Promise.all(
+        pages.flatMap(({ pagination }, index) =>
+          Array.from(
+            { length: Math.max(0, (pagination?.totalPages ?? 1) - 1) },
+            (_, page) =>
+              promosApi.listPage({
+                page: page + 2,
+                pageSize: 100,
+                telegramChannelId: channelId,
+                archived: index === 1,
+              }),
+          ),
         ),
-      ));
+      );
       return [...pages, ...remaining].flatMap(({ items }) => items);
     },
   });
@@ -46,26 +65,68 @@ export function PromoPicker({
   disabled,
   ariaLabel,
   ...selection
-}: { promos: PromoChoice[]; placeholder: string; disabled?: boolean; ariaLabel?: string } & PickerSelection) {
+}: {
+  promos: PromoChoice[];
+  placeholder: string;
+  disabled?: boolean;
+  ariaLabel?: string;
+} & PickerSelection) {
   const activeLabel = useOptionalI18n()?.t("ads.status_active") ?? "Active";
-  const options = [...new Map(promos.map((promo) => [promo.id, promo])).values()]
+  // Client creatives are a separate library. Keep previously selected client
+  // promos visible so editing an old campaign never silently drops its creative.
+  const selectedIds = new Set(
+    selection.multiple ? selection.value : [selection.value],
+  );
+  const options = [
+    ...new Map(promos.map((promo) => [promo.id, promo])).values(),
+  ]
+    .filter((promo) => !promo.isClient || selectedIds.has(promo.id))
     .sort((a, b) => Number(isArchived(a)) - Number(isArchived(b)))
     .map((promo) => ({
       value: promo.id,
       label: promo.title,
       searchText: promo.text,
-      icon: <IconAvatar icon={promo.iconPresentation} label={promo.title} size="xs" className="shrink-0" />,
+      icon: (
+        <IconAvatar
+          icon={promo.iconPresentation}
+          label={promo.title}
+          size="xs"
+          className="shrink-0"
+        />
+      ),
       labelContent: (
         <span className="flex min-w-0 items-center gap-1.5">
           <span className="min-w-0 truncate">{promo.title}</span>
-          {!isArchived(promo) && (
-            <span className="shrink-0 rounded bg-emerald-950 px-1.5 text-[10px] text-emerald-200">{activeLabel}</span>
+          {promo.isClient ? (
+            <span className="shrink-0 rounded bg-sky-950 px-1.5 text-[10px] text-sky-200">
+              Client
+            </span>
+          ) : (
+            !isArchived(promo) && (
+              <span className="shrink-0 rounded bg-emerald-950 px-1.5 text-[10px] text-emerald-200">
+                {activeLabel}
+              </span>
+            )
           )}
         </span>
       ),
     }));
 
-  return selection.multiple
-    ? <CampaignMultiValueSelect value={selection.value} onChange={selection.onChange} options={options} placeholder={placeholder} />
-    : <CustomSelect disabled={disabled} ariaLabel={ariaLabel} value={selection.value} onChange={selection.onChange} options={options} placeholder={placeholder} />;
+  return selection.multiple ? (
+    <CampaignMultiValueSelect
+      value={selection.value}
+      onChange={selection.onChange}
+      options={options}
+      placeholder={placeholder}
+    />
+  ) : (
+    <CustomSelect
+      disabled={disabled}
+      ariaLabel={ariaLabel}
+      value={selection.value}
+      onChange={selection.onChange}
+      options={options}
+      placeholder={placeholder}
+    />
+  );
 }

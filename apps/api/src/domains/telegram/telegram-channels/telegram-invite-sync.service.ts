@@ -20,6 +20,7 @@ import { TelegramInviteAttributionService } from './telegram-invite-attribution.
 import { TelegramInviteCampaignService } from './telegram-invite-campaign.service';
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
+import { loadTrackedPromotionLinks } from './telegram-invite-tracked-promotions';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 
 @Injectable()
@@ -319,12 +320,16 @@ export class TelegramInviteSyncService {
     };
   }
 
-  loadTrackedCampaignLinks(workspaceId: string, channelId: string) {
+  async loadTrackedCampaignLinks(workspaceId: string, channelId: string) {
+    const promotionLinks = await loadTrackedPromotionLinks(this.prisma, workspaceId, channelId);
+    const promotionIds = [...(promotionLinks.get(channelId) ?? [])];
     return this.prisma.telegramInviteLink.findMany({
       where: {
         workspaceId: workspaceId, telegramChannelId: channelId, isRevoked: false,
         OR: [
           { adCampaign: { endedAt: null } },
+          { id: { in: promotionIds } },
+          { mutualPromotionParticipants: { some: { folder: { status: { notIn: ['DRAFT', 'CANCELLED'] } } } } },
           {
             botRequestTrackingCampaigns: { some: { adCampaign: { endedAt: null } } },
           },
@@ -414,7 +419,7 @@ export class TelegramInviteSyncService {
     }
     if (incompleteCount) {
       params.remote.scope = 'PARTIAL_ADMINS';
-      params.remote.warnings.push(`Live counters could not be confirmed for ${incompleteCount} tracked campaign invite links.`);
+      params.remote.warnings.push(`Live counters could not be confirmed for ${incompleteCount} tracked promotion or campaign invite links.`);
     }
     return new Set(tracked.map(({ url }) => url));
   }

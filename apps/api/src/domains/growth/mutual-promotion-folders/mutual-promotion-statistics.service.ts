@@ -4,6 +4,8 @@ import type {
   MutualPromotionFolderParticipantStats,
 } from '@telegram-system/shared';
 
+import { observedRequestPeak } from '../promotion-invite-link-peaks';
+
 type ParticipantForStatistics = {
   role: 'PUBLISHER' | 'PAID';
   subscribersAtStart: number | null;
@@ -17,6 +19,7 @@ type ParticipantForStatistics = {
   currentSubscribersCount?: number | null;
   currentInviteJoinedCount?: number | null;
   currentInviteRequestedCount?: number | null;
+  peakRequestedCount?: number | null;
   expense: null | {
     id: string;
     accountId: string;
@@ -106,6 +109,9 @@ export class MutualPromotionStatisticsService {
       row.subscribersAtStart !== null && subscribersAtEnd != null;
     return {
       inviteLinkTotalCount,
+      currentJoinedCount: row.currentInviteJoinedCount ?? null,
+      currentRequestedCount: row.currentInviteRequestedCount ?? null,
+      peakRequestedCount: observedRequestPeak(row.peakRequestedCount, row.currentInviteRequestedCount ?? null),
       joinedCount,
       requestedCount,
       acquiredCount,

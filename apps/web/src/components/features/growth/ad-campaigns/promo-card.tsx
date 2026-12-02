@@ -5,6 +5,7 @@ import {
   Archive,
   ArchiveRestore,
   BarChart3,
+  BriefcaseBusiness,
   Megaphone,
   Pencil,
   Send,
@@ -26,6 +27,7 @@ export function PromoCard({
   onEdit,
   onDelete,
   onToggleArchive,
+  onToggleClient,
   botActions,
 }: {
   promo: Promo;
@@ -33,6 +35,7 @@ export function PromoCard({
   onDelete?: () => void;
   botActions?: { onPlace?: () => void; onAnalytics: () => void };
   onToggleArchive?: () => void;
+  onToggleClient?: () => void;
 }) {
   const [quickSendOpen, setQuickSendOpen] = useState(false);
   const imageUrls = promo.imageUrls?.length
@@ -103,6 +106,17 @@ export function PromoCard({
                 onClick={() => setQuickSendOpen(true)}
               />
             )}
+            {onToggleClient ? (
+              <CardMenuAction
+                label={
+                  promo.isClient
+                    ? "Move to own promos"
+                    : "Move to client promos"
+                }
+                icon={<BriefcaseBusiness size={16} />}
+                onClick={onToggleClient}
+              />
+            ) : null}
             <CardMenuAction
               label={promo.archivedAt ? "Restore from archive" : "Archive"}
               icon={
