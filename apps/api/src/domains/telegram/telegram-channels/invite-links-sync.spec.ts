@@ -341,6 +341,36 @@ describe('TelegramChannelsService invite link sync', () => {
     });
   });
 
+  it('refreshes a tracked link omitted by the catalog through another connected account', async () => {
+    const url = 'https://t.me/+tracked-fallback';
+    const alternate = {
+      id: 'alternate', label: 'Creator', username: null, firstName: null,
+      telegramUserId: '200', apiId: '2', apiHashEncrypted: 'enc',
+      apiHashIv: 'iv', apiHashAuthTag: 'tag', sessionEncrypted: 'sess',
+      sessionIv: 'iv', sessionAuthTag: 'tag',
+    };
+    prisma.telegramInviteLink.findMany.mockResolvedValueOnce([
+      { url, adCampaignId: 'campaign', name: 'Tracked', creatorTelegramUserId: '200', createsJoinRequest: true },
+    ]);
+    prisma.telegramUserAccountIntegration.findMany
+      .mockResolvedValueOnce([]).mockResolvedValueOnce([]).mockResolvedValueOnce([alternate]);
+    mtprotoClient.getChannelInviteLink.mockRejectedValueOnce(new Error('CHAT_ADMIN_REQUIRED'))
+      .mockResolvedValueOnce({ url, usage: 27, requested: 0, usageObserved: true,
+        requestedObserved: true, requestNeeded: true, revoked: false, telegramCreatorUserId: '200' });
+    await (service as any).syncChannelInviteLinks({
+      workspaceId: 'ws-1', channelId: 'channel-1', account: { ...alternate, id: 'primary' },
+      channelReference: { telegramChatId: '123' },
+      prefetchedRemote: { scope: 'PARTIAL_ADMINS', expectedTotalLinks: 1, admins: [], links: [], warnings: [] },
+    });
+    expect(mtprotoClient.getChannelInviteLink).toHaveBeenCalledTimes(2);
+    expect(mtprotoClient.getChannelInviteLink).toHaveBeenLastCalledWith(expect.objectContaining({
+      inviteLink: url, preferLivePending: true, knownInvite: expect.objectContaining({ telegramCreatorUserId: '200' }),
+    }));
+    expect(prisma.telegramInviteLink.upsert).toHaveBeenCalledWith(expect.objectContaining({
+      update: expect.objectContaining({ joinedCount: 27, requestedCount: 0, requestedObserved: true }),
+    }));
+  });
+
   it('observes admitted requests without ending a campaign on behalf of cross-channel tracking', async () => {
     const at = new Date('2026-11-20T00:00:00Z');
     prisma.telegramInviteLink.findUnique.mockResolvedValueOnce({

@@ -174,6 +174,9 @@ export class TelegramChannelHistoricalSyncService {
       this.telegramChannelAccessService.mtprotoChannelReference(channel);
     if (!channelReference.telegramChatId && !channelReference.username)
       throw new BadRequestException('Channel must have username or chatId');
+    const trackedLinks = dto.syncInviteLinks
+      ? await this.telegramInviteSyncService.loadTrackedCampaignLinks(workspaceId, channelId) : [];
+    const trackedUrls = new Set(trackedLinks.map(({ url }) => url));
     const liveInviteLinkSync = dto.syncInviteLinks
       ? {
           maps: await this.telegramInviteAttributionService.buildInviteAttributionMaps(
@@ -219,6 +222,7 @@ export class TelegramChannelHistoricalSyncService {
         ? async (link, loadedCount, expectedTotal, warnings) => {
             if (liveInviteLinkSync.processedUrls.has(link.url)) return;
             liveInviteLinkSync.processedUrls.add(link.url);
+            if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; return; }
             const persisted =
               await this.telegramInviteSyncService.persistInviteLinkFromRemote({
                 workspaceId,
@@ -302,6 +306,7 @@ export class TelegramChannelHistoricalSyncService {
         for (const [index, link] of remote.links.entries()) {
           if (liveInviteLinkSync.processedUrls.has(link.url)) continue;
           liveInviteLinkSync.processedUrls.add(link.url);
+          if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; continue; }
           const persisted =
             await this.telegramInviteSyncService.persistInviteLinkFromRemote({
               workspaceId,
@@ -355,6 +360,7 @@ export class TelegramChannelHistoricalSyncService {
             channelId,
             account,
             channelReference,
+            trackedLinks,
             remote,
             importedCount: liveInviteLinkSync.importedCount,
             updatedCount: liveInviteLinkSync.updatedCount,

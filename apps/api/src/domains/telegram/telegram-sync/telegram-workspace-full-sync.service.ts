@@ -93,17 +93,7 @@ export class TelegramWorkspaceFullSyncService {
               select: { id: true }, take: 1,
             },
           } : {}),
-          adminLinks: {
-            where: {
-              telegramUserAccountIntegration: {
-                isActive: true,
-                status: 'connected',
-              },
-            },
-            orderBy: { createdAt: 'desc' },
-            take: 1,
-            select: { telegramUserAccountIntegrationId: true },
-          },
+
         },
       }),
       this.actorUserId(input.workspaceId, input.actor),
@@ -179,22 +169,13 @@ export class TelegramWorkspaceFullSyncService {
         message: 'Starting channel synchronization…',
       });
       try {
-        const scheduledAccount =
-          input.actor.type === 'SCHEDULED_TASK'
-            ? channel.adminLinks[0]?.telegramUserAccountIntegrationId
-            : undefined;
-        const payload = input.selection
-          ? {
-              ...input.selection,
-              ...(scheduledAccount
-                ? { telegramUserAccountId: scheduledAccount }
-                : {}),
-              saveSelection: false,
-            }
-          : scheduledAccount
-            ? { telegramUserAccountId: scheduledAccount, saveSelection: false,
-                ...(hasTrackedLinks ? { syncIncludeInviteLinks: true } : {}), }
-            : undefined;
+        // Scheduled synchronization must select an account per capability,
+        // not pin every section to the most recently linked administrator.
+        const payload = input.selection || input.actor.type === 'SCHEDULED_TASK' ? {
+          ...input.selection,
+          ...(hasTrackedLinks ? { syncIncludeInviteLinks: true } : {}),
+          saveSelection: false,
+        } : undefined;
         const channelProgress = input.onProgress
           ? (
               item: BulkActionResultItem | TelegramChannelSyncProgressItem,
@@ -223,6 +204,24 @@ export class TelegramWorkspaceFullSyncService {
               channelProgress,
             )
           : await channelService.syncNow(actorUserId, channel.id, payload);
+        // An unrelated partial channel section must not block campaign metrics.
+        const windows = dueWindows?.get(channel.id) ?? [];
+        const byCampaign = new Map<string, string[]>();
+        for (const window of windows) {
+          const ids = byCampaign.get(window.campaignId) ?? [];
+          ids.push(window.inviteLinkId);
+          byCampaign.set(window.campaignId, ids);
+        }
+        for (const [campaignId, ids] of byCampaign) {
+          try {
+            const service = await (inviteWindows ??= this.moduleRef.resolve<AdCampaignInviteWindowsService>(
+              AdCampaignInviteWindowsService, contextId, { strict: false },
+            ));
+            await service.refresh(actorUserId, campaignId, ids);
+          } catch {
+            notify({ phase: 'channel_progress', message: 'Campaign invite interval could not be refreshed.' });
+          }
+        }
         if (outcome.status !== 'success') {
           failed += 1;
           failures.push({
@@ -235,17 +234,6 @@ export class TelegramWorkspaceFullSyncService {
             message: this.outcomeFailureReason(outcome),
           });
         } else {
-          const window = dueWindows?.get(channel.id);
-          if (window) {
-            try {
-              const service = await (inviteWindows ??= this.moduleRef.resolve<AdCampaignInviteWindowsService>(
-                AdCampaignInviteWindowsService, contextId, { strict: false },
-              ));
-              await service.refresh(actorUserId, window.campaignId, [window.inviteLinkId]);
-            } catch {
-              notify({ phase: 'channel_progress', message: 'Campaign invite interval could not be refreshed.' });
-            }
-          }
           successful += 1;
           notify({
             phase: 'channel_completed',

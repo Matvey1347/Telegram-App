@@ -4,6 +4,7 @@ import {
   TelegramDataSourceStatus,
   TelegramInviteLinkCreatorMatchSource,
   TelegramSourceType,
+  TelegramUserAccountStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { attributeInviteLinkCreator } from '@api/telegram/shared/invites/telegram-invite-link-attribution';
@@ -201,6 +202,8 @@ export class TelegramInviteSyncService {
     workspaceId: string;
     channelId: string;
     account: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['account'];
+    trackedLinksRefreshed?: boolean;
+    trackedLinks?: Awaited<ReturnType<TelegramInviteSyncService['loadTrackedCampaignLinks']>>;
     channelReference?: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['channelReference'];
     remote: TelegramInviteLinksResult;
     importedCount: number;
@@ -211,7 +214,7 @@ export class TelegramInviteSyncService {
     onProgress?: BulkProgressCallback;
     progressStep: { current: number; total: number };
   }) {
-    if (params.channelReference) await this.refreshTrackedCampaignLinks({ ...params, channelReference: params.channelReference });
+    if (params.channelReference && !params.trackedLinksRefreshed) await this.refreshTrackedCampaignLinks({ ...params, channelReference: params.channelReference });
     const campaignIds = [...params.affectedCampaignIds];
     if (campaignIds.length) {
       await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
@@ -316,43 +319,83 @@ export class TelegramInviteSyncService {
     };
   }
 
-  private async refreshTrackedCampaignLinks(
-    params: Parameters<TelegramInviteSyncService['finalizeInviteLinkSync']>[0] & {
-      channelReference: NonNullable<Parameters<TelegramInviteSyncService['finalizeInviteLinkSync']>[0]['channelReference']>;
-    },
-  ) {
-    const confirmedUrls = params.remote.links.filter((link) =>
-      link.usageObserved !== false && link.requestedObserved !== false).map((link) => link.url);
-    const tracked = await this.prisma.telegramInviteLink.findMany({
+  loadTrackedCampaignLinks(workspaceId: string, channelId: string) {
+    return this.prisma.telegramInviteLink.findMany({
       where: {
-        workspaceId: params.workspaceId, telegramChannelId: params.channelId, isRevoked: false,
+        workspaceId: workspaceId, telegramChannelId: channelId, isRevoked: false,
         OR: [
           { adCampaign: { endedAt: null } },
           {
-            ...(confirmedUrls.length ? { url: { notIn: confirmedUrls } } : {}),
             botRequestTrackingCampaigns: { some: { adCampaign: { endedAt: null } } },
           },
         ],
       },
       orderBy: [{ requestedObservedAt: { sort: 'asc', nulls: 'first' } }, { id: 'asc' }],
-      select: { url: true, adCampaignId: true }, take: 12,
+      select: { url: true, adCampaignId: true, name: true, creatorTelegramUserId: true,
+        creatorUsername: true, creatorFirstName: true, creatorLastName: true, creatorPhotoUrl: true,
+        telegramCreatedAt: true, expireDate: true, memberLimit: true, createsJoinRequest: true },
     });
-    if (!tracked.length) return;
-    const listedByUrl = new Map(params.remote.links.map((link) => [link.url, link]));
+  }
+
+  private async refreshTrackedCampaignLinks(
+    params: Parameters<TelegramInviteSyncService['finalizeInviteLinkSync']>[0] & {
+      channelReference: NonNullable<Parameters<TelegramInviteSyncService['finalizeInviteLinkSync']>[0]['channelReference']>;
+    },
+  ) {
+    const tracked = params.trackedLinks ?? await this.loadTrackedCampaignLinks(params.workspaceId, params.channelId);
+    if (!tracked.length) return new Set<string>();
     const maps = await this.telegramInviteAttributionService.buildInviteAttributionMaps(params.workspaceId);
-    for (const { url, adCampaignId } of tracked) {
-      const listed = listedByUrl.get(url);
-      let detail: Awaited<ReturnType<TelegramMtprotoClient['getChannelInviteLink']>>;
-      try {
-        detail = await this.mtprotoClient.getChannelInviteLink({
-          ...this.telegramChannelAccessService.accountCredentials(params.account),
-          channel: params.channelReference, inviteLink: url,
-          ...(adCampaignId ? { preferLivePending: true } : {}),
-        });
-      } catch {
+    let alternatives: ReturnType<typeof loadAlternatives> | undefined;
+    const loadAlternatives = () => this.prisma.telegramUserAccountIntegration.findMany({
+      where: { workspaceId: params.workspaceId, isActive: true,
+        status: TelegramUserAccountStatus.connected, sessionEncrypted: { not: null },
+        id: { not: params.account.id } },
+    });
+    let incompleteCount = 0;
+    for (const stored of tracked) {
+      const { url } = stored;
+      const knownInvite = stored.creatorTelegramUserId ? {
+        url, title: stored.name, telegramCreatorUserId: stored.creatorTelegramUserId,
+        creatorUsername: stored.creatorUsername, creatorFirstName: stored.creatorFirstName,
+        creatorLastName: stored.creatorLastName, creatorPhotoUrl: stored.creatorPhotoUrl,
+        createdAt: stored.telegramCreatedAt, startDate: null, expireDate: stored.expireDate,
+        usageLimit: stored.memberLimit, requestNeeded: stored.createsJoinRequest !== false,
+        permanent: false, revoked: false,
+      } : undefined;
+      let detail: Awaited<ReturnType<TelegramMtprotoClient['getChannelInviteLink']>> | undefined;
+      const read = async (account: typeof params.account) => {
+        try {
+          const result = await this.mtprotoClient.getChannelInviteLink({
+            ...this.telegramChannelAccessService.accountCredentials(account),
+            channel: params.channelReference, inviteLink: url, preferLivePending: true,
+            knownInvite,
+          });
+          detail = {
+            ...result,
+            ...(result.usageObserved === false && detail?.usageObserved !== false && detail
+              ? { usage: detail.usage, usageObserved: true } : {}),
+            ...(result.requestedObserved === false && detail?.requestedObserved !== false && detail
+              ? { requested: detail.requested, requestedObserved: true } : {}),
+          };
+          return detail.usageObserved !== false && detail.requestedObserved !== false;
+        } catch {
+          return false;
+        }
+      };
+      if (!await read(params.account)) {
+        const accounts = await (alternatives ??= loadAlternatives());
+        const ordered = [...accounts].sort((a, b) =>
+          Number(b.telegramUserId === stored.creatorTelegramUserId) -
+          Number(a.telegramUserId === stored.creatorTelegramUserId));
+        for (const account of ordered) {
+          if (await read(account)) break;
+        }
+      }
+      if (!detail || detail.usageObserved === false || detail.requestedObserved === false) incompleteCount += 1;
+      if (!detail) {
         const unavailable = {
-          ...(!listed || listed.usageObserved === false ? { joinedObserved: false as const } : {}),
-          ...(!listed || listed.requestedObserved === false ? { requestedObserved: false as const } : {}),
+          joinedObserved: false as const,
+          requestedObserved: false as const,
         };
         await this.prisma.telegramInviteLink.updateMany({
           where: { workspaceId: params.workspaceId, telegramChannelId: params.channelId, url,
@@ -363,18 +406,17 @@ export class TelegramInviteSyncService {
       }
       const observation = await this.persistInviteLinkFromRemote({
           workspaceId: params.workspaceId, channelId: params.channelId, maps,
-          link: {
-            ...detail,
-            ...(detail.usageObserved === false && listed && listed.usageObserved !== false
-              ? { usage: listed.usage, usageObserved: true } : {}),
-            ...(detail.requestedObserved === false && listed && listed.requestedObserved !== false
-              ? { requested: listed.requested, requestedObserved: true } : {}),
-          },
+          link: detail,
           processedCount: 1, totalLinks: 1, warnings: [], progressStep: params.progressStep,
         });
         await this.recordSingleInviteObservation(params.workspaceId, params.channelId, observation);
         if (observation.upserted.adCampaignId) params.affectedCampaignIds.add(observation.upserted.adCampaignId);
     }
+    if (incompleteCount) {
+      params.remote.scope = 'PARTIAL_ADMINS';
+      params.remote.warnings.push(`Live counters could not be confirmed for ${incompleteCount} tracked campaign invite links.`);
+    }
+    return new Set(tracked.map(({ url }) => url));
   }
 
   public async syncChannelInviteLinks(params: {
@@ -430,6 +472,11 @@ export class TelegramInviteSyncService {
     }> = [];
     const syncedAt = new Date();
     const totalLinks = remote.links.length;
+    const refreshedUrls = await this.refreshTrackedCampaignLinks({
+      ...params, remote, importedCount, updatedCount, matchedMembersCount, unresolvedCreatorsCount,
+      affectedCampaignIds, progressStep,
+    });
+
 
     await this.telegramChannelsSupportService.notifyInviteLinksProgress(
       params.onProgress,
@@ -448,6 +495,7 @@ export class TelegramInviteSyncService {
     );
 
     for (const [index, link] of remote.links.entries()) {
+      if (refreshedUrls.has(link.url)) { updatedCount += 1; continue; }
       const persisted = await this.persistInviteLinkFromRemote({
         workspaceId: params.workspaceId,
         channelId: params.channelId,
@@ -490,6 +538,7 @@ export class TelegramInviteSyncService {
     });
 
     return this.finalizeInviteLinkSync({
+      trackedLinksRefreshed: true,
       workspaceId: params.workspaceId,
       channelId: params.channelId,
       account: params.account,

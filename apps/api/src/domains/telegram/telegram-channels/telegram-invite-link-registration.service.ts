@@ -70,7 +70,7 @@ export class TelegramInviteLinkRegistrationService {
     const candidates = [...sources].sort((left, right) =>
       this.sourceAccess.scoreSource(right, TelegramChannelDataType.INVITE_LINKS) -
       this.sourceAccess.scoreSource(left, TelegramChannelDataType.INVITE_LINKS),
-    ).slice(0, 3).map((candidate) => candidate.sourceId);
+    ).map((candidate) => candidate.sourceId);
     let remote: Awaited<ReturnType<TelegramMtprotoClient['getChannelInviteLink']>> | undefined;
     const tryAccount = async (accountId: string) => {
       try {
@@ -80,7 +80,7 @@ export class TelegramInviteLinkRegistrationService {
           joinedFrom: period?.from, joinedUntil: period?.until,
           includePendingSince: period?.includePending,
           ...(knownInvite ? { knownInvite } : {}),
-          ...(!period || !period.includePending ? { preferLivePending: true } : {}),
+          preferLivePending: true,
         });
         remote = {
           ...result,
@@ -94,7 +94,7 @@ export class TelegramInviteLinkRegistrationService {
           } : {}),
         };
         return Boolean(result.revoked || (result.expireDate && result.expireDate <= new Date()) ||
-          (period ? remote.joinedWithinPeriod != null &&
+          (period ? remote.joinedWithinPeriod != null && remote.requestedObserved !== false &&
             (!period.includePending || remote.pendingWithinPeriod != null)
             : remote.usageObserved !== false && remote.requestedObserved !== false));
       } catch {
@@ -107,7 +107,7 @@ export class TelegramInviteLinkRegistrationService {
     }
     if (knownInvite && !complete) {
       const verified = await this.accounts(userId, channelId);
-      const alternates = verified.filter((account) => !candidates.includes(account.sourceId)).slice(0, 3);
+      const alternates = verified.filter((account) => !candidates.includes(account.sourceId));
       for (const alternate of alternates) {
         if (await tryAccount(alternate.sourceId)) break;
       }

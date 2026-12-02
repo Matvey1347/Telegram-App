@@ -474,3 +474,26 @@ message. Every stream rechecks conversation and media access. Range reads use
 per process and abort on disconnect. There is no media prefetch, polling,
 database blob, or background transcoding job. At 100 chats this adds zero
 idle work and reads media only for active playback or downloads.
+
+### Campaign invite-link reconciliation
+
+The existing channel synchronization now reconciles every active campaign link
+by its exact Telegram URL, including links absent from the administrator's
+catalog. It uses the selected account first, then connected workspace accounts
+only when the observation is incomplete. Candidate discovery is lazy and shared
+within the channel run. A failed live pending lookup does not replace the last
+confirmed count with stale export metadata. Catalog observations are not written
+for tracked links; their exact observations use the existing snapshot retention.
+Campaign windows remain due at most once per 24 hours, grouped by campaign;
+partial results from unrelated channel sections no longer block them.
+
+No new timers, polling, tables, connections at idle, or retention policies.
+For 2 or 100 channels with no tracked links, no additional Telegram calls.
+For L active links and A connected accounts, a run attempts L exact lookups in
+the normal case (rather than the previous ceiling of 12 per channel), at most
+L × A on access failure, sequentially. With one tracked link per channel this
+is 2 or 100 normal lookups; additional calls are proportional to actual tracked
+links, not catalog size. Failed observations preserve counts and mark freshness;
+unchanged-state flag updates are conditional. Existing observation timestamps
+and snapshot change detection are retained. No production CPU/RAM/network
+measurement has yet been made.

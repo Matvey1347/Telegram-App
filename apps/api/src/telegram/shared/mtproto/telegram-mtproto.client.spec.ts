@@ -218,6 +218,11 @@ describe('TelegramMtprotoClient import resolution', () => {
       }
       return previousInvoke(request);
     });
+    await expect(client.getChannelInviteLink({
+      apiId: '1', apiHash: 'hash', session: 'session',
+      channel: { telegramChatId: '123456', telegramAccessHash: '7' },
+      inviteLink: 'https://t.me/+legacy', preferLivePending: true,
+    })).resolves.toMatchObject({ requestedObserved: false });
     await expect(
       client.getChannelInviteLink({
         apiId: '1',
