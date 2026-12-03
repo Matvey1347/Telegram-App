@@ -65,6 +65,7 @@ export function createMarketingApi({
         telegramChannelIds?: string;
         search?: string;
         archived?: boolean;
+        isClient?: boolean;
       },
     ) => getPaginated<Promo>("/promos", params),
     uploadImage: async (file: File) => {

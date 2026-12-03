@@ -10,9 +10,10 @@ import {
   type TelegramPostOrigin,
 } from './telegram-post-origin';
 
-export const TELEGRAM_POST_PERFORMANCE_METHOD_VERSION = '3';
+export const TELEGRAM_POST_PERFORMANCE_METHOD_VERSION = '4';
 export const TELEGRAM_POST_PERFORMANCE_TARGETS = [
   { hours: 24, toleranceHours: 2 },
+  { hours: 48, toleranceHours: 4 },
   { hours: 72, toleranceHours: 6 },
   { hours: 168, toleranceHours: 12 },
 ] as const;
@@ -89,6 +90,13 @@ export function dueAgeTargetsInPreviousHour(postDate: Date, now: Date) {
   return TELEGRAM_POST_PERFORMANCE_TARGETS.filter(({ hours }) => {
     const targetAt = postDate.getTime() + hours * HOUR_MS;
     return targetAt >= hourAgo && targetAt <= now.getTime();
+  });
+}
+
+export function collectibleAgeTargets(postDate: Date, now: Date) {
+  return TELEGRAM_POST_PERFORMANCE_TARGETS.filter(({ hours, toleranceHours }) => {
+    const elapsed = now.getTime() - postDate.getTime() - hours * HOUR_MS;
+    return elapsed >= 0 && elapsed <= toleranceHours * HOUR_MS;
   });
 }
 
@@ -302,6 +310,7 @@ export function computeTelegramPostPerformance(
     origin,
     publishedAt,
     views24h: current24.views,
+    views48h: viewAtWindow(post, 48, now),
     views72h: current72.views,
     views168h: current168.views,
     viewsFinal,

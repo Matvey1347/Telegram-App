@@ -1,0 +1,117 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import { DashboardTheoryService } from './dashboard-theory.service';
+
+describe('DashboardTheoryService', () => {
+  const row = {
+    id: 'experiment-1',
+    title: 'Postcards',
+    startedOn: new Date('2026-11-01'),
+    endedOn: null,
+    outcome: null,
+  };
+  const db = {
+    dashboardTheoryTest: {
+      findMany: jest.fn(),
+      create: jest.fn(),
+      findFirst: jest.fn(),
+      updateMany: jest.fn(),
+    },
+  };
+  const authorization = { require: jest.fn() };
+  let service: DashboardTheoryService;
+  beforeEach(() => {
+    jest.resetAllMocks();
+    authorization.require.mockResolvedValue({
+      workspaceId: 'workspace-a',
+      isOwner: true,
+      permissionKeys: [],
+    });
+    db.dashboardTheoryTest.findMany.mockResolvedValue([row]);
+    db.dashboardTheoryTest.create.mockResolvedValue(row);
+    db.dashboardTheoryTest.findFirst.mockResolvedValue(row);
+    db.dashboardTheoryTest.updateMany.mockResolvedValue({ count: 1 });
+    service = new DashboardTheoryService(db as never, authorization as never);
+  });
+
+  it('lists only this workspace and records an experiment with a real start date', async () => {
+    expect(await service.list('actor')).toEqual({
+      canManage: true,
+      tests: [{ ...row, startedOn: '2026-11-01' }],
+    });
+    expect(db.dashboardTheoryTest.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { workspaceId: 'workspace-a' } }),
+    );
+    expect(
+      await service.create('actor', {
+        title: ' Postcards ',
+        startedOn: '2026-11-01',
+      }),
+    ).toMatchObject({ title: 'Postcards', outcome: null });
+    expect(db.dashboardTheoryTest.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: {
+          workspaceId: 'workspace-a',
+          title: 'Postcards',
+          startedOn: new Date('2026-11-01'),
+        },
+      }),
+    );
+  });
+
+  it('completes atomically, with a success or failure result', async () => {
+    expect(
+      await service.complete('actor', row.id, {
+        endedOn: '2026-11-30',
+        outcome: 'FAILURE',
+      }),
+    ).toMatchObject({ endedOn: '2026-11-30', outcome: 'FAILURE' });
+    expect(db.dashboardTheoryTest.updateMany).toHaveBeenCalledWith({
+      where: { id: row.id, workspaceId: 'workspace-a', endedOn: null },
+      data: { endedOn: new Date('2026-11-30'), outcome: 'FAILURE' },
+    });
+    db.dashboardTheoryTest.updateMany.mockResolvedValue({ count: 0 });
+    await expect(
+      service.complete('actor', row.id, {
+        endedOn: '2026-11-30',
+        outcome: 'SUCCESS',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('rejects invalid dates and cross-workspace mutations', async () => {
+    await expect(
+      service.create('actor', { title: 'Postcards', startedOn: '2026-02-30' }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await expect(
+      service.complete('actor', row.id, {
+        endedOn: '2026-10-31',
+        outcome: 'SUCCESS',
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    db.dashboardTheoryTest.findFirst.mockResolvedValue(null);
+    await expect(
+      service.complete('actor', 'another-workspace-id', {
+        endedOn: '2026-11-30',
+        outcome: 'SUCCESS',
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(db.dashboardTheoryTest.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('prevents read-only dashboard members from changing shared experiments', async () => {
+    authorization.require.mockResolvedValue({
+      workspaceId: 'workspace-a',
+      isOwner: false,
+      permissionKeys: [],
+    });
+    expect(await service.list('actor')).toMatchObject({ canManage: false });
+    await expect(
+      service.create('actor', { title: 'Postcards', startedOn: '2026-11-01' }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    expect(db.dashboardTheoryTest.create).not.toHaveBeenCalled();
+  });
+});

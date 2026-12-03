@@ -179,6 +179,9 @@ export type MutualPromotionFolderExpense = {
 
 export type MutualPromotionFolderParticipantStats = {
   inviteLinkTotalCount: number | null;
+  currentJoinedCount?: number | null;
+  currentRequestedCount?: number | null;
+  peakRequestedCount?: number | null;
   joinedCount: number | null;
   requestedCount: number | null;
   acquiredCount: number | null;

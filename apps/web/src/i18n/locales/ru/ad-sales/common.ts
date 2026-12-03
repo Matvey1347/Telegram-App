@@ -33,6 +33,8 @@ const messages = {
 
   "ads.filters": "Фильтры",
   "ads.direct_exchange": "Прямой обмен",
+  "ads.vp_peak_requests": "Пик заявок",
+  "ads.vp_joined_via_link": "Вступили по ссылке",
   "ads.promotion_posts_kept": "Посты остаются опубликованными",
   "ads.promotion_type": "Тип продвижения",
   "ads.promotion_mutual_title": "Взаимопиар",

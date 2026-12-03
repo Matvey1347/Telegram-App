@@ -28,6 +28,7 @@ describe('MutualPromotionStatisticsService', () => {
 
     expect(stats).toEqual({
       inviteLinkTotalCount: 40,
+      currentJoinedCount: 34, currentRequestedCount: 6, peakRequestedCount: 6,
       joinedCount: 10,
       requestedCount: 0,
       acquiredCount: 10,

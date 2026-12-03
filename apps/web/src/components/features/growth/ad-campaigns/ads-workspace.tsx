@@ -22,7 +22,7 @@ import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "
 import { useAppToast } from "@/providers/toast-provider";
 import { useI18n } from "@/providers/i18n-provider";
 import type { TranslationKey } from "@/i18n/catalog";
-import { Archive, CheckCircle2 } from "lucide-react";
+import { PromoLibraryTabs, type PromoLibraryTab } from "./promo-library-tabs";
 import { type AdCampaignsViewMode } from "@/components/features/growth/ad-campaigns/ad-campaign-route-state";
 import { Pagination, THREE_COLUMN_GRID_PAGE_SIZES } from "@/components/ui/pagination";
 import { usePagination } from "@/hooks/use-pagination";
@@ -57,7 +57,7 @@ export function AdCampaignsPage({
   const [deleting, setDeleting] = useState<any | null>(null);
   const [channelScopeFilter, setChannelScopeFilter] = useState("");
   const channelScopeState = useAdsChannelScopeState();
-  const [showArchivedPromos, setShowArchivedPromos] = useState(false);
+  const [promoTab, setPromoTab] = useState<PromoLibraryTab>("active");
   const viewMode: AdCampaignsViewMode =
     topSection === "promo"
       ? "promos"
@@ -92,7 +92,7 @@ export function AdCampaignsPage({
   const { moneySettings, rates, channels, channelNetworks, data, isLoading, isFetching, error, hypothesesPage, hypothesesLoading, hypothesesError, promosPage, promosLoading, promosFetching, promosError, hypotheses, promos } = useAdsWorkspaceReads({
     viewMode, createOpen, editing, hypothesisFormOpen,
     campaignsPagination, hypothesesPagination, promosPagination,
-    deferredSearch, channelScopeFilter, showArchivedPromos, dateFrom, dateTo, sort,
+    deferredSearch, channelScopeFilter, promoTab, dateFrom, dateTo, sort,
   });
 const requestedPromoId = searchParams.get("promoId") || "";
   const promoDeepLink = usePromoDeepLink(
@@ -411,26 +411,13 @@ const requestedPromoId = searchParams.get("promoId") || "";
         />
       ) : null}
       {viewMode === "promos" ? (
-        <div className="mb-4 flex gap-2" role="tablist" aria-label="Promo archive">
-          {([false, true] as const).map((archived) => (
-            <button
-              key={String(archived)}
-              type="button"
-              role="tab"
-              aria-selected={showArchivedPromos === archived}
-              onClick={() => {
-                setShowArchivedPromos(archived);
-                promosPagination.resetPage();
-              }}
-              className={`inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-lg px-4 py-2 text-sm ${showArchivedPromos === archived ? "bg-blue-600 text-white" : "border border-neutral-700 text-neutral-300"}`}
-            >
-              <span className="inline-flex shrink-0" aria-hidden="true">
-                {archived ? <Archive size={16} /> : <CheckCircle2 size={16} />}
-              </span>
-              {archived ? "Archive" : "Active"}
-            </button>
-          ))}
-        </div>
+        <PromoLibraryTabs
+          value={promoTab}
+          onChange={(tab) => {
+            setPromoTab(tab);
+            promosPagination.resetPage();
+          }}
+        />
       ) : null}
       {viewMode === "promos" ? (
         <PromosSection
@@ -449,6 +436,11 @@ const requestedPromoId = searchParams.get("promoId") || "";
             }
           }}
           onDelete={setDeletingPromo}
+          onToggleClient={(promo) => {
+            void updatePromoMutation.mutateAsync({ id: promo.id, payload: { isClient: !promo.isClient } })
+              .then(() => pushToast("Promo category updated.", "success"))
+              .catch((error) => pushToast(getErrorMessage(error, "Failed to update promo category."), "error"));
+          }}
           onToggleArchive={(promo) => {
             void promosApi.setArchived(promo.id, !promo.archivedAt).then(() => {
               void qc.invalidateQueries({ queryKey: ["promos"] });
@@ -533,6 +525,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         open={promoFormOpen}
         title={editingPromo ? "Edit Promo" : "Create Promo"}
         initial={editingPromo ?? undefined}
+        defaultIsClient={promoTab === "client"}
         onClose={() => {
           setPromoFormOpen(false);
           setEditingPromo(null);

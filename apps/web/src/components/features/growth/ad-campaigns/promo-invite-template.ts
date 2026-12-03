@@ -105,6 +105,7 @@ export function renderPromoInviteLink(
 export function promoContainsInviteToken(post: ReusablePromoPost) {
   return (
     post.text.includes(PROMO_INVITE_LINK_TOKEN) ||
+    Boolean(post.plainText?.includes(PROMO_INVITE_LINK_TOKEN)) ||
     Boolean(post.formattedHtml?.includes(PROMO_INVITE_LINK_TOKEN)) ||
     post.buttonRows.some((row) =>
       row.some((button) => button.url.includes(PROMO_INVITE_LINK_TOKEN)),
@@ -121,14 +122,17 @@ export function renderSelectedPromoDraft(promo: Promo, inviteUrl: string) {
   return {
     title: promo.title,
     ...renderPromoInviteLink(
-      {
-        text: promo.text ?? "",
-        plainText: promo.plainText,
-        formattedHtml: promo.formattedHtml,
-        imageUrls,
-        mediaItems: promo.mediaItems,
-        buttonRows: promo.buttonRows ?? [],
-      },
+      replacePromoInviteLinksWithToken(
+        {
+          text: promo.text ?? "",
+          plainText: promo.plainText,
+          formattedHtml: promo.formattedHtml,
+          imageUrls,
+          mediaItems: promo.mediaItems,
+          buttonRows: promo.buttonRows ?? [],
+        },
+        promo.defaultInviteLink?.url ? [promo.defaultInviteLink.url] : [],
+      ),
       inviteUrl,
     ),
   };

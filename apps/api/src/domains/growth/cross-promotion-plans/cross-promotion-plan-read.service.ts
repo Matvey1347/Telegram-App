@@ -9,6 +9,7 @@ import {
   type ResolvedEmojiIconSource,
 } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { loadPromotionInviteLinkPeaks, observedRequestPeak } from '../promotion-invite-link-peaks';
 import { publisherPlacements } from './cross-promotion-plan-input';
 import { promotionAvatarThumbnails, promotionAvatarUrl } from '../promotion-avatar-thumbnails';
 
@@ -138,6 +139,7 @@ export class CrossPromotionPlanReadService {
       promos,
       links,
       linkSnapshots,
+      peakByLink,
       audienceSnapshots,
       managedPosts,
       advertisers,
@@ -175,6 +177,10 @@ export class CrossPromotionPlanReadService {
           url: true,
           joinedCount: true,
           requestedCount: true,
+          joinedObserved: true,
+          requestedObserved: true,
+          joinedObservedAt: true,
+          requestedObservedAt: true,
         },
       }),
       maxBoundary
@@ -201,6 +207,7 @@ export class CrossPromotionPlanReadService {
               requestedCount: number;
             }>,
           ),
+      loadPromotionInviteLinkPeaks(this.prisma, workspaceId, linkIds),
       maxBoundary
         ? this.prisma.telegramChannelAudienceSnapshot.findMany({
             where: {
@@ -529,7 +536,17 @@ export class CrossPromotionPlanReadService {
           const inviteLinkTotalRequestedCount = Number(
             link?.requestedCount ?? 0,
           );
+          const currentJoinedCount = currentLink && currentLink.joinedObserved !== false &&
+            currentLink.joinedObservedAt ? currentLink.joinedCount : null;
+          const currentRequestedCount = currentLink && currentLink.requestedObserved !== false &&
+            currentLink.requestedObservedAt ? currentLink.requestedCount : null;
+          const peakRequestedCount = observedRequestPeak(
+            peakByLink.get(target.inviteLinkId), currentRequestedCount,
+          );
           return {
+            currentJoinedCount,
+            currentRequestedCount,
+            peakRequestedCount,
             telegramChannelId: target.telegramChannelId,
             inviteLinkId: target.inviteLinkId,
             publisherChannelId: target.publisherChannelId,

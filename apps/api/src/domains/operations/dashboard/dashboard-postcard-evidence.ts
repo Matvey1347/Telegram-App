@@ -1,0 +1,108 @@
+import type { DashboardPostcardEvidence } from '@telegram-system/shared';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import type { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
+import { telegramAiPostingPostcardProfile } from '../../telegram/telegram-channels/telegram-channel-postcard-profile';
+import {
+  comparisonDate,
+  comparisonMonthRanges,
+  type ComparisonRange,
+} from './dashboard-comparison-period';
+import type { DashboardInsightsReadService } from './dashboard-insights-read.service';
+
+type Channel = { id: string; title: string };
+const TWO_DAYS = 48 * 60 * 60 * 1000;
+
+export async function readPostcardEvidence(
+  prisma: PrismaService,
+  traffic: TelegramChannelTrafficAttributionService,
+  insights: DashboardInsightsReadService,
+  workspaceId: string,
+  channels: Channel[],
+  selected: ComparisonRange,
+  now: Date,
+  includeMonths = true,
+) {
+  const ids = channels.map(({ id }) => id);
+  const earliest =
+    includeMonths && ids.length
+      ? await prisma.telegramChannelAudienceSnapshot.aggregate({
+          where: {
+            workspaceId,
+            telegramChannelId: { in: ids },
+            subscribersCount: { not: null },
+          },
+          _min: { collectedAt: true },
+        })
+      : null;
+  const months = comparisonMonthRanges(earliest?._min.collectedAt ?? null, now);
+  const ranges = [selected, ...months];
+  const effective = ranges.map(({ from, to }) => ({
+    from,
+    to: to < now ? to : now,
+  }));
+  const valid = effective.filter(({ from, to }) => from <= to);
+  // Read source classification once for all periods. A distinct bounded
+  // snapshot aggregate per month avoids materializing every history row.
+  const activities =
+    ids.length && valid.length
+      ? await traffic.periodLinkActivities(workspaceId, ids, valid, [
+          'BOT',
+          'MUTUAL_PROMOTION',
+        ])
+      : [];
+  let validIndex = 0;
+  const evidence: DashboardPostcardEvidence[] = [];
+  for (const [index, range] of ranges.entries()) {
+    const { from, to } = effective[index];
+    const isValid = from <= to;
+    const changeRows =
+      ids.length && isValid
+        ? await insights.subscriberChangeForPeriod(workspaceId, from, to, ids)
+        : [];
+    const links = isValid ? (activities[validIndex++] ?? []) : [];
+    evidence.push({
+      from: comparisonDate(range.from),
+      to: comparisonDate(range.to),
+      channels: channels.map(({ id, title }) => {
+        const change = changeRows.find((row) => row.telegramChannelId === id);
+        // An initial sample during the period cannot stand in for its opening;
+        // a measurement more than two days away is stale, not proof of zero.
+        const source = (
+          kind: 'BOT' | 'MUTUAL_PROMOTION',
+          key: 'joined' | 'departures',
+        ) => {
+          const relevant = links.filter(
+            (link) =>
+              link.channelId === id &&
+              link.kind === kind &&
+              (!link.knownCreatedAt || link.knownCreatedAt <= to),
+          );
+          if (!relevant.length || relevant.some(({ activity }) => !activity))
+            return null;
+          return relevant.reduce(
+            (sum, { activity }) => sum + (activity?.[key] ?? 0),
+            0,
+          );
+        };
+        return {
+          id,
+          title,
+          isPostcard: Boolean(telegramAiPostingPostcardProfile(title)),
+          startSubscribers:
+            change && !change.partial && +from - +change.openingAt <= TWO_DAYS
+              ? change.opening
+              : null,
+          endSubscribers:
+            change && +to - +change.closingAt <= TWO_DAYS
+              ? change.closing
+              : null,
+          botJoined: source('BOT', 'joined'),
+          botLeft: source('BOT', 'departures'),
+          vpJoined: source('MUTUAL_PROMOTION', 'joined'),
+          vpLeft: source('MUTUAL_PROMOTION', 'departures'),
+        };
+      }),
+    });
+  }
+  return { selected: evidence[0], months: evidence.slice(1) };
+}

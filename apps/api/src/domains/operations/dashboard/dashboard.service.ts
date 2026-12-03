@@ -64,6 +64,7 @@ export class DashboardService {
   async summary(
     userId: string,
     input?: { dateFrom?: string; dateTo?: string },
+    headlineOnly = false,
   ) {
     const authorization = this.authorization;
     if (!authorization) {
@@ -84,6 +85,7 @@ export class DashboardService {
       from,
       to,
       access,
+      headlineOnly,
     );
     return filterDashboardSurface({
       ...summary,
@@ -111,8 +113,9 @@ export class DashboardService {
     from: Date,
     to: Date,
     access?: DashboardReadAccess,
+    headlineOnly = false,
   ) {
-    const insights = this.insights;
+    const insights = headlineOnly ? undefined : this.insights;
     const insightsResult = Promise.all([
       insights && access?.sales ? insights.salesForPeriod(workspaceId, from, to, access.finance) : undefined,
       insights && access?.traffic ? insights.trafficForPeriod(workspaceId, from, to) : undefined,

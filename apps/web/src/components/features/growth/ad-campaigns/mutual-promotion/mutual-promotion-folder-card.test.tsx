@@ -23,6 +23,7 @@ const folder = {
       photoUrl: "https://example.com/one.jpg",
       role: "PUBLISHER",
       stats: {
+        currentJoinedCount: 25, peakRequestedCount: 9,
         inviteLinkTotalCount: 31,
         acquiredCount: 4,
         joinedCount: 27,
@@ -47,6 +48,7 @@ const folder = {
       photoUrl: "https://example.com/two.jpg",
       role: "PAID",
       stats: {
+        currentJoinedCount: 29, peakRequestedCount: 12,
         inviteLinkTotalCount: 35,
         acquiredCount: 6,
         joinedCount: 29,
@@ -71,6 +73,7 @@ const folder = {
       photoUrl: "https://example.com/three.jpg",
       role: "PAID",
       stats: {
+        currentJoinedCount: 22, peakRequestedCount: 7,
         inviteLinkTotalCount: 28,
         acquiredCount: 2,
         joinedCount: 26,
@@ -95,6 +98,7 @@ const folder = {
       photoUrl: "https://example.com/four.jpg",
       role: "PUBLISHER",
       stats: {
+        currentJoinedCount: 30, peakRequestedCount: 6,
         inviteLinkTotalCount: 34,
         acquiredCount: 4,
         joinedCount: 30,
@@ -176,7 +180,8 @@ describe("MutualPromotionFolderCard", () => {
     expect(screen.getByRole("article").className).not.toContain("shadow-[");
     expect(screen.getAllByRole("presentation")).toHaveLength(4);
     const performance = screen.getByLabelText("Channel performance");
-    expect(within(performance).getByText("+6")).toBeInTheDocument();
+    expect(within(performance).getByText("29")).toBeInTheDocument();
+    expect(within(performance).getAllByText("Peak requests")).toHaveLength(4);
     expect(within(performance).queryByText("33")).not.toBeInTheDocument();
     expect(within(performance).getByText("8.62 UAH")).toBeInTheDocument();
     expect(within(performance).getByText("8.62 UAH")).toHaveClass(
@@ -191,7 +196,7 @@ describe("MutualPromotionFolderCard", () => {
       within(performance).queryByText("Link total (joined + requests)"),
     ).not.toBeInTheDocument();
     expect(
-      within(performance).getAllByText("Joined + requests"),
+      within(performance).getAllByText("Joined via link"),
     ).toHaveLength(4);
     expect(
       within(performance).getAllByText("Estimated unsubscribes ≈"),

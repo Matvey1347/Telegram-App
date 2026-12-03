@@ -630,7 +630,8 @@ export class TelegramMtprotoInviteLinks {
       const liveRequested = invite.requestNeeded && (params.preferLivePending || exportedPending == null)
         ? await readInviteImporterCount(client, resolved.peer, true, runCount, url)
         : null;
-      const requested = liveRequested ?? exportedPending ?? (invite.requestNeeded ? null : 0);
+      const requested = invite.requestNeeded && params.preferLivePending
+        ? liveRequested : liveRequested ?? exportedPending ?? (invite.requestNeeded ? null : 0);
 
       return {
         url: canonicalTelegramInviteLink(parsed.inviteHash),

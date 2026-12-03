@@ -18,14 +18,14 @@ export type PromoFormPayload = {
   imageUrls: string[];
   mediaItems: TelegramPostMediaItem[];
   buttonRows: TelegramPostButtonRows;
-  defaultInviteLinkId?: string | null;
+  isClient?: boolean;
 };
 
 export type PromoModalDraft = {
   iconId: string | null;
   assignedMemberId: string | null;
   channelId: string;
-  inviteLinkId: string;
+  isClient: boolean;
   title: string;
   post: ReusablePromoPost;
 };
@@ -37,11 +37,11 @@ export const emptyPromoPost = (): ReusablePromoPost => ({
   buttonRows: [],
 });
 
-export const emptyPromoModalDraft = (): PromoModalDraft => ({
+export const emptyPromoModalDraft = (isClient = false): PromoModalDraft => ({
   iconId: null,
   assignedMemberId: null,
   channelId: "",
-  inviteLinkId: "",
+  isClient,
   title: "",
   post: emptyPromoPost(),
 });
@@ -49,11 +49,10 @@ export const emptyPromoModalDraft = (): PromoModalDraft => ({
 export function isMeaningfulPromoModalDraft(draft: PromoModalDraft) {
   return Boolean(
     draft.title.trim() ||
-      draft.iconId ||
-      draft.assignedMemberId ||
-      draft.channelId ||
-      draft.inviteLinkId ||
-      hasPromoPostContent(draft.post),
+    draft.iconId ||
+    draft.assignedMemberId ||
+    draft.channelId ||
+    hasPromoPostContent(draft.post),
   );
 }
 
@@ -87,7 +86,9 @@ export function hasPromoPostContent(post: ReusablePromoPost) {
   );
 }
 
-export function normalizePromoModalDraft(value: unknown): PromoModalDraft | null {
+export function normalizePromoModalDraft(
+  value: unknown,
+): PromoModalDraft | null {
   if (!value || typeof value !== "object") return null;
   const draft = value as Partial<PromoModalDraft>;
   if (!draft.post || typeof draft.title !== "string") return null;
@@ -95,7 +96,7 @@ export function normalizePromoModalDraft(value: unknown): PromoModalDraft | null
     iconId: draft.iconId ?? null,
     assignedMemberId: draft.assignedMemberId ?? null,
     channelId: draft.channelId ?? "",
-    inviteLinkId: draft.inviteLinkId ?? "",
+    isClient: draft.isClient === true,
     title: draft.title,
     post: {
       ...emptyPromoPost(),

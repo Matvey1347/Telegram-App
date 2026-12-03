@@ -118,7 +118,7 @@ function setup() {
                 ],
         ),
     },
-    telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
     telegramChannelAudienceSnapshot: {
       findMany: jest.fn().mockResolvedValue([]),
     },

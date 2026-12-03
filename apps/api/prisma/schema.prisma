@@ -1030,6 +1030,7 @@ model Workspace {
   currencyDisplayMode             CurrencyDisplayMode @default(code)
   dashboardRequestPrice           Decimal?           @db.Decimal(18, 6)
   dashboardRequestPriceCurrency   String?            @db.VarChar(3)
+  dashboardTheoryTests DashboardTheoryTest[]
   avatarIconId                    String?
   systemNetworkExcludedChannelIds String[]            @default([])
   publicationNotificationsEnabled          Boolean  @default(false)
@@ -3499,6 +3500,7 @@ model Promo {
   defaultInviteLinkId String?
   status              PromoStatus @default(draft)
   archivedAt          DateTime?
+  isClient            Boolean     @default(false)
   assignedMemberId    String?
   createdByUserId     String?
 
@@ -3517,6 +3519,7 @@ model Promo {
 
   @@index([workspaceId, assignedMemberId])
   @@index([workspaceId, archivedAt])
+  @@index([workspaceId, isClient, archivedAt])
   @@index([defaultInviteLinkId])
   @@index([iconId])
 }
@@ -6515,6 +6518,7 @@ model TelegramPostPerformance {
   origin                 String
   publishedAt            DateTime
   views24h               Int?
+  views48h               Int?
   views72h               Int?
   views168h              Int?
   viewsFinal             Int?
@@ -7281,4 +7285,20 @@ model BotAdAttribution {
 
   @@id([runtimeInstanceId, telegramBotUserId])
   @@index([linkId])
+}
+
+/// A workspace's explicitly recorded theory experiment; metrics remain derived
+/// from the existing Telegram observation histories.
+model DashboardTheoryTest {
+  id          String @id @default(cuid())
+  workspaceId String
+  title       String
+  startedOn   DateTime @db.Date
+  endedOn     DateTime? @db.Date
+  outcome     String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, endedOn, startedOn])
 }

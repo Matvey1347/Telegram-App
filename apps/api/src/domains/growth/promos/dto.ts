@@ -2,6 +2,8 @@ import { PromoStatus } from '@prisma/client';
 import {
   ArrayMaxSize,
   IsArray,
+  IsBoolean,
+  IsIn,
   IsEnum,
   IsOptional,
   IsString,
@@ -35,7 +37,7 @@ export class CreatePromoDto {
   @IsArray()
   @ArrayMaxSize(20)
   buttonRows?: TelegramPostButtonRows;
-  @IsOptional() @IsString() defaultInviteLinkId?: string | null;
+  @IsOptional() @IsBoolean() isClient?: boolean;
   @IsOptional() @IsEnum(PromoStatus) status?: PromoStatus;
 }
 export class UpdatePromoDto {
@@ -60,7 +62,7 @@ export class UpdatePromoDto {
   @IsArray()
   @ArrayMaxSize(20)
   buttonRows?: TelegramPostButtonRows;
-  @IsOptional() @IsString() defaultInviteLinkId?: string | null;
+  @IsOptional() @IsBoolean() isClient?: boolean;
   @IsOptional() @IsEnum(PromoStatus) status?: PromoStatus;
 }
 
@@ -70,4 +72,5 @@ export class PromoQueryDto extends PaginationQueryDto {
   @IsOptional() @IsString() @MaxLength(10_000) telegramChannelIds?: string;
   @IsOptional() @IsString() @MaxLength(120) search?: string;
   @IsOptional() @IsString() archived?: string;
+  @IsOptional() @IsIn(['true', 'false']) isClient?: string;
 }

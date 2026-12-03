@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   PROMO_INVITE_LINK_TOKEN,
   renderPromoInviteLink,
+  renderSelectedPromoDraft,
   replacePromoInviteLinksWithToken,
   replacePromoTelegramLinksWithToken,
 } from "./promo-invite-template";
@@ -34,6 +35,25 @@ describe("promo invite-link template", () => {
     const rendered = renderPromoInviteLink(reusable, "https://t.me/+new");
     expect(rendered.text).toBe("Join https://t.me/+new and https://t.me/+new");
     expect(rendered.buttonRows[0][0].url).toBe("https://t.me/+new");
+  });
+
+  it("uses the explicitly selected destination for historical promos rather than the legacy default", () => {
+    const draft = renderSelectedPromoDraft(
+      {
+        id: "legacy",
+        title: "Old creative",
+        telegramChannelId: "channel",
+        status: "active",
+        defaultInviteLink: { url: "https://t.me/+old" } as never,
+        ...post,
+      },
+      "https://t.me/+selected",
+    );
+    expect(draft.text).toBe(
+      "Join https://t.me/+selected and https://t.me/+selected",
+    );
+    expect(draft.buttonRows[0][0].url).toBe("https://t.me/+selected");
+    expect(draft.formattedHtml).toContain("https://t.me/+selected");
   });
 
   it("turns every Telegram URL in an imported promo into the reusable placeholder", () => {

@@ -5,12 +5,8 @@ import sharp from 'sharp';
 import { telegramAiPostingWatermarkBounds } from './telegram-ai-posting-image-reference';
 import { telegramAiPostingVisibleText } from './telegram-ai-posting-render';
 
-export function telegramAiPostingPostcardProfile(title?: string | null) {
-  const name = title?.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
-  if (name === 'листівки привітання щодня') return 'daily';
-  if (name === 'улюблені листівки') return 'loved';
-  return undefined;
-}
+import { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
+export { telegramAiPostingPostcardProfile } from './telegram-channel-postcard-profile';
 
 export type PostcardLettering = {
   wish: string;

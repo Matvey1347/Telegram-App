@@ -31,6 +31,7 @@ export type Promo = {
   defaultInviteLink?: TelegramInviteLink | null;
   status: "draft" | "active" | "archived";
   archivedAt?: string | null;
+  isClient?: boolean;
   telegramChannel?: TelegramChannel;
   createdByUser?: { id: string; name?: string | null } | null;
 };

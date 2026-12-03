@@ -90,3 +90,5 @@ export type {
   PublicationNotificationSettings,
   PublicationNotificationSettingsView,
 } from './types/publication-notifications';
+
+export type * from "./types/dashboard-theory";

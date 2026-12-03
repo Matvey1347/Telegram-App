@@ -66,3 +66,66 @@ export type DashboardSalesMix = {
     amount: number;
   }[];
 };
+
+export type DashboardComparisonMetrics = {
+  earned: number | null;
+  /** Actual Telegram departures, expressed as a non-positive number. */
+  unsubscribed: number | null;
+  reach24: number | null;
+  reach48: number | null;
+  reach72: number | null;
+  requestPrice: number | null;
+  breakEvenInvestment: number | null;
+};
+
+export type DashboardComparisonPeriod = {
+  from: string;
+  to: string;
+  partial?: boolean;
+  completedThrough?: string | null;
+  overall: DashboardComparisonMetrics;
+  /** Counts of channels with complete observations contributing to measured totals. */
+  coverage?: {
+    unsubscribed: { measured: number; total: number };
+    breakEvenInvestment: { measured: number; total: number };
+  };
+  channels: Array<{
+    id: string;
+    title: string;
+    photoUrl: string | null;
+    avatarPresentation?: ResolvedEmoji | null;
+    metrics: DashboardComparisonMetrics;
+  }>;
+  sales: {
+    sold: number;
+    internal: number;
+    external: number;
+    averageCheck: number | null;
+    repeatClients: number;
+  } | null;
+};
+
+export type DashboardPostcardEvidence = {
+  from: string;
+  to: string;
+  channels: Array<{
+    id: string;
+    title: string;
+    isPostcard: boolean;
+    startSubscribers: number | null;
+    endSubscribers: number | null;
+    botJoined: number | null;
+    botLeft: number | null;
+    vpJoined: number | null;
+    vpLeft: number | null;
+  }>;
+};
+
+export type DashboardComparison = {
+  currency: string;
+  periods: DashboardComparisonPeriod[];
+  postcardTheory: {
+    selected: DashboardPostcardEvidence;
+    months: DashboardPostcardEvidence[];
+  };
+};

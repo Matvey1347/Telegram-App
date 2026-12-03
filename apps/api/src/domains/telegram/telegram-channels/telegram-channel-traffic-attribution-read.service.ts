@@ -30,6 +30,7 @@ export type TrafficAttributionInviteLinkRow = {
   requestedCount: number;
   peakAttributedCount: number;
   createdAt: Date;
+  telegramCreatedAt?: Date | null;
   botRequestTrackingCampaigns?: Array<{ id: string }>;
 };
 
@@ -194,6 +195,7 @@ export class TelegramChannelTrafficAttributionReadService {
               take: 1,
             } } : {}),
             createdAt: true,
+            ...(periodReport ? { telegramCreatedAt: true } : {}),
           },
         }),
         this.prisma.adCampaign.findMany({

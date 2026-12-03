@@ -20,3 +20,11 @@ export function currentCalendarMonthPeriod(now = new Date()): DashboardPeriod {
     ),
   };
 }
+
+export function currentCalendarWeekPeriod(now = new Date()): DashboardPeriod {
+  const first = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  first.setDate(first.getDate() - (first.getDay() + 6) % 7);
+  const last = new Date(first);
+  last.setDate(last.getDate() + 6);
+  return { dateFrom: formatDashboardDate(first), dateTo: formatDashboardDate(last) };
+}

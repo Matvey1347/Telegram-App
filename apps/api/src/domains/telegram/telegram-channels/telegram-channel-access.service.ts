@@ -592,8 +592,23 @@ export class TelegramChannelAccessService {
       this.sourceAccessService.scoreSource(source, dataType) +
       (permission && source.permissions[permission] ? 200 : 0);
     const candidates = requestedAccountId ? [requestedAccountId] :
-      sources.sort((a, b) => score(b) - score(a)).slice(0, 3).map((source) => source.sourceId);
-    for (const id of candidates) {
+      sources.sort((a, b) => score(b) - score(a)).map((source) => source.sourceId);
+    // Cached source records can lag after a change of channel ownership.
+    // Only discover unrecorded workspace accounts when known sources fail.
+    let discovered = false;
+    for (let index = 0; index < candidates.length || (!requestedAccountId &&
+      dataType === TelegramChannelDataType.INVITE_LINKS && !discovered); index += 1) {
+      if (index === candidates.length) {
+        discovered = true;
+        const accounts = await this.prisma.telegramUserAccountIntegration.findMany({
+          where: { workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
+            sessionEncrypted: { not: null }, id: { notIn: candidates } },
+          select: { id: true },
+        });
+        candidates.push(...accounts.map(({ id }) => id));
+        if (index === candidates.length) break;
+      }
+      const id = candidates[index];
       try {
         const account = await this.connectedAccount(workspaceId, channel.id, id);
         let observed = accessReads.get(id);

@@ -144,9 +144,11 @@ describe("PromoFormModal", () => {
     );
 
     fireEvent.click(
-      (await screen.findAllByRole("button", {
-        name: "Continue draft Restored promo",
-      }))[0],
+      (
+        await screen.findAllByRole("button", {
+          name: "Continue draft Restored promo",
+        })
+      )[0],
     );
     expect(screen.getByPlaceholderText("Promo title")).toHaveValue(
       "Restored promo",
@@ -162,7 +164,18 @@ describe("PromoFormModal", () => {
         <PromoFormModal
           open
           title="Create Promo"
-          initial={{ id: "promo-1", telegramChannelId: "channel-1", title: "Existing promo", text: "Preview text", imageUrls: [], mediaItems: [], buttonRows: [], status: "draft" } as never}
+          initial={
+            {
+              id: "promo-1",
+              telegramChannelId: "channel-1",
+              title: "Existing promo",
+              text: "Preview text",
+              imageUrls: [],
+              mediaItems: [],
+              buttonRows: [],
+              status: "draft",
+            } as never
+          }
           channels={[{ id: "channel-1", title: "Channel" } as never]}
           onClose={vi.fn()}
           onSubmit={vi.fn()}
@@ -173,11 +186,13 @@ describe("PromoFormModal", () => {
     expect(screen.getByText("Internal title")).toBeVisible();
     expect(screen.getAllByText("Channel")[0]).toBeVisible();
     expect(screen.getByText("Member")).toBeVisible();
-    expect(screen.getByText("Invite link")).toBeVisible();
+    expect(screen.getByText("Category")).toBeVisible();
+    expect(screen.queryByText("Invite link")).not.toBeInTheDocument();
     const emojiRow = screen.getByText("Emoji").parentElement?.parentElement;
     const titleRow =
       screen.getByText("Internal title").parentElement?.parentElement;
-    const channelRow = screen.getAllByText("Channel")[0].parentElement?.parentElement;
+    const channelRow =
+      screen.getAllByText("Channel")[0].parentElement?.parentElement;
     expect(titleRow).toBe(emojiRow);
     expect(titleRow).not.toBe(channelRow);
     expect(titleRow).toHaveClass("sm:grid-cols-[auto_minmax(0,1fr)]");
@@ -191,74 +206,40 @@ describe("PromoFormModal", () => {
     expect(screen.queryByText("Add Telegram buttons")).not.toBeInTheDocument();
   });
 
-  it("loads the default link only after a channel is selected, then loads all links on open", async () => {
-    let resolveAll!: (value: unknown[]) => void;
-    mocks.getInitialInviteLink.mockResolvedValue([
-      {
-        id: "default-link",
-        telegramChannelId: "channel-1",
-        name: "Main link",
-        url: "https://t.me/+main",
-        joinedCount: 0,
-        requestedCount: 0,
-        isRevoked: false,
-        isDefaultForChannel: true,
-      },
-    ]);
-    mocks.getAllInviteLinks.mockReturnValue(
-      new Promise((resolve) => {
-        resolveAll = resolve;
-      }),
-    );
-    const client = new QueryClient({
-      defaultOptions: { queries: { retry: false } },
-    });
+  it("does not request invite links in the creation form and saves a client promo", async () => {
+    const onSubmit = vi.fn();
     render(
-      <QueryClientProvider client={client}>
+      <QueryClientProvider
+        client={
+          new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        }
+      >
         <PromoFormModal
           open
           title="Create Promo"
+          defaultIsClient
           channels={[{ id: "channel-1", title: "Channel" } as never]}
           onClose={vi.fn()}
-          onSubmit={vi.fn()}
+          onSubmit={onSubmit}
         />
       </QueryClientProvider>,
     );
-
-    expect(mocks.getInitialInviteLink).not.toHaveBeenCalled();
-    expect(
-      screen.queryByTestId("telegram-text-editor"),
-    ).not.toBeInTheDocument();
-    expect(screen.getByText("Invite link")).toBeVisible();
-    expect(screen.queryByText("Default invite link")).not.toBeInTheDocument();
+    expect(screen.queryByText("Invite link")).not.toBeInTheDocument();
     await userEvent.click(
       screen.getByRole("button", { name: "Select channel" }),
     );
     await userEvent.click(screen.getByRole("button", { name: "C Channel" }));
-    await screen.findByRole("button", { name: /Main link/ });
-    expect(mocks.getInitialInviteLink).toHaveBeenCalledWith(
-      "channel-1",
-      undefined,
-      [],
+    await userEvent.type(
+      screen.getByPlaceholderText("Promo title"),
+      "Client creative",
     );
+    await userEvent.click(screen.getByRole("button", { name: "Create promo" }));
+    expect(mocks.getInitialInviteLink).not.toHaveBeenCalled();
     expect(mocks.getAllInviteLinks).not.toHaveBeenCalled();
-
-    await userEvent.click(screen.getByRole("button", { name: /Main link/ }));
-    expect(await screen.findByText("Loading invite links…")).toBeVisible();
-    expect(mocks.getAllInviteLinks).toHaveBeenCalledOnce();
-    resolveAll([
-      {
-        id: "other-link",
-        telegramChannelId: "channel-1",
-        name: "Other link",
-        url: "https://t.me/+other",
-        joinedCount: 0,
-        requestedCount: 0,
-        isRevoked: false,
-      },
-    ]);
-    await waitFor(() => expect(screen.getByText("Other link")).toBeVisible());
-    expect(screen.queryByText("Replace invite links")).not.toBeInTheDocument();
+    expect(onSubmit).toHaveBeenCalledWith(
+      expect.objectContaining({ isClient: true }),
+    );
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("defaultInviteLinkId");
   });
 
   it("prefills the promo icon from the first emoji in the post", async () => {
@@ -293,7 +274,7 @@ describe("PromoFormModal", () => {
     );
   });
 
-  it("does not submit an outdated stored invite-link ID", async () => {
+  it("saves legacy promos without validating their old invite link", async () => {
     const onSubmit = vi.fn();
     const client = new QueryClient({
       defaultOptions: { queries: { retry: false } },
@@ -321,10 +302,9 @@ describe("PromoFormModal", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Save promo" }));
 
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(
-      screen.getByText(/selected invite link is no longer available/i),
-    ).toBeVisible();
+    expect(onSubmit).toHaveBeenCalledOnce();
+    expect(onSubmit.mock.calls[0][0]).not.toHaveProperty("defaultInviteLinkId");
+    expect(mocks.getInitialInviteLink).not.toHaveBeenCalled();
   });
 
   it("quick-sends the rendered promo with the selected invite link without saving", async () => {
@@ -378,6 +358,8 @@ describe("PromoFormModal", () => {
     });
     await waitFor(() => expect(quickSend).toBeEnabled());
     await userEvent.click(quickSend);
+    await screen.findByRole("button", { name: /Fresh campaign link/ });
+    await userEvent.click(screen.getByRole("button", { name: "Send to bot" }));
 
     await waitFor(() =>
       expect(mocks.sendPostPreview).toHaveBeenCalledWith(

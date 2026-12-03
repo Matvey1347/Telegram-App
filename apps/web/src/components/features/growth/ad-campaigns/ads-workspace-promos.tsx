@@ -16,6 +16,7 @@ export function PromosSection({
   onEdit,
   onDelete,
   onToggleArchive,
+  onToggleClient,
 }: {
   promos: Promo[];
   loading: boolean;
@@ -23,13 +24,12 @@ export function PromosSection({
   onEdit: (promo: Promo) => void;
   onDelete: (promo: Promo) => void;
   onToggleArchive: (promo: Promo) => void;
+  onToggleClient: (promo: Promo) => void;
 }) {
   return (
     <>
       {loading ? <LoadingState /> : null}
-      {error ? (
-        <ErrorState text="Failed to load promos." />
-      ) : null}
+      {error ? <ErrorState text="Failed to load promos." /> : null}
       {!loading && !error && !promos.length ? (
         <EmptyState text="No promos yet." />
       ) : null}
@@ -42,6 +42,7 @@ export function PromosSection({
               onEdit={() => onEdit(promo)}
               onDelete={() => onDelete(promo)}
               onToggleArchive={() => onToggleArchive(promo)}
+              onToggleClient={() => onToggleClient(promo)}
             />
           ))}
         </MasonryGrid>

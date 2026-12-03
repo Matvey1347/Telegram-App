@@ -83,6 +83,9 @@ const plan: CrossPromotionPlan = {
       inviteLinkTotalRequestedCount: 5,
       joinedCount: 10,
       requestedCount: 3,
+      peakRequestedCount: 15,
+      currentJoinedCount: 20,
+      currentRequestedCount: 5,
     },
   ],
   publisherResults: [
@@ -130,7 +133,7 @@ describe("CrossPromotionPlanCard", () => {
       expect(date).toHaveAttribute("datetime", plan.scheduledAt);
       const channel = screen.getByText("Mentor");
       const row = channel.parentElement?.parentElement;
-      expect(screen.getByRole("img", { name: "During placement: +13" }).parentElement).toBe(row);
+      expect(screen.getByRole("img", { name: "Joined via link: 20" }).parentElement).toBe(row);
       expect(screen.getByRole("img", { name: "Actual views: 120" }).parentElement).toBe(row);
       expect(screen.getByText("Calm mind")).toHaveClass("truncate");
       expect(screen.getByText("Calm mind").parentElement?.parentElement).toBe(row);
@@ -159,8 +162,8 @@ describe("CrossPromotionPlanCard", () => {
     expect(screen.queryByText("Partner channels")).not.toBeInTheDocument();
     expect(screen.getByText("Mentor")).toBeInTheDocument();
     expect(screen.queryByText(/promoted/i)).not.toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "During placement: +13" })).toHaveAttribute("title", "During placement: +13");
-    expect(screen.getByText("+13")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Joined via link: 20" })).toHaveAttribute("title", "Joined via link: 20");
+    expect(screen.getByRole("img", { name: "Peak requests: 15" })).toBeInTheDocument();
     expect(screen.queryByText(/total on link/)).not.toBeInTheDocument();
     expect(screen.queryByText(/joined.*requests/)).not.toBeInTheDocument();
     expect(screen.getByText("💎")).toBeInTheDocument();
@@ -301,8 +304,8 @@ describe("CrossPromotionPlanCard", () => {
       />,
     );
 
-    expect(screen.getByRole("img", { name: "During placement: +13" })).toBeInTheDocument();
-    expect(screen.getByText("+13")).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Joined via link: 20" })).toBeInTheDocument();
+    expect(screen.getByText("20")).toBeInTheDocument();
     expect(screen.queryByText(/at tracking end/)).not.toBeInTheDocument();
   });
 
@@ -319,7 +322,7 @@ describe("CrossPromotionPlanCard", () => {
     expect(screen.getByRole("button", { name: "My channels: 1" })).toBeInTheDocument();
     expect(screen.queryByText("Partner channels")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: /Partner channels/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("img", { name: "During placement: +13" })).toBeInTheDocument();
+    expect(screen.getByRole("img", { name: "Joined via link: 20" })).toBeInTheDocument();
   });
 
   it("identifies still-published posts on a completed own-channel promotion", () => {
@@ -337,7 +340,7 @@ describe("CrossPromotionPlanCard", () => {
     );
     expect(screen.getByText("Posts remain published")).toBeVisible();
     expect(screen.getByRole("button", { name: "My channels: 1" })).toBeVisible();
-    expect(screen.getByText("Mentor").parentElement).toHaveClass("border");
+    expect(screen.getByText("Mentor").parentElement).not.toHaveClass("border");
     expect(screen.getByText("Calm mind").parentElement).toHaveClass("border");
   });
 

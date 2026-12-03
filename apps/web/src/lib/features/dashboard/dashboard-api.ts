@@ -1,12 +1,46 @@
-import type { DashboardRequestPrice } from "@telegram-system/shared";
+import type {
+  DashboardComparison as DashboardComparisonResponse,
+  DashboardRequestPrice,
+  DashboardPostcardEvidence,
+  DashboardTheoryOutcome,
+  DashboardTheoryTest,
+  DashboardTheoryTests,
+} from "@telegram-system/shared";
 import type { AxiosInstance } from "axios";
 import type { DashboardSummary } from "../../api-types";
 
 export function createDashboardApi(api: AxiosInstance) {
   return {
+    getComparison: async (params: { dateFrom: string; dateTo: string }) =>
+      (
+        await api.get<DashboardComparisonResponse>("/dashboard/comparison", {
+          params,
+        })
+      ).data,
+    getTheoryEvidence: async (params: { dateFrom: string; dateTo: string }) =>
+      (
+        await api.get<DashboardPostcardEvidence>("/dashboard/theory-evidence", {
+          params,
+        })
+      ).data,
+    getTheories: async () =>
+      (await api.get<DashboardTheoryTests>("/dashboard/theories")).data,
+    createTheory: async (input: { title: string; startedOn: string }) =>
+      (await api.post<DashboardTheoryTest>("/dashboard/theories", input)).data,
+    completeTheory: async (
+      id: string,
+      input: { endedOn: string; outcome: DashboardTheoryOutcome },
+    ) =>
+      (
+        await api.post<DashboardTheoryTest>(
+          `/dashboard/theories/${encodeURIComponent(id)}/complete`,
+          input,
+        )
+      ).data,
     setRequestPrice: async (price: DashboardRequestPrice) =>
-      (await api.put<DashboardRequestPrice>("/dashboard/request-price", price)).data,
+      (await api.put<DashboardRequestPrice>("/dashboard/request-price", price))
+        .data,
     getSummary: async (params?: { dateFrom?: string; dateTo?: string }) =>
-      (await api.get<DashboardSummary>("/dashboard/summary", { params })).data,
+      (await api.get<DashboardSummary>("/dashboard/headline", { params })).data,
   };
 }

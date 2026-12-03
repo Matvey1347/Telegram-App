@@ -202,19 +202,33 @@ export class TelegramChannelTrafficAttributionService {
   }
 
   async periodLinkActivity(workspaceId: string, channelIds: string[], from: Date, to: Date) {
+    const [rows] = await this.periodLinkActivities(workspaceId, channelIds, [{ from, to }]);
+    return rows.map(({ knownCreatedAt: _knownCreatedAt, ...row }) => row);
+  }
+
+  async periodLinkActivities(workspaceId: string, channelIds: string[], periods: { from: Date; to: Date }[], kinds?: DashboardTrafficKind[]) {
     const prepared = await this.prepare(workspaceId, channelIds, true);
-    const links = [...prepared.linksByChannel.values()].flat();
-    const activity = await this.reads.periodActivity(workspaceId, links.map((link) => link.id), from, to);
-    const activityByLink = new Map(activity.map((row) => [row.inviteLinkId, row]));
-    return links.map((link) => ({
-      channelId: link.telegramChannelId,
-      inviteLinkId: link.id,
-      configuredForMutualPromotion: prepared.configuredMutualPromotionLinks.has(link.id),
-      kind: link.botRequestTrackingCampaigns?.length
-        ? 'BOT' as const
-        : prepared.linkKinds.get(link.id) ?? 'OTHER' as const,
-      activity: activityByLink.get(link.id),
-    }));
+    const kindFor = (link: TrafficAttributionInviteLinkRow) =>
+      link.botRequestTrackingCampaigns?.length
+        ? 'BOT' as const : prepared.linkKinds.get(link.id) ?? 'OTHER' as const;
+    const links = [...prepared.linksByChannel.values()].flat().filter((link) => !kinds || kinds.includes(kindFor(link)));
+    const ids = links.map((link) => link.id);
+    const mapPeriod = (activity: Awaited<ReturnType<typeof this.reads.periodActivity>>) => {
+      const activityByLink = new Map(activity.map((row) => [row.inviteLinkId, row]));
+      return links.map((link) => ({
+        channelId: link.telegramChannelId,
+        inviteLinkId: link.id,
+        configuredForMutualPromotion: prepared.configuredMutualPromotionLinks.has(link.id),
+        kind: kindFor(link),
+        knownCreatedAt: link.telegramCreatedAt,
+        activity: activityByLink.get(link.id),
+      }));
+    };
+    const result: Array<ReturnType<typeof mapPeriod>> = [];
+    for (const { from, to } of periods) {
+      result.push(mapPeriod(await this.reads.periodActivity(workspaceId, ids, from, to)));
+    }
+    return result;
   }
 
   private async prepare(

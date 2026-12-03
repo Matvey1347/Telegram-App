@@ -120,6 +120,11 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
     inviteLinkUrl: string;
     inviteLinkTotalJoinedCount: number;
     inviteLinkTotalRequestedCount: number;
+    /** Verified current link counters, including arrivals after placement. */
+    currentJoinedCount?: number | null;
+    currentRequestedCount?: number | null;
+    /** Maximum observed pending requests on this link (not a lifetime estimate). */
+    peakRequestedCount?: number | null;
     joinedCount: number;
     requestedCount: number;
   }>;

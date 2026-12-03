@@ -19,6 +19,7 @@ import type {
 } from './dto';
 import { MutualPromotionStatisticsService } from './mutual-promotion-statistics.service';
 import { MutualPromotionAttributionHistoryService } from './mutual-promotion-attribution-history.service';
+import { loadPromotionInviteLinkPeaks } from '../promotion-invite-link-peaks';
 import { promotionAvatarThumbnails, promotionAvatarUrl } from '../promotion-avatar-thumbnails';
 
 const detailInclude = {
@@ -187,7 +188,7 @@ export class MutualPromotionReadService {
                 },
               },
               inviteLink: {
-                select: { joinedCount: true, requestedCount: true, joinedObserved: true, requestedObserved: true, lastSyncedAt: true },
+                select: { id: true, joinedCount: true, requestedCount: true, joinedObserved: true, requestedObserved: true, lastSyncedAt: true },
               },
               expense: {
                 include: { account: { select: { name: true } } },
@@ -211,9 +212,12 @@ export class MutualPromotionReadService {
     ]);
     const statusCounts = { ACTIVE: active, SCHEDULED: scheduled, COMPLETED: completed };
     const totalItems = statusCounts[status];
-    const thumbnails = await promotionAvatarThumbnails(
-      rows.flatMap(({ row }) => row.participants.map(({ telegramChannel }) => telegramChannel.photoUrl)),
-    );
+    const [thumbnails, peaks] = await Promise.all([
+      promotionAvatarThumbnails(
+        rows.flatMap(({ row }) => row.participants.map(({ telegramChannel }) => telegramChannel.photoUrl)),
+      ),
+      loadPromotionInviteLinkPeaks(this.prisma, workspaceId, rows.flatMap(({ row }) => row.participants.map(({ inviteLink }) => inviteLink.id))),
+    ]);
     const items = rows.map(({ row, closedAt }) => ({
       id: row.id,
       title: row.title,
@@ -239,6 +243,7 @@ export class MutualPromotionReadService {
         stats: this.statistics.participant(
           {
             ...participant,
+            peakRequestedCount: peaks.get(participant.inviteLink.id),
             currentSubscribersCount:
               participant.telegramChannel.currentSubscribersCount,
             currentInviteJoinedCount: participant.inviteLink.joinedObserved === false || (participant.inviteLink.joinedObserved === null && !participant.inviteLink.lastSyncedAt) ? null : participant.inviteLink.joinedCount,
@@ -282,7 +287,7 @@ export class MutualPromotionReadService {
       include: detailInclude,
     });
     if (!row) throw new NotFoundException('Mutual-promotion folder not found');
-    const [hydratedInviteLinks, attributionHistory] = await Promise.all([
+    const [hydratedInviteLinks, attributionHistory, peaks] = await Promise.all([
       hydrateTelegramInviteCreatorProfiles(
         this.prisma,
         workspaceId,
@@ -294,6 +299,7 @@ export class MutualPromotionReadService {
         folderStartsAt: row.startsAt,
         participants: row.participants,
       }),
+      loadPromotionInviteLinkPeaks(this.prisma, workspaceId, row.participants.map(({ inviteLink }) => inviteLink.id)),
     ]);
     const inviteLinkById = new Map(
       hydratedInviteLinks.map((inviteLink) => [inviteLink.id, inviteLink]),
@@ -325,6 +331,7 @@ export class MutualPromotionReadService {
         stats: this.statistics.participant(
           {
             ...participant,
+            peakRequestedCount: peaks.get(participant.inviteLink.id),
             currentSubscribersCount:
               participant.telegramChannel.currentSubscribersCount,
             currentInviteJoinedCount: participant.inviteLink.joinedObserved === false || (participant.inviteLink.joinedObserved === null && !participant.inviteLink.lastSyncedAt) ? null : participant.inviteLink.joinedCount,
@@ -380,6 +387,7 @@ export class MutualPromotionReadService {
           stats: this.statistics.participant(
             {
               ...participant,
+              peakRequestedCount: peaks.get(inviteLink.id),
               currentSubscribersCount:
                 participant.telegramChannel.currentSubscribersCount,
               currentInviteJoinedCount: inviteLink.joinedObserved === false || (inviteLink.joinedObserved === null && !inviteLink.lastSyncedAt) ? null : inviteLink.joinedCount,

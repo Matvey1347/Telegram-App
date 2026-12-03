@@ -151,8 +151,6 @@ export function CrossPromotionTargetEditor({
                   const next = {
                     ...value,
                     promoId,
-                    inviteLinkId:
-                      selectedPromo?.defaultInviteLinkId ?? value.inviteLinkId,
                   };
                   onChange(next);
                   queueMicrotask(() =>

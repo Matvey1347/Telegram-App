@@ -8,6 +8,7 @@ describe('MutualPromotionReadService', () => {
   it('includes compact channel summaries in the folder list', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-09-09T08:00:00.000Z'));
     const prisma = {
+      telegramInviteLinkSnapshot: { groupBy: jest.fn().mockResolvedValue([{ inviteLinkId: 'link-1', _max: { requestedCount: 14 } }]) },
       mutualPromotionFolder: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -46,7 +47,7 @@ describe('MutualPromotionReadService', () => {
                   stopCpaFrom: 12,
                   stopCpa: null,
                 },
-                inviteLink: { joinedCount: 15, requestedCount: 0 },
+                inviteLink: { id: 'link-1', joinedCount: 15, requestedCount: 0 },
                 expense: {
                   id: 'transaction-1',
                   accountId: 'account-1',
@@ -95,6 +96,9 @@ describe('MutualPromotionReadService', () => {
         },
         stats: expect.objectContaining({
           inviteLinkTotalCount: 15,
+          currentJoinedCount: 15,
+          currentRequestedCount: 0,
+          peakRequestedCount: 14,
           joinedCount: 5,
           unsubscribedCount: null,
           audienceDelta: null,

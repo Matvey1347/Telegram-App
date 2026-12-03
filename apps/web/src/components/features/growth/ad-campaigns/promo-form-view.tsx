@@ -2,15 +2,9 @@
 
 import { Link2, Send } from "lucide-react";
 import type { ResolvedEmoji } from "@telegram-system/shared";
-import type {
-  Icon,
-  Promo,
-  TelegramChannel,
-  TelegramInviteLinkOption,
-} from "@/lib/api";
+import type { Icon, Promo, TelegramChannel } from "@/lib/api";
 import { MemberSelect } from "@/components/features/workspace/member-select";
 import { IconPicker } from "@/components/icons/icon-picker";
-import { TelegramInviteLinkSelect } from "@/components/features/telegram/telegram/telegram-invite-link-select";
 import { TelegramPostDraftEditor } from "@/components/features/telegram/telegram/telegram-post-draft-editor";
 import {
   Button,
@@ -45,13 +39,10 @@ export function PromoFormView(props: {
   icon: Icon | ResolvedEmoji | null;
   assignedMemberId: string | null;
   channelId: string;
-  inviteLinkId: string;
-  inviteLinks: TelegramInviteLinkOption[];
-  inviteLinksLoading: boolean;
+  isClient: boolean;
   post: ReusablePromoPost;
   renderedPost: ReusablePromoPost;
   selectedChannel?: TelegramChannel;
-  selectedInvite?: TelegramInviteLinkOption;
   postEditorExpanded: boolean;
   botConnected: boolean;
   botConnectionLoading: boolean;
@@ -71,9 +62,7 @@ export function PromoFormView(props: {
   onTitleChange: (value: string) => void;
   onChannelChange: (value: string) => void;
   onMemberChange: (value: string | null) => void;
-  onInviteLinkChange: (value: string) => void;
-  onRequestInviteLinks: () => void;
-  onRegisterInviteLink: (url: string) => Promise<void>;
+  onClientChange: (value: boolean) => void;
   onToggleEditor: () => void;
   onImport: () => void;
   onPreviewTextChange: (text: string) => void;
@@ -146,16 +135,14 @@ export function PromoFormView(props: {
                     defaultToCurrent={!p.initial}
                   />
                 </FormField>
-                <FormField label="Invite link">
-                  <TelegramInviteLinkSelect
-                    value={p.inviteLinkId}
-                    onChange={p.onInviteLinkChange}
-                    disabled={!p.channelId}
-                    onOpen={p.onRequestInviteLinks}
-                    loading={p.inviteLinksLoading}
-                    placeholder="Select invite link"
-                    links={p.inviteLinks}
-                    onCreate={p.onRegisterInviteLink}
+                <FormField label="Category">
+                  <CustomSelect
+                    value={p.isClient ? "client" : "own"}
+                    onChange={(value) => p.onClientChange(value === "client")}
+                    options={[
+                      { value: "own", label: "Own promo" },
+                      { value: "client", label: "Client" },
+                    ]}
                   />
                 </FormField>
               </div>
@@ -178,7 +165,7 @@ export function PromoFormView(props: {
               {!p.botAds && (
                 <div className="rounded-lg border border-blue-900/60 bg-blue-950/20 p-3 text-xs text-blue-100">
                   Use <code>{PROMO_INVITE_LINK_TOKEN}</code> in text or button
-                  URLs. The selected invite link is inserted when the promo is sent.
+                  URLs. The invite link is selected only when sending the promo.
                 </div>
               )}
               <TelegramPostDraftEditor

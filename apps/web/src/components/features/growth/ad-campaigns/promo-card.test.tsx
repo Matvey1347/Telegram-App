@@ -1,10 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import {
-  fireEvent,
-  screen,
-  waitFor,
-  within,
-} from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
@@ -59,7 +54,11 @@ describe("PromoCard", () => {
         promo={{
           ...promo,
           mediaItems: [
-            { kind: "VIDEO", url: "https://cdn.test/preview.mp4", mimeType: "video/mp4" },
+            {
+              kind: "VIDEO",
+              url: "https://cdn.test/preview.mp4",
+              mimeType: "video/mp4",
+            },
           ],
         }}
         onEdit={vi.fn()}
@@ -117,6 +116,24 @@ describe("PromoCard", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
+  it("allows moving a creative to the client library without opening the editor", async () => {
+    const onToggleClient = vi.fn();
+    render(
+      <PromoCard
+        promo={promo}
+        onEdit={vi.fn()}
+        onToggleClient={onToggleClient}
+      />,
+    );
+    await userEvent.click(
+      screen.getByRole("button", { name: "Actions for Крео 1" }),
+    );
+    await userEvent.click(
+      screen.getByRole("menuitem", { name: "Move to client promos" }),
+    );
+    expect(onToggleClient).toHaveBeenCalledOnce();
+  });
+
   it("renders Telegram bold markup without visible delimiters", () => {
     render(
       <PromoCard
@@ -139,12 +156,14 @@ describe("PromoCard", () => {
       joinedCount: 0,
       requestedCount: 0,
       isRevoked: false,
+      isDefaultForChannel: true,
     };
     const newLink = {
       ...oldLink,
       id: "new-link",
       url: "https://t.me/+new",
       name: "New link",
+      isDefaultForChannel: false,
     };
     mocks.getInitialInviteLinks.mockResolvedValue([oldLink]);
     mocks.getAllInviteLinks.mockResolvedValue([oldLink, newLink]);
@@ -200,7 +219,7 @@ describe("PromoCard", () => {
     expect(onDelete).not.toHaveBeenCalled();
   });
 
-  it("uses the saved invite link immediately without a duplicate initial request", async () => {
+  it("uses the channel Main link instead of the formerly saved promo link", async () => {
     mocks.getInitialInviteLinks.mockClear();
     const savedLink = {
       id: "saved-link",
@@ -211,6 +230,14 @@ describe("PromoCard", () => {
       requestedCount: 0,
       isRevoked: false,
     };
+    const mainLink = {
+      ...savedLink,
+      id: "main",
+      name: "Main",
+      url: "https://t.me/+main",
+      isDefaultForChannel: true,
+    };
+    mocks.getInitialInviteLinks.mockResolvedValue([mainLink]);
     mocks.getPromo.mockResolvedValue({
       ...promo,
       text: "Join https://t.me/+saved",
@@ -232,15 +259,17 @@ describe("PromoCard", () => {
     await userEvent.click(
       screen.getByRole("menuitem", { name: "Send to bot" }),
     );
-    expect(
-      await screen.findByRole("button", { name: /Saved link/ }),
-    ).toBeEnabled();
-    expect(mocks.getInitialInviteLinks).not.toHaveBeenCalled();
+    expect(await screen.findByRole("button", { name: /Main/ })).toBeEnabled();
+    expect(mocks.getInitialInviteLinks).toHaveBeenCalledWith(
+      "channel-1",
+      undefined,
+      [],
+    );
     expect(screen.getByText("The bot will receive this link:")).toBeVisible();
     expect(
       within(
         screen.getByText("The bot will receive this link:").parentElement!,
-      ).getByText("https://t.me/+saved"),
+      ).getByText("https://t.me/+main"),
     ).toBeVisible();
   });
 
