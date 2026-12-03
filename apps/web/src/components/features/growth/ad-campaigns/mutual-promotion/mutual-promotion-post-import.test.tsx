@@ -274,14 +274,13 @@ describe("MutualPromotionPostImport", () => {
         }),
       ),
     );
-    expect(
-      screen.getByRole("button", { name: "Add another post" }),
-    ).toBeVisible();
+    const addAnotherPost = await screen.findByRole("button", { name: "Add another post" });
+    expect(addAnotherPost).toBeVisible();
     expect(
       telegramSystemBotApi.startPostImport,
     ).toHaveBeenCalledTimes(1);
 
-    fireEvent.click(screen.getByRole("button", { name: "Add another post" }));
+    fireEvent.click(addAnotherPost);
     await waitFor(() =>
       expect(
         telegramSystemBotApi.startPostImport,

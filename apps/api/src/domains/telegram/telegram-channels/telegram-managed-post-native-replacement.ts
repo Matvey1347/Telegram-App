@@ -1,3 +1,4 @@
+import { releaseManagedPostSchedule } from './telegram-managed-post-schedule-admission';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { randomUUID } from 'node:crypto';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -52,12 +53,11 @@ export async function publishNativeReplacement(input: {
   });
   const ids = await input.mtproto.publishPost({
     ...input.params,
-    beforeSend:
-      context.replacementFor !== input.post.id
-        ? async () => {
-            await input.store.start(identity);
-          }
-        : undefined,
+    beforeSend: async () => {
+      await input.params.beforeSend?.();
+      if (context.replacementFor !== input.post.id)
+        await input.store.start(identity);
+    },
     replacement:
       context.replacementFor === input.post.id
         ? {
@@ -178,29 +178,34 @@ export async function recoverAcknowledgedNativeReplacement(input: {
     throw new Error(
       'Saved native acknowledgement is not confirmed in Telegram; no replacement sent',
     );
-  const result = await input.prisma.telegramManagedPost.updateMany({
-    where: {
-      id: input.post.id,
-      workspaceId: input.post.workspaceId,
-      telegramChannelId: input.post.telegramChannelId,
-      status: 'SCHEDULED',
-      scheduledAt: input.post.scheduledAt,
-      deliveryClaimOwner: input.owner,
-      deliveryClaimExpiresAt: { gt: new Date() },
-    },
-    data: {
-      scheduledAt: receipt.scheduledAt,
-      telegramScheduledMessageIds: receipt.newMessageIds,
-      sourceId: receipt.sourceId,
-      sourceType: 'MTPROTO',
-      scheduleMode: 'TELEGRAM_NATIVE',
-      telegramRemoteStatus: 'SCHEDULED',
-      telegramMessageIds: [],
-      telegramMessageUrls: [],
-      publishedAt: null,
-      telegramIdVerificationStatus: 'UNVERIFIED',
-      lastError: null,
-    },
+  const result = await input.prisma.$transaction(async (tx) => {
+    const updated = await tx.telegramManagedPost.updateMany({
+      where: {
+        id: input.post.id,
+        workspaceId: input.post.workspaceId,
+        telegramChannelId: input.post.telegramChannelId,
+        status: 'SCHEDULED',
+        scheduledAt: input.post.scheduledAt,
+        deliveryClaimOwner: input.owner,
+        deliveryClaimExpiresAt: { gt: new Date() },
+      },
+      data: {
+        scheduledAt: receipt.scheduledAt,
+        telegramScheduledMessageIds: receipt.newMessageIds,
+        sourceId: receipt.sourceId,
+        sourceType: 'MTPROTO',
+        scheduleMode: 'TELEGRAM_NATIVE',
+        telegramRemoteStatus: 'SCHEDULED',
+        telegramMessageIds: [],
+        telegramMessageUrls: [],
+        publishedAt: null,
+        telegramIdVerificationStatus: 'UNVERIFIED',
+        lastError: null,
+      },
+    });
+    if (updated.count === 1)
+      await releaseManagedPostSchedule(tx, input.post.id);
+    return updated;
   });
   if (result.count !== 1)
     throw new Error(

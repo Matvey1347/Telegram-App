@@ -137,3 +137,26 @@ hung admission, late claims and manual publish/reschedule recovery. Final
 focused rerun: 22 suites / 127 tests passed (four real-database tests skipped in
 this rerun; those passed separately above); API typecheck and build passed.
 Turing read-only integration review found no release blocker.
+
+## Preventing identical scheduled posts
+
+The managed-post scheduler checks the workspace, destination, Telegram second,
+and canonical text, ordered media and buttons before accepting a schedule. A
+unique database admission serializes competing requests, including local and
+Telegram-native schedules. The deadline and destination of the accepted post
+stay intact. For native replacement, admission completes before removing the
+previous schedule.
+
+A native request whose result could not be persisted retains its admission.
+Verify the corresponding account, channel, content, instant and Telegram IDs
+before reconciling. For replacement, the verified native acknowledgement
+projects the accepted IDs and clears the admission atomically. Keep an uncertain
+first-send admission until an operator verifies its outcome. A timeout alone
+does not justify another send. Successful schedules release the short-lived
+admissions in the same transaction as their local projection.
+
+This check adds no recurring reads, jobs, or remote requests. Each new schedule
+adds an admission insert, a version read, a bounded channel/time lookup and a
+release. At 100 new schedules that is about 400 database statements with the existing Telegram
+request count. Idle compute and the due publication lane do no additional work.
+Only unresolved admissions remain stored until reconciliation.

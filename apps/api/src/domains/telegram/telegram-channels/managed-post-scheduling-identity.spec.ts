@@ -41,7 +41,12 @@ describe('Telegram managed post scheduled identity', () => {
       return stored;
     });
     const prisma = {
+      telegramManagedPostScheduleAdmission: {
+        create: jest.fn().mockResolvedValue({ postId: post.id }),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       telegramManagedPost: {
+        findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(post),
         update,
         updateMany: jest.fn().mockImplementation(async ({ data }) => {
@@ -62,7 +67,10 @@ describe('Telegram managed post scheduled identity', () => {
       $transaction: jest.fn().mockImplementation(async (fn) => fn(prisma)),
     };
     const mtproto = {
-      publishPost: jest.fn().mockResolvedValue(['2806']),
+      publishPost: jest.fn(async ({ beforeSend }: { beforeSend?: () => Promise<void> }) => {
+        await beforeSend?.();
+        return ['2806'];
+      }),
       deleteScheduledPost: jest.fn().mockResolvedValue(undefined),
     };
     const service = createTelegramChannelsTestHarness(
@@ -96,7 +104,7 @@ describe('Telegram managed post scheduled identity', () => {
       session: 'session',
     });
     service['attachManagedPostIcons'] = jest.fn(async (rows) => rows) as never;
-    return { service, update, mtproto };
+    return { service, update, mtproto, prisma };
   };
 
   it('stores scheduled ids separately and exposes no public permalink', async () => {
@@ -136,11 +144,14 @@ describe('Telegram managed post scheduled identity', () => {
   });
 
   it('does not report success when Telegram returns no scheduled message id', async () => {
-    const { service, update, mtproto } = setup(
+    const { service, update, mtproto, prisma } = setup(
       TelegramManagedPostStatus.DRAFT,
       [],
     );
-    mtproto.publishPost.mockResolvedValue([]);
+    mtproto.publishPost.mockImplementationOnce(async ({ beforeSend }) => {
+      await beforeSend?.();
+      return [];
+    });
 
     await expect(
       service.scheduleManagedPost('user', 'channel', 'post', {
@@ -149,13 +160,14 @@ describe('Telegram managed post scheduled identity', () => {
     ).rejects.toThrow(
       'Telegram did not confirm the scheduled post. Nothing was added to Telegram Scheduled Messages.',
     );
-    expect(update).toHaveBeenCalledWith(
+    expect(prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: TelegramManagedPostStatus.FAILED,
         }),
       }),
     );
+    expect(prisma.telegramManagedPostScheduleAdmission.deleteMany).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

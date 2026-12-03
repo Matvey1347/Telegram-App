@@ -6176,6 +6176,7 @@ model TelegramManagedPost {
   group                   PostGroup?                             @relation(fields: [groupId], references: [id], onDelete: SetNull)
   plannerFormat           TelegramPostPlannerFormat?             @relation(fields: [plannerFormatId], references: [id], onDelete: SetNull)
   plannerSlot             TelegramPostPlannerSlot?               @relation(fields: [plannerSlotId], references: [id], onDelete: SetNull)
+  scheduleAdmission       TelegramManagedPostScheduleAdmission?
   nativeRecovery          TelegramManagedPostNativeRecovery?
   sendOperations          TelegramManagedPostSendOperation[]
   revisions               TelegramManagedPostRevision[]
@@ -6211,6 +6212,19 @@ model TelegramManagedPost {
   @@index([workspaceId, telegramChannelId, publicationSlotId], map: "TelegramManagedPost_workspaceId_telegramChannelId_publicationSl")
   @@index([telegramIdVerificationStatus, status, telegramIdLastCheckedAt], map: "TelegramManagedPost_due_identity_idx")
   @@index([workspaceId, telegramChannelId, origin, status, scheduledAt], map: "TelegramManagedPost_workspaceId_telegramChannelId_origin_status")
+}
+
+model TelegramManagedPostScheduleAdmission {
+  postId      String   @id
+  workspaceId String
+  channelId   String
+  scheduledAt DateTime
+  payloadHash String
+  createdAt   DateTime @default(now())
+
+  post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Restrict)
+
+  @@unique([workspaceId, channelId, scheduledAt, payloadHash], map: "TelegramManagedPostScheduleAdmission_identity_key")
 }
 
 model TelegramManagedPostNativeRecovery {

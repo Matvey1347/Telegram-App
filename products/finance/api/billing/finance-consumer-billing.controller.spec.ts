@@ -4,14 +4,18 @@ import { FinanceConsumerBillingController } from '@consumer-finance/api/billing/
 
 describe('FinanceConsumerBillingController', () => {
   const previousFrontend = process.env.FRONTEND_URL;
+  const previousStandaloneFrontend = process.env.FINANCE_WEB_PUBLIC_URL;
 
   beforeAll(() => {
     process.env.FRONTEND_URL = 'https://finance.example';
+    delete process.env.FINANCE_WEB_PUBLIC_URL;
   });
 
   afterAll(() => {
     if (previousFrontend === undefined) delete process.env.FRONTEND_URL;
     else process.env.FRONTEND_URL = previousFrontend;
+    if (previousStandaloneFrontend === undefined) delete process.env.FINANCE_WEB_PUBLIC_URL;
+    else process.env.FINANCE_WEB_PUBLIC_URL = previousStandaloneFrontend;
   });
 
   it('starts Stripe checkout and returns portal access for the authenticated Finance user', () => {
