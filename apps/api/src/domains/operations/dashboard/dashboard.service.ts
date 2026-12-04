@@ -24,6 +24,13 @@ import { DashboardInsightsReadService } from './dashboard-insights-read.service'
 import { dashboardSpendingMix, summarizeDashboardTraffic } from './dashboard-insights';
 import { DashboardReadService } from './dashboard-read.service';
 import { buildDashboardTrend } from './dashboard-trend';
+import { buildDashboardChannelPerformance } from './dashboard-channel-performance';
+import {
+  dashboardRecognitionRows,
+  dashboardRecognitionRange,
+  dashboardCalendarMapper,
+  dashboardWallClock,
+} from './dashboard-ad-sale-recognition';
 import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 import {
   buildDashboardCategoryBreakdown,
@@ -31,7 +38,6 @@ import {
   isDashboardAdvertisingRevenueTransaction,
   isDashboardBalanceAdjustmentTransaction,
   isDashboardInvestmentTransaction,
-  isDashboardRevenueTransaction,
   revenuePerActiveSubscriber,
 } from './dashboard-financial-metrics';
 import {
@@ -70,11 +76,14 @@ export class DashboardService {
     if (!authorization) {
       const workspaceId =
         await this.workspaceService.resolveWorkspaceIdForUser(userId);
-      const { from, to } = dashboardDateRange(input);
+      const { from, to } = await this.resolveDateRange(workspaceId, input);
       return this.buildSummary(workspaceId, from, to);
     }
     const context = await authorization.require(userId, 'dashboard.view');
-    const { from, to } = dashboardDateRange(input);
+    const { from, to } = await this.resolveDateRange(
+      context.workspaceId,
+      input,
+    );
     const access = dashboardReadAccess(
       context.featureIds,
       context.permissionKeys,
@@ -104,8 +113,17 @@ export class DashboardService {
   }
 
   async summaryForWorkspace(workspaceId: string) {
-    const { from, to } = dashboardDateRange();
+    const { from, to } = await this.resolveDateRange(workspaceId);
     return this.buildSummary(workspaceId, from, to);
+  }
+
+  private async resolveDateRange(
+    workspaceId: string,
+    input?: { dateFrom?: string; dateTo?: string },
+  ) {
+    if (input?.dateFrom && input.dateTo) return dashboardDateRange(input);
+    const timezone = await this.reads.calendarTimezone(workspaceId);
+    return dashboardDateRange(input, dashboardWallClock(new Date(), timezone));
   }
 
   private async buildSummary(
@@ -134,6 +152,8 @@ export class DashboardService {
     const {
       workspace,
       periodTransactions,
+      period,
+      linkedReceiptValuations,
       periodCampaigns: periodCampaignsRaw,
       channels,
       members,
@@ -153,21 +173,29 @@ export class DashboardService {
       (preparedRateSource ??=
         this.conversionService.prepareRateSource(workspaceId));
     const valuedPeriodTransactions = await valueDashboardTransactions({
-      transactions: periodTransactions,
+      transactions: periodTransactions.map((row) => ({
+        ...row,
+        storedAmountInPrimaryCurrency: row.amountInPrimaryCurrency,
+      })),
+      knownValuations: linkedReceiptValuations,
       primaryCurrency: workspace.primaryCurrency,
       workspaceId,
       conversionService: this.conversionService,
     });
-    const periodRevenueTransactions = valuedPeriodTransactions.filter(
-      isDashboardRevenueTransaction,
+    const recognition = dashboardRecognitionRows(
+      valuedPeriodTransactions,
+      workspaceId,
+      period ?? dashboardRecognitionRange(from, to, workspace.timezone),
+      access?.sales !== false,
     );
-    const periodExpenseTransactions = valuedPeriodTransactions.filter(
-      (transaction) =>
-        transaction.type === 'expense' &&
-        !isDashboardInvestmentTransaction(transaction) &&
-        !isDashboardBalanceAdjustmentTransaction(transaction),
-    );
-    const periodInvestmentTransactions = valuedPeriodTransactions.filter(
+    const {
+      income: periodRevenueTransactions,
+      expenses: periodExpenseTransactions,
+      other: otherTransactions,
+      breakdown: advertisingRevenueRecognitionForPeriod,
+      cashFlow: cashFlowForPeriod,
+    } = recognition;
+    const periodInvestmentTransactions = otherTransactions.filter(
       isDashboardInvestmentTransaction,
     );
     const valuedPeriodInvestments = await valueDashboardTransactions({
@@ -176,10 +204,9 @@ export class DashboardService {
       workspaceId,
       conversionService: this.conversionService,
     });
-    const excludedBalanceAdjustmentTransactions =
-      valuedPeriodTransactions.filter((transaction) =>
-        isDashboardBalanceAdjustmentTransaction(transaction),
-      );
+    const excludedBalanceAdjustmentTransactions = otherTransactions.filter(
+      (transaction) => isDashboardBalanceAdjustmentTransaction(transaction),
+    );
     const cashFlowBreakdown = buildDashboardCashFlowBreakdown(
       periodRevenueTransactions,
       periodExpenseTransactions,
@@ -371,68 +398,24 @@ export class DashboardService {
       0,
     );
 
+    const calendarDate = dashboardCalendarMapper(workspace.timezone ?? 'UTC');
+    const calendarRow = <T extends { date: Date }>(row: T) => ({
+      ...row,
+      date: calendarDate(row.date),
+    });
     const dailyTrend = buildDashboardTrend({
       from,
       to,
       cumulativeBeforePeriod,
-      revenue: periodRevenueTransactions,
-      expenses: periodExpenseTransactions,
-      investments: periodInvestmentTransactions,
+      revenue: periodRevenueTransactions.map(calendarRow),
+      expenses: periodExpenseTransactions.map(calendarRow),
+      investments: periodInvestmentTransactions.map(calendarRow),
       campaigns: periodCampaigns.map((campaign) => ({
-        date: campaignDate(campaign),
+        date: calendarDate(campaignDate(campaign)),
         priceInPrimaryCurrency: campaign.priceInPrimaryCurrency,
         joinedCount: campaign.joinedCount,
       })),
     });
-
-    const channelAdMap = new Map<
-      string,
-      {
-        id: string;
-        title: string;
-        username?: string | null;
-        photoUrl?: string | null;
-        spend: number;
-        joined: number;
-        campaigns: number;
-      }
-    >();
-    for (const campaign of periodCampaigns) {
-      const channel = campaign.telegramChannel;
-      const current = channelAdMap.get(channel.id) ?? {
-        id: channel.id,
-        title: channel.title,
-        username: channel.username,
-        photoUrl: channel.photoUrl,
-        spend: 0,
-        joined: 0,
-        campaigns: 0,
-      };
-      current.spend += dec(campaign.priceInPrimaryCurrency);
-      current.joined += campaign.joinedCount;
-      current.campaigns += 1;
-      channelAdMap.set(channel.id, current);
-    }
-
-    const revenueByChannelId = new Map<
-      string,
-      { allTimeRevenue: number; periodRevenue: number }
-    >(
-      [...revenueByChannel].map(([channelId, allTimeRevenue]) => [
-        channelId,
-        { allTimeRevenue, periodRevenue: 0 },
-      ]),
-    );
-    for (const transaction of periodRevenueTransactions) {
-      const channelId = transaction.telegramChannelId;
-      if (!channelId) continue;
-      const current = revenueByChannelId.get(channelId) ?? {
-        allTimeRevenue: 0,
-        periodRevenue: 0,
-      };
-      current.periodRevenue += dec(transaction.amountInPrimaryCurrency);
-      revenueByChannelId.set(channelId, current);
-    }
 
     const ownChannels = channels.filter(
       (channel) => channel.adminLinks.length > 0,
@@ -487,6 +470,8 @@ export class DashboardService {
       primaryCurrency: workspace.primaryCurrency,
       secondaryCurrency: workspace.secondaryCurrency,
       incomeForPeriod: income,
+      advertisingRevenueRecognitionForPeriod,
+      cashFlowForPeriod,
       incomeBreakdownForPeriod: cashFlowBreakdown.income,
       excludedBalanceAdjustmentsForPeriod:
         cashFlowBreakdown.excludedBalanceAdjustments,
@@ -533,7 +518,9 @@ export class DashboardService {
       remainingToBreakEven,
       projectedMonthlyProfit,
       projectedPaybackMonths,
-      revenueTransactionsCount: periodRevenueTransactions.length,
+      revenueTransactionsCount: new Set(
+        periodRevenueTransactions.map(({ id }, index) => id ?? index),
+      ).size,
       channelsWithRevenueCount: new Set(
         periodRevenueTransactions
           .map((transaction) => transaction.telegramChannelId)
@@ -554,12 +541,15 @@ export class DashboardService {
       activeSubscribersEstimate,
       anomalousChannelsCount,
       dailyTrend,
-      categoryBreakdown: buildDashboardCategoryBreakdown([
-        ...periodRevenueTransactions,
-        ...periodExpenseTransactions,
-        ...periodInvestmentTransactions,
-        ...excludedBalanceAdjustmentTransactions,
-      ]),
+      categoryBreakdown: buildDashboardCategoryBreakdown(
+        [
+          ...periodRevenueTransactions,
+          ...periodExpenseTransactions,
+          ...periodInvestmentTransactions,
+          ...excludedBalanceAdjustmentTransactions,
+        ],
+        access?.sales !== false,
+      ),
       accountBalances: accountRows
         .map((row) => ({
           id: row.account.id,
@@ -573,37 +563,14 @@ export class DashboardService {
           secondary: row.secondary,
         }))
         .sort((a, b) => dec(b.primary) - dec(a.primary)),
-      channelPerformance: [...channelAdMap.values()]
-        .map((channel) => {
-          const revenue = revenueByChannelId.get(channel.id);
-          const acquisitionCost = ownChannels.find(
-            (ownChannel) => ownChannel.id === channel.id,
-          )?.purchaseTransaction
-            ? dec(
-                ownChannels.find((ownChannel) => ownChannel.id === channel.id)
-                  ?.purchaseTransaction?.amountInPrimaryCurrency,
-              )
-            : 0;
-          const remaining = Math.max(
-            0,
-            acquisitionCost - dec(revenue?.allTimeRevenue),
-          );
-          const periodNet = dec(revenue?.periodRevenue) - channel.spend;
-          const monthlyNet = (periodNet / periodDays) * 30;
-          return {
-            ...channel,
-            revenue: dec(revenue?.periodRevenue),
-            allTimeRevenue: dec(revenue?.allTimeRevenue),
-            acquisitionCost,
-            net: periodNet,
-            remainingToBreakEven: remaining,
-            projectedPaybackMonths:
-              monthlyNet > 0 ? remaining / monthlyNet : null,
-            cpa: channel.joined > 0 ? channel.spend / channel.joined : null,
-          };
-        })
-        .sort((a, b) => dec(b.net) - dec(a.net))
-        .slice(0, 6),
+      channelPerformance: buildDashboardChannelPerformance({
+        campaigns: periodCampaigns,
+        channels,
+        ownChannels,
+        revenueByChannel,
+        revenue: periodRevenueTransactions,
+        periodDays,
+      }),
       topOwnChannels: ownChannels
         .map((channel) => {
           const latest = channel.audienceSnapshots[0];

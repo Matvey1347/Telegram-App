@@ -71,6 +71,8 @@ export function CrmContactDeals({ contact }: { contact: CrmContactDetail }) {
           invalidateTelegramAdSalesDerivedQueries(queryClient, {
             availability: true,
             analytics: true,
+            finance: true,
+            recognition: true,
             channelSummaries: true,
             publicationCalendar: true,
             channelIds: result.channelIds,

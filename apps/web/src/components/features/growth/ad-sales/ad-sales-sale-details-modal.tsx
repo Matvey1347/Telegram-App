@@ -14,12 +14,14 @@ import { DealFinanceTransactionDeleteModal } from "./deal-finance-transaction-de
 import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
+import { resolvePaymentTime } from "./payment-time";
 import { AdSaleReturnField } from "./ad-sale-return-field";
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
 
 type SaveDraft = {
   placements: Array<{
     id: string;
+    expectedUpdatedAt?: string;
     scheduledAt: string;
     timezone: string;
     agreedPrice: number;
@@ -33,6 +35,7 @@ type SaveDraft = {
   }>;
   payments: Array<{
     id: string;
+    expectedUpdatedAt?: string;
     accountId: string;
     amount: number;
     currency: string;
@@ -48,7 +51,7 @@ type SaveDraft = {
   advertiserId: string | null;
 };
 
-export function SaleDetailsModal(props: {
+type SaleDetailsModalProps = {
   sale: TelegramAdSale | null;
   open: boolean;
   loading?: boolean;
@@ -75,7 +78,7 @@ export function SaleDetailsModal(props: {
   onDeletePayment?: (
     sale: TelegramAdSale,
     paymentId: string,
-    options: { clearDealAmount: boolean },
+    options: { clearDealAmount: boolean; expectedUpdatedAt?: string },
   ) => Promise<void>;
   onCreatePayment?: (
     sale: TelegramAdSale,
@@ -85,7 +88,38 @@ export function SaleDetailsModal(props: {
   systemBotConnected?: boolean;
   systemBotUsername?: string | null;
   systemBotWorkspaceId?: string | null;
-}) {
+  workspaceTimezone?: string;
+};
+
+export function SaleDetailsModal(props: SaleDetailsModalProps) {
+  if (!props.open) return null;
+  if (!props.sale) return (
+    <Modal open onClose={props.onClose} title="Deal" size="xl">
+      <DealDetailsSkeleton />
+    </Modal>
+  );
+  return <LoadedSaleDetailsModal key={props.sale.id} {...props} sale={props.sale} />;
+}
+
+function saleRevision(sale: TelegramAdSale) {
+  return JSON.stringify([
+    sale.updatedAt,
+    sale.placements.map(({ id, updatedAt, status }) => [id, updatedAt, status]),
+    (sale.payments ?? []).map(({ id, updatedAt, status }) => [id, updatedAt, status]),
+  ]);
+}
+
+function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramAdSale }) {
+  // Hold the exact revision the operator began editing. Background query
+  // refreshes must not overwrite the draft or silently advance its version.
+  const [sourceSale, setSourceSale] = useState(props.sale);
+  const [sourceTimezone, setSourceTimezone] = useState(props.workspaceTimezone);
+  const stale = saleRevision(sourceSale) !== saleRevision(props.sale);
+  const reload = () => {
+    setSourceSale(props.sale);
+    setSourceTimezone(props.workspaceTimezone);
+  };
+
   const [placements, setPlacements] = useState<PlacementDraft[]>([]);
   const [payments, setPayments] = useState<PaymentDraft[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -105,33 +139,32 @@ export function SaleDetailsModal(props: {
   const [paymentToDelete, setPaymentToDelete] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!props.open || !props.sale) return;
     // Initialize the form after the selected deal has loaded.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    setOrigin(props.sale.origin);
+    setOrigin(sourceSale.origin);
     setSellerMemberId(
-      props.sale.sellerMemberId ?? props.sale.assignedMemberId ?? "",
+      sourceSale.sellerMemberId ?? sourceSale.assignedMemberId ?? "",
     );
     setBuyerContact(
-      props.sale.advertiserId
-        ? props.sale.advertiserTelegramSnapshot ??
-            props.sale.advertiserTelegram ??
-            props.sale.advertiserContact ??
-            props.sale.advertiserNameSnapshot ??
-            props.sale.advertiserName ??
+      sourceSale.advertiserId
+        ? sourceSale.advertiserTelegramSnapshot ??
+            sourceSale.advertiserTelegram ??
+            sourceSale.advertiserContact ??
+            sourceSale.advertiserNameSnapshot ??
+            sourceSale.advertiserName ??
             ""
         : "",
     );
-    setSelectedAdvertiserId(props.sale.advertiserId);
-    setReturnType(props.sale.returnType ?? "UNSPECIFIED");
-    setReturnComment(props.sale.returnComment ?? "");
+    setSelectedAdvertiserId(sourceSale.advertiserId);
+    setReturnType(sourceSale.returnType ?? "UNSPECIFIED");
+    setReturnComment(sourceSale.returnComment ?? "");
     setSelectedId(null);
     setSharedPostOpen(false);
     setPaymentOpen(false);
     setPaymentToDelete(null);
     setError("");
     setPlacements(
-      props.sale.placements.map((p) => ({
+      sourceSale.placements.map((p) => ({
         id: p.id,
         date: channelLocalDateKey(p.scheduledAt, p.timezone),
         time: channelLocalTime(p.scheduledAt, p.timezone),
@@ -145,54 +178,41 @@ export function SaleDetailsModal(props: {
         telegramPostId: p.telegramPostId ?? "",
       })),
     );
-    const paymentTimezone = props.sale.placements[0]?.timezone ?? "UTC";
+    const paymentTimezone = sourceTimezone ?? sourceSale.placements[0]?.timezone ?? "UTC";
     setPayments(
-      (props.sale.payments ?? [])
+      (sourceSale.payments ?? [])
         .filter((p) => p.status !== "VOIDED")
         .map((p) => ({
           id: p.id,
           accountId: p.accountId,
           amount: p.amount,
           currency: p.currency,
-          paidDate: props.sale!.placements[0] ? channelLocalDateKey(props.sale!.placements[0].scheduledAt, paymentTimezone) : channelLocalDateKey(p.paidAt, paymentTimezone),
-          paidTime: props.sale!.placements[0] ? channelLocalTime(props.sale!.placements[0].scheduledAt, paymentTimezone) : channelLocalTime(p.paidAt, paymentTimezone),
+          paidDate: channelLocalDateKey(p.paidAt, paymentTimezone),
+          paidTime: channelLocalTime(p.paidAt, paymentTimezone),
+          allocations: p.allocations?.map((allocation) => ({ placementId: allocation.telegramAdSalePlacementId, amount: allocation.amount })) ?? [],
           notes: p.notes ?? "",
         })),
     );
-    setInitializedSaleId(props.sale.id);
-  }, [props.open, props.sale]);
-  if (!props.sale || initializedSaleId !== props.sale.id) {
+    setInitializedSaleId(sourceSale.id);
+  }, [sourceSale, sourceTimezone]);
+  if (initializedSaleId !== sourceSale.id) {
     return (
       <Modal open={props.open} onClose={props.onClose} title="Deal" size="xl">
         <DealDetailsSkeleton />
       </Modal>
     );
   }
-  const sale = props.sale;
+  const sale = sourceSale;
   const placement = sale.placements.find((p) => p.id === selectedId);
   const draft = placements.find((p) => p.id === selectedId);
-  const currency = payments[0]?.currency ?? sale.settlementCurrency;
-  const total = placements.reduce((sum, p) => sum + toNumber(p.agreedPrice), 0);
-  const paymentTimezone = placements[0]?.timezone ?? "UTC";
-  const originalTotal = sale.placements.reduce(
-    (sum, p) => sum + toNumber(p.agreedPrice),
-    0,
-  );
-  const priceChanged = Math.abs(total - originalTotal) > 0.001;
+  const currency = sale.settlementCurrency;
+  // Cash dates remain independent from the placement schedule, including after rescheduling.
+  const paymentTimezone = sourceTimezone ?? sale.placements[0]?.timezone ?? "UTC";
   const channels = new Map(props.channels.map((c) => [c.id, c]));
-  const syncPaymentSchedule = (first: PlacementDraft) => {
-    setPayments((items) => items.map((payment) =>
-      ({ ...payment, paidDate: first.date, paidTime: first.time }),
-    ));
-  };
   const changePlacement = (patch: Partial<PlacementDraft>) => {
     setPlacements((items) =>
       items.map((p) => (p.id === selectedId ? { ...p, ...patch } : p)),
     );
-    const first = placements[0];
-    if (first && first.id === selectedId && (patch.date !== undefined || patch.time !== undefined)) {
-      syncPaymentSchedule({ ...first, ...patch });
-    }
   };
   const changePayment = (id: string, patch: Partial<PaymentDraft>) => {
     setPayments((items) =>
@@ -225,10 +245,6 @@ export function SaleDetailsModal(props: {
         };
       });
       setPlacements(nextPlacements);
-      if (changes.date !== undefined || changes.time !== undefined) {
-        const first = nextPlacements[0];
-        if (first) syncPaymentSchedule(first);
-      }
       setError("");
     } catch (cause) {
       setError(
@@ -251,18 +267,12 @@ export function SaleDetailsModal(props: {
         placementDraft.telegramAdProductId !== (original.telegramAdProductId ?? "") ||
         toNumber(placementDraft.agreedPrice) !== toNumber(original.agreedPrice);
     });
-    const nextPayments = payments.map((payment) => {
-      const original = sale.payments?.find((item) => item.id === payment.id);
-      return priceChanged && payments.length === 1 && original &&
-        toNumber(original.amount) === originalTotal &&
-        toNumber(payment.amount) === toNumber(original.amount)
-        ? { ...payment, amount: String(total) }
-        : payment;
-    });
-    const paymentsToSave = nextPayments.filter((payment) => {
+    const paymentsToSave = payments.filter((payment) => {
       const original = sale.payments?.find((item) => item.id === payment.id);
       return !original || payment.accountId !== original.accountId ||
         toNumber(payment.amount) !== toNumber(original.amount) ||
+        payment.currency !== original.currency ||
+        !equalPaymentAllocations(payment, original) ||
         payment.paidDate !== channelLocalDateKey(original.paidAt, paymentTimezone) ||
         payment.paidTime !== channelLocalTime(original.paidAt, paymentTimezone) ||
         payment.notes !== (original.notes ?? "");
@@ -270,9 +280,27 @@ export function SaleDetailsModal(props: {
     setSaving(true);
     setError("");
     try {
+      if (stale) throw new Error("This deal changed while you were editing. Reload the latest deal before saving.");
       if (placementsToSave.some((item) => !isValidZonedDateTimeInput(item.date, item.time)) ||
-          paymentsToSave.some((item) => !isValidZonedDateTimeInput(item.paidDate, item.paidTime))) {
+          paymentsToSave.some((item) => !resolvePaymentTime(item.paidDate, item.paidTime, paymentTimezone))) {
         throw new Error("Choose a valid date and time before saving.");
+      }
+      if (paymentsToSave.some((item) => normalizedPaymentAllocations(item).reduce((sum, allocation) => sum + allocation.amount, 0) - toNumber(item.amount) > 0.000001 || (item.allocations ?? []).some((allocation) => Number(allocation.amount) < 0 || !Number.isFinite(Number(allocation.amount))))) {
+        throw new Error("Allocation amounts must be nonnegative and cannot exceed the received payment.");
+      }
+      if (paymentsToSave.some((item) => item.currency !== sale.settlementCurrency)) {
+        throw new Error(`Payment and account currency must match the deal currency (${sale.settlementCurrency}). Resolve any historical mismatch before editing cash fields.`);
+      }
+      if (paymentsToSave.some((item) => normalizedPaymentAllocations(item).some((allocation) =>
+        sale.placements.find((placement) => placement.id === allocation.placementId)?.currency !== sale.settlementCurrency))) {
+        throw new Error("Allocations must use the deal currency. Clear any historical mismatched allocation before saving.");
+      }
+      for (const draft of placementsToSave) {
+        const allocated = (sale.payments ?? []).filter((payment) => payment.status === "ACTIVE").flatMap((payment) => payment.allocations ?? []).filter((allocation) => allocation.telegramAdSalePlacementId === draft.id).reduce((sum, allocation) => sum + toNumber(allocation.amount), 0);
+        const prior = sale.placements.find((placement) => placement.id === draft.id);
+        if (prior && toNumber(prior.agreedPrice) > toNumber(draft.agreedPrice) && allocated - toNumber(draft.agreedPrice) > 0.000001) {
+          throw new Error("The agreed placement price cannot be reduced below allocated cash. Adjust the payment allocations first.");
+        }
       }
       await props.onSave(sale, {
         origin,
@@ -289,6 +317,7 @@ export function SaleDetailsModal(props: {
           const productId = p.telegramAdProductId || null;
           return {
             id: p.id,
+            expectedUpdatedAt: original?.updatedAt,
             scheduledAt: sameSchedule ? original.scheduledAt : zonedDateTimeToUtc(p.date, p.time, p.timezone).toISOString(),
             timezone: p.timezone,
             agreedPrice: toNumber(p.agreedPrice),
@@ -308,18 +337,13 @@ export function SaleDetailsModal(props: {
             p.paidTime === channelLocalTime(original.paidAt, paymentTimezone);
           return {
             id: p.id,
+            expectedUpdatedAt: original?.updatedAt,
             accountId: p.accountId,
             amount,
             currency: props.accounts.find((a) => a.id === p.accountId)?.currency ?? p.currency,
-            paidAt: sameTime ? original.paidAt : zonedDateTimeToUtc(p.paidDate, p.paidTime, paymentTimezone).toISOString(),
+            paidAt: sameTime ? original.paidAt : resolvePaymentTime(p.paidDate, p.paidTime, paymentTimezone)!.toISOString(),
             notes: p.notes.trim() || null,
-            allocations: original?.allocations?.length &&
-              toNumber(original.amount) === amount && !priceChanged
-              ? original.allocations.map((allocation) => ({
-                  placementId: allocation.telegramAdSalePlacementId,
-                  amount: toNumber(allocation.amount),
-                }))
-              : allocatePayment(amount, placements),
+            allocations: normalizedPaymentAllocations(p),
           };
         }),
       });
@@ -357,6 +381,12 @@ export function SaleDetailsModal(props: {
         ) : null
       }
     >
+      {stale && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-800 bg-amber-950/30 p-3 text-sm text-amber-100" role="status">
+          This deal was updated elsewhere. Your draft is preserved, but cannot be saved until you reload the latest deal.
+          <button type="button" onClick={reload} className="underline">Reload latest deal (discard draft)</button>
+        </div>
+      )}
       {sharedPostOpen ? (
         <AdSaleSharedPostEditor
           sale={sale}
@@ -441,6 +471,7 @@ export function SaleDetailsModal(props: {
           channels={channels}
           payments={payments}
           accounts={props.accounts}
+          paymentTimezone={paymentTimezone}
           paymentOpen={paymentOpen}
           onOrigin={setOrigin}
           onSellerMember={setSellerMemberId}
@@ -456,8 +487,9 @@ export function SaleDetailsModal(props: {
           onCreatePayment={
             props.onCreatePayment
               ? async (payload) => {
+                  if (stale) throw new Error("Reload the latest deal before creating a payment.");
                   await props.onCreatePayment?.(sale, payload);
-                  setPaymentOpen(false);
+                  props.onClose();
                 }
               : undefined
           }
@@ -465,7 +497,18 @@ export function SaleDetailsModal(props: {
           onDeletePayment={
             props.onDeletePayment ? setPaymentToDelete : undefined
           }
-          onAction={(action, placement) => props.onAction(sale, action, placement)}
+          onAction={async (action, placement) => {
+            if (stale) {
+              setError("Reload the latest deal before changing its publications.");
+              return;
+            }
+            try {
+              await props.onAction(sale, action, placement);
+              if (action === "delete-publications") props.onClose();
+            } catch (cause) {
+              setError(cause instanceof Error ? cause.message : "Publication update failed.");
+            }
+          }}
           onSave={save}
           saving={saving}
           error={error}
@@ -481,13 +524,15 @@ export function SaleDetailsModal(props: {
             setSaving(true);
             setError("");
             try {
+              if (stale) throw new Error("Reload the latest deal before deleting a payment.");
               await props.onDeletePayment(sale, paymentToDelete, {
                 clearDealAmount,
+                expectedUpdatedAt: sale.payments?.find((payment) => payment.id === paymentToDelete)?.updatedAt,
               });
-              setPayments((items) =>
-                items.filter((payment) => payment.id !== paymentToDelete),
-              );
+              setPayments((items) => items.filter((payment) => payment.id !== paymentToDelete));
               setPaymentOpen(false);
+              setPaymentToDelete(null);
+              props.onClose();
             } catch (cause) {
               setError(
                 cause instanceof Error
@@ -503,30 +548,14 @@ export function SaleDetailsModal(props: {
     </Modal>
   );
 }
-function allocatePayment(amount: number, placements: PlacementDraft[]) {
-  if (
-    placements.length &&
-    placements.every((placement) => toNumber(placement.agreedPrice) <= 0)
-  ) {
-    const minorUnitAmount = Math.round(amount * 100);
-    const base = Math.floor(minorUnitAmount / placements.length);
-    return placements.map((placement, index) => ({
-      placementId: placement.id,
-      amount:
-        (base +
-          (index === placements.length - 1
-            ? minorUnitAmount - base * placements.length
-            : 0)) /
-        100,
-    }));
-  }
-  let remaining = amount;
-  return placements.flatMap((p) => {
-    const allocation = Math.max(
-      0,
-      Math.min(remaining, toNumber(p.agreedPrice)),
-    );
-    remaining -= allocation;
-    return allocation > 0 ? [{ placementId: p.id, amount: allocation }] : [];
-  });
+function normalizedPaymentAllocations(payment: PaymentDraft) {
+  return (payment.allocations ?? []).map(({ placementId, amount }) => ({ placementId, amount: toNumber(amount) })).filter(({ amount }) => amount > 0);
+}
+
+function equalPaymentAllocations(payment: PaymentDraft, original: NonNullable<TelegramAdSale["payments"]>[number]) {
+  const allocations = normalizedPaymentAllocations(payment);
+  const prior = original.allocations ?? [];
+  return allocations.length === prior.length && allocations.every((value) =>
+    prior.some((entry) => entry.telegramAdSalePlacementId === value.placementId && toNumber(entry.amount) === value.amount),
+  );
 }

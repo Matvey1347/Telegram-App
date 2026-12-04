@@ -1,9 +1,20 @@
+import { loadDashboardLinkedRevenue } from './dashboard-linked-revenue-read';
 import type { DashboardRequestPrice } from '@telegram-system/shared';
 import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
 import { Prisma, TransactionType } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { canReadChannelBreakEven, type DashboardReadAccess } from './dashboard-surface';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import {
+  canReadChannelBreakEven,
+  type DashboardReadAccess,
+} from './dashboard-surface';
+import { adSaleRecognitionReceiptSelect } from '../../telegram/telegram-ad-sales/domain/ad-sale-revenue-recognition';
+import {
+  dashboardDateForCalendar,
+  dashboardRecognitionPeriodWhere,
+  dashboardRecognitionRange,
+} from './dashboard-ad-sale-recognition';
 
 const dec = (value: unknown) => Number(value ?? 0);
 const REVENUE_CATEGORY_KEY = 'channel_advertising_revenue';
@@ -33,7 +44,18 @@ function campaignPeriodWhere(
 
 @Injectable()
 export class DashboardReadService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly conversion: CurrencyConversionService,
+  ) {}
+
+  async calendarTimezone(workspaceId: string) {
+    const workspace = await this.prisma.workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+      select: { timezone: true },
+    });
+    return workspace.timezone;
+  }
 
   async setRequestPrice(workspaceId: string, price: DashboardRequestPrice) {
     if (new Prisma.Decimal(price.amount).decimalPlaces() > 6) {
@@ -77,9 +99,30 @@ export class DashboardReadService {
       members: true,
     },
   ) {
-    const period = { gte: from, lte: to };
+    const workspace = access.finance
+      ? await this.prisma.workspace.findUniqueOrThrow({
+          where: { id: workspaceId },
+          select: {
+            primaryCurrency: true,
+            secondaryCurrency: true,
+            timezone: true,
+            ...(canReadChannelBreakEven(access)
+              ? {
+                  dashboardRequestPrice: true,
+                  dashboardRequestPriceCurrency: true,
+                }
+              : {}),
+          },
+        })
+      : {
+          primaryCurrency: '',
+          secondaryCurrency: '',
+          timezone: 'UTC',
+          dashboardRequestPrice: null,
+          dashboardRequestPriceCurrency: null,
+        };
+    const period = dashboardRecognitionRange(from, to, workspace.timezone);
     const [
-      workspace,
       accounts,
       periodTransactions,
       periodCampaigns,
@@ -96,18 +139,6 @@ export class DashboardReadService {
       investmentsBeforePeriod,
       periodInvestments,
     ] = await Promise.all([
-      access.finance
-        ? this.prisma.workspace.findUniqueOrThrow({
-            where: { id: workspaceId },
-            select: {
-              primaryCurrency: true,
-              secondaryCurrency: true,
-              ...(canReadChannelBreakEven(access)
-                ? { dashboardRequestPrice: true, dashboardRequestPriceCurrency: true }
-                : {}),
-            },
-          })
-        : Promise.resolve({ primaryCurrency: '', secondaryCurrency: '', dashboardRequestPrice: null, dashboardRequestPriceCurrency: null }),
       access.finance
         ? this.prisma.account.findMany({
             where: {
@@ -135,32 +166,12 @@ export class DashboardReadService {
         : Promise.resolve([] as any[]),
       access.finance
         ? this.prisma.transaction.findMany({
-            where: { workspaceId, deletedAt: null, date: period },
+            where: dashboardRecognitionPeriodWhere(workspaceId, period),
             select: {
-              id: true,
-              date: true,
-              type: true,
-              amount: true,
-              currency: true,
-              amountInPrimaryCurrency: true,
+              ...adSaleRecognitionReceiptSelect,
               description: true,
               telegramChannelId: true,
-              telegramAdSalePayment: {
-                select: {
-                  id: true,
-                  workspaceId: true,
-                  status: true,
-                  allocations: canReadChannelBreakEven(access)
-                    ? {
-                        where: { workspaceId, placement: { workspaceId } },
-                        select: {
-                          amount: true,
-                          placement: { select: { telegramChannelId: true } },
-                        },
-                      }
-                    : false,
-                },
-              },
+              telegramAdSalePaymentReversal: { select: { id: true } },
               adCampaignId: true,
               mutualPromotionParticipantId: true,
               category: true,
@@ -215,10 +226,10 @@ export class DashboardReadService {
               },
             },
           })
-        : Promise.resolve([] as any[]),
+        : Promise.resolve([]),
       access.advertising
         ? this.prisma.adCampaign.findMany({
-            where: campaignPeriodWhere(workspaceId, from, to),
+            where: campaignPeriodWhere(workspaceId, period.gte, period.lte),
             include: {
               inviteLinks: {
                 select: { joinedCount: true, requestedCount: true },
@@ -241,7 +252,7 @@ export class DashboardReadService {
               promo: { select: { title: true } },
             },
           })
-        : Promise.resolve([] as any[]),
+        : Promise.resolve([]),
       access.advertising
         ? this.prisma.adCampaign.groupBy({
             by: ['status'],
@@ -274,7 +285,7 @@ export class DashboardReadService {
                 : false,
               adminLinks: { select: { id: true }, take: 1 },
               audienceSnapshots: {
-                where: { collectedAt: { lte: to } },
+                where: { collectedAt: { lte: period.lte } },
                 orderBy: { collectedAt: 'desc' },
                 take: 1,
                 select: {
@@ -287,7 +298,7 @@ export class DashboardReadService {
               },
             },
           })
-        : Promise.resolve([] as any[]),
+        : Promise.resolve([]),
       access.advertising
         ? this.prisma.adHypothesis.groupBy({
             by: ['status'],
@@ -341,7 +352,7 @@ export class DashboardReadService {
       access.finance
         ? this.prisma.investment.groupBy({
             by: ['origin', 'movementType'],
-            where: { workspaceId, date: { lt: from } },
+            where: { workspaceId, date: { lt: period.gte } },
             _sum: { amountInPrimaryCurrency: true },
           })
         : Promise.resolve([] as any[]),
@@ -403,6 +414,7 @@ export class DashboardReadService {
       workspaceId,
       deletedAt: null,
       OR: revenueSelectors,
+      telegramAdSalePayment: null,
     };
     const [
       revenueByChannel,
@@ -416,10 +428,10 @@ export class DashboardReadService {
             where: revenueWhere,
             _sum: { amountInPrimaryCurrency: true },
           })
-        : Promise.resolve([] as any[]),
+        : Promise.resolve([]),
       access.finance
         ? this.prisma.transaction.aggregate({
-            where: { ...revenueWhere, date: { lt: from } },
+            where: { ...revenueWhere, date: { lt: period.gte } },
             _sum: { amountInPrimaryCurrency: true },
           })
         : Promise.resolve({ _sum: { amountInPrimaryCurrency: null } }),
@@ -429,6 +441,7 @@ export class DashboardReadService {
               workspaceId,
               deletedAt: null,
               type: TransactionType.expense,
+              telegramAdSalePaymentReversal: null,
             },
             _sum: { amountInPrimaryCurrency: true },
           })
@@ -439,7 +452,8 @@ export class DashboardReadService {
               workspaceId,
               deletedAt: null,
               type: TransactionType.expense,
-              date: { lt: from },
+              telegramAdSalePaymentReversal: null,
+              date: { lt: period.gte },
             },
             _sum: { amountInPrimaryCurrency: true },
           })
@@ -479,17 +493,55 @@ export class DashboardReadService {
         (outgoingByAccount.get(account.id) ?? 0) +
         (incomingByAccount.get(account.id) ?? 0),
     }));
-    const allTimeRevenue = revenueByChannel.reduce(
+    const manualRevenue = [...revenueByChannel].reduce(
       (sum, row) => sum + dec(row._sum.amountInPrimaryCurrency),
       0,
     );
+    // Current primary currency may differ from the historical target of a
+    // saved rate. As with period reporting, value linked receipts at paidAt;
+    // never write the new display valuation back to the ledger.
+    const revenueByChannelMap = new Map<string, number>(
+      [...revenueByChannel]
+        .filter((row) => row.telegramChannelId)
+        .map((row) => [
+          row.telegramChannelId!,
+          dec(row._sum.amountInPrimaryCurrency),
+        ]),
+    );
+    const today = dashboardDateForCalendar(new Date(), workspace.timezone);
+    const endOfToday = new Date(today);
+    endOfToday.setUTCHours(23, 59, 59, 999);
+    const through = dashboardRecognitionRange(
+      today,
+      endOfToday,
+      workspace.timezone,
+    ).lte;
+    const linked = access.finance
+      ? await loadDashboardLinkedRevenue({
+          prisma: this.prisma,
+          conversion: this.conversion,
+          workspaceId,
+          primaryCurrency: workspace.primaryCurrency,
+          from: period.gte,
+          through,
+          periodReceiptIds: new Set(
+            [...periodTransactions]
+              .filter((row) => row.telegramAdSalePayment)
+              .map((row) => row.id),
+          ),
+          byChannel: revenueByChannelMap,
+          includeLinkedChannelAttribution: access.sales !== false,
+        })
+      : { total: 0, beforePeriod: 0, valuations: new Map<string, number>() };
     const totalExpenses = dec(expenseTotals._sum.amountInPrimaryCurrency);
 
     return {
       workspace,
-      periodTransactions,
-      periodCampaigns,
-      channels,
+      period,
+      periodTransactions: [...periodTransactions],
+      linkedReceiptValuations: linked.valuations,
+      periodCampaigns: [...periodCampaigns],
+      channels: [...channels],
       members,
       accountRows,
       campaignStatusCounts,
@@ -505,9 +557,10 @@ export class DashboardReadService {
             (row.movementType === 'WITHDRAWAL' ? -1 : 1),
         0,
       ),
-      operatingProfitAllTime: allTimeRevenue - totalExpenses,
+      operatingProfitAllTime: manualRevenue + linked.total - totalExpenses,
       cumulativeBeforePeriod:
-        dec(revenueBeforePeriod._sum.amountInPrimaryCurrency) -
+        dec(revenueBeforePeriod._sum.amountInPrimaryCurrency) +
+        linked.beforePeriod -
         dec(expensesBeforePeriod._sum.amountInPrimaryCurrency) -
         investmentsBeforePeriod.reduce(
           (sum, row) =>
@@ -516,14 +569,7 @@ export class DashboardReadService {
               (row.movementType === 'WITHDRAWAL' ? -1 : 1),
           0,
         ),
-      revenueByChannel: new Map(
-        revenueByChannel
-          .filter((row) => row.telegramChannelId)
-          .map((row) => [
-            row.telegramChannelId!,
-            dec(row._sum.amountInPrimaryCurrency),
-          ]),
-      ),
+      revenueByChannel: revenueByChannelMap,
       periodInvestments,
     };
   }

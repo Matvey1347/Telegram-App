@@ -12,6 +12,7 @@ describe('TelegramAdSalesPaymentsController', () => {
     const controller = new TelegramAdSalesPaymentsController(
       {} as never,
       paymentDeletion as never,
+      { requireSale: jest.fn().mockResolvedValue(undefined) } as never,
     );
 
     await controller.deletePayment(

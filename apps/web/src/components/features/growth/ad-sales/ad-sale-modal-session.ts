@@ -13,6 +13,7 @@ import type {
 } from "@telegram-system/shared";
 import type { Account } from "@/lib/api";
 import type { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
+import { channelLocalDateKey, channelLocalTime } from "@/lib/features/growth/telegram-ad-sales";
 import { createPlacementDraft } from "./ad-sale-placement-draft";
 import {
   hasMeaningfulAdSaleDraft,
@@ -57,7 +58,6 @@ export function useAdSaleModalSession(
     channels,
     productsByChannelId,
     workspaceTimezone,
-    systemBotWorkspaceId,
     initialChannelId,
     initialScheduledAt,
     initialInventoryOpportunityKey,
@@ -89,6 +89,8 @@ export function useAdSaleModalSession(
   const [saleOrigin, setSaleOrigin] = useState<TelegramAdSaleOrigin>("DIRECT");
   const [financeSkipped, setFinanceSkipped] = useState(false);
   const [accountId, setAccountId] = useState("");
+  const [paymentDate, setPaymentDate] = useState(() => channelLocalDateKey(new Date(), workspaceTimezone));
+  const [paymentTime, setPaymentTime] = useState(() => channelLocalTime(new Date(), workspaceTimezone));
   const [channelSelectionMode, setChannelSelectionMode] = useState<
     "network" | "channels"
   >("network");
@@ -139,6 +141,8 @@ export function useAdSaleModalSession(
       saleOrigin: "DIRECT",
       financeSkipped: false,
       accountId: defaultAdSaleAccountId(accounts, ""),
+      paymentDate: channelLocalDateKey(new Date(), workspaceTimezone),
+      paymentTime: channelLocalTime(new Date(), workspaceTimezone),
       channelSelectionMode: initialChannelId ? "channels" : "network",
       selectedNetworkId: "",
       selectedChannelIds: initialChannelId ? [initialChannelId] : [],
@@ -190,6 +194,8 @@ export function useAdSaleModalSession(
       setFinanceSkipped(draft.financeSkipped ?? false);
       accountManuallySelectedRef.current = Boolean(draft.accountId);
       setAccountId(draft.accountId);
+      setPaymentDate(draft.paymentDate ?? channelLocalDateKey(new Date(), workspaceTimezone));
+      setPaymentTime(draft.paymentTime ?? channelLocalTime(new Date(), workspaceTimezone));
       setChannelSelectionMode(draft.channelSelectionMode);
       setSelectedNetworkId(draft.selectedNetworkId);
       setSelectedChannelIds(draft.selectedChannelIds);
@@ -207,7 +213,7 @@ export function useAdSaleModalSession(
       setPublishedPostsByPlacement({});
       setPostsLoadingByPlacement({});
     },
-    [initialAdvertiser, networkPricing, setPlacements, setPostMode],
+    [initialAdvertiser, networkPricing, setPlacements, setPostMode, workspaceTimezone],
   );
 
   const currentDraft = useMemo<AdSaleModalDraft>(
@@ -219,7 +225,7 @@ export function useAdSaleModalSession(
       assignedMemberId,
       saleOrigin,
       financeSkipped,
-      accountId,
+      accountId, paymentDate, paymentTime,
       channelSelectionMode,
       selectedNetworkId,
       selectedChannelIds,
@@ -232,7 +238,7 @@ export function useAdSaleModalSession(
     }),
     [
       externalSale, externalChannelOwner, externalAmount,
-      accountId,
+      accountId, paymentDate, paymentTime,
       advertiserContact,
       advertiserTelegram,
       assignedMemberId,
@@ -252,7 +258,9 @@ export function useAdSaleModalSession(
   );
   const drafts = useWorkspaceModalDrafts<AdSaleModalDraft>({
     namespace: "telegram-ad-sales:draft",
-    workspaceId: systemBotWorkspaceId ?? selectedWorkspaceDraftScope(),
+    // The website workspace owns this financial draft; an asynchronously
+    // resolved bot workspace can be different and must not reset the form.
+    workspaceId: selectedWorkspaceDraftScope(),
     schemaVersion: 1,
     open,
     enabled: sessionOpen ?? open,
@@ -311,6 +319,7 @@ export function useAdSaleModalSession(
     accountId,
     setAccountId,
     accountManuallySelectedRef,
+    paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode,
     setChannelSelectionMode,
     selectedNetworkId,

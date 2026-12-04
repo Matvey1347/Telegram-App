@@ -8,12 +8,13 @@ import { formatCompactMoney } from "@/lib/features/finance/money";
 import {
   PaymentEditor,
   type PaymentDraft,
-  type PlacementDraft,
 } from "./ad-sales-sale-detail-editors";
 import {
   RegisterPaymentForm,
   type RegisterPaymentPayload,
 } from "./register-payment-form";
+
+import { PaymentAllocationEditor } from "./payment-allocation-editor";
 
 export function DealFinanceTransaction({
   sale,
@@ -24,7 +25,8 @@ export function DealFinanceTransaction({
   onPayment,
   onCreatePayment,
   onDeletePayment,
-  placementSchedule,
+  paymentTimezone,
+  channelTitles,
 }: {
   sale: TelegramAdSale;
   payments: PaymentDraft[];
@@ -34,8 +36,10 @@ export function DealFinanceTransaction({
   onPayment: (id: string, patch: Partial<PaymentDraft>) => void;
   onCreatePayment?: (payload: RegisterPaymentPayload) => Promise<void>;
   onDeletePayment?: (id: string) => void;
-  placementSchedule?: PlacementDraft;
+  paymentTimezone?: string;
+  channelTitles: Map<string, string>;
 }) {
+  const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
   const linkedPaymentLabel = payments.length
     ? `${payments.map((payment) => formatCompactMoney(payment.amount, payment.currency)).join(" · ")} linked`
     : "No finance transaction linked";
@@ -68,15 +72,18 @@ export function DealFinanceTransaction({
       </div>
       {open && payments.length ? (
         <div className="mt-4 space-y-3 border-t border-neutral-800 pt-4">
+          <p className="text-xs text-neutral-400">Use an account in the deal currency ({sale.settlementCurrency}). Cross-currency allocations require separate review; there is no implicit currency conversion.</p>
           {payments.map((payment) => (
             <div key={payment.id} className="space-y-3">
+              <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone ?? "UTC"}), independent of the placement schedule.</p>
+              {payment.currency !== sale.settlementCurrency && <p className="text-xs text-amber-300">This historical payment differs from the deal currency. Review its amount and allocations before changing the financial record.</p>}
               <PaymentEditor
                 payment={payment}
-                accounts={accounts}
+                accounts={matchingAccounts}
                 showNotes={false}
-                showDateTime={false}
                 onChange={(patch) => onPayment(payment.id, patch)}
               />
+              <PaymentAllocationEditor payment={payment} sale={sale} channelTitles={channelTitles} onChange={(allocations) => onPayment(payment.id, { allocations })} />
             </div>
           ))}
           {onDeletePayment && payments.length > 1 ? payments.map((payment) => (
@@ -93,7 +100,7 @@ export function DealFinanceTransaction({
             sale={sale}
             accounts={accounts}
             defaultCurrency={sale.settlementCurrency}
-            defaultSchedule={placementSchedule}
+            paymentTimezone={paymentTimezone}
             onCancel={onToggle}
             onSubmit={onCreatePayment}
           />

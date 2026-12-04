@@ -2,6 +2,39 @@ import { BadRequestException } from '@nestjs/common';
 import { TelegramChannelLifecycleService } from './telegram-channel-lifecycle.service';
 
 describe('TelegramChannelLifecycleService system groups', () => {
+  it('prevents hard deletion from cascading advertising payment allocations', async () => {
+    const tx = {
+      telegramAdSalePlacement: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'paid-placement' }),
+      },
+      telegramChannel: { delete: jest.fn() },
+    };
+    const prisma = {
+      $transaction: jest.fn((work: (client: typeof tx) => unknown) => work(tx)),
+    };
+    const service = new TelegramChannelLifecycleService(
+      prisma as never,
+      {} as never,
+      { workspace: jest.fn().mockResolvedValue('workspace-1') } as never,
+      {} as never,
+      {} as never,
+      { findOne: jest.fn().mockResolvedValue({ id: 'channel-1' }) } as never,
+      {} as never,
+    );
+    await expect(service.remove('user-1', 'channel-1')).rejects.toThrow(
+      'Archive this channel instead',
+    );
+    expect(tx.telegramAdSalePlacement.findFirst).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-1',
+        telegramChannelId: 'channel-1',
+        paymentAllocations: { some: {} },
+      },
+      select: { id: true },
+    });
+    expect(tx.telegramChannel.delete).not.toHaveBeenCalled();
+  });
+
   it('keeps CPM product currencies aligned with a changed channel base currency', async () => {
     const update = jest.fn().mockResolvedValue({ id: 'channel-1' });
     const updateMany = jest.fn().mockResolvedValue({ count: 3 });

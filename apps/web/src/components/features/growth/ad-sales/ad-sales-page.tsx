@@ -21,7 +21,7 @@ import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/
 import { routeTabFromPathname, sameStringArray, tabRouteMap } from "@/components/features/growth/ad-sales/ad-sales-calendar-range";
 import { accountsApi, authApi, currenciesApi, getTelegramChannelPosts, telegramAdSalesApi, telegramSystemBotApi, telegramChannelNetworksApi, type Account, type TelegramChannelNetwork } from "@/lib/api";
 import { buildAdCalendarSlots, channelLocalDateKey, expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales";
-import { invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
 import { useAppToast } from "@/providers/toast-provider";
 import { CrmWorkspace } from "./crm/crm-workspace";
@@ -377,7 +377,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
               accountId: payload.accountId!,
               amount: payload.paymentAmount!,
               currency: payload.paymentCurrency,
-              paidAt: new Date().toISOString(),
+              paidAt: payload.paymentPaidAt!,
               idempotencyKey,
             },
       },
@@ -425,8 +425,8 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       await invalidateTelegramAdSalesDerivedQueries(queryClient, {
         availability: reserved.placements.length > 0,
         analytics: true,
-        finance: true,
-        dashboard: true,
+        finance: !payload.financeSkipped,
+        recognition: !payload.financeSkipped,
         managedPosts: reserved.placements.length > 0,
         channelSummaries: reserved.placements.length > 0,
         crmContacts: true,
@@ -496,22 +496,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       }
       return { sale: reserved, workflowSummary: workflow.summary };
     } catch (error) {
-      await invalidateTelegramAdSaleReads(queryClient, {
-        saleId: reserved.id,
-        lists: true,
-      });
-      await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-        availability: true,
-        analytics: true,
-        finance: true,
-        dashboard: true,
-        managedPosts: true,
-        channelSummaries: true,
-        publicationCalendar: true,
-        channelIds: reserved.placements.map(
-          (placement) => placement.telegramChannelId,
-        ),
-      });
+      await invalidateTelegramAdSaleReads(queryClient, { saleId: reserved.id }).catch(() => undefined);
       throw error;
     }
   }
@@ -558,6 +543,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       });
       return result;
     } catch (error) {
+      await invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
       operation.fail({
         title: "Ad sale creation failed",
         message:
@@ -572,6 +558,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
   async function refreshSaleAfterMutation(
     saleId: string,
     channelIds: string[],
+    finance = false,
   ) {
     const uniqueChannelIds = [...new Set(channelIds)];
     await invalidateTelegramAdSaleReads(queryClient, {
@@ -581,6 +568,8 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     await invalidateTelegramAdSalesDerivedQueries(queryClient, {
       availability: true,
       analytics: true,
+      finance,
+      recognition: true,
       channelSummaries: true,
       channelIds: uniqueChannelIds,
     });
@@ -682,6 +671,8 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
             await invalidateTelegramAdSalesDerivedQueries(queryClient, {
               availability: true,
               analytics: true,
+              finance: true,
+              recognition: true,
               channelSummaries: true,
               publicationCalendar: true,
               channelIds: result.channelIds,
@@ -709,6 +700,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       <AdSalesSaleDetailsDialog
         selectedSale={selectedSale}
         selectedSaleId={selectedSaleId}
+        workspaceTimezone={workspaceTimezone}
         setSelectedSaleId={setSelectedSaleId}
         accounts={accounts as Account[]}
         channels={channels}

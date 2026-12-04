@@ -21,7 +21,6 @@ import {
   isAdvertisingExpenseCategory,
   isBuyChannelsCategory,
   isChannelAdvertisingRevenueCategory,
-  withTransactionIconPresentation,
 } from './transaction-presentation';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { financeAuthorizationTestFallback } from '../finance-authorization-test-fallback';
@@ -31,6 +30,19 @@ import {
   TransactionPurchaseChannelLinks,
 } from './transaction-channel-link';
 import { TransactionInvestmentSyncService } from './transaction-investment-sync.service';
+import {
+  presentTransaction,
+  transactionReadInclude,
+  transactionAdSaleLinkInclude,
+} from './transaction-ad-sale-read-model';
+import {
+  assertExpectedEditVersion,
+  updatePaymentNotes,
+} from '../../telegram/telegram-ad-sales/telegram-ad-sale-payment-write';
+import {
+  isCalendarDate,
+  transactionDateFilter,
+} from './transaction-date-filter';
 @Injectable()
 export class TransactionsService {
   private readonly purchaseChannels: TransactionPurchaseChannelLinks;
@@ -83,13 +95,20 @@ export class TransactionsService {
       deletedAt: null,
     };
     if (query.dateFrom || query.dateTo) {
-      where.date = {};
-      if (query.dateFrom) where.date.gte = new Date(query.dateFrom);
-      if (query.dateTo) {
-        const end = new Date(query.dateTo);
-        end.setHours(23, 59, 59, 999);
-        where.date.lte = end;
-      }
+      const timezone =
+        isCalendarDate(query.dateFrom) || isCalendarDate(query.dateTo)
+          ? ((
+              await this.prisma.workspace.findUnique({
+                where: { id: workspaceId },
+                select: { timezone: true },
+              })
+            )?.timezone ?? 'UTC')
+          : 'UTC';
+      where.date = transactionDateFilter(
+        query.dateFrom,
+        query.dateTo,
+        timezone,
+      );
     }
     if (query.categoryId) where.categoryId = query.categoryId;
     if (query.type && query.type !== 'all') where.type = query.type;
@@ -116,55 +135,9 @@ export class TransactionsService {
         skip: pagination.skip,
         take: pagination.take,
         include: {
-          account: {
-            include: {
-              assignedMember: WorkspaceService.assignedMemberInclude,
-              icon: {
-                select: {
-                  id: true,
-                  type: true,
-                  name: true,
-                  emoji: true,
-                  imageUrl: true,
-                },
-              },
-            },
-          },
-          categoryRef: {
-            include: {
-              icon: {
-                select: {
-                  id: true,
-                  type: true,
-                  name: true,
-                  emoji: true,
-                  imageUrl: true,
-                },
-              },
-            },
-          },
-          telegramChannel: {
-            select: {
-              id: true,
-              title: true,
-              username: true,
-              photoUrl: true,
-            },
-          },
-          member: WorkspaceService.assignedMemberInclude,
-          assignedMember: WorkspaceService.assignedMemberInclude,
-          createdByUser: WorkspaceService.createdByUserInclude,
+          ...transactionReadInclude,
           adCampaign: true,
           investment: true,
-          icon: {
-            select: {
-              id: true,
-              type: true,
-              name: true,
-              emoji: true,
-              imageUrl: true,
-            },
-          },
         },
       }),
       this.prisma.transaction.count({ where }),
@@ -174,7 +147,7 @@ export class TransactionsService {
       items,
     );
     return createPaginatedResponse(
-      enrichedItems.map(withTransactionIconPresentation),
+      enrichedItems.map(presentTransaction),
       totalItems,
       pagination,
     );
@@ -187,55 +160,7 @@ export class TransactionsService {
     );
     const row = await this.prisma.transaction.findFirst({
       where: { id, workspaceId, deletedAt: null },
-      include: {
-        account: {
-          include: {
-            assignedMember: WorkspaceService.assignedMemberInclude,
-            icon: {
-              select: {
-                id: true,
-                type: true,
-                name: true,
-                emoji: true,
-                imageUrl: true,
-              },
-            },
-          },
-        },
-        categoryRef: {
-          include: {
-            icon: {
-              select: {
-                id: true,
-                type: true,
-                name: true,
-                emoji: true,
-                imageUrl: true,
-              },
-            },
-          },
-        },
-        telegramChannel: {
-          select: {
-            id: true,
-            title: true,
-            username: true,
-            photoUrl: true,
-          },
-        },
-        member: WorkspaceService.assignedMemberInclude,
-        assignedMember: WorkspaceService.assignedMemberInclude,
-        createdByUser: WorkspaceService.createdByUserInclude,
-        icon: {
-          select: {
-            id: true,
-            type: true,
-            name: true,
-            emoji: true,
-            imageUrl: true,
-          },
-        },
-      },
+      include: transactionReadInclude,
     });
     if (!row) throw new NotFoundException('Transaction not found');
     if (await this.authorization.can(userId, 'finance.editOwn'))
@@ -246,7 +171,7 @@ export class TransactionsService {
         'finance.editAny',
       );
     const [enriched] = await this.purchaseChannels.attach(workspaceId, [row]);
-    return withTransactionIconPresentation(enriched);
+    return presentTransaction(enriched);
   }
 
   async create(userId: string, dto: CreateTransactionDto) {
@@ -318,55 +243,7 @@ export class TransactionsService {
           assignedMemberId,
           createdByUserId: userId,
         },
-        include: {
-          account: {
-            include: {
-              assignedMember: WorkspaceService.assignedMemberInclude,
-              icon: {
-                select: {
-                  id: true,
-                  type: true,
-                  name: true,
-                  emoji: true,
-                  imageUrl: true,
-                },
-              },
-            },
-          },
-          categoryRef: {
-            include: {
-              icon: {
-                select: {
-                  id: true,
-                  type: true,
-                  name: true,
-                  emoji: true,
-                  imageUrl: true,
-                },
-              },
-            },
-          },
-          telegramChannel: {
-            select: {
-              id: true,
-              title: true,
-              username: true,
-              photoUrl: true,
-            },
-          },
-          member: WorkspaceService.assignedMemberInclude,
-          assignedMember: WorkspaceService.assignedMemberInclude,
-          createdByUser: WorkspaceService.createdByUserInclude,
-          icon: {
-            select: {
-              id: true,
-              type: true,
-              name: true,
-              emoji: true,
-              imageUrl: true,
-            },
-          },
-        },
+        include: transactionReadInclude,
       });
       if (purchaseChannel?.id) {
         await this.purchaseChannels.sync(
@@ -384,7 +261,7 @@ export class TransactionsService {
     const [enriched] = await this.purchaseChannels.attach(workspaceId, [
       created,
     ]);
-    return withTransactionIconPresentation(enriched);
+    return presentTransaction(enriched);
   }
 
   async update(userId: string, id: string, dto: UpdateTransactionDto) {
@@ -396,6 +273,7 @@ export class TransactionsService {
       where: { id, workspaceId, deletedAt: null },
       include: {
         memberCompensationSettlement: { select: { id: true } },
+        ...transactionAdSaleLinkInclude,
         categoryRef: { select: { key: true } },
         investment: { select: { id: true, origin: true } },
       },
@@ -412,6 +290,54 @@ export class TransactionsService {
       'finance.editOwn',
       'finance.editAny',
     );
+    if (
+      existing.telegramAdSalePayment ||
+      existing.telegramAdSalePaymentReversal
+    ) {
+      const payment = existing.telegramAdSalePayment;
+      if (
+        !payment ||
+        payment.status !== 'ACTIVE' ||
+        existing.telegramAdSalePaymentReversal
+      ) {
+        throw new BadRequestException(
+          'Voided ad sale payments and reversals cannot be edited',
+        );
+      }
+      if (
+        payment.workspaceId !== workspaceId ||
+        payment.sale.workspaceId !== workspaceId ||
+        payment.transactionId !== id
+      ) {
+        throw new BadRequestException(
+          'Ad sale payment has inconsistent transaction linkage',
+        );
+      }
+      if (
+        Object.keys(dto).some(
+          (key) =>
+            key !== 'description' &&
+            key !== 'expectedUpdatedAt' &&
+            dto[key as keyof UpdateTransactionDto] !== undefined,
+        )
+      ) {
+        throw new BadRequestException(
+          'Edit financial fields through the linked Ad Sales payment',
+        );
+      }
+      assertExpectedEditVersion(payment.updatedAt, dto.expectedUpdatedAt);
+      if (dto.description !== undefined) {
+        await this.prisma.$transaction((tx) =>
+          updatePaymentNotes(tx, payment, dto.description ?? null),
+        );
+      }
+      const updated = await this.prisma.transaction.findFirst({
+        where: { id, workspaceId, deletedAt: null },
+        include: transactionReadInclude,
+      });
+      if (!updated) throw new NotFoundException('Transaction not found');
+      return presentTransaction(updated);
+    }
     const assignedMemberId =
       dto.assignedMemberId === undefined
         ? undefined
@@ -486,6 +412,7 @@ export class TransactionsService {
       (await this.resolveRateToPrimary(workspaceId, account.currency));
     const transactionDto = { ...dto };
     delete transactionDto.telegramChannelId;
+    delete transactionDto.expectedUpdatedAt;
     await this.purchaseChannels.ensureAvailable();
     const updated = await this.prisma.$transaction(async (tx) => {
       const transaction = await tx.transaction.update({
@@ -501,55 +428,7 @@ export class TransactionsService {
           iconId: dto.iconId === undefined ? undefined : dto.iconId,
           assignedMemberId,
         },
-        include: {
-          account: {
-            include: {
-              assignedMember: WorkspaceService.assignedMemberInclude,
-              icon: {
-                select: {
-                  id: true,
-                  type: true,
-                  name: true,
-                  emoji: true,
-                  imageUrl: true,
-                },
-              },
-            },
-          },
-          categoryRef: {
-            include: {
-              icon: {
-                select: {
-                  id: true,
-                  type: true,
-                  name: true,
-                  emoji: true,
-                  imageUrl: true,
-                },
-              },
-            },
-          },
-          telegramChannel: {
-            select: {
-              id: true,
-              title: true,
-              username: true,
-              photoUrl: true,
-            },
-          },
-          member: WorkspaceService.assignedMemberInclude,
-          assignedMember: WorkspaceService.assignedMemberInclude,
-          createdByUser: WorkspaceService.createdByUserInclude,
-          icon: {
-            select: {
-              id: true,
-              type: true,
-              name: true,
-              emoji: true,
-              imageUrl: true,
-            },
-          },
-        },
+        include: transactionReadInclude,
       });
       await this.purchaseChannels.sync(
         tx,
@@ -575,7 +454,7 @@ export class TransactionsService {
     const [enriched] = await this.purchaseChannels.attach(workspaceId, [
       updated,
     ]);
-    return withTransactionIconPresentation(enriched);
+    return presentTransaction(enriched);
   }
 
   async remove(userId: string, id: string) {
@@ -585,6 +464,7 @@ export class TransactionsService {
       where: { id, workspaceId, deletedAt: null },
       include: {
         memberCompensationSettlement: { select: { id: true } },
+        ...transactionAdSaleLinkInclude,
         investment: { select: { id: true, origin: true } },
       },
     });
@@ -600,6 +480,14 @@ export class TransactionsService {
       'finance.deleteOwn',
       'finance.deleteAny',
     );
+    if (
+      existing.telegramAdSalePayment ||
+      existing.telegramAdSalePaymentReversal
+    ) {
+      throw new BadRequestException(
+        'Manage payment deletion or reversal from the linked Ad Sales deal',
+      );
+    }
     await this.purchaseChannels.ensureAvailable();
     return this.prisma.$transaction(async (tx) => {
       if (existing.investment?.origin === 'EXTERNAL') {

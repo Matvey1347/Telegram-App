@@ -1,5 +1,6 @@
 import { TransactionType } from '@prisma/client';
 import { DashboardReadService } from './dashboard-read.service';
+import { dashboardRecognitionPeriodWhere } from './dashboard-ad-sale-recognition';
 
 function prismaFixture(accountCount: number) {
   const accounts = Array.from({ length: accountCount }, (_, index) => ({
@@ -66,16 +67,15 @@ function prismaFixture(accountCount: number) {
 }
 
 describe('DashboardReadService', () => {
-  const from = new Date('2026-01-01T00:00:00');
-  const to = new Date('2026-01-30T23:59:59.999');
+  const from = new Date('2026-01-01T00:00:00Z');
+  const to = new Date('2026-01-30T23:59:59.999Z');
 
   it('uses period-bounded row reads and preserves account transfer signs', async () => {
     const prisma = prismaFixture(1);
-    const result = await new DashboardReadService(prisma as never).load(
-      'workspace-1',
-      from,
-      to,
-    );
+    const result = await new DashboardReadService(
+      prisma as never,
+      {} as never,
+    ).load('workspace-1', from, to);
     expect(prisma.account.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({
@@ -90,11 +90,10 @@ describe('DashboardReadService', () => {
     expect(result.accountRows[0].balance).toBe(125);
     expect(prisma.transaction.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: {
-          workspaceId: 'workspace-1',
-          deletedAt: null,
-          date: { gte: from, lte: to },
-        },
+        where: dashboardRecognitionPeriodWhere('workspace-1', {
+          gte: from,
+          lte: to,
+        }),
       }),
     );
     expect(prisma.transaction.findMany).toHaveBeenCalledWith(
@@ -138,15 +137,19 @@ describe('DashboardReadService', () => {
     const one = prismaFixture(1);
     const hundred = prismaFixture(100);
 
-    await new DashboardReadService(one as never).load('workspace-1', from, to);
-    await new DashboardReadService(hundred as never).load(
+    await new DashboardReadService(one as never, {} as never).load(
+      'workspace-1',
+      from,
+      to,
+    );
+    await new DashboardReadService(hundred as never, {} as never).load(
       'workspace-1',
       from,
       to,
     );
 
     for (const prisma of [one, hundred]) {
-      expect(prisma.transaction.findMany).toHaveBeenCalledTimes(1);
+      expect(prisma.transaction.findMany).toHaveBeenCalledTimes(2);
       expect(prisma.transaction.groupBy).toHaveBeenCalledTimes(3);
       expect(prisma.transaction.aggregate).toHaveBeenCalledTimes(3);
       expect(prisma.transfer.groupBy).toHaveBeenCalledTimes(2);
@@ -161,10 +164,10 @@ describe('DashboardReadService', () => {
 
   it('keeps selected invite-link hydration inside the workspace', async () => {
     const prisma = prismaFixture(0);
-    await new DashboardReadService(prisma as never).loadSelectedInviteLinks(
-      'workspace-1',
-      ['link-1'],
-    );
+    await new DashboardReadService(
+      prisma as never,
+      {} as never,
+    ).loadSelectedInviteLinks('workspace-1', ['link-1']);
 
     expect(prisma.telegramInviteLink.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -175,7 +178,7 @@ describe('DashboardReadService', () => {
 
   it('does not execute queries for denied dashboard features', async () => {
     const prisma = prismaFixture(2);
-    await new DashboardReadService(prisma as never).load(
+    await new DashboardReadService(prisma as never, {} as never).load(
       'workspace-1',
       from,
       to,

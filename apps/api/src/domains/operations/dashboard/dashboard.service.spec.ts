@@ -3,8 +3,8 @@ import { dashboardIsoDay } from './dashboard-period';
 
 describe('DashboardService', () => {
   it('preserves the dashboard contract while sharing one mixed-currency graph', async () => {
-    const from = new Date('2026-01-01T00:00:00');
-    const to = new Date('2026-01-02T23:59:59.999');
+    const from = new Date('2026-01-01T00:00:00Z');
+    const to = new Date('2026-01-02T23:59:59.999Z');
     const channel = {
       id: 'channel-1',
       title: 'Channel',
@@ -27,9 +27,9 @@ describe('DashboardService', () => {
     const campaign = {
       id: 'campaign-1',
       status: 'completed',
-      placementDate: new Date('2026-01-02T12:00:00'),
+      placementDate: new Date('2026-01-02T12:00:00Z'),
       startedAt: null,
-      createdAt: new Date('2025-12-01T12:00:00'),
+      createdAt: new Date('2025-12-01T12:00:00Z'),
       telegramInviteLinkId: 'link-1',
       inviteLinks: [{ joinedCount: 3, requestedCount: 2 }],
       joinedCount: 2,
@@ -56,7 +56,7 @@ describe('DashboardService', () => {
         workspace: { primaryCurrency: 'USD', secondaryCurrency: 'UAH' },
         periodTransactions: [
           {
-            date: new Date('2026-01-01T12:00:00'),
+            date: new Date('2026-01-01T12:00:00Z'),
             type: 'income',
             amountInPrimaryCurrency: 300,
             telegramChannelId: 'channel-1',
@@ -70,7 +70,7 @@ describe('DashboardService', () => {
             },
           },
           {
-            date: new Date('2026-01-01T14:00:00'),
+            date: new Date('2026-01-01T14:00:00Z'),
             type: 'income',
             amountInPrimaryCurrency: 60,
             telegramChannelId: null,
@@ -84,7 +84,7 @@ describe('DashboardService', () => {
             },
           },
           {
-            date: new Date('2026-01-01T15:00:00'),
+            date: new Date('2026-01-01T15:00:00Z'),
             type: 'income',
             amountInPrimaryCurrency: 1_000,
             telegramChannelId: null,
@@ -98,7 +98,7 @@ describe('DashboardService', () => {
             },
           },
           {
-            date: new Date('2026-01-01T16:00:00'),
+            date: new Date('2026-01-01T16:00:00Z'),
             type: 'income',
             amountInPrimaryCurrency: 5_773,
             telegramChannelId: null,
@@ -107,7 +107,7 @@ describe('DashboardService', () => {
             categoryRef: null,
           },
           {
-            date: new Date('2026-01-02T12:00:00'),
+            date: new Date('2026-01-02T12:00:00Z'),
             type: 'expense',
             amountInPrimaryCurrency: 100,
             telegramChannelId: null,
@@ -121,7 +121,7 @@ describe('DashboardService', () => {
             },
           },
           {
-            date: new Date('2026-01-02T13:00:00'),
+            date: new Date('2026-01-02T13:00:00Z'),
             type: 'expense',
             amountInPrimaryCurrency: 400,
             telegramChannelId: null,
@@ -129,7 +129,7 @@ describe('DashboardService', () => {
             categoryRef: null,
           },
           {
-            date: new Date('2026-01-02T14:00:00'),
+            date: new Date('2026-01-02T14:00:00Z'),
             type: 'expense',
             amountInPrimaryCurrency: 25,
             telegramChannelId: 'channel-1',
@@ -143,7 +143,7 @@ describe('DashboardService', () => {
         periodInvestments: [
           {
             id: 'investment-1',
-            date: new Date('2026-01-01T13:00:00'),
+            date: new Date('2026-01-01T13:00:00Z'),
             amount: 50,
             currency: 'USD',
             amountInPrimaryCurrency: 50,
@@ -262,13 +262,13 @@ describe('DashboardService', () => {
   });
 
   it('revalues native amounts after a primary-currency change and counts investment transactions', async () => {
-    const investmentDate = new Date('2026-09-09T12:00:00');
+    const investmentDate = new Date('2026-09-09T12:00:00Z');
     const reads = {
       load: jest.fn().mockResolvedValue({
         workspace: { primaryCurrency: 'UAH', secondaryCurrency: 'USD' },
         periodTransactions: [
           {
-            date: new Date('2026-09-08T12:00:00'),
+            date: new Date('2026-09-08T12:00:00Z'),
             type: 'income',
             amount: 1_050,
             currency: 'UAH',
@@ -282,7 +282,7 @@ describe('DashboardService', () => {
             },
           },
           {
-            date: new Date('2026-09-08T13:00:00'),
+            date: new Date('2026-09-08T13:00:00Z'),
             type: 'expense',
             amount: 500,
             currency: 'UAH',

@@ -10,6 +10,7 @@ import type { PaginatedResponse } from "../../api-types";
 import {
   accountKeys,
   dashboardKeys,
+  memberFinanceKeys,
   networkKeys,
   telegramChannelKeys,
   telegramPostKeys,
@@ -228,6 +229,7 @@ export type TelegramAdSalesDerivedEffects = {
   availability?: boolean;
   analytics?: boolean;
   finance?: boolean;
+  recognition?: boolean;
   dashboard?: boolean;
   managedPosts?: boolean;
   channelSummaries?: boolean;
@@ -271,10 +273,9 @@ export async function invalidateTelegramAdSalesDerivedQueries(
       ? [telegramAdSalesKeys.availabilityRoot()]
       : []),
     ...(effects.analytics ? [telegramAdSalesKeys.analyticsRoot()] : []),
-    ...(effects.dashboard ? [dashboardKeys.summary()] : []),
-    ...(effects.finance
-      ? [accountKeys.transactions(), accountKeys.accounts()]
-      : []),
+    ...(effects.dashboard || effects.recognition ? [dashboardKeys.summary()] : []),
+    ...(effects.finance || effects.recognition ? [accountKeys.transactions()] : []),
+    ...(effects.finance ? [accountKeys.accounts(), memberFinanceKeys.all()] : []),
     ...(effects.managedPosts
       ? [
           ...channelIds.flatMap((channelId) => [
@@ -304,4 +305,39 @@ export async function invalidateTelegramAdSalesDerivedQueries(
   await Promise.all(
     invalidations.map((queryKey) => queryClient.invalidateQueries({ queryKey })),
   );
+}
+
+
+/** Checkout commits sale/payment before the stream finishes reporting posts.
+ * A disconnected stream can hide a committed receipt. Revalidate read models
+ * without guessing the result or resetting the checkout's idempotency key.
+ */
+export async function invalidateTelegramAdSaleCheckoutFailure(
+  client: QueryClient,
+  checkout: {
+    financeSkipped: boolean;
+    advertiserId?: string | null;
+    placements: Array<{ channelId: string; managedPostDraft?: unknown }>;
+  },
+) {
+  const channelIds = checkout.placements.map(({ channelId }) => channelId);
+  const hasPlacements = channelIds.length > 0;
+  await Promise.all([
+    invalidateTelegramAdSaleReads(client, { lists: true }),
+    invalidateTelegramAdSalesDerivedQueries(client, {
+      availability: hasPlacements,
+      analytics: true,
+      finance: !checkout.financeSkipped,
+      recognition: !checkout.financeSkipped,
+      managedPosts: checkout.placements.some(({ managedPostDraft }) => Boolean(managedPostDraft)),
+      channelSummaries: hasPlacements,
+      publicationCalendar: hasPlacements,
+      crmContacts: true,
+      channelIds,
+    }),
+    client.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
+    ...(checkout.advertiserId
+      ? [client.invalidateQueries({ queryKey: telegramCrmKeys.purchases(checkout.advertiserId), exact: true })]
+      : []),
+  ]);
 }

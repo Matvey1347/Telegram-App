@@ -9,21 +9,24 @@ import {
 describe('buildDashboardTrend', () => {
   it('preserves daily signs and cumulative totals for a short range', () => {
     const rows = buildDashboardTrend({
-      from: new Date('2026-01-01T00:00:00'),
-      to: new Date('2026-01-02T23:59:59.999'),
+      from: new Date('2026-01-01T00:00:00Z'),
+      to: new Date('2026-01-02T23:59:59.999Z'),
       cumulativeBeforePeriod: 10,
       revenue: [
-        { date: new Date('2026-01-01T12:00:00'), amountInPrimaryCurrency: 100 },
+        {
+          date: new Date('2026-01-01T12:00:00Z'),
+          amountInPrimaryCurrency: 100,
+        },
       ],
       expenses: [
-        { date: new Date('2026-01-02T12:00:00'), amountInPrimaryCurrency: 30 },
+        { date: new Date('2026-01-02T12:00:00Z'), amountInPrimaryCurrency: 30 },
       ],
       investments: [
-        { date: new Date('2026-01-01T13:00:00'), amountInPrimaryCurrency: 20 },
+        { date: new Date('2026-01-01T13:00:00Z'), amountInPrimaryCurrency: 20 },
       ],
       campaigns: [
         {
-          date: new Date('2026-01-02T10:00:00'),
+          date: new Date('2026-01-02T10:00:00Z'),
           priceInPrimaryCurrency: 40,
           joinedCount: 5,
         },
@@ -32,7 +35,7 @@ describe('buildDashboardTrend', () => {
 
     expect(rows).toEqual([
       expect.objectContaining({
-        date: dashboardIsoDay(new Date('2026-01-01T00:00:00')),
+        date: dashboardIsoDay(new Date('2026-01-01T00:00:00Z')),
         income: 100,
         expenses: 0,
         profit: 100,
@@ -40,7 +43,7 @@ describe('buildDashboardTrend', () => {
         cumulativeProfitAfterInvestments: 90,
       }),
       expect.objectContaining({
-        date: dashboardIsoDay(new Date('2026-01-02T00:00:00')),
+        date: dashboardIsoDay(new Date('2026-01-02T00:00:00Z')),
         income: 0,
         expenses: 30,
         profit: -30,
@@ -52,18 +55,18 @@ describe('buildDashboardTrend', () => {
   });
 
   it('preserves one gap-free row per day and the response shape for all time', () => {
-    const from = new Date('2000-01-01T00:00:00');
-    const to = new Date('2026-08-27T23:59:59.999');
+    const from = new Date('2000-01-01T00:00:00Z');
+    const to = new Date('2026-08-27T23:59:59.999Z');
     const rows = buildDashboardTrend({
       from,
       to,
       cumulativeBeforePeriod: 0,
       revenue: [
-        { date: new Date('2000-01-01T12:00:00'), amountInPrimaryCurrency: 4 },
-        { date: new Date('2026-08-27T12:00:00'), amountInPrimaryCurrency: 6 },
+        { date: new Date('2000-01-01T12:00:00Z'), amountInPrimaryCurrency: 4 },
+        { date: new Date('2026-08-27T12:00:00Z'), amountInPrimaryCurrency: 6 },
       ],
       expenses: [
-        { date: new Date('2015-05-10T12:00:00'), amountInPrimaryCurrency: 3 },
+        { date: new Date('2015-05-10T12:00:00Z'), amountInPrimaryCurrency: 3 },
       ],
       investments: [],
       campaigns: [],

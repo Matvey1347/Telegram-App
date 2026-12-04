@@ -78,6 +78,7 @@ export class MemberFinanceReadService {
         where: {
           workspaceId,
           status: TelegramAdSalePaymentStatus.ACTIVE,
+          transaction: { workspaceId, deletedAt: null, type: 'income' },
           sale: {
             sellerMemberId: undefined,
             sellerCommissionEnabled: true,
@@ -131,7 +132,9 @@ export class MemberFinanceReadService {
           amountInPrimaryCurrency: true,
           category: true,
           categoryRef: { select: { key: true } },
-          telegramAdSalePayment: { select: { id: true } },
+          telegramAdSalePayment: {
+            select: { id: true, status: true, workspaceId: true },
+          },
         },
         orderBy: [{ date: 'asc' }, { id: 'asc' }],
       }),
@@ -214,6 +217,15 @@ export class MemberFinanceReadService {
       const key =
         transaction.categoryRef?.key ??
         transaction.category.trim().toLowerCase().replace(/\s+/g, '_');
+      // Compensation/reinvestment is a cash-ledger entitlement, not a
+      // placement forecast. Do not credit the original receipt after void.
+      const linkedPayment = transaction.telegramAdSalePayment;
+      if (
+        linkedPayment &&
+        (linkedPayment.status !== TelegramAdSalePaymentStatus.ACTIVE ||
+          linkedPayment.workspaceId !== workspaceId)
+      )
+        return [];
       if (
         transaction.type !== 'income' ||
         [

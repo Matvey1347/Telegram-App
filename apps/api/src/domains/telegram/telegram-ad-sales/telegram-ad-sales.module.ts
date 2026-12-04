@@ -37,6 +37,8 @@ import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-not
 import { TelegramAdSalesDraftsService } from './telegram-ad-sales-drafts.service';
 import { TelegramAdSalesDraftsController } from './telegram-ad-sales-drafts.controller';
 
+import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+
 @Module({
   imports: [
     TelegramChannelsModule,
@@ -57,6 +59,7 @@ import { TelegramAdSalesDraftsController } from './telegram-ad-sales-drafts.cont
     TelegramAdSalesController,
   ],
   providers: [
+    TelegramAdSalesHttpAuthorizationService,
     TelegramAdSalesService,
     TelegramAdSalesWorkspaceSettingsService,
     TelegramAdSalePaymentDeletionService,

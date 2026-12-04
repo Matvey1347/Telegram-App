@@ -318,29 +318,45 @@ export class TelegramChannelLifecycleService {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
     await this.telegramChannelCatalogService.findOne(userId, id);
-    const result = await this.prisma.$transaction(async (tx) => {
-      const campaigns = await tx.adCampaign.findMany({
-        where: { workspaceId, telegramChannelId: id },
-        select: { id: true },
-      });
-      const campaignIds = campaigns.map((campaign) => campaign.id);
-      if (campaignIds.length) {
-        await tx.transaction.deleteMany({
-          where: { workspaceId, adCampaignId: { in: campaignIds } },
+    const result = await this.prisma.$transaction(
+      async (tx) => {
+        const funded = await tx.telegramAdSalePlacement.findFirst({
+          where: {
+            workspaceId,
+            telegramChannelId: id,
+            paymentAllocations: { some: {} },
+          },
+          select: { id: true },
         });
-      }
-      await tx.promo.deleteMany({
-        where: { workspaceId, telegramChannelId: id },
-      });
-      await tx.telegramInviteLink.deleteMany({
-        where: { workspaceId, telegramChannelId: id },
-      });
-      await tx.adCampaign.deleteMany({
-        where: { workspaceId, telegramChannelId: id },
-      });
-      await tx.telegramChannel.delete({ where: { id } });
-      return { success: true };
-    });
+        if (funded) {
+          throw new BadRequestException(
+            'Archive this channel instead: it has advertising payment history',
+          );
+        }
+        const campaigns = await tx.adCampaign.findMany({
+          where: { workspaceId, telegramChannelId: id },
+          select: { id: true },
+        });
+        const campaignIds = campaigns.map((campaign) => campaign.id);
+        if (campaignIds.length) {
+          await tx.transaction.deleteMany({
+            where: { workspaceId, adCampaignId: { in: campaignIds } },
+          });
+        }
+        await tx.promo.deleteMany({
+          where: { workspaceId, telegramChannelId: id },
+        });
+        await tx.telegramInviteLink.deleteMany({
+          where: { workspaceId, telegramChannelId: id },
+        });
+        await tx.adCampaign.deleteMany({
+          where: { workspaceId, telegramChannelId: id },
+        });
+        await tx.telegramChannel.delete({ where: { id } });
+        return { success: true };
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    );
     notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
     notifyScheduledTaskDueWorkChanged('telegram.channel_reminders.due');
     return result;

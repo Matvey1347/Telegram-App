@@ -21,60 +21,76 @@ import {
 import { TelegramAdSalePaymentDeletionService } from './telegram-ad-sale-payment-deletion.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
+import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesPaymentsController {
   constructor(
     private readonly service: TelegramAdSalesService,
     private readonly paymentDeletion: TelegramAdSalePaymentDeletionService,
+    private readonly access: TelegramAdSalesHttpAuthorizationService,
   ) {}
 
   @Post(':saleId/payments')
-  createPayment(
+  async createPayment(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Body() dto: CreateTelegramAdSalePaymentDto,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit', true);
     return this.service.createPayment(user.sub, saleId, dto);
   }
 
   @Get(':saleId/payments')
-  listPayments(@CurrentUser() user: JwtUser, @Param('saleId') saleId: string) {
+  async listPayments(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+  ) {
+    await this.access.requireSale(user.sub, saleId, 'view');
     return this.service.listPayments(user.sub, saleId);
   }
 
   @Patch(':saleId/payments/:paymentId')
-  updatePayment(
+  async updatePayment(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('paymentId') paymentId: string,
     @Body() dto: UpdateTelegramAdSalePaymentDto,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit', true);
     return this.service.updatePayment(user.sub, saleId, paymentId, dto);
   }
 
   @Post(':saleId/payments/:paymentId/void')
-  voidPayment(
+  async voidPayment(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('paymentId') paymentId: string,
     @Body() dto: VoidTelegramAdSalePaymentDto,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit', true);
     return this.service.voidPayment(user.sub, saleId, paymentId, dto);
   }
 
   @Delete(':saleId/payments/:paymentId')
-  deletePayment(
+  async deletePayment(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('paymentId') paymentId: string,
     @Query() query: DeleteTelegramAdSalePaymentQueryDto,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit', true);
     return this.paymentDeletion.deleteActivePayment(
       user.sub,
       saleId,
       paymentId,
-      { clearDealAmount: query.clearDealAmount },
+      {
+        clearDealAmount: query.clearDealAmount,
+        ...(query.expectedUpdatedAt === undefined
+          ? {}
+          : { expectedUpdatedAt: query.expectedUpdatedAt }),
+      },
     );
   }
 }

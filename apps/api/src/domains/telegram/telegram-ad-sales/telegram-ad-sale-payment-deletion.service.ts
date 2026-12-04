@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { TelegramAdSalePaymentStatus } from '@prisma/client';
+import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
 import type {
   DeleteTelegramAdSalePaymentOptions,
   TelegramAdSalePaymentDeletionResult,
@@ -11,6 +11,11 @@ import type {
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
+import {
+  assertExpectedEditVersion,
+  paymentVersionWhere,
+  rethrowPaymentWriteConflict,
+} from './telegram-ad-sale-payment-write';
 
 @Injectable()
 export class TelegramAdSalePaymentDeletionService {
@@ -29,9 +34,17 @@ export class TelegramAdSalePaymentDeletionService {
     const workspaceId =
       await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const payment = await this.prisma.telegramAdSalePayment.findFirst({
-      where: { id: paymentId, workspaceId, telegramAdSaleId: saleId },
+      where: {
+        id: paymentId,
+        workspaceId,
+        telegramAdSaleId: saleId,
+        sale: { workspaceId },
+      },
       select: {
         id: true,
+        workspaceId: true,
+        telegramAdSaleId: true,
+        updatedAt: true,
         transactionId: true,
         reversalTransactionId: true,
         status: true,
@@ -50,24 +63,47 @@ export class TelegramAdSalePaymentDeletionService {
       );
     }
 
-    const deletedAt = new Date();
-    await this.prisma.$transaction(async (tx) => {
-      await tx.telegramAdSalePayment.delete({
-        where: { id: payment.id, workspaceId },
-      });
-      if (payment.transactionId) {
-        await tx.transaction.updateMany({
-          where: { id: payment.transactionId, workspaceId, deletedAt: null },
-          data: { deletedAt },
-        });
-      }
-      if (options.clearDealAmount) {
-        await tx.telegramAdSalePlacement.updateMany({
-          where: { workspaceId, telegramAdSaleId: saleId },
-          data: { agreedPrice: 0 },
-        });
-      }
-    });
+    assertExpectedEditVersion(payment.updatedAt, options.expectedUpdatedAt);
+
+    await this.prisma
+      .$transaction(
+        async (tx) => {
+          if (options.clearDealAmount) {
+            const activePayments = await tx.telegramAdSalePayment.count({
+              where: {
+                workspaceId,
+                telegramAdSaleId: saleId,
+                id: { not: payment.id },
+                status: TelegramAdSalePaymentStatus.ACTIVE,
+              },
+            });
+            if (activePayments) {
+              throw new BadRequestException(
+                'Cannot clear deal amounts while other active payments exist',
+              );
+            }
+          }
+          await tx.telegramAdSalePayment.delete({
+            where: paymentVersionWhere(payment),
+          });
+          if (payment.transactionId) {
+            // Explicit deal-side deletion is not a generic Trash action. Keeping a
+            // soft-deleted receipt after dropping its payment would allow restoring
+            // orphaned cash and advertising revenue. Use void for audit history.
+            await tx.transaction.delete({
+              where: { id: payment.transactionId, workspaceId },
+            });
+          }
+          if (options.clearDealAmount) {
+            await tx.telegramAdSalePlacement.updateMany({
+              where: { workspaceId, telegramAdSaleId: saleId },
+              data: { agreedPrice: 0 },
+            });
+          }
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      )
+      .catch(rethrowPaymentWriteConflict);
     if (payment.sale.advertiserId) {
       await this.adSales.recalculateAdvertiserStats(
         workspaceId,

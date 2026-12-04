@@ -40,8 +40,10 @@ export function AdSalesSaleDetailsDialog({
   setPostText,
   setPostImages,
   refreshSaleAfterMutation,
+  workspaceTimezone,
 }: {
   selectedSale: TelegramAdSale | null;
+  workspaceTimezone?: string;
   selectedSaleId: string | null;
   setSelectedSaleId: Dispatch<SetStateAction<string | null>>;
   accounts: Account[];
@@ -60,12 +62,14 @@ export function AdSalesSaleDetailsDialog({
   refreshSaleAfterMutation: (
     saleId: string,
     channelIds: string[],
+    finance?: boolean,
   ) => Promise<void>;
 }) {
   const { startOperation } = useAppToast();
   return (
     <SaleDetailsModal
       sale={selectedSale}
+      workspaceTimezone={workspaceTimezone}
       open={Boolean(selectedSaleId)}
       loading={Boolean(selectedSaleId) && !selectedSale}
       onClose={() => setSelectedSaleId(null)}
@@ -81,28 +85,26 @@ export function AdSalesSaleDetailsDialog({
         telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 })
       }
       onCreatePayment={async (sale, payload) => {
-        await telegramAdSalesApi.createPayment(sale.id, payload);
-        await refreshSaleAfterMutation(
-          sale.id,
-          sale.placements.map((item) => item.telegramChannelId),
-        );
-        await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-          finance: true,
-          dashboard: true,
-          analytics: true,
-        });
+        try {
+          await telegramAdSalesApi.createPayment(sale.id, payload);
+        } finally {
+          await refreshSaleAfterMutation(
+            sale.id,
+            sale.placements.map((item) => item.telegramChannelId),
+            true,
+          ).catch(() => undefined);
+        }
       }}
       onDeletePayment={async (sale, paymentId, options) => {
-        await telegramAdSalesApi.deletePayment(sale.id, paymentId, options);
-        await refreshSaleAfterMutation(
-          sale.id,
-          sale.placements.map((item) => item.telegramChannelId),
-        );
-        await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-          finance: true,
-          dashboard: true,
-          analytics: true,
-        });
+        try {
+          await telegramAdSalesApi.deletePayment(sale.id, paymentId, options);
+        } finally {
+          await refreshSaleAfterMutation(
+            sale.id,
+            sale.placements.map((item) => item.telegramChannelId),
+            true,
+          ).catch(() => undefined);
+        }
       }}
       onSave={async (sale, draft) => {
         const currentBuyer = sale.advertiserId
@@ -137,10 +139,6 @@ export function AdSalesSaleDetailsDialog({
           ...(draft.advertiserId &&
           draft.advertiserId !== sale.advertiserId
             ? { advertiserId: draft.advertiserId }
-            : {}),
-          ...(draft.payments[0]?.currency &&
-          draft.payments[0].currency !== sale.settlementCurrency
-            ? { settlementCurrency: draft.payments[0].currency }
             : {}),
         };
         const operation = startOperation({
@@ -193,7 +191,8 @@ export function AdSalesSaleDetailsDialog({
           await invalidateTelegramAdSalesDerivedQueries(queryClient, {
             availability: true,
             analytics: true,
-            finance: true,
+            finance: draft.payments.length > 0,
+            recognition: true,
             dashboard: true,
             managedPosts: true,
             crmContacts: true,
@@ -208,6 +207,15 @@ export function AdSalesSaleDetailsDialog({
             message: "All placement, post, and payment changes are saved.",
           });
         } catch (error) {
+          // A streaming workflow may have committed earlier operations before
+          // failing or losing its connection. Reconcile authoritative reads,
+          // not a stale optimistic draft. The editor retains its old version
+          // and requires explicit reload before retrying.
+          await refreshSaleAfterMutation(
+            sale.id,
+            sale.placements.map((item) => item.telegramChannelId),
+            draft.payments.length > 0,
+          ).catch(() => undefined);
           operation.fail({
             title: "Could not save deal changes",
             message:

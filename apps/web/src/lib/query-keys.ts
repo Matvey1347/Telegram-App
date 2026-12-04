@@ -39,6 +39,7 @@ export const accountKeys = {
 };
 
 export const memberFinanceKeys = {
+  all: () => ["member-finance"] as const,
   summaries: () => ["member-finance", "summaries"] as const,
   detail: (memberId: string) => ["member-finance", "detail", memberId] as const,
   investmentTransactions: (memberId: string) =>
@@ -51,7 +52,7 @@ export const telegramAdSalesKeys = {
 
 export const dashboardKeys = {
   comparison: (dateFrom: string, dateTo: string) =>
-    ["dashboard-summary", "comparison", dateFrom, dateTo, "v1"] as const,
+    ["dashboard-summary", "comparison", dateFrom, dateTo, "v2"] as const,
   theoryEvidence: (dateFrom: string, dateTo: string) =>
     ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v1"] as const,
   theories: () => ["dashboard-theories"] as const,
@@ -67,7 +68,7 @@ export const dashboardKeys = {
           dateFrom ?? null,
           dateTo ?? null,
           // The persisted report now uses channel subscriber totals and VP arrivals.
-          "v5",
+          "v6",
         ] as const)
       : (["dashboard-summary"] as const),
 };

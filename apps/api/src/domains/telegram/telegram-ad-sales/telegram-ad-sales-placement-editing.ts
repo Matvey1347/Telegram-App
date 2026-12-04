@@ -15,6 +15,11 @@ import {
 } from './dto';
 import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import {
+  assertExpectedEditVersion,
+  assertPlacementFinancialEdit,
+  rethrowPaymentWriteConflict,
+} from './telegram-ad-sale-payment-write';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -136,9 +141,36 @@ export async function updatePlacement(
   dto: UpdateTelegramAdSalePlacementDto,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const placement = await operations.ensurePlacementBelongsToSale(workspaceId, saleId, placementId);
-  const agreedPrice = dto.agreedPrice === undefined ? placement.agreedPrice : decimal(dto.agreedPrice);
-  const minimumPrice = dto.minimumPrice === undefined ? placement.minimumPrice : decimal(dto.minimumPrice);
+  const placement = await operations.ensurePlacementBelongsToSale(
+    workspaceId,
+    saleId,
+    placementId,
+  );
+  assertExpectedEditVersion(placement.updatedAt, dto.expectedUpdatedAt);
+  const agreedPrice =
+    dto.agreedPrice === undefined
+      ? placement.agreedPrice
+      : decimal(dto.agreedPrice);
+  const nextCurrency = dto.currency ?? placement.currency;
+  const priceChanged = !agreedPrice.equals(placement.agreedPrice);
+  const currencyChanged = nextCurrency !== placement.currency;
+  const financialChanged = priceChanged || currencyChanged;
+  const guardFinance = async (tx: Prisma.TransactionClient) => {
+    if (financialChanged)
+      await assertPlacementFinancialEdit(
+        tx,
+        workspaceId,
+        saleId,
+        placementId,
+        placement.currency,
+        nextCurrency,
+        agreedPrice,
+        priceChanged,
+      );
+  };
+  // Validate before any Telegram reschedule. Recheck in the write transaction
+  // to reject allocations added concurrently with this financial edit.
+  await guardFinance(operations.prisma);
   const product =
     dto.telegramAdProductId === undefined || dto.telegramAdProductId === null
       ? null
@@ -179,6 +211,11 @@ export async function updatePlacement(
     (placement.status === TelegramAdPlacementStatus.SCHEDULED ||
       placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED) &&
     Boolean(placement.managedPostId);
+  if (reschedulesManagedPost && financialChanged) {
+    throw new BadRequestException(
+      'Save placement price or currency separately before rescheduling a managed post',
+    );
+  }
   if (reschedulesManagedPost) {
     await operations.telegramManagedPostPublicationService.scheduleManagedPost(
       userId,
@@ -218,10 +255,14 @@ export async function updatePlacement(
     ...(dto.pricingMode === undefined ? {} : { pricingMode: dto.pricingMode }),
     ...(dto.expectedViews === undefined ? {} : { expectedViews: dto.expectedViews }),
     ...(dto.recommendedPrice === undefined ? {} : { recommendedPrice: decimal(dto.recommendedPrice) }),
-    ...(dto.minimumPrice === undefined ? {} : { minimumPrice: decimal(dto.minimumPrice) }),
-    ...(dto.agreedPrice === undefined ? {} : { agreedPrice: decimal(dto.agreedPrice) }),
-    ...(dto.quotedCpm === undefined ? {} : { quotedCpm: decimalOrNull(dto.quotedCpm) }),
-    ...(dto.currency === undefined ? {} : { currency: dto.currency }),
+    ...(dto.minimumPrice === undefined
+      ? {}
+      : { minimumPrice: decimal(dto.minimumPrice) }),
+    ...(priceChanged ? { agreedPrice } : {}),
+    ...(dto.quotedCpm === undefined
+      ? {}
+      : { quotedCpm: decimalOrNull(dto.quotedCpm) }),
+    ...(currencyChanged ? { currency: nextCurrency } : {}),
     ...(dto.manualPriceReason === undefined
       ? {}
       : { manualPriceReason: dto.manualPriceReason?.trim() || null }),
@@ -230,35 +271,76 @@ export async function updatePlacement(
   };
   let notificationIds: string[] = [];
   const updated = freshMissed
-    ? await operations.prisma.$transaction(async (tx) => {
-        const sale = await tx.telegramAdSale.findFirst({
-          where: { id: saleId, workspaceId },
-          select: { advertiserId: true },
-        });
-        const transition = await tx.telegramAdSalePlacement.updateMany({
-          where: { id: placementId, status: placement.status },
+    ? await operations.prisma
+        .$transaction(
+          async (tx) => {
+            await guardFinance(tx);
+            const sale = await tx.telegramAdSale.findFirst({
+              where: { id: saleId, workspaceId },
+              select: { advertiserId: true },
+            });
+            const transition = await tx.telegramAdSalePlacement.updateMany({
+              where: {
+                id: placementId,
+                workspaceId,
+                status: placement.status,
+                ...(financialChanged
+                  ? {
+                      currency: placement.currency,
+                      agreedPrice: placement.agreedPrice,
+                    }
+                  : {}),
+              },
+              data,
+            });
+            if (financialChanged && !transition.count)
+              throw new ConflictException(
+                'Placement changed before financial edit; reload and retry',
+              );
+            const changed = await tx.telegramAdSalePlacement.findUniqueOrThrow({
+              where: { id: placementId },
+            });
+            notificationIds =
+              transition.count && operations.notificationProjector
+                ? (
+                    await operations.notificationProjector.placementMissed(tx, {
+                      id: changed.id,
+                      workspaceId,
+                      advertiserId: sale?.advertiserId ?? null,
+                      telegramAdSaleId: saleId,
+                    })
+                  ).map((item) => item.id)
+                : [];
+            return changed;
+          },
+          financialChanged
+            ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+            : undefined,
+        )
+        .catch(rethrowPaymentWriteConflict)
+    : financialChanged
+      ? await operations.prisma
+          .$transaction(
+            async (tx) => {
+              await guardFinance(tx);
+              return tx.telegramAdSalePlacement.update({
+                where: {
+                  id: placementId,
+                  workspaceId,
+                  telegramAdSaleId: saleId,
+                  currency: placement.currency,
+                  agreedPrice: placement.agreedPrice,
+                },
+                data,
+              });
+            },
+            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+          )
+          .catch(rethrowPaymentWriteConflict)
+      : await operations.prisma.telegramAdSalePlacement.update({
+          where: { id: placementId },
           data,
         });
-        const changed = await tx.telegramAdSalePlacement.findUniqueOrThrow({
-          where: { id: placementId },
-        });
-        notificationIds =
-          transition.count && operations.notificationProjector
-            ? (
-                await operations.notificationProjector.placementMissed(tx, {
-                  id: changed.id,
-                  workspaceId,
-                  advertiserId: sale?.advertiserId ?? null,
-                  telegramAdSaleId: saleId,
-                })
-              ).map((item) => item.id)
-            : [];
-        return changed;
-      })
-    : await operations.prisma.telegramAdSalePlacement.update({
-        where: { id: placementId },
-        data,
-      });
   await operations.notificationProjector?.publish(notificationIds);
   if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
   operations.invalidateAvailabilityCache(workspaceId);

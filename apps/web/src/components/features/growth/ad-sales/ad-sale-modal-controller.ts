@@ -27,6 +27,7 @@ import { useAdSaleNetworkPricing } from "./ad-sale-network-pricing";
 import { isValidTelegramUsernameInput } from "./ad-sale-client-field";
 import { useAdSalePlacementLoaders } from "./use-ad-sale-placement-loaders";
 import { renderAdSaleInviteLink } from "./ad-sale-invite-template";
+import { resolvePaymentTime } from "./payment-time";
 import { promoContainsInviteToken } from "../ad-campaigns/promo-invite-template";
 function channelKey(channelId: string, date: string) {
   return `placement:${channelId}:${date}`;
@@ -66,7 +67,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
     saleOrigin, setSaleOrigin, financeSkipped: skipPlacementFinance, setFinanceSkipped,
-    accountId, setAccountId, accountManuallySelectedRef,
+    accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates,
@@ -288,7 +289,9 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     setPlacements,
   });
 
-  const canSubmit = externalSale ? Boolean(
+  const paymentInstant = financeSkipped ? null : resolvePaymentTime(paymentDate, paymentTime, workspaceTimezone);
+  const validPaymentDate = financeSkipped || paymentInstant !== null;
+  const canSubmit = validPaymentDate && (externalSale ? Boolean(
     externalChannelOwner.trim() && selectedAccount?.isActive &&
     /^\d+(?:[.,]\d{1,2})?$/.test(externalAmount.trim()) && Number.isFinite(paymentAmount) && paymentAmount > 0 &&
     (selectedAdvertiserId || isExternalAdSaleClientContact(advertiserContact))
@@ -315,7 +318,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     (financeSkipped ||
       !networkPricing.allocation ||
       Math.round(paymentAmount * 100) ===
-        Math.round(networkPricing.allocation.totalAmount * 100));
+        Math.round(networkPricing.allocation.totalAmount * 100)));
 
   async function submit() {
     setSubmissionError("");
@@ -341,6 +344,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
         financeSkipped,
         accountId: financeSkipped ? undefined : accountId,
         paymentAmount: financeSkipped ? undefined : paymentAmount,
+        paymentPaidAt: paymentInstant?.toISOString(),
         paymentCurrency,
         priceAllocation: financeSkipped || externalSale ? undefined : networkPricing.allocation,
         placements: (externalSale ? [] : placements).map((placement) => ({
@@ -428,7 +432,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     selectedAdvertiser, setSelectedAdvertiser, selectedAdvertiserId, setSelectedAdvertiserId,
     advertiserMatches, setAdvertiserMatches, assignedMemberId, setAssignedMemberId,
     saleOrigin, setSaleOrigin, financeSkipped, setFinanceSkipped,
-    accountId, setAccountId, accountManuallySelectedRef,
+    accountId, setAccountId, accountManuallySelectedRef, paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode, setChannelSelectionMode, selectedNetworkId, setSelectedNetworkId,
     selectedChannelIds, setSelectedChannelIds, placementDateRange, setPlacementDateRange,
     placementDates, setPlacementDates,

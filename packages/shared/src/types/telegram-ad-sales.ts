@@ -496,6 +496,7 @@ export type TelegramAdSalePaymentDeletionResult = {
 };
 
 export type DeleteTelegramAdSalePaymentOptions = {
+  expectedUpdatedAt?: string;
   clearDealAmount?: boolean;
 };
 

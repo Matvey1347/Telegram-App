@@ -6,9 +6,11 @@ import { Button } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
 import {
   autoAllocatePayment,
+  channelLocalDateKey,
+  channelLocalTime,
   toNumber,
-  zonedDateTimeToUtc,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { resolvePaymentTime } from "./payment-time";
 import {
   PaymentEditor,
   type PaymentDraft,
@@ -21,13 +23,14 @@ export type RegisterPaymentPayload = {
   paidAt: string;
   notes?: string;
   allocations: Array<{ placementId: string; amount: number }>;
+  idempotencyKey: string;
 };
 
 export function RegisterPaymentForm({
   sale,
   accounts,
   defaultCurrency,
-  defaultSchedule,
+  paymentTimezone = sale.placements[0]?.timezone ?? "UTC",
   onCancel,
   onSubmit,
   busy = false,
@@ -35,12 +38,13 @@ export function RegisterPaymentForm({
   sale: TelegramAdSale;
   accounts: Account[];
   defaultCurrency: string;
-  defaultSchedule?: { date: string; time: string; timezone: string };
+  paymentTimezone?: string;
   onCancel: () => void;
   onSubmit: (payload: RegisterPaymentPayload) => Promise<void>;
   busy?: boolean;
 }) {
-  const preferredAccount = accounts.find((account) => account.isActive);
+  const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
+  const preferredAccount = matchingAccounts.find((account) => account.isActive);
   const initialAmount = toNumber(
     sale.outstandingAmount || sale.totalAgreedAmount,
   );
@@ -50,10 +54,11 @@ export function RegisterPaymentForm({
     accountId: preferredAccount?.id ?? "",
     amount: initialAmount ? String(initialAmount) : "",
     currency: preferredAccount?.currency ?? defaultCurrency,
-    paidDate: defaultSchedule?.date || localDate(now),
-    paidTime: defaultSchedule?.time || localTime(now),
+    paidDate: channelLocalDateKey(now, paymentTimezone),
+    paidTime: channelLocalTime(now, paymentTimezone),
     notes: "",
   });
+  const [idempotencyKey] = useState(() => crypto.randomUUID());
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
   const amount = toNumber(payment.amount);
@@ -61,22 +66,23 @@ export function RegisterPaymentForm({
     () =>
       autoAllocatePayment({
         amount,
-        placements: sale.placements.map((placement) => ({
+        placements: sale.placements.filter((placement) => placement.currency === sale.settlementCurrency).map((placement) => ({
           id: placement.id,
           agreedPrice: placement.agreedPrice,
           paidAllocatedAmount: placement.paidAllocatedAmount,
         })),
       }),
-    [amount, sale.placements],
+    [amount, sale.placements, sale.settlementCurrency],
   );
   const isBusy = busy || submitting;
 
   return (
     <div className="space-y-4">
+      <p className="text-xs text-neutral-400">Actual payment time ({paymentTimezone}), independent of the placement schedule.</p>
+      {!preferredAccount && <p className="text-sm text-amber-300" role="status">No active account in the deal currency ({sale.settlementCurrency}). Select or create a matching account in Finance. Cross-currency allocations are not supported.</p>}
       <PaymentEditor
         payment={payment}
-        showDateTime={!defaultSchedule}
-        accounts={accounts}
+        accounts={matchingAccounts}
         onChange={(patch) =>
           setPayment((current) => ({ ...current, ...patch }))
         }
@@ -111,16 +117,15 @@ export function RegisterPaymentForm({
           type="button"
           disabled={
             isBusy ||
-            !payment.accountId ||
+            !matchingAccounts.some((account) => account.id === payment.accountId && account.isActive) ||
+            payment.currency !== sale.settlementCurrency ||
             amount <= 0 ||
             !payment.paidDate ||
             !payment.paidTime
           }
           onClick={async () => {
-            const paidAt = defaultSchedule
-              ? zonedDateTimeToUtc(defaultSchedule.date, defaultSchedule.time, defaultSchedule.timezone)
-              : new Date(`${payment.paidDate}T${payment.paidTime}:00`);
-            if (Number.isNaN(paidAt.getTime())) {
+            const paidAt = resolvePaymentTime(payment.paidDate, payment.paidTime, paymentTimezone);
+            if (!paidAt) {
               setError("Choose a valid payment date and time.");
               return;
             }
@@ -128,6 +133,7 @@ export function RegisterPaymentForm({
             setError("");
             try {
               await onSubmit({
+                idempotencyKey,
                 accountId: payment.accountId,
                 amount,
                 currency: payment.currency,
@@ -151,19 +157,4 @@ export function RegisterPaymentForm({
       </div>
     </div>
   );
-}
-
-function localDate(date: Date) {
-  return [
-    date.getFullYear(),
-    String(date.getMonth() + 1).padStart(2, "0"),
-    String(date.getDate()).padStart(2, "0"),
-  ].join("-");
-}
-
-function localTime(date: Date) {
-  return [
-    String(date.getHours()).padStart(2, "0"),
-    String(date.getMinutes()).padStart(2, "0"),
-  ].join(":");
 }

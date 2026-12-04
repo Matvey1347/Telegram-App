@@ -1,15 +1,24 @@
 import { Injectable } from '@nestjs/common';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { Prisma } from '@prisma/client';
 import type { DashboardSalesMix } from '@telegram-system/shared';
 import { readDashboardMutualPromotion } from './dashboard-mutual-promotion';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelTrafficAttributionService } from '../../telegram/telegram-channels/telegram-channel-traffic-attribution.service';
+import {
+  adSaleRecognitionReceiptSelect,
+  adSaleRecognitionWhere,
+  splitAdSaleReceipt,
+} from '../../telegram/telegram-ad-sales/domain/ad-sale-revenue-recognition';
+import { dashboardRecognitionRange } from './dashboard-ad-sale-recognition';
+import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 
 @Injectable()
 export class DashboardInsightsReadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly traffic: TelegramChannelTrafficAttributionService,
+    private readonly conversion: CurrencyConversionService,
   ) {}
 
   async trafficForPeriod(workspaceId: string, from: Date, to: Date) {
@@ -30,18 +39,32 @@ export class DashboardInsightsReadService {
     return readDashboardMutualPromotion(this.prisma, workspaceId, from, to);
   }
 
-  subscriberChangeForPeriod(workspaceId: string, from: Date, to: Date, channelIds?: string[]): Promise<{
-    telegramChannelId: string; opening: number; closing: number; openingAt: Date; closingAt: Date; partial: boolean;
-  }[]> {
-    if (channelIds?.length === 0) return Promise.resolve([]);
-    return this.prisma.$queryRaw<{
+  subscriberChangeForPeriod(
+    workspaceId: string,
+    from: Date,
+    to: Date,
+    channelIds?: string[],
+  ): Promise<
+    {
       telegramChannelId: string;
       opening: number;
       closing: number;
       openingAt: Date;
       closingAt: Date;
       partial: boolean;
-    }[]>`
+    }[]
+  > {
+    if (channelIds?.length === 0) return Promise.resolve([]);
+    return this.prisma.$queryRaw<
+      {
+        telegramChannelId: string;
+        opening: number;
+        closing: number;
+        openingAt: Date;
+        closingAt: Date;
+        partial: boolean;
+      }[]
+    >`
       SELECT channel."id" AS "telegramChannelId",
         COALESCE(before_period."subscribersCount", first_in_period."subscribersCount") AS opening,
         latest."subscribersCount" AS closing,
@@ -91,6 +114,11 @@ export class DashboardInsightsReadService {
     to: Date,
     includeRevenue = false,
   ) {
+    const workspace = await this.prisma.workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+      select: { timezone: true, primaryCurrency: true },
+    });
+    const period = dashboardRecognitionRange(from, to, workspace.timezone);
     const [mix] = await this.prisma.$queryRaw<DashboardSalesMix[]>(Prisma.sql`
       SELECT COUNT(*)::float8 AS "total",
         COUNT(*) FILTER (WHERE seller."role" = 'owner')::float8 AS "owner",
@@ -117,17 +145,17 @@ export class DashboardInsightsReadService {
         AND (
           EXISTS (
             SELECT 1 FROM "TelegramAdSalePayment" payment
-            LEFT JOIN "Transaction" receipt ON receipt."id" = payment."transactionId"
+            JOIN "Transaction" receipt ON receipt."id" = payment."transactionId"
               AND receipt."workspaceId" = payment."workspaceId"
             WHERE payment."workspaceId" = sale."workspaceId"
               AND payment."telegramAdSaleId" = sale."id"
               AND payment."status" = 'ACTIVE'
               AND receipt."deletedAt" IS NULL
-              AND COALESCE(receipt."date", payment."paidAt") BETWEEN ${from} AND ${to}
+              AND COALESCE(receipt."date", payment."paidAt") BETWEEN ${period.gte} AND ${period.lte}
           )
           OR (
             sale."status" IN ('CONFIRMED', 'IN_PROGRESS', 'COMPLETED')
-            AND sale."createdAt" BETWEEN ${from} AND ${to}
+            AND sale."createdAt" BETWEEN ${period.gte} AND ${period.lte}
           )
           OR (
             sale."status" IN ('RESERVED', 'CONFIRMED', 'IN_PROGRESS', 'COMPLETED')
@@ -137,33 +165,87 @@ export class DashboardInsightsReadService {
                 AND placement."telegramAdSaleId" = sale."id"
                 AND placement."status" NOT IN ('DRAFT', 'CANCELLED', 'MISSED')
                 AND (
-                  placement."scheduledAt" BETWEEN ${from} AND ${to}
-                  OR placement."publishedAt" BETWEEN ${from} AND ${to}
+                  placement."scheduledAt" BETWEEN ${period.gte} AND ${period.lte}
+                  OR placement."publishedAt" BETWEEN ${period.gte} AND ${period.lte}
                 )
             )
           )
         )
     `);
     if (!includeRevenue) return mix;
-    const revenueBySeller = await this.prisma.$queryRaw<
-      NonNullable<DashboardSalesMix['revenueBySeller']>
-    >`
-      SELECT seller."id", COALESCE(NULLIF(u."name", ''), seller."telegramUsername") AS name,
-        SUM(receipt."amountInPrimaryCurrency")::float8 AS amount
-      FROM "TelegramAdSalePayment" payment
-      JOIN "Transaction" receipt ON receipt."id" = payment."transactionId"
-        AND receipt."workspaceId" = payment."workspaceId"
-      JOIN "TelegramAdSale" sale ON sale."id" = payment."telegramAdSaleId"
-        AND sale."workspaceId" = payment."workspaceId"
-      LEFT JOIN "WorkspaceMember" seller ON seller."id" = sale."sellerMemberId"
-        AND seller."workspaceId" = sale."workspaceId"
-      LEFT JOIN "User" u ON u."id" = seller."userId"
-      WHERE payment."workspaceId" = ${workspaceId}
-        AND payment."status" = 'ACTIVE' AND receipt."deletedAt" IS NULL
-        AND receipt."date" BETWEEN ${from} AND ${to}
-      GROUP BY seller."id", u."name", seller."telegramUsername"
-      ORDER BY amount DESC, seller."id" ASC
-    `;
-    return { ...mix, revenueBySeller };
+    const rows = await this.prisma.transaction.findMany({
+      where: {
+        workspaceId,
+        deletedAt: null,
+        telegramAdSalePayment: adSaleRecognitionWhere(period),
+      },
+      select: {
+        ...adSaleRecognitionReceiptSelect,
+        telegramAdSalePayment: {
+          select: {
+            ...adSaleRecognitionReceiptSelect.telegramAdSalePayment.select,
+            sale: {
+              select: {
+                ...adSaleRecognitionReceiptSelect.telegramAdSalePayment.select
+                  .sale.select,
+                sellerMember: {
+                  select: {
+                    id: true,
+                    workspaceId: true,
+                    telegramUsername: true,
+                    user: { select: { name: true } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    const withStoredAmounts = rows.map((row) => ({
+      ...row,
+      storedAmountInPrimaryCurrency: row.amountInPrimaryCurrency,
+    }));
+    const valued = await valueDashboardTransactions({
+      transactions: withStoredAmounts,
+      primaryCurrency: workspace.primaryCurrency,
+      workspaceId,
+      conversionService: this.conversion,
+    });
+    const amounts = new Map<
+      string | null,
+      { id: string | null; name: string | null; amount: number }
+    >();
+    for (const row of valued) {
+      const sale = row.telegramAdSalePayment?.sale;
+      if (!sale || sale.workspaceId !== workspaceId) continue;
+      const recognition = splitAdSaleReceipt(row, workspaceId);
+      const recognized =
+        recognition.slices
+          .filter(({ date }) => date >= period.gte && date <= period.lte)
+          .reduce((sum, slice) => sum + slice.amountInPrimaryCurrency, 0) +
+        (row.date >= period.gte && row.date <= period.lte
+          ? recognition.externalCash
+          : 0);
+      if (!recognized) continue;
+      const seller =
+        sale.sellerMember?.workspaceId === workspaceId
+          ? sale.sellerMember
+          : null;
+      const id = seller?.id ?? null;
+      const current = amounts.get(id) ?? {
+        id,
+        name: seller?.user.name || seller?.telegramUsername || null,
+        amount: 0,
+      };
+      current.amount += recognized;
+      amounts.set(id, current);
+    }
+    return {
+      ...mix,
+      revenueBySeller: [...amounts.values()].sort(
+        (a, b) => b.amount - a.amount,
+      ),
+    };
   }
 }

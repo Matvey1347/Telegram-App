@@ -1,4 +1,11 @@
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueHistoricalAmounts } from '../../../common/analytics/historical-amount-valuation';
 import { Prisma } from '@prisma/client';
+import {
+  adSaleRecognitionPaymentSelect,
+  adSaleRecognitionReceiptSelect,
+  splitAdSaleReceipt,
+} from './domain/ad-sale-revenue-recognition';
 import { PrismaService } from '../../../prisma/prisma.service';
 
 export type AdSalesAnalyticsDatasetParams = {
@@ -29,8 +36,24 @@ export function adSalesAnalyticsPlacementWhere(
   };
 }
 
+const datasetPaymentSelect = {
+  ...adSaleRecognitionPaymentSelect,
+  transaction: {
+    select: {
+      ...adSaleRecognitionReceiptSelect,
+      telegramAdSalePayment: false,
+    },
+  },
+} satisfies Prisma.TelegramAdSalePaymentSelect;
+type DatasetPayment = Prisma.TelegramAdSalePaymentGetPayload<{
+  select: typeof datasetPaymentSelect;
+}>;
+
 export class TelegramAdSalesAnalyticsDatasetReader {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly conversion: CurrencyConversionService,
+  ) {}
 
   async read(params: AdSalesAnalyticsDatasetParams) {
     const placements = await this.prisma.telegramAdSalePlacement.findMany({
@@ -70,34 +93,140 @@ export class TelegramAdSalesAnalyticsDatasetReader {
             settlementCurrency: true,
           },
         },
-        paymentAllocations: {
-          select: {
-            amount: true,
-            amountInPrimaryCurrency: true,
-            payment: {
-              select: {
-                status: true,
-                paidAt: true,
-                amount: true,
-                amountInPrimaryCurrency: true,
-                currency: true,
-              },
-            },
-          },
-        },
+        paymentAllocations: { select: { telegramAdSalePaymentId: true } },
       },
       orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
     });
     const channelIds = [
       ...new Set(placements.map((placement) => placement.telegramChannelId)),
     ];
-    const channels = channelIds.length
-      ? await this.prisma.telegramChannel.findMany({
-          where: { workspaceId: params.workspaceId, id: { in: channelIds } },
-          select: { id: true, title: true, username: true, photoUrl: true },
+    const paymentIds = [
+      ...new Set(
+        placements.flatMap((placement) =>
+          placement.paymentAllocations.map(
+            (allocation) => allocation.telegramAdSalePaymentId,
+          ),
+        ),
+      ),
+    ];
+    const [channels, payments] = await Promise.all([
+      channelIds.length
+        ? this.prisma.telegramChannel.findMany({
+            where: { workspaceId: params.workspaceId, id: { in: channelIds } },
+            select: { id: true, title: true, username: true, photoUrl: true },
+          })
+        : [],
+      paymentIds.length
+        ? this.prisma.telegramAdSalePayment.findMany({
+            where: {
+              workspaceId: params.workspaceId,
+              id: { in: paymentIds },
+              status: 'ACTIVE',
+              transaction: { workspaceId: params.workspaceId, deletedAt: null },
+            },
+            select: datasetPaymentSelect,
+          })
+        : Promise.resolve<DatasetPayment[]>([]),
+    ]);
+    const receipts = payments.flatMap(({ transaction, ...payment }) =>
+      transaction
+        ? [
+            {
+              ...transaction,
+              storedAmountInPrimaryCurrency:
+                transaction.amountInPrimaryCurrency,
+              telegramAdSalePayment: payment,
+            },
+          ]
+        : [],
+    );
+    const eligibleReceipts = receipts.filter(
+      (row) => splitAdSaleReceipt(row, params.workspaceId).slices.length > 0,
+    );
+    const workspace = eligibleReceipts.length
+      ? await this.prisma.workspace.findUniqueOrThrow({
+          where: { id: params.workspaceId },
+          select: { primaryCurrency: true },
+        })
+      : null;
+    const valuedReceipts = workspace
+      ? await valueHistoricalAmounts({
+          transactions: eligibleReceipts,
+          workspaceId: params.workspaceId,
+          primaryCurrency: workspace.primaryCurrency,
+          conversionService: this.conversion,
         })
       : [];
-    return { placements, channels };
+    const valuedByReceipt = new Map(valuedReceipts.map((row) => [row.id, row]));
+    type RecognizedAllocation = {
+      amount: Prisma.Decimal;
+      amountInPrimaryCurrency: Prisma.Decimal;
+      payment: { status: import('@prisma/client').TelegramAdSalePaymentStatus };
+    };
+    const allocationsByPlacement = new Map<string, RecognizedAllocation[]>();
+    const recognizedByPlacement = new Map<string, RecognizedAllocation[]>();
+    const append = (
+      target: Map<string, RecognizedAllocation[]>,
+      placementId: string,
+      allocation: RecognizedAllocation,
+    ) => {
+      const list = target.get(placementId) ?? [];
+      list.push(allocation);
+      target.set(placementId, list);
+    };
+    for (const { transaction, ...payment } of payments) {
+      if (!transaction) continue;
+      // Contractual allocations describe actual held/allocated cash, not whether
+      // delivery qualifies as recognized revenue. Over-allocation is quarantined
+      // for revenue but must not turn an already paid placement into debt.
+      if (
+        payment.workspaceId === params.workspaceId &&
+        payment.sale.workspaceId === params.workspaceId &&
+        transaction.workspaceId === params.workspaceId &&
+        transaction.type === 'income'
+      ) {
+        for (const allocation of payment.allocations) {
+          const placement = allocation.placement;
+          if (
+            allocation.workspaceId !== params.workspaceId ||
+            placement.workspaceId !== params.workspaceId ||
+            placement.telegramAdSaleId !== payment.telegramAdSaleId ||
+            placement.telegramChannel.workspaceId !== params.workspaceId ||
+            allocation.currency !== payment.currency ||
+            placement.currency !== payment.currency ||
+            allocation.amount.lte(0)
+          )
+            continue;
+          append(allocationsByPlacement, placement.id, {
+            amount: allocation.amount,
+            amountInPrimaryCurrency: allocation.amount.mul(
+              payment.exchangeRateToPrimary,
+            ),
+            payment: { status: 'ACTIVE' },
+          });
+        }
+      }
+      const valued = valuedByReceipt.get(transaction.id);
+      if (!valued) continue;
+      for (const slice of splitAdSaleReceipt(valued, params.workspaceId)
+        .slices) {
+        append(recognizedByPlacement, slice.placementId, {
+          amount: new Prisma.Decimal(slice.amount),
+          amountInPrimaryCurrency: new Prisma.Decimal(
+            slice.amountInPrimaryCurrency,
+          ),
+          payment: { status: 'ACTIVE' },
+        });
+      }
+    }
+    return {
+      placements: placements.map((placement) => ({
+        ...placement,
+        paymentAllocations: allocationsByPlacement.get(placement.id) ?? [],
+        recognizedAllocations: recognizedByPlacement.get(placement.id) ?? [],
+      })),
+      channels: [...channels],
+    };
   }
 
   async sumAgreedRevenue(params: AdSalesAnalyticsDatasetParams) {

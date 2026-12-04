@@ -6,6 +6,8 @@ import { expandNetworkChannelIds } from "@/lib/features/growth/telegram-ad-sales
 import {
   Button,
   CustomSelect,
+  DateInput,
+  TimeInput,
   FormField,
   Input,
   Modal,
@@ -86,6 +88,7 @@ export function AdSaleModal(props: AdSaleModalProps) {
     accountId,
     setAccountId,
     accountManuallySelectedRef,
+    paymentDate, setPaymentDate, paymentTime, setPaymentTime,
     channelSelectionMode,
     setChannelSelectionMode,
     selectedNetworkId,
@@ -557,6 +560,9 @@ export function AdSaleModal(props: AdSaleModalProps) {
                           quotesReady={quotePreview.hasResolvedQuote}
                           onTotalPriceChange={networkPricing.setTotalPrice}
                         />}
+                        <FormField label="Payment date" required><DateInput aria-label="Payment date" value={paymentDate} onChange={(event) => setPaymentDate(event.target.value)} /></FormField>
+                        <FormField label="Payment time" required><TimeInput aria-label="Payment time" value={paymentTime} onChange={(event) => setPaymentTime(event.target.value)} /></FormField>
+                        <p className="text-xs text-neutral-400 lg:col-span-2">Actual receipt time ({props.workspaceTimezone}), independent of advertising placement dates.</p>
                       </div>
                     ) : null}
                   </div>

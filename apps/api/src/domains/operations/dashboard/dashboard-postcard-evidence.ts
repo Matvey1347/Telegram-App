@@ -4,9 +4,11 @@ import type { TelegramChannelTrafficAttributionService } from '../../telegram/te
 import { telegramAiPostingPostcardProfile } from '../../telegram/telegram-channels/telegram-channel-postcard-profile';
 import {
   comparisonDate,
+  comparisonInstantRange,
   comparisonMonthRanges,
   type ComparisonRange,
 } from './dashboard-comparison-period';
+import { dashboardWallClock } from './dashboard-ad-sale-recognition';
 import type { DashboardInsightsReadService } from './dashboard-insights-read.service';
 
 type Channel = { id: string; title: string };
@@ -21,6 +23,7 @@ export async function readPostcardEvidence(
   selected: ComparisonRange,
   now: Date,
   includeMonths = true,
+  timezone = 'UTC',
 ) {
   const ids = channels.map(({ id }) => id);
   const earliest =
@@ -34,12 +37,20 @@ export async function readPostcardEvidence(
           _min: { collectedAt: true },
         })
       : null;
-  const months = comparisonMonthRanges(earliest?._min.collectedAt ?? null, now);
+  const calendarNow = dashboardWallClock(now, timezone);
+  const earliestInstant = earliest?._min.collectedAt;
+  const months = comparisonMonthRanges(
+    earliestInstant ? dashboardWallClock(earliestInstant, timezone) : null,
+    calendarNow,
+  );
   const ranges = [selected, ...months];
-  const effective = ranges.map(({ from, to }) => ({
-    from,
-    to: to < now ? to : now,
-  }));
+  const effective = ranges.map(({ from, to }) =>
+    comparisonInstantRange(
+      { from, to: to < calendarNow ? to : calendarNow },
+      timezone,
+      now,
+    ),
+  );
   const valid = effective.filter(({ from, to }) => from <= to);
   // Read source classification once for all periods. A distinct bounded
   // snapshot aggregate per month avoids materializing every history row.

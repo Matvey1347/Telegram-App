@@ -5,7 +5,8 @@ export type TelegramAdAnalyticsDateField =
   | "saleCreatedAt"
   | "placementScheduledAt"
   | "placementPublishedAt"
-  | "paymentPaidAt";
+  | "paymentPaidAt"
+  | "placementRecognitionAt";
 
 export type TelegramAdAnalyticsDateRule = {
   metric: string;

@@ -1,5 +1,5 @@
 import type { ComponentProps } from "react";
-import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -101,11 +101,13 @@ function renderModal(
     ...overrides,
   };
 
-  return render(
+  const view = (next = {}) => (
     <QueryClientProvider client={queryClient}>
-      <AdSaleModal {...props} />
-    </QueryClientProvider>,
+      <AdSaleModal {...props} {...next} />
+    </QueryClientProvider>
   );
+  const result = render(view());
+  return { ...result, updateProps: (next: Partial<ComponentProps<typeof AdSaleModal>>) => result.rerender(view(next)) };
 }
 
 function futureScheduledAt() {
@@ -120,7 +122,7 @@ async function revealPlacements() {
 describe("AdSaleModal", () => {
   it("records the client, owner and received amount for external channels without scheduling", async () => {
     const onSubmit = vi.fn().mockResolvedValue({});
-    renderModal({ onSubmit });
+    renderModal({ onSubmit, workspaceTimezone: "UTC" });
     const channelChoice = screen.getByRole("group", { name: "Channels used for the sale" });
     expect(channelChoice.compareDocumentPosition(screen.getByText("Client and sale origin")) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const myChannels = screen.getByRole("button", { name: "My channels" });
@@ -138,6 +140,11 @@ describe("AdSaleModal", () => {
     const submit = screen.getByRole("button", { name: "Create sale" });
     expect(submit).toBeDisabled();
     fireEvent.change(amount, { target: { value: "125,50" } });
+    const datePicker = screen.getByRole("button", { name: "Select Payment date" });
+    const [, month, year] = datePicker.textContent!.trim().split(".");
+    fireEvent.click(datePicker);
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Select start date" })).getByRole("button", { name: /^15(?: |$)/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "Payment time" }), { target: { value: "09:30" } });
     await waitFor(() => expect(submit).toBeEnabled());
     fireEvent.click(submit);
     await waitFor(() => expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining({
@@ -145,6 +152,7 @@ describe("AdSaleModal", () => {
       advertiserContact: "client@example.com",
       createAdvertiser: true,
       paymentAmount: 125.5,
+      paymentPaidAt: `${year}-${month}-15T09:30:00.000Z`,
       accountId: expect.any(String),
       financeSkipped: false,
       placements: [],
@@ -152,6 +160,19 @@ describe("AdSaleModal", () => {
   });
   beforeEach(() => {
     window.localStorage.clear();
+  });
+
+  it("preserves checkout input when asynchronous bot workspace metadata changes", async () => {
+    window.localStorage.setItem("selected-workspace-id", "website-workspace");
+    const { updateProps } = renderModal({ initialChannelId: null });
+    fireEvent.click(screen.getByRole("button", { name: /^Channels$/ }));
+    fireEvent.click(screen.getByText("Client and sale origin", { exact: true }));
+    fireEvent.change(screen.getByLabelText("Telegram username"), { target: { value: "checkout_client" } });
+    updateProps({ systemBotWorkspaceId: "other-bot-workspace" });
+    expect(screen.getByLabelText("Telegram username")).toHaveValue("checkout_client");
+    expect(screen.getByRole("button", { name: "Choose channels" })).toBeVisible();
+    await waitFor(() => expect(window.localStorage.getItem("telegram-ad-sales:draft:website-workspace")).toContain("checkout_client"));
+    expect(window.localStorage.getItem("telegram-ad-sales:draft:other-bot-workspace")).toBeNull();
   });
 
   it("does not persist an untouched prop-seeded sale", async () => {

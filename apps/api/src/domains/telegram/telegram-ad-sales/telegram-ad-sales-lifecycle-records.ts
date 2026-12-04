@@ -37,6 +37,18 @@ export async function cancelAdSaleRecords(
   saleId: string,
   include: Prisma.TelegramAdSaleInclude,
 ) {
+  const activePayments = await tx.telegramAdSalePayment.count({
+    where: {
+      workspaceId,
+      telegramAdSaleId: saleId,
+      status: TelegramAdSalePaymentStatus.ACTIVE,
+    },
+  });
+  if (activePayments > 0) {
+    throw new BadRequestException(
+      'Cannot cancel paid sale without voiding payments',
+    );
+  }
   await tx.telegramAdSale.update({
     where: { id: saleId, workspaceId },
     data: { status: 'CANCELLED' },
@@ -84,7 +96,6 @@ export async function deleteAdSaleRecords(
   input: {
     workspaceId: string;
     saleId: string;
-    transactionIds: string[];
     managedPostIds: string[];
     telegramPostIds: string[];
     cancellationClaims?: Map<string, string>;
@@ -97,12 +108,24 @@ export async function deleteAdSaleRecords(
       data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
     });
   }
+  // Read the linked receipts/reversals inside the final Serializable transaction.
+  // A payment created while Telegram cancellation was in flight must not leave
+  // an unlinked monetary receipt when the sale is cascade-deleted.
+  const payments = await tx.telegramAdSalePayment.findMany({
+    where: { workspaceId, telegramAdSaleId: saleId },
+    select: { transactionId: true, reversalTransactionId: true },
+  });
+  const transactionIds = payments.flatMap((payment) =>
+    [payment.transactionId, payment.reversalTransactionId].filter(
+      (id): id is string => id !== null,
+    ),
+  );
   await tx.telegramAdSale.delete({ where: { id: saleId, workspaceId } });
-  if (input.transactionIds.length) {
+  if (transactionIds.length) {
     await tx.transaction.deleteMany({
       where: {
         workspaceId,
-        id: { in: [...new Set(input.transactionIds)] },
+        id: { in: [...new Set(transactionIds)] },
       },
     });
   }

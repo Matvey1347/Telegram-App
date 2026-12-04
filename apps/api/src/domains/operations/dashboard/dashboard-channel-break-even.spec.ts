@@ -20,15 +20,11 @@ const receipt = {
 };
 
 describe('dashboard channel break-even inputs', () => {
-  it('attributes split receipts once, uses valued amounts and excludes voided and unrelated income', () => {
+  it('accepts already-valued recognized slices once and excludes voided and unrelated income', () => {
     const payment = {
       id: 'payment',
       workspaceId: 'workspace',
       status: 'ACTIVE',
-      allocations: [
-        { amount: 30, placement: { telegramChannelId: 'one' } },
-        { amount: 50, placement: { telegramChannelId: 'two' } },
-      ],
     };
     const rows = buildChannelBreakEven({
       workspaceId: 'workspace',
@@ -37,7 +33,19 @@ describe('dashboard channel break-even inputs', () => {
         { id: 'two', title: 'Music' },
       ],
       revenue: [
-        { ...receipt, telegramAdSalePayment: payment },
+        {
+          ...receipt,
+          amount: 30,
+          amountInPrimaryCurrency: 60,
+          telegramAdSalePayment: payment,
+        },
+        {
+          ...receipt,
+          telegramChannelId: 'two',
+          amount: 50,
+          amountInPrimaryCurrency: 100,
+          telegramAdSalePayment: payment,
+        },
         { ...receipt, telegramAdSalePayment: { ...payment, status: 'VOIDED' } },
         {
           ...receipt,
@@ -45,8 +53,8 @@ describe('dashboard channel break-even inputs', () => {
         },
         {
           ...receipt,
-          telegramChannelId: 'two',
-          telegramAdSalePayment: { ...payment, allocations: [] },
+          telegramChannelId: null,
+          telegramAdSalePayment: payment,
         },
         { ...receipt, category: 'Ad Sales', amountInPrimaryCurrency: 15 },
         { ...receipt, category: 'Other income' },
@@ -56,7 +64,7 @@ describe('dashboard channel break-even inputs', () => {
       subscriberChanges: [],
     });
 
-    expect(rows.map(({ adRevenue }) => adRevenue)).toEqual([75, 300]);
+    expect(rows.map(({ adRevenue }) => adRevenue)).toEqual([75, 100]);
   });
 
   it('uses only net subscriber change and counts VP arrivals separately', () => {

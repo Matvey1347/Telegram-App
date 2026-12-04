@@ -13,7 +13,7 @@ type CampaignRow = {
 };
 
 function dashboardCalendarDay(date: Date) {
-  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 }
 
 export function buildDashboardTrend(input: {
@@ -30,7 +30,7 @@ export function buildDashboardTrend(input: {
   const periodStartCalendarDay = dashboardCalendarDay(periodStart);
   const rows = Array.from({ length: periodDays }, (_, index) => {
     const date = new Date(periodStart);
-    date.setDate(date.getDate() + index);
+    date.setUTCDate(date.getUTCDate() + index);
     return {
       date: dashboardIsoDay(date),
       income: 0,

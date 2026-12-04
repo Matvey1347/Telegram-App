@@ -3,6 +3,7 @@ import {
   adSalesAnalyticsPlacementWhere,
   TelegramAdSalesAnalyticsDatasetReader,
 } from './telegram-ad-sales-analytics-dataset-reader';
+import { bucketAdSalesAnalyticsDate } from './telegram-ad-sales-analytics-utils';
 import { buildAdSalesAnalyticsSummary } from './telegram-ad-sales-analytics-summary';
 
 const from = new Date('2026-07-01T00:00:00.000Z');
@@ -26,9 +27,9 @@ function params(
 describe('TelegramAdSalesAnalyticsDatasetReader', () => {
   it('loads placements and channel presentation without a standalone payment read', async () => {
     const placements = [
-      { telegramChannelId: 'channel-1' },
-      { telegramChannelId: 'channel-1' },
-      { telegramChannelId: 'channel-2' },
+      { telegramChannelId: 'channel-1', paymentAllocations: [] },
+      { telegramChannelId: 'channel-1', paymentAllocations: [] },
+      { telegramChannelId: 'channel-2', paymentAllocations: [] },
     ];
     const prisma = {
       telegramAdSalePlacement: {
@@ -42,12 +43,18 @@ describe('TelegramAdSalesAnalyticsDatasetReader', () => {
         ]),
       },
     };
-    const reader = new TelegramAdSalesAnalyticsDatasetReader(prisma as never);
+    const reader = new TelegramAdSalesAnalyticsDatasetReader(
+      prisma as never,
+      {} as never,
+    );
 
     const result = await reader.read(params());
 
     expect(result).toEqual({
-      placements,
+      placements: placements.map((placement) => ({
+        ...placement,
+        recognizedAllocations: [],
+      })),
       channels: [
         { id: 'channel-1', title: 'One' },
         { id: 'channel-2', title: 'Two' },
@@ -69,13 +76,151 @@ describe('TelegramAdSalesAnalyticsDatasetReader', () => {
     );
   });
 
+  it('batches complete receipts, counts eligible placement-period allocations and rejects over-allocation', async () => {
+    const amount = decimal(100);
+    const paidAt = new Date('2026-06-25T12:00Z');
+    const placement = (
+      id: string,
+      scheduledAt: Date,
+      publishedAt: Date | null = null,
+    ) => ({
+      id,
+      workspaceId: 'workspace-1',
+      telegramAdSaleId: 'sale',
+      telegramChannelId: 'channel-1',
+      currency: 'USD',
+      telegramChannel: { id: 'channel-1', workspaceId: 'workspace-1' },
+      scheduledAt,
+      publishedAt,
+      status: publishedAt ? 'PUBLISHED' : 'SCHEDULED',
+    });
+    const inPeriod = placement(
+      'inside',
+      new Date('2026-06-30T12:00Z'),
+      new Date('2026-07-01T12:00Z'),
+    );
+    const outside = placement('outside', new Date('2026-08-01T12:00Z'));
+    const payment = (id: string, second: number) => ({
+      id,
+      workspaceId: 'workspace-1',
+      telegramAdSaleId: 'sale',
+      accountId: 'account',
+      status: 'ACTIVE',
+      paidAt,
+      amount,
+      currency: 'USD',
+      amountInPrimaryCurrency: amount,
+      sale: {
+        id: 'sale',
+        workspaceId: 'workspace-1',
+        settlementCurrency: 'USD',
+      },
+      account: { id: 'account', workspaceId: 'workspace-1', currency: 'USD' },
+      exchangeRateToPrimary: decimal(1),
+      allocations: [
+        {
+          id: id + '1',
+          workspaceId: 'workspace-1',
+          amount: decimal(50),
+          currency: 'USD',
+          placement: inPeriod,
+        },
+        {
+          id: id + '2',
+          workspaceId: 'workspace-1',
+          amount: decimal(second),
+          currency: 'USD',
+          placement: outside,
+        },
+      ],
+      transaction: {
+        id: id + '-transaction',
+        workspaceId: 'workspace-1',
+        accountId: 'account',
+        type: 'income',
+        date: paidAt,
+        amount,
+        currency: 'USD',
+        amountInPrimaryCurrency: amount,
+        exchangeRateToPrimary: decimal(1),
+      },
+    });
+    const findMany = jest
+      .fn()
+      .mockResolvedValue([payment('valid', 50), payment('over', 80)]);
+    const reader = new TelegramAdSalesAnalyticsDatasetReader(
+      {
+        telegramAdSalePlacement: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              ...inPeriod,
+              paymentAllocations: [
+                { telegramAdSalePaymentId: 'valid' },
+                { telegramAdSalePaymentId: 'over' },
+              ],
+            },
+          ]),
+        },
+        telegramChannel: {
+          findMany: jest.fn().mockResolvedValue([{ id: 'channel-1' }]),
+        },
+        telegramAdSalePayment: { findMany },
+        workspace: {
+          findUniqueOrThrow: jest
+            .fn()
+            .mockResolvedValue({ primaryCurrency: 'USD' }),
+        },
+      } as never,
+      {} as never,
+    );
+    const result = await reader.read(params());
+    expect(result.placements[0].recognizedAllocations).toEqual([
+      {
+        amount: decimal(50),
+        amountInPrimaryCurrency: decimal(50),
+        payment: { status: 'ACTIVE' },
+      },
+    ]);
+    expect(
+      result.placements[0].paymentAllocations.map((allocation) =>
+        Number(allocation.amount),
+      ),
+    ).toEqual([50, 50]);
+    expect(findMany).toHaveBeenCalledTimes(1);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId: 'workspace-1',
+          id: { in: ['valid', 'over'] },
+          status: 'ACTIVE',
+          transaction: { workspaceId: 'workspace-1', deletedAt: null },
+        },
+      }),
+    );
+  });
+
+  it.each([
+    ['2026-03-29T22:30:00Z', '2026-03-30'],
+    ['2026-10-25T23:30:00Z', '2026-10-26'],
+  ])(
+    'buckets placement revenue across Warsaw DST and midnight (%s)',
+    (instant, day) => {
+      expect(
+        bucketAdSalesAnalyticsDate(new Date(instant), 'day', 'Europe/Warsaw'),
+      ).toBe(day);
+    },
+  );
+
   it('uses the exact workspace/network/channel/date predicate for prior revenue', async () => {
     const aggregate = jest.fn().mockResolvedValue({
       _sum: { agreedPrice: decimal(125) },
     });
-    const reader = new TelegramAdSalesAnalyticsDatasetReader({
-      telegramAdSalePlacement: { aggregate },
-    } as never);
+    const reader = new TelegramAdSalesAnalyticsDatasetReader(
+      {
+        telegramAdSalePlacement: { aggregate },
+      } as never,
+      {} as never,
+    );
 
     await expect(reader.sumAgreedRevenue(params())).resolves.toEqual(
       decimal(125),
@@ -111,22 +256,28 @@ describe('TelegramAdSalesAnalyticsDatasetReader', () => {
     const error = new Error('aggregate unavailable');
     const aggregate = jest.fn().mockRejectedValue(error);
     const findMany = jest.fn();
-    const reader = new TelegramAdSalesAnalyticsDatasetReader({
-      telegramAdSalePlacement: { aggregate, findMany },
-    } as never);
+    const reader = new TelegramAdSalesAnalyticsDatasetReader(
+      {
+        telegramAdSalePlacement: { aggregate, findMany },
+      } as never,
+      {} as never,
+    );
 
     await expect(reader.sumAgreedRevenue(params())).rejects.toBe(error);
     expect(findMany).not.toHaveBeenCalled();
   });
 
   it('returns zero when the prior period has no agreed revenue', async () => {
-    const reader = new TelegramAdSalesAnalyticsDatasetReader({
-      telegramAdSalePlacement: {
-        aggregate: jest.fn().mockResolvedValue({
-          _sum: { agreedPrice: null },
-        }),
-      },
-    } as never);
+    const reader = new TelegramAdSalesAnalyticsDatasetReader(
+      {
+        telegramAdSalePlacement: {
+          aggregate: jest.fn().mockResolvedValue({
+            _sum: { agreedPrice: null },
+          }),
+        },
+      } as never,
+      {} as never,
+    );
 
     await expect(reader.sumAgreedRevenue(params())).resolves.toEqual(
       decimal(0),
@@ -135,6 +286,43 @@ describe('TelegramAdSalesAnalyticsDatasetReader', () => {
 });
 
 describe('buildAdSalesAnalyticsSummary previous revenue', () => {
+  it('keeps held cash out of recognized revenue without creating overdue debt', () => {
+    const result = buildAdSalesAnalyticsSummary({
+      dataset: {
+        placements: [
+          {
+            id: 'placement',
+            telegramChannelId: 'channel',
+            agreedPrice: decimal(100),
+            minimumPrice: decimal(100),
+            actualViewsFinal: 0,
+            scheduledAt: new Date('2026-07-03T10:00Z'),
+            publishedAt: null,
+            status: 'CANCELLED',
+            currency: 'USD',
+            lastDeletionError: null,
+            paymentAllocations: [
+              { amount: decimal(100), payment: { status: 'ACTIVE' } },
+            ],
+            recognizedAllocations: [],
+            sale: { createdAt: new Date('2026-06-01T00:00Z') },
+          },
+        ],
+        channels: [{ id: 'channel', title: 'Test' }],
+      } as never,
+      previousRevenue: decimal(0),
+      nextSevenDays: [],
+      from,
+      to,
+      timezone: 'UTC',
+      now: new Date('2026-08-01T00:00Z'),
+    });
+    expect(result).toMatchObject({
+      paidRevenue: '0',
+      accountsReceivable: '0',
+      paymentOverdueCount: 0,
+    });
+  });
   it('preserves MoM math when legacy previous rows had mixed currencies', () => {
     const placement = (
       id: string,
@@ -154,6 +342,7 @@ describe('buildAdSalesAnalyticsSummary previous revenue', () => {
       currency,
       lastDeletionError: null,
       paymentAllocations,
+      recognizedAllocations: paymentAllocations,
       sale: { createdAt: new Date('2026-07-15T12:00:00.000Z') },
     });
 

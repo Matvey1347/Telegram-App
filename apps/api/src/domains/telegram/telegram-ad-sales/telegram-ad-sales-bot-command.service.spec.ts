@@ -368,6 +368,7 @@ describe('TelegramAdSalesBotCommandService', () => {
           idempotencyKey: 'system-bot-ad-sale:workflow-1',
         }),
       }),
+      { generatedPaymentTimestamp: false },
     );
     expect(sales.confirmSale).toHaveBeenCalledWith('user-1', 'sale-1');
     expect(sales.createManagedPostFromPlacement).not.toHaveBeenCalled();

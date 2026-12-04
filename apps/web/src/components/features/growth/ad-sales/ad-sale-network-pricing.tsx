@@ -190,6 +190,7 @@ export function AdSaleNetworkPricing({
       <FormField label="Sale total" required>
         <div className="relative">
           <Input
+            aria-label="Sale total"
             value={mode === "per-placement" ? allocatedTotal.toFixed(2) : totalPrice}
             inputMode="decimal"
             disabled={!placementCount || !quotesReady}

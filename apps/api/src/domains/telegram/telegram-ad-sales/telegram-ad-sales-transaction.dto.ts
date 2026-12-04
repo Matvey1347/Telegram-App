@@ -151,6 +151,7 @@ export class CreateTelegramAdSalePlacementDto {
 }
 
 export class UpdateTelegramAdSalePlacementDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional()
   @IsIn([TelegramAdPlacementStatus.MISSED])
   status?: TelegramAdPlacementStatus;
@@ -203,6 +204,7 @@ export class CreateTelegramAdSalePaymentDto {
 }
 
 export class DeleteTelegramAdSalePaymentQueryDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional()
   @Transform(({ value }) => value === true || value === 'true')
   @IsBoolean()
@@ -236,6 +238,7 @@ export class CreateTelegramAdSaleCheckoutPlacementDto extends CreateTelegramAdSa
 }
 
 export class TelegramAdSaleEditWorkflowPlacementDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() id!: string;
   @IsDateString() scheduledAt!: string;
   @IsString() timezone!: string;
@@ -264,6 +267,7 @@ export class TelegramAdSaleEditWorkflowPlacementDto {
 }
 
 export class TelegramAdSaleEditWorkflowPaymentDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() id!: string;
   @IsString() accountId!: string;
   @Type(() => Number) @IsNumber() @Min(0) amount!: number;
@@ -333,6 +337,7 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
 }
 
 export class UpdateTelegramAdSalePaymentDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional() @IsString() accountId?: string;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) amount?: number;
   @IsOptional()
@@ -350,6 +355,7 @@ export class UpdateTelegramAdSalePaymentDto {
 }
 
 export class VoidTelegramAdSalePaymentDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() reason!: string;
 }
 

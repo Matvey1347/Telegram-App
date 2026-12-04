@@ -1,5 +1,14 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { TelegramAdSalePaymentStatus, TransactionType } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  Prisma,
+  TelegramAdSalePaymentStatus,
+  TelegramAdSaleStatus,
+  TransactionType,
+} from '@prisma/client';
 import {
   CreateTelegramAdSalePaymentDto,
   UpdateTelegramAdSalePaymentDto,
@@ -7,16 +16,20 @@ import {
 } from './dto';
 import { decimal } from './domain/decimal';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
-
-function allocateLegacyFreePayment(amount: number, placements: Array<{ id: string }>) {
-  if (!placements.length) return [];
-  const minorUnits = Math.round(amount * 100);
-  const base = Math.floor(minorUnits / placements.length);
-  return placements.map((placement, index) => ({
-    placementId: placement.id,
-    amount: (base + (index === placements.length - 1 ? minorUnits - base * placements.length : 0)) / 100,
-  }));
-}
+import {
+  assertConsistentCashPayment,
+  assertExpectedEditVersion,
+  assertPaymentReplayMatches,
+  fullyAllocatedChannel,
+  loadPaymentPlacements,
+  nextPaymentVersion,
+  paymentInclude,
+  paymentVersionWhere,
+  rethrowPaymentWriteConflict,
+  updatePaymentNotes,
+  validatePaymentAllocations,
+  verifyPaymentAccount,
+} from './telegram-ad-sale-payment-write';
 
 export async function createPayment(
   operations: Pick<
@@ -35,110 +48,152 @@ export async function createPayment(
 ) {
   const workspaceId = await operations.workspace(userId);
   const sale = await operations.getSaleDetails(workspaceId, saleId);
+  const key = dto.idempotencyKey?.trim() || null;
+  const findIdempotent = async () => {
+    if (!key) return null;
+    const existing = await operations.prisma.telegramAdSalePayment.findFirst({
+      where: { workspaceId, idempotencyKey: key },
+      include: paymentInclude,
+    });
+    if (existing) assertPaymentReplayMatches(existing, saleId, dto);
+    return existing;
+  };
+  const existing = await findIdempotent();
+  if (existing) return operations.mapPayment(existing);
+  if (sale.status === TelegramAdSaleStatus.CANCELLED) {
+    throw new BadRequestException('Cannot add a payment to a cancelled sale');
+  }
+  if (dto.currency !== sale.settlementCurrency) {
+    throw new BadRequestException(
+      'Payment currency must match the deal settlement currency',
+    );
+  }
   const account = await operations.prisma.account.findFirst({
     where: { id: dto.accountId, workspaceId, isActive: true },
   });
   if (!account) throw new NotFoundException('Account not found');
+  if (account.currency !== dto.currency) {
+    throw new BadRequestException(
+      'Payment currency must match the selected account currency',
+    );
+  }
   const paidAt = new Date(dto.paidAt);
-  const { primaryCurrency, rate } = await operations.resolveRateToPrimary(workspaceId, dto.currency, paidAt);
-  const category = await operations.resolveSystemCategory(workspaceId, 'channel_advertising_revenue');
+  const { rate } = await operations.resolveRateToPrimary(
+    workspaceId,
+    dto.currency,
+    paidAt,
+  );
+  const category = await operations.resolveSystemCategory(
+    workspaceId,
+    'channel_advertising_revenue',
+  );
   const isLegacyFreeSale =
     sale.financeSkipped &&
     sale.placements.length > 0 &&
-    sale.placements.every((placement: any) => Number(placement.agreedPrice) <= 0);
-  const allocations =
-    dto.allocations.length || !isLegacyFreeSale
-      ? dto.allocations
-      : allocateLegacyFreePayment(dto.amount, sale.placements);
-  const allocationPlacementIds = allocations.map((item) => item.placementId);
-  const placements = sale.placements.filter((placement: any) =>
-    allocationPlacementIds.includes(placement.id),
+    sale.placements.every((placement) => Number(placement.agreedPrice) <= 0);
+  const allocations = dto.allocations;
+  validatePaymentAllocations(
+    dto.amount,
+    allocations,
+    sale.placements,
+    isLegacyFreeSale,
+    dto.currency,
   );
-  if (placements.length !== allocations.length) {
-    throw new BadRequestException('One or more allocations refer to invalid placements');
-  }
-  const allocationTotal = allocations.reduce((sum, item) => sum + item.amount, 0);
-  if (allocationTotal - dto.amount > 0.000001) {
-    throw new BadRequestException('Allocation total cannot exceed payment amount');
-  }
-  for (const placement of placements) {
-    const requestedAllocation = allocations.find((item) => item.placementId === placement.id)!;
-    const paidAlready = (placement.paymentAllocations ?? [])
-      .filter((allocation: any) => allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED)
-      .reduce((sum: number, allocation: any) => sum + Number(allocation.amount), 0);
-    if (
-      !isLegacyFreeSale &&
-      paidAlready + requestedAllocation.amount - Number(placement.agreedPrice) > 0.000001
-    ) {
-      throw new BadRequestException('Allocation exceeds placement agreedPrice');
-    }
-  }
 
-  if (dto.idempotencyKey) {
-    const existing = await operations.prisma.telegramAdSalePayment.findFirst({
-      where: { workspaceId, idempotencyKey: dto.idempotencyKey },
-      include: {
-        allocations: true,
-        account: true,
-        transaction: true,
-        reversalTransaction: true,
-      },
-    });
-    if (existing) return operations.mapPayment(existing);
-  }
-
-  const payment = await operations.prisma.$transaction(async (tx) => {
-    const transaction = await tx.transaction.create({
-      data: {
-        workspaceId,
-        accountId: account.id,
-        telegramChannelId: placements.length === 1 ? placements[0].telegramChannelId : null,
-        type: TransactionType.income,
-        amount: decimal(dto.amount),
-        currency: account.currency,
-        amountInPrimaryCurrency: decimal(dto.amount * rate),
-        exchangeRateToPrimary: decimal(rate),
-        category: category.name,
-        categoryId: category.id,
-        description: dto.notes?.trim() || `Telegram ad sale payment ${sale.id}`,
-        date: paidAt,
-        assignedMemberId: sale.assignedMemberId ?? null,
-        createdByUserId: userId,
-      },
-    });
-    const createdPayment = await tx.telegramAdSalePayment.create({
-      data: {
-        workspaceId,
-        telegramAdSaleId: sale.id,
-        accountId: account.id,
-        transactionId: transaction.id,
-        amount: decimal(dto.amount),
-        currency: dto.currency,
-        amountInPrimaryCurrency: decimal(dto.amount * rate),
-        exchangeRateToPrimary: decimal(rate),
-        paidAt,
-        notes: dto.notes?.trim() || null,
-        idempotencyKey: dto.idempotencyKey?.trim() || null,
-        createdByUserId: userId,
-        allocations: {
-          create: allocations.map((allocation) => ({
+  const payment = await operations.prisma
+    .$transaction(
+      async (tx) => {
+        await verifyPaymentAccount(tx, workspaceId, account.id, dto.currency);
+        const currentSale = await tx.telegramAdSale.findFirst({
+          where: { id: saleId, workspaceId },
+          select: {
+            status: true,
+            financeSkipped: true,
+            settlementCurrency: true,
+          },
+        });
+        if (
+          !currentSale ||
+          currentSale.status === TelegramAdSaleStatus.CANCELLED ||
+          currentSale.settlementCurrency !== dto.currency
+        ) {
+          throw new ConflictException(
+            'Ad sale changed before payment creation',
+          );
+        }
+        const placements = await loadPaymentPlacements(tx, workspaceId, saleId);
+        validatePaymentAllocations(
+          dto.amount,
+          allocations,
+          placements,
+          isLegacyFreeSale &&
+            currentSale.financeSkipped &&
+            placements.every((placement) => placement.agreedPrice.lte(0)),
+          dto.currency,
+        );
+        const transaction = await tx.transaction.create({
+          data: {
             workspaceId,
-            telegramAdSalePlacementId: allocation.placementId,
-            amount: decimal(allocation.amount),
+            accountId: account.id,
+            telegramChannelId: fullyAllocatedChannel(
+              dto.amount,
+              allocations,
+              placements,
+            ),
+            type: TransactionType.income,
+            amount: decimal(dto.amount),
+            currency: account.currency,
+            amountInPrimaryCurrency: decimal(dto.amount).times(rate),
+            exchangeRateToPrimary: decimal(rate),
+            category: category.name,
+            categoryId: category.id,
+            description:
+              dto.notes?.trim() || `Telegram ad sale payment ${sale.id}`,
+            date: paidAt,
+            assignedMemberId: sale.assignedMemberId ?? null,
+            createdByUserId: userId,
+          },
+        });
+        const createdPayment = await tx.telegramAdSalePayment.create({
+          data: {
+            workspaceId,
+            telegramAdSaleId: sale.id,
+            accountId: account.id,
+            transactionId: transaction.id,
+            amount: decimal(dto.amount),
             currency: dto.currency,
-            amountInPrimaryCurrency: decimal(allocation.amount * rate),
-          })),
-        },
+            amountInPrimaryCurrency: decimal(dto.amount).times(rate),
+            exchangeRateToPrimary: decimal(rate),
+            paidAt,
+            notes: dto.notes?.trim() || null,
+            idempotencyKey: key,
+            createdByUserId: userId,
+            allocations: {
+              create: allocations.map((allocation) => ({
+                workspaceId,
+                telegramAdSalePlacementId: allocation.placementId,
+                amount: decimal(allocation.amount),
+                currency: dto.currency,
+                amountInPrimaryCurrency: decimal(allocation.amount).times(rate),
+              })),
+            },
+          },
+          include: paymentInclude,
+        });
+        return createdPayment;
       },
-      include: {
-        allocations: true,
-        account: true,
-        transaction: true,
-        reversalTransaction: true,
-      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    )
+    .catch(async (error) => {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        ['P2002', 'P2034'].includes(error.code)
+      ) {
+        const replay = await findIdempotent();
+        if (replay) return replay;
+      }
+      rethrowPaymentWriteConflict(error);
     });
-    return createdPayment;
-  });
   if (sale.advertiserId) {
     await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);
   }
@@ -146,7 +201,10 @@ export async function createPayment(
 }
 
 export async function listPayments(
-  operations: Pick<TelegramAdSalesOperations, 'getSaleDetails' | 'mapPayment' | 'prisma' | 'workspace'>,
+  operations: Pick<
+    TelegramAdSalesOperations,
+    'getSaleDetails' | 'mapPayment' | 'prisma' | 'workspace'
+  >,
   userId: string,
   saleId: string,
 ) {
@@ -155,12 +213,7 @@ export async function listPayments(
   const payments = await operations.prisma.telegramAdSalePayment.findMany({
     where: { workspaceId, telegramAdSaleId: saleId },
     orderBy: { paidAt: 'asc' },
-    include: {
-      allocations: true,
-      account: true,
-      transaction: true,
-      reversalTransaction: true,
-    },
+    include: paymentInclude,
   });
   return payments.map((payment) => operations.mapPayment(payment));
 }
@@ -183,18 +236,47 @@ export async function updatePayment(
   const workspaceId = await operations.workspace(userId);
   const sale = await operations.getSaleDetails(workspaceId, saleId);
   const payment = await operations.prisma.telegramAdSalePayment.findFirst({
-    where: { id: paymentId, workspaceId, telegramAdSaleId: saleId },
-    include: {
-      allocations: true,
-      account: true,
-      transaction: true,
-      reversalTransaction: true,
+    where: {
+      id: paymentId,
+      workspaceId,
+      telegramAdSaleId: saleId,
+      sale: { workspaceId },
     },
+    include: paymentInclude,
   });
-  if (!payment) throw new NotFoundException('Telegram ad sale payment not found');
+  if (!payment)
+    throw new NotFoundException('Telegram ad sale payment not found');
   if (payment.status === TelegramAdSalePaymentStatus.VOIDED) {
     throw new BadRequestException('Cannot update a voided payment');
   }
+  assertExpectedEditVersion(payment.updatedAt, dto.expectedUpdatedAt);
+  const unchangedAllocations =
+    dto.allocations === undefined ||
+    (dto.allocations.length === payment.allocations.length &&
+      new Set(dto.allocations.map((allocation) => allocation.placementId))
+        .size === dto.allocations.length &&
+      dto.allocations.every((allocation) =>
+        payment.allocations.some(
+          (existing) =>
+            existing.telegramAdSalePlacementId === allocation.placementId &&
+            existing.amount.equals(allocation.amount),
+        ),
+      ));
+  const financialChanges =
+    (dto.accountId !== undefined && dto.accountId !== payment.accountId) ||
+    (dto.amount !== undefined && !payment.amount.equals(dto.amount)) ||
+    (dto.currency !== undefined && dto.currency !== payment.currency) ||
+    (dto.paidAt !== undefined &&
+      new Date(dto.paidAt).getTime() !== payment.paidAt.getTime()) ||
+    !unchangedAllocations;
+  if (!financialChanges) {
+    if (dto.notes === undefined) return operations.mapPayment(payment);
+    const updated = await operations.prisma.$transaction((tx) =>
+      updatePaymentNotes(tx, payment, dto.notes ?? null),
+    );
+    return operations.mapPayment(updated);
+  }
+  assertConsistentCashPayment(payment, workspaceId);
   const accountId = dto.accountId ?? payment.accountId;
   const account = await operations.prisma.account.findFirst({
     where: { id: accountId, workspaceId, isActive: true },
@@ -203,102 +285,149 @@ export async function updatePayment(
 
   const amount = dto.amount ?? Number(payment.amount);
   const currency = dto.currency ?? payment.currency;
+  if (currency !== sale.settlementCurrency) {
+    throw new BadRequestException(
+      'Payment currency must match the deal settlement currency',
+    );
+  }
+  if (account.currency !== currency) {
+    throw new BadRequestException(
+      'Payment currency must match the selected account currency',
+    );
+  }
   const paidAt = dto.paidAt ? new Date(dto.paidAt) : payment.paidAt;
-  const existingAllocations =
+  const allocations =
     dto.allocations ??
-    payment.allocations.map((allocation: any) => ({
+    payment.allocations.map((allocation) => ({
       placementId: allocation.telegramAdSalePlacementId,
       amount: Number(allocation.amount),
     }));
   const isLegacyFreeSale =
     sale.financeSkipped &&
     sale.placements.length > 0 &&
-    sale.placements.every((placement: any) => Number(placement.agreedPrice) <= 0);
-  const allocations =
-    existingAllocations.length || !isLegacyFreeSale
-      ? existingAllocations
-      : allocateLegacyFreePayment(amount, sale.placements);
-  const allocationPlacementIds = allocations.map((item) => item.placementId);
-  const placements = sale.placements.filter((placement: any) =>
-    allocationPlacementIds.includes(placement.id),
+    sale.placements.every((placement) => Number(placement.agreedPrice) <= 0);
+  validatePaymentAllocations(
+    amount,
+    allocations,
+    sale.placements,
+    isLegacyFreeSale,
+    currency,
+    paymentId,
   );
-  if (placements.length !== allocations.length) {
-    throw new BadRequestException('One or more allocations refer to invalid placements');
-  }
-  const allocationTotal = allocations.reduce((sum, item) => sum + item.amount, 0);
-  if (allocationTotal - amount > 0.000001) {
-    throw new BadRequestException('Allocation total cannot exceed payment amount');
-  }
-  for (const placement of placements) {
-    const requestedAllocation = allocations.find((item) => item.placementId === placement.id)!;
-    const paidAlready = (placement.paymentAllocations ?? [])
-      .filter(
-        (allocation: any) =>
-          allocation.telegramAdSalePaymentId !== paymentId &&
-          allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED,
-      )
-      .reduce((sum: number, allocation: any) => sum + Number(allocation.amount), 0);
-    if (
-      !isLegacyFreeSale &&
-      paidAlready + requestedAllocation.amount - Number(placement.agreedPrice) > 0.000001
-    ) {
-      throw new BadRequestException('Allocation exceeds placement agreedPrice');
-    }
-  }
 
-  const { rate } = await operations.resolveRateToPrimary(workspaceId, currency, paidAt);
-  const updated = await operations.prisma.$transaction(async (tx) => {
-    if (payment.transactionId) {
-      await tx.transaction.update({
-        where: { id: payment.transactionId },
-        data: {
-          accountId: account.id,
-          telegramChannelId: placements.length === 1 ? placements[0].telegramChannelId : null,
-          amount: decimal(amount),
-          currency: account.currency,
-          amountInPrimaryCurrency: decimal(amount * rate),
-          exchangeRateToPrimary: decimal(rate),
-          date: paidAt,
-          ...(dto.notes === undefined
-            ? {}
-            : {
-                description: dto.notes?.trim() || `Telegram ad sale payment ${sale.id}`,
-              }),
-          assignedMemberId: sale.assignedMemberId ?? null,
-        },
-      });
-    }
-    await tx.telegramAdSalePaymentAllocation.deleteMany({
-      where: { telegramAdSalePaymentId: paymentId },
-    });
-    return tx.telegramAdSalePayment.update({
-      where: { id: paymentId },
-      data: {
-        accountId: account.id,
-        amount: decimal(amount),
-        currency,
-        amountInPrimaryCurrency: decimal(amount * rate),
-        exchangeRateToPrimary: decimal(rate),
-        paidAt,
-        ...(dto.notes === undefined ? {} : { notes: dto.notes?.trim() || null }),
-        allocations: {
-          create: allocations.map((allocation) => ({
-            workspaceId,
-            telegramAdSalePlacementId: allocation.placementId,
-            amount: decimal(allocation.amount),
+  const rate =
+    currency === payment.currency &&
+    paidAt.getTime() === payment.paidAt.getTime()
+      ? payment.exchangeRateToPrimary
+      : decimal(
+          (await operations.resolveRateToPrimary(workspaceId, currency, paidAt))
+            .rate,
+        );
+  const preserveHistoricalValue =
+    currency === payment.currency &&
+    paidAt.getTime() === payment.paidAt.getTime();
+  const primaryAmount =
+    preserveHistoricalValue && payment.amount.equals(amount)
+      ? payment.amountInPrimaryCurrency
+      : decimal(amount).times(rate);
+  const updated = await operations.prisma
+    .$transaction(
+      async (tx) => {
+        await verifyPaymentAccount(tx, workspaceId, account.id, currency);
+        const currentSale = await tx.telegramAdSale.findFirst({
+          where: { id: saleId, workspaceId, settlementCurrency: currency },
+          select: { financeSkipped: true },
+        });
+        if (!currentSale)
+          throw new ConflictException(
+            'Deal settlement currency changed; reload and retry',
+          );
+        const placements = await loadPaymentPlacements(tx, workspaceId, saleId);
+        validatePaymentAllocations(
+          amount,
+          allocations,
+          placements,
+          isLegacyFreeSale &&
+            currentSale.financeSkipped &&
+            placements.every((placement) => placement.agreedPrice.lte(0)),
+          currency,
+          paymentId,
+        );
+        if (payment.transactionId) {
+          await tx.transaction.update({
+            where: { id: payment.transactionId, workspaceId, deletedAt: null },
+            data: {
+              accountId: account.id,
+              telegramChannelId: fullyAllocatedChannel(
+                amount,
+                allocations,
+                placements,
+              ),
+              amount: decimal(amount),
+              currency: account.currency,
+              amountInPrimaryCurrency: primaryAmount,
+              exchangeRateToPrimary: decimal(rate),
+              date: paidAt,
+              ...(dto.notes === undefined
+                ? {}
+                : {
+                    description:
+                      dto.notes?.trim() ||
+                      `Telegram ad sale payment ${sale.id}`,
+                  }),
+              assignedMemberId: sale.assignedMemberId ?? null,
+            },
+          });
+        }
+        const replaceAllocations =
+          !unchangedAllocations ||
+          !preserveHistoricalValue ||
+          allocations.length !== payment.allocations.length;
+        if (replaceAllocations)
+          await tx.telegramAdSalePaymentAllocation.deleteMany({
+            where: { telegramAdSalePaymentId: paymentId, workspaceId },
+          });
+        return tx.telegramAdSalePayment.update({
+          where: paymentVersionWhere(payment),
+          data: {
+            updatedAt: nextPaymentVersion(payment),
+            accountId: account.id,
+            amount: decimal(amount),
             currency,
-            amountInPrimaryCurrency: decimal(allocation.amount * rate),
-          })),
-        },
+            amountInPrimaryCurrency: primaryAmount,
+            exchangeRateToPrimary: decimal(rate),
+            paidAt,
+            ...(dto.notes === undefined
+              ? {}
+              : { notes: dto.notes?.trim() || null }),
+            ...(replaceAllocations
+              ? {
+                  allocations: {
+                    create: allocations.map((allocation) => ({
+                      workspaceId,
+                      telegramAdSalePlacementId: allocation.placementId,
+                      amount: decimal(allocation.amount),
+                      currency,
+                      amountInPrimaryCurrency: preserveHistoricalValue
+                        ? (payment.allocations.find(
+                            (existing) =>
+                              existing.telegramAdSalePlacementId ===
+                                allocation.placementId &&
+                              existing.amount.equals(allocation.amount),
+                          )?.amountInPrimaryCurrency ??
+                          decimal(allocation.amount).times(rate))
+                        : decimal(allocation.amount).times(rate),
+                    })),
+                  },
+                }
+              : {}),
+          },
+          include: paymentInclude,
+        });
       },
-      include: {
-        allocations: true,
-        account: true,
-        transaction: true,
-        reversalTransaction: true,
-      },
-    });
-  });
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    )
+    .catch(rethrowPaymentWriteConflict);
   if (sale.advertiserId) {
     await operations.recalculateAdvertiserStats(workspaceId, sale.advertiserId);
   }
@@ -308,7 +437,11 @@ export async function updatePayment(
 export async function voidPayment(
   operations: Pick<
     TelegramAdSalesOperations,
-    'mapPayment' | 'prisma' | 'recalculateAdvertiserStats' | 'resolveSystemCategory' | 'workspace'
+    | 'mapPayment'
+    | 'prisma'
+    | 'recalculateAdvertiserStats'
+    | 'resolveSystemCategory'
+    | 'workspace'
   >,
   userId: string,
   saleId: string,
@@ -317,52 +450,60 @@ export async function voidPayment(
 ) {
   const workspaceId = await operations.workspace(userId);
   const payment = await operations.prisma.telegramAdSalePayment.findFirst({
-    where: { id: paymentId, workspaceId, telegramAdSaleId: saleId },
-    include: {
-      allocations: true,
-      account: true,
-      transaction: true,
+    where: {
+      id: paymentId,
+      workspaceId,
+      telegramAdSaleId: saleId,
+      sale: { workspaceId },
     },
+    include: paymentInclude,
   });
-  if (!payment) throw new NotFoundException('Telegram ad sale payment not found');
+  if (!payment)
+    throw new NotFoundException('Telegram ad sale payment not found');
   if (payment.status === TelegramAdSalePaymentStatus.VOIDED) {
     return operations.mapPayment(payment);
   }
-  const category = await operations.resolveSystemCategory(workspaceId, 'telegram_ad_sales_reversal');
-  const reversed = await operations.prisma.$transaction(async (tx) => {
-    const reversalTransaction = await tx.transaction.create({
-      data: {
-        workspaceId,
-        accountId: payment.accountId,
-        telegramChannelId: null,
-        type: TransactionType.expense,
-        amount: payment.amount,
-        currency: payment.account.currency,
-        amountInPrimaryCurrency: payment.amountInPrimaryCurrency,
-        exchangeRateToPrimary: payment.exchangeRateToPrimary,
-        category: category.name,
-        categoryId: category.id,
-        description: `Void telegram ad sale payment ${payment.id}: ${dto.reason.trim()}`,
-        date: new Date(),
-        createdByUserId: userId,
+  assertExpectedEditVersion(payment.updatedAt, dto.expectedUpdatedAt);
+  assertConsistentCashPayment(payment, workspaceId);
+  const category = await operations.resolveSystemCategory(
+    workspaceId,
+    'telegram_ad_sales_reversal',
+  );
+  const reversed = await operations.prisma
+    .$transaction(
+      async (tx) => {
+        const reversalTransaction = await tx.transaction.create({
+          data: {
+            workspaceId,
+            accountId: payment.accountId,
+            telegramChannelId: null,
+            type: TransactionType.expense,
+            amount: payment.amount,
+            currency: payment.account.currency,
+            amountInPrimaryCurrency: payment.amountInPrimaryCurrency,
+            exchangeRateToPrimary: payment.exchangeRateToPrimary,
+            category: category.name,
+            categoryId: category.id,
+            description: `Void telegram ad sale payment ${payment.id}: ${dto.reason.trim()}`,
+            date: new Date(),
+            createdByUserId: userId,
+          },
+        });
+        return tx.telegramAdSalePayment.update({
+          where: paymentVersionWhere(payment),
+          data: {
+            updatedAt: nextPaymentVersion(payment),
+            status: TelegramAdSalePaymentStatus.VOIDED,
+            voidedAt: new Date(),
+            voidReason: dto.reason.trim(),
+            reversalTransactionId: reversalTransaction.id,
+          },
+          include: paymentInclude,
+        });
       },
-    });
-    return tx.telegramAdSalePayment.update({
-      where: { id: payment.id },
-      data: {
-        status: TelegramAdSalePaymentStatus.VOIDED,
-        voidedAt: new Date(),
-        voidReason: dto.reason.trim(),
-        reversalTransactionId: reversalTransaction.id,
-      },
-      include: {
-        allocations: true,
-        account: true,
-        transaction: true,
-        reversalTransaction: true,
-      },
-    });
-  });
+      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+    )
+    .catch(rethrowPaymentWriteConflict);
   const sale = await operations.prisma.telegramAdSale.findFirst({
     where: { id: saleId, workspaceId },
     select: { advertiserId: true },

@@ -3,14 +3,17 @@ import { TelegramAdSalePaymentStatus } from '@prisma/client';
 import { TelegramAdSalePaymentDeletionService } from './telegram-ad-sale-payment-deletion.service';
 
 describe('TelegramAdSalePaymentDeletionService', () => {
-  it('deletes the active payment and soft-deletes its linked finance transaction', async () => {
+  it('deletes the active payment and permanently deletes its linked finance transaction to prevent orphaned Trash restore', async () => {
     const paymentDelete = jest.fn();
-    const transactionUpdateMany = jest.fn();
+    const transactionDelete = jest.fn();
     const placementUpdateMany = jest.fn();
     const prisma = {
       telegramAdSalePayment: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'payment-1',
+          workspaceId: 'workspace-1',
+          telegramAdSaleId: 'sale-1',
+          updatedAt: new Date('2026-08-01T10:00:00Z'),
           transactionId: 'transaction-1',
           reversalTransactionId: null,
           status: TelegramAdSalePaymentStatus.ACTIVE,
@@ -20,7 +23,7 @@ describe('TelegramAdSalePaymentDeletionService', () => {
       $transaction: jest.fn().mockImplementation((callback) =>
         callback({
           telegramAdSalePayment: { delete: paymentDelete },
-          transaction: { updateMany: transactionUpdateMany },
+          transaction: { delete: transactionDelete },
           telegramAdSalePlacement: { updateMany: placementUpdateMany },
         }),
       ),
@@ -47,19 +50,25 @@ describe('TelegramAdSalePaymentDeletionService', () => {
         id: 'payment-1',
         workspaceId: 'workspace-1',
         telegramAdSaleId: 'sale-1',
+        sale: { workspaceId: 'workspace-1' },
       },
       select: expect.any(Object),
     });
     expect(paymentDelete).toHaveBeenCalledWith({
-      where: { id: 'payment-1', workspaceId: 'workspace-1' },
+      where: {
+        id: 'payment-1',
+        workspaceId: 'workspace-1',
+        telegramAdSaleId: 'sale-1',
+        updatedAt: new Date('2026-08-01T10:00:00Z'),
+        status: TelegramAdSalePaymentStatus.ACTIVE,
+        AND: { reversalTransactionId: null },
+      },
     });
-    expect(transactionUpdateMany).toHaveBeenCalledWith({
+    expect(transactionDelete).toHaveBeenCalledWith({
       where: {
         id: 'transaction-1',
         workspaceId: 'workspace-1',
-        deletedAt: null,
       },
-      data: { deletedAt: expect.any(Date) },
     });
     expect(adSales.recalculateAdvertiserStats).toHaveBeenCalledWith(
       'workspace-1',
@@ -74,6 +83,9 @@ describe('TelegramAdSalePaymentDeletionService', () => {
       telegramAdSalePayment: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'payment-1',
+          workspaceId: 'workspace-1',
+          telegramAdSaleId: 'sale-1',
+          updatedAt: new Date('2026-08-01T10:00:00Z'),
           transactionId: null,
           reversalTransactionId: null,
           status: TelegramAdSalePaymentStatus.ACTIVE,
@@ -82,8 +94,11 @@ describe('TelegramAdSalePaymentDeletionService', () => {
       },
       $transaction: jest.fn().mockImplementation((callback) =>
         callback({
-          telegramAdSalePayment: { delete: jest.fn() },
-          transaction: { updateMany: jest.fn() },
+          telegramAdSalePayment: {
+            delete: jest.fn(),
+            count: jest.fn().mockResolvedValue(0),
+          },
+          transaction: { delete: jest.fn() },
           telegramAdSalePlacement: { updateMany: placementUpdateMany },
         }),
       ),
@@ -116,6 +131,9 @@ describe('TelegramAdSalePaymentDeletionService', () => {
       telegramAdSalePayment: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'payment-1',
+          workspaceId: 'workspace-1',
+          telegramAdSaleId: 'sale-1',
+          updatedAt: new Date('2026-08-01T10:00:00Z'),
           transactionId: 'transaction-1',
           reversalTransactionId: 'reversal-1',
           status: TelegramAdSalePaymentStatus.VOIDED,

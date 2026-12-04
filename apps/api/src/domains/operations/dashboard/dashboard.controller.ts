@@ -29,11 +29,30 @@ export class DashboardController {
     @Query('dateFrom') dateFrom?: string,
     @Query('dateTo') dateTo?: string,
   ) {
-    const summary = await this.service.summary(user.sub, { dateFrom, dateTo }, true);
-    const keys = ['primaryCurrency', 'activeSubscribersEstimate', 'revenuePerActiveSubscriber',
-      'incomeForPeriod', 'incomeBreakdownForPeriod', 'advertisingRevenueForPeriod',
-      'totalBalancePrimary', 'accountBalances', 'dashboardRequestPrice', 'canEditDashboardRequestPrice'] as const;
-    return Object.fromEntries(keys.filter((key) => key in summary).map((key) => [key, summary[key as keyof typeof summary]]));
+    const summary = await this.service.summary(
+      user.sub,
+      { dateFrom, dateTo },
+      true,
+    );
+    const keys = [
+      'primaryCurrency',
+      'activeSubscribersEstimate',
+      'revenuePerActiveSubscriber',
+      'incomeForPeriod',
+      'incomeBreakdownForPeriod',
+      'advertisingRevenueForPeriod',
+      'advertisingRevenueRecognitionForPeriod',
+      'cashFlowForPeriod',
+      'totalBalancePrimary',
+      'accountBalances',
+      'dashboardRequestPrice',
+      'canEditDashboardRequestPrice',
+    ] as const;
+    return Object.fromEntries(
+      keys
+        .filter((key) => key in summary)
+        .map((key) => [key, summary[key as keyof typeof summary]]),
+    );
   }
   @Get('summary') summary(
     @CurrentUser() user: JwtUser,

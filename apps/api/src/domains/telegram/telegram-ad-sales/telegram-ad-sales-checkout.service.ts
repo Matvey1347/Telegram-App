@@ -1,4 +1,14 @@
 import {
+  fullyAllocatedChannel,
+  rethrowPaymentWriteConflict,
+  verifyPaymentAccount,
+} from './telegram-ad-sale-payment-write';
+import {
+  assertCheckoutReplayMatches,
+  checkoutAgreedPrices,
+  findCheckoutReplayId,
+} from './telegram-ad-sales-checkout-replay';
+import {
   BadRequestException,
   Injectable,
   NotFoundException,
@@ -14,7 +24,6 @@ import {
   TransactionType,
 } from '@prisma/client';
 import {
-  allocateTelegramAdSalesTotalPrice,
   isExternalAdSaleClientContact,
   type TelegramAdSale,
   type TelegramAdSaleCheckoutWorkflowResponse,
@@ -30,6 +39,7 @@ import { ApplicationLoggerService } from '../../operations/application-logs/appl
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
 import {
   CreateTelegramAdSaleCheckoutDto,
@@ -53,6 +63,8 @@ type CreatedPlacement = {
   id: string;
   telegramChannelId: string;
   agreedPrice: Prisma.Decimal;
+  status: TelegramAdPlacementStatus;
+  publishedAt: Date | null;
 };
 
 export type TelegramAdSalesPaymentlessReservationInput = Omit<
@@ -88,6 +100,7 @@ export class TelegramAdSalesCheckoutService {
   async create(
     userId: string,
     dto: CreateTelegramAdSaleCheckoutDto,
+    options: { generatedPaymentTimestamp?: boolean } = {},
   ): Promise<TelegramAdSale> {
     if (dto.financeSkipped) {
       if (dto.payment) {
@@ -110,12 +123,16 @@ export class TelegramAdSalesCheckoutService {
     if (!dto.payment) {
       throw new BadRequestException('Payment is required');
     }
-    return this.createReservation(userId, {
-      ...dto,
-      idempotencyKey: dto.payment.idempotencyKey ?? undefined,
-      financeSkipped: false,
-      payment: dto.payment,
-    });
+    return this.createReservation(
+      userId,
+      {
+        ...dto,
+        idempotencyKey: dto.payment.idempotencyKey ?? undefined,
+        financeSkipped: false,
+        payment: dto.payment,
+      },
+      options.generatedPaymentTimestamp ?? false,
+    );
   }
 
   async createWorkflow(
@@ -284,6 +301,7 @@ export class TelegramAdSalesCheckoutService {
   private async createReservation(
     userId: string,
     dto: TelegramAdSalesReservationInput,
+    generatedPaymentTimestamp = false,
   ): Promise<TelegramAdSale> {
     const externalOwner = dto.externalChannelOwner?.trim();
     if (dto.externalChannelOwner !== undefined && !externalOwner)
@@ -305,31 +323,36 @@ export class TelegramAdSalesCheckoutService {
         dto.assignedMemberId,
       );
     const idempotencyKey = dto.idempotencyKey?.trim() || null;
-    if (idempotencyKey) {
-      const existingSale = await this.prisma.telegramAdSale.findFirst({
-        where: { workspaceId, idempotencyKey },
-        select: { id: true },
-      });
-      if (existingSale) {
-        return (await this.salesService.getSale(
-          userId,
-          existingSale.id,
-        )) as TelegramAdSale;
-      }
-    }
-    if (dto.payment?.idempotencyKey) {
-      const existing = await this.prisma.telegramAdSalePayment.findFirst({
-        where: { workspaceId, idempotencyKey: dto.payment.idempotencyKey },
-        select: { telegramAdSaleId: true },
-      });
-      if (existing) {
-        return (await this.salesService.getSale(
-          userId,
-          existing.telegramAdSaleId,
-        )) as TelegramAdSale;
-      }
+    const replayId = await findCheckoutReplayId(
+      this.prisma,
+      workspaceId,
+      idempotencyKey,
+    );
+    if (replayId) {
+      const replay = (await this.salesService.getSale(
+        userId,
+        replayId,
+      )) as TelegramAdSale;
+      assertCheckoutReplayMatches(
+        replay,
+        dto,
+        idempotencyKey,
+        generatedPaymentTimestamp,
+      );
+      return replay;
     }
     const payment = dto.payment;
+    if (
+      payment &&
+      (payment.currency !== dto.settlementCurrency ||
+        dto.placements.some(
+          (placement) => placement.currency !== payment.currency,
+        ))
+    ) {
+      throw new BadRequestException(
+        'Payment, deal settlement and placement currencies must match',
+      );
+    }
     const paidAt = payment ? new Date(payment.paidAt) : null;
     const channelIds = [
       ...new Set(dto.placements.map((item) => item.telegramChannelId)),
@@ -465,35 +488,7 @@ export class TelegramAdSalesCheckoutService {
       }
     }
 
-    let agreedPrices = dto.placements.map((placement) => placement.agreedPrice);
-    if (dto.priceAllocation?.mode === 'PROPORTIONAL_BY_AUDIENCE') {
-      if (
-        payment &&
-        Math.round(payment.amount * 100) !==
-          Math.round(dto.priceAllocation.totalAmount * 100)
-      ) {
-        throw new BadRequestException(
-          'Payment amount must equal the total placement price',
-        );
-      }
-      try {
-        agreedPrices = allocateTelegramAdSalesTotalPrice(
-          dto.priceAllocation.totalAmount,
-          dto.placements.map((placement, index) => ({
-            key: `${placement.telegramChannelId}:${index}`,
-            // recommendedPrice is the quote value after expected views and CPM
-            // (or fixed pricing) have both been applied.
-            weight: placement.recommendedPrice,
-          })),
-        ).map((share) => share.amount);
-      } catch (error) {
-        throw new BadRequestException(
-          error instanceof Error
-            ? error.message
-            : 'Invalid total placement price',
-        );
-      }
-    }
+    const agreedPrices = checkoutAgreedPrices(dto);
 
     const rate = payment
       ? await this.currencyConversionService.getRate(
@@ -525,216 +520,279 @@ export class TelegramAdSalesCheckoutService {
       assignedMemberId,
     );
     let advertiserId: string | null = null;
-    const saleId = await this.prisma.$transaction(async (tx) => {
-      if (externalOwner && idempotencyKey) {
-        await acquirePostgresTransactionLock(tx, `external-ad-sale:${workspaceId}:${idempotencyKey}`);
-        const existing = await tx.telegramAdSale.findFirst({ where: { workspaceId, idempotencyKey }, select: { id: true } });
-        if (existing) return existing.id;
-      }
-      const resolvedAdvertiser = await this.advertiserResolver.resolve(
-        tx,
-        externalOwner ? { ...dto, createAdvertiser: !advertiser } : dto,
-        {
-          workspaceId,
-          userId,
-          ownerMemberId: assignedMemberId,
-          selected: advertiser,
-        },
-      );
-      advertiserId = resolvedAdvertiser?.id ?? null;
-      const sale = await tx.telegramAdSale.create({
-        data: {
-          workspaceId,
-          ...(externalOwner && payment ? {
-            externalChannelOwner: externalOwner,
-            externalAgreedAmount: decimal(payment.amount),
-          } : {}),
-          advertiserId,
-          advertiserName: dto.advertiserName.trim(),
-          advertiserTelegram: dto.advertiserTelegram?.trim() || null,
-          advertiserContact: dto.advertiserContact?.trim() || null,
-          advertiserNameSnapshot:
-            resolvedAdvertiser?.displayName ?? dto.advertiserName.trim(),
-          advertiserTelegramSnapshot:
-            resolvedAdvertiser?.telegramUsername ??
-            this.normalizeTelegramUsername(dto.advertiserTelegram),
-          advertiserCompanySnapshot:
-            resolvedAdvertiser?.companyName ??
-            (dto.advertiserCompanyName?.trim() || null),
-          origin: dto.origin,
-          settlementCurrency: dto.settlementCurrency,
-          idempotencyKey,
-          financeSkipped: dto.financeSkipped === true && !payment,
-          status: externalOwner ? TelegramAdSaleStatus.COMPLETED : TelegramAdSaleStatus.RESERVED,
-          crmDealStage: externalOwner ? TelegramAdCrmDealStage.COMPLETED : TelegramAdCrmDealStage.SLOT_RESERVED,
-          createdByUserId: userId,
-          assignedMemberId,
-          ...commissionSnapshot,
-        },
-      });
-      if (advertiserId) {
-        await tx.telegramAdvertiserActivity.create({
-          data: {
-            workspaceId,
-            advertiserId,
-            saleId: sale.id,
-            actorUserId: userId,
-            type: TelegramAdvertiserActivityType.SALE_CREATED,
-            title: sale.advertiserName,
-            metadata: Prisma.JsonNull,
-            occurredAt: new Date(),
-          },
-        });
-      }
-
-      const createdPlacements: CreatedPlacement[] = [];
-      for (const [inputIndex, input] of dto.placements.entries()) {
-        const product = input.telegramAdProductId
-          ? productById.get(input.telegramAdProductId)
-          : null;
-        const scheduledAt = new Date(input.scheduledAt);
-        const linkedPublishedAt = input.telegramPostId
-          ? (postById.get(input.telegramPostId)?.postDate ?? null)
-          : null;
-        const plannedDeleteAt = linkedPublishedAt
-          ? calculateAdPlacementDeleteAt({
-              scheduledAt,
-              publishedAt: linkedPublishedAt,
-              deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-              isPermanentSnapshot: product?.isPermanent ?? false,
-            })
-          : null;
-        const placement = await tx.telegramAdSalePlacement.create({
-          data: {
-            workspaceId,
-            telegramAdSaleId: sale.id,
-            telegramChannelId: input.telegramChannelId,
-            telegramChannelNetworkId: input.telegramChannelNetworkId ?? null,
-            telegramAdProductId: product?.id ?? null,
-            inventoryOpportunityKey:
-              input.inventoryOpportunityKey?.trim() || null,
-            status: linkedPublishedAt
-              ? TelegramAdPlacementStatus.PUBLISHED
-              : TelegramAdPlacementStatus.DRAFT,
-            scheduledAt,
-            timezone: input.timezone,
-            pricingMode:
-              input.pricingMode ??
-              product?.defaultPricingMode ??
-              TelegramAdPricingMode.CPM,
-            expectedViews: input.expectedViews ?? 0,
-            recommendedPrice:
-              decimalOrNull(input.recommendedPrice) ?? decimal(0),
-            minimumPrice:
-              decimalOrNull(input.minimumPrice) ??
-              decimalOrNull(product?.minimumPrice) ??
-              decimal(0),
-            agreedPrice: decimal(agreedPrices[inputIndex]),
-            currency: input.currency,
-            topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
-            feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
-            deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
-            isPermanentSnapshot: product?.isPermanent ?? false,
-            manualPriceReason: input.manualPriceReason?.trim() || null,
-            telegramPostId: input.telegramPostId ?? null,
-            publishedAt: linkedPublishedAt,
-            plannedDeleteAt,
-          },
-        });
-        await tx.telegramAdSalePlacement.update({
-          where: { id: placement.id },
-          data: {
-            status: linkedPublishedAt
-              ? TelegramAdPlacementStatus.PUBLISHED
-              : TelegramAdPlacementStatus.RESERVED,
-          },
-        });
-        createdPlacements.push(placement);
-      }
-
-      if (payment) {
-        if (!account || !rate || !category || !paidAt) {
-          throw new BadRequestException('Payment context is incomplete');
-        }
-        let remaining = payment.amount;
-        const allocations: Array<{ placementId: string; amount: number }> = [];
-        for (const placement of createdPlacements) {
-          const allocated = Math.min(remaining, Number(placement.agreedPrice));
-          if (allocated > 0)
-            allocations.push({ placementId: placement.id, amount: allocated });
-          remaining = Number((remaining - allocated).toFixed(2));
-        }
-        const transaction = await tx.transaction.create({
-          data: {
-            workspaceId,
-            accountId: account.id,
-            telegramChannelId:
-              createdPlacements.length === 1
-                ? createdPlacements[0].telegramChannelId
-                : null,
-            type: TransactionType.income,
-            amount: decimal(payment.amount),
-            currency: account.currency,
-            amountInPrimaryCurrency: decimal(payment.amount * rate),
-            exchangeRateToPrimary: decimal(rate),
-            category: category.name,
-            categoryId: category.id,
-            description:
-              payment.notes?.trim() || (externalOwner
-                ? `External ad sale · ${externalOwner}`
-                : `Telegram ad sale payment ${sale.id}`),
-            date: paidAt,
-            assignedMemberId,
-            createdByUserId: userId,
-          },
-        });
-        await tx.telegramAdSalePayment.create({
-          data: {
-            workspaceId,
-            telegramAdSaleId: sale.id,
-            accountId: account.id,
-            transactionId: transaction.id,
-            amount: decimal(payment.amount),
-            currency: payment.currency,
-            amountInPrimaryCurrency: decimal(payment.amount * rate),
-            exchangeRateToPrimary: decimal(rate),
-            paidAt,
-            notes: payment.notes?.trim() || null,
-            status: TelegramAdSalePaymentStatus.ACTIVE,
-            idempotencyKey: payment.idempotencyKey?.trim() || null,
-            createdByUserId: userId,
-            allocations: {
-              create: allocations.map((allocation) => ({
-                workspaceId,
-                telegramAdSalePlacementId: allocation.placementId,
-                amount: decimal(allocation.amount),
-                currency: payment.currency,
-                amountInPrimaryCurrency: decimal(allocation.amount * rate),
-              })),
+    let replayed = false;
+    const saleId = await this.prisma
+      .$transaction(
+        async (tx) => {
+          if (externalOwner && idempotencyKey) {
+            await acquirePostgresTransactionLock(
+              tx,
+              `external-ad-sale:${workspaceId}:${idempotencyKey}`,
+            );
+            const existing = await tx.telegramAdSale.findFirst({
+              where: { workspaceId, idempotencyKey },
+              select: { id: true },
+            });
+            if (existing) {
+              replayed = true;
+              return existing.id;
+            }
+          }
+          if (payment)
+            await verifyPaymentAccount(
+              tx,
+              workspaceId,
+              payment.accountId,
+              payment.currency,
+            );
+          const resolvedAdvertiser = await this.advertiserResolver.resolve(
+            tx,
+            externalOwner ? { ...dto, createAdvertiser: !advertiser } : dto,
+            {
+              workspaceId,
+              userId,
+              ownerMemberId: assignedMemberId,
+              selected: advertiser,
             },
-          },
-        });
-      }
-      return sale.id;
-    });
+          );
+          advertiserId = resolvedAdvertiser?.id ?? null;
+          const sale = await tx.telegramAdSale.create({
+            data: {
+              workspaceId,
+              ...(externalOwner && payment
+                ? {
+                    externalChannelOwner: externalOwner,
+                    externalAgreedAmount: decimal(payment.amount),
+                  }
+                : {}),
+              advertiserId,
+              advertiserName: dto.advertiserName.trim(),
+              advertiserTelegram: dto.advertiserTelegram?.trim() || null,
+              advertiserContact: dto.advertiserContact?.trim() || null,
+              advertiserNameSnapshot:
+                resolvedAdvertiser?.displayName ?? dto.advertiserName.trim(),
+              advertiserTelegramSnapshot:
+                resolvedAdvertiser?.telegramUsername ??
+                normalizeTelegramUsername(dto.advertiserTelegram),
+              advertiserCompanySnapshot:
+                resolvedAdvertiser?.companyName ??
+                (dto.advertiserCompanyName?.trim() || null),
+              origin: dto.origin,
+              settlementCurrency: dto.settlementCurrency,
+              idempotencyKey,
+              financeSkipped: dto.financeSkipped === true && !payment,
+              status: externalOwner
+                ? TelegramAdSaleStatus.COMPLETED
+                : TelegramAdSaleStatus.RESERVED,
+              crmDealStage: externalOwner
+                ? TelegramAdCrmDealStage.COMPLETED
+                : TelegramAdCrmDealStage.SLOT_RESERVED,
+              createdByUserId: userId,
+              assignedMemberId,
+              ...commissionSnapshot,
+            },
+          });
+          if (advertiserId) {
+            await tx.telegramAdvertiserActivity.create({
+              data: {
+                workspaceId,
+                advertiserId,
+                saleId: sale.id,
+                actorUserId: userId,
+                type: TelegramAdvertiserActivityType.SALE_CREATED,
+                title: sale.advertiserName,
+                metadata: Prisma.JsonNull,
+                occurredAt: new Date(),
+              },
+            });
+          }
 
+          const createdPlacements: CreatedPlacement[] = [];
+          for (const [inputIndex, input] of dto.placements.entries()) {
+            const product = input.telegramAdProductId
+              ? productById.get(input.telegramAdProductId)
+              : null;
+            const scheduledAt = new Date(input.scheduledAt);
+            const linkedPublishedAt = input.telegramPostId
+              ? (postById.get(input.telegramPostId)?.postDate ?? null)
+              : null;
+            const plannedDeleteAt = linkedPublishedAt
+              ? calculateAdPlacementDeleteAt({
+                  scheduledAt,
+                  publishedAt: linkedPublishedAt,
+                  deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
+                  isPermanentSnapshot: product?.isPermanent ?? false,
+                })
+              : null;
+            const placement = await tx.telegramAdSalePlacement.create({
+              data: {
+                workspaceId,
+                telegramAdSaleId: sale.id,
+                telegramChannelId: input.telegramChannelId,
+                telegramChannelNetworkId:
+                  input.telegramChannelNetworkId ?? null,
+                telegramAdProductId: product?.id ?? null,
+                inventoryOpportunityKey:
+                  input.inventoryOpportunityKey?.trim() || null,
+                status: linkedPublishedAt
+                  ? TelegramAdPlacementStatus.PUBLISHED
+                  : TelegramAdPlacementStatus.DRAFT,
+                scheduledAt,
+                timezone: input.timezone,
+                pricingMode:
+                  input.pricingMode ??
+                  product?.defaultPricingMode ??
+                  TelegramAdPricingMode.CPM,
+                expectedViews: input.expectedViews ?? 0,
+                recommendedPrice:
+                  decimalOrNull(input.recommendedPrice) ?? decimal(0),
+                minimumPrice:
+                  decimalOrNull(input.minimumPrice) ??
+                  decimalOrNull(product?.minimumPrice) ??
+                  decimal(0),
+                agreedPrice: decimal(agreedPrices[inputIndex]),
+                currency: input.currency,
+                topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
+                feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
+                deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
+                isPermanentSnapshot: product?.isPermanent ?? false,
+                manualPriceReason: input.manualPriceReason?.trim() || null,
+                telegramPostId: input.telegramPostId ?? null,
+                publishedAt: linkedPublishedAt,
+                plannedDeleteAt,
+              },
+            });
+            await tx.telegramAdSalePlacement.update({
+              where: { id: placement.id },
+              data: {
+                status: linkedPublishedAt
+                  ? TelegramAdPlacementStatus.PUBLISHED
+                  : TelegramAdPlacementStatus.RESERVED,
+              },
+            });
+            createdPlacements.push(placement);
+          }
+
+          if (payment) {
+            if (!account || !rate || !category || !paidAt) {
+              throw new BadRequestException('Payment context is incomplete');
+            }
+            let remaining = decimal(payment.amount);
+            const allocations: Array<{
+              placementId: string;
+              amount: Prisma.Decimal;
+            }> = [];
+            for (const placement of createdPlacements) {
+              const allocated = Prisma.Decimal.min(
+                remaining,
+                placement.agreedPrice,
+              );
+              if (allocated.gt(0))
+                allocations.push({
+                  placementId: placement.id,
+                  amount: allocated,
+                });
+              remaining = remaining.minus(allocated);
+            }
+            const transaction = await tx.transaction.create({
+              data: {
+                workspaceId,
+                accountId: account.id,
+                telegramChannelId: fullyAllocatedChannel(
+                  payment.amount,
+                  allocations,
+                  createdPlacements,
+                ),
+                type: TransactionType.income,
+                amount: decimal(payment.amount),
+                currency: account.currency,
+                amountInPrimaryCurrency: decimal(payment.amount).times(rate),
+                exchangeRateToPrimary: decimal(rate),
+                category: category.name,
+                categoryId: category.id,
+                description:
+                  payment.notes?.trim() ||
+                  (externalOwner
+                    ? `External ad sale · ${externalOwner}`
+                    : `Telegram ad sale payment ${sale.id}`),
+                date: paidAt,
+                assignedMemberId,
+                createdByUserId: userId,
+              },
+            });
+            await tx.telegramAdSalePayment.create({
+              data: {
+                workspaceId,
+                telegramAdSaleId: sale.id,
+                accountId: account.id,
+                transactionId: transaction.id,
+                amount: decimal(payment.amount),
+                currency: payment.currency,
+                amountInPrimaryCurrency: decimal(payment.amount).times(rate),
+                exchangeRateToPrimary: decimal(rate),
+                paidAt,
+                notes: payment.notes?.trim() || null,
+                status: TelegramAdSalePaymentStatus.ACTIVE,
+                idempotencyKey: payment.idempotencyKey?.trim() || null,
+                createdByUserId: userId,
+                allocations: {
+                  create: allocations.map((allocation) => ({
+                    workspaceId,
+                    telegramAdSalePlacementId: allocation.placementId,
+                    amount: decimal(allocation.amount),
+                    currency: payment.currency,
+                    amountInPrimaryCurrency: decimal(allocation.amount).times(
+                      rate,
+                    ),
+                  })),
+                },
+              },
+            });
+          }
+          return sale.id;
+        },
+        { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      )
+      .catch(async (error: unknown) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          ['P2002', 'P2034'].includes(error.code)
+        ) {
+          const existingId = await findCheckoutReplayId(
+            this.prisma,
+            workspaceId,
+            idempotencyKey,
+          );
+          if (existingId) {
+            replayed = true;
+            return existingId;
+          }
+        }
+        rethrowPaymentWriteConflict(error);
+      });
     if (advertiserId) {
       await this.salesService.recalculateAdvertiserStats(
         workspaceId,
         advertiserId,
       );
     }
-
     if (channelIds.length) this.responseCache.clearByPrefix(
       `telegram-ad-sales:availability:${workspaceId}:`,
     );
     if (postIds.length) {
       notifyScheduledTaskDueWorkChanged('telegram_ad_sales.due_deletions');
     }
-    return (await this.salesService.getSale(userId, saleId)) as TelegramAdSale;
-  }
-
-  private normalizeTelegramUsername(value?: string | null) {
-    return value?.trim().replace(/^@+/, '').toLowerCase() || null;
+    const saved = (await this.salesService.getSale(
+      userId,
+      saleId,
+    )) as TelegramAdSale;
+    if (replayed)
+      assertCheckoutReplayMatches(
+        saved,
+        dto,
+        idempotencyKey,
+        generatedPaymentTimestamp,
+      );
+    return saved;
   }
 }

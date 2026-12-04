@@ -1,3 +1,5 @@
+import { Eye, Pencil } from "lucide-react";
+import { Button } from "@/components/ui/primitives";
 import type { Transaction, Transfer } from "@/lib/api";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { formatDate } from "@/lib/date-format";
@@ -5,23 +7,28 @@ import { FinanceActionMenu } from "./finance-action-menu";
 import { AccountPreview } from "./finance-format";
 import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { transactionAvatar } from "./transaction-avatar";
+import { LinkedAdSaleDateSummary, linkedAdSaleEditable } from "./linked-ad-sale-transaction";
 
 export function FinanceTransactionRow({
   transaction,
   onEdit = () => undefined,
   onDelete = () => undefined,
   readOnly = false,
+  timezone,
 }: {
   transaction: Transaction;
   onEdit?: () => void;
   onDelete?: () => void;
   /** Reuse the Finance row in a read-only financial context. */
   readOnly?: boolean;
+  timezone?: string;
 }) {
+  const linkedPayment = transaction.adSalePayment;
+  const canEditLinked = linkedPayment && linkedAdSaleEditable(linkedPayment);
   return (
     <div
       data-finance-row="transaction"
-      className={`relative grid gap-3 border-b border-neutral-800 bg-neutral-950 px-4 py-3 last:border-0 sm:items-center ${readOnly ? "sm:grid-cols-[minmax(0,1fr)_auto]" : "pr-12 sm:grid-cols-[minmax(0,1fr)_auto_32px] sm:pr-4"}`}
+      className={`relative grid gap-3 border-b border-neutral-800 bg-neutral-950 px-4 py-3 last:border-0 sm:items-center ${readOnly ? "sm:grid-cols-[minmax(0,1fr)_auto]" : linkedPayment ? "pr-16 sm:grid-cols-[minmax(0,1fr)_auto_40px] sm:pr-4" : "pr-12 sm:grid-cols-[minmax(0,1fr)_auto_32px] sm:pr-4"}`}
     >
       <div className="flex min-w-0 items-center gap-3">
         <IconAvatar
@@ -59,9 +66,12 @@ export function FinanceTransactionRow({
               />
               <span className="truncate">{transaction.account?.name}</span>
             </span>
-            <span aria-hidden="true" className="hidden sm:inline">·</span>
-            <span className="hidden shrink-0 sm:inline">{formatDate(transaction.date)}</span>
+            {!transaction.adSalePayment && (<>
+              <span aria-hidden="true">·</span>
+              <span className="shrink-0">{formatDate(transaction.date, undefined, timezone)}</span>
+            </>)}
           </div>
+          <LinkedAdSaleDateSummary transaction={transaction} timezone={timezone} />
         </div>
       </div>
       <CurrencyAmount
@@ -79,11 +89,12 @@ export function FinanceTransactionRow({
           data-finance-row-actions="true"
           className="absolute right-3 top-3 sm:static"
         >
-          <FinanceActionMenu
-            label="transaction"
-            onEdit={onEdit}
-            onDelete={onDelete}
-          />
+          {linkedPayment ? (
+            <Button type="button" variant="secondary" className="!h-10 !w-10 !p-0"
+              aria-label={canEditLinked ? "Edit transaction" : "View transaction details"} onClick={onEdit}>
+              {canEditLinked ? <Pencil aria-hidden /> : <Eye aria-hidden />}
+            </Button>
+          ) : <FinanceActionMenu label="transaction" onEdit={onEdit} onDelete={onDelete} />}
         </div>
       ) : null}
     </div>

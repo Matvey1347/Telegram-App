@@ -362,7 +362,36 @@ describe("SaleDetailsModal", () => {
     );
   });
 
-  it("saves changed placement date and payment together", async () => {
+  it("preserves a stale payment draft but never submits it with a refreshed version", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    const source = sale as unknown as import("@telegram-system/shared").TelegramAdSale;
+    const initial = { ...source, payments: source.payments!.map((payment) => ({ ...payment, updatedAt: "2026-08-24T05:00:00.000Z" })) };
+    const refreshed = { ...initial, payments: initial.payments.map((payment) => ({ ...payment, amount: "140", updatedAt: "2026-08-24T06:00:00.000Z" })) };
+    const props = { open: true, onClose: vi.fn(), accounts: [], channels: [], productsByChannelId: {}, settings: undefined, rates: undefined, onSave, onAction: vi.fn() };
+    const { rerender } = render(<SaleDetailsModal {...props} sale={initial} />);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    await user.clear(amount);
+    await user.type(amount, "125");
+    rerender(<SaleDetailsModal {...props} sale={refreshed} />);
+    expect(screen.getByText(/This deal was updated elsewhere/)).toBeVisible();
+    expect(amount).toHaveValue("125");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(onSave).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: /Reload latest deal/ }));
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    const reloadedAmount = screen.getByRole("textbox", { name: "Amount (UAH)" });
+    expect(reloadedAmount).toHaveValue("140");
+    await user.clear(reloadedAmount);
+    await user.type(reloadedAmount, "135");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(refreshed, expect.objectContaining({
+      payments: [expect.objectContaining({ amount: 135, expectedUpdatedAt: "2026-08-24T06:00:00.000Z" })],
+    })));
+  });
+
+  it("saves changed placement date and payment amount without changing actual paidAt", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
     const onClose = vi.fn();
@@ -395,11 +424,42 @@ describe("SaleDetailsModal", () => {
         sale,
         expect.objectContaining({
           placements: [expect.objectContaining({ scheduledAt: "2026-08-27T16:00:00.000Z" })],
-          payments: [expect.objectContaining({ id: "payment-1", amount: 135, paidAt: "2026-08-27T16:00:00.000Z" })],
+          payments: [expect.objectContaining({ id: "payment-1", amount: 135, paidAt: "2026-08-24T04:52:00.000Z", allocations: [] })],
         }),
       ),
     );
     expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("reschedules a placement without submitting a payment write", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Select Date for all" }));
+    await user.click(screen.getAllByRole("button", { name: "27" }).at(-1)!);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
+      placements: [expect.objectContaining({ scheduledAt: "2026-08-27T16:00:00.000Z" })],
+      payments: [],
+    })));
+  });
+
+  it("requires explicit allocation changes and preserves paidAt on an allocation-only save", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    render(
+      <SaleDetailsModal open onClose={vi.fn()} sale={sale} accounts={[]} channels={[{ id: "channel-1", title: "Psychology" } as never]} productsByChannelId={{}} settings={undefined} rates={undefined} onSave={onSave} onAction={vi.fn()} />,
+    );
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByText(/Revenue allocations/));
+    await user.type(screen.getByLabelText(/Allocation for Psychology/), "45");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(onSave).toHaveBeenCalledWith(sale, expect.objectContaining({
+      placements: [],
+      payments: [expect.objectContaining({ amount: 102, paidAt: "2026-08-24T04:52:00.000Z", allocations: [{ placementId: "placement-1", amount: 45 }] })],
+    })));
   });
 
   it("places publication deletion beside the deal save action", () => {
@@ -463,15 +523,17 @@ describe("SaleDetailsModal", () => {
     await waitFor(() =>
       expect(onDeletePayment).toHaveBeenCalledWith(sale, "payment-1", {
         clearDealAmount: true,
+        expectedUpdatedAt: "2026-08-24T05:00:00.000Z",
       }),
     );
     expect(screen.getByText("No finance transaction linked")).toBeTruthy();
   });
 
-  it("creates a transaction inside the deal with an account avatar and automatic allocation", async () => {
+  it("creates a transaction inside the deal with automatic allocation and an idempotent retry", async () => {
     const user = userEvent.setup();
-    const onCreatePayment = vi.fn().mockResolvedValue(undefined);
+    const onCreatePayment = vi.fn().mockRejectedValueOnce(new Error("Response lost — retry")).mockResolvedValue(undefined);
     const sourceSale = sale as unknown as Record<string, unknown>;
+    const cashReceivedAfter = Math.floor(Date.now() / 60_000) * 60_000;
     const unpaidSale = {
       ...sourceSale,
       totalPaidAmount: "0",
@@ -492,6 +554,7 @@ describe("SaleDetailsModal", () => {
             isActive: true,
             iconPresentation: { type: "unicode", value: "💳" },
           } as never,
+          { id: "foreign-account", name: "Foreign account", currency: "USD", isActive: true } as never,
         ]}
         channels={[{ id: "channel-1", title: "Psychology" } as never]}
         productsByChannelId={{}}
@@ -511,11 +574,18 @@ describe("SaleDetailsModal", () => {
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
     expect(screen.getByText("Main account (UAH)")).toBeTruthy();
     expect(screen.getByText("💳")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: /Main account/ }));
+    expect(screen.queryByRole("button", { name: /Foreign account/ })).not.toBeInTheDocument();
+    const matchingOptions = screen.getAllByRole("button", { name: /Main account/ });
+    expect(matchingOptions).toHaveLength(2);
+    await user.click(matchingOptions[1]);
     expect(
       screen.getByText(/split automatically across the unpaid channel/),
     ).toBeTruthy();
     expect(document.querySelector('input[type="datetime-local"]')).toBeNull();
     expect(screen.queryByText("Allocations")).toBeNull();
+    expect(screen.getByText("Paid date")).toBeVisible();
+    expect(screen.getByText("Paid time")).toBeVisible();
 
     const amountInput = screen.getByLabelText("Amount (UAH)");
     await user.clear(amountInput);
@@ -538,11 +608,20 @@ describe("SaleDetailsModal", () => {
           accountId: "account-1",
           amount: 310,
           currency: "UAH",
-          paidAt: "2026-08-25T16:00:00.000Z",
+          paidAt: expect.any(String),
           allocations: [{ placementId: "placement-1", amount: 102 }],
         }),
       ),
     );
+    await screen.findByText("Response lost — retry");
+    await user.click(screen.getByRole("button", { name: "Create transaction" }));
+    await waitFor(() => expect(onCreatePayment).toHaveBeenCalledTimes(2));
+    expect(onCreatePayment.mock.calls[1][1]).toEqual(onCreatePayment.mock.calls[0][1]);
+    expect(onCreatePayment.mock.calls[0][1].idempotencyKey).toEqual(expect.any(String));
+    const recordedPaidAt = Date.parse(onCreatePayment.mock.calls[0][1].paidAt);
+    expect(recordedPaidAt).toBeGreaterThanOrEqual(cashReceivedAfter);
+    expect(recordedPaidAt).toBeLessThanOrEqual(Date.now());
+    expect(recordedPaidAt).not.toBe(Date.parse("2026-08-25T16:00:00.000Z"));
   });
 
   it("splits a paid legacy free deal across its zero-priced placements", () => {
@@ -971,6 +1050,7 @@ const sale = {
       amount: "102",
       currency: "UAH",
       paidAt: "2026-08-24T04:52:00.000Z",
+      updatedAt: "2026-08-24T05:00:00.000Z",
       notes: null,
       status: "ACTIVE",
     },

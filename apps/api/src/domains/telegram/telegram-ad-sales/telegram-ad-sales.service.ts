@@ -130,6 +130,7 @@ export class TelegramAdSalesService {
     );
     this.analyticsDatasetReader = new TelegramAdSalesAnalyticsDatasetReader(
       prisma,
+      currencyConversionService,
     );
     this.saleReadService = new TelegramAdSalesSaleReadService(
       prisma,
@@ -212,7 +213,9 @@ export class TelegramAdSalesService {
   private mapPlacement(placement: any) {
     return saleProjections.mapPlacement(this.operations, placement);
   }
-  private mapPayment(payment: any) {
+  private mapPayment(
+    payment: Parameters<typeof saleProjections.mapPayment>[1],
+  ) {
     return saleProjections.mapPayment(this.operations, payment);
   }
   private mapSale(sale: any) {

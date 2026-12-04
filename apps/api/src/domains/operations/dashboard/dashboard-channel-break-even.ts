@@ -18,10 +18,6 @@ type Receipt = {
     id: string;
     workspaceId: string;
     status: string;
-    allocations?: {
-      amount: unknown;
-      placement: { telegramChannelId: string };
-    }[];
   } | null;
 };
 
@@ -70,23 +66,11 @@ export function buildChannelBreakEven({
   for (const receipt of revenue) {
     if (!isDashboardAdvertisingRevenueTransaction(receipt, workspaceId))
       continue;
-    const payment = receipt.telegramAdSalePayment;
-    const amount = Number(receipt.amountInPrimaryCurrency);
-    if (payment) {
-      const nativeAmount = Number(receipt.amount);
-      if (payment.allocations?.length && nativeAmount > 0) {
-        // Apply the receipt's historical currency valuation to its allocated share.
-        for (const allocation of payment.allocations) {
-          addRevenue(
-            allocation.placement.telegramChannelId,
-            (amount * Number(allocation.amount)) / nativeAmount,
-          );
-        }
-      } else if (receipt.telegramChannelId) {
-        addRevenue(receipt.telegramChannelId, amount);
-      }
-    } else if (receipt.telegramChannelId) {
-      addRevenue(receipt.telegramChannelId, amount);
+    if (receipt.telegramChannelId) {
+      addRevenue(
+        receipt.telegramChannelId,
+        Number(receipt.amountInPrimaryCurrency),
+      );
     }
   }
 

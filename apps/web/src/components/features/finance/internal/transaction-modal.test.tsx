@@ -223,6 +223,20 @@ describe("internal transaction modal category fields", () => {
     ).toBeInTheDocument();
   });
 
+  it("still requires a direct channel for manual advertising revenue", async () => {
+    vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([]);
+    const user = userEvent.setup();
+    renderModal();
+    await user.click(screen.getByRole("button", { name: "Expense" }));
+    await user.click(await screen.findByRole("option", { name: "Income" }));
+    await user.click(screen.getByRole("button", { name: "Select category" }));
+    await user.click(await screen.findByRole("option", { name: /Channel Advertising Revenue/ }));
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    const channelField = screen.getByTestId("transaction-primary-fields").querySelector('[data-transaction-field="channel"]');
+    expect(channelField).not.toBeNull();
+    expect(await within(channelField as HTMLElement).findByText("Required field")).toBeVisible();
+  });
+
   it("shows an optional channel selector for Advertising expenses", async () => {
     vi.spyOn(telegramChannelsApi, "select").mockResolvedValue([
       {

@@ -149,6 +149,17 @@ describe("dashboard", () => {
       screen.queryByText("Investment and spending"),
     ).not.toBeInTheDocument();
   });
+  it("distinguishes confirmed and scheduled placement revenue from actual cash movement", () => {
+    render(<DashboardOverview data={{
+      ...summary,
+      advertisingRevenueRecognitionForPeriod: { confirmed: 1000, scheduled: 1060, unallocatedCash: 115, ambiguousCash: 50 },
+      cashFlowForPeriod: { income: 500, expenses: 100, net: 400 },
+    }} />);
+    for (const title of ["Confirmed placements", "Scheduled placements", "Unallocated cash", "Cash requiring review", "Money received", "Net operating cash flow"])
+      expect(screen.getByText(title)).toBeVisible();
+    expect(screen.getByText("By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments.")).toBeVisible();
+  });
+
   it("uses full calendar periods and loads all three comparison periods together", async () => {
     expect(currentCalendarMonthPeriod(new Date(2026, 1, 12, 15))).toEqual({
       dateFrom: "2026-02-01",

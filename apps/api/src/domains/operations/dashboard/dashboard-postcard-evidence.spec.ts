@@ -1,6 +1,45 @@
 import { readPostcardEvidence } from './dashboard-postcard-evidence';
 
 describe('postcard theory observations', () => {
+  it('aligns selected postcard evidence with local comparison labels and actual time bounds', async () => {
+    const now = new Date('2026-07-03T22:40:34.120Z');
+    const traffic = { periodLinkActivities: jest.fn().mockResolvedValue([[]]) };
+    const insights = {
+      subscriberChangeForPeriod: jest.fn().mockResolvedValue([]),
+    };
+    const result = await readPostcardEvidence(
+      {} as never,
+      traffic as never,
+      insights as never,
+      'workspace',
+      [{ id: 'channel', title: 'Fixture' }],
+      {
+        from: new Date('2026-07-01'),
+        to: new Date('2026-07-04T23:59:59.999Z'),
+      },
+      now,
+      false,
+      'Europe/Warsaw',
+    );
+    const start = new Date('2026-06-30T22:00:00Z');
+    expect(result.selected).toMatchObject({
+      from: '2026-07-01',
+      to: '2026-07-04',
+    });
+    expect(traffic.periodLinkActivities).toHaveBeenCalledWith(
+      'workspace',
+      ['channel'],
+      [{ from: start, to: now }],
+      ['BOT', 'MUTUAL_PROMOTION'],
+    );
+    expect(insights.subscriberChangeForPeriod).toHaveBeenCalledWith(
+      'workspace',
+      start,
+      now,
+      ['channel'],
+    );
+  });
+
   it('shows both cohorts without reporting exact values for an incompletely observed source', async () => {
     const from = new Date('2026-11-01'),
       to = new Date('2026-11-30T23:59:59.999Z');

@@ -41,6 +41,7 @@ function checkoutDto(): CreateTelegramAdSaleCheckoutDto {
 
 function setup(overrides?: { account?: unknown }) {
   const tx = {
+    account: { findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }) },
     telegramAdSale: {
       findFirst: jest.fn().mockResolvedValue(null),
       create: jest
@@ -181,11 +182,23 @@ describe('TelegramAdSalesCheckoutService', () => {
   });
 
   it('rechecks the sale key under lock before recording another external payment', async () => {
-    const { service, tx } = setup();
+    const { service, tx, salesService } = setup();
+    const dto = {
+      ...checkoutDto(),
+      placements: [],
+      externalChannelOwner: 'Publisher',
+      advertiserContact: '@same_client',
+    };
     tx.telegramAdSale.findFirst.mockResolvedValueOnce({ id: 'sale-1' });
-    await service.create('user-1', {
-      ...checkoutDto(), placements: [], externalChannelOwner: 'Publisher', advertiserContact: '@same_client',
+    salesService.getSale.mockResolvedValue({
+      id: 'sale-1',
+      settlementCurrency: dto.settlementCurrency,
+      externalChannelOwner: 'Publisher',
+      status: 'COMPLETED',
+      placements: [],
+      payments: [{ ...dto.payment, notes: null, status: 'ACTIVE' }],
     });
+    await service.create('user-1', dto);
     expect(tx.transaction.create).not.toHaveBeenCalled();
     expect(tx.telegramAdSale.create).not.toHaveBeenCalled();
   });
@@ -420,9 +433,18 @@ describe('TelegramAdSalesCheckoutService', () => {
   });
 
   it('returns the existing paymentless reservation for the same workspace key', async () => {
-    const { service, prisma, expectedSale } = setup();
+    const { service, prisma, salesService } = setup();
     const { payment: _payment, ...reservation } = checkoutDto();
     void _payment;
+    const expectedSale = {
+      id: 'sale-1',
+      status: 'RESERVED',
+      financeSkipped: true,
+      settlementCurrency: reservation.settlementCurrency,
+      placements: reservation.placements,
+      payments: [],
+    };
+    salesService.getSale.mockResolvedValue(expectedSale);
     prisma.telegramAdSale.findFirst.mockResolvedValue({ id: 'sale-1' });
 
     await expect(
@@ -492,6 +514,62 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(prisma.account.findFirst).not.toHaveBeenCalled();
     expect(tx.transaction.create).not.toHaveBeenCalled();
     expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+  });
+
+  it('rejects an idempotency key reused for another payment amount without a write', async () => {
+    const { service, prisma, salesService } = setup();
+    const dto = checkoutDto();
+    prisma.telegramAdSale.findFirst.mockResolvedValue({ id: 'sale-1' });
+    salesService.getSale.mockResolvedValue({
+      id: 'sale-1',
+      status: 'RESERVED',
+      settlementCurrency: dto.settlementCurrency,
+      placements: dto.placements,
+      payments: [
+        { ...dto.payment, amount: 100, notes: null, status: 'ACTIVE' },
+      ],
+    });
+    await expect(service.create('user-1', dto)).rejects.toThrow(
+      'different or edited sale',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('allocates exact decimal remainders without rounding up over the receipt', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    dto.payment.amount = 2.006;
+    dto.placements = [
+      { ...dto.placements[0], agreedPrice: 1 },
+      {
+        ...dto.placements[0],
+        agreedPrice: 2,
+        scheduledAt: '2026-08-26T16:00:00.000Z',
+      },
+    ];
+    tx.telegramAdSalePlacement.create
+      .mockResolvedValueOnce({
+        id: 'placement-1',
+        telegramChannelId: 'channel-1',
+        agreedPrice: new Prisma.Decimal(1),
+      })
+      .mockResolvedValueOnce({
+        id: 'placement-2',
+        telegramChannelId: 'channel-1',
+        agreedPrice: new Prisma.Decimal(2),
+      });
+    await service.create('user-1', dto);
+    expect(tx.telegramAdSalePayment.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        amount: new Prisma.Decimal('2.006'),
+        allocations: {
+          create: [
+            expect.objectContaining({ amount: new Prisma.Decimal('1') }),
+            expect.objectContaining({ amount: new Prisma.Decimal('1.006') }),
+          ],
+        },
+      }),
+    });
   });
 
   it('atomically creates the reserved sale, finance transaction and payment', async () => {
@@ -699,6 +777,26 @@ describe('TelegramAdSalesCheckoutService', () => {
       service.create('user-1', checkoutDto()),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects paid checkout with inconsistent placement currency before any sale or payment write', async () => {
+    const { service, prisma } = setup();
+    const dto = checkoutDto();
+    dto.placements[0].currency = 'USD';
+    await expect(service.create('user-1', dto)).rejects.toThrow(
+      'Payment, deal settlement and placement currencies must match',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('aborts before creating a sale when the account changes after preflight', async () => {
+    const { service, tx } = setup();
+    tx.account.findFirst.mockResolvedValueOnce(null);
+    await expect(service.create('user-1', checkoutDto())).rejects.toThrow(
+      'Payment account changed',
+    );
+    expect(tx.telegramAdSale.create).not.toHaveBeenCalled();
+    expect(tx.transaction.create).not.toHaveBeenCalled();
   });
 
   it('rejects a currency that differs from the selected finance account', async () => {

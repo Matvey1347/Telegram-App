@@ -55,6 +55,7 @@ export type PaymentDraft = {
   paidDate: string;
   paidTime: string;
   notes: string;
+  allocations?: Array<{ placementId: string; amount: string }>;
 };
 
 export function PlacementDeletionCountdown({

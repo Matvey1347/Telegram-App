@@ -6,8 +6,16 @@ export type DashboardRetainedEarnings = {
 };
 
 export type DashboardAdvertisingRevenue = {
-  /** Advertising receipts in the workspace currency for the selected period. */
+  /** Allocated advertising revenue recognized in the workspace currency for the selected period. */
   advertisingRevenueForPeriod?: number;
+  advertisingRevenueRecognitionForPeriod?: {
+    confirmed: number;
+    scheduled: number;
+    unallocatedCash: number;
+    ambiguousCash: number;
+  };
+  /** Actual ledger movements rather than placement-date recognition. */
+  cashFlowForPeriod?: { income: number; expenses: number; net: number };
 };
 
 export type DashboardTrafficKind = Exclude<

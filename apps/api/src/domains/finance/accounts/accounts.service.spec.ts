@@ -158,7 +158,12 @@ describe('AccountsService', () => {
       name: 'Investment',
     });
     const tx = {
-      account: { update: jest.fn().mockResolvedValue({ id: 'account-1' }) },
+      account: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ currency: 'USD', assignedMemberId: 'member-1' }),
+        update: jest.fn().mockResolvedValue({ id: 'account-1' }),
+      },
       transaction: {
         create: jest.fn().mockResolvedValue({
           id: 'transaction-1',
@@ -189,5 +194,54 @@ describe('AccountsService', () => {
         data: expect.objectContaining({ transactionId: 'transaction-1' }),
       }),
     );
+  });
+  it('rejects changing the currency of an account with advertising payment history', async () => {
+    workspaceService.resolveWorkspaceIdForUser.mockResolvedValue('workspace-1');
+    prisma.account.findFirst.mockResolvedValue({
+      id: 'account-1',
+      workspaceId: 'workspace-1',
+      currency: 'USD',
+    });
+    const tx = {
+      telegramAdSalePayment: {
+        findFirst: jest.fn().mockResolvedValue({ id: 'payment-1' }),
+      },
+      account: {
+        findFirst: jest.fn().mockResolvedValue({ currency: 'USD' }),
+        update: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (callback: (client: typeof tx) => unknown) => callback(tx),
+    );
+    await expect(
+      service.update('user-1', 'account-1', { currency: 'PLN' }),
+    ).rejects.toThrow('advertising payment history');
+    expect(tx.telegramAdSalePayment.findFirst).toHaveBeenCalledWith({
+      where: { workspaceId: 'workspace-1', accountId: 'account-1' },
+      select: { id: true },
+    });
+    expect(tx.account.update).not.toHaveBeenCalled();
+  });
+  it('rejects a stale equal-currency payload after a competing currency edit', async () => {
+    workspaceService.resolveWorkspaceIdForUser.mockResolvedValue('workspace-1');
+    prisma.account.findFirst.mockResolvedValue({
+      id: 'account-1',
+      workspaceId: 'workspace-1',
+      currency: 'USD',
+    });
+    const tx = {
+      account: {
+        findFirst: jest.fn().mockResolvedValue({ currency: 'PLN' }),
+        update: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (callback: (client: typeof tx) => unknown) => callback(tx),
+    );
+    await expect(
+      service.update('user-1', 'account-1', { currency: 'USD' }),
+    ).rejects.toThrow('Account changed before financial update');
+    expect(tx.account.update).not.toHaveBeenCalled();
   });
 });

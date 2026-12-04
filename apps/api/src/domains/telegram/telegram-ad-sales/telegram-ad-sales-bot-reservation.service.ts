@@ -37,17 +37,22 @@ export class TelegramAdSalesBotReservationService {
           Boolean(input.command.finance),
         )
       : input.command.finance && input.account
-        ? await this.checkoutOrResume(input.userId, input.workspaceId, {
-            ...input.reservation,
-            payment: {
-              accountId: input.account.id,
-              amount: input.command.finance.amount,
-              currency: input.account.currency,
-              paidAt: this.paidAt(input.command.finance.paidAt).toISOString(),
-              notes: 'Recorded through Telegram System Bot',
-              idempotencyKey,
+        ? await this.checkoutOrResume(
+            input.userId,
+            input.workspaceId,
+            {
+              ...input.reservation,
+              payment: {
+                accountId: input.account.id,
+                amount: input.command.finance.amount,
+                currency: input.account.currency,
+                paidAt: this.paidAt(input.command.finance.paidAt).toISOString(),
+                notes: 'Recorded through Telegram System Bot',
+                idempotencyKey,
+              },
             },
-          })
+            !input.command.finance.paidAt,
+          )
         : await this.reserveWithoutPaymentOrResume(
             input.userId,
             input.workspaceId,
@@ -83,12 +88,12 @@ export class TelegramAdSalesBotReservationService {
     userId: string,
     workspaceId: string,
     dto: Parameters<TelegramAdSalesCheckoutService['create']>[1],
+    generatedPaymentTimestamp: boolean,
   ) {
     try {
-      return (await this.checkout.create(
-        userId,
-        dto,
-      )) as TelegramAdSalesBotSale;
+      return (await this.checkout.create(userId, dto, {
+        generatedPaymentTimestamp,
+      })) as TelegramAdSalesBotSale;
     } catch (error) {
       if (!this.isUniqueViolation(error) || !dto.payment.idempotencyKey)
         throw error;

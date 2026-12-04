@@ -1,3 +1,4 @@
+import { linkedChannelPayment } from './telegram-channel-ad-sale-revenue.test-fixture';
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 
 describe('TelegramChannelFinancialReadService', () => {
@@ -6,7 +7,7 @@ describe('TelegramChannelFinancialReadService', () => {
       adCampaign: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
       transaction: { findMany: jest.fn().mockResolvedValue([]) },
-      telegramAdSalePaymentAllocation: {
+      telegramAdSalePayment: {
         findMany: jest.fn().mockResolvedValue([]),
       },
       workspace: {
@@ -56,9 +57,7 @@ describe('TelegramChannelFinancialReadService', () => {
     expect(prisma.adCampaign.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.telegramInviteLink.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.transaction.findMany).toHaveBeenCalledTimes(1);
-    expect(
-      prisma.telegramAdSalePaymentAllocation.findMany,
-    ).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramAdSalePayment.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.workspace.findUnique).toHaveBeenCalledTimes(1);
     expect(pricing.windowsForChannels).toHaveBeenCalledTimes(1);
     expect(currency.prepareRateSource).toHaveBeenCalledTimes(1);
@@ -104,7 +103,7 @@ describe('TelegramChannelFinancialReadService', () => {
           },
         ]),
       },
-      telegramAdSalePaymentAllocation: {
+      telegramAdSalePayment: {
         findMany: jest.fn().mockResolvedValue([]),
       },
       transaction: {
@@ -245,12 +244,15 @@ describe('TelegramChannelFinancialReadService', () => {
   });
 
   it('counts every active ad-sale allocation and falls back from zero own views for ad pricing', async () => {
-    const allocations = Array.from({ length: 13 }, () => ({
-      amount: 60,
-      currency: 'UAH',
-      amountInPrimaryCurrency: 1.35,
-      placement: { telegramChannelId: 'channel-1' },
-    }));
+    const allocations = Array.from({ length: 13 }, (_, index) =>
+      linkedChannelPayment({
+        id: `payment-${index}`,
+        amount: 60,
+        currency: 'UAH',
+        amountInPrimaryCurrency: 1.35,
+        recognitionAt: new Date('2026-09-04T10:00:00Z'),
+      }),
+    );
     const prisma = {
       adCampaign: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
@@ -272,7 +274,7 @@ describe('TelegramChannelFinancialReadService', () => {
           },
         ]),
       },
-      telegramAdSalePaymentAllocation: {
+      telegramAdSalePayment: {
         findMany: jest.fn().mockResolvedValue(allocations),
       },
       workspace: {

@@ -37,6 +37,7 @@ export class CreateTransactionDto {
 }
 
 export class UpdateTransactionDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional() @IsString() assignedMemberId?: string | null;
   @IsOptional() @IsString() accountId?: string;
   @IsOptional() @IsEnum(TransactionType) type?: TransactionType;

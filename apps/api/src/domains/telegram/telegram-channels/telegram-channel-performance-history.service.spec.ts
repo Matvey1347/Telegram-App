@@ -1,3 +1,4 @@
+import { linkedChannelPayment } from './telegram-channel-ad-sale-revenue.test-fixture';
 import { NotFoundException } from '@nestjs/common';
 import { TelegramChannelPerformanceHistoryService } from './telegram-channel-performance-history.service';
 
@@ -102,14 +103,16 @@ describe('TelegramChannelPerformanceHistoryService', () => {
           },
         ]),
       },
-      telegramAdSalePaymentAllocation: {
+      telegramAdSalePayment: {
         findMany: jest.fn().mockResolvedValue([
-          {
+          linkedChannelPayment({
+            id: 'payment-1',
             amount: 200,
             currency: 'UAH',
             amountInPrimaryCurrency: 200,
-            payment: { paidAt: new Date('2026-09-05T10:00:00.000Z') },
-          },
+            paidAt: new Date('2026-09-04T10:00:00.000Z'),
+            recognitionAt: new Date('2026-09-05T10:00:00.000Z'),
+          }),
         ]),
       },
       workspace: {
@@ -221,9 +224,7 @@ describe('TelegramChannelPerformanceHistoryService', () => {
     expect(postHistorySql).toContain("INTERVAL '24 hours'");
     expect(result.points[0].date).toBe('2026-08-09T00:00:00.000Z');
     expect(prisma.transaction.findMany).toHaveBeenCalledTimes(1);
-    expect(
-      prisma.telegramAdSalePaymentAllocation.findMany,
-    ).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramAdSalePayment.findMany).toHaveBeenCalledTimes(1);
   });
 
   it('lets each all-time chart start at its first real metric observation', async () => {
@@ -350,19 +351,21 @@ describe('TelegramChannelPerformanceHistoryService', () => {
         telegramAdSalePayment: null,
       },
     ]);
-    prisma.telegramAdSalePaymentAllocation.findMany.mockResolvedValue([
-      {
+    prisma.telegramAdSalePayment.findMany.mockResolvedValue([
+      linkedChannelPayment({
+        id: 'payment-1',
         amount: 361,
         currency: 'UAH',
-        amountInPrimaryCurrency: 8.09,
-        payment: { paidAt: new Date('2026-09-03T08:00:00.000Z') },
-      },
-      {
+        amountInPrimaryCurrency: 361,
+        recognitionAt: new Date('2026-09-03T08:00:00.000Z'),
+      }),
+      linkedChannelPayment({
+        id: 'payment-2',
         amount: 451,
         currency: 'UAH',
-        amountInPrimaryCurrency: 10.11,
-        payment: { paidAt: new Date('2026-09-05T12:00:00.000Z') },
-      },
+        amountInPrimaryCurrency: 451,
+        recognitionAt: new Date('2026-09-05T12:00:00.000Z'),
+      }),
     ]);
 
     const result = await service.history('user-1', 'channel-1', '7d', now);

@@ -12,6 +12,8 @@ export type AdSaleModalDraft = {
   saleOrigin: TelegramAdSaleOrigin;
   financeSkipped?: boolean;
   accountId: string;
+  paymentDate?: string;
+  paymentTime?: string;
   channelSelectionMode: "network" | "channels";
   selectedNetworkId: string;
   selectedChannelIds: string[];
@@ -45,6 +47,8 @@ export function normalizeAdSaleModalDraft(
     saleOrigin: draft.saleOrigin ?? "DIRECT",
     financeSkipped: draft.financeSkipped ?? false,
     accountId: draft.accountId ?? "",
+    paymentDate: typeof draft.paymentDate === "string" ? draft.paymentDate : undefined,
+    paymentTime: typeof draft.paymentTime === "string" ? draft.paymentTime : undefined,
     channelSelectionMode: draft.channelSelectionMode ?? "channels",
     selectedNetworkId: draft.selectedNetworkId ?? "",
     selectedChannelIds:

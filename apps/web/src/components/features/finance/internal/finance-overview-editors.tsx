@@ -24,6 +24,10 @@ const TransferModal = dynamic(
     import("./finance-overview-modals").then((module) => module.TransferModal),
   { loading: () => null },
 );
+const LinkedAdSaleTransactionModal = dynamic(
+  () => import("./linked-ad-sale-transaction").then((module) => module.LinkedAdSaleTransactionModal),
+  { loading: () => null },
+);
 const InternalTransactionModal = dynamic(
   () =>
     import("./transaction-modal").then(
@@ -50,6 +54,8 @@ export function FinanceOverviewEditors({
   members,
   onClose,
   onSubmit,
+  timezone,
+  saving,
 }: {
   editor: FinanceEditor;
   categoryType: TransactionType;
@@ -59,6 +65,8 @@ export function FinanceOverviewEditors({
   members: WorkspaceMemberSelectOption[];
   onClose: () => void;
   onSubmit: (target: FinanceEditorTarget, value: unknown) => void;
+  timezone?: string;
+  saving?: boolean;
 }) {
   if (!editor) return null;
 
@@ -79,7 +87,16 @@ export function FinanceOverviewEditors({
           }
         />
       ) : null}
-      {editor.kind === "transaction" ? (
+      {editor.kind === "transaction" && editor.item?.adSalePayment ? (
+        <LinkedAdSaleTransactionModal
+          key={editor.item.id}
+          transaction={{ ...editor.item, adSalePayment: editor.item.adSalePayment }}
+          timezone={timezone}
+          saving={saving}
+          onClose={onClose}
+          onSubmit={(values) => onSubmit(editor, values)}
+        />
+      ) : editor.kind === "transaction" ? (
         <InternalTransactionModal
           open
           title={editor.item ? "Edit transaction" : "Create transaction"}

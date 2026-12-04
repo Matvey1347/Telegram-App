@@ -24,6 +24,7 @@ import {
   selectedAdSalesAnalyticsChannelIds,
   startOfUtcDay as utcDayStart,
   sumAdSalesPaidAllocations,
+  outstandingAdSalesPlacement,
 } from './telegram-ad-sales-analytics-utils';
 import {
   buildAdSalesAnalyticsSummary,
@@ -384,7 +385,14 @@ export async function networkAnalytics(
     (sum, placement) => sum.add(decimal(placement.agreedPrice)),
     decimal(0),
   );
-  const paidRevenue = sumAdSalesPaidAllocations(dataset.placements);
+  const paidRevenue = sumAdSalesPaidAllocations(dataset.placements, {
+    from,
+    to,
+  });
+  const outstandingRevenue = dataset.placements.reduce(
+    (sum, placement) => sum.add(outstandingAdSalesPlacement(placement)),
+    decimal(0),
+  );
   const actualViews = dataset.placements.reduce(
     (sum, placement) => sum + (placement.actualViewsFinal ?? 0),
     0,
@@ -435,7 +443,7 @@ export async function networkAnalytics(
     timezone,
     totalRevenue: decimalToString(totalRevenue),
     paidRevenue: decimalToString(paidRevenue),
-    outstandingRevenue: decimalToString(totalRevenue.sub(paidRevenue)),
+    outstandingRevenue: decimalToString(outstandingRevenue),
     placementsCount: dataset.placements.length,
     fillRate: Number((inventory.bookingFillRate * 100).toFixed(2)),
     expectedViews,

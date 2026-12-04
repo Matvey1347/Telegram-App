@@ -1,7 +1,5 @@
-import {
-  TelegramAdPlacementStatus,
-  TelegramAdSalePaymentStatus,
-} from '@prisma/client';
+import { outstandingAdSalesPlacement } from './telegram-ad-sales-analytics-utils';
+import { TelegramAdPlacementStatus } from '@prisma/client';
 import { decimal, decimalToString } from './domain/decimal';
 import { AdSalesAnalyticsDataset } from './telegram-ad-sales-analytics-dataset-reader';
 import { listUtcDatesInRange } from './telegram-ad-sales-analytics-utils';
@@ -108,19 +106,11 @@ export function buildAdSalesAnalyticsAlerts(params: {
   const overdueCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
   const items = [
     ...params.dataset.placements
-      .filter((placement) => {
-        const paid = placement.paymentAllocations.reduce(
-          (sum, allocation) =>
-            allocation.payment?.status === TelegramAdSalePaymentStatus.VOIDED
-              ? sum
-              : sum.add(decimal(allocation.amount)),
-          decimal(0),
-        );
-        return (
+      .filter(
+        (placement) =>
           placement.sale.createdAt < overdueCutoff &&
-          paid.lt(decimal(placement.agreedPrice))
-        );
-      })
+          outstandingAdSalesPlacement(placement).gt(0),
+      )
       .map((placement) => ({
         kind: 'OVERDUE_PAYMENT' as const,
         severity: 'warn' as const,

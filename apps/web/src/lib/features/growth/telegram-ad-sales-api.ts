@@ -473,7 +473,7 @@ export function createTelegramAdSalesApi({
         await api.delete<
           import("@telegram-system/shared").TelegramAdSalePaymentDeletionResult
         >(`/telegram-ad-sales/${saleId}/payments/${paymentId}`, {
-          params: { clearDealAmount: options.clearDealAmount ?? false },
+          params: { clearDealAmount: options.clearDealAmount ?? false, expectedUpdatedAt: options.expectedUpdatedAt },
         })
       ).data,
     voidPayment: async (

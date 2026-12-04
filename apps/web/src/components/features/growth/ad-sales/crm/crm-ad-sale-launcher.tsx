@@ -11,6 +11,8 @@ import {
 } from "@/lib/api";
 import { accountKeys, authKeys, networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import {
+  invalidateTelegramAdSaleCheckoutFailure,
+  invalidateTelegramAdSaleReads,
   invalidateTelegramAdSalesDerivedQueries,
   telegramAdSalesKeys,
 } from "@/lib/features/growth/telegram-ad-sales-query";
@@ -105,16 +107,14 @@ export function CrmAdSaleLauncher({
                   accountId: payload.accountId!,
                   amount: payload.paymentAmount!,
                   currency: payload.paymentCurrency,
-                  paidAt: new Date().toISOString(),
+                  paidAt: payload.paymentPaidAt!,
                   idempotencyKey: key,
                 },
           },
           (item, current, total) => operation.update({ message: item.message, current, total }),
         );
         if (result.failures.length) {
-          await invalidateTelegramAdSalesDerivedQueries(queryClient, {
-            publicationCalendar: true,
-          });
+          await invalidateTelegramAdSaleReads(queryClient, { saleId: result.sale.id }).catch(() => undefined);
           throw new Error(result.failures[0]?.message);
         }
         idempotencyKey.current = null;
@@ -125,12 +125,17 @@ export function CrmAdSaleLauncher({
           queryClient.invalidateQueries({ queryKey: telegramAdSalesKeys.listRoot() }),
           invalidateTelegramAdSalesDerivedQueries(queryClient, {
             finance: !payload.financeSkipped,
-            dashboard: !payload.financeSkipped,
+            recognition: !payload.financeSkipped,
+            availability: result.sale.placements.length > 0,
+            analytics: true,
+            channelSummaries: result.sale.placements.length > 0,
+            channelIds: result.sale.placements.map(placement => placement.telegramChannelId),
             publicationCalendar: result.sale.placements.length > 0,
           }),
         ]);
         return result;
       } catch (error) {
+        await invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
         operation.fail({
           message: error instanceof Error ? error.message : "Could not create the ad sale.",
         });

@@ -5,6 +5,7 @@ import { dashboardCategoryKey } from './dashboard-surface';
 type DashboardTransaction = {
   id?: string;
   type: string;
+  recognitionStatus?: 'confirmed' | 'scheduled';
   amount?: unknown;
   currency?: string | null;
   amountInPrimaryCurrency: unknown;
@@ -50,8 +51,9 @@ export function isDashboardRevenueTransaction(
 ) {
   return (
     transaction.type === 'income' &&
-    dashboardCategoryKey(transaction) !== 'investment' &&
-    !isDashboardBalanceAdjustmentTransaction(transaction)
+    (Boolean(transaction.recognitionStatus) ||
+      (dashboardCategoryKey(transaction) !== 'investment' &&
+        !isDashboardBalanceAdjustmentTransaction(transaction)))
   );
 }
 
@@ -61,21 +63,30 @@ export function isDashboardAdvertisingRevenueTransaction(
   },
   workspaceId: string,
 ) {
-  if (!isDashboardRevenueTransaction(transaction)) return false;
   const payment = transaction.telegramAdSalePayment;
-  return payment
-    ? payment.status === 'ACTIVE' && payment.workspaceId === workspaceId
-    : isChannelAdvertisingRevenueCategory({
-        type: 'income',
-        key: dashboardCategoryKey(transaction),
-        name: transaction.categoryRef?.name ?? transaction.category,
-      });
+  if (payment)
+    return (
+      transaction.type === 'income' &&
+      payment.status === 'ACTIVE' &&
+      payment.workspaceId === workspaceId
+    );
+  return (
+    isDashboardRevenueTransaction(transaction) &&
+    isChannelAdvertisingRevenueCategory({
+      type: 'income',
+      key: dashboardCategoryKey(transaction),
+      name: transaction.categoryRef?.name ?? transaction.category,
+    })
+  );
 }
 
 export function isDashboardBalanceAdjustmentTransaction(
   transaction: DashboardTransaction,
 ) {
-  return BALANCE_ADJUSTMENT_KEYS.has(dashboardCategoryKey(transaction));
+  return (
+    !transaction.recognitionStatus &&
+    BALANCE_ADJUSTMENT_KEYS.has(dashboardCategoryKey(transaction))
+  );
 }
 
 export function isDashboardChannelRevenueTransaction(
@@ -148,8 +159,11 @@ export function buildDashboardCashFlowBreakdown(
 export function isDashboardInvestmentTransaction(
   transaction: DashboardTransaction,
 ) {
-  return ['investment', 'investment_return'].includes(
-    dashboardCategoryKey(transaction),
+  return (
+    !transaction.recognitionStatus &&
+    ['investment', 'investment_return'].includes(
+      dashboardCategoryKey(transaction),
+    )
   );
 }
 
@@ -162,6 +176,7 @@ export function revenuePerActiveSubscriber(
 
 export function buildDashboardCategoryBreakdown(
   transactions: DashboardTransaction[],
+  includeLinkedDetails = true,
 ) {
   const categories = new Map<
     string,
@@ -211,7 +226,8 @@ export function buildDashboardCategoryBreakdown(
     };
     current.amount += Number(transaction.amountInPrimaryCurrency ?? 0);
     current.count += 1;
-    current.transactions.push(transaction);
+    if (includeLinkedDetails || !transaction.recognitionStatus)
+      current.transactions.push(transaction);
     categories.set(key, current);
   }
 

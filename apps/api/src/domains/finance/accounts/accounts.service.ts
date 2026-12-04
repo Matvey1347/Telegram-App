@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -443,71 +444,104 @@ export class AccountsService {
       );
     }
     const resolvedExchangeRateToPrimary = exchangeRateToPrimary ?? 1;
-    const updated = await this.prisma.$transaction(async (tx) => {
-      const next = await tx.account.update({
-        where: { id },
-        data: {
-          ...accountChanges,
-          currency: dto.currency?.toUpperCase(),
-          iconId: dto.iconId === undefined ? undefined : dto.iconId,
-          assignedMemberId,
-        },
-        include: {
-          icon: {
-            select: {
-              id: true,
-              type: true,
-              name: true,
-              emoji: true,
-              imageUrl: true,
+    const currencyChanged = finalCurrency !== account.currency;
+    const checksCurrency = dto.currency !== undefined || initialBalance > 0;
+    const updated = await this.prisma.$transaction(
+      async (tx) => {
+        if (checksCurrency) {
+          const current = await tx.account.findFirst({
+            where: { id, workspaceId, deletedAt: null },
+            select: { currency: true, assignedMemberId: true },
+          });
+          if (
+            !current ||
+            current.currency !== account.currency ||
+            (initialBalance > 0 &&
+              assignedMemberId === undefined &&
+              current.assignedMemberId !== account.assignedMemberId)
+          ) {
+            throw new ConflictException(
+              'Account changed before financial update; reload and retry',
+            );
+          }
+        }
+        if (
+          currencyChanged &&
+          (await tx.telegramAdSalePayment.findFirst({
+            where: { workspaceId, accountId: id },
+            select: { id: true },
+          }))
+        ) {
+          throw new BadRequestException(
+            'Cannot change the currency of an account with advertising payment history',
+          );
+        }
+        const next = await tx.account.update({
+          where: { id },
+          data: {
+            ...accountChanges,
+            currency: dto.currency?.toUpperCase(),
+            iconId: dto.iconId === undefined ? undefined : dto.iconId,
+            assignedMemberId,
+          },
+          include: {
+            icon: {
+              select: {
+                id: true,
+                type: true,
+                name: true,
+                emoji: true,
+                imageUrl: true,
+              },
             },
-          },
-          assignedMember: WorkspaceService.assignedMemberInclude,
-          createdByUser: WorkspaceService.createdByUserInclude,
-        },
-      });
-      if (initialBalance > 0 && investmentCategory && finalAssignedMemberId) {
-        const transaction = await tx.transaction.create({
-          data: {
-            workspaceId,
-            accountId: id,
-            type: 'income',
-            amount: initialBalance,
-            currency: finalCurrency,
-            amountInPrimaryCurrency:
-              initialBalance * resolvedExchangeRateToPrimary,
-            exchangeRateToPrimary: resolvedExchangeRateToPrimary,
-            category: investmentCategory.name,
-            categoryId: investmentCategory.id,
-            memberId: finalAssignedMemberId,
-            description: 'Opening investment',
-            date: new Date(),
-            createdByUserId: userId,
-            assignedMemberId: finalAssignedMemberId,
+            assignedMember: WorkspaceService.assignedMemberInclude,
+            createdByUser: WorkspaceService.createdByUserInclude,
           },
         });
-        await tx.investment.create({
-          data: {
-            workspaceId,
-            workspaceMemberId: finalAssignedMemberId,
-            accountId: id,
-            transactionId: transaction.id,
-            amount: initialBalance,
-            currency: finalCurrency,
-            amountInPrimaryCurrency:
-              initialBalance * resolvedExchangeRateToPrimary,
-            exchangeRateToPrimary: resolvedExchangeRateToPrimary,
-            date: transaction.date,
-            notes: 'Opening investment',
-            createdByUserId: userId,
-            assignedMemberId: finalAssignedMemberId,
-          },
-        });
-      }
-      return next;
-    });
-    if (dto.currency && dto.currency.toUpperCase() !== account.currency) {
-    }
+        if (initialBalance > 0 && investmentCategory && finalAssignedMemberId) {
+          const transaction = await tx.transaction.create({
+            data: {
+              workspaceId,
+              accountId: id,
+              type: 'income',
+              amount: initialBalance,
+              currency: finalCurrency,
+              amountInPrimaryCurrency:
+                initialBalance * resolvedExchangeRateToPrimary,
+              exchangeRateToPrimary: resolvedExchangeRateToPrimary,
+              category: investmentCategory.name,
+              categoryId: investmentCategory.id,
+              memberId: finalAssignedMemberId,
+              description: 'Opening investment',
+              date: new Date(),
+              createdByUserId: userId,
+              assignedMemberId: finalAssignedMemberId,
+            },
+          });
+          await tx.investment.create({
+            data: {
+              workspaceId,
+              workspaceMemberId: finalAssignedMemberId,
+              accountId: id,
+              transactionId: transaction.id,
+              amount: initialBalance,
+              currency: finalCurrency,
+              amountInPrimaryCurrency:
+                initialBalance * resolvedExchangeRateToPrimary,
+              exchangeRateToPrimary: resolvedExchangeRateToPrimary,
+              date: transaction.date,
+              notes: 'Opening investment',
+              createdByUserId: userId,
+              assignedMemberId: finalAssignedMemberId,
+            },
+          });
+        }
+        return next;
+      },
+      checksCurrency
+        ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable }
+        : undefined,
+    );
     return { ...updated, iconPresentation: iconToResolvedEmoji(updated.icon) };
   }
 

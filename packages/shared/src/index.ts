@@ -92,3 +92,5 @@ export type {
 } from './types/publication-notifications';
 
 export type * from "./types/dashboard-theory";
+
+export type { TransactionAdSalePayment } from "./types/finance-ad-sale-payment";

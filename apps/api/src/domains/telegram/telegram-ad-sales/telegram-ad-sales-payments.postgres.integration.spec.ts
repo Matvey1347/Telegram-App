@@ -1,0 +1,516 @@
+import { randomUUID } from 'node:crypto';
+import { ConflictException } from '@nestjs/common';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { Prisma, PrismaClient } from '@prisma/client';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  includeSaleRelations,
+  mapPayment,
+  mapPlacement,
+} from './telegram-ad-sales-sale-projections';
+import {
+  createPayment,
+  updatePayment,
+  voidPayment,
+} from './telegram-ad-sales-payments';
+import { TelegramAdSalePaymentDeletionService } from './telegram-ad-sale-payment-deletion.service';
+import { updatePlacement } from './telegram-ad-sales-placement-editing';
+import { updatePaymentNotes } from './telegram-ad-sale-payment-write';
+
+const connectionString = process.env.AD_SALES_TEST_DATABASE_URL;
+const integration = connectionString ? describe : describe.skip;
+
+function rendezvous(total = 2) {
+  let arrived = 0;
+  let release!: () => void;
+  const ready = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return async () => {
+    arrived += 1;
+    if (arrived === total) release();
+    await ready;
+  };
+}
+
+/** Both operations observe the same payment version before their writes begin.
+ * Prisma query extension remains confined to this integration fixture. */
+function withPaymentReadBarrier(
+  client: PrismaClient,
+  gate: () => Promise<void>,
+) {
+  return client.$extends({
+    query: {
+      telegramAdSalePayment: {
+        async findFirst({ args, query }) {
+          const result = await query(args);
+          await gate();
+          return result;
+        },
+      },
+    },
+  }) as unknown as PrismaClient;
+}
+
+function assertSingleCommit(results: PromiseSettledResult<unknown>[]) {
+  expect(
+    results.filter((result) => result.status === 'fulfilled'),
+  ).toHaveLength(1);
+  const rejected = results.find((result) => result.status === 'rejected');
+  if (rejected?.status !== 'rejected')
+    throw new Error('Expected competing write rejection');
+  expect(rejected.reason).toBeInstanceOf(ConflictException);
+}
+
+integration('Ad sale payment concurrency in PostgreSQL', () => {
+  let db: PrismaClient;
+  let second: PrismaClient;
+
+  beforeAll(() => {
+    const url = new URL(connectionString!);
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      !/^\/ad_sales_qa_[a-zA-Z0-9_]+$/.test(url.pathname)
+    ) {
+      throw new Error(
+        'Payment integration requires an explicitly named localhost ad_sales_qa_* scratch database',
+      );
+    }
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+    second = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  });
+
+  afterAll(async () => {
+    await Promise.all([db?.$disconnect(), second?.$disconnect()]);
+  });
+
+  it('admits one idempotent receipt and atomically resolves a competing note edit and reversal', async () => {
+    const marker = randomUUID();
+    const user = await db.user.create({
+      data: {
+        email: `ad-sales-qa-${marker}@example.invalid`,
+        passwordHash: 'fixture',
+        name: 'Synthetic QA',
+      },
+    });
+    const workspace = await db.workspace.create({
+      data: {
+        name: `Ad sales QA ${marker}`,
+        primaryCurrency: 'USD',
+        timezone: 'Europe/Warsaw',
+      },
+    });
+    const workspaceId = workspace.id;
+    try {
+      const account = await db.account.create({
+        data: { workspaceId, name: 'QA cash', currency: 'PLN' },
+      });
+      const sale = await db.telegramAdSale.create({
+        data: {
+          workspaceId,
+          advertiserName: 'Synthetic advertiser',
+          settlementCurrency: 'PLN',
+          status: 'CONFIRMED',
+        },
+      });
+      const channel = await db.telegramChannel.create({
+        data: { workspaceId, title: 'Synthetic test channel' },
+      });
+      const paidAt = new Date('2026-12-01T10:00:00Z');
+      const placement = await db.telegramAdSalePlacement.create({
+        data: {
+          workspaceId,
+          telegramAdSaleId: sale.id,
+          telegramChannelId: channel.id,
+          status: 'RESERVED',
+          scheduledAt: new Date('2026-12-03T12:00:00Z'),
+          timezone: 'Europe/Warsaw',
+          pricingMode: 'MANUAL',
+          expectedViews: 100,
+          recommendedPrice: 100,
+          minimumPrice: 100,
+          agreedPrice: 100,
+          currency: 'PLN',
+        },
+      });
+      await db.transactionCategory.createMany({
+        data: [
+          {
+            workspaceId,
+            key: 'channel_advertising_revenue',
+            name: 'Ad revenue',
+            type: 'income',
+          },
+          {
+            workspaceId,
+            key: 'telegram_ad_sales_reversal',
+            name: 'Ad reversal',
+            type: 'expense',
+          },
+        ],
+      });
+      const creationGate = rendezvous();
+      const operationSet = (
+        client: PrismaClient,
+        gate?: () => Promise<void>,
+      ) => ({
+        prisma: client as PrismaService,
+        workspace: () => Promise.resolve(workspaceId),
+        getSaleDetails: (workspaceId: string, saleId: string) =>
+          client.telegramAdSale.findFirstOrThrow({
+            where: { id: saleId, workspaceId },
+            include: includeSaleRelations(undefined),
+          }),
+        mapPayment: (payment: Parameters<typeof mapPayment>[1]) =>
+          mapPayment(undefined, payment),
+        recalculateAdvertiserStats: () => Promise.resolve(undefined),
+        resolveRateToPrimary: () =>
+          Promise.resolve({
+            primaryCurrency: 'USD',
+            rate: 0.25,
+          }),
+        resolveSystemCategory: async (scope: string, key: string) => {
+          await gate?.();
+          return client.transactionCategory.findFirstOrThrow({
+            where: { workspaceId: scope, key },
+          });
+        },
+      });
+      const dto = {
+        accountId: account.id,
+        amount: 100,
+        currency: 'PLN',
+        paidAt: paidAt.toISOString(),
+        allocations: [{ placementId: placement.id, amount: 100 }],
+        idempotencyKey: marker,
+      };
+      const created: unknown[] = await Promise.all([
+        createPayment(operationSet(db, creationGate), user.id, sale.id, dto),
+        createPayment(
+          operationSet(second, creationGate),
+          user.id,
+          sale.id,
+          dto,
+        ),
+      ]);
+      const payment = await db.telegramAdSalePayment.findFirstOrThrow({
+        where: { workspaceId, telegramAdSaleId: sale.id },
+      });
+      expect(created[0]).toHaveProperty('id', payment.id);
+      expect(created[1]).toHaveProperty('id', payment.id);
+      expect(
+        await db.telegramAdSalePayment.count({ where: { workspaceId } }),
+      ).toBe(1);
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(1);
+      expect(
+        await db.telegramAdSalePaymentAllocation.count({
+          where: { workspaceId },
+        }),
+      ).toBe(1);
+
+      // A repeated key with changed intent must not pretend the original
+      // payment recorded the second amount.
+      await expect(
+        createPayment(operationSet(db), user.id, sale.id, {
+          ...dto,
+          amount: 99,
+          allocations: [{ placementId: placement.id, amount: 99 }],
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      // Stale UI version is rejected even after a first edit has fully committed.
+      await updatePayment(operationSet(db), user.id, sale.id, payment.id, {
+        notes: 'First edit',
+        expectedUpdatedAt: payment.updatedAt.toISOString(),
+      });
+      await expect(
+        updatePayment(operationSet(second), user.id, sale.id, payment.id, {
+          amount: 90,
+          allocations: [{ placementId: placement.id, amount: 90 }],
+          expectedUpdatedAt: payment.updatedAt.toISOString(),
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      const edited = await db.telegramAdSalePayment.findUniqueOrThrow({
+        where: { id: payment.id },
+      });
+      expect(edited.amount.equals(100)).toBe(true);
+      expect(edited.notes).toBe('First edit');
+
+      // Both mutations read the same active version before admitting a write.
+      // The loser must roll back the entire change, including any made reversal.
+      const editGate = rendezvous();
+      const edit = async () => {
+        await editGate();
+        return second.$transaction((tx) =>
+          updatePaymentNotes(tx, edited, 'Edited concurrently'),
+        );
+      };
+      const raced = await Promise.allSettled([
+        voidPayment(operationSet(db, editGate), user.id, sale.id, payment.id, {
+          reason: 'QA refund',
+        }),
+        edit(),
+      ]);
+      expect(
+        raced.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      const rejected = raced.find((result) => result.status === 'rejected');
+      if (rejected?.status !== 'rejected')
+        throw new Error('Expected a rejected competing write');
+      expect(rejected.reason).toBeInstanceOf(ConflictException);
+
+      let saved = await db.telegramAdSalePayment.findUniqueOrThrow({
+        where: { id: payment.id },
+        include: {
+          transaction: true,
+          reversalTransaction: true,
+          allocations: true,
+        },
+      });
+      expect(saved.transaction?.date).toEqual(paidAt);
+      expect(saved.transaction?.amount.equals(saved.amount)).toBe(true);
+      expect(
+        saved.transaction?.amountInPrimaryCurrency.equals(
+          saved.amountInPrimaryCurrency,
+        ),
+      ).toBe(true);
+      expect(saved.exchangeRateToPrimary.equals(new Prisma.Decimal(0.25))).toBe(
+        true,
+      );
+      expect(saved.allocations).toHaveLength(1);
+      if (saved.status === 'ACTIVE') {
+        expect(saved.notes).toBe('Edited concurrently');
+        expect(saved.transaction?.description).toBe(saved.notes);
+        expect(await db.transaction.count({ where: { workspaceId } })).toBe(1);
+        await voidPayment(operationSet(db), user.id, sale.id, payment.id, {
+          reason: 'QA refund',
+        });
+      } else {
+        expect(saved.reversalTransactionId).not.toBeNull();
+        expect(await db.transaction.count({ where: { workspaceId } })).toBe(2);
+      }
+      await voidPayment(operationSet(second), user.id, sale.id, payment.id, {
+        reason: 'QA refund replay',
+      });
+      saved = await db.telegramAdSalePayment.findUniqueOrThrow({
+        where: { id: payment.id },
+        include: {
+          transaction: true,
+          reversalTransaction: true,
+          allocations: true,
+        },
+      });
+      expect(saved.status).toBe('VOIDED');
+      expect(saved.reversalTransaction?.amount.equals(saved.amount)).toBe(true);
+      expect(saved.reversalTransaction?.accountId).toBe(account.id);
+      expect(saved.reversalTransaction?.currency).toBe('PLN');
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(2);
+
+      const makeReceipt = (suffix: string) =>
+        createPayment(operationSet(db), user.id, sale.id, {
+          ...dto,
+          idempotencyKey: `${marker}:${suffix}`,
+        });
+      const deletionService = (client: PrismaClient) =>
+        new TelegramAdSalePaymentDeletionService(
+          client as PrismaService,
+          {
+            resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+          } as never,
+          {
+            recalculateAdvertiserStats: () => Promise.resolve(undefined),
+          } as never,
+        );
+
+      // Delete competes with a payment edit: no restored or orphaned cash and no
+      // lost note. Both service reads are explicitly synchronized.
+      const deleteReceipt = await makeReceipt('delete');
+      const deleteGate = rendezvous();
+      const deletion = await Promise.allSettled([
+        deletionService(
+          withPaymentReadBarrier(db, deleteGate),
+        ).deleteActivePayment(user.id, sale.id, deleteReceipt.id, {
+          expectedUpdatedAt: deleteReceipt.updatedAt,
+        }),
+        updatePayment(
+          operationSet(withPaymentReadBarrier(second, deleteGate)),
+          user.id,
+          sale.id,
+          deleteReceipt.id,
+          {
+            notes: 'Note competing with deletion',
+            expectedUpdatedAt: deleteReceipt.updatedAt,
+          },
+        ),
+      ]);
+      assertSingleCommit(deletion);
+      const afterDelete = await db.telegramAdSalePayment.findUnique({
+        where: { id: deleteReceipt.id },
+        include: { transaction: true },
+      });
+      if (afterDelete) {
+        expect(afterDelete.notes).toBe('Note competing with deletion');
+        expect(afterDelete.transaction?.description).toBe(afterDelete.notes);
+        await deletionService(db).deleteActivePayment(
+          user.id,
+          sale.id,
+          deleteReceipt.id,
+        );
+      }
+      expect(
+        await db.transaction.findUnique({
+          where: { id: deleteReceipt.transactionId! },
+        }),
+      ).toBeNull();
+
+      // Void races an allocation and amount update; the winning version alone
+      // determines both linked cash and any reversal.
+      const allocationReceipt = await makeReceipt('allocation');
+      const allocationGate = rendezvous();
+      const allocationRace = await Promise.allSettled([
+        voidPayment(
+          operationSet(withPaymentReadBarrier(db, allocationGate)),
+          user.id,
+          sale.id,
+          allocationReceipt.id,
+          {
+            reason: 'Concurrent refund',
+            expectedUpdatedAt: allocationReceipt.updatedAt,
+          },
+        ),
+        updatePayment(
+          operationSet(withPaymentReadBarrier(second, allocationGate)),
+          user.id,
+          sale.id,
+          allocationReceipt.id,
+          {
+            amount: 60,
+            allocations: [{ placementId: placement.id, amount: 60 }],
+            expectedUpdatedAt: allocationReceipt.updatedAt,
+          },
+        ),
+      ]);
+      assertSingleCommit(allocationRace);
+      const allocationSaved = await db.telegramAdSalePayment.findUniqueOrThrow({
+        where: { id: allocationReceipt.id },
+        include: {
+          transaction: true,
+          reversalTransaction: true,
+          allocations: true,
+        },
+      });
+      expect(
+        allocationSaved.transaction?.amount.equals(allocationSaved.amount),
+      ).toBe(true);
+      expect(
+        allocationSaved.allocations[0].amount.equals(allocationSaved.amount),
+      ).toBe(true);
+      if (allocationSaved.status === 'VOIDED') {
+        expect(allocationSaved.amount.toNumber()).toBe(100);
+        expect(
+          allocationSaved.reversalTransaction?.amount.equals(
+            allocationSaved.amount,
+          ),
+        ).toBe(true);
+      } else {
+        expect(allocationSaved.amount.toNumber()).toBe(60);
+        expect(allocationSaved.reversalTransactionId).toBeNull();
+        await voidPayment(
+          operationSet(db),
+          user.id,
+          sale.id,
+          allocationReceipt.id,
+          { reason: 'QA cleanup' },
+        );
+      }
+
+      // Schedule-only placement update and financial amount edit are admitted
+      // concurrently. Neither may rewrite paidAt or unrelated placement price.
+      const scheduledReceipt = await makeReceipt('schedule');
+      const scheduleGate = rendezvous();
+      const nextSchedule = new Date('2026-12-04T12:00:00Z');
+      const placementOperations: Parameters<typeof updatePlacement>[0] = {
+        prisma: second as PrismaService,
+        workspace: () => Promise.resolve(workspaceId),
+        ensurePlacementBelongsToSale: async (
+          workspaceId,
+          saleId,
+          placementId,
+        ) => {
+          const current = await second.telegramAdSalePlacement.findFirstOrThrow(
+            {
+              where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
+              include: {
+                managedPost: { select: { status: true, scheduledAt: true } },
+              },
+            },
+          );
+          await scheduleGate();
+          return current;
+        },
+        mapPlacement: (placement: unknown) =>
+          mapPlacement(undefined, placement) as unknown,
+        assertPlacementTransition: () => undefined,
+        invalidateAvailabilityCache: () => undefined,
+        notifyAdDeletionDueWorkChanged: () => undefined,
+        notificationProjector: undefined,
+        telegramManagedPostPublicationService: {} as never,
+      };
+      const scheduleRace = await Promise.allSettled([
+        updatePayment(
+          operationSet(withPaymentReadBarrier(db, scheduleGate)),
+          user.id,
+          sale.id,
+          scheduledReceipt.id,
+          {
+            amount: 80,
+            allocations: [{ placementId: placement.id, amount: 80 }],
+            expectedUpdatedAt: scheduledReceipt.updatedAt,
+          },
+        ),
+        updatePlacement(placementOperations, user.id, sale.id, placement.id, {
+          scheduledAt: nextSchedule.toISOString(),
+          agreedPrice: 100,
+          currency: 'PLN',
+          expectedUpdatedAt: placement.updatedAt.toISOString(),
+        }),
+      ]);
+      expect(scheduleRace[1].status).toBe('fulfilled');
+      if (scheduleRace[0].status === 'rejected') {
+        expect(scheduleRace[0].reason).toBeInstanceOf(ConflictException);
+        await updatePayment(
+          operationSet(db),
+          user.id,
+          sale.id,
+          scheduledReceipt.id,
+          {
+            amount: 80,
+            allocations: [{ placementId: placement.id, amount: 80 }],
+            expectedUpdatedAt: scheduledReceipt.updatedAt,
+          },
+        );
+      }
+      const scheduledPayment = await db.telegramAdSalePayment.findUniqueOrThrow(
+        {
+          where: { id: scheduledReceipt.id },
+          include: { transaction: true, allocations: true },
+        },
+      );
+      const scheduledPlacement =
+        await db.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: placement.id },
+        });
+      expect(scheduledPayment.amount.toNumber()).toBe(80);
+      expect(scheduledPayment.allocations[0].amount.toNumber()).toBe(80);
+      expect(scheduledPayment.transaction?.amount.toNumber()).toBe(80);
+      expect(scheduledPayment.paidAt).toEqual(paidAt);
+      expect(scheduledPayment.transaction?.date).toEqual(paidAt);
+      expect(scheduledPlacement.scheduledAt).toEqual(nextSchedule);
+      expect(scheduledPlacement.agreedPrice.toNumber()).toBe(100);
+    } finally {
+      await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
+      await db.transaction.deleteMany({ where: { workspaceId } });
+      await db.workspace.delete({ where: { id: workspaceId } });
+      await db.user.delete({ where: { id: user.id } });
+    }
+  }, 30_000);
+});

@@ -2,17 +2,22 @@ import { describe, expect, it, vi } from "vitest";
 import { QueryClient } from "@tanstack/react-query";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import {
+  accountKeys,
+  dashboardKeys,
+  memberFinanceKeys,
   networkKeys,
   telegramChannelKeys,
   telegramPublicationScheduleKeys,
 } from "@/lib/query-keys";
 import {
+  invalidateTelegramAdSaleCheckoutFailure,
   invalidateTelegramAdSalesDerivedQueries,
   invalidateTelegramAdSaleReads,
   reconcileTelegramAdSaleCache,
   shouldLoadAdSalesWorkspaceTimezone,
   telegramAdSalesKeys,
 } from "./telegram-ad-sales-query";
+import { telegramCrmKeys } from "./telegram-crm-query";
 
 describe("Ad Sales workspace timezone query", () => {
   it("loads timezone only for calendar, an open editor, or sale details", () => {
@@ -172,6 +177,45 @@ describe("telegram-ad-sales cache reconciliation", () => {
   });
 });
 
+describe("checkout stream uncertainty", () => {
+  it("invalidates persisted cash and recognition views when the final stream result is lost", async () => {
+    const client = new QueryClient();
+    const keys = [
+      telegramAdSalesKeys.list({ page: 1 }),
+      accountKeys.transactions(),
+      accountKeys.accounts(),
+      dashboardKeys.summary(),
+      memberFinanceKeys.all(),
+      telegramChannelKeys.financialSummary("affected"),
+      telegramCrmKeys.purchases("advertiser"),
+    ];
+    const unaffected = [
+      telegramChannelKeys.financialSummary("other-channel"),
+      telegramCrmKeys.purchases("other-advertiser"),
+      telegramAdSalesKeys.detail("unrelated-sale"),
+    ];
+    for (const key of [...keys, ...unaffected]) client.setQueryData(key, {});
+    await invalidateTelegramAdSaleCheckoutFailure(client, {
+      financeSkipped: false,
+      advertiserId: "advertiser",
+      placements: [{ channelId: "affected" }],
+    });
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    for (const key of unaffected) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+
+  it("does not refresh cash/account balances after uncertain unpaid checkout", async () => {
+    const client = new QueryClient();
+    const keys = [accountKeys.transactions(), accountKeys.accounts(), dashboardKeys.summary(), memberFinanceKeys.all()];
+    for (const key of keys) client.setQueryData(key, {});
+    await invalidateTelegramAdSaleCheckoutFailure(client, {
+      financeSkipped: true,
+      placements: [{ channelId: "affected" }],
+    });
+    for (const key of keys) expect(client.getQueryState(key)?.isInvalidated).toBe(false);
+  });
+});
+
 describe("telegram-ad-sales derived invalidation", () => {
   it("invalidates exactly ordinary sale-derived data", async () => {
     const invalidateQueries = vi.fn().mockResolvedValue(undefined);
@@ -184,6 +228,25 @@ describe("telegram-ad-sales derived invalidation", () => {
       ["telegram-ad-availability"],
       ["telegram-ad-analytics"],
     ]);
+  });
+
+  it("marks Finance history and Dashboard stale after placement-date correction without refetching account balances", async () => {
+    const client = new QueryClient();
+    const history = ["transactions", "overview"] as const;
+    const summary = ["dashboard-summary", "month"] as const;
+    const accounts = ["accounts", "overview"] as const;
+    client.setQueryData(history, { items: [] });
+    client.setQueryData(summary, {});
+    client.setQueryData(accounts, { items: [] });
+    const members = ["member-finance", "summaries"] as const;
+    client.setQueryData(members, []);
+    await invalidateTelegramAdSalesDerivedQueries(client, { recognition: true });
+    expect(client.getQueryState(history)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(summary)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(accounts)?.isInvalidated).toBe(false);
+    expect(client.getQueryState(members)?.isInvalidated).toBe(false);
+    await invalidateTelegramAdSalesDerivedQueries(client, { finance: true });
+    expect(client.getQueryState(members)?.isInvalidated).toBe(true);
   });
 
   it("invalidates cached publication calendar events only for placement changes", async () => {
@@ -230,6 +293,7 @@ describe("telegram-ad-sales derived invalidation", () => {
       ["dashboard-summary"],
       ["transactions"],
       ["accounts"],
+      ["member-finance"],
       ["telegram-managed-posts-calendar", "channel-1"],
       ["telegram-managed-posts", "channel-1", "list"],
       ["telegram-publication-schedules", "occurrences"],

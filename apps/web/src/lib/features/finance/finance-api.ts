@@ -138,6 +138,7 @@ export function createFinanceApi({
         iconId?: string | null;
         telegramChannelId?: string | null;
         description?: string;
+        expectedUpdatedAt?: string;
         date?: string;
       },
     ) =>

@@ -252,8 +252,8 @@ export function DashboardComparison({
             </h2>
             <p className="mt-1 text-sm text-neutral-400">
               {ru
-                ? "Три сопоставимых периода. Под значением — изменение к предыдущему. «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
-                : "Three comparable periods. Each value shows its change versus the preceding period. A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
+                ? "Три сопоставимых периода. Рекламная выручка учитывается по датам размещений, включая оплаченные запланированные размещения. Под значением — изменение к предыдущему. «—» означает отсутствие подтверждённых данных. Неполные итоги отмечены покрытием; разница для них не рассчитывается."
+                : "Three comparable periods. Advertising revenue follows placement dates, including scheduled paid placements. Each value shows its change versus the preceding period. A dash means unverified or missing data. Partial totals show coverage and omit deltas."}
             </p>
           </div>
           <DashboardRequestPriceInput

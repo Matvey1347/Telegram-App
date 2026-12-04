@@ -287,9 +287,44 @@ describe('MemberFinanceReadService', () => {
       movement('later', 'm2', new Date('2026-09-07'), 12, 'REINVESTMENT', 'WITHDRAWAL'),
     ]);
     prisma.transaction.findMany.mockResolvedValue([
-      { id: 'earned', date: from, type: 'income', amountInPrimaryCurrency: 300, category: 'Sales', telegramAdSalePayment: { id: payment.id } },
-      { id: 'already-distributed', date: fixedDate, type: 'income', amountInPrimaryCurrency: 80, category: 'Sales' },
-      { id: 'adjustment', date: to, type: 'income', amountInPrimaryCurrency: 50, category: 'Balance adjustment' },
+      {
+        id: 'earned',
+        date: from,
+        type: 'income',
+        amountInPrimaryCurrency: 300,
+        category: 'Sales',
+        telegramAdSalePayment: {
+          id: payment.id,
+          status: 'ACTIVE',
+          workspaceId: 'workspace-1',
+        },
+      },
+      {
+        id: 'voided',
+        date: from,
+        type: 'income',
+        amountInPrimaryCurrency: 1000,
+        category: 'Sales',
+        telegramAdSalePayment: {
+          id: 'voided-payment',
+          status: 'VOIDED',
+          workspaceId: 'workspace-1',
+        },
+      },
+      {
+        id: 'already-distributed',
+        date: fixedDate,
+        type: 'income',
+        amountInPrimaryCurrency: 80,
+        category: 'Sales',
+      },
+      {
+        id: 'adjustment',
+        date: to,
+        type: 'income',
+        amountInPrimaryCurrency: 50,
+        category: 'Balance adjustment',
+      },
     ]);
 
     await expect(service.retainedEarningsForPeriod('workspace-1', from, to)).resolves.toBe(315);

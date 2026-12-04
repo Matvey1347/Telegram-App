@@ -46,6 +46,8 @@ type FinancialRow = {
   amount: unknown;
   currency: string;
   amountInPrimaryCurrency?: unknown;
+  /** Already valued against the original linked receipt. */
+  placementId?: string;
 };
 
 type Transaction = FinancialRow & {
@@ -159,6 +161,12 @@ export function prepareTelegramChannelFinancialSummaries(
       rows.map(async (row) => {
         const sourceCurrency = String(row.currency).toUpperCase();
         if (sourceCurrency === targetCurrency) return Number(row.amount);
+        if (row.placementId && row.amountInPrimaryCurrency != null) {
+          return convertPrimary(
+            Number(row.amountInPrimaryCurrency),
+            targetCurrency,
+          );
+        }
         const nativeValue = await convertAmount(
           Number(row.amount),
           sourceCurrency,

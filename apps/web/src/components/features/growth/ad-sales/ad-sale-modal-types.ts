@@ -48,6 +48,7 @@ export type AdSaleModalProps = {
     financeSkipped: boolean;
     accountId?: string;
     paymentAmount?: number;
+    paymentPaidAt?: string;
     paymentCurrency: string;
     priceAllocation?: AdSalePriceAllocation;
     placements: Array<{

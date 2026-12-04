@@ -1,4 +1,8 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  loadChannelAdSaleRevenue,
+  valueChannelAdSaleRevenue,
+} from './telegram-channel-ad-sale-revenue';
 import { Prisma } from '@prisma/client';
 import type {
   TelegramChannelPerformanceHistory,
@@ -178,6 +182,7 @@ export class TelegramChannelPerformanceHistoryService {
       this.prisma.transaction.findMany({
         where: {
           workspaceId,
+          deletedAt: null,
           OR: [
             { telegramChannelId: channelId },
             ...(channel.purchaseTransactionId
@@ -202,19 +207,7 @@ export class TelegramChannelPerformanceHistoryService {
           telegramAdSalePayment: { select: { id: true } },
         },
       }),
-      this.prisma.telegramAdSalePaymentAllocation.findMany({
-        where: {
-          workspaceId,
-          placement: { telegramChannelId: channelId },
-          payment: { status: 'ACTIVE' },
-        },
-        select: {
-          amount: true,
-          currency: true,
-          amountInPrimaryCurrency: true,
-          payment: { select: { paidAt: true } },
-        },
-      }),
+      loadChannelAdSaleRevenue(this.prisma, workspaceId, [channelId]),
       this.prisma.workspace.findUnique({
         where: { id: workspaceId },
         select: { primaryCurrency: true },
@@ -223,10 +216,7 @@ export class TelegramChannelPerformanceHistoryService {
     ]);
 
     const primaryCurrency = workspace?.primaryCurrency ?? 'USD';
-    const financialRows: FinancialAmountRow[] = [
-      ...transactions,
-      ...allocations,
-    ];
+    const financialRows: FinancialAmountRow[] = [...transactions];
     const needsCurrencyConversion = financialRows.some(
       (row) => row.currency.toUpperCase() !== primaryCurrency.toUpperCase(),
     );
@@ -265,11 +255,17 @@ export class TelegramChannelPerformanceHistoryService {
         events.push({ at: transaction.date, invested: 0, revenue: amount });
       }
     }
-    for (const allocation of allocations) {
-      const amount = await amountInHistoryCurrency(allocation);
+    const recognized = await valueChannelAdSaleRevenue(
+      allocations,
+      workspaceId,
+      primaryCurrency,
+      this.currencyConversionService,
+    );
+    for (const allocation of recognized) {
+      const amount = allocation.amountInPrimaryCurrency;
       if (amount == null) continue;
       events.push({
-        at: allocation.payment.paidAt,
+        at: allocation.date,
         invested: 0,
         revenue: amount,
       });

@@ -1,6 +1,9 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import { isAxiosError } from "axios";
+import { useAuth } from "@/hooks/use-auth";
+import { refreshLinkedAdSaleTransaction } from "./linked-ad-sale-transaction";
 import {
   keepPreviousData,
   useMutation,
@@ -82,6 +85,7 @@ import {
 type PageState = FinancePageState;
 export function InternalFinanceOverview() {
   const qc = useQueryClient();
+  const timezone = useAuth().workspace?.timezone;
   const { startOperation } = useAppToast();
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
@@ -130,7 +134,7 @@ export function InternalFinanceOverview() {
     enabled: editor?.kind === "account",
   });
   const transactions = useQuery({
-    queryKey: [...accountKeys.transactions(), "overview", transactionFilters.query],
+    queryKey: [...accountKeys.transactions(), "overview", "linked-ad-sales-v1", transactionFilters.query],
     queryFn: () => transactionsApi.listPage(transactionFilters.query),
     placeholderData: keepPreviousData,
   });
@@ -163,13 +167,13 @@ export function InternalFinanceOverview() {
     // Avoid loading it as part of the initial Overview screen.
     enabled:
       accountFilterFocused ||
-      editor?.kind === "transaction" ||
+      (editor?.kind === "transaction" && !editor.item?.adSalePayment) ||
       editor?.kind === "transfer",
   });
   const transactionMembers = useQuery({
     queryKey: ["workspace-members", "select"],
     queryFn: () => workspaceMembersApi.select(),
-    enabled: editor?.kind === "transaction",
+    enabled: editor?.kind === "transaction" && !editor.item?.adSalePayment,
   });
 
   const save = useMutation<unknown, Error, { target: Exclude<FinanceEditor, null>; value: unknown }>({
@@ -226,6 +230,10 @@ export function InternalFinanceOverview() {
             ? [qc.invalidateQueries({ queryKey: accountKeys.transactions() }), qc.invalidateQueries({ queryKey: accountKeys.investments() })]
             : []),
         ]);
+        return;
+      }
+      if (variables.target.kind === "transaction" && variables.target.item?.adSalePayment) {
+        await refreshLinkedAdSaleTransaction(qc, variables.target.item.adSalePayment.saleId);
         return;
       }
       if (variables.target.kind === "transaction") {
@@ -349,7 +357,7 @@ export function InternalFinanceOverview() {
       title: "Saving",
       message: `Saving ${target.kind}...`,
     });
-    if (target.kind === "transaction") setEditor(null);
+    if (target.kind === "transaction" && !target.item?.adSalePayment) setEditor(null);
     try {
       await save.mutateAsync({ target, value });
       operation.succeed({
@@ -357,10 +365,17 @@ export function InternalFinanceOverview() {
         message: `${target.kind[0].toUpperCase()}${target.kind.slice(1)} saved successfully`,
       });
     } catch (error) {
+      const staleLinkedPayment = target.kind === "transaction" && target.item?.adSalePayment &&
+        isAxiosError(error) && error.response?.status === 409;
+      if (staleLinkedPayment && target.kind === "transaction" && target.item?.adSalePayment) {
+        setEditor(null);
+        await refreshLinkedAdSaleTransaction(qc, target.item.adSalePayment.saleId);
+      }
       operation.fail({
         title: "Save failed",
-        message:
-          error instanceof Error
+        message: staleLinkedPayment
+          ? "The advertising payment changed elsewhere. Reopen the refreshed transaction before editing."
+          : error instanceof Error
             ? error.message
             : `Failed to save ${target.kind}`,
       });
@@ -510,7 +525,7 @@ export function InternalFinanceOverview() {
         <Section
           id="transactions"
           title="Transactions"
-          hint="Browse all transactions page by page"
+          hint="Filter and sort by cash movement date. Linked ad sales show advertising revenue dates separately."
           create={() => setEditor({ kind: "transaction" })}
           query={transactions}
           skeleton={
@@ -537,6 +552,7 @@ export function InternalFinanceOverview() {
               <FinanceTransactionRow
                 key={t.id}
                 transaction={t}
+                timezone={timezone}
                 onEdit={() => setEditor({ kind: "transaction", item: t })}
                 onDelete={() => setDeleting({ kind: "transaction", item: t })}
               />
@@ -643,6 +659,8 @@ export function InternalFinanceOverview() {
       </div>
       <FinanceOverviewEditors
         editor={editor}
+        timezone={timezone}
+        saving={save.isPending}
         categoryType={categoryType}
         currencies={settings.data?.supportedCurrencies ?? ["USD"]}
         accounts={allAccounts.data ?? accounts.data?.items ?? []}

@@ -5,6 +5,7 @@ import type { PrismaService } from '../../../prisma/prisma.service';
 import { DashboardInsightsReadService } from './dashboard-insights-read.service';
 
 import { DashboardReadService } from './dashboard-read.service';
+import { dashboardRecognitionRows } from './dashboard-ad-sale-recognition';
 
 const connectionString = process.env.DASHBOARD_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -76,14 +77,162 @@ integration('Dashboard sales in PostgreSQL', () => {
       const read = new DashboardInsightsReadService(
         db as PrismaService,
         {} as never,
+        {} as never,
       );
       await expect(
         read.salesForPeriod(workspaceId, from, to, true),
       ).resolves.toMatchObject({
         total: 1,
         unassigned: 1,
-        revenueBySeller: [{ id: null, name: null, amount: 100 }],
+        revenueBySeller: [],
       });
+    } finally {
+      await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
+      await db.transaction.deleteMany({ where: { workspaceId } });
+      await db.workspace.delete({ where: { id: workspaceId } });
+    }
+  });
+
+  it('reads cash and placement revenue separately using the real payment allocation joins', async () => {
+    const { id: workspaceId } = await db.workspace.create({
+      data: {
+        name: 'Ad revenue recognition QA ' + randomUUID(),
+        primaryCurrency: 'PLN',
+        timezone: 'Europe/Warsaw',
+      },
+    });
+    try {
+      const paidAt = new Date('2025-12-01T10:00:00Z');
+      const account = await db.account.create({
+        data: { workspaceId, name: 'Ledger', currency: 'PLN' },
+      });
+      const sale = await db.telegramAdSale.create({
+        data: {
+          workspaceId,
+          advertiserName: 'Synthetic advertiser',
+          status: 'CONFIRMED',
+          settlementCurrency: 'PLN',
+        },
+      });
+      const channels = await Promise.all(
+        ['A', 'B', 'C'].map((title) =>
+          db.telegramChannel.create({ data: { workspaceId, title } }),
+        ),
+      );
+      const placements = await Promise.all(
+        channels.map((channel, index) =>
+          db.telegramAdSalePlacement.create({
+            data: {
+              workspaceId,
+              telegramAdSaleId: sale.id,
+              telegramChannelId: channel.id,
+              status: 'SCHEDULED',
+              scheduledAt: new Date(Date.UTC(2025, 11, index * 2 + 2, 23, 30)),
+              timezone: 'Europe/Warsaw',
+              pricingMode: 'FIXED',
+              expectedViews: 100,
+              recommendedPrice: 200,
+              minimumPrice: 100,
+              agreedPrice: 200,
+              currency: 'PLN',
+            },
+          }),
+        ),
+      );
+      const money = {
+        workspaceId,
+        accountId: account.id,
+        amount: 600,
+        currency: 'PLN',
+        amountInPrimaryCurrency: 600,
+        exchangeRateToPrimary: 1,
+      };
+      const receipt = await db.transaction.create({
+        data: {
+          ...money,
+          type: 'income',
+          category: 'Channel advertising revenue',
+          date: paidAt,
+        },
+      });
+      await db.telegramAdSalePayment.create({
+        data: {
+          ...money,
+          telegramAdSaleId: sale.id,
+          transactionId: receipt.id,
+          paidAt,
+          allocations: {
+            create: placements.map((p) => ({
+              workspaceId,
+              telegramAdSalePlacementId: p.id,
+              amount: 200,
+              currency: 'PLN',
+              amountInPrimaryCurrency: 200,
+            })),
+          },
+        },
+      });
+      const reads = new DashboardReadService(db as PrismaService, {} as never);
+      const insights = new DashboardInsightsReadService(
+        db as PrismaService,
+        {} as never,
+        {} as never,
+      );
+      const read = async (day: number) => {
+        const from = new Date(Date.UTC(2025, 11, day));
+        const to = new Date(Date.UTC(2025, 11, day + 1) - 1);
+        const data = await reads.load(workspaceId, from, to);
+        return {
+          data,
+          recognized: dashboardRecognitionRows(
+            data.periodTransactions,
+            workspaceId,
+            data.period,
+          ),
+          from,
+          to,
+        };
+      };
+      const cash = await read(1);
+      expect(cash.recognized.cashFlow.income).toBe(600);
+      expect(cash.recognized.income).toHaveLength(0);
+      expect(cash.data.accountRows[0].balance).toBe(600);
+      for (const [index, day] of [3, 5, 7].entries()) {
+        const { recognized, data } = await read(day);
+        expect(recognized.cashFlow.income).toBe(0);
+        expect(recognized.income).toMatchObject([
+          {
+            telegramChannelId: channels[index].id,
+            amountInPrimaryCurrency: 200,
+          },
+        ]);
+        expect(data.revenueByChannel.get(channels[index].id)).toBe(200);
+        expect(data.operatingProfitAllTime).toBe(600);
+      }
+      const third = await read(3);
+      expect(
+        await insights.salesForPeriod(workspaceId, third.from, third.to, true),
+      ).toMatchObject({
+        revenueBySeller: [{ id: null, name: null, amount: 200 }],
+      });
+      await db.telegramAdSalePlacement.update({
+        where: { id: placements[1].id },
+        data: { scheduledAt: new Date('2025-12-08T11:00:00Z') },
+      });
+      expect((await read(5)).recognized.income).toHaveLength(0);
+      expect((await read(8)).recognized.income).toMatchObject([
+        { telegramChannelId: channels[1].id, amountInPrimaryCurrency: 200 },
+      ]);
+      const preserved = await db.transaction.findUniqueOrThrow({
+        where: { id: receipt.id },
+      });
+      expect(preserved.date).toEqual(paidAt);
+      expect(Number(preserved.amount)).toBe(600);
+      await db.transaction.update({
+        where: { id: receipt.id },
+        data: { deletedAt: new Date() },
+      });
+      expect((await read(3)).recognized.income).toHaveLength(0);
     } finally {
       await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
       await db.transaction.deleteMany({ where: { workspaceId } });
@@ -185,6 +334,7 @@ integration('Dashboard sales in PostgreSQL', () => {
 
       const read = new DashboardInsightsReadService(
         db as PrismaService,
+        {} as never,
         {} as never,
       );
       const measured = {
@@ -326,6 +476,7 @@ integration('Dashboard sales in PostgreSQL', () => {
       const insights = new DashboardInsightsReadService(
         db as PrismaService,
         {} as never,
+        {} as never,
       );
       expect(
         await insights.mutualPromotionForPeriod(workspaceId, day(9), day(14)),
@@ -356,7 +507,7 @@ integration('Dashboard sales in PostgreSQL', () => {
       expect(
         rows.find(({ inviteLinkId }) => inviteLinkId === publisher.id)?.arrivals,
       ).toBeNull();
-      const reads = new DashboardReadService(db as PrismaService);
+      const reads = new DashboardReadService(db as PrismaService, {} as never);
       const price = { amount: 7, currency: 'UAH' };
       await expect(reads.setRequestPrice(workspaceId, price)).resolves.toEqual(
         price,

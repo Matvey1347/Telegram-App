@@ -1,5 +1,6 @@
 import {
   comparisonRanges,
+  comparisonInstantRange,
   comparisonMonthRanges,
   completedComparisonEnd,
 } from './dashboard-comparison-period';
@@ -151,6 +152,77 @@ describe('dashboard comparison', () => {
       }),
     );
   });
+  it('uses local calendar dates for daily observations and actual instants for reach at midnight', async () => {
+    const now = new Date('2026-07-03T22:40:34.120Z');
+    jest.useFakeTimers().setSystemTime(now);
+    try {
+      const prisma = {
+        workspace: {
+          findUniqueOrThrow: jest.fn().mockResolvedValue({
+            primaryCurrency: 'PLN',
+            timezone: 'Europe/Warsaw',
+          }),
+        },
+        telegramChannel: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([{ id: 'a', title: 'Channel', photoUrl: null }]),
+        },
+        $queryRaw: jest
+          .fn<Promise<unknown[]>, [{ sql: string; values: unknown[] }]>()
+          .mockResolvedValue([]),
+      };
+      const service = new DashboardComparisonService(
+        prisma as never,
+        {
+          require: jest.fn().mockResolvedValue({
+            workspaceId: 'w',
+            featureIds: ['dashboard', 'channels'],
+            permissionKeys: ['channels.view'],
+            isOwner: false,
+          }),
+        } as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      const result = await service.comparison('user', {
+        dateFrom: '2026-07-01',
+        dateTo: '2026-07-31',
+      });
+      expect(result.periods[0]).toMatchObject({
+        from: '2026-07-01',
+        to: '2026-07-04',
+        completedThrough: '2026-07-03',
+      });
+      const queries = prisma.$queryRaw.mock.calls.map(([query]) => query);
+      const native = queries.find((query) =>
+        query.sql.includes('TelegramChannelStatsPoint'),
+      );
+      const reach = queries.find((query) =>
+        query.sql.includes('TelegramPostMetricSnapshot'),
+      );
+      expect(native?.values).toContainEqual(
+        new Date('2026-07-03T23:59:59.999Z'),
+      );
+      expect(reach?.values).toContainEqual(new Date('2026-06-30T22:00:00Z'));
+      expect(reach?.values).toContainEqual(now);
+      const repeat = new Date('2026-10-25T00:30:00Z');
+      expect(
+        comparisonInstantRange(
+          {
+            from: new Date('2026-10-25'),
+            to: new Date('2026-10-25T02:30:00Z'),
+          },
+          'Europe/Warsaw',
+          repeat,
+        ).to,
+      ).toEqual(repeat);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('uses the current instant as maturity cutoff even for elapsed historical cohorts', async () => {
     const now = new Date('2026-12-02T12:00:00Z');
     jest.useFakeTimers().setSystemTime(now);
@@ -171,14 +243,12 @@ describe('dashboard comparison', () => {
       const service = new DashboardComparisonService(
         prisma as never,
         {
-          require: jest
-            .fn()
-            .mockResolvedValue({
-              workspaceId: 'w',
-              featureIds: ['dashboard', 'channels'],
-              permissionKeys: ['channels.view'],
-              isOwner: false,
-            }),
+          require: jest.fn().mockResolvedValue({
+            workspaceId: 'w',
+            featureIds: ['dashboard', 'channels'],
+            permissionKeys: ['channels.view'],
+            isOwner: false,
+          }),
         } as never,
         {} as never,
         {} as never,

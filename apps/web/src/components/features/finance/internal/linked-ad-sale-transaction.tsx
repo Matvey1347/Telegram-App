@@ -1,0 +1,153 @@
+"use client";
+
+import Link from "next/link";
+import type { QueryClient } from "@tanstack/react-query";
+import { accountKeys } from "@/lib/query-keys";
+import { invalidateTelegramAdSaleReads } from "@/lib/features/growth/telegram-ad-sales-query";
+import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/finance-dashboard-cache";
+import { useState } from "react";
+import type { Transaction } from "@/lib/api";
+import { formatDate } from "@/lib/date-format";
+import { formatFinanceAmount } from "@/lib/features/finance/money";
+import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
+
+type LinkedPayment = NonNullable<Transaction["adSalePayment"]>;
+
+export function refreshLinkedAdSaleTransaction(client: QueryClient, saleId: string) {
+  return Promise.all([
+    client.invalidateQueries({ queryKey: accountKeys.transactions() }),
+    invalidateTelegramAdSaleReads(client, { saleId }),
+    invalidateFinanceDashboardSummary(client),
+  ]);
+}
+
+export function linkedAdSaleHref(payment: LinkedPayment) {
+  return `/ad-sales/sales?${new URLSearchParams({ saleId: payment.saleId })}`;
+}
+
+export function linkedAdSaleEditable(payment: LinkedPayment) {
+  return payment.kind === "payment" && payment.status === "ACTIVE";
+}
+
+function allocationDates(payment: LinkedPayment, timezone?: string) {
+  return [...new Set(payment.allocations
+    .filter((allocation) => allocation.recognized)
+    .map((allocation) => formatDate(allocation.date, undefined, timezone)))];
+}
+
+export function LinkedAdSaleDateSummary({ transaction, timezone }: {
+  transaction: Transaction;
+  timezone?: string;
+}) {
+  const payment = transaction.adSalePayment;
+  if (!payment) return null;
+  const dates = payment.externalCashDateRecognition
+    ? [formatDate(payment.paidAt, undefined, timezone)]
+    : allocationDates(payment, timezone);
+  const active = linkedAdSaleEditable(payment);
+  const ledgerDateDiffers = payment.kind === "payment" && Date.parse(transaction.date) !== Date.parse(payment.paidAt);
+  return (
+    <div className="mt-1 space-y-0.5 text-xs text-neutral-400">
+      <Link href={linkedAdSaleHref(payment)} className="block break-words text-sky-300 hover:underline">
+        {payment.saleTitle}
+      </Link>
+      <p className="break-words">
+        {active
+          ? dates.length > 0
+            ? `Revenue: ${dates.join(", ")}`
+            : "No recognized advertising revenue"
+          : payment.kind === "reversal" ? "Payment reversal" : "Voided payment"}
+      </p>
+      <p>
+        {payment.kind === "reversal" ? "Reversed" : "Paid"}: {formatDate(payment.kind === "reversal" ? transaction.date : payment.paidAt, undefined, timezone)}
+        {active && payment.allocations.some((allocation) => allocation.recognized && !allocation.confirmed) ? " · Includes scheduled revenue" : ""}
+        {active && payment.unallocatedAmount > 0 ? " · Unrecognized cash" : ""}
+      </p>
+      {ledgerDateDiffers && <p className="text-amber-300">Ledger date: {formatDate(transaction.date, undefined, timezone)} · Requires review</p>}
+    </div>
+  );
+}
+
+export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, onSubmit, saving }: {
+  transaction: Transaction & { adSalePayment: LinkedPayment };
+  timezone?: string;
+  onClose: () => void;
+  onSubmit: (values: { description: string; expectedUpdatedAt: string }) => void;
+  saving?: boolean;
+}) {
+  const payment = transaction.adSalePayment;
+  const editable = linkedAdSaleEditable(payment);
+  const [description, setDescription] = useState(transaction.description ?? "");
+
+  return (
+    <Modal open onClose={onClose} title={editable ? "Edit transaction" : "Transaction details"} size="sm">
+      <form className="space-y-4" onSubmit={(event) => {
+        event.preventDefault();
+        if (editable && !saving) onSubmit({ description, expectedUpdatedAt: payment.updatedAt });
+      }}>
+        <div className="space-y-1 rounded-xl border border-neutral-800 bg-neutral-950 p-3">
+          <p className="text-xs text-neutral-400">Linked advertising deal</p>
+          <Link href={linkedAdSaleHref(payment)} className="block break-words font-medium text-sky-300 hover:underline">
+            {payment.saleTitle}
+          </Link>
+          <p className="text-sm text-neutral-300">
+            {payment.kind === "reversal" ? "Payment reversal" : payment.status === "VOIDED" ? "Voided payment" : "Active payment"}
+          </p>
+          <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
+            <dt className="text-neutral-400">Amount</dt>
+            <dd className="text-right tabular-nums">{formatFinanceAmount(Number(transaction.amount), transaction.currency)}</dd>
+            <dt className="text-neutral-400">Account</dt>
+            <dd className="break-words text-right">{transaction.account?.name ?? "—"}</dd>
+            <dt className="text-neutral-400">Payment date</dt>
+            <dd className="text-right">{formatDate(payment.paidAt, undefined, timezone)}</dd>
+            {payment.kind === "payment" && Date.parse(transaction.date) !== Date.parse(payment.paidAt) && <>
+              <dt className="text-amber-300">Ledger date · Requires review</dt>
+              <dd className="text-right text-amber-300">{formatDate(transaction.date, undefined, timezone)}</dd>
+            </>}
+            {payment.kind === "reversal" && <>
+              <dt className="text-neutral-400">Reversal date</dt>
+              <dd className="text-right">{formatDate(transaction.date, undefined, timezone)}</dd>
+            </>}
+          </dl>
+        </div>
+        <section aria-label="Advertising revenue dates" className="space-y-2">
+          <h3 className="text-sm font-medium">Advertising revenue dates</h3>
+          {payment.allocations.length ? (
+            <ul className="divide-y divide-neutral-800 rounded-xl border border-neutral-800">
+              {payment.allocations.map((allocation) => (
+                <li key={allocation.placementId} className="flex flex-wrap items-start justify-between gap-2 p-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="break-words font-medium">{allocation.channelTitle}</p>
+                    <p className="text-xs text-neutral-400">
+                      {formatDate(allocation.date, undefined, timezone)} · {
+                        !editable || !allocation.recognized ? "Not recognized" : allocation.confirmed ? "Published" : "Scheduled"
+                      }
+                    </p>
+                  </div>
+                  <span className="shrink-0 tabular-nums">{formatFinanceAmount(allocation.amount, allocation.currency)}</span>
+                </li>
+              ))}
+            </ul>
+          ) : payment.externalCashDateRecognition && editable ? (
+            <p className="text-sm text-neutral-400">External advertising: recognized on the actual payment date, without channel allocations.</p>
+          ) : <p className="text-sm text-neutral-400">No allocated placements.</p>}
+          {payment.unallocatedAmount > 0 && (
+            <p className="text-xs text-amber-300">Unrecognized cash: {formatFinanceAmount(payment.unallocatedAmount, transaction.currency)}. Includes unallocated or excluded amounts; not recognized as advertising revenue.</p>
+          )}
+        </section>
+        <FormField label="Description">
+          <Input value={description} onChange={(event) => setDescription(event.target.value)} readOnly={!editable} aria-label="Description" />
+        </FormField>
+        <p className="text-xs text-neutral-400">
+          {editable
+            ? "Edit the description here. Change the amount, account, payment date, allocations, or remove this payment through the linked deal."
+            : "This transaction is read-only. Its payment history is available in the linked deal."}
+        </p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
+          {editable && <Button type="submit" disabled={saving}>Save</Button>}
+        </div>
+      </form>
+    </Modal>
+  );
+}

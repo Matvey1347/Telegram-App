@@ -6,6 +6,7 @@ import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegra
 import { decimal, decimalToString } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { hydrateManagedTelegramPosts } from './telegram-ad-sales-managed-post-metrics';
+import type { paymentInclude } from './telegram-ad-sale-payment-write';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export function mapPlacement(_operations: unknown, placement: any) {
@@ -47,7 +48,17 @@ export function mapPlacement(_operations: unknown, placement: any) {
   };
 }
 
-export function mapPayment(_operations: unknown, payment: any) {
+type SaleRelations = Prisma.TelegramAdSaleGetPayload<{
+  include: ReturnType<typeof includeSaleRelations>;
+}>;
+type PaymentProjectionInput =
+  | Prisma.TelegramAdSalePaymentGetPayload<{ include: typeof paymentInclude }>
+  | SaleRelations['payments'][number];
+
+export function mapPayment(
+  _operations: unknown,
+  payment: PaymentProjectionInput,
+) {
   return {
     ...payment,
     amount: decimalToString(payment.amount),
@@ -58,7 +69,7 @@ export function mapPayment(_operations: unknown, payment: any) {
     createdAt: payment.createdAt.toISOString(),
     updatedAt: payment.updatedAt.toISOString(),
     allocations: Array.isArray(payment.allocations)
-      ? payment.allocations.map((allocation: any) => ({
+      ? payment.allocations.map((allocation) => ({
           ...allocation,
           amount: decimalToString(allocation.amount),
           amountInPrimaryCurrency: decimalToString(allocation.amountInPrimaryCurrency),
@@ -75,7 +86,12 @@ export function mapSale(
   >,
   sale: any,
 ) {
-  const detailed = operations.buildSaleSummary(sale);
+  const detailed: {
+    placements: unknown[];
+    payments: PaymentProjectionInput[];
+    summary: ReturnType<typeof buildSaleSummary>['summary'];
+  } = operations.buildSaleSummary(sale);
+  const advertiser = (sale as SaleRelations).advertiser;
   return {
     ...sale,
     externalAgreedAmount: undefined,
@@ -108,9 +124,15 @@ export function mapSale(
     reservedUntil: sale.reservedUntil?.toISOString() ?? null,
     createdAt: sale.createdAt.toISOString(),
     updatedAt: sale.updatedAt.toISOString(),
-    placements: detailed.placements.map((placement: any) => operations.mapPlacement(placement)),
-    payments: detailed.payments.map((payment: any) => operations.mapPayment(payment)),
-    advertiser: sale.advertiser ? operations.mapAdvertiser(sale.advertiser) : null,
+    placements: detailed.placements.map(
+      (placement) => operations.mapPlacement(placement) as unknown,
+    ),
+    payments: detailed.payments.map((payment) =>
+      operations.mapPayment(payment),
+    ),
+    advertiser: advertiser
+      ? (operations.mapAdvertiser(advertiser) as unknown)
+      : null,
     ...detailed.summary,
   };
 }

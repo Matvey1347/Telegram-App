@@ -1,4 +1,4 @@
-import { TelegramAdSalePaymentStatus, type Prisma } from '@prisma/client';
+import { type Prisma } from '@prisma/client';
 import { decimal, decimalToString } from './domain/decimal';
 import { AdSalesAnalyticsDataset } from './telegram-ad-sales-analytics-dataset-reader';
 import {
@@ -9,6 +9,7 @@ import {
   bucketAdSalesAnalyticsDate,
   commonAdSalesCurrency,
   sumAdSalesPaidAllocations,
+  outstandingAdSalesPlacement,
 } from './telegram-ad-sales-analytics-utils';
 
 export function buildAdSalesAnalyticsSummary(params: {
@@ -44,23 +45,18 @@ export function buildAdSalesAnalyticsSummary(params: {
       ).length,
     };
   });
-  const paidRevenue = sumAdSalesPaidAllocations(params.dataset.placements);
+  const paidRevenue = sumAdSalesPaidAllocations(
+    params.dataset.placements,
+    params,
+  );
   const totalRevenue = params.dataset.placements.reduce(
     (sum, placement) => sum.add(decimal(placement.agreedPrice)),
     decimal(0),
   );
-  const outstanding = params.dataset.placements.reduce((sum, placement) => {
-    const allocated = placement.paymentAllocations
-      .filter(
-        (allocation) =>
-          allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED,
-      )
-      .reduce(
-        (inner, allocation) => inner.add(decimal(allocation.amount)),
-        decimal(0),
-      );
-    return sum.add(decimal(placement.agreedPrice).sub(allocated));
-  }, decimal(0));
+  const outstanding = params.dataset.placements.reduce(
+    (sum, placement) => sum.add(outstandingAdSalesPlacement(placement)),
+    decimal(0),
+  );
   const actualViews = params.dataset.placements.reduce(
     (sum, placement) => sum + (placement.actualViewsFinal ?? 0),
     0,
@@ -76,19 +72,11 @@ export function buildAdSalesAnalyticsSummary(params: {
     decimal(0),
   );
   const overdueCutoff = new Date(now.getTime() - 7 * 24 * 60 * 60 * 1000);
-  const paymentOverdueCount = params.dataset.placements.filter((placement) => {
-    const paid = placement.paymentAllocations.reduce(
-      (sum, allocation) =>
-        allocation.payment?.status === TelegramAdSalePaymentStatus.VOIDED
-          ? sum
-          : sum.add(decimal(allocation.amount)),
-      decimal(0),
-    );
-    return (
+  const paymentOverdueCount = params.dataset.placements.filter(
+    (placement) =>
       placement.sale.createdAt < overdueCutoff &&
-      paid.lt(decimal(placement.agreedPrice))
-    );
-  }).length;
+      outstandingAdSalesPlacement(placement).gt(0),
+  ).length;
   const previousRevenue = decimal(params.previousRevenue);
   const byRevenue = [...channelRollup].sort((left, right) =>
     right.revenue.comparedTo(left.revenue),
@@ -172,9 +160,12 @@ export function buildAdSalesRevenueSeries(params: {
     }
   >();
   for (const placement of params.dataset.placements) {
+    const recognizedAt = placement.publishedAt ?? placement.scheduledAt;
+    if (recognizedAt < params.from || recognizedAt > params.to) continue;
     const key = bucketAdSalesAnalyticsDate(
-      placement.scheduledAt,
+      placement.publishedAt ?? placement.scheduledAt,
       params.granularity,
+      params.timezone,
     );
     const point = points.get(key) ?? {
       date: key,
@@ -185,19 +176,14 @@ export function buildAdSalesRevenueSeries(params: {
       expectedViews: 0,
       actualViews: 0,
     };
-    const allocated = placement.paymentAllocations.reduce(
-      (sum, allocation) =>
-        allocation.payment?.status === TelegramAdSalePaymentStatus.VOIDED
-          ? sum
-          : sum.add(decimal(allocation.amount)),
-      decimal(0),
-    );
     point.agreedRevenue = point.agreedRevenue.add(
       decimal(placement.agreedPrice),
     );
-    point.paidRevenue = point.paidRevenue.add(allocated);
+    point.paidRevenue = point.paidRevenue.add(
+      sumAdSalesPaidAllocations([placement], params),
+    );
     point.outstandingRevenue = point.outstandingRevenue.add(
-      decimal(placement.agreedPrice).sub(allocated),
+      outstandingAdSalesPlacement(placement),
     );
     point.placements += 1;
     point.expectedViews += placement.expectedViews;

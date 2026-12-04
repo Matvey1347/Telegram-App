@@ -104,6 +104,7 @@ export function DealOverview(props: {
   payments: PaymentDraft[];
   accounts: Account[];
   paymentOpen: boolean;
+  paymentTimezone?: string;
   onOrigin: (v: TelegramAdSale["origin"]) => void;
   onSellerMember: (v: string) => void;
   onBuyerContact: (v: string) => void;
@@ -334,7 +335,8 @@ export function DealOverview(props: {
         onPayment={props.onPayment}
         onCreatePayment={props.onCreatePayment}
         onDeletePayment={props.onDeletePayment}
-        placementSchedule={props.drafts[0]}
+        paymentTimezone={props.paymentTimezone}
+        channelTitles={new Map(Array.from(props.channels, ([id, channel]) => [id, channel.title]))}
       />
       <SaveFooter
         error={props.error}

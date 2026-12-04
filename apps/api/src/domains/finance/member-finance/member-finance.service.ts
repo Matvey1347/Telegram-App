@@ -262,6 +262,11 @@ export class MemberFinanceService {
             where: {
               workspaceId: owner.workspaceId,
               status: TelegramAdSalePaymentStatus.ACTIVE,
+              transaction: {
+                workspaceId: owner.workspaceId,
+                deletedAt: null,
+                type: 'income',
+              },
               paidAt: { gte: from, lte: to },
               sale: { sellerCommissionEnabled: true },
             },

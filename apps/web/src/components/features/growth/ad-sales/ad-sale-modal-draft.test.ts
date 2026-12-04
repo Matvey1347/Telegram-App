@@ -31,6 +31,14 @@ describe("Ad Sale draft normalization", () => {
     expect(normalized?.placements[0]?.time).toBe("09:05");
   });
 
+  it("round-trips the explicit cash receipt date separately from placement dates", () => {
+    const normalized = normalizeAdSaleModalDraft({ ...baseDraft, paymentDate: "2026-08-01", paymentTime: "09:45" });
+    expect(normalized).toMatchObject({
+      paymentDate: "2026-08-01", paymentTime: "09:45",
+      placementDateRange: { from: "2026-08-26", to: "2026-08-26" },
+    });
+  });
+
   it("does not treat prop-derived seed values as user changes", () => {
     const seeded = {
       ...baseDraft,

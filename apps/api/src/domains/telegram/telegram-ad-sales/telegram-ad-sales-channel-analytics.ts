@@ -11,6 +11,8 @@ import {
 } from './telegram-ad-sales-inventory-reader';
 import {
   adSalesAnalyticsDateRules,
+  outstandingAdSalesPlacement,
+  sumAdSalesPaidAllocations,
   commonAdSalesCurrency,
   medianAdSalesDecimal,
 } from './telegram-ad-sales-analytics-utils';
@@ -36,27 +38,23 @@ export function buildAdSalesChannelAnalytics(params: {
     (sum, placement) => sum.add(decimal(placement.agreedPrice)),
     decimal(0),
   );
-  const totalPaid = placements.reduce(
-    (sum, placement) =>
-      sum.add(
-        placement.paymentAllocations.reduce((inner, allocation) => {
-          return allocation.payment?.status ===
-            TelegramAdSalePaymentStatus.VOIDED
-            ? inner
-            : inner.add(decimal(allocation.amount));
-        }, decimal(0)),
-      ),
+  const recognitionPlacements = placements.filter((placement) => {
+    const date = placement.publishedAt ?? placement.scheduledAt;
+    return date >= params.from && date <= params.to;
+  });
+  const outstanding = placements.reduce(
+    (sum, placement) => sum.add(outstandingAdSalesPlacement(placement)),
     decimal(0),
   );
-  const totalPrimary = placements.reduce(
+  const totalPaid = sumAdSalesPaidAllocations(recognitionPlacements, params);
+  const totalPrimary = recognitionPlacements.reduce(
     (sum, placement) =>
       sum.add(
-        placement.paymentAllocations.reduce((inner, allocation) => {
-          return allocation.payment?.status ===
-            TelegramAdSalePaymentStatus.VOIDED
-            ? inner
-            : inner.add(decimal(allocation.amountInPrimaryCurrency));
-        }, decimal(0)),
+        placement.recognizedAllocations.reduce(
+          (inner, allocation) =>
+            inner.add(decimal(allocation.amountInPrimaryCurrency)),
+          decimal(0),
+        ),
       ),
     decimal(0),
   );
@@ -139,7 +137,7 @@ export function buildAdSalesChannelAnalytics(params: {
       totalPaidRevenue: decimalToString(totalPaid),
       totalRevenueInPrimaryCurrency: decimalToString(totalPrimary),
       periodRevenue: decimalToString(totalAgreed),
-      outstandingRevenue: decimalToString(totalAgreed.sub(totalPaid)),
+      outstandingRevenue: decimalToString(outstanding),
       refundedRevenue: '0',
       averageSalePrice: decimalToString(
         placements.length ? totalAgreed.div(placements.length) : decimal(0),
@@ -244,20 +242,11 @@ export function buildAdSalesChannelAnalytics(params: {
       overdueUnpaidSales: [
         ...new Set(
           placements
-            .filter((placement) => {
-              const allocated = placement.paymentAllocations.reduce(
-                (sum, allocation) =>
-                  allocation.payment?.status ===
-                  TelegramAdSalePaymentStatus.VOIDED
-                    ? sum
-                    : sum.add(decimal(allocation.amount)),
-                decimal(0),
-              );
-              return (
+            .filter(
+              (placement) =>
                 placement.sale.createdAt < overdueCutoff &&
-                allocated.lt(decimal(placement.agreedPrice))
-              );
-            })
+                outstandingAdSalesPlacement(placement).gt(0),
+            )
             .map((placement) => placement.telegramAdSaleId),
         ),
       ].length,

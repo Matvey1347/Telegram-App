@@ -1,4 +1,12 @@
+import {
+  utcDateKey,
+  zonedDateTimeToUtc,
+} from '../telegram-ad-sales/domain/timezone';
 import { Injectable } from '@nestjs/common';
+import {
+  loadChannelAdSaleRevenue,
+  valueChannelAdSaleRevenue,
+} from './telegram-channel-ad-sale-revenue';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
@@ -89,6 +97,7 @@ export class TelegramChannelFinancialReadService {
       this.prisma.transaction.findMany({
         where: {
           workspaceId,
+          deletedAt: null,
           OR: [
             { telegramChannelId: { in: channelIds } },
             { id: { in: purchaseTransactionIds } },
@@ -114,22 +123,10 @@ export class TelegramChannelFinancialReadService {
           telegramAdSalePayment: { select: { id: true } },
         },
       }),
-      this.prisma.telegramAdSalePaymentAllocation.findMany({
-        where: {
-          workspaceId,
-          placement: { telegramChannelId: { in: channelIds } },
-          payment: { status: 'ACTIVE' },
-        },
-        select: {
-          amount: true,
-          currency: true,
-          amountInPrimaryCurrency: true,
-          placement: { select: { telegramChannelId: true } },
-        },
-      }),
+      loadChannelAdSaleRevenue(this.prisma, workspaceId, channelIds),
       this.prisma.workspace.findUnique({
         where: { id: workspaceId },
-        select: { primaryCurrency: true },
+        select: { primaryCurrency: true, timezone: true },
       }),
       this.adPricingReadService.windowsForChannels(workspaceId, channels),
     ]);
@@ -143,12 +140,23 @@ export class TelegramChannelFinancialReadService {
         return (await rateSourcePromise).getRate(fromCurrency, toCurrency);
       },
     };
+    const timezone = workspace?.timezone ?? 'UTC';
+    const day = utcDateKey(new Date(), timezone);
+    const nextDay = new Date(Date.parse(day) + 86_400_000)
+      .toISOString()
+      .slice(0, 10);
+    const tomorrow = zonedDateTimeToUtc(nextDay, '00:00', timezone);
     return prepareTelegramChannelFinancialSummaries({
       channels,
       campaigns,
       inviteLinks,
       transactions,
-      adSaleAllocations,
+      adSaleAllocations: await valueChannelAdSaleRevenue(
+        adSaleAllocations.filter((allocation) => allocation.date < tomorrow),
+        workspaceId,
+        workspace?.primaryCurrency ?? 'USD',
+        this.currencyConversionService,
+      ),
       primaryCurrency: workspace?.primaryCurrency ?? 'USD',
       pricingWindowsByChannel,
       rateSource,

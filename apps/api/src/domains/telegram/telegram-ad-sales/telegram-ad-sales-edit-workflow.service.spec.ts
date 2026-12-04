@@ -10,22 +10,40 @@ function setup() {
         status: 'RESERVED',
         telegramChannelId: 'channel-a',
         managedPostId: null,
+        scheduledAt: '2026-11-04T14:00:00.000Z',
+        agreedPrice: '10',
+        currency: 'USD',
+        updatedAt: '2026-11-01T00:00:00.000Z',
       },
     ],
   };
   const sales = {
     getSale: jest.fn().mockResolvedValue(sale),
     updateSale: jest.fn().mockResolvedValue(undefined),
-    updatePlacement: jest
+    updatePlacement: jest.fn().mockResolvedValue({
+      id: 'placement-a',
+      status: 'RESERVED',
+      managedPostId: null,
+    }),
+    createManagedPostFromPlacement: jest
       .fn()
-      .mockResolvedValue({ id: 'placement-a', status: 'RESERVED', managedPostId: null }),
-    createManagedPostFromPlacement: jest.fn().mockResolvedValue({ id: 'post-a' }),
+      .mockResolvedValue({ id: 'post-a' }),
     schedulePlacement: jest.fn().mockResolvedValue(undefined),
     attachManagedPost: jest.fn().mockResolvedValue(undefined),
     updatePayment: jest.fn().mockResolvedValue(undefined),
-  } as unknown as jest.Mocked<TelegramAdSalesService>;
-  const channels = { updateManagedPost: jest.fn().mockResolvedValue(undefined) };
-  return { sales, channels, service: new TelegramAdSalesEditWorkflowService(sales, channels as never), sale };
+  };
+  const channels = {
+    updateManagedPost: jest.fn().mockResolvedValue(undefined),
+  };
+  return {
+    sales,
+    channels,
+    service: new TelegramAdSalesEditWorkflowService(
+      sales as unknown as TelegramAdSalesService,
+      channels as never,
+    ),
+    sale,
+  };
 }
 
 const placement = {
@@ -34,39 +52,72 @@ const placement = {
   timezone: 'Europe/Warsaw',
   agreedPrice: 10,
   currency: 'USD',
-  managedPostDraft: { title: 'Campaign', text: 'Text', imageUrls: [], buttonRows: [] },
+  managedPostDraft: {
+    title: 'Campaign',
+    text: 'Text',
+    imageUrls: [],
+    buttonRows: [],
+  },
 };
 
 describe('TelegramAdSalesEditWorkflowService', () => {
   it('saves placement, creates and schedules its post in one reported workflow', async () => {
     const { sales, service, sale } = setup();
-    const progress: Array<{ operation: string; current: number; total: number }> = [];
-    const result = await service.save('user-a', 'sale-a', {
-      placements: [placement],
-      payments: [],
-    }, (item, current, total) => progress.push({ operation: item.operation, current, total }));
+    const progress: Array<{
+      operation: string;
+      current: number;
+      total: number;
+    }> = [];
+    const result: unknown = await service.save(
+      'user-a',
+      'sale-a',
+      {
+        placements: [placement],
+        payments: [],
+      },
+      (item, current, total) =>
+        progress.push({ operation: item.operation, current, total }),
+    );
 
     expect(result).toBe(sale);
     expect(sales.updatePlacement).toHaveBeenCalledTimes(1);
     expect(sales.createManagedPostFromPlacement).toHaveBeenCalledTimes(1);
-    expect(sales.schedulePlacement).toHaveBeenCalledWith('user-a', 'sale-a', 'placement-a', {
-      scheduledAt: placement.scheduledAt,
-    });
+    expect(sales.schedulePlacement).toHaveBeenCalledWith(
+      'user-a',
+      'sale-a',
+      'placement-a',
+      {
+        scheduledAt: placement.scheduledAt,
+      },
+    );
     expect(progress.map(({ operation }) => operation)).toEqual([
-      'LOAD', 'UPDATE_PLACEMENT', 'CREATE_POST', 'SCHEDULE_POST', 'REFRESH',
+      'LOAD',
+      'UPDATE_PLACEMENT',
+      'CREATE_POST',
+      'SCHEDULE_POST',
+      'REFRESH',
     ]);
     expect(progress.at(-1)).toMatchObject({ current: 5, total: 5 });
   });
 
   it('reports a scheduling failure without losing the post link created before it', async () => {
     const { sales, service } = setup();
-    (sales.schedulePlacement as jest.Mock).mockRejectedValueOnce(new Error('Telegram unavailable'));
+    sales.schedulePlacement.mockRejectedValueOnce(
+      new Error('Telegram unavailable'),
+    );
     const progress: string[] = [];
 
-    await expect(service.save('user-a', 'sale-a', {
-      placements: [placement],
-      payments: [],
-    }, (item) => progress.push(item.operation))).rejects.toThrow('Telegram unavailable');
+    await expect(
+      service.save(
+        'user-a',
+        'sale-a',
+        {
+          placements: [placement],
+          payments: [],
+        },
+        (item) => progress.push(item.operation),
+      ),
+    ).rejects.toThrow('Telegram unavailable');
 
     expect(sales.createManagedPostFromPlacement).toHaveBeenCalledTimes(1);
     expect(sales.schedulePlacement).toHaveBeenCalledTimes(1);
@@ -76,32 +127,107 @@ describe('TelegramAdSalesEditWorkflowService', () => {
 
   it('updates the existing post and preserves its link before saving a new schedule', async () => {
     const { sales, channels, service, sale } = setup();
-    Object.assign(sale.placements[0], { managedPostId: 'post-a', status: 'SCHEDULED' });
-    sales.updatePlacement.mockResolvedValueOnce({ managedPostId: 'post-a' } as never);
-    await service.save('user-a', 'sale-a', {
-      placements: [{ ...placement, managedPostId: null }],
-      payments: [],
-    }, () => undefined);
-    expect(channels.updateManagedPost).toHaveBeenCalledWith('user-a', 'channel-a', 'post-a',
-      expect.objectContaining({ inPlaceOnly: true, text: 'Text' }));
-    expect(sales.updatePlacement.mock.calls[0][3]).not.toHaveProperty('managedPostId');
+    Object.assign(sale.placements[0], {
+      managedPostId: 'post-a',
+      status: 'SCHEDULED',
+    });
+    sales.updatePlacement.mockResolvedValueOnce({
+      managedPostId: 'post-a',
+    });
+    await service.save(
+      'user-a',
+      'sale-a',
+      {
+        placements: [{ ...placement, managedPostId: null }],
+        payments: [],
+      },
+      () => undefined,
+    );
+    expect(channels.updateManagedPost).toHaveBeenCalledWith(
+      'user-a',
+      'channel-a',
+      'post-a',
+      expect.objectContaining({ inPlaceOnly: true, text: 'Text' }),
+    );
+    expect(
+      (sales.updatePlacement.mock.calls as unknown[][])[0][3],
+    ).not.toHaveProperty('managedPostId');
     expect(sales.createManagedPostFromPlacement).not.toHaveBeenCalled();
+  });
+
+  it('rejects stale placement drafts before starting any remote operations', async () => {
+    const { service, sales, channels } = setup();
+    await expect(
+      service.save(
+        'user-a',
+        'sale-a',
+        {
+          sale: { title: 'Updated' },
+          placements: [
+            { ...placement, expectedUpdatedAt: '2026-10-31T00:00:00.000Z' },
+          ],
+          payments: [],
+        },
+        () => undefined,
+      ),
+    ).rejects.toThrow('changed since it was opened');
+    expect(sales.updateSale).not.toHaveBeenCalled();
+    expect(channels.updateManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('rejects price-plus-schedule changes before saving post changes remotely', async () => {
+    const { service, sales, channels, sale } = setup();
+    Object.assign(sale.placements[0], {
+      managedPostId: 'post-a',
+      status: 'SCHEDULED',
+    });
+    await expect(
+      service.save(
+        'user-a',
+        'sale-a',
+        {
+          placements: [
+            {
+              ...placement,
+              scheduledAt: '2026-11-05T14:00:00.000Z',
+              agreedPrice: 20,
+            },
+          ],
+          payments: [],
+        },
+        () => undefined,
+      ),
+    ).rejects.toThrow('separately');
+    expect(channels.updateManagedPost).not.toHaveBeenCalled();
+    expect(sales.updatePlacement).not.toHaveBeenCalled();
   });
 
   it('links a selected published post inside the same workflow', async () => {
     const { sales, service } = setup();
-    await service.save('user-a', 'sale-a', {
-      placements: [{
-        ...placement,
-        managedPostDraft: undefined,
-        postAttachment: { telegramPostUrl: 'https://t.me/channel/42' },
-      }],
-      payments: [],
-    }, () => undefined);
+    await service.save(
+      'user-a',
+      'sale-a',
+      {
+        placements: [
+          {
+            ...placement,
+            managedPostDraft: undefined,
+            postAttachment: { telegramPostUrl: 'https://t.me/channel/42' },
+          },
+        ],
+        payments: [],
+      },
+      () => undefined,
+    );
 
-    expect(sales.attachManagedPost).toHaveBeenCalledWith('user-a', 'sale-a', 'placement-a', {
-      telegramPostUrl: 'https://t.me/channel/42',
-    });
+    expect(sales.attachManagedPost).toHaveBeenCalledWith(
+      'user-a',
+      'sale-a',
+      'placement-a',
+      {
+        telegramPostUrl: 'https://t.me/channel/42',
+      },
+    );
     expect(sales.createManagedPostFromPlacement).not.toHaveBeenCalled();
   });
 });

@@ -29,59 +29,73 @@ import {
 } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 
+import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-ad-sales')
 export class TelegramAdSalesPlacementController {
   constructor(
     private readonly service: TelegramAdSalesService,
     private readonly streamResponse: StreamResponseService,
+    private readonly access: TelegramAdSalesHttpAuthorizationService,
   ) {}
 
   @Post(':id/placements')
-  addPlacement(
+  async addPlacement(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: CreateTelegramAdSalePlacementDto,
   ) {
-    return this.service.addPlacement(user.sub, id, dto);
+    await this.access.requireSale(user.sub, id, 'edit');
+    return this.service.addPlacement(user.sub, id, dto) as unknown;
   }
 
   @Patch(':saleId/placements/:placementId')
-  updatePlacement(
+  async updatePlacement(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: UpdateTelegramAdSalePlacementDto,
   ) {
-    return this.service.updatePlacement(user.sub, saleId, placementId, dto);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.updatePlacement(
+      user.sub,
+      saleId,
+      placementId,
+      dto,
+    ) as unknown;
   }
 
   @Post(':id/reserve')
-  reserve(
+  async reserve(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: ReserveTelegramAdSaleDto,
   ) {
-    return this.service.reserveSale(user.sub, id, dto);
+    await this.access.requireSale(user.sub, id, 'edit');
+    return this.service.reserveSale(user.sub, id, dto) as unknown;
   }
 
   @Post(':id/confirm')
-  confirm(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.service.confirmSale(user.sub, id);
+  async confirm(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.access.requireSale(user.sub, id, 'edit');
+    return this.service.confirmSale(user.sub, id) as unknown;
   }
 
   @Post(':id/cancel')
-  cancel(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.service.cancelSale(user.sub, id);
+  async cancel(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    await this.access.requireSale(user.sub, id, 'edit');
+    return this.service.cancelSale(user.sub, id) as unknown;
   }
 
   @Post(':saleId/placements/:placementId/managed-post')
-  createManagedPost(
+  async createManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: CreatePlacementManagedPostDto,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit');
     return this.service.createManagedPostFromPlacement(
       user.sub,
       saleId,
@@ -91,100 +105,142 @@ export class TelegramAdSalesPlacementController {
   }
 
   @Post(':saleId/placements/:placementId/attach-managed-post')
-  attachManagedPost(
+  async attachManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: AttachPlacementManagedPostDto,
   ) {
-    return this.service.attachManagedPost(user.sub, saleId, placementId, dto);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.attachManagedPost(
+      user.sub,
+      saleId,
+      placementId,
+      dto,
+    ) as unknown;
   }
 
   @Post(':saleId/placements/:placementId/detach-managed-post')
-  detachManagedPost(
+  async detachManagedPost(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
   ) {
-    return this.service.detachManagedPost(user.sub, saleId, placementId);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.detachManagedPost(
+      user.sub,
+      saleId,
+      placementId,
+    ) as unknown;
   }
 
   @Post(':saleId/placements/:placementId/schedule')
-  schedulePlacement(
+  async schedulePlacement(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: SchedulePlacementDto,
   ) {
-    return this.service.schedulePlacement(user.sub, saleId, placementId, dto);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.schedulePlacement(
+      user.sub,
+      saleId,
+      placementId,
+      dto,
+    ) as unknown;
   }
 
   @Post(':saleId/recreate-scheduled-posts-via-bot')
-  recreateScheduledPostsViaBot(
+  async recreateScheduledPostsViaBot(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
   ) {
-    return this.service.recreateScheduledPostsViaBot(user.sub, saleId);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.recreateScheduledPostsViaBot(
+      user.sub,
+      saleId,
+    ) as unknown;
   }
 
   @Post(':saleId/schedule')
-  scheduleSale(
+  async scheduleSale(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Body() dto: ScheduleSaleDto,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit');
     return this.service.scheduleSale(user.sub, saleId, dto);
   }
 
   @Post(':saleId/placements/:placementId/publish')
-  publishPlacement(
+  async publishPlacement(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: PublishPlacementDto,
   ) {
-    return this.service.publishPlacement(user.sub, saleId, placementId, dto);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.publishPlacement(
+      user.sub,
+      saleId,
+      placementId,
+      dto,
+    ) as unknown;
   }
 
   @Post(':saleId/placements/:placementId/reconcile-published')
-  reconcilePublishedPlacement(
+  async reconcilePublishedPlacement(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit');
     return this.service.reconcilePublishedPlacement(
       user.sub,
       saleId,
       placementId,
-    );
+    ) as unknown;
   }
 
   @Post(':saleId/placements/:placementId/reschedule')
-  reschedulePlacement(
+  async reschedulePlacement(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: ReschedulePlacementDto,
   ) {
-    return this.service.reschedulePlacement(user.sub, saleId, placementId, dto);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.reschedulePlacement(
+      user.sub,
+      saleId,
+      placementId,
+      dto,
+    ) as unknown;
   }
 
   @Post(':saleId/placements/:placementId/cancel')
-  cancelPlacement(
+  async cancelPlacement(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: CancelPlacementDto,
   ) {
-    return this.service.cancelPlacement(user.sub, saleId, placementId, dto);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.cancelPlacement(
+      user.sub,
+      saleId,
+      placementId,
+      dto,
+    ) as unknown;
   }
 
   @Post(':saleId/cancel-publications')
-  cancelSalePublications(
+  async cancelSalePublications(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Res() response: Response,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit');
     return this.streamResponse.stream(response, {
       eventPrefix: 'telegram_ad_sales.delete_publications',
       persistLifecycleLogs: false,
@@ -199,37 +255,52 @@ export class TelegramAdSalesPlacementController {
   }
 
   @Post(':saleId/placements/:placementId/complete-permanent')
-  completePermanentPlacement(
+  async completePermanentPlacement(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: CompletePermanentPlacementDto,
   ) {
+    await this.access.requireSale(user.sub, saleId, 'edit');
     return this.service.completePermanentPlacement(
       user.sub,
       saleId,
       placementId,
       dto,
-    );
+    ) as unknown;
   }
 
   @Post(':saleId/placements/:placementId/retry-deletion')
-  retryDeletion(
+  async retryDeletion(
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
     @Body() dto: RetryPlacementDeletionDto,
   ) {
-    return this.service.retryDeletion(user.sub, saleId, placementId, dto);
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.retryDeletion(
+      user.sub,
+      saleId,
+      placementId,
+      dto,
+    ) as unknown;
   }
 
   @Post(':saleId/reconcile')
-  reconcileSale(@CurrentUser() user: JwtUser, @Param('saleId') saleId: string) {
-    return this.service.reconcileSale(user.sub, saleId);
+  async reconcileSale(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+  ) {
+    await this.access.requireSale(user.sub, saleId, 'edit');
+    return this.service.reconcileSale(user.sub, saleId) as unknown;
   }
 
   @Get(':saleId/metrics')
-  saleMetrics(@CurrentUser() user: JwtUser, @Param('saleId') saleId: string) {
+  async saleMetrics(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+  ) {
+    await this.access.requireSale(user.sub, saleId, 'view');
     return this.service.saleMetrics(user.sub, saleId);
   }
 }

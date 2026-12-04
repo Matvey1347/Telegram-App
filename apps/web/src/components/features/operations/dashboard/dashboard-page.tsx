@@ -237,6 +237,53 @@ function DashboardMetrics({ data }: { data: DashboardSummary }) {
           <div className="tabular-nums text-4xl font-semibold tracking-tight text-white sm:text-5xl">
             {money(data.advertisingRevenueForPeriod)}
           </div>
+          {data.advertisingRevenueRecognitionForPeriod && (
+            <dl className="mt-3 space-y-1.5 text-sm">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-neutral-400">{ru ? "Подтверждённые размещения" : "Confirmed placements"}</dt>
+                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.confirmed)}</dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-amber-300">{ru ? "Запланированные размещения" : "Scheduled placements"}</dt>
+                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.scheduled)}</dd>
+              </div>
+              <div className="border-t border-neutral-800 pt-2 text-xs text-neutral-400">
+                {ru ? "Не включено в выручку (полученные оплаты за период)" : "Excluded from revenue (cash received during period)"}
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-neutral-400">{ru ? "Нераспределённые оплаты" : "Unallocated cash"}</dt>
+                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.unallocatedCash)}</dd>
+              </div>
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <dt className="text-neutral-400">{ru ? "Оплаты на проверке" : "Cash requiring review"}</dt>
+                <dd className="tabular-nums">{money(data.advertisingRevenueRecognitionForPeriod.ambiguousCash)}</dd>
+              </div>
+            </dl>
+          )}
+        </Card>
+      )}
+      {data.cashFlowForPeriod && (
+        <Card>
+          <h3 className="mb-3 text-sm font-medium text-neutral-300">
+            {ru ? "Операционный денежный поток" : "Operating cash flow"}
+          </h3>
+          <p className="text-xs text-neutral-400">
+            {ru ? "По датам фактических операций, не размещений. Без инвестиций, переводов и корректировок баланса." : "By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments."}
+          </p>
+          <dl className="mt-3 space-y-2 text-sm">
+            <div className="flex justify-between gap-2">
+              <dt>{ru ? "Поступления" : "Money received"}</dt>
+              <dd className="tabular-nums">{money(data.cashFlowForPeriod.income)}</dd>
+            </div>
+            <div className="flex justify-between gap-2">
+              <dt>{ru ? "Расходы" : "Money spent"}</dt>
+              <dd className="tabular-nums">{money(data.cashFlowForPeriod.expenses)}</dd>
+            </div>
+            <div className="flex justify-between gap-2 border-t border-neutral-800 pt-2 font-semibold">
+              <dt>{ru ? "Чистый операционный поток" : "Net operating cash flow"}</dt>
+              <dd className="tabular-nums">{money(data.cashFlowForPeriod.net)}</dd>
+            </div>
+          </dl>
         </Card>
       )}
       {data.accountBalances && (

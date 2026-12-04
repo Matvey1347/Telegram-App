@@ -1,3 +1,4 @@
+import type { TransactionAdSalePayment } from "@telegram-system/shared";
 import type {
   EntityAssignment,
   Icon,
@@ -63,6 +64,7 @@ export type Transaction = EntityAssignment & {
   categoryRef?: TransactionCategory;
   member?: WorkspaceMember;
   adCampaign?: { id: string; title: string } | null;
+  adSalePayment?: TransactionAdSalePayment | null;
   investment?: {
     id: string;
     workspaceMemberId?: string;

@@ -1,3 +1,8 @@
+import {
+  dashboardRecognitionRange,
+  dashboardWallClock,
+} from './dashboard-ad-sale-recognition';
+
 const DAY = 86_400_000;
 
 export type ComparisonRange = { from: Date; to: Date; partial?: boolean };
@@ -75,6 +80,20 @@ export function comparisonRanges(
     to: new Date(+from + elapsed - 1),
     partial: true,
   }));
+}
+
+/** Calendar cohorts use workspace day markers, but timestamp SQL uses actual UTC
+ * instants. If the end is now, preserve the exact instant in a repeated DST hour. */
+export function comparisonInstantRange(
+  range: ComparisonRange,
+  timezone: string,
+  now: Date,
+) {
+  const instant = dashboardRecognitionRange(range.from, range.to, timezone);
+  return {
+    from: instant.gte,
+    to: +range.to === +dashboardWallClock(now, timezone) ? now : instant.lte,
+  };
 }
 
 /** Native daily graphs cannot compare a partial last day to a completed day. */

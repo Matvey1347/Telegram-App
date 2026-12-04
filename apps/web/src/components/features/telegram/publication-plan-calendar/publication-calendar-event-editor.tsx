@@ -225,12 +225,14 @@ export function PublicationCalendarEventEditor({
     const value = typeof next === "function" ? next(saleId) : next;
     if (!value) onClose();
   };
-  const refreshSaleAfterMutation = async (id: string, channelIds: string[]) => {
+  const refreshSaleAfterMutation = async (id: string, channelIds: string[], finance = false) => {
     await Promise.all([
       invalidateTelegramAdSaleReads(queryClient, { saleId: id, lists: true }),
       invalidateTelegramAdSalesDerivedQueries(queryClient, {
         availability: true,
         analytics: true,
+        finance,
+        recognition: true,
         channelSummaries: true,
         channelIds,
       }),

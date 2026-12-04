@@ -1,4 +1,11 @@
-import { Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
+import type { TelegramAdSale } from '@telegram-system/shared';
+import { decimal } from './domain/decimal';
+import { assertExpectedEditVersion } from './telegram-ad-sale-payment-write';
 import type { TelegramAdSaleEditWorkflowDto } from './dto';
 import { TelegramChannelsService } from '../telegram-channels/telegram-channels.service';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
@@ -37,17 +44,55 @@ export class TelegramAdSalesEditWorkflowService {
       total: number,
     ) => void,
   ) {
-    const currentSale = await this.sales.getSale(userId, saleId);
+    const currentSale = (await this.sales.getSale(
+      userId,
+      saleId,
+    )) as TelegramAdSale;
     const originalPlacements = new Map(
-      (
-        currentSale.placements as unknown as Array<{
-          id: string;
-          managedPostId?: string | null;
-          telegramChannelId: string;
-          status?: string;
-        }>
-      ).map((placement) => [placement.id, placement]),
+      currentSale.placements.map((placement) => [placement.id, placement]),
     );
+    const originalPayments = new Map(
+      (currentSale.payments ?? []).map((payment) => [payment.id, payment]),
+    );
+    // Reject stale drafts before beginning any of the independently committed
+    // remote/sale operations. The individual mutations still check their CAS.
+    for (const placement of dto.placements) {
+      const current = originalPlacements.get(placement.id);
+      if (!current)
+        throw new ConflictException('Placement no longer belongs to the deal');
+      assertExpectedEditVersion(current.updatedAt, placement.expectedUpdatedAt);
+      const financialChanged =
+        !decimal(current.agreedPrice).equals(placement.agreedPrice) ||
+        current.currency !== placement.currency;
+      const scheduleChanged =
+        new Date(current.scheduledAt).getTime() !==
+          new Date(placement.scheduledAt).getTime() ||
+        (current.managedPost?.status === 'SCHEDULED' &&
+          new Date(current.managedPost.scheduledAt ?? 0).getTime() !==
+            new Date(placement.scheduledAt).getTime());
+      const formatChanged =
+        placement.telegramAdProductId !== undefined &&
+        placement.telegramAdProductId !== current.telegramAdProductId;
+      if (
+        financialChanged &&
+        current.managedPostId &&
+        !current.publishedAt &&
+        current.managedPost?.status !== 'PUBLISHED' &&
+        (current.status === 'SCHEDULED' ||
+          current.managedPost?.status === 'SCHEDULED') &&
+        (scheduleChanged || formatChanged)
+      ) {
+        throw new BadRequestException(
+          'Save placement price or currency separately before rescheduling a managed post',
+        );
+      }
+    }
+    for (const payment of dto.payments) {
+      const current = originalPayments.get(payment.id);
+      if (!current)
+        throw new ConflictException('Payment no longer belongs to the deal');
+      assertExpectedEditVersion(current.updatedAt, payment.expectedUpdatedAt);
+    }
     const plan: Array<
       Pick<TelegramAdSaleEditProgress, 'operation' | 'message' | 'placementId'>
     > = [
@@ -161,6 +206,7 @@ export class TelegramAdSalesEditWorkflowService {
         saleId,
         item.id,
         {
+          expectedUpdatedAt: item.expectedUpdatedAt,
           scheduledAt: item.scheduledAt,
           timezone: item.timezone,
           agreedPrice: item.agreedPrice,
