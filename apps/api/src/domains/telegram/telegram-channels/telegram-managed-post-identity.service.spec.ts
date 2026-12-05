@@ -661,7 +661,8 @@ describe('TelegramManagedPostIdentityService', () => {
       if (!explicit) {
         expect(deleteMany).not.toHaveBeenCalled();
         expect(executeRaw).not.toHaveBeenCalled();
-        expect(claim.mock.calls.at(-1)?.[0]).toMatchObject({
+        const claimCalls = claim.mock.calls as unknown[][];
+        expect(claimCalls.at(-1)?.[0]).toMatchObject({
           data: { telegramIdVerificationStatus: 'MISSING' },
         });
         expect(result).toMatchObject({ checked: 1, missing: 1, skipped: 0 });
