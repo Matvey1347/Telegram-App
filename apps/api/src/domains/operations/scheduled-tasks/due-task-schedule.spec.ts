@@ -33,6 +33,32 @@ describe('DueTaskSchedule', () => {
     );
   });
 
+  it('does not restore a terminal reconciliation occurrence on repeat notifications', () => {
+    const { schedule } = setup();
+    const key = 'telegram.managed_posts.reconcile_due';
+    const alreadyCompleted = new Date(now.getTime() - 86_400_000);
+    // Bootstrap must create a distinct occurrence even if the domain due
+    // timestamp still matches an existing terminal ScheduledTaskRun.
+    expect(schedule.guardNoProgress(key, alreadyCompleted, false)).toEqual(now);
+    const retry = schedule.guardNoProgress(key, alreadyCompleted, true);
+    expect(retry).toEqual(new Date(now.getTime() + 5_000));
+    jest.setSystemTime(new Date(now.getTime() + 1_000));
+    expect(schedule.guardNoProgress(key, alreadyCompleted, false)).toEqual(
+      retry,
+    );
+    jest.setSystemTime(new Date(now.getTime() + 5_000));
+    expect(schedule.guardNoProgress(key, alreadyCompleted, false)).toEqual(
+      retry,
+    );
+    expect(schedule.guardNoProgress(key, alreadyCompleted, true)).toEqual(
+      new Date(now.getTime() + 15_000),
+    );
+    const changedCandidate = new Date(now.getTime() - 60_000);
+    expect(schedule.guardNoProgress(key, changedCandidate, false)).toEqual(
+      new Date(now.getTime() + 5_000),
+    );
+  });
+
   it('delegates mutual-promotion due time to the domain lifecycle resolver', async () => {
     const { prisma } = setup();
     const dueAt = new Date(now.getTime() + 60_000);

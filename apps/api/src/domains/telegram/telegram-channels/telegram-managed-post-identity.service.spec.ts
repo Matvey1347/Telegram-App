@@ -594,6 +594,27 @@ describe('TelegramManagedPostIdentityService', () => {
     expect(result).toMatchObject({ checked: 1, verified: 1, missing: 0 });
   });
 
+  it('prioritizes unverified work in the existing bounded automatic batch', async () => {
+    const findMany = jest.fn().mockResolvedValue([]);
+    const identity = new TelegramManagedPostIdentityService({
+      telegramManagedPost: { findMany },
+    } as never);
+    await identity.reconcile({
+      workspaceId: 'workspace',
+      loadRemote: jest.fn(),
+      repairDependants: jest.fn(),
+    });
+    const calls = findMany.mock.calls as unknown[][];
+    expect(calls[0]?.[0]).toMatchObject({
+      take: 25,
+      orderBy: [
+        { telegramIdVerificationStatus: 'asc' },
+        { scheduledAt: 'asc' },
+        { id: 'asc' },
+      ],
+    });
+  });
+
   it.each([false, true])(
     'keeps automatic missing imports and permits explicit repair (explicit=%s)',
     async (explicit) => {

@@ -531,7 +531,16 @@ export class TelegramManagedPostIdentityService {
             }),
       },
       include: { telegramChannel: true },
-      orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
+      // Automatic confirmation gets the existing bounded batch first;
+      // PostgreSQL enum order places UNVERIFIED before MISSING. Preserve
+      // explicit review ordering and the same per-workspace limit.
+      orderBy: [
+        ...(!params.explicit
+          ? [{ telegramIdVerificationStatus: 'asc' as const }]
+          : []),
+        { scheduledAt: 'asc' },
+        { id: 'asc' },
+      ],
       take: params.explicit ? 100 : 25,
     });
     if (!params.explicit && this.prisma.telegramManagedPost.updateMany) {

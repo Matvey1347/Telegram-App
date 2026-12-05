@@ -20,7 +20,7 @@ const NO_PROGRESS_MAX_BACKOFF_MS = 15 * 60_000;
 export class DueTaskSchedule {
   private readonly progress = new Map<
     string,
-    { rawDueAt: number; unchangedRuns: number }
+    { rawDueAt: number; unchangedRuns: number; wakeAt?: number }
   >();
 
   constructor(
@@ -105,12 +105,29 @@ export class DueTaskSchedule {
     const rawTimestamp = rawDueAt.getTime();
     const state = this.progress.get(taskKey);
     if (!state || state.rawDueAt !== rawTimestamp) {
-      this.progress.set(taskKey, { rawDueAt: rawTimestamp, unchangedRuns: 0 });
+      // An overdue identity timestamp can belong to a terminal occurrence
+      // already recorded in ScheduledTaskRun. Use a fresh occurrence for
+      // reconciliation while retaining the raw timestamp for progress checks.
+      const wakeAt =
+        taskKey === 'telegram.managed_posts.reconcile_due'
+          ? Date.now()
+          : rawTimestamp;
+      this.progress.set(taskKey, {
+        rawDueAt: rawTimestamp,
+        unchangedRuns: 0,
+        wakeAt,
+      });
       return attempted
         ? this.noProgressBackoff(taskKey, rawTimestamp)
+        : new Date(wakeAt);
+    }
+    if (!attempted) {
+      // Repeated publication notifications must neither restore an already
+      // completed occurrence nor slide the bounded retry into the future.
+      return taskKey === 'telegram.managed_posts.reconcile_due'
+        ? new Date(state.wakeAt ?? Date.now())
         : rawDueAt;
     }
-    if (!attempted) return rawDueAt;
     return this.noProgressBackoff(taskKey, rawTimestamp);
   }
 
@@ -132,7 +149,8 @@ export class DueTaskSchedule {
       maxBackoff,
       NO_PROGRESS_MIN_BACKOFF_MS * 2 ** (state.unchangedRuns - 1),
     );
-    return new Date(Date.now() + delay);
+    state.wakeAt = Date.now() + delay;
+    return new Date(state.wakeAt);
   }
 
   async nextDueAt(taskKey: string): Promise<Date | null> {
