@@ -148,8 +148,8 @@ describe("TabIdentityProvider", () => {
 
     await waitFor(() => {
       expect(document.title).toBe("Posts · Test Channel · Telegram System");
+      expect(iconHref("icon")).toBe(channelIcon);
     });
-    expect(iconHref("icon")).toBe(channelIcon);
   });
 
   it("updates title and favicon when switching from first channel to second", async () => {
@@ -169,8 +169,8 @@ describe("TabIdentityProvider", () => {
 
     await waitFor(() => {
       expect(document.title).toBe("Posts · First Channel · Telegram System");
+      expect(iconHref("icon")).toBe(firstIcon);
     });
-    expect(iconHref("icon")).toBe(firstIcon);
 
     view.rerender(
       <TabIdentityProvider>
@@ -183,8 +183,8 @@ describe("TabIdentityProvider", () => {
 
     await waitFor(() => {
       expect(document.title).toBe("Posts · Second Channel · Telegram System");
+      expect(iconHref("icon")).toBe(secondIcon);
     });
-    expect(iconHref("icon")).toBe(secondIcon);
   });
 
   it("restores current route metadata after dynamic override unmount", async () => {
@@ -284,8 +284,8 @@ describe("TabIdentityProvider", () => {
       expect(document.title).toBe(
         "Calendar · Reloaded Channel · Telegram System",
       );
+      expect(iconHref("icon")).toBe(channelIcon);
     });
-    expect(iconHref("icon")).toBe(channelIcon);
   });
 
   it("uses Calendar metadata for canonical telegram post calendar routes", async () => {
@@ -356,8 +356,8 @@ describe("TabIdentityProvider", () => {
       expect(document.title).toBe(
         "Calendar · Cached Channel · Telegram System",
       );
+      expect(iconHref("icon")).toBe(channelIcon);
     });
-    expect(iconHref("icon")).toBe(channelIcon);
   });
 
   it("restores channel title and favicon if head is overwritten after reload hydration", async () => {
