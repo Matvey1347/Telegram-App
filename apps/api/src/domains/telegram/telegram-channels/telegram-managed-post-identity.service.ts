@@ -648,6 +648,9 @@ export class TelegramManagedPostIdentityService {
         }
         if (!match) {
           if (
+            // An automatic bounded history check cannot prove absence of an
+            // imported schedule. Retain it for explicit evidence-based repair.
+            params.explicit &&
             post.origin === TelegramManagedPostOrigin.TELEGRAM &&
             post.remoteImportKey &&
             post.status === TelegramManagedPostStatus.SCHEDULED &&

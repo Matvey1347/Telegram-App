@@ -44,6 +44,7 @@ export class ScheduledTasksService
   private readonly dueSchedule: DueTaskSchedule;
   private readonly wakeTimer: ScheduledTaskWakeTimer;
   private readonly inFlight = new Set<string>();
+  private readonly failedDueRefreshes = new Map<string, boolean>();
   private shuttingDown = false;
 
   constructor(
@@ -91,7 +92,7 @@ export class ScheduledTasksService
 
   // Due-driven: an empty system never polls Postgres.
   async tick() {
-    if (isLocalTelegramBotRuntime()) return;
+    if (this.shuttingDown || isLocalTelegramBotRuntime()) return;
     try {
       const now = new Date();
       const configs = await this.prisma.scheduledTaskConfig.findMany({
@@ -106,6 +107,7 @@ export class ScheduledTasksService
         },
         orderBy: [{ nextScheduledRunAt: 'asc' }, { taskKey: 'asc' }],
       });
+      if (this.shuttingDown) return;
       for (const config of configs) {
         const definition = this.registry.get(config.taskKey);
         if (
@@ -294,6 +296,7 @@ export class ScheduledTasksService
   }
 
   private readonly onDueWorkChanged = (taskKey: string) => {
+    if (this.shuttingDown) return;
     if (taskKey.startsWith('workspace-auto-sync:')) {
       const workspaceId = taskKey.slice('workspace-auto-sync:'.length);
       void this.materializeWorkspaceDefaults(workspaceId)
@@ -313,14 +316,16 @@ export class ScheduledTasksService
         : taskKey === 'mutual_promotion.lifecycle'
           ? [taskKey, 'mutual_promotion.publish_due']
           : [taskKey];
-    void Promise.all(keys.map((key) => this.refreshDueDrivenTask(key)))
-      .then(() => this.scheduleNextWake())
-      .catch((error) => {
-        this.logger.warn(
-          `Could not rearm ${taskKey}: ${sanitizeOperationalError(error)}`,
-        );
-        this.armRecoveryWake();
-      });
+    for (const key of keys) {
+      void this.refreshDueDrivenTask(key)
+        .then(() => this.scheduleNextWake())
+        .catch((error) => {
+          this.logger.warn(
+            `Could not rearm ${key}: ${sanitizeOperationalError(error)}`,
+          );
+          this.armRecoveryWake();
+        });
+    }
   };
 
   private async materializeSystemDefaults() {
@@ -359,15 +364,41 @@ export class ScheduledTasksService
   }
 
   private async refreshDueDrivenTask(taskKey: string, attempted = false) {
-    await this.dueSchedule.refresh(taskKey, attempted);
+    try {
+      await this.dueSchedule.refresh(taskKey, attempted);
+    } catch (error) {
+      this.failedDueRefreshes.set(
+        taskKey,
+        attempted || Boolean(this.failedDueRefreshes.get(taskKey)),
+      );
+      this.armRecoveryWake();
+      throw error;
+    }
   }
   private async scheduleNextWake() {
-    if (isLocalTelegramBotRuntime()) return;
+    if (this.shuttingDown || isLocalTelegramBotRuntime()) return;
     await this.wakeTimer.scheduleNext();
   }
   private armRecoveryWake() {
-    if (isLocalTelegramBotRuntime()) return;
-    this.wakeTimer.armRecovery(SCHEDULER_RECOVERY_BACKOFF_MS);
+    if (this.shuttingDown || isLocalTelegramBotRuntime()) return;
+    this.wakeTimer.armRecovery(SCHEDULER_RECOVERY_BACKOFF_MS, async () => {
+      if (this.shuttingDown) return;
+      const pending = [...this.failedDueRefreshes];
+      this.failedDueRefreshes.clear();
+      // Retry the failed domain resolution, not just the scheduler query:
+      // advancement may already have removed the persisted occurrence.
+      // Each successful resolution may have restored a previously NULL
+      // deadline. Rearm it independently of slower sibling resolutions.
+      const refreshes = pending.map(async ([key, attempted]) => {
+        await this.refreshDueDrivenTask(key, attempted);
+        try {
+          await this.scheduleNextWake();
+        } catch {
+          this.armRecoveryWake();
+        }
+      });
+      await Promise.allSettled([this.tick(), ...refreshes]);
+    });
   }
 
   private async upsertDefault(

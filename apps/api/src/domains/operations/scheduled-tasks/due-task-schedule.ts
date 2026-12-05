@@ -31,6 +31,14 @@ export class DueTaskSchedule {
   ) {}
 
   async refresh(taskKey: string, attempted = false) {
+    // A competing notification or occurrence may change the snapshot after
+    // the domain read. Re-resolve rather than treating a lost CAS as success.
+    if (await this.tryRefresh(taskKey, attempted)) return;
+    if (await this.tryRefresh(taskKey, false)) return;
+    throw new Error('Due task schedule changed during refresh');
+  }
+
+  private async tryRefresh(taskKey: string, attempted: boolean) {
     const configs = await this.prisma.scheduledTaskConfig.findMany({
       where: { taskKey, workspaceId: null, enabled: true },
       select: {
@@ -51,23 +59,23 @@ export class DueTaskSchedule {
     // Completion signals can arrive while the runner still owns the current
     // occurrence. Snapshot that claim before resolving domain work: otherwise
     // an async refresh can write the old due timestamp after advancement.
-    if (!hasUnclaimedConfig) return;
+    if (!hasUnclaimedConfig) return true;
 
     const rawDueAt = await this.nextDueAt(taskKey);
     const dueAt = this.guardNoProgress(taskKey, rawDueAt, attempted);
-    await Promise.all(
+    const results = await Promise.all(
       configs.map(async (config) => {
         const liveClaim =
           config.scheduledClaimOwner !== null &&
           config.scheduledClaimExpiresAt !== null &&
           config.scheduledClaimExpiresAt > now;
-        if (liveClaim) return;
+        if (liveClaim) return true;
         const unchanged =
           config.nextScheduledRunAt?.getTime() === dueAt?.getTime() &&
           config.scheduledClaimOwner === null &&
           config.scheduledClaimExpiresAt === null;
-        if (unchanged) return;
-        await this.prisma.scheduledTaskConfig.updateMany({
+        if (unchanged) return true;
+        const changed = await this.prisma.scheduledTaskConfig.updateMany({
           where: {
             id: config.id,
             updatedAt: config.updatedAt,
@@ -83,8 +91,10 @@ export class DueTaskSchedule {
             scheduledClaimExpiresAt: null,
           },
         });
+        return changed.count === 1;
       }),
     );
+    return results.every(Boolean);
   }
 
   guardNoProgress(taskKey: string, rawDueAt: Date | null, attempted: boolean) {

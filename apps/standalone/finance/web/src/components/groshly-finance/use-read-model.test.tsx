@@ -18,8 +18,11 @@ it("does not start dependent Finance requests from a restored authenticated flag
     [...consumerFinanceKeys.root(botId), "groshly-read-model", "unverified"],
     { authenticated: true },
   );
-  const gate = Promise.withResolvers<never>();
-  const startup = vi.spyOn(consumerFinanceInsightsApi, "startup").mockReturnValue(gate.promise);
+  let rejectStartup!: (error: Error) => void;
+  const startupPromise = new Promise<never>((_resolve, reject) => {
+    rejectStartup = reject;
+  });
+  const startup = vi.spyOn(consumerFinanceInsightsApi, "startup").mockReturnValue(startupPromise);
   const reads = [
     vi.spyOn(consumerFinanceLedgerApi, "transactions").mockRejectedValue(new Error("Unexpected Finance read")),
     vi.spyOn(consumerFinanceLedgerApi, "transfers").mockRejectedValue(new Error("Unexpected Finance read")),
@@ -37,7 +40,7 @@ it("does not start dependent Finance requests from a restored authenticated flag
     expect(result.current.verified).toBe(false);
     for (const read of reads) expect(read).not.toHaveBeenCalled();
 
-    await act(async () => gate.reject(new Error("Session expired")));
+    await act(async () => rejectStartup(new Error("Session expired")));
     await waitFor(() => expect(result.current.financeData.isError).toBe(true));
     expect(result.current.verified).toBe(false);
     for (const read of reads) expect(read).not.toHaveBeenCalled();

@@ -594,81 +594,94 @@ describe('TelegramManagedPostIdentityService', () => {
     expect(result).toMatchObject({ checked: 1, verified: 1, missing: 0 });
   });
 
-  it('removes an imported scheduled post after a second confirmed missing check', async () => {
-    const due = new Date(Date.now() - 2 * 60 * 60_000);
-    const claim = jest.fn().mockResolvedValue({ count: 1 });
-    const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
-    const remainingGroupPosts = jest.fn().mockResolvedValue([
-      {
-        id: 'remaining-post',
-        groupId: 'imported-group',
-        status: 'PUBLISHED',
-      },
-    ]);
-    const executeRaw = jest.fn().mockResolvedValue(0);
-    const prisma = {
-      telegramManagedPost: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: 'imported-missing',
-            workspaceId: 'workspace',
-            telegramChannelId: 'channel',
-            origin: 'TELEGRAM',
-            remoteImportKey: 'message:1147',
-            status: 'SCHEDULED',
-            text: 'Deleted in Telegram',
-            imageUrls: [],
-            mediaItems: [],
-            publishMode: null,
-            scheduledAt: due,
-            publishedAt: null,
-            groupId: 'imported-group',
-            telegramScheduledMessageIds: ['1147'],
-            telegramMessageIds: [],
-            telegramMessageUrls: [],
-            telegramLinkSource: 'AUTO',
-            telegramIdVerificationStatus: 'MISSING',
-            telegramIdLastCheckedAt: new Date(Date.now() - 31 * 60_000),
-            telegramChannel: { telegramChatId: '-1001590085922' },
-          },
-        ]),
-        updateMany: claim,
-      },
-      $transaction: jest.fn().mockImplementation(async (callback) =>
-        callback({
-          telegramManagedPost: {
-            deleteMany,
-            findMany: remainingGroupPosts,
-          },
-          $executeRaw: executeRaw,
-        }),
-      ),
-    };
-    const identity = new TelegramManagedPostIdentityService(prisma as never);
+  it.each([false, true])(
+    'keeps automatic missing imports and permits explicit repair (explicit=%s)',
+    async (explicit) => {
+      const due = new Date(Date.now() - 2 * 60 * 60_000);
+      const claim = jest.fn().mockResolvedValue({ count: 1 });
+      const deleteMany = jest.fn().mockResolvedValue({ count: 1 });
+      const remainingGroupPosts = jest.fn().mockResolvedValue([
+        {
+          id: 'remaining-post',
+          groupId: 'imported-group',
+          status: 'PUBLISHED',
+        },
+      ]);
+      const executeRaw = jest.fn().mockResolvedValue(0);
+      const prisma = {
+        telegramManagedPost: {
+          findMany: jest.fn().mockResolvedValue([
+            {
+              id: 'imported-missing',
+              workspaceId: 'workspace',
+              telegramChannelId: 'channel',
+              origin: 'TELEGRAM',
+              remoteImportKey: 'message:1147',
+              status: 'SCHEDULED',
+              text: 'Deleted in Telegram',
+              imageUrls: [],
+              mediaItems: [],
+              publishMode: null,
+              scheduledAt: due,
+              publishedAt: null,
+              groupId: 'imported-group',
+              telegramScheduledMessageIds: ['1147'],
+              telegramMessageIds: [],
+              telegramMessageUrls: [],
+              telegramLinkSource: 'AUTO',
+              telegramIdVerificationStatus: 'MISSING',
+              telegramIdLastCheckedAt: new Date(Date.now() - 31 * 60_000),
+              telegramChannel: { telegramChatId: '-1001590085922' },
+            },
+          ]),
+          updateMany: claim,
+        },
+        $transaction: jest.fn().mockImplementation(async (callback) =>
+          callback({
+            telegramManagedPost: {
+              deleteMany,
+              findMany: remainingGroupPosts,
+            },
+            $executeRaw: executeRaw,
+          }),
+        ),
+      };
+      const identity = new TelegramManagedPostIdentityService(prisma as never);
 
-    const result = await identity.reconcile({
-      workspaceId: 'workspace',
-      loadRemote: jest.fn().mockResolvedValue({
-        published: [],
-        recentPublished: [],
-      }),
-      repairDependants: jest.fn(),
-    });
-
-    expect(deleteMany).toHaveBeenCalledWith({
-      where: expect.objectContaining({
-        id: 'imported-missing',
+      const result = await identity.reconcile({
         workspaceId: 'workspace',
-        telegramChannelId: 'channel',
-        origin: 'TELEGRAM',
-        remoteImportKey: 'message:1147',
-        status: 'SCHEDULED',
-        telegramIdVerificationStatus: 'MISSING',
-      }),
-    });
-    expect(executeRaw).toHaveBeenCalledTimes(1);
-    expect(result).toMatchObject({ checked: 1, missing: 1, skipped: 0 });
-  });
+        explicit,
+        loadRemote: jest.fn().mockResolvedValue({
+          published: [],
+          recentPublished: [],
+        }),
+        repairDependants: jest.fn(),
+      });
+
+      if (!explicit) {
+        expect(deleteMany).not.toHaveBeenCalled();
+        expect(executeRaw).not.toHaveBeenCalled();
+        expect(claim.mock.calls.at(-1)?.[0]).toMatchObject({
+          data: { telegramIdVerificationStatus: 'MISSING' },
+        });
+        expect(result).toMatchObject({ checked: 1, missing: 1, skipped: 0 });
+        return;
+      }
+      expect(deleteMany).toHaveBeenCalledWith({
+        where: expect.objectContaining({
+          id: 'imported-missing',
+          workspaceId: 'workspace',
+          telegramChannelId: 'channel',
+          origin: 'TELEGRAM',
+          remoteImportKey: 'message:1147',
+          status: 'SCHEDULED',
+          telegramIdVerificationStatus: 'MISSING',
+        }),
+      });
+      expect(executeRaw).toHaveBeenCalledTimes(1);
+      expect(result).toMatchObject({ checked: 1, missing: 1, skipped: 0 });
+    },
+  );
 
   it('keeps verified published identity retryable when dependent repair fails', async () => {
     const published = {

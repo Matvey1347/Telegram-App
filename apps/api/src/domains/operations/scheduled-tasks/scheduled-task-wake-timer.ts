@@ -4,7 +4,10 @@ const MAX_TIMER_DELAY_MS = 2_147_483_647;
 
 export class ScheduledTaskWakeTimer {
   private timer?: NodeJS.Timeout;
+  private recoveryTimer?: NodeJS.Timeout;
   private generation = 0;
+  private scheduleGeneration = 0;
+  private destroyed = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -14,15 +17,20 @@ export class ScheduledTaskWakeTimer {
   ) {}
 
   destroy() {
+    this.destroyed = true;
+    this.scheduleGeneration += 1;
     this.generation += 1;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+    if (this.recoveryTimer) clearTimeout(this.recoveryTimer);
+    this.recoveryTimer = undefined;
   }
 
   async scheduleNext() {
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    const scheduleGeneration = ++this.generation;
+    if (this.destroyed) return;
+    // Keep the last known deadline armed while the database is unavailable
+    // or a concurrent refresh is still resolving a newer schedule.
+    const scheduleGeneration = ++this.scheduleGeneration;
     const now = new Date();
     const [ready, claimed] = await Promise.all([
       this.prisma.scheduledTaskConfig.findFirst({
@@ -54,7 +62,8 @@ export class ScheduledTaskWakeTimer {
         },
       }),
     ]);
-    if (scheduleGeneration !== this.generation) return;
+    if (scheduleGeneration !== this.scheduleGeneration || this.destroyed)
+      return;
     const readyAt = ready?.nextScheduledRunAt ?? null;
     const claimedAt = claimed?.scheduledClaimExpiresAt
       ? new Date(
@@ -66,10 +75,22 @@ export class ScheduledTaskWakeTimer {
       : null;
     const nextAt = earliest([readyAt, claimedAt]);
     if (nextAt) this.armAt(nextAt.getTime());
+    else {
+      this.generation += 1;
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = undefined;
+    }
   }
 
-  armRecovery(delayMs: number) {
-    this.replaceTimer(delayMs, () => this.runWake());
+  armRecovery(delayMs: number, recover = this.onWake) {
+    // An error must not replace a known publication deadline, and a normal
+    // reschedule must not erase an outstanding recovery attempt.
+    if (this.destroyed || this.recoveryTimer) return;
+    this.recoveryTimer = setTimeout(() => {
+      this.recoveryTimer = undefined;
+      void recover().catch(this.onError);
+    }, delayMs);
+    this.recoveryTimer.unref?.();
   }
 
   private armAt(target: number) {

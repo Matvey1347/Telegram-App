@@ -105,6 +105,88 @@ describe('DueTaskSchedule', () => {
     );
   });
 
+  it('re-resolves domain work after losing the schedule compare-and-set', async () => {
+    const { prisma } = setup();
+    const dueAt = new Date(now.getTime() + 60_000);
+    const resolver = { nextDueAt: jest.fn().mockResolvedValue(dueAt) };
+    const schedule = new DueTaskSchedule(prisma as never, resolver);
+    const config = {
+      id: 'config',
+      updatedAt: new Date(now.getTime() - 60_000),
+      nextScheduledRunAt: null,
+      scheduledClaimOwner: null,
+      scheduledClaimExpiresAt: null,
+    };
+    prisma.scheduledTaskConfig.findMany
+      .mockResolvedValueOnce([config])
+      .mockResolvedValueOnce([{ ...config, updatedAt: now }]);
+    prisma.scheduledTaskConfig.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValueOnce({ count: 1 });
+
+    await schedule.refresh('telegram.managed_posts.reconcile_due');
+
+    expect(resolver.nextDueAt).toHaveBeenCalledTimes(2);
+    expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ updatedAt: now }),
+        data: expect.objectContaining({ nextScheduledRunAt: dueAt }),
+      }),
+    );
+  });
+
+  it('does not overwrite a claim acquired after a failed compare-and-set', async () => {
+    const { prisma } = setup();
+    const dueAt = new Date(now.getTime() + 60_000);
+    const resolver = { nextDueAt: jest.fn().mockResolvedValue(dueAt) };
+    const schedule = new DueTaskSchedule(prisma as never, resolver);
+    const config = {
+      id: 'config',
+      updatedAt: new Date(now.getTime() - 60_000),
+      nextScheduledRunAt: null,
+      scheduledClaimOwner: null,
+      scheduledClaimExpiresAt: null,
+    };
+    prisma.scheduledTaskConfig.findMany
+      .mockResolvedValueOnce([config])
+      .mockResolvedValueOnce([
+        {
+          ...config,
+          updatedAt: now,
+          scheduledClaimOwner: 'new-owner',
+          scheduledClaimExpiresAt: new Date(now.getTime() + 60_000),
+        },
+      ]);
+    prisma.scheduledTaskConfig.updateMany.mockResolvedValue({ count: 0 });
+
+    await schedule.refresh('telegram.managed_posts.reconcile_due');
+
+    expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenCalledTimes(1);
+    expect(resolver.nextDueAt).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces repeated compare-and-set loss for failure-only recovery', async () => {
+    const { prisma } = setup();
+    const dueAt = new Date(now.getTime() + 60_000);
+    const resolver = { nextDueAt: jest.fn().mockResolvedValue(dueAt) };
+    const schedule = new DueTaskSchedule(prisma as never, resolver);
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([
+      {
+        id: 'config',
+        updatedAt: now,
+        nextScheduledRunAt: null,
+        scheduledClaimOwner: null,
+        scheduledClaimExpiresAt: null,
+      },
+    ]);
+    prisma.scheduledTaskConfig.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(
+      schedule.refresh('telegram.managed_posts.reconcile_due'),
+    ).rejects.toThrow('Due task schedule changed during refresh');
+    expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenCalledTimes(2);
+  });
+
   it('backs off the first attempted stale occurrence immediately', () => {
     const { schedule } = setup();
     const staleDue = new Date(now.getTime() - 60_000);
@@ -251,7 +333,9 @@ describe('DueTaskSchedule', () => {
     const scheduledAt = new Date(now.getTime() + 20_000);
     prisma.telegramManagedPost.findFirst
       .mockResolvedValueOnce({ scheduledAt })
-      .mockResolvedValueOnce({ deliveryClaimExpiresAt: new Date(now.getTime() + 30_000) });
+      .mockResolvedValueOnce({
+        deliveryClaimExpiresAt: new Date(now.getTime() + 30_000),
+      });
     await expect(
       schedule.nextDueAt('telegram.managed_posts.publish_due'),
     ).resolves.toEqual(scheduledAt);

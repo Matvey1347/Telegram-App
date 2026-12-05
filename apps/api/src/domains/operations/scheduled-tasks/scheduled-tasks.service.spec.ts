@@ -234,6 +234,120 @@ describe('ScheduledTasksService', () => {
     expect(refresh).toHaveBeenCalledTimes(1);
   });
 
+  it.each([1, 3])(
+    'restores a persisted wake after %i refresh failures',
+    async (failures) => {
+      const { service, runner, definition, config, prisma } = setup();
+      definition.key = 'telegram.managed_posts.reconcile_due';
+      definition.dueDriven = true;
+      config.taskKey = definition.key;
+      const next = new Date(now.getTime() + failures * 30_000 + 5_000);
+      let persisted: Date | null = config.nextScheduledRunAt;
+      let remainingFailures = failures;
+      let domainDue: Date | null = next;
+      runner.executeScheduledOccurrence.mockImplementation(() => {
+        persisted = null; // advanceOccurrence clears a due-driven occurrence
+        if (runner.executeScheduledOccurrence.mock.calls.length > 1) {
+          domainDue = null;
+        }
+        return Promise.resolve(null);
+      });
+      prisma.scheduledTaskConfig.findMany.mockImplementation(
+        ({ where }: { where: { taskKey?: string } }) => {
+          if (where.taskKey) {
+            if (remainingFailures > 0) {
+              remainingFailures -= 1;
+              return Promise.reject(new Error('temporary refresh failure'));
+            }
+            return Promise.resolve([
+              { ...config, nextScheduledRunAt: persisted },
+            ]);
+          }
+          return Promise.resolve(
+            persisted && persisted <= new Date()
+              ? [{ ...config, nextScheduledRunAt: persisted }]
+              : [],
+          );
+        },
+      );
+      prisma.scheduledTaskConfig.findFirst.mockImplementation(
+        ({ where }: { where: { scheduledClaimOwner?: unknown } }) =>
+          Promise.resolve(
+            persisted && !where.scheduledClaimOwner
+              ? { nextScheduledRunAt: persisted }
+              : null,
+          ),
+      );
+      prisma.scheduledTaskConfig.updateMany.mockImplementation(
+        ({ data }: { data: { nextScheduledRunAt: Date | null } }) => {
+          persisted = data.nextScheduledRunAt;
+          return Promise.resolve({ count: 1 });
+        },
+      );
+      const refresh = (
+        service as unknown as {
+          dueSchedule: { nextDueAt: jest.Mock };
+        }
+      ).dueSchedule;
+      refresh.nextDueAt = jest.fn(() => Promise.resolve(domainDue));
+
+      await service.tick();
+      await jest.advanceTimersByTimeAsync(0);
+      expect(persisted).toBeNull();
+      await service.tick(); // unrelated successful wake must not erase recovery
+      await jest.advanceTimersByTimeAsync(failures * 30_000);
+      expect(persisted).toEqual(next);
+      expect(runner.executeScheduledOccurrence).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(runner.executeScheduledOccurrence).toHaveBeenCalledTimes(2);
+      expect(persisted).toBeNull();
+      expect(jest.getTimerCount()).toBe(0);
+      service.onApplicationShutdown();
+    },
+  );
+
+  it('does not dispatch a due query completing after shutdown', async () => {
+    const { service, prisma, runner, config } = setup();
+    let complete!: (rows: unknown[]) => void;
+    prisma.scheduledTaskConfig.findMany.mockReturnValueOnce(
+      new Promise((resolve) => {
+        complete = resolve;
+      }),
+    );
+    const pending = service.tick();
+    service.onApplicationShutdown();
+    complete([config]);
+    await pending;
+    expect(runner.executeScheduledOccurrence).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('rearms the publication family even when a sibling refresh is stalled', async () => {
+    const { service, registry, definition, prisma } = setup();
+    const reconciliation = 'telegram.managed_posts.reconcile_due';
+    const publication = 'telegram.managed_posts.publish_due';
+    registry.get.mockReturnValue({ ...definition, dueDriven: true });
+    const internals = service as unknown as {
+      onDueWorkChanged(key: string): void;
+      dueSchedule: { refresh: jest.Mock };
+    };
+    const dueAt = new Date(now.getTime() + 10_000);
+    internals.dueSchedule.refresh = jest.fn((key: string) =>
+      key === reconciliation ? new Promise(() => {}) : Promise.resolve(),
+    );
+    prisma.scheduledTaskConfig.findFirst
+      .mockResolvedValueOnce({ nextScheduledRunAt: dueAt })
+      .mockResolvedValueOnce(null);
+    internals.onDueWorkChanged(reconciliation);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(jest.getTimerCount()).toBe(1);
+    expect(internals.dueSchedule.refresh).toHaveBeenCalledWith(
+      publication,
+      false,
+    );
+    service.onApplicationShutdown();
+  });
+
   it('does not scan unrelated due families after a recurring task tick', async () => {
     const { service } = setup();
     const refresh = jest.fn().mockResolvedValue(undefined);

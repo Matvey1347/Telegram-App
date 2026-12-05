@@ -10,6 +10,9 @@ on:
 jobs:
   architecture-checks:
     runs-on: ubuntu-latest
+    env:
+      # Prisma generation requires a URL but does not connect to the database.
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/telegram_system_ci?schema=public
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -19,6 +22,7 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: ARCHITECTURE_STRICT=1 pnpm architecture:check
+      - run: pnpm db:generate
       - run: pnpm test:tooling
 
   shared-checks:
