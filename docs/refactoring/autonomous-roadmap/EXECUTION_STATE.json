@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "ae9db436",
-      "currentSlice": "03G-A",
+      "baseCommit": "2a9bc38f",
+      "currentSlice": "03G-B",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Durable mass-publication admission; existing batch delivery fencing and separate publication/deletion lanes remain open; the full №03 and live production verification remain incomplete",
+      "technicalScope": "Mass publication actual effect fencing, per-delivery PostgreSQL lease, journal-aware recovery, independent publication/deletion lanes. Remaining №03 requirements and production QA are open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -208,6 +208,15 @@
           "quality": "API typecheck and production packaging with temporary local checker heap, web build/typecheck/i18n, changed-line ESLint, strict architecture, Graphify update PASS",
           "review": "PASS for local slice after P1 corrections and final independent focused review; production teardown and live Telegram QA pending",
           "report": "reports/03F-HANDOFF.md"
+        },
+        {
+          "id": "03G-A mass publication durable admission",
+          "commit": "2a9bc38f",
+          "localPostgres": "31 passing tests / 3 suites; full 100×50 materialization, 100 capability reads, exact replay and rollback",
+          "fullWeb": "2399 passing",
+          "browser": "PASS mobile Chromium controlled HTTP lost-response retry and history/conflict; follow-up P2 draft-preservation component/hook tests pass",
+          "review": "Independent admission/backend and frontend review; findings fixed with tests; API-wide integration gates to be repeated with 03G-B",
+          "report": "reports/03G-A-MASS-ADMISSION.md"
         }
       ]
     },
