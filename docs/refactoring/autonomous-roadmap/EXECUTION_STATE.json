@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "b9264270",
-      "currentSlice": "03I-C",
+      "baseCommit": "4106ac13",
+      "currentSlice": "03I-C-UI",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Durable Lead history command receipt with immutable generation and scoped replay; atomic AI config+job+receipt transaction, stale command rejection, UI reload and old API drain. Parallel UI and AI repair independent gates remain open.",
+      "technicalScope": "Backend immutable command and automatic AI gate verified locally; receipt UI final Chromium and web checkpoint in progress. Begin next R-03-050 Ad Sales placement edit audit, do not close №03.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -282,6 +282,22 @@
           "quality": "Prisma generation, API typecheck, strict architecture, diff check PASS; full combined gate pending",
           "review": "PASS bounded binding/worker lane; old/new API pre-admission AI side effect P1 deliberately remains next receipt gate",
           "report": "reports/03I-B-B-LEAD-HISTORY-BINDING.md"
+        },
+        {
+          "id": "03I-C durable Lead commands and automatic AI",
+          "commit": "4106ac13",
+          "localPostgres": "19 receipt/auth tests; 11 suites / 65 Lead AI tests, 100/1000 posts; 175 suites / 1427 publication gate",
+          "fullApi": "4959 passing / 688 suites (237 opt-in skipped, batched)",
+          "quality": "API/shared typecheck/build, changed-line ESLint zero, strict architecture, Graphify update PASS",
+          "review": "PASS after transactional role revoke, current monitoring actor wake and linked AI material proof P1 fixes; manual AI/old HTTP and production open",
+          "report": "reports/03I-C-LEAD-HISTORY-RECEIPTS.md"
+        },
+        {
+          "id": "03I UI mount scope foundation",
+          "commit": "39d87e8c",
+          "fullWeb": "2418 before final focused route regressions",
+          "review": "PASS after actor scope and fail-closed me/config errors; not independently releasable",
+          "report": "reports/03I-UI-LEAD-HISTORY-MOUNT.md"
         }
       ]
     },
