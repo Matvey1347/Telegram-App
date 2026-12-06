@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "4570a201",
-      "currentSlice": "03J-D-LINEAGE",
+      "baseCommit": "f1af5998",
+      "currentSlice": "03J-D-LINEAGE-AUTO",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Finish exact scheduled-to-published native lineage and rolling gate for durable existing RESERVED draft/schedule; then multi-step edit workflow. R-03-050 remains IMPLEMENTING. R-03-054 native reschedule separate.",
+      "technicalScope": "Bounded automatic native publication lineage and scoped UI from existing placement; manual positive proof and deletion fencing checkpoint verified locally. Then rolling gate and multi-step edit. R-03-050 remains IMPLEMENTING.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -347,11 +347,11 @@
         }
       ],
       "inProgressCheckpoint": {
-        "id": "03J-D",
-        "commit": "4570a201",
-        "report": "reports/03J-D-PLACEMENT-DRAFT-SCHEDULE.md",
+        "id": "03J-D-LINEAGE",
+        "commit": "f1af5998",
+        "report": "reports/03J-D-NATIVE-LINEAGE.md",
         "status": "IMPLEMENTING",
-        "focus": "123 tests after sale-version fencing; Grace narrow repeat PASS; late published lineage and browser/rolling open"
+        "focus": "192 focus after Grace repeat PASS; unique PG regression 1469 and API 4980 after legacy compatibility retry; automatic lineage/UI/rolling live gates open"
       }
     },
     "03.1": {
