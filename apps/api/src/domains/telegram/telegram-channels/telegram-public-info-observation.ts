@@ -24,6 +24,7 @@ export type PublicInfoAccount = Pick<
 >;
 
 export type PublicInfoSyncExecution = {
+  actorUserId?: string;
   allowedAccountIds: ReadonlySet<string>;
   beforeRemote(sourceId: string): Promise<void>;
   assertLive(tx: Prisma.TransactionClient, sourceIds: string[]): Promise<void>;

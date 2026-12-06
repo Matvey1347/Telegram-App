@@ -2,7 +2,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import type { TelegramManualSyncAdmission, TelegramManualSyncOperation } from "@telegram-system/shared";
-import { telegramChannelsApi } from "@/lib/api";
+import { telegramChannelsApi, withFreshApiReads } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { useDurableImportOperation } from "./use-durable-import-operation";
 
@@ -24,13 +24,29 @@ export function useManualChannelSync(open: boolean) {
         telegramChannelsApi.admitManualSyncOperation(scope, { ...input, clientCommandId }),
       cancel: (scope, id) => telegramChannelsApi.cancelManualSyncOperation(scope, id),
       commandKey: (workspaceId, actorId, input) => `telegram-manual-sync:${JSON.stringify([workspaceId, actorId, input])}`,
-      hasAppliedItems: ({ successful, partial }) => successful + partial > 0,
-      recoveredCommand: (receipt) => receipt.scope === "WORKSPACE" ? { input: { scope: "WORKSPACE" }, clientCommandId: receipt.clientCommandId } : undefined,
+      hasAppliedItems: (operation) => operation.section === "BROADCAST_STATS"
+        ? operation.targets.some((target) => target.pointsUpserted != null)
+        : operation.successful + operation.partial > 0,
+      recoveredCommand: (receipt) => receipt.scope === "WORKSPACE" ? {
+        input: receipt.section === "BROADCAST_STATS" ? { scope: "WORKSPACE", section: "BROADCAST_STATS" } : { scope: "WORKSPACE" },
+        clientCommandId: receipt.clientCommandId,
+      } : undefined,
       expiredCode: "TELEGRAM_MANUAL_SYNC_COMMAND_EXPIRED",
     },
     onApplied: async (operation) => {
+      if (operation.section === "BROADCAST_STATS") {
+        const affected = new Set(operation.targets.filter(({ pointsUpserted }) => pointsUpserted != null).map(({ channelId }) => channelId));
+        const analyticsKey = telegramChannelKeys.analytics("")[0];
+        const sourcesKey = telegramChannelKeys.analyticsSources()[0];
+        const historyKey = telegramChannelKeys.performanceHistory("", "30d")[0];
+        await withFreshApiReads(() => client.invalidateQueries({
+          predicate: ({ queryKey }) => ((queryKey[0] === analyticsKey || queryKey[0] === sourcesKey || queryKey[0] === historyKey) &&
+            typeof queryKey[1] === "string" && affected.has(queryKey[1])) || (queryKey[0] === sourcesKey && queryKey.length === 1),
+        }));
+        return;
+      }
       const affected = new Set(operation.targets.filter(({ status }) => status === "SUCCESS" || status === "PARTIAL").map(({ channelId }) => channelId));
-      await Promise.all([
+      await withFreshApiReads(() => Promise.all([
         client.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
         client.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
         client.invalidateQueries({ queryKey: telegramChannelKeys.selects() }),
@@ -38,7 +54,7 @@ export function useManualChannelSync(open: boolean) {
           predicate: ({ queryKey }) => queryKey[0] === "telegram-channels" && queryKey[1] === "detail" &&
             typeof queryKey[2] === "string" && affected.has(queryKey[2]),
         }),
-      ]);
+      ]));
     },
   });
 }

@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -182,6 +182,250 @@ integration(
       channelId,
     });
 
+    it('preserves the H-A default and fingerprint, and rejects reuse of a receipt for another section', async () => {
+      const input = channelInput(channelIds[0]);
+      const hash = createHash('sha256')
+        .update(
+          JSON.stringify({
+            scope: input.scope,
+            requestedChannelId: input.channelId,
+            requestedAccountId: null,
+            section: 'publicInfo',
+          }),
+        )
+        .digest('hex');
+      const id = randomUUID();
+      // Literal H-A insert shape: no section or stats marker is known to
+      // the old Prisma client. The migration defaults must preserve replay.
+      await db.$executeRaw`
+        INSERT INTO "TelegramManualSyncOperation"
+          ("id", "workspaceId", "actorUserId", "clientCommandId", "requestHash", "scope", "requestedChannelId")
+        VALUES (${id}, ${scope.workspaceId}, ${scope.actorUserId}, ${input.clientCommandId}::uuid, ${hash}, 'CHANNEL', ${input.channelId})
+      `;
+      const targetId = randomUUID();
+      const channel = await db.telegramChannel.findUniqueOrThrow({
+        where: { id: input.channelId },
+      });
+      await db.$executeRaw`
+        INSERT INTO "TelegramManualSyncTarget"
+          ("id", "operationId", "channelId", "channelTitle", "expectedChatId", "expectedUsername", "dueAt", "updatedAt")
+        VALUES (${targetId}, ${id}, ${channel.id}, ${channel.title}, ${channel.telegramChatId}, ${channel.username}, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+      `;
+      expect(
+        await db.telegramManualSyncOperation.findUniqueOrThrow({
+          where: { id },
+        }),
+      ).toMatchObject({ section: 'PUBLIC_INFO', requestHash: hash });
+      const rowPUBLIC_INFO =
+        await db.telegramManualSyncTarget.findUniqueOrThrow({
+          where: { id: targetId },
+        });
+      expect(rowPUBLIC_INFO.dueAt).toBeInstanceOf(Date);
+      expect(rowPUBLIC_INFO).toMatchObject({
+        section: 'PUBLIC_INFO',
+        statsDueAt: null,
+      });
+      await expect(admitManualSync(db as never, scope, input)).resolves.toBe(
+        id,
+      );
+      await expect(
+        admitManualSync(second as never, scope, {
+          ...input,
+          section: 'PUBLIC_INFO',
+        }),
+      ).resolves.toBe(id);
+      await expect(
+        admitManualSync(db as never, scope, {
+          ...input,
+          section: 'BROADCAST_STATS',
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+
+      const stats = {
+        ...channelInput(channelIds[0]),
+        section: 'BROADCAST_STATS' as const,
+      };
+      const [first, replay] = await Promise.all([
+        admitManualSync(db as never, scope, stats),
+        admitManualSync(second as never, scope, stats),
+      ]);
+      expect(replay).toBe(first);
+      await expect(
+        admitManualSync(db as never, scope, {
+          ...stats,
+          section: 'PUBLIC_INFO',
+        }),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(
+        await db.telegramManualSyncOperation.findUniqueOrThrow({
+          where: { id: first },
+        }),
+      ).toMatchObject({ section: 'BROADCAST_STATS' });
+      const manifest = await db.telegramManualSyncTarget.findMany({
+        where: { operationId: first },
+      });
+      expect(manifest).toHaveLength(1);
+      expect(manifest[0].statsDueAt).toBeInstanceOf(Date);
+      expect(manifest[0]).toMatchObject({
+        section: 'BROADCAST_STATS',
+        dueAt: null,
+      });
+      await expect(
+        db.telegramManualSyncTarget.update({
+          where: { id: manifest[0].id },
+          data: { section: 'PUBLIC_INFO', dueAt: new Date(), statsDueAt: null },
+        }),
+      ).rejects.toThrow();
+    });
+
+    it('isolates stats due work from H-A claim and wake SQL, fences section and takeover, and tolerates old cancellation', async () => {
+      const op = await admitManualSync(db as never, scope, {
+        ...workspaceInput(),
+        section: 'BROADCAST_STATS',
+      });
+      const oldDue = await db.telegramManualSyncTarget.findFirst({
+        where: { dueAt: { not: null } },
+        orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
+        select: { dueAt: true },
+      });
+      expect(oldDue).toBeNull();
+      const oldClaimCandidate = await second.$queryRaw<{ id: string }[]>`
+        SELECT target."id" FROM "TelegramManualSyncTarget" target
+        JOIN "TelegramManualSyncOperation" operation ON operation."id" = target."operationId"
+        WHERE target."dueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
+          AND operation."cancelledAt" IS NULL
+        ORDER BY target."dueAt", target."id" LIMIT 1 FOR UPDATE OF target SKIP LOCKED
+      `;
+      expect(oldClaimCandidate).toEqual([]);
+      expect(await nextManualSyncDue(db)).toBeInstanceOf(Date);
+      const first = (await claimManualSyncTarget(db))!;
+      expect(first.dueAt).toBeInstanceOf(Date);
+      expect(first).toMatchObject({
+        operationId: op,
+        section: 'BROADCAST_STATS',
+        attempts: 1,
+      });
+      await expect(
+        second.$transaction((tx) =>
+          assertManualSyncLive(tx, { ...first, section: 'PUBLIC_INFO' }),
+        ),
+      ).rejects.toBeInstanceOf(ManualSyncClaimLost);
+      await second.telegramManualSyncTarget.update({
+        where: { id: first.id },
+        data: { statsDueAt: new Date(Date.now() - 1000) },
+      });
+      const winner = (await claimManualSyncTarget(second))!;
+      expect(winner).toMatchObject({
+        id: first.id,
+        section: 'BROADCAST_STATS',
+        attempts: 2,
+      });
+      await expect(
+        db.$transaction((tx) =>
+          checkpointManualSyncTarget(tx, first, { status: 'SUCCESS' }),
+        ),
+      ).rejects.toBeInstanceOf(ManualSyncClaimLost);
+      await second.$transaction(async (tx) => {
+        await assertManualSyncLive(tx, winner);
+        await checkpointManualSyncTarget(tx, winner, { status: 'SUCCESS' });
+      });
+      expect(
+        await db.telegramManualSyncTarget.findUniqueOrThrow({
+          where: { id: first.id },
+        }),
+      ).toMatchObject({
+        status: 'SUCCESS',
+        dueAt: null,
+        statsDueAt: null,
+        claimToken: null,
+      });
+
+      const other = (await claimManualSyncTarget(second))!;
+      expect(other).toMatchObject({
+        operationId: op,
+        section: 'BROADCAST_STATS',
+      });
+      // Old cancellation updates status, old dueAt and token but cannot
+      // clear statsDueAt. Terminal status must hide this leftover marker.
+      await db.$transaction(async (tx) => {
+        await tx.telegramManualSyncTarget.updateMany({
+          where: { operationId: op, status: { in: ['PENDING', 'RUNNING'] } },
+          data: { status: 'CANCELLED', dueAt: null, claimToken: null },
+        });
+        await tx.telegramManualSyncOperation.update({
+          where: { id: op },
+          data: { cancelledAt: new Date() },
+        });
+      });
+      const rowCANCELLED = await db.telegramManualSyncTarget.findUniqueOrThrow({
+        where: { id: other.id },
+      });
+      expect(rowCANCELLED.statsDueAt).toBeInstanceOf(Date);
+      expect(rowCANCELLED).toMatchObject({
+        status: 'CANCELLED',
+        dueAt: null,
+        claimToken: null,
+      });
+      expect(await nextManualSyncDue(db)).toBeNull();
+      expect(await claimManualSyncTarget(second)).toBeNull();
+      await expect(
+        second.$transaction((tx) => assertManualSyncLive(tx, other)),
+      ).rejects.toBeInstanceOf(ManualSyncClaimLost);
+    });
+
+    it('finds the earliest of both sections and keeps stats retries and new cancellation in their own lane', async () => {
+      const stats = await admitManualSync(db as never, scope, {
+        ...channelInput(channelIds[0]),
+        section: 'BROADCAST_STATS',
+      });
+      const publicInfo = await admitManualSync(
+        db as never,
+        scope,
+        channelInput(channelIds[1]),
+      );
+      const earlier = new Date(Date.now() - 1000);
+      await db.telegramManualSyncTarget.updateMany({
+        where: { operationId: stats },
+        data: { statsDueAt: earlier },
+      });
+      expect(await nextManualSyncDue(db)).toEqual(earlier);
+      const claim = (await claimManualSyncTarget(db))!;
+      expect(claim).toMatchObject({
+        operationId: stats,
+        section: 'BROADCAST_STATS',
+      });
+      await db.$transaction((tx) =>
+        checkpointManualSyncTarget(tx, claim, {
+          status: 'PENDING',
+          retryAfterMs: 120_000,
+          refundAttempt: true,
+        }),
+      );
+      const rowPENDING = await db.telegramManualSyncTarget.findUniqueOrThrow({
+        where: { id: claim.id },
+      });
+      expect(rowPENDING.statsDueAt).toBeInstanceOf(Date);
+      expect(rowPENDING).toMatchObject({
+        status: 'PENDING',
+        dueAt: null,
+        attempts: 0,
+        claimToken: null,
+      });
+      const next = (await claimManualSyncTarget(db))!;
+      expect(next).toMatchObject({
+        operationId: publicInfo,
+        section: 'PUBLIC_INFO',
+      });
+      await cancelManualSync(db as never, scope, publicInfo);
+      await cancelManualSync(db as never, scope, stats);
+      expect(
+        await db.telegramManualSyncTarget.findUniqueOrThrow({
+          where: { id: claim.id },
+        }),
+      ).toMatchObject({ status: 'CANCELLED', dueAt: null, statsDueAt: null });
+      expect(await nextManualSyncDue(db)).toBeNull();
+    });
+
     it('accepts one concurrent command, freezes active admin-linked channels including auto-disabled, and replays after archive', async () => {
       const input = workspaceInput();
       const [first, replay] = await Promise.all([
@@ -275,7 +519,13 @@ integration(
     });
 
     it('serializes the maximum three active operations across distinct concurrent commands, retaining replay', async () => {
-      const inputs = Array.from({ length: 4 }, workspaceInput);
+      const inputs = Array.from({ length: 4 }, (_, index) => ({
+        ...workspaceInput(),
+        section:
+          index % 2 === 0
+            ? ('PUBLIC_INFO' as const)
+            : ('BROADCAST_STATS' as const),
+      }));
       const outcomes = await Promise.allSettled(
         inputs.map((input, index) =>
           admitManualSync((index % 2 ? second : db) as never, scope, input),

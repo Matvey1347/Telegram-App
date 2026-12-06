@@ -49,10 +49,12 @@ export type TelegramWorkspaceFullSyncResult = {
   }>;
 };
 
-/** Initial durable manual-sync scope: public channel identity/counters only. */
+/** Independently fenced manual sync sections; mixed selections remain legacy. */
+export type TelegramManualSyncSection = "PUBLIC_INFO" | "BROADCAST_STATS";
 export type TelegramManualSyncAdmission = {
   clientCommandId: string;
   scope: "WORKSPACE" | "CHANNEL";
+  section?: TelegramManualSyncSection;
   channelId?: string;
   telegramUserAccountId?: string;
 };
@@ -66,6 +68,7 @@ export type TelegramManualSyncTarget = {
   channelTitle: string;
   status: TelegramManualSyncTargetStatus;
   subscribersCount: number | null;
+  pointsUpserted?: number | null;
   reason: string | null;
 };
 
@@ -73,6 +76,7 @@ export type TelegramManualSyncOperationSummary = {
   id: string;
   clientCommandId: string;
   scope: TelegramManualSyncAdmission["scope"];
+  section: TelegramManualSyncSection;
   channelId: string | null;
   acceptedAt: string;
   updatedAt: string;

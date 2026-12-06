@@ -29,6 +29,8 @@ import {
 import { TELEGRAM_BROADCAST_STATS_MIN_SUBSCRIBERS } from './telegram-channels.internal';
 
 type StatsExecution = {
+  actorUserId?: string;
+  deferDeniedSource?: boolean;
   beforeRemote(accountId: string): Promise<void>;
   assertLive(tx: Prisma.TransactionClient): Promise<unknown>;
   onCommitted(
@@ -264,12 +266,45 @@ export class TelegramBroadcastStatsService {
       'floodWaitSeconds' in stats.normalized
         ? stats.normalized.floodWaitSeconds
         : null;
-    if (execution && normalizedStatus === 'flood_wait' && wait != null)
+    // A provider wait without a specified duration gets a conservative
+    // operational cooldown, not an asserted Telegram retry deadline.
+    const cooldownMs =
+      normalizedStatus === 'flood_wait'
+        ? wait != null
+          ? wait * 1000
+          : 5 * 60_000
+        : null;
+    if (execution && cooldownMs != null)
       throw new PublicInfoAccountRateLimit(
         account.id,
         account.telegramUserId!,
-        wait * 1000,
+        cooldownMs,
       );
+    const errorCode =
+      'errorCode' in stats.normalized ? stats.normalized.errorCode : null;
+    const stableUnavailable =
+      normalizedStatus === 'no_admin_rights' ||
+      (normalizedStatus === 'unavailable' &&
+        /^(?:STATS_NOT_AVAILABLE|STATS_UNAVAILABLE|CHANNEL_INVALID|BROADCAST_REQUIRED)$/.test(
+          errorCode ?? '',
+        ));
+    if (
+      execution &&
+      !available &&
+      normalizedStatus !== 'flood_wait' &&
+      !stableUnavailable
+    )
+      throw new Error('Telegram broadcast statistics read temporarily failed');
+    if (execution?.deferDeniedSource && normalizedStatus === 'no_admin_rights')
+      return {
+        source: 'mtproto',
+        success: false,
+        normalizedStatus,
+        sourceStatus: TelegramDataSourceStatus.FAILED,
+        snapshot: null,
+        pointsUpserted: 0,
+        audienceSnapshot: null,
+      };
     const subscribers = channel.currentSubscribersCount ?? 0;
     const eligibilityError =
       'errorCode' in stats.normalized &&
@@ -312,8 +347,8 @@ export class TelegramBroadcastStatsService {
         availableFields: stats.availableFields,
         warnings,
         points,
-        ...(!execution && normalizedStatus === 'flood_wait' && wait != null
-          ? { accountCooldownMs: wait * 1000 }
+        ...(!execution && cooldownMs != null
+          ? { accountCooldownMs: cooldownMs }
           : {}),
         writeAttribution: (tx) =>
           this.sourceAccessService.recordDataSource(
@@ -335,6 +370,11 @@ export class TelegramBroadcastStatsService {
       },
       execution,
     );
+    if (persisted.accepted && execution?.actorUserId)
+      this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(
+        execution.actorUserId,
+        workspaceId,
+      );
     const result = {
       source: 'mtproto',
       success: persisted.accepted && persisted.available,

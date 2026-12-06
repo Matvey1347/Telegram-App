@@ -2,7 +2,7 @@
 
 import { Button, Select } from "@/components/ui/primitives";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import type { TelegramManualSyncTargetStatus } from "@telegram-system/shared";
+import type { TelegramManualSyncSection, TelegramManualSyncTargetStatus } from "@telegram-system/shared";
 import type { useManualChannelSync } from "./use-manual-channel-sync";
 
 import { initialCommonEnglishCatalog, type TranslationKey } from "@/i18n/catalog";
@@ -27,21 +27,22 @@ export function useManualSyncCopy() {
 
 export function ManualChannelSyncPanel({
   sync,
-  publicOnly,
+  backgroundSection,
 }: {
   sync: ReturnType<typeof useManualChannelSync>;
-  publicOnly: boolean;
+  backgroundSection?: TelegramManualSyncSection;
 }) {
   const { text, locale } = useManualSyncCopy();
   const status = (value: TelegramManualSyncTargetStatus) => text(`telegram.channels.manualSync.${statusKeys[value]}`);
   const operation = sync.operation;
-  if (!publicOnly && !operation && !sync.readError && !sync.actionError) return null;
+  const sectionLabel = (section?: TelegramManualSyncSection) => text(section === "BROADCAST_STATS" ? "telegram.channels.manualSync.statsSection" : "telegram.channels.manualSync.publicSection");
+  if (!backgroundSection && !operation && !sync.readError && !sync.actionError) return null;
   return (
     <section className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-950/55 p-3"
       aria-label={text("telegram.channels.manualSync.title")}>
-      {publicOnly ? (
+      {backgroundSection ? (
         <p className="text-xs text-neutral-400">
-          {text("telegram.channels.manualSync.background")}
+          {text(backgroundSection === "BROADCAST_STATS" ? "telegram.channels.manualSync.statsBackground" : "telegram.channels.manualSync.background")}
         </p>
       ) : null}
       {sync.loading && !operation ? <p role="status" className="text-xs text-neutral-400">{text("telegram.channels.manualSync.loading")}</p> : null}
@@ -58,7 +59,7 @@ export function ManualChannelSyncPanel({
           {sync.operations.map((entry) => (
             <option key={entry.id} value={entry.id}>
               {new Intl.DateTimeFormat(locale, { dateStyle: "short", timeStyle: "short" }).format(new Date(entry.acceptedAt))}
-              { ` · ${status(entry.status)} · ${entry.completed}/${entry.total}`}
+              { ` · ${sectionLabel(entry.section)} · ${status(entry.status)} · ${entry.completed}/${entry.total}`}
             </option>
           ))}
         </Select>
@@ -67,7 +68,7 @@ export function ManualChannelSyncPanel({
       {operation ? (
         <>
           <div className="flex items-center justify-between gap-2 text-sm">
-            <span role="status">{status(operation.status)}</span>
+            <span role="status">{sectionLabel(operation.section)} · {status(operation.status)}</span>
             <span className="text-neutral-400">{operation.completed}/{operation.total}</span>
           </div>
           <progress className="h-2 w-full" max={Math.max(1, operation.total)} value={operation.total ? operation.completed : 1}
@@ -80,7 +81,7 @@ export function ManualChannelSyncPanel({
               {operation.targets.map((item) => (
                 <li key={item.id} className="break-words">
                   <a className="text-blue-300 underline underline-offset-2" href={`/telegram/channels/${encodeURIComponent(item.channelId)}`}>{item.channelTitle}</a>
-                  <span className="text-neutral-400"> · {status(item.status)}{item.subscribersCount != null ? ` · ${item.subscribersCount.toLocaleString(locale)}` : ""}</span>
+                  <span className="text-neutral-400"> · {status(item.status)}{item.subscribersCount != null ? ` · ${item.subscribersCount.toLocaleString(locale)}` : ""}{item.pointsUpserted != null ? ` · ${item.pointsUpserted.toLocaleString(locale)} ${text("telegram.channels.manualSync.chartPoints")}` : ""}</span>
                   {item.reason ? <p className="text-neutral-400">{item.reason}</p> : null}
                 </li>
               ))}

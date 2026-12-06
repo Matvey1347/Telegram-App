@@ -60,6 +60,7 @@ function summary(
     id: row.id,
     clientCommandId: row.clientCommandId,
     scope: row.scope,
+    section: row.section,
     channelId: row.requestedChannelId,
     acceptedAt: row.acceptedAt.toISOString(),
     updatedAt: new Date(
@@ -95,6 +96,8 @@ function target(row: TargetRow): TelegramManualSyncTarget {
         ? result.subscribersCount
         : null,
     reason: typeof result?.reason === 'string' ? result.reason : null,
+    pointsUpserted:
+      typeof result?.pointsUpserted === 'number' ? result.pointsUpserted : null,
   };
 }
 

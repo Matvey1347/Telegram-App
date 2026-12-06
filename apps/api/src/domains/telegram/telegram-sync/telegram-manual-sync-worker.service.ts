@@ -9,6 +9,7 @@ import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { TelegramChannelDataType, type Prisma } from '@prisma/client';
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramBroadcastStatsService } from '../telegram-channels/telegram-broadcast-stats.service';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { TelegramChannelHistoricalSyncService } from '../telegram-channels/telegram-channel-historical-sync.service';
 import { PublicInfoAccountRateLimit } from '../telegram-channels/telegram-public-info-observation';
@@ -27,6 +28,7 @@ import {
 } from './telegram-manual-sync-operation.store';
 
 const EXECUTION_LIMIT_MS = 45_000;
+const STATS_EXECUTION_LIMIT_MS = 90_000;
 
 class ManualSyncReadDeferred extends Error {
   constructor(readonly retryAfterMs: number) {
@@ -79,7 +81,9 @@ export class TelegramManualSyncWorker
           timer = setTimeout(
             () =>
               reject(new Error('Manual sync observation deadline exceeded')),
-            EXECUTION_LIMIT_MS,
+            claim.section === 'BROADCAST_STATS'
+              ? STATS_EXECUTION_LIMIT_MS
+              : EXECUTION_LIMIT_MS,
           );
           timer.unref?.();
         }),
@@ -192,14 +196,41 @@ export class TelegramManualSyncWorker
       },
       contextId,
     );
-    const [access, historical] = await Promise.all([
-      this.moduleRef.resolve(TelegramChannelAccessService, contextId, {
-        strict: false,
-      }),
-      this.moduleRef.resolve(TelegramChannelHistoricalSyncService, contextId, {
-        strict: false,
-      }),
-    ]);
+    const access = await this.moduleRef.resolve(
+      TelegramChannelAccessService,
+      contextId,
+      { strict: false },
+    );
+    if (claim.section === 'BROADCAST_STATS') {
+      const stats = await this.moduleRef.resolve(
+        TelegramBroadcastStatsService,
+        contextId,
+        { strict: false },
+      );
+      const preferred =
+        claim.requestedAccountId ??
+        (await access.bestMtprotoAccountId(
+          claim.workspaceId,
+          claim.channelId,
+          TelegramChannelDataType.STATS,
+        ));
+      const candidateIds = [
+        ...new Set([
+          ...(preferred && allowedAccountIds.has(preferred) ? [preferred] : []),
+          ...allowedAccountIds,
+        ]),
+      ].slice(0, 5);
+      if (!candidateIds.length) throw new ManualSyncAccessRevoked();
+      await this.executeStats(claim, stats, candidateIds, async (id) => {
+        await beforeRemote(id);
+      });
+      return;
+    }
+    const historical = await this.moduleRef.resolve(
+      TelegramChannelHistoricalSyncService,
+      contextId,
+      { strict: false },
+    );
     const account = await access.verifiedSyncAccount(
       claim.workspaceId,
       channel,
@@ -221,6 +252,7 @@ export class TelegramManualSyncWorker
       claim.channelId,
       account,
       {
+        actorUserId: claim.actorUserId,
         allowedAccountIds,
         beforeRemote: async (id) => {
           await beforeRemote(id);
@@ -246,6 +278,81 @@ export class TelegramManualSyncWorker
         throw new ManualSyncAccessRevoked();
       throw new Error('Channel observation superseded or source changed');
     }
+  }
+
+  private async executeStats(
+    claim: ManualSyncClaim,
+    stats: TelegramBroadcastStatsService,
+    accountIds: string[],
+    beforeRemote: (id: string) => Promise<void>,
+  ) {
+    for (const [index, accountId] of accountIds.entries()) {
+      const hasNext = index + 1 < accountIds.length;
+      let committed = false;
+      const result = await stats.syncBroadcastStatsForWorkspace(
+        claim.workspaceId,
+        claim.channelId,
+        accountId,
+        {
+          actorUserId: claim.actorUserId,
+          deferDeniedSource: hasNext,
+          beforeRemote: () => beforeRemote(accountId),
+          assertLive: async (tx) => {
+            await assertManualSyncLive(tx, claim);
+            await this.assertSources(tx, claim, [accountId]);
+          },
+          onCommitted: async (tx, result) => {
+            const normalized = result.snapshot?.normalizedStats;
+            const graphs =
+              normalized &&
+              typeof normalized === 'object' &&
+              !Array.isArray(normalized)
+                ? normalized.graphs
+                : null;
+            const incomplete =
+              graphs &&
+              typeof graphs === 'object' &&
+              !Array.isArray(graphs) &&
+              Object.values(graphs).some(
+                (graph) =>
+                  graph &&
+                  typeof graph === 'object' &&
+                  !Array.isArray(graph) &&
+                  (graph.status === 'pending' || graph.status === 'error'),
+              );
+            await checkpointManualSyncTarget(tx, claim, {
+              status: result.available
+                ? incomplete
+                  ? 'PARTIAL'
+                  : 'SUCCESS'
+                : 'FAILED',
+              result: {
+                pointsUpserted: result.pointsUpserted,
+                reason: result.available
+                  ? incomplete
+                    ? 'Some broadcast graph series were not available.'
+                    : null
+                  : 'Broadcast statistics were not available from this source.',
+              },
+            });
+            committed = true;
+          },
+        },
+        claim.expectedChatId,
+      );
+      if (committed) return;
+      if (result.normalizedStatus === 'no_admin_rights' && hasNext) continue;
+      if (result.normalizedStatus === 'identity_changed')
+        throw new ManualSyncAccessRevoked();
+      if (result.normalizedStatus === 'flood_wait') {
+        // The canonical account preflight can observe a newly persisted wait
+        // after our initial source selection. No RPC occurred in that branch.
+        await beforeRemote(accountId);
+        throw new ManualSyncReadDeferred(1000);
+      }
+      throw new Error('Broadcast statistics observation superseded');
+    }
+    throw new ManualSyncAccessRevoked();
   }
 
   private async assertSources(
@@ -317,7 +424,9 @@ export class TelegramManualSyncWorker
                     ? 'Channel or workspace access changed.'
                     : observedWait || wait !== null
                       ? 'Telegram rate limited this channel; retry later.'
-                      : 'Could not refresh channel information.',
+                      : claim.section === 'BROADCAST_STATS'
+                        ? 'Could not refresh broadcast statistics.'
+                        : 'Could not refresh channel information.',
                 },
               },
         );

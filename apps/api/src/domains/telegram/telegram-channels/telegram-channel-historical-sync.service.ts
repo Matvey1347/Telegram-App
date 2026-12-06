@@ -168,7 +168,7 @@ export class TelegramChannelHistoricalSyncService {
         }
       }
     }
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       await execution?.assertLive(
         tx,
         contributingAccounts.map(({ id }) => id),
@@ -265,6 +265,12 @@ export class TelegramChannelHistoricalSyncService {
         username: updated.username,
       };
     });
+    if (result.updated && execution?.actorUserId)
+      this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(
+        execution.actorUserId,
+        workspaceId,
+      );
+    return result;
   }
 
   async syncHistorical(

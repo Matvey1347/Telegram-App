@@ -13,12 +13,21 @@ enum ManualSyncScope {
   CHANNEL = 'CHANNEL',
 }
 
+enum ManualSyncSection {
+  PUBLIC_INFO = 'PUBLIC_INFO',
+  BROADCAST_STATS = 'BROADCAST_STATS',
+}
+
 export class TelegramManualSyncAdmissionDto implements TelegramManualSyncAdmission {
   @IsUUID('4')
   clientCommandId!: string;
 
   @IsEnum(ManualSyncScope)
   scope!: ManualSyncScope;
+
+  @IsOptional()
+  @IsEnum(ManualSyncSection)
+  section?: ManualSyncSection;
 
   @IsOptional()
   @IsString()

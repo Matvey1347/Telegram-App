@@ -11,17 +11,18 @@ import {
   syncSelectionFromChannel,
 } from "./channel-sync-scope-modal";
 
-const { clearProgress, pushToast, setProgress, syncWorkspaceChannels, listManual, getManual, admitManual, cancelManual } =
+const { clearProgress, pushToast, setProgress, syncWorkspaceChannels, listManual, getManual, admitManual, cancelManual, freshReads } =
   vi.hoisted(() => ({
     clearProgress: vi.fn(),
     pushToast: vi.fn(),
     setProgress: vi.fn(),
     syncWorkspaceChannels: vi.fn(),
-    listManual: vi.fn(), getManual: vi.fn(), admitManual: vi.fn(), cancelManual: vi.fn(),
+    listManual: vi.fn(), getManual: vi.fn(), admitManual: vi.fn(), cancelManual: vi.fn(), freshReads: vi.fn((run: () => Promise<unknown>) => run()),
   }));
 
 vi.mock("@/lib/api", () => ({
   accountApi: { shell: vi.fn() },
+  withFreshApiReads: freshReads,
   telegramChannelsApi: {
     syncWorkspaceChannelsWithProgress: syncWorkspaceChannels,
     listManualSyncOperations: listManual, getManualSyncOperation: getManual, admitManualSyncOperation: admitManual, cancelManualSyncOperation: cancelManual,
@@ -41,6 +42,7 @@ describe("ChannelSyncScopeModal", () => {
     syncWorkspaceChannels.mockReset();
     listManual.mockReset().mockResolvedValue([]); getManual.mockReset(); admitManual.mockReset(); cancelManual.mockReset();
     sessionStorage.clear();
+    freshReads.mockClear();
   });
 
   it("returns the selected workspace scope and disables an empty submission", async () => {
@@ -362,6 +364,34 @@ describe("ChannelSyncScopeModal", () => {
     await screen.findByText("A synchronization is still running. Select its history item to view progress.");
     expect(screen.getByRole("button", { name: "Sync public info in background" })).toBeDisabled();
     expect(admitManual).not.toHaveBeenCalled();
+  });
+
+  it("admits the statistics-only selection with its own receipt and point count", async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    queryClient.setQueryData(accountKeys.shell(), { id: "actor-1" });
+    localStorage.setItem("telegram:workspace-channel-sync-selection:v1", JSON.stringify(
+      Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map((key) => [key, key === "syncIncludeChannelStats"])),
+    ));
+    const completed = { id: "stats-op", clientCommandId: "stats-command", scope: "WORKSPACE", section: "BROADCAST_STATS",
+      channelId: null, acceptedAt: "2026-12-06T10:00:00Z", updatedAt: "2026-12-06T10:01:00Z", status: "SUCCESS",
+      total: 1, completed: 1, successful: 1, partial: 0, failed: 0, cancelled: 0, active: false,
+      targets: [{ id: "stats-target", channelId: "channel", channelTitle: "Stats fixture", status: "SUCCESS", subscribersCount: null, pointsUpserted: 47, reason: null }],
+    };
+    admitManual.mockResolvedValue(completed);
+    render(
+      <AppShellWorkspaceContext.Provider value={{ workspaceId: "workspace-1", availableWorkspaces: [], onSwitchWorkspace: async () => undefined }}>
+        <QueryClientProvider client={queryClient}><WorkspaceChannelSyncModal open onClose={vi.fn()} /></QueryClientProvider>
+      </AppShellWorkspaceContext.Provider>
+    );
+    await user.click(screen.getByRole("button", { name: "Sync channel stats in background" }));
+    await screen.findByText(/47 chart points/);
+    expect(admitManual).toHaveBeenCalledWith({ workspaceId: "workspace-1", actorId: "actor-1" }, expect.objectContaining({
+      scope: "WORKSPACE", section: "BROADCAST_STATS", clientCommandId: expect.any(String),
+    }));
+    expect(syncWorkspaceChannels).not.toHaveBeenCalled();
+    expect(screen.getByText("Channel stats · Completed")).toBeInTheDocument();
+    await waitFor(() => expect(freshReads).toHaveBeenCalled());
   });
 
   it("restores the previously selected workspace synchronization scope", async () => {

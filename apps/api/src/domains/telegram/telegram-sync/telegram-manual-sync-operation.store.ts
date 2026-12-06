@@ -10,10 +10,12 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 
+export type ManualSyncSection = 'PUBLIC_INFO' | 'BROADCAST_STATS';
 export type ManualSyncScope = { workspaceId: string; actorUserId: string };
 export type ManualSyncAdmission = {
   clientCommandId: string;
   scope: 'WORKSPACE' | 'CHANNEL';
+  section?: ManualSyncSection;
   channelId?: string | null;
   telegramUserAccountId?: string | null;
 };
@@ -29,6 +31,7 @@ export type ManualSyncClaim = FrozenTarget &
   ManualSyncScope & {
     id: string;
     operationId: string;
+    section: ManualSyncSection;
     status: 'RUNNING';
     dueAt: Date;
     claimToken: string;
@@ -55,6 +58,7 @@ export const manualSyncOperationSelect = {
   id: true,
   clientCommandId: true,
   scope: true,
+  section: true,
   requestedChannelId: true,
   acceptedAt: true,
   cancelledAt: true,
@@ -195,13 +199,16 @@ export async function admitManualSync(
     (input.scope === 'CHANNEL') !== Boolean(requestedChannelId)
   )
     throw new BadRequestException('Manual synchronization target is invalid');
+  const section = input.section ?? 'PUBLIC_INFO';
+  if (section !== 'PUBLIC_INFO' && section !== 'BROADCAST_STATS')
+    throw new BadRequestException('Manual synchronization section is invalid');
   const requestHash = createHash('sha256')
     .update(
       JSON.stringify({
         scope: input.scope,
         requestedChannelId,
         requestedAccountId,
-        section: 'publicInfo',
+        section: section === 'PUBLIC_INFO' ? 'publicInfo' : 'broadcastStats',
       }),
     )
     .digest('hex');
@@ -271,6 +278,7 @@ export async function admitManualSync(
         clientCommandId,
         requestHash,
         scope: input.scope,
+        section,
         requestedChannelId,
         requestedAccountId,
         requestedAccountTelegramUserId,
@@ -283,7 +291,9 @@ export async function admitManualSync(
         data: targets.map((target) => ({
           ...target,
           operationId: op.id,
-          dueAt: now,
+          section,
+          dueAt: section === 'PUBLIC_INFO' ? now : null,
+          statsDueAt: section === 'BROADCAST_STATS' ? now : null,
           updatedAt: now,
         })),
       });
@@ -292,11 +302,22 @@ export async function admitManualSync(
 }
 
 export async function nextManualSyncDue(prisma: Prisma.TransactionClient) {
-  const next = await prisma.telegramManualSyncTarget.findFirst({
-    where: { dueAt: { not: null } },
-    orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
-    select: { dueAt: true },
-  });
+  // Read one index head per lane/status. H-A's public due column remains
+  // isolated; old cancellation may leave a terminal stats marker.
+  const [next] = await prisma.$queryRaw<{ dueAt: Date }[]>`
+    SELECT "dueAt" FROM (
+      (SELECT "dueAt", "id" FROM "TelegramManualSyncTarget"
+       WHERE "dueAt" IS NOT NULL ORDER BY "dueAt", "id" LIMIT 1)
+      UNION ALL
+      (SELECT "statsDueAt" AS "dueAt", "id" FROM "TelegramManualSyncTarget"
+       WHERE "status" = 'PENDING' AND "statsDueAt" IS NOT NULL
+       ORDER BY "statsDueAt", "id" LIMIT 1)
+      UNION ALL
+      (SELECT "statsDueAt" AS "dueAt", "id" FROM "TelegramManualSyncTarget"
+       WHERE "status" = 'RUNNING' AND "statsDueAt" IS NOT NULL
+       ORDER BY "statsDueAt", "id" LIMIT 1)
+    ) lanes ORDER BY "dueAt", "id" LIMIT 1
+  `;
   return next?.dueAt ?? null;
 }
 
@@ -311,27 +332,45 @@ export async function claimManualSyncTarget(
     const [row] = await prisma.$queryRaw<
       Array<ManualSyncClaim | { status: 'FAILED' }>
     >`
-      WITH candidate AS MATERIALIZED (
-        SELECT target."id" FROM "TelegramManualSyncTarget" target
+      WITH public_candidate AS MATERIALIZED (
+        SELECT target."id", target."dueAt" FROM "TelegramManualSyncTarget" target
         JOIN "TelegramManualSyncOperation" operation ON operation."id" = target."operationId"
         WHERE target."dueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
           AND operation."cancelledAt" IS NULL
         ORDER BY target."dueAt", target."id"
         LIMIT 1 FOR UPDATE OF target SKIP LOCKED
+      ), stats_candidates AS MATERIALIZED (
+        SELECT locked."id", locked."dueAt"
+        FROM (VALUES ('PENDING'::"TelegramManualSyncTargetStatus"), ('RUNNING'::"TelegramManualSyncTargetStatus")) statuses(status)
+        CROSS JOIN LATERAL (
+          SELECT target."id", target."statsDueAt" AS "dueAt"
+          FROM "TelegramManualSyncTarget" target
+          JOIN "TelegramManualSyncOperation" operation ON operation."id" = target."operationId"
+          WHERE target."status" = statuses.status
+            AND target."statsDueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
+            AND operation."cancelledAt" IS NULL
+          ORDER BY target."statsDueAt", target."id" LIMIT 1 FOR UPDATE OF target SKIP LOCKED
+        ) locked
+      ), candidate AS MATERIALIZED (
+        SELECT "id" FROM (
+          SELECT * FROM public_candidate UNION ALL SELECT * FROM stats_candidates
+        ) lanes ORDER BY "dueAt", "id" LIMIT 1
       ), clock AS MATERIALIZED (
         SELECT "id", (clock_timestamp() AT TIME ZONE 'UTC') AS now FROM candidate
       )
       UPDATE "TelegramManualSyncTarget" target
       SET "status" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN 'FAILED'::"TelegramManualSyncTargetStatus" ELSE 'RUNNING'::"TelegramManualSyncTargetStatus" END,
-        "dueAt" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN NULL ELSE clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') END,
+        "dueAt" = CASE WHEN target."section" = 'PUBLIC_INFO' AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
+        "statsDueAt" = CASE WHEN target."section" = 'BROADCAST_STATS' AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
         "claimToken" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN NULL ELSE ${claimToken}::uuid END,
         "attempts" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN target."attempts" ELSE target."attempts" + 1 END,
-        "result" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN '{"code":"RETRY_EXHAUSTED","reason":"Could not refresh channel information."}'::jsonb ELSE target."result" END,
+        "result" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN jsonb_build_object('code','RETRY_EXHAUSTED','reason',CASE WHEN target."section"='BROADCAST_STATS' THEN 'Could not refresh broadcast statistics.' ELSE 'Could not refresh channel information.' END) ELSE target."result" END,
         "updatedAt" = clock.now
       FROM clock, "TelegramManualSyncOperation" operation
       WHERE target."id" = clock."id" AND operation."id" = target."operationId"
       RETURNING target."id", target."operationId", target."channelId", target."channelTitle",
-        target."expectedChatId", target."expectedUsername", target."status", target."dueAt",
+        target."expectedChatId", target."expectedUsername", target."status", target."section",
+        COALESCE(target."dueAt", target."statsDueAt") AS "dueAt",
         target."claimToken", target."attempts", operation."workspaceId", operation."actorUserId",
         operation."requestedAccountId", operation."requestedAccountTelegramUserId"
     `;
@@ -354,6 +393,7 @@ async function lockCurrentClaim(
     SELECT "id" FROM "TelegramManualSyncOperation"
     WHERE "id" = ${claim.operationId} AND "workspaceId" = ${claim.workspaceId}
       AND "actorUserId" = ${claim.actorUserId} AND "cancelledAt" IS NULL
+      AND "section" = ${claim.section}::"TelegramManualSyncSection"
       AND "requestedAccountId" IS NOT DISTINCT FROM ${claim.requestedAccountId}
       AND "requestedAccountTelegramUserId" IS NOT DISTINCT FROM ${claim.requestedAccountTelegramUserId}
     FOR SHARE
@@ -367,9 +407,10 @@ async function lockCurrentClaim(
       attempts: number;
     }[]
   >`
-    SELECT "dueAt", "expectedChatId", "expectedUsername", "attempts" FROM "TelegramManualSyncTarget"
+    SELECT COALESCE("dueAt", "statsDueAt") AS "dueAt", "expectedChatId", "expectedUsername", "attempts" FROM "TelegramManualSyncTarget"
     WHERE "id" = ${claim.id} AND "operationId" = ${claim.operationId}
       AND "channelId" = ${claim.channelId} AND "status" = 'RUNNING' AND "claimToken" = ${claim.claimToken}::uuid
+      AND "section" = ${claim.section}::"TelegramManualSyncSection"
     FOR UPDATE
   `;
   if (
@@ -463,17 +504,22 @@ export async function checkpointManualSyncTarget(
     Buffer.byteLength(JSON.stringify(outcome.result), 'utf8') > 4096
   )
     throw new RangeError('Manual synchronization result is too large');
+  const newDue = status === 'PENDING' ? new Date(now.getTime() + delay) : null;
   const updated = await tx.telegramManualSyncTarget.updateMany({
     where: {
       id: claim.id,
       operationId: claim.operationId,
       status: 'RUNNING',
       claimToken: claim.claimToken,
-      dueAt: { gt: now },
+      section: claim.section,
+      ...(claim.section === 'PUBLIC_INFO'
+        ? { dueAt: { gt: now } }
+        : { statsDueAt: { gt: now } }),
     },
     data: {
       status,
-      dueAt: status === 'PENDING' ? new Date(now.getTime() + delay) : null,
+      dueAt: claim.section === 'PUBLIC_INFO' ? newDue : null,
+      statsDueAt: claim.section === 'BROADCAST_STATS' ? newDue : null,
       claimToken: null,
       ...(outcome.refundAttempt ? { attempts: { decrement: 1 } } : {}),
       result: exhausted
@@ -583,6 +629,7 @@ export async function cancelManualSync(
       data: {
         status: 'CANCELLED',
         dueAt: null,
+        statsDueAt: null,
         claimToken: null,
         updatedAt: now,
       },

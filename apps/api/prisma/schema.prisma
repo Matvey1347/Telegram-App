@@ -6826,6 +6826,11 @@ enum TelegramManualSyncScope {
   CHANNEL
 }
 
+enum TelegramManualSyncSection {
+  PUBLIC_INFO
+  BROADCAST_STATS
+}
+
 enum TelegramManualSyncTargetStatus {
   PENDING
   RUNNING
@@ -6835,7 +6840,7 @@ enum TelegramManualSyncTargetStatus {
   CANCELLED
 }
 
-// Public-info-only manual sync commands. The target IDs are frozen and
+// Section-specific manual sync commands. The target IDs are frozen and
 // intentionally independent of TelegramChannel deletion/history.
 model TelegramManualSyncOperation {
   id                 String                  @id @default(cuid())
@@ -6844,6 +6849,7 @@ model TelegramManualSyncOperation {
   clientCommandId    String                  @db.Uuid
   requestHash        String                  @db.VarChar(64)
   scope              TelegramManualSyncScope
+  section            TelegramManualSyncSection @default(PUBLIC_INFO)
   requestedChannelId String?
   requestedAccountId String?
   requestedAccountTelegramUserId String?
@@ -6853,6 +6859,7 @@ model TelegramManualSyncOperation {
   workspace Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   targets   TelegramManualSyncTarget[]
 
+  @@unique([id, section], map: "TelegramManualSyncOperation_id_section_key")
   @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramManualSyncOperation_scope_command_key")
   @@index([workspaceId, actorUserId, acceptedAt, id], map: "TelegramManualSyncOperation_history_idx")
 }
@@ -6860,21 +6867,24 @@ model TelegramManualSyncOperation {
 model TelegramManualSyncTarget {
   id               String                         @id @default(cuid())
   operationId      String
+  section          TelegramManualSyncSection      @default(PUBLIC_INFO)
   channelId        String
   channelTitle     String
   expectedChatId   String?
   expectedUsername String?
   status           TelegramManualSyncTargetStatus @default(PENDING)
   dueAt            DateTime?
+  statsDueAt       DateTime?
   claimToken       String?                        @db.Uuid
   attempts         Int                            @default(0)
   result           Json?
   updatedAt        DateTime                       @updatedAt
 
-  operation TelegramManualSyncOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+  operation TelegramManualSyncOperation @relation(fields: [operationId, section], references: [id, section], onDelete: Cascade, onUpdate: Restrict, map: "TelegramManualSyncTarget_operation_section_fkey")
 
   @@unique([operationId, channelId], map: "TelegramManualSyncTarget_operation_channel_key")
   @@index([dueAt, id], map: "TelegramManualSyncTarget_due_idx")
+  @@index([status, statsDueAt, id], map: "TelegramManualSyncTarget_stats_due_idx")
   @@index([operationId, status, id], map: "TelegramManualSyncTarget_operation_status_idx")
 }
 

@@ -6,6 +6,9 @@ import {
 import { PrismaPg } from '@prisma/adapter-pg';
 import type { ResolvedTelegramEntity } from '@api/telegram/shared/imports/telegram-import.helpers';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { ResponseCacheService } from '../../../common/response-cache.service';
+import { TelegramChannelsSupportService } from '../telegram-channels/telegram-channels-support.service';
+import { TelegramBroadcastStatsService } from '../telegram-channels/telegram-broadcast-stats.service';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { TelegramInviteSyncService } from '../telegram-channels/telegram-invite-sync.service';
 import {
@@ -30,7 +33,7 @@ import type { TelegramManualSyncOperation } from '@telegram-system/shared';
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
-integration('Manual public-info synchronization effects on PostgreSQL', () => {
+integration('Manual synchronization effects on PostgreSQL', () => {
   let db: PrismaClient;
   let other: PrismaClient;
   let workspaceId: string;
@@ -160,14 +163,22 @@ integration('Manual public-info synchronization effects on PostgreSQL', () => {
     };
   }
 
-  function components(client: PrismaClient, remote: jest.Mock) {
+  function components(
+    client: PrismaClient,
+    remote: jest.Mock,
+    statsRemote = jest.fn(),
+  ) {
     const source = new TelegramSourceAccessService(client as never);
-    const mtproto = { getPublicChannelInfo: remote };
-    const support = {
-      normalizeChatId: (id?: string | null) => id?.replace(/^-100/, '') || null,
-      normalizeUsername: (name?: string | null) =>
-        name?.replace(/^@/, '') || null,
+    const mtproto = {
+      getPublicChannelInfo: remote,
+      getBroadcastStats: statsRemote,
     };
+    const cache = new ResponseCacheService();
+    const support = new TelegramChannelsSupportService(
+      {} as never,
+      cache,
+      {} as never,
+    );
     const access = new TelegramChannelAccessService(
       client as never,
       {} as never,
@@ -193,13 +204,26 @@ integration('Manual public-info synchronization effects on PostgreSQL', () => {
       {} as never,
       {} as never,
     );
+    const stats = new TelegramBroadcastStatsService(
+      client as never,
+      mtproto as never,
+      source,
+      { info: jest.fn() } as never,
+      support,
+      access,
+      {} as never,
+    );
     const moduleRef = {
       registerRequestByContextId: jest.fn(),
       resolve: jest
         .fn()
         .mockImplementation((kind) =>
           Promise.resolve(
-            kind === TelegramChannelAccessService ? access : historical,
+            kind === TelegramChannelAccessService
+              ? access
+              : kind === TelegramBroadcastStatsService
+                ? stats
+                : historical,
           ),
         ),
     };
@@ -207,6 +231,7 @@ integration('Manual public-info synchronization effects on PostgreSQL', () => {
       historical,
       access,
       source,
+      cache,
       worker: new TelegramManualSyncWorker(client as never, moduleRef as never),
     };
   }
@@ -434,6 +459,293 @@ integration('Manual public-info synchronization effects on PostgreSQL', () => {
     ).toBe(1);
   });
 
+  const statsFixture = () => ({
+    raw: {},
+    normalized: {
+      status: 'available',
+      graphs: {
+        views_graph: {
+          status: 'available',
+          data: {
+            columns: [
+              ['x', 1700000000, 1700086400],
+              ['views', 40, 50],
+            ],
+          },
+        },
+      },
+    },
+    availableFields: ['views_graph'],
+    warnings: [],
+  });
+
+  it('recovers a stats-only receipt, atomically checkpoints graph points and never executes public info', async () => {
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'CHANNEL',
+      channelId,
+      section: 'BROADCAST_STATS',
+    });
+    const publicRemote = jest.fn();
+    const statsRemote = jest.fn().mockResolvedValue(statsFixture());
+    const { worker, cache } = components(other, publicRemote, statsRemote);
+    const key = `api:${actorUserId}:${workspaceId}:GET:/telegram-channels/${channelId}/analytics`;
+    const otherKey = `api:${teammateId}:${workspaceId}:GET:/telegram-channels/${channelId}/analytics`;
+    await cache.getOrSet(key, 90_000, () => Promise.resolve('old'));
+    await cache.getOrSet(otherKey, 90_000, () => Promise.resolve('other-old'));
+    await expect(worker.processNext()).resolves.toBe(true);
+    const result = await service().detail(scope(), id);
+    expect(result).toMatchObject({
+      section: 'BROADCAST_STATS',
+      status: 'SUCCESS',
+      total: 1,
+      successful: 1,
+      active: false,
+    });
+    expect(result.targets[0]).toMatchObject({
+      channelId,
+      status: 'SUCCESS',
+      pointsUpserted: 2,
+    });
+    expect(statsRemote).toHaveBeenCalledTimes(1);
+    await expect(
+      cache.getOrSet(key, 90_000, () => Promise.resolve('fresh')),
+    ).resolves.toBe('fresh');
+    await expect(
+      cache.getOrSet(otherKey, 90_000, () => Promise.resolve('other-new')),
+    ).resolves.toBe('other-old');
+    expect(publicRemote).not.toHaveBeenCalled();
+    expect(
+      await db.telegramChannelStatsSnapshot.count({
+        where: { workspaceId, telegramChannelId: channelId },
+      }),
+    ).toBe(1);
+    expect(
+      await db.telegramChannelStatsPoint.count({
+        where: { workspaceId, telegramChannelId: channelId },
+      }),
+    ).toBe(2);
+    expect(
+      await db.telegramChannelAudienceSnapshot.count({
+        where: { workspaceId, telegramChannelId: channelId },
+      }),
+    ).toBe(0);
+    expect(await channel()).toMatchObject({ lastPublicSyncedAt: null });
+    await expect(worker.processNext()).resolves.toBe(false);
+  });
+
+  it('uses an eligible alternative after denied stats read and reports partial graphs honestly', async () => {
+    const alternate = await db.telegramUserAccountIntegration.create({
+      data: {
+        workspaceId,
+        label: 'Alternate source',
+        telegramUserId: String(randomInt(10000000, 99999999)),
+        apiId: '1',
+        apiHashEncrypted: 'fixture',
+        apiHashIv: 'fixture',
+        apiHashAuthTag: 'fixture',
+        sessionEncrypted: 'fixture',
+        sessionIv: 'fixture',
+        sessionAuthTag: 'fixture',
+        status: 'connected',
+      },
+    });
+    await db.telegramChannelAdminLink.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        telegramUserAccountIntegrationId: alternate.id,
+      },
+    });
+    await db.telegramChannelSourceAccess.updateMany({
+      where: { workspaceId, channelId, sourceId: account.id },
+      data: { canViewStats: true },
+    });
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'CHANNEL',
+      channelId,
+      section: 'BROADCAST_STATS',
+    });
+    const fixture = statsFixture();
+    const statsRemote = jest
+      .fn()
+      .mockResolvedValueOnce({
+        raw: {},
+        normalized: {
+          status: 'no_admin_rights',
+          errorCode: 'CHAT_ADMIN_REQUIRED',
+        },
+        availableFields: [],
+        warnings: [],
+      })
+      .mockResolvedValueOnce({
+        ...fixture,
+        normalized: {
+          ...fixture.normalized,
+          graphs: {
+            ...fixture.normalized.graphs,
+            growth_graph: { status: 'pending' },
+          },
+        },
+      });
+    const { worker } = components(other, jest.fn(), statsRemote);
+    await expect(worker.processNext()).resolves.toBe(true);
+    expect(await service().detail(scope(), id)).toMatchObject({
+      status: 'PARTIAL',
+      partial: 1,
+      completed: 1,
+      targets: [{ pointsUpserted: 2 }],
+    });
+    expect(statsRemote).toHaveBeenCalledTimes(2);
+    expect(await attributions()).toMatchObject([
+      { sourceId: alternate.id, dataType: 'STATS' },
+    ]);
+    expect(
+      await db.telegramChannelStatsSnapshot.count({ where: { workspaceId } }),
+    ).toBe(1);
+  });
+
+  it('retries transient stats reads without projecting unavailable data, then finishes the same command', async () => {
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'CHANNEL',
+      channelId,
+      section: 'BROADCAST_STATS',
+    });
+    const statsRemote = jest
+      .fn()
+      .mockResolvedValueOnce({
+        raw: {},
+        normalized: { status: 'unavailable', errorCode: 'NETWORK_TIMEOUT' },
+        availableFields: [],
+        warnings: [],
+      })
+      .mockResolvedValueOnce(statsFixture());
+    const { worker } = components(other, jest.fn(), statsRemote);
+    await expect(worker.processNext()).resolves.toBe(true);
+    expect(await service().detail(scope(), id)).toMatchObject({
+      active: true,
+      completed: 0,
+    });
+    expect(
+      await db.telegramChannelStatsSnapshot.count({ where: { workspaceId } }),
+    ).toBe(0);
+    await db.telegramManualSyncTarget.updateMany({
+      where: { operationId: id },
+      data: { statsDueAt: new Date(0) },
+    });
+    await expect(worker.processNext()).resolves.toBe(true);
+    expect(await service().detail(scope(), id)).toMatchObject({
+      status: 'SUCCESS',
+      successful: 1,
+      active: false,
+    });
+    expect(
+      await db.telegramChannelStatsSnapshot.count({ where: { workspaceId } }),
+    ).toBe(1);
+    expect(statsRemote).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels a pending statistics read without committing snapshot, points or attribution', async () => {
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'CHANNEL',
+      channelId,
+      section: 'BROADCAST_STATS',
+    });
+    let entered!: () => void;
+    let release!: (value: ReturnType<typeof statsFixture>) => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const remote = jest.fn().mockImplementation(() => {
+      entered();
+      return new Promise<ReturnType<typeof statsFixture>>((resolve) => {
+        release = resolve;
+      });
+    });
+    const { worker } = components(other, jest.fn(), remote);
+    const work = worker.processNext();
+    await started;
+    await cancelManualSync(db as never, scope(), id);
+    release(statsFixture());
+    await expect(work).resolves.toBe(true);
+    expect(await service().detail(scope(), id)).toMatchObject({
+      status: 'CANCELLED',
+      cancelled: 1,
+    });
+    expect(
+      await db.telegramChannelStatsSnapshot.count({ where: { workspaceId } }),
+    ).toBe(0);
+    expect(
+      await db.telegramChannelStatsPoint.count({ where: { workspaceId } }),
+    ).toBe(0);
+    expect(await attributions()).toHaveLength(0);
+    expect(await channel()).toMatchObject({
+      lastBroadcastStatsObservedAt: null,
+    });
+  });
+
+  it.each([600, null])(
+    'persists a stats FloodWait (%s) on the exact source and defers its sibling target without another RPC',
+    async (wait) => {
+      const sibling = await db.telegramChannel.create({
+        data: {
+          workspaceId,
+          title: 'Sibling stats',
+          telegramChatId: String(randomInt(100000000, 999999999)),
+        },
+      });
+      await db.telegramChannelAdminLink.create({
+        data: {
+          workspaceId,
+          telegramChannelId: sibling.id,
+          telegramUserAccountIntegrationId: account.id,
+        },
+      });
+      const id = await admitManualSync(db as never, scope(), {
+        clientCommandId: randomUUID(),
+        scope: 'WORKSPACE',
+        section: 'BROADCAST_STATS',
+      });
+      const statsRemote = jest.fn().mockResolvedValue({
+        raw: {},
+        normalized: {
+          status: 'flood_wait',
+          errorCode: wait === null ? 'FLOOD_WAIT' : 'FLOOD_WAIT_600',
+          floodWaitSeconds: wait,
+        },
+        availableFields: [],
+        warnings: ['rate limited'],
+      });
+      const { worker } = components(other, jest.fn(), statsRemote);
+      await expect(worker.processNext()).resolves.toBe(true);
+      await expect(worker.processNext()).resolves.toBe(true);
+      expect(statsRemote).toHaveBeenCalledTimes(1);
+      const source = await db.telegramUserAccountIntegration.findUniqueOrThrow({
+        where: { id: account.id },
+      });
+      expect(source.manualSyncRetryAfter!.getTime()).toBeGreaterThan(
+        Date.now() + (wait ?? 300) * 1000 - 10_000,
+      );
+      const targets = await db.telegramManualSyncTarget.findMany({
+        where: { operationId: id },
+        orderBy: { attempts: 'asc' },
+      });
+      expect(
+        targets.map(({ attempts, status }) => ({ attempts, status })),
+      ).toEqual([
+        { attempts: 0, status: 'PENDING' },
+        { attempts: 1, status: 'PENDING' },
+      ]);
+      expect(
+        await db.telegramChannelStatsSnapshot.count({ where: { workspaceId } }),
+      ).toBe(0);
+      await expect(worker.processNext()).resolves.toBe(false);
+    },
+  );
+
   it('rolls back channel and source writes if the durable checkpoint fails', async () => {
     const historical = components(
       db,
@@ -465,7 +777,9 @@ integration('Manual public-info synchronization effects on PostgreSQL', () => {
       scope: 'WORKSPACE',
     });
     const remote = jest.fn().mockResolvedValue(info(321, null));
-    const { worker } = components(other, remote);
+    const { worker, cache } = components(other, remote);
+    const key = `api:${actorUserId}:${workspaceId}:GET:/telegram-channels/cards`;
+    await cache.getOrSet(key, 90_000, () => Promise.resolve('old'));
     await expect(worker.processNext()).resolves.toBe(true);
     expect(remote).toHaveBeenCalledTimes(2); // capability read + authoritative full observation
     const result = await service().detail(scope(), id);
@@ -486,6 +800,9 @@ integration('Manual public-info synchronization effects on PostgreSQL', () => {
       pendingJoinRequestsCount: 8,
     });
     expect(await attributions()).toHaveLength(1);
+    await expect(
+      cache.getOrSet(key, 90_000, () => Promise.resolve('new')),
+    ).resolves.toBe('new');
     await expect(worker.processNext()).resolves.toBe(false);
   });
 
@@ -601,6 +918,31 @@ integration('Manual public-info synchronization effects on PostgreSQL', () => {
         .set('x-test-actor', actorUserId)
         .send({ ...input, clientCommandId: 'invalid' })
         .expect(400);
+      const statsInput = {
+        clientCommandId: randomUUID(),
+        scope: 'WORKSPACE',
+        section: 'BROADCAST_STATS',
+      };
+      const statsAdmission = await api
+        .post(path)
+        .set('x-test-actor', actorUserId)
+        .send(statsInput)
+        .expect(202);
+      const statsReceipt = statsAdmission.body as TelegramManualSyncOperation;
+      expect(statsReceipt).toMatchObject({
+        section: 'BROADCAST_STATS',
+        active: true,
+        total: 1,
+      });
+      await api
+        .post(path)
+        .set('x-test-actor', actorUserId)
+        .send({ ...statsInput, section: 'PUBLIC_INFO' })
+        .expect(409);
+      await api
+        .get(`${path}/${statsReceipt.id}`)
+        .set('x-test-actor', teammateId)
+        .expect(404);
     } finally {
       await app.close();
     }
