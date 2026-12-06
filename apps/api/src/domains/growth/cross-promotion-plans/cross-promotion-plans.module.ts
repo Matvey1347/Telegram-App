@@ -3,6 +3,7 @@ import { CrossPromotionPlansController } from './cross-promotion-plans.controlle
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
+import { CrossPromotionDirectDraftService } from './cross-promotion-direct-draft.service';
 import { TelegramChannelsModule } from '../../telegram/telegram-channels/telegram-channels.module';
 import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifecycle.service';
 import { TelegramSystemBotModule } from '../../telegram/telegram-system-bot/telegram-system-bot.module';
@@ -17,6 +18,7 @@ import { CrossPromotionPublicationPostResolverService } from './cross-promotion-
     CrossPromotionPlansService,
     CrossPromotionPlanReadService,
     CrossPromotionPlanSchedulingService,
+    CrossPromotionDirectDraftService,
     CrossPromotionPlanLifecycleService,
     CrossPromotionPlanBotNotificationService,
     CrossPromotionPlanDraftService,

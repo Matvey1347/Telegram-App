@@ -30,7 +30,10 @@ import {
   nextPublisherDeletionAt,
 } from './cross-promotion-plan-input';
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
-import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
+import {
+  assertNewDirectPublisherManifest,
+  type ScheduledPost as ScheduledPlacement,
+} from './cross-promotion-placement-input';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 
 type CounterBaseline = {
@@ -105,6 +108,7 @@ export class CrossPromotionPlansService {
   }
 
   async create(userId: string, dto: CreateCrossPromotionPlanDto) {
+    assertNewDirectPublisherManifest(dto);
     const workspaceId = await this.workspace(userId);
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
     const publishers = await this.prisma.telegramChannel.findMany({

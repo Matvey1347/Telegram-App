@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
 import { CreateCrossPromotionPlanDto } from './dto';
@@ -8,6 +9,11 @@ import {
   type Progress,
   type ScheduledPost,
 } from './cross-promotion-placement-input';
+
+type DraftCheckpoint = (
+  tx: Prisma.TransactionClient,
+  placement: ScheduledPost,
+) => Promise<void>;
 
 export class CrossPromotionPlacementPublisher {
   constructor(
@@ -26,12 +32,14 @@ export class CrossPromotionPlacementPublisher {
     validate = true,
     onPlacementSaved?: (placement: ScheduledPost) => Promise<void>,
     pendingPostIds: ReadonlySet<string> = new Set(),
+    directDraft?: { attach: DraftCheckpoint; beforeSchedule: DraftCheckpoint },
   ) {
     if (validate) await this.plans.validateForScheduling(userId, dto);
     const savedByPlacement = new Map(
-      createdPosts.map(
-        (post) => [`${post.publicationId}:${post.telegramChannelId}`, post],
-      ),
+      createdPosts.map((post) => [
+        `${post.publicationId}:${post.telegramChannelId}`,
+        post,
+      ]),
     );
     const usesPublicationItems = Boolean(
       dto.publicationPost.publisherPublications?.length,
@@ -49,22 +57,59 @@ export class CrossPromotionPlacementPublisher {
       if (savedPost && !pendingPostIds.has(savedPost.managedPostId)) continue;
       signal.throwIfAborted();
       if (!savedPost) {
-        const group = await this.systemPostGroups.ensureMutualPromotionGroup(userId, channelId);
-        const post = await this.telegramChannels.createManagedPost(
-          userId, channelId, managedPostPayload(dto, publication.post, placement), { groupId: group.id },
+        const group = await this.systemPostGroups.ensureMutualPromotionGroup(
+          userId,
+          channelId,
         );
-        savedPost = {
-          telegramChannelId: channelId, managedPostId: post.id, postGroupId: group.id,
+        const link = (managedPostId: string): ScheduledPost => ({
+          telegramChannelId: channelId,
+          managedPostId,
+          postGroupId: group.id,
           ...(publicationId ? { publicationId } : {}),
-        };
+        });
+        const post = await this.telegramChannels.createManagedPost(
+          userId,
+          channelId,
+          managedPostPayload(dto, publication.post, placement),
+          {
+            groupId: group.id,
+            ...(directDraft && {
+              onCreated: (tx: Prisma.TransactionClient, postId: string) =>
+                directDraft.attach(tx, link(postId)),
+            }),
+          },
+        );
+        savedPost = link(post.id);
         createdPosts.push(savedPost);
         savedByPlacement.set(key, savedPost);
         await onPlacementSaved?.(savedPost);
       }
-      await this.telegramChannels.scheduleManagedPost(
-        userId, channelId, savedPost.managedPostId,
-        { scheduledAt: placement?.scheduledAt ?? dto.scheduledAt },
-      );
+      const schedule = {
+        scheduledAt: placement?.scheduledAt ?? dto.scheduledAt,
+      };
+      if (directDraft) {
+        const linkedPost = savedPost;
+        const checkpoint = (tx: Prisma.TransactionClient) =>
+          directDraft.beforeSchedule(tx, linkedPost);
+        await this.telegramChannels.scheduleManagedPost(
+          userId,
+          channelId,
+          linkedPost.managedPostId,
+          schedule,
+          undefined,
+          {
+            beforeLocalPersist: checkpoint,
+            beforeNativeDispatch: checkpoint,
+          },
+        );
+      } else {
+        await this.telegramChannels.scheduleManagedPost(
+          userId,
+          channelId,
+          savedPost.managedPostId,
+          schedule,
+        );
+      }
       onProgress(
         {
           phase: 'SCHEDULING',

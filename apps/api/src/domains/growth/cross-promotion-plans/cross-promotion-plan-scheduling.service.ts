@@ -5,6 +5,7 @@ import { CreateCrossPromotionPlanDto } from './dto';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import {
+  assertNewDirectPublisherManifest,
   managedPostPayload,
   publisherPublications,
   publisherScheduleTimes,
@@ -13,6 +14,11 @@ import {
   type ScheduledPost,
 } from './cross-promotion-placement-input';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
+import { CrossPromotionDirectDraftService } from './cross-promotion-direct-draft.service';
+
+type DirectDraft = Awaited<
+  ReturnType<CrossPromotionDirectDraftService['forPlan']>
+>;
 
 @Injectable()
 export class CrossPromotionPlanSchedulingService {
@@ -23,6 +29,7 @@ export class CrossPromotionPlanSchedulingService {
     private readonly telegramChannels: TelegramChannelsService,
     private readonly systemPostGroups: TelegramSystemPostGroupsService,
     private readonly remoteDeletion: TelegramManagedPostRemoteDeletionService,
+    private readonly directDrafts: CrossPromotionDirectDraftService,
   ) {
     this.placementPublisher = new CrossPromotionPlacementPublisher(
       plans,
@@ -54,9 +61,12 @@ export class CrossPromotionPlanSchedulingService {
     onProgress: Progress,
     signal: AbortSignal,
   ) {
+    assertNewDirectPublisherManifest(dto);
     const total = publisherScheduleTimes(dto).length + 2;
     const createdPosts: ScheduledPost[] = [];
     let planId: string | null = null;
+    let direct: DirectDraft = null;
+    let planningScopeReady = false;
     onProgress(
       { phase: 'VALIDATING', message: 'Validating promotion placement' },
       0,
@@ -70,6 +80,8 @@ export class CrossPromotionPlanSchedulingService {
       await this.plans.validateForScheduling(userId, dto);
       const plan = await this.plans.create(userId, dto);
       planId = plan.id;
+      direct = await this.directDrafts.forPlan(userId, plan.id, dto);
+      planningScopeReady = true;
       await this.placementPublisher.schedulePosts(
         userId,
         dto,
@@ -78,12 +90,16 @@ export class CrossPromotionPlanSchedulingService {
         total,
         signal,
         true,
-        async () => {
-          await this.plans.savePlacements(userId, plan.id, {
-            placements: createdPosts,
-            lastError: null,
-          });
-        },
+        direct
+          ? undefined
+          : async () => {
+              await this.plans.savePlacements(userId, plan.id, {
+                placements: createdPosts,
+                lastError: null,
+              });
+            },
+        undefined,
+        direct ?? undefined,
       );
 
       signal.throwIfAborted();
@@ -92,10 +108,17 @@ export class CrossPromotionPlanSchedulingService {
         total - 1,
         total,
       );
-      const saved = await this.plans.savePlacements(userId, plan.id, {
-        placements: createdPosts,
-        lastError: null,
-      });
+      const saved = await this.saveDraftOutcome(
+        userId,
+        plan.id,
+        createdPosts,
+        direct,
+        null,
+      );
+      if (direct && saved.status === 'DRAFT')
+        throw new ConflictException(
+          'Check the publication schedule before continuing.',
+        );
       onProgress(
         { phase: 'SAVING', message: 'Promotion scheduled', success: true },
         total,
@@ -103,14 +126,16 @@ export class CrossPromotionPlanSchedulingService {
       );
       return saved;
     } catch (error) {
-      if (planId) {
-        await this.plans
-          .savePlacements(userId, planId, {
-            placements: createdPosts,
-            lastError:
-              error instanceof Error ? error.message : 'Scheduling failed',
-          })
-          .catch(() => undefined);
+      if (planId && planningScopeReady) {
+        const lastError =
+          error instanceof Error ? error.message : 'Scheduling failed';
+        await this.saveDraftOutcome(
+          userId,
+          planId,
+          createdPosts,
+          direct,
+          lastError,
+        ).catch(() => undefined);
       }
       throw error;
     }
@@ -123,6 +148,7 @@ export class CrossPromotionPlanSchedulingService {
     signal: AbortSignal,
   ) {
     const context = await this.plans.resumeSchedulingContext(userId, id);
+    const direct = await this.directDrafts.forPlan(userId, id, context.dto);
     const total = publisherScheduleTimes(context.dto).length + 2;
     const posts = [...context.placements];
     onProgress(
@@ -139,18 +165,28 @@ export class CrossPromotionPlanSchedulingService {
         total,
         signal,
         true,
-        async () => {
-          await this.plans.savePlacements(userId, id, {
-            placements: posts,
-            lastError: null,
-          });
-        },
+        direct
+          ? undefined
+          : async () => {
+              await this.plans.savePlacements(userId, id, {
+                placements: posts,
+                lastError: null,
+              });
+            },
         context.pendingPostIds,
+        direct ?? undefined,
       );
-      const saved = await this.plans.savePlacements(userId, id, {
-        placements: posts,
-        lastError: null,
-      });
+      const saved = await this.saveDraftOutcome(
+        userId,
+        id,
+        posts,
+        direct,
+        null,
+      );
+      if (direct && saved.status === 'DRAFT')
+        throw new ConflictException(
+          'Check the publication schedule before continuing.',
+        );
       onProgress(
         { phase: 'SAVING', message: 'Promotion scheduled', success: true },
         total,
@@ -158,15 +194,25 @@ export class CrossPromotionPlanSchedulingService {
       );
       return saved;
     } catch (error) {
-      await this.plans
-        .savePlacements(userId, id, {
-          placements: posts,
-          lastError:
-            error instanceof Error ? error.message : 'Scheduling failed',
-        })
-        .catch(() => undefined);
+      const lastError =
+        error instanceof Error ? error.message : 'Scheduling failed';
+      await this.saveDraftOutcome(userId, id, posts, direct, lastError).catch(
+        () => undefined,
+      );
       throw error;
     }
+  }
+
+  private saveDraftOutcome(
+    userId: string,
+    id: string,
+    placements: ScheduledPost[],
+    direct: DirectDraft,
+    lastError: string | null,
+  ) {
+    return direct
+      ? direct.finish(lastError)
+      : this.plans.savePlacements(userId, id, { placements, lastError });
   }
 
   async replaceAndSchedule(

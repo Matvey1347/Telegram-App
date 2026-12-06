@@ -127,17 +127,20 @@ function setup() {
   const remoteDeletion = {
     deletePublishedManagedPosts: jest.fn(),
   };
+  const directDrafts = { forPlan: jest.fn().mockResolvedValue(null) };
   return {
     service: new CrossPromotionPlanSchedulingService(
       plans as never,
       telegram as never,
       systemPostGroups as never,
       remoteDeletion as never,
+      directDrafts as never,
     ),
     plans,
     telegram,
     systemPostGroups,
     remoteDeletion,
+    directDrafts,
   };
 }
 
@@ -300,6 +303,164 @@ describe('CrossPromotionPlanSchedulingService', () => {
       'post-2',
       { scheduledAt: '2026-09-15T12:00:00.000Z' },
     );
+  });
+
+  it('rejects duplicate publisher identity before creating a Direct VP plan', async () => {
+    const { service, plans, telegram } = setup();
+    const placement = payload.publicationPost.publisherPlacements[0];
+    const publication = {
+      id: 'one-publication',
+      post: payload.publicationPost,
+      placements: [placement],
+    };
+    const submit = (publisherPublications: (typeof publication)[]) =>
+      service.createAndSchedule(
+        'user-1',
+        {
+          ...payload,
+          publicationPost: {
+            ...payload.publicationPost,
+            publisherPublications,
+          },
+        },
+        jest.fn(),
+        new AbortController().signal,
+      );
+
+    await expect(
+      submit([
+        publication,
+        {
+          ...publication,
+          placements: [payload.publicationPost.publisherPlacements[1]],
+        },
+      ]),
+    ).rejects.toThrow('Publisher publication IDs must be unique');
+    await expect(
+      submit([
+        {
+          ...publication,
+          placements: [
+            placement,
+            { ...placement, scheduledAt: payload.scheduledAt },
+          ],
+        },
+      ]),
+    ).rejects.toThrow('A publication can have only one placement per channel');
+    expect(plans.create).not.toHaveBeenCalled();
+    expect(telegram.createManagedPost).not.toHaveBeenCalled();
+    expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('binds the Direct VP draft in the post transaction before scheduling', async () => {
+    const { service, plans, telegram, directDrafts } = setup();
+    const transaction = {};
+    const attach = jest.fn().mockResolvedValue(undefined);
+    const beforeSchedule = jest.fn().mockResolvedValue(undefined);
+    const finish = jest
+      .fn()
+      .mockResolvedValue({ id: 'plan-1', status: 'SCHEDULED' });
+    directDrafts.forPlan.mockResolvedValue({ attach, beforeSchedule, finish });
+    telegram.createManagedPost.mockReset().mockImplementation(
+      async (
+        _userId: string,
+        channelId: string,
+        _draft: unknown,
+        options: {
+          onCreated: (tx: object, postId: string) => Promise<void>;
+        },
+      ) => {
+        const id = `post-${channelId}`;
+        await options.onCreated(transaction, id);
+        return { id };
+      },
+    );
+    telegram.scheduleManagedPost.mockImplementation(
+      async (
+        _actor: string,
+        _channel: string,
+        _post: string,
+        _dto: unknown,
+        _progress: unknown,
+        checkpoints: { beforeNativeDispatch: (tx: object) => Promise<void> },
+      ) => {
+        await checkpoints.beforeNativeDispatch(transaction);
+        return {};
+      },
+    );
+
+    await expect(
+      service.createAndSchedule(
+        'user-1',
+        payload,
+        jest.fn(),
+        new AbortController().signal,
+      ),
+    ).resolves.toMatchObject({ status: 'SCHEDULED' });
+    expect(attach).toHaveBeenNthCalledWith(1, transaction, {
+      telegramChannelId: 'channel-1',
+      managedPostId: 'post-channel-1',
+      postGroupId: 'group-1',
+    });
+    expect(beforeSchedule).toHaveBeenNthCalledWith(1, transaction, {
+      telegramChannelId: 'channel-1',
+      managedPostId: 'post-channel-1',
+      postGroupId: 'group-1',
+    });
+    expect(attach.mock.invocationCallOrder[0]).toBeLessThan(
+      telegram.scheduleManagedPost.mock.invocationCallOrder[0],
+    );
+    expect(finish).toHaveBeenCalledWith(null);
+    expect(plans.savePlacements).not.toHaveBeenCalled();
+  });
+
+  it('rechecks the linked Direct VP post before the resumed send', async () => {
+    const { service, plans, telegram, directDrafts } = setup();
+    const placement = {
+      telegramChannelId: 'channel-1',
+      managedPostId: 'saved-post',
+    };
+    const beforeSchedule = jest
+      .fn()
+      .mockRejectedValue(new Error('The saved plan changed.'));
+    const send = jest.fn();
+    plans.resumeSchedulingContext.mockResolvedValue({
+      dto: payload,
+      placements: [placement],
+      pendingPostIds: new Set([placement.managedPostId]),
+    });
+    directDrafts.forPlan.mockResolvedValue({
+      attach: jest.fn(),
+      beforeSchedule,
+      finish: jest.fn().mockResolvedValue({ id: 'plan-1' }),
+    });
+    telegram.scheduleManagedPost.mockImplementation(
+      async (
+        _actor: string,
+        _channel: string,
+        _post: string,
+        _dto: unknown,
+        _progress: unknown,
+        checkpoints: { beforeNativeDispatch: (tx: object) => Promise<void> },
+      ) => {
+        await checkpoints.beforeNativeDispatch({});
+        send();
+        return {};
+      },
+    );
+
+    await expect(
+      service.resume(
+        'user-1',
+        'plan-1',
+        jest.fn(),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('The saved plan changed.');
+    expect(beforeSchedule).toHaveBeenCalledWith({}, placement);
+    expect(telegram.createManagedPost).not.toHaveBeenCalled();
+    expect(send).not.toHaveBeenCalled();
+    expect(plans.savePlacements).not.toHaveBeenCalled();
   });
 
   it('does not persist a new time while updating an existing Telegram publication', async () => {

@@ -1,3 +1,4 @@
+import { BadRequestException } from '@nestjs/common';
 import type { CrossPromotionSchedulingProgress } from '@telegram-system/shared';
 import type { CreateTelegramManagedPostDto } from '../../telegram/telegram-channels/dto';
 import type {
@@ -38,6 +39,50 @@ export function publisherPublications(
         })),
     },
   ];
+}
+
+export function assertNewDirectPublisherManifest(
+  dto: CreateCrossPromotionPlanDto,
+) {
+  if (dto.kind !== 'DIRECT_MUTUAL') return;
+  const grouped = dto.publicationPost.publisherPublications;
+  if (grouped != null && !Array.isArray(grouped))
+    throw new BadRequestException('Publisher publications must be an array');
+
+  const publicationIds = new Set<string>();
+  for (const publication of publisherPublications(dto)) {
+    if (
+      !publication ||
+      typeof publication.id !== 'string' ||
+      !publication.id.trim() ||
+      !Array.isArray(publication.placements) ||
+      !publication.placements.length
+    ) {
+      throw new BadRequestException(
+        'Every publisher publication must have an ID and placements',
+      );
+    }
+    if (publicationIds.has(publication.id))
+      throw new BadRequestException('Publisher publication IDs must be unique');
+    publicationIds.add(publication.id);
+
+    const channelIds = new Set<string>();
+    for (const placement of publication.placements) {
+      if (
+        !placement ||
+        typeof placement.telegramChannelId !== 'string' ||
+        !placement.telegramChannelId.trim()
+      )
+        throw new BadRequestException(
+          'Every publisher placement must have a channel',
+        );
+      if (channelIds.has(placement.telegramChannelId))
+        throw new BadRequestException(
+          'A publication can have only one placement per channel',
+        );
+      channelIds.add(placement.telegramChannelId);
+    }
+  }
 }
 
 /**
