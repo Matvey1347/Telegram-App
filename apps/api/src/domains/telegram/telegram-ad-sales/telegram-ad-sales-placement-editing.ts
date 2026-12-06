@@ -1,6 +1,7 @@
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
+  type TelegramAdSalePlacement,
   TelegramAdPlacementStatus,
   TelegramAdPricingMode,
   TelegramManagedPostIdVerificationStatus,
@@ -128,6 +129,23 @@ export async function addPlacement(
   return operations.mapPlacement(placement);
 }
 
+/** Local-only effect hook; both callbacks run in the placement write transaction. */
+export type LocalPlacementEditCheckpoint = {
+  beforeWrite(tx: Prisma.TransactionClient, workspaceId: string): Promise<void>;
+  afterWrite(
+    tx: Prisma.TransactionClient,
+    placement: TelegramAdSalePlacement,
+  ): Promise<void>;
+};
+
+export type PlacementEditArguments = [
+  userId: string,
+  saleId: string,
+  placementId: string,
+  dto: UpdateTelegramAdSalePlacementDto,
+  checkpoint?: LocalPlacementEditCheckpoint,
+];
+
 export async function updatePlacement(
   operations: Pick<
     TelegramAdSalesOperations,
@@ -141,10 +159,7 @@ export async function updatePlacement(
     | 'telegramManagedPostPublicationService'
     | 'workspace'
   >,
-  userId: string,
-  saleId: string,
-  placementId: string,
-  dto: UpdateTelegramAdSalePlacementDto,
+  ...[userId, saleId, placementId, dto, checkpoint]: PlacementEditArguments
 ) {
   const workspaceId = await operations.workspace(userId);
   const placement = await operations.ensurePlacementBelongsToSale(
@@ -229,6 +244,17 @@ export async function updatePlacement(
     (placement.status === TelegramAdPlacementStatus.SCHEDULED ||
       placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED) &&
     Boolean(placement.managedPostId);
+  if (
+    checkpoint &&
+    (reschedulesManagedPost ||
+      dto.status !== undefined ||
+      dto.managedPostId !== undefined ||
+      dto.telegramPostId !== undefined)
+  ) {
+    throw new BadRequestException(
+      'This edit requires a separate publication operation',
+    );
+  }
   if (reschedulesManagedPost && financialChanged) {
     throw new BadRequestException(
       'Save placement price or currency separately before rescheduling a managed post',
@@ -351,53 +377,51 @@ export async function updatePlacement(
             : undefined,
         )
         .catch(conflict)
-    : financialChanged
+    : financialChanged ||
+        checkpoint ||
+        (localVersion && placement.managedPostId)
       ? await operations.prisma
           .$transaction(
             async (tx) => {
+              await checkpoint?.beforeWrite(tx, workspaceId);
               await guardLocalPost(tx);
               await guardFinance(tx);
-              return tx.telegramAdSalePlacement.update({
+              const changed = await tx.telegramAdSalePlacement.update({
                 where: {
                   id: placementId,
                   workspaceId,
                   telegramAdSaleId: saleId,
                   ...localVersionWhere,
-                  currency: placement.currency,
-                  agreedPrice: placement.agreedPrice,
+                  ...(financialChanged
+                    ? {
+                        currency: placement.currency,
+                        agreedPrice: placement.agreedPrice,
+                      }
+                    : {}),
                 },
                 data,
               });
+              await checkpoint?.afterWrite(tx, changed);
+              return changed;
             },
-            { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+            financialChanged
+              ? {
+                  isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+                }
+              : undefined,
           )
           .catch(conflict)
-      : localVersion && placement.managedPostId
-        ? await operations.prisma
-            .$transaction(async (tx) => {
-              await guardLocalPost(tx);
-              return tx.telegramAdSalePlacement.update({
-                where: {
-                  id: placementId,
-                  workspaceId,
-                  telegramAdSaleId: saleId,
-                  ...localVersionWhere,
-                },
-                data,
-              });
-            })
-            .catch(conflict)
-        : await operations.prisma.telegramAdSalePlacement
-            .update({
-              where: {
-                id: placementId,
-                workspaceId,
-                telegramAdSaleId: saleId,
-                ...localVersionWhere,
-              },
-              data,
-            })
-            .catch(conflict);
+      : await operations.prisma.telegramAdSalePlacement
+          .update({
+            where: {
+              id: placementId,
+              workspaceId,
+              telegramAdSaleId: saleId,
+              ...localVersionWhere,
+            },
+            data,
+          })
+          .catch(conflict);
   await operations.notificationProjector?.publish(notificationIds);
   if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
   operations.invalidateAvailabilityCache(workspaceId);

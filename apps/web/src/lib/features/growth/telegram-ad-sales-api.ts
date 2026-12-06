@@ -31,6 +31,8 @@ import type {
   TelegramAdSaleCheckoutOperation,
   TelegramAdSaleCheckoutOperationRequest,
   TelegramAdSaleEditWorkflowRequest,
+  TelegramAdSalePlacementEditReceipt,
+  TelegramAdSalePlacementEditReceiptRequest,
   TelegramAdSaleEditWorkflowProgress,
   TelegramAdSaleDraft,
   TelegramAdQuotePreviewBatchRequest,
@@ -212,6 +214,30 @@ export function createTelegramAdSalesApi({
           operationWriteConfig(scope),
         )
       ).data,
+    editPlacementWithReceipt: async (
+      scope: ApiRequestScope,
+      saleId: string,
+      placementId: string,
+      payload: TelegramAdSalePlacementEditReceiptRequest,
+    ) => (
+      await api.post<TelegramAdSalePlacementEditReceipt>(
+        `/telegram-ad-sales/${encodeURIComponent(saleId)}/placements/${encodeURIComponent(placementId)}/edit-receipts`,
+        payload,
+        operationWriteConfig(scope),
+      )
+    ).data,
+    getPlacementEditReceipt: async (
+      scope: ApiRequestScope,
+      saleId: string,
+      placementId: string,
+      clientCommandId: string,
+      signal?: AbortSignal,
+    ) => (
+      await api.get<TelegramAdSalePlacementEditReceipt>(
+        `/telegram-ad-sales/${encodeURIComponent(saleId)}/placements/${encodeURIComponent(placementId)}/edit-receipts/${encodeURIComponent(clientCommandId)}`,
+        operationReadConfig(scope, signal),
+      )
+    ).data,
     saveSaleWorkflow: async (
       saleId: string,
       payload: TelegramAdSaleEditWorkflowRequest,

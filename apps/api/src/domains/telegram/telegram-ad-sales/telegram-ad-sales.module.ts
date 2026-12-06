@@ -15,6 +15,8 @@ import { TelegramAdSalesController } from './telegram-ad-sales.controller';
 import { TelegramAdSalesCatalogController } from './telegram-ad-sales-catalog.controller';
 import { TelegramAdSalesAnalyticsController } from './telegram-ad-sales-analytics.controller';
 import { TelegramAdSalesCrmController } from './telegram-ad-sales-crm.controller';
+import { TelegramAdSalesPlacementEditReceiptsController } from './telegram-ad-sales-placement-edit-receipts.controller';
+import { TelegramAdSalesPlacementEditReceiptsService } from './telegram-ad-sales-placement-edit-receipts.service';
 import { TelegramAdSalesPlacementController } from './telegram-ad-sales-placement.controller';
 import { TelegramAdSalesReadController } from './telegram-ad-sales-read.controller';
 import { TelegramAdSalesPaymentsController } from './telegram-ad-sales-payments.controller';
@@ -59,11 +61,13 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesCatalogController,
     TelegramAdSalesAnalyticsController,
     TelegramAdSalesCrmController,
+    TelegramAdSalesPlacementEditReceiptsController,
     TelegramAdSalesPlacementController,
     TelegramAdSalesController,
   ],
   providers: [
     TelegramAdSalesHttpAuthorizationService,
+    TelegramAdSalesPlacementEditReceiptsService,
     TelegramAdSalesService,
     TelegramAdSalesWorkspaceSettingsService,
     TelegramAdSalePaymentDeletionService,

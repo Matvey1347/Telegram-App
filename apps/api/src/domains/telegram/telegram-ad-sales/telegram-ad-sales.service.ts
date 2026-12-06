@@ -68,7 +68,6 @@ import {
   UpdateTelegramAdPolicyDto,
   UpdateTelegramAdProductDto,
   UpdateTelegramAdSaleDto,
-  UpdateTelegramAdSalePlacementDto,
   VoidTelegramAdSalePaymentDto,
 } from './dto';
 import { TelegramAdSalesPricingReader } from './telegram-ad-sales-pricing-reader';
@@ -578,8 +577,8 @@ export class TelegramAdSalesService {
   addPlacement(userId: string, saleId: string, dto: CreateTelegramAdSalePlacementDto) {
     return placementEditing.addPlacement(this.operations, userId, saleId, dto);
   }
-  updatePlacement(userId: string, saleId: string, placementId: string, dto: UpdateTelegramAdSalePlacementDto) {
-    return placementEditing.updatePlacement(this.operations, userId, saleId, placementId, dto);
+  updatePlacement(...args: placementEditing.PlacementEditArguments) {
+    return placementEditing.updatePlacement(this.operations, ...args);
   }
   createPayment(userId: string, saleId: string, dto: CreateTelegramAdSalePaymentDto) {
     return payments.createPayment(this.operations, userId, saleId, dto);
