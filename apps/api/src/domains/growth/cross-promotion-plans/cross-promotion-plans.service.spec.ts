@@ -605,7 +605,12 @@ describe('CrossPromotionPlansService', () => {
     await service.create('user-1', payload);
 
     expect(prisma.crossPromotionPlan.updateMany).toHaveBeenCalledWith({
-      where: { workspaceId: 'workspace-1', id: { in: ['previous-plan'] } },
+      where: {
+        workspaceId: 'workspace-1',
+        id: { in: ['previous-plan'] },
+        trackingEndsAt: null,
+        status: { notIn: ['DRAFT', 'SCHEDULED'] },
+      },
       data: {
         trackingEndsAt: new Date(payload.scheduledAt),
         status: 'COMPLETED',

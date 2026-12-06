@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { TelegramManagedPostRemoteStatus } from '@prisma/client';
 import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { stableCrossPromotionJson } from './cross-promotion-json';
 
 type ScheduledPlacement = {
   telegramChannelId: string;
@@ -12,18 +13,6 @@ type ScheduledPlacement = {
 const json = <T>(value: unknown, fallback: T): T =>
   value && typeof value === 'object' ? (value as T) : fallback;
 
-const stableJson = (value: unknown): string => {
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const record = value as Record<string, unknown>;
-    return `{${Object.keys(record)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`)
-      .join(',')}}`;
-  }
-  return JSON.stringify(value ?? null);
-};
-
 const contentKey = (post: {
   title: string;
   text?: string | null;
@@ -31,7 +20,7 @@ const contentKey = (post: {
   mediaItems?: unknown;
   buttonRows?: unknown;
 }) =>
-  stableJson({
+  stableCrossPromotionJson({
     title: post.title,
     text: post.text ?? '',
     imageUrls: post.imageUrls ?? [],

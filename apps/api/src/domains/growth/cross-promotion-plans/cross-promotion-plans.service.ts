@@ -9,7 +9,6 @@ import type {
   CrossPromotionPlacementPost,
   CrossPromotionTargetInput,
 } from '@telegram-system/shared';
-import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
@@ -30,10 +29,12 @@ import {
   nextPublisherDeletionAt,
 } from './cross-promotion-plan-input';
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
+import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import {
-  assertNewDirectPublisherManifest,
-  type ScheduledPost as ScheduledPlacement,
-} from './cross-promotion-placement-input';
+  createCrossPromotionPlan,
+  prepareCrossPromotionPlanCreation,
+} from './cross-promotion-plan-creation';
+import { admitDirectScheduling } from './cross-promotion-direct-operation-admission';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 
 type CounterBaseline = {
@@ -108,96 +109,32 @@ export class CrossPromotionPlansService {
   }
 
   async create(userId: string, dto: CreateCrossPromotionPlanDto) {
-    assertNewDirectPublisherManifest(dto);
     const workspaceId = await this.workspace(userId);
-    const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
-    const publishers = await this.prisma.telegramChannel.findMany({
-      where: { workspaceId, id: { in: normalized.publisherChannelIds } },
-      select: { id: true, currentSubscribersCount: true },
-    });
-    const baselineTargetCounters: CounterBaseline[] = normalized.links.map(
-      (link) => ({
-        inviteLinkId: link.id,
-        joinedCount: link.joinedCount,
-        requestedCount: link.requestedCount,
-      }),
+    const prepared = await prepareCrossPromotionPlanCreation(
+      this.prisma,
+      workspaceId,
+      userId,
+      dto,
     );
-    const baselinePublisherSubscribers: SubscriberBaseline[] = publishers.map(
-      (channel) => ({
-        telegramChannelId: channel.id,
-        subscribersCount: channel.currentSubscribersCount,
-      }),
+    const row = await this.prisma.$transaction((tx) =>
+      createCrossPromotionPlan(tx, prepared),
     );
-    const scheduledAt = new Date(dto.scheduledAt);
-    const openEarlierPlans = await this.prisma.crossPromotionPlan.findMany({
-      where: {
-        workspaceId,
-        kind: dto.kind,
-        trackingEndsAt: null,
-        scheduledAt: { lt: scheduledAt },
-      },
-      select: { id: true, targets: true },
-      take: 100,
-    });
-    const nextTargetIds = new Set(
-      dto.targets.map((target) => target.telegramChannelId),
-    );
-    const closingIds = openEarlierPlans
-      .filter((plan) =>
-        json<CrossPromotionTargetInput[]>(plan.targets, []).some((target) =>
-          nextTargetIds.has(target.telegramChannelId),
-        ),
-      )
-      .map((plan) => plan.id);
-    const row = await this.prisma.$transaction(async (tx) => {
-      const title = dto.title.trim();
-      await acquirePostgresTransactionLock(tx, `cross-promotion:${workspaceId}:${dto.kind}:${scheduledAt.toISOString()}`);
-      const duplicate = await tx.crossPromotionPlan.findFirst({
-        where: {
-          workspaceId,
-          kind: dto.kind,
-          scheduledAt,
-          title: { equals: title, mode: 'insensitive' },
-          publisherChannelIds: { hasSome: normalized.publisherChannelIds },
-          status: { not: 'CANCELLED' },
-        },
-        select: { status: true },
-      });
-      if (duplicate) {
-        throw new ConflictException(duplicate.status === 'DRAFT'
-          ? 'This promotion already exists. Continue scheduling from its draft.'
-          : 'This promotion already exists for the selected time and channels.');
-      }
-      if (closingIds.length) {
-        await tx.crossPromotionPlan.updateMany({
-          where: { workspaceId, id: { in: closingIds } },
-          data: { trackingEndsAt: scheduledAt, status: 'COMPLETED' },
-        });
-      }
-      return tx.crossPromotionPlan.create({
-        data: {
-          workspaceId,
-          advertiserId: dto.advertiserId || null,
-          partnerTelegramUsername: dto.partnerTelegramUsername?.trim() || null,
-          createdByUserId: userId,
-          kind: dto.kind,
-          title: dto.title.trim(),
-          publisherChannelIds: normalized.publisherChannelIds,
-          partnerChannelIds: normalized.partnerChannelIds,
-          targets: dto.targets as unknown as Prisma.InputJsonValue,
-          publicationPost: dto.publicationPost,
-          scheduledAt,
-          trackingEndsAt: dto.trackingEndsAt
-            ? new Date(dto.trackingEndsAt)
-            : null,
-          nextDueAt: firstLifecycleAt(dto),
-          baselineTargetCounters,
-          baselinePublisherSubscribers,
-        },
-      });
-    });
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return this.readService.shape(workspaceId, row);
+  }
+
+  async admitDirectScheduling(
+    userId: string,
+    clientCommandId: string,
+    dto: CreateCrossPromotionPlanDto,
+  ) {
+    return admitDirectScheduling(
+      this.prisma,
+      await this.workspace(userId),
+      userId,
+      clientCommandId,
+      dto,
+    );
   }
 
   async list(userId: string, kind?: string) {

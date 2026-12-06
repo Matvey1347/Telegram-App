@@ -1159,6 +1159,7 @@ model Workspace {
   adCampaigns                            AdCampaign[]
   mutualPromotionFolders                 MutualPromotionFolder[]
   crossPromotionPlans                    CrossPromotionPlan[]
+  crossPromotionDirectOperations         CrossPromotionDirectOperation[]
   mutualPromotionParticipants            MutualPromotionFolderParticipant[]
   mutualPromotionPosts                   MutualPromotionFolderPost[]
   mutualPromotionDeliveries              MutualPromotionPostDelivery[]
@@ -4363,6 +4364,53 @@ model CrossPromotionPlan {
   @@index([workspaceId, advertiserId, scheduledAt], map: "CrossPromotionPlan_workspace_advertiser_date_idx")
   @@index([publisherChannelIds], type: Gin, map: "CrossPromotionPlan_publisher_channel_ids_gin_idx")
   @@index([targets], type: Gin, map: "CrossPromotionPlan_targets_gin_idx")
+}
+
+enum CrossPromotionDirectStagePhase {
+  DRAFT
+  SCHEDULE
+  SCHEDULED
+  VERIFY
+  FAILED
+}
+
+/// Retains the accepted plan reference after the plan is removed.
+model CrossPromotionDirectOperation {
+  id                 String   @id @default(uuid()) @db.Uuid
+  workspaceId        String
+  actorUserId        String
+  clientCommandId    String   @db.Uuid
+  requestFingerprint String   @db.VarChar(64)
+  planId             String
+  createdAt          DateTime @default(now())
+
+  workspace Workspace                   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stages    CrossPromotionDirectStage[]
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "CrossPromotionDirectOperation_scope_command_key")
+  @@unique([workspaceId, planId], map: "CrossPromotionDirectOperation_scope_plan_key")
+  @@index([workspaceId, actorUserId, createdAt, id], map: "CrossPromotionDirectOperation_scope_history_idx")
+}
+
+model CrossPromotionDirectStage {
+  id                String                         @id @default(uuid()) @db.Uuid
+  operationId       String                         @db.Uuid
+  ordinal           Int
+  publicationId     String
+  telegramChannelId String
+  bookedAt          DateTime
+  phase             CrossPromotionDirectStagePhase @default(DRAFT)
+  managedPostId     String?
+  dueAt             DateTime?
+  owner             String?
+  attempts          Int                            @default(0)
+  errorCode         String?                        @db.VarChar(64)
+  updatedAt         DateTime                       @updatedAt
+
+  operation CrossPromotionDirectOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+
+  @@unique([operationId, ordinal], map: "CrossPromotionDirectStage_operation_ordinal_key")
+  @@unique([operationId, publicationId, telegramChannelId], map: "CrossPromotionDirectStage_operation_slot_key")
 }
 
 model MutualPromotionFolderParticipant {
