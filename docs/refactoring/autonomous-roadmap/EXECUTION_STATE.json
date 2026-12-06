@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "2a7b9579",
-      "currentSlice": "03I-A",
+      "baseCommit": "a2ee05e5",
+      "currentSlice": "03I-B",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Lead Discovery history atomic page checkpoint, database-clock fencing and original source identity. Admission replay, mounted UI and rolling handoff require further proof. Remaining №03 requirements and production QA open.",
+      "technicalScope": "Lead history DB-clock claim, renewal and takeover, frozen source/account binding; broad Lead AI gate, command receipt/reload/UI and rolling QA remain open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -256,6 +256,15 @@
           "quality": "API/web/shared typecheck, builds, i18n, strict architecture, Graphify update PASS",
           "review": "PASS after actor-scoped response cache P1; old-worker isolation tested; production QA open",
           "report": "reports/03H-B-B-DURABLE-STATS.md"
+        },
+        {
+          "id": "03I-A atomic Lead history page",
+          "commit": "a2ee05e5",
+          "localPostgres": "5 PG cases; focused 55 passing / 4 suites; 3 baseline failures remain in broader opt-in Lead AI gate",
+          "fullApi": "4947 passing / 687 suites; 221 opt-in skipped",
+          "quality": "API typecheck/build, strict architecture, Graphify update PASS",
+          "review": "PASS after lost-ACK P1 correction, actual worker + PG proof",
+          "report": "reports/03I-A-LEAD-HISTORY-PAGE.md"
         }
       ]
     },
