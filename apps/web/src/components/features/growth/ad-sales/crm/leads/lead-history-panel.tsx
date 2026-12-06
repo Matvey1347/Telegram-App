@@ -1,20 +1,18 @@
 "use client";
 
-import {
-  useIsMutating,
-  useMutation,
-  useQuery,
-  useQueryClient,
-} from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
+import type { LeadHistoryCommandKind } from "@telegram-system/shared";
 import { Button, ErrorState } from "@/components/ui/primitives";
-import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
 import { useOptionalI18n } from "@/providers/i18n-provider";
-import {
-  assertActiveRequestScope,
-  type ApiRequestScope,
-} from "@/lib/http/api-client";
+import type { ApiRequestScope } from "@/lib/http/api-client";
 import { isCurrentApiRequestScope } from "@/hooks/use-active-api-request-scope";
+import {
+  authoritativeHistoryGeneration,
+  useLeadHistoryCommands,
+} from "./use-lead-history-commands";
+import { LeadHistoryReceipts } from "./lead-history-receipts";
+import { useLeadHistoryProgress } from "./use-lead-history-progress";
 
 const ruLabels = {
   RUNNING: "Собираем историю",
@@ -46,43 +44,15 @@ export function LeadHistoryPanel({
   canStartOrResume: boolean;
 }) {
   const client = useQueryClient();
-  const { workspaceId: workspace, actorId } = scope;
-  const key = leadKeys.history(workspace, actorId, sourceId);
+  const { workspaceId: workspace } = scope;
   const ru = useOptionalI18n()?.locale !== "en";
   const labels = ru ? ruLabels : enLabels;
-  const pendingActions = useIsMutating({ mutationKey: key, exact: true });
-  const query = useQuery({
-    queryKey: key,
-    queryFn: async ({ signal }) => {
-      assertActiveRequestScope(scope);
-      const result = await leadDiscoveryApi.pipelineProgress(
-        scope,
-        sourceId,
-        signal,
-      );
-      assertActiveRequestScope(scope);
-      return result;
-    },
-    staleTime: 0,
-    refetchOnWindowFocus: false,
-    retry: false,
-  });
-  const action = useMutation({
-    mutationKey: key,
-    mutationFn: (value: "start" | "pause" | "resume") => {
-      assertActiveRequestScope(scope);
-      return leadDiscoveryApi.historyAction(scope, sourceId, value);
-    },
-    onSuccess: async () => {
-      if (!isCurrentApiRequestScope(scope)) return;
-      await client.invalidateQueries({
-        queryKey: key,
-        exact: true,
-        refetchType: "active",
-      });
-    },
-    retry: false,
-  });
+  const commands = useLeadHistoryCommands(scope, sourceId);
+  const { query, visible, resetPoll } = useLeadHistoryProgress(
+    scope,
+    sourceId,
+    commands.busy || Boolean(commands.pending),
+  );
   const progress = query.data;
   const job = progress?.collection;
   const counts = progress?.analysis;
@@ -99,9 +69,51 @@ export function LeadHistoryPanel({
       counts.unknown),
   );
   const complete = job?.status === "COMPLETED" && !active && !attention;
-  const actionPending = action.isPending || pendingActions > 0;
-  const canAct = enabled && canManage && !actionPending && !query.isFetching;
+  const controls = progress?.controls;
+  const generation = authoritativeHistoryGeneration(
+    query.isSuccess ? progress : undefined,
+  );
+  const actionPending = commands.busy;
+  const canAct =
+    enabled &&
+    canManage &&
+    visible &&
+    query.isSuccess &&
+    !actionPending &&
+    !query.isFetching &&
+    Boolean(controls) &&
+    generation !== undefined;
+  const canNew = canAct && !commands.pending && !commands.storageError;
+  const allowedKind = (kind: LeadHistoryCommandKind) =>
+    kind === "PAUSE"
+      ? controls?.canPause === true
+      : canStartOrResume &&
+        (kind === "START"
+          ? controls?.canStart === true
+          : controls?.canResume === true);
+  const start = (kind: LeadHistoryCommandKind) => {
+    if (canNew && generation !== undefined && allowedKind(kind)) {
+      resetPoll();
+      commands.start(kind, generation);
+    }
+  };
+  const canRetry =
+    canAct &&
+    Boolean(
+      commands.pending &&
+      allowedKind(commands.pending.kind) &&
+      commands.pending.expectedGenerationId === generation,
+    );
+  const canDismiss =
+    !query.isFetching &&
+    generation !== undefined &&
+    Boolean(
+      commands.pending &&
+      commands.receiptMissing &&
+      generation !== commands.pending.expectedGenerationId,
+    );
   const refresh = async () => {
+    resetPoll();
     if (!isCurrentApiRequestScope(scope)) return;
     const result = await query.refetch();
     if (result.isSuccess && isCurrentApiRequestScope(scope))
@@ -256,70 +268,70 @@ export function LeadHistoryPanel({
                 : "Starting or resuming requires enabled search, analysis permission, an active source and a connected Telegram account."}
             </p>
           ) : null}
+          {canManage && (!controls || generation === undefined) ? (
+            <p role="status" className="text-amber-200">
+              {ru
+                ? "Управление недоступно: сервер не подтвердил допустимые команды или поколение."
+                : "Controls are unavailable: the server did not confirm allowed commands or the generation."}
+            </p>
+          ) : null}
+          {controls?.restartRequired ? (
+            <p className="text-amber-200">
+              {ru
+                ? "Предыдущий сбор нельзя безопасно продолжить. Для нового сбора требуется явный запуск."
+                : "The previous collection cannot safely resume. A new collection requires an explicit start."}
+            </p>
+          ) : null}
           <div className="flex flex-wrap gap-2">
-            {canManage && !job ? (
+            {canManage && controls?.canStart ? (
               <Button
-                disabled={!canAct || !canStartOrResume}
-                onClick={() => action.mutate("start")}
+                disabled={!canNew || !allowedKind("START")}
+                onClick={() => start("START")}
               >
-                {ru ? "Проанализировать 90 дней" : "Analyze 90 days"}
+                {job
+                  ? ru
+                    ? "Повторить сбор"
+                    : "Collect again"
+                  : ru
+                    ? "Проанализировать 90 дней"
+                    : "Analyze 90 days"}
               </Button>
             ) : null}
-            {canManage &&
-            job?.status === "COMPLETED" &&
-            !active &&
-            progress?.analysisEnabled ? (
+            {canManage && controls?.canPause ? (
               <Button
                 variant="secondary"
-                disabled={!canAct || !canStartOrResume}
-                onClick={() => action.mutate("start")}
-              >
-                {ru ? "Повторить сбор" : "Collect again"}
-              </Button>
-            ) : null}
-            {canManage &&
-            job &&
-            progress?.analysisEnabled &&
-            (job.status === "RUNNING" || active) ? (
-              <Button
-                variant="secondary"
-                disabled={!canAct}
-                onClick={() => action.mutate("pause")}
+                disabled={!canNew || !allowedKind("PAUSE")}
+                onClick={() => start("PAUSE")}
               >
                 {ru ? "Пауза" : "Pause"}
               </Button>
             ) : null}
-            {canManage &&
-            (job?.status === "PAUSED" ||
-              job?.status === "FAILED" ||
-              (job?.status === "COMPLETED" && !progress?.analysisEnabled)) ? (
+            {canManage && controls?.canResume ? (
               <Button
                 variant="secondary"
-                disabled={!canAct || !canStartOrResume}
-                onClick={() => action.mutate("resume")}
+                disabled={!canNew || !allowedKind("RESUME")}
+                onClick={() => start("RESUME")}
               >
                 {ru ? "Продолжить обработку" : "Resume processing"}
               </Button>
             ) : null}
-            {job ? (
-              <Button
-                variant="secondary"
-                disabled={query.isFetching || actionPending}
-                onClick={() => void refresh()}
-              >
-                {ru ? "Обновить состояние" : "Refresh progress"}
-              </Button>
-            ) : null}
+            <Button
+              variant="secondary"
+              disabled={query.isFetching || actionPending}
+              onClick={() => void refresh()}
+            >
+              {ru ? "Обновить состояние" : "Refresh progress"}
+            </Button>
           </div>
         </>
       ) : null}
-      {action.isError ? (
-        <p role="alert" className="text-amber-200">
-          {ru
-            ? "Не удалось изменить состояние сбора. Проверьте доступ и повторите."
-            : "Could not change collection state. Check access and retry."}
-        </p>
-      ) : null}
+      <LeadHistoryReceipts
+        commands={commands}
+        ru={ru}
+        canRetry={canRetry}
+        canDismiss={canDismiss}
+        onDismiss={() => void commands.dismissObsolete()}
+      />
     </div>
   );
 }

@@ -13,6 +13,11 @@ const scope = { workspaceId: "workspace-one", actorId: "actor-one" };
 const workspaceKey = "selected-workspace-id";
 const adapterBefore = api.defaults.adapter;
 const path = "/telegram-crm/lead-discovery/sources";
+const command = {
+  clientCommandId: crypto.randomUUID(),
+  kind: "START" as const,
+  expectedGenerationId: null,
+};
 function signIn(actor: string) {
   setAccessToken(
     `fixture.${btoa(JSON.stringify({ sub: actor })).replace(/=+$/, "")}.unsigned`,
@@ -46,24 +51,31 @@ describe("Lead History scope-bound transport", () => {
     await leadDiscoveryApi.configForScope(scope, signal);
     await leadDiscoveryApi.historyJob(scope, "source/1", signal);
     await leadDiscoveryApi.pipelineProgress(scope, "source/1", signal);
-    for (const action of ["start", "pause", "resume"] as const)
-      await leadDiscoveryApi.historyAction(scope, "source/1", action);
-    expect(adapter).toHaveBeenCalledTimes(6);
-    const [configRead, job, progress, ...actions] = adapter.mock.calls.map(
-      ([config]) => config,
+    await leadDiscoveryApi.historyCommands(scope, "source/1", signal);
+    await leadDiscoveryApi.historyCommandReceipt(
+      scope,
+      "source/1",
+      command.clientCommandId,
+      signal,
     );
+    await leadDiscoveryApi.admitHistoryCommand(scope, "source/1", command);
+    expect(adapter).toHaveBeenCalledTimes(6);
+    const [configRead, job, progress, history, receipt, admission] =
+      adapter.mock.calls.map(([config]) => config);
     expect(configRead.url).toBe("/telegram-crm/lead-discovery/config");
     expect(job.url).toBe(`${path}/source%2F1/autopilot`);
     expect(progress.url).toBe(`${path}/source%2F1/autopilot/progress`);
-    for (const config of [configRead, job, progress]) {
+    expect(history.url).toBe(`${path}/source%2F1/autopilot/commands`);
+    expect(receipt.url).toBe(
+      `${path}/source%2F1/autopilot/commands/${command.clientCommandId}`,
+    );
+    for (const config of [configRead, job, progress, history, receipt]) {
       expect(config.headers.get("X-Bypass-Response-Cache")).toBe("1");
       expect(config.signal).toBe(signal);
     }
-    expect(actions.map((config) => config.url)).toEqual(
-      ["start", "pause", "resume"].map(
-        (action) => `${path}/source%2F1/autopilot/${action}`,
-      ),
-    );
+    expect(admission.url).toBe(history.url);
+    expect(admission.method).toBe("post");
+    expect(JSON.parse(String(admission.data))).toEqual(command);
     for (const [config] of adapter.mock.calls) {
       expect(config.headers.get("X-Workspace-Id")).toBe(scope.workspaceId);
       expect(config).toMatchObject({ expectedScope: scope });
@@ -82,7 +94,17 @@ describe("Lead History scope-bound transport", () => {
         leadDiscoveryApi.pipelineProgress(scope, "source-1"),
       ).rejects.toThrow(/workspace or account changed/);
       await expect(
-        leadDiscoveryApi.historyAction(scope, "source-1", "start"),
+        leadDiscoveryApi.admitHistoryCommand(scope, "source-1", command),
+      ).rejects.toThrow(/workspace or account changed/);
+      await expect(
+        leadDiscoveryApi.historyCommands(scope, "source-1"),
+      ).rejects.toThrow(/workspace or account changed/);
+      await expect(
+        leadDiscoveryApi.historyCommandReceipt(
+          scope,
+          "source-1",
+          command.clientCommandId,
+        ),
       ).rejects.toThrow(/workspace or account changed/);
       expect(adapter).not.toHaveBeenCalled();
     },
@@ -100,7 +122,10 @@ describe("Lead History scope-bound transport", () => {
         release = resolve;
       });
     });
-    const request = leadDiscoveryApi.historyAction(scope, "source-1", "resume");
+    const request = leadDiscoveryApi.admitHistoryCommand(scope, "source-1", {
+      ...command,
+      kind: "RESUME",
+    });
     await waiting;
     signIn("actor-two");
     release();

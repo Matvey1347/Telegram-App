@@ -1,0 +1,11 @@
+# №03I-C UI — durable command reload and truthful progress
+
+After backend receipt `4106ac13`, the actual Lead Discovery Sources history modal now consumes the scoped 202 command API, never the old SSE/control endpoints. All command actions require server-projected controls and a known generation (including explicit null for no history). Current progress and immutable accepted receipt snapshots are distinct.
+
+- A fresh intentional command generates one UUID, persists and verifies the exact actor/workspace/source + kind/generation payload in sessionStorage before sending. Lost POST/503 or reload reconciles the same ID via exact GET; 404 requires explicit same-command retry. No blind new UUID. Obsolete pending pointer can only be dismissed through an explicit action after fresh authoritative generation mismatch and a second exact receipt GET; a late accepted receipt is recovered instead. Corrupt/missing generation or storage failure cannot dispatch.
+- Receipt history is bounded to 20, no receipt polling. Only one selected source reads current progress; active visible polling 5s capped at 24 follow-ups, hidden/terminal/close stop. Scope guards pre/post reads, mutations, storage and invalidation; no cross-actor/workspace leakage, 100 rows no history GET until selected.
+- Independent Turing repeat PASS; P2 missing generation fail-closed regression added. Full web **478 suites / 2432 tests**, web typecheck, targeted ESLint, Next production build, diff check PASS. Existing whole-file lint baseline is not silently cleaned.
+
+Actual controlled local mobile Chrome 390×844 on /ad-sales/leads: synthetic HTTP-only fixture, intercept-all APIs and external blocked (2 blocked, no page errors). Lost 503 after 1 POST + failed exact GET persisted UUID; real browser reload + reopen recovered exact ID, **1 POST total**, pointer cleared, accepted snapshot separate from live received=100. Visible active GET observed; zero hidden, terminal or closed follow-ups. Local Chrome and Next server stopped, localhost probe confirmed no server. No production data/action.
+
+R-03-059 verified locally within history/automatic AI boundary; manual AI operations and actual old HTTP/AI executor drain, live Telegram and production rolling QA remain separate. REL-011 PR #11 untouched. №03 remains IMPLEMENTING.

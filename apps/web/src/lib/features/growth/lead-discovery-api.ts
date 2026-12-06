@@ -21,6 +21,8 @@ import type {
   LeadAnalysisResult,
   LeadExport,
   LeadHistoryJob,
+  LeadHistoryCommandInput,
+  LeadHistoryCommandReceipt,
   LeadPipelineProgress,
 } from "@telegram-system/shared";
 export type { LeadHistoryJob } from "@telegram-system/shared";
@@ -162,12 +164,30 @@ export const leadDiscoveryApi = {
         scopedRead(scope, signal),
       )
     ).data,
-  historyAction: async (scope: ApiRequestScope, source: string, action: "start" | "pause" | "resume") =>
+  admitHistoryCommand: async (
+    scope: ApiRequestScope,
+    source: string,
+    input: LeadHistoryCommandInput,
+  ) =>
     (
-      await api.post<LeadHistoryJob | null>(
-        `${base}/sources/${id(source)}/autopilot/${action}`,
-        {},
+      await api.post<LeadHistoryCommandReceipt>(
+        `${base}/sources/${id(source)}/autopilot/commands`,
+        input,
         scopedWrite(scope),
+      )
+    ).data,
+  historyCommands: async (scope: ApiRequestScope, source: string, signal?: AbortSignal) =>
+    (
+      await api.get<LeadHistoryCommandReceipt[]>(
+        `${base}/sources/${id(source)}/autopilot/commands`,
+        scopedRead(scope, signal),
+      )
+    ).data,
+  historyCommandReceipt: async (scope: ApiRequestScope, source: string, clientCommandId: string, signal?: AbortSignal) =>
+    (
+      await api.get<LeadHistoryCommandReceipt>(
+        `${base}/sources/${id(source)}/autopilot/commands/${id(clientCommandId)}`,
+        scopedRead(scope, signal),
       )
     ).data,
   recover: async (source: string) =>

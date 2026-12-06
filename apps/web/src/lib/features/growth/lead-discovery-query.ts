@@ -26,6 +26,10 @@ export const leadKeys = {
   config: (w: string) => ["lead-discovery", w, "config"] as const,
   configForActor: (w: string, actor: string) => ["lead-discovery", w, "config", actor] as const,
   history: (w: string, actor: string, source: string) => ["lead-discovery", w, "history", actor, source] as const,
+  historyCommands: (w: string, actor: string, source: string) =>
+    ["lead-discovery", w, "history-commands", actor, source] as const,
+  historyCommandReceipt: (w: string, actor: string, source: string, command: string) =>
+    [...leadKeys.historyCommands(w, actor, source), command] as const,
   accounts: (w: string) => ["lead-discovery", w, "accounts"] as const,
   channels: (w: string, a: string) =>
     ["lead-discovery", w, "channels", a] as const,

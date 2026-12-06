@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   LeadDiscoveryConfig,
+  LeadHistoryCommandReceipt,
   LeadHistoryJob,
   LeadPipelineProgress,
 } from "@telegram-system/shared";
@@ -26,6 +27,11 @@ import {
 import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
 import { LeadSources } from "./lead-sources";
+import {
+  controlsFixture,
+  receiptFixture,
+} from "./lead-history-command.test-support";
+import { readLeadHistoryCommand } from "./lead-history-command-store";
 import { leadConfig, sourceFixture } from "./lead-fixtures.test-support";
 
 vi.mock("@/providers/toast-provider", () => ({
@@ -37,6 +43,7 @@ const historyJob = (
   status: LeadHistoryJob["status"],
 ): LeadHistoryJob => ({
   sourceId,
+  generationId: "generation-1",
   phase: "HISTORY_COLLECTION_ONLY",
   status,
   cutoffAt: "2026-08-01T00:00:00.000Z",
@@ -49,22 +56,25 @@ const historyJob = (
 });
 const historyProgress = (
   collection: LeadHistoryJob | null,
-): LeadPipelineProgress => ({
-  collection,
-  analysisEnabled: Boolean(collection),
-  reconciliationPending: false,
-  admittedAiOperations: 0,
-  analysis: {
-    waiting: 0,
-    running: 0,
-    completed: 0,
-    needsMetadata: 0,
-    needsMediaAnalysis: 0,
-    failed: 0,
-    unknown: 0,
-    other: 0,
-  },
-});
+): LeadPipelineProgress => {
+  const result: LeadPipelineProgress = {
+    collection,
+    analysisEnabled: Boolean(collection),
+    reconciliationPending: false,
+    admittedAiOperations: 0,
+    analysis: {
+      waiting: 0,
+      running: 0,
+      completed: 0,
+      needsMetadata: 0,
+      needsMediaAnalysis: 0,
+      failed: 0,
+      unknown: 0,
+      other: 0,
+    },
+  };
+  return { ...result, controls: controlsFixture(result) };
+};
 const historyButton = (title: string) =>
   screen.getByRole("button", { name: `История за 90 дней: ${title}` });
 const closeHistory = () =>
@@ -109,7 +119,18 @@ function tableUi(
     </QueryClientProvider>
   );
 }
+function httpFailure(status: number) {
+  return Object.assign(new Error("fixture HTTP failure"), {
+    isAxiosError: true,
+    response: { status },
+  });
+}
+const pendingNotice = "Команда ожидает подтверждения";
+const startLabel = "Проанализировать 90 дней";
 beforeEach(() => {
+  sessionStorage.clear();
+  vi.spyOn(leadDiscoveryApi, "historyCommands").mockResolvedValue([]);
+  vi.spyOn(leadDiscoveryApi, "historyCommandReceipt");
   localStorage.setItem("selected-workspace-id", scope.workspaceId);
   setAccessToken(fixtureToken(actor));
   vi.spyOn(accountApi, "shell").mockImplementation(
@@ -120,6 +141,7 @@ beforeEach(() => {
   );
 });
 afterEach(() => {
+  sessionStorage.clear();
   vi.restoreAllMocks();
   localStorage.removeItem("selected-workspace-id");
   clearAccessToken();
@@ -150,7 +172,7 @@ describe("source table history", () => {
       .mockImplementation(async (_scope, id) =>
         historyProgress(historyJob(id, "RUNNING")),
       );
-    const action = vi.spyOn(leadDiscoveryApi, "historyAction");
+    const action = vi.spyOn(leadDiscoveryApi, "admitHistoryCommand");
     const client = makeClient();
     const viewer = { ...leadConfig, canManage: false, canAnalyze: false };
     const ui = (workspace: string) => tableUi(client, workspace, viewer);
@@ -225,7 +247,7 @@ describe("source table history", () => {
       .mockImplementation(async (_scope, id) =>
         historyProgress(id === paused.id ? historyJob(id, "PAUSED") : null),
       );
-    const action = vi.spyOn(leadDiscoveryApi, "historyAction");
+    const action = vi.spyOn(leadDiscoveryApi, "admitHistoryCommand");
     const client = makeClient();
     const ui = (canAnalyze: boolean) =>
       tableUi(client, scope.workspaceId, { ...leadConfig, canAnalyze });
@@ -272,9 +294,9 @@ describe("source table history", () => {
     const history = vi
       .spyOn(leadDiscoveryApi, "pipelineProgress")
       .mockResolvedValue(historyProgress(null));
-    let resolve!: (value: LeadHistoryJob) => void;
+    let resolve!: (value: LeadHistoryCommandReceipt) => void;
     const action = vi
-      .spyOn(leadDiscoveryApi, "historyAction")
+      .spyOn(leadDiscoveryApi, "admitHistoryCommand")
       .mockImplementation(
         () =>
           new Promise((done) => {
@@ -290,7 +312,11 @@ describe("source table history", () => {
       await screen.findByRole("button", { name: "Проанализировать 90 дней" }),
     );
     await waitFor(() =>
-      expect(action).toHaveBeenCalledWith(scope, first.id, "start"),
+      expect(action).toHaveBeenCalledWith(
+        scope,
+        first.id,
+        expect.objectContaining({ kind: "START", expectedGenerationId: null }),
+      ),
     );
     closeHistory();
     fireEvent.click(historyButton(second.title));
@@ -309,7 +335,9 @@ describe("source table history", () => {
       .poll(() => history.mock.calls.filter(([, id]) => id === first.id).length)
       .toBe(2);
     history.mockResolvedValue(historyProgress(historyJob(first.id, "RUNNING")));
-    await act(async () => resolve(historyJob(first.id, "RUNNING")));
+    await act(async () =>
+      resolve(receiptFixture(first.id, action.mock.calls[0][2])),
+    );
     expect(await screen.findByText("Собираем историю")).toBeInTheDocument();
     expect(action).toHaveBeenCalledTimes(1);
   });
@@ -416,7 +444,7 @@ describe("source table history", () => {
       vi.spyOn(leadDiscoveryApi, "pipelineProgress").mockResolvedValue(
         historyProgress(null),
       );
-      const action = vi.spyOn(leadDiscoveryApi, "historyAction");
+      const action = vi.spyOn(leadDiscoveryApi, "admitHistoryCommand");
       render(tableUi(makeClient()));
       await screen.findByRole("heading", { name: source.title });
       fireEvent.click(historyButton(source.title));
@@ -429,7 +457,7 @@ describe("source table history", () => {
       else localStorage.setItem("selected-workspace-id", "workspace-two");
       fireEvent.click(start);
       expect(await screen.findByRole("alert")).toHaveTextContent(
-        "Не удалось изменить состояние сбора",
+        "Не удалось безопасно сохранить или подтвердить команду",
       );
       expect(action).not.toHaveBeenCalled();
     },
@@ -445,9 +473,9 @@ describe("source table history", () => {
     const history = vi
       .spyOn(leadDiscoveryApi, "pipelineProgress")
       .mockResolvedValue(historyProgress(null));
-    let resolve!: (value: LeadHistoryJob) => void;
+    let resolve!: (value: LeadHistoryCommandReceipt) => void;
     const action = vi
-      .spyOn(leadDiscoveryApi, "historyAction")
+      .spyOn(leadDiscoveryApi, "admitHistoryCommand")
       .mockImplementation(
         () =>
           new Promise((done) => {
@@ -463,7 +491,11 @@ describe("source table history", () => {
       await screen.findByRole("button", { name: "Проанализировать 90 дней" }),
     );
     await waitFor(() =>
-      expect(action).toHaveBeenCalledWith(scope, source.id, "start"),
+      expect(action).toHaveBeenCalledWith(
+        scope,
+        source.id,
+        expect.objectContaining({ kind: "START", expectedGenerationId: null }),
+      ),
     );
     await act(async () => setAccessToken(fixtureToken("actor-two")));
     await waitFor(() => expect(historyButton(source.title)).toBeDisabled());
@@ -474,7 +506,9 @@ describe("source table history", () => {
       await screen.findByRole("button", { name: "Проанализировать 90 дней" }),
     ).toBeEnabled();
     expect(history).toHaveBeenCalledTimes(2);
-    await act(async () => resolve(historyJob(source.id, "RUNNING")));
+    await act(async () =>
+      resolve(receiptFixture(source.id, action.mock.calls[0][2])),
+    );
     expect(invalidate).not.toHaveBeenCalled();
     expect(history).toHaveBeenCalledTimes(2);
   });
@@ -536,5 +570,439 @@ describe("source table history", () => {
         leadKeys.history(nextScope.workspaceId, actor, nextSource.id),
       ),
     ).toBeDefined();
+  });
+  it("persists UUID before a lost 503, then reconciles the exact accepted receipt across a full client reload without another POST", async () => {
+    const source = sourceFixture();
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
+      items: [source],
+      hasMore: false,
+      nextCursor: null,
+    });
+    const progress = vi
+      .spyOn(leadDiscoveryApi, "pipelineProgress")
+      .mockResolvedValue(historyProgress(null));
+    let receipt!: LeadHistoryCommandReceipt;
+    const action = vi
+      .spyOn(leadDiscoveryApi, "admitHistoryCommand")
+      .mockImplementation(async (_scope, id, input) => {
+        expect(readLeadHistoryCommand(scope, source.id)).toEqual(input);
+        receipt = receiptFixture(id, input);
+        throw httpFailure(503);
+      });
+    let release!: (value: LeadHistoryCommandReceipt) => void;
+    const verify = vi
+      .mocked(leadDiscoveryApi.historyCommandReceipt)
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            release = resolve;
+          }),
+      );
+    const first = render(tableUi(makeClient()));
+    await screen.findByRole("heading", { name: source.title });
+    fireEvent.click(historyButton(source.title));
+    fireEvent.click(await screen.findByRole("button", { name: startLabel }));
+    await waitFor(() => expect(verify).toHaveBeenCalledTimes(1));
+    const original = action.mock.calls[0][2];
+    expect(original.clientCommandId).toMatch(
+      /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i,
+    );
+    expect(verify).toHaveBeenCalledWith(
+      scope,
+      source.id,
+      original.clientCommandId,
+      expect.any(AbortSignal),
+    );
+    expect(readLeadHistoryCommand(scope, source.id)).toEqual(original);
+    const oldSignal = verify.mock.calls[0][3];
+    first.unmount();
+    expect(oldSignal?.aborted).toBe(true);
+    progress.mockResolvedValue(
+      historyProgress({
+        ...historyJob(source.id, "RUNNING"),
+        generationId: receipt.generationId,
+      }),
+    );
+    verify.mockResolvedValue(receipt);
+    render(tableUi(makeClient()));
+    await screen.findByRole("heading", { name: source.title });
+    fireEvent.click(historyButton(source.title));
+    expect(
+      await screen.findByText(
+        "Принято; результат выполнения не подтверждён этой квитанцией.",
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(readLeadHistoryCommand(scope, source.id)).toBeNull(),
+    );
+    expect(
+      screen.getByText("Получено из Telegram: 100 · Страниц: 2"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Получено при приёме: 0")).toBeInTheDocument();
+    expect(verify).toHaveBeenLastCalledWith(
+      scope,
+      source.id,
+      original.clientCommandId,
+      expect.any(AbortSignal),
+    );
+    await act(async () => release(receipt));
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(
+      screen.queryByText(new RegExp(pendingNotice)),
+    ).not.toBeInTheDocument();
+  });
+
+  it("does not resend on missing receipt until an explicit same-UUID retry; intentional later start creates a new generation-fenced command", async () => {
+    const source = sourceFixture();
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
+      items: [source],
+      hasMore: false,
+      nextCursor: null,
+    });
+    const progress = vi
+      .spyOn(leadDiscoveryApi, "pipelineProgress")
+      .mockResolvedValue(historyProgress(null));
+    vi.mocked(leadDiscoveryApi.historyCommandReceipt).mockRejectedValue(
+      httpFailure(404),
+    );
+    let accepted!: LeadHistoryCommandReceipt;
+    const action = vi
+      .spyOn(leadDiscoveryApi, "admitHistoryCommand")
+      .mockRejectedValueOnce(httpFailure(503))
+      .mockImplementation(async (_scope, id, input) => {
+        expect(readLeadHistoryCommand(scope, source.id)).toEqual(input);
+        accepted = receiptFixture(id, input);
+        progress.mockResolvedValue(
+          historyProgress({
+            ...historyJob(id, "COMPLETED"),
+            generationId: accepted.generationId,
+          }),
+        );
+        return accepted;
+      });
+    render(tableUi(makeClient()));
+    await screen.findByRole("heading", { name: source.title });
+    fireEvent.click(historyButton(source.title));
+    fireEvent.click(await screen.findByRole("button", { name: startLabel }));
+    const retry = await screen.findByRole("button", {
+      name: "Повторить ту же команду",
+    });
+    expect(action).toHaveBeenCalledTimes(1);
+    const original = action.mock.calls[0][2];
+    expect(readLeadHistoryCommand(scope, source.id)).toEqual(original);
+    expect(screen.getByRole("button", { name: startLabel })).toBeDisabled();
+    expect(screen.getByText(/Квитанция пока не найдена/)).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Снять устаревшую команду" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(retry);
+    await waitFor(() =>
+      expect(readLeadHistoryCommand(scope, source.id)).toBeNull(),
+    );
+    expect(action).toHaveBeenCalledTimes(2);
+    expect(action.mock.calls[1][2]).toEqual(original);
+
+    const firstGeneration = accepted.generationId;
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Повторить сбор" }),
+    );
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(3));
+    expect(action.mock.calls[2][2]).toMatchObject({
+      kind: "START",
+      expectedGenerationId: firstGeneration,
+    });
+    expect(action.mock.calls[2][2].clientCommandId).not.toBe(
+      original.clientCommandId,
+    );
+    await waitFor(() =>
+      expect(readLeadHistoryCommand(scope, source.id)).toBeNull(),
+    );
+  });
+
+  it.each(["actor", "workspace"] as const)(
+    "never reads or resends an unresolved command in a different %s",
+    async (changed) => {
+      const source = sourceFixture();
+      const otherScope =
+        changed === "actor"
+          ? { ...scope, actorId: "actor-two" }
+          : { ...scope, workspaceId: "workspace-two" };
+      const otherSource = { ...source, workspaceId: otherScope.workspaceId };
+      vi.spyOn(leadDiscoveryApi, "sources").mockImplementation(async () => ({
+        items: [
+          localStorage.getItem("selected-workspace-id") === scope.workspaceId
+            ? source
+            : otherSource,
+        ],
+        hasMore: false,
+        nextCursor: null,
+      }));
+      vi.spyOn(leadDiscoveryApi, "pipelineProgress").mockResolvedValue(
+        historyProgress(null),
+      );
+      const verification = vi
+        .mocked(leadDiscoveryApi.historyCommandReceipt)
+        .mockRejectedValue(httpFailure(404));
+      const action = vi
+        .spyOn(leadDiscoveryApi, "admitHistoryCommand")
+        .mockRejectedValue(httpFailure(503));
+      const client = makeClient();
+      const { rerender } = render(tableUi(client));
+      await screen.findByRole("heading", { name: source.title });
+      fireEvent.click(historyButton(source.title));
+      fireEvent.click(await screen.findByRole("button", { name: startLabel }));
+      await screen.findByRole("button", { name: "Повторить ту же команду" });
+      const original = action.mock.calls[0][2];
+      if (changed === "actor")
+        await act(async () => setAccessToken(fixtureToken(otherScope.actorId)));
+      else
+        localStorage.setItem("selected-workspace-id", otherScope.workspaceId);
+      rerender(
+        tableUi(client, otherScope.workspaceId, leadConfig, otherScope.actorId),
+      );
+      await waitFor(() => expect(historyButton(source.title)).toBeEnabled());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      fireEvent.click(historyButton(source.title));
+      expect(
+        await screen.findByRole("button", { name: startLabel }),
+      ).toBeEnabled();
+      expect(
+        screen.queryByText(new RegExp(pendingNotice)),
+      ).not.toBeInTheDocument();
+      expect(readLeadHistoryCommand(otherScope, source.id)).toBeNull();
+      expect(readLeadHistoryCommand(scope, source.id)).toEqual(original);
+      expect(verification).toHaveBeenCalledTimes(1);
+      expect(action).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not dispatch if the browser cannot persist the command identity", async () => {
+    const source = sourceFixture();
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
+      items: [source],
+      hasMore: false,
+      nextCursor: null,
+    });
+    vi.spyOn(leadDiscoveryApi, "pipelineProgress").mockResolvedValue(
+      historyProgress(null),
+    );
+    const action = vi.spyOn(leadDiscoveryApi, "admitHistoryCommand");
+    render(tableUi(makeClient()));
+    await screen.findByRole("heading", { name: source.title });
+    fireEvent.click(historyButton(source.title));
+    const start = await screen.findByRole("button", { name: startLabel });
+    const originalSet = Storage.prototype.setItem;
+    const storage = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(function (this: Storage, key, value) {
+        if (key.startsWith("lead-history-command-v1:"))
+          throw new Error("fixture storage unavailable");
+        originalSet.call(this, key, value);
+      });
+    try {
+      fireEvent.click(start);
+      expect(await screen.findByRole("alert")).toHaveTextContent(
+        "Не удалось безопасно сохранить или подтвердить команду",
+      );
+      expect(action).not.toHaveBeenCalled();
+      expect(readLeadHistoryCommand(scope, source.id)).toBeNull();
+    } finally {
+      storage.mockRestore();
+    }
+  });
+
+  it("does not permit legacy actions when server controls are missing", async () => {
+    const source = sourceFixture();
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
+      items: [source],
+      hasMore: false,
+      nextCursor: null,
+    });
+    vi.spyOn(leadDiscoveryApi, "pipelineProgress").mockResolvedValue({
+      ...historyProgress(null),
+      controls: undefined,
+    });
+    const action = vi.spyOn(leadDiscoveryApi, "admitHistoryCommand");
+    render(tableUi(makeClient()));
+    await screen.findByRole("heading", { name: source.title });
+    fireEvent.click(historyButton(source.title));
+    expect(
+      await screen.findByText(/сервер не подтвердил допустимые команды/),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: startLabel }),
+    ).not.toBeInTheDocument();
+    expect(action).not.toHaveBeenCalled();
+  });
+  it("dismisses a missing obsolete command only after explicit action and fresh generation proof; a later start is intentional", async () => {
+    const source = sourceFixture();
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
+      items: [source],
+      hasMore: false,
+      nextCursor: null,
+    });
+    const progress = vi
+      .spyOn(leadDiscoveryApi, "pipelineProgress")
+      .mockResolvedValue(historyProgress(null));
+    const verification = vi
+      .mocked(leadDiscoveryApi.historyCommandReceipt)
+      .mockRejectedValue(httpFailure(404));
+    const action = vi
+      .spyOn(leadDiscoveryApi, "admitHistoryCommand")
+      .mockRejectedValueOnce(httpFailure(503))
+      .mockImplementation(async (_scope, id, input) =>
+        receiptFixture(id, input),
+      );
+    render(tableUi(makeClient()));
+    await screen.findByRole("heading", { name: source.title });
+    fireEvent.click(historyButton(source.title));
+    fireEvent.click(await screen.findByRole("button", { name: startLabel }));
+    await screen.findByRole("button", { name: "Повторить ту же команду" });
+    const original = action.mock.calls[0][2];
+    expect(
+      screen.queryByRole("button", { name: "Снять устаревшую команду" }),
+    ).not.toBeInTheDocument();
+
+    const newGeneration = crypto.randomUUID();
+    progress.mockResolvedValue(
+      historyProgress({
+        ...historyJob(source.id, "COMPLETED"),
+        generationId: newGeneration,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Обновить состояние" }));
+    const dismiss = await screen.findByRole("button", {
+      name: "Снять устаревшую команду",
+    });
+    expect(
+      screen.getByRole("button", { name: "Повторить сбор" }),
+    ).toBeDisabled();
+    expect(
+      screen.getByRole("button", { name: "Повторить ту же команду" }),
+    ).toBeDisabled();
+    const reads = progress.mock.calls.length;
+    expect(readLeadHistoryCommand(scope, source.id)).toEqual(original);
+    fireEvent.click(dismiss);
+    await waitFor(() =>
+      expect(readLeadHistoryCommand(scope, source.id)).toBeNull(),
+    );
+    expect(verification).toHaveBeenCalledTimes(2);
+    expect(verification).toHaveBeenLastCalledWith(
+      scope,
+      source.id,
+      original.clientCommandId,
+      expect.any(AbortSignal),
+    );
+    expect(progress).toHaveBeenCalledTimes(reads + 1);
+    expect(action).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Повторить сбор" }));
+    await waitFor(() => expect(action).toHaveBeenCalledTimes(2));
+    expect(action.mock.calls[1][2]).toMatchObject({
+      kind: "START",
+      expectedGenerationId: newGeneration,
+    });
+    expect(action.mock.calls[1][2].clientCommandId).not.toBe(
+      original.clientCommandId,
+    );
+  });
+  it("recovers a receipt that committed late instead of dismissing the command that changed generation", async () => {
+    const source = sourceFixture();
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
+      items: [source],
+      hasMore: false,
+      nextCursor: null,
+    });
+    const progress = vi
+      .spyOn(leadDiscoveryApi, "pipelineProgress")
+      .mockResolvedValue(historyProgress(null));
+    let accepted!: LeadHistoryCommandReceipt;
+    const action = vi
+      .spyOn(leadDiscoveryApi, "admitHistoryCommand")
+      .mockImplementation(async (_scope, id, input) => {
+        accepted = receiptFixture(id, input);
+        throw httpFailure(503);
+      });
+    const verification = vi
+      .mocked(leadDiscoveryApi.historyCommandReceipt)
+      .mockRejectedValueOnce(httpFailure(404))
+      .mockImplementation(async () => accepted);
+    render(tableUi(makeClient()));
+    await screen.findByRole("heading", { name: source.title });
+    fireEvent.click(historyButton(source.title));
+    fireEvent.click(await screen.findByRole("button", { name: startLabel }));
+    await screen.findByRole("button", { name: "Повторить ту же команду" });
+    progress.mockResolvedValue(
+      historyProgress({
+        ...historyJob(source.id, "RUNNING"),
+        generationId: accepted.generationId,
+      }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Обновить состояние" }));
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Снять устаревшую команду" }),
+    );
+    expect(
+      await screen.findByText(
+        "Принято; результат выполнения не подтверждён этой квитанцией.",
+      ),
+    ).toBeInTheDocument();
+    await waitFor(() =>
+      expect(readLeadHistoryCommand(scope, source.id)).toBeNull(),
+    );
+    expect(verification).toHaveBeenCalledTimes(2);
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Собираем историю")).toBeInTheDocument();
+  });
+  it("cancels active progress polling when the actual source dialog closes", async () => {
+    const source = sourceFixture();
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
+      items: [source],
+      hasMore: false,
+      nextCursor: null,
+    });
+    const progress = vi
+      .spyOn(leadDiscoveryApi, "pipelineProgress")
+      .mockResolvedValue(historyProgress(historyJob(source.id, "RUNNING")));
+    vi.useFakeTimers();
+    try {
+      render(tableUi(makeClient()));
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      fireEvent.click(historyButton(source.title));
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(progress).toHaveBeenCalledTimes(1);
+      closeHistory();
+      await act(async () => vi.advanceTimersByTimeAsync(120_000));
+      expect(progress).toHaveBeenCalledTimes(1);
+      expect(leadDiscoveryApi.historyCommands).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  it("does not admit a command from a partial progress response with controls but no collection generation", async () => {
+    const source = sourceFixture();
+    vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
+      items: [source],
+      hasMore: false,
+      nextCursor: null,
+    });
+    vi.spyOn(leadDiscoveryApi, "pipelineProgress").mockResolvedValue(
+      historyProgress({
+        ...historyJob(source.id, "COMPLETED"),
+        generationId: undefined,
+      }),
+    );
+    const action = vi.spyOn(leadDiscoveryApi, "admitHistoryCommand");
+    render(tableUi(makeClient()));
+    await screen.findByRole("heading", { name: source.title });
+    fireEvent.click(historyButton(source.title));
+    const start = await screen.findByRole("button", { name: "Повторить сбор" });
+    expect(start).toBeDisabled();
+    expect(
+      screen.getByText(/сервер не подтвердил допустимые команды или поколение/),
+    ).toBeInTheDocument();
+    fireEvent.click(start);
+    expect(action).not.toHaveBeenCalled();
+    expect(readLeadHistoryCommand(scope, source.id)).toBeNull();
   });
 });
