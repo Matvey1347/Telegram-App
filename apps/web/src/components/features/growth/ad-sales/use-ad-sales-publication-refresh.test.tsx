@@ -91,6 +91,14 @@ describe("useAdSalesPublicationRefresh", () => {
     expect(refetch).not.toHaveBeenCalled();
   });
 
+  it("does not poll an overdue native schedule waiting for exact publication proof", async () => {
+    vi.useFakeTimers();
+    const refetch=vi.fn();
+    renderHook(() => useAdSalesPublicationRefresh({active:true,sales:[{...pendingSale,placements:[{...pendingSale.placements[0],managedPost:{status:"SCHEDULED",nativeScheduleLineageRequired:true,nativeSchedulePublicationVerifiedAt:null}}]} as never],refetch}));
+    await act(async()=>{await vi.advanceTimersByTimeAsync(80_000);});
+    expect(refetch).not.toHaveBeenCalled();
+  });
+
   it("resumes the bounded refresh budget when a hidden tab becomes visible", async () => {
     vi.useFakeTimers();
     const refetch = vi

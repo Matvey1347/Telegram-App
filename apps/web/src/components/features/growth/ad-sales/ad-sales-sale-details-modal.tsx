@@ -16,6 +16,7 @@ import type { PlacementManagedPostDraft } from "./placement-post/placement-post-
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
 import { AdSaleReturnField } from "./ad-sale-return-field";
+import type { NativePublicationCheckResult } from "./check-saved-native-publication";
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
 
 type SaveDraft = {
@@ -67,6 +68,7 @@ type SaleDetailsModalProps = {
     action: SaleActionKey,
     placement?: TelegramAdSale["placements"][number],
   ) => Promise<void>;
+  onCheckNativePublication?: (sale: TelegramAdSale, placement: TelegramAdSale["placements"][number]) => Promise<NativePublicationCheckResult>;
   onLoadPlacementPosts?: (
     placement: TelegramAdSale["placements"][number],
   ) => Promise<PlacementPostOption[]>;
@@ -435,6 +437,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       ) : (
         <DealOverview
           sale={sale}
+          currentPlacements={props.sale.placements}
+          onCheckNativePublication={props.onCheckNativePublication ? (placement) => props.onCheckNativePublication!(props.sale, placement) : undefined}
           origin={origin}
           sellerMemberId={sellerMemberId}
           buyerContact={buyerContact}

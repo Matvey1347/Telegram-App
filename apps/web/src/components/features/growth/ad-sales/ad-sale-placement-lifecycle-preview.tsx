@@ -8,6 +8,7 @@ import { formatDateTime } from "@/lib/date-format";
 import { TelegramChannelAvatarList } from "@/components/features/telegram/telegram/telegram-channel-avatar-list";
 import {
   hasLinkedPlacementPost,
+  pendingNativePublicationLineage,
   placementFormatLabel,
   placementTimer,
 } from "./ad-placement-lifecycle";
@@ -30,6 +31,7 @@ function groupedByWindow(placements: Placement[]) {
 
 function lifecycleLabel(placements: Placement[]) {
   const published = placements
+    .filter((item) => !pendingNativePublicationLineage(item))
     .map((item) => item.publishedAt)
     .filter((value): value is string => Boolean(value))
     .map((value) => new Date(value).getTime())
@@ -92,7 +94,7 @@ function Status({
   observedPublishedAt?: number;
 }) {
   const justPublished =
-    observedPublishedAt != null && now - observedPublishedAt < 3_000;
+    !pendingNativePublicationLineage(placement) && observedPublishedAt != null && now - observedPublishedAt < 3_000;
   if (justPublished)
     return (
       <p className="mt-0.5 text-xs font-medium text-emerald-300">
@@ -102,9 +104,10 @@ function Status({
   const timer = placementTimer(placement, now);
   if (!timer) return null;
   const pending = timer.label === "Publication pending";
+  const awaitingVerification = pendingNativePublicationLineage(placement);
   return (
     <p
-      className={`mt-0.5 inline-flex items-center gap-1.5 font-mono text-xs tabular-nums ${pending || timer.phase === "deletion" ? "text-amber-300" : "text-neutral-500"}`}
+      className={`mt-0.5 inline-flex items-center gap-1.5 font-mono text-xs tabular-nums ${pending || awaitingVerification || timer.phase === "deletion" ? "text-amber-300" : "text-neutral-500"}`}
     >
       {timer.phase === "complete" ? (
         <Trash2 size={13} aria-hidden="true" />
@@ -134,19 +137,19 @@ export function AdSalePlacementLifecyclePreview({
   now: number;
 }) {
   const previousPublishedRef = useRef(
-    new Map(placements.map((item) => [item.id, Boolean(item.publishedAt)])),
+    new Map(placements.map((item) => [item.id, Boolean(item.publishedAt) && !pendingNativePublicationLineage(item)])),
   );
   const [observedPublished, setObservedPublished] = useState<
     Record<string, number>
   >({});
   const [transitionTick, setTransitionTick] = useState(0);
   const publicationSignature = placements
-    .map((item) => `${item.id}:${Boolean(item.publishedAt)}`)
+    .map((item) => `${item.id}:${Boolean(item.publishedAt) && !pendingNativePublicationLineage(item)}`)
     .join("|");
   useEffect(() => {
     const newlyObserved: Record<string, number> = {};
     for (const placement of placements) {
-      const published = Boolean(placement.publishedAt);
+      const published = Boolean(placement.publishedAt) && !pendingNativePublicationLineage(placement);
       if (
         published &&
         previousPublishedRef.current.get(placement.id) === false
@@ -182,9 +185,9 @@ export function AdSalePlacementLifecyclePreview({
         const formats = formatsLabel(group);
         const statusPlacement =
           group.find(
-            (item) => hasLinkedPlacementPost(item) && !item.publishedAt,
+            (item) => hasLinkedPlacementPost(item) && (!item.publishedAt || pendingNativePublicationLineage(item)),
           ) ?? group.find(hasLinkedPlacementPost);
-        const groupObservedPublishedAt = group.every((item) => item.publishedAt)
+        const groupObservedPublishedAt = group.every((item) => item.publishedAt && !pendingNativePublicationLineage(item))
           ? Math.max(...group.map((item) => observedPublished[item.id] ?? 0)) ||
             undefined
           : undefined;

@@ -1,34 +1,38 @@
 import {
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+  unavailable,
+  sameIds,
+  matchesAck,
+  readCheckpoint,
+  observedAt,
+  view,
+  type Operation,
+} from './telegram-ad-sales-native-publication-evidence';
+import {
+  claimManualPublicationRead,
+  assertManualPublicationRead,
+  releaseManualPublicationRead,
+} from './telegram-ad-sales-native-publication-manual-lease';
+import { NATIVE_PUBLICATION_LINEAGE_WAKE_KEY } from './telegram-ad-sales-native-publication-due.store';
+import { nativePublicationDueFence } from './telegram-ad-sales-native-publication-due-fence';
+import { type NativePublicationDueClaim } from './telegram-ad-sales-native-publication-due.store';
+import type { PlacementWriteFence } from './telegram-ad-sale-placement-edit-fence';
+import { Injectable, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
-  type TelegramAdSalePlacementDraftScheduleOperation,
   type TelegramAdSalePlacementNativeScheduleAck,
-  type TelegramManagedPost,
 } from '@prisma/client';
-import {
-  TelegramMtprotoClient,
-  type TelegramScheduledMessage,
-} from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { validNativeScheduleCheckpoint } from '@api/telegram/shared/mtproto/telegram-native-schedule-lineage';
+import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
-import {
-  initialNativeScheduleMatches,
-  validNativeObservationIds,
-} from '../telegram-channels/telegram-managed-post-initial-native-reconciliation.service';
+import { initialNativeScheduleMatches } from '../telegram-channels/telegram-managed-post-initial-native-reconciliation.service';
 import {
   assertNativeAccountCredentialSnapshot,
   lockNativeObservationScope,
 } from '../telegram-channels/telegram-managed-post-native-observation-lock';
-import { managedPostScheduleContentHash } from '../telegram-channels/telegram-managed-post-schedule-admission';
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import { advanceDraftScheduleSaleVersion } from './telegram-ad-sale-placement-draft-schedule-guard';
 import {
@@ -41,105 +45,6 @@ import {
 } from './telegram-ad-sale-placement-link-fence';
 import { nextAdSaleEditVersion } from './telegram-ad-sale-payment-write';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
-
-const unavailable = () =>
-  new ConflictException(
-    'The original scheduled messages have no complete verified publication evidence.',
-  );
-
-type Operation = TelegramAdSalePlacementDraftScheduleOperation & {
-  managedPostId: string;
-};
-const sameIds = (a: string[], b: string[]) =>
-  a.length === b.length && a.every((id, index) => id === b[index]);
-
-function matchesAck(
-  post: Pick<
-    TelegramManagedPost,
-    | 'id'
-    | 'workspaceId'
-    | 'telegramChannelId'
-    | 'status'
-    | 'scheduleMode'
-    | 'telegramRemoteStatus'
-    | 'sourceType'
-    | 'sourceId'
-    | 'nativeTelegramChatId'
-    | 'nativeTelegramUserId'
-    | 'scheduledAt'
-    | 'telegramScheduledMessageIds'
-    | 'telegramMessageIds'
-    | 'text'
-    | 'imageUrls'
-    | 'mediaItems'
-    | 'buttonRows'
-  >,
-  operation: Operation,
-  ack: TelegramAdSalePlacementNativeScheduleAck,
-) {
-  return (
-    post.id === operation.managedPostId &&
-    ack.managedPostId === post.id &&
-    post.workspaceId === operation.workspaceId &&
-    ack.workspaceId === post.workspaceId &&
-    post.telegramChannelId === operation.telegramChannelId &&
-    ack.bookedAt.getTime() === operation.bookedAt.getTime() &&
-    post.status === 'SCHEDULED' &&
-    post.scheduleMode === 'TELEGRAM_NATIVE' &&
-    post.telegramRemoteStatus === 'SCHEDULED' &&
-    post.sourceType === 'MTPROTO' &&
-    post.sourceId === ack.sourceId &&
-    post.nativeTelegramChatId === ack.telegramChatId &&
-    post.nativeTelegramUserId === ack.telegramUserId &&
-    post.scheduledAt?.getTime() === operation.bookedAt.getTime() &&
-    validNativeObservationIds(ack.scheduledMessageIds) &&
-    sameIds(post.telegramScheduledMessageIds, ack.scheduledMessageIds) &&
-    !post.telegramMessageIds.length &&
-    managedPostScheduleContentHash(post) === operation.attachedPostContentHash
-  );
-}
-
-function readCheckpoint(value: Prisma.JsonValue | null) {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw unavailable();
-  const { pts, qts, date, seq } = value;
-  if (
-    typeof pts !== 'number' ||
-    typeof qts !== 'number' ||
-    typeof date !== 'number' ||
-    typeof seq !== 'number'
-  )
-    throw unavailable();
-  const checkpoint = { pts, qts, date, seq };
-  if (!validNativeScheduleCheckpoint(checkpoint)) throw unavailable();
-  return checkpoint;
-}
-
-function observedAt(messages: TelegramScheduledMessage[]) {
-  const ids = messages.map(({ id }) => id);
-  if (!validNativeObservationIds(ids)) throw unavailable();
-  const dates = messages.map(({ date }) => (date ? Date.parse(date) : NaN));
-  const first = dates[0];
-  if (!Number.isFinite(first) || dates.some((date) => date !== first))
-    throw unavailable();
-  return new Date(first);
-}
-
-function view(ack: TelegramAdSalePlacementNativeScheduleAck) {
-  if (
-    !ack.publishedAt ||
-    !ack.publicationVerifiedAt ||
-    !validNativeObservationIds(ack.publishedMessageIds)
-  )
-    throw unavailable();
-  return {
-    operationId: ack.operationId,
-    managedPostId: ack.managedPostId,
-    publishedAt: ack.publishedAt.toISOString(),
-    messageIds: ack.publishedMessageIds,
-    verifiedAt: ack.publicationVerifiedAt.toISOString(),
-  };
-}
 
 /** Explicit evidence read. It does not send, replace, or delete Telegram messages. */
 @Injectable()
@@ -156,7 +61,7 @@ export class TelegramAdSalesPlacementNativePublicationService {
     userId: string,
     saleId: string,
     placementId: string,
-    clientCommandId: string,
+    clientCommandId?: string,
   ) {
     const { workspaceId } = await this.authorization.require(
       userId,
@@ -167,29 +72,108 @@ export class TelegramAdSalesPlacementNativePublicationService {
       saleId,
       placementId,
     );
+    const { operation, ack, lease } = await this.prisma.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SET LOCAL lock_timeout = '100ms'`;
+        await authorize(tx, workspaceId);
+        const placement = clientCommandId
+          ? null
+          : await tx.telegramAdSalePlacement.findFirst({
+              where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
+              select: { managedPostId: true, telegramChannelId: true },
+            });
+        if (!clientCommandId && !placement?.managedPostId) throw unavailable();
+        const rows =
+          await tx.telegramAdSalePlacementDraftScheduleOperation.findMany({
+            where: {
+              workspaceId,
+              ...(clientCommandId
+                ? { actorUserId: userId, clientCommandId }
+                : {
+                    managedPostId: placement!.managedPostId,
+                    telegramChannelId: placement!.telegramChannelId,
+                    phase: 'SCHEDULED',
+                  }),
+              telegramAdSaleId: saleId,
+              telegramAdSalePlacementId: placementId,
+            },
+            take: 2,
+          });
+        const [row] = rows;
+        if (rows.length > 1) throw unavailable();
+        if (!row)
+          throw new NotFoundException(
+            'Placement schedule operation not found.',
+          );
+        if (row.phase !== 'SCHEDULED' || !row.managedPostId)
+          throw unavailable();
+        const operation: Operation = {
+          ...row,
+          managedPostId: row.managedPostId,
+        };
+        const ack =
+          await tx.telegramAdSalePlacementNativeScheduleAck.findUnique({
+            where: { operationId: operation.id, workspaceId },
+          });
+        if (!ack || ack.managedPostId !== operation.managedPostId)
+          throw unavailable();
+        const lease = ack.publicationVerifiedAt
+          ? null
+          : await claimManualPublicationRead(tx, operation.id, workspaceId);
+        return { operation, ack, lease };
+      },
+    );
+    if (!lease) return view(ack);
+    try {
+      return await this.verify(operation, ack, async (tx, scope) => {
+        await authorize(tx, scope);
+        await assertManualPublicationRead(tx, lease);
+      });
+    } finally {
+      // A lost process/response can't leave an indefinite lease; the automatic
+      // lane wakes at the expiry. Release only this attempt's owner.
+      await releaseManualPublicationRead(this.prisma, lease).finally(() => {
+        if (ack.publicationCheckDueAt)
+          notifyScheduledTaskDueWorkChanged(
+            NATIVE_PUBLICATION_LINEAGE_WAKE_KEY,
+          );
+      });
+    }
+  }
+
+  async verifyDue(claim: NativePublicationDueClaim, stopped: () => boolean) {
+    const authorize = nativePublicationDueFence(claim, stopped);
     const { operation, ack } = await this.prisma.$transaction(async (tx) => {
-      await authorize(tx, workspaceId);
+      await authorize(tx, claim.workspaceId);
       const row =
-        await tx.telegramAdSalePlacementDraftScheduleOperation.findFirst({
+        await tx.telegramAdSalePlacementDraftScheduleOperation.findUniqueOrThrow(
+          {
+            where: { id: claim.operationId, workspaceId: claim.workspaceId },
+          },
+        );
+      if (row.managedPostId !== claim.managedPostId) throw unavailable();
+      const ack =
+        await tx.telegramAdSalePlacementNativeScheduleAck.findUniqueOrThrow({
           where: {
-            workspaceId,
-            actorUserId: userId,
-            clientCommandId,
-            telegramAdSaleId: saleId,
-            telegramAdSalePlacementId: placementId,
+            operationId: claim.operationId,
+            workspaceId: claim.workspaceId,
           },
         });
-      if (!row)
-        throw new NotFoundException('Placement schedule operation not found.');
-      if (row.phase !== 'SCHEDULED' || !row.managedPostId) throw unavailable();
-      const operation: Operation = { ...row, managedPostId: row.managedPostId };
-      const ack = await tx.telegramAdSalePlacementNativeScheduleAck.findUnique({
-        where: { operationId: operation.id, workspaceId },
-      });
-      if (!ack || ack.managedPostId !== operation.managedPostId)
-        throw unavailable();
-      return { operation, ack };
+      return { operation: { ...row, managedPostId: claim.managedPostId }, ack };
     });
+    return this.verify(operation, ack, authorize);
+  }
+
+  private async verify(
+    operation: Operation,
+    ack: TelegramAdSalePlacementNativeScheduleAck,
+    authorize: PlacementWriteFence,
+  ) {
+    const {
+      workspaceId,
+      telegramAdSaleId: saleId,
+      telegramAdSalePlacementId: placementId,
+    } = operation;
     // An already verified publication receipt remains historical evidence.
     if (ack.publicationVerifiedAt) return view(ack);
     if (isLocalTelegramBotRuntime()) throw unavailable();
@@ -197,7 +181,7 @@ export class TelegramAdSalesPlacementNativePublicationService {
     const originalBookedSecond = new Date(
       Math.floor(ack.bookedAt.getTime() / 1000) * 1000,
     );
-    if (originalBookedSecond > new Date()) throw unavailable();
+
     const [post, channel] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
         where: {
@@ -228,6 +212,17 @@ export class TelegramAdSalesPlacementNativePublicationService {
         throw unavailable();
       });
     if (account.telegramUserId !== ack.telegramUserId) throw unavailable();
+    await this.prisma.$transaction(async (tx) => {
+      await authorize(tx, workspaceId);
+      const [ready] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM "TelegramAdSalePlacement"
+        WHERE id=${placementId} AND "workspaceId"=${workspaceId}
+          AND "telegramAdSaleId"=${saleId} AND "managedPostId"=${operation.managedPostId}
+          AND status='SCHEDULED' AND "scheduledAt"=${operation.bookedAt}
+          AND "scheduledAt" <= (clock_timestamp() AT TIME ZONE 'UTC')
+      `;
+      if (!ready) throw unavailable();
+    });
     const messages = await this.mtproto
       .getNativeSchedulePublishedMessages({
         ...this.access.accountCredentials(account),
@@ -253,6 +248,7 @@ export class TelegramAdSalesPlacementNativePublicationService {
         { scheduledAt: publishedAt },
         ids,
         messages,
+        (date) => date >= originalBookedSecond.getTime(),
       )
     )
       throw unavailable();
@@ -346,7 +342,15 @@ export class TelegramAdSalesPlacementNativePublicationService {
       `);
       if (rawOwners.length) throw unavailable();
       const rows = await lockRawIdentities(tx, placement, [], ids);
-      if (rows.some((row) => row.postDate.getTime() !== publishedAt.getTime()))
+      const observedDates = new Map(
+        messages.map((message) => [message.id, Date.parse(message.date!)]),
+      );
+      if (
+        rows.some(
+          (row) =>
+            row.postDate.getTime() !== observedDates.get(row.telegramMessageId),
+        )
+      )
         throw unavailable();
       const raw = rows.find((row) => row.telegramMessageId === ids[0]);
       await tx.telegramManagedPost.update({
@@ -408,6 +412,7 @@ export class TelegramAdSalesPlacementNativePublicationService {
         },
       });
       await advanceDraftScheduleSaleVersion(tx, workspaceId, saleId, true);
+      await authorize(tx, workspaceId);
       return view(
         await tx.telegramAdSalePlacementNativeScheduleAck.update({
           where: {
@@ -419,6 +424,10 @@ export class TelegramAdSalesPlacementNativePublicationService {
             publishedMessageIds: ids,
             publishedAt,
             publicationVerifiedAt: now,
+            publicationCheckDueAt: null,
+            publicationCheckOwner: null,
+            manualPublicationCheckOwner: null,
+            manualPublicationCheckUntil: null,
           },
         }),
       );

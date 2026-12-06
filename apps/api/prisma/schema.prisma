@@ -2920,6 +2920,11 @@ model TelegramAdSalePlacementNativeScheduleAck {
   publishedMessageIds    String[] @default([])
   publishedAt            DateTime?
   publicationVerifiedAt  DateTime?
+  publicationCheckDueAt  DateTime?
+  publicationCheckOwner  String?
+  publicationCheckAttempts Int @default(0)
+  manualPublicationCheckOwner String?
+  manualPublicationCheckUntil DateTime?
   createdAt              DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

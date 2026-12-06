@@ -1,3 +1,5 @@
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
+import { NATIVE_PUBLICATION_LINEAGE_WAKE_KEY } from './telegram-ad-sales-native-publication-due.store';
 import {
   validNativeScheduleCheckpoint,
   type TelegramNativeScheduleCheckpoint,
@@ -240,7 +242,7 @@ async function readScheduledResult(
       status: 'SCHEDULED',
       scheduledAt: claim.bookedAt,
     },
-    select: { updatedAt: true },
+    select: { updatedAt: true, nativeScheduleLineageRequired: true },
   });
   if (!placement || !post) throw changed();
   await advanceDraftScheduleSaleVersion(
@@ -249,7 +251,21 @@ async function readScheduledResult(
     claim.telegramAdSaleId,
     true,
   );
+  const armed =
+    post.nativeScheduleLineageRequired &&
+    (await tx.$executeRaw`
+    UPDATE "TelegramAdSalePlacementNativeScheduleAck" ack
+    SET "publicationCheckDueAt"=GREATEST(ack."bookedAt" + INTERVAL '5 seconds', clock_timestamp() AT TIME ZONE 'UTC')
+    FROM "TelegramAdSalePlacementDraftScheduleOperation" operation
+    WHERE ack."operationId"=${claim.id}::uuid AND operation.id=ack."operationId"
+      AND operation."workspaceId"=ack."workspaceId" AND ack."workspaceId"=${claim.workspaceId}
+      AND operation."managedPostId"=ack."managedPostId" AND ack."managedPostId"=${claim.managedPostId}
+      AND operation."bookedAt"=ack."bookedAt" AND operation."nativeUpdatesCheckpoint" IS NOT NULL
+      AND ack."publicationVerifiedAt" IS NULL AND ack."publicationCheckDueAt" IS NULL
+      AND ack."publicationCheckAttempts"=0
+  `) === 1;
   return {
+    armed,
     resultPlacementUpdatedAt: placement.updatedAt,
     resultPostUpdatedAt: post.updatedAt,
   };
@@ -259,11 +275,12 @@ async function settleScheduled(
   tx: Prisma.TransactionClient,
   claim: ScheduleClaim,
 ) {
-  const result = await readScheduledResult(tx, claim);
+  const { armed, ...result } = await readScheduledResult(tx, claim);
   await advancePlacementDraftSchedule(tx, claim, {
     phase: 'SCHEDULED',
     ...result,
   });
+  return armed;
 }
 
 type VerifiedOperation = Omit<
@@ -293,21 +310,31 @@ export async function verifyPlacementDraftSchedule(
     managedPostId: operation.managedPostId,
     attachedPlacementUpdatedAt: operation.attachedPlacementUpdatedAt,
   };
-  const placement = await recoverAcceptedAdPlacementSchedule(
-    prisma,
-    {
-      ...placementScope(claim),
-      managedPostId: claim.managedPostId,
-      scheduledAt: claim.bookedAt,
-      updatedAt: claim.attachedPlacementUpdatedAt,
-    },
-    async (tx) => {
-      const result = await readScheduledResult(tx, claim);
-      await settleVerifiedPlacementDraftSchedule(tx, claim, result);
-    },
-    (tx) => guardDraftSchedule(tx, claim, authorize, 'accepted'),
-  );
-  notifyManagedPostSchedulePersisted(placement, claim.bookedAt);
+  let armed = false;
+  try {
+    const placement = await recoverAcceptedAdPlacementSchedule(
+      prisma,
+      {
+        ...placementScope(claim),
+        managedPostId: claim.managedPostId,
+        scheduledAt: claim.bookedAt,
+        updatedAt: claim.attachedPlacementUpdatedAt,
+      },
+      async (tx) => {
+        const { armed: dueArmed, ...result } = await readScheduledResult(
+          tx,
+          claim,
+        );
+        armed = dueArmed;
+        await settleVerifiedPlacementDraftSchedule(tx, claim, result);
+      },
+      (tx) => guardDraftSchedule(tx, claim, authorize, 'accepted'),
+    );
+    notifyManagedPostSchedulePersisted(placement, claim.bookedAt);
+  } finally {
+    if (armed)
+      notifyScheduledTaskDueWorkChanged(NATIVE_PUBLICATION_LINEAGE_WAKE_KEY);
+  }
 }
 
 export async function executePlacementDraftCreation(
@@ -383,40 +410,48 @@ export async function executePlacementDraftSchedule(
         throw error;
       }
     };
-  await sales.schedulePlacement(
-    claim.actorUserId,
-    claim.telegramAdSaleId,
-    claim.telegramAdSalePlacementId,
-    {},
-    {
-      confirm: false,
-      checkout: {
-        channelId: claim.telegramChannelId,
-        bookedAt: claim.bookedAt,
-        managedPostId: claim.managedPostId,
-        beforeNativeDispatch: fence('admit-native'),
-        afterProjection: (tx) => settleScheduled(tx, claim),
-        initialDraft: {
-          expectedPlacementUpdatedAt: claim.attachedPlacementUpdatedAt,
-          projectAcceptedOnly,
-          beforePreparationPersist: fence('prepare'),
-          beforeNativeAckRelease: async (tx, post) => {
-            const admission =
-              await tx.telegramManagedPostScheduleAdmission.findUnique({
-                where: { postId: claim.managedPostId },
-              });
-            await recordPlacementNativeScheduleAck(
-              tx,
-              admission,
-              post,
-              claim.id,
-            );
+  let armed = false;
+  try {
+    await sales.schedulePlacement(
+      claim.actorUserId,
+      claim.telegramAdSaleId,
+      claim.telegramAdSalePlacementId,
+      {},
+      {
+        confirm: false,
+        checkout: {
+          channelId: claim.telegramChannelId,
+          bookedAt: claim.bookedAt,
+          managedPostId: claim.managedPostId,
+          beforeNativeDispatch: fence('admit-native'),
+          afterProjection: async (tx) => {
+            armed = await settleScheduled(tx, claim);
           },
-          beforeNativePublicationMutation: fence('native-mutation'),
-          beforeLocalPersist: fence('local'),
-          beforeAcceptedProjection: fence('accepted'),
+          initialDraft: {
+            expectedPlacementUpdatedAt: claim.attachedPlacementUpdatedAt,
+            projectAcceptedOnly,
+            beforePreparationPersist: fence('prepare'),
+            beforeNativeAckRelease: async (tx, post) => {
+              const admission =
+                await tx.telegramManagedPostScheduleAdmission.findUnique({
+                  where: { postId: claim.managedPostId },
+                });
+              await recordPlacementNativeScheduleAck(
+                tx,
+                admission,
+                post,
+                claim.id,
+              );
+            },
+            beforeNativePublicationMutation: fence('native-mutation'),
+            beforeLocalPersist: fence('local'),
+            beforeAcceptedProjection: fence('accepted'),
+          },
         },
       },
-    },
-  );
+    );
+  } finally {
+    if (armed)
+      notifyScheduledTaskDueWorkChanged(NATIVE_PUBLICATION_LINEAGE_WAKE_KEY);
+  }
 }

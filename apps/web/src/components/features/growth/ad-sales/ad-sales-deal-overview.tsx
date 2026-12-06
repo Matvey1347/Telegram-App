@@ -14,7 +14,7 @@ import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-ur
 import { LifecycleCountdown } from "@/components/ui/lifecycle-countdown";
 import { isValidZonedDateTimeInput, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { formatDateTime } from "@/lib/date-format";
-import { hasLinkedPlacementPost, placementFormatLabel, placementRunWindow, placementTimer } from "./ad-placement-lifecycle";
+import { canCheckNativePublication, hasLinkedPlacementPost, pendingNativePublicationLineage, placementFormatLabel, placementRunWindow, placementTimer } from "./ad-placement-lifecycle";
 import { AdSalePostMetrics, PostMetrics } from "./ad-sale-post-metrics";
 import { AdSaleDealPlacementActions } from "./ad-sale-deal-placement-actions";
 import type { AdSaleApplyAllChanges } from "./ad-sale-deal-placement-actions";
@@ -23,6 +23,8 @@ import { DealFinanceTransaction } from "./deal-finance-transaction";
 import { nativeAdSalePayment } from "./ad-sale-native-payment";
 import { formatCompactMoney } from "@/lib/features/finance/money";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
+import { NativePublicationCheckButton } from "./native-publication-check-button";
+import type { NativePublicationCheckResult } from "./check-saved-native-publication";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
 
 export function DealDetailsSkeleton() {
@@ -93,6 +95,8 @@ export function DealDetailsSkeleton() {
 
 export function DealOverview(props: {
   sale: TelegramAdSale;
+  currentPlacements?: TelegramAdSale["placements"];
+  onCheckNativePublication?: (placement: TelegramAdSale["placements"][number]) => Promise<NativePublicationCheckResult>;
   origin: TelegramAdSale["origin"];
   sellerMemberId: string;
   buyerContact: string;
@@ -124,6 +128,7 @@ export function DealOverview(props: {
   error: string;
 }) {
   const dealValue = nativeAdSalePayment(props.sale);
+  const savedPlacements = new Map((props.currentPlacements ?? props.sale.placements).map(placement => [placement.id, placement]));
   const [now, setNow] = useState(() => Date.now());
   const [deletingPublications, setDeletingPublications] = useState(false);
   useEffect(() => {
@@ -174,6 +179,7 @@ export function DealOverview(props: {
         {!props.sale.externalChannelOwner && <AdSaleDealPlacementActions
           key={props.sale.id}
           sale={props.sale}
+          currentPlacements={props.currentPlacements}
           productsByChannelId={props.productsByChannelId}
           saving={props.saving}
           onApplyAll={props.onApplyAll}
@@ -205,19 +211,24 @@ export function DealOverview(props: {
         <div className="grid gap-3 md:grid-cols-2">
           {props.sale.placements.map((placement) => {
             const draft = props.drafts.find((item) => item.id === placement.id);
-            const linked = hasLinkedPlacementPost(placement);
+            const saved = savedPlacements.get(placement.id);
             const product = draft?.telegramAdProductId !== placement.telegramAdProductId
               ? props.productsByChannelId[placement.telegramChannelId]?.find((item) => item.id === draft?.telegramAdProductId)
               : undefined;
             const scheduledAt = draft && isValidZonedDateTimeInput(draft.date, draft.time)
               ? zonedDateTimeToUtc(draft.date, draft.time, draft.timezone).toISOString()
               : placement.scheduledAt;
-            const p = { ...placement, scheduledAt };
+            // The editable draft never changes the authoritative native booking
+            // shown to the operator. Read the latest saved evidence separately.
+            const usesNativeLineage = placement.managedPost?.nativeScheduleLineageRequired || saved?.managedPost?.nativeScheduleLineageRequired;
+            const p = usesNativeLineage && saved ? saved : { ...placement, scheduledAt };
+            const pendingLineage = pendingNativePublicationLineage(p);
+            const linked = hasLinkedPlacementPost(p);
             const format = product?.name ?? placementFormatLabel(p);
             const timer = linked ? placementTimer(p, now) : null;
             return (
+            <div key={p.id} className="rounded-xl border border-neutral-800 bg-neutral-950 transition hover:border-neutral-700">
             <div
-              key={p.id}
               role="button"
               tabIndex={0}
               onClick={() => props.onPlacement(p.id)}
@@ -228,7 +239,7 @@ export function DealOverview(props: {
                   props.onPlacement(p.id);
                 }
               }}
-              className="cursor-pointer rounded-xl border border-neutral-800 bg-neutral-950 px-3 py-2.5 text-left transition hover:border-neutral-700"
+              className="cursor-pointer px-3 py-2.5 text-left"
             >
               <div className="flex justify-between gap-3">
                 <div className="min-w-0">
@@ -271,7 +282,7 @@ export function DealOverview(props: {
               {linked ? <div className="mt-2 flex min-w-0 flex-wrap items-start justify-between gap-2 border-t border-neutral-800 pt-2 text-sm">
                 <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {timer?.phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
+                    {!pendingLineage && timer?.phase !== "complete" && (p.publishedAt || p.telegramPostId) ? (
                       <span className="text-emerald-400">Post published</span>
                     ) : null}
                     {p.managedPostId ||
@@ -291,7 +302,7 @@ export function DealOverview(props: {
                             Open in system <ExternalLink size={12} />
                           </a>
                         ) : null}
-                        {timer?.phase !== "complete" &&
+                        {!pendingLineage && timer?.phase !== "complete" &&
                         (p.telegramPostUrl ??
                           p.managedPost?.telegramMessageUrls[0]) ? (
                           <a
@@ -310,7 +321,7 @@ export function DealOverview(props: {
                       </div>
                     ) : null}
                   </div>
-                  {p.telegramPost ? (
+                  {!pendingLineage && p.telegramPost ? (
                     <PostMetrics
                       className="mt-1"
                       views={p.telegramPost.viewsCount}
@@ -322,6 +333,15 @@ export function DealOverview(props: {
                 </div>
                 <AdSalePlacementValue sale={props.sale} placement={p} />
               </div> : null}
+            </div>
+              {saved && props.onCheckNativePublication && canCheckNativePublication(saved, now) ? (
+                <div className="px-3 pb-2.5"><NativePublicationCheckButton
+                  key={`${saved.id}:${saved.managedPostId}`}
+                  channelTitle={props.channels.get(saved.telegramChannelId)?.title ?? "Telegram channel"}
+                  disabled={props.saving}
+                  onCheck={() => props.onCheckNativePublication!(saved)}
+                /></div>
+              ) : null}
             </div>
           ); })}
         </div>

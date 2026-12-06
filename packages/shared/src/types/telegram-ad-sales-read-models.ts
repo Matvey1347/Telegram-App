@@ -27,6 +27,8 @@ export type TelegramAdSaleListManagedPostSummary = Pick<
   | "telegramMessageIds"
   | "telegramMessageUrls"
   | "telegramRemoteStatus"
+  | "nativeScheduleLineageRequired"
+  | "nativeSchedulePublicationVerifiedAt"
 >;
 
 export type TelegramAdSaleListPlacement = Omit<

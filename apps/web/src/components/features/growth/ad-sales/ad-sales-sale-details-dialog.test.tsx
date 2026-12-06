@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   scope: { actorId: "actor-a", workspaceId: "workspace-a" },
   submit: vi.fn(), receipt: vi.fn(), getSale: vi.fn(), proof: vi.fn(), workflow: vi.fn(),
   startOperation: vi.fn(), pushToast: vi.fn(), attach: vi.fn(), reconcile: vi.fn(),
-  settings: vi.fn(), admitDraft: vi.fn(), readDraft: vi.fn(), checkDraft: vi.fn(),
+  settings: vi.fn(), admitDraft: vi.fn(), readDraft: vi.fn(), checkDraft: vi.fn(), nativeCheck:vi.fn(), publish:vi.fn(), reconcilePublished:vi.fn(),
 }));
 vi.mock("@/hooks/use-active-api-request-scope", () => ({
   useActiveApiRequestScope: () => state.scope,
@@ -38,6 +38,9 @@ vi.mock("@/lib/api", async (importOriginal) => {
       admitPlacementDraftSchedule: state.admitDraft,
       getPlacementDraftSchedule: state.readDraft,
       checkPlacementDraftSchedule: state.checkDraft,
+      checkNativePlacementPublication:state.nativeCheck,
+      publishPlacement:state.publish,
+      reconcilePublishedPlacement:state.reconcilePublished,
     },
   };
 });
@@ -85,6 +88,17 @@ function fixture(): TelegramAdSale {
     }],
     payments: [],
   } as unknown as TelegramAdSale;
+}
+function nativePendingSale(scheduledAt="2020-01-01T10:00:00.000Z") {
+  const sale=fixture();
+  const placement=sale.placements[0];
+  placement.scheduledAt=scheduledAt;
+  placement.managedPost={...placement.managedPost!,scheduledAt,status:"SCHEDULED",nativeScheduleLineageRequired:true,nativeSchedulePublicationVerifiedAt:null};
+  return sale;
+}
+const nativeProof={operationId:"native-op-qa",managedPostId:"post-qa",publishedAt:"2020-01-01T10:01:00.000Z",messageIds:["102"],verifiedAt:"2020-01-01T10:02:00.000Z"};
+function nativeVerifiedSale(sale:TelegramAdSale):TelegramAdSale {
+  return {...sale,updatedAt:resultUpdatedAt,placements:sale.placements.map(p=>({...p,updatedAt:resultUpdatedAt,status:"PUBLISHED",publishedAt:nativeProof.publishedAt,plannedDeleteAt:"2020-01-03T10:01:00.000Z",managedPost:{...p.managedPost!,status:"PUBLISHED",telegramRemoteStatus:"PUBLISHED",publishedAt:nativeProof.publishedAt,telegramMessageIds:nativeProof.messageIds,nativeSchedulePublicationVerifiedAt:nativeProof.verifiedAt}}))};
 }
 const updated = (sale: TelegramAdSale) => ({
   ...sale, updatedAt: resultUpdatedAt,
@@ -148,6 +162,7 @@ beforeEach(() => {
   state.receipt.mockReset();
   state.getSale.mockReset();
   state.proof.mockReset();
+  state.nativeCheck.mockReset();
   state.workflow.mockReset();
   state.attach.mockReset();
   state.reconcile.mockReset();
@@ -599,5 +614,49 @@ describe("AdSalesSaleDetailsDialog draft and schedule", () => {
     await screen.findByRole("button", { name: "Check scheduling" });
     expect(state.admitDraft.mock.calls[0]).toEqual(state.admitDraft.mock.calls[1]);
     expect(state.workflow).not.toHaveBeenCalled();
+  });
+});
+
+
+describe("saved native publication check",()=>{
+  it("checks the original saved placement without a local UUID receipt and reconciles a truthful scoped deal",async()=>{
+    const pending=nativePendingSale();const verified=nativeVerifiedSale(pending);
+    const {client}=setup(pending);
+    state.nativeCheck.mockResolvedValue(nativeProof);state.getSale.mockResolvedValue(verified);
+    expect(await screen.findByText("Awaiting Telegram publication verification")).toBeVisible();
+    const user=userEvent.setup();
+    await user.click(screen.getByRole("button",{name:"Check Telegram publication for Synthetic channel"}));
+    expect(state.nativeCheck).toHaveBeenCalledExactlyOnceWith(state.scope,pending.id,pending.placements[0].id);
+    expect(await screen.findByText("Post published")).toBeVisible();
+    expect(screen.queryByRole("button",{name:"Check Telegram publication for Synthetic channel"})).toBeNull();
+    expect(client.getQueryData(telegramAdSalesKeys.scopedDetail(state.scope.workspaceId,state.scope.actorId,pending.id))).toEqual(verified);
+    expect(state.publish).not.toHaveBeenCalled();expect(state.reconcilePublished).not.toHaveBeenCalled();
+  });
+  it("leaves unresolved placement pending when proof is unavailable and never claims deletion",async()=>{
+    const pending=nativePendingSale();setup(pending);state.nativeCheck.mockRejectedValue(httpError(409));
+    await userEvent.click(await screen.findByRole("button",{name:"Check Telegram publication for Synthetic channel"}));
+    expect(await screen.findByText(/No publication or deletion is inferred/)).toBeVisible();
+    expect(screen.getByText("Awaiting Telegram publication verification")).toBeVisible();
+    expect(screen.queryByText("Post published")).toBeNull();expect(screen.queryByText("Automatically deleted")).toBeNull();
+    expect(state.getSale).not.toHaveBeenCalled();expect(state.publish).not.toHaveBeenCalled();
+  });
+  it("does not offer the manual action before the booked time",async()=>{
+    setup(nativePendingSale("2099-01-01T10:00:00.000Z"));
+    await screen.findByRole("button",{name:"Edit placement Synthetic channel"});
+    expect(screen.queryByRole("button",{name:"Check Telegram publication for Synthetic channel"})).toBeNull();
+  });
+  it("retains the pending UI if the positive proof receipt cannot be refreshed",async()=>{
+    const pending=nativePendingSale();setup(pending);state.nativeCheck.mockResolvedValue(nativeProof);state.getSale.mockRejectedValue(httpError(503));
+    await userEvent.click(await screen.findByRole("button",{name:"Check Telegram publication for Synthetic channel"}));
+    expect(await screen.findByText(/Verification was accepted, but the saved deal could not be refreshed/)).toBeVisible();
+    expect(screen.queryByText("Post published")).toBeNull();
+  });
+  it("does not reconcile an old actor's late proof into the current account",async()=>{
+    const pending=nativePendingSale();const {refresh}=setup(pending);let done!:(v:typeof nativeProof)=>void;
+    state.nativeCheck.mockImplementation(()=>new Promise(resolve=>{done=resolve;}));
+    await userEvent.click(await screen.findByRole("button",{name:"Check Telegram publication for Synthetic channel"}));
+    await waitFor(()=>expect(state.nativeCheck).toHaveBeenCalledOnce());
+    await act(async()=>{setScope("actor-other","workspace-a");refresh();done(nativeProof);});
+    expect(state.getSale).not.toHaveBeenCalled();expect(screen.queryByText("Post published")).toBeNull();
   });
 });

@@ -6,6 +6,7 @@ import { Pencil } from "lucide-react";
 import { Button, CustomSelect, DateInput, TimeInput } from "@/components/ui/primitives";
 import { publicWebEnvironment } from "@/config/public-env";
 import { commonAdSaleFormats } from "./ad-sale-placement-draft";
+import { pendingNativePublicationLineage } from "./ad-placement-lifecycle";
 import type { PlacementDraft } from "./ad-sales-sale-detail-editors";
 
 export type AdSaleApplyAllChanges = {
@@ -24,6 +25,7 @@ export function AdSaleDealPlacementActions({
   drafts,
   onSharedPost,
   onOperatorAction,
+  currentPlacements,
 }: {
   sale: TelegramAdSale;
   productsByChannelId: Record<string, TelegramAdProduct[]>;
@@ -32,6 +34,7 @@ export function AdSaleDealPlacementActions({
   drafts: PlacementDraft[];
   onSharedPost?: () => void;
   onOperatorAction?: (action: OperatorPlacementAction, placement: TelegramAdSale["placements"][number]) => Promise<void>;
+  currentPlacements?: TelegramAdSale["placements"];
 }) {
   const firstPlacement = sale.placements[0];
   const [operatorError, setOperatorError] = useState("");
@@ -65,7 +68,10 @@ export function AdSaleDealPlacementActions({
     );
   if (publicWebEnvironment.liveMode === "operator") {
     const post = firstPlacement?.managedPost;
-    if (sale.placements.length !== 1 || !post || !onOperatorAction) return null;
+    const current = currentPlacements?.find(placement => placement.id === firstPlacement?.id);
+    if (sale.placements.length !== 1 || !post || !onOperatorAction ||
+        pendingNativePublicationLineage(firstPlacement) ||
+        (current && pendingNativePublicationLineage(current))) return null;
     const editable = post.status === "DRAFT" || post.status === "SCHEDULED";
     const action = editable ? "publish" : "reconcile-published";
     const submit = async () => {

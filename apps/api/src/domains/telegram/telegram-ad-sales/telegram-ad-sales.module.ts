@@ -1,3 +1,5 @@
+import { TelegramAdSalesNativePublicationController } from './telegram-ad-sales-native-publication.controller';
+import { TelegramAdSalesNativePublicationWorker } from './telegram-ad-sales-native-publication-worker.service';
 import { TelegramAdSalesPlacementNativePublicationService } from './telegram-ad-sales-placement-native-publication.service';
 import { forwardRef, Module } from '@nestjs/common';
 import { ApplicationLogsModule } from '../../operations/application-logs/application-logs.module';
@@ -67,6 +69,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesCrmController,
     TelegramAdSalesPlacementEditReceiptsController,
     TelegramAdSalesPlacementDraftScheduleController,
+    TelegramAdSalesNativePublicationController,
     TelegramAdSalesPlacementController,
     TelegramAdSalesController,
   ],
@@ -75,6 +78,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesPlacementEditReceiptsService,
     TelegramAdSalesPlacementDraftScheduleAdmissionService,
     TelegramAdSalesPlacementNativePublicationService,
+    TelegramAdSalesNativePublicationWorker,
     TelegramAdSalesPlacementDraftScheduleWorker,
     TelegramAdSalesService,
     TelegramAdSalesWorkspaceSettingsService,

@@ -7,6 +7,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import { AdSaleDealPlacementActions } from "./ad-sale-deal-placement-actions";
 
+const environment = vi.hoisted(()=>({liveMode:undefined as string|undefined}));
+vi.mock("@/config/public-env",()=>({publicWebEnvironment:environment}));
 vi.mock("@/components/ui/primitives", () => ({
   Button: ({
     children,
@@ -56,6 +58,14 @@ vi.mock("@/components/ui/primitives", () => ({
 }));
 
 describe("AdSaleDealPlacementActions", () => {
+  it("does not show generic operator publish/reconcile for a pending protected native post", () => {
+    environment.liveMode="operator";
+    try {
+      const placement={id:"placement",managedPost:{status:"SCHEDULED",nativeScheduleLineageRequired:true,nativeSchedulePublicationVerifiedAt:null}};
+      render(<AdSaleDealPlacementActions sale={{placements:[placement]} as never} productsByChannelId={{}} drafts={[]} saving={false} onApplyAll={vi.fn()} onOperatorAction={vi.fn()} />);
+      expect(screen.queryByRole("button",{name:/Publish selected placement|Reconcile publication/})).toBeNull();
+    } finally {environment.liveMode=undefined;}
+  });
   it("applies only a format available in every placement channel", () => {
     const onApplyAll = vi.fn().mockResolvedValue(undefined);
     render(

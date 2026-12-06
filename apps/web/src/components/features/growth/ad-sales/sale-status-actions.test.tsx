@@ -38,6 +38,12 @@ describe("allowedSaleActions", () => {
     ).toContain("schedule");
   });
 
+  it("suppresses generic publish for a lineage-required placement until verified", () => {
+    const placement={id:"placement-1",status:"SCHEDULED",managedPostId:"post-1",managedPost:{nativeScheduleLineageRequired:true,nativeSchedulePublicationVerifiedAt:null}};
+    expect(allowedSaleActions(sale as never,placement as never)).not.toContain("publish");
+    expect(allowedSaleActions(sale as never,{...placement,managedPost:{...placement.managedPost,nativeSchedulePublicationVerifiedAt:"2026-12-01T13:00:00Z"}} as never)).toContain("publish");
+  });
+
   it("offers a separate publication cancellation without cancelling the deal", () => {
     expect(
       allowedSaleActions({

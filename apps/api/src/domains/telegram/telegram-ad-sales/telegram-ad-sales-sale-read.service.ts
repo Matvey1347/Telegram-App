@@ -155,6 +155,8 @@ const SALE_LIST_SELECT = {
           telegramMessageIds: true,
           telegramMessageUrls: true,
           telegramRemoteStatus: true,
+          nativeScheduleLineageRequired: true,
+          nativeSchedulePublicationVerifiedAt: true,
         },
       },
       telegramPost: {
@@ -462,11 +464,15 @@ export class TelegramAdSalesSaleReadService {
       placement.minimumPrice.gt(0) && underpricing.gt(0)
         ? underpricing.div(placement.minimumPrice).mul(100)
         : decimal(0);
-    const effectivePublishedAt =
-      placement.publishedAt ??
-      hydratedPost?.postDate ??
-      placement.managedPost?.publishedAt ??
-      null;
+    const pendingNativeProof =
+      placement.managedPost?.nativeScheduleLineageRequired &&
+      !placement.managedPost.nativeSchedulePublicationVerifiedAt;
+    const effectivePublishedAt = pendingNativeProof
+      ? null
+      : (placement.publishedAt ??
+        hydratedPost?.postDate ??
+        placement.managedPost?.publishedAt ??
+        null);
     const effectiveDeleteAt = calculateAdPlacementDeleteAt({
       scheduledAt: placement.scheduledAt,
       publishedAt: effectivePublishedAt,
@@ -503,33 +509,45 @@ export class TelegramAdSalesSaleReadService {
         ? {
             status: placement.managedPost.status,
             lastError: placement.managedPost.lastError,
-            telegramMessageIds: placement.managedPost.telegramMessageIds,
-            telegramMessageUrls: placement.managedPost.telegramMessageUrls,
+            telegramMessageIds: pendingNativeProof
+              ? []
+              : placement.managedPost.telegramMessageIds,
+            telegramMessageUrls: pendingNativeProof
+              ? []
+              : placement.managedPost.telegramMessageUrls,
             telegramRemoteStatus: placement.managedPost.telegramRemoteStatus,
+            nativeScheduleLineageRequired:
+              placement.managedPost.nativeScheduleLineageRequired,
+            nativeSchedulePublicationVerifiedAt:
+              placement.managedPost.nativeSchedulePublicationVerifiedAt?.toISOString() ??
+              null,
           }
         : null,
-      telegramPostId: placement.telegramPostId,
-      telegramPostUrl:
-        placement.managedPost?.telegramMessageUrls?.[0] ??
-        buildStableTelegramPostUrl({
-          telegramChatId: placement.telegramChannel?.telegramChatId,
-          messageId: hydratedPost?.telegramMessageId,
-        }),
-      telegramPost: hydratedPost
-        ? {
-            id: hydratedPost.id,
-            telegramMessageId: hydratedPost.telegramMessageId,
-            viewsCount: hydratedPost.viewsCount,
-            forwardsCount: hydratedPost.forwardsCount,
-            reactionsCount: hydratedPost.reactionsCount,
-            commentsCount: hydratedPost.commentsCount,
-            postDate: hydratedPost.postDate.toISOString(),
-          }
-        : null,
+      telegramPostId: pendingNativeProof ? null : placement.telegramPostId,
+      telegramPostUrl: pendingNativeProof
+        ? null
+        : (placement.managedPost?.telegramMessageUrls?.[0] ??
+          buildStableTelegramPostUrl({
+            telegramChatId: placement.telegramChannel?.telegramChatId,
+            messageId: hydratedPost?.telegramMessageId,
+          })),
+      telegramPost:
+        !pendingNativeProof && hydratedPost
+          ? {
+              id: hydratedPost.id,
+              telegramMessageId: hydratedPost.telegramMessageId,
+              viewsCount: hydratedPost.viewsCount,
+              forwardsCount: hydratedPost.forwardsCount,
+              reactionsCount: hydratedPost.reactionsCount,
+              commentsCount: hydratedPost.commentsCount,
+              postDate: hydratedPost.postDate.toISOString(),
+            }
+          : null,
       publishedAt: effectivePublishedAt?.toISOString() ?? null,
-      plannedDeleteAt:
-        placement.isPermanentSnapshot ||
-        placement.deleteAfterHoursSnapshot != null
+      plannedDeleteAt: pendingNativeProof
+        ? null
+        : placement.isPermanentSnapshot ||
+            placement.deleteAfterHoursSnapshot != null
           ? (effectiveDeleteAt?.toISOString() ?? null)
           : (placement.plannedDeleteAt?.toISOString() ?? null),
       deletedAt: placement.deletedAt?.toISOString() ?? null,

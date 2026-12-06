@@ -1,3 +1,14 @@
+import {
+  claimManualPublicationRead,
+  releaseManualPublicationRead,
+} from './telegram-ad-sales-native-publication-manual-lease';
+import {
+  claimNativePublicationDue,
+  recoverUnarmedNativePublicationDue,
+  assertLiveNativePublicationDue,
+  settleNativePublicationDueFailure,
+} from './telegram-ad-sales-native-publication-due.store';
+import { TelegramAdSalesNativePublicationController } from './telegram-ad-sales-native-publication.controller';
 import { TelegramAdSalesPlacementNativePublicationService } from './telegram-ad-sales-placement-native-publication.service';
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
@@ -9,7 +20,7 @@ import {
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient, type Prisma } from '@prisma/client';
+import { PrismaClient, Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TelegramAdSalesPlacementDraftScheduleController } from './telegram-ad-sales-placement-draft-schedule.controller';
@@ -384,7 +395,10 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
           { getNativeSchedulePublishedMessages: nativeProofRead } as never,
         );
       const HTTP = await Test.createTestingModule({
-        controllers: [TelegramAdSalesPlacementDraftScheduleController],
+        controllers: [
+          TelegramAdSalesPlacementDraftScheduleController,
+          TelegramAdSalesNativePublicationController,
+        ],
         providers: [
           {
             provide: TelegramAdSalesPlacementDraftScheduleAdmissionService,
@@ -799,6 +813,15 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         proofTarget.command.clientCommandId,
       );
       expect(proofReceipt.status).toBe('SCHEDULED');
+      await expect(
+        prisma.telegramAdSalePlacementNativeScheduleAck.findUnique({
+          where: { operationId: proofReceipt.id },
+        }),
+      ).resolves.toMatchObject({
+        publicationCheckDueAt: new Date(proofBookedAt.getTime() + 5000),
+        publicationCheckAttempts: 0,
+        publicationCheckOwner: null,
+      });
       const proofUrl = `/telegram-ad-sales/${sale.id}/placements/${proofTarget.target.id}/draft-schedule-operations/${proofTarget.command.clientCommandId}/publication-check`;
       await server.post(proofUrl).expect(409);
       expect(nativeProofRead).not.toHaveBeenCalled();
@@ -890,12 +913,14 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         plannedDeleteAt: null,
       });
       const factualPublicationAt = new Date(
-        Math.floor(proofBookedAt.getTime() / 1000) * 1000,
+        Math.floor(proofBookedAt.getTime() / 1000) * 1000 + 1000,
       );
       const factualIds = ['7823', '7824'];
       const exactMessages = factualIds.map((id, index) => ({
         id,
-        date: factualPublicationAt.toISOString(),
+        date: new Date(
+          factualPublicationAt.getTime() - (index === 0 ? 1000 : 0),
+        ).toISOString(),
         text: index === 0 ? 'Fixture' : 'content',
         hasMedia: false,
         html: '',
@@ -956,8 +981,77 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       });
       await prisma.telegramPost.delete({ where: { id: rawAlias.id } });
 
+      // Keep the synthetic queue deterministic; other fixture bookings are not
+      // the operation under test. No remote calls are needed to drain them.
+      await prisma.telegramAdSalePlacementNativeScheduleAck.updateMany({
+        where: {
+          workspaceId: workspace.id,
+          operationId: { not: proofReceipt.id },
+        },
+        data: { publicationCheckDueAt: null, publicationCheckOwner: null },
+      });
+      await prisma.telegramAdSalePlacementNativeScheduleAck.update({
+        where: { operationId: proofReceipt.id },
+        data: { publicationCheckDueAt: proofBookedAt },
+      });
+      const manualLease = await prisma.$transaction((tx) =>
+        claimManualPublicationRead(tx, proofReceipt.id, workspace.id),
+      );
+      expect(await claimNativePublicationDue(prisma, 'due-fixture')).toBeNull();
+      await server.post(proofUrl).expect(409);
+      await releaseManualPublicationRead(prisma, manualLease);
+      const due = await claimNativePublicationDue(prisma, 'due-fixture');
+      expect(due).toMatchObject({
+        operationId: proofReceipt.id,
+        publicationCheckAttempts: 1,
+      });
+      expect(
+        await claimNativePublicationDue(
+          second as unknown as PrismaService,
+          'contender',
+        ),
+      ).toBeNull();
+      await server.post(proofUrl).expect(409);
+      let shuttingDown = false;
+      nativeProofRead.mockImplementationOnce(() => {
+        shuttingDown = true;
+        return Promise.resolve(exactMessages);
+      });
+      await expect(
+        nativePublication.verifyDue(due!, () => shuttingDown),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        prisma.telegramAdSalePlacementNativeScheduleAck.findUnique({
+          where: { operationId: proofReceipt.id },
+        }),
+      ).resolves.toMatchObject({
+        publicationVerifiedAt: null,
+        publishedMessageIds: [],
+      });
+      await prisma.$transaction((tx) =>
+        settleNativePublicationDueFailure(tx, due!),
+      );
+      await expect(
+        prisma.$transaction((tx) => assertLiveNativePublicationDue(tx, due!)),
+      ).rejects.toThrow('no longer live');
+      await prisma.telegramAdSalePlacementNativeScheduleAck.update({
+        where: { operationId: proofReceipt.id },
+        data: { publicationCheckDueAt: proofBookedAt },
+      });
+      const lastDue = await claimNativePublicationDue(prisma, 'due-fixture');
+      expect(lastDue).toMatchObject({
+        operationId: proofReceipt.id,
+        publicationCheckAttempts: 2,
+      });
       nativeProofRead.mockResolvedValueOnce(exactMessages);
-      const positive = await server.post(proofUrl).expect(200);
+      await expect(
+        nativePublication.verifyDue(lastDue!, () => false),
+      ).resolves.toMatchObject({ messageIds: factualIds });
+      const positive = await server
+        .post(
+          `/telegram-ad-sales/${sale.id}/placements/${proofTarget.target.id}/native-publication/check`,
+        )
+        .expect(200);
       expect(positive.body).toMatchObject({
         operationId: proofReceipt.id,
         managedPostId: proofReceipt.managedPostId,
@@ -991,6 +1085,9 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         publishedMessageIds: factualIds,
         publishedAt: factualPublicationAt,
         publicationVerifiedAt: expect.any(Date) as Date,
+        publicationCheckAttempts: 2,
+        publicationCheckDueAt: null,
+        publicationCheckOwner: null,
       });
       await expect(
         prisma.telegramAdSalePlacement.findUnique({
@@ -1440,6 +1537,73 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       expect(
         await claimPlacementDraftSchedule(prisma, 'fixture-worker', 60_000),
       ).toBeNull();
+      // Emulate a compatible retired writer that projected after the migration
+      // without the new wake field; rearm only current accepted evidence.
+      await prisma.telegramAdSalePlacementNativeScheduleAck.update({
+        where: { operationId: readback.id },
+        data: { publicationCheckDueAt: null },
+      });
+      expect(
+        await recoverUnarmedNativePublicationDue(prisma),
+      ).toBeGreaterThanOrEqual(1);
+      await expect(
+        prisma.telegramAdSalePlacementNativeScheduleAck.findUnique({
+          where: { operationId: readback.id },
+        }),
+      ).resolves.toMatchObject({
+        publicationCheckDueAt: expect.any(Date) as Date,
+        publicationCheckAttempts: 0,
+      });
+      expect(await recoverUnarmedNativePublicationDue(prisma)).toBe(0);
+      // An exhausted second attempt left by a crashed worker is drained
+      // without granting a third remote read; use a copied synthetic receipt.
+      const exhaustedBookedAt = new Date(Date.now() - 3000);
+      const sourceOperation =
+        await prisma.telegramAdSalePlacementDraftScheduleOperation.findUniqueOrThrow(
+          {
+            where: { id: readback.id },
+          },
+        );
+      const sourceAck =
+        await prisma.telegramAdSalePlacementNativeScheduleAck.findUniqueOrThrow(
+          {
+            where: { operationId: readback.id },
+          },
+        );
+      const exhaustedId = randomUUID();
+      await prisma.telegramAdSalePlacementDraftScheduleOperation.create({
+        data: {
+          ...sourceOperation,
+          id: exhaustedId,
+          clientCommandId: randomUUID(),
+          bookedAt: exhaustedBookedAt,
+          draft: Prisma.DbNull,
+          nativeUpdatesCheckpoint:
+            sourceOperation.nativeUpdatesCheckpoint as Prisma.InputJsonValue,
+        },
+      });
+      await prisma.telegramAdSalePlacementNativeScheduleAck.create({
+        data: {
+          ...sourceAck,
+          operationId: exhaustedId,
+          bookedAt: exhaustedBookedAt,
+          publicationCheckAttempts: 2,
+          publicationCheckDueAt: exhaustedBookedAt,
+          publicationCheckOwner: 'crashed-final-attempt',
+        },
+      });
+      expect(
+        await claimNativePublicationDue(prisma, 'replacement-worker'),
+      ).toBeNull();
+      await expect(
+        prisma.telegramAdSalePlacementNativeScheduleAck.findUnique({
+          where: { operationId: exhaustedId },
+        }),
+      ).resolves.toMatchObject({
+        publicationCheckAttempts: 2,
+        publicationCheckOwner: null,
+        publicationCheckDueAt: null,
+      });
       worker.onApplicationShutdown();
     } finally {
       if (initialFlag === undefined)

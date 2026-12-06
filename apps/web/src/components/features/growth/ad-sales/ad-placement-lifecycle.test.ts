@@ -1,11 +1,27 @@
 import { describe, expect, it } from "vitest";
 import {
+  canCheckNativePublication,
   placementFormatLabel,
   placementRunWindow,
   placementTimer,
 } from "./ad-placement-lifecycle";
 
 describe("placementTimer", () => {
+  it("never uses unverified native publication or deletion timestamps as actual facts", () => {
+    const bookedAt = "2026-08-27T10:00:00.000Z";
+    const placement = {status:"SCHEDULED", managedPostId:"post-1", scheduledAt:bookedAt,
+      publishedAt:null, deletedAt:null, telegramPostId:null, managedPost:{status:"SCHEDULED", nativeScheduleLineageRequired:true, nativeSchedulePublicationVerifiedAt:null}};
+    const before=Date.parse(bookedAt)-1_000;
+    const after=Date.parse(bookedAt)+1_000;
+    expect(canCheckNativePublication(placement as never,before)).toBe(false);
+    expect(canCheckNativePublication(placement as never,after)).toBe(true);
+    expect(canCheckNativePublication({...placement,status:"PUBLISHED"} as never,after)).toBe(false);
+    const contradictory={...placement,publishedAt:bookedAt,deletedAt:bookedAt,plannedDeleteAt:bookedAt,managedPost:{...placement.managedPost,telegramRemoteStatus:"AUTO_DELETED"}};
+    expect(placementTimer(contradictory as never,after)).toEqual({phase:"publication",label:"Awaiting Telegram publication verification"});
+    expect(placementRunWindow(contradictory as never)).toBeNull();
+    expect(canCheckNativePublication({...placement,managedPost:{...placement.managedPost,nativeSchedulePublicationVerifiedAt:bookedAt}} as never,after)).toBe(false);
+  });
+
   it("counts down to publication before Telegram publishes the post", () => {
     expect(
       placementTimer(

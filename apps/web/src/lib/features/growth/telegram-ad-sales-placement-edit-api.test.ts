@@ -3,6 +3,15 @@ import { describe, expect, it, vi } from "vitest";
 import { createTelegramAdSalesApi } from "./telegram-ad-sales-api";
 
 describe("placement edit receipt transport", () => {
+  it("checks the saved native placement with scope and no command UUID or body", async () => {
+    const proof = {operationId:"op",managedPostId:"post",publishedAt:"2026-12-01T10:00:00Z",verifiedAt:"2026-12-01T10:01:00Z",messageIds:["12"]};
+    const http = {post:vi.fn().mockResolvedValue({data:proof})};
+    const api = createTelegramAdSalesApi({api:http as unknown as AxiosInstance,getPaginated:vi.fn(),silentFeedbackConfig:{},streamProgressAction:vi.fn()});
+    const scope={workspaceId:"workspace-a",actorId:"actor-a"};
+    expect(await api.checkNativePlacementPublication(scope,"sale/a","placement/b")).toEqual(proof);
+    expect(http.post).toHaveBeenCalledExactlyOnceWith("/telegram-ad-sales/sale%2Fa/placements/placement%2Fb/native-publication/check",undefined,{expectedScope:scope});
+  });
+
   it("uses one scoped command and an uncached exact receipt read", async () => {
     const receipt = { status: "SUCCESS", clientCommandId: crypto.randomUUID() };
     const http = {

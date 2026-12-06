@@ -62,6 +62,7 @@ export function initialNativeScheduleMatches(
   receipt: Pick<Receipt, 'scheduledAt'>,
   ids: string[],
   queue: TelegramScheduledMessage[],
+  matchesDate = (date: number) => date === receipt.scheduledAt.getTime(),
 ) {
   if (!validNativeObservationIds(ids)) return false;
   const byId = new Map(queue.map((message) => [message.id, message]));
@@ -82,8 +83,7 @@ export function initialNativeScheduleMatches(
     present.some(
       (message) =>
         !message.date ||
-        Math.floor(Date.parse(message.date) / 1000) * 1000 !==
-          receipt.scheduledAt.getTime() ||
+        !matchesDate(Math.floor(Date.parse(message.date) / 1000) * 1000) ||
         (!message.hasMedia && !normalizeText(message.text)),
     )
   )

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import type { TelegramAdSaleListItem } from "@telegram-system/shared";
+import { pendingNativePublicationLineage } from "./ad-placement-lifecycle";
 
 type SalesPage = { items: TelegramAdSaleListItem[] };
 
@@ -11,6 +12,7 @@ function duePublicationKeys(items: TelegramAdSaleListItem[], now = Date.now()) {
     .filter(
       (placement) =>
         !placement.publishedAt &&
+        !pendingNativePublicationLineage(placement) &&
         placement.managedPost?.status !== "FAILED" &&
         !placement.managedPost?.lastError &&
         new Date(placement.scheduledAt).getTime() <= now,
@@ -87,6 +89,7 @@ export function useAdSalesDeletionDeadlineRefresh(options: {
       .filter(
         (placement) =>
           placement.publishedAt &&
+          !pendingNativePublicationLineage(placement) &&
           placement.plannedDeleteAt &&
           !placement.deletedAt &&
           placement.managedPost?.telegramRemoteStatus !== "MISSING",

@@ -15,6 +15,19 @@ export function hasLinkedPlacementPost(placement: LifecyclePlacement) {
   );
 }
 
+export function pendingNativePublicationLineage(placement: LifecyclePlacement) {
+  return placement.managedPost?.nativeScheduleLineageRequired === true &&
+    !Number.isFinite(Date.parse(placement.managedPost.nativeSchedulePublicationVerifiedAt ?? ""));
+}
+
+export function canCheckNativePublication(placement: LifecyclePlacement, now: number) {
+  const bookedAt = Date.parse(placement.scheduledAt);
+  return pendingNativePublicationLineage(placement) &&
+    placement.status === "SCHEDULED" && placement.managedPost?.status === "SCHEDULED" &&
+    Boolean(placement.managedPostId) && !placement.publishedAt && !placement.deletedAt &&
+    !placement.telegramPostId && Number.isFinite(bookedAt) && bookedAt <= now;
+}
+
 function durationLabel(remaining: number) {
   const seconds = Math.floor(remaining / 1_000);
   const days = Math.floor(seconds / 86_400);
@@ -29,6 +42,14 @@ export function placementTimer(
   now: number,
 ): { phase: "publication" | "deletion" | "complete"; label: string } | null {
   if (!hasLinkedPlacementPost(placement)) return null;
+  // A protected schedule needs positive Telegram lineage before any actual
+  // publication or deletion display, even if historical fields disagree.
+  if (pendingNativePublicationLineage(placement)) {
+    const remaining = Date.parse(placement.scheduledAt) - now;
+    return {phase: "publication", label: remaining > 0
+      ? `Publishes in ${durationLabel(remaining)}`
+      : "Awaiting Telegram publication verification"};
+  }
   if (placement.deletedAt) {
     return { phase: "complete", label: "Automatically deleted" };
   }
@@ -78,7 +99,7 @@ export function placementDeletionLabel(
 }
 
 export function placementRunWindow(placement: LifecyclePlacement) {
-  if (!placement.publishedAt || !placement.plannedDeleteAt) return null;
+  if (pendingNativePublicationLineage(placement) || !placement.publishedAt || !placement.plannedDeleteAt) return null;
   const lifecycleStartedAt = placement.publishedAt;
   const lifecycleEndedAt = placement.deletedAt ?? placement.plannedDeleteAt;
   return `${formatDateTime(lifecycleStartedAt, undefined, placement.timezone)} → ${formatDateTime(lifecycleEndedAt, undefined, placement.timezone)}`;

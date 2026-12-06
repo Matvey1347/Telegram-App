@@ -115,6 +115,8 @@ describe('TelegramAdSalesSaleReadService', () => {
             telegramMessageIds: [],
             telegramMessageUrls: ['https://t.me/channel/1'],
             telegramRemoteStatus: 'PUBLISHED',
+            nativeScheduleLineageRequired: false,
+            nativeSchedulePublicationVerifiedAt: null,
           },
           telegramPost: null,
           paymentAllocations: [
@@ -214,6 +216,8 @@ describe('TelegramAdSalesSaleReadService', () => {
           telegramMessageIds: [],
           telegramMessageUrls: ['https://t.me/channel/1'],
           telegramRemoteStatus: 'PUBLISHED',
+          nativeScheduleLineageRequired: false,
+          nativeSchedulePublicationVerifiedAt: null,
         },
         paidAllocatedAmount: '40',
         unpaidAmount: '60',
@@ -237,6 +241,24 @@ describe('TelegramAdSalesSaleReadService', () => {
     expect(prisma.telegramAdSale.count).toHaveBeenCalledTimes(1);
     expect(prisma.telegramAdSalePayment.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.telegramPost.findMany).not.toHaveBeenCalled();
+
+    // A stale legacy publication date or URL cannot turn an accepted native
+    // schedule into a factual publication/deletion window without proof.
+    sale.placements[0].managedPost.nativeScheduleLineageRequired = true;
+    const pending = await service.listSales('user-1', {
+      page: 1,
+      pageSize: 25,
+    });
+    expect(pending.items[0].placements[0]).toMatchObject({
+      managedPost: {
+        nativeScheduleLineageRequired: true,
+        nativeSchedulePublicationVerifiedAt: null,
+        telegramMessageUrls: [],
+      },
+      telegramPostUrl: null,
+      publishedAt: null,
+      plannedDeleteAt: null,
+    });
   });
 
   it('keeps advertiser lookup and sale filtering inside the authorized workspace', async () => {

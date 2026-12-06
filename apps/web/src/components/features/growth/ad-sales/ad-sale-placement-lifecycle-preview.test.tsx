@@ -5,6 +5,12 @@ import { AdSalePlacementLifecyclePreview } from "./ad-sale-placement-lifecycle-p
 afterEach(() => vi.useRealTimers());
 
 describe("AdSalePlacementLifecyclePreview", () => {
+  it("does not display unproved actual publication/deletion from a pending native marker",()=>{
+    const placement={id:"placement",managedPostId:"post",telegramChannelId:"channel",scheduledAt:"2020-01-01T10:00:00Z",publishedAt:"2020-01-01T10:00:01Z",plannedDeleteAt:"2020-01-02T10:00:00Z",deletedAt:"2020-01-02T10:00:01Z",managedPost:{nativeScheduleLineageRequired:true,nativeSchedulePublicationVerifiedAt:null,telegramRemoteStatus:"AUTO_DELETED"}};
+    render(<AdSalePlacementLifecyclePreview placements={[placement as never]} channelsById={new Map([["channel",{id:"channel",title:"Channel"} as never]])} now={Date.parse("2020-01-03T10:00:00Z")} />);
+    expect(screen.getByText("Awaiting Telegram publication verification")).toBeVisible();
+    expect(screen.queryByText(/Published ✅|Automatically deleted/)).toBeNull();
+  });
   it("animates pending and shows observed publication confirmation for three seconds before the post timer", async () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-08-30T12:00:00.000Z"));

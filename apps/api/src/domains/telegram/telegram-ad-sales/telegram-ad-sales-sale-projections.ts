@@ -10,6 +10,15 @@ import type { paymentInclude } from './telegram-ad-sale-payment-write';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export function mapPlacement(_operations: unknown, placement: any) {
+  const { managedPost: nativePost } = placement as {
+    managedPost?: Record<string, unknown> & {
+      nativeScheduleLineageRequired?: boolean;
+      nativeSchedulePublicationVerifiedAt?: Date | null;
+    };
+  };
+  const pendingNativeProof =
+    nativePost?.nativeScheduleLineageRequired &&
+    !nativePost.nativeSchedulePublicationVerifiedAt;
   const hasLifecyclePolicy = placement.isPermanentSnapshot || placement.deleteAfterHoursSnapshot != null;
   const effectivePlannedDeleteAt = calculateAdPlacementDeleteAt({
     scheduledAt: placement.scheduledAt,
@@ -45,6 +54,21 @@ export function mapPlacement(_operations: unknown, placement: any) {
     unpaidAmount: decimalToString(placement.unpaidAmount),
     underpricingAmount: decimalToString(placement.underpricingAmount),
     underpricingPercent: decimalToString(placement.underpricingPercent),
+    ...(pendingNativeProof
+      ? {
+          telegramPost: null,
+          telegramPostId: null,
+          telegramPostUrl: null,
+          publishedAt: null,
+          plannedDeleteAt: null,
+          managedPost: {
+            ...nativePost,
+            publishedAt: null,
+            telegramMessageIds: [],
+            telegramMessageUrls: [],
+          },
+        }
+      : {}),
   };
 }
 
@@ -180,6 +204,8 @@ export function includeSaleRelations(_operations: unknown) {
             sourceId: true,
             status: true,
             telegramRemoteStatus: true,
+            nativeScheduleLineageRequired: true,
+            nativeSchedulePublicationVerifiedAt: true,
             telegramScheduledMessageIds: true,
             telegramMessageIds: true,
             telegramMessageUrls: true,

@@ -420,6 +420,8 @@ export type TelegramAdSalePlacement = {
     sourceType?: "MTPROTO" | "BOT" | null;
     status: string;
     telegramRemoteStatus: string;
+    nativeScheduleLineageRequired?: boolean;
+    nativeSchedulePublicationVerifiedAt?: string | null;
     telegramMessageIds: string[];
     telegramMessageUrls: string[];
     publishedAt: string | null;
@@ -691,3 +693,12 @@ export type TelegramAdvertisersListResult =
   PaginatedResponse<TelegramAdvertiser>;
 
 export * from "./telegram-ad-sales-analytics";
+
+/** Exact positive native publication evidence; never a schedule-time estimate. */
+export type TelegramAdSalePlacementNativePublicationProof = {
+  operationId: string;
+  managedPostId: string;
+  publishedAt: string;
+  messageIds: string[];
+  verifiedAt: string;
+};

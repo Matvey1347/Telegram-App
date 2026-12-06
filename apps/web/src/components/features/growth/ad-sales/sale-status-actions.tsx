@@ -5,6 +5,7 @@ import type {
   TelegramAdSalePlacement,
 } from "@telegram-system/shared";
 import { Button } from "@/components/ui/primitives";
+import { pendingNativePublicationLineage } from "./ad-placement-lifecycle";
 
 export type SaleActionKey =
   | "reserve"
@@ -54,7 +55,8 @@ export function allowedSaleActions(
     actions.push("schedule");
   }
   if (placement.status === "SCHEDULED") {
-    actions.push("publish", "reschedule");
+    if (!pendingNativePublicationLineage(placement)) actions.push("publish");
+    actions.push("reschedule");
   }
   if (placement.status === "PUBLISHED" && placement.isPermanentSnapshot) {
     actions.push("complete-permanent");

@@ -35,6 +35,7 @@ import type {
   TelegramAdSalePlacementEditReceiptRequest,
   TelegramAdSalePlacementDraftScheduleRequest,
   TelegramAdSalePlacementDraftScheduleOperation,
+  TelegramAdSalePlacementNativePublicationProof,
   TelegramAdSaleEditWorkflowProgress,
   TelegramAdSaleDraft,
   TelegramAdQuotePreviewBatchRequest,
@@ -652,6 +653,12 @@ export function createTelegramAdSalesApi({
           `/telegram-ad-sales/${saleId}/recreate-scheduled-posts-via-bot`,
         )
       ).data,
+    checkNativePlacementPublication: async (scope: ApiRequestScope, saleId: string, placementId: string) =>
+      (await api.post<TelegramAdSalePlacementNativePublicationProof>(
+        `/telegram-ad-sales/${encodeURIComponent(saleId)}/placements/${encodeURIComponent(placementId)}/native-publication/check`,
+        undefined,
+        operationWriteConfig(scope),
+      )).data,
     publishPlacement: async (
       saleId: string,
       placementId: string,

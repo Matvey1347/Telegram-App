@@ -28,6 +28,8 @@ import { draftScheduleInput } from "./ad-sales-placement-draft-schedule-command"
 import { useAdSalesPlacementDraftSchedule } from "./use-ad-sales-placement-draft-schedule";
 import { AdSalesPlacementDraftScheduleRecovery } from "./ad-sales-placement-draft-schedule-recovery";
 import { AdSalesPlacementEditRecovery } from "./ad-sales-placement-edit-recovery";
+import { checkSavedNativePublication } from "./check-saved-native-publication";
+import { pendingNativePublicationLineage } from "./ad-placement-lifecycle";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
@@ -128,6 +130,10 @@ function BoundAdSalesSaleDetailsDialog({
       onSearchAdvertisers={(query) =>
         telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 })
       }
+      onCheckNativePublication={(sale, placement) => {
+        command.ensureReady();
+        return checkSavedNativePublication(queryClient, scope, sale, placement);
+      }}
       onCreatePayment={async (sale, payload) => {
         command.ensureReady();
         try {
@@ -307,6 +313,10 @@ function BoundAdSalesSaleDetailsDialog({
       onAction={async (sale, action, placement) => {
         command.ensureReady();
         const placementId = placement?.id;
+        const currentPlacement = selectedSale?.placements.find(item => item.id === placementId);
+        if ((action === "publish" || action === "reconcile-published") &&
+            (placement && pendingNativePublicationLineage(placement) || currentPlacement && pendingNativePublicationLineage(currentPlacement)))
+          throw new Error("Use the original Telegram publication verification for this placement.");
         if (action === "confirm") {
           await telegramAdSalesApi.confirmSale(sale.id);
         } else if (action === "reserve") {
