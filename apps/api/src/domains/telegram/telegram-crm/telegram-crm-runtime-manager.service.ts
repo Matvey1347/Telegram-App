@@ -39,6 +39,7 @@ import {
   closeCrmTransport,
   CRM_RUNTIME_POLICY,
   sameCrmRuntimeSession,
+  trackCrmOpening,
   type TelegramCrmManagedAccount as ManagedAccount,
 } from './telegram-crm-runtime.policy';
 import { OperationsNotificationStoreService } from '../../operations/notifications/operations-notification-store.service';
@@ -330,24 +331,19 @@ export class TelegramCrmRuntimeManager
     managed.abort.signal.addEventListener('abort', abortConnection, {
       once: true,
     });
-    let connectionTimedOut = false;
     let timeout: NodeJS.Timeout | undefined;
     try {
-      const opening = this.adapter.open(
-        this.sessions.credentials(managed.account),
+      const opening = trackCrmOpening(
+        managed,
+        this.adapter.open(
+          this.sessions.credentials(managed.account),
+          connectionAbort.signal,
+          true,
+        ),
         connectionAbort.signal,
-      );
-      // If an adapter ignores AbortSignal, close a late handle rather than
-      // leaking it after this attempt has already moved to retry backoff.
-      void opening.then(
-        (handle) => {
-          if (connectionTimedOut) void handle.close();
-        },
-        () => undefined,
       );
       const timedOut = new Promise<never>((_, reject) => {
         timeout = setTimeout(() => {
-          connectionTimedOut = true;
           connectionAbort.abort();
           reject(new Error('Telegram MTProto connection timed out'));
         }, CRM_RUNTIME_POLICY.connectTimeoutMs);
@@ -360,12 +356,9 @@ export class TelegramCrmRuntimeManager
         managed.generation !== generation ||
         this.accounts.get(managed.account.id) !== managed
       ) {
-        await handle.close();
+        await this.closeTransport(managed);
         return;
       }
-      // Track the open transport while waiting for a prior durable marker.
-      // stop() must be able to close it before releasing runtime ownership.
-      managed.openingHandle = handle;
       const priorFolderFence = this.folderFences.get(managed.account.id);
       try {
         await priorFolderFence;
@@ -726,13 +719,19 @@ export class TelegramCrmRuntimeManager
   }
 
   private scheduleRetry(managed: ManagedAccount) {
-    if (managed.retryTimer || this.shuttingDown || managed.retryAttempt > 8)
+    if (
+      managed.retryTimer ||
+      this.shuttingDown ||
+      this.runtimeHeldByAnotherInstance ||
+      this.accounts.get(managed.account.id) !== managed ||
+      managed.retryAttempt > 8
+    )
       return;
     const cap = Math.min(300_000, 1_000 * 2 ** managed.retryAttempt);
     const delay = Math.floor(Math.random() * cap);
     managed.retryTimer = setTimeout(() => {
       managed.retryTimer = undefined;
-      if (!this.accounts.has(managed.account.id)) return;
+      if (this.accounts.get(managed.account.id) !== managed) return;
       managed.abort = new AbortController();
       managed.generation += 1;
       managed.connecting = this.connect(managed).finally(() => {
@@ -747,7 +746,7 @@ export class TelegramCrmRuntimeManager
     const pending = this.closingTransports.get(accountId);
     if (pending) return pending;
     // A stale, already closed instance must not shadow a replacement handle.
-    if (!managed.handle && !managed.openingHandle)
+    if (!managed.handle && !managed.openingHandle && !managed.opening)
       return closeCrmTransport(managed);
     // Retain a failed close as unproven ownership, not an invitation to reconnect.
     const closing = closeCrmTransport(managed).then(() => {

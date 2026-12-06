@@ -3,6 +3,7 @@ import type {
   TelegramCrmMtprotoHandle,
   TelegramCrmMtprotoUpdate,
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
+import { TelegramSessionCloseError } from '@api/telegram/shared/mtproto/telegram-mtproto-session-pool';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
 
 export const CRM_RUNTIME_POLICY = {
@@ -24,6 +25,7 @@ export type TelegramCrmManagedAccount = {
   abort: AbortController;
   handle?: TelegramCrmMtprotoHandle;
   openingHandle?: TelegramCrmMtprotoHandle;
+  opening?: Promise<void>;
   connecting?: Promise<void>;
   detach?: () => void;
   queue: TelegramCrmMtprotoUpdate[];
@@ -57,7 +59,46 @@ export function sameCrmRuntimeSession(
   );
 }
 
+// Track transport settlement separately from connection/recovery work, which
+// may itself call closeTransport. A timed-out connect still owns its drain.
+export function trackCrmOpening(
+  account: TelegramCrmManagedAccount,
+  opening: Promise<TelegramCrmMtprotoHandle>,
+  signal: AbortSignal,
+) {
+  const ready = opening.then(async (handle) => {
+    if (signal.aborted) {
+      try {
+        await handle.close();
+      } catch {
+        throw new TelegramSessionCloseError(
+          'Telegram transport shutdown could not be confirmed',
+        );
+      }
+      signal.throwIfAborted();
+    }
+    account.openingHandle = handle;
+    return handle;
+  });
+  const drain = ready.then(
+    () => undefined,
+    (error: unknown) => {
+      if (error instanceof TelegramSessionCloseError) throw error;
+    },
+  );
+  account.opening = drain;
+  // Retain failed closure proof so stop/retry cannot release ownership.
+  void drain.then(
+    () => {
+      if (account.opening === drain) account.opening = undefined;
+    },
+    () => undefined,
+  );
+  return ready;
+}
+
 export async function closeCrmTransport(account: TelegramCrmManagedAccount) {
+  if (account.opening) await account.opening;
   account.detach?.();
   account.detach = undefined;
   const handle = account.handle ?? account.openingHandle;

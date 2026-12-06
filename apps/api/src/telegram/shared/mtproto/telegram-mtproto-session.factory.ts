@@ -113,6 +113,7 @@ async function openPhysical(
 export async function createTelegramMtprotoSession(
   credentials: TelegramMtprotoSessionCredentials,
   signal?: AbortSignal,
+  confirmPhysicalClosure = false,
 ) {
   if (!credentials.session)
     return openPhysical(credentials, signal ?? new AbortController().signal);
@@ -123,5 +124,6 @@ export async function createTelegramMtprotoSession(
     digest(`${credentials.apiId}:${credentials.apiHash}`),
     (connectSignal) => openPhysical(credentials, connectSignal),
     signal,
+    confirmPhysicalClosure,
   );
 }

@@ -130,6 +130,39 @@ describe('shared physical Telegram session pool', () => {
     await h.pool.close(crm);
   });
 
+  it('strict CRM pending cancellation drains the shared physical open, including sibling callers', async () => {
+    const h = harness();
+    const connecting = deferred<typeof h.physical>();
+    const closing = deferred<void>();
+    h.open.mockReturnValue(connecting.promise);
+    h.close.mockReturnValue(closing.promise);
+    const sibling = h.pool.acquire('session', 'identity', h.open);
+    const siblingResult = expect(sibling).rejects.toThrow('closing');
+    const controller = new AbortController();
+    const crm = h.pool.acquire(
+      'session',
+      'identity',
+      h.open,
+      controller.signal,
+      true,
+    );
+    const rejected = expect(crm).rejects.toThrow('CRM shutdown');
+    let settled = false;
+    void crm.catch(() => {
+      settled = true;
+    });
+    await Promise.resolve();
+    controller.abort(new Error('CRM shutdown'));
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+    expect(settled).toBe(false);
+    connecting.resolve(h.physical);
+    await siblingResult;
+    expect(h.close).toHaveBeenCalledTimes(1);
+    expect(settled).toBe(false);
+    closing.resolve();
+    await rejected;
+  });
+
   it('keeps a failed physical shutdown reserved and never opens a competing transport', async () => {
     const h = harness();
     const client = await h.pool.acquire('session', 'identity', h.open);

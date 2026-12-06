@@ -156,6 +156,7 @@ describe('TelegramCrmRuntimeManager', () => {
     expect(adapter.open).toHaveBeenLastCalledWith(
       expect.objectContaining({ apiHash: 'hash-rotated' }),
       expect.any(AbortSignal),
+      true,
     );
     await manager.onApplicationShutdown();
     expect(rotatedHandle.close).toHaveBeenCalledTimes(1);
@@ -434,7 +435,13 @@ describe('TelegramCrmRuntimeManager', () => {
     const adapter = {
       open: jest.fn((_credentials, receivedSignal: AbortSignal) => {
         signal = receivedSignal;
-        return new Promise<TelegramCrmMtprotoHandle>(() => undefined);
+        return new Promise<TelegramCrmMtprotoHandle>((_, reject) => {
+          receivedSignal.addEventListener(
+            'abort',
+            () => reject(new Error('connection cancelled')),
+            { once: true },
+          );
+        });
       }),
     };
     const manager = new TelegramCrmRuntimeManager(
