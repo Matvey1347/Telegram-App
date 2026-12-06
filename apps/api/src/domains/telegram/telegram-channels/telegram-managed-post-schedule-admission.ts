@@ -14,7 +14,10 @@ import { TelegramPublicationScheduleElapsed } from '@api/telegram/shared/mtproto
 import { managedPostSendPayloadHash } from './telegram-managed-post-send-journal.service';
 import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
-import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import {
+  managedPostDeliveryContext,
+  assertManagedPostDeliveryActive,
+} from './telegram-managed-post-delivery-context';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 
 const contentFields = {
@@ -383,14 +386,19 @@ export function managedPostScheduleAdmission(
       ),
     persistPreparation<T>(
       action: (tx: Prisma.TransactionClient) => Promise<T>,
+      batchOnly = false,
     ) {
+      if (batchOnly && !managedPostDeliveryContext.getStore()?.batch)
+        return action(prisma);
       const fence =
         checkpoints?.beforePreparationPersist ??
         checkpoints?.beforeFailurePersist;
       if (!fence) return action(prisma);
       return prisma.$transaction(async (tx) => {
         await fence(tx);
-        return action(tx);
+        const result = await action(tx);
+        if (managedPostDeliveryContext.getStore()?.batch) await fence(tx);
+        return result;
       });
     },
     native(
@@ -399,7 +407,14 @@ export function managedPostScheduleAdmission(
       account: { id: string; telegramUserId: string | null },
       channel: { telegramChatId: string | null },
     ) {
-      if (!scheduleAt) return {};
+      if (!scheduleAt)
+        return managedPostDeliveryContext.getStore()?.batch
+          ? {
+              expectedTelegramUserId: account.telegramUserId ?? undefined,
+              beforeEachSend: () =>
+                assertManagedPostDeliveryActive(prisma, post.id),
+            }
+          : {};
       const { telegramUserId } = account;
       const { telegramChatId } = channel;
       const identity =

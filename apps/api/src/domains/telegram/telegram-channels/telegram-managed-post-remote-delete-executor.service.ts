@@ -115,6 +115,9 @@ export class TelegramManagedPostRemoteDeleteExecutor {
         ...this.access.accountCredentials(account),
         channel: this.access.mtprotoChannelReference(input.channel),
         messageIds: ids.map(String),
+        ...(input.beforeRemoteMutation && {
+          beforeMutation: input.beforeRemoteMutation,
+        }),
       });
     };
     try {

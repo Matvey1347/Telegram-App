@@ -1,5 +1,8 @@
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
-import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import {
+  managedPostDeliveryContext,
+  managedPostBatchCheckpoints,
+} from './telegram-managed-post-delivery-context';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
@@ -99,12 +102,19 @@ export class TelegramManagedPostPublicationService {
     postId: string,
     longTextMode: 'IMAGES_THEN_TEXT' | 'CAPTION_THEN_TEXT',
   ) {
+    const checkpoints = managedPostBatchCheckpoints(postId);
+    if (!checkpoints)
+      throw new Error('Batch publication requires a live claimed delivery');
     return this.publishManagedPostInternal(
       workspaceId,
       channelId,
       postId,
       undefined,
       longTextMode,
+      undefined,
+      false,
+      undefined,
+      checkpoints,
     );
   }
 

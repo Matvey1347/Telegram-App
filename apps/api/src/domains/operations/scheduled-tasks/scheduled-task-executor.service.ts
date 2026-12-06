@@ -32,9 +32,16 @@ export class ScheduledTaskExecutorService {
 
   readonly executors = {
     'telegram.ai_posting.autopilot': async () => {
-      const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
+      const autopilot = await this.moduleRef.resolve(
+        TelegramAiPostingAutopilotService,
+        undefined,
+        { strict: false },
+      );
       const result = await autopilot.processDueBatch(1);
-      return { summary: `Processed ${result.processed} AI Posting channels; ${result.failed} failed.`, details: result };
+      return {
+        summary: `Processed ${result.processed} AI Posting channels; ${result.failed} failed.`,
+        details: result,
+      };
     },
     'telegram.managed_posts.publish_due': async () => {
       const result = await (
@@ -166,10 +173,19 @@ export class ScheduledTaskExecutorService {
         summary: `Processed ${result.processed} channel reminder assignments.`,
       };
     },
+    'telegram.post_batches.publish_due': async () => {
+      const result = await (
+        await this.telegramPostBatchLifecycleService()
+      ).processDueActions(undefined, 'publication');
+      return {
+        summary: `Considered ${result.considered} due batch publications.`,
+        details: result,
+      };
+    },
     'telegram.post_batches.lifecycle': async () => {
       const result = await (
         await this.telegramPostBatchLifecycleService()
-      ).processDueActions();
+      ).processDueActions(undefined, 'maintenance');
       return {
         summary: `Considered ${result.considered} post batch deliveries; published ${result.published}, deleted ${result.deleted}.`,
         details: result,

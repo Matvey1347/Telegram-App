@@ -697,6 +697,7 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    beforeMutation?: () => Promise<void>;
   }) {
     return this.publicationTransport.deletePublishedMessages(params);
   }

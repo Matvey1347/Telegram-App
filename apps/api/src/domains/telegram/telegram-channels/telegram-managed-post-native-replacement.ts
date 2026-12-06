@@ -276,10 +276,13 @@ export function managedPostPublicationProjectionWhere(
           deliveryClaimOwner: context.owner,
           deliveryClaimExpiresAt: { gt: new Date() },
         }
-      : delivery?.owner.startsWith('operator:') ? {
-          status: 'PUBLISHING', deliveryClaimOwner: delivery.owner,
-          deliveryClaimExpiresAt: { gt: new Date() },
-        } : {}),
+      : delivery?.batch || delivery?.owner.startsWith('operator:')
+        ? {
+            status: 'PUBLISHING',
+            deliveryClaimOwner: delivery.owner,
+            deliveryClaimExpiresAt: { gt: new Date() },
+          }
+        : {}),
   };
 }
 

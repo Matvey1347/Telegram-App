@@ -29,7 +29,10 @@ import {
 } from './telegram-managed-post-native-cancellation-proof';
 import { managedPostScheduleContentHash } from './telegram-managed-post-schedule-admission';
 import { projectExactManagedDeletionEvidence } from './telegram-managed-post-deletion-evidence';
-type BeforeRemoteMutation = (tx?: Prisma.TransactionClient) => Promise<void>;
+type BeforeRemoteMutation = (
+  tx?: Prisma.TransactionClient,
+  managedPostIds?: string[],
+) => Promise<void>;
 
 type ManagedPostDeletionCandidate = {
   id: string;
@@ -427,7 +430,7 @@ export class TelegramManagedPostRemoteDeletionService {
             // read the original queue, but only absence before the deadline
             // or acknowledgement can settle this durable claim.
             const claimed = await this.prisma.$transaction(async (tx) => {
-              await beforeRemoteMutation(tx);
+              await beforeRemoteMutation(tx, [post.id]);
               const [clock] = await tx.$queryRaw<
                 { now: Date }[]
               >`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now`;
@@ -692,13 +695,22 @@ export class TelegramManagedPostRemoteDeletionService {
           channel: sourcePosts[0].telegramChannel,
           source,
           rawMessageIds: sourcePosts.flatMap((post) => post.telegramMessageIds),
-          ...(beforeRemoteMutation && { beforeRemoteMutation }),
+          ...(beforeRemoteMutation && {
+            beforeRemoteMutation: () =>
+              beforeRemoteMutation(
+                undefined,
+                sourcePosts.map((post) => post.id),
+              ),
+          }),
           ...(sourcePosts.some((post) =>
             post.deliveryClaimOwner?.startsWith(FOLDER_NATIVE_CANCEL_PREFIX),
           ) && {
             beforeRemoteMutation: () =>
               this.prisma.$transaction(async (tx) => {
-                await beforeRemoteMutation?.(tx);
+                await beforeRemoteMutation?.(
+                  tx,
+                  sourcePosts.map((post) => post.id),
+                );
                 await assertNativeCancellationPublicationStillVerified(
                   tx,
                   sourcePosts.filter((post) =>

@@ -51,4 +51,28 @@ describe('TelegramPostBatchDueReadService', () => {
 
     await expect(service.nextDueAt()).resolves.toEqual(orphanedAt);
   });
+  it.each(['publication', 'maintenance'] as const)(
+    'reads only %s due predicates',
+    async (lane) => {
+      const findFirst = jest.fn().mockResolvedValue(null);
+      const batchFindFirst = jest.fn().mockResolvedValue(null);
+      const service = new TelegramPostBatchDueReadService({
+        telegramPostBatchDelivery: { findFirst },
+        telegramPostBatch: { findFirst: batchFindFirst },
+      } as never);
+      await expect(service.nextDueAt(lane)).resolves.toBeNull();
+      expect(
+        findFirst.mock.calls.map(
+          ([query]) => (query as { where: { status: string } }).where.status,
+        ),
+      ).toEqual(
+        lane === 'publication'
+          ? ['SCHEDULED', 'FAILED', 'PUBLISHING']
+          : ['PUBLISHED', 'DELETE_FAILED', 'DELETING'],
+      );
+      expect(batchFindFirst).toHaveBeenCalledTimes(
+        lane === 'maintenance' ? 1 : 0,
+      );
+    },
+  );
 });

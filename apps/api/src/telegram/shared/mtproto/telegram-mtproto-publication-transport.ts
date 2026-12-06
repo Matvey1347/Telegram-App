@@ -313,6 +313,7 @@ export class TelegramMtprotoPublicationTransport {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    beforeMutation?: () => Promise<void>;
   }) {
     const client = await this.context.createClient(params);
     try {
@@ -322,6 +323,7 @@ export class TelegramMtprotoPublicationTransport {
           throw new BadRequestException('The selected Telegram account no longer has delete rights.');
         }
         const peer = resolved?.peer ?? await client.getInputEntity(params.channelRef as string);
+        await params.beforeMutation?.();
         await client.invoke(new Api.channels.DeleteMessages({
           channel: peer,
           id: params.messageIds.map(Number).filter(Number.isFinite),

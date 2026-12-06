@@ -1,50 +1,85 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment -- focused Prisma test double */
 import { TelegramSourceType } from '@prisma/client';
 import {
   AmbiguousPostBatchPublicationError,
   TelegramPostBatchPublicationRunnerService,
+  UnsettledPostBatchPublicationError,
 } from './telegram-post-batch-publication-runner.service';
+import { DeferredManagedPostSendError } from './telegram-managed-post-send-journal.service';
+import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 
 describe('TelegramPostBatchPublicationRunnerService', () => {
+  const now = new Date();
+  const managed = {
+    status: 'SCHEDULED',
+    publishedAt: null,
+    updatedAt: now,
+    sourceType: null,
+    text: 'Post text',
+    buttonRows: [],
+    telegramMessageIds: [],
+    lastError: null,
+    deliveryClaimOwner: null,
+  };
   const delivery = {
     id: 'delivery-1',
     batchId: 'batch-1',
     workspaceId: 'workspace-1',
     telegramChannelId: 'channel-1',
     managedPostId: 'post-1',
-    scheduledAt: new Date('2026-09-14T10:00:00.000Z'),
+    scheduledAt: now,
     deleteAfterHours: 24,
     longTextMode: 'IMAGES_THEN_TEXT',
     attemptCount: 1,
     claimOwner: 'owner-1',
-    managedPost: {
-      status: 'SCHEDULED',
-      publishedAt: null,
-      telegramRemoteStatus: 'NONE',
-      telegramMessageIds: [],
-      text: 'Post text',
-      buttonRows: [],
-      sourceType: null,
-      lastError: null,
-    },
+    managedPost: managed,
   };
 
-  function setup(sourceType: 'BOT' | 'MTPROTO' = 'MTPROTO') {
-    const prisma = {
+  function setup() {
+    const tx = {
+      $queryRaw: jest.fn((query: TemplateStringsArray) =>
+        Promise.resolve(
+          query.join('').includes('WITH clock')
+            ? [{ now, claimExpiresAt: new Date(now.getTime() + 60_000) }]
+            : [{ id: delivery.id }],
+        ),
+      ),
       telegramManagedPost: {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findFirst: jest.fn().mockResolvedValue({
-          status: 'PUBLISHED',
-          publishedAt: delivery.scheduledAt,
-        }),
+        findFirst: jest
+          .fn()
+          .mockResolvedValue({ status: 'SCHEDULED', updatedAt: now }),
+      },
+      telegramManagedPostSendOperation: {
+        findMany: jest.fn().mockResolvedValue([]),
       },
     };
-    const publication = { publishBatchManagedPost: jest.fn() };
+    const prisma = {
+      $transaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) =>
+        work(tx),
+      ),
+      telegramManagedPost: {
+        findFirst: jest
+          .fn()
+          .mockResolvedValueOnce(managed)
+          .mockResolvedValue({ status: 'PUBLISHED', publishedAt: now }),
+      },
+      telegramManagedPostSendOperation: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+    };
+    const publication = {
+      publishBatchManagedPost: jest.fn().mockResolvedValue(undefined),
+    };
     const sourceAccess = {
       sourcesForChannel: jest.fn().mockResolvedValue([
         {
-          sourceId: 'source-1',
-          sourceType,
+          sourceId: 'priority',
+          sourceType: 'MTPROTO',
+          permissions: { canPostMessages: true, canDeleteMessages: true },
+        },
+        {
+          sourceId: 'bot',
+          sourceType: 'BOT',
           permissions: { canPostMessages: true, canDeleteMessages: true },
         },
       ]),
@@ -58,177 +93,247 @@ describe('TelegramPostBatchPublicationRunnerService', () => {
         ) => ({ held: true, value: await work(rows) }),
       ),
     };
-    const reconciliation = { reconcileManagedPostIdentities: jest.fn() };
     return {
       service: new TelegramPostBatchPublicationRunnerService(
         prisma as never,
         publication as never,
         sourceAccess as never,
         lease as never,
-        reconciliation as never,
       ),
+      tx,
       prisma,
       publication,
       sourceAccess,
       lease,
-      reconciliation,
     };
   }
 
-  it('performs DB preflight before marking an MTProto side effect pending', async () => {
-    const { service, prisma, publication, sourceAccess } = setup();
-
-    await service.run(delivery as never, new Map());
-
-    expect(prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+  it('reads current journal and binds the exact live claim and source before sending', async () => {
+    const h = setup();
+    h.publication.publishBatchManagedPost.mockImplementation(() => {
+      expect(managedPostDeliveryContext.getStore()).toMatchObject({
+        postId: delivery.managedPostId,
+        owner: delivery.claimOwner,
+        batch: {
+          id: delivery.id,
+          sourceId: 'priority',
+          sourceType: TelegramSourceType.MTPROTO,
+        },
+      });
+      return Promise.resolve(undefined);
+    });
+    await expect(
+      h.service.run(delivery as never, new Map()),
+    ).resolves.toMatchObject({ held: true, value: { status: 'PUBLISHED' } });
+    expect(h.tx.telegramManagedPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: 'PUBLISHING',
-          sourceType: TelegramSourceType.MTPROTO,
-          lastError: 'POST_BATCH_REMOTE_SIDE_EFFECT_PENDING',
-        }),
+          deliveryClaimOwner: delivery.claimOwner,
+          sourceId: 'priority',
+          lastError: 'POST_BATCH_JOURNALED_SIDE_EFFECT_PENDING',
+        }) as object,
       }),
     );
-    expect(
-      sourceAccess.sourcesForChannel.mock.invocationCallOrder[0],
-    ).toBeLessThan(
-      prisma.telegramManagedPost.updateMany.mock.invocationCallOrder[0],
-    );
-    expect(publication.publishBatchManagedPost).toHaveBeenCalledTimes(1);
+    expect(h.publication.publishBatchManagedPost).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps a bot preflight failure safely retryable without a side-effect marker', async () => {
-    const { service, prisma, sourceAccess } = setup('BOT');
-    sourceAccess.sourcesForChannel.mockResolvedValue([]);
-
-    await expect(service.run(delivery as never, new Map())).rejects.toThrow(
-      'no publishing source',
-    );
-    expect(prisma.telegramManagedPost.updateMany).not.toHaveBeenCalled();
-  });
-
-  it('keeps the remote-side-effect marker when the publisher fails after batch publication starts', async () => {
-    const { service, prisma, publication } = setup('BOT');
-    publication.publishBatchManagedPost.mockRejectedValue(
-      new Error('Bad Request: BUTTON_URL_INVALID'),
-    );
-
-    await expect(service.run(delivery as never, new Map())).rejects.toThrow(
-      'BUTTON_URL_INVALID',
-    );
-
-    expect(prisma.telegramManagedPost.updateMany).toHaveBeenLastCalledWith({
-      where: {
-        id: 'post-1',
-        workspaceId: 'workspace-1',
-        scheduleMode: 'BATCH',
-        status: { in: ['PUBLISHING', 'FAILED'] },
-      },
-      data: {
-        status: 'FAILED',
-        lastError: 'POST_BATCH_REMOTE_SIDE_EFFECT_PENDING',
-      },
+  it('never resends an old marker when its immutable journal is empty', async () => {
+    const h = setup();
+    h.prisma.telegramManagedPost.findFirst.mockReset().mockResolvedValue({
+      ...managed,
+      status: 'FAILED',
+      lastError: 'POST_BATCH_REMOTE_SIDE_EFFECT_PENDING',
     });
+    await expect(
+      h.service.run(delivery as never, new Map()),
+    ).rejects.toBeInstanceOf(AmbiguousPostBatchPublicationError);
+    expect(h.publication.publishBatchManagedPost).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { label: 'media-only', text: null },
-    { label: 'duplicate-content', text: 'Same content as another post' },
-  ])('does not resend an ambiguous MTProto $label retry', async ({ text }) => {
-    const { service, prisma, publication, reconciliation } = setup();
-    prisma.telegramManagedPost.findFirst.mockResolvedValue({
-      status: 'PUBLISHING',
-      publishedAt: null,
+  it('does not issue a remote send when the live journal is STARTED or UNKNOWN', async () => {
+    const h = setup();
+    h.prisma.telegramManagedPostSendOperation.findMany.mockResolvedValue([
+      {
+        id: 'op',
+        status: 'UNKNOWN',
+        sourceId: 'bot',
+        sourceType: 'BOT',
+        retryAt: null,
+      },
+    ]);
+    await expect(
+      h.service.run(delivery as never, new Map()),
+    ).rejects.toBeInstanceOf(UnsettledPostBatchPublicationError);
+    expect(h.sourceAccess.sourcesForChannel).not.toHaveBeenCalled();
+    expect(h.publication.publishBatchManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('pins the existing acknowledged journal sender, even if another source now has priority', async () => {
+    const h = setup();
+    const journal = [
+      {
+        id: 'op',
+        status: 'ACKED',
+        sourceId: 'bot',
+        sourceType: 'BOT',
+        retryAt: null,
+      },
+    ];
+    h.prisma.telegramManagedPostSendOperation.findMany.mockResolvedValue(
+      journal,
+    );
+    h.tx.telegramManagedPostSendOperation.findMany.mockResolvedValue(journal);
+    h.publication.publishBatchManagedPost.mockImplementation(() => {
+      expect(managedPostDeliveryContext.getStore()?.batch?.sourceId).toBe(
+        'bot',
+      );
+      return Promise.resolve(undefined);
     });
-    const crashed = {
-      ...delivery,
-      attemptCount: 2,
-      managedPost: {
-        ...delivery.managedPost,
-        status: 'PUBLISHING',
-        sourceType: TelegramSourceType.MTPROTO,
-        lastError: 'POST_BATCH_REMOTE_SIDE_EFFECT_PENDING',
-        text,
-      },
-    };
+    await h.service.run(delivery as never, new Map());
+    expect(h.tx.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          sourceId: 'bot',
+          sourceType: 'BOT',
+        }) as object,
+      }),
+    );
+  });
 
+  it('does not switch away from a pinned source after its posting capability is lost', async () => {
+    const h = setup();
+    h.prisma.telegramManagedPostSendOperation.findMany.mockResolvedValue([
+      {
+        id: 'op',
+        status: 'ACKED',
+        sourceId: 'bot',
+        sourceType: 'BOT',
+        retryAt: null,
+      },
+    ]);
+    h.sourceAccess.sourcesForChannel.mockResolvedValue([
+      {
+        sourceId: 'priority',
+        sourceType: 'MTPROTO',
+        permissions: { canPostMessages: true, canDeleteMessages: true },
+      },
+      {
+        sourceId: 'bot',
+        sourceType: 'BOT',
+        permissions: { canPostMessages: false, canDeleteMessages: true },
+      },
+    ]);
     await expect(
-      service.run(crashed as never, new Map()),
-    ).rejects.toBeInstanceOf(AmbiguousPostBatchPublicationError);
-    expect(reconciliation.reconcileManagedPostIdentities).toHaveBeenCalled();
-    expect(publication.publishBatchManagedPost).not.toHaveBeenCalled();
+      h.service.run(delivery as never, new Map()),
+    ).rejects.toBeInstanceOf(UnsettledPostBatchPublicationError);
+    expect(h.publication.publishBatchManagedPost).not.toHaveBeenCalled();
   });
 
-  it('allows a failed Bot delivery to use journal-aware publisher recovery', async () => {
-    const { service, publication, reconciliation } = setup('BOT');
-    const retry = {
-      ...delivery,
-      attemptCount: 2,
-      managedPost: {
-        ...delivery.managedPost,
-        status: 'FAILED',
-        sourceType: TelegramSourceType.BOT,
-        lastError: 'POST_BATCH_REMOTE_SIDE_EFFECT_PENDING',
-        telegramMessageIds: ['123'],
-      },
-    };
-
-    await service.run(retry as never, new Map());
-
-    expect(
-      reconciliation.reconcileManagedPostIdentities,
-    ).not.toHaveBeenCalled();
-    expect(publication.publishBatchManagedPost).toHaveBeenCalledTimes(1);
+  it('does not send or bind a late source preflight after its claim has expired', async () => {
+    const h = setup();
+    h.tx.$queryRaw.mockImplementation(() => Promise.resolve([]));
+    await expect(h.service.run(delivery as never, new Map())).resolves.toEqual({
+      held: false,
+    });
+    expect(h.tx.telegramManagedPost.updateMany).not.toHaveBeenCalled();
+    expect(h.publication.publishBatchManagedPost).not.toHaveBeenCalled();
   });
 
-  it('retries an MTProto delivery after a concrete caught pre-side-effect failure', async () => {
-    const { service, publication, reconciliation } = setup();
-    const retry = {
-      ...delivery,
-      attemptCount: 2,
-      managedPost: {
-        ...delivery.managedPost,
-        status: 'FAILED',
-        sourceType: TelegramSourceType.MTPROTO,
-        lastError: 'Storage upload failed before Telegram request',
-      },
-    };
-
-    await service.run(retry as never, new Map());
-
-    expect(
-      reconciliation.reconcileManagedPostIdentities,
-    ).not.toHaveBeenCalled();
-    expect(publication.publishBatchManagedPost).toHaveBeenCalledTimes(1);
+  it('bounds stalled source preflight and prevents the late result from marking or sending', async () => {
+    jest.useFakeTimers();
+    try {
+      const h = setup();
+      let release!: (value: unknown[]) => void;
+      let entered!: () => void;
+      const started = new Promise<void>((resolve) => {
+        entered = resolve;
+      });
+      h.sourceAccess.sourcesForChannel.mockImplementation(() => {
+        entered();
+        return new Promise<unknown[]>((resolve) => {
+          release = resolve;
+        });
+      });
+      const running = h.service.run(delivery as never, new Map());
+      const rejected = expect(running).rejects.toThrow('deadline exceeded');
+      await started;
+      await jest.advanceTimersByTimeAsync(30_001);
+      await rejected;
+      release([]);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(h.tx.telegramManagedPost.updateMany).not.toHaveBeenCalled();
+      expect(h.publication.publishBatchManagedPost).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
+  it.each(['STARTED', 'UNKNOWN', 'ACKED', 'BLOCKED', 'REJECTED'] as const)(
+    'classifies a wrapped publisher failure from the persisted %s journal at the failure boundary',
+    async (status) => {
+      const h = setup();
+      const retryAt = new Date(Date.now() + 90_000);
+      h.publication.publishBatchManagedPost.mockImplementationOnce(() => {
+        h.prisma.telegramManagedPostSendOperation.findMany.mockResolvedValue([
+          {
+            id: 'remote-operation',
+            status,
+            sourceId: 'priority',
+            sourceType: 'MTPROTO',
+            retryAt: status === 'REJECTED' ? retryAt : null,
+            messageIds: status === 'ACKED' ? ['1'] : [],
+          },
+        ]);
+        return Promise.reject(
+          new Error('HTTP wrapper hid the original Telegram error'),
+        );
+      });
+      const run = h.service.run(
+        { ...delivery, attemptCount: 5 } as never,
+        new Map(),
+      );
+      if (status === 'BLOCKED' || status === 'REJECTED') {
+        await expect(run).rejects.toBeInstanceOf(DeferredManagedPostSendError);
+        await expect(run).rejects.toMatchObject({
+          retryAt: status === 'REJECTED' ? retryAt : null,
+        });
+      } else
+        await expect(run).rejects.toBeInstanceOf(
+          UnsettledPostBatchPublicationError,
+        );
+    },
+  );
 
-  it('does not resend a Bot crash marker without a persisted delivery journal', async () => {
-    const { service, publication } = setup('BOT');
-    const crashed = {
-      ...delivery,
-      attemptCount: 2,
-      managedPost: {
-        ...delivery.managedPost,
-        status: 'PUBLISHING',
-        sourceType: TelegramSourceType.BOT,
-        lastError: 'POST_BATCH_REMOTE_SIDE_EFFECT_PENDING',
-        telegramMessageIds: [],
-      },
-    };
-
-    await expect(
-      service.run(crashed as never, new Map()),
-    ).rejects.toBeInstanceOf(AmbiguousPostBatchPublicationError);
-    expect(publication.publishBatchManagedPost).not.toHaveBeenCalled();
-  });
-
-  it('makes no external call when lease renewal is lost', async () => {
-    const { service, publication, sourceAccess, lease } = setup();
-    lease.runWithClaims.mockResolvedValue({ held: false, value: undefined });
-
-    await service.run(delivery as never, new Map());
-
-    expect(sourceAccess.sourcesForChannel).not.toHaveBeenCalled();
-    expect(publication.publishBatchManagedPost).not.toHaveBeenCalled();
+  it('keeps the final nominal attempt recoverable when the deadline expires after the effect boundary', async () => {
+    jest.useFakeTimers();
+    const h = setup();
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    h.publication.publishBatchManagedPost.mockImplementationOnce(() => {
+      entered();
+      return new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    });
+    try {
+      const run = h.service.run(
+        { ...delivery, attemptCount: 5 } as never,
+        new Map(),
+      );
+      const rejected = expect(run).rejects.toBeInstanceOf(
+        UnsettledPostBatchPublicationError,
+      );
+      await started;
+      await jest.advanceTimersByTimeAsync(30_001);
+      await rejected;
+      release();
+      await jest.advanceTimersByTimeAsync(0);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

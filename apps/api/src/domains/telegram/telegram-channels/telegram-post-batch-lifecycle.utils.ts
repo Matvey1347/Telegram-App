@@ -5,6 +5,8 @@ import type {
   TelegramSourceType,
 } from '@prisma/client';
 
+export type TelegramPostBatchLifecycleLane = 'publication' | 'maintenance';
+
 export type ClaimedPostBatchDelivery = {
   id: string;
   batchId: string;
@@ -21,6 +23,7 @@ export type ClaimedPostBatchDelivery = {
     publishedAt: Date | null;
     telegramRemoteStatus: TelegramManagedPostRemoteStatus;
     telegramMessageIds: string[];
+    sendOperations?: Array<{ status: string }>;
     text: string | null;
     buttonRows: Prisma.JsonValue;
     sourceType: TelegramSourceType | null;
@@ -30,17 +33,27 @@ export type ClaimedPostBatchDelivery = {
 
 export async function runPostBatchByChannel<
   T extends { telegramChannelId: string },
->(rows: T[], concurrency: number, work: (row: T) => Promise<unknown>) {
+>(
+  rows: T[],
+  concurrency: number,
+  work: (row: T) => Promise<unknown>,
+  canStart: () => boolean = () => true,
+) {
   const queues = [
     ...groupPostBatchRows(rows, (row) => row.telegramChannelId).values(),
   ];
-  for (let index = 0; index < queues.length; index += concurrency) {
-    await Promise.all(
-      queues.slice(index, index + concurrency).map(async (queue) => {
-        for (const row of queue) await work(row);
-      }),
-    );
-  }
+  let nextQueue = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(concurrency, queues.length) }, async () => {
+      while (nextQueue < queues.length && canStart()) {
+        const queue = queues[nextQueue++];
+        for (const row of queue) {
+          if (!canStart()) return;
+          await work(row);
+        }
+      }
+    }),
+  );
 }
 
 export function groupPostBatchRows<T>(rows: T[], key: (row: T) => string) {

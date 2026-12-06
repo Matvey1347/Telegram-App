@@ -105,7 +105,7 @@ function harness(messages: Api.TypeMessage[] = [rawMessage()]) {
       }),
     },
   };
-  return { deps, params, events, invoke, sendFile };
+  return { deps, params, events, invoke, sendFile, client };
 }
 
 describe('prepared native schedule replacement', () => {
@@ -390,6 +390,53 @@ describe('Native schedule sender identity', () => {
     ).rejects.toThrow('original sender');
     expect(beforeSend).not.toHaveBeenCalled();
     expect(events).toEqual([]);
+  });
+});
+
+describe('Publication RPC ownership fence', () => {
+  it('does not invoke SendMedia if ownership is lost during SDK upload', async () => {
+    const h = harness();
+    let entered!: () => void;
+    let release!: () => void;
+    const uploaded = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let owned = true;
+    const beforeEachSend = jest.fn(() =>
+      owned
+        ? Promise.resolve()
+        : Promise.reject(new Error('Lease lost during upload')),
+    );
+    h.sendFile.mockImplementationOnce(async () => {
+      entered();
+      await gate;
+      await h.client.invoke(
+        new Api.messages.SendMedia({
+          peer,
+          media: new Api.InputMediaEmpty(),
+          message: 'fixture',
+        }),
+      );
+      return { id: 202 };
+    });
+    const running = publishTelegramPost(h.deps, {
+      ...h.params,
+      scheduleAt: undefined,
+      replacement: undefined,
+      beforeEachSend,
+    });
+    const result = expect(running).rejects.toThrow('Lease lost during upload');
+    await uploaded;
+    owned = false;
+    release();
+    await result;
+    expect(h.invoke).not.toHaveBeenCalledWith(
+      expect.any(Api.messages.SendMedia),
+    );
+    expect(Reflect.get(h.client, 'invoke') as unknown).toBe(h.invoke);
   });
 });
 

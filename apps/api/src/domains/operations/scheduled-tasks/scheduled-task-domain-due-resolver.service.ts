@@ -12,7 +12,11 @@ export class ScheduledTaskDomainDueResolverService {
 
   async nextDueAt(taskKey: string): Promise<Date | null | undefined> {
     if (taskKey === 'telegram.ai_posting.autopilot') {
-      const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
+      const autopilot = await this.moduleRef.resolve(
+        TelegramAiPostingAutopilotService,
+        undefined,
+        { strict: false },
+      );
       return autopilot.nextDueAt();
     }
     if (taskKey === 'telegram.channel_reminders.due') {
@@ -23,14 +27,21 @@ export class ScheduledTaskDomainDueResolverService {
       );
       return service.nextDueAt();
     }
-    if (taskKey === 'telegram.post_batches.lifecycle') {
+    if (
+      taskKey === 'telegram.post_batches.lifecycle' ||
+      taskKey === 'telegram.post_batches.publish_due'
+    ) {
       const lifecycle =
         await this.moduleRef.resolve<TelegramPostBatchLifecycleService>(
           TelegramPostBatchLifecycleService,
           undefined,
           { strict: false },
         );
-      return lifecycle.nextDueAt();
+      return lifecycle.nextDueAt(
+        taskKey === 'telegram.post_batches.publish_due'
+          ? 'publication'
+          : 'maintenance',
+      );
     }
     if (taskKey === 'mutual_promotion.publish_due') {
       const lifecycle =

@@ -30,6 +30,7 @@ export type TelegramPublishPostParams = {
   onUploadProgress?: (progressPercent: number) => void;
   /** Admits the network side effect only after all local/media preparation. */
   beforeSend?: () => Promise<void>;
+  beforeEachSend?: () => Promise<void>;
   replacement?: {
     messageIds: string[];
     requireCancellationAcknowledgement?: boolean;
@@ -221,29 +222,42 @@ export function publishTelegramPost(
         checkpoint();
       }
       const messageIds: string[] = [];
+      const send = <T>(work: () => Promise<T>) =>
+        withPublicationMutationFence(
+          client,
+          params.beforeEachSend,
+          checkpoint,
+          work,
+        );
       if (files.length) {
+        await params.beforeEachSend?.();
+        checkpoint();
         const peer = entity as Parameters<TelegramClient['sendFile']>[0];
         const result =
           files.length > 1
-            ? await client.sendFile(peer, {
-                file: files,
-                caption: captionSourceHtml
-                  ? [telegramHtmlToGramJsAlbumHtml(captionSourceHtml)]
-                  : [''],
-                parseMode: 'html',
-                scheduleDate: schedule,
-                progressCallback: (progress) =>
-                  params.onUploadProgress?.(Math.round(progress * 100)),
-              })
-            : await client.sendFile(peer, {
-                file: files[0],
-                caption: caption!.text,
-                formattingEntities: caption!.entities,
-                parseMode: false,
-                scheduleDate: schedule,
-                progressCallback: (progress) =>
-                  params.onUploadProgress?.(Math.round(progress * 100)),
-              });
+            ? await send(() =>
+                client.sendFile(peer, {
+                  file: files,
+                  caption: captionSourceHtml
+                    ? [telegramHtmlToGramJsAlbumHtml(captionSourceHtml)]
+                    : [''],
+                  parseMode: 'html',
+                  scheduleDate: schedule,
+                  progressCallback: (progress) =>
+                    params.onUploadProgress?.(Math.round(progress * 100)),
+                }),
+              )
+            : await send(() =>
+                client.sendFile(peer, {
+                  file: files[0],
+                  caption: caption!.text,
+                  formattingEntities: caption!.entities,
+                  parseMode: false,
+                  scheduleDate: schedule,
+                  progressCallback: (progress) =>
+                    params.onUploadProgress?.(Math.round(progress * 100)),
+                }),
+              );
         const sentMessages = (
           Array.isArray(result) ? result : [result]
         ) as Array<{ id?: number }>;
@@ -251,19 +265,61 @@ export function publishTelegramPost(
           if (message?.id != null) messageIds.push(String(message.id));
         for (const part of params.followupHtmlParts ?? []) {
           checkpoint();
-          const message = await deps.sendText(client, entity, part, schedule);
+          await params.beforeEachSend?.();
+          checkpoint();
+          const message = await send(() =>
+            deps.sendText(client, entity, part, schedule),
+          );
           if (message?.id != null) messageIds.push(String(message.id));
         }
       } else {
         for (const part of params.textHtmlParts ?? [params.html]) {
           checkpoint();
-          const message = await deps.sendText(client, entity, part, schedule);
+          await params.beforeEachSend?.();
+          checkpoint();
+          const message = await send(() =>
+            deps.sendText(client, entity, part, schedule),
+          );
           if (message?.id != null) messageIds.push(String(message.id));
         }
       }
       return messageIds;
     },
   });
+}
+
+/** GramJS/teleproto uploads and resolves the peer inside sendFile before its
+ * final invoke. Fence only the actual publish RPC on this owned connection. */
+async function withPublicationMutationFence<T>(
+  client: TelegramClient,
+  fence: (() => Promise<void>) | undefined,
+  checkpoint: () => void,
+  work: () => Promise<T>,
+) {
+  if (!fence) return work();
+  const previous = Object.getOwnPropertyDescriptor(client, 'invoke');
+  const invoke = client.invoke.bind(client) as TelegramClient['invoke'];
+  client.invoke = async <R extends Api.AnyRequest>(
+    request: R,
+    dcId?: number,
+  ) => {
+    if (
+      request instanceof Api.messages.SendMessage ||
+      request instanceof Api.messages.SendMedia ||
+      request instanceof Api.messages.SendMultiMedia
+    ) {
+      checkpoint();
+      await fence();
+      checkpoint();
+    }
+    return invoke(request, dcId);
+  };
+  try {
+    return await work();
+  } finally {
+    if (previous) Object.defineProperty(client, 'invoke', previous);
+    else Reflect.deleteProperty(client, 'invoke');
+  }
 }
 
 /** Verify the authorization on the same connection used for the remote effect. */

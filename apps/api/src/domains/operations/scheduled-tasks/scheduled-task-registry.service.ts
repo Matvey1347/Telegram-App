@@ -11,9 +11,14 @@ export class ScheduledTaskRegistryService {
       {
         key: 'telegram.ai_posting.autopilot',
         name: 'AI Posting Autopilot',
-        description: 'Replenishes verified editorial drafts and fills channel calendar slots.',
+        description:
+          'Replenishes verified editorial drafts and fills channel calendar slots.',
         scope: 'SYSTEM_MAINTENANCE',
-        defaultSchedule: { frequency: 'INTERVAL', intervalMinutes: 60, timezone: 'Europe/Warsaw' },
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 60,
+          timezone: 'Europe/Warsaw',
+        },
         scheduleEditable: false,
         supportedFrequencies: ['INTERVAL'],
         notificationSupported: false,
@@ -233,9 +238,27 @@ export class ScheduledTaskRegistryService {
         execute: this.executor.executors['mutual_promotion.lifecycle'],
       },
       {
+        key: 'telegram.post_batches.publish_due',
+        name: 'Telegram post batch publication',
+        description:
+          'Publishes due batch deliveries independently of deletion and terminal repair.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 1,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        dueDriven: true,
+        execute: this.executor.executors['telegram.post_batches.publish_due'],
+      },
+      {
         key: 'telegram.post_batches.lifecycle',
         name: 'Telegram post batch lifecycle',
-        description: 'Publishes and removes due durable post batch deliveries.',
+        description:
+          'Removes due published batch deliveries and repairs terminal summaries.',
         scope: 'SYSTEM_MAINTENANCE',
         defaultSchedule: {
           frequency: 'INTERVAL',

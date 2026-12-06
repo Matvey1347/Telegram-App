@@ -17,7 +17,15 @@ import {
 } from './telegram-managed-post-rescheduler.remote';
 import { managedPostPublisherInclude } from './managed-post-publisher-read-model';
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
-import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import {
+  managedPostDeliveryContext,
+  assertManagedPostDeliveryActive,
+  assertManagedPostBatchPublicationProjection,
+  assertManagedPostBatchClaimActive,
+  restrictManagedPostBatchSources,
+  callManagedPostBot,
+  editManagedPostBotMarkup,
+} from './telegram-managed-post-delivery-context';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import {
@@ -75,9 +83,8 @@ import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
   deliverTelegramManagedPostViaBot,
   includeReplyMarkupInBotDelivery,
-  type TelegramBotDeliveryOperation,
+  buildManagedPostBotOperations,
 } from './telegram-managed-post-bot-delivery';
-import { telegramBotMediaDelivery } from './telegram-managed-post-media-delivery';
 
 @Injectable()
 export class TelegramManagedPostPublisherService {
@@ -158,17 +165,29 @@ export class TelegramManagedPostPublisherService {
     );
     const operator = productionOperatorRequest.getStore();
     const actor = operator?.acknowledgedActor;
-    let sources = actor ? initialSources.filter((item) => item.sourceId === actor.id && item.sourceType === actor.type) : initialSources;
+    let sources = restrictManagedPostBatchSources(
+      actor
+        ? initialSources.filter(
+            (item) =>
+              item.sourceId === actor.id && item.sourceType === actor.type,
+          )
+        : initialSources,
+    );
     if (!post.text?.trim() && !mediaItems.length)
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_CONTENT_REQUIRED',
         'Text or at least one image is required',
       );
-    await this.telegramManagedPostRevisionStore.createManagedPostRevision(
-      this.prisma,
-      post,
-      scheduleAt ? 'before_schedule' : 'before_publish',
-      actorUserId,
+    const admission = managedPostScheduleAdmission(this.prisma, checkpoints);
+    await admission.persistPreparation(
+      (tx) =>
+        this.telegramManagedPostRevisionStore.createManagedPostRevision(
+          tx,
+          post,
+          scheduleAt ? 'before_schedule' : 'before_publish',
+          actorUserId,
+        ),
+      true,
     );
     const buttonRows = normalizeTelegramPostButtonRows(post.buttonRows);
     if (requireTelegramNativeSchedule && buttonRows.length) {
@@ -195,7 +214,6 @@ export class TelegramManagedPostPublisherService {
     const scheduleSources = requireTelegramNativeSchedule
       ? eligibleSources.filter((candidate) => candidate.permissions.canDeleteMessages)
       : eligibleSources;
-    const admission = managedPostScheduleAdmission(this.prisma, checkpoints);
     let source = selectManagedPostPublishingSource(scheduleSources, {
       existingScheduledSourceId: scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
       requiresBotApi,
@@ -205,9 +223,11 @@ export class TelegramManagedPostPublisherService {
     });
     if (requiresBotApi && !source) {
       await this.telegramChannelAccessService.refreshSystemBotPublishingAccess(workspaceId, channel);
-      sources = await this.sourceAccessService.sourcesForChannel(
-        workspaceId,
-        channelId,
+      sources = restrictManagedPostBatchSources(
+        await this.sourceAccessService.sourcesForChannel(
+          workspaceId,
+          channelId,
+        ),
       );
       source = selectManagedPostPublishingSource(sources, {
         requiresBotApi: true,
@@ -224,6 +244,7 @@ export class TelegramManagedPostPublisherService {
       );
     }
     if (
+      !managedPostDeliveryContext.getStore()?.batch &&
       (post.status === TelegramManagedPostStatus.FAILED ||
         post.status === TelegramManagedPostStatus.PUBLISHING) &&
       post.telegramMessageIds.length
@@ -484,7 +505,7 @@ export class TelegramManagedPostPublisherService {
           );
         }
         const call = <T>(method: string, body: Record<string, unknown>) =>
-          this.botApiClient.call<T>(token, method, {
+          callManagedPostBot<T>(this.botApiClient, token, method, {
             chat_id: chatId,
             ...body,
           });
@@ -503,70 +524,25 @@ export class TelegramManagedPostPublisherService {
               .filter((entity): entity is BotMessageEntity => Boolean(entity)),
           };
         };
-        const operations: TelegramBotDeliveryOperation[] = [];
         const inlineKeyboard = buttonRows.length
           ? toTelegramBotInlineKeyboard(buttonRows)
           : undefined;
-        let replyMarkupIncludedOnMedia = false;
-        if (richHtml) {
-          operations.push({
-            method: 'sendRichMessage',
-            body: {
-              rich_message: { html: richHtml },
-            },
-            expectedMessageCount: 1,
-            messageIds: (result) => [
-              String((result as { message_id: number }).message_id),
-            ],
-          });
-        } else if (mediaItems.length) {
-          const caption = toBotFormattedText(captionHtml);
-          const delivery = telegramBotMediaDelivery(
+        const { operations, replyMarkupIncludedOnMedia } =
+          buildManagedPostBotOperations({
+            richHtml,
             mediaItems,
-            caption,
+            captionHtml,
+            followupHtmlParts,
+            textHtmlParts,
             inlineKeyboard,
-          );
-          replyMarkupIncludedOnMedia = Boolean(
-            inlineKeyboard && delivery.expectedMessageCount === 1,
-          );
-          operations.push({
-            ...delivery,
-            messageIds: (result) =>
-              delivery.method === 'sendMediaGroup'
-                ? (result as Array<{ message_id: number }>).map((message) =>
-                    String(message.message_id),
-                  )
-                : [String((result as { message_id: number }).message_id)],
+            format: toBotFormattedText,
           });
-          for (const followupHtml of followupHtmlParts) {
-            const followup = toBotFormattedText(followupHtml);
-            operations.push({
-              method: 'sendMessage',
-              body: {
-                text: followup.text,
-                entities: followup.entities,
-              },
-              expectedMessageCount: 1,
-              messageIds: (result) => [
-                String((result as { message_id: number }).message_id),
-              ],
-            });
-          }
-        } else {
-          for (const textHtml of textHtmlParts) {
-            const message = toBotFormattedText(textHtml);
-            operations.push({
-              method: 'sendMessage',
-              body: { text: message.text, entities: message.entities },
-              expectedMessageCount: 1,
-              messageIds: (result) => [
-                String((result as { message_id: number }).message_id),
-              ],
-            });
-          }
-        }
         const journaledMessageIds =
-          !actor && ['FAILED', 'PUBLISHING'].includes(post.status) ? post.telegramMessageIds : [];
+          !actor &&
+          !managedPostDeliveryContext.getStore()?.batch &&
+          ['FAILED', 'PUBLISHING'].includes(post.status)
+            ? post.telegramMessageIds
+            : [];
         const replyMarkupIncludedOnSend =
           replyMarkupIncludedOnMedia ||
           includeReplyMarkupInBotDelivery(operations, inlineKeyboard);
@@ -591,21 +567,24 @@ export class TelegramManagedPostPublisherService {
           journaledMessageIds,
           call,
           persist: async (messageIds) => {
-            await this.prisma.telegramManagedPost.update({
-              where: projectionWhere(post),
-              data: {
-                telegramMessageIds: messageIds,
-                telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
-                sourceType: source.sourceType,
-                sourceId: source.sourceId,
-              },
-            });
+            await admission.persistPreparation((tx) =>
+              tx.telegramManagedPost.update({
+                where: projectionWhere(post),
+                data: {
+                  telegramMessageIds: messageIds,
+                  telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
+                  sourceType: source.sourceType,
+                  sourceId: source.sourceId,
+                },
+              }),
+            );
           },
           ...(buttonRows.length &&
           (!replyMarkupIncludedOnSend || (!operator && finalOperationAlreadyJournaled))
             ? {
                 applyReplyMarkup: async (lastMessageId: string) => {
-                  await this.botApiClient.editMessageReplyMarkup(token, {
+                  await assertManagedPostDeliveryActive(this.prisma, post.id);
+                  await editManagedPostBotMarkup(this.botApiClient, token, {
                     chat_id: chatId,
                     message_id: Number(lastMessageId),
                     reply_markup: inlineKeyboard,
@@ -659,6 +638,7 @@ export class TelegramManagedPostPublisherService {
                 select: { id: true },
               })
             : null;
+        await assertManagedPostBatchPublicationProjection(tx, post.id, ids);
         const updated = await tx.telegramManagedPost.update({
           where: projectionWhere(post, admission.nativeHeld),
           data: {
@@ -718,6 +698,7 @@ export class TelegramManagedPostPublisherService {
             'TELEGRAM_MANAGED_POST_NOT_FOUND',
             'Managed post not found',
           );
+        await assertManagedPostBatchClaimActive(tx, post.id);
         return canonical;
       });
       if (repairEmoji) void repairEmoji().catch(() => undefined);
@@ -788,6 +769,7 @@ export class TelegramManagedPostPublisherService {
             post.groupId,
           );
         }
+        await assertManagedPostBatchClaimActive(tx, post.id);
       });
       if (error instanceof BadRequestException) throw error;
       throw telegramPostsBadRequest(

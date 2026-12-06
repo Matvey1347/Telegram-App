@@ -175,6 +175,23 @@ describe('Telegram history completeness transport', () => {
     expect(remote.getMessages).not.toHaveBeenCalled();
   });
 
+  it('fences a published deletion after connection/peer preparation, before the actual mutation', async () => {
+    const { client, remote } = transport();
+    const beforeMutation = jest
+      .fn()
+      .mockRejectedValue(new Error('Deletion claim expired'));
+    await expect(
+      client.deletePublishedMessages({
+        ...credentials,
+        messageIds: ['123'],
+        beforeMutation,
+      }),
+    ).rejects.toThrow('Deletion claim expired');
+    expect(remote.getInputEntity).toHaveBeenCalledTimes(1);
+    expect(beforeMutation).toHaveBeenCalledTimes(1);
+    expect(remote.invoke).not.toHaveBeenCalled();
+  });
+
   it('accepts an explicitly empty complete scheduled queue', async () => {
     const { client } = transport();
     await expect(client.getScheduledHistory(credentials)).resolves.toEqual([]);

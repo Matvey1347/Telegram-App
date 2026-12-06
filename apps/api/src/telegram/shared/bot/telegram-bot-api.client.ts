@@ -376,8 +376,17 @@ export class TelegramBotApiClient {
   async editMessageReplyMarkup(
     token: string,
     payload: { chat_id: string; message_id: number; reply_markup?: unknown },
+    cancellation?: AbortSignal,
   ) {
-    return this.call<unknown>(token, 'editMessageReplyMarkup', payload);
+    return cancellation
+      ? this.call<unknown>(
+          token,
+          'editMessageReplyMarkup',
+          payload,
+          'POST',
+          cancellation,
+        )
+      : this.call<unknown>(token, 'editMessageReplyMarkup', payload);
   }
 
   async answerCallbackQuery(

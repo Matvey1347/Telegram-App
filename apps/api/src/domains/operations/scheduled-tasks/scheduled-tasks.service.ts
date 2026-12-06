@@ -344,7 +344,9 @@ export class ScheduledTasksService
         ? [taskKey, 'telegram.managed_posts.publish_due']
         : taskKey === 'mutual_promotion.lifecycle'
           ? [taskKey, 'mutual_promotion.publish_due']
-          : [taskKey];
+          : taskKey === 'telegram.post_batches.lifecycle'
+            ? [taskKey, 'telegram.post_batches.publish_due']
+            : [taskKey];
     for (const key of keys) {
       void this.refreshDueDrivenTask(key)
         .then(() => this.scheduleNextWake())

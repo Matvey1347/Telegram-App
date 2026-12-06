@@ -1,9 +1,62 @@
+import type { TelegramPostMediaItem } from '@telegram-system/shared';
+import { telegramBotMediaDelivery } from './telegram-managed-post-media-delivery';
+
 export type TelegramBotDeliveryOperation = {
   method: string;
   body: Record<string, unknown>;
   expectedMessageCount: number;
   messageIds(result: unknown): string[];
 };
+
+export function buildManagedPostBotOperations(input: {
+  richHtml?: string | null;
+  mediaItems: TelegramPostMediaItem[];
+  captionHtml: string;
+  followupHtmlParts: string[];
+  textHtmlParts: string[];
+  inlineKeyboard: unknown;
+  format: (html: string) => { text: string; entities: unknown[] };
+}) {
+  const operations: TelegramBotDeliveryOperation[] = [];
+  const singleMessageId = (result: unknown) => [
+    String((result as { message_id: number }).message_id),
+  ];
+  const textOperation = (html: string): TelegramBotDeliveryOperation => ({
+    method: 'sendMessage',
+    body: input.format(html),
+    expectedMessageCount: 1,
+    messageIds: singleMessageId,
+  });
+  let replyMarkupIncludedOnMedia = false;
+  if (input.richHtml) {
+    operations.push({
+      method: 'sendRichMessage',
+      body: { rich_message: { html: input.richHtml } },
+      expectedMessageCount: 1,
+      messageIds: singleMessageId,
+    });
+  } else if (input.mediaItems.length) {
+    const delivery = telegramBotMediaDelivery(
+      input.mediaItems,
+      input.format(input.captionHtml),
+      input.inlineKeyboard,
+    );
+    replyMarkupIncludedOnMedia = Boolean(
+      input.inlineKeyboard && delivery.expectedMessageCount === 1,
+    );
+    operations.push({
+      ...delivery,
+      messageIds: (result) =>
+        delivery.method === 'sendMediaGroup'
+          ? (result as Array<{ message_id: number }>).map((message) =>
+              String(message.message_id),
+            )
+          : singleMessageId(result),
+    });
+    operations.push(...input.followupHtmlParts.map(textOperation));
+  } else operations.push(...input.textHtmlParts.map(textOperation));
+  return { operations, replyMarkupIncludedOnMedia };
+}
 
 /** Send the keyboard with the final message whenever the Bot API supports it. */
 export function includeReplyMarkupInBotDelivery(

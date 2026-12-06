@@ -142,7 +142,8 @@ export class DueTaskSchedule {
       taskKey === 'mutual_promotion.publish_due' ||
       taskKey === 'telegram.managed_posts.publish_due' ||
       taskKey === 'mutual_promotion.lifecycle' ||
-      taskKey === 'telegram.post_batches.lifecycle'
+      taskKey === 'telegram.post_batches.lifecycle' ||
+      taskKey === 'telegram.post_batches.publish_due'
         ? NO_PROGRESS_MIN_BACKOFF_MS
         : NO_PROGRESS_MAX_BACKOFF_MS;
     const delay = Math.min(
