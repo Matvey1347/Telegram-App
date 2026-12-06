@@ -10,6 +10,7 @@ import {
   TelegramSourceType,
 } from '@prisma/client';
 import { runBounded } from '../../../common/run-bounded';
+import { notifyManagedPostSchedulePersisted } from '../telegram-channels/managed-post-publication-wake';
 import {
   CancelPlacementDto,
   CompletePermanentPlacementDto,
@@ -24,6 +25,7 @@ import {
   loadAdPublicationPlacement,
   publishAdPlacement,
   reconcileAdPlacement,
+  recoverAcceptedAdPlacementSchedule,
 } from './telegram-ad-single-placement-publication';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
@@ -109,6 +111,34 @@ export async function schedulePlacement(
   }
   operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.SCHEDULED);
   const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
+  if (
+    !dto.longTextMode &&
+    placement.status === TelegramAdPlacementStatus.RESERVED &&
+    placement.managedPost?.status === 'SCHEDULED' &&
+    scheduledAt.getTime() === placement.scheduledAt.getTime() &&
+    placement.managedPost.scheduledAt?.getTime() === scheduledAt.getTime()
+  ) {
+    const updated = notifyManagedPostSchedulePersisted(
+      await recoverAcceptedAdPlacementSchedule(operations.prisma, {
+        id: placementId,
+        workspaceId,
+        telegramAdSaleId: saleId,
+        telegramChannelId: placement.telegramChannelId,
+        managedPostId: placement.managedPostId,
+        scheduledAt,
+        updatedAt: placement.updatedAt,
+      }),
+      scheduledAt,
+    );
+    if (sale.status === TelegramAdSaleStatus.CONFIRMED)
+      await operations.prisma.telegramAdSale.updateMany({
+        where: { id: saleId, workspaceId, status: TelegramAdSaleStatus.CONFIRMED },
+        data: { status: TelegramAdSaleStatus.IN_PROGRESS },
+      });
+    if (options.confirm !== false)
+      await sendPlacementConfirmations(operations, userId, saleId, false);
+    return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+  }
   await operations.telegramManagedPostPublicationService.scheduleManagedPost(
     userId,
     placement.telegramChannelId,
