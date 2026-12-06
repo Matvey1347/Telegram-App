@@ -56,7 +56,7 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "b51a39e2",
+      "baseCommit": "c8539802",
       "currentSlice": "03F",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
@@ -64,7 +64,7 @@
         "02",
         "02.1"
       ],
-      "technicalScope": "Direct VP stable publisher placement identity and atomic draft attachment, followed by background acceptance and scoped recovery",
+      "technicalScope": "Direct VP actor-scoped background scheduling and saved-evidence recovery; Folder VP deadline guards, followed by durable activation receipt and exact remote reconciliation",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -178,6 +178,25 @@
           "review": "PASS for draft binding, schedule pre-dispatch and proof; durable admission, worker and UI remain open",
           "quality": "API production packaging with increased local checker memory, changed-line ESLint and strict architecture PASS",
           "report": "reports/03F-DIRECT-VP.md"
+        },
+        {
+          "id": "03F Direct VP durable admission and scheduling",
+          "commit": "1db6955d",
+          "admissionCommit": "84ad4e00",
+          "localPostgres": "741 tests in 77 API suites on disposable PostgreSQL 17; all 307 migrations; isolated exact 304 to 305, 305 to 306, and 306 to 307 upgrades",
+          "browser": "Mobile Chromium with controlled HTTP. Lost response replay, exact slot times, scoped history, explicit check, and no hidden/terminal polling verified",
+          "fullApi": "4890 passing",
+          "fullWeb": "2381 passing",
+          "quality": "API and web builds, API and web typecheck, i18n and strict architecture PASS",
+          "review": "PASS for exact saved evidence and mutation fences; first native ACK recovery and production rolling QA remain open",
+          "report": "reports/03F-DIRECT-VP.md"
+        },
+        {
+          "id": "03F Folder VP publication safety and activation replay",
+          "commit": "c8539802",
+          "localPostgres": "Real native admission lock vs eligible LOCAL fallback, no resend after lost native acknowledgement",
+          "review": "Exact future cancellation, overdue native proof, sibling delivery, scoped removal and exact lease settlement tested; Folder activation receipt, first ACK operator recovery and any in-flight cleanup after work lease reclaim remain open",
+          "report": "reports/03F-FOLDER-VP.md"
         }
       ]
     },
