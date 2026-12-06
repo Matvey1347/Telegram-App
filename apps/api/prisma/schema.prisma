@@ -973,6 +973,7 @@ model User {
   createdTelegramChannels                   TelegramChannel[]                     @relation("TelegramChannelCreatedBy")
   telegramDraftImports                      TelegramDraftImportOperation[]
   telegramPublicChannelImports              TelegramPublicChannelImportOperation[]
+  telegramPrivateChannelImports             TelegramPrivateChannelImportOperation[]
   createdTelegramBots                       TelegramBotIntegration[]              @relation("TelegramBotCreatedBy")
   createdTelegramUserAccounts               TelegramUserAccountIntegration[]      @relation("TelegramUserAccountCreatedBy")
   createdPromos                             Promo[]                               @relation("PromoCreatedBy")
@@ -1176,6 +1177,7 @@ model Workspace {
   scheduledTaskLeases                    ScheduledTaskLease[]
   telegramDraftImports                   TelegramDraftImportOperation[]
   telegramPublicChannelImports           TelegramPublicChannelImportOperation[]
+  telegramPrivateChannelImports          TelegramPrivateChannelImportOperation[]
   operationsNotifications                OperationsNotification[]
   operationsNotificationPreferences      OperationsNotificationPreference[]
   avatarIcon                             Icon?                                          @relation("WorkspaceAvatarIcon", fields: [avatarIconId], references: [id], onDelete: SetNull)
@@ -4046,6 +4048,44 @@ model TelegramPrivateChannelJoinJournal {
 
   @@unique([telegramUserId, inviteDigest], map: "TelegramPrivateChannelJoin_identity_invite_key")
   @@unique([workspaceId, actorUserId, inviteDigest], map: "TelegramPrivateChannelJoin_scope_invite_key")
+}
+
+enum TelegramPrivateChannelImportStatus {
+  PENDING
+  RUNNING
+  AWAITING_APPROVAL
+  CHECK_REQUIRED
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+model TelegramPrivateChannelImportOperation {
+  id              String                             @id @default(cuid())
+  workspaceId     String
+  actorUserId     String
+  clientCommandId String
+  inputDigest     String                             @db.VarChar(64)
+  inviteEncrypted String?
+  inviteIv        String?
+  inviteAuthTag   String?
+  status          TelegramPrivateChannelImportStatus @default(PENDING)
+  checkOnly       Boolean                            @default(false)
+  errorCode       String?
+  channelId       String?
+  claimToken      String?
+  dueAt           DateTime?
+  expiresAt       DateTime
+  createdAt       DateTime                           @default(now())
+  updatedAt       DateTime                           @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User      @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramPrivateChannelImport_scope_command_key")
+  @@index([workspaceId, actorUserId, updatedAt, id], map: "TelegramPrivateChannelImport_scope_updated_idx")
+  @@index([status, dueAt, id], map: "TelegramPrivateChannelImport_due_idx")
+  @@index([actorUserId], map: "TelegramPrivateChannelImport_actor_idx")
 }
 
 model ApplicationLog {

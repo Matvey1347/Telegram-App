@@ -22,6 +22,8 @@ import { TelegramPostGroupStore } from './telegram-post-group.store';
 import { TelegramPublicChannelImportOperationsService } from './telegram-public-channel-import-operations.service';
 import { TelegramPublicChannelImportWorker } from './telegram-public-channel-import-worker.service';
 import { TelegramPrivateChannelJoinJournalService } from './telegram-private-channel-join-journal.service';
+import { TelegramPrivateChannelImportOperationsService } from './telegram-private-channel-import-operations.service';
+import { TelegramPrivateChannelImportWorker } from './telegram-private-channel-import-worker.service';
 
 const databaseUrl = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
@@ -101,6 +103,9 @@ integration('Channel import identity in isolated PostgreSQL', () => {
   });
 
   afterEach(async () => {
+    await db.telegramPrivateChannelImportOperation.deleteMany({
+      where: { workspaceId },
+    });
     await db.telegramPrivateChannelJoinJournal.deleteMany({
       where: { workspaceId },
     });
@@ -186,6 +191,374 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     );
   }
 
+  function privateJob(
+    client: PrismaClient,
+    send: (request: Api.AnyRequest) => Promise<unknown>,
+  ) {
+    const transport = new TelegramMtprotoClient();
+    jest.spyOn(transport, 'createClient').mockResolvedValue({
+      _sender: { send },
+      invoke: jest.fn().mockResolvedValue({ fullChat: {} }),
+    } as unknown as TelegramClient);
+    jest.spyOn(transport, 'closeClient').mockResolvedValue();
+    const channelImporter = importer(
+      client,
+      () => Promise.reject(new Error('Unexpected public lookup')),
+      transport,
+    );
+    const worker = new TelegramPrivateChannelImportWorker(
+      client as never,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: () => Promise.resolve(channelImporter),
+      } as never,
+      encryption,
+    );
+    jest.spyOn(worker, 'wake').mockImplementation(() => undefined);
+    const workspace = new WorkspaceService(
+      client as never,
+      new RequestContextService(),
+      {
+        headers: { 'x-workspace-id': workspaceId },
+      } as never,
+    );
+    return {
+      worker,
+      operations: new TelegramPrivateChannelImportOperationsService(
+        client as never,
+        workspace,
+        encryption,
+        worker,
+      ),
+    };
+  }
+
+  it('resumes a private operation after approval without sending another join or exposing its invite', async () => {
+    const identity = randomInt(100_000, 900_000);
+    const hash = randomBytes(16).toString('base64url');
+    let approved = false;
+    await db.telegramUserAccountIntegration.update({
+      where: { id: sourceId },
+      data: { telegramUserId: String(identity) },
+    });
+    const chat = new Api.Channel({
+      id: returnBigInt('184997107'),
+      date: 0,
+      title: 'Private background import fixture',
+      photo: new Api.ChatPhotoEmpty(),
+      creator: true,
+      broadcast: true,
+    });
+    const send = jest.fn(async (request: Api.AnyRequest): Promise<unknown> => {
+      if (request instanceof Api.users.GetUsers)
+        return [new Api.User({ id: returnBigInt(identity), self: true })];
+      if (request instanceof Api.messages.CheckChatInvite)
+        return approved
+          ? new Api.ChatInviteAlready({ chat })
+          : new Api.ChatInvite({
+              title: chat.title,
+              photo: new Api.PhotoEmpty({ id: returnBigInt(0) }),
+              participantsCount: 0,
+              color: 0,
+              requestNeeded: true,
+              channel: true,
+            });
+      if (!(request instanceof Api.messages.ImportChatInvite))
+        throw new Error('Unexpected request in the synthetic sender');
+      expect(
+        await db.telegramPrivateChannelJoinJournal.findFirst({
+          where: { workspaceId },
+        }),
+      ).toMatchObject({ phase: 'STARTED' });
+      throw new Error('INVITE_REQUEST_SENT');
+    });
+    const started = privateJob(db, send);
+    const clientCommandId = `${Date.now()}:${randomUUID()}`;
+    const accepted = await started.operations.admit(userId, {
+      clientCommandId,
+      input: `https://t.me/+${hash}`,
+    });
+    expect(accepted).toMatchObject({ status: 'PENDING', canCancel: true });
+    expect(JSON.stringify(accepted)).not.toContain(hash);
+    expect(send).not.toHaveBeenCalled();
+    expect(
+      await started.operations.admit(userId, {
+        clientCommandId,
+        input: `https://t.me/joinchat/${hash}`,
+      }),
+    ).toEqual(accepted);
+    await expect(
+      started.operations.detail(peerUserId, accepted.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    const saved =
+      await db.telegramPrivateChannelImportOperation.findUniqueOrThrow({
+        where: { id: accepted.id },
+      });
+    expect(saved.inviteEncrypted).toBeTruthy();
+    expect(JSON.stringify(saved)).not.toContain(hash);
+    expect(await started.worker.processNext()).toBe(true);
+
+    const resumed = privateJob(second, send);
+    expect(await resumed.operations.list(userId)).toEqual([
+      expect.objectContaining({
+        id: accepted.id,
+        status: 'AWAITING_APPROVAL',
+        canCancel: false,
+      }),
+    ]);
+    expect(await resumed.worker.processNext()).toBe(false);
+    expect(await resumed.operations.check(userId, accepted.id)).toMatchObject({
+      status: 'PENDING',
+      canCancel: false,
+    });
+    expect(await resumed.operations.cancel(userId, accepted.id)).toMatchObject({
+      status: 'PENDING',
+      canCancel: false,
+    });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await resumed.operations.detail(userId, accepted.id)).toMatchObject({
+      status: 'AWAITING_APPROVAL',
+    });
+
+    approved = true;
+    await resumed.operations.check(userId, accepted.id);
+    expect(await resumed.worker.processNext()).toBe(true);
+    const done = await resumed.operations.detail(userId, accepted.id);
+    expect(done).toMatchObject({
+      status: 'SUCCESS',
+      channelId: expect.any(String),
+    });
+    expect(
+      await db.telegramChannel.count({
+        where: { workspaceId, telegramChatId: chat.id.toString() },
+      }),
+    ).toBe(1);
+    expect(
+      await db.telegramPrivateChannelImportOperation.findUniqueOrThrow({
+        where: { id: accepted.id },
+      }),
+    ).toMatchObject({
+      inviteEncrypted: null,
+      inviteIv: null,
+      inviteAuthTag: null,
+      claimToken: null,
+    });
+    expect(
+      send.mock.calls.filter(
+        ([rpc]) => rpc instanceof Api.messages.ImportChatInvite,
+      ),
+    ).toHaveLength(1);
+  });
+
+  it('cancels a queued private operation and forgets its capability before any Telegram read', async () => {
+    const send = jest.fn<Promise<unknown>, [Api.AnyRequest]>();
+    const { operations, worker } = privateJob(db, send);
+    const command = {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      input: `https://t.me/+${randomBytes(16).toString('base64url')}`,
+    };
+    const accepted = await operations.admit(userId, command);
+    await expect(
+      operations.admit(userId, {
+        ...command,
+        input: `https://t.me/+${randomBytes(16).toString('base64url')}`,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await operations.cancel(userId, accepted.id)).toMatchObject({
+      status: 'CANCELLED',
+      canCancel: false,
+    });
+    expect(await worker.processNext()).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    expect(
+      await db.telegramPrivateChannelImportOperation.findUniqueOrThrow({
+        where: { id: accepted.id },
+      }),
+    ).toMatchObject({
+      inviteEncrypted: null,
+      inviteIv: null,
+      inviteAuthTag: null,
+    });
+  });
+
+  it('refuses private admission for unrelated URLs and mixed input before storing a manifest', async () => {
+    const send = jest.fn<Promise<unknown>, [Api.AnyRequest]>();
+    const { operations, worker } = privateJob(db, send);
+    const hash = `Ab${randomBytes(16).toString('base64url')}`;
+    const input = `https://t.me/+${hash}`;
+    const clientCommandId = `${Date.now()}:${randomUUID()}`;
+    for (const invalid of [
+      `https://other.invalid/${input}`,
+      `${input}/suffix`,
+      `${input}\n${input}`,
+      `${input}?unexpected=1`,
+    ]) {
+      await expect(
+        operations.admit(userId, { clientCommandId, input: invalid }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    }
+    expect(await operations.list(userId)).toEqual([]);
+    expect(await worker.processNext()).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+    await expect(
+      operations.admit(userId, { clientCommandId, input }),
+    ).resolves.toMatchObject({ status: 'PENDING' });
+    await expect(
+      operations.admit(userId, {
+        clientCommandId,
+        input: `https://t.me/+${hash.toLowerCase()}`,
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+
+  it('keeps duplicate historical channels separate after exact private membership is observed', async () => {
+    const identity = randomInt(100_000, 900_000);
+    const chat = new Api.Channel({
+      id: returnBigInt('184997109'),
+      date: 0,
+      title: 'Private duplicate fixture',
+      photo: new Api.ChatPhotoEmpty(),
+      creator: true,
+      broadcast: true,
+    });
+    await db.telegramUserAccountIntegration.update({
+      where: { id: sourceId },
+      data: { telegramUserId: String(identity) },
+    });
+    await db.telegramChannel.createMany({
+      data: [
+        {
+          workspaceId,
+          telegramChatId: chat.id.toString(),
+          title: 'One historical row',
+        },
+        {
+          workspaceId,
+          telegramChatId: `-100${chat.id}`,
+          title: 'Another historical row',
+        },
+      ],
+    });
+    const send = jest.fn((request: Api.AnyRequest): Promise<unknown> => {
+      if (request instanceof Api.users.GetUsers)
+        return Promise.resolve([
+          new Api.User({ id: returnBigInt(identity), self: true }),
+        ]);
+      if (request instanceof Api.messages.CheckChatInvite)
+        return Promise.resolve(new Api.ChatInviteAlready({ chat }));
+      return Promise.reject(
+        new Error('Unexpected request in the synthetic sender'),
+      );
+    });
+    const { operations, worker } = privateJob(db, send);
+    const accepted = await operations.admit(userId, {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      input: `https://t.me/+${randomBytes(16).toString('base64url')}`,
+    });
+    expect(await worker.processNext()).toBe(true);
+    expect(await operations.detail(userId, accepted.id)).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'DUPLICATE_IDENTITY',
+    });
+    expect(
+      await db.telegramChannel.findMany({
+        where: { workspaceId },
+        orderBy: { telegramChatId: 'asc' },
+        select: { telegramChatId: true, isActive: true },
+      }),
+    ).toEqual([
+      { telegramChatId: `-100${chat.id}`, isActive: true },
+      { telegramChatId: chat.id.toString(), isActive: true },
+    ]);
+    expect(await db.postGroup.count({ where: { workspaceId } })).toBe(0);
+    expect(send.mock.calls.map(([rpc]) => rpc.className)).toEqual([
+      'users.GetUsers',
+      'messages.CheckChatInvite',
+    ]);
+  });
+
+  it.each(['before', 'after'] as const)(
+    'fences an expired worker %s its private Telegram join',
+    async (timing) => {
+      const identity = randomInt(100_000, 900_000);
+      const hash = randomBytes(16).toString('base64url');
+      await db.telegramUserAccountIntegration.update({
+        where: { id: sourceId },
+        data: { telegramUserId: String(identity) },
+      });
+      let joined = false;
+      let expired = false;
+      const expire = async () => {
+        expired = true;
+        await db.telegramPrivateChannelImportOperation.updateMany({
+          where: { workspaceId, status: 'RUNNING' },
+          data: { dueAt: new Date(Date.now() - 1_000) },
+        });
+      };
+      const chat = new Api.Channel({
+        id: returnBigInt('184997108'),
+        date: 0,
+        title: 'Private lease fixture',
+        photo: new Api.ChatPhotoEmpty(),
+        creator: true,
+        broadcast: true,
+      });
+      const send = jest.fn(
+        async (request: Api.AnyRequest): Promise<unknown> => {
+          if (request instanceof Api.users.GetUsers)
+            return [new Api.User({ id: returnBigInt(identity), self: true })];
+          if (request instanceof Api.messages.CheckChatInvite) {
+            if (!expired && timing === 'before') await expire();
+            return joined
+              ? new Api.ChatInviteAlready({ chat })
+              : new Api.ChatInvite({
+                  title: chat.title,
+                  photo: new Api.PhotoEmpty({ id: returnBigInt(0) }),
+                  participantsCount: 0,
+                  color: 0,
+                  channel: true,
+                });
+          }
+          if (!(request instanceof Api.messages.ImportChatInvite))
+            throw new Error('Unexpected request in the synthetic sender');
+          if (!expired && timing === 'after') await expire();
+          joined = true;
+          return {};
+        },
+      );
+      const origin = privateJob(db, send);
+      const accepted = await origin.operations.admit(userId, {
+        clientCommandId: `${Date.now()}:${randomUUID()}`,
+        input: `https://t.me/+${hash}`,
+      });
+      expect(await origin.worker.processNext()).toBe(true);
+      expect(await origin.operations.detail(userId, accepted.id)).toMatchObject(
+        { status: 'RUNNING' },
+      );
+      expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(
+        0,
+      );
+      expect(
+        await db.telegramPrivateChannelJoinJournal.count({
+          where: { workspaceId },
+        }),
+      ).toBe(timing === 'before' ? 0 : 1);
+      const successor = privateJob(second, send);
+      expect(await successor.worker.processNext()).toBe(true);
+      expect(
+        await successor.operations.detail(userId, accepted.id),
+      ).toMatchObject({ status: 'SUCCESS' });
+      expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(
+        1,
+      );
+      expect(
+        send.mock.calls.filter(
+          ([rpc]) => rpc instanceof Api.messages.ImportChatInvite,
+        ),
+      ).toHaveLength(1);
+    },
+  );
+
   it('resumes a lost private join result across single and batch imports without another Telegram write', async () => {
     const inviteHash = randomBytes(16).toString('base64url');
     const input = `https://t.me/+${inviteHash}`;
@@ -232,12 +605,10 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     });
     const importWith = (connection: PrismaClient) => {
       const transport = new TelegramMtprotoClient();
-      jest
-        .spyOn(transport, 'createClient')
-        .mockResolvedValue({
-          _sender: { send },
-          invoke: jest.fn().mockResolvedValue({ fullChat: {} }),
-        } as unknown as TelegramClient);
+      jest.spyOn(transport, 'createClient').mockResolvedValue({
+        _sender: { send },
+        invoke: jest.fn().mockResolvedValue({ fullChat: {} }),
+      } as unknown as TelegramClient);
       jest.spyOn(transport, 'closeClient').mockResolvedValue();
       return importer(
         connection,

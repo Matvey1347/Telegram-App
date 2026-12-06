@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   Headers,
   HttpCode,
   HttpStatus,
@@ -75,6 +76,7 @@ export class TelegramUnifiedImportController {
   }
 
   @Get('draft-operations')
+  @Header('Cache-Control', 'private, no-store')
   listDraftImports(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,
@@ -83,6 +85,7 @@ export class TelegramUnifiedImportController {
   }
 
   @Get('draft-operations/:operationId')
+  @Header('Cache-Control', 'private, no-store')
   draftImport(
     @CurrentUser() user: JwtUser,
     @Param('channelId') channelId: string,

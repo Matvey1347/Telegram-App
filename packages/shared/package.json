@@ -16,6 +16,10 @@
     "./telegram-table-markup": {
       "types": "./src/telegram-table-markup.ts",
       "default": "./dist/telegram-table-markup.js"
+    },
+    "./telegram-private-invite": {
+      "types": "./src/telegram-private-invite.ts",
+      "default": "./dist/telegram-private-invite.js"
     }
   },
   "scripts": {

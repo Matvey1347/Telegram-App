@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   HttpStatus,
   Param,
@@ -17,12 +18,14 @@ import {
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import {
+  ImportPrivateTelegramChannelOperationDto,
   ImportPublicTelegramChannelsOperationDto,
   ImportTelegramChannelDto,
   ImportTelegramChannelsBatchDto,
 } from './dto';
 import { TelegramChannelImportService } from './telegram-channel-import.service';
 import { TelegramPublicChannelImportOperationsService } from './telegram-public-channel-import-operations.service';
+import { TelegramPrivateChannelImportOperationsService } from './telegram-private-channel-import-operations.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-channels')
@@ -31,6 +34,7 @@ export class TelegramChannelImportController {
     private readonly imports: TelegramChannelImportService,
     private readonly streamResponse: StreamResponseService,
     private readonly publicImports: TelegramPublicChannelImportOperationsService,
+    private readonly privateImports: TelegramPrivateChannelImportOperationsService,
   ) {}
 
   @Post('import')
@@ -74,11 +78,13 @@ export class TelegramChannelImportController {
   }
 
   @Get('import-operations')
+  @Header('Cache-Control', 'private, no-store')
   listPublicImports(@CurrentUser() user: JwtUser) {
     return this.publicImports.list(user.sub);
   }
 
   @Get('import-operations/:operationId')
+  @Header('Cache-Control', 'private, no-store')
   publicImport(
     @CurrentUser() user: JwtUser,
     @Param('operationId') operationId: string,
@@ -93,5 +99,47 @@ export class TelegramChannelImportController {
     @Param('operationId') operationId: string,
   ) {
     return this.publicImports.cancel(user.sub, operationId);
+  }
+
+  @Post('private-import-operations')
+  @HttpCode(HttpStatus.ACCEPTED)
+  admitPrivateImport(
+    @CurrentUser() user: JwtUser,
+    @Body() input: ImportPrivateTelegramChannelOperationDto,
+  ) {
+    return this.privateImports.admit(user.sub, input);
+  }
+
+  @Get('private-import-operations')
+  @Header('Cache-Control', 'private, no-store')
+  listPrivateImports(@CurrentUser() user: JwtUser) {
+    return this.privateImports.list(user.sub);
+  }
+
+  @Get('private-import-operations/:operationId')
+  @Header('Cache-Control', 'private, no-store')
+  privateImport(
+    @CurrentUser() user: JwtUser,
+    @Param('operationId') operationId: string,
+  ) {
+    return this.privateImports.detail(user.sub, operationId);
+  }
+
+  @Post('private-import-operations/:operationId/cancel')
+  @HttpCode(HttpStatus.OK)
+  cancelPrivateImport(
+    @CurrentUser() user: JwtUser,
+    @Param('operationId') operationId: string,
+  ) {
+    return this.privateImports.cancel(user.sub, operationId);
+  }
+
+  @Post('private-import-operations/:operationId/check')
+  @HttpCode(HttpStatus.OK)
+  checkPrivateImport(
+    @CurrentUser() user: JwtUser,
+    @Param('operationId') operationId: string,
+  ) {
+    return this.privateImports.check(user.sub, operationId);
   }
 }

@@ -103,13 +103,11 @@ describe("Public channel batch import in the catalog", () => {
       screen.getByRole("button", { name: "Single channel" }),
     ).toHaveAttribute("aria-pressed", "true");
     fireEvent.change(screen.getByPlaceholderText(/https:\/\/t.me\/\+invite/), {
-      target: { value: "https://t.me/+example_invite" },
+      target: { value: "Local channel title" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() =>
-      expect(view.onSubmit).toHaveBeenCalledWith(
-        "https://t.me/+example_invite",
-      ),
+      expect(view.onSubmit).toHaveBeenCalledWith("Local channel title"),
     );
     expect(api.listPublicChannelImports).not.toHaveBeenCalled();
 

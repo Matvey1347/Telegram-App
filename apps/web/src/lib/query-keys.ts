@@ -99,6 +99,8 @@ export const telegramChannelKeys = {
   selects: () => ["telegram-channels", "select"] as const,
   publicImportOperations: (workspaceId: string, actorId: string) =>
     ["telegram-channels", "public-import-operations", workspaceId, actorId] as const,
+  privateImportOperations: (workspaceId: string, actorId: string) =>
+    ["telegram-channels", "private-import-operations", workspaceId, actorId] as const,
   detail: (channelId: string) =>
     ["telegram-channels", "detail", channelId] as const,
   analytics: (channelId: string) =>

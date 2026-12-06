@@ -517,6 +517,17 @@ describe('TelegramChannelsService importChannel', () => {
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
+  it.each([
+    'https://other.invalid/t.me/+Exact_Invite',
+    'Please import https://t.me/+Exact_Invite',
+    'https://t.me/+Exact_Invite/suffix',
+    'tg://join?invite=Exact_Invite&other=1',
+  ])('does not use embedded or decorated private invites as Telegram actions', async (input) => {
+    await expect(service.importChannel('user-1', { input })).rejects.toBeInstanceOf(BadRequestException);
+    expect(mtprotoClient.importPrivateChannelInvite).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
   it('joins an accessible private invite before importing its channel', async () => {
     mtprotoClient.importPrivateChannelInvite.mockResolvedValue(
       buildResolvedTelegramEntity({

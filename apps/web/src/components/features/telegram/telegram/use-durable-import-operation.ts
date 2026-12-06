@@ -8,7 +8,6 @@ import {
   type QueryKey,
 } from "@tanstack/react-query";
 import { isAxiosError } from "axios";
-import type { TelegramDraftImportOperation } from "@telegram-system/shared";
 import { useDocumentVisibility } from "@/hooks/use-document-visibility";
 import { accountApi } from "@/lib/api";
 import type { ApiRequestScope } from "@/lib/http/api-client";
@@ -18,21 +17,27 @@ import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
 const STATUS_DELAY_MS = 2500;
 const MAX_BACKGROUND_REFRESHES = 48;
 
-function commandExpired(error: unknown, expiredCode: string) {
-  return (
-    isAxiosError<{ code?: string }>(error) &&
-    error.response?.data?.code === expiredCode
-  );
+function axiosErrorDetails(error: unknown) {
+  return isAxiosError<{ code?: string }>(error)
+    ? { status: error.response?.status, code: error.response?.data?.code }
+    : {};
 }
 
-type ImportOperation = Pick<
-  TelegramDraftImportOperation,
-  "id" | "status" | "updatedAt"
->;
+type ImportOperation = { id: string; status: string; updatedAt: string };
 type ImportScope = {
   authScope: ApiRequestScope;
   key: QueryKey;
   id: string;
+};
+type ImportControl<Operation> = (
+  scope: ApiRequestScope,
+  operationId: string,
+) => Promise<Operation>;
+type ControlRequest<Operation> = {
+  operationId: string;
+  request: ImportScope;
+  apply: ImportControl<Operation>;
+  previousStatus?: string;
 };
 
 function isImportActive(operation: ImportOperation) {
@@ -47,6 +52,7 @@ export function useDurableImportOperation<
   listKeyFor,
   operationApi,
   onApplied,
+  persistCommand = true,
 }: {
   open: boolean;
   listKeyFor: (workspaceId: string, actorId: string) => QueryKey;
@@ -62,13 +68,16 @@ export function useDurableImportOperation<
       input: Input,
       clientCommandId: string,
     ) => Promise<Operation>;
-    cancel: (scope: ApiRequestScope, operationId: string) => Promise<Operation>;
+    cancel: ImportControl<Operation>;
     commandKey: (workspaceId: string, actorId: string, input: Input) => string;
     hasAppliedItems: (operation: Operation) => boolean;
     expiredCode: string;
+    errorDetails?: (error: unknown) => { status?: number; code?: string };
   };
   onApplied: () => Promise<void>;
+  persistCommand?: boolean;
 }) {
+  const errorDetails = operationApi.errorDetails ?? axiosErrorDetails;
   const client = useQueryClient();
   const workspaceId = useAppShellWorkspace()?.workspaceId ?? "";
   const { data: account } = useQuery({
@@ -99,6 +108,7 @@ export function useDurableImportOperation<
   const notified = useRef(new Set<string>());
   const refreshes = useRef({ id: "", count: 0 });
   const commands = useRef(new Map<string, string>());
+  const admissionSequence = useRef(0);
   const openedScope = useRef<string | null>(null);
   const wasWatching = useRef(false);
   const list = useQuery({
@@ -201,6 +211,9 @@ export function useDurableImportOperation<
   };
 
   const admission = useMutation({
+    ...(!persistCommand
+      ? { gcTime: 0, networkMode: "always" as const, retry: false }
+      : {}),
     mutationFn: async ({
       input,
       request,
@@ -215,15 +228,19 @@ export function useDurableImportOperation<
       );
       let clientCommandId =
         commands.current.get(key) ?? `${Date.now()}:${crypto.randomUUID()}`;
-      try {
-        clientCommandId = sessionStorage.getItem(key) ?? clientCommandId;
-        sessionStorage.setItem(key, clientCommandId);
-      } catch {
-        // Keep retry identity in memory when session storage is disabled.
+      if (persistCommand) {
+        try {
+          clientCommandId = sessionStorage.getItem(key) ?? clientCommandId;
+          sessionStorage.setItem(key, clientCommandId);
+        } catch {
+          // Keep retry identity in memory when session storage is disabled.
+        }
       }
       commands.current.set(key, clientCommandId);
       const clearCommand = () => {
-        commands.current.delete(key);
+        if (commands.current.get(key) === clientCommandId)
+          commands.current.delete(key);
+        if (!persistCommand) return;
         try {
           if (sessionStorage.getItem(key) === clientCommandId)
             sessionStorage.removeItem(key);
@@ -239,7 +256,8 @@ export function useDurableImportOperation<
           clientCommandId,
         );
       } catch (error) {
-        if (commandExpired(error, operationApi.expiredCode)) clearCommand();
+        if (errorDetails(error).code === operationApi.expiredCode)
+          clearCommand();
         throw error;
       }
       clearCommand();
@@ -247,19 +265,27 @@ export function useDurableImportOperation<
       return accepted;
     },
   });
-  const cancellation = useMutation({
+  const control = useMutation({
     mutationFn: async ({
       operationId,
       request,
-    }: {
-      operationId: string;
-      request: ImportScope;
-    }) => {
-      const result = await operationApi.cancel(request.authScope, operationId);
+      apply,
+    }: ControlRequest<Operation>) => {
+      const result = await apply(request.authScope, operationId);
       await record(result, request);
       return result;
     },
   });
+  const { reset: resetAdmission } = admission;
+  useEffect(() => {
+    if (!open || persistCommand) return;
+    const activeCommands = commands.current;
+    return () => {
+      activeCommands.clear();
+      admissionSequence.current += 1;
+      resetAdmission();
+    };
+  }, [open, persistCommand, resetAdmission, scope]);
 
   const {
     refetch: refreshList,
@@ -268,17 +294,30 @@ export function useDurableImportOperation<
     dataUpdatedAt: listUpdatedAt,
   } = list;
   const currentAdmission = admission.variables?.request.id === scope;
-  const currentCancellation = cancellation.variables?.request.id === scope;
+  const currentControl = control.variables?.request.id === scope;
+  const controlledOperation =
+    operation?.id === control.variables?.operationId
+      ? operation
+      : operations.find(({ id }) => id === control.variables?.operationId);
+  const controlError =
+    currentControl &&
+    control.isError &&
+    (persistCommand ||
+      !controlledOperation ||
+      controlledOperation.status === control.variables?.previousStatus);
+  const admissionError = errorDetails(admission.error);
+  const controlStatus = errorDetails(control.error).status;
   const expired =
-    currentAdmission &&
-    commandExpired(admission.error, operationApi.expiredCode);
+    currentAdmission && admissionError.code === operationApi.expiredCode;
   const uncertainAdmission =
     currentAdmission &&
     admission.isError &&
     !expired &&
-    (!isAxiosError(admission.error) ||
-      !admission.error.response ||
-      admission.error.response.status >= 500);
+    (admissionError.status === undefined || admissionError.status >= 500);
+  const uncertainControl =
+    !persistCommand &&
+    controlError &&
+    (controlStatus === undefined || controlStatus >= 500);
 
   useEffect(() => {
     const returning = watching && !wasWatching.current;
@@ -288,8 +327,8 @@ export function useDurableImportOperation<
 
     const recover = (visibilityReturn: boolean) => {
       if (document.visibilityState === "hidden") return;
-      if (listError || listPending || uncertainAdmission) {
-        // A missing admission response can be reconciled in history without
+      if (listError || listPending || uncertainAdmission || uncertainControl) {
+        // A missing response can be reconciled in history without
         // submitting its mutation again.
         void refreshList({ cancelRefetch: false });
       } else if (
@@ -327,11 +366,13 @@ export function useDurableImportOperation<
     scope,
     selectedId,
     uncertainAdmission,
+    uncertainControl,
     watching,
   ]);
 
   return {
     ready,
+    scopeKey: scope,
     active,
     operation,
     operations: operations.map((item) =>
@@ -342,14 +383,30 @@ export function useDurableImportOperation<
     checking,
     busy:
       (currentAdmission && admission.isPending) ||
-      (currentCancellation && cancellation.isPending),
-    actionError:
-      (currentAdmission && admission.isError) ||
-      (currentCancellation && cancellation.isError),
+      (currentControl && control.isPending),
+    actionError: (currentAdmission && admission.isError) || controlError,
     commandExpired: expired,
-    admit: (input: Input) => admission.mutateAsync({ input, request }),
+    admit: async (input: Input) => {
+      const sequence = ++admissionSequence.current;
+      const accepted = await admission.mutateAsync({ input, request });
+      if (!persistCommand && sequence === admissionSequence.current)
+        resetAdmission();
+      return accepted;
+    },
     cancel: (operationId: string) =>
-      cancellation.mutate({ operationId, request }),
+      control.mutate({
+        operationId,
+        request,
+        apply: operationApi.cancel,
+        previousStatus: operation?.status,
+      }),
+    control: (operationId: string, apply: ImportControl<Operation>) =>
+      control.mutate({
+        operationId,
+        request,
+        apply,
+        previousStatus: operation?.status,
+      }),
     select,
     refresh: () => {
       refreshes.current.count = 0;

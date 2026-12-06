@@ -10,7 +10,7 @@ import type { Prisma } from '@prisma/client';
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
-  DuplicatePublicChannelIdentity,
+  DuplicateChannelImportIdentity,
   TelegramChannelImportService,
 } from './telegram-channel-import.service';
 import { TelegramImportDueWorker } from './telegram-import-due-worker';
@@ -139,7 +139,7 @@ export class TelegramPublicChannelImportWorker
         operation.attempts < PUBLIC_CHANNEL_IMPORT_ATTEMPTS);
     const message = denied
       ? 'Workspace access changed.'
-      : error instanceof DuplicatePublicChannelIdentity
+      : error instanceof DuplicateChannelImportIdentity
         ? error.message
         : cooldown || wait !== null
           ? 'Telegram rate limited this channel. Try again later.'

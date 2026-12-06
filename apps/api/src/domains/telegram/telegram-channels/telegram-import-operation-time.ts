@@ -15,7 +15,10 @@ export async function readTelegramImportClock(tx: Prisma.TransactionClient) {
 export function validateTelegramImportCommand(
   clientCommandId: string,
   now: Date,
-  prefix: 'TELEGRAM_DRAFT_IMPORT' | 'TELEGRAM_PUBLIC_CHANNEL_IMPORT',
+  prefix:
+    | 'TELEGRAM_DRAFT_IMPORT'
+    | 'TELEGRAM_PUBLIC_CHANNEL_IMPORT'
+    | 'TELEGRAM_PRIVATE_CHANNEL_IMPORT',
 ) {
   const label =
     prefix === 'TELEGRAM_DRAFT_IMPORT' ? 'Draft import' : 'Channel import';

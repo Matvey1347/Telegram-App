@@ -118,12 +118,14 @@ export class TelegramPrivateChannelJoinJournalService {
 
   async claimStart(
     input: PrivateChannelJoinInput,
+    assertOwner?: (tx: Prisma.TransactionClient) => Promise<void>,
   ): Promise<PrivateChannelJoinClaim | null> {
     const inviteDigest = this.inviteDigest(input.inviteHash);
     const token = randomUUID();
     const { workspaceId, actorUserId, verifiedTelegramUserId, account } = input;
 
     return this.prisma.$transaction(async (tx) => {
+      if (assertOwner) await assertOwner(tx);
       await this.assertCurrentConnection(tx, input);
       await this.checkFingerprintKey(tx, true);
       // Both the remote identity and local actor are bound to the first
@@ -140,7 +142,8 @@ export class TelegramPrivateChannelJoinJournalService {
         ON CONFLICT DO NOTHING
         RETURNING "id"
       `;
-      if (row)
+      if (row) {
+        await assertOwner?.(tx);
         return {
           id: row.id,
           workspaceId,
@@ -148,6 +151,7 @@ export class TelegramPrivateChannelJoinJournalService {
           accountId: account.id,
           token,
         };
+      }
       const [replay] = await tx.$queryRaw<{ id: string }[]>`
         UPDATE "TelegramPrivateChannelJoinJournal"
         SET "phase" = 'STARTED', "claimToken" = ${token},
@@ -157,15 +161,15 @@ export class TelegramPrivateChannelJoinJournalService {
           AND "telegramUserId" = ${verifiedTelegramUserId} AND "inviteDigest" = ${inviteDigest}
         RETURNING "id"
       `;
-      return replay
-        ? {
-            id: replay.id,
-            workspaceId,
-            actorUserId,
-            accountId: account.id,
-            token,
-          }
-        : null;
+      if (!replay) return null;
+      await assertOwner?.(tx);
+      return {
+        id: replay.id,
+        workspaceId,
+        actorUserId,
+        accountId: account.id,
+        token,
+      };
     });
   }
 

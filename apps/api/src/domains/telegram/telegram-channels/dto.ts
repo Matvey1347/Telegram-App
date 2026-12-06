@@ -178,6 +178,17 @@ export class ImportPublicTelegramChannelsOperationDto extends ImportTelegramChan
   clientCommandId!: string;
 }
 
+export class ImportPrivateTelegramChannelOperationDto {
+  @IsString()
+  @MaxLength(300)
+  input!: string;
+
+  @IsString()
+  @MaxLength(160)
+  @Matches(/^\S+$/)
+  clientCommandId!: string;
+}
+
 export class HistoricalSyncDto {
   @IsOptional() @IsString() telegramUserAccountId?: string;
   @IsOptional() @IsBoolean() syncInviteLinks?: boolean;

@@ -20,6 +20,7 @@ import {
   parseTelegramImportInput,
   telegramChannelRawPermissions,
 } from '@api/telegram/shared/imports/telegram-import.helpers';
+import { parseExactTelegramPrivateInvite } from '@telegram-system/shared/telegram-private-invite';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
@@ -31,7 +32,10 @@ import { TelegramChannelHistoricalSyncService } from './telegram-channel-histori
 import { TelegramChannelImportPolicyService } from './telegram-channel-import-policy.service';
 import { TelegramChannelImportPreparationService } from './telegram-channel-import-preparation.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
-import { BulkProgressCallback } from './telegram-channels.internal';
+import {
+  type BulkProgressCallback,
+  type PrivateChannelImportHooks,
+} from './telegram-channels.internal';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
 import { TelegramPostGroupStore } from './telegram-post-group.store';
 import {
@@ -65,10 +69,10 @@ type ChannelImportResult = { id: string; initialSync?: unknown } & Record<
   unknown
 >;
 
-export class DuplicatePublicChannelIdentity extends UnprocessableEntityException {
-  constructor() {
+export class DuplicateChannelImportIdentity extends UnprocessableEntityException {
+  constructor(kind: 'PUBLIC' | 'PRIVATE') {
     super({
-      code: 'TELEGRAM_PUBLIC_CHANNEL_IMPORT_DUPLICATE_IDENTITY',
+      code: `TELEGRAM_${kind}_CHANNEL_IMPORT_DUPLICATE_IDENTITY`,
       message:
         'Multiple workspace records match this Telegram channel. Review those records before importing again.',
     });
@@ -161,9 +165,11 @@ export class TelegramChannelImportService {
     options: {
       runInitialSync?: boolean;
       publicImport?: PublicChannelImportHooks;
+      privateImport?: PrivateChannelImportHooks;
     } = {},
   ): Promise<ChannelImportResult> {
     const publicImport = options.publicImport;
+    const durableImport = publicImport ?? options.privateImport;
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
     const scope = { workspaceId, actorUserId: userId };
@@ -174,9 +180,20 @@ export class TelegramChannelImportService {
       );
     const rawInput = dto.input ?? dto.username;
     const importInput = parseTelegramImportInput(rawInput || '');
+    if (
+      importInput.type === 'invite' &&
+      !parseExactTelegramPrivateInvite(rawInput || '')
+    )
+      throw new BadRequestException(
+        'Enter an exact private Telegram invite link.',
+      );
     if (publicImport && importInput.type !== 'username')
       throw new BadRequestException(
         'Only a public Telegram username or channel link can be imported in a batch',
+      );
+    if (options.privateImport && importInput.type !== 'invite')
+      throw new BadRequestException(
+        'Only a private Telegram invite can be imported here.',
       );
     const steps =
       this.telegramChannelImportPreparationService.importProgressSteps(
@@ -207,7 +224,12 @@ export class TelegramChannelImportService {
           importInput,
           publicImport.beforeLookup,
         )
-      : await this.resolveLegacyImportEntity(accounts, importInput, scope);
+      : await this.resolveLegacyImportEntity(
+          accounts,
+          importInput,
+          scope,
+          options.privateImport,
+        );
     const username = this.telegramChannelsSupportService.normalizeUsername(
       info.username,
     );
@@ -257,6 +279,7 @@ export class TelegramChannelImportService {
       importInput.type === 'invite' ? 3 : 2,
     );
     const channel = await this.prisma.$transaction(async (tx) => {
+      await options.privateImport?.assertOwner(tx);
       await acquirePostgresTransactionLock(
         tx,
         JSON.stringify([
@@ -279,10 +302,12 @@ export class TelegramChannelImportService {
           username,
           telegramChatId,
           tx,
-          publicImport ? 'reject' : 'merge',
+          durableImport ? 'reject' : 'merge',
         );
-      if (publicImport && matchingChannels.length > 1)
-        throw new DuplicatePublicChannelIdentity();
+      if (durableImport && matchingChannels.length > 1)
+        throw new DuplicateChannelImportIdentity(
+          publicImport ? 'PUBLIC' : 'PRIVATE',
+        );
       if (
         !info.isCreator &&
         !info.adminRights &&
@@ -361,9 +386,7 @@ export class TelegramChannelImportService {
       );
       if (publicImport || importInput.type === 'invite')
         await writeAccess(persisted.id, tx);
-      if (publicImport) {
-        await publicImport.onImported(tx, persisted.id);
-      }
+      await durableImport?.onImported(tx, persisted.id);
       return persisted;
     });
     const metadata = {
@@ -387,7 +410,7 @@ export class TelegramChannelImportService {
       normalized?.role === 'OWNER'
         ? this.avatarEmojis?.enqueueInitial(workspaceId, channel.id)
         : undefined;
-    if (publicImport) {
+    if (durableImport) {
       // The outcome is already durable and visible to the user. Waiting here
       // bounds in-process follow-up work without holding its transaction open.
       const results = await Promise.allSettled([
@@ -395,9 +418,7 @@ export class TelegramChannelImportService {
         recordSource(),
       ]);
       if (results.some((result) => result.status === 'rejected'))
-        this.logger.warn(
-          'Public channel import follow-up could not be completed',
-        );
+        this.logger.warn('Channel import follow-up could not be completed');
       return { id: channel.id, initialSync: { success: true, skipped: true } };
     }
     if (importInput.type !== 'invite') await writeAccess(channel.id);
@@ -437,12 +458,14 @@ export class TelegramChannelImportService {
       TelegramChannelImportPreparationService['resolveImportEntity']
     >[1],
     scope: { workspaceId: string; actorUserId: string },
+    hooks?: PrivateChannelImportHooks,
   ) {
     if (input.type === 'invite')
       return this.telegramChannelImportPreparationService.resolvePrivateImportEntity(
         scope,
         accounts,
         input,
+        hooks,
       );
     for (const account of accounts) {
       try {
@@ -482,6 +505,17 @@ export class TelegramChannelImportService {
     return this.importChannel(userId, { input }, undefined, {
       runInitialSync: false,
       publicImport: hooks,
+    });
+  }
+
+  importPrivateChannel(
+    userId: string,
+    input: string,
+    hooks: PrivateChannelImportHooks,
+  ) {
+    return this.importChannel(userId, { input }, undefined, {
+      runInitialSync: false,
+      privateImport: hooks,
     });
   }
 }

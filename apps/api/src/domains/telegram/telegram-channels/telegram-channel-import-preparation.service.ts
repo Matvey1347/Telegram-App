@@ -18,7 +18,10 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelHistoricalSyncService } from './telegram-channel-historical-sync.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
-import { BulkProgressCallback } from './telegram-channels.internal';
+import {
+  type BulkProgressCallback,
+  type PrivateChannelImportHooks,
+} from './telegram-channels.internal';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
 import {
   isRevokedTelegramSessionError,
@@ -141,6 +144,7 @@ export class TelegramChannelImportPreparationService {
     scope: ImportScope,
     accounts: ImportAccount[],
     input: Extract<TelegramImportInput, { type: 'invite' }>,
+    hooks?: PrivateChannelImportHooks,
   ) {
     const binding = await this.privateJoinJournal.findScopedBinding({
       ...scope,
@@ -159,12 +163,14 @@ export class TelegramChannelImportPreparationService {
       : accounts;
     for (const account of candidates) {
       if (!account.telegramUserId) continue;
+      await hooks?.beforeLookup();
       try {
         const info = await this.importPrivateWithAccount(
           scope,
           account,
           account.telegramUserId,
           input.inviteHash,
+          hooks,
         );
         return {
           account,
@@ -190,6 +196,7 @@ export class TelegramChannelImportPreparationService {
     account: ImportAccount,
     expectedTelegramUserId: string,
     inviteHash: string,
+    hooks?: PrivateChannelImportHooks,
   ) {
     const credentials =
       this.telegramChannelAccessService.accountCredentials(account);
@@ -199,15 +206,14 @@ export class TelegramChannelImportPreparationService {
         ...credentials,
         expectedTelegramUserId,
         inviteHash,
+        readOnly: hooks?.checkOnly,
       },
       {
         start: async (verifiedTelegramUserId) => {
-          claim = await this.privateJoinJournal.claimStart({
-            ...scope,
-            account,
-            verifiedTelegramUserId,
-            inviteHash,
-          });
+          claim = await this.privateJoinJournal.claimStart(
+            { ...scope, account, verifiedTelegramUserId, inviteHash },
+            hooks?.assertOwner,
+          );
           if (!claim) {
             throw new ConflictException({
               code: 'TELEGRAM_PRIVATE_INVITE_JOIN_ALREADY_TRACKED',

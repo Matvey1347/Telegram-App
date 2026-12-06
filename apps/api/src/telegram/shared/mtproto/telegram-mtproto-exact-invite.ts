@@ -27,6 +27,7 @@ type InviteRequest = {
   session: string;
   expectedTelegramUserId: string;
   inviteHash: string;
+  readOnly?: boolean;
 };
 
 export type UnconfirmedInviteJoinOutcome =
@@ -154,6 +155,12 @@ export async function importExactPrivateInvite(
         )
       ) {
         throw uncertainInvite();
+      }
+      if (params.readOnly) {
+        throw new ConflictException({
+          code: 'TELEGRAM_PRIVATE_INVITE_MEMBERSHIP_UNCONFIRMED',
+          message: 'Telegram has not confirmed membership for this invitation.',
+        });
       }
       await hooks.start(expectedTelegramUserId);
       try {

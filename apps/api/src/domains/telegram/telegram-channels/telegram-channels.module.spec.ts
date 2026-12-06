@@ -20,7 +20,11 @@ describe('Telegram channels module integration', () => {
         imports: [AppModule],
       })
         .overrideProvider(TokenEncryptionService)
-        .useValue({ encrypt: jest.fn(), decrypt: jest.fn() })
+        .useValue({
+          encrypt: jest.fn(),
+          decrypt: jest.fn(),
+          fingerprint: jest.fn().mockReturnValue('fixture-private-fingerprint-marker'),
+        })
         .overrideProvider(PrismaService)
         .useValue({})
         .compile();
