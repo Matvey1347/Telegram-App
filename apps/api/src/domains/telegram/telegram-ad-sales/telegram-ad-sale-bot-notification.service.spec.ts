@@ -33,6 +33,7 @@ const sale = {
 describe('TelegramAdSaleBotNotificationService', () => {
   it('sends the scheduled confirmation once after every deal placement is scheduled', async () => {
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ protected: false }]),
       telegramAdSale: {
         findFirst: jest.fn().mockResolvedValue(sale),
         update: jest.fn().mockResolvedValue({}),
@@ -60,7 +61,9 @@ describe('TelegramAdSaleBotNotificationService', () => {
       }),
     );
     const text = notifications.sendToWorkspaceUser.mock.calls[0][0].text;
-    expect(text).toContain('🧪 <a href="https://t.me/test_channel"><b>Test</b></a>');
+    expect(text).toContain(
+      '🧪 <a href="https://t.me/test_channel"><b>Test</b></a>',
+    );
     expect(text).toContain('Формат — <b>Автовидалення через 48 годин</b>');
     expect(text).toContain(
       '📅 Дата — <b>01.10</b>; 🕒 Час — <b>13:00</b>\n🗑️ Формат — <b>Автовидалення через 48 годин</b>',
@@ -73,6 +76,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
 
   it('sends published links only when every deal placement has been published', async () => {
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ protected: false }]),
       telegramAdSale: {
         findUnique: jest.fn().mockResolvedValue({
           workspaceId: 'workspace-1',
@@ -136,6 +140,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
     };
     const service = new TelegramAdSaleBotNotificationService(
       {
+        $queryRaw: jest.fn().mockResolvedValue([{ protected: false }]),
         telegramAdSale: {
           findFirst: jest.fn().mockResolvedValue(permanentSale),
           update: jest.fn().mockResolvedValue({}),
@@ -156,6 +161,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
 
   it('does not announce publication while even one placement remains scheduled', async () => {
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ protected: false }]),
       telegramAdSale: {
         findUnique: jest.fn().mockResolvedValue({
           workspaceId: 'workspace-1',
@@ -181,6 +187,7 @@ describe('TelegramAdSaleBotNotificationService', () => {
 
   it('does not consume a scheduled confirmation while the user has no System Bot connection', async () => {
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ protected: false }]),
       telegramAdSale: {
         findFirst: jest.fn().mockResolvedValue(sale),
         update: jest.fn(),

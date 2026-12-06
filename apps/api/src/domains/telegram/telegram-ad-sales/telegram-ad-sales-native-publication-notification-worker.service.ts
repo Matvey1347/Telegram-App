@@ -12,6 +12,8 @@ import { TelegramImportDueWorker } from '../telegram-channels/telegram-import-du
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
 import {
   NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+  NATIVE_CONFIRMATION_RECOVERY_WAKE_KEY,
+  recoverProtectedConfirmationDue,
   findNextNativePublicationNotificationDueAt,
   readNextNativePublicationNotification,
 } from './telegram-ad-sales-native-publication-notification.store';
@@ -26,13 +28,22 @@ export class TelegramAdSalesNativePublicationNotificationWorker
   private active = false;
   private stopped = false;
   private listening = false;
+  private recovering = true;
   private readonly driver = new TelegramImportDueWorker(
     () => this.processNext(),
     () => findNextNativePublicationNotificationDueAt(this.prisma),
     () => this.logger.warn('Native publication notification queue unavailable'),
   );
+  private readonly onHandoff = () => {
+    this.recovering = true;
+  };
   private readonly onChanged = (key: string) => {
-    if (key === NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY) this.wake();
+    if (key === NATIVE_CONFIRMATION_RECOVERY_WAKE_KEY) this.recovering = true;
+    if (
+      key === NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY ||
+      key === NATIVE_CONFIRMATION_RECOVERY_WAKE_KEY
+    )
+      this.wake();
   };
 
   constructor(
@@ -44,6 +55,7 @@ export class TelegramAdSalesNativePublicationNotificationWorker
     if (this.stopped || this.listening || isLocalTelegramBotRuntime()) return;
     this.listening = true;
     scheduledTaskWakeNotifier.on('changed', this.onChanged);
+    scheduledTaskWakeNotifier.on('rolling-handoff', this.onHandoff);
     this.driver.start();
   }
 
@@ -51,6 +63,7 @@ export class TelegramAdSalesNativePublicationNotificationWorker
     this.stopped = true;
     if (this.listening) {
       scheduledTaskWakeNotifier.off('changed', this.onChanged);
+      scheduledTaskWakeNotifier.off('rolling-handoff', this.onHandoff);
       this.listening = false;
     }
     this.driver.stop();
@@ -65,6 +78,27 @@ export class TelegramAdSalesNativePublicationNotificationWorker
       return false;
     this.active = true;
     try {
+      if (this.recovering) {
+        this.recovering = false;
+        try {
+          const scheduled = await recoverProtectedConfirmationDue(
+            this.prisma,
+            'SCHEDULED',
+          );
+          const published = await recoverProtectedConfirmationDue(
+            this.prisma,
+            'PUBLISHED',
+          );
+          if (scheduled === 100 || published === 100) {
+            this.recovering = true;
+            this.wake();
+          }
+        } catch (error) {
+          this.recovering = true;
+          throw error;
+        }
+      }
+      if (this.stopped) return false;
       const candidate = await readNextNativePublicationNotification(
         this.prisma,
       );
@@ -85,7 +119,11 @@ export class TelegramAdSalesNativePublicationNotificationWorker
         { strict: false },
       );
       await service.deliverNativePublicationNotification(
-        { saleId: candidate.saleId, workspaceId: candidate.workspaceId },
+        {
+          saleId: candidate.saleId,
+          workspaceId: candidate.workspaceId,
+          kind: candidate.kind,
+        },
         () => this.stopped,
       );
       return true;

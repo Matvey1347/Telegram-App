@@ -9,6 +9,7 @@ import {
   enqueueNativePublicationNotification,
   findNextNativePublicationNotificationDueAt,
   readNextNativePublicationNotification,
+  recoverProtectedConfirmationDue,
   releaseUnsentNativePublicationNotification,
   settleNativePublicationNotification,
   skipIneligibleNativePublicationNotification,
@@ -139,7 +140,12 @@ integration('Native advertising publication notification in PostgreSQL', () => {
           resultPlacementUpdatedAt: placement.updatedAt,
           resultPostUpdatedAt: post.updatedAt,
           nativeDispatchStartedAt: bookedAt,
-          nativeUpdatesCheckpoint: { fixture: true },
+          nativeUpdatesCheckpoint: {
+            pts: 12,
+            qts: 0,
+            date: 1780315200,
+            seq: 3,
+          },
         },
       });
     await db.telegramAdSalePlacementNativeScheduleAck.create({
@@ -160,7 +166,11 @@ integration('Native advertising publication notification in PostgreSQL', () => {
     });
     const scope = { saleId: sale.id, workspaceId };
     const key = {
-      telegramAdSaleId_workspaceId: { telegramAdSaleId: sale.id, workspaceId },
+      telegramAdSaleId_workspaceId_kind: {
+        telegramAdSaleId: sale.id,
+        workspaceId,
+        kind: 'PUBLISHED' as const,
+      },
     };
     const read = () =>
       db.telegramAdSaleNativePublicationNotification.findUniqueOrThrow({
@@ -239,6 +249,94 @@ integration('Native advertising publication notification in PostgreSQL', () => {
       await db.user.delete({ where: { id: user.id } });
     }
   }
+
+  it('recovers each missing confirmation kind independently and uses distinct workspace routes and sent markers', async () => {
+    await withFixture(async (f) => {
+      const scheduledRoute = '987654321';
+      await db.workspace.update({
+        where: { id: f.scope.workspaceId },
+        data: {
+          scheduledConfirmationDestination: 'TELEGRAM_PRIVATE',
+          telegramNotificationUserChatId: scheduledRoute,
+        },
+      });
+      expect(await recoverProtectedConfirmationDue(db, 'SCHEDULED')).toBe(1);
+      expect(await recoverProtectedConfirmationDue(db, 'PUBLISHED')).toBe(1);
+      expect(await recoverProtectedConfirmationDue(db, 'SCHEDULED')).toBe(0);
+      expect(await recoverProtectedConfirmationDue(db, 'PUBLISHED')).toBe(0);
+      const scheduledKey = {
+        telegramAdSaleId_workspaceId_kind: {
+          ...f.key.telegramAdSaleId_workspaceId_kind,
+          kind: 'SCHEDULED' as const,
+        },
+      };
+      const scopedSchedule = { ...f.scope, kind: 'SCHEDULED' as const };
+      const partial = await claimNativePublicationNotification(
+        db,
+        scopedSchedule,
+        f.sale.updatedAt,
+      );
+      expect(partial).toMatchObject({ kind: 'SCHEDULED' });
+      expect(
+        await releaseUnsentNativePublicationNotification(db, {
+          ...partial!,
+          kind: 'PUBLISHED',
+        }),
+      ).toBe(false);
+      expect(
+        await releaseUnsentNativePublicationNotification(db, partial!),
+      ).toBe(true);
+      await db.telegramAdSaleNativePublicationNotification.update({
+        where: scheduledKey,
+        data: { dueAt: new Date(Date.now() - 1000) },
+      });
+      const sendSystemMessage = jest
+        .fn()
+        .mockResolvedValueOnce({ status: 'SENT', messageId: 111 })
+        .mockResolvedValueOnce({ status: 'SENT', messageId: 222 });
+      await f
+        .service(sendSystemMessage)
+        .deliverNativePublicationNotification(scopedSchedule, () => false);
+      expect(sendSystemMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ chatId: scheduledRoute }),
+      );
+      expect(
+        await db.telegramAdSaleNativePublicationNotification.findUnique({
+          where: scheduledKey,
+        }),
+      ).toMatchObject({
+        phase: 'SENT',
+        remoteMessageId: '111',
+        kind: 'SCHEDULED',
+      });
+      expect(await f.read()).toMatchObject({
+        phase: 'PENDING',
+        kind: 'PUBLISHED',
+      });
+      expect(await f.readSale()).toMatchObject({
+        scheduledBotConfirmationSentAt: expect.any(Date) as Date,
+        publishedBotConfirmationSentAt: null,
+        updatedAt: f.sale.updatedAt,
+      });
+      await f
+        .service(sendSystemMessage)
+        .deliverNativePublicationNotification(f.scope, () => false);
+      expect(sendSystemMessage).toHaveBeenCalledWith(
+        expect.objectContaining({ chatId: route }),
+      );
+      expect(await f.read()).toMatchObject({
+        phase: 'SENT',
+        remoteMessageId: '222',
+        kind: 'PUBLISHED',
+      });
+      expect(await f.readSale()).toMatchObject({
+        scheduledBotConfirmationSentAt: expect.any(Date) as Date,
+        publishedBotConfirmationSentAt: expect.any(Date) as Date,
+        updatedAt: f.sale.updatedAt,
+      });
+      expect(sendSystemMessage).toHaveBeenCalledTimes(2);
+    });
+  });
 
   it('requires actual published placements and the exact native lineage, not a generic published label or forged marker', async () => {
     await withFixture(async (f) => {

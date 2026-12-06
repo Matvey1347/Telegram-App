@@ -1,3 +1,7 @@
+import {
+  enqueueNativePublicationNotification,
+  NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+} from './telegram-ad-sales-native-publication-notification.store';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { NATIVE_PUBLICATION_LINEAGE_WAKE_KEY } from './telegram-ad-sales-native-publication-due.store';
 import {
@@ -280,7 +284,13 @@ async function settleScheduled(
     phase: 'SCHEDULED',
     ...result,
   });
-  return armed;
+  const notificationArmed = await enqueueNativePublicationNotification(
+    tx,
+    claim.workspaceId,
+    claim.telegramAdSaleId,
+    'SCHEDULED',
+  );
+  return { armed, notificationArmed };
 }
 
 type VerifiedOperation = Omit<
@@ -311,6 +321,7 @@ export async function verifyPlacementDraftSchedule(
     attachedPlacementUpdatedAt: operation.attachedPlacementUpdatedAt,
   };
   let armed = false;
+  let notificationArmed = false;
   try {
     const placement = await recoverAcceptedAdPlacementSchedule(
       prisma,
@@ -327,6 +338,12 @@ export async function verifyPlacementDraftSchedule(
         );
         armed = dueArmed;
         await settleVerifiedPlacementDraftSchedule(tx, claim, result);
+        notificationArmed = await enqueueNativePublicationNotification(
+          tx,
+          claim.workspaceId,
+          claim.telegramAdSaleId,
+          'SCHEDULED',
+        );
       },
       (tx) => guardDraftSchedule(tx, claim, authorize, 'accepted'),
     );
@@ -334,6 +351,10 @@ export async function verifyPlacementDraftSchedule(
   } finally {
     if (armed)
       notifyScheduledTaskDueWorkChanged(NATIVE_PUBLICATION_LINEAGE_WAKE_KEY);
+    if (notificationArmed)
+      notifyScheduledTaskDueWorkChanged(
+        NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+      );
   }
 }
 
@@ -411,6 +432,7 @@ export async function executePlacementDraftSchedule(
       }
     };
   let armed = false;
+  let notificationArmed = false;
   try {
     await sales.schedulePlacement(
       claim.actorUserId,
@@ -425,7 +447,7 @@ export async function executePlacementDraftSchedule(
           managedPostId: claim.managedPostId,
           beforeNativeDispatch: fence('admit-native'),
           afterProjection: async (tx) => {
-            armed = await settleScheduled(tx, claim);
+            ({ armed, notificationArmed } = await settleScheduled(tx, claim));
           },
           initialDraft: {
             expectedPlacementUpdatedAt: claim.attachedPlacementUpdatedAt,
@@ -453,5 +475,9 @@ export async function executePlacementDraftSchedule(
   } finally {
     if (armed)
       notifyScheduledTaskDueWorkChanged(NATIVE_PUBLICATION_LINEAGE_WAKE_KEY);
+    if (notificationArmed)
+      notifyScheduledTaskDueWorkChanged(
+        NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+      );
   }
 }

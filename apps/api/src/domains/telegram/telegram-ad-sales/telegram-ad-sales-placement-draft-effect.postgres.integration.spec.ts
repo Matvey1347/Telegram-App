@@ -1,4 +1,9 @@
 import {
+  enqueueNativePublicationNotification,
+  skipIneligibleNativePublicationNotification,
+} from './telegram-ad-sales-native-publication-notification.store';
+import { readProtectedConfirmationActor } from './telegram-ad-sales-protected-confirmation-eligibility';
+import {
   claimManualPublicationRead,
   releaseManualPublicationRead,
 } from './telegram-ad-sales-native-publication-manual-lease';
@@ -803,6 +808,163 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         ),
       ).resolves.toMatchObject({ status: 'SCHEDULED' });
 
+      // One protected LOCAL placement and one legacy neighbor: the last
+      // LOCAL legacy transaction must atomically arm the same scheduled kind.
+      const localMixedSale = await db.telegramAdSale.create({
+        data: {
+          workspaceId: workspace.id,
+          advertiserName: 'Synthetic mixed LOCAL deal',
+          settlementCurrency: 'PLN',
+          status: 'RESERVED',
+        },
+      });
+      const localProtected = await admitNext(
+        true,
+        new Date('2031-01-01T10:00:00Z'),
+        localMixedSale.id,
+      );
+      const localLegacy = await admitNext(
+        false,
+        new Date('2031-01-01T12:00:00Z'),
+        localMixedSale.id,
+      );
+      const legacyPost = await db.telegramManagedPost.create({
+        data: {
+          workspaceId: workspace.id,
+          telegramChannelId: channel.id,
+          assignedMemberId: member.id,
+          title: 'Synthetic legacy neighbor',
+          text: 'Fixture',
+          status: 'DRAFT',
+        },
+      });
+      await db.telegramAdSalePlacement.update({
+        where: { id: localLegacy.target.id },
+        data: { managedPostId: legacyPost.id },
+      });
+      expect((await runNext()).phase).toBe('DRAFT');
+      expect((await runNext()).phase).toBe('SCHEDULE');
+      expect(
+        (
+          await admission.get(
+            actor.id,
+            localMixedSale.id,
+            localProtected.target.id,
+            localProtected.command.clientCommandId,
+          )
+        ).status,
+      ).toBe('SCHEDULED');
+      const localConfirmationKey = {
+        telegramAdSaleId_workspaceId_kind: {
+          telegramAdSaleId: localMixedSale.id,
+          workspaceId: workspace.id,
+          kind: 'SCHEDULED' as const,
+        },
+      };
+      expect(
+        await prisma.telegramAdSaleNativePublicationNotification.findUnique({
+          where: localConfirmationKey,
+        }),
+      ).toBeNull();
+      const legacyLocalSchedule = jest.fn(
+        async (
+          _user: string,
+          _channel: string,
+          postId: string,
+          dto: { scheduledAt: string },
+          _progress: unknown,
+          checkpoints?: ManagedPostScheduleCheckpoints,
+        ) => {
+          const post = await prisma.telegramManagedPost.findUniqueOrThrow({
+            where: { id: postId },
+          });
+          return persistLocalManagedPostSchedule(
+            prisma,
+            post,
+            new Date(dto.scheduledAt),
+            { sourceId: 'synthetic-bot', sourceType: 'BOT' },
+            checkpoints?.beforeLocalPersist,
+            checkpoints?.afterSchedulePersisted,
+          );
+        },
+      );
+      await schedulePlacement(
+        {
+          ...scheduleOperations,
+          getSaleDetails: async () =>
+            (await prisma.telegramAdSale.findUniqueOrThrow({
+              where: { id: localMixedSale.id },
+              include: { placements: { include: { managedPost: true } } },
+            })) as never,
+          telegramManagedPostPublicationService: {
+            scheduleManagedPost: legacyLocalSchedule,
+          } as never,
+        },
+        actor.id,
+        localMixedSale.id,
+        localLegacy.target.id,
+        {},
+        { confirm: false },
+      );
+      expect(legacyLocalSchedule).toHaveBeenCalledTimes(1);
+      expect(
+        await prisma.telegramAdSaleNativePublicationNotification.findUnique({
+          where: localConfirmationKey,
+        }),
+      ).toMatchObject({ kind: 'SCHEDULED', phase: 'PENDING' });
+      expect(
+        await readProtectedConfirmationActor(prisma, {
+          saleId: localMixedSale.id,
+          workspaceId: workspace.id,
+        }),
+      ).toBe(actor.id);
+
+      // A legacy sibling can be returned to DRAFT while its old placement
+      // projection still says SCHEDULED: never announce the whole sale.
+      const legacyAccepted = await prisma.telegramManagedPost.findUniqueOrThrow(
+        { where: { id: legacyPost.id } },
+      );
+      await prisma.telegramManagedPost.update({
+        where: { id: legacyPost.id },
+        data: { status: 'DRAFT', scheduledAt: null, scheduleMode: null },
+      });
+      expect(
+        await skipIneligibleNativePublicationNotification(prisma, {
+          saleId: localMixedSale.id,
+          workspaceId: workspace.id,
+          kind: 'SCHEDULED',
+        }),
+      ).toBe(true);
+      expect(
+        await prisma.telegramAdSaleNativePublicationNotification.findUnique({
+          where: localConfirmationKey,
+        }),
+      ).toMatchObject({ phase: 'SKIPPED', outcome: 'INELIGIBLE' });
+      expect(
+        await enqueueNativePublicationNotification(
+          prisma,
+          workspace.id,
+          localMixedSale.id,
+          'SCHEDULED',
+        ),
+      ).toBe(false);
+      await prisma.telegramManagedPost.update({
+        where: { id: legacyPost.id },
+        data: {
+          status: legacyAccepted.status,
+          scheduledAt: legacyAccepted.scheduledAt,
+          scheduleMode: legacyAccepted.scheduleMode,
+        },
+      });
+      expect(
+        await enqueueNativePublicationNotification(
+          prisma,
+          workspace.id,
+          localMixedSale.id,
+          'SCHEDULED',
+        ),
+      ).toBe(true);
+
       const proofBookedAt = new Date(Date.now() + 14_000);
       const proofSale = await db.telegramAdSale.create({
         data: {
@@ -827,6 +989,17 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         proofTarget.command.clientCommandId,
       );
       expect(proofReceipt.status).toBe('SCHEDULED');
+      expect(
+        await prisma.telegramAdSaleNativePublicationNotification.findUnique({
+          where: {
+            telegramAdSaleId_workspaceId_kind: {
+              telegramAdSaleId: proofSale.id,
+              workspaceId: workspace.id,
+              kind: 'SCHEDULED',
+            },
+          },
+        }),
+      ).toMatchObject({ phase: 'PENDING', kind: 'SCHEDULED' });
       await expect(
         prisma.telegramAdSalePlacementNativeScheduleAck.findUnique({
           where: { operationId: proofReceipt.id },
@@ -1064,9 +1237,10 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       await expect(
         prisma.telegramAdSaleNativePublicationNotification.findUnique({
           where: {
-            telegramAdSaleId_workspaceId: {
+            telegramAdSaleId_workspaceId_kind: {
               telegramAdSaleId: proofSale.id,
               workspaceId: workspace.id,
+              kind: 'PUBLISHED',
             },
           },
         }),

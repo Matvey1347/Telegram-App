@@ -1,12 +1,22 @@
+import {
+  protectedConfirmationSale,
+  scheduledConfirmationEligibleSale,
+  scheduledConfirmationReadySale,
+} from './telegram-ad-sales-protected-confirmation-eligibility';
 import { randomUUID } from 'node:crypto';
 import { Prisma } from '@prisma/client';
 
 export const NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY =
   'telegram_ad_sales.native_publication_notification';
+export const NATIVE_CONFIRMATION_RECOVERY_WAKE_KEY =
+  'telegram_ad_sales.native_confirmation_recovery';
+
+export type NativePublicationNotificationKind = 'SCHEDULED' | 'PUBLISHED';
 
 export type NativePublicationNotificationScope = {
   saleId: string;
   workspaceId: string;
+  kind?: NativePublicationNotificationKind;
 };
 export type NativePublicationNotificationClaim =
   NativePublicationNotificationScope & {
@@ -22,11 +32,10 @@ export type NativePublicationNotificationOutcome =
 
 /** Protected sales use placement lifecycle and their own native proof. A
  * generic managed-post PUBLISHED label is insufficient for confirmation. */
-const eligibleSale = Prisma.sql`
+const publishedReadySale = Prisma.sql`
   sale.status <> 'CANCELLED'
-  AND sale."createdByUserId" IS NOT NULL
-  AND sale."publishedBotConfirmationSentAt" IS NULL
-  AND EXISTS (
+  AND EXISTS (SELECT 1 FROM "TelegramAdSalePlacement" placement WHERE placement."workspaceId"=sale."workspaceId" AND placement."telegramAdSaleId"=sale.id)
+  AND ( ${protectedConfirmationSale} OR EXISTS (
     SELECT 1 FROM "TelegramAdSalePlacement" placement
     JOIN "TelegramManagedPost" post ON post.id=placement."managedPostId"
       AND post."workspaceId"=placement."workspaceId"
@@ -34,7 +43,7 @@ const eligibleSale = Prisma.sql`
     WHERE placement."telegramAdSaleId"=sale.id
       AND placement."workspaceId"=sale."workspaceId"
       AND post."nativeScheduleLineageRequired"=true
-  )
+  ))
   AND NOT EXISTS (
     SELECT 1 FROM "TelegramAdSalePlacement" placement
     LEFT JOIN "TelegramManagedPost" post ON post.id=placement."managedPostId"
@@ -74,20 +83,36 @@ const eligibleSale = Prisma.sql`
   )
 `;
 
+const publishedEligibleSale = Prisma.sql`
+  ${publishedReadySale}
+  AND sale."createdByUserId" IS NOT NULL
+  AND sale."publishedBotConfirmationSentAt" IS NULL
+`;
+
+const kindFor = (scope: NativePublicationNotificationScope) =>
+  scope.kind ?? 'PUBLISHED';
+const eligibleSale = (kind: NativePublicationNotificationKind) =>
+  kind === 'SCHEDULED'
+    ? scheduledConfirmationEligibleSale
+    : publishedEligibleSale;
+const kindSql = (kind: NativePublicationNotificationKind) =>
+  Prisma.sql`${kind}::"TelegramAdSaleNativePublicationNotificationKind"`;
+
 export async function enqueueNativePublicationNotification(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   saleId: string,
+  kind: NativePublicationNotificationKind = 'PUBLISHED',
 ): Promise<boolean> {
   const inserted = await tx.$executeRaw(Prisma.sql`
     INSERT INTO "TelegramAdSaleNativePublicationNotification" (
-      "telegramAdSaleId", "workspaceId", phase, "dueAt"
+      "telegramAdSaleId", "workspaceId", kind, phase, "dueAt"
     )
-    SELECT sale.id, sale."workspaceId", 'PENDING', clock_timestamp() AT TIME ZONE 'UTC'
+    SELECT sale.id, sale."workspaceId", ${kindSql(kind)}, 'PENDING', clock_timestamp() AT TIME ZONE 'UTC'
     FROM "TelegramAdSale" sale
     WHERE sale.id=${saleId} AND sale."workspaceId"=${workspaceId}
-      AND ${eligibleSale}
-    ON CONFLICT ("telegramAdSaleId","workspaceId") DO UPDATE
+      AND ${eligibleSale(kind)}
+    ON CONFLICT ("telegramAdSaleId","workspaceId",kind) DO UPDATE
     SET phase='PENDING', "dueAt"=EXCLUDED."dueAt", "completedAt"=NULL, outcome=NULL, attempts=0
     WHERE "TelegramAdSaleNativePublicationNotification".phase='SKIPPED'
       AND "TelegramAdSaleNativePublicationNotification".outcome='INELIGIBLE'
@@ -106,7 +131,7 @@ export async function findNextNativePublicationNotificationDueAt(
       ("dueAt" - (statement_timestamp() AT TIME ZONE 'UTC'))) * 1000))::double precision AS "delayMs"
     FROM "TelegramAdSaleNativePublicationNotification"
     WHERE phase='PENDING' AND "dueAt" IS NOT NULL
-    ORDER BY "dueAt", "telegramAdSaleId", "workspaceId" LIMIT 1
+    ORDER BY "dueAt", "telegramAdSaleId", "workspaceId", kind LIMIT 1
   `;
   return next ? new Date(Date.now() + next.delayMs) : null;
 }
@@ -121,13 +146,13 @@ export async function readNextNativePublicationNotification(
     (NativePublicationNotificationScope & { createdByUserId: string | null })[]
   >`
     SELECT notification."telegramAdSaleId" AS "saleId",
-      notification."workspaceId", sale."createdByUserId"
+      notification."workspaceId", notification.kind::text AS kind, sale."createdByUserId"
     FROM "TelegramAdSaleNativePublicationNotification" notification
     JOIN "TelegramAdSale" sale ON sale.id=notification."telegramAdSaleId"
       AND sale."workspaceId"=notification."workspaceId"
     WHERE notification.phase='PENDING'
       AND notification."dueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
-    ORDER BY notification."dueAt", notification."telegramAdSaleId", notification."workspaceId"
+    ORDER BY notification."dueAt", notification."telegramAdSaleId", notification."workspaceId", notification.kind
     LIMIT 1
   `;
   return next ?? null;
@@ -152,9 +177,10 @@ export async function claimNativePublicationNotification(
         AND notification."workspaceId"=sale."workspaceId"
       WHERE sale.id=${scope.saleId} AND sale."workspaceId"=${scope.workspaceId}
         AND sale."updatedAt"=(${expectedSaleUpdatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND notification.kind=${kindSql(kindFor(scope))}
         AND notification.phase='PENDING'
         AND notification."dueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
-        AND ${eligibleSale}
+        AND ${eligibleSale(kindFor(scope))}
       FOR SHARE OF sale SKIP LOCKED
     )
     UPDATE "TelegramAdSaleNativePublicationNotification" notification
@@ -163,9 +189,10 @@ export async function claimNativePublicationNotification(
     FROM candidate
     WHERE notification."telegramAdSaleId"=candidate.id
       AND notification."workspaceId"=candidate."workspaceId"
+      AND notification.kind=${kindSql(kindFor(scope))}
       AND notification.phase='PENDING'
     RETURNING notification."telegramAdSaleId" AS "saleId",
-      notification."workspaceId", notification."attemptId"
+      notification."workspaceId", notification.kind::text AS kind, notification."attemptId"
   `);
   return claimed ?? null;
 }
@@ -182,11 +209,12 @@ export async function skipIneligibleNativePublicationNotification(
     FROM "TelegramAdSale" sale
     WHERE notification."telegramAdSaleId"=${scope.saleId}
       AND notification."workspaceId"=${scope.workspaceId}
+      AND notification.kind=${kindSql(kindFor(scope))}
       AND notification.phase='PENDING'
       AND notification."dueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
       AND sale.id=notification."telegramAdSaleId"
       AND sale."workspaceId"=notification."workspaceId"
-      AND NOT (${eligibleSale})
+      AND NOT (${eligibleSale(kindFor(scope))})
   `);
   return skipped === 1;
 }
@@ -208,6 +236,7 @@ export async function releaseUnsentNativePublicationNotification(
       outcome=CASE WHEN attempts<2 THEN NULL ELSE 'PRECHECK_FAILED' END,
       "dispatchChatId"=NULL, "dispatchPayloadHash"=NULL, "remoteMessageId"=NULL
     WHERE "telegramAdSaleId"=${claim.saleId} AND "workspaceId"=${claim.workspaceId}
+      AND kind=${kindFor(claim)}::"TelegramAdSaleNativePublicationNotificationKind"
       AND phase='STARTED' AND "attemptId"=${claim.attemptId}::uuid
   `;
   return released === 1;
@@ -249,18 +278,23 @@ export async function settleNativePublicationNotification(
       "completedAt"=clock_timestamp() AT TIME ZONE 'UTC', outcome=${outcome},
       "remoteMessageId"=${outcome === 'SENT' ? remoteMessageId : null}
     WHERE "telegramAdSaleId"=${claim.saleId} AND "workspaceId"=${claim.workspaceId}
+      AND kind=${kindFor(claim)}::"TelegramAdSaleNativePublicationNotificationKind"
       AND phase='STARTED' AND "attemptId"=${claim.attemptId}::uuid
     RETURNING "completedAt"
   `;
   if (!settled) return false;
   if (outcome === 'SENT') {
     // This evidence is independent of the user's sale edit revision.
-    await tx.$executeRaw`
+    const sentAtColumn =
+      kindFor(claim) === 'SCHEDULED'
+        ? Prisma.raw('"scheduledBotConfirmationSentAt"')
+        : Prisma.raw('"publishedBotConfirmationSentAt"');
+    await tx.$executeRaw(Prisma.sql`
       UPDATE "TelegramAdSale"
-      SET "publishedBotConfirmationSentAt"=COALESCE("publishedBotConfirmationSentAt",
+      SET ${sentAtColumn}=COALESCE(${sentAtColumn},
         (${settled.completedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC'))
       WHERE id=${claim.saleId} AND "workspaceId"=${claim.workspaceId}
-    `;
+    `);
   }
   return true;
 }
@@ -273,6 +307,7 @@ export async function deferNativePublicationNotification(
     UPDATE "TelegramAdSaleNativePublicationNotification"
     SET "dueAt"=(clock_timestamp() AT TIME ZONE 'UTC') + INTERVAL '2 seconds'
     WHERE "telegramAdSaleId"=${scope.saleId} AND "workspaceId"=${scope.workspaceId}
+      AND kind=${kindFor(scope)}::"TelegramAdSaleNativePublicationNotificationKind"
       AND phase='PENDING' AND "dueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
   `;
 }
@@ -286,6 +321,10 @@ export async function recordNativePublicationNotificationDispatch(
   chatId: string,
   payloadHash: string,
 ): Promise<boolean> {
+  const destination =
+    kindFor(claim) === 'SCHEDULED'
+      ? Prisma.raw('workspace."scheduledConfirmationDestination"')
+      : Prisma.raw('workspace."publishedConfirmationDestination"');
   const changed = await db.$executeRaw(Prisma.sql`
     WITH candidate AS MATERIALIZED (
       SELECT sale.id, sale."workspaceId"
@@ -293,15 +332,16 @@ export async function recordNativePublicationNotificationDispatch(
       JOIN "Workspace" workspace ON workspace.id=sale."workspaceId"
       WHERE sale.id=${claim.saleId} AND sale."workspaceId"=${claim.workspaceId}
         AND sale."updatedAt"=(${expectedSaleUpdatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-        AND ${eligibleSale}
-        AND ((workspace."publishedConfirmationDestination"='TELEGRAM_GROUP' AND workspace."telegramNotificationChatId"=${chatId})
-          OR (workspace."publishedConfirmationDestination"='TELEGRAM_PRIVATE' AND workspace."telegramNotificationUserChatId"=${chatId}))
+        AND ${eligibleSale(kindFor(claim))}
+        AND ((${destination}='TELEGRAM_GROUP' AND workspace."telegramNotificationChatId"=${chatId})
+          OR (${destination}='TELEGRAM_PRIVATE' AND workspace."telegramNotificationUserChatId"=${chatId}))
       FOR SHARE OF sale, workspace NOWAIT
     )
     UPDATE "TelegramAdSaleNativePublicationNotification" notification
     SET "dispatchChatId"=${chatId}, "dispatchPayloadHash"=${payloadHash}
     FROM candidate WHERE notification."telegramAdSaleId"=candidate.id
       AND notification."workspaceId"=candidate."workspaceId"
+      AND notification.kind=${kindSql(kindFor(claim))}
       AND notification.phase='STARTED' AND notification."attemptId"=${claim.attemptId}::uuid
       AND (notification."dispatchChatId" IS NULL OR notification."dispatchChatId"=${chatId})
   `);
@@ -333,4 +373,67 @@ export async function lockNativePublicationNotificationMaterial(
     FOR SHARE OF post NOWAIT
   `;
   return true;
+}
+
+export async function usesProtectedSaleConfirmation(
+  db: Prisma.TransactionClient,
+  scope: NativePublicationNotificationScope,
+): Promise<boolean> {
+  const [row] = await db.$queryRaw<{ protected: boolean }[]>(Prisma.sql`
+    SELECT EXISTS(SELECT 1 FROM "TelegramAdSale" sale
+      WHERE sale.id=${scope.saleId} AND sale."workspaceId"=${scope.workspaceId}
+        AND (${protectedConfirmationSale} OR EXISTS (
+          SELECT 1 FROM "TelegramAdSalePlacement" placement
+          JOIN "TelegramManagedPost" post ON post.id=placement."managedPostId"
+            AND post."workspaceId"=placement."workspaceId"
+            AND post."telegramChannelId"=placement."telegramChannelId"
+          WHERE placement."telegramAdSaleId"=sale.id AND placement."workspaceId"=sale."workspaceId"
+            AND post."nativeScheduleLineageRequired"=true
+        ))) AS protected
+  `);
+  return row?.protected === true;
+}
+
+/** Bootstrap/finite rolling only: a final mixed legacy projection can commit
+ * before its enqueue callback. Protected admission is off until old writers
+ * drain, so we never infer a new send for an unjournaled old production sale. */
+export async function recoverProtectedConfirmationDue(
+  db: Prisma.TransactionClient,
+  kind: NativePublicationNotificationKind,
+): Promise<number> {
+  return db.$executeRaw(Prisma.sql`
+    WITH candidates AS MATERIALIZED (
+      SELECT sale.id, sale."workspaceId"
+      FROM "TelegramAdSale" sale
+      WHERE EXISTS (
+        SELECT 1 FROM "TelegramAdSalePlacementDraftScheduleOperation" operation
+        WHERE operation."workspaceId"=sale."workspaceId" AND operation."telegramAdSaleId"=sale.id AND operation.phase='SCHEDULED'
+      )
+      AND ${eligibleSale(kind)}
+      AND NOT EXISTS (
+        SELECT 1 FROM "TelegramAdSaleNativePublicationNotification" existing
+        WHERE existing."telegramAdSaleId"=sale.id AND existing."workspaceId"=sale."workspaceId"
+          AND existing.kind=${kindSql(kind)}
+      )
+      ORDER BY sale."workspaceId", sale.id LIMIT 100
+    )
+    INSERT INTO "TelegramAdSaleNativePublicationNotification" ("telegramAdSaleId","workspaceId",kind,phase,"dueAt")
+    SELECT id,"workspaceId",${kindSql(kind)},'PENDING',clock_timestamp() AT TIME ZONE 'UTC' FROM candidates
+    ON CONFLICT ("telegramAdSaleId","workspaceId",kind) DO NOTHING
+  `);
+}
+
+export async function protectedConfirmationReady(
+  db: Prisma.TransactionClient,
+  scope: NativePublicationNotificationScope,
+) {
+  const ready =
+    kindFor(scope) === 'SCHEDULED'
+      ? scheduledConfirmationReadySale
+      : publishedReadySale;
+  const [row] = await db.$queryRaw<{ ready: boolean }[]>(Prisma.sql`
+    SELECT EXISTS(SELECT 1 FROM "TelegramAdSale" sale WHERE sale.id=${scope.saleId}
+      AND sale."workspaceId"=${scope.workspaceId} AND ${ready}) AS ready
+  `);
+  return row?.ready === true;
 }

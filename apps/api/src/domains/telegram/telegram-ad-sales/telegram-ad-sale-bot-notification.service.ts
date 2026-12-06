@@ -1,14 +1,19 @@
+import { readProtectedConfirmationActor } from './telegram-ad-sales-protected-confirmation-eligibility';
 import { createHash } from 'node:crypto';
 import {
   claimNativePublicationNotification,
   deferNativePublicationNotification,
   enqueueNativePublicationNotification,
   NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+  NATIVE_CONFIRMATION_RECOVERY_WAKE_KEY,
+  type NativePublicationNotificationKind,
   releaseUnsentNativePublicationNotification,
   recordNativePublicationNotificationDispatch,
   lockNativePublicationNotificationMaterial,
   settleNativePublicationNotification,
   skipIneligibleNativePublicationNotification,
+  usesProtectedSaleConfirmation,
+  protectedConfirmationReady,
   type NativePublicationNotificationScope,
   type NativePublicationNotificationOutcome,
 } from './telegram-ad-sales-native-publication-notification.store';
@@ -65,6 +70,12 @@ export class TelegramAdSaleBotNotificationService {
       !isFullyScheduled(sale.placements)
     )
       return;
+    if (
+      await usesProtectedSaleConfirmation(this.prisma, { saleId, workspaceId })
+    ) {
+      await this.enqueueProtectedConfirmation(workspaceId, saleId, 'SCHEDULED');
+      return;
+    }
     const message = this.render(sale, 'scheduled');
     const delivery = await this.notifications.sendToWorkspaceUser({
       workspaceId,
@@ -93,20 +104,16 @@ export class TelegramAdSaleBotNotificationService {
     const detail = await this.sale(sale.workspaceId, saleId);
     if (!isFullyPublished(detail.placements)) return;
     if (
-      detail.placements.some(
-        (p) => p.managedPost?.nativeScheduleLineageRequired,
-      )
+      await usesProtectedSaleConfirmation(this.prisma, {
+        saleId,
+        workspaceId: sale.workspaceId,
+      })
     ) {
-      if (
-        await enqueueNativePublicationNotification(
-          this.prisma,
-          sale.workspaceId,
-          saleId,
-        )
-      )
-        notifyScheduledTaskDueWorkChanged(
-          NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
-        );
+      await this.enqueueProtectedConfirmation(
+        sale.workspaceId,
+        saleId,
+        'PUBLISHED',
+      );
       return;
     }
     const message = this.render(detail, 'published');
@@ -124,6 +131,29 @@ export class TelegramAdSaleBotNotificationService {
     });
   }
 
+  private async enqueueProtectedConfirmation(
+    workspaceId: string,
+    saleId: string,
+    kind: NativePublicationNotificationKind,
+  ) {
+    try {
+      if (
+        await enqueueNativePublicationNotification(
+          this.prisma,
+          workspaceId,
+          saleId,
+          kind,
+        )
+      )
+        notifyScheduledTaskDueWorkChanged(
+          NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+        );
+    } catch (error) {
+      notifyScheduledTaskDueWorkChanged(NATIVE_CONFIRMATION_RECOVERY_WAKE_KEY);
+      throw error;
+    }
+  }
+
   /** Separate due consumer for a protected sale, never called from its
    * publication/deletion lane. A committed STARTED token is not reclaimable. */
   async deliverNativePublicationNotification(
@@ -131,18 +161,25 @@ export class TelegramAdSaleBotNotificationService {
     stopped: () => boolean,
   ) {
     const detail = await this.sale(scope.workspaceId, scope.saleId);
-    if (
-      !detail.createdByUserId ||
-      detail.publishedBotConfirmationSentAt ||
-      !isFullyPublished(detail.placements)
-    ) {
+    const state = scope.kind === 'SCHEDULED' ? 'scheduled' : 'published';
+    const ready = state === 'scheduled' ? isFullyScheduled : isFullyPublished;
+    const alreadySent =
+      state === 'scheduled'
+        ? detail.scheduledBotConfirmationSentAt
+        : detail.publishedBotConfirmationSentAt;
+    const actor =
+      detail.createdByUserId ??
+      (state === 'scheduled'
+        ? await readProtectedConfirmationActor(this.prisma, scope)
+        : null);
+    if (!actor || alreadySent || !ready(detail.placements)) {
       if (
         !(await skipIneligibleNativePublicationNotification(this.prisma, scope))
       )
         await deferNativePublicationNotification(this.prisma, scope);
       return;
     }
-    const message = this.render(detail, 'published');
+    const message = this.render(detail, state);
     if (stopped()) return;
     const claim = await claimNativePublicationNotification(
       this.prisma,
@@ -162,8 +199,8 @@ export class TelegramAdSaleBotNotificationService {
     try {
       const delivery = await this.notifications.sendToWorkspaceUser({
         workspaceId: scope.workspaceId,
-        userId: detail.createdByUserId,
-        publicationState: 'published',
+        userId: actor,
+        publicationState: state,
         text: message,
         parseMode: 'HTML',
         beforePublicationSend: async ({ chatId, text }) => {
@@ -175,8 +212,8 @@ export class TelegramAdSaleBotNotificationService {
             const fresh = await this.sale(scope.workspaceId, scope.saleId, tx);
             if (
               fresh.updatedAt.getTime() !== detail.updatedAt.getTime() ||
-              !isFullyPublished(fresh.placements) ||
-              this.render(fresh, 'published') !== message ||
+              !ready(fresh.placements) ||
+              this.render(fresh, state) !== message ||
               stopped()
             )
               return false;
@@ -241,7 +278,37 @@ export class TelegramAdSaleBotNotificationService {
     const sale = await this.sale(workspaceId, saleId);
     if (!sale.placements.length)
       throw new BadRequestException('This deal has no scheduled channels');
-    const state = isFullyPublished(sale.placements) ? 'published' : 'scheduled';
+    let state: 'scheduled' | 'published' = isFullyPublished(sale.placements)
+      ? 'published'
+      : 'scheduled';
+    if (
+      requireConfirmed &&
+      (await usesProtectedSaleConfirmation(this.prisma, {
+        saleId,
+        workspaceId,
+      }))
+    ) {
+      if (
+        await protectedConfirmationReady(this.prisma, {
+          saleId,
+          workspaceId,
+          kind: 'PUBLISHED',
+        })
+      )
+        state = 'published';
+      else if (
+        await protectedConfirmationReady(this.prisma, {
+          saleId,
+          workspaceId,
+          kind: 'SCHEDULED',
+        })
+      )
+        state = 'scheduled';
+      else
+        throw new BadRequestException(
+          'The accepted schedule or publication is not fully verified',
+        );
+    }
     if (
       requireConfirmed &&
       state === 'scheduled' &&
