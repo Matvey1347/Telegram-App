@@ -79,9 +79,10 @@ function initializeDraftSession<T>(
   initialDraftId?: string | null,
 ) {
   if (config.singleDraft || initialDraftId !== undefined) {
-    const drafts = initialDraftId === null && !config.singleDraft
-      ? []
-      : readWorkspaceModalDrafts(window.localStorage, config);
+    const drafts =
+      initialDraftId === null && !config.singleDraft
+        ? []
+        : readWorkspaceModalDrafts(window.localStorage, config);
     const draft = config.singleDraft
       ? drafts.find(({ form }) => latest.current.isMeaningful(form))
       : drafts.find(({ id }) => id === initialDraftId);
@@ -267,6 +268,40 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     [config, enabled, open, startCleanDraft],
   );
 
+  // Durable command callers may require proof that their exact retry identity
+  // is persisted before making the first request. Ordinary autosave remains
+  // best-effort and the picker lifecycle is unchanged.
+  const checkpointCurrentDraft = useCallback(
+    (nextValue: T): boolean => {
+      if (
+        !open ||
+        !enabled ||
+        !currentDraft ||
+        !readyRef.current ||
+        currentGeneration !== generationRef.current
+      )
+        return false;
+      try {
+        writeWorkspaceModalDraft(window.localStorage, config, {
+          ...currentDraft,
+          form: nextValue,
+          preview: latestRef.current.previewFor?.(nextValue) ?? preview,
+        });
+        const persisted = readWorkspaceModalDrafts(
+          window.localStorage,
+          config,
+        ).find(({ id }) => id === currentDraft.id);
+        return Boolean(
+          persisted &&
+          JSON.stringify(persisted.form) === JSON.stringify(nextValue),
+        );
+      } catch {
+        return false;
+      }
+    },
+    [config, currentDraft, currentGeneration, enabled, open, preview],
+  );
+
   const clearCurrentDraft = useCallback(() => {
     if (!enabled || !currentDraft) return;
     removeWorkspaceModalDraft(window.localStorage, config, currentDraft.id);
@@ -274,37 +309,94 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     setCurrentDraft(null);
   }, [config, currentDraft, enabled]);
 
+  // A recovered server receipt proves only its submitted form. Re-read the
+  // persisted envelope before removing it so a later edit or another tab is
+  // not discarded by a stale completion callback.
+  const clearCurrentDraftIf = useCallback(
+    (matches: (value: T) => boolean) => {
+      if (!enabled || !currentDraft) return false;
+      const stored = readWorkspaceModalDrafts(window.localStorage, config).find(
+        (draft) => draft.id === currentDraft.id,
+      );
+      if (!stored || !matches(stored.form)) return false;
+      clearCurrentDraft();
+      return true;
+    },
+    [clearCurrentDraft, config, currentDraft, enabled],
+  );
+
+  const deleteDraftIf = useCallback(
+    (draft: WorkspaceFormDraft<T>, matches: (value: T) => boolean) => {
+      if (!enabled || !open) return false;
+      const stored = readWorkspaceModalDrafts(window.localStorage, config).find(
+        (item) => item.id === draft.id,
+      );
+      if (!stored || !matches(stored.form)) return false;
+      deleteDraft(stored);
+      return true;
+    },
+    [config, deleteDraft, enabled, open],
+  );
+
   const storageKey = workspaceModalDraftStorageKey(namespace, workspaceId);
   useLayoutEffect(() => {
     if (!open || !enabled || !singleDraft) return;
     const handleClear = (event: Event) => {
-      const { key, matches } = (event as CustomEvent<{ key: string; matches: (value: T) => boolean }>).detail;
+      const { key, matches } = (
+        event as CustomEvent<{ key: string; matches: (value: T) => boolean }>
+      ).detail;
       const latest = latestRef.current;
-      if (key === storageKey && matches(latest.value)) latest.onRestore(latest.createInitialValue());
+      if (key === storageKey && matches(latest.value))
+        latest.onRestore(latest.createInitialValue());
     };
     window.addEventListener(CLEAR_SINGLE_DRAFT_EVENT, handleClear);
-    return () => window.removeEventListener(CLEAR_SINGLE_DRAFT_EVENT, handleClear);
+    return () =>
+      window.removeEventListener(CLEAR_SINGLE_DRAFT_EVENT, handleClear);
   }, [enabled, open, singleDraft, storageKey]);
 
-  const clearMatchingSingleDraft = useCallback((matches: (value: T) => boolean) => {
-    if (!enabled || !singleDraft) return;
-    const [saved] = readWorkspaceModalDrafts(window.localStorage, config);
-    if (saved && matches(saved.form)) removeWorkspaceModalDraft(window.localStorage, config, saved.id);
-    window.dispatchEvent(new CustomEvent(CLEAR_SINGLE_DRAFT_EVENT, { detail: { key: storageKey, matches } }));
-  }, [config, enabled, singleDraft, storageKey]);
+  const clearMatchingSingleDraft = useCallback(
+    (matches: (value: T) => boolean) => {
+      if (!enabled || !singleDraft) return;
+      const [saved] = readWorkspaceModalDrafts(window.localStorage, config);
+      if (saved && matches(saved.form))
+        removeWorkspaceModalDraft(window.localStorage, config, saved.id);
+      window.dispatchEvent(
+        new CustomEvent(CLEAR_SINGLE_DRAFT_EVENT, {
+          detail: { key: storageKey, matches },
+        }),
+      );
+    },
+    [config, enabled, singleDraft, storageKey],
+  );
 
-  const showDraftPicker = useCallback(() => {
-    if (!enabled || !currentDraft) return;
-    if (latestRef.current.isMeaningful(value)) {
-      writeWorkspaceModalDraft(window.localStorage, config, {
-        ...currentDraft,
-        form: value,
-        preview: latestRef.current.previewFor?.(value) ?? preview,
-      });
-    }
-    readyRef.current = false;
-    setPendingDrafts(readWorkspaceModalDrafts(window.localStorage, config));
-  }, [config, currentDraft, enabled, preview, value]);
+  const refreshDraftPicker = useCallback(
+    (persistCurrent: boolean) => {
+      if (!enabled) return;
+      if (
+        persistCurrent &&
+        currentDraft &&
+        latestRef.current.isMeaningful(value)
+      ) {
+        writeWorkspaceModalDraft(window.localStorage, config, {
+          ...currentDraft,
+          form: value,
+          preview: latestRef.current.previewFor?.(value) ?? preview,
+        });
+      }
+      readyRef.current = false;
+      setPendingDrafts(readWorkspaceModalDrafts(window.localStorage, config));
+    },
+    [config, currentDraft, enabled, preview, value],
+  );
+
+  const showDraftPicker = useCallback(
+    () => refreshDraftPicker(true),
+    [refreshDraftPicker],
+  );
+  const reloadDraftPicker = useCallback(
+    () => refreshDraftPicker(false),
+    [refreshDraftPicker],
+  );
 
   return {
     pendingDrafts,
@@ -313,16 +405,23 @@ export function useWorkspaceModalDrafts<T>(options: DraftOptions<T>) {
     deleteDraft,
     createNewDraft: startCleanDraft,
     clearCurrentDraft,
+    clearCurrentDraftIf,
+    deleteDraftIf,
+    checkpointCurrentDraft,
     clearMatchingSingleDraft,
     showDraftPicker,
+    reloadDraftPicker,
   };
 }
 
-
 // The caller keys this picker by type and workspace so each inbox starts from storage.
-export function useWorkspaceModalDraftList<T>(config: WorkspaceDraftStorageConfig<T>) {
+export function useWorkspaceModalDraftList<T>(
+  config: WorkspaceDraftStorageConfig<T>,
+) {
   const [drafts, setDrafts] = useState(() =>
-    typeof window === "undefined" ? [] : readWorkspaceModalDrafts(window.localStorage, config),
+    typeof window === "undefined"
+      ? []
+      : readWorkspaceModalDrafts(window.localStorage, config),
   );
   return {
     drafts,

@@ -154,3 +154,14 @@ export type CreateAndDispatchTelegramPostBatchPayload = {
   defaultDeleteAfterHours: TelegramPostBatchLifetimeHours;
   posts: CreateTelegramPostBatchPostInput[];
 };
+
+export type TelegramPostBatchDispatchOperationPayload =
+  CreateAndDispatchTelegramPostBatchPayload & { clientCommandId: string };
+
+export type TelegramPostBatchDispatchReceipt = {
+  id: string;
+  clientCommandId: string;
+  batchId: string;
+  queuedDeliveries: number;
+  acceptedAt: string;
+};

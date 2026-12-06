@@ -12,6 +12,23 @@ function client() {
 }
 
 describe("telegramPostBatchesApi", () => {
+  it("accepts one scoped durable dispatch command and reads receipts without response cache", async () => {
+    const http = client();
+    const api = createTelegramPostBatchesApi(http as unknown as AxiosInstance);
+    const scope = { workspaceId:"workspace-1", actorId:"actor-1" };
+    const payload = { clientCommandId:crypto.randomUUID(), title:"Batch", channelIds:["channel-1"], defaultDeleteAfterHours:24 as const, posts:[] };
+    const signal = new AbortController().signal;
+    await api.admitDispatch(scope,payload);
+    await api.dispatchHistory(scope,signal);
+    await api.dispatchReceipt(scope,"operation/one",signal);
+    await api.detail("batch/one",scope,signal);
+    await api.list({page:1,pageSize:10},scope,signal);
+    await api.deliveries("batch/one",{page:1,pageSize:10},scope,signal);
+    expect(http.post).toHaveBeenCalledExactlyOnceWith("/telegram-post-batches/dispatch-operations",payload,{expectedScope:scope,feedback:{mode:"silent"}});
+    expect(http.get.mock.calls.map(([url])=>url)).toEqual(["/telegram-post-batches/dispatch-operations","/telegram-post-batches/dispatch-operations/operation%2Fone","/telegram-post-batches/batch%2Fone","/telegram-post-batches","/telegram-post-batches/batch%2Fone/deliveries"]);
+    for (const [,config] of http.get.mock.calls) expect(config).toMatchObject({expectedScope:scope,signal,headers:{"X-Bypass-Response-Cache":"1"}});
+  });
+
   it("creates a manual publication batch", async () => {
     const http = client();
     const api = createTelegramPostBatchesApi(http as unknown as AxiosInstance);

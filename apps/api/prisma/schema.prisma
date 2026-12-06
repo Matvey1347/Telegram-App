@@ -1152,6 +1152,7 @@ model Workspace {
   telegramAdPlacementAdvertiserResults   TelegramAdPlacementAdvertiserResult[]
   postGroups                             PostGroup[]
   telegramPostBatches                    TelegramPostBatch[]
+  telegramPostBatchDispatchReceipts      TelegramPostBatchDispatchReceipt[]
   telegramPostBatchPosts                 TelegramPostBatchPost[]
   telegramPostBatchDeliveries            TelegramPostBatchDelivery[]
   promos                                 Promo[]
@@ -6796,6 +6797,25 @@ model TelegramPostBatch {
   @@index([workspaceId, updatedAt, id], map: "TelegramPostBatch_workspace_updated_idx")
   @@index([workspaceId, status, updatedAt], map: "TelegramPostBatch_workspace_status_idx")
   @@index([status, updatedAt, id], map: "TelegramPostBatch_status_updated_idx")
+}
+
+// The batch reference is deliberately scalar: deleting a terminal batch
+// does not grant replay of the already accepted publication command.
+model TelegramPostBatchDispatchReceipt {
+  id                 String   @id @default(uuid()) @db.Uuid
+  workspaceId        String
+  actorUserId        String
+  clientCommandId    String   @db.Uuid
+  requestFingerprint String   @db.VarChar(64)
+  batchId            String
+  queuedDeliveries   Int
+  acceptedAt         DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramPostBatchDispatchReceipt_scope_command_key")
+  @@unique([workspaceId, batchId], map: "TelegramPostBatchDispatchReceipt_scope_batch_key")
+  @@index([workspaceId, actorUserId, acceptedAt, id], map: "TelegramPostBatchDispatchReceipt_history_idx")
 }
 
 model TelegramPostBatchPost {

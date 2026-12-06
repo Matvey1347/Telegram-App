@@ -1,41 +1,58 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { RefreshCw } from "lucide-react";
 import {
   keepPreviousData,
-  useMutation,
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import type { TelegramPostBatch } from "@telegram-system/shared";
+import type {
+  TelegramPostBatch,
+  TelegramPostBatchDispatchReceipt,
+} from "@telegram-system/shared";
 import type { TelegramChannelNetwork } from "@/lib/api";
 import type { TelegramChannelSelectOption } from "@/lib/api-types/telegram/telegram-channels";
 import { telegramChannelNetworksApi, telegramSystemBotApi } from "@/lib/api";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { useWorkspaceModalDrafts } from "@/hooks/use-workspace-modal-drafts";
-import { selectedWorkspaceDraftScope } from "@/lib/workspace-modal-drafts";
+import {
+  apiRequestScopeKey,
+  isCurrentApiRequestScope,
+  useActiveApiRequestScope,
+} from "@/hooks/use-active-api-request-scope";
+import type { ApiRequestScope } from "@/lib/http/api-client";
 import { usePagination } from "@/hooks/use-pagination";
 import {
   telegramPostBatchKeys,
-  telegramPostKeys,
   telegramSystemBotKeys,
   networkKeys,
 } from "@/lib/query-keys";
 import { telegramPostBatchesApi } from "@/lib/features/telegram/telegram-post-batches-api";
-import { invalidateManagedPostScheduleReads } from "../managed-post-cache";
-import { Button, LoadingState, Modal, ModalBackButton } from "@/components/ui/primitives";
+import { PostBatchReceiptHistory } from "./post-batch-receipt-history";
+import {
+  invalidateBatchTargetReads,
+  usePostBatchDispatch,
+} from "./use-post-batch-dispatch";
+import {
+  Button,
+  LoadingState,
+  Modal,
+  ModalBackButton,
+} from "@/components/ui/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import { PostBatchBrowser } from "./post-batch-browser";
 import { PostBatchDeliveries } from "./post-batch-deliveries";
 import { PostBatchWorkspace } from "./post-batch-workspace";
 import {
   addLocalPost,
-  createAndDispatchPayload,
   createLocalBatch,
   hasMeaningfulLocalBatch,
+  markBatchEditedAfterAdmission,
+  sameBatchDispatchPayload,
   importLocalPost,
   importLocalPosts,
+  type LocalTelegramPostBatch,
 } from "./post-batch-model";
 
 type BotImportTarget = {
@@ -60,17 +77,45 @@ function parseBotImportTarget(value: string | null): BotImportTarget | null {
   return null;
 }
 
-export function PostFromBotModal({
-  open,
-  channels,
-  defaultChannelId,
-  onClose,
-}: {
+type PostFromBotModalProps = {
   open: boolean;
   channels: TelegramChannelSelectOption[];
   defaultChannelId?: string;
   onClose: () => void;
-}) {
+};
+
+export function PostFromBotModal(props: PostFromBotModalProps) {
+  const { t } = useI18n();
+  const scope = useActiveApiRequestScope();
+  if (!scope)
+    return (
+      <Modal
+        open={props.open}
+        title={t("telegram.posts.batch.modalTitle")}
+        onClose={props.onClose}
+        size="xl"
+      >
+        <p role="status" className="text-sm text-neutral-400">
+          {t("telegram.posts.batch.scopeRequired")}
+        </p>
+      </Modal>
+    );
+  return (
+    <ScopedPostFromBotModal
+      key={apiRequestScopeKey(scope.workspaceId, scope.actorId)}
+      {...props}
+      scope={scope}
+    />
+  );
+}
+
+function ScopedPostFromBotModal({
+  open,
+  channels,
+  defaultChannelId,
+  onClose,
+  scope,
+}: PostFromBotModalProps & { scope: ApiRequestScope }) {
   const { t } = useI18n();
   const queryClient = useQueryClient();
   const pagination = usePagination({ initialPageSize: 10 });
@@ -84,22 +129,27 @@ export function PostFromBotModal({
     null,
   );
   const [editingLocalDraft, setEditingLocalDraft] = useState(false);
-  const [localBatch, setLocalBatch] = useState(() =>
+  const [localBatch, setLocalBatch] = useState<LocalTelegramPostBatch>(() =>
     createLocalBatch(undefined, false),
+  );
+  const updateLocalBatch = useCallback((batch: TelegramPostBatch) => {
+    setLocalBatch((previous) => markBatchEditedAfterAdmission(previous, batch));
+  }, []);
+  const [persistenceErrorFor, setPersistenceErrorFor] = useState<string | null>(
+    null,
   );
   const [selection, setSelection] = useState<{
     workspaceId: string | undefined;
     batchId: string;
+    recoveredReceipt?: boolean;
   }>({ workspaceId: undefined, batchId: "" });
   const connection = useQuery({
     queryKey: telegramSystemBotKeys.connection(),
     queryFn: telegramSystemBotApi.connection,
     enabled: open,
   });
-  const workspaceId = connection.data?.currentWorkspaceId ?? undefined;
-  const botTargetStorageKey = workspaceId
-    ? `post-from-bot-import-target:${workspaceId}`
-    : undefined;
+  const workspaceId = scope.workspaceId;
+  const botTargetStorageKey = `post-from-bot-import-target:${workspaceId}:${scope.actorId}`;
   useEffect(() => {
     if (!open || !botTargetStorageKey) return;
     let cancelled = false;
@@ -120,15 +170,19 @@ export function PostFromBotModal({
     enabled: open,
   });
   const batches = useQuery({
-    queryKey: telegramPostBatchKeys.list({
+    queryKey: telegramPostBatchKeys.list(scope, {
       page: pagination.page,
       pageSize: pagination.pageSize,
     }),
-    queryFn: () =>
-      telegramPostBatchesApi.list({
-        page: pagination.page,
-        pageSize: pagination.pageSize,
-      }),
+    queryFn: ({ signal }) =>
+      telegramPostBatchesApi.list(
+        {
+          page: pagination.page,
+          pageSize: pagination.pageSize,
+        },
+        scope,
+        signal,
+      ),
     enabled: open,
     placeholderData: keepPreviousData,
   });
@@ -136,25 +190,40 @@ export function PostFromBotModal({
     selection.workspaceId === workspaceId ? selection.batchId : "";
   const activeBatchId = selectedBatchId;
   const detail = useQuery({
-    queryKey: telegramPostBatchKeys.detail(activeBatchId),
-    queryFn: () => telegramPostBatchesApi.detail(activeBatchId),
+    queryKey: telegramPostBatchKeys.detail(scope, activeBatchId),
+    queryFn: ({ signal }) =>
+      telegramPostBatchesApi.detail(activeBatchId, scope, signal),
     enabled: open && Boolean(activeBatchId),
   });
 
-  const localDrafts = useWorkspaceModalDrafts<TelegramPostBatch>({
-    namespace: "telegram-post-batches:draft",
-    workspaceId: workspaceId ?? selectedWorkspaceDraftScope(),
+  const refreshedReceiptBatches = useRef(new Set<string>());
+  useEffect(() => {
+    if (
+      !open ||
+      !selection.recoveredReceipt ||
+      !detail.data ||
+      detail.data.id !== selection.batchId ||
+      !isCurrentApiRequestScope(scope) ||
+      refreshedReceiptBatches.current.has(detail.data.id)
+    )
+      return;
+    refreshedReceiptBatches.current.add(detail.data.id);
+    void invalidateBatchTargetReads(queryClient, detail.data.channelIds);
+  }, [detail.data, open, queryClient, scope, selection]);
+
+  const localDrafts = useWorkspaceModalDrafts<LocalTelegramPostBatch>({
+    // Legacy workspace-only drafts lack an author. Preserve the old key, but
+    // never hydrate it into a different authenticated account.
+    namespace: `telegram-post-batches:draft:${scope.actorId}`,
+    workspaceId,
     schemaVersion: 1,
-    legacyKeys: workspaceId
-      ? [`telegram-post-batches:${workspaceId}:${workspaceId}`]
-      : [],
     open,
     enabled: Boolean(workspaceId),
     value: localBatch,
     createInitialValue: () => createLocalBatch(defaultChannelId),
-    onRestore: (batch) => {
+    onRestore: (batch, savedDraft) => {
       setLocalBatch(batch);
-      setEditingLocalDraft(true);
+      if (savedDraft) setEditingLocalDraft(true);
     },
     isMeaningful: hasMeaningfulLocalBatch,
     previewFor: (batch) => ({
@@ -168,39 +237,69 @@ export function PostFromBotModal({
         })),
     }),
   });
-  const dispatch = useMutation({
-    mutationFn: (batch: TelegramPostBatch) =>
-      telegramPostBatchesApi.createAndDispatch(createAndDispatchPayload(batch)),
-    onSuccess: (result) => {
-      queryClient.setQueryData(
-        telegramPostBatchKeys.detail(result.batch.id),
-        result.batch,
+  const openAcceptedBatch = (
+    receipt: TelegramPostBatchDispatchReceipt,
+    recoveredReceipt = false,
+    submitted?: TelegramPostBatch,
+  ) => {
+    if (!isCurrentApiRequestScope(scope)) return;
+    // A fresh 202 proves the concrete submitted body. History only proves a
+    // UUID, so an edited or cross-tab-replaced draft must be left intact.
+    const matches = (
+      candidate: LocalTelegramPostBatch,
+      snapshot: LocalTelegramPostBatch,
+    ) =>
+      candidate.id === receipt.clientCommandId &&
+      sameBatchDispatchPayload(candidate, snapshot) &&
+      (submitted
+        ? sameBatchDispatchPayload(candidate, submitted)
+        : !!candidate.admissionAttempted &&
+          !candidate.changedAfterAdmission &&
+          !snapshot.changedAfterAdmission);
+    if (editingLocalDraft) {
+      const cleared =
+        receipt.clientCommandId === localBatch.id &&
+        localDrafts.clearCurrentDraftIf((stored) =>
+          matches(stored, localBatch),
+        );
+      if (!cleared) localDrafts.reloadDraftPicker();
+    } else {
+      const matchingDraft = localDrafts.pendingDrafts.find(
+        (draft) => draft.form.id === receipt.clientCommandId,
       );
+      if (
+        matchingDraft &&
+        !localDrafts.deleteDraftIf(matchingDraft, (stored) =>
+          matches(stored, matchingDraft.form),
+        )
+      )
+        localDrafts.reloadDraftPicker();
+    }
+    setEditingLocalDraft(false);
+    setSelection({ workspaceId, batchId: receipt.batchId, recoveredReceipt });
+    if (recoveredReceipt)
       void queryClient.invalidateQueries({
-        queryKey: telegramPostBatchKeys.lists(),
+        queryKey: telegramPostBatchKeys.lists(scope),
       });
-      void queryClient.invalidateQueries({
-        queryKey: telegramPostBatchKeys.deliveriesRoot(result.batch.id),
-      });
-      void Promise.all(
-        result.batch.channelIds.flatMap((channelId) => [
-          queryClient.invalidateQueries({
-            queryKey: telegramPostKeys.managedLists(channelId),
-          }),
-          invalidateManagedPostScheduleReads(queryClient, channelId),
-          queryClient.invalidateQueries({
-            queryKey: telegramPostKeys.postGroups(channelId),
-          }),
-        ]),
-      );
-      localDrafts.clearCurrentDraft();
-      setEditingLocalDraft(false);
-      setSelection({ workspaceId, batchId: result.batch.id });
-    },
+    void queryClient.invalidateQueries({
+      queryKey: telegramPostBatchKeys.detail(scope, receipt.batchId),
+      exact: true,
+    });
+  };
+  const dispatch = usePostBatchDispatch({
+    scope,
+    open,
+    draftId: editingLocalDraft ? localBatch.id : null,
+    onAccepted: (receipt, submitted) =>
+      openAcceptedBatch(receipt, false, submitted),
   });
+  const dispatchError =
+    dispatch.isError && dispatch.variables?.id === localBatch.id;
+  const unconfirmedDispatch =
+    !!localBatch.admissionAttempted && !dispatch.isPending;
   const botFlow = useTelegramSystemBotPostFlow({
     mode: "multiple",
-    recoveryKey: "post-from-bot",
+    recoveryKey: `post-from-bot:${scope.actorId}`,
     importContext: "Mass publication",
     workspaceId,
     botUsername: connection.data?.botUsername,
@@ -212,16 +311,23 @@ export function PostFromBotModal({
             ? window.localStorage.getItem(botTargetStorageKey)
             : null,
         ) ?? botImportTarget;
-      if (!target) return;
+      if (!target || !isCurrentApiRequestScope(scope)) return;
       if (target.kind === "single") {
         const postId = target.postIds[0];
         const first = imported[0];
         if (!postId || !first) return;
-        setLocalBatch((batch) => importLocalPost(batch, postId, first));
+        setLocalBatch((batch) =>
+          markBatchEditedAfterAdmission(
+            batch,
+            importLocalPost(batch, postId, first),
+          ),
+        );
         setLastImportedPostId(postId);
       } else {
         const result = importLocalPosts(localBatch, target.postIds, imported);
-        setLocalBatch(result.batch);
+        setLocalBatch((previous) =>
+          markBatchEditedAfterAdmission(previous, result.batch),
+        );
         setLastImportedPostId(result.importedPostIds.at(-1) ?? null);
       }
       setBotImportRevision((revision) => revision + 1);
@@ -271,7 +377,9 @@ export function PostFromBotModal({
     if (editingLocalDraft) localDrafts.showDraftPicker();
     setEditingLocalDraft(false);
   };
-  const connected = connection.data?.connected === true;
+  const connected =
+    connection.data?.connected === true &&
+    connection.data.currentWorkspaceId === workspaceId;
   const botUsername = connection.data?.botUsername?.replace(/^@+/, "") ?? "";
 
   return (
@@ -298,15 +406,19 @@ export function PostFromBotModal({
               ) : null}
             </div>
           ) : null}
-          {dispatch.error ? (
+          {dispatchError ? (
             <p
               role="alert"
               className="mb-4 rounded-lg bg-rose-950/30 p-3 text-sm text-rose-200"
             >
-              {t("telegram.posts.batch.dispatchError")}
+              {t("telegram.posts.batch.dispatchUnconfirmed")}
             </p>
           ) : null}
           <div className="space-y-4">
+            <PostBatchReceiptHistory
+              scope={scope}
+              onOpen={(receipt) => openAcceptedBatch(receipt, true)}
+            />
             <PostBatchBrowser
               data={batches.data}
               loading={batches.isLoading}
@@ -314,7 +426,10 @@ export function PostFromBotModal({
               fetching={batches.isFetching}
               canCreate={Boolean(workspaceId)}
               drafts={localDrafts.pendingDrafts}
-              onCreate={localDrafts.createNewDraft}
+              onCreate={() => {
+                localDrafts.createNewDraft();
+                setEditingLocalDraft(true);
+              }}
               onOpen={(batch) =>
                 setSelection({ workspaceId, batchId: batch.id })
               }
@@ -371,13 +486,28 @@ export function PostFromBotModal({
               </Button>
             </div>
           ) : null}
-          {dispatch.error ? (
+          {persistenceErrorFor === localBatch.id && editingLocalDraft ? (
             <p
               role="alert"
               className="rounded-lg bg-rose-950/30 p-3 text-sm text-rose-200"
             >
-              {t("telegram.posts.batch.dispatchError")}
+              {t("telegram.posts.batch.dispatchPersistenceError")}
             </p>
+          ) : null}
+          {(dispatchError || unconfirmedDispatch) && editingLocalDraft ? (
+            <>
+              <p
+                role="alert"
+                className="rounded-lg bg-rose-950/30 p-3 text-sm text-rose-200"
+              >
+                {t("telegram.posts.batch.dispatchUnconfirmed")}
+              </p>
+              <PostBatchReceiptHistory
+                scope={scope}
+                commandId={localBatch.id}
+                onOpen={(receipt) => openAcceptedBatch(receipt, true)}
+              />
+            </>
           ) : null}
           {!editingLocalDraft && detail.isLoading ? <LoadingState /> : null}
           {!editingLocalDraft && detail.error ? (
@@ -396,7 +526,9 @@ export function PostFromBotModal({
               channels={channels}
               networks={networks.data ?? []}
               saving={false}
-              dispatching={dispatch.isPending}
+              dispatching={
+                dispatch.isPending && dispatch.variables?.id === localBatch.id
+              }
               botImportingPostId={
                 botFlow.importStatus === "working"
                   ? startingBotImportPostId === "all"
@@ -416,10 +548,29 @@ export function PostFromBotModal({
               canImportFromBot={connected}
               onSave={async () => undefined}
               onDispatch={async (batch) => {
+                if (!isCurrentApiRequestScope(scope))
+                  throw new Error(t("telegram.posts.batch.scopeRequired"));
+                const attempted: LocalTelegramPostBatch = {
+                  ...batch,
+                  admissionAttempted: true,
+                  ...(localBatch.admissionAttempted &&
+                    (localBatch.changedAfterAdmission ||
+                      !sameBatchDispatchPayload(localBatch, batch)) && {
+                      changedAfterAdmission: true,
+                    }),
+                };
+                if (!localDrafts.checkpointCurrentDraft(attempted)) {
+                  setPersistenceErrorFor(batch.id);
+                  throw new Error(
+                    t("telegram.posts.batch.dispatchPersistenceError"),
+                  );
+                }
+                setPersistenceErrorFor(null);
+                setLocalBatch(attempted);
                 await dispatch.mutateAsync(batch);
               }}
               onAddPost={async (batch) => addLocalPost(batch)}
-              onDraftChange={setLocalBatch}
+              onDraftChange={updateLocalBatch}
               onImportPostFromBot={(postId) => {
                 void startBotImportForPost(postId);
               }}
@@ -456,7 +607,7 @@ export function PostFromBotModal({
               />
               {detail.data.deliveryCount > 0 ||
               detail.data.status !== "DRAFT" ? (
-                <PostBatchDeliveries batchId={detail.data.id} />
+                <PostBatchDeliveries scope={scope} batchId={detail.data.id} />
               ) : null}
             </>
           ) : null}

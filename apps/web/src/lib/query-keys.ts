@@ -391,15 +391,20 @@ export const telegramSystemBotKeys = {
 
 export const telegramPostBatchKeys = {
   all: ["telegram-post-batches"] as const,
-  lists: () => ["telegram-post-batches", "list"] as const,
-  list: (params: { page: number; pageSize: number }) =>
-    ["telegram-post-batches", "list", params] as const,
-  detail: (batchId: string) =>
-    ["telegram-post-batches", "detail", batchId] as const,
-  deliveriesRoot: (batchId: string) =>
-    ["telegram-post-batches", "detail", batchId, "deliveries"] as const,
-  deliveries: (batchId: string, params: { page: number; pageSize: number }) =>
-    ["telegram-post-batches", "detail", batchId, "deliveries", params] as const,
+  lists: (scope: { workspaceId: string; actorId: string }) =>
+    ["telegram-post-batches", scope.workspaceId, scope.actorId, "list"] as const,
+  list: (scope: { workspaceId: string; actorId: string }, params: { page: number; pageSize: number }) =>
+    [...telegramPostBatchKeys.lists(scope), params] as const,
+  detail: (scope: { workspaceId: string; actorId: string }, batchId: string) =>
+    ["telegram-post-batches", scope.workspaceId, scope.actorId, "detail", batchId] as const,
+  deliveriesRoot: (scope: { workspaceId: string; actorId: string }, batchId: string) =>
+    [...telegramPostBatchKeys.detail(scope, batchId), "deliveries"] as const,
+  deliveries: (scope: { workspaceId: string; actorId: string }, batchId: string, params: { page: number; pageSize: number }) =>
+    [...telegramPostBatchKeys.deliveriesRoot(scope, batchId), params] as const,
+  dispatchHistory: (scope: { workspaceId: string; actorId: string }) =>
+    ["telegram-post-batches", scope.workspaceId, scope.actorId, "dispatch-history"] as const,
+  dispatchReceipt: (scope: { workspaceId: string; actorId: string }, operationId: string) =>
+    ["telegram-post-batches", scope.workspaceId, scope.actorId, "dispatch-receipt", operationId] as const,
 };
 
 export const memberKeys = workspaceKeys;

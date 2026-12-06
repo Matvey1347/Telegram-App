@@ -3,6 +3,7 @@ import {
   Prisma,
   TelegramPostBatchAction,
   TelegramPostBatchStatus,
+  type TelegramPostBatchPost,
 } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
@@ -23,6 +24,46 @@ import { postBatchSourceCapabilityFailure } from './telegram-post-batch-source-p
 import { validatePostBatchContent } from './telegram-post-batch-content-policy';
 
 const WRITE_CHUNK_SIZE = 250;
+
+export type DispatchPost = Pick<
+  TelegramPostBatchPost,
+  | 'id'
+  | 'title'
+  | 'iconId'
+  | 'text'
+  | 'imageUrls'
+  | 'mediaItems'
+  | 'buttonRows'
+  | 'action'
+  | 'scheduledAt'
+  | 'deleteAfterHours'
+  | 'longTextMode'
+  | 'channelOverrides'
+>;
+
+type DispatchIntent = { channelIds: string[]; posts: DispatchPost[] };
+type MaterializeInput = {
+  workspaceId: string;
+  memberId: string;
+  batchId: string;
+  expectedVersion: number;
+};
+
+export type PreparedBatchDispatch = {
+  now: Date;
+  channels: Array<{ id: string; assignedMemberId: string | null }>;
+  deliveries: Array<{
+    id: string;
+    managedPostId: string;
+    post: DispatchPost;
+    channelId: string;
+    action: TelegramPostBatchAction;
+    scheduledAt: Date;
+    deleteAfterHours: number | null;
+    groupPosition: number;
+  }>;
+  existingGroups: Array<{ id: string; telegramChannelId: string }>;
+};
 
 @Injectable()
 export class TelegramPostBatchDispatchService {
@@ -76,13 +117,31 @@ export class TelegramPostBatchDispatchService {
       };
     }
     if (current.version !== input.expectedVersion) throw postBatchConflict();
+    const prepared = await this.prepare(input.workspaceId, current);
+    await this.prisma.$transaction((tx) =>
+      this.materialize(tx, input, prepared),
+    );
+    notifyScheduledTaskDueWorkChanged('telegram.post_batches.lifecycle');
+    return {
+      batch: await this.read.get(input.workspaceId, input.batchId),
+      queuedDeliveries: prepared.deliveries.length,
+      alreadyQueued: false,
+    };
+  }
+
+  // Read-only capability preflight and deterministic delivery planning.
+  // No transaction or Telegram send is held across these reads.
+  async prepare(
+    workspaceId: string,
+    current: DispatchIntent,
+  ): Promise<PreparedBatchDispatch> {
     if (!current.posts.length || !current.channelIds.length)
       throw postBatchInvalid('Choose at least one post and one channel');
     current.posts.forEach(validatePostBatchContent);
     const channels = await this.prisma.telegramChannel.findMany({
       where: {
         id: { in: current.channelIds },
-        workspaceId: input.workspaceId,
+        workspaceId: workspaceId,
         isActive: true,
         archivedAt: null,
       },
@@ -128,134 +187,167 @@ export class TelegramPostBatchDispatchService {
         };
       });
     });
-    await this.preflight(input.workspaceId, deliveries);
-    const existingGroups = await this.prisma.postGroup.findMany({
+    await this.preflight(workspaceId, deliveries);
+    const existingGroups = await this.loadGroups(
+      this.prisma,
+      workspaceId,
+      current.channelIds,
+    );
+    return { now, channels, deliveries, existingGroups };
+  }
+
+  loadGroups(
+    db: Prisma.TransactionClient,
+    workspaceId: string,
+    channelIds: string[],
+  ) {
+    return db.postGroup.findMany({
       where: {
-        workspaceId: input.workspaceId,
-        telegramChannelId: { in: current.channelIds },
+        workspaceId,
+        telegramChannelId: { in: channelIds },
         systemKey: SYSTEM_BOT_POSTS_GROUP_KEY,
       },
       select: { id: true, telegramChannelId: true },
     });
+  }
+
+  // One materialization path for old draft dispatch and atomic receipt
+  // admission. The caller owns the transaction and wakes the worker only
+  // after commit.
+  async materialize(
+    tx: Prisma.TransactionClient,
+    input: MaterializeInput,
+    prepared: PreparedBatchDispatch,
+    now = prepared.now,
+  ): Promise<void> {
+    const { channels, existingGroups } = prepared;
+    const deliveries = prepared.deliveries.map((delivery) => ({
+      ...delivery,
+      scheduledAt:
+        delivery.action === TelegramPostBatchAction.PUBLISH_NOW
+          ? now
+          : delivery.scheduledAt,
+    }));
+    if (
+      deliveries.some(
+        ({ action, scheduledAt }) =>
+          action === TelegramPostBatchAction.SCHEDULE && scheduledAt <= now,
+      )
+    )
+      throw postBatchInvalid(
+        'Scheduled publication times must be in the future',
+      );
     const groupByChannel = new Map(
       existingGroups.map((group) => [group.telegramChannelId, group.id]),
     );
-    await this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.telegramPostBatch.updateMany({
-        where: {
-          id: input.batchId,
-          workspaceId: input.workspaceId,
-          status: TelegramPostBatchStatus.DRAFT,
-          version: input.expectedVersion,
-        },
-        data: { status: TelegramPostBatchStatus.DISPATCHING },
-      });
-      if (claimed.count !== 1) throw postBatchConflict();
-      for (const channel of channels) {
-        if (groupByChannel.has(channel.id)) continue;
-        const group = await this.groups.ensureSystemBotPostsGroup(
-          tx,
-          input.workspaceId,
-          channel.id,
-          channel.assignedMemberId ?? input.memberId,
-        );
-        groupByChannel.set(channel.id, group.id);
-      }
-      const groupPositions = await tx.telegramManagedPost.groupBy({
-        by: ['groupId'],
-        where: { groupId: { in: [...groupByChannel.values()] } },
-        _max: { groupPosition: true },
-      });
-      const nextGroupPosition = new Map(
-        groupPositions.flatMap((row) =>
-          row.groupId
-            ? [[row.groupId, (row._max.groupPosition ?? -1) + 1] as const]
-            : [],
-        ),
-      );
-      for (const delivery of deliveries) {
-        const groupId = groupByChannel.get(delivery.channelId)!;
-        delivery.groupPosition = nextGroupPosition.get(groupId) ?? 0;
-        nextGroupPosition.set(groupId, delivery.groupPosition + 1);
-      }
-      for (const chunk of chunks(deliveries, WRITE_CHUNK_SIZE)) {
-        await tx.telegramManagedPost.createMany({
-          data: chunk.map((delivery) => ({
-            id: delivery.managedPostId,
-            workspaceId: input.workspaceId,
-            telegramChannelId: delivery.channelId,
-            title: delivery.post.title,
-            icon: delivery.post.iconId,
-            text: delivery.post.text,
-            imageUrls: delivery.post.imageUrls,
-            mediaItems: delivery.post.mediaItems as Prisma.InputJsonValue,
-            buttonRows: delivery.post.buttonRows as Prisma.InputJsonValue,
-            origin: 'SYSTEM',
-            status: 'SCHEDULED',
-            scheduledAt: delivery.scheduledAt,
-            scheduleMode: 'BATCH',
-            assignedMemberId: input.memberId,
-            groupId: groupByChannel.get(delivery.channelId),
-            groupPosition: delivery.groupPosition,
-            jsonImportKey: `post-batch:${delivery.id}`,
-          })),
-        });
-        await tx.telegramManagedPostRevision.createMany({
-          data: chunk.map((delivery) => ({
-            telegramManagedPostId: delivery.managedPostId,
-            workspaceId: input.workspaceId,
-            telegramChannelId: delivery.channelId,
-            title: delivery.post.title,
-            text: delivery.post.text,
-            imageUrls: delivery.post.imageUrls,
-            mediaItems: delivery.post.mediaItems as Prisma.InputJsonValue,
-            buttonRows: delivery.post.buttonRows as Prisma.InputJsonValue,
-            origin: 'SYSTEM',
-            status: 'SCHEDULED',
-            scheduledAt: delivery.scheduledAt,
-            scheduleMode: 'BATCH',
-            assignedMemberId: input.memberId,
-            actorMemberId: input.memberId,
-            groupId: groupByChannel.get(delivery.channelId),
-            groupPosition: delivery.groupPosition,
-            reason: 'post_batch_dispatched',
-          })),
-        });
-        await tx.telegramPostBatchDelivery.createMany({
-          data: chunk.map((delivery) => ({
-            id: delivery.id,
-            workspaceId: input.workspaceId,
-            batchId: input.batchId,
-            batchPostId: delivery.post.id,
-            telegramChannelId: delivery.channelId,
-            managedPostId: delivery.managedPostId,
-            action: delivery.action,
-            scheduledAt: delivery.scheduledAt,
-            deleteAfterHours: delivery.deleteAfterHours,
-            longTextMode:
-              delivery.post.longTextMode === 'CAPTION_THEN_TEXT'
-                ? 'CAPTION_THEN_TEXT'
-                : 'IMAGES_THEN_TEXT',
-            status: 'SCHEDULED',
-            nextAttemptAt: delivery.scheduledAt,
-          })),
-        });
-      }
-      await tx.telegramPostBatch.update({
-        where: { id: input.batchId },
-        data: {
-          status: TelegramPostBatchStatus.ACTIVE,
-          dispatchedAt: now,
-          version: { increment: 1 },
-        },
-      });
+    const claimed = await tx.telegramPostBatch.updateMany({
+      where: {
+        id: input.batchId,
+        workspaceId: input.workspaceId,
+        status: TelegramPostBatchStatus.DRAFT,
+        version: input.expectedVersion,
+      },
+      data: { status: TelegramPostBatchStatus.DISPATCHING },
     });
-    notifyScheduledTaskDueWorkChanged('telegram.post_batches.lifecycle');
-    return {
-      batch: await this.read.get(input.workspaceId, input.batchId),
-      queuedDeliveries: deliveries.length,
-      alreadyQueued: false,
-    };
+    if (claimed.count !== 1) throw postBatchConflict();
+    for (const channel of channels) {
+      if (groupByChannel.has(channel.id)) continue;
+      const group = await this.groups.ensureSystemBotPostsGroup(
+        tx,
+        input.workspaceId,
+        channel.id,
+        channel.assignedMemberId ?? input.memberId,
+      );
+      groupByChannel.set(channel.id, group.id);
+    }
+    const groupPositions = await tx.telegramManagedPost.groupBy({
+      by: ['groupId'],
+      where: { groupId: { in: [...groupByChannel.values()] } },
+      _max: { groupPosition: true },
+    });
+    const nextGroupPosition = new Map(
+      groupPositions.flatMap((row) =>
+        row.groupId
+          ? [[row.groupId, (row._max.groupPosition ?? -1) + 1] as const]
+          : [],
+      ),
+    );
+    for (const delivery of deliveries) {
+      const groupId = groupByChannel.get(delivery.channelId)!;
+      delivery.groupPosition = nextGroupPosition.get(groupId) ?? 0;
+      nextGroupPosition.set(groupId, delivery.groupPosition + 1);
+    }
+    for (const chunk of chunks(deliveries, WRITE_CHUNK_SIZE)) {
+      await tx.telegramManagedPost.createMany({
+        data: chunk.map((delivery) => ({
+          id: delivery.managedPostId,
+          workspaceId: input.workspaceId,
+          telegramChannelId: delivery.channelId,
+          title: delivery.post.title,
+          icon: delivery.post.iconId,
+          text: delivery.post.text,
+          imageUrls: delivery.post.imageUrls,
+          mediaItems: delivery.post.mediaItems as Prisma.InputJsonValue,
+          buttonRows: delivery.post.buttonRows as Prisma.InputJsonValue,
+          origin: 'SYSTEM',
+          status: 'SCHEDULED',
+          scheduledAt: delivery.scheduledAt,
+          scheduleMode: 'BATCH',
+          assignedMemberId: input.memberId,
+          groupId: groupByChannel.get(delivery.channelId),
+          groupPosition: delivery.groupPosition,
+          jsonImportKey: `post-batch:${delivery.id}`,
+        })),
+      });
+      await tx.telegramManagedPostRevision.createMany({
+        data: chunk.map((delivery) => ({
+          telegramManagedPostId: delivery.managedPostId,
+          workspaceId: input.workspaceId,
+          telegramChannelId: delivery.channelId,
+          title: delivery.post.title,
+          text: delivery.post.text,
+          imageUrls: delivery.post.imageUrls,
+          mediaItems: delivery.post.mediaItems as Prisma.InputJsonValue,
+          buttonRows: delivery.post.buttonRows as Prisma.InputJsonValue,
+          origin: 'SYSTEM',
+          status: 'SCHEDULED',
+          scheduledAt: delivery.scheduledAt,
+          scheduleMode: 'BATCH',
+          assignedMemberId: input.memberId,
+          actorMemberId: input.memberId,
+          groupId: groupByChannel.get(delivery.channelId),
+          groupPosition: delivery.groupPosition,
+          reason: 'post_batch_dispatched',
+        })),
+      });
+      await tx.telegramPostBatchDelivery.createMany({
+        data: chunk.map((delivery) => ({
+          id: delivery.id,
+          workspaceId: input.workspaceId,
+          batchId: input.batchId,
+          batchPostId: delivery.post.id,
+          telegramChannelId: delivery.channelId,
+          managedPostId: delivery.managedPostId,
+          action: delivery.action,
+          scheduledAt: delivery.scheduledAt,
+          deleteAfterHours: delivery.deleteAfterHours,
+          longTextMode:
+            delivery.post.longTextMode === 'CAPTION_THEN_TEXT'
+              ? 'CAPTION_THEN_TEXT'
+              : 'IMAGES_THEN_TEXT',
+          status: 'SCHEDULED',
+          nextAttemptAt: delivery.scheduledAt,
+        })),
+      });
+    }
+    await tx.telegramPostBatch.update({
+      where: { id: input.batchId },
+      data: {
+        status: TelegramPostBatchStatus.ACTIVE,
+        dispatchedAt: now,
+        version: { increment: 1 },
+      },
+    });
   }
 
   private async preflight(

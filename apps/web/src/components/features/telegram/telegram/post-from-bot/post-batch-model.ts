@@ -61,11 +61,44 @@ export function createLocalBatch(
   };
 }
 
-export function hasMeaningfulLocalBatch(batch: TelegramPostBatch) {
+export type LocalTelegramPostBatch = TelegramPostBatch & {
+  admissionAttempted?: true;
+  changedAfterAdmission?: true;
+};
+
+/** History only proves the original attempted body; any subsequent edit
+ * conservatively preserves the draft even if the user later reverts it. */
+export function markBatchEditedAfterAdmission(
+  previous: LocalTelegramPostBatch,
+  next: TelegramPostBatch,
+): LocalTelegramPostBatch {
+  if (previous.id !== next.id || !previous.admissionAttempted) return next;
+  return {
+    ...next,
+    admissionAttempted: true,
+    ...(previous.changedAfterAdmission ||
+    !sameBatchDispatchPayload(previous, next)
+      ? { changedAfterAdmission: true as const }
+      : {}),
+  };
+}
+
+export function sameBatchDispatchPayload(
+  left: TelegramPostBatch,
+  right: TelegramPostBatch,
+) {
+  return (
+    JSON.stringify(createAndDispatchPayload(left)) ===
+    JSON.stringify(createAndDispatchPayload(right))
+  );
+}
+
+export function hasMeaningfulLocalBatch(batch: LocalTelegramPostBatch) {
   const customBatchTitle =
     Boolean(batch.title.trim()) &&
     !/^Mass publication · \d{4}-\d{2}-\d{2}$/.test(batch.title.trim());
   return Boolean(
+    batch.admissionAttempted ||
     customBatchTitle ||
     batch.posts.length > 1 ||
     batch.posts.some(

@@ -115,6 +115,70 @@ describe("useWorkspaceModalDrafts", () => {
     localStorage.setItem("selected-workspace-id", "workspace-1");
   });
 
+  it("can checkpoint the exact current draft synchronously before a durable request", async () => {
+    const harness = renderHook(() => useHarness());
+    await waitFor(() =>
+      expect(harness.result.current.session.currentDraft).not.toBeNull(),
+    );
+    act(() => {
+      expect(
+        harness.result.current.session.checkpointCurrentDraft({
+          title: "Before request",
+        }),
+      ).toBe(true);
+    });
+    const saved = JSON.parse(
+      localStorage.getItem("test-modal:draft:workspace-1")!,
+    );
+    expect(saved.drafts[0].form).toEqual({ title: "Before request" });
+    const failed = vi
+      .spyOn(Storage.prototype, "setItem")
+      .mockImplementation(() => {
+        throw new Error("quota");
+      });
+    try {
+      expect(
+        harness.result.current.session.checkpointCurrentDraft({
+          title: "Not persisted",
+        }),
+      ).toBe(false);
+    } finally {
+      failed.mockRestore();
+    }
+  });
+
+  it("does not delete a draft changed in storage after an accepted request", async () => {
+    const harness = renderHook(() => useHarness());
+    await waitFor(() =>
+      expect(harness.result.current.session.currentDraft).not.toBeNull(),
+    );
+    act(() =>
+      expect(
+        harness.result.current.session.checkpointCurrentDraft({
+          title: "Submitted",
+        }),
+      ).toBe(true),
+    );
+    const key = "test-modal:draft:workspace-1";
+    const saved = JSON.parse(localStorage.getItem(key)!);
+    saved.drafts[0].form = { title: "Edited in another tab" };
+    localStorage.setItem(key, JSON.stringify(saved));
+    act(() =>
+      expect(
+        harness.result.current.session.clearCurrentDraftIf(
+          (form) => form.title === "Submitted",
+        ),
+      ).toBe(false),
+    );
+    expect(localStorage.getItem(key)).toContain("Edited in another tab");
+    act(() => {
+      harness.result.current.session.reloadDraftPicker();
+    });
+    expect(harness.result.current.session.pendingDrafts[0]?.form.title).toBe(
+      "Edited in another tab",
+    );
+  });
+
   it("opens without a picker and restores the feature seed for a new draft", async () => {
     const harness = renderHook(() => useSeedHarness());
     await waitFor(() =>

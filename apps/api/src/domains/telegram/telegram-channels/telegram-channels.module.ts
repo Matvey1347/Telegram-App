@@ -6,7 +6,10 @@ import { TelegramAiPostingAutopilotController } from './telegram-ai-posting-auto
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { TelegramOperatorSendService } from './telegram-operator-send.service';
-import { TelegramOperatorContractController, TelegramProductionRecoveryTransportController } from './telegram-production-recovery-transport.controller';
+import {
+  TelegramOperatorContractController,
+  TelegramProductionRecoveryTransportController,
+} from './telegram-production-recovery-transport.controller';
 import { TelegramProductionRecoveryTransportService } from './telegram-production-recovery-transport.service';
 import { ChannelAvatarEmojiProcessorService } from './channel-avatar-emoji-processor.service';
 import { ChannelAvatarEmojiController } from './channel-avatar-emoji.controller';
@@ -152,6 +155,8 @@ import { TelegramPublicChannelImportWorker } from './telegram-public-channel-imp
 import { TelegramPrivateChannelImportOperationsService } from './telegram-private-channel-import-operations.service';
 import { TelegramPrivateChannelImportWorker } from './telegram-private-channel-import-worker.service';
 import { TelegramPostBatchesController } from './telegram-post-batches.controller';
+import { TelegramPostBatchDispatchOperationsController } from './telegram-post-batch-dispatch-operations.controller';
+import { TelegramPostBatchDispatchOperationsService } from './telegram-post-batch-dispatch-operations.service';
 import { TelegramPostBatchReadService } from './telegram-post-batch-read.service';
 import { TelegramPostBatchSummaryService } from './telegram-post-batch-summary.service';
 import { TelegramPostBatchStatusService } from './telegram-post-batch-status.service';
@@ -192,6 +197,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelBoundedReadsController,
     TelegramManagedPostMediaController,
     TelegramChannelInviteLinkRegistrationController,
+    TelegramPostBatchDispatchOperationsController,
     TelegramPostBatchesController,
   ],
   providers: [
@@ -337,6 +343,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchCommandService,
     TelegramPostBatchImportService,
     TelegramPostBatchDispatchService,
+    TelegramPostBatchDispatchOperationsService,
     TelegramPostBatchLifecycleService,
     TelegramPostBatchDueReadService,
     TelegramPostBatchPublicationRunnerService,

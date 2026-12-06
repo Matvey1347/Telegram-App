@@ -10,6 +10,7 @@ import { telegramPostBatchKeys } from "@/lib/query-keys";
 import { telegramPostBatchesApi } from "@/lib/features/telegram/telegram-post-batches-api";
 import { useI18n, type TranslationFunction } from "@/providers/i18n-provider";
 import { useVisibilityClock } from "./use-visibility-clock";
+import type { ApiRequestScope } from "@/lib/http/api-client";
 
 export function deletionLabel(
   delivery: TelegramPostBatchDelivery,
@@ -34,20 +35,20 @@ export function deletionLabel(
   });
 }
 
-export function PostBatchDeliveries({ batchId }: { batchId: string }) {
+export function PostBatchDeliveries({ batchId, scope }: { batchId: string; scope: ApiRequestScope }) {
   const { locale, t } = useI18n();
   const pagination = usePagination({ initialPageSize: 10 });
   const now = useVisibilityClock();
   const query = useQuery({
-    queryKey: telegramPostBatchKeys.deliveries(batchId, {
+    queryKey: telegramPostBatchKeys.deliveries(scope, batchId, {
       page: pagination.page,
       pageSize: pagination.pageSize,
     }),
-    queryFn: () =>
+    queryFn: ({ signal }) =>
       telegramPostBatchesApi.deliveries(batchId, {
         page: pagination.page,
         pageSize: pagination.pageSize,
-      }),
+      }, scope, signal),
     placeholderData: keepPreviousData,
   });
 

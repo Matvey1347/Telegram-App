@@ -7,6 +7,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  IsUUID,
   Max,
   MaxLength,
   Min,
@@ -155,6 +156,11 @@ export class CreateAndDispatchTelegramPostBatchDto {
   @ValidateNested({ each: true })
   @Type(() => CreateTelegramPostBatchPostDto)
   posts!: CreateTelegramPostBatchPostDto[];
+}
+
+export class TelegramPostBatchDispatchOperationDto extends CreateAndDispatchTelegramPostBatchDto {
+  @IsUUID('4')
+  clientCommandId!: string;
 }
 
 export class UpdateTelegramPostBatchDto {
