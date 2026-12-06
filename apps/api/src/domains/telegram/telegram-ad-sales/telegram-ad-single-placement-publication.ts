@@ -119,7 +119,7 @@ type PlacementScheduleSnapshot = Pick<
   | 'updatedAt'
 >;
 
-function isPlacementScheduleWriteConflict(error: unknown) {
+export function isAdSalePlacementWriteConflict(error: unknown) {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
   const meta = error.meta as
     | {
@@ -162,7 +162,7 @@ export async function assertAdPlacementScheduleAdmission(
     `;
     if (!booked) throw conflict();
   } catch (error) {
-    if (isPlacementScheduleWriteConflict(error)) throw conflict();
+    if (isAdSalePlacementWriteConflict(error)) throw conflict();
     throw error;
   }
 }
@@ -236,7 +236,7 @@ export async function recoverAcceptedAdPlacementSchedule(
       return updated;
     });
   } catch (error) {
-    if (isPlacementScheduleWriteConflict(error))
+    if (isAdSalePlacementWriteConflict(error))
       throw new ConflictException(
         'Placement is changing during schedule reconciliation. Reload the sale.',
       );

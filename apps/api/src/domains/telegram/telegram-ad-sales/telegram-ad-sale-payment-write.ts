@@ -72,8 +72,12 @@ export function paymentVersionWhere(payment: PaymentVersion) {
 }
 
 /** The version must advance even for two writes admitted in the same millisecond. */
+export function nextAdSaleEditVersion(updatedAt: Date): Date {
+  return new Date(Math.max(Date.now(), updatedAt.getTime() + 1));
+}
+
 export function nextPaymentVersion(payment: PaymentVersion): Date {
-  return new Date(Math.max(Date.now(), payment.updatedAt.getTime() + 1));
+  return nextAdSaleEditVersion(payment.updatedAt);
 }
 
 export function rethrowPaymentWriteConflict(error: unknown): never {

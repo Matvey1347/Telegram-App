@@ -887,6 +887,270 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       expect(scheduledPayment.transaction?.date).toEqual(paidAt);
       expect(scheduledPlacement.scheduledAt).toEqual(nextSchedule);
       expect(scheduledPlacement.agreedPrice.toNumber()).toBe(100);
+      // Two ordinary edits read the same version before either writes. Only
+      // one may commit; the old draft cannot overwrite the other writer.
+      const localEditGate = rendezvous();
+      const localOperations = (
+        client: PrismaClient,
+      ): Parameters<typeof updatePlacement>[0] => ({
+        ...placementOperations,
+        prisma: client as PrismaService,
+        ensurePlacementBelongsToSale: async (
+          scopeId,
+          currentSaleId,
+          placementId,
+        ) => {
+          const current = await client.telegramAdSalePlacement.findFirstOrThrow(
+            {
+              where: {
+                id: placementId,
+                workspaceId: scopeId,
+                telegramAdSaleId: currentSaleId,
+              },
+              include: {
+                managedPost: { select: { status: true, scheduledAt: true } },
+              },
+            },
+          );
+          await localEditGate();
+          return current;
+        },
+      });
+      const beforeVersion = scheduledPlacement.updatedAt.toISOString();
+      const localEdits = await Promise.allSettled([
+        updatePlacement(localOperations(db), user.id, sale.id, placement.id, {
+          timezone: 'Europe/Warsaw',
+          manualPriceReason: 'fixture edit A',
+          expectedUpdatedAt: beforeVersion,
+        }),
+        updatePlacement(
+          localOperations(second),
+          user.id,
+          sale.id,
+          placement.id,
+          {
+            timezone: 'Europe/Kyiv',
+            manualPriceReason: 'fixture edit B',
+            expectedUpdatedAt: beforeVersion,
+          },
+        ),
+      ]);
+      expect(
+        localEdits.filter((result) => result.status === 'fulfilled'),
+      ).toHaveLength(1);
+      const loser = localEdits.find((result) => result.status === 'rejected');
+      expect(
+        loser &&
+          loser.status === 'rejected' &&
+          loser.reason instanceof ConflictException,
+      ).toBe(true);
+      const winner = await db.telegramAdSalePlacement.findUniqueOrThrow({
+        where: { id: placement.id },
+      });
+      expect(winner.updatedAt.getTime()).toBeGreaterThan(
+        scheduledPlacement.updatedAt.getTime(),
+      );
+      expect(winner.timezone).toBe(
+        localEdits[0].status === 'fulfilled' ? 'Europe/Warsaw' : 'Europe/Kyiv',
+      );
+      expect(winner.manualPriceReason).toBe(
+        localEdits[0].status === 'fulfilled'
+          ? 'fixture edit A'
+          : 'fixture edit B',
+      );
+      expect(winner.agreedPrice.toNumber()).toBe(100);
+      const readThen = (
+        change: () => Promise<unknown>,
+      ): Parameters<typeof updatePlacement>[0] => ({
+        ...placementOperations,
+        prisma: db as PrismaService,
+        ensurePlacementBelongsToSale: async (
+          scopeId,
+          currentSaleId,
+          placementId,
+        ) => {
+          const captured = await db.telegramAdSalePlacement.findFirstOrThrow({
+            where: {
+              id: placementId,
+              workspaceId: scopeId,
+              telegramAdSaleId: currentSaleId,
+            },
+            include: {
+              managedPost: { select: { status: true, scheduledAt: true } },
+            },
+          });
+          await change();
+          return captured;
+        },
+      });
+      // Another writer can project publication without a distinct timestamp.
+      // The old edit must not change the newly published placement.
+      await expect(
+        updatePlacement(
+          readThen(() =>
+            second.telegramAdSalePlacement.update({
+              where: { id: placement.id },
+              data: {
+                status: 'PUBLISHED',
+                publishedAt: nextSchedule,
+                updatedAt: winner.updatedAt,
+              },
+            }),
+          ),
+          user.id,
+          sale.id,
+          placement.id,
+          {
+            timezone: 'UTC',
+            expectedUpdatedAt: winner.updatedAt.toISOString(),
+          },
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(
+        await db.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: placement.id },
+        }),
+      ).toMatchObject({
+        status: 'PUBLISHED',
+        publishedAt: nextSchedule,
+        timezone: winner.timezone,
+      });
+
+      const reserveAgain = await db.telegramAdSalePlacement.update({
+        where: { id: placement.id },
+        data: { status: 'RESERVED', publishedAt: null },
+      });
+      // A combined MISSED + metadata edit is not the status-only idempotent
+      // exemption even without a client version.
+      await expect(
+        updatePlacement(
+          readThen(() =>
+            second.telegramAdSalePlacement.update({
+              where: { id: placement.id },
+              data: {
+                timezone: 'Europe/London',
+                updatedAt: reserveAgain.updatedAt,
+              },
+            }),
+          ),
+          user.id,
+          sale.id,
+          placement.id,
+          {
+            status: 'MISSED',
+            timezone: 'UTC',
+          },
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(
+        await db.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: placement.id },
+        }),
+      ).toMatchObject({ status: 'RESERVED', timezone: 'Europe/London' });
+
+      const member = await db.workspaceMember.create({
+        data: { workspaceId, userId: user.id, role: 'owner' },
+      });
+      const managed = await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channel.id,
+          title: 'Synthetic local edit fixture',
+          assignedMemberId: member.id,
+          status: 'DRAFT',
+        },
+      });
+      const bound = await db.telegramAdSalePlacement.update({
+        where: { id: placement.id },
+        data: { managedPostId: managed.id },
+      });
+      // Post-only publication state change can happen before placement
+      // projection. Do not silently turn a newly scheduled post into a local-only edit.
+      await expect(
+        updatePlacement(
+          readThen(() =>
+            second.telegramManagedPost.update({
+              where: { id: managed.id },
+              data: { status: 'SCHEDULED', scheduledAt: nextSchedule },
+            }),
+          ),
+          user.id,
+          sale.id,
+          placement.id,
+          {
+            scheduledAt: new Date(
+              nextSchedule.getTime() + 3_600_000,
+            ).toISOString(),
+            expectedUpdatedAt: bound.updatedAt.toISOString(),
+          },
+        ),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(
+        await db.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: placement.id },
+        }),
+      ).toMatchObject({ scheduledAt: nextSchedule, managedPostId: managed.id });
+
+      // Generic local edit cannot rebind or detach the publication identity.
+      await expect(
+        updatePlacement(
+          readThen(() => Promise.resolve()),
+          user.id,
+          sale.id,
+          placement.id,
+          {
+            managedPostId: null,
+            expectedUpdatedAt: bound.updatedAt.toISOString(),
+          },
+        ),
+      ).rejects.toThrow('dedicated placement attach/detach');
+      await expect(
+        updatePlacement(
+          readThen(() => Promise.resolve()),
+          user.id,
+          sale.id,
+          placement.id,
+          {
+            telegramPostId: 'unrelated-synthetic-post',
+            expectedUpdatedAt: bound.updatedAt.toISOString(),
+          },
+        ),
+      ).rejects.toThrow('dedicated placement attach/detach');
+      expect(
+        await db.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: placement.id },
+        }),
+      ).toMatchObject({ managedPostId: managed.id, telegramPostId: null });
+      let locked!: () => void, unlock!: () => void;
+      const locking = new Promise<void>((resolve) => {
+        locked = resolve;
+      });
+      const holding = new Promise<void>((resolve) => {
+        unlock = resolve;
+      });
+      const publication = second.$transaction(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM "TelegramManagedPost" WHERE id=${managed.id} FOR UPDATE`;
+        locked();
+        await holding;
+      });
+      await locking;
+      try {
+        await expect(
+          updatePlacement(
+            readThen(() => Promise.resolve()),
+            user.id,
+            sale.id,
+            placement.id,
+            {
+              timezone: 'UTC',
+              expectedUpdatedAt: bound.updatedAt.toISOString(),
+            },
+          ),
+        ).rejects.toBeInstanceOf(ConflictException);
+      } finally {
+        unlock();
+        await publication;
+      }
     } finally {
       await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
       await db.transaction.deleteMany({ where: { workspaceId } });
