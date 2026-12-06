@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "f1af5998",
-      "currentSlice": "03J-D-LINEAGE-AUTO",
+      "baseCommit": "60691235",
+      "currentSlice": "03J-D-NOTIFICATION",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Bounded automatic native publication lineage and scoped UI from existing placement; manual positive proof and deletion fencing checkpoint verified locally. Then rolling gate and multi-step edit. R-03-050 remains IMPLEMENTING.",
+      "technicalScope": "03J-D-LINEAGE-AUTO locally reviewed and verified; P2 publication notification parity with durable dedup outside deadline lane, then multi-step edit. Live Telegram/rolling deployment gates open; admission off. R-03-050 IMPLEMENTING.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -344,6 +344,16 @@
           "quality": "Web typecheck/build, strict architecture and changed-file ESLint PASS",
           "review": "Repeat PASS after Send to bot guard and fresh actor-scope detail proof",
           "report": "reports/03J-B-PLACEMENT-RECEIPT-UI.md"
+        },
+        {
+          "id": "03J-D-LINEAGE-AUTO",
+          "commit": "60691235",
+          "localPostgres": "182 suites / 1469; final targeted PG/read/rolling 3 suites / 7, 331 migrations",
+          "fullApi": "4980",
+          "fullWeb": "2465",
+          "browser": "PASS controlled Chrome, scoped manual check 409 then explicit 200, no implicit polls",
+          "review": "Grace + Turing no P0/P1; P2 notification parity next",
+          "report": "reports/03J-D-NATIVE-LINEAGE-AUTO.md"
         }
       ],
       "inProgressCheckpoint": {
