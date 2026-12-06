@@ -564,9 +564,14 @@ describe('TelegramChannelsService importChannel', () => {
   });
 
   it('imports unique channel links in one batch and preserves partial successes', async () => {
+    const channel = {
+      id: 'channel-1',
+      title: 'First',
+      initialSync: { success: true, skipped: true },
+    };
     jest
       .spyOn(service, 'importChannel')
-      .mockResolvedValueOnce({ id: 'channel-1', title: 'First' })
+      .mockResolvedValueOnce(channel)
       .mockRejectedValueOnce(new BadRequestException('Invalid invite'));
     const onProgress = jest.fn();
 
@@ -578,7 +583,7 @@ describe('TelegramChannelsService importChannel', () => {
 
     expect(service.importChannel).toHaveBeenCalledTimes(2);
     expect(result).toEqual({
-      channels: [{ id: 'channel-1', title: 'First' }],
+      channels: [channel],
       failures: [{ input: 'https://t.me/+bad', error: 'Invalid invite' }],
     });
     expect(onProgress).toHaveBeenCalledTimes(2);
