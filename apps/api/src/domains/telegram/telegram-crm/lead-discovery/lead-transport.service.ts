@@ -327,7 +327,7 @@ export class TelegramLeadTransportService {
     this.policy.assertProcessing(current, 'ingest', false);
     if (!leadTransportMatches(current, leadTransportSnapshot(source, true)))
       throw new ConflictException('LEAD_HISTORY_SOURCE_CHANGED');
-    if (input.historyLeaseToken) {
+    if (input.historyLeaseToken && !input.historyCheckpoint) {
       const lease = await this.prisma.telegramLeadHistoryJob.findFirst({
         where: {
           workspaceId: source.workspaceId,

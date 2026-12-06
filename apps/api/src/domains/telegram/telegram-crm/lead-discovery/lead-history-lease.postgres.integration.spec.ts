@@ -354,4 +354,131 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       worker.onApplicationShutdown();
     }
   });
+  it('does not claim a live DB lease and fences an old worker when another instance takes over', async () => {
+    await db.telegramLeadHistoryJob.updateMany({
+      where: { workspaceId, sourceId },
+      data: { leaseToken: null, leaseUntil: null },
+    });
+    const policy = {
+      access: jest.fn().mockResolvedValue({ workspaceId }),
+      assertProcessing: jest.fn(),
+      granted: jest.fn().mockReturnValue(true),
+      refresh: jest.fn().mockResolvedValue(undefined),
+      source: jest
+        .fn()
+        .mockImplementation(() =>
+          db.telegramLeadSource.findUniqueOrThrow({ where: { id: sourceId } }),
+        ),
+    } as unknown as TelegramLeadPolicy;
+    const ingest = new TelegramLeadIngestService(db as PrismaService, policy);
+    let enter!: () => void, release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const scan = (hold: boolean) =>
+      jest.fn(
+        async (
+          userId: string,
+          id: string,
+          input: {
+            historyLeaseToken: string;
+            historyCheckpoint: LeadHistoryPageCommit;
+          },
+        ) => {
+          const source = await db.telegramLeadSource.findUniqueOrThrow({
+            where: { id },
+          });
+          if (hold) {
+            enter();
+            await held;
+          }
+          const page = {
+            hasMore: false,
+            nextBeforeId: null,
+            reachedCutoff: false,
+          };
+          const result = await ingest.ingest(
+            userId,
+            id,
+            [
+              {
+                externalMessageId: hold ? 'old' : 'new',
+                text: 'Synthetic page',
+                publishedAt: new Date().toISOString(),
+              },
+            ],
+            {
+              historyLeaseToken: input.historyLeaseToken,
+              expectedTransport: leadTransportSnapshot(source),
+              historyCheckpoint: (tx, value) =>
+                input.historyCheckpoint(tx, value, page),
+            },
+          );
+          return { ...result, ...page, historyCheckpointed: true };
+        },
+      );
+    const makeWorker = (
+      client: PrismaClient,
+      transport: ReturnType<typeof scan>,
+    ) =>
+      new TelegramLeadHistoryWorker(
+        client as PrismaService,
+        {
+          registerRequestByContextId: jest.fn(),
+          resolve: jest.fn().mockResolvedValue({ scan: transport }),
+        } as unknown as ModuleRef,
+        { stream: new Subject() } as unknown as TelegramLeadTransportEvents,
+        {
+          get: (key: string) =>
+            key === 'INTERNAL_LEAD_DISCOVERY_ENABLED' ? 'true' : undefined,
+        } as ConfigService,
+      );
+    const firstScan = scan(true),
+      secondScan = scan(false);
+    const firstWorker = makeWorker(db, firstScan),
+      secondWorker = makeWorker(second, secondScan);
+    try {
+      firstWorker.wake(workspaceId, sourceId);
+      await entered;
+      await second.$executeRaw`UPDATE "TelegramLeadHistoryJob" SET "leaseUntil"=(clock_timestamp() AT TIME ZONE 'UTC') + interval '600 milliseconds' WHERE "sourceId"=${sourceId}`;
+      secondWorker.wake(workspaceId, sourceId);
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(secondScan).not.toHaveBeenCalled();
+      // No second explicit wake: the loser must recover from the persisted due time.
+      for (let i = 0; i < 300; i++) {
+        const job = await db.telegramLeadHistoryJob.findFirstOrThrow({
+          where: { workspaceId, sourceId },
+        });
+        if (job.status === 'COMPLETED') break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      release();
+      // Wait for the delayed old RPC to reach the fenced transaction.
+      const old = firstScan.mock.results[0]?.value as Promise<unknown>;
+      await expect(old).rejects.toThrow('LEAD_HISTORY_LEASE_LOST');
+      expect(
+        await db.telegramLeadHistoryJob.findFirstOrThrow({
+          where: { workspaceId, sourceId },
+        }),
+      ).toMatchObject({
+        status: 'COMPLETED',
+        pages: 1,
+        received: 1,
+        lastErrorCode: null,
+      });
+      const rows = await db.telegramLeadObservation.findMany({
+        where: { workspaceId, sourceId },
+        select: { externalMessageId: true },
+      });
+      expect(rows).toEqual([{ externalMessageId: 'new' }]);
+      expect(secondScan).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      firstWorker.onApplicationShutdown();
+      secondWorker.onApplicationShutdown();
+    }
+  });
 });

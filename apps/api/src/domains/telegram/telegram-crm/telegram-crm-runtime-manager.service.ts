@@ -191,7 +191,8 @@ export class TelegramCrmRuntimeManager
       !managed?.handle?.leadDiscovery ||
       managed.account.workspaceId !== workspaceId ||
       !current ||
-      !this.sessions.isLiveEligible(current)
+      !this.sessions.isLiveEligible(current) ||
+      !sameCrmRuntimeSession(managed.account, current)
     )
       throw new ConflictException('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED');
     if (this.folderRefresh?.needsRetry(accountId)) this.refreshFolders(managed);

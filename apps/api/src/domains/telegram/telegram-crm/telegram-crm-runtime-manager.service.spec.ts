@@ -387,6 +387,58 @@ describe('TelegramCrmRuntimeManager', () => {
     },
   );
 
+  it.each([
+    { telegramUserId: '43' },
+    { sessionEncrypted: 'synthetic-rotated-session' },
+  ])(
+    'rejects a stale live Lead handle after persisted identity or session changes',
+    async (change) => {
+      const current = { ...account, ...change };
+      const handle = {
+        onUpdate: jest.fn().mockReturnValue(jest.fn()),
+        close: jest.fn().mockResolvedValue(undefined),
+        leadDiscovery: {},
+      };
+      const sessions = {
+        startupAccounts: jest.fn().mockResolvedValue([account]),
+        find: jest.fn().mockResolvedValue(current),
+        isLiveEligible: jest.fn().mockReturnValue(true),
+        credentials: jest.fn().mockReturnValue({
+          apiId: '1',
+          apiHash: 'fixture',
+          session: 'fixture',
+        }),
+      };
+      const manager = new TelegramCrmRuntimeManager(
+        { telegramUserAccountIntegration: { updateMany: jest.fn() } } as never,
+        sessions as never,
+        { open: jest.fn().mockResolvedValue(handle) },
+        {} as never,
+        new TelegramAccountRuntimeNotifier(),
+        {
+          recover: jest.fn().mockResolvedValue({
+            outcome: 'SUCCESS',
+            checkpoint: { pts: 1, qts: 0, date: 2, seq: 3 },
+          }),
+        } as never,
+      );
+      try {
+        await manager.onApplicationBootstrap();
+        const operation = jest.fn().mockResolvedValue(undefined);
+        await expect(
+          manager.withLiveAccountHandle(
+            account.workspaceId,
+            account.id,
+            operation,
+          ),
+        ).rejects.toThrow('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED');
+        expect(operation).not.toHaveBeenCalled();
+      } finally {
+        await manager.onApplicationShutdown();
+      }
+    },
+  );
+
   it('does not start CRM runtime in an explicitly disabled compatibility host', async () => {
     const previous = process.env.CRM_RUNTIME_ENABLED;
     process.env.CRM_RUNTIME_ENABLED = 'false';

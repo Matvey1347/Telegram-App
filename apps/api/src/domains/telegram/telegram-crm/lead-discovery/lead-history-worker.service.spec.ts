@@ -11,7 +11,7 @@ import { TelegramLeadTransportService } from './lead-transport.service';
 import { leadSource } from './lead.spec-fixtures';
 import type { LeadHistoryPageCommit } from './lead-history-page';
 import { leadTransportMatches } from './lead-transport-snapshot';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 
 type Row = {
   workspaceId: string;
@@ -100,7 +100,11 @@ function fixture() {
     telegramLeadSource: { findMany: jest.fn(async () => [source]) },
     telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
     $executeRaw: jest.fn().mockResolvedValue(0),
-    $queryRaw: jest.fn().mockResolvedValue([{ id: 'source' }]),
+    $queryRaw: jest.fn((sql: Prisma.Sql) =>
+      Promise.resolve(
+        sql.sql.includes('AS now') ? [{ now: new Date() }] : [{ id: 'source' }],
+      ),
+    ),
   };
   const prisma = {
     telegramLeadHistoryJob: jobs,
@@ -164,6 +168,7 @@ function fixture() {
   );
   return {
     row,
+    moduleRef,
     scan,
     jobs,
     worker,
@@ -241,6 +246,72 @@ describe('bounded history collection worker', () => {
     expect(h.jobs.findMany).not.toHaveBeenCalled();
     expect(h.jobs.findUnique).not.toHaveBeenCalled();
     h.worker.onApplicationShutdown();
+  });
+  it('retries an admitted wake after temporary database failure without an idle polling loop', async () => {
+    jest.useFakeTimers();
+    const h = fixture();
+    try {
+      h.tx.$queryRaw.mockRejectedValueOnce(
+        new Error('fixture database unavailable'),
+      );
+      h.scan.mockResolvedValue(page(null, false));
+      h.worker.wake('workspace', 'source');
+      await jest.advanceTimersByTimeAsync(14_999);
+      expect(h.scan).not.toHaveBeenCalled();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(h.row.status).toBe('COMPLETED');
+      expect(h.scan).toHaveBeenCalledTimes(1);
+      const reads = h.jobs.findUnique.mock.calls.length;
+      await jest.advanceTimersByTimeAsync(300_000);
+      expect(h.jobs.findUnique.mock.calls.length).toBe(reads);
+    } finally {
+      h.worker.onApplicationShutdown();
+      jest.useRealTimers();
+    }
+  });
+  it('recovers a retryable transaction failure after claim without false terminal failure', async () => {
+    jest.useFakeTimers();
+    const h = fixture();
+    try {
+      h.tx.$queryRaw
+        .mockResolvedValueOnce([{ now: new Date() }])
+        .mockRejectedValueOnce(
+          new Prisma.PrismaClientKnownRequestError(
+            'fixture transaction timeout',
+            { code: 'P2028', clientVersion: 'fixture' },
+          ),
+        );
+      h.scan.mockResolvedValue(page(null, false));
+      h.worker.wake('workspace', 'source');
+      await jest.advanceTimersByTimeAsync(14_999);
+      expect(h.scan).not.toHaveBeenCalled();
+      expect(h.row.status).toBe('RUNNING');
+      expect(h.row.leaseToken).toBeNull();
+      await jest.advanceTimersByTimeAsync(1);
+      expect(h.row.status).toBe('COMPLETED');
+      expect(h.scan).toHaveBeenCalledTimes(1);
+    } finally {
+      h.worker.onApplicationShutdown();
+      jest.useRealTimers();
+    }
+  });
+  it('does not dispatch a page after shutdown during transport resolution and releases the unused claim', async () => {
+    const h = fixture();
+    let release!: () => void;
+    h.moduleRef.resolve.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          release = () => resolve({ scan: h.scan });
+        }),
+    );
+    h.worker.wake('workspace', 'source');
+    await until(() => h.moduleRef.resolve.mock.calls.length === 1);
+    h.worker.onApplicationShutdown();
+    release();
+    await until(() => h.row.leaseToken === null);
+    expect(h.scan).not.toHaveBeenCalled();
+    expect(h.row.status).toBe('RUNNING');
+    expect(h.row.pages).toBe(0);
   });
   it('processes multiple 50-post pages through the same lease and stops at the 90-day boundary', async () => {
     const h = fixture();
@@ -401,15 +472,15 @@ describe('bounded history collection worker', () => {
     expect(h.scan).toHaveBeenCalledTimes(2);
     h.worker.onApplicationShutdown();
   });
-  it('pauses an expired lease after an RPC failure without advancing the cursor', async () => {
+  it('releases an expired lease after an RPC failure without advancing the cursor', async () => {
     const h = fixture();
     h.scan.mockImplementation(async () => {
       h.row.leaseUntil = new Date(Date.now() - 1);
       throw new Error('delayed RPC');
     });
     h.worker.wake('workspace', 'source');
-    await until(() => h.row.status === 'PAUSED');
-    expect(h.row.lastErrorCode).toBe('LEAD_HISTORY_LEASE_EXPIRED');
+    await until(() => h.row.lastErrorCode === 'LEAD_HISTORY_LEASE_EXPIRED');
+    expect(h.row.status).toBe('RUNNING');
     expect(h.row.beforeId).toBeNull();
     expect(h.row.leaseToken).toBeNull();
     h.worker.onApplicationShutdown();

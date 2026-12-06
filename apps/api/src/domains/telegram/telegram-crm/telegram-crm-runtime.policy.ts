@@ -43,6 +43,7 @@ export function sameCrmRuntimeSession(
 ) {
   return (
     left.workspaceId === right.workspaceId &&
+    left.telegramUserId === right.telegramUserId &&
     left.status === right.status &&
     left.isActive === right.isActive &&
     left.crmSyncEnabled === right.crmSyncEnabled &&

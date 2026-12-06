@@ -12,6 +12,11 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
+import type { Prisma, TelegramLeadHistoryJob } from '@prisma/client';
+import {
+  isRetryableLeadHistoryDbError,
+  lockLeadHistoryClock,
+} from './lead-history-lease';
 import type { Subscription } from 'rxjs';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { TelegramLeadTransportEvents } from '../../../../telegram/shared/mtproto/telegram-lead-transport-events';
@@ -32,6 +37,7 @@ export class TelegramLeadHistoryWorker
   private readonly deferred = new Map<string, Identity & { due: number }>();
   private readonly running = new Set<string>();
   private readonly rerun = new Set<string>();
+  private readonly failureDelay = new Map<string, number>();
   private timer?: NodeJS.Timeout;
   private subscription?: Subscription;
   private stopped = false;
@@ -73,6 +79,7 @@ export class TelegramLeadHistoryWorker
     this.queue.clear();
     this.deferred.clear();
     this.rerun.clear();
+    this.failureDelay.clear();
   }
   private key(id: Identity) {
     return `${id.workspaceId}:${id.sourceId}`;
@@ -87,6 +94,11 @@ export class TelegramLeadHistoryWorker
       return;
     const id = { workspaceId, sourceId },
       key = this.key(id);
+    if (this.deferred.delete(key)) {
+      if (this.timer) clearTimeout(this.timer);
+      this.timer = undefined;
+      if (this.deferred.size) this.deferTimer();
+    }
     if (this.running.has(key)) {
       this.rerun.add(key);
       return;
@@ -102,7 +114,19 @@ export class TelegramLeadHistoryWorker
       this.queue.delete(key);
       this.running.add(key);
       void this.run(id)
-        .catch(() => this.logger.warn('LEAD_HISTORY_WORKER_UNAVAILABLE'))
+        .then(() => {
+          this.failureDelay.delete(key);
+        })
+        .catch(() => {
+          this.logger.warn('LEAD_HISTORY_WORKER_UNAVAILABLE');
+          if (this.stopped) return;
+          const delay = Math.min(
+            300_000,
+            (this.failureDelay.get(key) ?? 7_500) * 2,
+          );
+          this.failureDelay.set(key, delay);
+          this.defer(id, Date.now() + delay);
+        })
         .finally(() => {
           this.running.delete(key);
           if (this.rerun.delete(key)) this.wake(id.workspaceId, id.sourceId);
@@ -111,6 +135,7 @@ export class TelegramLeadHistoryWorker
     }
   }
   private defer(id: Identity, due: number) {
+    if (this.stopped) return;
     this.deferred.set(this.key(id), { ...id, due });
     if (this.timer) clearTimeout(this.timer);
     const earliest = Math.min(...[...this.deferred.values()].map((v) => v.due));
@@ -152,6 +177,24 @@ export class TelegramLeadHistoryWorker
       strict: false,
     });
   }
+  private async clockedUpdate(
+    id: Identity,
+    change: (now: Date) => {
+      where: Prisma.TelegramLeadHistoryJobWhereInput;
+      data: Prisma.TelegramLeadHistoryJobUpdateManyMutationInput;
+    },
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const now = await lockLeadHistoryClock(tx, id);
+      if (!now) return { count: 0 };
+      const input = change(now);
+      return tx.telegramLeadHistoryJob.updateMany({
+        where: { ...input.where, ...id },
+        data: input.data,
+      });
+    });
+  }
+
   private async run(id: Identity) {
     const key = {
       sourceId_workspaceId: {
@@ -159,53 +202,61 @@ export class TelegramLeadHistoryWorker
         workspaceId: id.workspaceId,
       },
     };
-    let job = await this.prisma.telegramLeadHistoryJob.findUnique({
-      where: key,
-    });
-    if (!job || !['RUNNING', 'PAUSING'].includes(job.status)) return;
-    if (job.leaseUntil && job.leaseUntil.getTime() > Date.now()) {
-      this.defer(id, job.leaseUntil.getTime() + 1);
-      return;
-    }
-    if (job.status === 'PAUSING') {
-      await this.prisma.telegramLeadHistoryJob.updateMany({
-        where: {
-          ...id,
-          status: 'PAUSING',
-          OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date() } }],
-        },
-        data: { status: 'PAUSED', leaseToken: null, leaseUntil: null },
-      });
-      return;
-    }
     const token = randomUUID();
-    const claimed = await this.prisma.telegramLeadHistoryJob.updateMany({
-      where: {
-        ...id,
-        status: 'RUNNING',
-        OR: [{ leaseUntil: null }, { leaseUntil: { lte: new Date() } }],
-      },
-      data: { leaseToken: token, leaseUntil: new Date(Date.now() + LEASE_MS) },
+    const admission = await this.prisma.$transaction(async (tx) => {
+      const now = await lockLeadHistoryClock(tx, id);
+      if (!now) return null;
+      const current = await tx.telegramLeadHistoryJob.findUnique({
+        where: key,
+      });
+      if (!current || !['RUNNING', 'PAUSING'].includes(current.status))
+        return null;
+      if (current.leaseUntil && current.leaseUntil > now)
+        return {
+          delay: current.leaseUntil.getTime() - now.getTime() + 1,
+          job: null,
+        };
+      if (current.status === 'PAUSING') {
+        await tx.telegramLeadHistoryJob.updateMany({
+          where: { ...id, status: 'PAUSING' },
+          data: { status: 'PAUSED', leaseToken: null, leaseUntil: null },
+        });
+        return null;
+      }
+      const claimed = await tx.telegramLeadHistoryJob.updateMany({
+        where: { ...id, status: 'RUNNING' },
+        data: {
+          leaseToken: token,
+          leaseUntil: new Date(now.getTime() + LEASE_MS),
+        },
+      });
+      return claimed.count ? { delay: 0, job: current } : null;
     });
-    if (!claimed.count) return;
-    let admittedPage: typeof job | null = null;
+    if (!admission) return;
+    if (!admission.job) {
+      this.defer(id, Date.now() + admission.delay);
+      return;
+    }
+    let job: TelegramLeadHistoryJob | null = admission.job;
+    let admittedPage: TelegramLeadHistoryJob | null = null;
     try {
       while (!this.stopped) {
         job = await this.prisma.telegramLeadHistoryJob.findUnique({
           where: key,
         });
         if (!job || job.leaseToken !== token || job.status !== 'RUNNING') break;
-        const admitted = await this.prisma.telegramLeadHistoryJob.updateMany({
+        const admitted = await this.clockedUpdate(id, (now) => ({
           where: {
             ...id,
             status: 'RUNNING',
             leaseToken: token,
-            leaseUntil: { gt: new Date() },
+            leaseUntil: { gt: now },
           },
-          data: { leaseUntil: new Date(Date.now() + LEASE_MS) },
-        });
-        if (!admitted.count) break;
+          data: { leaseUntil: new Date(now.getTime() + LEASE_MS) },
+        }));
+        if (!admitted.count || this.stopped) break;
         const transport = await this.transport(job.actorUserId, id.workspaceId);
+        if (this.stopped) break;
         const pageJob = job;
         admittedPage = pageJob;
         const page = await transport.scan(job.actorUserId, id.sourceId, {
@@ -236,8 +287,7 @@ export class TelegramLeadHistoryWorker
         if (
           persisted &&
           persisted.actorUserId === admittedPage.actorUserId &&
-          persisted.startedAt?.getTime() ===
-            admittedPage.startedAt?.getTime() &&
+          persisted.startedAt.getTime() === admittedPage.startedAt.getTime() &&
           persisted.pages === admittedPage.pages + 1
         ) {
           this.executor?.wake({
@@ -246,21 +296,29 @@ export class TelegramLeadHistoryWorker
             sourceId: id.sourceId,
           });
           if (persisted.leaseToken === token) {
-            const released =
-              await this.prisma.telegramLeadHistoryJob.updateMany({
-                where: {
-                  ...id,
-                  status: 'RUNNING',
-                  leaseToken: token,
-                  pages: persisted.pages,
-                  beforeId: persisted.beforeId,
-                },
-                data: { leaseToken: null, leaseUntil: null },
-              });
+            const released = await this.clockedUpdate(id, () => ({
+              where: {
+                ...id,
+                status: 'RUNNING',
+                leaseToken: token,
+                pages: persisted.pages,
+                beforeId: persisted.beforeId,
+              },
+              data: { leaseToken: null, leaseUntil: null },
+            }));
             if (released.count) this.wake(id.workspaceId, id.sourceId);
           }
           return;
         }
+      }
+      if (isRetryableLeadHistoryDbError(error)) {
+        // The progress reconciliation above established that this page did not
+        // commit (or ownership has changed). Release only our exact claim.
+        await this.clockedUpdate(id, () => ({
+          where: { ...id, status: 'RUNNING', leaseToken: token },
+          data: { leaseToken: null, leaseUntil: null },
+        }));
+        throw error;
       }
       const message = error instanceof Error ? error.message : '';
       const code = /LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED/.test(message)
@@ -272,12 +330,12 @@ export class TelegramLeadHistoryWorker
             : /LEAD_HISTORY_ACCESS_REVOKED/.test(message)
               ? 'LEAD_HISTORY_ACCESS_REVOKED'
               : 'LEAD_HISTORY_FAILED';
-      await this.prisma.telegramLeadHistoryJob.updateMany({
+      await this.clockedUpdate(id, (now) => ({
         where: {
           ...id,
           status: 'RUNNING',
           leaseToken: token,
-          leaseUntil: { gt: new Date() },
+          leaseUntil: { gt: now },
         },
         data: {
           status:
@@ -299,18 +357,18 @@ export class TelegramLeadHistoryWorker
           leaseToken: null,
           leaseUntil: null,
         },
-      });
+      }));
       if (
         ['LEAD_HISTORY_SOURCE_CHANGED', 'LEAD_HISTORY_ACCESS_REVOKED'].includes(
           code,
         )
       )
-        await this.prisma.telegramLeadHistoryJob.updateMany({
+        await this.clockedUpdate(id, (now) => ({
           where: {
             ...id,
             status: 'PAUSING',
             leaseToken: token,
-            leaseUntil: { gt: new Date() },
+            leaseUntil: { gt: now },
           },
           data: {
             status: 'PAUSED',
@@ -319,28 +377,35 @@ export class TelegramLeadHistoryWorker
             leaseToken: null,
             leaseUntil: null,
           },
-        });
+        }));
     } finally {
+      if (this.stopped && !admittedPage) {
+        await this.clockedUpdate(id, () => ({
+          where: { ...id, status: 'RUNNING', leaseToken: token },
+          data: { leaseToken: null, leaseUntil: null },
+        }));
+      }
       if (!this.stopped) {
-        await this.prisma.telegramLeadHistoryJob.updateMany({
+        const expired = await this.clockedUpdate(id, (now) => ({
           where: {
             ...id,
             status: 'RUNNING',
             leaseToken: token,
-            leaseUntil: { lte: new Date() },
+            leaseUntil: { lte: now },
           },
           data: {
-            status: 'PAUSED',
+            status: 'RUNNING',
             lastErrorCode: 'LEAD_HISTORY_LEASE_EXPIRED',
             leaseToken: null,
             leaseUntil: null,
           },
-        });
+        }));
+        if (expired.count) this.defer(id, Date.now() + 1000);
       }
-      await this.prisma.telegramLeadHistoryJob.updateMany({
+      await this.clockedUpdate(id, () => ({
         where: { ...id, status: 'PAUSING', leaseToken: token },
         data: { status: 'PAUSED', leaseToken: null, leaseUntil: null },
-      });
+      }));
     }
   }
 }
