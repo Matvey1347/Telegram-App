@@ -5,7 +5,6 @@ import {
   TelegramAdSalePaymentStatus,
   TelegramAdPlacementStatus,
   TelegramAdSaleStatus,
-  TelegramManagedPostIdVerificationStatus,
   TelegramManagedPostStatus,
   TelegramSourceType,
 } from '@prisma/client';
@@ -31,7 +30,7 @@ import {
   reconcileAdPlacement,
   recoverAcceptedAdPlacementSchedule,
 } from './telegram-ad-single-placement-publication';
-import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import { reconcileAdSalePlacementProjection } from './telegram-ad-sales-reconcile-placement';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export function assertSaleTransition(
@@ -656,61 +655,10 @@ export async function reconcileSale(
   const refreshed = await operations.getSaleDetails(workspaceId, saleId);
   let dueWorkChanged = false;
   await runBounded(refreshed.placements, 4, async (placement) => {
-    const metrics = await operations.reconcilePlacementMetrics(workspaceId, placement.id);
-    const managedPost = await operations.prisma.telegramManagedPost.findFirst({
-      where: { id: placement.managedPostId ?? undefined, workspaceId },
-    });
-    const updateData: Prisma.TelegramAdSalePlacementUpdateInput = {
-      actualViews24h: metrics.actualViews24h,
-      actualViews48h: metrics.actualViews48h,
-      actualViewsFinal: metrics.actualViewsFinal,
-      actualReactionsFinal: metrics.actualReactionsFinal,
-      actualCpm: metrics.actualCpm,
-    };
-    const managedIdentityVerified =
-      managedPost?.status === TelegramManagedPostStatus.PUBLISHED &&
-      managedPost.telegramIdVerificationStatus === TelegramManagedPostIdVerificationStatus.VERIFIED;
-    const telegramPublishedAt = placement.telegramPost?.postDate ?? null;
-    if (managedIdentityVerified) {
-      updateData.status = TelegramAdPlacementStatus.PUBLISHED;
-      const publishedAt = telegramPublishedAt ?? managedPost.publishedAt ?? new Date();
-      updateData.publishedAt = publishedAt;
-      updateData.plannedDeleteAt = calculateAdPlacementDeleteAt({
-        scheduledAt: placement.scheduledAt,
-        publishedAt,
-        deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
-        isPermanentSnapshot: placement.isPermanentSnapshot,
-      });
+    if (await reconcileAdSalePlacementProjection(operations.prisma, placement))
       dueWorkChanged = true;
-    }
-    if (managedPost && !managedIdentityVerified && placement.telegramPostId != null) {
-      updateData.telegramPost = { disconnect: true };
-    }
-    if (
-      managedIdentityVerified &&
-      placement.telegramPostId == null &&
-      managedPost.telegramMessageIds.length
-    ) {
-      const telegramPost = await operations.prisma.telegramPost.findFirst({
-        where: {
-          workspaceId,
-          telegramChannelId: placement.telegramChannelId,
-          telegramMessageId: { in: managedPost.telegramMessageIds },
-        },
-        orderBy: { postDate: 'desc' },
-      });
-      if (telegramPost) {
-        updateData.telegramPost = { connect: { id: telegramPost.id } };
-      }
-    }
-    await operations.prisma.telegramAdSalePlacement.update({
-      where: { id: placement.id },
-      data: updateData,
-    });
   });
   if (dueWorkChanged) operations.notifyAdDeletionDueWorkChanged();
-  if (dueWorkChanged) {
-  }
   return operations.getSale(userId, saleId);
 }
 

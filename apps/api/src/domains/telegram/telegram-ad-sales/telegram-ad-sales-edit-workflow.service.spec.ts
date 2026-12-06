@@ -24,6 +24,7 @@ function setup() {
       id: 'placement-a',
       status: 'RESERVED',
       managedPostId: null,
+      updatedAt: '2026-11-01T00:00:01.000Z',
     }),
     createManagedPostFromPlacement: jest
       .fn()
@@ -226,6 +227,7 @@ describe('TelegramAdSalesEditWorkflowService', () => {
       'placement-a',
       {
         telegramPostUrl: 'https://t.me/channel/42',
+        expectedUpdatedAt: '2026-11-01T00:00:01.000Z',
       },
     );
     expect(sales.createManagedPostFromPlacement).not.toHaveBeenCalled();

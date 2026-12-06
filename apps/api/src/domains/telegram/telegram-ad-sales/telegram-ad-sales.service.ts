@@ -26,7 +26,6 @@ import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtp
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
-  AttachPlacementManagedPostDto,
   TelegramAdAlertsQueryDto,
   TelegramAdAnalyticsQueryDto,
   TelegramAdAnalyticsSeriesQueryDto,
@@ -608,11 +607,11 @@ export class TelegramAdSalesService {
       checkout,
     );
   }
-  attachManagedPost(userId: string, saleId: string, placementId: string, dto: AttachPlacementManagedPostDto) {
-    return placementEditing.attachManagedPost(this.operations, userId, saleId, placementId, dto);
+  attachManagedPost(...args: placementEditing.PlacementAttachArguments) {
+    return placementEditing.attachManagedPost(this.operations, ...args);
   }
-  detachManagedPost(userId: string, saleId: string, placementId: string) {
-    return placementEditing.detachManagedPost(this.operations, userId, saleId, placementId);
+  detachManagedPost(...args: placementEditing.PlacementDetachArguments) {
+    return placementEditing.detachManagedPost(this.operations, ...args);
   }
   private assertSaleTransition(from: TelegramAdSaleStatus, to: TelegramAdSaleStatus) {
     return publicationLifecycle.assertSaleTransition(this.operations, from, to);

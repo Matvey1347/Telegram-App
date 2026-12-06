@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { TelegramManagedPostStatus } from '@prisma/client';
+import { Prisma, TelegramManagedPostStatus } from '@prisma/client';
 import {
   createPaginatedResponse,
   normalizePagination,
@@ -525,58 +525,112 @@ export class TelegramPostGroupsService {
         'postIds must not contain duplicates',
       );
     }
-    await this.prisma.$transaction(async (tx) => {
-      const posts = await tx.telegramManagedPost.findMany({
-        where: {
-          id: { in: postIds },
-          workspaceId,
-          telegramChannelId: group.telegramChannelId,
-        },
-        select: { id: true, groupId: true },
-      });
-      if (posts.length !== postIds.length) {
-        throw telegramPostsBadRequest(
-          'TELEGRAM_MANAGED_POST_NOT_FOUND',
-          'Every post must belong to the group channel and workspace',
-        );
-      }
-      const existingCount = await tx.telegramManagedPost.count({
-        where: { groupId },
-      });
-      const attach = posts.filter((post) => post.groupId !== groupId);
-      await Promise.all(
-        attach.map((post, index) =>
-          tx.telegramManagedPost.update({
-            where: { id: post.id },
-            data: {
-              groupId,
-              groupPosition: existingCount + index,
-            },
-          }),
-        ),
-      );
-      const oldGroupIds = [
-        ...new Set(
-          attach
-            .map((post) => post.groupId)
-            .filter((id): id is string => Boolean(id) && id !== groupId),
-        ),
-      ];
-      for (const oldGroupId of oldGroupIds) {
-        await this.telegramPostGroupStore.normalizePostGroupNumbering(
-          tx,
-          oldGroupId,
-        );
-      }
-      await this.telegramPostGroupStore.normalizePostGroupNumbering(
-        tx,
-        groupId,
-      );
-    });
+    await this.prisma.$transaction((tx) =>
+      this.attachPostsToGroupInTransaction(tx, workspaceId, group, postIds),
+    );
     return this.telegramPostGroupStore.postGroupForWorkspace(
       workspaceId,
       groupId,
     );
+  }
+
+  /** Ad attachment shares the canonical group move inside the effect transaction.
+   * Presentation numbering is repaired by the existing group-detail read. */
+  async attachAdvertisePostInTransaction(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    channelId: string,
+    postId: string,
+    assignedMemberId: string,
+  ) {
+    const group = await this.telegramPostGroupStore.ensureAdvertiseSystemGroup(
+      tx,
+      workspaceId,
+      channelId,
+      assignedMemberId,
+    );
+    await tx.$queryRaw(Prisma.sql`
+      SELECT id FROM "PostGroup"
+      WHERE id=${group.id} AND "workspaceId"=${workspaceId}
+        AND "telegramChannelId"=${channelId}
+      FOR UPDATE NOWAIT
+    `);
+    await this.attachPostsToGroupInTransaction(
+      tx,
+      workspaceId,
+      group,
+      [postId],
+      false,
+    );
+  }
+
+  private async attachPostsToGroupInTransaction(
+    tx: Prisma.TransactionClient,
+    workspaceId: string,
+    group: { id: string; telegramChannelId: string },
+    postIds: string[],
+    normalize = true,
+  ) {
+    const groupId = group.id;
+    const posts = await tx.telegramManagedPost.findMany({
+      where: {
+        id: { in: postIds },
+        workspaceId,
+        telegramChannelId: group.telegramChannelId,
+      },
+      select: { id: true, groupId: true },
+    });
+    if (posts.length !== postIds.length) {
+      throw telegramPostsBadRequest(
+        'TELEGRAM_MANAGED_POST_NOT_FOUND',
+        'Every post must belong to the group channel and workspace',
+      );
+    }
+    const groupScope = {
+      groupId,
+      workspaceId,
+      telegramChannelId: group.telegramChannelId,
+    };
+    const existingCount = normalize
+      ? await tx.telegramManagedPost.count({ where: groupScope })
+      : ((
+          await tx.telegramManagedPost.aggregate({
+            where: groupScope,
+            _max: { groupPosition: true },
+          })
+        )._max.groupPosition ?? -1) + 1;
+    const attach = posts.filter((post) => post.groupId !== groupId);
+    await Promise.all(
+      attach.map((post, index) =>
+        tx.telegramManagedPost.update({
+          where: {
+            id: post.id,
+            workspaceId,
+            telegramChannelId: group.telegramChannelId,
+          },
+          data: {
+            groupId,
+            groupPosition: existingCount + index,
+            ...(!normalize ? { statusPosition: null } : {}),
+          },
+        }),
+      ),
+    );
+    if (!normalize) return;
+    const oldGroupIds = [
+      ...new Set(
+        attach
+          .map((post) => post.groupId)
+          .filter((id): id is string => Boolean(id) && id !== groupId),
+      ),
+    ];
+    for (const oldGroupId of oldGroupIds) {
+      await this.telegramPostGroupStore.normalizePostGroupNumbering(
+        tx,
+        oldGroupId,
+      );
+    }
+    await this.telegramPostGroupStore.normalizePostGroupNumbering(tx, groupId);
   }
 
   async removePostFromGroup(userId: string, groupId: string, postId: string) {

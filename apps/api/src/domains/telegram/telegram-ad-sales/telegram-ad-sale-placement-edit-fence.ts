@@ -6,6 +6,11 @@ import {
 } from '@prisma/client';
 import { nextAdSaleEditVersion } from './telegram-ad-sale-payment-write';
 
+export type PlacementWriteFence = (
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+) => Promise<void>;
+
 type PlacementSnapshot = TelegramAdSalePlacement & {
   managedPost?: Pick<TelegramManagedPost, 'status' | 'scheduledAt'> | null;
 };
@@ -13,7 +18,7 @@ type PlacementSnapshot = TelegramAdSalePlacement & {
 /** Pin local edits to both the exact version and publication identity. */
 export function prepareLocalPlacementEditFence(
   placement: PlacementSnapshot,
-  data: Prisma.TelegramAdSalePlacementUpdateInput,
+  data: Pick<Prisma.TelegramAdSalePlacementUpdateInput, 'updatedAt'>,
   options: {
     reschedulesManagedPost: boolean;
     freshMissed: boolean;

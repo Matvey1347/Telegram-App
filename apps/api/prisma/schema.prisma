@@ -2953,6 +2953,7 @@ model TelegramAdSalePlacement {
   @@index([telegramChannelId, scheduledAt])
   @@index([workspaceId, telegramChannelId, scheduledAt], map: "TelegramAdSalePlacement_calendar_idx")
   @@index([managedPostId])
+  @@index([workspaceId, telegramPostId], map: "TelegramAdSalePlacement_raw_post_idx")
   @@index([telegramAdSaleId])
   @@index([status, scheduledAt])
   @@index([workspaceId, status, scheduledAt])
@@ -6557,6 +6558,7 @@ model TelegramManagedPost {
   // schema language cannot represent `WHERE remoteImportKey IS NOT NULL`.
   @@index([workspaceId, telegramChannelId, createdAt])
   @@index([telegramPostId])
+  @@index([telegramMessageIds], type: Gin, map: "TelegramManagedPost_message_ids_gin")
   @@index([workspaceId, assignedMemberId])
   @@index([groupId])
   @@index([groupId, groupPosition])

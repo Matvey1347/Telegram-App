@@ -295,7 +295,10 @@ export class TelegramAdSalesBotCommandExecutorService {
           params.userId,
           params.saleId,
           placement.id,
-          { managedPostId: params.existingManagedPostId },
+          {
+            managedPostId: params.existingManagedPostId,
+            expectedUpdatedAt: placement.updatedAt,
+          },
         )) as BotPlacement;
       } else {
         const post = inputPost(params.input);

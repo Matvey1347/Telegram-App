@@ -5,14 +5,8 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import {
-  Prisma,
-  type TelegramAdSalePlacementEditReceipt as ReceiptRow,
-} from '@prisma/client';
-import {
-  hasWorkspacePermission,
-  type TelegramAdSalePlacementEditReceipt,
-} from '@telegram-system/shared';
+import { type TelegramAdSalePlacementEditReceipt as ReceiptRow } from '@prisma/client';
+import { type TelegramAdSalePlacementEditReceipt } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { managedPostSendPayloadHash } from '../telegram-channels/telegram-managed-post-send-journal.service';
@@ -155,37 +149,11 @@ export class TelegramAdSalesPlacementEditReceiptsService {
         beforeWrite: async (tx, effectWorkspaceId) => {
           if (effectWorkspaceId !== workspaceId)
             throw new ForbiddenException('Placement workspace changed');
-          const lockedAccess = await this.authorization.requireInTransaction(
-            tx,
+          await this.httpAccess.placementEditFence(
             userId,
-            workspaceId,
-            ['adSales.sales.view'],
-          );
-          // Publication's placement-first locking order. Never wait behind
-          // an active send or sale reassignment while holding this lock.
-          await tx.$queryRaw(Prisma.sql`
-            SELECT id FROM "TelegramAdSalePlacement"
-            WHERE id=${placementId} AND "workspaceId"=${workspaceId}
-              AND "telegramAdSaleId"=${saleId}
-            FOR UPDATE NOWAIT
-          `);
-          const sales = await tx.$queryRaw<
-            Array<{ assignedMemberId: string | null }>
-          >(Prisma.sql`
-            SELECT "assignedMemberId" FROM "TelegramAdSale"
-            WHERE id=${saleId} AND "workspaceId"=${workspaceId}
-            FOR SHARE NOWAIT
-          `);
-          const sale = sales[0];
-          if (
-            !sale ||
-            (!hasWorkspacePermission(lockedAccess, 'adSales.sales.editAny') &&
-              !(
-                hasWorkspacePermission(lockedAccess, 'adSales.sales.editOwn') &&
-                sale.assignedMemberId === lockedAccess.memberId
-              ))
-          )
-            throw new NotFoundException('Telegram ad sale not found');
+            saleId,
+            placementId,
+          )(tx, workspaceId);
         },
         afterWrite: async (tx, placement) => {
           await tx.telegramAdSalePlacementEditReceipt.create({

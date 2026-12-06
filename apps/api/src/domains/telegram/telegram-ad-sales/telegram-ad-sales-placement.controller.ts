@@ -19,6 +19,7 @@ import {
   CompletePermanentPlacementDto,
   CreateTelegramAdSalePlacementDto,
   CreatePlacementManagedPostDto,
+  DetachPlacementManagedPostDto,
   PublishPlacementDto,
   ReserveTelegramAdSaleDto,
   ReschedulePlacementDto,
@@ -117,6 +118,7 @@ export class TelegramAdSalesPlacementController {
       saleId,
       placementId,
       dto,
+      this.access.placementEditFence(user.sub, saleId, placementId),
     ) as unknown;
   }
 
@@ -125,12 +127,15 @@ export class TelegramAdSalesPlacementController {
     @CurrentUser() user: JwtUser,
     @Param('saleId') saleId: string,
     @Param('placementId') placementId: string,
+    @Body() dto?: DetachPlacementManagedPostDto,
   ) {
     await this.access.requireSale(user.sub, saleId, 'edit');
     return this.service.detachManagedPost(
       user.sub,
       saleId,
       placementId,
+      dto?.expectedUpdatedAt,
+      this.access.placementEditFence(user.sub, saleId, placementId),
     ) as unknown;
   }
 

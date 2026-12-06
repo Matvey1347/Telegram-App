@@ -1,5 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import {
+  type TelegramAdSalePlacement,
+  type TelegramPost,
   TelegramManagedPostIdVerificationStatus,
   TelegramManagedPostStatus,
 } from '@prisma/client';
@@ -37,14 +39,20 @@ export async function reconcileTelegramAdPlacementMetrics(
       },
       orderBy: { postDate: 'desc' },
     });
-    if (telegramPost) {
-      await prisma.telegramAdSalePlacement.update({
-        where: { id: placement.id },
-        data: { telegramPostId: telegramPost.id },
-      });
-    }
   }
 
+  return calculateTelegramAdPlacementMetrics(prisma, placement, telegramPost);
+}
+
+/** Analytics reads never bind or mutate publication identity. */
+export async function calculateTelegramAdPlacementMetrics(
+  prisma: PrismaService,
+  placement: Pick<TelegramAdSalePlacement, 'publishedAt' | 'agreedPrice'>,
+  telegramPost: Pick<
+    TelegramPost,
+    'id' | 'postDate' | 'viewsCount' | 'reactionsCount'
+  > | null,
+) {
   if (!telegramPost) {
     return {
       actualViews24h: null,

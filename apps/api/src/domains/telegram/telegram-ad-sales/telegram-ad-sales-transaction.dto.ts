@@ -389,9 +389,14 @@ class TelegramAdSalesManagedPostButtonDto {
 }
 
 export class AttachPlacementManagedPostDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional() @IsString() managedPostId?: string;
   @IsOptional() @IsString() telegramPostId?: string;
   @IsOptional() @IsString() telegramPostUrl?: string;
+}
+
+export class DetachPlacementManagedPostDto {
+  @IsOptional() @IsDateString() expectedUpdatedAt?: string;
 }
 
 export class SchedulePlacementDto {

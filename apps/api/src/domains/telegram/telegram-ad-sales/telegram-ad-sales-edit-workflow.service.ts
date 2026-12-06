@@ -201,7 +201,7 @@ export class TelegramAdSalesEditWorkflowService {
         );
         report('UPDATE_POST', 'Advertising post updated', item.id);
       }
-      const placement = await this.sales.updatePlacement(
+      const placement = (await this.sales.updatePlacement(
         userId,
         saleId,
         item.id,
@@ -216,7 +216,7 @@ export class TelegramAdSalesEditWorkflowService {
           manualPriceReason: item.manualPriceReason,
           telegramAdProductId: item.telegramAdProductId,
         },
-      );
+      )) as TelegramAdSale['placements'][number];
       report('UPDATE_PLACEMENT', 'Placement price and schedule saved', item.id);
 
       let managedPostId = placement.managedPostId;
@@ -243,12 +243,10 @@ export class TelegramAdSalesEditWorkflowService {
       }
 
       if (item.postAttachment) {
-        await this.sales.attachManagedPost(
-          userId,
-          saleId,
-          item.id,
-          item.postAttachment,
-        );
+        await this.sales.attachManagedPost(userId, saleId, item.id, {
+          ...item.postAttachment,
+          expectedUpdatedAt: placement.updatedAt,
+        });
         report('ATTACH_POST', 'Published post linked', item.id);
       }
     }

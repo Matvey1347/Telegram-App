@@ -4,12 +4,10 @@ import {
   type TelegramAdSalePlacement,
   TelegramAdPlacementStatus,
   TelegramAdPricingMode,
-  TelegramManagedPostIdVerificationStatus,
   TelegramManagedPostStatus,
 } from '@prisma/client';
-import { parseTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
+import type { TelegramAdSalePlacement as PlacementView } from '@telegram-system/shared';
 import {
-  AttachPlacementManagedPostDto,
   CreateTelegramAdSalePlacementDto,
   CreatePlacementManagedPostDto,
   UpdateTelegramAdSalePlacementDto,
@@ -21,7 +19,15 @@ import {
   assertPlacementFinancialEdit,
 } from './telegram-ad-sale-payment-write';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
-import { prepareLocalPlacementEditFence } from './telegram-ad-sale-placement-edit-fence';
+import {
+  prepareLocalPlacementEditFence,
+  type PlacementWriteFence,
+} from './telegram-ad-sale-placement-edit-fence';
+import {
+  assertDetachablePlacement,
+  assertUnclaimedDraft,
+  readPlacementLinkTarget,
+} from './telegram-ad-sale-placement-link-fence';
 import {
   type CheckoutDraftAttachment,
   assertAcceptedCheckoutPlacement,
@@ -131,7 +137,7 @@ export async function addPlacement(
 
 /** Local-only effect hook; both callbacks run in the placement write transaction. */
 export type LocalPlacementEditCheckpoint = {
-  beforeWrite(tx: Prisma.TransactionClient, workspaceId: string): Promise<void>;
+  beforeWrite: PlacementWriteFence;
   afterWrite(
     tx: Prisma.TransactionClient,
     placement: TelegramAdSalePlacement,
@@ -526,171 +532,89 @@ export async function createManagedPostFromPlacement(
   );
 }
 
-export async function attachManagedPost(
-  operations: Pick<
-    TelegramAdSalesOperations,
-    | 'appendPlacementFinancials'
-    | 'ensurePlacementBelongsToSale'
-    | 'mapPlacement'
-    | 'notifyAdDeletionDueWorkChanged'
-    | 'prisma'
-    | 'telegramPostGroupsService'
-    | 'workspace'
-  >,
+export {
+  attachManagedPost,
+  type PlacementAttachArguments,
+} from './telegram-ad-sale-placement-attach';
+
+export type PlacementDetachArguments = [
   userId: string,
   saleId: string,
   placementId: string,
-  dto: AttachPlacementManagedPostDto,
-) {
-  const workspaceId = await operations.workspace(userId);
-  const placement = await operations.ensurePlacementBelongsToSale(workspaceId, saleId, placementId);
-  if (
-    placement.status === TelegramAdPlacementStatus.CANCELLED ||
-    placement.status === TelegramAdPlacementStatus.COMPLETED
-  ) {
-    throw new BadRequestException('Placement cannot accept a managed post in its current status');
-  }
-  if (!dto.managedPostId && !dto.telegramPostId && !dto.telegramPostUrl) {
-    throw new BadRequestException('managedPostId or telegramPostId is required');
-  }
-  let resolvedTelegramPostId = dto.telegramPostId;
-  if (dto.telegramPostUrl) {
-    const parsed = parseTelegramPostUrl(dto.telegramPostUrl.trim());
-    if (!parsed) throw new BadRequestException('Invalid Telegram post URL');
-    const channel = await operations.prisma.telegramChannel.findFirst({
-      where: { id: placement.telegramChannelId, workspaceId },
-      select: { username: true, telegramChatId: true },
-    });
-    const channelMatches =
-      parsed.kind === 'public'
-        ? channel?.username?.replace(/^@/, '').toLowerCase() === parsed.username
-        : channel?.telegramChatId?.replace(/^-100/, '') === parsed.chatId;
-    if (!channelMatches) {
-      throw new BadRequestException('This post does not belong to this channel.');
-    }
-    resolvedTelegramPostId = (
-      await operations.prisma.telegramPost.findFirst({
-        where: {
-          workspaceId,
-          telegramChannelId: placement.telegramChannelId,
-          telegramMessageId: parsed.messageId,
-        },
-        select: { id: true },
-      })
-    )?.id;
-    if (!resolvedTelegramPostId) {
-      throw new NotFoundException('Telegram post is not synchronized yet. Sync the channel and try again.');
-    }
-  }
-  if (resolvedTelegramPostId) {
-    const telegramPost = await operations.prisma.telegramPost.findFirst({
-      where: {
-        id: resolvedTelegramPostId,
-        workspaceId,
-        telegramChannelId: placement.telegramChannelId,
-      },
-    });
-    if (!telegramPost) throw new NotFoundException('Telegram post not found');
-    const updated = await operations.prisma.telegramAdSalePlacement.update({
-      where: { id: placementId },
-      data: {
-        telegramPostId: telegramPost.id,
-        status: TelegramAdPlacementStatus.PUBLISHED,
-        publishedAt: telegramPost.postDate,
-        plannedDeleteAt: calculateAdPlacementDeleteAt({
-          scheduledAt: placement.scheduledAt,
-          publishedAt: telegramPost.postDate,
-          deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
-          isPermanentSnapshot: placement.isPermanentSnapshot,
-        }),
-      },
-    });
-    operations.notifyAdDeletionDueWorkChanged();
-    return operations.mapPlacement(operations.appendPlacementFinancials(updated));
-  }
-  const managedPost = await operations.prisma.telegramManagedPost.findFirst({
-    where: {
-      id: dto.managedPostId,
-      workspaceId,
-      telegramChannelId: placement.telegramChannelId,
-    },
-  });
-  if (!managedPost) throw new NotFoundException('Managed post not found');
-  const advertiseGroup = await operations.telegramPostGroupsService.ensureAdvertiseSystemGroup(
-    workspaceId,
-    placement.telegramChannelId,
-    managedPost.assignedMemberId,
-  );
-  await operations.telegramPostGroupsService.addPostsToGroup(userId, advertiseGroup.id, {
-    postIds: [managedPost.id],
-  });
-  let telegramPostId: string | null = null;
-  let telegramPublishedAt: Date | null = null;
-  const isPublishedManagedPost =
-    managedPost.status === TelegramManagedPostStatus.PUBLISHED &&
-    managedPost.telegramIdVerificationStatus === TelegramManagedPostIdVerificationStatus.VERIFIED;
-  if (isPublishedManagedPost && managedPost.telegramMessageIds.length) {
-    const telegramPost = await operations.prisma.telegramPost.findFirst({
-      where: {
-        workspaceId,
-        telegramChannelId: placement.telegramChannelId,
-        telegramMessageId: { in: managedPost.telegramMessageIds },
-      },
-      orderBy: { postDate: 'desc' },
-    });
-    telegramPostId = telegramPost?.id ?? null;
-    telegramPublishedAt = telegramPost?.postDate ?? null;
-  }
-  const publishedAt = telegramPublishedAt ?? managedPost.publishedAt ?? placement.scheduledAt;
-  const updated = await operations.prisma.telegramAdSalePlacement.update({
-    where: { id: placementId },
-    data: {
-      managedPostId: managedPost.id,
-      ...(isPublishedManagedPost
-        ? {
-            status: TelegramAdPlacementStatus.PUBLISHED,
-            publishedAt,
-            plannedDeleteAt: calculateAdPlacementDeleteAt({
-              scheduledAt: placement.scheduledAt,
-              publishedAt,
-              deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
-              isPermanentSnapshot: placement.isPermanentSnapshot,
-            }),
-            telegramPostId,
-          }
-        : {}),
-    },
-  });
-  if (isPublishedManagedPost) operations.notifyAdDeletionDueWorkChanged();
-  if (isPublishedManagedPost) {
-  }
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
-}
+  expectedUpdatedAt?: string,
+  beforeWrite?: PlacementWriteFence,
+];
 
 export async function detachManagedPost(
   operations: Pick<
     TelegramAdSalesOperations,
     'appendPlacementFinancials' | 'mapPlacement' | 'prisma' | 'workspace'
   >,
-  userId: string,
-  saleId: string,
-  placementId: string,
+  ...[
+    userId,
+    saleId,
+    placementId,
+    expectedUpdatedAt,
+    beforeWrite,
+  ]: PlacementDetachArguments
 ) {
   const workspaceId = await operations.workspace(userId);
   const placement = await operations.prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
     include: {
-      managedPost: true,
+      managedPost: { select: { status: true, scheduledAt: true } },
       paymentAllocations: { include: { payment: true } },
     },
   });
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
-  if (placement.managedPost && placement.managedPost.status === TelegramManagedPostStatus.PUBLISHED) {
-    throw new BadRequestException('Published managed post cannot be detached');
+  if (!placement)
+    throw new NotFoundException('Telegram ad sale placement not found');
+  assertExpectedEditVersion(placement.updatedAt, expectedUpdatedAt);
+  assertDetachablePlacement(placement);
+  if (!placement.managedPostId)
+    return operations.mapPlacement(
+      operations.appendPlacementFinancials(placement),
+    ) as PlacementView;
+  const data: Prisma.TelegramAdSalePlacementUncheckedUpdateInput = {
+    managedPostId: null,
+  };
+  const { localVersionWhere, guardLocalPost } = prepareLocalPlacementEditFence(
+    placement,
+    data,
+    {
+      reschedulesManagedPost: false,
+      freshMissed: false,
+      financialChanged: false,
+    },
+  );
+  try {
+    const updated = await operations.prisma.$transaction(async (tx) => {
+      await beforeWrite?.(tx, workspaceId);
+      await guardLocalPost(tx);
+      const post = await readPlacementLinkTarget(
+        tx,
+        placement,
+        placement.managedPostId!,
+      );
+      assertUnclaimedDraft(post);
+      return tx.telegramAdSalePlacement.update({
+        where: {
+          id: placementId,
+          workspaceId,
+          telegramAdSaleId: saleId,
+          ...localVersionWhere,
+        },
+        data,
+        include: { paymentAllocations: { include: { payment: true } } },
+      });
+    });
+    return operations.mapPlacement(
+      operations.appendPlacementFinancials(updated),
+    ) as PlacementView;
+  } catch (error) {
+    if (isAdSalePlacementWriteConflict(error))
+      throw new ConflictException(
+        'Placement changed during detach. Reload the deal.',
+      );
+    throw error;
   }
-  const updated = await operations.prisma.telegramAdSalePlacement.update({
-    where: { id: placementId },
-    data: { managedPostId: null },
-  });
-  return operations.mapPlacement(operations.appendPlacementFinancials(updated));
 }
