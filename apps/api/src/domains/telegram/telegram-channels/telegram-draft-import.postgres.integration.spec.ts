@@ -7,6 +7,7 @@ import {
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { TelegramUnifiedImportManifest } from '@telegram-system/shared';
+import { TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { createManagedPostFromPlacement } from '../telegram-ad-sales/telegram-ad-sales-placement-editing';
@@ -15,6 +16,7 @@ import {
   schedulePlacement,
   scheduleSale,
 } from '../telegram-ad-sales/telegram-ad-sales-publication-lifecycle';
+import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import { TelegramDraftImportOperationsService } from './telegram-draft-import-operations.service';
 import { TelegramDraftImportWorker } from './telegram-draft-import-worker.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
@@ -159,7 +161,7 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       unified,
       worker,
     );
-    return { worker, ops, commands };
+    return { worker, ops, commands, workspaceService: workspace };
   }
 
   it('rolls back a competing advertising draft and its revision when attachment loses the placement', async () => {
@@ -485,6 +487,146 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
         select: { postId: true, scheduledAt: true },
       }),
     ).toEqual([{ postId: post.id, scheduledAt: target }]);
+  });
+
+  it('commits local ad scheduling with the placement and rolls back an outdated booking', async () => {
+    const { commands, workspaceService } = services(db);
+    const post = await commands.createManagedPost(actorId, channelId, {
+      title: 'Local Ad Sales fixture',
+      text: 'Locally scheduled advertising',
+    });
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserName: 'Local schedule buyer',
+        settlementCurrency: 'PLN',
+        status: 'CONFIRMED',
+      },
+    });
+    const target = new Date(Date.now() + 600_000);
+    const placement = await db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId,
+        telegramAdSaleId: sale.id,
+        telegramChannelId: channelId,
+        managedPostId: post.id,
+        scheduledAt: target,
+        timezone: 'Europe/Warsaw',
+        pricingMode: 'MANUAL',
+        expectedViews: 100,
+        recommendedPrice: 100,
+        minimumPrice: 100,
+        agreedPrice: 100,
+        currency: 'PLN',
+        status: 'RESERVED',
+      },
+    });
+    const source = {
+      sourceId: TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
+      sourceType: 'BOT',
+      permissions: { canPostMessages: true },
+    };
+    const sourcesForChannel = jest.fn().mockResolvedValue([source]);
+    sourcesForChannel.mockImplementationOnce(async () => {
+      await second.telegramAdSalePlacement.update({
+        where: { id: placement.id },
+        data: { updatedAt: new Date(placement.updatedAt.getTime() + 100) },
+      });
+      return [source];
+    });
+    const publishPost = jest.fn();
+    const workspace = async () => workspaceId;
+    const publication = createTelegramChannelsTestHarness(
+      db as never,
+      workspaceService,
+      {} as never,
+      {} as never,
+      { publishPost } as never,
+      { sourcesForChannel } as never,
+      {} as never,
+    );
+    publication['isProductionDeliveryRuntime'] = jest.fn().mockReturnValue(false);
+    const schedule = (afterProjection?: () => Promise<unknown>) =>
+      schedulePlacement({
+        workspace,
+        prisma: db,
+        getSaleDetails: () => db.telegramAdSale.findUniqueOrThrow({
+          where: { id: sale.id, workspaceId },
+          include: { placements: { include: { managedPost: true } } },
+        }),
+        assertPlacementTransition: jest.fn(),
+        appendPlacementFinancials: (row: unknown) => row,
+        mapPlacement: (row: unknown) => row,
+        telegramManagedPostPublicationService: {
+          scheduleManagedPost: (...args: Parameters<typeof publication.scheduleManagedPost>) => {
+            if (!afterProjection) return publication.scheduleManagedPost(...args);
+            const [actor, channel, postId, dto, onProgress, checkpoint] = args;
+            return publication.scheduleManagedPost(actor, channel, postId, dto, onProgress, async (tx) => {
+              await checkpoint?.(tx);
+              await afterProjection();
+            });
+          },
+        },
+      } as never, actorId, sale.id, placement.id, {}, { confirm: false });
+
+    await expect(schedule()).rejects.toThrow('The placement changed before the local schedule was accepted.');
+    await expect(db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } }))
+      .resolves.toMatchObject({ status: 'DRAFT', scheduledAt: null, lastError: null });
+    await expect(db.telegramAdSalePlacement.findUniqueOrThrow({ where: { id: placement.id } }))
+      .resolves.toMatchObject({ status: 'RESERVED', scheduledAt: target, scheduledManagedAt: null });
+    await expect(db.telegramManagedPostScheduleAdmission.findUnique({ where: { postId: post.id } }))
+      .resolves.toBeNull();
+
+    await second.$transaction(async (tx) => {
+      await tx.$queryRaw`
+        SELECT "id" FROM "TelegramAdSalePlacement"
+        WHERE "id" = ${placement.id} FOR UPDATE
+      `;
+      await expect(schedule()).rejects.toBeInstanceOf(ConflictException);
+    });
+    await expect(db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } }))
+      .resolves.toMatchObject({ status: 'DRAFT', lastError: null });
+
+    const editPost = () => second.telegramManagedPost.update({
+      where: { id: post.id },
+      data: { title: 'Revised while local schedule is being accepted' },
+    });
+    await expect(schedule(editPost)).rejects.toThrow('The post changed during scheduling.');
+    await expect(db.telegramAdSalePlacement.findUniqueOrThrow({ where: { id: placement.id } }))
+      .resolves.toMatchObject({ status: 'RESERVED', scheduledAt: target, scheduledManagedAt: null });
+    await expect(db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } }))
+      .resolves.toMatchObject({
+        title: 'Revised while local schedule is being accepted',
+        status: 'DRAFT',
+        lastError: null,
+      });
+
+    const claimExpiresAt = new Date(Date.now() + 180_000);
+    await second.telegramManagedPost.update({
+      where: { id: post.id },
+      data: {
+        status: 'PUBLISHING',
+        deliveryClaimOwner: 'local-fixture-claim',
+        deliveryClaimExpiresAt: claimExpiresAt,
+      },
+    });
+    await expect(schedule()).rejects.toThrow('The post is being delivered.');
+    await expect(db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } }))
+      .resolves.toMatchObject({
+        status: 'PUBLISHING',
+        deliveryClaimOwner: 'local-fixture-claim',
+        deliveryClaimExpiresAt: claimExpiresAt,
+        lastError: null,
+      });
+    await second.telegramManagedPost.update({
+      where: { id: post.id },
+      data: { status: 'DRAFT', deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
+    });
+
+    await expect(schedule()).resolves.toMatchObject({ status: 'SCHEDULED', scheduledManagedAt: target });
+    await expect(db.telegramManagedPost.findUniqueOrThrow({ where: { id: post.id } }))
+      .resolves.toMatchObject({ status: 'SCHEDULED', scheduleMode: 'LOCAL', scheduledAt: target });
+    expect(publishPost).not.toHaveBeenCalled();
   });
 
   function request(count = 2) {

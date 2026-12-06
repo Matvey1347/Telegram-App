@@ -46,6 +46,22 @@ type PlacementScheduleSnapshot = Pick<
   | 'updatedAt'
 >;
 
+export function isPlacementScheduleWriteConflict(error: unknown) {
+  if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
+  const meta = error.meta as
+    | {
+        code?: string;
+        driverAdapterError?: { cause?: { originalCode?: string } };
+      }
+    | undefined;
+  const sqlState = meta?.code ?? meta?.driverAdapterError?.cause?.originalCode;
+  return (
+    error.code === 'P2025' ||
+    error.code === 'P2034' ||
+    (error.code === 'P2010' && (sqlState === '55P03' || sqlState === '40P01'))
+  );
+}
+
 /** Project a schedule the managed post has already accepted without resending it. */
 export async function recoverAcceptedAdPlacementSchedule(
   prisma: PrismaService,
@@ -109,23 +125,10 @@ export async function recoverAcceptedAdPlacementSchedule(
       });
     });
   } catch (error) {
-    if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      const meta = error.meta as
-        | {
-            code?: string;
-            driverAdapterError?: { cause?: { originalCode?: string } };
-          }
-        | undefined;
-      const sqlState =
-        meta?.code ?? meta?.driverAdapterError?.cause?.originalCode;
-      if (
-        error.code === 'P2025' ||
-        (error.code === 'P2010' && sqlState === '55P03')
-      )
-        throw new ConflictException(
-          'Placement is changing during schedule reconciliation. Reload the sale.',
-        );
-    }
+    if (isPlacementScheduleWriteConflict(error))
+      throw new ConflictException(
+        'Placement is changing during schedule reconciliation. Reload the sale.',
+      );
     throw error;
   }
 }

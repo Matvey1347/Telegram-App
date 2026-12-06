@@ -1,5 +1,6 @@
 import {
   admitManagedPostSchedule,
+  type LocalManagedPostScheduleCheckpoint,
   managedPostScheduleAdmissionHttpError,
   persistLocalManagedPostSchedule,
   releaseManagedPostSchedule,
@@ -107,6 +108,7 @@ export class TelegramManagedPostPublisherService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
+    onLocalSchedule?: LocalManagedPostScheduleCheckpoint,
   ): Promise<Prisma.TelegramManagedPostGetPayload<{ include: typeof managedPostPublisherInclude }>> {
     const [foundPost, channel, initialSources] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
@@ -252,7 +254,7 @@ export class TelegramManagedPostPublisherService {
         );
       }
       const scheduled = await persistLocalManagedPostSchedule(
-        this.prisma, post, scheduleAt, source,
+        this.prisma, post, scheduleAt, source, onLocalSchedule,
       );
       return notifyManagedPostSchedulePersisted(scheduled, scheduleAt);
     }

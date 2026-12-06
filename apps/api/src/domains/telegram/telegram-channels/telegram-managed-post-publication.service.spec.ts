@@ -41,6 +41,7 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
       undefined,
       true,
       undefined,
+      undefined,
     );
   });
 
@@ -296,6 +297,7 @@ describe('TelegramManagedPostPublicationService failure persistence', () => {
         'user-1',
         false,
         expect.any(Function),
+        undefined,
       );
     } finally {
       jest.useRealTimers();

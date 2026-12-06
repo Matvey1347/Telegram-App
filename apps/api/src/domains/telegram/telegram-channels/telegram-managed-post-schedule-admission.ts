@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { managedPostPublisherInclude } from './managed-post-publisher-read-model';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -27,6 +28,14 @@ type Schedule = Content &
   >;
 
 class ManagedPostScheduleAdmissionError extends Error {}
+class ManagedPostScheduleSnapshotChanged extends ManagedPostScheduleAdmissionError {}
+class ManagedPostScheduleAdmissionPending extends ManagedPostScheduleAdmissionError {}
+
+export class LocalManagedPostScheduleConflict extends ConflictException {}
+
+export type LocalManagedPostScheduleCheckpoint = (
+  tx: Prisma.TransactionClient,
+) => Promise<void>;
 
 const changedScheduleMessage =
   'The post changed during scheduling. Refresh it before retrying.';
@@ -86,7 +95,7 @@ export async function admitManagedPostSchedule(
       error instanceof Prisma.PrismaClientKnownRequestError &&
       error.code === 'P2002'
     )
-      throw new ManagedPostScheduleAdmissionError(
+      throw new ManagedPostScheduleAdmissionPending(
         'An identical schedule request is in progress or needs reconciliation.',
       );
     throw error;
@@ -103,7 +112,7 @@ export async function admitManagedPostSchedule(
     select: { id: true },
   });
   if (!current)
-    throw new ManagedPostScheduleAdmissionError(changedScheduleMessage);
+    throw new ManagedPostScheduleSnapshotChanged(changedScheduleMessage);
 
   const scheduled = await tx.telegramManagedPost.findMany({
     where: {
@@ -135,12 +144,32 @@ export async function persistLocalManagedPostSchedule(
   post: Schedule,
   scheduleAt: Date,
   source: { sourceId: string; sourceType: TelegramSourceType },
+  checkpoint?: LocalManagedPostScheduleCheckpoint,
 ) {
   return prisma
     .$transaction(async (tx) => {
+      if (checkpoint && post.status === TelegramManagedPostStatus.PUBLISHING) {
+        throw new LocalManagedPostScheduleConflict(
+          'The post is being delivered. Reconcile its publication before scheduling.',
+        );
+      }
       await admitManagedPostSchedule(tx, post, scheduleAt);
+      await checkpoint?.(tx);
       const updated = await tx.telegramManagedPost.update({
-        where: { id: post.id },
+        where: {
+          id: post.id,
+          workspaceId: post.workspaceId,
+          telegramChannelId: post.telegramChannelId,
+          status: post.status,
+          updatedAt: post.updatedAt,
+          ...(checkpoint && {
+            deliveryClaimOwner: null,
+            deliveryClaimExpiresAt: null,
+            telegramMessageIds: { isEmpty: true },
+            telegramScheduledMessageIds: { isEmpty: true },
+            sendOperations: { none: { status: { in: ['STARTED', 'UNKNOWN', 'ACKED'] } } },
+          }),
+        },
         data: {
           status: TelegramManagedPostStatus.SCHEDULED,
           scheduleMode: 'LOCAL',
@@ -163,6 +192,17 @@ export async function persistLocalManagedPostSchedule(
       return updated;
     })
     .catch((error: unknown) => {
-      throw managedPostScheduleAdmissionHttpError(error) ?? error;
+      if (checkpoint && error instanceof ManagedPostScheduleAdmissionPending) {
+        throw new LocalManagedPostScheduleConflict(error.message);
+      }
+      if (
+        checkpoint &&
+        (error instanceof ManagedPostScheduleSnapshotChanged ||
+          (error instanceof Prisma.PrismaClientKnownRequestError &&
+            (error.code === 'P2025' || error.code === 'P2034')))
+      ) {
+        throw new LocalManagedPostScheduleConflict(changedScheduleMessage);
+      }
+      throw managedPostScheduleAdmissionHttpError(error, true) ?? error;
     });
 }
