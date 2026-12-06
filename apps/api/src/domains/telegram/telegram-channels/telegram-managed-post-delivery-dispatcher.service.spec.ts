@@ -13,11 +13,17 @@ const flush = async () => {
   for (let i = 0; i < 30; i++) await Promise.resolve();
 };
 function setup(state = 'READY') {
-  const prisma = {
+  const tx = {
+    $queryRaw: jest.fn().mockResolvedValue([{ id: post.id }]),
     telegramManagedPost: {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       findFirst: jest.fn().mockResolvedValue({ status: 'FAILED' }),
     },
+  };
+  const prisma = {
+    ...tx,
+    $transaction: (callback: (client: typeof tx) => Promise<boolean>) =>
+      callback(tx),
   };
   const publication = {
     publishManagedPost: jest.fn().mockResolvedValue({ status: 'PUBLISHED' }),

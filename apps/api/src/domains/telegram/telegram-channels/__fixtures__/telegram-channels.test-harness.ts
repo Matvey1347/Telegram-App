@@ -185,10 +185,18 @@ export function createTelegramChannelsTestHarness(
 ): TelegramChannelsTestHarness {
   const fixturePrisma = prisma as unknown as {
     telegramManagedPostSendOperation?: unknown;
+    $queryRaw?: unknown;
   };
   fixturePrisma.telegramManagedPostSendOperation ??= {
     deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
   };
+  fixturePrisma.$queryRaw ??= jest.fn((query: TemplateStringsArray) =>
+    Promise.resolve(
+      query.join('').includes('"MutualPromotionFolder"')
+        ? []
+        : [{ id: 'locked-post' }],
+    ),
+  );
   const instances = new Map<unknown, unknown>([
     [PrismaService, prisma],
     [ChannelAvatarEmojiService, { enqueue: jest.fn().mockResolvedValue(undefined), enqueueInitial: jest.fn().mockResolvedValue(undefined) }],

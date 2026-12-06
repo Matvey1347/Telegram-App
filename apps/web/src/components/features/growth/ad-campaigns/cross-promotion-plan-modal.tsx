@@ -2,7 +2,8 @@
 
 import { ownPromotionPost, ownPromotionTargets } from "./own-promotion-publications";
 import { crossPromotionPlacementProduct } from "./cross-promotion-plan-summary";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { isAxiosError } from "axios";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type {
   CreateCrossPromotionPlanPayload,
@@ -21,6 +22,7 @@ import {
   type TelegramInviteLinkOption,
 } from "@/lib/api";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
+import { crossPromotionDirectOperationsApi } from "@/lib/features/growth/cross-promotion-direct-operations-api";
 import { renderSelectedPromoDraft } from "./promo-invite-template";
 import { useTelegramSystemBotPostFlow } from "@/hooks/use-telegram-system-bot-post-flow";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
@@ -32,6 +34,12 @@ import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
 import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { canSubmitCrossPromotion, hasCrossPromotionPostContent } from "./cross-promotion-submit-validation";
+import type { DirectPromotionHistorySelection } from "./cross-promotion-direct-history";
+import {
+  isCurrentPromotionScope,
+  useCrossPromotionDirectScope,
+} from "./use-cross-promotion-direct-scope";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
 const searchAdvertisers = (query: string) =>
@@ -64,6 +72,7 @@ export function CrossPromotionPlanModal({
   saving,
   onClose,
   onSubmit,
+  onDirectAccepted,
   onReplaceAndPublishNow,
   onUpdatePublicationInTelegram,
   onReplacePublicationAndPublishNow,
@@ -85,6 +94,7 @@ export function CrossPromotionPlanModal({
   saving: boolean;
   onClose: () => void;
   onSubmit: (payload: CreateCrossPromotionPlanPayload) => Promise<unknown>;
+  onDirectAccepted?: (selection: DirectPromotionHistorySelection) => void;
   onReplaceAndPublishNow?: (
     payload: CreateCrossPromotionPlanPayload,
   ) => Promise<unknown>;
@@ -147,6 +157,25 @@ export function CrossPromotionPlanModal({
     draftValue,
     drafts,
   } = state;
+  const i18n = useOptionalI18n();
+  const directScope = useCrossPromotionDirectScope();
+  const newDirect =
+    !initial &&
+    mode === "create" &&
+    kind === "DIRECT_MUTUAL" &&
+    Boolean(onDirectAccepted);
+  const draftCommand = drafts.currentDraft?.id;
+  const directIntent =
+    open && newDirect && directScope && draftCommand
+      ? JSON.stringify([directScope.workspaceId, directScope.actorId, draftCommand])
+      : null;
+  const directIntentRef = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    directIntentRef.current = directIntent;
+    return () => {
+      directIntentRef.current = null;
+    };
+  }, [directIntent]);
   const [botFlowTarget, setBotFlowTarget] = useState("post");
   const [showValidationErrors, setShowValidationErrors] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
@@ -395,6 +424,16 @@ export function CrossPromotionPlanModal({
       return;
     }
     if (!publicationPost) return;
+    if (
+      newDirect &&
+      (!directIntent || !directScope || !isCurrentPromotionScope(directScope))
+    ) {
+      setError(
+        i18n?.t("ads.direct_schedule.scope_unavailable") ??
+          "Wait for the workspace and draft to load before scheduling.",
+      );
+      return;
+    }
     if (submittingScheduleRef.current) return;
     submittingScheduleRef.current = true;
     setSubmittingSchedule(true);
@@ -527,16 +566,43 @@ export function CrossPromotionPlanModal({
         await onReplaceAndPublishNow(payload);
       } else if (unifiedEdit && !scheduleChanged && !outgoingChanged && initial.status !== "COMPLETED" && onApplyPublicationEdits && initial.publicationPost.publisherPublications?.length) {
         await onApplyPublicationEdits(changedIds, payload);
+      } else if (newDirect && directScope && draftCommand && onDirectAccepted) {
+        if (directIntentRef.current !== directIntent) return;
+        const receipt = await crossPromotionDirectOperationsApi.start(directScope, {
+          clientCommandId: draftCommand,
+          plan: payload,
+        });
+        if (
+          directIntentRef.current !== directIntent ||
+          !isCurrentPromotionScope(directScope)
+        )
+          return;
+        drafts.clearCurrentDraft();
+        onDirectAccepted({ scope: directScope, operationId: receipt.id });
+        return;
       } else {
         await onSubmit(payload);
       }
       drafts.clearCurrentDraft();
     } catch (cause) {
-      setError(
-        cause instanceof Error
-          ? cause.message
-          : "Could not create and schedule this placement.",
-      );
+      if (newDirect) {
+        if (directIntentRef.current !== directIntent) return;
+        const conflict = isAxiosError(cause) && cause.response?.status === 409;
+        setError(
+          conflict
+            ? i18n?.t("ads.direct_schedule.command_conflict") ??
+                "This draft already has a scheduling request. Open scheduling history to review it."
+            : i18n?.t("ads.direct_schedule.admission_error") ??
+                "Could not confirm the scheduling request. Retry from this draft or check scheduling history.",
+        );
+      } else {
+        setError(
+          cause instanceof Error
+            ? cause.message
+            : "Could not create and schedule this placement.",
+        );
+      }
+    } finally {
       submittingScheduleRef.current = false;
       setSubmittingSchedule(false);
     }
@@ -607,7 +673,10 @@ export function CrossPromotionPlanModal({
         onBack={onBack}
         initial={initial}
         mode={mode}
-        loading={loading}
+        loading={
+          loading ||
+          (newDirect && !drafts.currentDraft && drafts.pendingDrafts.length === 0)
+        }
         saving={saving || submittingSchedule}
         savingDraft={savingDraft}
         onClose={onClose}

@@ -35,6 +35,7 @@ import {
   prepareCrossPromotionPlanCreation,
 } from './cross-promotion-plan-creation';
 import { admitDirectScheduling } from './cross-promotion-direct-operation-admission';
+import { assertLegacyDirectSchedulingAllowed } from './cross-promotion-direct-stage.store';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 
 type CounterBaseline = {
@@ -318,6 +319,7 @@ export class CrossPromotionPlansService {
       select: {
         id: true,
         status: true,
+        kind: true,
         scheduledAt: true,
         baselineTargetCounters: true,
         placementPostIds: true,
@@ -345,6 +347,9 @@ export class CrossPromotionPlansService {
       throw new BadRequestException(
         'This promotion has no scheduled posts. Activate it to create the publications first',
       );
+    }
+    if (existing.kind === 'DIRECT_MUTUAL') {
+      await assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id);
     }
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
     const nextDeletionAt = nextPublisherDeletionAt(dto.publicationPost);
@@ -450,6 +455,14 @@ export class CrossPromotionPlansService {
         'Only historical direct exchanges with the same CRM partner can be combined',
       );
     }
+    await Promise.all([
+      assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id),
+      assertLegacyDirectSchedulingAllowed(
+        this.prisma,
+        workspaceId,
+        sourcePlanId,
+      ),
+    ]);
 
     const targetPost = target.publicationPost as CrossPromotionPlacementPost;
     const sourcePost = source.publicationPost as CrossPromotionPlacementPost;
@@ -678,6 +691,7 @@ export class CrossPromotionPlansService {
       select: { id: true, workspaceId: true, placementPostIds: true },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    await assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id);
     const placements = json<
       Array<{ telegramChannelId: string; managedPostId: string }>
     >(row.placementPostIds, []);
@@ -708,6 +722,7 @@ export class CrossPromotionPlansService {
       select: { id: true, placementPostIds: true },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    await assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id);
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     const remotePosts = await this.prisma.telegramManagedPost.findMany({
       where: {

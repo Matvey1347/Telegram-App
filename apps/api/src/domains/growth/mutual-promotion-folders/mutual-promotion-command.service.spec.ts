@@ -643,17 +643,21 @@ describe('MutualPromotionCommandService', () => {
 
   it('removes Telegram copies before deleting a folder', async () => {
     const tx = {
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'post-1' }]),
       telegramManagedPost: {
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
+        findFirst: jest.fn().mockResolvedValue(null),
       },
       mutualPromotionFolder: {
         delete: jest.fn().mockResolvedValue({ id: 'folder-1' }),
       },
     };
     const prisma = {
+      telegramManagedPost: { findFirst: jest.fn().mockResolvedValue(null) },
       mutualPromotionFolder: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'folder-1',
+          status: 'COMPLETED',
           posts: [
             {
               deliveries: [
@@ -686,7 +690,10 @@ describe('MutualPromotionCommandService', () => {
       } as never,
       {} as never,
       {} as never,
-      {} as never,
+      {
+        lockFolder: jest.fn().mockResolvedValue(undefined),
+        requireFolder: jest.fn().mockResolvedValue({ status: 'COMPLETED' }),
+      } as never,
       {} as never,
       remoteDeletion as never,
     );
@@ -697,10 +704,52 @@ describe('MutualPromotionCommandService', () => {
     expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
       managedPostIds: ['post-1'],
+      exactNativeSchedules: true,
     });
     expect(tx.telegramManagedPost.deleteMany).toHaveBeenCalled();
     expect(tx.mutualPromotionFolder.delete).toHaveBeenCalledWith({
       where: { id: 'folder-1' },
     });
+  });
+
+  it('keeps cancelling folders and unresolved terminal records available for reconciliation', async () => {
+    const folders = {
+      findFirst: jest
+        .fn()
+        .mockResolvedValue({ id: 'folder-1', status: 'DELETING', posts: [] }),
+    };
+    const unresolved = {
+      findFirst: jest.fn().mockResolvedValue({ id: 'post-1' }),
+    };
+    const transaction = jest.fn();
+    const deletePublishedManagedPosts = jest.fn();
+    const service = new MutualPromotionCommandService(
+      {
+        mutualPromotionFolder: folders,
+        telegramManagedPost: unresolved,
+        $transaction: transaction,
+      } as never,
+      {
+        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+      } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { deletePublishedManagedPosts } as never,
+    );
+    await expect(service.remove('user-1', 'folder-1')).rejects.toThrow(
+      'wait for Telegram cleanup',
+    );
+    folders.findFirst.mockResolvedValue({
+      id: 'folder-1',
+      status: 'CANCELLED',
+      posts: [],
+    });
+    await expect(service.remove('user-1', 'folder-1')).rejects.toThrow(
+      'awaiting reconciliation',
+    );
+    expect(deletePublishedManagedPosts).not.toHaveBeenCalled();
+    expect(transaction).not.toHaveBeenCalled();
   });
 });

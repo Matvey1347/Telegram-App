@@ -49,6 +49,10 @@ import { CrossPromotionKindChoice, PromotionTypeBadge, type PromotionKind } from
 import type { PromotionFolderFlow } from "./mutual-promotion/mutual-promotion-folder-modals";
 
 import { CrossPromotionDraftChooser } from "./cross-promotion-draft-chooser";
+import {
+  CrossPromotionDirectHistoryControl,
+  type DirectPromotionHistorySelection,
+} from "./cross-promotion-direct-history";
 
 const FolderModals = dynamic(() =>
   import("./mutual-promotion/mutual-promotion-folder-modals").then((module) => module.MutualPromotionFolderModals),
@@ -84,6 +88,8 @@ export function CrossPromotionPlansPage({
   const [open, setOpen] = useState(false);
   const [modalKind, setModalKind] = useState(kind);
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
+  const [directHistorySelection, setDirectHistorySelection] =
+    useState<DirectPromotionHistorySelection | null>(null);
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -511,6 +517,10 @@ export function CrossPromotionPlansPage({
         subtitle={header.subtitle}
         action={
           <AdsHeaderActions>
+            <CrossPromotionDirectHistoryControl
+              selection={directHistorySelection}
+              onClose={() => setDirectHistorySelection(null)}
+            />
             <Button
               onClick={() => {
                 setEditingPlan(null);
@@ -644,6 +654,10 @@ export function CrossPromotionPlansPage({
           setEditingPlan(null);
         }}
         onSubmit={(payload) => saveMutation.mutateAsync(payload)}
+        onDirectAccepted={(selection) => {
+          setOpen(false);
+          setDirectHistorySelection(selection);
+        }}
         onReplaceAndPublishNow={(payload) => replaceAndPublishNowMutation.mutateAsync(payload)}
         onUpdatePublicationInTelegram={(publicationId, payload) =>
           updatePublicationMutation.mutateAsync({ publicationId, payload })

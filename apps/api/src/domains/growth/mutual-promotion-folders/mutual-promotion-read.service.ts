@@ -87,7 +87,7 @@ function folderDisplayStatus(
   now: Date,
 ): MutualPromotionFolderListItem['status'] {
   if (folder.status === 'DRAFT' || folder.status === 'CANCELLED' || folder.status === 'COMPLETED') return folder.status;
-  if (folder.status === 'DELETING' || folder.endsAt <= now) return 'COMPLETED';
+  if (folder.status === 'DELETING' || folder.endsAt <= now) return 'DELETING';
   if (folder.status === 'ACTIVE' && folder.startsAt > now) return 'SCHEDULED';
   return folder.status;
 }

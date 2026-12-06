@@ -4,16 +4,40 @@ import {
   ConflictException,
   ForbiddenException,
   NotFoundException,
+  ValidationPipe,
+  type ExecutionContext,
 } from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import type {
+  CrossPromotionDirectOperation,
+  CrossPromotionDirectOperationReceipt,
+} from '@telegram-system/shared';
+import request from 'supertest';
+import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
 import { WorkspaceService } from '../../../common/workspace.service';
+import { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramInviteLinkRegistrationService } from '../../telegram/telegram-channels/telegram-invite-link-registration.service';
+import { TelegramManagedPostCommandService } from '../../telegram/telegram-channels/telegram-managed-post-command.service';
+import { TelegramManagedPostGroupPresentationService } from '../../telegram/telegram-channels/telegram-managed-post-group-presentation.service';
+import { TelegramManagedPostMediaStorageService } from '../../telegram/telegram-channels/telegram-managed-post-media-storage.service';
+import { TelegramManagedPostRevisionStore } from '../../telegram/telegram-channels/telegram-managed-post-revision.store';
+import { requireNotActiveDirectManagedPosts } from '../../telegram/telegram-channels/telegram-managed-post-ownership';
+import type { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
+import { CrossPromotionDirectOperationsController } from './cross-promotion-direct-operations.controller';
+import { CrossPromotionDirectOperationsService } from './cross-promotion-direct-operations.service';
+import { CrossPromotionDirectStageRunner } from './cross-promotion-direct-stage-runner.service';
+import { claimDirectStage } from './cross-promotion-direct-stage.store';
+import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
+import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
 const databaseUrl = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
+type ScheduleManagedPost = TelegramChannelsService['scheduleManagedPost'];
 
 integration('Direct VP operation admission in PostgreSQL', () => {
   let db: PrismaClient;
@@ -101,6 +125,9 @@ integration('Direct VP operation admission in PostgreSQL', () => {
   });
 
   afterEach(async () => {
+    await db.telegramManagedPostScheduleAdmission.deleteMany({
+      where: { workspaceId },
+    });
     await db.workspace.deleteMany({
       where: { id: { in: [workspaceId, foreignWorkspaceId] } },
     });
@@ -111,17 +138,16 @@ integration('Direct VP operation admission in PostgreSQL', () => {
     await Promise.all([db?.$disconnect(), second?.$disconnect()]);
   });
 
+  function workspace(client: PrismaClient, selectedWorkspace = workspaceId) {
+    return new WorkspaceService(client as never, new RequestContextService(), {
+      headers: { 'x-workspace-id': selectedWorkspace },
+    } as never);
+  }
+
   function service(client: PrismaClient, selectedWorkspace = workspaceId) {
-    const workspace = new WorkspaceService(
-      client as never,
-      new RequestContextService(),
-      {
-        headers: { 'x-workspace-id': selectedWorkspace },
-      } as never,
-    );
     return new CrossPromotionPlansService(
       client as never,
-      workspace,
+      workspace(client, selectedWorkspace),
       {} as never,
       {} as never,
       {} as never,
@@ -258,6 +284,105 @@ integration('Direct VP operation admission in PostgreSQL', () => {
     );
   });
 
+  it('serves accepted commands and actor-scoped no-store history through Nest HTTP', async () => {
+    const module = await Test.createTestingModule({
+      controllers: [CrossPromotionDirectOperationsController],
+      providers: [
+        { provide: PrismaService, useValue: db },
+        RequestContextService,
+        WorkspaceService,
+        CrossPromotionPlansService,
+        CrossPromotionDirectOperationsService,
+        { provide: CrossPromotionPlanReadService, useValue: {} },
+        { provide: TelegramInviteLinkRegistrationService, useValue: {} },
+        { provide: CrossPromotionPublicationPostResolverService, useValue: {} },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate(context: ExecutionContext) {
+          const req = context.switchToHttp().getRequest<{
+            headers: Record<string, string>;
+            user?: { sub: string };
+          }>();
+          const actor = req.headers['x-test-actor'];
+          if (actor !== actorId && actor !== teammateId) return false;
+          req.user = { sub: actor };
+          return true;
+        },
+      })
+      .compile();
+    const app = module.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    );
+    try {
+      await app.init();
+      const api = request(app.getHttpServer() as Parameters<typeof request>[0]);
+      const path = '/cross-promotion-plans/direct-operations';
+      const clientCommandId = randomUUID();
+      const input = { clientCommandId, plan: dto() };
+      const first = await api
+        .post(path)
+        .set('x-workspace-id', workspaceId)
+        .set('x-test-actor', actorId)
+        .send(input)
+        .expect(202);
+      const replay = await api
+        .post(path)
+        .set('x-workspace-id', workspaceId)
+        .set('x-test-actor', actorId)
+        .send(input)
+        .expect(202);
+      const receipt = first.body as CrossPromotionDirectOperationReceipt;
+      expect(replay.body).toEqual(receipt);
+      const detailPath = `${path}/${receipt.id}`;
+      await api
+        .get(detailPath)
+        .set('x-workspace-id', workspaceId)
+        .set('x-test-actor', teammateId)
+        .expect(404);
+      const history = await api
+        .get(path)
+        .set('x-workspace-id', workspaceId)
+        .set('x-test-actor', actorId)
+        .expect('Cache-Control', 'private, no-store')
+        .expect(200);
+      expect(history.body).toMatchObject([
+        {
+          ...receipt,
+          title: input.plan.title,
+          status: 'PROCESSING',
+          total: 2,
+          scheduled: 0,
+        },
+      ]);
+      const detail = await api
+        .get(detailPath)
+        .set('x-workspace-id', workspaceId)
+        .set('x-test-actor', actorId)
+        .expect(200);
+      const operation = detail.body as CrossPromotionDirectOperation;
+      expect(operation.stages).toMatchObject([
+        { telegramChannelId: channelId, channelTitle: 'Fixture publisher' },
+        { telegramChannelId: channelId, channelTitle: 'Fixture publisher' },
+      ]);
+      expect(operation.stages[0]).not.toHaveProperty('managedPostId');
+      await expect(
+        service(db).resumeSchedulingContext(actorId, receipt.planId),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        service(db).removalContext(actorId, receipt.planId),
+      ).rejects.toBeInstanceOf(ConflictException);
+    } finally {
+      await app.close();
+    }
+  });
+
   it('rolls back plan creation and earlier tracking changes when one new slot is overdue', async () => {
     const input = dto();
     const earlier = await db.crossPromotionPlan.create({
@@ -364,5 +489,266 @@ integration('Direct VP operation admission in PostgreSQL', () => {
     await expect(
       service(second).admitDirectScheduling(actorId, key, input),
     ).resolves.toEqual(accepted);
+  });
+
+  function runner(client: PrismaClient, schedule: ScheduleManagedPost) {
+    const managedPosts = new TelegramManagedPostCommandService(
+      client as never,
+      workspace(client),
+      {} as never,
+      {
+        findOne: async () =>
+          client.telegramChannel.findUniqueOrThrow({
+            where: { id: channelId },
+          }),
+      } as never,
+      new TelegramManagedPostGroupPresentationService(client as never),
+      {} as never,
+      {} as never,
+      new TelegramManagedPostMediaStorageService({} as never),
+      new TelegramManagedPostRevisionStore(client as never),
+    );
+    return new CrossPromotionDirectStageRunner(
+      client as never,
+      workspace(client),
+      {
+        createManagedPost: (
+          ...args: Parameters<TelegramChannelsService['createManagedPost']>
+        ) => managedPosts.createManagedPost(...args),
+        scheduleManagedPost: schedule,
+      } as never,
+      {
+        ensureMutualPromotionGroup: () => Promise.resolve({ id: null }),
+      } as never,
+    );
+  }
+
+  async function runNext(
+    client: PrismaClient,
+    worker: CrossPromotionDirectStageRunner,
+  ) {
+    const stage = await claimDirectStage(client, randomUUID(), 30_000);
+    expect(stage).not.toBeNull();
+    await worker.run(stage!);
+  }
+
+  it('resumes saved local schedules across workers without a duplicate draft or schedule', async () => {
+    const accepted = await service(db).admitDirectScheduling(
+      actorId,
+      randomUUID(),
+      dto(),
+    );
+    const local = jest.fn<
+      ReturnType<ScheduleManagedPost>,
+      Parameters<ScheduleManagedPost>
+    >(async (_userId, _channelId, postId, input, _progress, hooks) => {
+      await db.$transaction(async (tx) => {
+        await hooks!.beforeLocalPersist!(tx);
+        await tx.telegramManagedPost.update({
+          where: { id: postId, workspaceId, telegramChannelId: channelId },
+          data: {
+            status: 'SCHEDULED',
+            scheduleMode: 'LOCAL',
+            sourceType: 'BOT',
+            sourceId: 'fixture',
+            scheduledAt: new Date(input.scheduledAt),
+          },
+        });
+        await hooks!.afterSchedulePersisted!(tx);
+      });
+      throw new Error('Simulated lost return after the post was scheduled');
+    });
+    await runNext(db, runner(db, local));
+    await runNext(second, runner(second, local));
+    await runNext(second, runner(second, local));
+    const remaining = await claimDirectStage(db, randomUUID(), 30_000);
+    expect(remaining).toMatchObject({ phase: 'SCHEDULE', ordinal: 1 });
+    // The old process exits after saving the schedule and before advancing its stage.
+    await db.telegramManagedPost.update({
+      where: { id: remaining!.managedPostId! },
+      data: {
+        status: 'SCHEDULED',
+        scheduleMode: 'LOCAL',
+        sourceType: 'BOT',
+        sourceId: 'fixture',
+        scheduledAt: remaining!.bookedAt,
+      },
+    });
+    await db.crossPromotionDirectStage.update({
+      where: { id: remaining!.id },
+      data: { dueAt: new Date(0) },
+    });
+    await runNext(second, runner(second, local));
+    expect(local).toHaveBeenCalledTimes(1);
+    await expect(
+      db.telegramManagedPost.count({ where: { workspaceId } }),
+    ).resolves.toBe(2);
+    await expect(
+      db.telegramManagedPostRevision.count({ where: { workspaceId } }),
+    ).resolves.toBe(2);
+    await expect(
+      db.crossPromotionPlan.findUniqueOrThrow({
+        where: { id: accepted.planId },
+      }),
+    ).resolves.toMatchObject({ status: 'SCHEDULED' });
+    await expect(
+      db.crossPromotionDirectStage.count({
+        where: { operationId: accepted.id, phase: 'SCHEDULED' },
+      }),
+    ).resolves.toBe(2);
+  });
+
+  it('leaves a native acknowledgement gap at VERIFY while its sibling is scheduled', async () => {
+    const accepted = await service(db).admitDirectScheduling(
+      actorId,
+      randomUUID(),
+      dto(),
+    );
+    const schedules = jest.fn<
+      ReturnType<ScheduleManagedPost>,
+      Parameters<ScheduleManagedPost>
+    >(async (_userId, _channelId, postId, input, _progress, hooks) => {
+      if (schedules.mock.calls.length === 1) {
+        await db.$transaction(async (tx) => {
+          await hooks!.beforeNativeDispatch!(tx);
+          await tx.telegramManagedPostScheduleAdmission.create({
+            data: {
+              workspaceId,
+              postId,
+              channelId,
+              scheduledAt: new Date(input.scheduledAt),
+              payloadHash: randomUUID(),
+            },
+          });
+        });
+        throw new Error('Simulated native acknowledgement gap');
+      }
+      await db.$transaction(async (tx) => {
+        await hooks!.beforeLocalPersist!(tx);
+        await tx.telegramManagedPost.update({
+          where: { id: postId },
+          data: {
+            status: 'SCHEDULED',
+            scheduleMode: 'LOCAL',
+            sourceType: 'BOT',
+            sourceId: 'fixture',
+            scheduledAt: new Date(input.scheduledAt),
+          },
+        });
+      });
+      return {} as never;
+    });
+    const worker = runner(db, schedules);
+    for (let step = 0; step < 4; step += 1) await runNext(db, worker);
+    const stages = await db.crossPromotionDirectStage.findMany({
+      where: { operationId: accepted.id },
+      orderBy: { ordinal: 'asc' },
+    });
+    expect(stages).toMatchObject([
+      {
+        phase: 'VERIFY',
+        dueAt: null,
+        errorCode: 'SCHEDULE_RECONCILIATION_REQUIRED',
+      },
+      { phase: 'SCHEDULED', dueAt: null },
+    ]);
+    await expect(
+      claimDirectStage(second, randomUUID(), 30_000),
+    ).resolves.toBeNull();
+    await expect(
+      db.crossPromotionPlan.findUniqueOrThrow({
+        where: { id: accepted.planId },
+      }),
+    ).resolves.toMatchObject({ status: 'DRAFT' });
+    expect(schedules).toHaveBeenCalledTimes(2);
+    const operations = new CrossPromotionDirectOperationsService(
+      db as never,
+      workspace(db),
+    );
+    await expect(operations.check(actorId, accepted.id)).resolves.toMatchObject(
+      { status: 'VERIFY', scheduled: 1 },
+    );
+    await db.$transaction(async (tx) => {
+      await tx.telegramManagedPostScheduleAdmission.delete({
+        where: { postId: stages[0].managedPostId! },
+      });
+      await tx.telegramManagedPost.update({
+        where: { id: stages[0].managedPostId! },
+        data: {
+          status: 'SCHEDULED',
+          scheduleMode: 'TELEGRAM_NATIVE',
+          sourceType: 'MTPROTO',
+          sourceId: 'fixture',
+          telegramRemoteStatus: 'SCHEDULED',
+          telegramScheduledMessageIds: ['123'],
+          scheduledAt: stages[0].bookedAt,
+        },
+      });
+    });
+    await expect(operations.check(actorId, accepted.id)).resolves.toMatchObject(
+      { status: 'SCHEDULED', scheduled: 2 },
+    );
+    await expect(
+      db.crossPromotionPlan.findUniqueOrThrow({
+        where: { id: accepted.planId },
+      }),
+    ).resolves.toMatchObject({ status: 'SCHEDULED' });
+    expect(schedules).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an unrelated verified publication out of the accepted schedule proof', async () => {
+    const accepted = await service(db).admitDirectScheduling(
+      actorId,
+      randomUUID(),
+      dto(),
+    );
+    const schedule = jest.fn<
+      ReturnType<ScheduleManagedPost>,
+      Parameters<ScheduleManagedPost>
+    >();
+    const worker = runner(db, schedule);
+    await runNext(db, worker);
+    const stage = await db.crossPromotionDirectStage.findFirstOrThrow({
+      where: { operationId: accepted.id, phase: 'SCHEDULE' },
+    });
+    expect(stage.draftFingerprint).toMatch(/^[a-f0-9]{64}$/);
+    await expect(
+      requireNotActiveDirectManagedPosts(db as never, {
+        workspaceId,
+        channelId,
+        postIds: [stage.managedPostId!],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    await db.telegramManagedPost.update({
+      where: { id: stage.managedPostId! },
+      data: {
+        status: 'PUBLISHED',
+        telegramRemoteStatus: 'PUBLISHED',
+        telegramIdVerificationStatus: 'VERIFIED',
+        telegramMessageIds: ['123'],
+        publishedAt: new Date(stage.bookedAt.getTime() - 3_600_000),
+        scheduledAt: null,
+      },
+    });
+    await runNext(second, runner(second, schedule));
+    expect(schedule).not.toHaveBeenCalled();
+    await expect(
+      db.crossPromotionDirectStage.findUniqueOrThrow({
+        where: { id: stage.id },
+      }),
+    ).resolves.toMatchObject({ phase: 'VERIFY', scheduleAcceptedAt: null });
+    const operations = new CrossPromotionDirectOperationsService(
+      db as never,
+      workspace(db),
+    );
+    const operation = await operations.check(actorId, accepted.id);
+    expect(operation.scheduled).toBe(0);
+    const stageDetail = operation.stages.find(
+      ({ publicationId }) => publicationId === stage.publicationId,
+    );
+    expect(stageDetail).toMatchObject({
+      phase: 'VERIFY',
+      publishedAt: new Date(stage.bookedAt.getTime() - 3_600_000).toISOString(),
+    });
   });
 });

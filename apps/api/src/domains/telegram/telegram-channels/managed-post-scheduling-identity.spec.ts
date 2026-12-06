@@ -41,6 +41,7 @@ describe('Telegram managed post scheduled identity', () => {
       telegramScheduledMessageIds: scheduledIds,
       telegramMessageIds: [],
       telegramMessageUrls: [],
+      telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
       sourceType: status === 'SCHEDULED' ? TelegramSourceType.MTPROTO : null,
       sourceId: status === 'SCHEDULED' ? 'account' : null,
       groupId: null,
@@ -156,6 +157,116 @@ describe('Telegram managed post scheduled identity', () => {
       }),
     );
     expect(wake).toHaveBeenCalledWith('telegram.managed_posts.reconcile_due');
+  });
+
+  it('does not enter native replacement when an initial schedule sees old successful delivery', async () => {
+    const { service, mtproto, prisma, update } = setup(
+      TelegramManagedPostStatus.SCHEDULED,
+      ['2806'],
+      true,
+    );
+    await expect(
+      service.scheduleManagedPost(
+        'user',
+        'channel',
+        'post',
+        { scheduledAt: '2026-08-10T12:00:00.000Z' },
+        undefined,
+        { initialScheduleOnly: true },
+      ),
+    ).rejects.toBeInstanceOf(ManagedPostScheduleCheckpointConflict);
+    expect(prisma.telegramManagedPost.updateMany).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
+    expect(mtproto.publishPost).not.toHaveBeenCalled();
+  });
+
+  it('lets the trusted Direct checkpoint schedule its post while guarding manual publication', async () => {
+    const { service, mtproto, prisma, update } = setup(
+      TelegramManagedPostStatus.DRAFT,
+      [],
+    );
+    const findOwned = jest.fn().mockResolvedValue({ id: 'direct-stage' });
+    Object.assign(prisma, {
+      crossPromotionDirectStage: { findFirst: findOwned },
+    });
+    await expect(
+      service.publishManagedPostNow('user', 'channel', 'post', {}),
+    ).rejects.toThrow('Direct promotion');
+    const beforeNativeDispatch = jest.fn().mockResolvedValue(undefined);
+    const afterSchedulePersisted = jest.fn().mockResolvedValue(undefined);
+    await service.scheduleManagedPost(
+      'user',
+      'channel',
+      'post',
+      { scheduledAt: '2026-08-10T12:00:00.123Z' },
+      undefined,
+      {
+        initialScheduleOnly: true,
+        beforeNativeDispatch,
+        afterSchedulePersisted,
+      },
+    );
+    expect(findOwned).toHaveBeenCalledTimes(1);
+    expect(beforeNativeDispatch).toHaveBeenCalledTimes(1);
+    expect(afterSchedulePersisted).toHaveBeenCalledTimes(1);
+    expect(mtproto.publishPost).toHaveBeenCalledTimes(1);
+    const projections: unknown[][] = update.mock.calls;
+    const projection = projections.at(-1)?.[0] as
+      | { data: { scheduledAt: Date } }
+      | undefined;
+    expect(projection?.data.scheduledAt).toEqual(
+      new Date('2026-08-10T12:00:00.123Z'),
+    );
+  });
+
+  it('distinguishes native preparation failure from an admitted send with a lost response', async () => {
+    const scheduledAt = '2026-08-10T12:00:00.123Z';
+    const first = setup(TelegramManagedPostStatus.DRAFT, []);
+    first.mtproto.publishPost.mockRejectedValueOnce(
+      new Error('Connection failed before sending'),
+    );
+    await expect(
+      first.service.scheduleManagedPost('user', 'channel', 'post', {
+        scheduledAt,
+      }),
+    ).rejects.toThrow('Connection failed');
+    const preparedFailure =
+      first.prisma.telegramManagedPost.updateMany.mock.calls.find(
+        ([call]) => call.data.telegramRemoteStatus != null,
+      )?.[0];
+    expect(preparedFailure?.data.telegramRemoteStatus).toBe(
+      TelegramManagedPostRemoteStatus.NONE,
+    );
+    expect(
+      first.prisma.telegramManagedPostScheduleAdmission.create,
+    ).not.toHaveBeenCalled();
+
+    const second = setup(TelegramManagedPostStatus.DRAFT, []);
+    second.mtproto.publishPost.mockImplementationOnce(
+      async ({ beforeSend }) => {
+        await beforeSend?.();
+        throw new Error('Telegram response lost after dispatch');
+      },
+    );
+    await expect(
+      second.service.scheduleManagedPost('user', 'channel', 'post', {
+        scheduledAt,
+      }),
+    ).rejects.toThrow('Telegram response lost');
+    const unknownFailure =
+      second.prisma.telegramManagedPost.updateMany.mock.calls.find(
+        ([call]) => call.data.telegramRemoteStatus != null,
+      )?.[0];
+    expect(unknownFailure?.data.telegramRemoteStatus).toBe(
+      TelegramManagedPostRemoteStatus.UNKNOWN,
+    );
+    expect(
+      second.prisma.telegramManagedPostScheduleAdmission.create,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      second.prisma.telegramManagedPostScheduleAdmission.deleteMany,
+    ).not.toHaveBeenCalled();
   });
 
   it('does not cancel or send when an existing native schedule has no verified ownership', async () => {

@@ -28,7 +28,10 @@ import {
   managedPostNotFound,
   telegramPostsBadRequest,
 } from './telegram-posts.errors';
-import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import {
+  requireNonBatchManagedPosts,
+  requireNotActiveDirectManagedPosts,
+} from './telegram-managed-post-ownership';
 import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
 import type { TelegramManagedPost } from '@prisma/client';
 import { publicationScheduleTimeAtInstant } from './telegram-publication-schedule-times';
@@ -71,6 +74,10 @@ export class TelegramManagedPostPublicationService {
       workspaceId,
       channelId,
       postIds: [postId],
+      permitDirectWorker: Boolean(
+        (scheduleAt && checkpoints?.initialScheduleOnly) ||
+        managedPostDeliveryContext.getStore()?.postId === postId,
+      ),
     });
     return this.publishManagedPostInternal(
       workspaceId,
@@ -223,6 +230,11 @@ export class TelegramManagedPostPublicationService {
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
+    await requireNotActiveDirectManagedPosts(this.prisma, {
+      workspaceId,
+      channelId,
+      postIds: [postId],
+    });
     // An authenticated manual retry can reset a definite rejection. Accepted
     // and uncertain operations remain protected against duplicate publication.
     if (!productionOperatorRequest.getStore()) await this.prisma.telegramManagedPostSendOperation.deleteMany({
@@ -266,6 +278,14 @@ export class TelegramManagedPostPublicationService {
       );
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
+
+    if (!checkpoints?.initialScheduleOnly) {
+      await requireNotActiveDirectManagedPosts(this.prisma, {
+        workspaceId,
+        channelId,
+        postIds: [postId],
+      });
+    }
 
     if (dto.publicationSlotId) {
       const assignedSlot =
@@ -329,18 +349,20 @@ export class TelegramManagedPostPublicationService {
         );
       }
     }
-    await this.prisma.telegramManagedPost.updateMany({
-      where: { id: postId, workspaceId, telegramChannelId: channelId },
-      data: { publicationSlotId: dto.publicationSlotId ?? null },
-    });
-    await this.prisma.telegramManagedPostSendOperation.deleteMany({
-      where: {
-        postId,
-        workspaceId,
-        channelId,
-        status: { in: ['BLOCKED', 'REJECTED'] },
-      },
-    });
+    if (!checkpoints?.initialScheduleOnly) {
+      await this.prisma.telegramManagedPost.updateMany({
+        where: { id: postId, workspaceId, telegramChannelId: channelId },
+        data: { publicationSlotId: dto.publicationSlotId ?? null },
+      });
+      await this.prisma.telegramManagedPostSendOperation.deleteMany({
+        where: {
+          postId,
+          workspaceId,
+          channelId,
+          status: { in: ['BLOCKED', 'REJECTED'] },
+        },
+      });
+    }
     const result = await this.publishManagedPost(
       workspaceId,
       channelId,

@@ -159,7 +159,7 @@ describe('MutualPromotionReadService', () => {
 
     expect(result.items.map(({ id, status, closedAt }) => ({ id, status, closedAt }))).toEqual([
       { id: cancelled.id, status: 'CANCELLED', closedAt: cancelledAt.toISOString() },
-      { id: expired.id, status: 'COMPLETED', closedAt: endsAt.toISOString() },
+      { id: expired.id, status: 'DELETING', closedAt: endsAt.toISOString() },
     ]);
     expect(result.statusCounts).toEqual({ ACTIVE: 0, SCHEDULED: 0, COMPLETED: 5 });
     expect(queryRaw).toHaveBeenCalledWith(

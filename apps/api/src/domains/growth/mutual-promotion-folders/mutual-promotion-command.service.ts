@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { MutualPromotionWorkKind } from '@prisma/client';
+import { MutualPromotionWorkKind, type Prisma } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -31,6 +31,35 @@ import {
   mutualPromotionPostData,
   validateMutualPromotionPostTime,
 } from './mutual-promotion-input';
+
+const unresolvedFolderPost = {
+  OR: [
+    { status: 'PUBLISHING' },
+    { telegramRemoteStatus: 'UNKNOWN' },
+    { deliveryClaimOwner: { not: null } },
+    { scheduleAdmission: { isNot: null } },
+    {
+      nativeRecovery: {
+        is: { status: { in: ['PREPARED', 'STARTED', 'UNKNOWN'] } },
+      },
+    },
+    { sendOperations: { some: { status: { in: ['STARTED', 'UNKNOWN'] } } } },
+    {
+      telegramRemoteStatus: { not: 'AUTO_DELETED' },
+      sendOperations: { some: { status: 'ACKED' } },
+      OR: [
+        { status: { not: 'PUBLISHED' } },
+        { telegramMessageIds: { isEmpty: true } },
+      ],
+    },
+    {
+      telegramRemoteStatus: { not: 'AUTO_DELETED' },
+      telegramMessageIds: { isEmpty: true },
+      telegramScheduledMessageIds: { isEmpty: true },
+      nativeRecovery: { is: { status: 'ACKED' } },
+    },
+  ],
+} satisfies Prisma.TelegramManagedPostWhereInput;
 
 @Injectable()
 export class MutualPromotionCommandService {
@@ -597,6 +626,7 @@ export class MutualPromotionCommandService {
       where: { id: folderId, workspaceId },
       select: {
         id: true,
+        status: true,
         posts: {
           select: {
             deliveries: {
@@ -619,6 +649,7 @@ export class MutualPromotionCommandService {
     });
     if (!folder)
       throw new NotFoundException('Mutual-promotion folder not found');
+    this.assertFolderRemovable(folder.status);
     const deliveries = folder.posts.flatMap((post) => post.deliveries);
     const managedPostIds = deliveries
       .map((delivery) => delivery.managedPostId)
@@ -633,10 +664,21 @@ export class MutualPromotionCommandService {
       )
       .map((delivery) => delivery.managedPostId!)
       .filter(Boolean);
+    const linkedPosts = {
+      workspaceId,
+      mutualPromotionDelivery: { is: { folderPost: { folderId } } },
+    } satisfies Prisma.TelegramManagedPostWhereInput;
+    await this.assertNoUnresolvedFolderPost(this.prisma, linkedPosts);
+    if (folder.status === 'DRAFT' && remotePostIds.length) {
+      throw new ConflictException(
+        'This draft has Telegram copies that require reconciliation.',
+      );
+    }
     if (remotePostIds.length) {
       const result = await this.remoteDeletion.deletePublishedManagedPosts({
         workspaceId,
         managedPostIds: remotePostIds,
+        exactNativeSchedules: true,
       });
       if (result.failed) {
         throw new BadRequestException(
@@ -646,13 +688,75 @@ export class MutualPromotionCommandService {
       }
     }
     await this.prisma.$transaction(async (tx) => {
+      await this.validation.lockFolder(tx, folderId);
+      const current = await this.validation.requireFolder(
+        workspaceId,
+        folderId,
+        tx,
+      );
+      this.assertFolderRemovable(current.status);
+      if (current.status !== folder.status)
+        throw new ConflictException(
+          'Folder state changed. Reload before removing it.',
+        );
+      if (managedPostIds.length) {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "TelegramManagedPost"
+          WHERE "workspaceId" = ${workspaceId} AND "id" = ANY(${managedPostIds}::text[])
+          ORDER BY "id" FOR NO KEY UPDATE SKIP LOCKED
+        `;
+        if (locked.length !== managedPostIds.length) {
+          throw new ConflictException(
+            'Another operation owns a folder publication. Reload before removing it.',
+          );
+        }
+      }
+      await this.assertNoUnresolvedFolderPost(tx, linkedPosts);
       await tx.telegramManagedPost.deleteMany({
-        where: { workspaceId, id: { in: managedPostIds } },
+        where: {
+          ...linkedPosts,
+          id: { in: managedPostIds },
+          NOT: unresolvedFolderPost,
+        },
       });
+      if (
+        await tx.telegramManagedPost.findFirst({
+          where: linkedPosts,
+          select: { id: true },
+        })
+      ) {
+        throw new ConflictException(
+          'Telegram delivery changed. Reload before removing the folder.',
+        );
+      }
       await tx.mutualPromotionFolder.delete({ where: { id: folderId } });
     });
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return { id: folderId };
+  }
+
+  private assertFolderRemovable(status: string) {
+    if (!['DRAFT', 'CANCELLED', 'COMPLETED'].includes(status)) {
+      throw new ConflictException(
+        'Cancel the folder and wait for Telegram cleanup before removing it.',
+      );
+    }
+  }
+
+  private async assertNoUnresolvedFolderPost(
+    tx: Prisma.TransactionClient,
+    scope: Prisma.TelegramManagedPostWhereInput,
+  ) {
+    if (
+      await tx.telegramManagedPost.findFirst({
+        where: { ...scope, ...unresolvedFolderPost },
+        select: { id: true },
+      })
+    ) {
+      throw new ConflictException(
+        'The folder has a Telegram publication awaiting reconciliation.',
+      );
+    }
   }
 
   private async resolveAssignee(

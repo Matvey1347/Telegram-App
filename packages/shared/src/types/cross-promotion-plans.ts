@@ -67,6 +67,36 @@ export type CreateCrossPromotionPlanPayload = {
   trackingEndsAt?: string | null;
 };
 
+export type StartCrossPromotionDirectOperation = {
+  clientCommandId: string;
+  plan: CreateCrossPromotionPlanPayload;
+};
+
+export type CrossPromotionDirectOperationReceipt = {
+  id: string;
+  planId: string;
+};
+
+export type CrossPromotionDirectOperationSummary = CrossPromotionDirectOperationReceipt & {
+  title: string | null;
+  createdAt: string;
+  status: 'PROCESSING' | 'SCHEDULED' | 'VERIFY' | 'FAILED' | 'REMOVED';
+  total: number;
+  scheduled: number;
+};
+
+export type CrossPromotionDirectOperation = CrossPromotionDirectOperationSummary & {
+  stages: {
+    publicationId: string;
+    telegramChannelId: string;
+    channelTitle: string | null;
+    bookedAt: string;
+    phase: 'DRAFT' | 'SCHEDULE' | 'SCHEDULED' | 'VERIFY' | 'FAILED';
+    errorCode: string | null;
+    publishedAt: string | null;
+  }[];
+};
+
 export type UpdateCrossPromotionPlanDetails = Pick<
   CreateCrossPromotionPlanPayload,
   "title" | "advertiserId" | "partnerTelegramUsername"

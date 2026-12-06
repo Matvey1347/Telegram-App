@@ -29,6 +29,13 @@ export const currencyKeys = {
   latestRates: () => ["currency-rates-latest"] as const,
 };
 
+export const crossPromotionDirectOperationKeys = {
+  history: (workspaceId: string, actorId: string) =>
+    ["cross-promotion-direct-operations", workspaceId, actorId, "history"] as const,
+  detail: (workspaceId: string, actorId: string, id: string) =>
+    ["cross-promotion-direct-operations", workspaceId, actorId, "detail", id] as const,
+};
+
 export const accountKeys = {
   me: () => ["account-me"] as const,
   shell: () => ["account-shell"] as const,

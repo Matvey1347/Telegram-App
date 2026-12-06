@@ -232,7 +232,7 @@ export async function admitDirectScheduling(
 
     const plan = await createCrossPromotionPlan(tx, prepared);
     const [clock] = await tx.$queryRaw<Array<{ now: Date }>>`
-      SELECT clock_timestamp() AS now
+      SELECT (clock_timestamp() AT TIME ZONE 'UTC') AS now
     `;
     if (placements.some((placement) => placement.bookedAt <= clock.now)) {
       throw new BadRequestException(

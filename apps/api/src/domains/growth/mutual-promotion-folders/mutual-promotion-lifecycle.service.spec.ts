@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- focused lifecycle persistence mocks */
 import { MutualPromotionLifecycleService } from './mutual-promotion-lifecycle.service';
+import { ManagedPostDeliveryBlockedError } from '../../telegram/telegram-channels/telegram-managed-post-delivery-dispatcher.service';
 import * as scheduledTaskWakeNotifier from '../../../common/scheduled-task-wake-notifier';
 
 describe('MutualPromotionLifecycleService', () => {
@@ -100,6 +101,24 @@ describe('MutualPromotionLifecycleService', () => {
             },
           },
           {
+            id: 'pending-native',
+            managedPostId: 'pending-native-post',
+            managedPost: {
+              status: 'DRAFT',
+              scheduleMode: null,
+              scheduleAdmission: { postId: 'pending-native-post' },
+            },
+          },
+          {
+            id: 'in-flight',
+            managedPostId: 'in-flight-post',
+            managedPost: {
+              status: 'PUBLISHING',
+              scheduleMode: 'LOCAL',
+              deliveryClaimExpiresAt: new Date('2026-11-14'),
+            },
+          },
+          {
             id: 'local',
             managedPostId: 'local-post',
             workspaceId: 'workspace',
@@ -129,6 +148,7 @@ describe('MutualPromotionLifecycleService', () => {
       telegramChannelId: 'channel',
       id: 'local-post',
     });
+    expect(publication.dispatch).toHaveBeenCalledTimes(1);
     expect(baselineCount).not.toHaveBeenCalled();
     expect(boundaries.captureStart).not.toHaveBeenCalled();
     expect(boundaries.captureFinal).not.toHaveBeenCalled();
@@ -292,6 +312,63 @@ describe('MutualPromotionLifecycleService', () => {
     await expect(service.nextDueAt('publication')).resolves.toBeNull();
   });
 
+  it('keeps waiting work alive when a sibling is permanently blocked', async () => {
+    const now = new Date('2026-11-13T12:00:00Z');
+    const dispatch = jest
+      .fn()
+      .mockRejectedValueOnce(
+        new ManagedPostDeliveryBlockedError('Channel denied'),
+      )
+      .mockResolvedValueOnce(true);
+    const deliveries = ['blocked', 'eligible'].map((id) => ({
+      id,
+      managedPostId: `${id}-post`,
+      workspaceId: 'workspace',
+      telegramChannelId: `${id}-channel`,
+      managedPost: { status: 'SCHEDULED', scheduleMode: 'LOCAL' },
+    }));
+    const prisma = {
+      mutualPromotionFolder: {
+        findUnique: jest.fn().mockResolvedValue({
+          status: 'ACTIVE',
+          endsAt: new Date('2026-12-01'),
+        }),
+      },
+      mutualPromotionPostDelivery: {
+        findMany: jest.fn().mockResolvedValue(deliveries),
+        update: jest.fn(),
+      },
+      mutualPromotionWorkItem: { update: jest.fn() },
+    };
+    const service = new MutualPromotionLifecycleService(
+      prisma as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      undefined,
+      { dispatch } as never,
+    );
+    const result = { completed: 0, retried: 0, failed: 0 };
+    await service['runOne'](
+      {
+        id: 'work',
+        kind: 'PUBLISH_POST',
+        folderId: 'folder',
+        folderPostId: 'logical-post',
+        attemptCount: 3,
+        maxAttempts: 3,
+      } as never,
+      now,
+      result,
+    );
+    expect(dispatch).toHaveBeenCalledTimes(2);
+    expect(prisma.mutualPromotionPostDelivery.update).toHaveBeenCalledWith({
+      where: { id: 'blocked' },
+      data: { status: 'FAILED', lastError: 'Channel denied' },
+    });
+    expect(result).toEqual({ completed: 0, retried: 1, failed: 0 });
+  });
+
   it('confirms a native publication as soon as reconciliation observes every delivery', async () => {
     const confirmation = {
       sendPublishedOnce: jest.fn().mockResolvedValue(undefined),
@@ -365,6 +442,20 @@ describe('MutualPromotionLifecycleService', () => {
 
   it('captures the final boundary before remote deletion and preserves it on retries', async () => {
     const calls: string[] = [];
+    const deliveries = {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'delivery-1',
+          workspaceId: 'workspace-1',
+          managedPostId: 'managed-1',
+          managedPost: {
+            telegramMessageIds: ['1'],
+            telegramRemoteStatus: 'PUBLISHED',
+          },
+        },
+      ]),
+      updateMany: jest.fn(),
+    };
     const tx = {
       mutualPromotionFolder: {
         updateMany: jest.fn().mockImplementation(() => calls.push('deleting')),
@@ -375,6 +466,8 @@ describe('MutualPromotionLifecycleService', () => {
           'participant."finalCapturedAt" IS NULL',
         );
       }),
+      $queryRaw: jest.fn().mockResolvedValue([{ id: 'managed-1' }]),
+      mutualPromotionPostDelivery: deliveries,
     };
     const prisma = {
       mutualPromotionFolderPost: {
@@ -386,20 +479,7 @@ describe('MutualPromotionLifecycleService', () => {
         findMany: jest.fn().mockResolvedValue([]),
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
       },
-      mutualPromotionPostDelivery: {
-        findMany: jest.fn().mockResolvedValue([
-          {
-            id: 'delivery-1',
-            workspaceId: 'workspace-1',
-            managedPostId: 'managed-1',
-            managedPost: {
-              telegramMessageIds: ['1'],
-              telegramRemoteStatus: 'PUBLISHED',
-            },
-          },
-        ]),
-        updateMany: jest.fn(),
-      },
+      mutualPromotionPostDelivery: deliveries,
     };
     const remoteDeletion = {
       deletePublishedManagedPosts: jest.fn().mockImplementation(() => {
@@ -580,6 +660,182 @@ describe('MutualPromotionLifecycleService', () => {
       new Date('2026-09-07T12:00:00.000Z'),
     );
     expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
+  });
+
+  it('retries folder cleanup while preserving uncertain deliveries and cleaning safe siblings', async () => {
+    const now = new Date('2026-09-07T12:00:00.000Z');
+    const entries = [
+      ['native', { scheduleAdmission: { postId: 'native' } }],
+      [
+        'native-recovery',
+        { nativeRecovery: { status: 'UNKNOWN', newMessageIds: [] } },
+      ],
+      ['live', { deliveryClaimExpiresAt: new Date(now.getTime() + 60_000) }],
+      ['started', { sendOperations: [{ status: 'STARTED', messageIds: [] }] }],
+      ['unknown', { sendOperations: [{ status: 'UNKNOWN', messageIds: [] }] }],
+      [
+        'unprojected',
+        { sendOperations: [{ status: 'ACKED', messageIds: ['2'] }] },
+      ],
+      ['locked', {}],
+      ['clean', {}],
+      ['confirmed', { status: 'PUBLISHED', telegramMessageIds: ['3'] }],
+      [
+        'future-native',
+        {
+          status: 'SCHEDULED',
+          scheduleMode: 'TELEGRAM_NATIVE',
+          scheduledAt: new Date(now.getTime() + 60_000),
+          telegramRemoteStatus: 'SCHEDULED',
+          telegramScheduledMessageIds: ['4'],
+        },
+      ],
+      [
+        'overdue-native',
+        {
+          status: 'SCHEDULED',
+          scheduleMode: 'TELEGRAM_NATIVE',
+          scheduledAt: new Date(now.getTime() - 60_000),
+          telegramRemoteStatus: 'SCHEDULED',
+          telegramScheduledMessageIds: ['5'],
+        },
+      ],
+    ] as const;
+    const deliveries = {
+      findMany: jest.fn().mockResolvedValue(
+        entries.map(([id, evidence]) => ({
+          id,
+          workspaceId: 'workspace',
+          managedPostId: id,
+          managedPost: {
+            status: 'DRAFT',
+            scheduleMode: null,
+            telegramMessageIds: [],
+            telegramScheduledMessageIds: [],
+            ...evidence,
+          },
+        })),
+      ),
+      updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+    };
+    const tx = {
+      $queryRaw: jest
+        .fn()
+        .mockResolvedValue(
+          entries.filter(([id]) => id !== 'locked').map(([id]) => ({ id })),
+        ),
+      mutualPromotionPostDelivery: deliveries,
+      mutualPromotionFolder: { update: jest.fn() },
+    };
+    const prisma = {
+      $transaction: jest.fn((callback) => callback(tx)),
+      mutualPromotionPostDelivery: deliveries,
+      mutualPromotionWorkItem: {
+        findMany: jest.fn().mockResolvedValue([]),
+        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+        update: jest.fn(),
+      },
+    };
+    const remoteDeletion = {
+      deletePublishedManagedPosts: jest.fn().mockResolvedValue({
+        results: [
+          { postId: 'confirmed', success: true },
+          { postId: 'future-native', success: true },
+        ],
+      }),
+    };
+    const service = new MutualPromotionLifecycleService(
+      prisma as never,
+      { captureFinal: jest.fn() } as never,
+      {} as never,
+      remoteDeletion as never,
+    );
+    const result = { completed: 0, retried: 0, failed: 0 };
+    await service['runOne'](
+      {
+        id: 'work',
+        kind: 'FINISH_FOLDER',
+        folderId: 'folder',
+        workspaceId: 'workspace',
+        attemptCount: 8,
+        maxAttempts: 8,
+      } as never,
+      now,
+      result,
+    );
+    expect(deliveries.updateMany.mock.calls).toEqual([
+      [
+        {
+          where: { id: { in: ['clean'] } },
+          data: { status: 'SKIPPED', deletedAt: now },
+        },
+      ],
+      [
+        {
+          where: {
+            id: { in: ['confirmed', 'future-native'] },
+            status: { not: 'DELETING' },
+          },
+          data: { status: 'DELETING', lastError: null },
+        },
+      ],
+      [
+        {
+          where: { id: { in: ['confirmed', 'future-native'] } },
+          data: { status: 'DELETED', deletedAt: now, lastError: null },
+        },
+      ],
+    ]);
+    expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
+      workspaceId: 'workspace',
+      managedPostIds: ['confirmed', 'future-native'],
+      exactNativeSchedules: true,
+    });
+    expect(tx.mutualPromotionFolder.update).not.toHaveBeenCalled();
+    expect(prisma.mutualPromotionWorkItem.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'RETRY',
+          attemptCount: { decrement: 1 },
+          nextAttemptAt: new Date(now.getTime() + 30_000),
+        }),
+      }),
+    );
+    expect(result).toEqual({ completed: 0, retried: 1, failed: 0 });
+
+    deliveries.findMany.mockResolvedValue([
+      {
+        id: 'native',
+        managedPostId: 'native',
+        managedPost: { scheduleAdmission: { postId: 'native' } },
+      },
+    ]);
+    const work = {
+      id: 'work',
+      kind: 'FINISH_FOLDER',
+      folderId: 'folder',
+      workspaceId: 'workspace',
+      attemptCount: 8,
+      maxAttempts: 8,
+    };
+    for (const [dueAt, retryIn] of [
+      [now, 5 * 60_000],
+      [new Date(now.getTime() - 10 * 24 * 60 * 60_000), 6 * 60 * 60_000],
+    ] as const) {
+      await service['runOne']({ ...work, dueAt } as never, now, result);
+      expect(prisma.mutualPromotionWorkItem.update).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          data: expect.objectContaining({
+            status: 'RETRY',
+            attemptCount: { decrement: 1 },
+            nextAttemptAt: new Date(now.getTime() + retryIn),
+          }),
+        }),
+      );
+    }
+    expect(deliveries.updateMany).toHaveBeenCalledTimes(3);
+    expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledTimes(1);
+    expect(tx.mutualPromotionFolder.update).not.toHaveBeenCalled();
   });
 
   it('does not publish an overdue retry after the folder end', async () => {

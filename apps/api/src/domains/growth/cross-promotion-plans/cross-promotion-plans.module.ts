@@ -10,15 +10,25 @@ import { TelegramSystemBotModule } from '../../telegram/telegram-system-bot/tele
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
+import { CrossPromotionDirectOperationsController } from './cross-promotion-direct-operations.controller';
+import { CrossPromotionDirectOperationsService } from './cross-promotion-direct-operations.service';
+import { CrossPromotionDirectStageRunner } from './cross-promotion-direct-stage-runner.service';
+import { CrossPromotionDirectWorker } from './cross-promotion-direct-worker.service';
 
 @Module({
   imports: [TelegramChannelsModule, forwardRef(() => TelegramSystemBotModule)],
-  controllers: [CrossPromotionPlansController],
+  controllers: [
+    CrossPromotionPlansController,
+    CrossPromotionDirectOperationsController,
+  ],
   providers: [
     CrossPromotionPlansService,
     CrossPromotionPlanReadService,
     CrossPromotionPlanSchedulingService,
     CrossPromotionDirectDraftService,
+    CrossPromotionDirectOperationsService,
+    CrossPromotionDirectStageRunner,
+    CrossPromotionDirectWorker,
     CrossPromotionPlanLifecycleService,
     CrossPromotionPlanBotNotificationService,
     CrossPromotionPlanDraftService,

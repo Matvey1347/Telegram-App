@@ -14,6 +14,7 @@ import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.servi
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
 import { publisherPlacements } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
+import { assertLegacyDirectSchedulingAllowed } from './cross-promotion-direct-stage.store';
 
 const acceptedStatuses = new Set(['SCHEDULED', 'PUBLISHING', 'PUBLISHED']);
 
@@ -129,6 +130,7 @@ export class CrossPromotionPlanPlacementStore {
   }
 
   async claimRescheduling(workspaceId: string, id: string) {
+    await assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id);
     const interruptedBefore = new Date(Date.now() - 5 * 60_000);
     const claimed = await this.prisma.crossPromotionPlan.updateMany({
       where: {
@@ -180,6 +182,7 @@ export class CrossPromotionPlanPlacementStore {
     id: string,
     publicationId: string,
   ) {
+    await assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id);
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId, status: { not: 'CANCELLED' } },
       select: { publicationPost: true },
@@ -207,6 +210,7 @@ export class CrossPromotionPlanPlacementStore {
     id: string,
     publicationId: string,
   ) {
+    await assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id);
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId, status: { not: 'CANCELLED' } },
       select: { placementPostIds: true, publicationPost: true },
@@ -345,6 +349,14 @@ export class CrossPromotionPlanPlacementStore {
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    if (row.kind === 'DIRECT_MUTUAL') {
+      await assertLegacyDirectSchedulingAllowed(
+        this.prisma,
+        workspaceId,
+        id,
+        'resume',
+      );
+    }
     if (row.status !== 'DRAFT') {
       throw new BadRequestException('Only an incomplete promotion can resume');
     }

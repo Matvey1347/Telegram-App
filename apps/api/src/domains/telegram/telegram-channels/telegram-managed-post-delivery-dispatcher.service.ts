@@ -59,46 +59,92 @@ export class TelegramManagedPostDeliveryDispatcherService {
         'Telegram permanently rejected this publication; correct channel access or content',
       );
     const owner = randomUUID();
-    const now = new Date();
-    const claimed = await this.prisma.telegramManagedPost.updateMany({
-      where: {
-        id: post.id,
-        workspaceId: post.workspaceId,
-        telegramChannelId: post.telegramChannelId,
-        scheduledAt: { lte: now },
-        status: { in: ['DRAFT', 'SCHEDULED', 'FAILED', 'PUBLISHING'] },
-        AND: [
-          managedPostDeliveryEligibility(now),
-          {
+    const claimed = await this.prisma.$transaction(
+      async (tx) => {
+        const [locked] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT "id" FROM "TelegramManagedPost"
+          WHERE "id" = ${post.id} AND "workspaceId" = ${post.workspaceId}
+            AND "telegramChannelId" = ${post.telegramChannelId}
+          FOR NO KEY UPDATE SKIP LOCKED
+        `;
+        if (!locked) return false;
+        admission.throwIfAborted();
+        const now = new Date();
+        // Check the journal in a fresh statement after obtaining the same post
+        // lock as native schedule admission.
+        const { count } = await tx.telegramManagedPost.updateMany({
+          where: {
+            id: post.id,
+            workspaceId: post.workspaceId,
+            telegramChannelId: post.telegramChannelId,
+            scheduledAt: { lte: now },
+            status: { in: ['DRAFT', 'SCHEDULED', 'FAILED', 'PUBLISHING'] },
+            telegramScheduledMessageIds: { isEmpty: true },
+            scheduleAdmission: { is: null },
+            AND: [
+              managedPostDeliveryEligibility(now),
+              {
+                OR: [
+                  {
+                    scheduleMode: 'LOCAL',
+                    telegramRemoteStatus: {
+                      notIn: ['SCHEDULED', 'PUBLISHED', 'AUTO_DELETED'],
+                    },
+                  },
+                  { scheduleMode: null, telegramRemoteStatus: 'NONE' },
+                ],
+              },
+              {
+                OR: [
+                  { nativeRecovery: { is: null } },
+                  { nativeRecovery: { is: { status: 'REJECTED' } } },
+                ],
+              },
+              {
+                OR: [
+                  { deliveryClaimOwner: null },
+                  {
+                    NOT: [
+                      { deliveryClaimOwner: { startsWith: 'native-cancel' } },
+                      { deliveryClaimOwner: { startsWith: 'reschedule:' } },
+                    ],
+                  },
+                ],
+              },
+              {
+                OR: [
+                  { status: { not: 'DRAFT' } },
+                  { mutualPromotionDelivery: { isNot: null } },
+                ],
+              },
+              {
+                OR: [
+                  { deliveryNextAttemptAt: null },
+                  { deliveryNextAttemptAt: { lte: now } },
+                ],
+              },
+            ],
             OR: [
-              { status: { not: 'DRAFT' } },
-              { mutualPromotionDelivery: { isNot: null } },
+              { deliveryClaimExpiresAt: null },
+              { deliveryClaimExpiresAt: { lte: now } },
             ],
           },
-          {
-            OR: [
-              { deliveryNextAttemptAt: null },
-              { deliveryNextAttemptAt: { lte: now } },
-            ],
+          data: {
+            status: 'PUBLISHING',
+            scheduleMode: 'LOCAL',
+            deliveryClaimOwner: owner,
+            deliveryClaimExpiresAt: new Date(now.getTime() + DEADLINE_MS),
+            deliveryAttemptCount: { increment: 1 },
           },
-        ],
-        OR: [
-          { deliveryClaimExpiresAt: null },
-          { deliveryClaimExpiresAt: { lte: now } },
-        ],
+        });
+        return count === 1;
       },
-      data: {
-        status: 'PUBLISHING',
-        scheduleMode: 'LOCAL',
-        deliveryClaimOwner: owner,
-        deliveryClaimExpiresAt: new Date(now.getTime() + DEADLINE_MS),
-        deliveryAttemptCount: { increment: 1 },
-      },
-    });
+      { isolationLevel: 'ReadCommitted' },
+    );
     // Admission has no remote side effects. A late database result must never
     // launch a send after the caller has moved on to other deadlines.
     admission.throwIfAborted();
-    if (claimed.count !== 1) return false;
+    if (!claimed) return false;
     // The deadline fences future remote operations. An operation already sent
     // remains STARTED/UNKNOWN in the durable journal and is NEVER blindly retried.
     void this.run(post, owner).catch(() =>

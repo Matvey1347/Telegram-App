@@ -7,9 +7,13 @@ export async function requireNonBatchManagedPosts(
     workspaceId: string;
     channelId?: string;
     postIds: string[];
+    permitDirectWorker?: boolean;
   },
 ) {
   if (!input.postIds.length) return;
+  if (!input.permitDirectWorker) {
+    await requireNotActiveDirectManagedPosts(prisma, input);
+  }
   const deliveryClient = (
     prisma as unknown as {
       telegramPostBatchDelivery?: typeof prisma.telegramPostBatchDelivery;
@@ -30,6 +34,32 @@ export async function requireNonBatchManagedPosts(
     'TELEGRAM_POST_NOT_EDITABLE',
     'Batch-owned posts can only be changed by the post batch lifecycle.',
   );
+}
+
+export async function requireNotActiveDirectManagedPosts(
+  prisma: PrismaService,
+  input: { workspaceId: string; channelId?: string; postIds: string[] },
+) {
+  if (!input.postIds.length || !prisma.crossPromotionDirectStage?.findFirst)
+    return;
+  const pendingPhases = ['DRAFT', 'SCHEDULE', 'VERIFY'] as const;
+  const owned = await prisma.crossPromotionDirectStage.findFirst({
+    where: {
+      managedPostId: { in: input.postIds },
+      ...(input.channelId ? { telegramChannelId: input.channelId } : {}),
+      operation: {
+        workspaceId: input.workspaceId,
+        stages: { some: { phase: { in: [...pendingPhases] } } },
+      },
+    },
+    select: { id: true },
+  });
+  if (owned) {
+    throw telegramPostsBadRequest(
+      'TELEGRAM_POST_NOT_EDITABLE',
+      'This post belongs to a Direct promotion scheduling operation.',
+    );
+  }
 }
 
 export function nonBatchPost(

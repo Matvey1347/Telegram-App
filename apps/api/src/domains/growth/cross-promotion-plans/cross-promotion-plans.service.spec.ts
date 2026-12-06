@@ -154,6 +154,9 @@ function setup() {
       ]),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    crossPromotionDirectOperation: {
+      findFirst: jest.fn().mockResolvedValue(null),
+    },
     crossPromotionPlan: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest

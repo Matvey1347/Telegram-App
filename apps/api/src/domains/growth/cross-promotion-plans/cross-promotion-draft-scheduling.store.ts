@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import { Prisma, type CrossPromotionPlan } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { normalizePlanIds } from './cross-promotion-plan-input';
@@ -7,8 +8,9 @@ import {
   type ScheduledPost,
 } from './cross-promotion-placement-input';
 import type { CreateCrossPromotionPlanDto } from './dto';
+import { stableCrossPromotionJson } from './cross-promotion-json';
 
-type DirectDraftScope = {
+export type DirectDraftScope = {
   workspaceId: string;
   planId: string;
   expected: CreateCrossPromotionPlanDto;
@@ -19,6 +21,8 @@ function draftConflict() {
     'The promotion draft changed. Reload it before continuing.',
   );
 }
+
+export class DirectDraftLocked extends ConflictException {}
 
 function placementKey({
   publicationId,
@@ -100,7 +104,7 @@ async function lockMatchingPlan(
         (error.meta?.code === '55P03' ||
           adapter?.cause?.originalCode === '55P03')
       ) {
-        throw draftConflict();
+        throw new DirectDraftLocked('Another Direct placement is being saved.');
       }
     }
     throw error;
@@ -125,6 +129,33 @@ async function assertScopedDraftPost(
     select: { id: true },
   });
   if (!post) throw draftConflict();
+}
+
+export async function readDirectDraftFingerprint(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  { managedPostId, telegramChannelId }: ScheduledPost,
+) {
+  const post = await tx.telegramManagedPost.findFirst({
+    where: {
+      id: managedPostId,
+      workspaceId,
+      telegramChannelId,
+      status: 'DRAFT',
+    },
+    select: {
+      title: true,
+      text: true,
+      mediaItems: true,
+      imageUrls: true,
+      buttonRows: true,
+      deleteAfterHours: true,
+    },
+  });
+  if (!post) throw draftConflict();
+  return createHash('sha256')
+    .update(stableCrossPromotionJson(post))
+    .digest('hex');
 }
 
 export async function attachDirectDraftPlacement(
@@ -181,9 +212,19 @@ export async function assertDirectDraftPlacement(
   scope: DirectDraftScope,
   placement: ScheduledPost,
 ): Promise<void> {
+  await assertDirectPlacementLink(tx, scope, placement, true);
+  await assertScopedDraftPost(tx, scope.workspaceId, placement);
+}
+
+async function assertDirectPlacementLink(
+  tx: Prisma.TransactionClient,
+  scope: DirectDraftScope,
+  placement: ScheduledPost,
+  draftOnly: boolean,
+) {
   const key = placementKey(placement);
   if (!publisherSlots(scope.expected).has(key)) throw draftConflict();
-  const row = await lockMatchingPlan(tx, scope, true);
+  const row = await lockMatchingPlan(tx, scope, draftOnly);
   const matches = readPlacements(row.placementPostIds).filter(
     (saved) => placementKey(saved) === key,
   );
@@ -192,7 +233,84 @@ export async function assertDirectDraftPlacement(
     matches[0].managedPostId !== placement.managedPostId
   )
     throw draftConflict();
-  await assertScopedDraftPost(tx, scope.workspaceId, placement);
+}
+
+const acceptedPostEvidence: Prisma.TelegramManagedPostWhereInput[] = [
+  {
+    status: { in: ['SCHEDULED', 'PUBLISHING'] },
+    scheduleMode: 'LOCAL',
+    sourceType: 'BOT',
+    telegramRemoteStatus: 'NONE',
+    telegramScheduledMessageIds: { isEmpty: true },
+  },
+  {
+    status: 'SCHEDULED',
+    scheduleMode: 'TELEGRAM_NATIVE',
+    sourceType: 'MTPROTO',
+    telegramRemoteStatus: 'SCHEDULED',
+    telegramScheduledMessageIds: { isEmpty: false },
+    deliveryClaimOwner: null,
+    deliveryClaimExpiresAt: null,
+    scheduleAdmission: { is: null },
+  },
+  {
+    status: 'PUBLISHED',
+    telegramRemoteStatus: 'PUBLISHED',
+    telegramIdVerificationStatus: 'VERIFIED',
+    telegramMessageIds: { isEmpty: false },
+    publishedAt: { not: null },
+  },
+];
+
+export async function inspectDirectPlacementSchedule(
+  tx: Prisma.TransactionClient,
+  scope: DirectDraftScope,
+  placement: ScheduledPost,
+  bookedAt: Date,
+  scheduleAcceptedAt: Date | null,
+): Promise<'DRAFT' | 'ACCEPTED' | 'VERIFY'> {
+  await assertDirectPlacementLink(tx, scope, placement, false);
+  if (
+    publisherSlots(scope.expected).get(placementKey(placement)) !==
+    bookedAt.getTime()
+  ) {
+    throw draftConflict();
+  }
+  const where = {
+    id: placement.managedPostId,
+    workspaceId: scope.workspaceId,
+    telegramChannelId: placement.telegramChannelId,
+  };
+  const accepted = await tx.telegramManagedPost.findFirst({
+    where: {
+      ...where,
+      AND: [
+        { OR: acceptedPostEvidence },
+        {
+          OR: [
+            { status: { not: 'PUBLISHED' }, scheduledAt: bookedAt },
+            ...(scheduleAcceptedAt ? [{ status: 'PUBLISHED' as const }] : []),
+          ],
+        },
+      ],
+    },
+    select: { id: true },
+  });
+  if (accepted) return 'ACCEPTED';
+  const draft = await tx.telegramManagedPost.findFirst({
+    where: {
+      ...where,
+      status: 'DRAFT',
+      telegramRemoteStatus: 'NONE',
+      telegramMessageIds: { isEmpty: true },
+      telegramScheduledMessageIds: { isEmpty: true },
+      deliveryClaimOwner: null,
+      deliveryClaimExpiresAt: null,
+      scheduleAdmission: { is: null },
+    },
+    select: { id: true },
+  });
+  return draft ? 'DRAFT' : 'VERIFY';
 }
 
 async function allPlacementsAccepted(
@@ -209,54 +327,91 @@ async function allPlacementsAccepted(
   ) {
     return false;
   }
+  return (
+    (await findAcceptedDirectPlacementIds(tx, scope, placements, slots))
+      .size === placements.length
+  );
+}
+
+async function findAcceptedDirectPlacementIds(
+  tx: Prisma.TransactionClient,
+  scope: DirectDraftScope,
+  placements: ScheduledPost[],
+  slots = publisherSlots(scope.expected),
+) {
   const posts = await tx.telegramManagedPost.findMany({
     where: {
       workspaceId: scope.workspaceId,
       id: { in: placements.map(({ managedPostId }) => managedPostId) },
-      OR: [
-        {
-          status: { in: ['SCHEDULED', 'PUBLISHING'] },
-          scheduleMode: 'LOCAL',
-          sourceType: 'BOT',
-          telegramRemoteStatus: 'NONE',
-          telegramScheduledMessageIds: { isEmpty: true },
-        },
-        {
-          status: 'SCHEDULED',
-          scheduleMode: 'TELEGRAM_NATIVE',
-          sourceType: 'MTPROTO',
-          telegramRemoteStatus: 'SCHEDULED',
-          telegramScheduledMessageIds: { isEmpty: false },
-          deliveryClaimOwner: null,
-          deliveryClaimExpiresAt: null,
-          scheduleAdmission: { is: null },
-        },
-        {
-          status: 'PUBLISHED',
-          telegramRemoteStatus: 'PUBLISHED',
-          telegramIdVerificationStatus: 'VERIFIED',
-          telegramMessageIds: { isEmpty: false },
-          publishedAt: { not: null },
-        },
-      ],
+      OR: acceptedPostEvidence,
     },
     select: {
       id: true,
       telegramChannelId: true,
       scheduledAt: true,
       status: true,
+      publishedAt: true,
     },
   });
-  if (posts.length !== placements.length) return false;
   const byId = new Map(posts.map((post) => [post.id, post]));
-  return placements.every((placement) => {
-    const post = byId.get(placement.managedPostId);
-    return (
-      post?.telegramChannelId === placement.telegramChannelId &&
-      (post.status === 'PUBLISHED' ||
-        post.scheduledAt?.getTime() === slots.get(placementKey(placement)))
-    );
+  return new Set(
+    placements
+      .filter((placement) => {
+        const post = byId.get(placement.managedPostId);
+        return (
+          post?.telegramChannelId === placement.telegramChannelId &&
+          ((post.status === 'PUBLISHED' &&
+            post.publishedAt &&
+            post.publishedAt.getTime() >=
+              Math.floor(
+                (slots.get(placementKey(placement)) ?? Infinity) / 1000,
+              ) *
+                1000) ||
+            post.scheduledAt?.getTime() === slots.get(placementKey(placement)))
+        );
+      })
+      .map(({ managedPostId }) => managedPostId),
+  );
+}
+
+export async function readAcceptedDirectPlacementIds(
+  tx: Prisma.TransactionClient,
+  scope: DirectDraftScope,
+  placements: (ScheduledPost & {
+    scheduleAcceptedAt: Date | null;
+    bookedAt: Date;
+  })[],
+) {
+  const row = await lockMatchingPlan(tx, scope, false);
+  const saved = new Map(
+    readPlacements(row.placementPostIds).map((placement) => [
+      placementKey(placement),
+      placement.managedPostId,
+    ]),
+  );
+  const accepted = await findAcceptedDirectPlacementIds(
+    tx,
+    scope,
+    placements.filter(
+      (placement) =>
+        saved.get(placementKey(placement)) === placement.managedPostId,
+    ),
+  );
+  const publishedWithoutProof = await tx.telegramManagedPost.findMany({
+    where: {
+      workspaceId: scope.workspaceId,
+      id: {
+        in: placements
+          .filter(({ scheduleAcceptedAt }) => !scheduleAcceptedAt)
+          .map(({ managedPostId }) => managedPostId)
+          .filter((id) => accepted.has(id)),
+      },
+      status: 'PUBLISHED',
+    },
+    select: { id: true },
   });
+  for (const { id } of publishedWithoutProof) accepted.delete(id);
+  return accepted;
 }
 
 export async function finalizeDirectDraftSchedule(
@@ -264,24 +419,32 @@ export async function finalizeDirectDraftSchedule(
   scope: DirectDraftScope,
   lastError: string | null,
 ): Promise<CrossPromotionPlan> {
-  return prisma.$transaction(async (tx) => {
-    const row = await lockMatchingPlan(tx, scope, false);
-    const where = { id: scope.planId, workspaceId: scope.workspaceId };
-    if (row.status !== 'DRAFT')
-      return tx.crossPromotionPlan.findUniqueOrThrow({ where });
-    const complete = await allPlacementsAccepted(
-      tx,
-      scope,
-      readPlacements(row.placementPostIds),
-    );
-    if (complete) {
-      return tx.crossPromotionPlan.update({
-        where,
-        data: { status: 'SCHEDULED', lastError: null },
-      });
-    }
-    if (lastError === null || row.lastError === lastError)
-      return tx.crossPromotionPlan.findUniqueOrThrow({ where });
-    return tx.crossPromotionPlan.update({ where, data: { lastError } });
-  });
+  return prisma.$transaction((tx) =>
+    finalizeDirectDraftScheduleInTransaction(tx, scope, lastError),
+  );
+}
+
+export async function finalizeDirectDraftScheduleInTransaction(
+  tx: Prisma.TransactionClient,
+  scope: DirectDraftScope,
+  lastError: string | null,
+): Promise<CrossPromotionPlan> {
+  const row = await lockMatchingPlan(tx, scope, false);
+  const where = { id: scope.planId, workspaceId: scope.workspaceId };
+  if (row.status !== 'DRAFT')
+    return tx.crossPromotionPlan.findUniqueOrThrow({ where });
+  const complete = await allPlacementsAccepted(
+    tx,
+    scope,
+    readPlacements(row.placementPostIds),
+  );
+  if (complete) {
+    return tx.crossPromotionPlan.update({
+      where,
+      data: { status: 'SCHEDULED', lastError: null },
+    });
+  }
+  if (lastError === null || row.lastError === lastError)
+    return tx.crossPromotionPlan.findUniqueOrThrow({ where });
+  return tx.crossPromotionPlan.update({ where, data: { lastError } });
 }

@@ -13,7 +13,10 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
-import { nonBatchPost } from './telegram-managed-post-ownership';
+import {
+  nonBatchPost,
+  requireNotActiveDirectManagedPosts,
+} from './telegram-managed-post-ownership';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
@@ -75,6 +78,10 @@ export class TelegramManagedPostMoveService {
     keepGroup: boolean,
     actorUserId?: string,
   ) {
+    await requireNotActiveDirectManagedPosts(this.prisma, {
+      workspaceId,
+      postIds: [postId],
+    });
     const post = await this.prisma.telegramManagedPost.findFirst({
       where: nonBatchPost(workspaceId, postId),
       include: { telegramChannel: true },
@@ -312,6 +319,11 @@ export class TelegramManagedPostMoveService {
       );
     }
     const originalChannelId = group.telegramChannelId;
+    await requireNotActiveDirectManagedPosts(this.prisma, {
+      workspaceId,
+      channelId: originalChannelId,
+      postIds: group.posts.map(({ id }) => id),
+    });
 
     const rawResults: Array<{
       postId: string;
@@ -397,6 +409,11 @@ export class TelegramManagedPostMoveService {
   async deleteManagedPost(userId: string, channelId: string, postId: string) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
+    await requireNotActiveDirectManagedPosts(this.prisma, {
+      workspaceId,
+      channelId,
+      postIds: [postId],
+    });
     const post = await this.prisma.telegramManagedPost.findFirst({
       where: nonBatchPost(workspaceId, postId, channelId),
       include: { telegramChannel: true },

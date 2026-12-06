@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-return -- focused Prisma transaction mock assertions */
 import { MutualPromotionActivationService } from './mutual-promotion-activation.service';
+import * as wakeNotifier from '../../../common/scheduled-task-wake-notifier';
 
 describe('MutualPromotionActivationService', () => {
   const now = new Date();
@@ -283,6 +284,86 @@ describe('MutualPromotionActivationService', () => {
       retryDelivery.folderPost.scheduledAt,
     );
     expect(result).toMatchObject({ successCount: 2, failedCount: 0 });
+  });
+
+  it('wakes committed due work before waiting for native schedule responses', async () => {
+    const { service, publication } = setup(5, 1);
+    const wake = jest.spyOn(wakeNotifier, 'notifyScheduledTaskDueWorkChanged');
+    let enter!: () => void;
+    let release!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    publication.scheduleManagedPostNatively.mockImplementationOnce(async () => {
+      enter();
+      await held;
+      return {};
+    });
+    const activation = service.activate('user-1', 'folder-1');
+    try {
+      await Promise.race([entered, activation]);
+      expect(wake).toHaveBeenCalledWith('mutual_promotion.lifecycle');
+      expect(publication.scheduleManagedPostNatively).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+      await activation;
+      wake.mockRestore();
+    }
+  });
+
+  it('replays a preparation committed while waiting for the folder lock without scheduling again', async () => {
+    const { service, tx, prisma, publication, validation } = setup(5, 1);
+    tx.mutualPromotionFolder.findFirst.mockResolvedValue({
+      status: 'SCHEDULED',
+      activatedAt: now,
+    });
+    prisma.mutualPromotionPostDelivery.findMany.mockResolvedValue([
+      preparedDelivery('delivery-ready', 'managed-ready', 'SCHEDULED'),
+      preparedDelivery('delivery-in-flight', 'managed-in-flight', 'FAILED'),
+    ]);
+    const progress = jest.fn();
+    await expect(
+      service.activate('user-1', 'folder-1', progress),
+    ).resolves.toMatchObject({
+      deliveriesCreated: 2,
+      successCount: 1,
+      failedCount: 0,
+    });
+    expect(validation.requireDraft).not.toHaveBeenCalled();
+    expect(tx.telegramManagedPost.createMany).not.toHaveBeenCalled();
+    expect(publication.scheduleManagedPostNatively).not.toHaveBeenCalled();
+    expect(progress.mock.calls.map(([item]) => item.status)).toContain(
+      'SCHEDULING',
+    );
+  });
+
+  it('leaves a retained first native admission for verification during activation replay', async () => {
+    const { service, prisma, publication } = setup(5, 1);
+    prisma.mutualPromotionFolder.findFirst.mockResolvedValue({
+      status: 'SCHEDULED',
+      activatedAt: now,
+    });
+    const delivery = preparedDelivery(
+      'delivery-unknown',
+      'managed-unknown',
+      'FAILED',
+    );
+    prisma.mutualPromotionPostDelivery.findMany.mockResolvedValue([
+      {
+        ...delivery,
+        managedPost: {
+          ...delivery.managedPost,
+          scheduleAdmission: { postId: 'managed-unknown' },
+        },
+      },
+    ]);
+    await expect(service.activate('user-1', 'folder-1')).resolves.toMatchObject(
+      { successCount: 0, failedCount: 0 },
+    );
+    expect(publication.scheduleManagedPostNatively).not.toHaveBeenCalled();
   });
 
   it('rejects activation with fewer than five posts', async () => {

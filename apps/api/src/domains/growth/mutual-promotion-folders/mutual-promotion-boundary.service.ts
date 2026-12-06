@@ -61,7 +61,7 @@ export class MutualPromotionBoundaryService {
       await tx.mutualPromotionFolder.updateMany({
         where: {
           id: folderId,
-          status: { notIn: ['CANCELLED', 'COMPLETED'] },
+          status: { notIn: ['CANCELLED', 'COMPLETED', 'DELETING'] },
         },
         data: { status: 'DELETING' },
       });

@@ -32,6 +32,7 @@ type ActivationDelivery = {
   scheduledAt: Date;
   mode: 'TELEGRAM_NATIVE' | 'LOCAL_SCHEDULER';
   alreadyScheduled: boolean;
+  verificationPending?: boolean;
 };
 
 @Injectable()
@@ -55,6 +56,7 @@ export class MutualPromotionActivationService {
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
     let deliveriesCreated = 0;
     let activationDeliveries: ActivationDelivery[] = [];
+    let preparedByAnotherRequest = false;
     const currentState = await this.prisma.mutualPromotionFolder.findFirst({
       where: { id: folderId, workspaceId: membership.workspaceId },
       select: { status: true, activatedAt: true },
@@ -80,6 +82,10 @@ export class MutualPromotionActivationService {
         });
         if (!folder)
           throw new NotFoundException('Mutual-promotion folder not found');
+        if (folder.status === 'SCHEDULED' && folder.activatedAt) {
+          preparedByAnotherRequest = true;
+          return;
+        }
         this.validation.requireDraft(folder.status);
         const publishers = folder.participants.filter(
           (row) => row.role === 'PUBLISHER',
@@ -279,10 +285,21 @@ export class MutualPromotionActivationService {
         });
       });
     }
+    // LOCAL deliveries and due work are already committed. Native scheduling
+    // or a notification must not keep the publication lane asleep.
+    notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+    if (preparedByAnotherRequest) {
+      activationDeliveries = await this.preparedDeliveries(
+        membership.workspaceId,
+        folderId,
+      );
+      deliveriesCreated = activationDeliveries.length;
+    }
     const total = activationDeliveries.length;
     let completed = 0;
     let successCount = 0;
     let failedCount = 0;
+    let pendingCount = 0;
     const telegramNativeCount = activationDeliveries.filter(
       (delivery) => delivery.mode === 'TELEGRAM_NATIVE',
     ).length;
@@ -345,6 +362,21 @@ export class MutualPromotionActivationService {
             );
             continue;
           }
+          if (preparedByAnotherRequest || delivery.verificationPending) {
+            completed += 1;
+            pendingCount += 1;
+            onProgress?.(
+              this.progressItem(
+                delivery,
+                'SCHEDULING',
+                null,
+                `Waiting for the saved Telegram result for ${delivery.channelTitle}.`,
+              ),
+              completed,
+              total,
+            );
+            continue;
+          }
           onProgress?.(
             this.progressItem(
               delivery,
@@ -401,13 +433,12 @@ export class MutualPromotionActivationService {
         }
       },
     );
-    notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     if (schedulingErrors.length) {
       throw new BadRequestException(
         `${schedulingErrors.length} publication delivery(s) could not be added to Telegram Scheduled Messages: ${schedulingErrors[0]}`,
       );
     }
-    await this.botConfirmation?.sendScheduledOnce(folderId);
+    if (!pendingCount) await this.botConfirmation?.sendScheduledOnce(folderId);
     return {
       folder: await this.read.detailForWorkspace(
         membership.workspaceId,
@@ -437,7 +468,13 @@ export class MutualPromotionActivationService {
         telegramChannelId: true,
         telegramChannel: { select: { title: true } },
         managedPostId: true,
-        managedPost: { select: { status: true, scheduleMode: true } },
+        managedPost: {
+          select: {
+            status: true,
+            scheduleMode: true,
+            scheduleAdmission: { select: { postId: true } },
+          },
+        },
         folderPost: {
           select: {
             id: true,
@@ -470,6 +507,7 @@ export class MutualPromotionActivationService {
             (row.managedPost.status === 'SCHEDULED' ||
               row.managedPost.status === 'PUBLISHED') &&
             row.managedPost.scheduleMode === 'TELEGRAM_NATIVE',
+          verificationPending: Boolean(row.managedPost.scheduleAdmission),
         },
       ];
     });

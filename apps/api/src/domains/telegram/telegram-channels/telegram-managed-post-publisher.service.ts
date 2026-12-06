@@ -1,4 +1,5 @@
 import {
+  assertManagedPostPublishable,
   managedPostScheduleAdmission,
   type ManagedPostScheduleCheckpoints,
   releaseManagedPostSchedule,
@@ -125,15 +126,13 @@ export class TelegramManagedPostPublisherService {
           : 'TELEGRAM_CHANNEL_NOT_FOUND',
         'Post or channel not found',
       );
-    if (foundPost.deliveryClaimOwner?.startsWith('operator:') && managedPostDeliveryContext.getStore()?.owner !== foundPost.deliveryClaimOwner)
-      throw telegramPostsBadRequest('TELEGRAM_POST_PUBLISH_FAILED', 'This publication is owned by a production operator operation.');
-    if (foundPost.status === TelegramManagedPostStatus.PUBLISHED || foundPost.deliveryClaimOwner?.startsWith('native-cancel'))
-      throw telegramPostsBadRequest('TELEGRAM_POST_PUBLISH_FAILED',
-        foundPost.status === TelegramManagedPostStatus.PUBLISHED
-          ? 'This post is already published; create a new post for another publication'
-          : 'Reconcile the pending Telegram cancellation before publishing.');
-    if (!rescheduleContext.getStore() && foundPost.status === 'SCHEDULED' &&
-        (foundPost.scheduleMode === 'TELEGRAM_NATIVE' || foundPost.telegramScheduledMessageIds.length)) {
+    assertManagedPostPublishable(foundPost, checkpoints?.initialScheduleOnly);
+    if (
+      !rescheduleContext.getStore() &&
+      foundPost.status === 'SCHEDULED' &&
+      (foundPost.scheduleMode === 'TELEGRAM_NATIVE' ||
+        foundPost.telegramScheduledMessageIds.length)
+    ) {
       return withOrdinaryNativeReplacement({
         prisma: this.prisma, post: foundPost, scheduleAt,
         access: this.telegramChannelAccessService, mtprotoClient: this.mtprotoClient,
@@ -702,6 +701,7 @@ export class TelegramManagedPostPublisherService {
           include: managedPostPublisherInclude,
         });
         if (admission.nativeHeld) await releaseManagedPostSchedule(tx, post.id);
+        if (scheduleAt) await checkpoints?.afterSchedulePersisted?.(tx);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
@@ -770,7 +770,10 @@ export class TelegramManagedPostPublisherService {
           },
           data: {
             status: 'FAILED',
-            telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
+            telegramRemoteStatus: admission.remoteStatusAfterFailure(
+              post,
+              Boolean(scheduleAt),
+            ),
             lastError: publicMessage,
           },
         } as const;

@@ -291,6 +291,128 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     ).toBe(2);
   });
 
+  it('fences Folder VP fallback during native admission and after a lost response', async () => {
+    const now = new Date();
+    const bookedAt = new Date(now.getTime() - 1_000);
+    const folder = await db.mutualPromotionFolder.create({
+      data: {
+        workspaceId,
+        createdByUserId: userId,
+        title: 'Folder VP admission fixture',
+        status: 'ACTIVE',
+        startsAt: new Date(now.getTime() - 60_000),
+        endsAt: new Date(now.getTime() + 60_000),
+      },
+    });
+    try {
+      const link = await db.telegramInviteLink.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channelId,
+          name: 'Synthetic Folder VP link',
+          url: `https://example.invalid/${randomUUID()}`,
+        },
+      });
+      const participant = await db.mutualPromotionFolderParticipant.create({
+        data: {
+          workspaceId,
+          folderId: folder.id,
+          telegramChannelId: channelId,
+          inviteLinkId: link.id,
+          role: 'PUBLISHER',
+          inviteLinkMode: 'REUSABLE',
+        },
+      });
+      const folderPost = await db.mutualPromotionFolderPost.create({
+        data: {
+          workspaceId,
+          folderId: folder.id,
+          title: 'Folder VP lost response',
+          scheduledAt: bookedAt,
+          position: 0,
+        },
+      });
+      await db.mutualPromotionPostDelivery.create({
+        data: {
+          workspaceId,
+          folderPostId: folderPost.id,
+          participantId: participant.id,
+          telegramChannelId: channelId,
+          managedPostId: postId,
+        },
+      });
+      const post = await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: { status: 'DRAFT', scheduleMode: null, scheduledAt: bookedAt },
+      });
+      const publishManagedPost = jest.fn();
+      const fallback = new TelegramManagedPostDeliveryDispatcherService(
+        secondDb as never,
+        { publishManagedPost } as never,
+        secondJournal,
+        {} as never,
+      );
+      const dispatch = () =>
+        fallback.dispatch({
+          id: postId,
+          workspaceId,
+          telegramChannelId: channelId,
+        });
+      let markHeld!: () => void;
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        markHeld = resolve;
+      });
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const native = db.$transaction(async (tx) => {
+        await admitManagedPostSchedule(tx, post, bookedAt, undefined, true);
+        markHeld();
+        await gate;
+      });
+      try {
+        await Promise.race([held, native]);
+        await expect(dispatch()).resolves.toBe(false);
+      } finally {
+        release();
+        await native;
+      }
+
+      const remote = jest
+        .fn()
+        .mockRejectedValue(new Error('Lost Telegram response'));
+      await expect(remote()).rejects.toThrow('Lost Telegram response');
+      await expect(dispatch()).resolves.toBe(false);
+      await secondDb.telegramManagedPost.update({
+        where: { id: postId },
+        data: { status: 'FAILED' },
+      });
+      await expect(dispatch()).resolves.toBe(false);
+      await expect(
+        db.telegramManagedPost.findUnique({ where: { id: postId } }),
+      ).resolves.toMatchObject({
+        status: 'FAILED',
+        scheduleMode: null,
+        scheduledAt: bookedAt,
+        deliveryClaimOwner: null,
+        deliveryAttemptCount: 0,
+      });
+      await expect(
+        db.telegramManagedPostScheduleAdmission.findUnique({
+          where: { postId },
+        }),
+      ).resolves.toMatchObject({ postId, workspaceId, channelId });
+      expect(remote).toHaveBeenCalledTimes(1);
+      expect(publishManagedPost).not.toHaveBeenCalled();
+    } finally {
+      await db.telegramManagedPostScheduleAdmission.deleteMany({
+        where: { postId },
+      });
+      await db.mutualPromotionFolder.delete({ where: { id: folder.id } });
+    }
+  });
+
   it('fences two dispatcher instances so exactly one publishes a post', async () => {
     let release!: () => void;
     const gate = new Promise<void>((resolve) => {

@@ -4401,6 +4401,8 @@ model CrossPromotionDirectStage {
   bookedAt          DateTime
   phase             CrossPromotionDirectStagePhase @default(DRAFT)
   managedPostId     String?
+  draftFingerprint  String?                        @db.VarChar(64)
+  scheduleAcceptedAt DateTime?
   dueAt             DateTime?
   owner             String?
   attempts          Int                            @default(0)
@@ -4411,6 +4413,7 @@ model CrossPromotionDirectStage {
 
   @@unique([operationId, ordinal], map: "CrossPromotionDirectStage_operation_ordinal_key")
   @@unique([operationId, publicationId, telegramChannelId], map: "CrossPromotionDirectStage_operation_slot_key")
+  @@index([managedPostId, phase], map: "CrossPromotionDirectStage_managed_post_idx")
 }
 
 model MutualPromotionFolderParticipant {

@@ -100,6 +100,7 @@ export class CrossPromotionPlacementPublisher {
           {
             beforeLocalPersist: checkpoint,
             beforeNativeDispatch: checkpoint,
+            initialScheduleOnly: true,
           },
         );
       } else {
