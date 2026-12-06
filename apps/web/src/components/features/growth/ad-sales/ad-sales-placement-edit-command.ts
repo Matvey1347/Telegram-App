@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { assertActiveRequestScope, type ApiRequestScope } from "@/lib/http/api-client";
+import { readPlacementDraftSchedule } from "./ad-sales-placement-draft-schedule-command";
 import type { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 type SaveDraft = Parameters<ComponentProps<typeof SaleDetailsModal>["onSave"]>[1];
@@ -54,6 +55,8 @@ export function assertSalePlacementEditReady(scope: ApiRequestScope | null, sale
   assertActiveRequestScope(scope);
   if (readPlacementEdit(scope, saleId))
     throw new Error("Verify the pending placement price edit in the deal details first.");
+  if (readPlacementDraftSchedule(scope, saleId))
+    throw new Error("Check the pending draft and schedule operation in the deal details first.");
 }
 
 export function samePendingPlacementEdit(a: PendingPlacementEdit | null, b: PendingPlacementEdit) {
@@ -63,7 +66,7 @@ export function samePendingPlacementEdit(a: PendingPlacementEdit | null, b: Pend
     a.payload.edit.agreedPrice === b.payload.edit.agreedPrice);
 }
 export function persistPlacementEdit(scope: ApiRequestScope, saleId: string, pending: PendingPlacementEdit) {
-  if (readPlacementEdit(scope, saleId)) throw new Error("A placement edit still awaits verification.");
+  assertSalePlacementEditReady(scope, saleId);
   const raw = JSON.stringify(pending);
   parsePlacementEdit(raw);
   try {

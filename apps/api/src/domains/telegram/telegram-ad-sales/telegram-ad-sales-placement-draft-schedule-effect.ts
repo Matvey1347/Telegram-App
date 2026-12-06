@@ -1,0 +1,401 @@
+import { advanceDraftScheduleSaleVersion } from './telegram-ad-sale-placement-draft-schedule-guard';
+import { recordPlacementNativeScheduleAck } from '../telegram-channels/telegram-managed-post-placement-schedule-ack';
+import { ConflictException } from '@nestjs/common';
+import type {
+  Prisma,
+  TelegramAdSalePlacementDraftScheduleOperation,
+} from '@prisma/client';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  ManagedPostScheduleCheckpointConflict,
+  managedPostScheduleContentHash,
+} from '../telegram-channels/telegram-managed-post-schedule-admission';
+import {
+  assertAcceptedLinkSchedule,
+  assertNoUnresolvedLinkDelivery,
+  assertUnclaimedDraft,
+  readPlacementLinkTarget,
+} from './telegram-ad-sale-placement-link-fence';
+import type { PlacementWriteFence } from './telegram-ad-sale-placement-edit-fence';
+import {
+  advancePlacementDraftSchedule,
+  assertLivePlacementDraftSchedule,
+  PlacementDraftScheduleClaimLost,
+  settleVerifiedPlacementDraftSchedule,
+  type PlacementDraftScheduleClaim,
+} from './telegram-ad-sales-placement-draft-schedule-store';
+import type { TelegramAdSalesService } from './telegram-ad-sales.service';
+import type { CreatePlacementManagedPostDto } from './dto';
+import { recoverAcceptedAdPlacementSchedule } from './telegram-ad-single-placement-publication';
+import { notifyManagedPostSchedulePersisted } from '../telegram-channels/managed-post-publication-wake';
+
+type ScheduleClaim = Extract<
+  PlacementDraftScheduleClaim,
+  { phase: 'SCHEDULE' }
+>;
+type DraftClaim = Extract<PlacementDraftScheduleClaim, { phase: 'DRAFT' }>;
+
+const changed = () =>
+  new ManagedPostScheduleCheckpointConflict(
+    'The accepted placement or its original draft has changed.',
+  );
+
+type PlacementAddress = Pick<
+  PlacementDraftScheduleClaim,
+  | 'telegramAdSalePlacementId'
+  | 'telegramAdSaleId'
+  | 'workspaceId'
+  | 'telegramChannelId'
+>;
+
+function placementScope(claim: PlacementAddress) {
+  return {
+    id: claim.telegramAdSalePlacementId,
+    telegramAdSaleId: claim.telegramAdSaleId,
+    workspaceId: claim.workspaceId,
+    telegramChannelId: claim.telegramChannelId,
+  };
+}
+
+async function requirePlacement(
+  tx: Prisma.TransactionClient,
+  claim: PlacementDraftScheduleClaim | VerifiedOperation,
+  authorize: PlacementWriteFence,
+) {
+  // Native admission takes the post lock before invoking this callback.
+  // Limit waiting on authorization rows and preserve placement NOWAIT.
+  await tx.$executeRaw`SET LOCAL lock_timeout = '100ms'`;
+  await authorize(tx, claim.workspaceId);
+  if (claim.phase !== 'VERIFY')
+    await assertLivePlacementDraftSchedule(tx, claim);
+  const placement = await tx.telegramAdSalePlacement.findFirst({
+    where: {
+      ...placementScope(claim),
+      status: 'RESERVED',
+      scheduledAt: claim.bookedAt,
+      updatedAt:
+        claim.phase === 'DRAFT'
+          ? claim.expectedUpdatedAt
+          : claim.attachedPlacementUpdatedAt,
+      managedPostId: claim.managedPostId,
+      telegramPostId: null,
+      publishedAt: null,
+      deletedAt: null,
+      plannedDeleteAt: null,
+      scheduledManagedAt: null,
+      completedAt: null,
+      attachmentIdempotencyKey: null,
+      lastDeletionAttemptAt: null,
+      lastDeletionError: null,
+      telegramChannel: { workspaceId: claim.workspaceId, isActive: true },
+      telegramAdProductId: claim.telegramAdProductId,
+      timezone: claim.timezone,
+      topDurationMinutesSnapshot: claim.topDurationMinutesSnapshot,
+      feedDurationHoursSnapshot: claim.feedDurationHoursSnapshot,
+      deleteAfterHoursSnapshot: claim.deleteAfterHoursSnapshot,
+      isPermanentSnapshot: claim.isPermanentSnapshot,
+      sale: {
+        workspaceId: claim.workspaceId,
+        status: { in: ['RESERVED', 'CONFIRMED', 'IN_PROGRESS'] },
+      },
+    },
+  });
+  if (!placement) throw changed();
+  return placement;
+}
+
+async function guardDraftSchedule(
+  tx: Prisma.TransactionClient,
+  claim: ScheduleClaim | VerifiedOperation,
+  authorize: PlacementWriteFence,
+  mode: 'prepare' | 'local' | 'admit-native' | 'native-mutation' | 'accepted',
+) {
+  const placement = await requirePlacement(tx, claim, authorize);
+  const post = await readPlacementLinkTarget(
+    tx,
+    placement,
+    claim.managedPostId,
+  );
+  const hash = managedPostScheduleContentHash(post);
+  if (hash !== claim.attachedPostContentHash) throw changed();
+  if (mode === 'accepted') {
+    // The canonical publisher already committed the ACK. A second local
+    // transaction may project that exact accepted schedule without a send.
+    if (post.status !== 'SCHEDULED') throw changed();
+    assertNoUnresolvedLinkDelivery(post);
+    const ack = await tx.telegramAdSalePlacementNativeScheduleAck.findUnique({
+      where: { operationId: claim.id, workspaceId: claim.workspaceId },
+    });
+    if (
+      (post.scheduleMode === 'TELEGRAM_NATIVE' ||
+        claim.nativeDispatchStartedAt) &&
+      !ack
+    )
+      throw changed();
+    if (
+      ack &&
+      (ack.managedPostId !== post.id ||
+        ack.bookedAt.getTime() !== claim.bookedAt.getTime() ||
+        ack.postUpdatedAt.getTime() !== post.updatedAt.getTime() ||
+        post.scheduleMode !== 'TELEGRAM_NATIVE' ||
+        post.sourceType !== 'MTPROTO' ||
+        post.sourceId !== ack.sourceId ||
+        post.nativeTelegramChatId !== ack.telegramChatId ||
+        post.nativeTelegramUserId !== ack.telegramUserId ||
+        JSON.stringify(post.telegramScheduledMessageIds) !==
+          JSON.stringify(ack.scheduledMessageIds))
+    )
+      throw changed();
+    await assertAcceptedLinkSchedule(tx, post, placement, {
+      acceptedAck: Boolean(ack),
+    });
+    return;
+  }
+  if (
+    claim.phase === 'VERIFY' ||
+    post.updatedAt.getTime() !== claim.attachedPostUpdatedAt.getTime()
+  )
+    throw changed();
+  const admission = post.scheduleAdmission;
+  if (mode !== 'prepare') {
+    const expectedSecond = Math.floor(claim.bookedAt.getTime() / 1000) * 1000;
+    if (
+      !admission ||
+      admission.workspaceId !== claim.workspaceId ||
+      admission.channelId !== claim.telegramChannelId ||
+      admission.scheduledAt.getTime() !== expectedSecond ||
+      admission.payloadHash !== hash ||
+      (mode === 'admit-native' || mode === 'native-mutation'
+        ? !admission.nativeSourceId ||
+          !admission.nativeTelegramChatId ||
+          !admission.nativeTelegramUserId ||
+          admission.nativeBookedAt?.getTime() !== claim.bookedAt.getTime()
+        : admission.nativeSourceId !== null ||
+          admission.nativeBookedAt !== null)
+    )
+      throw changed();
+  }
+  assertUnclaimedDraft(
+    mode === 'prepare' ? post : { ...post, scheduleAdmission: null },
+  );
+  if (mode === 'admit-native') {
+    const marked = await tx.$executeRaw`
+      UPDATE "TelegramAdSalePlacementDraftScheduleOperation"
+      SET "nativeDispatchStartedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+      WHERE id=${claim.id}::uuid AND "workspaceId"=${claim.workspaceId}
+        AND owner=${claim.owner} AND phase='SCHEDULE' AND "nativeDispatchStartedAt" IS NULL
+    `;
+    if (marked !== 1) throw changed();
+  } else if (mode === 'native-mutation') {
+    const row =
+      await tx.telegramAdSalePlacementDraftScheduleOperation.findUnique({
+        where: {
+          id: claim.id,
+          owner: claim.owner,
+          workspaceId: claim.workspaceId,
+        },
+        select: { nativeDispatchStartedAt: true },
+      });
+    if (!row?.nativeDispatchStartedAt) throw changed();
+  } else if (claim.nativeDispatchStartedAt) throw changed();
+}
+
+async function readScheduledResult(
+  tx: Prisma.TransactionClient,
+  claim: ScheduleClaim | VerifiedOperation,
+) {
+  const placement = await tx.telegramAdSalePlacement.findFirst({
+    where: {
+      ...placementScope(claim),
+      managedPostId: claim.managedPostId,
+      status: 'SCHEDULED',
+      scheduledAt: claim.bookedAt,
+      scheduledManagedAt: claim.bookedAt,
+    },
+    select: { updatedAt: true },
+  });
+  const post = await tx.telegramManagedPost.findFirst({
+    where: {
+      id: claim.managedPostId,
+      workspaceId: claim.workspaceId,
+      telegramChannelId: claim.telegramChannelId,
+      status: 'SCHEDULED',
+      scheduledAt: claim.bookedAt,
+    },
+    select: { updatedAt: true },
+  });
+  if (!placement || !post) throw changed();
+  await advanceDraftScheduleSaleVersion(
+    tx,
+    claim.workspaceId,
+    claim.telegramAdSaleId,
+    true,
+  );
+  return {
+    resultPlacementUpdatedAt: placement.updatedAt,
+    resultPostUpdatedAt: post.updatedAt,
+  };
+}
+
+async function settleScheduled(
+  tx: Prisma.TransactionClient,
+  claim: ScheduleClaim,
+) {
+  const result = await readScheduledResult(tx, claim);
+  await advancePlacementDraftSchedule(tx, claim, {
+    phase: 'SCHEDULED',
+    ...result,
+  });
+}
+
+type VerifiedOperation = Omit<
+  TelegramAdSalePlacementDraftScheduleOperation,
+  'phase' | 'managedPostId' | 'attachedPlacementUpdatedAt'
+> & {
+  phase: 'VERIFY';
+  managedPostId: string;
+  attachedPlacementUpdatedAt: Date;
+};
+
+/** Read back an already accepted exact schedule. This path cannot send. */
+export async function verifyPlacementDraftSchedule(
+  prisma: PrismaService,
+  operation: TelegramAdSalePlacementDraftScheduleOperation,
+  authorize: PlacementWriteFence,
+) {
+  if (
+    operation.phase !== 'VERIFY' ||
+    !operation.managedPostId ||
+    !operation.attachedPlacementUpdatedAt
+  )
+    return;
+  const claim: VerifiedOperation = {
+    ...operation,
+    phase: operation.phase,
+    managedPostId: operation.managedPostId,
+    attachedPlacementUpdatedAt: operation.attachedPlacementUpdatedAt,
+  };
+  const placement = await recoverAcceptedAdPlacementSchedule(
+    prisma,
+    {
+      ...placementScope(claim),
+      managedPostId: claim.managedPostId,
+      scheduledAt: claim.bookedAt,
+      updatedAt: claim.attachedPlacementUpdatedAt,
+    },
+    async (tx) => {
+      const result = await readScheduledResult(tx, claim);
+      await settleVerifiedPlacementDraftSchedule(tx, claim, result);
+    },
+    (tx) => guardDraftSchedule(tx, claim, authorize, 'accepted'),
+  );
+  notifyManagedPostSchedulePersisted(placement, claim.bookedAt);
+}
+
+export async function executePlacementDraftCreation(
+  sales: TelegramAdSalesService,
+  claim: DraftClaim,
+  authorize: PlacementWriteFence,
+) {
+  // Durable admission writes normalized fields from the validated create DTO.
+  const draft = claim.draft as CreatePlacementManagedPostDto;
+  await sales.createManagedPostFromPlacement(
+    claim.actorUserId,
+    claim.telegramAdSaleId,
+    claim.telegramAdSalePlacementId,
+    draft,
+    {
+      channelId: claim.telegramChannelId,
+      bookedAt: claim.bookedAt,
+      expectedPlacementUpdatedAt: claim.expectedUpdatedAt,
+      beforeCreation: async (tx) => {
+        await requirePlacement(tx, claim, authorize);
+      },
+      afterAttachment: async (tx, managedPostId) => {
+        const placement = await tx.telegramAdSalePlacement.findFirstOrThrow({
+          where: { ...placementScope(claim), managedPostId },
+          select: { updatedAt: true },
+        });
+        const post = await readPlacementLinkTarget(
+          tx,
+          placementScope(claim),
+          managedPostId,
+        );
+        assertUnclaimedDraft(post);
+        await advanceDraftScheduleSaleVersion(
+          tx,
+          claim.workspaceId,
+          claim.telegramAdSaleId,
+        );
+        await advancePlacementDraftSchedule(tx, claim, {
+          phase: 'SCHEDULE',
+          managedPostId,
+          attachedPlacementUpdatedAt: placement.updatedAt,
+          attachedPostUpdatedAt: post.updatedAt,
+          attachedPostContentHash: managedPostScheduleContentHash(post),
+        });
+      },
+    },
+  );
+}
+
+export async function executePlacementDraftSchedule(
+  sales: TelegramAdSalesService,
+  claim: ScheduleClaim,
+  authorize: PlacementWriteFence,
+  projectAcceptedOnly: boolean,
+) {
+  const fence =
+    (mode: Parameters<typeof guardDraftSchedule>[3]) =>
+    async (tx: Prisma.TransactionClient) => {
+      try {
+        await guardDraftSchedule(tx, claim, authorize, mode);
+      } catch (error) {
+        if (
+          error instanceof ConflictException ||
+          error instanceof PlacementDraftScheduleClaimLost
+        )
+          throw new ManagedPostScheduleCheckpointConflict(
+            'The placement schedule can no longer be applied.',
+            { cause: error },
+          );
+        throw error;
+      }
+    };
+  await sales.schedulePlacement(
+    claim.actorUserId,
+    claim.telegramAdSaleId,
+    claim.telegramAdSalePlacementId,
+    {},
+    {
+      confirm: false,
+      checkout: {
+        channelId: claim.telegramChannelId,
+        bookedAt: claim.bookedAt,
+        managedPostId: claim.managedPostId,
+        beforeNativeDispatch: fence('admit-native'),
+        afterProjection: (tx) => settleScheduled(tx, claim),
+        initialDraft: {
+          expectedPlacementUpdatedAt: claim.attachedPlacementUpdatedAt,
+          projectAcceptedOnly,
+          beforePreparationPersist: fence('prepare'),
+          beforeNativeAckRelease: async (tx, post) => {
+            const admission =
+              await tx.telegramManagedPostScheduleAdmission.findUnique({
+                where: { postId: claim.managedPostId },
+              });
+            await recordPlacementNativeScheduleAck(
+              tx,
+              admission,
+              post,
+              claim.id,
+            );
+          },
+          beforeNativePublicationMutation: fence('native-mutation'),
+          beforeLocalPersist: fence('local'),
+          beforeAcceptedProjection: fence('accepted'),
+        },
+      },
+    },
+  );
+}

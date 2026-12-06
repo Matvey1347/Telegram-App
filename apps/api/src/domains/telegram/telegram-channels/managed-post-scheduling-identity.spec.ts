@@ -225,6 +225,96 @@ describe('Telegram managed post scheduled identity', () => {
     );
   });
 
+  it('commits durable native ACK without visiting unrelated group rows', async () => {
+    const { service, mtproto, prisma, update } = setup(
+      TelegramManagedPostStatus.DRAFT,
+      [],
+    );
+    const post = (await prisma.telegramManagedPost.findFirst()) as {
+      groupId: string | null;
+    };
+    post.groupId = 'advertising-group';
+    const credentials = {
+      apiId: '1',
+      apiHashEncrypted: 'fixture',
+      apiHashIv: 'fixture',
+      apiHashAuthTag: 'fixture',
+      sessionEncrypted: null,
+      sessionIv: null,
+      sessionAuthTag: null,
+    };
+    service['connectedAccount'] = jest.fn().mockResolvedValue({
+      id: 'account',
+      telegramUserId: '1234',
+      updatedAt: new Date(),
+      ...credentials,
+    });
+    Object.assign(prisma, {
+      telegramUserAccountIntegration: {
+        findUnique: jest.fn().mockResolvedValue(credentials),
+      },
+    });
+    const check = jest.fn().mockResolvedValue(undefined);
+    mtproto.publishPost.mockImplementationOnce(
+      async ({ beforeSend, beforeEachSend }) => {
+        await beforeSend?.();
+        await beforeEachSend?.();
+        return ['2807'];
+      },
+    );
+    await service.scheduleManagedPost(
+      'user',
+      'channel',
+      'post',
+      {
+        scheduledAt: '2026-08-10T12:00:00.123Z',
+      },
+      undefined,
+      {
+        initialScheduleOnly: true,
+        beforeNativePublicationMutation: check,
+      },
+    );
+    expect(check).toHaveBeenCalledTimes(1);
+    expect(
+      prisma.telegramManagedPostScheduleAdmission.deleteMany,
+    ).toHaveBeenCalledWith({ where: { postId: 'post' } });
+    expect(update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          telegramScheduledMessageIds: ['2807'],
+        }) as unknown,
+      }),
+    );
+    expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledTimes(1);
+  });
+
+  it('retains the original pre-admission failure for a durable draft worker retry', async () => {
+    const { service, mtproto, prisma, update } = setup(
+      TelegramManagedPostStatus.DRAFT,
+      [],
+    );
+    const failure = new Error('Temporary MTProto connect failure');
+    mtproto.publishPost.mockRejectedValueOnce(failure);
+    await expect(
+      service.scheduleManagedPost(
+        'user',
+        'channel',
+        'post',
+        {
+          scheduledAt: '2026-08-10T12:00:00.123Z',
+        },
+        undefined,
+        { initialScheduleOnly: true, keepDraftOnFailure: true },
+      ),
+    ).rejects.toBe(failure);
+    expect(
+      prisma.telegramManagedPostScheduleAdmission.create,
+    ).not.toHaveBeenCalled();
+    expect(prisma.telegramManagedPost.updateMany).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('distinguishes native preparation failure from an admitted send with a lost response', async () => {
     const scheduledAt = '2026-08-10T12:00:00.123Z';
     const first = setup(TelegramManagedPostStatus.DRAFT, []);
@@ -287,10 +377,15 @@ describe('Telegram managed post scheduled identity', () => {
   });
 
   it('does not cancel or send when an existing native schedule has no verified ownership', async () => {
-    const { service, update, mtproto } = setup(TelegramManagedPostStatus.SCHEDULED, ['101']);
-    await expect(service.scheduleManagedPost('user', 'channel', 'post', {
-      scheduledAt: '2026-08-10T12:00:00.000Z',
-    })).rejects.toThrow('Existing native schedule requires reconciliation');
+    const { service, update, mtproto } = setup(
+      TelegramManagedPostStatus.SCHEDULED,
+      ['101'],
+    );
+    await expect(
+      service.scheduleManagedPost('user', 'channel', 'post', {
+        scheduledAt: '2026-08-10T12:00:00.000Z',
+      }),
+    ).rejects.toThrow('Existing native schedule requires reconciliation');
     expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
     expect(mtproto.publishPost).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
@@ -605,7 +700,9 @@ describe('Telegram managed post scheduled identity', () => {
         }),
       }),
     );
-    expect(prisma.telegramManagedPostScheduleAdmission.deleteMany).not.toHaveBeenCalled();
+    expect(
+      prisma.telegramManagedPostScheduleAdmission.deleteMany,
+    ).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({

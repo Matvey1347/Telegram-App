@@ -100,6 +100,18 @@ export function isLocalTelegramBotRuntime(
   return telegramBotRuntimeEnvironmentName(environment) === 'LOCAL';
 }
 
+/** Enable admission after the old HTTP and scheduler instances have drained. */
+export function adSalesPlacementDraftScheduleEnabled(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return (
+    !isLocalTelegramBotRuntime(environment) &&
+    nonBlank(
+      environment.AD_SALES_PLACEMENT_DRAFT_SCHEDULE_ENABLED,
+    )?.toLowerCase() === 'true'
+  );
+}
+
 export function deploymentFlag(
   key:
     | 'APP_LOG_HTTP_ENABLED'

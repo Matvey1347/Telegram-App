@@ -10,6 +10,10 @@ import {
   resolveAdPlacementDeletionMessageIds,
   selectAdPlacementDeletionSource,
 } from './domain/deletion-source';
+import {
+  assertPlacementDraftScheduleIdle,
+  PlacementDraftScheduleInProgress,
+} from './telegram-ad-sale-placement-draft-schedule-guard';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function deletePublishedPlacement(
@@ -37,6 +41,7 @@ export async function deletePublishedPlacement(
     },
   });
   if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  await assertPlacementDraftScheduleIdle(operations.prisma, placement);
   const messageIds = resolveAdPlacementDeletionMessageIds(placement);
   if (!messageIds.length) {
     throw new BadRequestException('Managed post has no published telegram messages');
@@ -197,6 +202,7 @@ export async function retryDeletion(
   try {
     await operations.deletePublishedPlacement(workspaceId, placement.id);
   } catch (error) {
+    if (error instanceof PlacementDraftScheduleInProgress) throw error;
     await operations.prisma.telegramAdSalePlacement.update({
       where: { id: placement.id },
       data: {
@@ -260,6 +266,7 @@ export async function processDueDeletionBatch(
       });
       processed += 1;
     } catch (error) {
+      if (error instanceof PlacementDraftScheduleInProgress) continue;
       failed += 1;
       await operations.prisma.telegramAdSalePlacement.update({
         where: { id: item.id },

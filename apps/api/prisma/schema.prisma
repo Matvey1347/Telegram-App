@@ -1184,6 +1184,8 @@ model Workspace {
   telegramPrivateChannelImports          TelegramPrivateChannelImportOperation[]
   telegramAdSaleCheckoutOperations      TelegramAdSaleCheckoutOperation[]
   telegramAdSalePlacementEditReceipts  TelegramAdSalePlacementEditReceipt[]
+  telegramAdSalePlacementDraftScheduleOperations TelegramAdSalePlacementDraftScheduleOperation[]
+  telegramAdSalePlacementNativeScheduleAcks TelegramAdSalePlacementNativeScheduleAck[]
   operationsNotifications                OperationsNotification[]
   operationsNotificationPreferences      OperationsNotificationPreference[]
   avatarIcon                             Icon?                                          @relation("WorkspaceAvatarIcon", fields: [avatarIconId], references: [id], onDelete: SetNull)
@@ -2851,6 +2853,74 @@ model TelegramAdSalePlacementEditReceipt {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, actorUserId, clientCommandId], map: "AdSalePlacementEditReceipt_scope_command_key")
+}
+
+/// Independent existing-placement lane. The legacy checkout worker cannot
+/// claim these commands. Receipts survive deletion of the target sale/post.
+enum TelegramAdSalePlacementDraftSchedulePhase {
+  DRAFT
+  SCHEDULE
+  SCHEDULED
+  VERIFY
+  FAILED
+}
+
+model TelegramAdSalePlacementDraftScheduleOperation {
+  id                          String @id(map: "AdPlacementDraftSchedule_pkey") @default(uuid()) @db.Uuid
+  workspaceId                 String
+  actorUserId                 String
+  clientCommandId             String @db.Uuid
+  requestHash                 String @db.VarChar(64)
+  telegramAdSaleId            String
+  telegramAdSalePlacementId   String
+  telegramChannelId          String
+  nativeDispatchStartedAt     DateTime?
+  bookedAt                   DateTime
+  expectedUpdatedAt          DateTime
+  telegramAdProductId        String?
+  timezone                   String
+  topDurationMinutesSnapshot Int?
+  feedDurationHoursSnapshot  Int?
+  deleteAfterHoursSnapshot   Int?
+  isPermanentSnapshot        Boolean
+  draft                      Json?
+  managedPostId              String?
+  attachedPlacementUpdatedAt DateTime?
+  attachedPostUpdatedAt      DateTime?
+  attachedPostContentHash    String? @db.VarChar(64)
+  resultPlacementUpdatedAt   DateTime?
+  resultPostUpdatedAt        DateTime?
+  phase                      TelegramAdSalePlacementDraftSchedulePhase @default(DRAFT)
+  dueAt                      DateTime?
+  owner                      String?
+  attempts                   Int @default(0)
+  errorCode                  String? @db.VarChar(64)
+  createdAt                  DateTime @default(now())
+  updatedAt                  DateTime @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "AdPlacementDraftSchedule_workspace_fkey")
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "AdPlacementDraftSchedule_scope_command_key")
+  @@index([workspaceId, actorUserId, createdAt, id], map: "AdPlacementDraftSchedule_history_idx")
+  @@index([workspaceId, managedPostId], map: "AdPlacementDraftSchedule_post_idx")
+}
+
+/// Independent ACK evidence survives claim takeover and placement projection.
+model TelegramAdSalePlacementNativeScheduleAck {
+  operationId            String   @id @db.Uuid
+  workspaceId            String
+  managedPostId          String
+  bookedAt               DateTime
+  postUpdatedAt          DateTime
+  sourceId               String
+  telegramChatId         String
+  telegramUserId         String
+  scheduledMessageIds    String[]
+  createdAt              DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId], map: "AdPlacementNativeScheduleAck_workspace_idx")
 }
 
 model TelegramAdSaleCheckoutStage {

@@ -297,7 +297,11 @@ export class TelegramManagedPostCommandService {
     channelId: string,
     dto: CreateTelegramManagedPostDto,
     options: {
-      groupId?: string | null;
+      groupId?:
+        | string
+        | null
+        | ((tx: Prisma.TransactionClient) => Promise<string | null>);
+      beforeCreate?: (tx: Prisma.TransactionClient) => Promise<void>;
       editorial?: TelegramUnifiedImportEditorial;
       onCreated?: (
         tx: Prisma.TransactionClient,
@@ -334,8 +338,13 @@ export class TelegramManagedPostCommandService {
       await options.onCreated?.(client, created.id);
       return created;
     };
-    const requestedGroupId = options.groupId?.trim() || null;
     const post = await this.prisma.$transaction(async (tx) => {
+      await options.beforeCreate?.(tx);
+      const requestedGroupId =
+        (typeof options.groupId === 'function'
+          ? await options.groupId(tx)
+          : options.groupId
+        )?.trim() || null;
       if (requestedGroupId) {
         const group = await tx.postGroup.findFirst({
           where: {

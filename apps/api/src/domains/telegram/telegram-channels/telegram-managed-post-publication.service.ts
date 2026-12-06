@@ -145,7 +145,11 @@ export class TelegramManagedPostPublicationService {
         checkpoints,
       );
     } catch (error) {
-      if (error instanceof ManagedPostScheduleCheckpointConflict) throw error;
+      if (
+        checkpoints?.keepDraftOnFailure ||
+        error instanceof ManagedPostScheduleCheckpointConflict
+      )
+        throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       const message =
         error instanceof Error ? error.message : 'Telegram publish failed';
@@ -415,6 +419,11 @@ export class TelegramManagedPostPublicationService {
       telegramChannel: { username: string | null; telegramChatId: string | null };
     },
   ) {
+    await requireNotActiveDirectManagedPosts(this.prisma, {
+      workspaceId,
+      channelId: post.telegramChannelId,
+      postIds: [post.id],
+    });
     if (!post.telegramScheduledMessageIds.length) {
       if (post.scheduleMode === 'TELEGRAM_NATIVE' || post.telegramRemoteStatus === 'UNKNOWN')
         throw new Error('Native schedule has no verified Telegram IDs; reconcile before cancellation');

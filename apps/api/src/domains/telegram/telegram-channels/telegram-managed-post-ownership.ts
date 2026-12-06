@@ -1,4 +1,5 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { ConflictException } from '@nestjs/common';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export async function requireNonBatchManagedPosts(
@@ -40,6 +41,14 @@ export async function requireNotActiveDirectManagedPosts(
   prisma: PrismaService,
   input: { workspaceId: string; channelId?: string; postIds: string[] },
 ) {
+  const placementOwned = await findActivePlacementDraftSchedulePosts(
+    prisma,
+    input,
+  );
+  if (placementOwned.size)
+    throw new ConflictException(
+      'This post has an active placement draft and schedule operation that must be resolved first.',
+    );
   if (!input.postIds.length || !prisma.crossPromotionDirectStage?.findFirst)
     return;
   const pendingPhases = ['DRAFT', 'SCHEDULE', 'VERIFY'] as const;
@@ -60,6 +69,28 @@ export async function requireNotActiveDirectManagedPosts(
       'This post belongs to a Direct promotion scheduling operation.',
     );
   }
+}
+
+export async function findActivePlacementDraftSchedulePosts(
+  prisma: PrismaService,
+  input: { workspaceId: string; channelId?: string; postIds: string[] },
+) {
+  const operation = prisma.telegramAdSalePlacementDraftScheduleOperation;
+  if (!input.postIds.length || !operation?.findMany) return new Set<string>();
+  const pending = await operation.findMany({
+    where: {
+      workspaceId: input.workspaceId,
+      managedPostId: { in: input.postIds },
+      ...(input.channelId && { telegramChannelId: input.channelId }),
+      phase: { in: ['SCHEDULE', 'VERIFY'] },
+    },
+    select: { managedPostId: true },
+  });
+  return new Set(
+    pending.flatMap(({ managedPostId }) =>
+      managedPostId ? [managedPostId] : [],
+    ),
+  );
 }
 
 export function nonBatchPost(

@@ -30,6 +30,11 @@ export async function readPlacementLinkTarget(
       workspaceId: true,
       telegramChannelId: true,
       assignedMemberId: true,
+      updatedAt: true,
+      text: true,
+      imageUrls: true,
+      mediaItems: true,
+      buttonRows: true,
       origin: true,
       status: true,
       scheduledAt: true,
@@ -47,7 +52,19 @@ export async function readPlacementLinkTarget(
       deliveryClaimOwner: true,
       deliveryClaimExpiresAt: true,
       publicationSlotId: true,
-      scheduleAdmission: { select: { postId: true } },
+      scheduleAdmission: {
+        select: {
+          postId: true,
+          workspaceId: true,
+          channelId: true,
+          scheduledAt: true,
+          payloadHash: true,
+          nativeBookedAt: true,
+          nativeSourceId: true,
+          nativeTelegramChatId: true,
+          nativeTelegramUserId: true,
+        },
+      },
       nativeRecovery: { select: { postId: true } },
       nativeCancellationEvidence: { select: { postId: true } },
       mutualPromotionDelivery: { select: { id: true } },
@@ -123,6 +140,7 @@ export async function assertAcceptedLinkSchedule(
   tx: Prisma.TransactionClient,
   post: LinkTarget,
   placement: TelegramAdSalePlacement,
+  options?: { acceptedAck?: boolean },
 ) {
   const local =
     post.scheduleMode === 'LOCAL' &&
@@ -173,6 +191,7 @@ export async function assertAcceptedLinkSchedule(
       sourceId: post.sourceId,
       accountUpdatedAt: account.updatedAt,
       scheduledAt: placement.scheduledAt,
+      ...(options?.acceptedAck && { timing: 'identity-only' as const }),
     });
     const aliases = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
       SELECT id FROM "TelegramManagedPost"

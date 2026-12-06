@@ -28,6 +28,7 @@ import {
   nativeCancellationEvidenceSelect,
 } from './telegram-managed-post-native-cancellation-proof';
 import { managedPostScheduleContentHash } from './telegram-managed-post-schedule-admission';
+import { findActivePlacementDraftSchedulePosts } from './telegram-managed-post-ownership';
 import { projectExactManagedDeletionEvidence } from './telegram-managed-post-deletion-evidence';
 type BeforeRemoteMutation = (
   tx?: Prisma.TransactionClient,
@@ -105,8 +106,13 @@ export class TelegramManagedPostRemoteDeletionService {
     beforeRemoteMutation?: BeforeRemoteMutation;
   }): Promise<ManagedPostRemoteDeletionResult> {
     const ids = [...new Set(input.managedPostIds.filter(Boolean))];
+    const pending = await findActivePlacementDraftSchedulePosts(this.prisma, {
+      workspaceId: input.workspaceId,
+      postIds: ids,
+    });
+    const eligible = ids.filter((id) => !pending.has(id));
     const posts = await this.prisma.telegramManagedPost.findMany({
-      where: { id: { in: ids }, workspaceId: input.workspaceId },
+      where: { id: { in: eligible }, workspaceId: input.workspaceId },
       select: {
         id: true,
         workspaceId: true,
@@ -152,7 +158,13 @@ export class TelegramManagedPostRemoteDeletionService {
       .map((postId) => ({
         postId,
         success: false,
-        error: 'Managed post not found in workspace',
+        ...(pending.has(postId)
+          ? {
+              error:
+                'The placement schedule needs reconciliation before deletion.',
+              verificationRequired: true,
+            }
+          : { error: 'Managed post not found in workspace' }),
       }));
     const deletedPostIds: string[] = [];
     const nativeScheduleIds = new Set<string>();

@@ -1,3 +1,4 @@
+import { assertPlacementDraftScheduleIdle } from './telegram-ad-sale-placement-draft-schedule-guard';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
@@ -17,6 +18,7 @@ import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import {
   assertExpectedEditVersion,
   assertPlacementFinancialEdit,
+  nextAdSaleEditVersion,
 } from './telegram-ad-sale-payment-write';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import {
@@ -471,22 +473,60 @@ export async function createManagedPostFromPlacement(
   const placement = sale?.placements.find((item) => item.id === placementId);
   if (!sale || !placement)
     throw new NotFoundException('Telegram ad sale placement not found');
-  if (checkout) assertAcceptedCheckoutPlacement(placement, checkout);
+  if (checkout) {
+    assertAcceptedCheckoutPlacement(placement, checkout);
+    if (
+      checkout.expectedPlacementUpdatedAt &&
+      placement.updatedAt.getTime() !==
+        checkout.expectedPlacementUpdatedAt.getTime()
+    )
+      throw new ConflictException(
+        'The accepted placement revision has changed.',
+      );
+  }
   if (placement.managedPostId)
     throw new ConflictException(
       'This ad placement already has a managed post.',
     );
-  const managedPostDeleteAfterHours = placement.isPermanentSnapshot
-    ? null
-    : (([24, 48, 72] as const).find(
-        (hours) => hours === placement.deleteAfterHoursSnapshot,
-      ) ?? null);
-  const advertiseGroup =
-    await operations.telegramPostGroupsService.ensureAdvertiseSystemGroup(
-      workspaceId,
-      placement.telegramChannelId,
-      dto.assignedMemberId ?? sale.assignedMemberId ?? undefined,
+  if (
+    placement.telegramPostId ||
+    placement.publishedAt ||
+    placement.deletedAt ||
+    placement.scheduledManagedAt ||
+    !['DRAFT', 'RESERVED'].includes(placement.status)
+  )
+    throw new ConflictException(
+      'This placement is not available for draft creation.',
     );
+  // A durable placement owns its deletion deadline. The generic managed-post
+  // lifecycle must not arm a separate delete from a guessed publication.
+  const managedPostDeleteAfterHours =
+    checkout?.beforeCreation || placement.isPermanentSnapshot
+      ? null
+      : (([24, 48, 72] as const).find(
+          (hours) => hours === placement.deleteAfterHoursSnapshot,
+        ) ?? null);
+  const assignedMemberId =
+    dto.assignedMemberId ?? sale.assignedMemberId ?? undefined;
+  // Existing short callers keep the established group lookup. A durable
+  // command creates/repairs the group only after its in-transaction fence.
+  const groupId = checkout?.beforeCreation
+    ? async (tx: Prisma.TransactionClient) =>
+        (
+          await operations.telegramPostGroupsService.ensureAdvertiseSystemGroup(
+            workspaceId,
+            placement.telegramChannelId,
+            assignedMemberId,
+            tx,
+          )
+        ).id
+    : (
+        await operations.telegramPostGroupsService.ensureAdvertiseSystemGroup(
+          workspaceId,
+          placement.telegramChannelId,
+          assignedMemberId,
+        )
+      ).id;
   return operations.telegramManagedPostCommandService.createManagedPost(
     userId,
     placement.telegramChannelId,
@@ -506,7 +546,13 @@ export async function createManagedPostFromPlacement(
       buttonRows: dto.buttonRows ?? [],
     },
     {
-      groupId: advertiseGroup.id,
+      groupId,
+      ...(checkout?.beforeCreation && {
+        beforeCreate: async (tx: Prisma.TransactionClient) => {
+          await tx.$executeRaw`SET LOCAL lock_timeout = '100ms'`;
+          await checkout.beforeCreation?.(tx);
+        },
+      }),
       onCreated: async (tx, managedPostId) => {
         const { count } = await tx.telegramAdSalePlacement.updateMany({
           where: {
@@ -516,16 +562,32 @@ export async function createManagedPostFromPlacement(
             telegramChannelId: placement.telegramChannelId,
             scheduledAt: placement.scheduledAt,
             status: placement.status,
+            updatedAt: placement.updatedAt,
+            telegramPostId: null,
+            publishedAt: null,
+            deletedAt: null,
+            scheduledManagedAt: null,
+            telegramAdProductId: placement.telegramAdProductId,
+            topDurationMinutesSnapshot: placement.topDurationMinutesSnapshot,
+            feedDurationHoursSnapshot: placement.feedDurationHoursSnapshot,
             isPermanentSnapshot: placement.isPermanentSnapshot,
             deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
             managedPostId: null,
           },
-          data: { managedPostId },
+          data: {
+            managedPostId,
+            updatedAt: nextAdSaleEditVersion(placement.updatedAt),
+          },
         });
         if (count !== 1)
           throw new ConflictException(
             'The ad placement changed while its post was being created. Reload the sale.',
           );
+        if (!checkout?.beforeCreation)
+          await assertPlacementDraftScheduleIdle(tx, {
+            id: placementId,
+            workspaceId,
+          });
         await checkout?.afterAttachment(tx, managedPostId);
       },
     },

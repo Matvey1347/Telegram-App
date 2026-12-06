@@ -12,6 +12,8 @@ import {
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { ManagedPostScheduleCheckpointConflict } from '../telegram-channels/telegram-managed-post-schedule-admission';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
+import { assertPlacementDraftScheduleIdle } from './telegram-ad-sale-placement-draft-schedule-guard';
+import { nextAdSaleEditVersion } from './telegram-ad-sale-payment-write';
 
 export async function loadAdPublicationPlacement(
   prisma: PrismaService,
@@ -42,6 +44,9 @@ export type AcceptedCheckoutPlacement = {
 };
 
 export type CheckoutDraftAttachment = AcceptedCheckoutPlacement & {
+  expectedPlacementUpdatedAt?: Date;
+  /** New durable edit admission: runs before group/post creation in the effect tx. */
+  beforeCreation?: (tx: Prisma.TransactionClient) => Promise<void>;
   afterAttachment: (
     tx: Prisma.TransactionClient,
     postId: string,
@@ -54,6 +59,20 @@ export type ScheduleAdPlacementOptions = {
     managedPostId: string;
     beforeNativeDispatch: (tx: Prisma.TransactionClient) => Promise<void>;
     beforeFailurePersist?: (tx: Prisma.TransactionClient) => Promise<void>;
+    initialDraft?: {
+      expectedPlacementUpdatedAt: Date;
+      projectAcceptedOnly?: boolean;
+      beforePreparationPersist: (tx: Prisma.TransactionClient) => Promise<void>;
+      beforeNativeAckRelease: (
+        tx: Prisma.TransactionClient,
+        post: TelegramManagedPost,
+      ) => Promise<void>;
+      beforeNativePublicationMutation: (
+        tx: Prisma.TransactionClient,
+      ) => Promise<void>;
+      beforeLocalPersist: (tx: Prisma.TransactionClient) => Promise<void>;
+      beforeAcceptedProjection: (tx: Prisma.TransactionClient) => Promise<void>;
+    };
     afterProjection: (tx: Prisma.TransactionClient) => Promise<void>;
   };
 };
@@ -101,6 +120,13 @@ export function getCheckoutPlacementSale(
           isPermanentSnapshot: true,
           deleteAfterHoursSnapshot: true,
           managedPostId: true,
+          telegramPostId: true,
+          publishedAt: true,
+          deletedAt: true,
+          scheduledManagedAt: true,
+          telegramAdProductId: true,
+          topDurationMinutesSnapshot: true,
+          feedDurationHoursSnapshot: true,
           managedPost: { select: { status: true, scheduledAt: true } },
         },
       },
@@ -138,10 +164,12 @@ export function isAdSalePlacementWriteConflict(error: unknown) {
 export async function assertAdPlacementScheduleAdmission(
   tx: Prisma.TransactionClient,
   placement: PlacementScheduleSnapshot,
+  ownsDraftSchedule = false,
 ) {
-  const conflict = () =>
+  const conflict = (cause?: unknown) =>
     new ManagedPostScheduleCheckpointConflict(
       'The placement changed before the schedule was accepted. Reload the sale.',
+      cause === undefined ? undefined : { cause },
     );
   try {
     // Sale deletion may hold this row and then need the managed post.
@@ -161,8 +189,10 @@ export async function assertAdPlacementScheduleAdmission(
       FOR NO KEY UPDATE OF booked NOWAIT
     `;
     if (!booked) throw conflict();
+    if (!ownsDraftSchedule)
+      await assertPlacementDraftScheduleIdle(tx, placement);
   } catch (error) {
-    if (isAdSalePlacementWriteConflict(error)) throw conflict();
+    if (isAdSalePlacementWriteConflict(error)) throw conflict(error);
     throw error;
   }
 }
@@ -172,9 +202,11 @@ export async function recoverAcceptedAdPlacementSchedule(
   prisma: PrismaService,
   placement: PlacementScheduleSnapshot,
   afterProjection?: (tx: Prisma.TransactionClient) => Promise<void>,
+  beforeProjection?: (tx: Prisma.TransactionClient) => Promise<void>,
 ) {
   try {
     return await prisma.$transaction(async (tx) => {
+      await beforeProjection?.(tx);
       const [scheduled] = await tx.$queryRaw<{ id: string }[]>`
         SELECT post."id"
         FROM "TelegramAdSalePlacement" booked
@@ -214,6 +246,8 @@ export async function recoverAcceptedAdPlacementSchedule(
         throw new ConflictException(
           'The managed post schedule could not be confirmed. Reload the sale.',
         );
+      if (!beforeProjection)
+        await assertPlacementDraftScheduleIdle(tx, placement);
       const updated = await tx.telegramAdSalePlacement.update({
         where: {
           id: placement.id,
@@ -229,6 +263,9 @@ export async function recoverAcceptedAdPlacementSchedule(
           status: TelegramAdPlacementStatus.SCHEDULED,
           scheduledManagedAt: placement.scheduledAt,
           plannedDeleteAt: null,
+          ...(beforeProjection && {
+            updatedAt: nextAdSaleEditVersion(placement.updatedAt),
+          }),
         },
         include: { paymentAllocations: { include: { payment: true } } },
       });
@@ -257,6 +294,7 @@ export async function publishAdPlacement(
     throw new ConflictException(
       'The previous Telegram schedule needs reconciliation before this placement can be published.',
     );
+  await assertPlacementDraftScheduleIdle(prisma, placement);
   const publication = await publish();
   const publishedAt = publication.publishedAt ?? new Date();
   return prisma.telegramAdSalePlacement.update({
@@ -299,6 +337,16 @@ export async function reconcileAdPlacement(
     );
   }
   if (placement.status === 'PUBLISHED') return;
+  const [locked] = await prisma.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "TelegramAdSalePlacement"
+    WHERE id=${placement.id} AND "workspaceId"=${placement.workspaceId}
+      AND "telegramAdSaleId"=${placement.telegramAdSaleId}
+      AND "telegramChannelId"=${placement.telegramChannelId}
+    FOR UPDATE NOWAIT
+  `;
+  if (!locked)
+    throw new ConflictException('Placement changed during reconciliation.');
+  await assertPlacementDraftScheduleIdle(prisma, placement);
   const result = await prisma.telegramAdSalePlacement.updateMany({
     where: {
       id: placement.id,

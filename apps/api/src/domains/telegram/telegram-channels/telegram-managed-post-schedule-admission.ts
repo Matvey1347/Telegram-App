@@ -7,6 +7,7 @@ import {
   TelegramManagedPostRemoteStatus,
   type TelegramSourceType,
   type TelegramManagedPost,
+  type TelegramUserAccountIntegration,
 } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
@@ -19,6 +20,7 @@ import {
   assertManagedPostDeliveryActive,
 } from './telegram-managed-post-delivery-context';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
+import { lockNativeObservationScope } from './telegram-managed-post-native-observation-lock';
 
 const contentFields = {
   text: true,
@@ -34,6 +36,59 @@ type Schedule = Content &
     'id' | 'workspaceId' | 'telegramChannelId' | 'updatedAt' | 'status'
   >;
 type ScheduleSource = { sourceId: string; sourceType: TelegramSourceType };
+const nativeCredentialFields = {
+  apiId: true,
+  apiHashEncrypted: true,
+  apiHashIv: true,
+  apiHashAuthTag: true,
+  sessionEncrypted: true,
+  sessionIv: true,
+  sessionAuthTag: true,
+} as const satisfies Prisma.TelegramUserAccountIntegrationSelect;
+type NativeScheduleAccount = Pick<
+  TelegramUserAccountIntegration,
+  'id' | 'telegramUserId'
+> &
+  Partial<
+    Pick<
+      TelegramUserAccountIntegration,
+      'updatedAt' | keyof typeof nativeCredentialFields
+    >
+  >;
+
+async function lockNativeDispatchIdentity(
+  tx: Prisma.TransactionClient,
+  post: Schedule,
+  scheduleAt: Date,
+  account: NativeScheduleAccount,
+  identity?: { telegramChatId: string; telegramUserId: string },
+) {
+  if (!identity || !account.updatedAt)
+    throw new ManagedPostScheduleCheckpointConflict(
+      'The original native credentials cannot be verified.',
+    );
+  await lockNativeObservationScope(tx, {
+    postId: post.id,
+    workspaceId: post.workspaceId,
+    channelId: post.telegramChannelId,
+    sourceId: account.id,
+    accountUpdatedAt: account.updatedAt,
+    scheduledAt: scheduleAt,
+    timing: 'identity-only',
+    ...identity,
+  });
+  const current = await tx.telegramUserAccountIntegration.findUnique({
+    where: { id: account.id, workspaceId: post.workspaceId },
+    select: nativeCredentialFields,
+  });
+  const fields = Object.keys(
+    nativeCredentialFields,
+  ) as (keyof typeof nativeCredentialFields)[];
+  if (!current || fields.some((key) => current[key] !== account[key]))
+    throw new ManagedPostScheduleCheckpointConflict(
+      'The original native credentials have changed.',
+    );
+}
 
 class ManagedPostScheduleAdmissionError extends Error {}
 class ManagedPostScheduleSnapshotChanged extends ManagedPostScheduleAdmissionError {}
@@ -49,8 +104,16 @@ export class ManagedPostNativeScheduleWindowElapsed extends ManagedPostScheduleC
 export type ManagedPostScheduleCheckpoints = {
   beforeLocalPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
   beforeNativeDispatch?: (tx: Prisma.TransactionClient) => Promise<void>;
+  beforeNativePublicationMutation?: (
+    tx: Prisma.TransactionClient,
+  ) => Promise<void>;
   afterSchedulePersisted?: (tx: Prisma.TransactionClient) => Promise<void>;
+  beforeNativeAckRelease?: (
+    tx: Prisma.TransactionClient,
+    post: TelegramManagedPost,
+  ) => Promise<void>;
   beforeFailurePersist?: (tx: Prisma.TransactionClient) => Promise<void>;
+  keepDraftOnFailure?: boolean;
   beforePreparationPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
   allowOverdueLocal?: boolean;
   initialScheduleOnly?: boolean;
@@ -211,6 +274,10 @@ async function lockNativeSchedulePost(
 }
 
 /** The unique insert serializes equal requests until the winning schedule is projected. */
+// Telegram publishes immediately when schedule_date is less than ten seconds
+// away. Durable placement scheduling must keep the original booked instant.
+const placementNativeMinimumLeadMs = 10_000;
+
 export async function admitManagedPostSchedule(
   tx: Prisma.TransactionClient,
   post: Schedule,
@@ -220,6 +287,7 @@ export async function admitManagedPostSchedule(
   nativeSourceId?: string,
   nativeIdentity?: { telegramChatId: string; telegramUserId: string },
   allowOverdueLocal = false,
+  minimumNativeLeadMs = 0,
 ) {
   const folderDelivery =
     nativeDispatch && (await lockNativeSchedulePost(tx, post, scheduleAt));
@@ -296,8 +364,9 @@ export async function admitManagedPostSchedule(
   if (nativeDispatch) {
     // The Telegram RPC truncates milliseconds. Read the database clock last,
     // after the same transaction acquires all required locks and checkpoints.
+    const nativeBoundary = new Date(second - minimumNativeLeadMs);
     const [clock] = await tx.$queryRaw<{ future: boolean }[]>`
-      SELECT ((${scheduledAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      SELECT ((${nativeBoundary.toISOString()}::timestamptz AT TIME ZONE 'UTC')
         > clock_timestamp() AT TIME ZONE 'UTC') AS future
     `;
     if (!clock?.future)
@@ -317,10 +386,14 @@ export function managedPostScheduleAdmission(
       }
     | undefined;
   let nativeConflict: ManagedPostScheduleCheckpointConflict | undefined;
+  const minimumNativeLeadMs = checkpoints?.beforeNativePublicationMutation
+    ? placementNativeMinimumLeadMs
+    : 0;
   const nativeWindowElapsed = (scheduleAt?: Date) =>
     Boolean(
       scheduleAt &&
-      Math.floor(scheduleAt.getTime() / 1_000) * 1_000 <= Date.now(),
+      Math.floor(scheduleAt.getTime() / 1_000) * 1_000 - minimumNativeLeadMs <=
+        Date.now(),
     );
   return {
     remoteStatusAfterFailure(
@@ -360,7 +433,9 @@ export function managedPostScheduleAdmission(
         sourceType === 'MTPROTO' &&
         nativeWindowElapsed(scheduleAt)
       )
-        throw new ManagedPostNativeScheduleWindowElapsed();
+        throw new ManagedPostNativeScheduleWindowElapsed(
+          Boolean(checkpoints?.allowOverdueLocal),
+        );
     },
     get nativeHeld() {
       return nativeHeld;
@@ -388,7 +463,11 @@ export function managedPostScheduleAdmission(
       action: (tx: Prisma.TransactionClient) => Promise<T>,
       batchOnly = false,
     ) {
-      if (batchOnly && !managedPostDeliveryContext.getStore()?.batch)
+      if (
+        batchOnly &&
+        !managedPostDeliveryContext.getStore()?.batch &&
+        !checkpoints?.beforePreparationPersist
+      )
         return action(prisma);
       const fence =
         checkpoints?.beforePreparationPersist ??
@@ -404,7 +483,7 @@ export function managedPostScheduleAdmission(
     native(
       post: Schedule,
       scheduleAt: Date | undefined,
-      account: { id: string; telegramUserId: string | null },
+      account: NativeScheduleAccount,
       channel: { telegramChatId: string | null },
     ) {
       if (!scheduleAt)
@@ -434,6 +513,39 @@ export function managedPostScheduleAdmission(
         );
       return {
         expectedTelegramUserId: telegramUserId ?? undefined,
+        ...(checkpoints?.beforeNativePublicationMutation && {
+          beforeEachSend: () =>
+            prisma
+              .$transaction(async (tx) => {
+                if (!nativeHeld)
+                  throw new ManagedPostScheduleCheckpointConflict(
+                    'The native schedule has no committed admission.',
+                  );
+                await checkpoints.beforeNativePublicationMutation?.(tx);
+                await lockNativeDispatchIdentity(
+                  tx,
+                  post,
+                  scheduleAt,
+                  account,
+                  identity,
+                );
+                const nativeBoundary = new Date(
+                  Math.floor(scheduleAt.getTime() / 1000) * 1000 -
+                    minimumNativeLeadMs,
+                );
+                const [clock] = await tx.$queryRaw<{ future: boolean }[]>`
+                SELECT ((${nativeBoundary.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+                  > clock_timestamp() AT TIME ZONE 'UTC') AS future
+              `;
+                if (!clock?.future)
+                  throw new ManagedPostNativeScheduleWindowElapsed();
+              })
+              .catch((error: unknown) => {
+                if (error instanceof ManagedPostScheduleCheckpointConflict)
+                  nativeConflict = error;
+                throw error;
+              }),
+        }),
         beforeSend: async () => {
           try {
             await prisma.$transaction((tx) =>
@@ -441,11 +553,23 @@ export function managedPostScheduleAdmission(
                 tx,
                 post,
                 scheduleAt,
-                checkpoints?.beforeNativeDispatch,
+                checkpoints?.beforeNativePublicationMutation
+                  ? async (client) => {
+                      await checkpoints.beforeNativeDispatch?.(client);
+                      await lockNativeDispatchIdentity(
+                        client,
+                        post,
+                        scheduleAt,
+                        account,
+                        identity,
+                      );
+                    }
+                  : checkpoints?.beforeNativeDispatch,
                 true,
                 account.id,
                 identity,
                 checkpoints?.allowOverdueLocal,
+                minimumNativeLeadMs,
               ),
             );
             nativeHeld = true;

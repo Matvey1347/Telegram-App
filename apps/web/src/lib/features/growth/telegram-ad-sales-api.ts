@@ -33,6 +33,8 @@ import type {
   TelegramAdSaleEditWorkflowRequest,
   TelegramAdSalePlacementEditReceipt,
   TelegramAdSalePlacementEditReceiptRequest,
+  TelegramAdSalePlacementDraftScheduleRequest,
+  TelegramAdSalePlacementDraftScheduleOperation,
   TelegramAdSaleEditWorkflowProgress,
   TelegramAdSaleDraft,
   TelegramAdQuotePreviewBatchRequest,
@@ -68,6 +70,8 @@ export function createTelegramAdSalesApi({
   silentFeedbackConfig,
   streamProgressAction,
 }: TelegramAdSalesApiDeps) {
+  const placementDraftSchedulePath = (saleId: string, placementId: string) =>
+    `/telegram-ad-sales/${encodeURIComponent(saleId)}/placements/${encodeURIComponent(placementId)}/draft-schedule-operations`;
   const checkoutOperationsPath = "/telegram-ad-sales/checkout-operations";
   const operationReadConfig = (
     scope: ApiRequestScope,
@@ -83,10 +87,11 @@ export function createTelegramAdSalesApi({
   ): ScopeBoundRequestConfig => ({ ...silentFeedbackConfig, expectedScope: scope });
   return {
     ...createTelegramAdCrmApi(api, getPaginated),
-    getWorkspaceSettings: async () =>
+    getWorkspaceSettings: async (scope?: ApiRequestScope) =>
       (
         await api.get<TelegramAdSalesWorkspaceSettings>(
           "/telegram-ad-sales/settings/workspace",
+          scope ? operationReadConfig(scope) : undefined,
         )
       ).data,
     updateWorkspaceSettings: async (payload: Record<string, unknown>) =>
@@ -240,6 +245,30 @@ export function createTelegramAdSalesApi({
       await api.get<TelegramAdSalePlacementEditReceipt>(
         `/telegram-ad-sales/${encodeURIComponent(saleId)}/placements/${encodeURIComponent(placementId)}/edit-receipts/${encodeURIComponent(clientCommandId)}`,
         operationReadConfig(scope, signal),
+      )
+    ).data,
+    admitPlacementDraftSchedule: async (
+      scope: ApiRequestScope, saleId: string, placementId: string,
+      payload: TelegramAdSalePlacementDraftScheduleRequest,
+    ) => (
+      await api.post<TelegramAdSalePlacementDraftScheduleOperation>(
+        placementDraftSchedulePath(saleId, placementId), payload, operationWriteConfig(scope),
+      )
+    ).data,
+    getPlacementDraftSchedule: async (
+      scope: ApiRequestScope, saleId: string, placementId: string, commandId: string, signal?: AbortSignal,
+    ) => (
+      await api.get<TelegramAdSalePlacementDraftScheduleOperation>(
+        `${placementDraftSchedulePath(saleId, placementId)}/${encodeURIComponent(commandId)}`,
+        operationReadConfig(scope, signal),
+      )
+    ).data,
+    checkPlacementDraftSchedule: async (
+      scope: ApiRequestScope, saleId: string, placementId: string, commandId: string,
+    ) => (
+      await api.post<TelegramAdSalePlacementDraftScheduleOperation>(
+        `${placementDraftSchedulePath(saleId, placementId)}/${encodeURIComponent(commandId)}/check`,
+        undefined, operationWriteConfig(scope),
       )
     ).data,
     saveSaleWorkflow: async (

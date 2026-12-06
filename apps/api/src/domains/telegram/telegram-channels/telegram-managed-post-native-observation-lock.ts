@@ -22,7 +22,7 @@ export async function lockNativeObservationScope(
     sourceId: string;
     accountUpdatedAt: Date;
     scheduledAt: Date;
-    timing?: 'before' | 'after';
+    timing?: 'before' | 'after' | 'identity-only';
   },
 ) {
   const [locked] = await tx.$queryRaw<{ id: string }[]>`
@@ -52,10 +52,21 @@ export async function lockNativeObservationScope(
   if (
     !target ||
     !sender ||
-    (scope.timing === 'after'
-      ? scope.scheduledAt > clock.now
-      : scope.scheduledAt <= clock.now)
+    (scope.timing !== 'identity-only' &&
+      (scope.timing === 'after'
+        ? scope.scheduledAt > clock.now
+        : scope.scheduledAt <= clock.now))
   )
     throw nativeObservationUnavailable();
   return clock.now;
+}
+
+export function validNativeObservationIds(ids: string[]) {
+  return (
+    Array.isArray(ids) &&
+    ids.length > 0 &&
+    ids.length <= 100 &&
+    new Set(ids).size === ids.length &&
+    ids.every((id) => /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647)
+  );
 }

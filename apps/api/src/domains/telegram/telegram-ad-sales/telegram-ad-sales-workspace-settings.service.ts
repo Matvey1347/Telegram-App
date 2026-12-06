@@ -1,5 +1,6 @@
 import { ForbiddenException, Injectable } from '@nestjs/common';
 import { WorkspaceRole } from '@prisma/client';
+import { adSalesPlacementDraftScheduleEnabled } from '../../../config/deployment-config';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { UpdateTelegramAdSalesWorkspaceSettingsDto } from './dto';
@@ -18,9 +19,12 @@ export class TelegramAdSalesWorkspaceSettingsService {
   async get(userId: string) {
     const workspaceId =
       await this.workspaceService.resolveWorkspaceIdForUser(userId);
-    return mapAdSalesWorkspaceSettings(
-      await findOrCreateAdSalesWorkspaceSettings(this.prisma, workspaceId),
-    );
+    return {
+      ...mapAdSalesWorkspaceSettings(
+        await findOrCreateAdSalesWorkspaceSettings(this.prisma, workspaceId),
+      ),
+      placementDraftScheduleEnabled: adSalesPlacementDraftScheduleEnabled(),
+    };
   }
 
   async update(userId: string, dto: UpdateTelegramAdSalesWorkspaceSettingsDto) {
@@ -53,6 +57,9 @@ export class TelegramAdSalesWorkspaceSettingsService {
           : { defaultSalesCommissionRate: dto.defaultSalesCommissionRate }),
       },
     });
-    return mapAdSalesWorkspaceSettings(settings);
+    return {
+      ...mapAdSalesWorkspaceSettings(settings),
+      placementDraftScheduleEnabled: adSalesPlacementDraftScheduleEnabled(),
+    };
   }
 }

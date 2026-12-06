@@ -211,6 +211,7 @@ export type TelegramAdSchedulePolicy = {
 
 export type TelegramAdSalesWorkspaceSettings = {
   workspaceId: string;
+  placementDraftScheduleEnabled?: boolean;
   salesCommissionEnabled: boolean;
   defaultSalesCommissionRate: number;
   createdAt: string;

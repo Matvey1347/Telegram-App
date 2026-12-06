@@ -1,3 +1,4 @@
+import { assertSaleDraftSchedulesIdle } from './telegram-ad-sale-placement-draft-schedule-guard';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
   Prisma,
@@ -311,6 +312,7 @@ export async function deleteSale(
 ) {
   const workspaceId = await operations.workspace(userId);
   const existing = await operations.getSaleDetails(workspaceId, id);
+  await assertSaleDraftSchedulesIdle(operations.prisma, workspaceId, id);
   const channelIds = [
     ...new Set(
       existing.placements.map((placement: { telegramChannelId: string }) => placement.telegramChannelId),
@@ -347,6 +349,7 @@ export async function deleteSale(
         managedPostIds,
         telegramPostIds,
         cancellationClaims,
+        expectedSaleUpdatedAt: existing.updatedAt,
       });
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
@@ -486,6 +489,7 @@ export async function cancelSale(
         workspaceId,
         saleId,
         operations.includeSaleRelations(),
+        sale.updatedAt,
       ),
     { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
   );

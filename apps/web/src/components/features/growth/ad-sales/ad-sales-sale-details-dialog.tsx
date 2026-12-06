@@ -24,6 +24,9 @@ import type { ApiRequestScope } from "@/lib/http/api-client";
 import { adSaleChanges, priceOnlyPlacementEdit } from "./ad-sales-placement-edit-command";
 import { useAdSalesPlacementEditCommand } from "./use-ad-sales-placement-edit-command";
 import { useScopedAdSaleDetail } from "./use-scoped-ad-sale-detail";
+import { draftScheduleInput } from "./ad-sales-placement-draft-schedule-command";
+import { useAdSalesPlacementDraftSchedule } from "./use-ad-sales-placement-draft-schedule";
+import { AdSalesPlacementDraftScheduleRecovery } from "./ad-sales-placement-draft-schedule-recovery";
 import { AdSalesPlacementEditRecovery } from "./ad-sales-placement-edit-recovery";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
@@ -90,9 +93,13 @@ function BoundAdSalesSaleDetailsDialog({
 }: AdSalesSaleDetailsDialogProps & { scope: ApiRequestScope; saleId: string }) {
   const { startOperation } = useAppToast();
   const command = useAdSalesPlacementEditCommand(scope, saleId, queryClient);
-  const detail = useScopedAdSaleDetail(scope, saleId, !command.pending && !command.storageUnavailable);
+  const draftSchedule = useAdSalesPlacementDraftSchedule(scope, saleId, queryClient);
+  const detail = useScopedAdSaleDetail(scope, saleId, !command.pending && !command.storageUnavailable && !draftSchedule.pending && !draftSchedule.storageUnavailable);
   if (command.pending || command.storageUnavailable) {
     return <AdSalesPlacementEditRecovery command={command} onClose={() => setSelectedSaleId(null)} />;
+  }
+  if (draftSchedule.pending || draftSchedule.storageUnavailable) {
+    return <AdSalesPlacementDraftScheduleRecovery command={draftSchedule} onClose={() => setSelectedSaleId(null)} />;
   }
   if (detail.isError) {
     return (
@@ -148,7 +155,10 @@ function BoundAdSalesSaleDetailsDialog({
       onSave={async (sale, draft) => {
         command.ensureReady();
         const saleChanges = adSaleChanges(sale, draft);
-        const localEdit = priceOnlyPlacementEdit(sale, draft, Object.keys(saleChanges).length > 0);
+        const hasSaleChanges = Object.keys(saleChanges).length > 0;
+        const schedule = draftScheduleInput(sale, draft, hasSaleChanges);
+        if (schedule && await draftSchedule.submitIfEnabled(schedule)) return false;
+        const localEdit = priceOnlyPlacementEdit(sale, draft, hasSaleChanges);
         if (localEdit) {
           await command.submit(localEdit);
           return false;

@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma, type TelegramAdSalePlacement } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { validNativeObservationIds } from '../telegram-channels/telegram-managed-post-initial-native-reconciliation.service';
+import { assertPlacementDraftScheduleIdle } from './telegram-ad-sale-placement-draft-schedule-guard';
 import { assertUnownedIdentity } from './telegram-ad-sale-placement-link-identity';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { calculateTelegramAdPlacementMetrics } from './telegram-ad-placement-metrics';
@@ -230,6 +231,7 @@ export async function reconcileAdSalePlacementProjection(
         }))
       )
         return false;
+      await assertPlacementDraftScheduleIdle(tx, placement);
       if (lifecycleChange) {
         const sales = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM "TelegramAdSale" WHERE id=${telegramAdSaleId}

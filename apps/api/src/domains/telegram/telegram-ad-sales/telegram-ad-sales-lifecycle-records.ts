@@ -7,6 +7,8 @@ import {
 import type { TelegramManagedPostPublicationService } from '../telegram-channels/telegram-managed-post-publication.service';
 import type { UpdateTelegramAdSaleDto } from './dto';
 
+import { assertSaleDraftSchedulesIdle } from './telegram-ad-sale-placement-draft-schedule-guard';
+
 export function isDedicatedSaleCancellation(dto: UpdateTelegramAdSaleDto) {
   if (dto.status !== TelegramAdSaleStatus.CANCELLED) return false;
   if (Object.keys(dto).some((key) => key !== 'status')) {
@@ -36,7 +38,15 @@ export async function cancelAdSaleRecords(
   workspaceId: string,
   saleId: string,
   include: Prisma.TelegramAdSaleInclude,
+  expectedSaleUpdatedAt: Date,
 ) {
+  await assertSaleDraftSchedulesIdle(
+    tx,
+    workspaceId,
+    saleId,
+    true,
+    expectedSaleUpdatedAt,
+  );
   const activePayments = await tx.telegramAdSalePayment.count({
     where: {
       workspaceId,
@@ -99,9 +109,17 @@ export async function deleteAdSaleRecords(
     managedPostIds: string[];
     telegramPostIds: string[];
     cancellationClaims?: Map<string, string>;
+    expectedSaleUpdatedAt?: Date;
   },
 ) {
   const { workspaceId, saleId } = input;
+  await assertSaleDraftSchedulesIdle(
+    tx,
+    workspaceId,
+    saleId,
+    true,
+    input.expectedSaleUpdatedAt,
+  );
   for (const [id, claim] of input.cancellationClaims ?? []) {
     await tx.telegramManagedPost.update({
       where: { id, workspaceId, deliveryClaimOwner: claim },

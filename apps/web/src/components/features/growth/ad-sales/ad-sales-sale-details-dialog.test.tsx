@@ -4,17 +4,19 @@ import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError } from "axios";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import type { TelegramAdSale, TelegramAdSalePlacementEditReceiptRequest } from "@telegram-system/shared";
+import type { TelegramAdSale, TelegramAdSalePlacementDraftScheduleOperation, TelegramAdSalePlacementDraftScheduleRequest, TelegramAdSalePlacementEditReceiptRequest } from "@telegram-system/shared";
 import { setAccessToken, clearAccessToken } from "@/lib/features/identity/auth";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { AdSalesSaleDetailsDialog } from "./ad-sales-sale-details-dialog";
 import { AdSalesPostLinkDialogs } from "./ad-sales-post-link-dialogs";
+import { compareAndStoreDraftSchedule, readPlacementDraftSchedule } from "./ad-sales-placement-draft-schedule-command";
 import { assertSalePlacementEditReady, persistPlacementEdit, readPlacementEdit } from "./ad-sales-placement-edit-command";
 
 const state = vi.hoisted(() => ({
   scope: { actorId: "actor-a", workspaceId: "workspace-a" },
   submit: vi.fn(), receipt: vi.fn(), getSale: vi.fn(), proof: vi.fn(), workflow: vi.fn(),
   startOperation: vi.fn(), pushToast: vi.fn(), attach: vi.fn(), reconcile: vi.fn(),
+  settings: vi.fn(), admitDraft: vi.fn(), readDraft: vi.fn(), checkDraft: vi.fn(),
 }));
 vi.mock("@/hooks/use-active-api-request-scope", () => ({
   useActiveApiRequestScope: () => state.scope,
@@ -32,6 +34,10 @@ vi.mock("@/lib/api", async (importOriginal) => {
       saveSaleWorkflow: state.workflow,
       attachManagedPost: state.attach,
       reconcileSale: state.reconcile,
+      getWorkspaceSettings: state.settings,
+      admitPlacementDraftSchedule: state.admitDraft,
+      getPlacementDraftSchedule: state.readDraft,
+      checkPlacementDraftSchedule: state.checkDraft,
     },
   };
 });
@@ -44,7 +50,13 @@ vi.mock("@/components/features/workspace/member-select", () => ({
 vi.mock("@/components/icons/icon-avatar", () => ({
   IconAvatar: ({ label }: { label?: string }) => <span aria-label={label} />,
 }));
-vi.mock("./placement-post/placement-post-composer", () => ({ PlacementPostComposer: () => null }));
+vi.mock("./placement-post/placement-post-composer", () => ({
+  PlacementPostComposer: ({ draft, onChange }: {
+    draft: { text: string };
+    onChange: (value: { draft: { text: string }; telegramPostId: null }) => void;
+  }) => <input aria-label="Synthetic draft text" value={draft.text}
+    onChange={(event) => onChange({ draft: { ...draft, text: event.target.value }, telegramPostId: null })} />,
+}));
 vi.mock("./ad-sale-placement-bot-actions", () => ({ AdSalePlacementBotActions: () => null }));
 
 const expectedUpdatedAt = "2026-11-30T12:00:00.000Z";
@@ -139,6 +151,10 @@ beforeEach(() => {
   state.workflow.mockReset();
   state.attach.mockReset();
   state.reconcile.mockReset();
+  state.settings.mockReset().mockResolvedValue({ placementDraftScheduleEnabled: false });
+  state.admitDraft.mockReset();
+  state.readDraft.mockReset();
+  state.checkDraft.mockReset();
   state.startOperation.mockReturnValue({ update: vi.fn(), succeed: vi.fn(), fail: vi.fn() });
 });
 afterEach(() => { cleanup(); clearAccessToken(); sessionStorage.clear(); localStorage.clear(); });
@@ -394,5 +410,194 @@ describe("AdSalesPostLinkDialogs placement fence", () => {
     await userEvent.setup().click(screen.getByRole("button", { name: /^Save$/ }));
     expect(state.attach).not.toHaveBeenCalled();
     expect(state.pushToast).toHaveBeenCalledWith(expect.stringMatching(/pending placement price edit/), "error");
+  });
+});
+
+function reservedFixture(): TelegramAdSale {
+  const sale = fixture();
+  return {
+    ...sale,
+    placements: sale.placements.map((placement) => ({
+      ...placement, status: "RESERVED", managedPostId: null, managedPost: null,
+    })),
+  };
+}
+
+function draftReceipt(
+  payload: TelegramAdSalePlacementDraftScheduleRequest,
+  status: TelegramAdSalePlacementDraftScheduleOperation["status"],
+): TelegramAdSalePlacementDraftScheduleOperation {
+  return {
+    id: "draft-receipt-fixture", clientCommandId: payload.clientCommandId, saleId: "sale-qa",
+    placementId: "placement-qa", channelId: payload.expectedChannelId, bookedAt: payload.expectedBookedAt,
+    expectedUpdatedAt: payload.expectedUpdatedAt, status,
+    managedPostId: status === "DRAFT" ? null : "post-qa",
+    attachedPlacementUpdatedAt: status === "DRAFT" ? null : resultUpdatedAt,
+    resultPlacementUpdatedAt: status === "SCHEDULED" ? resultUpdatedAt : null,
+    resultPostUpdatedAt: status === "SCHEDULED" ? resultUpdatedAt : null,
+    attempts: 1, errorCode: null, createdAt: expectedUpdatedAt, updatedAt: resultUpdatedAt,
+  };
+}
+
+async function prepareDraft(sale: TelegramAdSale) {
+  setup(sale);
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Edit placement Synthetic channel" }));
+  await user.click(screen.getByRole("tab", { name: "Create new post" }));
+  await user.click(screen.getByRole("button", { name: "Write by hand" }));
+  await user.type(screen.getByRole("textbox", { name: "Synthetic draft text" }), "Fixture Telegram draft");
+  return user;
+}
+
+describe("AdSalesSaleDetailsDialog draft and schedule", () => {
+  it("reads exact progress only while visible and stops when the operation reaches its final state", async () => {
+    const sale = reservedFixture();
+    const [placement] = sale.placements;
+    const payload = {
+      clientCommandId: crypto.randomUUID(),
+      expectedUpdatedAt: placement.updatedAt,
+      expectedBookedAt: placement.scheduledAt,
+      expectedChannelId: placement.telegramChannelId,
+      draft: { title: "Fixture draft", text: "Fixture post" },
+    };
+    compareAndStoreDraftSchedule(state.scope, sale.id, null, {
+      placementId: placement.id,
+      payload,
+      admitted: false,
+    });
+    state.readDraft.mockResolvedValue(draftReceipt(payload, "SCHEDULE"));
+    state.getSale.mockResolvedValue(updated(fixture()));
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, "visibilityState", "get").mockReturnValue("visible");
+    try {
+      const view = setup(sale);
+      await act(async () => vi.advanceTimersByTimeAsync(1));
+      expect(state.readDraft).toHaveBeenCalledTimes(1);
+
+      visibility.mockReturnValue("hidden");
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      await act(async () => vi.advanceTimersByTimeAsync(12_000));
+      expect(state.readDraft).toHaveBeenCalledTimes(1);
+
+      state.readDraft.mockResolvedValue(draftReceipt(payload, "SCHEDULED"));
+      visibility.mockReturnValue("visible");
+      act(() => document.dispatchEvent(new Event("visibilitychange")));
+      await act(async () => vi.advanceTimersByTimeAsync(2_501));
+      expect(screen.getByText("Scheduling was confirmed for the booked time.")).toBeInTheDocument();
+      expect(state.readDraft).toHaveBeenCalledTimes(2);
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(state.readDraft).toHaveBeenCalledTimes(2);
+      expect(state.admitDraft).not.toHaveBeenCalled();
+      view.unmount();
+      await act(async () => vi.advanceTimersByTimeAsync(60_000));
+      expect(state.readDraft).toHaveBeenCalledTimes(2);
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it("persists one exact scoped admission and recovers after 503 and reopen with admission disabled", async () => {
+    const sale = reservedFixture();
+    state.settings.mockResolvedValue({ placementDraftScheduleEnabled: true });
+    state.admitDraft.mockImplementation(async (scope, saleId, placementId, payload) => {
+      expect(scope).toEqual(state.scope);
+      expect(readPlacementDraftSchedule(scope, saleId)).toEqual({ admitted: false, placementId, payload });
+      expect(payload).toEqual({
+        clientCommandId: expect.stringMatching(/^[\da-f-]{36}$/i),
+        expectedUpdatedAt,
+        expectedBookedAt: sale.placements[0].scheduledAt,
+        expectedChannelId: sale.placements[0].telegramChannelId,
+        draft: { title: "Advertising post", text: "Fixture Telegram draft", imageUrls: [], buttonRows: [] },
+      });
+      throw httpError(503);
+    });
+    state.readDraft.mockRejectedValueOnce(httpError(503));
+    const user = await prepareDraft(sale);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByText(/operation outcome is unverified/i);
+    const command = readPlacementDraftSchedule(state.scope, sale.id)!;
+    expect(command.admitted).toBe(false);
+    expect(() => assertSalePlacementEditReady(state.scope, sale.id)).toThrow(/pending draft and schedule/);
+    expect(state.admitDraft).toHaveBeenCalledTimes(1);
+    expect(state.workflow).not.toHaveBeenCalled();
+    cleanup();
+
+    state.settings.mockResolvedValue({ placementDraftScheduleEnabled: false });
+    state.readDraft.mockResolvedValue(draftReceipt(command.payload as TelegramAdSalePlacementDraftScheduleRequest, "VERIFY"));
+    state.checkDraft.mockResolvedValue(draftReceipt(command.payload as TelegramAdSalePlacementDraftScheduleRequest, "SCHEDULED"));
+    const refreshed = updated(fixture());
+    state.getSale.mockResolvedValue(refreshed);
+    const view = setup(sale, undefined, false);
+    await screen.findByText(/Telegram scheduling needs verification/);
+    expect(readPlacementDraftSchedule(state.scope, sale.id)).toEqual({
+      admitted: true, placementId: command.placementId,
+      payload: {
+        clientCommandId: command.payload.clientCommandId,
+        expectedBookedAt: command.payload.expectedBookedAt,
+        expectedChannelId: command.payload.expectedChannelId,
+        expectedUpdatedAt: command.payload.expectedUpdatedAt,
+      },
+    });
+    expect(state.readDraft).toHaveBeenLastCalledWith(state.scope, sale.id, command.placementId, command.payload.clientCommandId, expect.any(AbortSignal));
+    expect(state.settings).toHaveBeenCalledTimes(1);
+    expect(state.proof).toHaveBeenCalledTimes(1);
+    expect(state.checkDraft).not.toHaveBeenCalled();
+    expect(state.admitDraft).toHaveBeenCalledTimes(1);
+    await user.click(screen.getByRole("button", { name: "Check scheduling" }));
+    await screen.findByText("Scheduling was confirmed for the booked time.");
+    const returnButton = await screen.findByRole("button", { name: "Return to deal" });
+    expect(state.checkDraft).toHaveBeenCalledExactlyOnceWith(state.scope, sale.id, command.placementId, command.payload.clientCommandId);
+    expect(state.admitDraft).toHaveBeenCalledTimes(1);
+    expect(state.workflow).not.toHaveBeenCalled();
+    await user.click(returnButton);
+    await screen.findByRole("button", { name: "Edit placement Synthetic channel" });
+    expect(readPlacementDraftSchedule(state.scope, sale.id)).toBeNull();
+    expect(view.client.getQueryData(telegramAdSalesKeys.detail(sale.id))).toEqual(refreshed);
+    expect(state.proof).toHaveBeenCalledTimes(1);
+  });
+
+  it("preserves the legacy path for an eligible save when the flag is absent", async () => {
+    const sale = reservedFixture();
+    state.settings.mockResolvedValue({});
+    state.workflow.mockResolvedValue(sale);
+    const user = await prepareDraft(sale);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(state.workflow).toHaveBeenCalledTimes(1));
+    expect(state.settings).toHaveBeenCalledExactlyOnceWith(state.scope);
+    expect(state.admitDraft).not.toHaveBeenCalled();
+    expect(readPlacementDraftSchedule(state.scope, sale.id)).toBeNull();
+  });
+
+  it("preserves the legacy path for a changed price mixed with a draft when the flag is enabled", async () => {
+    const sale = reservedFixture();
+    state.settings.mockResolvedValue({ placementDraftScheduleEnabled: true });
+    state.workflow.mockResolvedValue(updated(sale));
+    const user = await prepareDraft(sale);
+    const price = screen.getByRole("textbox", { name: "Price (UAH)" });
+    await user.clear(price);
+    await user.type(price, "150");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(state.workflow).toHaveBeenCalledTimes(1));
+    expect(state.admitDraft).not.toHaveBeenCalled();
+    expect(state.settings).not.toHaveBeenCalled();
+    expect(readPlacementDraftSchedule(state.scope, sale.id)).toBeNull();
+  });
+
+  it("offers only explicit same-UUID retry after a missing receipt at the same booked revision", async () => {
+    const sale = reservedFixture();
+    state.settings.mockResolvedValue({ placementDraftScheduleEnabled: true });
+    state.admitDraft.mockRejectedValueOnce(httpError(503)).mockImplementation(async (_scope, _sale, _placement, payload) => draftReceipt(payload, "VERIFY"));
+    state.readDraft.mockRejectedValue(httpError(404));
+    state.getSale.mockResolvedValue(sale);
+    const user = await prepareDraft(sale);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await screen.findByRole("button", { name: "Retry same command" });
+    expect(state.admitDraft).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Dismiss obsolete command" })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Retry same command" }));
+    await screen.findByRole("button", { name: "Check scheduling" });
+    expect(state.admitDraft.mock.calls[0]).toEqual(state.admitDraft.mock.calls[1]);
+    expect(state.workflow).not.toHaveBeenCalled();
   });
 });

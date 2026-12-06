@@ -681,9 +681,14 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
-        if (admission.nativeHeld) await releaseManagedPostSchedule(tx, post.id);
+        if (admission.nativeHeld) {
+          await checkpoints?.beforeNativeAckRelease?.(tx, updated);
+          await releaseManagedPostSchedule(tx, post.id);
+        }
         if (scheduleAt) await checkpoints?.afterSchedulePersisted?.(tx);
-        if (post.groupId) {
+        // Keep ACK independent of numbering locks on other group posts.
+        // Channel reads repair numbering after this schedule commits.
+        if (post.groupId && !checkpoints?.beforeNativePublicationMutation) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
             post.groupId,
@@ -712,6 +717,7 @@ export class TelegramManagedPostPublisherService {
       admission.throwCheckpointConflict(error);
       const admissionError = admission.httpError(error, Boolean(scheduleAt));
       if (admissionError) throw admissionError;
+      if (checkpoints?.keepDraftOnFailure) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       await rethrowNativeReplacementFailure({
         prisma: this.prisma,

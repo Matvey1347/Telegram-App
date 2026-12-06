@@ -231,6 +231,7 @@ describe('TelegramAdSalesService performance contracts', () => {
     expect(result).toEqual({
       workspaceId: 'ws-1',
       defaultSalesCommissionRate: 0,
+      placementDraftScheduleEnabled: false,
       createdAt: '2026-08-01T00:00:00.000Z',
       updatedAt: '2026-08-01T00:00:00.000Z',
     });
@@ -296,6 +297,7 @@ describe('TelegramAdSalesService performance contracts', () => {
     await expect(workspaceSettingsService.get('user-1')).resolves.toEqual({
       workspaceId: 'ws-1',
       defaultSalesCommissionRate: 0,
+      placementDraftScheduleEnabled: false,
       createdAt: '2026-08-01T00:00:00.000Z',
       updatedAt: '2026-08-02T00:00:00.000Z',
     });

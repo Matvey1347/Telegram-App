@@ -21,8 +21,13 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 import {
   lockNativeObservationScope,
   nativeObservationUnavailable as unavailable,
+  validNativeObservationIds,
   type NativeObservationScope as Scope,
 } from './telegram-managed-post-native-observation-lock';
+import { recordPlacementNativeScheduleAck } from './telegram-managed-post-placement-schedule-ack';
+
+export { validNativeObservationIds } from './telegram-managed-post-native-observation-lock';
+
 type Receipt = TelegramManagedPostScheduleAdmission & {
   nativeSourceId: string;
   nativeTelegramChatId: string;
@@ -46,16 +51,6 @@ function completeReceipt(
 
 const normalizeText = (value: string) =>
   value.normalize('NFC').replace(/\s+/g, ' ').trim();
-
-export function validNativeObservationIds(ids: string[]) {
-  return (
-    Array.isArray(ids) &&
-    ids.length > 0 &&
-    ids.length <= 100 &&
-    new Set(ids).size === ids.length &&
-    ids.every((id) => /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647)
-  );
-}
 
 /** IDs are supplied by an operator from independent evidence, never inferred
  * from text similarity or from a missing row in Telegram.
@@ -238,7 +233,7 @@ export class TelegramManagedPostInitialNativeReconciliationService {
           if (!active) throw unavailable();
         }
 
-        const updated = await tx.telegramManagedPost.updateMany({
+        const [updated] = await tx.telegramManagedPost.updateManyAndReturn({
           where: {
             id: postId,
             workspaceId,
@@ -264,7 +259,12 @@ export class TelegramManagedPostInitialNativeReconciliationService {
               'Original native schedule verified with explicit Telegram IDs.',
           },
         });
-        if (updated.count !== 1) throw unavailable();
+        if (!updated) throw unavailable();
+        await recordPlacementNativeScheduleAck(
+          tx,
+          live.scheduleAdmission,
+          updated,
+        );
         const released =
           await tx.telegramManagedPostScheduleAdmission.deleteMany({
             where: receipt,

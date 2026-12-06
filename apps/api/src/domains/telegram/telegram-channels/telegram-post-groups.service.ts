@@ -92,9 +92,10 @@ export class TelegramPostGroupsService {
     workspaceId: string,
     channelId: string,
     preferredMemberId?: string | null,
+    tx?: Prisma.TransactionClient,
   ) {
     return this.telegramPostGroupStore.ensureAdvertiseSystemGroup(
-      this.prisma,
+      tx ?? this.prisma,
       workspaceId,
       channelId,
       preferredMemberId,
