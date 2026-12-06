@@ -91,7 +91,9 @@ export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
         const closeTimer = setTimeout(resolve, 5_000);
         closeTimer.unref?.();
       }),
-    ]).catch((error: unknown) => Promise.reject(scheduleElapsed ?? error));
+    ]).catch((error: unknown) => {
+      throw scheduleElapsed ?? error;
+    });
   }
 }
 

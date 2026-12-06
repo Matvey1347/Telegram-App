@@ -378,7 +378,9 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         .expect(400);
       expect(wake).not.toHaveBeenCalled();
       expect(
-        await db.telegramAdSalePayment.count({ where: { workspaceId: workspace.id } }),
+        await db.telegramAdSalePayment.count({
+          where: { workspaceId: workspace.id },
+        }),
       ).toBe(1);
       const response = await request(adapter)
         .post('/telegram-ad-sales/checkout-operations')
