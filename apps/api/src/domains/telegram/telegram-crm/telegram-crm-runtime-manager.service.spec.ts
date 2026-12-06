@@ -5,6 +5,7 @@ import type {
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
+import type { TelegramCrmManagedAccount } from './telegram-crm-runtime.policy';
 
 // Runtime behavior is tested as the owner, independent of a developer's relay environment.
 jest.mock('../../../config/deployment-config', () => ({
@@ -994,4 +995,63 @@ it('waits for a transport already closing from reconciliation before releasing t
   await Promise.all([reconcile, shutdown]);
   expect(handle.close).toHaveBeenCalledTimes(1);
   expect(lease.release).toHaveBeenCalledTimes(1);
+});
+
+it('does not let a late recovery of a closed account shadow closing its replacement transport', async () => {
+  let completeRecovery!: (value: { outcome: 'RETRY' }) => void;
+  let recoveryEntered!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    recoveryEntered = resolve;
+  });
+  const recovery = {
+    recover: jest.fn(() => {
+      recoveryEntered();
+      return new Promise<{ outcome: 'RETRY' }>((resolve) => {
+        completeRecovery = resolve;
+      });
+    }),
+  };
+  const manager = new TelegramCrmRuntimeManager(
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    new TelegramAccountRuntimeNotifier(),
+    recovery as never,
+  );
+  const oldClose = jest.fn().mockResolvedValue(undefined);
+  const newClose = jest.fn().mockResolvedValue(undefined);
+  const managed = (close: jest.Mock): TelegramCrmManagedAccount => ({
+    account,
+    generation: 1,
+    abort: new AbortController(),
+    queue: [],
+    retryAttempt: 0,
+    flushing: false,
+    recovering: false,
+    recoveryRequested: false,
+    handle: { close } as never,
+  });
+  const internals = manager as unknown as {
+    accounts: Map<string, TelegramCrmManagedAccount>;
+    recover(value: TelegramCrmManagedAccount): Promise<void>;
+    stop(id: string): Promise<void>;
+  };
+  const previous = managed(oldClose);
+  internals.accounts.set(account.id, previous);
+  const recovering = internals.recover(previous);
+  await entered;
+  await internals.stop(account.id);
+  const replacement = managed(newClose);
+  internals.accounts.set(account.id, replacement);
+  completeRecovery({ outcome: 'RETRY' });
+  let stopping!: Promise<void>;
+  await Promise.resolve().then(() => {
+    stopping = internals.stop(account.id);
+  });
+  await Promise.all([recovering, stopping]);
+  if (previous.retryTimer) clearTimeout(previous.retryTimer);
+  expect(oldClose).toHaveBeenCalledTimes(1);
+  expect(newClose).toHaveBeenCalledTimes(1);
+  expect(replacement.handle).toBeUndefined();
 });

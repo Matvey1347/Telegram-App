@@ -746,6 +746,9 @@ export class TelegramCrmRuntimeManager
     const accountId = managed.account.id;
     const pending = this.closingTransports.get(accountId);
     if (pending) return pending;
+    // A stale, already closed instance must not shadow a replacement handle.
+    if (!managed.handle && !managed.openingHandle)
+      return closeCrmTransport(managed);
     // Retain a failed close as unproven ownership, not an invitation to reconnect.
     const closing = closeCrmTransport(managed).then(() => {
       this.closingTransports.delete(accountId);
