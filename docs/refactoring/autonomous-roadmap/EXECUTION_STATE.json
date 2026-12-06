@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "c8539802",
-      "currentSlice": "03F",
+      "baseCommit": "ae9db436",
+      "currentSlice": "03G-A",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Direct VP actor-scoped background scheduling and saved-evidence recovery; Folder VP deadline guards, followed by durable activation receipt and exact remote reconciliation",
+      "technicalScope": "Durable mass-publication admission; existing batch delivery fencing and separate publication/deletion lanes remain open; the full №03 and live production verification remain incomplete",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -197,6 +197,17 @@
           "localPostgres": "Real native admission lock vs eligible LOCAL fallback, no resend after lost native acknowledgement",
           "review": "Exact future cancellation, overdue native proof, sibling delivery, scoped removal and exact lease settlement tested; Folder activation receipt, first ACK operator recovery and any in-flight cleanup after work lease reclaim remain open",
           "report": "reports/03F-FOLDER-VP.md"
+        },
+        {
+          "id": "03F Folder VP activation receipt, exact MTProto reconciliation, fencing and rolling handoff",
+          "commit": "ae9db436",
+          "localPostgres": "149 passing suites / 1238 tests; PostgreSQL 17 with three additive migrations applied; two-connection takeover and bounded rolling handoff",
+          "fullApi": "4918 passing; 156 opt-in skipped",
+          "fullWeb": "2389 passing",
+          "browser": "PASS mobile Chromium controlled HTTP including lost 202, same UUID, history, scope switch, stop poll",
+          "quality": "API typecheck and production packaging with temporary local checker heap, web build/typecheck/i18n, changed-line ESLint, strict architecture, Graphify update PASS",
+          "review": "PASS for local slice after P1 corrections and final independent focused review; production teardown and live Telegram QA pending",
+          "report": "reports/03F-HANDOFF.md"
         }
       ]
     },
