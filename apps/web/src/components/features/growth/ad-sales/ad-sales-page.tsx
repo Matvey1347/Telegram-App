@@ -1,11 +1,11 @@
 "use client";
 
-import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useState } from "react";
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
-import { type TelegramAdAvailabilitySlot } from "@telegram-system/shared";
+import { type TelegramAdAvailabilitySlot, type TelegramAdSaleCheckoutRequest } from "@telegram-system/shared";
 import { AppShell } from "@/components/layout/app-shell";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import { PageTabHead } from "@/components/layout/page-tab-head";
@@ -29,6 +29,7 @@ import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
 import { useCrmDealDeepLink } from "./use-crm-deal-deep-link";
 import { useAdSalesChannels } from "./use-ad-sales-channels";
+import type { ApiRequestScope } from "@/lib/http/api-client";
 import { useAdSalesCalendarPreferences, useAdSalesCalendarRange } from "./use-ad-sales-calendar-state";
 
 const adSalesDataCacheOptions = {
@@ -73,7 +74,6 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
     searchParams,
     setAdSaleModalOpen,
   );
-  const adSaleCheckoutIdempotencyKeyRef = useRef<string | null>(null);
   const [adSaleSeedSlot, setAdSaleSeedSlot] =
     useState<TelegramAdAvailabilitySlot | null>(null);
   const [postEditorPlacement, setPostEditorPlacement] = useState<{
@@ -327,101 +327,48 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     [calendarAvailabilityQuery.data?.slots],
   );
 
+  function revealCheckoutChannels(createdChannelIds: string[]) {
+    const calendarSelection = revealCreatedPlacementChannels({
+      selectedChannelIds,
+      selectedNetworkId,
+      activeChannelIds: effectiveChannelIds,
+      saleableChannelIds: saleableChannelIdsList,
+      createdChannelIds,
+    });
+    if (
+      !sameStringArray(
+        selectedChannelIds,
+        calendarSelection.selectedChannelIds,
+      ) ||
+      selectedNetworkId !== calendarSelection.selectedNetworkId
+    ) {
+      setSelectedChannelIds(calendarSelection.selectedChannelIds);
+      setSelectedNetworkId(calendarSelection.selectedNetworkId);
+      savePreferences({
+        selectedChannelIds: calendarSelection.selectedChannelIds,
+        selectedNetworkId: calendarSelection.selectedNetworkId || null,
+        calendarView:
+          calendarRangeMode === "threeMonths" ? "month" : calendarRangeMode,
+        initialized: true,
+      });
+    }
+  }
+
   async function handleCreateSale(
     payload: Parameters<
       NonNullable<React.ComponentProps<typeof AdSaleModal>["onSubmit"]>
     >[0],
-    onProgress?: (
-      item: { operation: string; message: string },
-      current: number,
-      total: number,
-    ) => void,
+    checkout: TelegramAdSaleCheckoutRequest,
+    scope: ApiRequestScope,
   ) {
     const seedSlot = adSaleSeedSlot;
-    const idempotencyKey =
-      adSaleCheckoutIdempotencyKeyRef.current ?? crypto.randomUUID();
-    adSaleCheckoutIdempotencyKeyRef.current = idempotencyKey;
-    const workflow = await telegramAdSalesApi.checkoutSaleWorkflow(
-      {
-        externalChannelOwner: payload.externalChannelOwner,
-        advertiserId: payload.advertiserId,
-        createAdvertiser: payload.createAdvertiser,
-        advertiserName: payload.advertiserName,
-        advertiserTelegram: payload.advertiserTelegram,
-        advertiserContact: payload.advertiserContact,
-        origin: payload.origin,
-        settlementCurrency: payload.paymentCurrency,
-        assignedMemberId: payload.assignedMemberId,
-        financeSkipped: payload.financeSkipped,
-        idempotencyKey: payload.financeSkipped ? idempotencyKey : undefined,
-        priceAllocation: payload.priceAllocation,
-        placements: payload.placements.map((placement) => ({
-          telegramChannelId: placement.channelId,
-          telegramAdProductId: placement.productId,
-          inventoryOpportunityKey: placement.inventoryOpportunityKey,
-          scheduledAt: placement.scheduledAt,
-          timezone: placement.timezone,
-          agreedPrice: placement.agreedPrice,
-          recommendedPrice: placement.recommendedPrice,
-          minimumPrice: placement.minimumPrice,
-          expectedViews: placement.expectedViews,
-          pricingMode: placement.pricingMode,
-          currency: payload.paymentCurrency,
-          manualPriceReason: placement.manualPriceReason,
-          telegramPostId: placement.telegramPostId,
-          managedPostDraft: placement.managedPostDraft,
-        })),
-        payment: payload.financeSkipped
-          ? undefined
-          : {
-              accountId: payload.accountId!,
-              amount: payload.paymentAmount!,
-              currency: payload.paymentCurrency,
-              paidAt: payload.paymentPaidAt!,
-              idempotencyKey,
-            },
-      },
-      onProgress ?? (() => undefined),
-    );
-    const reserved = workflow.sale;
+    const reserved = await telegramAdSalesApi.checkoutSale(checkout, true, scope);
     try {
-      if (workflow.failures.length) {
-        const firstFailure = workflow.failures[0];
-        throw new Error(
-          `${workflow.summary.successful} successful · ${workflow.summary.failed} failed · ${workflow.summary.skipped} skipped. ${firstFailure.operation}: ${firstFailure.message}. Retry to continue the unfinished operations.`,
-        );
-      }
-      adSaleCheckoutIdempotencyKeyRef.current = null;
       reconcileTelegramAdSaleCache(queryClient, {
         type: "create",
         sale: reserved,
       });
-      const calendarSelection = revealCreatedPlacementChannels({
-        selectedChannelIds,
-        selectedNetworkId,
-        activeChannelIds: effectiveChannelIds,
-        saleableChannelIds: saleableChannelIdsList,
-        createdChannelIds: reserved.placements.map(
-          (placement) => placement.telegramChannelId,
-        ),
-      });
-      if (
-        !sameStringArray(
-          selectedChannelIds,
-          calendarSelection.selectedChannelIds,
-        ) ||
-        selectedNetworkId !== calendarSelection.selectedNetworkId
-      ) {
-        setSelectedChannelIds(calendarSelection.selectedChannelIds);
-        setSelectedNetworkId(calendarSelection.selectedNetworkId);
-        savePreferences({
-          selectedChannelIds: calendarSelection.selectedChannelIds,
-          selectedNetworkId: calendarSelection.selectedNetworkId || null,
-          calendarView:
-            calendarRangeMode === "threeMonths" ? "month" : calendarRangeMode,
-          initialized: true,
-        });
-      }
+      revealCheckoutChannels(reserved.placements.map(({ telegramChannelId }) => telegramChannelId));
       await invalidateTelegramAdSalesDerivedQueries(queryClient, {
         availability: reserved.placements.length > 0,
         analytics: true,
@@ -494,7 +441,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           );
         }
       }
-      return { sale: reserved, workflowSummary: workflow.summary };
+      return { sale: reserved };
     } catch (error) {
       await invalidateTelegramAdSaleReads(queryClient, { saleId: reserved.id }).catch(() => undefined);
       throw error;
@@ -505,12 +452,9 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
     payload: Parameters<
       NonNullable<React.ComponentProps<typeof AdSaleModal>["onSubmit"]>
     >[0],
+    checkout: TelegramAdSaleCheckoutRequest,
+    scope: ApiRequestScope,
   ) {
-    const totalOperations =
-      1 +
-      payload.placements.filter((placement) => placement.managedPostDraft)
-        .length *
-        2;
     const operation = startOperation({
       id: `ad-sale-create:${Date.now()}`,
       title: "Creating ad sale",
@@ -518,29 +462,11 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         ? "Saving the sale and recording the payment..."
         : "Saving the sale and reserving its placements...",
       current: 0,
-      total: totalOperations,
+      total: 1,
     });
     try {
-      const result = await handleCreateSale(payload, (item, current, total) =>
-        operation.update({
-          message: item.message,
-          current,
-          total,
-        }),
-      );
-      operation.update({
-        message: "All checkout operations finished.",
-        current: totalOperations,
-        total: totalOperations,
-        progressSummary: {
-          successful: result.workflowSummary.successful,
-          failed: result.workflowSummary.failed,
-        },
-      });
-      operation.succeed({
-        title: "Ad sale created",
-        message: `${result.workflowSummary.successful} successful · ${result.workflowSummary.failed} failed · ${result.workflowSummary.skipped} skipped.`,
-      });
+      const result = await handleCreateSale(payload, checkout, scope);
+      operation.succeed({ title: "Ad sale created", message: "The sale was saved." });
       return result;
     } catch (error) {
       await invalidateTelegramAdSaleCheckoutFailure(queryClient, payload).catch(() => undefined);
@@ -694,6 +620,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
         systemBotUsername={systemBotConnectionQuery.data?.botUsername}
         systemBotWorkspaceId={systemBotConnectionQuery.data?.currentWorkspaceId}
         submitAdSale={submitAdSale}
+        onCheckoutAccepted={revealCheckoutChannels}
         initialAdvertiser={initialAdvertiser}
       />
 

@@ -5,6 +5,9 @@ import { TelegramChannelsModule } from '../telegram-channels/telegram-channels.m
 import { TelegramChannelNetworksModule } from '../telegram-channel-networks/telegram-channel-networks.module';
 import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
+import { TelegramAdSalesCheckoutOperationsController } from './telegram-ad-sales-checkout-operations.controller';
+import { TelegramAdSalesCheckoutOperationsService } from './telegram-ad-sales-checkout-operations.service';
+import { TelegramAdSalesCheckoutWorker } from './telegram-ad-sales-checkout-worker.service';
 import { TelegramAdSalesEditWorkflowService } from './telegram-ad-sales-edit-workflow.service';
 import { TelegramAdSalesCrmAdvertisersService } from './telegram-ad-sales-crm-advertisers.service';
 import { TelegramAdSalesCrmSettingsService } from './telegram-ad-sales-crm-settings.service';
@@ -49,6 +52,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     forwardRef(() => TelegramSystemBotModule),
   ],
   controllers: [
+    TelegramAdSalesCheckoutOperationsController,
     TelegramAdSalesReadController,
     TelegramAdSalesPaymentsController,
     TelegramAdSalesDraftsController,
@@ -67,6 +71,8 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesSaleReadService,
     TelegramAdSalesBulkService,
     TelegramAdSalesCheckoutService,
+    TelegramAdSalesCheckoutOperationsService,
+    TelegramAdSalesCheckoutWorker,
     TelegramAdSalesEditWorkflowService,
     TelegramAdSalesCrmAdvertisersService,
     TelegramAdSalesCrmSettingsService,

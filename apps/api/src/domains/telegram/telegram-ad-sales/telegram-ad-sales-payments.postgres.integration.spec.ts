@@ -1,11 +1,23 @@
 import { randomUUID } from 'node:crypto';
-import { ConflictException } from '@nestjs/common';
+import {
+  ConflictException,
+  type ExecutionContext,
+  type INestApplication,
+  ValidationPipe,
+} from '@nestjs/common';
+import { Test } from '@nestjs/testing';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
+import request from 'supertest';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
+import { TelegramAdSalesCheckoutOperationsController } from './telegram-ad-sales-checkout-operations.controller';
+import { TelegramAdSalesCheckoutOperationsService } from './telegram-ad-sales-checkout-operations.service';
+import { TelegramAdSalesCheckoutWorker } from './telegram-ad-sales-checkout-worker.service';
+import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
 import {
   includeSaleRelations,
   mapPayment,
@@ -107,6 +119,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         return user.id;
       }),
     );
+    let app: INestApplication | undefined;
     try {
       const channel = await db.telegramChannel.create({
         data: { workspaceId: workspace.id, title: 'Synthetic checkout target' },
@@ -280,10 +293,167 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         select: { amount: true },
       });
       expect(ledger.amount.toNumber()).toBe(240);
-      expect(saved.payments[0].allocations.map(({ amount }) => amount.toNumber()))
-        .toEqual([120, 120]);
+      expect(
+        saved.payments[0].allocations.map(({ amount }) => amount.toNumber()),
+      ).toEqual([120, 120]);
+      expect(scheduleSale).toHaveBeenCalledTimes(1);
+
+      const commandId = randomUUID();
+      const durable = {
+        ...checkout,
+        payment: { ...checkout.payment, idempotencyKey: randomUUID() },
+        placements: checkout.placements.map((placement) => ({
+          ...placement,
+          scheduledAt: '2030-07-14T20:30:00+02:00',
+        })),
+      };
+      // The old sale response would fail here. Durable acceptance can still
+      // return the receipt without reloading the full sale or creating posts.
+      const workspaceService = new WorkspaceService(
+        db as never,
+        new RequestContextService(),
+        {
+          headers: { 'x-workspace-id': workspace.id },
+        } as never,
+      );
+      const wake = jest.fn();
+      const testModule = await Test.createTestingModule({
+        controllers: [TelegramAdSalesCheckoutOperationsController],
+        providers: [
+          { provide: TelegramAdSalesCheckoutService, useValue: host(db, true) },
+          {
+            provide: TelegramAdSalesCheckoutOperationsService,
+            useValue: new TelegramAdSalesCheckoutOperationsService(
+              db as never,
+              workspaceService,
+            ),
+          },
+          { provide: TelegramAdSalesCheckoutWorker, useValue: { wake } },
+          {
+            provide: TelegramAdSalesHttpAuthorizationService,
+            useValue: {
+              requireCreate: () => Promise.resolve(),
+              requireCheckoutHistory: () =>
+                Promise.resolve({ workspaceId: workspace.id }),
+            },
+          },
+        ],
+      })
+        .overrideGuard(JwtAuthGuard)
+        .useValue({
+          canActivate(context: ExecutionContext) {
+            const req = context.switchToHttp().getRequest<{
+              headers: Record<string, string>;
+              user?: { sub: string };
+            }>();
+            req.user = { sub: req.headers['x-test-actor'] ?? actors[0] };
+            return actors.includes(req.user.sub);
+          },
+        })
+        .compile();
+      app = testModule.createNestApplication();
+      app.useGlobalPipes(
+        new ValidationPipe({
+          transform: true,
+          whitelist: true,
+          forbidNonWhitelisted: true,
+        }),
+      );
+      await app.init();
+      const adapter = app.getHttpAdapter().getInstance() as Parameters<
+        typeof request
+      >[0];
+      await request(adapter)
+        .post('/telegram-ad-sales/checkout-operations')
+        .send({
+          clientCommandId: commandId,
+          checkout: {
+            ...durable,
+            placements: durable.placements.map((placement) => ({
+              ...placement,
+              telegramPostId: randomUUID(),
+            })),
+          },
+        })
+        .expect(400);
+      expect(wake).not.toHaveBeenCalled();
+      expect(
+        await db.telegramAdSalePayment.count({ where: { workspaceId: workspace.id } }),
+      ).toBe(1);
+      const response = await request(adapter)
+        .post('/telegram-ad-sales/checkout-operations')
+        .send({ clientCommandId: commandId, checkout: durable })
+        .expect(202)
+        .expect('Cache-Control', 'private, no-store');
+      const admitted = response.body as {
+        id: string;
+        saleId: string;
+        status: string;
+        financeSkipped: boolean;
+      };
+      expect(admitted).toMatchObject({
+        status: 'PENDING',
+        financeSkipped: false,
+      });
+      expect(wake).toHaveBeenCalledTimes(1);
+      const secondAcceptance = await host(second).admitOperation(
+        actors[0],
+        commandId,
+        durable,
+      );
+      expect(secondAcceptance).toMatchObject({
+        id: admitted.id,
+        saleId: admitted.saleId,
+      });
+      await request(adapter)
+        .get(`/telegram-ad-sales/checkout-operations/${admitted.id}`)
+        .set('x-test-actor', actors[1])
+        .expect(404);
+      await request(adapter)
+        .get(`/telegram-ad-sales/checkout-operations/${admitted.id}`)
+        .expect(200)
+        .expect('Cache-Control', 'private, no-store');
+      await expect(
+        host(second).admitOperation(actors[1], commandId, durable),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        host(second).admitOperation(actors[0], randomUUID(), durable),
+      ).rejects.toBeInstanceOf(ConflictException);
+      await expect(
+        host(second).createWorkflow(actors[0], durable),
+      ).rejects.toThrow('This sale already has a durable checkout operation');
+      const admittedRows =
+        await db.telegramAdSaleCheckoutOperation.findUniqueOrThrow({
+          where: {
+            id: admitted.id,
+            workspaceId: workspace.id,
+            actorUserId: actors[0],
+          },
+          include: { stages: { orderBy: { ordinal: 'asc' } } },
+        });
+      const durableSale = await db.telegramAdSale.findUniqueOrThrow({
+        where: { id: admitted.saleId },
+        include: { payments: { include: { allocations: true } } },
+      });
+      expect(durableSale.payments).toHaveLength(1);
+      expect(
+        admittedRows.stages.map((stage) => stage.bookedAt.toISOString()),
+      ).toEqual(['2030-07-14T18:30:00.000Z', '2030-07-14T18:30:00.000Z']);
+      expect(
+        new Set(
+          admittedRows.stages.map((stage) => stage.telegramAdSalePlacementId),
+        ),
+      ).toEqual(
+        new Set(
+          durableSale.payments[0].allocations.map(
+            (allocation) => allocation.telegramAdSalePlacementId,
+          ),
+        ),
+      );
+      expect(draftCalls).toHaveBeenCalledTimes(2);
       expect(scheduleSale).toHaveBeenCalledTimes(1);
     } finally {
+      await app?.close();
       await db.telegramAdSalePayment.deleteMany({
         where: { workspaceId: workspace.id },
       });

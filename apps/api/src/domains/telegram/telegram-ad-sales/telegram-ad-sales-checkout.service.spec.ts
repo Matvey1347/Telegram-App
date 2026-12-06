@@ -173,6 +173,9 @@ function setup(overrides?: { account?: unknown }) {
     telegramAdSaleCheckoutWorkflowBinding: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
+    telegramAdSaleCheckoutOperation: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     telegramAdSalesWorkspaceSettings: {
       findUnique: jest.fn().mockResolvedValue(null),
     },

@@ -259,7 +259,7 @@ export class TelegramManagedPostPublicationService {
     checkpoints?: ManagedPostScheduleCheckpoints,
   ) {
     const scheduledAt = new Date(dto.scheduledAt);
-    if (scheduledAt.getTime() <= Date.now())
+    if (scheduledAt.getTime() <= Date.now() && !checkpoints?.allowOverdueLocal)
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_SCHEDULE_IN_PAST',
         'Schedule date must be in the future',

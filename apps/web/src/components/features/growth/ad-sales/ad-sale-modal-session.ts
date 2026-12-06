@@ -338,6 +338,7 @@ export function useAdSaleModalSession(
     postsLoadingByPlacement,
     setPostsLoadingByPlacement,
     currentDraft,
+    draftEnvelope: drafts.currentDraft,
     restoreDraft,
     clearCurrentDraft: drafts.clearCurrentDraft,
     continueDraft: drafts.continueDraft,

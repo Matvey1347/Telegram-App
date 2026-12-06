@@ -10,6 +10,7 @@ import {
 } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
+import { TelegramPublicationScheduleElapsed } from '@api/telegram/shared/mtproto/telegram-publication-deadline';
 import { managedPostSendPayloadHash } from './telegram-managed-post-send-journal.service';
 import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -34,10 +35,16 @@ class ManagedPostScheduleSnapshotChanged extends ManagedPostScheduleAdmissionErr
 class ManagedPostScheduleAdmissionPending extends ManagedPostScheduleAdmissionError {}
 
 export class ManagedPostScheduleCheckpointConflict extends ConflictException {}
+export class ManagedPostNativeScheduleWindowElapsed extends ManagedPostScheduleCheckpointConflict {
+  constructor(readonly retryWithLocalSource = false) {
+    super('The original Telegram schedule time has passed.');
+  }
+}
 
 export type ManagedPostScheduleCheckpoints = {
   beforeLocalPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
   beforeNativeDispatch?: (tx: Prisma.TransactionClient) => Promise<void>;
+  allowOverdueLocal?: boolean;
 };
 
 const changedScheduleMessage =
@@ -85,7 +92,7 @@ function nativeScheduleCheckpointWhere(
   };
 }
 
-export function managedPostScheduleAdmissionHttpError(
+function managedPostScheduleAdmissionHttpError(
   error: unknown,
   preflight = false,
 ) {
@@ -192,6 +199,36 @@ export function managedPostScheduleAdmission(
   let nativeHeld = false;
   let nativeConflict: ManagedPostScheduleCheckpointConflict | undefined;
   return {
+    httpError(error: unknown, scheduled: boolean) {
+      if (
+        checkpoints?.allowOverdueLocal &&
+        !nativeHeld &&
+        error instanceof TelegramPublicationScheduleElapsed
+      )
+        return new ManagedPostNativeScheduleWindowElapsed(true);
+      return managedPostScheduleAdmissionHttpError(
+        error,
+        scheduled && !nativeHeld,
+      );
+    },
+    isOverdueLocalAllowed: (scheduleAt?: Date) =>
+      Boolean(
+        checkpoints?.allowOverdueLocal &&
+        scheduleAt &&
+        scheduleAt <= new Date(),
+      ),
+    assertScheduleTime(
+      scheduleAt: Date | undefined,
+      sourceType: TelegramSourceType,
+    ) {
+      if (
+        checkpoints?.allowOverdueLocal &&
+        scheduleAt &&
+        sourceType === 'MTPROTO' &&
+        scheduleAt <= new Date()
+      )
+        throw new ManagedPostNativeScheduleWindowElapsed();
+    },
     get nativeHeld() {
       return nativeHeld;
     },

@@ -22,7 +22,10 @@ import {
 import { decimalToString } from './domain/decimal';
 import { reconcileTelegramAdPlacementMetrics } from './telegram-ad-placement-metrics';
 import {
+  type ScheduleAdPlacementOptions,
+  assertAcceptedCheckoutPlacement,
   assertAdPlacementScheduleAdmission,
+  getCheckoutPlacementSale,
   loadAdPublicationPlacement,
   publishAdPlacement,
   reconcileAdPlacement,
@@ -98,20 +101,45 @@ export async function schedulePlacement(
   saleId: string,
   placementId: string,
   dto: SchedulePlacementDto,
-  options: { confirm?: boolean } = {},
+  options: ScheduleAdPlacementOptions = {},
 ) {
   const workspaceId = await operations.workspace(userId);
-  const sale = await operations.getSaleDetails(workspaceId, saleId);
-  const placement = sale.placements.find((item: any) => item.id === placementId);
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  const { checkout } = options;
+  const sale = checkout
+    ? await getCheckoutPlacementSale(
+        operations.prisma,
+        workspaceId,
+        saleId,
+        placementId,
+      )
+    : await operations.getSaleDetails(workspaceId, saleId);
+  const placement = sale?.placements.find((item) => item.id === placementId);
+  if (!sale || !placement)
+    throw new NotFoundException('Telegram ad sale placement not found');
   if (!placement.managedPostId) {
     throw new BadRequestException('Managed post is required before scheduling');
+  }
+  if (checkout) {
+    assertAcceptedCheckoutPlacement(placement, checkout);
+    if (
+      placement.managedPostId !== checkout.managedPostId ||
+      dto.scheduledAt ||
+      dto.longTextMode
+    )
+      throw new ConflictException(
+        'The accepted checkout post or schedule changed.',
+      );
   }
   if (sale.status === TelegramAdSaleStatus.DRAFT) {
     throw new BadRequestException('Confirm sale before scheduling');
   }
-  operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.SCHEDULED);
-  const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
+  operations.assertPlacementTransition(
+    placement.status,
+    TelegramAdPlacementStatus.SCHEDULED,
+  );
+  const scheduledAt = dto.scheduledAt
+    ? new Date(dto.scheduledAt)
+    : placement.scheduledAt;
   const placementSnapshot = {
     id: placementId,
     workspaceId,
@@ -123,7 +151,10 @@ export async function schedulePlacement(
   };
   const projectSchedule = (tx: Prisma.TransactionClient) =>
     tx.telegramAdSalePlacement.update({
-      where: { ...placementSnapshot, status: TelegramAdPlacementStatus.RESERVED },
+      where: {
+        ...placementSnapshot,
+        status: TelegramAdPlacementStatus.RESERVED,
+      },
       data: {
         scheduledAt,
         scheduledManagedAt: scheduledAt,
@@ -141,11 +172,17 @@ export async function schedulePlacement(
     placement.managedPost.scheduledAt?.getTime() === scheduledAt.getTime()
   ) {
     updated = notifyManagedPostSchedulePersisted(
-      await recoverAcceptedAdPlacementSchedule(operations.prisma, placementSnapshot),
+      await recoverAcceptedAdPlacementSchedule(
+        operations.prisma,
+        placementSnapshot,
+        checkout?.afterProjection,
+      ),
       scheduledAt,
     );
   } else {
-    let localProjection: Awaited<ReturnType<typeof projectSchedule>> | undefined;
+    let localProjection:
+      | Awaited<ReturnType<typeof projectSchedule>>
+      | undefined;
     await operations.telegramManagedPostPublicationService.scheduleManagedPost(
       userId,
       placement.telegramChannelId,
@@ -156,25 +193,46 @@ export async function schedulePlacement(
       },
       undefined,
       {
+        ...(checkout && { allowOverdueLocal: true }),
         beforeLocalPersist: async (tx) => {
           await assertAdPlacementScheduleAdmission(tx, placementSnapshot);
           localProjection = await projectSchedule(tx);
+          await checkout?.afterProjection(tx);
         },
-        beforeNativeDispatch: (tx) =>
-          assertAdPlacementScheduleAdmission(tx, placementSnapshot),
+        beforeNativeDispatch: async (tx) => {
+          await assertAdPlacementScheduleAdmission(tx, placementSnapshot);
+          await checkout?.beforeNativeDispatch(tx);
+        },
       },
     );
-    updated = localProjection ?? await projectSchedule(operations.prisma).catch((error: unknown) => {
-      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
-        throw new ConflictException(
-          'The managed post schedule was accepted, but the placement changed. Reload the sale to reconcile it.',
-        );
-      throw error;
-    });
+    const projectAcceptedSchedule = () =>
+      checkout
+        ? operations.prisma.$transaction(async (tx) => {
+            const projected = await projectSchedule(tx);
+            await checkout.afterProjection(tx);
+            return projected;
+          })
+        : projectSchedule(operations.prisma);
+    updated =
+      localProjection ??
+      (await projectAcceptedSchedule().catch((error: unknown) => {
+        if (
+          error instanceof Prisma.PrismaClientKnownRequestError &&
+          error.code === 'P2025'
+        )
+          throw new ConflictException(
+            'The managed post schedule was accepted, but the placement changed. Reload the sale to reconcile it.',
+          );
+        throw error;
+      }));
   }
   if (sale.status === TelegramAdSaleStatus.CONFIRMED) {
     await operations.prisma.telegramAdSale.updateMany({
-      where: { id: saleId, workspaceId, status: TelegramAdSaleStatus.CONFIRMED },
+      where: {
+        id: saleId,
+        workspaceId,
+        status: TelegramAdSaleStatus.CONFIRMED,
+      },
       data: { status: TelegramAdSaleStatus.IN_PROGRESS },
     });
   }

@@ -37,6 +37,10 @@ export function shouldLoadAdSalesWorkspaceTimezone(
 
 export const telegramAdSalesKeys = {
   drafts: () => ["telegram-ad-sales", "drafts"] as const,
+  checkoutOperations: (workspaceId: string, actorId: string) =>
+    ["telegram-ad-sales", "checkout-operations", workspaceId, actorId] as const,
+  checkoutOperation: (workspaceId: string, actorId: string, operationId: string) =>
+    [...telegramAdSalesKeys.checkoutOperations(workspaceId, actorId), operationId] as const,
   listRoot: () => ["telegram-ad-sales", "sales"] as const,
   list: (params?: AdSalesListParams) =>
     [...telegramAdSalesKeys.listRoot(), params ?? {}] as const,

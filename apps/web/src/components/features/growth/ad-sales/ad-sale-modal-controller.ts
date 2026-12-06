@@ -76,6 +76,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
     setPublishedPostsByPlacement, postsLoadingByPlacement, setPostsLoadingByPlacement,
     clearCurrentDraft,
     currentDraft,
+    draftEnvelope,
     restoreDraft,
     continueDraft, deleteDraft, createNewDraft,
     showDraftPicker,
@@ -330,6 +331,7 @@ export function useAdSaleModalController(options: AdSaleModalProps) {
       const derivedAdvertiserName =
         selectedAdvertiser?.displayName || normalizedContact || "Direct sale";
       const result = await onSubmit({
+        ...(draftEnvelope ? { checkoutDraft: { id: draftEnvelope.id, createdAt: draftEnvelope.createdAt } } : {}),
         ...(externalSale ? { externalChannelOwner: externalChannelOwner.trim() } : {}),
         advertiserId: selectedAdvertiserId,
         createAdvertiser: !selectedAdvertiserId && hasAdvertiserDetails,

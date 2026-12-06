@@ -21,6 +21,11 @@ import {
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
+import {
+  type CheckoutDraftAttachment,
+  assertAcceptedCheckoutPlacement,
+  getCheckoutPlacementSale,
+} from './telegram-ad-single-placement-publication';
 
 export async function addPlacement(
   operations: Pick<
@@ -361,6 +366,7 @@ export async function createManagedPostFromPlacement(
   operations: Pick<
     TelegramAdSalesOperations,
     | 'getSaleDetails'
+    | 'prisma'
     | 'telegramManagedPostCommandService'
     | 'telegramPostGroupsService'
     | 'workspace'
@@ -369,30 +375,48 @@ export async function createManagedPostFromPlacement(
   saleId: string,
   placementId: string,
   dto: CreatePlacementManagedPostDto,
+  checkout?: CheckoutDraftAttachment,
 ) {
   const workspaceId = await operations.workspace(userId);
-  const sale = await operations.getSaleDetails(workspaceId, saleId);
-  const placement = sale.placements.find((item: any) => item.id === placementId);
-  if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  const sale = checkout
+    ? await getCheckoutPlacementSale(
+        operations.prisma,
+        workspaceId,
+        saleId,
+        placementId,
+      )
+    : await operations.getSaleDetails(workspaceId, saleId);
+  const placement = sale?.placements.find((item) => item.id === placementId);
+  if (!sale || !placement)
+    throw new NotFoundException('Telegram ad sale placement not found');
+  if (checkout) assertAcceptedCheckoutPlacement(placement, checkout);
   if (placement.managedPostId)
-    throw new ConflictException('This ad placement already has a managed post.');
+    throw new ConflictException(
+      'This ad placement already has a managed post.',
+    );
   const managedPostDeleteAfterHours = placement.isPermanentSnapshot
     ? null
-    : (([24, 48, 72] as const).find((hours) => hours === placement.deleteAfterHoursSnapshot) ?? null);
-  const advertiseGroup = await operations.telegramPostGroupsService.ensureAdvertiseSystemGroup(
-    workspaceId,
-    placement.telegramChannelId,
-    dto.assignedMemberId ?? sale.assignedMemberId ?? undefined,
-  );
+    : (([24, 48, 72] as const).find(
+        (hours) => hours === placement.deleteAfterHoursSnapshot,
+      ) ?? null);
+  const advertiseGroup =
+    await operations.telegramPostGroupsService.ensureAdvertiseSystemGroup(
+      workspaceId,
+      placement.telegramChannelId,
+      dto.assignedMemberId ?? sale.assignedMemberId ?? undefined,
+    );
   return operations.telegramManagedPostCommandService.createManagedPost(
     userId,
     placement.telegramChannelId,
     {
-      title: dto.title?.trim() || `[AD] ${sale.title?.trim() || sale.advertiserName} / ${sale.id}`,
+      title:
+        dto.title?.trim() ||
+        `[AD] ${sale.title?.trim() || sale.advertiserName} / ${sale.id}`,
       text: dto.text ?? undefined,
       imageUrls: dto.imageUrls ?? [],
       mediaItems: dto.mediaItems,
-      assignedMemberId: dto.assignedMemberId ?? sale.assignedMemberId ?? undefined,
+      assignedMemberId:
+        dto.assignedMemberId ?? sale.assignedMemberId ?? undefined,
       icon: dto.icon ?? null,
       // Keep the managed post's removal policy in sync with the immutable
       // format snapshot stored on this placement.
@@ -420,6 +444,7 @@ export async function createManagedPostFromPlacement(
           throw new ConflictException(
             'The ad placement changed while its post was being created. Reload the sale.',
           );
+        await checkout?.afterAttachment(tx, managedPostId);
       },
     },
   );

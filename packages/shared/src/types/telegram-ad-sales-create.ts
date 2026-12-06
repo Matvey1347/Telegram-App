@@ -77,6 +77,37 @@ export type TelegramAdSaleCheckoutRequest = {
 
 export type TelegramAdSaleCheckoutResponse = TelegramAdSale;
 
+export type TelegramAdSaleCheckoutOperationRequest = {
+  clientCommandId: string;
+  checkout: TelegramAdSaleCheckoutRequest;
+};
+
+export type TelegramAdSaleCheckoutOperationStageStatus =
+  | "PENDING_DRAFT"
+  | "PENDING_SCHEDULE"
+  | "SCHEDULED"
+  | "CHECK_REQUIRED"
+  | "FAILED";
+
+export type TelegramAdSaleCheckoutOperation = {
+  id: string;
+  saleId: string;
+  financeSkipped: boolean;
+  status: "PENDING" | "RUNNING" | "SCHEDULED" | "PARTIAL" | "FAILED" | "CHECK_REQUIRED";
+  createdAt: string;
+  total: number;
+  completed: number;
+  stages: Array<{
+    placementId: string;
+    channelId: string;
+    scheduledAt: string;
+    status: TelegramAdSaleCheckoutOperationStageStatus;
+    managedPostId?: string;
+    publishedAt?: string;
+    errorCode?: string;
+  }>;
+};
+
 export type TelegramAdSaleDraft = {
   id: string;
   workspaceId: string;

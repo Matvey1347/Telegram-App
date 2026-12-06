@@ -1,25 +1,39 @@
 "use client";
 
-import type { ComponentProps, Dispatch, SetStateAction } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useLayoutEffect, useRef, useState, type ComponentProps, type Dispatch, type SetStateAction } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { History } from "lucide-react";
 import type {
   TelegramAdAvailabilitySlot,
   TelegramAdProduct,
+  TelegramAdSaleCheckoutOperation,
+  TelegramAdSaleCheckoutRequest,
 } from "@telegram-system/shared";
+import { Button } from "@/components/ui/primitives";
 import type {
   Account,
   TelegramChannel,
   TelegramChannelNetwork,
 } from "@/lib/api";
-import { telegramAdSalesApi } from "@/lib/api";
+import { accountApi, telegramAdSalesApi } from "@/lib/api";
 import {
   getTelegramChannelPosts,
   syncTelegramChannelPostMetrics,
 } from "@/lib/api";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
-import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import {
+  invalidateTelegramAdSaleReads,
+  invalidateTelegramAdSalesDerivedQueries,
+  telegramAdSalesKeys,
+} from "@/lib/features/growth/telegram-ad-sales-query";
+import { accountKeys } from "@/lib/query-keys";
+import type { ApiRequestScope } from "@/lib/http/api-client";
+import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
+import { useI18n } from "@/providers/i18n-provider";
 import { AdSaleModal } from "./ad-sale-modal";
 import type { AdSaleModalDraft } from "./ad-sale-modal-draft";
+import { adSaleCheckoutCommandId, adSaleCheckoutRequest } from "./ad-sale-checkout-request";
+import { AdSaleCheckoutStatusDialog } from "./ad-sale-checkout-status-dialog";
 
 export function telegramMessageIdFromUrl(value?: string) {
   if (!value) return undefined;
@@ -47,6 +61,7 @@ export function AdSalesCheckoutDialogs({
   systemBotUsername,
   systemBotWorkspaceId,
   submitAdSale,
+  onCheckoutAccepted,
   initialAdvertiser,
 }: {
   adSaleModalOpen: boolean;
@@ -63,20 +78,127 @@ export function AdSalesCheckoutDialogs({
   systemBotConnected?: boolean;
   systemBotUsername?: string | null;
   systemBotWorkspaceId?: string | null;
-  submitAdSale: ComponentProps<typeof AdSaleModal>["onSubmit"];
+  submitAdSale: (
+    payload: Parameters<ComponentProps<typeof AdSaleModal>["onSubmit"]>[0],
+    checkout: TelegramAdSaleCheckoutRequest,
+    scope: ApiRequestScope,
+  ) => ReturnType<ComponentProps<typeof AdSaleModal>["onSubmit"]>;
+  onCheckoutAccepted?: (channelIds: string[]) => void;
   initialAdvertiser?: ComponentProps<typeof AdSaleModal>["initialAdvertiser"];
 }) {
+  const { t } = useI18n();
+  const queryClient = useQueryClient();
+  const workspaceId = useAppShellWorkspace()?.workspaceId ?? "";
+  const account = useQuery({ queryKey: accountKeys.shell(), queryFn: accountApi.shell, enabled: false });
+  const actorId = account.data?.id ?? "";
+  const ready = Boolean(workspaceId && actorId);
+  const scopeId = JSON.stringify([workspaceId, actorId]);
+  const activeForm = useRef({ scopeId, open: adSaleModalOpen });
+  useLayoutEffect(() => {
+    activeForm.current = { scopeId, open: adSaleModalOpen };
+    return () => { activeForm.current = { scopeId: "", open: false }; };
+  }, [scopeId, adSaleModalOpen]);
+  const [history, setHistory] = useState<{ scopeId: string; operationId?: string }>();
+  const [admittingScope, setAdmittingScope] = useState<string>();
+  const admissionInFlight = useRef<{ scopeId: string; result: Promise<{ operation: TelegramAdSaleCheckoutOperation }> } | null>(null);
+  const fallbackKey = useRef<{ scopeId: string; value: string } | null>(null);
+  const historyOpen = Boolean(ready && history?.scopeId === scopeId);
   const draftsQuery = useQuery({
     queryKey: telegramAdSalesKeys.drafts(),
     queryFn: telegramAdSalesApi.listDrafts,
     enabled: adSaleModalOpen,
     staleTime: 60_000,
   });
+
+  const submit: ComponentProps<typeof AdSaleModal>["onSubmit"] = async (payload) => {
+    const managedDraft = payload.placements.some((placement) => placement.managedPostDraft);
+    if (!ready || (managedDraft && !payload.checkoutDraft))
+      throw new Error(t("adSales.checkout.scopeRequired"));
+    if (admissionInFlight.current?.scopeId === scopeId) return admissionInFlight.current.result;
+    if (!payload.checkoutDraft && fallbackKey.current?.scopeId !== scopeId)
+      fallbackKey.current = { scopeId, value: crypto.randomUUID() };
+    const commandId = payload.checkoutDraft
+      ? adSaleCheckoutCommandId(payload.checkoutDraft)
+      : Promise.resolve(fallbackKey.current!.value);
+    // Both endpoints share the financial key. Removing the post after a lost
+    // response must not turn its existing payment into a second checkout.
+    if (!managedDraft) {
+      const requestKey = await commandId;
+      const result = await submitAdSale(payload, adSaleCheckoutRequest(payload, requestKey), { workspaceId, actorId });
+      if (!result.conflicts?.length && fallbackKey.current?.value === requestKey)
+        fallbackKey.current = null;
+      return result;
+    }
+    const result = (async () => {
+      const clientCommandId = await commandId;
+      const operation = await telegramAdSalesApi.admitCheckoutOperation(
+        { workspaceId, actorId },
+        { clientCommandId, checkout: adSaleCheckoutRequest(payload, clientCommandId) },
+      );
+      if (activeForm.current.scopeId !== scopeId) throw new Error(t("adSales.checkout.scopeRequired"));
+      const listKey = telegramAdSalesKeys.checkoutOperations(workspaceId, actorId);
+      await queryClient.cancelQueries({ queryKey: listKey });
+      if (activeForm.current.scopeId !== scopeId) throw new Error(t("adSales.checkout.scopeRequired"));
+      queryClient.setQueryData<TelegramAdSaleCheckoutOperation[]>(listKey, (previous) =>
+        [operation, ...(previous ?? []).filter(({ id }) => id !== operation.id)].slice(0, 20),
+      );
+      const channelIds = [...new Set(payload.placements.map(({ channelId }) => channelId))];
+      const scheduledChannels = operation.stages
+        .filter(({ status }) => status === "SCHEDULED")
+        .map(({ channelId }) => channelId);
+      void Promise.allSettled([
+        invalidateTelegramAdSaleReads(queryClient, { saleId: operation.saleId, lists: true }),
+        invalidateTelegramAdSalesDerivedQueries(queryClient, {
+          finance: !payload.financeSkipped,
+          recognition: !payload.financeSkipped,
+          availability: true,
+          analytics: true,
+          crmContacts: true,
+          publicationCalendar: scheduledChannels.length > 0,
+          managedPosts: scheduledChannels.length > 0,
+          channelSummaries: scheduledChannels.length > 0,
+          channelIds: scheduledChannels,
+        }),
+      ]);
+      if (activeForm.current.open) {
+        setHistory({ scopeId, operationId: operation.id });
+        onCheckoutAccepted?.(channelIds);
+      }
+      return { operation };
+    })();
+    admissionInFlight.current = { scopeId, result };
+    setAdmittingScope(scopeId);
+    try {
+      return await result;
+    } finally {
+      if (admissionInFlight.current?.result === result) {
+        admissionInFlight.current = null;
+        setAdmittingScope(undefined);
+      }
+    }
+  };
+
   return (
     <>
       <AdSaleModal
-        open={adSaleModalOpen}
+        key={`form:${scopeId}`}
+        open={adSaleModalOpen && !historyOpen}
         onClose={() => setAdSaleModalOpen(false)}
+        busy={admittingScope === scopeId}
+        headerAction={
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={!ready || admittingScope === scopeId}
+            onClick={() => {
+              setAdSaleModalOpen(false);
+              setHistory({ scopeId });
+            }}
+          >
+            <History size={16} aria-hidden="true" />
+            {t("adSales.checkout.history")}
+          </Button>
+        }
         accounts={accounts as Account[]}
         channels={channels}
         networks={networks}
@@ -177,7 +299,29 @@ export function AdSalesCheckoutDialogs({
             reactionsCount: post.reactionsCount ?? null,
           }));
         }}
-        onSubmit={submitAdSale}
+        onSubmit={submit}
+      />
+      <AdSaleCheckoutStatusDialog
+        key={`status:${scopeId}`}
+        open={historyOpen}
+        scope={{ workspaceId, actorId }}
+        initialOperationId={historyOpen ? history?.operationId : undefined}
+        channels={channels}
+        workspaceTimezone={workspaceTimezone}
+        onClose={() => setHistory(undefined)}
+        onSettled={(operation) => {
+          const scheduled = operation.stages.filter(({ status }) => status === "SCHEDULED");
+          if (!scheduled.length || activeForm.current.scopeId !== scopeId) return;
+          void Promise.allSettled([
+            invalidateTelegramAdSaleReads(queryClient, { saleId: operation.saleId, lists: true }),
+            invalidateTelegramAdSalesDerivedQueries(queryClient, {
+              publicationCalendar: true,
+              managedPosts: true,
+              channelSummaries: true,
+              channelIds: [...new Set(scheduled.map(({ channelId }) => channelId))],
+            }),
+          ]);
+        }}
       />
     </>
   );

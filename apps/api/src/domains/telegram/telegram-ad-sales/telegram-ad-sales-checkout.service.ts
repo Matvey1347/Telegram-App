@@ -6,7 +6,9 @@ import {
 import {
   assertCheckoutReplayMatches,
   checkoutAgreedPrices,
+  type CheckoutIntent,
   findCheckoutReplayId,
+  normalizeCheckout,
 } from './telegram-ad-sales-checkout-replay';
 import {
   type CheckoutWorkflowProgress,
@@ -17,7 +19,13 @@ import {
   restoreCheckoutWorkflowPlacementIds,
 } from './telegram-ad-sales-checkout-workflow-binding';
 import {
+  admitCheckoutOperation,
+  type CheckoutCommand,
+  persistAcceptedCheckout,
+} from './telegram-ad-sales-checkout-operation-admission';
+import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -48,10 +56,7 @@ import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
-import {
-  CreateTelegramAdSaleCheckoutDto,
-  CreateTelegramAdSaleCheckoutPaymentDto,
-} from './dto';
+import { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdvertiserCheckoutResolverService } from './telegram-advertiser-checkout-resolver.service';
 
@@ -82,15 +87,6 @@ export type TelegramAdSalesPaymentlessReservationInput = Omit<
   financeSkipped: true;
 };
 
-type TelegramAdSalesReservationInput = Omit<
-  CreateTelegramAdSaleCheckoutDto,
-  'payment'
-> & {
-  idempotencyKey?: string | null;
-  financeSkipped?: boolean;
-  payment?: CreateTelegramAdSaleCheckoutPaymentDto;
-};
-
 type CheckoutOptions = {
   generatedPaymentTimestamp?: boolean;
   onWorkflowPlacements?: (placementIds: readonly string[]) => void;
@@ -100,6 +96,7 @@ type CheckoutOptions = {
 type ReservationCommit = {
   saleId: string;
   committedPlacementIds?: readonly string[];
+  operationId?: string;
 };
 
 @Injectable()
@@ -120,37 +117,7 @@ export class TelegramAdSalesCheckoutService {
     dto: CreateTelegramAdSaleCheckoutDto,
     options: CheckoutOptions = {},
   ): Promise<TelegramAdSale> {
-    if (dto.financeSkipped) {
-      if (dto.payment) {
-        throw new BadRequestException(
-          'A finance-skipped sale cannot include a payment',
-        );
-      }
-      const idempotencyKey = dto.idempotencyKey?.trim() ?? undefined;
-      if (!idempotencyKey) {
-        throw new BadRequestException(
-          'An idempotency key is required for a finance-skipped sale',
-        );
-      }
-      return this.reserveWithoutPayment(
-        userId,
-        { ...dto, idempotencyKey, financeSkipped: true },
-        options,
-      );
-    }
-    if (!dto.payment) {
-      throw new BadRequestException('Payment is required');
-    }
-    return this.createReservation(
-      userId,
-      {
-        ...dto,
-        idempotencyKey: dto.payment.idempotencyKey ?? undefined,
-        financeSkipped: false,
-        payment: dto.payment,
-      },
-      options,
-    );
+    return this.createReservation(userId, normalizeCheckout(dto), options);
   }
 
   async createWorkflow(
@@ -184,6 +151,22 @@ export class TelegramAdSalesCheckoutService {
     }
   }
 
+  admitOperation(
+    userId: string,
+    clientCommandId: string,
+    dto: CreateTelegramAdSaleCheckoutDto,
+  ) {
+    return admitCheckoutOperation(
+      this.prisma,
+      this.workspaceService,
+      userId,
+      clientCommandId,
+      dto,
+      (checkout, command) =>
+        this.commitReservation(userId, checkout, {}, command),
+    );
+  }
+
   async reserveWithoutPayment(
     userId: string,
     dto: TelegramAdSalesPaymentlessReservationInput,
@@ -194,24 +177,91 @@ export class TelegramAdSalesCheckoutService {
 
   private async createReservation(
     userId: string,
-    dto: TelegramAdSalesReservationInput,
-    {
-      generatedPaymentTimestamp = false,
-      onWorkflowPlacements,
-      deferAdvertiserRefresh,
-    }: CheckoutOptions,
+    dto: CheckoutIntent,
+    options: CheckoutOptions,
   ): Promise<TelegramAdSale> {
+    const { workspaceId, saleId, committedPlacementIds } =
+      await this.commitReservation(userId, dto, options);
+    const saved = (await this.salesService.getSale(
+      userId,
+      saleId,
+    )) as TelegramAdSale;
+    if (committedPlacementIds) {
+      options.onWorkflowPlacements?.(committedPlacementIds);
+      return saved;
+    }
+    assertCheckoutReplayMatches(
+      saved,
+      dto,
+      dto.idempotencyKey?.trim() || null,
+      options.generatedPaymentTimestamp,
+    );
+    if (options.onWorkflowPlacements) {
+      const activeOperation =
+        await this.prisma.telegramAdSaleCheckoutOperation.findUnique({
+          where: {
+            workspaceId_telegramAdSaleId: {
+              workspaceId,
+              telegramAdSaleId: saleId,
+            },
+          },
+          select: { id: true },
+        });
+      if (activeOperation)
+        throw new ConflictException(
+          'This sale already has a durable checkout operation. Reload the sale.',
+        );
+      const ids = await restoreCheckoutWorkflowPlacementIds(
+        this.prisma,
+        { workspaceId, actorUserId: userId },
+        saved,
+        dto,
+      );
+      if (ids) options.onWorkflowPlacements(ids);
+    }
+    return saved;
+  }
+
+  private async commitReservation(
+    userId: string,
+    dto: CheckoutIntent,
+    { onWorkflowPlacements, deferAdvertiserRefresh }: CheckoutOptions,
+    command?: CheckoutCommand,
+  ): Promise<
+    ReservationCommit & {
+      workspaceId: string;
+      refreshAdvertiser?: () => Promise<void>;
+    }
+  > {
     const externalOwner = dto.externalChannelOwner?.trim();
     if (dto.externalChannelOwner !== undefined && !externalOwner)
       throw new BadRequestException('External channel owner is required');
-    if (externalOwner && (
-      dto.placements.length || !dto.payment || dto.financeSkipped || dto.priceAllocation ||
-      dto.settlementCurrency !== dto.payment.currency ||
-      !dto.payment.idempotencyKey?.trim() ||
-      !(dto.advertiserId || isExternalAdSaleClientContact(dto.advertiserTelegram || dto.advertiserContact || ""))
-    )) throw new BadRequestException('External sales require a client and a received payment, with no placements');
-    if (externalOwner && dto.payment && decimal(dto.payment.amount).decimalPlaces() > 2)
-      throw new BadRequestException('Payment amount must have at most two decimal places');
+    if (
+      externalOwner &&
+      (dto.placements.length ||
+        !dto.payment ||
+        dto.financeSkipped ||
+        dto.priceAllocation ||
+        dto.settlementCurrency !== dto.payment.currency ||
+        !dto.payment.idempotencyKey?.trim() ||
+        !(
+          dto.advertiserId ||
+          isExternalAdSaleClientContact(
+            dto.advertiserTelegram || dto.advertiserContact || '',
+          )
+        ))
+    )
+      throw new BadRequestException(
+        'External sales require a client and a received payment, with no placements',
+      );
+    if (
+      externalOwner &&
+      dto.payment &&
+      decimal(dto.payment.amount).decimalPlaces() > 2
+    )
+      throw new BadRequestException(
+        'Payment amount must have at most two decimal places',
+      );
     if (!externalOwner && !dto.placements.length) {
       throw new BadRequestException('At least one placement is required');
     }
@@ -220,40 +270,29 @@ export class TelegramAdSalesCheckoutService {
         userId,
         dto.assignedMemberId,
       );
-    const idempotencyKey = dto.idempotencyKey?.trim() || null;
-    const acceptReplay = async (sale: TelegramAdSale) => {
-      assertCheckoutReplayMatches(
-        sale,
-        dto,
-        idempotencyKey,
-        generatedPaymentTimestamp,
+    if (command && command.workspaceId !== workspaceId)
+      throw new ConflictException(
+        'The selected workspace changed during checkout.',
       );
-      if (onWorkflowPlacements) {
-        const placementIds = await restoreCheckoutWorkflowPlacementIds(
-          this.prisma,
-          { workspaceId, actorUserId: userId },
-          sale,
-          dto,
-        );
-        if (placementIds) onWorkflowPlacements(placementIds);
-      }
-      return sale;
-    };
+    const idempotencyKey = dto.idempotencyKey?.trim() || null;
     const replayId = await findCheckoutReplayId(
       this.prisma,
       workspaceId,
       idempotencyKey,
     );
     if (replayId) {
-      return acceptReplay(
-        (await this.salesService.getSale(userId, replayId)) as TelegramAdSale,
-      );
+      if (command)
+        throw new ConflictException(
+          'This payment or reservation has already been accepted with another checkout command.',
+        );
+      return { workspaceId, saleId: replayId };
     }
     const workflowFingerprint =
-      onWorkflowPlacements &&
+      command?.requestFingerprint ??
+      (onWorkflowPlacements &&
       dto.placements.some((item) => item.managedPostDraft)
         ? checkoutWorkflowRequestFingerprint(dto)
-        : null;
+        : null);
     const payment = dto.payment;
     if (
       payment &&
@@ -326,10 +365,12 @@ export class TelegramAdSalesCheckoutService {
             where: { id: payment.accountId, workspaceId, isActive: true },
           })
         : Promise.resolve(null),
-      channelIds.length ? this.prisma.telegramChannel.findMany({
-        where: { id: { in: channelIds }, workspaceId },
-        select: { id: true, currentSubscribersCount: true },
-      }) : Promise.resolve([]),
+      channelIds.length
+        ? this.prisma.telegramChannel.findMany({
+            where: { id: { in: channelIds }, workspaceId },
+            select: { id: true, currentSubscribersCount: true },
+          })
+        : Promise.resolve([]),
       productsPromise,
       postsPromise,
       networksPromise,
@@ -672,7 +713,21 @@ export class TelegramAdSalesCheckoutService {
               },
             });
           }
-          return { saleId: sale.id, committedPlacementIds };
+          const operation =
+            command &&
+            (await persistAcceptedCheckout(
+              tx,
+              command,
+              userId,
+              sale.id,
+              dto,
+              committedPlacementIds,
+            ));
+          return {
+            saleId: sale.id,
+            committedPlacementIds,
+            operationId: operation?.id,
+          };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       )
@@ -686,10 +741,17 @@ export class TelegramAdSalesCheckoutService {
             workspaceId,
             idempotencyKey,
           );
-          if (existingId) return { saleId: existingId };
+          if (existingId) {
+            if (command)
+              throw new ConflictException(
+                'This payment or reservation has already been accepted with another checkout command.',
+              );
+            return { saleId: existingId };
+          }
         }
         rethrowPaymentWriteConflict(error);
       });
+    let refreshAdvertiser: (() => Promise<void>) | undefined;
     if (advertiserId) {
       const committedAdvertiserId = advertiserId;
       const refresh = () =>
@@ -697,21 +759,17 @@ export class TelegramAdSalesCheckoutService {
           workspaceId,
           committedAdvertiserId,
         );
-      if (deferAdvertiserRefresh) deferAdvertiserRefresh(refresh);
+      if (command) refreshAdvertiser = refresh;
+      else if (deferAdvertiserRefresh) deferAdvertiserRefresh(refresh);
       else await refresh();
     }
-    if (channelIds.length) this.responseCache.clearByPrefix(
-      `telegram-ad-sales:availability:${workspaceId}:`,
-    );
+    if (channelIds.length)
+      this.responseCache.clearByPrefix(
+        `telegram-ad-sales:availability:${workspaceId}:`,
+      );
     if (postIds.length) {
       notifyScheduledTaskDueWorkChanged('telegram_ad_sales.due_deletions');
     }
-    const saved = (await this.salesService.getSale(
-      userId,
-      reservation.saleId,
-    )) as TelegramAdSale;
-    if (!reservation.committedPlacementIds) return acceptReplay(saved);
-    onWorkflowPlacements?.(reservation.committedPlacementIds);
-    return saved;
+    return { ...reservation, workspaceId, refreshAdvertiser };
   }
 }

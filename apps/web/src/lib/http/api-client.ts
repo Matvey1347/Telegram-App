@@ -198,6 +198,10 @@ function assertRequestScope(
   }
 }
 
+export function assertActiveRequestScope(scope: ApiRequestScope) {
+  assertRequestScope(scope, getActiveWorkspaceId(), getAccessToken());
+}
+
 api.interceptors.request.use(async (config) => {
   const workspaceId = getActiveWorkspaceId();
   const token = getAccessToken();
@@ -229,7 +233,7 @@ api.interceptors.request.use(async (config) => {
       config.signal as AbortSignal | undefined,
     );
     if (expectedScope) {
-      assertRequestScope(expectedScope, getActiveWorkspaceId(), getAccessToken());
+      assertActiveRequestScope(expectedScope);
     }
     for (const name of ["x-live-action-confirmation", "x-operator-revision"]) {
       const value = liveHeaders.get(name);

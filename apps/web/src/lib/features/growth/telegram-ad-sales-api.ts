@@ -28,7 +28,8 @@ import type {
   TelegramAdSalesBulkCreateResponse,
   TelegramAdSaleCheckoutRequest,
   TelegramAdSaleCheckoutResponse,
-  TelegramAdSaleCheckoutWorkflowResponse,
+  TelegramAdSaleCheckoutOperation,
+  TelegramAdSaleCheckoutOperationRequest,
   TelegramAdSaleEditWorkflowRequest,
   TelegramAdSaleEditWorkflowProgress,
   TelegramAdSaleDraft,
@@ -37,6 +38,11 @@ import type {
   TelegramAdSalesListResult,
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
+import {
+  assertActiveRequestScope,
+  type ApiRequestScope,
+  type ScopeBoundRequestConfig,
+} from "@/lib/http/api-client";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
 
@@ -60,6 +66,19 @@ export function createTelegramAdSalesApi({
   silentFeedbackConfig,
   streamProgressAction,
 }: TelegramAdSalesApiDeps) {
+  const checkoutOperationsPath = "/telegram-ad-sales/checkout-operations";
+  const operationReadConfig = (
+    scope: ApiRequestScope,
+    signal?: AbortSignal,
+  ): ScopeBoundRequestConfig => ({
+    ...silentFeedbackConfig,
+    expectedScope: scope,
+    signal,
+    headers: { "X-Bypass-Response-Cache": "1" },
+  });
+  const operationWriteConfig = (
+    scope: ApiRequestScope,
+  ): ScopeBoundRequestConfig => ({ ...silentFeedbackConfig, expectedScope: scope });
   return {
     ...createTelegramAdCrmApi(api, getPaginated),
     getWorkspaceSettings: async () =>
@@ -145,26 +164,54 @@ export function createTelegramAdSalesApi({
     checkoutSale: async (
       payload: TelegramAdSaleCheckoutRequest,
       silent = false,
+      scope?: ApiRequestScope,
+    ) => {
+      const feedback = silent ? silentFeedbackConfig : undefined;
+      const config: AxiosRequestConfig | ScopeBoundRequestConfig | undefined =
+        scope ? { ...feedback, expectedScope: scope } : feedback;
+      const { data } = await api.post<TelegramAdSaleCheckoutResponse>(
+        "/telegram-ad-sales/checkout", payload, config,
+      );
+      if (scope) assertActiveRequestScope(scope);
+      return data;
+    },
+    admitCheckoutOperation: async (
+      scope: ApiRequestScope,
+      payload: TelegramAdSaleCheckoutOperationRequest,
     ) =>
       (
-        await api.post<TelegramAdSaleCheckoutResponse>(
-          "/telegram-ad-sales/checkout",
+        await api.post<TelegramAdSaleCheckoutOperation>(
+          checkoutOperationsPath,
           payload,
-          silent ? silentFeedbackConfig : undefined,
+          operationWriteConfig(scope),
         )
       ).data,
-    checkoutSaleWorkflow: async (
-      payload: TelegramAdSaleCheckoutRequest,
-      onProgress: (
-        item: { operation: string; message: string; placementId?: string },
-        current: number,
-        total: number,
-      ) => void,
+    listCheckoutOperations: async (scope: ApiRequestScope, signal?: AbortSignal) =>
+      (
+        await api.get<TelegramAdSaleCheckoutOperation[]>(
+          checkoutOperationsPath,
+          operationReadConfig(scope, signal),
+        )
+      ).data,
+    getCheckoutOperation: async (
+      scope: ApiRequestScope,
+      operationId: string,
+      signal?: AbortSignal,
     ) =>
-      streamProgressAction<
-        TelegramAdSaleCheckoutWorkflowResponse,
-        { operation: string; message: string; placementId?: string }
-      >("/telegram-ad-sales/checkout-workflow", payload, onProgress),
+      (
+        await api.get<TelegramAdSaleCheckoutOperation>(
+          `${checkoutOperationsPath}/${encodeURIComponent(operationId)}`,
+          operationReadConfig(scope, signal),
+        )
+      ).data,
+    checkCheckoutOperation: async (scope: ApiRequestScope, operationId: string) =>
+      (
+        await api.post<TelegramAdSaleCheckoutOperation>(
+          `${checkoutOperationsPath}/${encodeURIComponent(operationId)}/check`,
+          undefined,
+          operationWriteConfig(scope),
+        )
+      ).data,
     saveSaleWorkflow: async (
       saleId: string,
       payload: TelegramAdSaleEditWorkflowRequest,

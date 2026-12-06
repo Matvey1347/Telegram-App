@@ -4,6 +4,7 @@ import type {
   TelegramAdQuotePreviewBatchResponse,
   TelegramAdQuotePreviewRequest,
   TelegramAdSale,
+  TelegramAdSaleCheckoutOperation,
   TelegramAdSaleOrigin,
   TelegramAdvertiser,
   TelegramAdStructuredError,
@@ -36,6 +37,7 @@ export type AdSaleModalProps = {
   ) => Promise<TelegramAdQuotePreviewBatchResponse>;
   onSearchAdvertisers: (query: string) => Promise<TelegramAdvertiser[]>;
   onSubmit: (payload: {
+    checkoutDraft?: { id: string; createdAt: string };
     externalChannelOwner?: string;
     advertiserId?: string | null;
     createAdvertiser?: boolean;
@@ -70,6 +72,9 @@ export type AdSaleModalProps = {
   }) => Promise<{
     sale: TelegramAdSale;
     conflicts?: TelegramAdStructuredError[];
+  } | {
+    operation: TelegramAdSaleCheckoutOperation;
+    conflicts?: never;
   }>;
   busy?: boolean;
   initialChannelId?: string | null;

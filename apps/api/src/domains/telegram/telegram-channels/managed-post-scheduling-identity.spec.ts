@@ -234,6 +234,62 @@ describe('Telegram managed post scheduled identity', () => {
     },
   );
 
+  it('can retry with the local source when the booked time elapses before native admission', async () => {
+    const { service, mtproto, prisma } = setup(
+      TelegramManagedPostStatus.DRAFT,
+      [],
+    );
+    const previousClock = new Date();
+    const bookedAt = new Date(previousClock.getTime() + 1_000);
+    const beforeNativeDispatch = jest.fn();
+    const sendText = jest.fn();
+    mtproto.publishPost.mockImplementationOnce((params) =>
+      publishTelegramPost(
+        {
+          create: () => {
+            jest.setSystemTime(bookedAt);
+            return Promise.resolve({} as never);
+          },
+          close: () => Promise.reject(new Error('Synthetic close error')),
+          resolve: jest.fn(),
+          parse: (text) => ({ text, entities: [] }),
+          downloadImage: jest.fn(),
+          sendText,
+          serialize: jest.fn(),
+        },
+        params,
+      ),
+    );
+    try {
+      await expect(
+        service.scheduleManagedPost(
+          'user',
+          'channel',
+          'post',
+          {
+            scheduledAt: bookedAt.toISOString(),
+          },
+          undefined,
+          { allowOverdueLocal: true, beforeNativeDispatch },
+        ),
+      ).rejects.toMatchObject({
+        retryWithLocalSource: true,
+      });
+      expect(
+        prisma.telegramManagedPostScheduleAdmission.create,
+      ).not.toHaveBeenCalled();
+      expect(beforeNativeDispatch).not.toHaveBeenCalled();
+      expect(sendText).not.toHaveBeenCalled();
+      expect(
+        prisma.telegramManagedPost.updateMany.mock.calls.map(
+          ([{ data }]) => data.status,
+        ),
+      ).not.toContain(TelegramManagedPostStatus.FAILED);
+    } finally {
+      jest.setSystemTime(previousClock);
+    }
+  });
+
   it('passes the checkpoint through native replacement before it can cancel the old schedule', async () => {
     const { service, update, mtproto, prisma } = setup(
       TelegramManagedPostStatus.SCHEDULED,

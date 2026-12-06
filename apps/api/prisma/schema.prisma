@@ -1178,6 +1178,7 @@ model Workspace {
   telegramDraftImports                   TelegramDraftImportOperation[]
   telegramPublicChannelImports           TelegramPublicChannelImportOperation[]
   telegramPrivateChannelImports          TelegramPrivateChannelImportOperation[]
+  telegramAdSaleCheckoutOperations      TelegramAdSaleCheckoutOperation[]
   operationsNotifications                OperationsNotification[]
   operationsNotificationPreferences      OperationsNotificationPreference[]
   avatarIcon                             Icon?                                          @relation("WorkspaceAvatarIcon", fields: [avatarIconId], references: [id], onDelete: SetNull)
@@ -2797,6 +2798,57 @@ model TelegramAdSaleCheckoutWorkflowBinding {
   sale TelegramAdSale @relation(fields: [telegramAdSaleId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "TelegramAdSaleCheckoutWorkflowBinding_sale_fkey")
 
   @@id([telegramAdSaleId, workspaceId])
+}
+
+enum TelegramAdSaleCheckoutStagePhase {
+  DRAFT
+  SCHEDULE
+  SCHEDULED
+  VERIFY
+  FAILED
+}
+
+/// Durable command evidence, even when the original sale was deleted.
+model TelegramAdSaleCheckoutOperation {
+  id                             String    @id @default(uuid()) @db.Uuid
+  workspaceId                    String
+  actorUserId                    String
+  clientCommandId                String
+  requestFingerprint             String    @db.VarChar(64)
+  telegramAdSaleId               String
+  financeSkipped                 Boolean
+  scheduledConfirmationStartedAt DateTime?
+  createdAt                      DateTime  @default(now())
+
+  workspace Workspace                       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stages    TelegramAdSaleCheckoutStage[]
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramAdSaleCheckoutOperation_scope_command_key")
+  @@unique([workspaceId, telegramAdSaleId], map: "TelegramAdSaleCheckoutOperation_scope_sale_key")
+  @@index([workspaceId, actorUserId, createdAt, id], map: "TelegramAdSaleCheckoutOperation_scope_history_idx")
+}
+
+model TelegramAdSaleCheckoutStage {
+  id                       String                           @id @default(uuid()) @db.Uuid
+  operationId              String                           @db.Uuid
+  ordinal                  Int
+  telegramAdSalePlacementId String
+  telegramChannelId        String
+  bookedAt                 DateTime
+  draft                    Json?
+  managedPostId            String?
+  phase                    TelegramAdSaleCheckoutStagePhase @default(DRAFT)
+  dueAt                    DateTime?
+  owner                    String?
+  attempts                 Int                              @default(0)
+  errorCode                String?                          @db.VarChar(64)
+  createdAt                DateTime                         @default(now())
+  updatedAt                DateTime                         @updatedAt
+
+  operation TelegramAdSaleCheckoutOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+
+  @@unique([operationId, ordinal], map: "TelegramAdSaleCheckoutStage_operation_ordinal_key")
+  @@unique([operationId, telegramAdSalePlacementId], map: "TelegramAdSaleCheckoutStage_operation_placement_key")
 }
 
 /// A user-owned, workspace-scoped snapshot of the new-sale form. Kept separate

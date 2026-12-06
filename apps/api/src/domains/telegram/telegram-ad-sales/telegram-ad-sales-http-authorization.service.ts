@@ -17,6 +17,10 @@ export class TelegramAdSalesHttpAuthorizationService {
       await this.authorization.require(userId, 'adSales.sales.registerPayment');
   }
 
+  requireCheckoutHistory(userId: string) {
+    return this.authorization.require(userId, 'adSales.sales.view');
+  }
+
   async requireSale(
     userId: string,
     saleId: string,

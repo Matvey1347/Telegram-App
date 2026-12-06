@@ -1,7 +1,6 @@
 import {
   managedPostScheduleAdmission,
   type ManagedPostScheduleCheckpoints,
-  managedPostScheduleAdmissionHttpError,
   releaseManagedPostSchedule,
 } from './telegram-managed-post-schedule-admission';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
@@ -197,9 +196,13 @@ export class TelegramManagedPostPublisherService {
     const scheduleSources = requireTelegramNativeSchedule
       ? eligibleSources.filter((candidate) => candidate.permissions.canDeleteMessages)
       : eligibleSources;
+    const admission = managedPostScheduleAdmission(this.prisma, checkpoints);
     let source = selectManagedPostPublishingSource(scheduleSources, {
       existingScheduledSourceId: scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
       requiresBotApi,
+      preferProductionBot:
+        !requireTelegramNativeSchedule &&
+        admission.isOverdueLocalAllowed(scheduleAt),
     });
     if (requiresBotApi && !source) {
       await this.telegramChannelAccessService.refreshSystemBotPublishingAccess(workspaceId, channel);
@@ -248,7 +251,7 @@ export class TelegramManagedPostPublisherService {
           : 'No connected source has posting permission',
       );
     }
-    const admission = managedPostScheduleAdmission(this.prisma, checkpoints);
+    admission.assertScheduleTime(scheduleAt, source.sourceType);
     if (scheduleAt && source.sourceType !== TelegramSourceType.MTPROTO) {
       // LOCAL can schedule production-bot work without reading the production token.
       // The production runtime validates the token before accepting its own schedules.
@@ -725,10 +728,7 @@ export class TelegramManagedPostPublisherService {
       );
     } catch (error) {
       if (admission.nativeConflict) throw admission.nativeConflict;
-      const admissionError = managedPostScheduleAdmissionHttpError(
-        error,
-        Boolean(scheduleAt) && !admission.nativeHeld,
-      );
+      const admissionError = admission.httpError(error, Boolean(scheduleAt));
       if (admissionError) throw admissionError;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       await rethrowNativeReplacementFailure({

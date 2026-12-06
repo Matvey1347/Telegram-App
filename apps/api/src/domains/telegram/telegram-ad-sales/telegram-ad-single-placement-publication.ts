@@ -36,6 +36,77 @@ export type AdPublicationPlacement = Awaited<
   ReturnType<typeof loadAdPublicationPlacement>
 >;
 
+export type AcceptedCheckoutPlacement = {
+  channelId: string;
+  bookedAt: Date;
+};
+
+export type CheckoutDraftAttachment = AcceptedCheckoutPlacement & {
+  afterAttachment: (
+    tx: Prisma.TransactionClient,
+    postId: string,
+  ) => Promise<void>;
+};
+
+export type ScheduleAdPlacementOptions = {
+  confirm?: boolean;
+  checkout?: AcceptedCheckoutPlacement & {
+    managedPostId: string;
+    beforeNativeDispatch: (tx: Prisma.TransactionClient) => Promise<void>;
+    afterProjection: (tx: Prisma.TransactionClient) => Promise<void>;
+  };
+};
+
+export function assertAcceptedCheckoutPlacement(
+  placement: {
+    telegramChannelId: string;
+    scheduledAt: Date;
+    status: TelegramAdPlacementStatus;
+  },
+  accepted: AcceptedCheckoutPlacement,
+) {
+  if (
+    placement.telegramChannelId !== accepted.channelId ||
+    placement.scheduledAt.getTime() !== accepted.bookedAt.getTime() ||
+    placement.status !== TelegramAdPlacementStatus.RESERVED
+  )
+    throw new ConflictException(
+      'The booked advertising placement has changed.',
+    );
+}
+
+export function getCheckoutPlacementSale(
+  prisma: PrismaService,
+  workspaceId: string,
+  saleId: string,
+  placementId: string,
+) {
+  return prisma.telegramAdSale.findFirst({
+    where: { id: saleId, workspaceId },
+    select: {
+      id: true,
+      status: true,
+      assignedMemberId: true,
+      title: true,
+      advertiserName: true,
+      placements: {
+        where: { id: placementId, workspaceId },
+        select: {
+          id: true,
+          status: true,
+          telegramChannelId: true,
+          scheduledAt: true,
+          updatedAt: true,
+          isPermanentSnapshot: true,
+          deleteAfterHoursSnapshot: true,
+          managedPostId: true,
+          managedPost: { select: { status: true, scheduledAt: true } },
+        },
+      },
+    },
+  });
+}
+
 type PlacementScheduleSnapshot = Pick<
   AdPublicationPlacement,
   | 'id'
@@ -99,6 +170,7 @@ export async function assertAdPlacementScheduleAdmission(
 export async function recoverAcceptedAdPlacementSchedule(
   prisma: PrismaService,
   placement: PlacementScheduleSnapshot,
+  afterProjection?: (tx: Prisma.TransactionClient) => Promise<void>,
 ) {
   try {
     return await prisma.$transaction(async (tx) => {
@@ -141,7 +213,7 @@ export async function recoverAcceptedAdPlacementSchedule(
         throw new ConflictException(
           'The managed post schedule could not be confirmed. Reload the sale.',
         );
-      return tx.telegramAdSalePlacement.update({
+      const updated = await tx.telegramAdSalePlacement.update({
         where: {
           id: placement.id,
           workspaceId: placement.workspaceId,
@@ -159,6 +231,8 @@ export async function recoverAcceptedAdPlacementSchedule(
         },
         include: { paymentAllocations: { include: { payment: true } } },
       });
+      await afterProjection?.(tx);
+      return updated;
     });
   } catch (error) {
     if (isPlacementScheduleWriteConflict(error))
@@ -206,7 +280,7 @@ export async function publishAdPlacement(
 }
 
 export async function reconcileAdPlacement(
-  prisma: PrismaService,
+  prisma: Prisma.TransactionClient,
   placement: Omit<AdPublicationPlacement, 'managedPost'> & {
     managedPost: TelegramManagedPost | null;
   },
@@ -247,4 +321,35 @@ export async function reconcileAdPlacement(
     throw new ConflictException(
       'Placement changed during reconciliation. Reload before acting.',
     );
+}
+
+export async function recoverVerifiedCheckoutPublication(
+  prisma: PrismaService,
+  placement: PlacementScheduleSnapshot,
+  afterProjection: (tx: Prisma.TransactionClient) => Promise<void>,
+) {
+  return prisma.$transaction(async (tx) => {
+    const verified = await tx.telegramAdSalePlacement.findFirst({
+      where: {
+        ...placement,
+        status: { in: ['RESERVED', 'SCHEDULED', 'PUBLISHED', 'COMPLETED'] },
+        managedPost: {
+          is: {
+            workspaceId: placement.workspaceId,
+            telegramChannelId: placement.telegramChannelId,
+            status: 'PUBLISHED',
+            telegramIdVerificationStatus: 'VERIFIED',
+            telegramMessageIds: { isEmpty: false },
+            publishedAt: { not: null },
+          },
+        },
+      },
+      include: { managedPost: true },
+    });
+    if (!verified) return false;
+    if (verified.status !== 'COMPLETED')
+      await reconcileAdPlacement(tx, verified);
+    await afterProjection(tx);
+    return true;
+  });
 }

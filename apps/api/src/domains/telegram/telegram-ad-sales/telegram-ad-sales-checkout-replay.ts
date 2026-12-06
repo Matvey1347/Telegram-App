@@ -12,6 +12,30 @@ export type CheckoutIntent = Omit<
   payment?: CreateTelegramAdSaleCheckoutDto['payment'];
 };
 
+export function normalizeCheckout(
+  dto: CreateTelegramAdSaleCheckoutDto,
+): CheckoutIntent {
+  if (dto.financeSkipped) {
+    if (dto.payment)
+      throw new BadRequestException(
+        'A finance-skipped sale cannot include a payment',
+      );
+    const idempotencyKey = dto.idempotencyKey?.trim();
+    if (!idempotencyKey)
+      throw new BadRequestException(
+        'An idempotency key is required for a finance-skipped sale',
+      );
+    return { ...dto, idempotencyKey, financeSkipped: true };
+  }
+  if (!dto.payment) throw new BadRequestException('Payment is required');
+  return {
+    ...dto,
+    idempotencyKey: dto.payment.idempotencyKey ?? undefined,
+    financeSkipped: false,
+    payment: dto.payment,
+  };
+}
+
 export function checkoutPlacementSlotKey(placement: {
   telegramChannelId: string;
   scheduledAt: string;

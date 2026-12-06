@@ -1,5 +1,13 @@
 import { telegramOperationSignal } from './telegram-operation-signal';
 
+export class TelegramPublicationScheduleElapsed extends Error {
+  constructor() {
+    super(
+      'Telegram schedule time elapsed; reconcile the remote outcome before rescheduling',
+    );
+  }
+}
+
 /** Cancels the actual transport, and keeps ownership until work and close settle. */
 export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
   timeoutMs: number;
@@ -14,15 +22,14 @@ export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
   let client: TClient | undefined;
   let closing: Promise<void> | undefined;
   let deadlineReached = false;
+  let scheduleElapsed: TelegramPublicationScheduleElapsed | undefined;
   const closeOnce = () =>
     client === undefined
       ? Promise.resolve()
       : (closing ??= input.close(client));
   const checkpoint = () => {
     if (input.scheduleAt && input.scheduleAt.getTime() <= Date.now())
-      throw new Error(
-        'Telegram schedule time elapsed; reconcile the remote outcome before rescheduling',
-      );
+      throw new TelegramPublicationScheduleElapsed();
     if (controller.signal.aborted)
       throw new Error(
         deadlineReached
@@ -67,6 +74,10 @@ export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
       })();
   try {
     return await Promise.race([operation, deadline]);
+  } catch (error) {
+    if (error instanceof TelegramPublicationScheduleElapsed)
+      scheduleElapsed = error;
+    throw error;
   } finally {
     clearTimeout(timer);
     controller.signal.removeEventListener('abort', onAbort);
@@ -80,7 +91,7 @@ export async function withTelegramPublicationDeadline<TClient, TResult>(input: {
         const closeTimer = setTimeout(resolve, 5_000);
         closeTimer.unref?.();
       }),
-    ]);
+    ]).catch((error: unknown) => Promise.reject(scheduleElapsed ?? error));
   }
 }
 

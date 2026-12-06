@@ -17,6 +17,7 @@ import { ApplicationLoggerService } from '../../operations/application-logs/appl
 import { FinanceCategoriesService } from '../../finance/finance-categories/finance-categories.service';
 import { TelegramManagedPostCommandService } from '../telegram-channels/telegram-managed-post-command.service';
 import { TelegramManagedPostPublicationService } from '../telegram-channels/telegram-managed-post-publication.service';
+import type * as singlePlacementPublication from './telegram-ad-single-placement-publication';
 import { TelegramManagedPostMoveService } from '../telegram-channels/telegram-managed-post-move.service';
 import { TelegramManagedPostRemoteSyncService } from '../telegram-channels/telegram-managed-post-remote-sync.service';
 import { TelegramPostGroupsService } from '../telegram-channels/telegram-post-groups.service';
@@ -592,8 +593,21 @@ export class TelegramAdSalesService {
   voidPayment(userId: string, saleId: string, paymentId: string, dto: VoidTelegramAdSalePaymentDto) {
     return payments.voidPayment(this.operations, userId, saleId, paymentId, dto);
   }
-  createManagedPostFromPlacement(userId: string, saleId: string, placementId: string, dto: CreatePlacementManagedPostDto) {
-    return placementEditing.createManagedPostFromPlacement(this.operations, userId, saleId, placementId, dto);
+  createManagedPostFromPlacement(
+    userId: string,
+    saleId: string,
+    placementId: string,
+    dto: CreatePlacementManagedPostDto,
+    checkout?: singlePlacementPublication.CheckoutDraftAttachment,
+  ) {
+    return placementEditing.createManagedPostFromPlacement(
+      this.operations,
+      userId,
+      saleId,
+      placementId,
+      dto,
+      checkout,
+    );
   }
   attachManagedPost(userId: string, saleId: string, placementId: string, dto: AttachPlacementManagedPostDto) {
     return placementEditing.attachManagedPost(this.operations, userId, saleId, placementId, dto);
@@ -607,7 +621,13 @@ export class TelegramAdSalesService {
   private assertPlacementTransition(from: TelegramAdPlacementStatus, to: TelegramAdPlacementStatus) {
     return publicationLifecycle.assertPlacementTransition(this.operations, from, to);
   }
-  schedulePlacement(userId: string, saleId: string, placementId: string, dto: SchedulePlacementDto, options?: { confirm?: boolean }) {
+  schedulePlacement(
+    userId: string,
+    saleId: string,
+    placementId: string,
+    dto: SchedulePlacementDto,
+    options?: singlePlacementPublication.ScheduleAdPlacementOptions,
+  ) {
     return publicationLifecycle.schedulePlacement(this.operations, userId, saleId, placementId, dto, options);
   }
   recreateScheduledPostsViaBot(userId: string, saleId: string) {
