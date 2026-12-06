@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "399a3a55",
-      "currentSlice": "03J-B",
+      "baseCommit": "8d96d8d2",
+      "currentSlice": "03J-B-UI / 03J-C",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "R-03-050 durable bounded local placement edit receipt, transactional exact effect and scoped authorization; then dedicated attach/detach/create/draft checkpoints and long edit workflow. Native reschedule R-03-054 separate.",
+      "technicalScope": "R-03-050 actual bounded local edit receipt UI recovery and dedicated attach/detach fencing; then create/draft checkpoints and durable multi-step edit. Native reschedule R-03-054 separate.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -316,6 +316,16 @@
           "quality": "API typecheck/build, strict architecture, changed-line ESLint zero, Graphify update PASS",
           "review": "PASS after same-version lifecycle, linked post NOWAIT, combined MISSED and generic link P1 fixes; remote reschedule excluded",
           "report": "reports/03J-A-PLACEMENT-LOCAL-FENCE.md"
+        },
+        {
+          "id": "03J-B atomic local placement edit receipt",
+          "commit": "8d96d8d2",
+          "localPostgres": "177 suites / 1430 passed, no skips; real HTTP and receipt concurrency",
+          "fullApi": "4959 passed / 688 suites (238 opt-in skipped, batched)",
+          "fullWeb": "2433 passed / 479 suites",
+          "quality": "API/shared build/typecheck, web typecheck, strict architecture, changed-line lint zero, Graphify update PASS",
+          "review": "PASS after editOwn preflight P1; remote reschedule excluded, actual UI integration still open",
+          "report": "reports/03J-B-PLACEMENT-LOCAL-RECEIPT.md"
         }
       ]
     },
