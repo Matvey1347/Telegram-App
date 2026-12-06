@@ -1,0 +1,599 @@
+[
+  {
+    "id": "REL-001",
+    "severity": "P0",
+    "product": "Nexeloq",
+    "domain": "Scheduler",
+    "status": "DEPLOYED_RECOVERY_VERIFIED_WITH_WARNINGS",
+    "evidence": "04.12.2026 11:18:07 Warsaw последний SUCCESS и config.updatedAt; 11:18:32 Railway WARN Could not refresh telegram.managed_posts.reconcile_due: prisma.telegramManagedPost.findFirst(): Client network socket disconnected before secure TLS connection was established. 22:16 Warsaw: enabled, NULL next, no active claim/lease, 241 ready (16 UNVERIFIED, 225 MISSING). Два red теста затем green; stateful regression проверяет повторную запись времени и dispatch. №02.1 candidate 5c2c5f18 (supersedes 958d18bb with test lint-only change): 1/3 refresh failures restore persisted wake; preserve known deadline on failed schedule query, shutdown dispatch guard, independent sibling rearm; Turing PASS. 05 Dec pre-release 06:09 Warsaw: 9 UNVERIFIED, 229 MISSING ready, last success unchanged. Final candidate 3270f7ad adds only hosted CI fixes after intermediate candidate. 3270f7ad deployed; 4 SUCCESS/100 checked, next nonnull, subsequent repeated postponed wakes; exact historical raw readiness already terminal. Follow-up 32d9fcbd pending gates. Follow-up 32d9fcbd live on 05 Dec 21:56:42 Warsaw. At 22:14:01: 7 new SUCCESS/175 checked/32 VERIFIED/143 MISSING, ready UNVERIFIED 0, ready MISSING 65, next 22:14:35 Warsaw, no active claim/lease or new RUNNING. 32 confirmed have recorded remote IDs. No manual resends.",
+    "affectedFiles": [
+      "apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts",
+      "apps/api/src/domains/operations/scheduled-tasks/scheduled-tasks.service.ts",
+      "apps/api/src/domains/operations/scheduled-tasks/scheduled-task-wake-timer.ts",
+      "apps/api/src/domains/operations/scheduled-tasks/due-task-schedule.ts"
+    ],
+    "rootCause": "advanceOccurrence сбрасывает nextScheduledRunAt у due-driven задачи; наконец refresh падает, исключение логируется; scheduleNextWake не видит NULL. Recovery tick не пересчитывает domain, timer заменялся normal wake.",
+    "reproduction": "Изолированный Jest: завершить due occurrence, очистить persisted wake, первый refresh отклонить, затем вернуть реальное будущее dueAt; normal tick не должен потерять recovery; дождаться сохранения и повторного dispatch.",
+    "productionImpact": "Остановка native identity reconciliation; 241 запись нуждается в проверке. Не доказано отсутствие Telegram-публикаций; 16 новых не принадлежат Ads/VP по предыдущей сверке.",
+    "proposedFix": "Локально: failure-only coalesced recovery per failed key, отдельный timer; восстановить persisted due и разбудить scheduler; shutdown guard. Не отправлять посты.",
+    "dependencies": [
+      "REL-002",
+      "REL-003"
+    ],
+    "requiredTests": [
+      "stateful refresh failure + persisted wake + dispatch",
+      "timer competition",
+      "repeated failure, clean idle, shutdown",
+      "publication deadline suite"
+    ],
+    "targetPrompt": "02-hotfix / 03"
+  },
+  {
+    "id": "REL-002",
+    "severity": "P0",
+    "product": "Nexeloq",
+    "domain": "Scheduler",
+    "status": "DEPLOYED_CAS_VERIFIED_ON_DISPOSABLE_POSTGRES_WITH_RESIDUAL_RISK",
+    "evidence": "DueTaskSchedule.refresh updateMany.count раньше игнорировался; локальный новый тест CAS miss → повторный resolve и запись по свежей версии. 2 actual Prisma clients with disposable PostgreSQL proved CAS retry, live claim and disabled preservation; distributed/unchanged race retained. Both candidate releases hosted CI passed; exact production CAS incident not independently observed. Same-key stale no-op and distributed wake/fencing remain №03.",
+    "affectedFiles": [
+      "apps/api/src/domains/operations/scheduled-tasks/due-task-schedule.ts",
+      "apps/api/src/domains/operations/scheduled-tasks/due-task-schedule.spec.ts",
+      "apps/api/src/common/scheduled-task-wake-notifier.ts"
+    ],
+    "rootCause": "События и refresh могут конкурировать; CAS защищает от stale write, но без повторного чтения теряет новый wake. Остаточный race при unchanged ветке + stale конкурирующей записи, process-local notifier.",
+    "reproduction": "Синтетический конфиг: updateMany count 0 после конкурентного обновления; новый read с updatedAt и CAS count 1. Отдельно тестировать live claim и no-op concurrent interleaving.",
+    "productionImpact": "Возможен NULL/устаревший wake. Не атрибутирован данному production incident.",
+    "proposedFix": "Два bounded fresh attempts, ошибка в recovery при втором miss. Долгосрочно durable outbox/revision, сериализация по ключу, authoritative domain nextDueAt.",
+    "dependencies": [
+      "REL-001"
+    ],
+    "requiredTests": [
+      "CAS loss",
+      "active claim preserved",
+      "unchanged vs changed race",
+      "multi-process and restart"
+    ],
+    "targetPrompt": "03"
+  },
+  {
+    "id": "REL-003",
+    "severity": "P0",
+    "product": "Nexeloq",
+    "domain": "Ownership / reconciliation",
+    "status": "SOURCE_CONFIRMED_RISK",
+    "evidence": "executeClaimed периодически renew; потерю lease логирует и definition.execute продолжает. renew по ownerId без expiry; 45s Promise.race возвращает success-shaped zeros без cancellation; transport read допускает 60s; updateIdentityIfUnchanged проверяет IDs, не claim generation. 11 старых RUNNING в DB. Follow-up initial new run observed RUNNING for >6 minutes, claim/lease set, no renewal update seen in sample; later new successes and no new RUNNING at 22:14, historical 11 remain. No complete fencing implementation.",
+    "affectedFiles": [
+      "apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts",
+      "apps/api/src/domains/operations/scheduled-tasks/scheduled-task-lock.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-reconciliation.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-identity.service.ts"
+    ],
+    "rootCause": "Run lease ≠ per-effect fence; timeout ожидания ≠ остановка операции; исторический RUNNING не переходит terminal автоматически.",
+    "reproduction": "Mock delayed non-publication operation, lose lease / trigger timeout, assert old result cannot commit or report success. Two-client disposable PostgreSQL for ownership.",
+    "productionImpact": "Риск незавершённых и пересекающихся проверок, ошибочного SUCCESS. Не доказан повторный production send.",
+    "proposedFix": "Owner+epoch, expiry check, cancellation at safe boundaries, journal uncertain external effects, terminal stale/abandoned classification. Не освобождать live send по timeout.",
+    "dependencies": [
+      "REL-001"
+    ],
+    "requiredTests": [
+      "lease loss during execute",
+      "late result",
+      "restart mid-check",
+      "no duplicate external effects"
+    ],
+    "targetPrompt": "03 / 04"
+  },
+  {
+    "id": "REL-004",
+    "severity": "P1",
+    "product": "Nexeloq",
+    "domain": "Identity reconciliation",
+    "status": "SOURCE_CONFIRMED_RISK",
+    "evidence": "Selection oldest scheduledAt take25/workspace vs due by lastCheckedAt; historical 225 MISSING. No-match uses recentPublished even if incomplete; imported MISSING can remove local record; 20 PUBLISHED without publishedAt, none VERIFIED. №02.1 scoped automatic identity retention and UNVERIFIED priority deployed; 2 imported MISSING retained, 36 UNVERIFIED processed into 32 VERIFIED/4 MISSING. Complete remote evidence and cross-workspace fairness still open.",
+    "affectedFiles": [
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-identity.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-reconciliation.service.ts",
+      "apps/api/src/domains/operations/scheduled-tasks/due-work-predicates.ts"
+    ],
+    "rootCause": "Absence from bounded remote window is not absence proof; historical backlog competes with new confirmations.",
+    "reproduction": "Fixture of incomplete bounded history and exact scheduled queue identity; mixed age candidates and capped batches; preserve uncertain states.",
+    "productionImpact": "Неподтверждённые статусы/задержки и возможная потеря локального представления; не доказано remote absence.",
+    "proposedFix": "Separate fresh confirmation / old missing due lanes by fairness, complete evidence, source identity/time/content, ordinary draft restoration only verified; revenue-critical separate.",
+    "dependencies": [
+      "REL-003"
+    ],
+    "requiredTests": [
+      "history pagination gap",
+      "scheduled queue identity",
+      "mixed 25+ candidates",
+      "dependent repair"
+    ],
+    "targetPrompt": "04"
+  },
+  {
+    "id": "REL-005",
+    "severity": "P1",
+    "product": "Nexeloq",
+    "domain": "VP",
+    "status": "SOURCE_CONFIRMED_CONTRACT_DEFECT",
+    "evidence": "cross-promotion-plan-save-mode.ts classifies non-DRAFT by top-level date, calendar editor same; updateCompleted writes publicationPost JSON but not Telegram or managed child schedule. replaceAndSchedule deletes prior remote before new success; per-placement store does not recompute plan aggregate time.",
+    "affectedFiles": [
+      "apps/web/src/components/features/growth/ad-campaigns/cross-promotion-plan-save-mode.ts",
+      "apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plans.service.ts",
+      "apps/api/src/domains/growth/cross-promotion-plans/cross-promotion-plan-scheduling.service.ts"
+    ],
+    "rootCause": "Top-level history status is not constituent placement authority; replacement lacks atomic remote transaction.",
+    "reproduction": "Local fixture mixed historical plan and future child time edit; assert Telegram adapter and linked managed child agreement, failure preserves previous accepted slot or explicit recovery.",
+    "productionImpact": "Explains UI/Telegram time divergence scenario; exact user instance not verified.",
+    "proposedFix": "Per-placement revision, stable accepted instant + pinned sender/identity; verify exact remote update and projection, no sweeping delete or speculative retry.",
+    "dependencies": [
+      "REL-003",
+      "REL-004"
+    ],
+    "requiredTests": [
+      "mixed past/future",
+      "reschedule partial failure",
+      "query invalidation on committed response"
+    ],
+    "targetPrompt": "05"
+  },
+  {
+    "id": "REL-006",
+    "severity": "P1",
+    "product": "Nexeloq",
+    "domain": "Durable workflows",
+    "status": "SOURCE_CONFIRMED_CONTRACT_GAP",
+    "evidence": "StreamResponseService NDJSON has AbortController and process memory progress. checkout/edit/folder import/channel sync/reschedule/AI ignore abort in some callers; direct VP and unified import check signal. AI accepted test run starts detached in process.",
+    "affectedFiles": [
+      "apps/api/src/common/stream/stream-response.service.ts",
+      "apps/api/src/domains/telegram/telegram-ad-sales/telegram-ad-sales-checkout.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-recovery.controller.ts"
+    ],
+    "rootCause": "HTTP response semantics used as operation lifecycle; partial business commits not equivalent durable command receipt.",
+    "reproduction": "Local mock two-stage command disconnect after first persisted stage and restart; restore via operation identity rather than client stream.",
+    "productionImpact": "Lost result/progress, repeated manual work, partial remote effects. Scope varies by domain.",
+    "proposedFix": "Versioned durable accepted command and bounded stages; domain journals drive recovery; UI restores active state by scoped operation ID.",
+    "dependencies": [],
+    "requiredTests": [
+      "disconnect/reload after acceptance",
+      "restart before/after effect",
+      "lost response replay",
+      "cancel semantics"
+    ],
+    "targetPrompt": "03"
+  },
+  {
+    "id": "REL-007",
+    "severity": "P1",
+    "product": "Nexeloq",
+    "domain": "Invite links",
+    "status": "SOURCE_CONFIRMED_RISK",
+    "evidence": "Invite link registration creates via MTProto then persists mapping; only explicit pre-RPC access rejection permits fallback; no durable pre-call intent.",
+    "affectedFiles": [
+      "apps/api/src/domains/telegram/telegram-channels/telegram-invite-link-registration.service.ts"
+    ],
+    "rootCause": "External acknowledgement can be lost between remote creation and local write.",
+    "reproduction": "Fake adapter success then local DB write failure; require reconciliation by original sender/channel/receipt, no second external creation on uncertain state.",
+    "productionImpact": "Unregistered links/repeated manual creation; production incidence not counted.",
+    "proposedFix": "Persist intent scoped idempotency, complete inventory read, operator-confirmed unresolved evidence.",
+    "dependencies": [
+      "REL-006"
+    ],
+    "requiredTests": [
+      "remote success + failed projection",
+      "uncertain remote result",
+      "restart/retry"
+    ],
+    "targetPrompt": "03 / 07"
+  },
+  {
+    "id": "REL-008",
+    "severity": "P1",
+    "product": "Nexeloq",
+    "domain": "Telegram transport",
+    "status": "SOURCE_CONFIRMED_RISK",
+    "evidence": "Teleproto alias teleproto@1.228.5. SessionFactory process-local leases, ref-count pool; abort closes shared physical connection. Some edit/delete paths lack read deadline/cancellation. Logical lane independent but session fate shared.",
+    "affectedFiles": [
+      "apps/api/src/telegram/shared/mtproto/telegram-mtproto-session.factory.ts",
+      "apps/api/src/telegram/shared/mtproto/telegram-mtproto-session-pool.ts",
+      "apps/api/src/telegram/shared/mtproto/telegram-mtproto-publication-transport.ts"
+    ],
+    "rootCause": "Process-local ownership and pooled physical connection cancellation; long mutation/close may stall lease.",
+    "reproduction": "Local mock shared transport with stalled cleanup and independent deadline operation; confirm no new effect after ownership loss.",
+    "productionImpact": "Possible delays and churn; no proof library itself causes incident.",
+    "proposedFix": "Retain pinned library now, verify per-account lifecycle and bounded cancellation, classify FloodWait/definite rejection/UNKNOWN; isolate deadline work; no speculative retry.",
+    "dependencies": [
+      "REL-003"
+    ],
+    "requiredTests": [
+      "pool cancellation",
+      "FloodWait",
+      "session revocation",
+      "lost acknowledgement",
+      "deadline independent"
+    ],
+    "targetPrompt": "04 / 17"
+  },
+  {
+    "id": "REL-009",
+    "severity": "P1",
+    "product": "Nexeloq",
+    "domain": "Network Dynamics",
+    "status": "PRODUCTION_CONFIRMED",
+    "evidence": "History AVG across posts nearest observed 16–32h; card sums channel averages. Real 9-channel All network: 28 Nov 1016.93 vs 6361.50; 30 Nov 1054.21 vs 7138.03; 1 Dec published45/observed42; 4 Dec31/0, NULL.",
+    "affectedFiles": [
+      "apps/api/src/domains/telegram/telegram-channel-networks/telegram-network-performance-history.service.ts",
+      "apps/web/src/components/features/telegram/telegram/channel-performance-history-summary.tsx"
+    ],
+    "rootCause": "Different mathematical estimands share label, observed count mislabeled postsPublished and immature/missing samples not represented.",
+    "reproduction": "Real PG fixture unequal numbers of posts per channel, observed zero vs null, UTC/day boundaries; aggregate separately.",
+    "productionImpact": "User expected 6–8k vs ≈1k actually shown; real snapshot comparison confirms semantic mismatch.",
+    "proposedFix": "Expose named weighted per-post mean, total observed reach, sum of per-channel means and coverage, published vs observed counts; no factor multiplication.",
+    "dependencies": [],
+    "requiredTests": [
+      "unequal denominators",
+      "missing and zero",
+      "timezone",
+      "browser labels / chart history"
+    ],
+    "targetPrompt": "06"
+  },
+  {
+    "id": "REL-010",
+    "severity": "P1",
+    "product": "Nexeloq",
+    "domain": "AI Autopilot",
+    "status": "PRODUCTION_CONFIRMED",
+    "evidence": "Exact run 3 Dec: PARTIAL, +8 drafts/+36 scheduled, $0.927646765 total; failed bucket $0.65346268 (70.44%), all 165 AiOperation SUCCEEDED; 20 failed-media unsaved outputs contain text and no image ref, 8 READY. No UNKNOWN in run. processDueBatch(1) one channel, not one post.",
+    "affectedFiles": [
+      "apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-autopilot-channel.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-ai-posting-generator.service.ts",
+      "apps/api/src/domains/operations/ai/ai-gateway.ts"
+    ],
+    "rootCause": "Fresh run derives deficit and random operation IDs, background checkpoints not reusable as stable slot stages; failed aggregate based on linkage not provider result.",
+    "reproduction": "Mock provider success for text then media failure; stop/restart before post save and resume same slot with recorded receipts; only missing stage executes.",
+    "productionImpact": "Paid reusable intermediate content, incomplete refill; not all failed dollars irrecoverable.",
+    "proposedFix": "Use stable logical run/slot/stage/version + durable AiOperationResult/typed refs, UNKNOWN reconciliation, reserve budgets, old ready drafts first, bounded fair channel batches, aggregate report.",
+    "dependencies": [
+      "REL-006"
+    ],
+    "requiredTests": [
+      "restart after text/media/save",
+      "paid-result replay",
+      "budget/UNKNOWN/fairness",
+      "complete deficit >40 slots"
+    ],
+    "targetPrompt": "04.1"
+  },
+  {
+    "id": "REL-011",
+    "severity": "P0",
+    "product": "Groshly",
+    "domain": "Debt settlement",
+    "status": "SOURCE_CONFIRMED_CONTRACT_DEFECT",
+    "evidence": "FinanceDebtService.settle partial remaining OPEN: ledger cash transaction + new version, settlementTransactionId null; existing receipt used only terminal SETTLED; request has amount/account/date no command identity. No production duplicate proven. 8 debts in Nexeloq consumer schema, no settled-without-link.",
+    "affectedFiles": [
+      "products/finance/api/obligations/debts/finance-debt.service.ts",
+      "apps/standalone/finance/web/src/components/groshly-finance/planning-actions.ts",
+      "apps/api/prisma/schema.prisma"
+    ],
+    "rootCause": "No stable per-settlement receipt or 1:N transaction relation; CAS protects concurrency, not sequential retry after lost successful partial response; delivery cancellation even with remaining due.",
+    "reproduction": "Local simulated lost successful partial acknowledgement; retry same stable intended command in disposable PG; assert only one ledger movement and exact remaining. Distinct repayment remains allowed.",
+    "productionImpact": "Potential duplicate money movement, incorrect debt balance, reminder loss; not verified actual user data damage.",
+    "proposedFix": "Domain-owned settlement journal, atomic 1:N link, idempotency key and version, schedule remaining reminders, audited migration only after approval. See REL-011_TECHNICAL_HANDOFF.md; atomic domain receipt independent of generic durable worker, early separate approved hotfix possible.",
+    "dependencies": [],
+    "requiredTests": [
+      "lost response partial",
+      "distinct installments",
+      "concurrent stale version",
+      "rollback",
+      "reminder remaining"
+    ],
+    "targetPrompt": "08 (prioritize P0 before broad UI work)"
+  },
+  {
+    "id": "REL-012",
+    "severity": "P1",
+    "product": "Groshly",
+    "domain": "Shared expense",
+    "status": "SOURCE_CONFIRMED_CONTRACT_DEFECT",
+    "evidence": "main.jsx selects debtId and computes shares but submits raw persistedDraft; ledger-actions maps name/amount/date and drops debtId/debtAmount; DTO no existing debt ID; createSharedExpense always new debt. Server-backed edit explicitly unsupported.",
+    "affectedFiles": [
+      "apps/standalone/finance/web/src/groshly/main.jsx",
+      "apps/standalone/finance/web/src/components/groshly-finance/ledger-actions.ts",
+      "products/finance/api/obligations/debts/finance-debt.service.ts"
+    ],
+    "rootCause": "UI demo and actual persistence contract diverge; no existing-debt allocation; ownShare JS Number vs exact Decimal.",
+    "reproduction": "Local fixture select existing debt and split 0.30/0.20; assert exact sum and no new debtor; edit cannot silently change linked history.",
+    "productionImpact": "Wrong debt, rejected expense, inability to edit. Production incidence unknown.",
+    "proposedFix": "Profile-scoped normalized allocations, Decimal/units on server, explicit existing ID, atomic ledger and debt links, authoritative response.",
+    "dependencies": [
+      "REL-011"
+    ],
+    "requiredTests": [
+      "multi-person, existing/debt currency",
+      "rounding 0.30",
+      "edit/delete after partial repayment",
+      "rollback"
+    ],
+    "targetPrompt": "08"
+  },
+  {
+    "id": "REL-013",
+    "severity": "P1",
+    "product": "Groshly",
+    "domain": "Mutation UX",
+    "status": "SOURCE_CONFIRMED_CONTRACT_DEFECT",
+    "evidence": "main.jsx commitTx clears form, navigates, discards draft before onSaveLedgerEntry settles; catch shows generic error, data not restored.",
+    "affectedFiles": [
+      "apps/standalone/finance/web/src/groshly/main.jsx",
+      "apps/standalone/finance/web/src/components/groshly-finance/ledger-actions.ts"
+    ],
+    "rootCause": "Optimistic navigation without retained recoverable draft/command receipt.",
+    "reproduction": "Local browser fake rejected or lost-save response; verify typed draft retained and reconcile receipt before retry.",
+    "productionImpact": "Loss of user input, risk repeated command.",
+    "proposedFix": "Clear draft only after verified success, use existing scoped state/cache pattern; preserve command identity where needed.",
+    "dependencies": [
+      "REL-011"
+    ],
+    "requiredTests": [
+      "failure, retry, refresh, offline/reconnect, success clears"
+    ],
+    "targetPrompt": "08 / 09"
+  },
+  {
+    "id": "REL-014",
+    "severity": "P2",
+    "product": "Groshly",
+    "domain": "Category allocation",
+    "status": "SOURCE_CONFIRMED_LIMITATION",
+    "evidence": "ledger-actions sends categoryId; FinanceTransactionItem DTO category/amount exists but items are receipts; no economic sum constraint and analytic parent category.",
+    "affectedFiles": [
+      "apps/standalone/finance/web/src/components/groshly-finance/ledger-actions.ts",
+      "products/finance/api/ledger/finance-ledger.service.ts",
+      "apps/api/prisma/schema.prisma"
+    ],
+    "rootCause": "Receipt detail ≠ economic allocation.",
+    "reproduction": "Fixture one expense across categories with decimal amounts and cash/economic distinction.",
+    "productionImpact": "Multi-category reporting cannot be promised from existing receipt items.",
+    "proposedFix": "Define immutable economic allocation with exact sum and category labels/rounding, retain parent and receipt purpose.",
+    "dependencies": [],
+    "requiredTests": [
+      "allocation exact sum",
+      "currency and rounding",
+      "edit/delete",
+      "report totals"
+    ],
+    "targetPrompt": "09"
+  },
+  {
+    "id": "REL-015",
+    "severity": "P1",
+    "product": "Both",
+    "domain": "CI",
+    "status": "DEPLOYED_HOSTED_CI_VERIFIED",
+    "evidence": "Actions run 47273637800 architecture job 145360457789 Node20.19: missing .prisma/client/default during ai-sync tooling imports; architecture strict passed. Local generated client masks clean checkout. Final hosted 47484087341 and follow-up 47567093240 all required jobs success.",
+    "affectedFiles": [
+      ".github/workflows/ci.yml",
+      "scripts/ai/ai-sync-workflow.test.mjs",
+      "scripts/ai/sync-finance-ai-usage.test.mjs",
+      "apps/api/prisma.config.ts"
+    ],
+    "rootCause": "Architecture job omitted db:generate before test:tooling; Prisma config requires DATABASE_URL even for generate.",
+    "reproduction": "Clean checkout/install on Node20, run exact CI step generation then tooling, no real DB writes.",
+    "productionImpact": "CI red; no release/source runtime defect from this cause.",
+    "proposedFix": "Add loopback generation env and db:generate before tooling; no remote migration/guard bypass.",
+    "dependencies": [],
+    "requiredTests": [
+      "clean generation under Node20",
+      "tooling suite, pre-push guard tests"
+    ],
+    "targetPrompt": "02"
+  },
+  {
+    "id": "REL-016",
+    "severity": "P1",
+    "product": "Groshly",
+    "domain": "CI",
+    "status": "DEPLOYED_HOSTED_CI_VERIFIED",
+    "evidence": "Run 47273637800 finance job 145360535156 Node20.19 TypeError Promise.withResolvers is not a function in current-mount auth regression; local Node24 masked it. Final hosted 47484087341 and follow-up 47567093240 all required jobs success.",
+    "affectedFiles": [
+      "apps/standalone/finance/web/src/components/groshly-finance/use-read-model.test.tsx",
+      ".nvmrc"
+    ],
+    "rootCause": "Test uses Promise.withResolvers unavailable on pinned Node20.",
+    "reproduction": "Run test under Node20.19; replace deferred creation with native Promise executor retaining rejection/assertions.",
+    "productionImpact": "CI blocks Finance web build; does not demonstrate auth product regression.",
+    "proposedFix": "Local test-only compatibility fix, no Node upgrade.",
+    "dependencies": [],
+    "requiredTests": [
+      "same test Node20",
+      "Finance whole suite",
+      "actual authenticated boot separately"
+    ],
+    "targetPrompt": "02"
+  },
+  {
+    "id": "REL-017",
+    "severity": "P2",
+    "product": "Nexeloq",
+    "domain": "CI favicon",
+    "status": "HOSTED_CI_VERIFIED_FIXED",
+    "evidence": "Previous release report: first web job failed tab-identity-provider favicon assertion, retry 145360453295 passed same SHA; current connector serves latest attempt. Provider uses MutationObserver and async head updates. Hosted recurrence in 47483349215 confirms title-only wait race; targeted Node20 19/19 passed after same assertions wait together. final hosted CI 47484087341 Web success.",
+    "affectedFiles": [
+      "apps/web/src/providers/tab-identity-provider.tsx",
+      "apps/web/src/providers/tab-identity-provider.test.tsx"
+    ],
+    "rootCause": "Test waited for document.title only; favicon resolves asynchronously via preloadFavicon, resolvedIconUrls effect, then appliedIdentity. Exact expected icon equality ran prematurely outside waitFor. Hosted 47483349215 failed exact assertion while title was correct.",
+    "reproduction": "Repeat Node20 TZ Warsaw focused test then full concurrent web suite; use fake/head replacement fixture and inspect lifecycle if reproducible.",
+    "productionImpact": "Flaky CI can obscure real regressions; no assertion weakened.",
+    "proposedFix": "Move same equality into existing waitFor for both observable values in five similar cases, no runtime change, no timeout increase.",
+    "dependencies": [],
+    "requiredTests": [
+      "focused repeated",
+      "full suite CI on exact SHA",
+      "browser hard reload and StrictMode"
+    ],
+    "targetPrompt": "14"
+  },
+  {
+    "id": "REL-018",
+    "severity": "P2",
+    "product": "Nexeloq",
+    "domain": "Lead Discovery",
+    "status": "SOURCE_CONFIRMED_LIMITATION",
+    "evidence": "History durable cursor/lease, per-source/account gating. Monitor recovery first20 per account, marks excess gaps; registry cap10000 with full clear, linear source scan each event.",
+    "affectedFiles": [
+      "apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-history-worker.service.ts",
+      "apps/api/src/domains/telegram/telegram-crm/lead-discovery/lead-monitor.service.ts"
+    ],
+    "rootCause": "Bounded recovery limits protect cost but incomplete automatic coverage at >20 sources.",
+    "reproduction": "Local source registry 100/1000, reconnect and source removal; verify gap state and fair continuation.",
+    "productionImpact": "Lead observations may be incomplete until explicit recovery; not proof of missing advertisements.",
+    "proposedFix": "Workspace/account scoped persisted recovery cursor, fair bounded due pages, evidence and access policy preserved; no automated outreach.",
+    "dependencies": [
+      "REL-006"
+    ],
+    "requiredTests": [
+      "100/1000 registry",
+      "reconnect >20",
+      "revocation",
+      "identity dedup & unknown labels"
+    ],
+    "targetPrompt": "07.1 / 07.2"
+  },
+  {
+    "id": "REL-019",
+    "severity": "P2",
+    "product": "Nexeloq",
+    "domain": "Analytics performance",
+    "status": "SOURCE_CONFIRMED_WITH_PRODUCTION_SCALE",
+    "evidence": "BroadcastStats upserts all points even unchanged; six eligible channels 14,154 retained, 11,968 distinct rows touched in 24h; ≈1995/channel. Daily analytics/full/2h metrics overlaps. Campaign admissions nearest baseline loop 1–50 tracked posts, max ~102 DB reads.",
+    "affectedFiles": [
+      "apps/api/src/domains/telegram/telegram-channels/telegram-broadcast-stats.service.ts",
+      "apps/api/src/domains/growth/ad-campaigns/ad-campaign-admission-analytics.service.ts"
+    ],
+    "rootCause": "Duplicate observation windows, unconditional point upserts and N+1 baselines; history scan grows.",
+    "reproduction": "Local repeated same snapshot, count writes; compare batched nearest snapshot plan using sample rows.",
+    "productionImpact": "Unnecessary Neon activity, egress and worker load. Actual physical writes per job not measured.",
+    "proposedFix": "Compare unchanged data and batch meaningful writes; dedup observation windows, bounded history/retention after consumer verification.",
+    "dependencies": [],
+    "requiredTests": [
+      "unchanged repeat zero writes",
+      "100 channels",
+      "baseline quality",
+      "retention/aggregation regression"
+    ],
+    "targetPrompt": "06 / 17"
+  },
+  {
+    "id": "REL-020",
+    "severity": "P2",
+    "product": "Nexeloq",
+    "domain": "Storage and data integrity",
+    "status": "PRODUCTION_CONFIRMED_ANOMALIES",
+    "evidence": "11 historical RUNNING reconciliation runs, 1 UNKNOWN send, 20 PUBLISHED without publishedAt (none VERIFIED), 42 AI UNKNOWN; ScheduledTaskRun estimated 254326 rows / 440647680 bytes, TelegramPostMetricSnapshot 1055787 / 408231936 bytes. 24h: 1159 runs, 1133 reconcile_due, 0 FAILED; исторический RUNNING не равен live lease. Дополнительно 12 DailyAnalyticsSyncRun running без finishedAt, 165 partial_failed, 16 failed, 39 success; retention 90d only terminal finishedAt: 50 terminal candidates, 8 RUNNING older 90d excluded.",
+    "affectedFiles": [
+      "apps/api/prisma/schema.prisma",
+      "apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-identity.service.ts",
+      "apps/api/src/domains/telegram/telegram-bots/core/operational-history-retention.service.ts"
+    ],
+    "rootCause": "Stale lifecycle and retention; anomalous states not all confirmed bugs or remote absence. UNKNOWN is unresolved reserve/evidence.",
+    "reproduction": "Read-only aggregate and local synthetic invariant fixtures, no automatic repair.",
+    "productionImpact": "Misleading dashboards/long-run storage growth; may need operator reconciliation.",
+    "proposedFix": "Terminal run abandonment status with evidence, distinguish legacy import/observed publication, retain journal, safe bounded retention after dependent windows.",
+    "dependencies": [
+      "REL-003",
+      "REL-004"
+    ],
+    "requiredTests": [
+      "recovery terminal states",
+      "retention of UNKNOWN",
+      "read-model missing timestamp"
+    ],
+    "targetPrompt": "03 / 04 / 06 / 17"
+  },
+  {
+    "id": "REL-021",
+    "severity": "P2",
+    "product": "Nexeloq",
+    "domain": "Ad Sales presentation",
+    "status": "SOURCE_REVIEWED_PRODUCTION_DATA_CONFIRMED",
+    "evidence": "67 active / 67 linked, 240 allocations, 0 cross-workspace mismatch in sampled joins. Prior documented four ambiguous remain cash, one without allocation now also verified; Dashboard exposes buckets, edit UI says unallocated cash and currency warning. Authenticated live UI not tested. Текущая повторная SQL сверка: 2 overallocated, 10 underallocated, 1 settlement currency mismatch, 1 receipt conflict, union ambiguous=4.",
+    "affectedFiles": [
+      "apps/api/src/domains/telegram/telegram-ad-sales/domain/ad-sale-revenue-recognition.ts",
+      "apps/web/src/components/features/operations/dashboard/dashboard-page.tsx",
+      "apps/web/src/components/features/growth/ad-sales/payment-allocation-editor.tsx"
+    ],
+    "rootCause": "Read-model recognition deliberately separates cash from earned/scheduled placement revenue; generic ambiguous bucket may not guide operator to each individual reason.",
+    "reproduction": "Local existing synthetic payment with mismatch, view Dashboard and sale read model, verify cash unchanged and reason actionable.",
+    "productionImpact": "Correct financial behavior may still confuse user; do not automatically repair prior ambiguity.",
+    "proposedFix": "Keep allocation-based recognition. Add domain read-only reason taxonomy/links if UI smoke confirms usability gap; no historical repair without approval.",
+    "dependencies": [],
+    "requiredTests": [
+      "actual signed-in UI on synthetic data",
+      "recognized vs ledger cash",
+      "ambiguous reason visibility"
+    ],
+    "targetPrompt": "05 / 06"
+  },
+  {
+    "id": "REL-022",
+    "severity": "P1",
+    "product": "Nexeloq",
+    "domain": "Batch publication",
+    "status": "SOURCE_CONFIRMED_RISK",
+    "evidence": "Batch lifecycle persists owner/expiry and retries, but publish then deletion in same task; counters report claimed rather than confirmed; local dispatch admission returns accepted-for-work not remote acceptance.",
+    "affectedFiles": [
+      "apps/api/src/domains/telegram/telegram-channels/telegram-post-batch-lifecycle.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-delivery-dispatcher.service.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-reconciliation.service.ts"
+    ],
+    "rootCause": "Claim/admission conflated with delivery; cleanup may extend task and delay subsequent deadlines.",
+    "reproduction": "Synthetic batch of future deadlines and stalled delete; terminal report counts only verified acknowledgements.",
+    "productionImpact": "Potential late subsequent batch and inaccurate success count; not observed production incident.",
+    "proposedFix": "Separate deadline and cleanup lanes, explicit admitted/confirmed/unknown/missed; preserve per-post claim and exact evidence.",
+    "dependencies": [
+      "REL-003"
+    ],
+    "requiredTests": [
+      "stalled delete + second deadline",
+      "claimed vs ACKED count",
+      "partial failure"
+    ],
+    "targetPrompt": "04"
+  },
+  {
+    "id": "REL-023",
+    "severity": "P0",
+    "product": "Nexeloq",
+    "domain": "Scheduler continuity",
+    "status": "DEPLOYED_RECOVERY_VERIFIED_WITH_WARNINGS",
+    "evidence": "First release 3270f7ad 4 successful runs then no new execution while wake moved +15min repeatedly. On 05 Dec SQL computed oldest ready rawDueAt matching exactly one terminal ScheduledTaskRun.scheduledFor; runner checks unique occurrence and skips terminal. Follow-up 32d9fcbd yields 7 SUCCESS, 175 checked, 32 verified with IDs and nonnull next wake, ready fresh 0 at 22:14 Warsaw.",
+    "affectedFiles": [
+      "apps/api/src/domains/operations/scheduled-tasks/due-task-schedule.ts",
+      "apps/api/src/domains/operations/scheduled-tasks/scheduled-task-runner.service.ts",
+      "apps/api/src/domains/operations/scheduled-tasks/due-task-schedule.spec.ts",
+      "apps/api/src/domains/telegram/telegram-channels/telegram-managed-post-identity.service.ts"
+    ],
+    "rootCause": "Domain readiness timestamp reused as durable occurrence ID; repeat notification restores old terminal key and no-progress backoff slides without domain execution; oldest historical candidates delay UNVERIFIED.",
+    "reproduction": "Isolated fake time: stale raw matching completed occurrence; initial fresh wake, attempted retry, repeated same-raw signal until retry, changed raw immediately. Real PG enum verification and bounded automatic query shape.",
+    "productionImpact": "Delayed confirmation and apparent stopped runs despite persisted nonnull next wake; not proof of remote absence. Actual 32 fresh confirmed.",
+    "proposedFix": "Scoped reconcile fresh wake identity, retain fixed retry for same raw notifications, prioritize UNVERIFIED within unchanged batch. Full durable fencing and cross-workspace fairness remain separate.",
+    "dependencies": [
+      "REL-001",
+      "REL-002",
+      "REL-003",
+      "REL-004"
+    ],
+    "requiredTests": [
+      "Repeated same raw notification and fixed retry",
+      "New overdue fresh occurrence",
+      "Priority batch bounded",
+      "Long-horizon recovery and fencing"
+    ],
+    "targetPrompt": "02.1 / 03 / 04"
+  }
+]

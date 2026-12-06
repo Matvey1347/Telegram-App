@@ -431,3 +431,97 @@ After the user's separate authorization to release, and on the exact approved co
 ## FINAL STATUS
 
 **READY FOR RELEASE APPROVAL** — candidate locally verified; no release or production mutation executed. Final authorization gates remain exactly as specified above.
+
+# Production release execution — 2026-12-04 (Europe/Warsaw)
+
+User authorized the normal release gates, AI synchronization, commit, push and automatic deployment of this exact candidate. Historical repair, manual financial mutations, production test transactions/messages, and infrastructure changes were **not** authorized or executed. This post-release audit (including private business aggregates) is kept in the local QA report, not pushed as a second deployment.
+
+## RELEASE
+
+- Target: `Matvey1347/Telegram-App`, `main`; Railway project ALL API, production; Vercel Nexeloq production; Neon Nexeloq DB project `green-math-00334355`, branch `br-blue-queen-ah774yhu` (primary, ready). AI sync production URL host matched this exact Neon endpoint; local `DATABASE_URL` was verified loopback and separate.
+- Before: production commit `f38dd75a2fe450185e1f57943eeb9bc1d2725cb8`, tree `4c013cdc498201d1e9376f21e090aae1c10a2429`. Original local branch HEAD `86e7309265916cb6180c0f823d3f6eafc9a1607d` had identical tree but extra local ancestry. A separate local release branch based directly on `origin/main` preserved those commits and carried only the 129 reviewed paths. Full path and SHA256 manifest comparison: 129/129 matched, no unexpected/missing paths, no source changes while release gate ran; generated standalone build artifacts restored only to their original content. Commit blob hashes matched the tested candidate.
+- Release commit: `9b0a300773305a430d5507bc51a64a538d8617fa`, tree `ba6bf62cec2c256b87ea634839c88663d1dbdff3`, parent exactly `f38dd75a2fe450185e1f57943eeb9bc1d2725cb8`. `git push origin HEAD:main` was a normal fast-forward; remote main independently confirmed. No force push, hooks bypass, code or guard changes during release.
+- Push triggered the normal automatic Git deployments at 05:24 UTC (06:24 Warsaw). New Nexeloq API succeeded at 05:28:29 UTC; Finance API at 05:27:51 UTC. Both Vercel targets READY and their production aliases were verified on the new SHA. Finance API and Web were triggered automatically by the existing shared-package/monorepo watch policy; no manual standalone deployment was initiated. The new Web became READY before the API; shared read fields are additive/optional, version checks are optional for old clients, and new guarded writes fail closed on invalid inputs. No mutation smoke occurred during the version-skew interval.
+- Rollback targets before release were confirmed as available by Railway `canRollback` and Vercel `isRollbackCandidate`. No rollback was executed. Use coordinated deployment rollback if a release-caused, critical runtime/data or delivery regression is confirmed, not a database restore.
+
+| Service | Prior deploy (rollback) | Release deploy | Result |
+|---|---|---|---|
+| Railway Nexeloq API | `8af0b1e5-3b46-474c-9c6e-c0c8c928b0c7` | `934079e9-7124-46e9-b470-1ccc8f230240` | SUCCESS, active, 1/1 replica |
+| Vercel Nexeloq Web | `dpl_FwceXadZj15QeKQ18ZhW5qD95wT7` | `dpl_5A9hc8DCG4NzJyHaCJNfNSa8DVmJ` | READY, `www.nexeloq.com` and apex alias verified |
+| Railway Finance API (automatic) | `89d961ae-568d-4e14-bddb-2213c4b84aac` | `c6c5851c-61f7-42d1-9816-05541f08256f` | SUCCESS, active, 1/1 replica |
+| Vercel Finance Web (automatic) | `dpl_3DNTxXY1XirH5SfAxTSjvvjXkXku` | `dpl_6CHtJHi4W4tZuoaSNMCHcjECEF1j` | READY, `groshly.nexeloq.com` alias verified |
+
+## RELEASE GATES
+
+| Gate | Actual result |
+|---|---|
+| `pnpm hooks:install` | PASSED; `.githooks` installed |
+| `pnpm ai:sync` | PASSED; dry-run, considered=0, pending=0, failed=0; production totals unchanged |
+| `pnpm ai:sync --execute` | PASSED; no receipts inserted or acknowledged, considered=0, failed=0, pending=0, no production monetary change |
+| `pnpm ai:sync:check` | PASSED; pending=0; repeated within the gate and pre-push hook |
+| `pnpm release:check` | PASSED, exit 0, rerun on the **final** exact source before commit; no exceptions beyond existing report-only legacy lint policy |
+| API full Jest within release gate | PASSED, 678 suites / 4,759 tests; 22 suites / 45 tests skipped by the ordinary gate without optional isolated DB env. Earlier exact-candidate opt-in isolated PostgreSQL run: 683 suites / 4,780 passed (24 skipped), genuine browser A–D all passed. |
+| Web full Vitest within release gate | PASSED, 464 files / 2,321 tests |
+| Standalone Finance | PASSED, API 12 suites / 53 tests; Web 83 files / 449 tests; both builds/typechecks |
+| API/Web/Shared typecheck/build; Prisma generation | PASSED |
+| Architecture normal + strict | PASSED, 2,557 files, 19 policy tests |
+| i18n | PASSED, 10 namespaces / 2,093 canonical keys |
+| Lint baseline/delta | PASSED (no new attributable errors). API 15,657→15,282 errors, 507→483 warnings. Same final full diagnostics; sole message text change on unchanged bot-billing warning is property order. Mapped changed API file diagnostics: zero unmatched; Web complete 50 errors / 112 warnings exactly matches baseline locations, none on changed files. Global lint returns nonzero by design; unchanged release gate reports it and exits 0. |
+| `graphify update .` | PASSED, incremental AST, 25,687 nodes / 81,986 edges / 934 communities |
+| `git diff --check`, staged whitespace, reviewed manifest, exact commit | PASSED; 129 intended paths only; staged/unstaged otherwise clean before push, protected schema/guard/lockfile/workflow diff zero |
+| Push-time guard | PASSED, actual push `--check` considered=0 / failed=0 / pending=0 |
+| GitHub CI run 273 (`47273637800`), first attempt | FAILED: api-checks, shared-checks, prisma-baseline and strict architecture step passed. `architecture-checks` tooling tests failed to load generated Prisma client; `finance-checks` unchanged Groshly test failed on `Promise.withResolvers` under CI Node; **both exact failures confirmed in pre-release CI run 272 (`46979588524`)**. Unchanged `tab-identity-provider.test.tsx` favicon timing assertion failed in web-checks (463 files passed, 1 failed); local full suite passed. Retried only web-checks on exact same commit (job `145360453295`): **PASSED**, including full Vitest, production build and Railway build check. CI overall remains FAILED exclusively on the two confirmed pre-existing baseline jobs, not a new release failure. No new deployment or guard bypass. |
+
+## FINANCIAL RECONCILIATION
+
+Neon MCP SELECT-only audit at preflight (05:19 UTC), immediately before push and after deployment (05:28–05:29 UTC); repeated at 20:59 UTC after a tooling/observation gap. Three snapshots have identical aggregate rows and cryptographic comparison fingerprints across receipt/payment amount, account, currency, paidAt, transaction date, historical rate, valuation and allocation amount/placement schedule/publication status. Balances and account checksum exact matches, not merely rounded values. No additional material contradiction versus the independent review; 67 active / 67 distinct linked transactions, 0 missing or deleted linked receipts, 37 null direct channel, 63 one date (34 different from cash), 3 multidate, 10 underallocated (includes sub-cent decimal residues), 2 overallocated, 1 no allocation, 1 ineligible canceled/missed unpublished placement allocation, 2 cash/settlement conflicts, 4 total ambiguous, 2 optional metadata candidates. These counts overlap.
+
+Amounts below are **native-currency ledger and allocation totals** from the actual active linked population, displayed rounded to two decimals; they are not mixed-currency totals or a claim of the exact converted Dashboard value. Old linked-ad receipt model treated cash as revenue on transaction date; new model budgets that same receipt between confirmed published allocations, scheduled eligible allocations, unallocated/ineligible cash and ambiguous excluded cash. No completed external cash-only sale in this population. `amountInPrimaryCurrency` can reflect historical primary currency; the read model converts at the historical paidAt valuation for the current workspace primary currency when required. This audit does not rewrite rates.
+
+| Currency | Active receipts | Cash before = after / old receipt-based ad income | New confirmed | New scheduled | Unallocated/ineligible cash | Ambiguous excluded cash | Reconciled total |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| UAH | 62 | 27,732.50 | 14,560.80 | 9,015.00 | 780.70 | 3,376.00 | 27,732.50 |
+| PLN | 1 | 150.00 | 0.00 | 150.00 | 0.00 | 0.00 | 150.00 |
+| USD | 4 | 41.20 | 41.20 | 0.00 | 0.00 | 0.00 | 41.20 |
+
+Four ambiguous UAH receipts consist of two overallocated receipts, one conflicting receipt account/date, and one sale/payment settlement-currency mismatch; 0 receipt/account currency mismatch, 0 historical exchange-rate mismatch. No guessing. Cash remains in the ledger. Candidate Dashboard renders confirmed, scheduled, unallocated and ambiguous cash separately under the advertising revenue card (source and exact local test verified); authenticated live display was not available in this release smoke. The new model does not discard cash or manufacture channel attribution. The two metadata candidates remain untouched and are not required to release.
+
+All 10 non-deleted accounts in the linked workspace retained exact balances and transaction counts: PLN 2 accounts / 40 tx / 273.34; UAH 6 / 121 / 18,629.00; USD 2 / 8 / 20.45. Account-level balance checksums and native currency aggregate totals are identical at preflight, immediate followup and late followup. The SQL uses the same account ledger equation (`initialBalance + income − expense − outgoing transfer + incoming transfer`) and excludes deleted transactions/transfers.
+
+## PRODUCTION SMOKE TESTS
+
+| Check | Result / actual evidence |
+|---|---|
+| Public Nexeloq API health | PASSED, HTTP 200 `status=ok` before, after, and late follow-up. `/api/health/ready` is not a Nexeloq endpoint (404 baseline); do not conflate it with Finance readiness. |
+| Production Nexeloq Web | PASSED signed-out smoke: verified alias to new deployment, login page HTTP 200. Chrome had no authenticated session and user was asked to sign in manually; no credentials were collected. No authenticated session was observed. |
+| Finance sibling health | PASSED `api.groshly.nexeloq.com/api/health/ready` HTTP 200, `ready` / `database=connected`; Groshly public Web HTTP 200. |
+| Access guard | PASSED signed-out GET `/api/telegram-ad-sales`, `/api/transactions`, `/api/dashboard/summary` each HTTP 401; no anonymous business data disclosed. This is not an authenticated isolation or functional endpoint test. |
+| Existing sales / linked transactions / multi-date placements / paidAt, account, FX | PASSED data-layer read-only reconciliation and unchanged checksums, not an authenticated screen check. |
+| Authenticated Ad Sales / Finance list and edit-modal rendering, channel selector, Dashboard/network/period results on existing data | NOT RUN in production: signed-out browser, no usable authorized session. Exact candidate's local browser A–D and DB regressions passed before release. No test payment, mutation, message or production entity created. |
+| Scheduler / publication lane | Initial post-release run resumed: 6 successful reconciliation runs, 0 failed in 05:28–05:31 UTC; later DB history shows 7 local posts dispatched / 0 failures at 08:10 UTC, two VP maintenance runs processed 3 direct-promotion deletions / 0 failures. 20 posts marked published and verified with remote message IDs since release. No post-release scheduled Ad Sales placements due (0) and no late SCHEDULED LOCAL rows. No real Telegram smoke action was made. |
+| Native schedule reconciliation | WARNING, late check: 225 pre-existing overdue schedule rows (224 MISSING, 1 SCHEDULED) initially unchanged; at 20:56 UTC, 241 total, of which 16 additional native/legacy-mode rows are still locally SCHEDULED/UNVERIFIED. All 16 were created before release, 0 linked to ads or VP, 13 TELEGRAM_NATIVE and 3 NULL mode with native scheduled IDs. 14 have exactly one nearby observed TelegramPost and 2 have none; none matched by normalized text, and only 1 direct native message ID match. Nearby timing alone is not identity proof. The last reconcile_due run succeeded at 10:18 UTC, then `nextScheduledRunAt` became null while 15 of those pre-existing posts were due later; no further reconciler runs observed. This is a real local reconciliation warning, not proof of late/missing Telegram delivery. The scheduler, due predicates and managed-post publication/reconciliation path are byte-identical to the prior production commit; local dispatch succeeded after deployment. No confirmed critical release-caused publication failure or safe rationale for automatic rollback, which would restore known financial P0s. Do not report publication/recovery wholly verified. Surface this for focused publication recovery investigation; no manual reschedule, retry, repair or remote send performed. |
+
+## INFRASTRUCTURE HEALTH
+
+Monitoring snapshots are **not continuous observation**. Initial window: preflight ~05:19–05:23 UTC, deployment 05:24–05:28 UTC, follow-up 05:28–05:31 UTC; late follow-up ~20:56–21:00 UTC (Warsaw UTC+1). A tool transport interruption separated the windows. Do not infer absence of intermittent incidents in the gap.
+
+- Railway pre / immediate / late: both APIs online, 1/1 running replicas and 0 crashed, current issue critical/warning counters zero, no failed/crashed deployments in the status window. Long-running pre-existing staged patch `9b40a405-2900-4a71-9333-6feca3f0fe84` was unchanged and never applied. RailQL schema call returned account not enabled; therefore precise API startup/runtime log searches, service-wide 5xx, CPU/RAM and restart counts are **NOT AVAILABLE** through the connected Railway account. Public targeted probes returned 200, not a 5xx rate. No claim of no startup logs or zero restarts.
+- Vercel: verified production aliases, both READY. Runtime errors query returned no errors in the initial selected post-release window and late 30-minute query; runtime log group rows empty (no volume claim). Vercel detailed metrics request unavailable (HTTP 400), no aggregate 5xx/CPU/RAM conclusion. Sample Nexeloq API health RTT 231 ms pre, 235 ms immediate, 401 ms late; this is a single client HTTP sample, not p95. Sibling Finance health 278→291→1126 ms sampled, not degradation proof. Web login 440→1042→1624 ms sampled.
+- Neon: production primary branch confirmed, 6h history retention (PITR), no snapshots listed, no snapshot created; do not attempt database restore. Connections 5 pre / 3 immediate (1 active, 0 lock waits, max_connections 901); late numbackends 4. `pg_stat_database` deadlocks 4→4, fatal sessions 13→13, killed 6→6; abandoned sessions 2326→2330 across deploy, unchanged afterward. These cumulative counters include all workload and cannot identify a specific request or startup condition. Representative read-only `EXPLAIN ANALYZE` on paginated linked receipt query 67 rows: planning 0.226→0.240 ms, execution 0.176→0.180 ms, 15 shared hits, zero writes; sample not whole-Dashboard p95. `pg_stat_statements` not installed, no enabling extensions.
+- Telegram: persisted status 3 connected active publishing accounts, 2 active configured bot runtimes and 1 disabled; no new checks/updates in first short window, so this is DB state not a live MTProto socket test. Initial no publishing claim expired/no recent UNKNOWN/failed-post record; 1 historical UNKNOWN, 11 old RUNNING task rows (August–November), not created by release. Late follow-up warning on native reconciliation documented above. No verified ad/VP publication deadline failure attributable to release. No production Telegram send or worker restart for smoke.
+
+## DATABASE CHANGES
+
+No production repair/apply/rollback, manual data corrections, new business records, deletes or Telegram publications were executed. AI synchronization ran only the authorized workflow and had 0 rows to insert/acknowledge, before/after production AI aggregates unchanged. No Prisma schema/migration file changes. Both DBs checked pre/post: Nexeloq has all 297 tracked migrations already recorded, 438 history rows (legacy history included), zero unfinished and **identical rows** after deployment; Finance has all 7 recorded and identical. Existing automated pre-deploy safeguards ran under the normal deployment; no pending migration applied; no manual production migration command. No DB restore, backup mutation, infra config or staged patch apply.
+
+## REMAINING ISSUES
+
+1. Four historical ambiguous payment receipts (UAH 3,376.00) are intentionally excluded from recognized revenue, not cash; 2 metadata-only candidates untouched, 10 underallocated including historical sub-cent residues. Require evidence and separate approval before any repair.
+2. Actual authenticated production UI smoke could not be performed; user can sign in for read-only confirmation. Candidate genuine browser tests passed locally, but no claim of live modal/analytics verification.
+3. Native schedule reconciliation warning: 16 pre-existing native scheduling records awaiting local identity confirmation after the 10:18 UTC reconciliation stop; not linked to Ads/VP. No proven critical release-caused delivery regression; investigate separately without speculative resend or mutating historical data.
+4. CI baseline tooling and standalone Node test failures already present on production commit 272, plus intermittent unchanged favicon assertion on first release CI attempt; retry passed the entire web-checks job. No global debt cleanup or guard modification in this release.
+5. Limited RailQL/Vercel metrics, no production p95 or continuous runtime monitoring guarantee. Keep existing publication recovery policy and verify telemetry separately.
+
+## FINAL STATUS
+
+**DEPLOYED WITH WARNINGS** — release commit is active and alias-verified; financial ledger, allocations and balances reconcile exactly; release gates passed. Authenticated live UI smoke, full telemetry and late native reconciliation remain limited as noted. No rollback, historical repair or unrelated deployment/config action was performed.
