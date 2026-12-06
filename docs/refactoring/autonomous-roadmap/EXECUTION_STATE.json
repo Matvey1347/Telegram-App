@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "e3c2b69e",
-      "currentSlice": "03I-B-B",
+      "baseCommit": "b9264270",
+      "currentSlice": "03I-C",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Lead history immutable source/account binding across pages and resume, rolling compatibility. Parallel scope: actual panel mount and broad Lead AI opt-in fixture/replay repair; admission receipt and production QA remain open.",
+      "technicalScope": "Durable Lead history command receipt with immutable generation and scoped replay; atomic AI config+job+receipt transaction, stale command rejection, UI reload and old API drain. Parallel UI and AI repair independent gates remain open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -274,6 +274,14 @@
           "quality": "API typecheck/build, strict architecture, Graphify update PASS",
           "review": "PASS after transient DB recovery and shutdown-await dispatch P1 corrections",
           "report": "reports/03I-B-A-LEAD-HISTORY-CLOCK.md"
+        },
+        {
+          "id": "03I-B-B frozen Lead history binding and rolling worker lane",
+          "commit": "b9264270",
+          "localPostgres": "10 actual Lead cases / focused 123; final shared reader 21; 175 suites / 1427 publication regression passing",
+          "quality": "Prisma generation, API typecheck, strict architecture, diff check PASS; full combined gate pending",
+          "review": "PASS bounded binding/worker lane; old/new API pre-admission AI side effect P1 deliberately remains next receipt gate",
+          "report": "reports/03I-B-B-LEAD-HISTORY-BINDING.md"
         }
       ]
     },
