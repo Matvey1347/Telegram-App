@@ -56,7 +56,7 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "859cab2b",
+      "baseCommit": "b51a39e2",
       "currentSlice": "03F",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
@@ -170,6 +170,14 @@
           "browser": "PASS in mobile-size Chromium with controlled HTTP, lost response, history, poll stop and workspace isolation",
           "review": "PASS locally; production rolling deployment wake and live Telegram QA pending",
           "report": "reports/03E-CHECKOUT.md"
+        },
+        {
+          "id": "03F atomic Direct VP draft binding",
+          "commit": "b51a39e2",
+          "localPostgres": "620 tests in 61 API suites on isolated PostgreSQL 17 with all 304 migrations verified",
+          "review": "PASS for draft binding, schedule pre-dispatch and proof; durable admission, worker and UI remain open",
+          "quality": "API production packaging with increased local checker memory, changed-line ESLint and strict architecture PASS",
+          "report": "reports/03F-DIRECT-VP.md"
         }
       ]
     },

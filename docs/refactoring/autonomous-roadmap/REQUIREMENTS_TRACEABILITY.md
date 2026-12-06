@@ -442,7 +442,7 @@
 | R-03-045 | 03 | 625 | Не добавляй Redis, BullMQ, отдельные workers или другие платные сервисы без доказанной необходимости. | PENDING | | | |
 | R-03-046 | 03 | 629 | Проверь и интегрируй все подходящие длительные операции: | PENDING | | | |
 | R-03-047 | 03 | 631 | - Ad Sales checkout. | VERIFIED_LOCAL | Checkout operations API, stage store, worker и статус Ad Sales/CRM | Реальные PostgreSQL и Nest HTTP, Chromium с контролируемой HTTP-границей | Одна оплата, восстановление после перезапуска, проверка Telegram без повтора. Production QA и rolling deploy открыты. [№03E](reports/03E-CHECKOUT.md) |
-| R-03-048 | 03 | 632 | - Direct VP. | IMPLEMENTING | CrossPromotionPlansService и CrossPromotionPlanSchedulingService | Существующие регрессии изучены | Найден разрыв между коммитом черновика и сохранением размещения. [№03F](prompts/PROMPT-03.md#03f--direct-vp) |
+| R-03-048 | 03 | 632 | - Direct VP. | IMPLEMENTING | CrossPromotionPlansService, CrossPromotionPlanSchedulingService и транзакция привязки | PostgreSQL с двумя соединениями, проверка перед отправкой, независимое ревью | Атомарный черновик и актуальное доказательство расписания проверены. Устойчивый приём и фоновый исполнитель открыты. [№03F](reports/03F-DIRECT-VP.md) |
 | R-03-049 | 03 | 633 | - Folder VP. | PENDING | | | |
 | R-03-050 | 03 | 634 | - Создание и редактирование рекламных размещений. | PENDING | | | |
 | R-03-051 | 03 | 635 | - Массовое планирование. | PENDING | | | |

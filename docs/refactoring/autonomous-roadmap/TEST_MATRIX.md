@@ -22,3 +22,4 @@
 | №03D. Приватные приглашения | PASS локально. 428 PostgreSQL/API проверок, fresh и upgrade 300→302, production-сборка и Chromium с контролируемыми HTTP-ответами. [Отчёт](reports/03D.md) |
 | №03E. Ad Sales checkout | Основа PASS локально. 584 PostgreSQL/API проверки, fresh и upgrade 302→303, независимое ревью. Фоновое принятие в работе. [Отчёт](reports/03E-CHECKOUT.md) |
 | №03E. Фоновый Ad Sales checkout | PASS локально. 594 PostgreSQL/API проверки, fresh и upgrade 303→304, реальный Nest HTTP `202`, worker restart, Chromium на мобильном размере и независимое ревью. [Отчёт](reports/03E-CHECKOUT.md) |
+| №03F. Атомарная привязка Direct VP | PASS локально. 620 PostgreSQL/API проверок, включая две сессии, отказ при устаревшей привязке до отправки и независимое ревью. Фоновая команда остаётся в работе. [Отчёт](reports/03F-DIRECT-VP.md) |
