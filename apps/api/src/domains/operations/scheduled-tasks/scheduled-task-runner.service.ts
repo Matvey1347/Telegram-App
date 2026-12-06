@@ -9,21 +9,53 @@ import type {
   ScheduledTaskRunSummary,
   ScheduledTaskSchedule,
 } from '@telegram-system/shared';
+import type { Prisma } from '@prisma/client';
 import { randomUUID } from 'crypto';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { computeNextRunAt } from './schedule-utils';
-import { ScheduledTaskLockService } from './scheduled-task-lock.service';
+import {
+  readScheduledTaskClock,
+  ScheduledTaskLockService,
+} from './scheduled-task-lock.service';
 import { ScheduledTaskNotificationsService } from './scheduled-task-notifications.service';
 import type { ScheduledTaskDefinition } from './scheduled-task.types';
 
 const CLAIM_TTL_MS = 10 * 60_000;
 const RENEWAL_INTERVAL_MS = 60_000;
 
+type TaskAttempt = {
+  config: ScheduledConfig;
+  ownerId: string;
+  scheduledFor: Date | null;
+};
+
+type LockedOccurrence = Pick<
+  ScheduledConfig,
+  | 'nextScheduledRunAt'
+  | 'scheduledClaimOwner'
+  | 'scheduledClaimExpiresAt'
+  | 'enabled'
+>;
+
+function isLiveOccurrence(
+  attempt: TaskAttempt,
+  occurrence: LockedOccurrence | null,
+  now: Date,
+) {
+  if (!attempt.scheduledFor) return true;
+  return Boolean(
+    occurrence?.enabled &&
+    occurrence.scheduledClaimOwner === attempt.ownerId &&
+    occurrence.scheduledClaimExpiresAt &&
+    occurrence.scheduledClaimExpiresAt > now &&
+    occurrence.nextScheduledRunAt?.getTime() === attempt.scheduledFor.getTime(),
+  );
+}
+
 @Injectable()
 export class ScheduledTaskRunnerService {
   private readonly logger = new Logger(ScheduledTaskRunnerService.name);
-  private readonly ownerId = randomUUID();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -36,59 +68,68 @@ export class ScheduledTaskRunnerService {
     definition: ScheduledTaskDefinition,
     config: ScheduledConfig,
   ) {
-    const scheduledFor = config.nextScheduledRunAt!;
-    const acquired = await this.acquireLock(definition, config);
-    if (!acquired) return null;
+    const scheduledFor = config.nextScheduledRunAt;
+    if (!scheduledFor) return null;
+    const attempt = { config, ownerId: randomUUID(), scheduledFor };
+    if (!(await this.acquireLock(definition, attempt))) return null;
     try {
-      const claimTime = new Date();
-      const claimed = await this.prisma.scheduledTaskConfig.updateMany({
-        where: {
-          id: config.id,
-          updatedAt: config.updatedAt,
-          enabled: true,
-          nextScheduledRunAt: scheduledFor,
-          OR: [
-            { scheduledClaimExpiresAt: null },
-            { scheduledClaimExpiresAt: { lt: claimTime } },
-          ],
-        },
-        data: {
-          scheduledClaimOwner: this.ownerId,
-          scheduledClaimExpiresAt: new Date(claimTime.getTime() + CLAIM_TTL_MS),
-        },
-      });
-      if (claimed.count !== 1) return null;
-
-      const existing = await this.prisma.scheduledTaskRun.findUnique({
-        where: {
-          scheduledTaskConfigId_scheduledFor: {
-            scheduledTaskConfigId: config.id,
-            scheduledFor,
-          },
-        },
-      });
-      if (existing && existing.status !== 'RUNNING') {
-        await this.advanceOccurrence(definition, config, scheduledFor);
-        return toRunSummary(existing);
-      }
-      const run = existing
-        ? await this.prisma.scheduledTaskRun.update({
-            where: { id: existing.id },
-            data: { startedAt: new Date(), finishedAt: null, error: null },
-          })
-        : await this.prisma.scheduledTaskRun.create({
+      const admission = await this.withLockedAttempt(
+        attempt,
+        async (tx, now, expiresAt) => {
+          const claimed = await tx.scheduledTaskConfig.updateMany({
+            where: {
+              id: config.id,
+              updatedAt: config.updatedAt,
+              enabled: true,
+              nextScheduledRunAt: scheduledFor,
+              OR: [
+                { scheduledClaimExpiresAt: null },
+                { scheduledClaimExpiresAt: { lte: now } },
+              ],
+            },
             data: {
-              taskKey: definition.key,
-              workspaceId: config.workspaceId,
-              scheduledTaskConfigId: config.id,
-              scheduledFor,
-              trigger: 'SCHEDULE',
-              status: 'RUNNING',
+              scheduledClaimOwner: attempt.ownerId,
+              scheduledClaimExpiresAt: expiresAt,
             },
           });
-      return await this.executeClaimed(definition, config, run, scheduledFor);
+          if (claimed.count !== 1) return null;
+
+          const existing = await tx.scheduledTaskRun.findUnique({
+            where: {
+              scheduledTaskConfigId_scheduledFor: {
+                scheduledTaskConfigId: config.id,
+                scheduledFor,
+              },
+            },
+          });
+          if (existing && existing.status !== 'RUNNING') {
+            await this.advanceOccurrence(tx, definition, attempt, now);
+            return { run: existing, alreadyCompleted: true };
+          }
+          const run = existing
+            ? await tx.scheduledTaskRun.update({
+                where: { id: existing.id },
+                data: { startedAt: now, finishedAt: null, error: null },
+              })
+            : await tx.scheduledTaskRun.create({
+                data: {
+                  taskKey: definition.key,
+                  workspaceId: config.workspaceId,
+                  scheduledTaskConfigId: config.id,
+                  scheduledFor,
+                  trigger: 'SCHEDULE',
+                  status: 'RUNNING',
+                  startedAt: now,
+                },
+              });
+          return { run, alreadyCompleted: false };
+        },
+      );
+      if (!admission) return null;
+      if (admission.alreadyCompleted) return toRunSummary(admission.run);
+      return await this.executeClaimed(definition, attempt, admission.run);
     } finally {
-      await this.locks.release(config.lockKey, this.ownerId);
+      await this.locks.release(config.lockKey, attempt.ownerId);
     }
   }
 
@@ -96,136 +137,205 @@ export class ScheduledTaskRunnerService {
     definition: ScheduledTaskDefinition,
     config: ScheduledConfig,
   ) {
-    const acquired = await this.acquireLock(definition, config);
-    if (!acquired)
+    const attempt = { config, ownerId: randomUUID(), scheduledFor: null };
+    if (!(await this.acquireLock(definition, attempt)))
       throw new ConflictException('Scheduled task is already running');
     try {
-      const run = await this.prisma.scheduledTaskRun.create({
-        data: {
-          taskKey: definition.key,
-          workspaceId: config.workspaceId,
-          trigger: 'MANUAL',
-          status: 'RUNNING',
-        },
-      });
-      return await this.executeClaimed(definition, config, run, null);
+      const run = await this.withLockedAttempt(attempt, (tx, now) =>
+        tx.scheduledTaskRun.create({
+          data: {
+            taskKey: definition.key,
+            workspaceId: config.workspaceId,
+            trigger: 'MANUAL',
+            status: 'RUNNING',
+            startedAt: now,
+          },
+        }),
+      );
+      if (!run)
+        throw new ConflictException('Scheduled task execution lease was lost');
+      const result = await this.executeClaimed(definition, attempt, run);
+      if (!result)
+        throw new ConflictException('Scheduled task execution lease was lost');
+      return result;
     } finally {
-      await this.locks.release(config.lockKey, this.ownerId);
+      await this.locks.release(config.lockKey, attempt.ownerId);
     }
   }
 
   private acquireLock(
     definition: ScheduledTaskDefinition,
-    config: ScheduledConfig,
+    attempt: TaskAttempt,
   ) {
     return this.locks.acquire({
-      lockKey: config.lockKey,
+      lockKey: attempt.config.lockKey,
       taskKey: definition.key,
-      workspaceId: config.workspaceId,
-      ownerId: this.ownerId,
+      workspaceId: attempt.config.workspaceId,
+      ownerId: attempt.ownerId,
+      ttlMs: CLAIM_TTL_MS,
+    });
+  }
+
+  private withLockedAttempt<T>(
+    attempt: TaskAttempt,
+    use: (
+      tx: Prisma.TransactionClient,
+      now: Date,
+      expiresAt: Date,
+      config: LockedOccurrence | null,
+    ) => Promise<T>,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      const { config, ownerId, scheduledFor } = attempt;
+      const expiresAt = await this.locks.lockAttempt(
+        tx,
+        config.lockKey,
+        ownerId,
+      );
+      if (!expiresAt) return null;
+      let occurrence: LockedOccurrence | null = null;
+      if (scheduledFor) {
+        const [row] = await tx.$queryRaw<LockedOccurrence[]>`
+          SELECT "nextScheduledRunAt", "scheduledClaimOwner", "scheduledClaimExpiresAt", "enabled"
+          FROM "ScheduledTaskConfig"
+          WHERE "id" = ${config.id} AND "lockKey" = ${config.lockKey}
+          FOR UPDATE
+        `;
+        if (!row) return null;
+        occurrence = row;
+      }
+      // Read the clock after both row locks, since obtaining either may wait.
+      const now = await readScheduledTaskClock(tx);
+      if (expiresAt <= now) return null;
+      return use(tx, now, expiresAt, occurrence);
     });
   }
 
   private async executeClaimed(
     definition: ScheduledTaskDefinition,
-    config: ScheduledConfig,
+    attempt: TaskAttempt,
     run: RunShape,
-    scheduledFor: Date | null,
+  ) {
+    const outcome = await this.runDefinition(definition, attempt);
+    const persisted = await this.withLockedAttempt(
+      attempt,
+      async (tx, now, _expiresAt, config) => {
+        if (!isLiveOccurrence(attempt, config, now)) return null;
+        const saved = await tx.scheduledTaskRun.update({
+          where: { id: run.id },
+          data: { ...outcome.runData, finishedAt: now },
+        });
+        if (attempt.scheduledFor)
+          await this.advanceOccurrence(tx, definition, attempt, now);
+        return saved;
+      },
+    );
+    if (!persisted) return null;
+    await this.notifySafely(
+      definition,
+      attempt.config,
+      persisted,
+      outcome.details,
+    );
+    return toRunSummary(persisted);
+  }
+
+  private async runDefinition(
+    definition: ScheduledTaskDefinition,
+    attempt: TaskAttempt,
   ) {
     const startedAt = Date.now();
+    let renewalPending = false;
+    let finished = false;
     const renewal = setInterval(() => {
-      void this.renewClaim(config, scheduledFor).catch((error) =>
-        this.logger.warn(
-          `Scheduled task claim renewal failed: ${sanitizeOperationalError(error)}`,
-        ),
-      );
+      if (renewalPending) return;
+      renewalPending = true;
+      void this.renewClaim(attempt)
+        .then((renewed) => {
+          if (renewed || finished) return;
+          clearInterval(renewal);
+          this.logger.warn('Scheduled task execution lease was lost');
+        })
+        .catch((error) =>
+          this.logger.warn(
+            `Scheduled task claim renewal failed: ${sanitizeOperationalError(error)}`,
+          ),
+        )
+        .finally(() => {
+          renewalPending = false;
+        });
     }, RENEWAL_INTERVAL_MS);
     renewal.unref?.();
-    let persisted: RunShape;
-    let executionDetails: unknown;
     try {
       const result = await definition.execute({
         taskKey: definition.key,
-        workspaceId: config.workspaceId,
-        trigger: scheduledFor ? 'SCHEDULE' : 'MANUAL',
+        workspaceId: attempt.config.workspaceId,
+        trigger: attempt.scheduledFor ? 'SCHEDULE' : 'MANUAL',
       });
-      executionDetails = result?.details;
-      const status = result?.skipped ? 'SKIPPED' : 'SUCCESS';
-      persisted = await this.prisma.scheduledTaskRun.update({
-        where: { id: run.id },
-        data: {
-          status,
-          finishedAt: new Date(),
+      return {
+        runData: {
+          status: result?.skipped ? ('SKIPPED' as const) : ('SUCCESS' as const),
           durationMs: Date.now() - startedAt,
           resultSummary: result?.summary ?? null,
           error: null,
         },
-      });
+        details: result?.details,
+      };
     } catch (error) {
-      persisted = await this.prisma.scheduledTaskRun.update({
-        where: { id: run.id },
-        data: {
-          status: 'FAILED',
-          finishedAt: new Date(),
+      return {
+        runData: {
+          status: 'FAILED' as const,
           durationMs: Date.now() - startedAt,
           error: sanitizeOperationalError(error),
         },
-      });
+        details: undefined,
+      };
     } finally {
+      finished = true;
       clearInterval(renewal);
     }
-    let advancementError: unknown;
-    if (scheduledFor) {
-      try {
-        await this.advanceOccurrence(definition, config, scheduledFor);
-      } catch (error) {
-        advancementError = error;
-      }
-    }
-    await this.notifySafely(definition, config, persisted, executionDetails);
-    if (advancementError) throw advancementError;
-    return toRunSummary(persisted);
   }
 
-  private async renewClaim(config: ScheduledConfig, scheduledFor: Date | null) {
-    const lease = await this.locks.renew(config.lockKey, this.ownerId);
-    if (lease.count !== 1) {
-      throw new Error('Scheduled task execution lease was lost');
-    }
-    if (!scheduledFor) return;
-    const claim = await this.prisma.scheduledTaskConfig.updateMany({
-      where: {
-        id: config.id,
-        nextScheduledRunAt: scheduledFor,
-        scheduledClaimOwner: this.ownerId,
+  private renewClaim(attempt: TaskAttempt) {
+    return this.withLockedAttempt(
+      attempt,
+      async (tx, now, _expiresAt, config) => {
+        if (!isLiveOccurrence(attempt, config, now)) return false;
+        const expiresAt = new Date(now.getTime() + CLAIM_TTL_MS);
+        const lease = await tx.scheduledTaskLease.updateMany({
+          where: { lockKey: attempt.config.lockKey, ownerId: attempt.ownerId },
+          data: { expiresAt },
+        });
+        if (lease.count !== 1) return false;
+        if (attempt.scheduledFor) {
+          await tx.scheduledTaskConfig.update({
+            where: { id: attempt.config.id },
+            data: { scheduledClaimExpiresAt: expiresAt },
+          });
+        }
+        return true;
       },
-      data: {
-        scheduledClaimExpiresAt: new Date(Date.now() + CLAIM_TTL_MS),
-      },
-    });
-    if (claim.count !== 1) {
-      throw new Error('Scheduled occurrence claim was lost');
-    }
+    );
   }
 
   private async advanceOccurrence(
+    tx: Prisma.TransactionClient,
     definition: ScheduledTaskDefinition,
-    config: ScheduledConfig,
-    scheduledFor: Date,
+    attempt: TaskAttempt,
+    now: Date,
   ) {
-    const advanced = await this.prisma.scheduledTaskConfig.updateMany({
+    const { config, ownerId, scheduledFor } = attempt;
+    const advanced = await tx.scheduledTaskConfig.updateMany({
       where: {
         id: config.id,
         nextScheduledRunAt: scheduledFor,
-        scheduledClaimOwner: this.ownerId,
+        scheduledClaimOwner: ownerId,
+        scheduledClaimExpiresAt: { gt: now },
       },
       data: {
         nextScheduledRunAt: definition.dueDriven
           ? null
-          : computeNextRunAt(
-              config.schedule as ScheduledTaskSchedule,
-              new Date(),
-            ),
+          : computeNextRunAt(config.schedule as ScheduledTaskSchedule, now),
         scheduledClaimOwner: null,
         scheduledClaimExpiresAt: null,
       },

@@ -1,16 +1,49 @@
-/* eslint-disable @typescript-eslint/no-unsafe-assignment */
-import { ScheduledTaskRunnerService } from './scheduled-task-runner.service';
+import type { ScheduledTaskLockService } from './scheduled-task-lock.service';
+import type { ScheduledTaskNotificationsService } from './scheduled-task-notifications.service';
+import {
+  type RunShape,
+  type ScheduledConfig,
+  ScheduledTaskRunnerService,
+} from './scheduled-task-runner.service';
+import type { ScheduledTaskDefinition } from './scheduled-task.types';
+
+type Execute = ScheduledTaskDefinition['execute'];
+type NotifyInput = Parameters<ScheduledTaskNotificationsService['notify']>[0];
+type AcquireInput = Parameters<ScheduledTaskLockService['acquire']>[0];
+type ConfigUpdate = {
+  where: Pick<ScheduledConfig, 'nextScheduledRunAt'>;
+  data: Partial<ScheduledConfig>;
+};
 
 const scheduledFor = new Date('2026-08-08T10:00:00.000Z');
 const claimTime = new Date('2026-08-08T10:30:00.000Z');
+
+function pausedExecution() {
+  let started!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    started = resolve;
+  });
+  let complete!: () => void;
+  const completion = new Promise<void>((resolve) => {
+    complete = resolve;
+  });
+  const execute = jest.fn<ReturnType<Execute>, Parameters<Execute>>(
+    async () => {
+      started();
+      await completion;
+      return { summary: 'ok' };
+    },
+  );
+  return { entered, complete, execute };
+}
 
 describe('ScheduledTaskRunnerService', () => {
   function setup(
     options: {
       claimCount?: number;
-      existingRun?: Record<string, unknown> | null;
-      execute?: jest.Mock;
-      notify?: jest.Mock;
+      existingRun?: RunShape | null;
+      execute?: jest.MockedFunction<Execute>;
+      notify?: jest.Mock<Promise<unknown>, [NotifyInput]>;
     } = {},
   ) {
     const definition = {
@@ -27,7 +60,7 @@ describe('ScheduledTaskRunnerService', () => {
       supportedFrequencies: ['INTERVAL' as const],
       notificationSupported: true,
       execute:
-        options.execute ?? jest.fn().mockResolvedValue({ summary: 'ok' }),
+        options.execute ?? jest.fn(() => Promise.resolve({ summary: 'ok' })),
     };
     const config = {
       id: 'config-1',
@@ -44,7 +77,7 @@ describe('ScheduledTaskRunnerService', () => {
       scheduledClaimExpiresAt: null,
       updatedAt: new Date('2026-08-08T09:00:00.000Z'),
     };
-    const running = {
+    const running: RunShape = {
       id: 'run-1',
       taskKey: definition.key,
       workspaceId: config.workspaceId,
@@ -58,34 +91,77 @@ describe('ScheduledTaskRunnerService', () => {
       error: null,
       createdAt: claimTime,
     };
+    const occurrence: ScheduledConfig = { ...config };
     const events: string[] = [];
-    let updateManyCalls = 0;
-    const prisma = {
+    let tail: Promise<unknown> = Promise.resolve();
+    const tx = {
+      $queryRaw: jest.fn((query: TemplateStringsArray) =>
+        Promise.resolve(
+          query.join('').includes('"ScheduledTaskConfig"')
+            ? [occurrence]
+            : [{ now: new Date() }],
+        ),
+      ),
+      scheduledTaskLease: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
       scheduledTaskConfig: {
-        updateMany: jest.fn().mockImplementation(() => {
-          updateManyCalls += 1;
-          return Promise.resolve({
-            count: updateManyCalls === 1 ? (options.claimCount ?? 1) : 1,
-          });
+        updateMany: jest.fn(({ where, data }: ConfigUpdate) => {
+          if (
+            data.scheduledClaimOwner &&
+            (options.claimCount === 0 || occurrence.scheduledClaimOwner)
+          ) {
+            return Promise.resolve({ count: 0 });
+          }
+          if (
+            where.nextScheduledRunAt?.getTime() !==
+            occurrence.nextScheduledRunAt?.getTime()
+          )
+            return Promise.resolve({ count: 0 });
+          Object.assign(occurrence, data);
+          return Promise.resolve({ count: 1 });
+        }),
+        update: jest.fn(({ data }: { data: Partial<ScheduledConfig> }) => {
+          Object.assign(occurrence, data);
+          return Promise.resolve(occurrence);
         }),
       },
       scheduledTaskRun: {
-        findUnique: jest.fn().mockResolvedValue(options.existingRun ?? null),
-        create: jest.fn().mockResolvedValue(running),
-        update: jest.fn().mockImplementation(({ data }) => {
+        findUnique: jest.fn(() => Promise.resolve(options.existingRun ?? null)),
+        create: jest.fn(({ data }: { data: Partial<RunShape> }) => {
+          return Promise.resolve({
+            ...running,
+            ...data,
+            scheduledFor: data.scheduledFor ?? null,
+          });
+        }),
+        update: jest.fn(({ data }: { data: Partial<RunShape> }) => {
           if (data.status) events.push(`persist:${data.status}`);
           return Promise.resolve({ ...running, ...data });
         }),
       },
     };
+    const prisma = {
+      ...tx,
+      $transaction: jest.fn((work: (client: typeof tx) => Promise<unknown>) => {
+        const result = tail.then(() => work(tx));
+        tail = result.catch(() => undefined);
+        return result;
+      }),
+    };
     const locks = {
-      acquire: jest.fn().mockResolvedValue(true),
-      renew: jest.fn().mockResolvedValue({ count: 1 }),
+      acquire: jest.fn<Promise<boolean>, [AcquireInput]>(() =>
+        Promise.resolve(true),
+      ),
+      lockAttempt: jest.fn(
+        (): Promise<Date | null> =>
+          Promise.resolve(new Date(Date.now() + 10 * 60_000)),
+      ),
       release: jest.fn().mockResolvedValue(undefined),
     };
     const notify =
       options.notify ??
-      jest.fn().mockImplementation(() => {
+      jest.fn<Promise<unknown>, [NotifyInput]>(() => {
         events.push('notify');
         return Promise.resolve({ status: 'DELIVERED' });
       });
@@ -101,6 +177,7 @@ describe('ScheduledTaskRunnerService', () => {
       notify,
       definition,
       config,
+      occurrence,
       running,
       events,
     };
@@ -135,9 +212,9 @@ describe('ScheduledTaskRunnerService', () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-08T10:30:00.000Z'));
     try {
       const fixture = setup();
-      fixture.locks.acquire.mockImplementation(async () => {
+      fixture.locks.acquire.mockImplementation(() => {
         jest.setSystemTime(new Date('2026-08-08T10:45:00.000Z'));
-        return true;
+        return Promise.resolve(true);
       });
       await fixture.runner.executeScheduledOccurrence(
         fixture.definition,
@@ -145,65 +222,75 @@ describe('ScheduledTaskRunnerService', () => {
       );
       expect(
         fixture.prisma.scheduledTaskConfig.updateMany.mock.calls[0][0],
-      ).toEqual(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            updatedAt: fixture.config.updatedAt,
-          }),
-          data: expect.objectContaining({
-            scheduledClaimExpiresAt: new Date('2026-08-08T10:55:00.000Z'),
-          }),
-        }),
-      );
+      ).toMatchObject({
+        where: { updatedAt: fixture.config.updatedAt },
+        data: { scheduledClaimExpiresAt: new Date('2026-08-08T10:55:00.000Z') },
+      });
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('treats missing lease renewal as lost fencing ownership', async () => {
-    const fixture = setup();
-    fixture.locks.renew.mockResolvedValueOnce({ count: 0 });
-    await expect(
-      (
-        fixture.runner as unknown as {
-          renewClaim: (
-            config: typeof fixture.config,
-            scheduledFor: Date,
-          ) => Promise<void>;
-        }
-      ).renewClaim(fixture.config, scheduledFor),
-    ).rejects.toThrow('execution lease was lost');
+  it('does not renew or persist after an occurrence claim expires', async () => {
+    jest.useFakeTimers().setSystemTime(claimTime);
+    try {
+      const { entered, complete, execute } = pausedExecution();
+      const fixture = setup({ execute });
+      const result = fixture.runner.executeScheduledOccurrence(
+        fixture.definition,
+        fixture.config,
+      );
+      await entered;
+      fixture.occurrence.scheduledClaimExpiresAt = new Date(
+        Date.now() + 30_000,
+      );
+      await jest.advanceTimersByTimeAsync(60_000);
+      complete();
+
+      await expect(result).resolves.toBeNull();
+      expect(
+        fixture.prisma.scheduledTaskLease.updateMany,
+      ).not.toHaveBeenCalled();
+      expect(fixture.prisma.scheduledTaskRun.update).not.toHaveBeenCalled();
+      expect(fixture.notify).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
-  it('treats missing occurrence renewal as lost fencing ownership', async () => {
-    const fixture = setup();
-    fixture.prisma.scheduledTaskConfig.updateMany.mockResolvedValueOnce({
-      count: 0,
-    });
-    await expect(
-      (
-        fixture.runner as unknown as {
-          renewClaim: (
-            config: typeof fixture.config,
-            scheduledFor: Date,
-          ) => Promise<void>;
-        }
-      ).renewClaim(fixture.config, scheduledFor),
-    ).rejects.toThrow('occurrence claim was lost');
+  it('renews the execution lease and live occurrence to the same expiry', async () => {
+    jest.useFakeTimers().setSystemTime(claimTime);
+    try {
+      const { entered, complete, execute } = pausedExecution();
+      const fixture = setup({ execute });
+      const result = fixture.runner.executeScheduledOccurrence(
+        fixture.definition,
+        fixture.config,
+      );
+      await entered;
+      const ownerId = fixture.occurrence.scheduledClaimOwner!;
+      await jest.advanceTimersByTimeAsync(60_000);
+
+      const expiry = new Date('2026-08-08T10:41:00.000Z');
+      expect(fixture.prisma.scheduledTaskLease.updateMany).toHaveBeenCalledWith(
+        {
+          where: { lockKey: fixture.config.lockKey, ownerId },
+          data: { expiresAt: expiry },
+        },
+      );
+      expect(fixture.prisma.scheduledTaskConfig.update).toHaveBeenCalledWith({
+        where: { id: fixture.config.id },
+        data: { scheduledClaimExpiresAt: expiry },
+      });
+      complete();
+      await expect(result).resolves.toMatchObject({ status: 'SUCCESS' });
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('executes once when two instances race for the same occurrence', async () => {
     const fixture = setup();
-    let claimed = false;
-    fixture.prisma.scheduledTaskConfig.updateMany.mockImplementation(
-      ({ data }: { data: { scheduledClaimOwner?: string | null } }) => {
-        if (data.scheduledClaimOwner) {
-          if (claimed) return Promise.resolve({ count: 0 });
-          claimed = true;
-        }
-        return Promise.resolve({ count: 1 });
-      },
-    );
     const second = new ScheduledTaskRunnerService(
       fixture.prisma as never,
       fixture.locks as never,
@@ -220,6 +307,34 @@ describe('ScheduledTaskRunnerService', () => {
     expect(fixture.prisma.scheduledTaskRun.create).toHaveBeenCalledTimes(1);
   });
 
+  it('uses a distinct owner for each run and releases only that owner', async () => {
+    const { runner, definition, config, locks } = setup();
+    await runner.executeManual(definition, config);
+    await runner.executeManual(definition, config);
+    const [[first], [second]] = locks.acquire.mock.calls;
+    expect(first.ownerId).not.toBe(second.ownerId);
+    expect(locks.release.mock.calls).toEqual([
+      [config.lockKey, first.ownerId],
+      [config.lockKey, second.ownerId],
+    ]);
+  });
+
+  it('does not report a manual run completed if the attempt lost its lease', async () => {
+    const { entered, complete, execute } = pausedExecution();
+    const fixture = setup({ execute });
+    const result = fixture.runner.executeManual(
+      fixture.definition,
+      fixture.config,
+    );
+    await entered;
+    fixture.locks.lockAttempt.mockResolvedValueOnce(null);
+    complete();
+
+    await expect(result).rejects.toThrow('execution lease was lost');
+    expect(fixture.prisma.scheduledTaskRun.update).not.toHaveBeenCalled();
+    expect(fixture.notify).not.toHaveBeenCalled();
+  });
+
   it('coalesces missed intervals and advances from the current time', async () => {
     jest.useFakeTimers().setSystemTime(claimTime);
     try {
@@ -229,16 +344,15 @@ describe('ScheduledTaskRunnerService', () => {
         config,
       );
       expect(events).toEqual(['persist:SUCCESS', 'notify']);
-      expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          data: expect.objectContaining({
-            nextScheduledRunAt: new Date('2026-08-08T11:00:00.000Z'),
-          }),
-        }),
-      );
-      expect(notify).toHaveBeenCalledWith(
-        expect.objectContaining({ runId: 'run-1', resultSummary: 'ok' }),
-      );
+      expect(
+        prisma.scheduledTaskConfig.updateMany.mock.lastCall?.[0],
+      ).toMatchObject({
+        data: { nextScheduledRunAt: new Date('2026-08-08T11:00:00.000Z') },
+      });
+      expect(notify.mock.lastCall?.[0]).toMatchObject({
+        runId: 'run-1',
+        resultSummary: 'ok',
+      });
       expect(result?.scheduledFor).toBe('2026-08-08T10:00:00.000Z');
     } finally {
       jest.useRealTimers();
@@ -257,7 +371,7 @@ describe('ScheduledTaskRunnerService', () => {
   });
 
   it('advances a terminal occurrence found after a crash without re-executing it', async () => {
-    const terminal = {
+    const terminal: RunShape = {
       ...setup().running,
       status: 'SUCCESS',
       finishedAt: claimTime,
@@ -275,7 +389,9 @@ describe('ScheduledTaskRunnerService', () => {
 
   it('isolates notification rejection from a successful persisted run', async () => {
     const fixture = setup({
-      notify: jest.fn().mockRejectedValue(new Error('token=secret failed')),
+      notify: jest.fn<Promise<unknown>, [NotifyInput]>(() =>
+        Promise.reject(new Error('token=secret failed')),
+      ),
     });
     const result = await fixture.runner.executeScheduledOccurrence(
       fixture.definition,
@@ -287,9 +403,9 @@ describe('ScheduledTaskRunnerService', () => {
 
   it('records sanitized execution failure and sends failure context', async () => {
     const fixture = setup({
-      execute: jest
-        .fn()
-        .mockRejectedValue(new Error('password=secret exploded')),
+      execute: jest.fn<ReturnType<Execute>, Parameters<Execute>>(() =>
+        Promise.reject(new Error('password=secret exploded')),
+      ),
     });
     const result = await fixture.runner.executeScheduledOccurrence(
       fixture.definition,
@@ -297,11 +413,8 @@ describe('ScheduledTaskRunnerService', () => {
     );
     expect(result?.status).toBe('FAILED');
     expect(result?.error).toContain('password=[REDACTED]');
-    expect(fixture.notify).toHaveBeenCalledWith(
-      expect.objectContaining({
-        status: 'FAILED',
-        failureReason: expect.stringContaining('[REDACTED]'),
-      }),
-    );
+    const notification = fixture.notify.mock.lastCall?.[0];
+    expect(notification?.status).toBe('FAILED');
+    expect(notification?.failureReason).toContain('[REDACTED]');
   });
 });
