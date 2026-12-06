@@ -9,6 +9,9 @@ import type {
 import { TelegramLeadHistoryWorker } from './lead-history-worker.service';
 import { TelegramLeadTransportService } from './lead-transport.service';
 import { leadSource } from './lead.spec-fixtures';
+import type { LeadHistoryPageCommit } from './lead-history-page';
+import { leadTransportMatches } from './lead-transport-snapshot';
+import type { Prisma } from '@prisma/client';
 
 type Row = {
   workspaceId: string;
@@ -16,6 +19,7 @@ type Row = {
   actorUserId: string;
   status: string;
   cutoffAt: Date;
+  startedAt: Date;
   beforeId: number | null;
   pages: number;
   received: number;
@@ -32,6 +36,7 @@ function fixture() {
     actorUserId: 'user',
     status: 'RUNNING',
     cutoffAt: new Date('2026-08-01T00:00:00Z'),
+    startedAt: new Date(),
     beforeId: null,
     pages: 0,
     received: 0,
@@ -43,6 +48,7 @@ function fixture() {
   };
   const events = new Subject<TelegramLeadTransportEvent>();
   const scan = jest.fn();
+  let loseAck = false;
   const source = leadSource();
   const jobs = {
     findUnique: jest.fn(async () => ({ ...row })),
@@ -106,7 +112,42 @@ function fixture() {
     registerRequestByContextId: jest.fn(),
     resolve: jest.fn(async (kind: unknown) =>
       kind === TelegramLeadTransportService
-        ? { scan }
+        ? {
+            scan: async (
+              userId: string,
+              sourceId: string,
+              input: { historyCheckpoint: LeadHistoryPageCommit },
+            ) => {
+              const result = (await scan(
+                userId,
+                sourceId,
+                input,
+              )) as ReturnType<typeof page> & { historyFenceLost?: boolean };
+              const owned = (await tx.telegramChannel.findMany()) as Array<{
+                telegramChatId: string | null;
+                username: string | null;
+              }>;
+              await input.historyCheckpoint(
+                tx as unknown as Prisma.TransactionClient,
+                {
+                  ...result,
+                  historyFenceLost:
+                    result.historyFenceLost ||
+                    !leadTransportMatches(
+                      source,
+                      result.historySourceSnapshot,
+                    ) ||
+                    owned.length > 0,
+                },
+                result,
+              );
+              if (loseAck) {
+                loseAck = false;
+                throw new Error('fixture lost commit acknowledgement');
+              }
+              return { ...result, historyCheckpointed: true };
+            },
+          }
         : { assertProcessing: jest.fn() },
     ),
   };
@@ -121,7 +162,19 @@ function fixture() {
     { stream: events.asObservable() } as TelegramLeadTransportEvents,
     config as unknown as ConfigService,
   );
-  return { row, scan, jobs, worker, events, config, source, tx };
+  return {
+    row,
+    scan,
+    jobs,
+    worker,
+    events,
+    config,
+    source,
+    tx,
+    loseNextAck: () => {
+      loseAck = true;
+    },
+  };
 }
 async function until(check: () => boolean) {
   for (let i = 0; i < 100; i++) {
@@ -208,6 +261,25 @@ describe('bounded history collection worker', () => {
     expect(h.scan.mock.calls[2][2].historyLeaseToken).toBe(
       h.scan.mock.calls[0][2].historyLeaseToken,
     );
+    h.worker.onApplicationShutdown();
+  });
+  it('reconciles a lost acknowledgement of committed nonterminal progress without repeating the page', async () => {
+    const h = fixture();
+    h.loseNextAck();
+    h.scan
+      .mockResolvedValueOnce(page(100, true))
+      .mockResolvedValueOnce(page(null, false));
+    h.worker.wake('workspace', 'source');
+    await until(() => h.row.status === 'COMPLETED');
+    expect(h.row.pages).toBe(2);
+    expect(h.row.received).toBe(100);
+    expect(h.scan).toHaveBeenCalledTimes(2);
+    const nextCall = h.scan.mock.calls[1] as [
+      string,
+      string,
+      { beforeId: number },
+    ];
+    expect(nextCall[2].beforeId).toBe(100);
     h.worker.onApplicationShutdown();
   });
   it('pauses after an admitted page and does not start another page', async () => {

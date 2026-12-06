@@ -1,3 +1,4 @@
+import type { LeadHistoryPageCommit } from './lead-history-page';
 import { extractLeadTargetEvidence } from './lead-advertised-targets';
 import {
   leadTransportMatches,
@@ -299,6 +300,7 @@ export class TelegramLeadTransportService {
       beforeId?: number;
       cutoffAt?: Date;
       historyLeaseToken?: string;
+      historyCheckpoint?: LeadHistoryPageCommit;
     },
   ) {
     const source = await this.policy.source(userId, id, 'manage');
@@ -361,59 +363,75 @@ export class TelegramLeadTransportService {
           extractLeadTargetEvidence(post.text, post.metadata),
         ]),
     );
-    const result = items.length
-      ? await this.ingest.ingest(userId, id, items, {
-          expectedTransport: leadTransportSnapshot(source, true),
-          rpcStartedAt,
-          historyLeaseToken: input.historyLeaseToken,
-          postTargetEvidence: targetEvidence,
-          postTextMetadataComplete: Object.fromEntries(
-            page.items
-              .filter((post) => post.metadata?.textComplete !== undefined)
-              .map((post) => [
+    const result =
+      items.length || input.historyCheckpoint
+        ? await this.ingest.ingest(userId, id, items, {
+            expectedTransport: leadTransportSnapshot(source, true),
+            rpcStartedAt,
+            historyLeaseToken: input.historyLeaseToken,
+            ...(input.historyCheckpoint
+              ? {
+                  historyCheckpoint: (tx, result) =>
+                    input.historyCheckpoint!(tx, result, {
+                      hasMore: page.hasMore,
+                      nextBeforeId: page.nextBeforeId,
+                      reachedCutoff,
+                    }),
+                }
+              : {}),
+
+            postTargetEvidence: targetEvidence,
+            postTextMetadataComplete: Object.fromEntries(
+              page.items
+                .filter((post) => post.metadata?.textComplete !== undefined)
+                .map((post) => [
+                  String(post.messageId),
+                  post.metadata!.textComplete === true &&
+                    post.text.normalize('NFC').length <= 4096 &&
+                    (targetEvidence[String(post.messageId)]?.length ?? 0) < 60,
+                ]),
+            ),
+            postMediaPresent: Object.fromEntries(
+              page.items
+                .filter((post) => post.metadata)
+                .map((post) => [
+                  String(post.messageId),
+                  post.metadata!.hasMedia,
+                ]),
+            ),
+            postMetadataComplete: Object.fromEntries(
+              page.items.map((post) => [
                 String(post.messageId),
-                post.metadata!.textComplete === true &&
-                  post.text.normalize('NFC').length <= 4096 &&
+                post.metadata?.complete === true &&
                   (targetEvidence[String(post.messageId)]?.length ?? 0) < 60,
               ]),
-          ),
-          postMediaPresent: Object.fromEntries(
-            page.items
-              .filter((post) => post.metadata)
-              .map((post) => [String(post.messageId), post.metadata!.hasMedia]),
-          ),
-          postMetadataComplete: Object.fromEntries(
-            page.items.map((post) => [
-              String(post.messageId),
-              post.metadata?.complete === true &&
-                (targetEvidence[String(post.messageId)]?.length ?? 0) < 60,
-            ]),
-          ),
-          postMetadataTextOnly: Object.fromEntries(
-            page.items.map((post) => [
-              String(post.messageId),
-              Boolean(
-                post.metadata?.complete &&
-                !post.metadata.entityUrls.length &&
-                !post.metadata.inlineButtonUrls.length &&
-                !post.metadata.hasForwardMetadata &&
-                !post.metadata.hasMedia,
-              ),
-            ]),
-          ),
-          editedMessageDates: Object.fromEntries(
-            page.items
-              .filter((post) => post.editedAt)
-              .map((post) => [
+            ),
+            postMetadataTextOnly: Object.fromEntries(
+              page.items.map((post) => [
                 String(post.messageId),
-                post.editedAt!.toISOString(),
+                Boolean(
+                  post.metadata?.complete &&
+                  !post.metadata.entityUrls.length &&
+                  !post.metadata.inlineButtonUrls.length &&
+                  !post.metadata.hasForwardMetadata &&
+                  !post.metadata.hasMedia,
+                ),
               ]),
-          ),
-        })
-      : { received: 0, changed: 0, unchanged: 0, filtered: 0, gap: false };
-    const after = input.historyLeaseToken
-      ? await this.policy.source(userId, id, 'manage')
-      : null;
+            ),
+            editedMessageDates: Object.fromEntries(
+              page.items
+                .filter((post) => post.editedAt)
+                .map((post) => [
+                  String(post.messageId),
+                  post.editedAt!.toISOString(),
+                ]),
+            ),
+          })
+        : { received: 0, changed: 0, unchanged: 0, filtered: 0, gap: false };
+    const after =
+      input.historyLeaseToken && !input.historyCheckpoint
+        ? await this.policy.source(userId, id, 'manage')
+        : null;
     if (after) {
       this.policy.assertProcessing(after, 'ingest', false);
       if (!leadTransportMatches(after, leadTransportSnapshot(source)))
@@ -424,6 +442,7 @@ export class TelegramLeadTransportService {
       hasMore: page.hasMore,
       nextBeforeId: page.nextBeforeId,
       reachedCutoff,
+      ...(input.historyCheckpoint ? { historyCheckpointed: true } : {}),
       ...(after
         ? { historySourceSnapshot: leadTransportSnapshot(after, true) }
         : {}),

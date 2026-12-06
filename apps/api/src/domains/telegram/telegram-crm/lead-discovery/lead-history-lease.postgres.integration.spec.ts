@@ -1,0 +1,357 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import { assertLeadHistoryLease } from './lead-history-lease';
+import { TelegramLeadIngestService } from './lead-ingest.service';
+import {
+  commitLeadHistoryPage,
+  type LeadHistoryPageCommit,
+} from './lead-history-page';
+import { TelegramLeadHistoryWorker } from './lead-history-worker.service';
+import type { TelegramLeadTransportEvents } from '../../../../telegram/shared/mtproto/telegram-lead-transport-events';
+import type { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
+import type { ModuleRef } from '@nestjs/core';
+import type { ConfigService } from '@nestjs/config';
+import { Subject } from 'rxjs';
+import { leadTransportSnapshot } from './lead-transport-snapshot';
+import type { PrismaService } from '../../../../prisma/prisma.service';
+import type { TelegramLeadPolicy } from './lead-policy.service';
+
+const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
+(url ? describe : describe.skip)('Lead history database-clock lease', () => {
+  let db: PrismaClient;
+  let second: PrismaClient;
+  let workspaceId: string;
+  let sourceId: string;
+  const actor = 'fixture-actor';
+  const claim = () => ({ sourceId, token: 'fixture-token' });
+
+  beforeAll(() => {
+    const parsed = new URL(url!);
+    if (!['127.0.0.1', 'localhost', '[::1]'].includes(parsed.hostname))
+      throw new Error('Lead history tests require isolated local PostgreSQL');
+    db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url! }),
+    });
+    second = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url! }),
+    });
+  });
+  beforeEach(async () => {
+    workspaceId = randomUUID();
+    sourceId = randomUUID();
+    await db.workspace.create({ data: { id: workspaceId, name: 'Synthetic' } });
+    await db.telegramLeadSource.create({
+      data: {
+        id: sourceId,
+        workspaceId,
+        type: 'TELEGRAM_CHANNEL',
+        normalizedKey: 'telegram:username:fixture_' + sourceId,
+        title: 'Synthetic source',
+        accessType: 'SUBSCRIBED_CHANNEL',
+        processingReference: 'fixture-policy',
+        monitoringActorUserId: actor,
+        monitoringState: 'ACTIVE',
+      },
+    });
+    await db.telegramLeadHistoryJob.create({
+      data: {
+        sourceId,
+        workspaceId,
+        actorUserId: actor,
+        status: 'RUNNING',
+        cutoffAt: new Date(),
+        leaseToken: claim().token,
+        leaseUntil: new Date(Date.now() + 60_000),
+      },
+    });
+  });
+  afterEach(async () => {
+    await db.workspace.deleteMany({ where: { id: workspaceId } });
+  });
+  afterAll(async () => {
+    await Promise.all([db?.$disconnect(), second?.$disconnect()]);
+  });
+
+  it('requires exact actor, workspace and claim', async () => {
+    await db.$transaction((tx) =>
+      assertLeadHistoryLease(tx, workspaceId, actor, claim()),
+    );
+    for (const identity of [
+      [workspaceId, 'different-actor', claim()],
+      [randomUUID(), actor, claim()],
+      [workspaceId, actor, { ...claim(), token: 'old' }],
+    ] as const) {
+      await expect(
+        db.$transaction((tx) =>
+          assertLeadHistoryLease(tx, identity[0], identity[1], identity[2]),
+        ),
+      ).rejects.toThrow('LEAD_HISTORY_LEASE_LOST');
+    }
+  });
+
+  it('rejects a waiter whose lease expires while the job row is locked', async () => {
+    let begin!: () => void;
+    const locked = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const blocker = db.$transaction(async (tx) => {
+      await tx.$executeRaw`UPDATE "TelegramLeadHistoryJob" SET "leaseUntil"=(clock_timestamp() AT TIME ZONE 'UTC') + interval '300 milliseconds' WHERE "sourceId"=${sourceId}`;
+      begin();
+      await tx.$queryRaw`SELECT pg_sleep(0.6)::text`;
+    });
+    await locked;
+    const outcome = second.$transaction((tx) =>
+      assertLeadHistoryLease(tx, workspaceId, actor, claim()),
+    );
+    await expect(outcome).rejects.toThrow('LEAD_HISTORY_LEASE_LOST');
+    await blocker;
+  });
+
+  it('rolls back a page effect if the lease expires before the final check', async () => {
+    await expect(
+      db.$transaction(async (tx) => {
+        await assertLeadHistoryLease(tx, workspaceId, actor, claim());
+        await tx.telegramLeadHistoryJob.updateMany({
+          where: { sourceId, workspaceId },
+          data: { received: 50 },
+        });
+        await tx.$executeRaw`UPDATE "TelegramLeadHistoryJob" SET "leaseUntil"=(clock_timestamp() AT TIME ZONE 'UTC') - interval '1 second' WHERE "sourceId"=${sourceId}`;
+        await assertLeadHistoryLease(tx, workspaceId, actor, claim());
+      }),
+    ).rejects.toThrow('LEAD_HISTORY_LEASE_LOST');
+    expect(
+      await db.telegramLeadHistoryJob.findFirstOrThrow({
+        where: { sourceId, workspaceId },
+      }),
+    ).toMatchObject({ received: 0 });
+  });
+  it('commits real materials, outbox, and exact cursor together; rejects a repeated page and rolls back on checkpoint failure', async () => {
+    const policy = {
+      access: jest.fn().mockResolvedValue({ workspaceId }),
+      assertProcessing: jest.fn(),
+      granted: jest.fn().mockReturnValue(true),
+      refresh: jest.fn().mockResolvedValue(undefined),
+      source: jest
+        .fn()
+        .mockImplementation(() =>
+          db.telegramLeadSource.findUniqueOrThrow({ where: { id: sourceId } }),
+        ),
+    } as unknown as TelegramLeadPolicy;
+    const ingest = new TelegramLeadIngestService(db as PrismaService, policy);
+    const source = await db.telegramLeadSource.findUniqueOrThrow({
+      where: { id: sourceId },
+    });
+    await db.telegramLeadAutoConfig.create({
+      data: { workspaceId, sourceId, enabled: true },
+    });
+    const job = await db.telegramLeadHistoryJob.findFirstOrThrow({
+      where: { sourceId, workspaceId },
+    });
+    const item = {
+      externalMessageId: '100',
+      text: 'Synthetic historical post',
+      publishedAt: new Date().toISOString(),
+    };
+    const options = {
+      expectedTransport: leadTransportSnapshot(source),
+      historyLeaseToken: claim().token,
+    };
+    const checkpoint = {
+      hasMore: true,
+      nextBeforeId: 100,
+      reachedCutoff: false,
+    };
+    await expect(
+      ingest.ingest(actor, sourceId, [item], {
+        ...options,
+        historyCheckpoint: () =>
+          Promise.reject(new Error('fixture checkpoint failure')),
+      }),
+    ).rejects.toThrow('fixture checkpoint failure');
+    expect(
+      await db.telegramLeadObservation.count({
+        where: { workspaceId, sourceId },
+      }),
+    ).toBe(0);
+    expect(
+      await db.telegramLeadAnalysisQueue.count({
+        where: { workspaceId, sourceId },
+      }),
+    ).toBe(0);
+    await ingest.ingest(actor, sourceId, [item], {
+      ...options,
+      historyCheckpoint: (tx, result) =>
+        commitLeadHistoryPage(tx, job, claim().token, result, checkpoint),
+    });
+    expect(
+      await db.telegramLeadObservation.count({
+        where: { workspaceId, sourceId },
+      }),
+    ).toBe(1);
+    expect(
+      await db.telegramLeadAnalysisQueue.count({
+        where: { workspaceId, sourceId },
+      }),
+    ).toBe(1);
+    expect(
+      await db.telegramLeadHistoryJob.findUniqueOrThrow({
+        where: { id: job.id },
+      }),
+    ).toMatchObject({ pages: 1, beforeId: 100, received: 1 });
+    await expect(
+      ingest.ingest(actor, sourceId, [{ ...item, externalMessageId: '99' }], {
+        ...options,
+        historyCheckpoint: (tx, result) =>
+          commitLeadHistoryPage(tx, job, claim().token, result, checkpoint),
+      }),
+    ).rejects.toThrow('LEAD_HISTORY_LEASE_LOST');
+    expect(
+      await db.telegramLeadObservation.count({
+        where: { workspaceId, sourceId },
+      }),
+    ).toBe(1);
+    expect(
+      await db.telegramLeadAnalysisQueue.count({
+        where: { workspaceId, sourceId },
+      }),
+    ).toBe(1);
+    const next = await db.telegramLeadHistoryJob.findUniqueOrThrow({
+      where: { id: job.id },
+    });
+    await ingest.ingest(actor, sourceId, [], {
+      ...options,
+      historyCheckpoint: (tx, result) =>
+        commitLeadHistoryPage(tx, next, claim().token, result, {
+          hasMore: false,
+          nextBeforeId: null,
+          reachedCutoff: false,
+        }),
+    });
+    expect(
+      await db.telegramLeadHistoryJob.findUniqueOrThrow({
+        where: { id: job.id },
+      }),
+    ).toMatchObject({
+      pages: 2,
+      status: 'COMPLETED',
+      received: 1,
+      leaseToken: null,
+    });
+    expect(
+      await db.telegramLeadObservation.count({
+        where: { workspaceId, sourceId },
+      }),
+    ).toBe(1);
+  });
+  it('recovers a dropped page commit acknowledgement through the real worker without reacquiring the committed page', async () => {
+    await db.telegramLeadHistoryJob.updateMany({
+      where: { workspaceId, sourceId },
+      data: { leaseToken: null, leaseUntil: null },
+    });
+    const policy = {
+      access: jest.fn().mockResolvedValue({ workspaceId }),
+      assertProcessing: jest.fn(),
+      granted: jest.fn().mockReturnValue(true),
+      refresh: jest.fn().mockResolvedValue(undefined),
+      source: jest
+        .fn()
+        .mockImplementation(() =>
+          db.telegramLeadSource.findUniqueOrThrow({ where: { id: sourceId } }),
+        ),
+    } as unknown as TelegramLeadPolicy;
+    const ingest = new TelegramLeadIngestService(db as PrismaService, policy);
+    await db.telegramLeadAutoConfig.create({
+      data: { workspaceId, sourceId, enabled: true },
+    });
+    const scan = jest.fn(
+      async (
+        userId: string,
+        id: string,
+        input: {
+          beforeId?: number;
+          historyLeaseToken: string;
+          historyCheckpoint: LeadHistoryPageCommit;
+        },
+      ) => {
+        const source = await db.telegramLeadSource.findUniqueOrThrow({
+          where: { id },
+        });
+        const first = input.beforeId === undefined;
+        const page = {
+          hasMore: first,
+          nextBeforeId: first ? 100 : null,
+          reachedCutoff: false,
+        };
+        const result = await ingest.ingest(
+          userId,
+          id,
+          [
+            {
+              externalMessageId: first ? '100' : '99',
+              text: first ? 'Synthetic first post' : 'Synthetic second post',
+              publishedAt: new Date().toISOString(),
+            },
+          ],
+          {
+            historyLeaseToken: input.historyLeaseToken,
+            expectedTransport: leadTransportSnapshot(source),
+            historyCheckpoint: (tx, value) =>
+              input.historyCheckpoint(tx, value, page),
+          },
+        );
+        if (first) throw new Error('fixture lost acknowledgement after commit');
+        return { ...result, ...page, historyCheckpointed: true };
+      },
+    );
+    const wake = jest.fn();
+    const worker = new TelegramLeadHistoryWorker(
+      db as PrismaService,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: jest.fn().mockResolvedValue({ scan }),
+      } as unknown as ModuleRef,
+      { stream: new Subject() } as unknown as TelegramLeadTransportEvents,
+      {
+        get: (key: string) =>
+          key === 'INTERNAL_LEAD_DISCOVERY_ENABLED' ? 'true' : undefined,
+      } as ConfigService,
+      { wake } as unknown as TelegramLeadAnalysisExecutor,
+    );
+    try {
+      worker.wake(workspaceId, sourceId);
+      for (let i = 0; i < 300; i++) {
+        const job = await db.telegramLeadHistoryJob.findFirstOrThrow({
+          where: { workspaceId, sourceId },
+        });
+        if (job.status === 'COMPLETED' && wake.mock.calls.length === 2) break;
+        await new Promise((resolve) => setTimeout(resolve, 10));
+      }
+      expect(
+        await db.telegramLeadHistoryJob.findFirstOrThrow({
+          where: { workspaceId, sourceId },
+        }),
+      ).toMatchObject({
+        status: 'COMPLETED',
+        pages: 2,
+        received: 2,
+        lastErrorCode: null,
+      });
+      expect(scan).toHaveBeenCalledTimes(2);
+      expect(scan.mock.calls[1][2].beforeId).toBe(100);
+      expect(wake).toHaveBeenCalledTimes(2);
+      expect(
+        await db.telegramLeadObservation.count({
+          where: { workspaceId, sourceId },
+        }),
+      ).toBe(2);
+      expect(
+        await db.telegramLeadAnalysisQueue.count({
+          where: { workspaceId, sourceId },
+        }),
+      ).toBe(2);
+    } finally {
+      worker.onApplicationShutdown();
+    }
+  });
+});

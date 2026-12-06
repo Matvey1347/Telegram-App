@@ -14,15 +14,12 @@ import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { randomUUID } from 'node:crypto';
 import type { Subscription } from 'rxjs';
 import { PrismaService } from '../../../../prisma/prisma.service';
-import { acquirePostgresTransactionLock } from '../../../../prisma/postgres-advisory-lock';
 import { TelegramLeadTransportEvents } from '../../../../telegram/shared/mtproto/telegram-lead-transport-events';
 import { TelegramLeadTransportService } from './lead-transport.service';
 import { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
-import { TelegramLeadPolicy } from './lead-policy.service';
-import { loadLeadIngestSources } from './lead-ingest-sources';
+import { commitLeadHistoryPage } from './lead-history-page';
 
 const LEASE_MS = 120_000;
-const MAX_PAGES = 1000;
 type Identity = { workspaceId: string; sourceId: string };
 
 /** One in-process bounded queue, activated only by explicit work and startup recovery. */
@@ -155,16 +152,6 @@ export class TelegramLeadHistoryWorker
       strict: false,
     });
   }
-  private async policy(userId: string, workspaceId: string) {
-    const contextId = ContextIdFactory.create();
-    this.moduleRef.registerRequestByContextId(
-      { headers: { 'x-workspace-id': workspaceId }, user: { sub: userId } },
-      contextId,
-    );
-    return this.moduleRef.resolve(TelegramLeadPolicy, contextId, {
-      strict: false,
-    });
-  }
   private async run(id: Identity) {
     const key = {
       sourceId_workspaceId: {
@@ -201,6 +188,7 @@ export class TelegramLeadHistoryWorker
       data: { leaseToken: token, leaseUntil: new Date(Date.now() + LEASE_MS) },
     });
     if (!claimed.count) return;
+    let admittedPage: typeof job | null = null;
     try {
       while (!this.stopped) {
         job = await this.prisma.telegramLeadHistoryJob.findUnique({
@@ -218,177 +206,72 @@ export class TelegramLeadHistoryWorker
         });
         if (!admitted.count) break;
         const transport = await this.transport(job.actorUserId, id.workspaceId);
+        const pageJob = job;
+        admittedPage = pageJob;
         const page = await transport.scan(job.actorUserId, id.sourceId, {
           limit: 50,
           beforeId: job.beforeId ?? undefined,
           cutoffAt: job.cutoffAt,
           historyLeaseToken: token,
+          historyCheckpoint: (tx, result, meta) =>
+            commitLeadHistoryPage(tx, pageJob, token, result, meta),
         });
-        const now = new Date();
-        if (page.blockedSourceIds?.includes(id.sourceId)) {
-          await this.prisma.telegramLeadHistoryJob.updateMany({
-            where: {
-              ...id,
-              status: 'RUNNING',
-              leaseToken: token,
-              leaseUntil: { gt: now },
-            },
-            data: {
-              status: 'FAILED',
-              lastErrorCode: 'LEAD_HISTORY_ACCESS_REVOKED',
-              hasGaps: true,
-              leaseToken: null,
-              leaseUntil: null,
-            },
-          });
-          await this.prisma.telegramLeadHistoryJob.updateMany({
-            where: {
-              ...id,
-              status: 'PAUSING',
-              leaseToken: token,
-              leaseUntil: { gt: now },
-            },
-            data: {
-              status: 'PAUSED',
-              lastErrorCode: 'LEAD_HISTORY_ACCESS_REVOKED',
-              hasGaps: true,
-              leaseToken: null,
-              leaseUntil: null,
-            },
-          });
-          break;
-        }
-        if (page.historyFenceLost) {
-          await this.prisma.telegramLeadHistoryJob.updateMany({
-            where: {
-              ...id,
-              status: { in: ['RUNNING', 'PAUSING'] },
-              leaseToken: token,
-              leaseUntil: { gt: now },
-            },
-            data: {
-              status: 'PAUSED',
-              lastErrorCode: 'LEAD_HISTORY_SOURCE_CHANGED',
-              hasGaps: true,
-              leaseToken: null,
-              leaseUntil: null,
-            },
-          });
-          break;
-        }
-        const hasValidCursor =
-          page.nextBeforeId !== null &&
-          Number.isSafeInteger(page.nextBeforeId) &&
-          (job.beforeId === null || page.nextBeforeId < job.beforeId);
-        const complete = page.reachedCutoff || !page.hasMore;
-        const error =
-          !complete && !hasValidCursor
-            ? 'LEAD_HISTORY_CURSOR_INVALID'
-            : !complete && job.pages + 1 >= MAX_PAGES
-              ? 'LEAD_HISTORY_PAGE_LIMIT'
-              : null;
-        const data = {
-          pages: { increment: 1 },
-          received: { increment: page.received },
-          beforeId: page.nextBeforeId,
-          lastErrorCode: error,
-          ...(page.gap || page.filtered ? { hasGaps: true } : {}),
-          ...(complete || error
-            ? {
-                status: complete ? 'COMPLETED' : 'PAUSED',
-                completedAt: complete ? now : null,
-                leaseToken: null,
-                leaseUntil: null,
-              }
-            : {}),
-        };
-        const snapshot = page.historySourceSnapshot;
-        if (!snapshot) throw new Error('LEAD_HISTORY_SOURCE_SNAPSHOT_MISSING');
-        const policy = await this.policy(job.actorUserId, id.workspaceId);
-        const applied = await this.prisma.$transaction(async (tx) => {
-          await acquirePostgresTransactionLock(
-            tx,
-            `lead-discovery:${id.workspaceId}`,
-          );
-          const event = {
-            sourceId: id.sourceId,
-            material: {
-              externalMessageId: '0',
-              text: '',
-              publishedAt: new Date().toISOString(),
-            },
-            expectedTransport: snapshot,
-          };
-          const eligibility = await loadLeadIngestSources(
-            tx,
-            policy,
-            id.workspaceId,
-            [event],
-            true,
-          );
-          const eligible =
-            eligibility.eligible.has(id.sourceId) && eligibility.matches(event);
-          const checkAt = new Date();
-          if (!eligible) {
-            await tx.telegramLeadHistoryJob.updateMany({
-              where: {
-                ...id,
-                status: { in: ['RUNNING', 'PAUSING'] },
-                leaseToken: token,
-                leaseUntil: { gt: checkAt },
-              },
-              data: {
-                status: 'PAUSED',
-                lastErrorCode: 'LEAD_HISTORY_SOURCE_CHANGED',
-                hasGaps: true,
-                leaseToken: null,
-                leaseUntil: null,
-              },
-            });
-            return false;
-          }
-          const result = await tx.telegramLeadHistoryJob.updateMany({
-            where: {
-              ...id,
-              status: 'RUNNING',
-              leaseToken: token,
-              leaseUntil: { gt: checkAt },
-            },
-            data,
-          });
-          if (result.count) return true;
-          await tx.telegramLeadHistoryJob.updateMany({
-            where: {
-              ...id,
-              status: 'PAUSING',
-              leaseToken: token,
-              leaseUntil: { gt: checkAt },
-            },
-            data: {
-              ...data,
-              status: 'PAUSED',
-              completedAt: null,
-              leaseToken: null,
-              leaseUntil: null,
-            },
-          });
-          return false;
-        });
-        if (!applied) break;
+        if (!page.historyCheckpointed)
+          throw new Error('LEAD_HISTORY_CHECKPOINT_MISSING');
         this.executor?.wake({
           userId: job.actorUserId,
           workspaceId: id.workspaceId,
           sourceId: id.sourceId,
         });
-        if (complete || error) break;
+        admittedPage = null;
+        if (page.reachedCutoff || !page.hasMore) break;
       }
     } catch (error) {
+      // A lost transaction acknowledgement is not evidence that the page failed.
+      // Read committed progress before settling a still-live claim.
+      if (admittedPage) {
+        const persisted = await this.prisma.telegramLeadHistoryJob.findUnique({
+          where: key,
+        });
+        if (
+          persisted &&
+          persisted.actorUserId === admittedPage.actorUserId &&
+          persisted.startedAt?.getTime() ===
+            admittedPage.startedAt?.getTime() &&
+          persisted.pages === admittedPage.pages + 1
+        ) {
+          this.executor?.wake({
+            userId: persisted.actorUserId,
+            workspaceId: id.workspaceId,
+            sourceId: id.sourceId,
+          });
+          if (persisted.leaseToken === token) {
+            const released =
+              await this.prisma.telegramLeadHistoryJob.updateMany({
+                where: {
+                  ...id,
+                  status: 'RUNNING',
+                  leaseToken: token,
+                  pages: persisted.pages,
+                  beforeId: persisted.beforeId,
+                },
+                data: { leaseToken: null, leaseUntil: null },
+              });
+            if (released.count) this.wake(id.workspaceId, id.sourceId);
+          }
+          return;
+        }
+      }
       const message = error instanceof Error ? error.message : '';
       const code = /LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED/.test(message)
         ? 'ACCOUNT_NOT_CONNECTED'
         : /LEAD_DAILY_POST_QUOTA/.test(message)
           ? 'LEAD_DAILY_POST_QUOTA'
-          : 'LEAD_HISTORY_FAILED';
+          : /LEAD_HISTORY_SOURCE_CHANGED/.test(message)
+            ? 'LEAD_HISTORY_SOURCE_CHANGED'
+            : /LEAD_HISTORY_ACCESS_REVOKED/.test(message)
+              ? 'LEAD_HISTORY_ACCESS_REVOKED'
+              : 'LEAD_HISTORY_FAILED';
       await this.prisma.telegramLeadHistoryJob.updateMany({
         where: {
           ...id,
@@ -400,14 +283,43 @@ export class TelegramLeadHistoryWorker
           status:
             code === 'ACCOUNT_NOT_CONNECTED'
               ? 'RUNNING'
-              : code === 'LEAD_DAILY_POST_QUOTA'
+              : [
+                    'LEAD_DAILY_POST_QUOTA',
+                    'LEAD_HISTORY_SOURCE_CHANGED',
+                  ].includes(code)
                 ? 'PAUSED'
                 : 'FAILED',
           lastErrorCode: code,
+          ...([
+            'LEAD_HISTORY_SOURCE_CHANGED',
+            'LEAD_HISTORY_ACCESS_REVOKED',
+          ].includes(code)
+            ? { hasGaps: true }
+            : {}),
           leaseToken: null,
           leaseUntil: null,
         },
       });
+      if (
+        ['LEAD_HISTORY_SOURCE_CHANGED', 'LEAD_HISTORY_ACCESS_REVOKED'].includes(
+          code,
+        )
+      )
+        await this.prisma.telegramLeadHistoryJob.updateMany({
+          where: {
+            ...id,
+            status: 'PAUSING',
+            leaseToken: token,
+            leaseUntil: { gt: new Date() },
+          },
+          data: {
+            status: 'PAUSED',
+            lastErrorCode: code,
+            hasGaps: true,
+            leaseToken: null,
+            leaseUntil: null,
+          },
+        });
     } finally {
       if (!this.stopped) {
         await this.prisma.telegramLeadHistoryJob.updateMany({

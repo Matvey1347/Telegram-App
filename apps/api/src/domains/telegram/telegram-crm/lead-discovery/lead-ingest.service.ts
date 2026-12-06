@@ -1,5 +1,6 @@
 import type { LeadTargetEvidence } from './lead-advertised-targets';
 import { loadLeadIngestSources } from './lead-ingest-sources';
+import { assertLeadHistoryLease } from './lead-history-lease';
 import {
   leadTransportSnapshot,
   type LeadTransportSnapshot,
@@ -93,10 +94,19 @@ export class TelegramLeadIngestService {
       postMediaPresent?: Record<string, boolean>;
       postTargetEvidence?: Record<string, LeadTargetEvidence[]>;
       historyLeaseToken?: string;
+      historyCheckpoint?: (
+        tx: Prisma.TransactionClient,
+        result: LeadIngestResult,
+      ) => Promise<void>;
       gap?: boolean;
     } = {},
   ): Promise<LeadIngestResult> {
-    if ((!items.length && !options.recoveryCheckpoint) || items.length > 50)
+    if (
+      (!items.length &&
+        !options.recoveryCheckpoint &&
+        !options.historyCheckpoint) ||
+      items.length > 50
+    )
       throw new BadRequestException('LEAD_MATERIAL_BATCH_LIMIT');
     const source = await this.policy.source(userId, sourceId, 'manage');
     this.policy.assertProcessing(source, 'ingest', false);
@@ -133,7 +143,12 @@ export class TelegramLeadIngestService {
       !options.recovery,
       options.recoveryCheckpoint,
       options.historyLeaseToken
-        ? { sourceId, token: options.historyLeaseToken }
+        ? {
+            sourceId,
+            token: options.historyLeaseToken,
+            checkpoint: options.historyCheckpoint,
+            expectedTransport: options.expectedTransport,
+          }
         : undefined,
     );
   }
@@ -143,14 +158,22 @@ export class TelegramLeadIngestService {
     events: LeadIngestEvent[],
     allowPaused = false,
     recovery?: LeadRecoveryCheckpoint,
-    historyLease?: { sourceId: string; token: string },
+    historyLease?: {
+      sourceId: string;
+      token: string;
+      checkpoint?: (
+        tx: Prisma.TransactionClient,
+        result: LeadIngestResult,
+      ) => Promise<void>;
+      expectedTransport?: LeadTransportSnapshot;
+    },
   ): Promise<LeadIngestResult> {
     const access = await this.policy.access(userId, 'manage');
     if (access.workspaceId !== workspaceId)
       throw new ForbiddenException('LEAD_WORKSPACE_MISMATCH');
     if (events.length > 100)
       throw new BadRequestException('LEAD_EVENT_BATCH_LIMIT');
-    if (!events.length && !recovery)
+    if (!events.length && !recovery && !historyLease?.checkpoint)
       return { received: 0, changed: 0, unchanged: 0, filtered: 0, gap: false };
     const analysisSources = events.length
       ? await preflightLeadAnalysisHints(
@@ -163,18 +186,42 @@ export class TelegramLeadIngestService {
       : new Set<string>();
     return this.prisma.$transaction(async (tx) => {
       await acquirePostgresTransactionLock(tx, `lead-discovery:${workspaceId}`);
-      if (historyLease) {
-        const fenced = await tx.$queryRaw<Array<{ id: string }>>(
-          Prisma.sql`SELECT id FROM "TelegramLeadHistoryJob" WHERE "workspaceId"=${workspaceId} AND "sourceId"=${historyLease.sourceId} AND "leaseToken"=${historyLease.token} AND "leaseUntil">(NOW() AT TIME ZONE 'UTC') AND status IN ('RUNNING','PAUSING') FOR UPDATE`,
-        );
-        if (!fenced.length)
-          throw new ConflictException('LEAD_HISTORY_LEASE_LOST');
-      }
+      const assertHistoryLease = async () => {
+        if (historyLease)
+          await assertLeadHistoryLease(tx, workspaceId, userId, historyLease);
+      };
+      await assertHistoryLease();
+      const finish = async (result: LeadIngestResult) => {
+        await assertHistoryLease();
+        if (historyLease?.checkpoint) await historyLease.checkpoint(tx, result);
+        return result;
+      };
+      if (
+        historyLease &&
+        (events.some((event) => event.sourceId !== historyLease.sourceId) ||
+          (recovery !== undefined &&
+            recovery.sourceId !== historyLease.sourceId))
+      )
+        throw new ConflictException('LEAD_HISTORY_SOURCE_CHANGED');
+      const emptyHistoryEvent: LeadIngestEvent[] =
+        historyLease?.checkpoint && !events.length
+          ? [
+              {
+                sourceId: historyLease.sourceId,
+                material: {
+                  externalMessageId: '0',
+                  text: '',
+                  publishedAt: new Date().toISOString(),
+                },
+                expectedTransport: historyLease.expectedTransport,
+              },
+            ]
+          : [];
       const gating = await loadLeadIngestSources(
         tx,
         this.policy,
         workspaceId,
-        events,
+        emptyHistoryEvent.length ? emptyHistoryEvent : events,
         allowPaused,
         recovery,
       );
@@ -248,16 +295,24 @@ export class TelegramLeadIngestService {
           url: materialUrl(source, material),
         });
       }
-      if (!unique.size && !recovery)
-        return {
+      if (!unique.size && !recovery) {
+        return finish({
           received: events.length,
           changed: 0,
           unchanged: events.length - filtered,
           filtered,
           gap: gating.transportGap || events.some((event) => event.gap),
-          ...(historyLease ? { historyFenceLost: gating.transportGap } : {}),
+          ...(historyLease
+            ? {
+                historyFenceLost:
+                  gating.transportGap ||
+                  (emptyHistoryEvent.length > 0 &&
+                    !eligible.has(historyLease.sourceId)),
+              }
+            : {}),
           ...(blockedSourceIds.length ? { blockedSourceIds } : {}),
-        };
+        });
+      }
       const existing = unique.size
         ? await tx.telegramLeadObservation.findMany({
             where: {
@@ -476,7 +531,7 @@ export class TelegramLeadIngestService {
         await tx.$executeRaw(
           Prisma.sql`UPDATE "TelegramLeadSource" s SET "lastObservedAt"=v.observed,"channelPts"=v.pts,"coverageState"=v.state,"coverageFrom"=v.start,"coverageTo"=v.finish,"checkpointMessageId"=v.checkpoint,"updatedAt"=(NOW() AT TIME ZONE 'UTC') FROM (VALUES ${Prisma.join(sourceUpdates)}) v(id,observed,pts,state,start,finish,checkpoint) WHERE s.id=v.id AND s."workspaceId"=${workspaceId}`,
         );
-      return {
+      return finish({
         received: events.length,
         changed: changed.length,
         unchanged: events.length - filtered - changed.length,
@@ -486,7 +541,7 @@ export class TelegramLeadIngestService {
           ? { historyFenceLost: staleRpc || gating.transportGap }
           : {}),
         ...(blockedSourceIds.length ? { blockedSourceIds } : {}),
-      };
+      });
     });
   }
 }

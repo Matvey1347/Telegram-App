@@ -1,0 +1,16 @@
+# №03I-A — atomic Lead Discovery history page
+
+Локальная основа R-03-059, база `8b02b802`. Не закрывает Lead Discovery history или №03.
+
+- Ingest locks the exact workspace/source job first and evaluates PostgreSQL clock_timestamp after lock acquisition, checks actor/token/status and rechecks immediately before the effect checkpoint. A stale or expired claim rolls back its writes.
+- Existing ingest material, coverage, analysis outbox and exact original page/cursor compare-and-set now share a single transaction; empty page validates the same source snapshot and commits no synthetic material. A pause during a valid page atomically saves that page and settles PAUSED. Source mismatch or revoked source aborts the material transaction and records a separate fenced failure. Invalid cursor preserves the prior cursor rather than admitting an invalid continuation.
+- Lost post-commit acknowledgement reconciles persisted same generation (actor/start/pages) before settling. Only the exact current token/cursor may be released; confirmed progress wakes the existing executor and continues at the next cursor, not a false FAILED or repeated call.
+- Independent Grace audit and Turing review. Turing P1 found nonterminal lost ACK incorrectly marked FAILED; fixed with actual worker and isolated database regression, repeated review local PASS. No production action.
+
+## Evidence
+
+- Focused 4 suites / **55 passed**, including 5 actual PostgreSQL cases (clock after contended row lock, actor and claim, rollback, actual material/outbox/page CAS with empty terminal, real worker dropped ACK and exact continuation). Final worker-only rerun 15 passed.
+- Full default API **687 suites / 4947 passed**, 221 opt-in skipped. API typecheck and production package with temporary local checker heap, strict architecture, Graphify update, diff check. Existing whole-file lint debt retained. No frontend change.
+- Separate broader opt-in Lead gate before the atomic rewrite: **381 passed, 3 failed, 12 skipped**. Independent audit confirmed two fixtures omitted automatic AI category approvals and a pre-existing durable AI replay defect (UNKNOWN observation not claimable after positive receipt requeue). These are open, not silently excluded as a green Lead gate. Repair the required gates without weakening AI admission or inventing provider expense.
+- Runtime cost: reuse existing two-slot event-driven history worker, no extra idle reads/writes or heartbeat. Each admitted page (up to 50 items) removes the separate workspace lock/eligibility transaction; exact claim checks are bounded indexed row reads; at 100 channels × 20 pages, 2000 useful page transactions rather than 4000 effect/checkpoint transactions. Existing retention/outbox and provider quota remain in force. Production CPU/RAM/Neon sleep not measured.
+- Next: DB-clock claim/renew/settle and takeover wake, frozen source/account binding across pages and resumes, durable command receipts/reload, mount actual history UI, resolve broad opt-in Lead gate. Old binary has the split transaction and app clock: drain old history workers before enabling the enhanced behavior; real Railway teardown/live Telegram QA still pending. REL-011 PR #11 unchanged.

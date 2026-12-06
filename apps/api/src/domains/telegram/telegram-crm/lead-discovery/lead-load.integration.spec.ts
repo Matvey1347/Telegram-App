@@ -1,3 +1,4 @@
+import type { LeadHistoryPageCommit } from './lead-history-page';
 import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
@@ -183,7 +184,10 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
           async (
             userId: string,
             sourceId: string,
-            input: { historyLeaseToken: string },
+            input: {
+              historyLeaseToken: string;
+              historyCheckpoint: LeadHistoryPageCommit;
+            },
           ) => {
             const page = pageIndex++;
             const slice = texts.slice(page * 50, page * 50 + 50);
@@ -205,6 +209,13 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
             const result = await ingest
               .ingest(userId, sourceId, items, {
                 historyLeaseToken: input.historyLeaseToken,
+                historyCheckpoint: (tx, result) =>
+                  input.historyCheckpoint(tx, result, {
+                    hasMore: (page + 1) * 50 < texts.length,
+                    nextBeforeId:
+                      (page + 1) * 50 < texts.length ? 10000 - page * 50 : null,
+                    reachedCutoff: false,
+                  }),
                 expectedTransport: leadTransportSnapshot(source),
                 postMetadataComplete: complete,
                 postMetadataTextOnly: complete,
@@ -221,6 +232,7 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
               });
             return {
               ...result,
+              historyCheckpointed: true,
               hasMore: (page + 1) * 50 < texts.length,
               nextBeforeId:
                 (page + 1) * 50 < texts.length ? 10000 - page * 50 : null,
