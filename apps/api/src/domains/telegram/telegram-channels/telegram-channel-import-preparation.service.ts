@@ -1,10 +1,16 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
-import { TelegramUserAccountStatus } from '@prisma/client';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import { type Prisma, TelegramUserAccountStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   type ResolvedTelegramEntity,
   type TelegramImportInput,
 } from '@api/telegram/shared/imports/telegram-import.helpers';
+import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -17,6 +23,8 @@ import {
   isRevokedTelegramSessionError,
   REVOKED_TELEGRAM_SESSION_MESSAGE,
 } from '@api/telegram/shared/mtproto/telegram-session-errors';
+
+const CHANNEL_IDENTITY_CANDIDATE_LIMIT = 100;
 
 @Injectable()
 export class TelegramChannelImportPreparationService {
@@ -233,50 +241,70 @@ export class TelegramChannelImportPreparationService {
   public async findMatchingChannels(
     workspaceId: string,
     username: string | null,
-    telegramChatId: string | null,
+    telegramChatId: string,
+    db: Pick<Prisma.TransactionClient, 'telegramChannel'> = this.prisma,
   ) {
-    if (!username && !telegramChatId) return [];
-    const normalizedChatId =
-      this.telegramChannelsSupportService.normalizeChatId(telegramChatId);
-    const candidates = await this.prisma.telegramChannel.findMany({
+    const normalizedChatId = normalizeTelegramChannelId(telegramChatId);
+    if (!normalizedChatId) return [];
+    const aliases = [
+      normalizedChatId,
+      `-${normalizedChatId}`,
+      `-100${normalizedChatId}`,
+    ].filter((alias) => normalizeTelegramChannelId(alias) === normalizedChatId);
+    const select = {
+      id: true,
+      telegramChatId: true,
+      createdAt: true,
+      acquisitionType: true,
+      postsSyncFrom: true,
+      inviteLinksSyncFrom: true,
+      purchaseTransactionId: true,
+      adminLinks: { where: { workspaceId }, select: { id: true }, take: 1 },
+    } as const satisfies Prisma.TelegramChannelSelect;
+    const exact = await db.telegramChannel.findMany({
       where: {
         workspaceId,
-        OR: [
-          ...(username ? [{ username: { not: null } }] : []),
-          ...(telegramChatId ? [{ telegramChatId: { not: null } }] : []),
-        ],
+        telegramChatId: { in: aliases },
       },
-      include: { adminLinks: true },
-      orderBy: { createdAt: 'asc' },
+      select,
+      take: CHANNEL_IDENTITY_CANDIDATE_LIMIT + 1,
     });
-    return candidates.filter((channel) => {
-      const sameUsername =
-        username &&
-        this.telegramChannelsSupportService.normalizeUsername(
-          channel.username,
-        ) === username;
-      const sameChatId =
-        normalizedChatId &&
-        this.telegramChannelsSupportService.normalizeChatId(
-          channel.telegramChatId,
-        ) === normalizedChatId;
-      return Boolean(sameUsername || sameChatId);
+    if (exact.length > CHANNEL_IDENTITY_CANDIDATE_LIMIT)
+      throw new ConflictException(
+        'Too many workspace channels share this Telegram identity',
+      );
+    if (exact.length || !username) return exact;
+
+    // Usernames can move between Telegram channels. A single unbound legacy
+    // row is eligible for adoption, but a username cannot prove ownership.
+    const unbound = await db.telegramChannel.findMany({
+      where: {
+        workspaceId,
+        username,
+        OR: [{ telegramChatId: null }, { telegramChatId: '' }],
+      },
+      select,
+      take: 2,
     });
+    return unbound.length === 1 ? unbound : [];
   }
 
-  public pickCanonicalChannel(
-    channels: Array<{ id: string; adminLinks?: unknown[]; createdAt: Date }>,
-  ) {
+  public pickCanonicalChannel<
+    T extends { id: string; adminLinks?: unknown[]; createdAt: Date },
+  >(channels: readonly T[]) {
     return [...channels].sort((left, right) => {
       const leftAdmin = (left.adminLinks?.length || 0) > 0 ? 0 : 1;
       const rightAdmin = (right.adminLinks?.length || 0) > 0 ? 0 : 1;
       if (leftAdmin !== rightAdmin) return leftAdmin - rightAdmin;
-      return left.createdAt.getTime() - right.createdAt.getTime();
+      return (
+        left.createdAt.getTime() - right.createdAt.getTime() ||
+        left.id.localeCompare(right.id)
+      );
     })[0];
   }
 
   public async mergeDuplicateChannels(
-    tx: any,
+    tx: Prisma.TransactionClient,
     workspaceId: string,
     canonicalId: string,
     duplicateIds: string[],
@@ -288,7 +316,7 @@ export class TelegramChannelImportPreparationService {
     });
     if (adminLinks.length) {
       await tx.telegramChannelAdminLink.createMany({
-        data: adminLinks.map((link: any) => ({
+        data: adminLinks.map((link) => ({
           workspaceId,
           telegramChannelId: canonicalId,
           telegramUserAccountIntegrationId:
@@ -305,7 +333,7 @@ export class TelegramChannelImportPreparationService {
     });
     if (placements.length) {
       await tx.adCampaignTelegramChannelPlacement.createMany({
-        data: placements.map((placement: any) => ({
+        data: placements.map((placement) => ({
           adCampaignId: placement.adCampaignId,
           telegramChannelId: canonicalId,
         })),

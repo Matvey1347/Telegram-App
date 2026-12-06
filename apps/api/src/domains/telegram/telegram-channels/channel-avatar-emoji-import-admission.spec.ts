@@ -40,6 +40,7 @@ function generalImport(isCreator: boolean) {
   };
   const channel = { id: 'channel' };
   const tx = {
+    $executeRaw: jest.fn().mockResolvedValue(0),
     telegramChannel: { create: jest.fn().mockResolvedValue(channel) },
   };
   const prisma = {
@@ -70,7 +71,10 @@ function generalImport(isCreator: boolean) {
       channelIdentityPatch: jest.fn().mockReturnValue({ title: info.title }),
       sourceDisplayName: jest.fn().mockReturnValue('Owner'),
     } as never,
-    { resolveImportPolicy: jest.fn().mockResolvedValue({}) } as never,
+    {
+      ensureStorageAvailable: jest.fn().mockResolvedValue(undefined),
+      resolveImportPolicy: jest.fn().mockResolvedValue({}),
+    } as never,
     { findOne: jest.fn().mockResolvedValue(channel) } as never,
     {} as never,
     {} as never,

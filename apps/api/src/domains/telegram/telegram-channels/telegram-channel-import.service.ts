@@ -1,17 +1,26 @@
 import { ChannelAvatarEmojiService } from './channel-avatar-emoji.service';
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import {
+  Prisma,
+  type TelegramChannel,
   TelegramChannelDataType,
   TelegramDataSourceStatus,
   TelegramSourceType,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import {
   canonicalTelegramInviteLink,
   parseTelegramImportInput,
   telegramChannelRawPermissions,
   type ResolvedTelegramEntity,
 } from '@api/telegram/shared/imports/telegram-import.helpers';
+import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { maskTelegramInviteHash } from '@api/telegram/shared/invites/telegram-invite-log';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
@@ -193,75 +202,76 @@ export class TelegramChannelImportService {
     if (info.kind === 'person') {
       throw new BadRequestException('Choose a Telegram channel to import.');
     }
-    const telegramChatId = info.telegramChatId || null;
-    const matchingChannels =
-      await this.telegramChannelImportPreparationService.findMatchingChannels(
-        workspaceId,
-        username,
-        telegramChatId,
-      );
-    if (
-      !info.isCreator &&
-      !info.adminRights &&
-      !matchingChannels.some((channel) => (channel.adminLinks?.length ?? 0) > 0)
-    ) {
+    const telegramChatId = normalizeTelegramChannelId(info.telegramChatId);
+    if (!telegramChatId) {
       throw new BadRequestException(
-        'A connected Telegram account must be an administrator of the channel.',
+        'Could not resolve a real Telegram channel for import.',
       );
     }
-    const existing =
-      this.telegramChannelImportPreparationService.pickCanonicalChannel(
-        matchingChannels,
-      );
     const defaultCutoff = new Date();
-    const importPolicy =
-      await this.telegramChannelImportPolicyService.resolveImportPolicy({
-        workspaceId,
-        channelId: existing?.id ?? null,
-        input: dto,
-        existing: existing
-          ? {
-              acquisitionType:
-                (
-                  existing as {
-                    acquisitionType?: 'CREATED' | 'PURCHASED' | null;
-                  }
-                ).acquisitionType ?? null,
-              postsSyncFrom:
-                (existing as { postsSyncFrom?: Date | null }).postsSyncFrom ??
-                null,
-              inviteLinksSyncFrom:
-                (existing as { inviteLinksSyncFrom?: Date | null })
-                  .inviteLinksSyncFrom ?? null,
-              purchaseTransactionId:
-                (existing as { purchaseTransactionId?: string | null })
-                  .purchaseTransactionId ?? null,
-            }
-          : null,
-        defaultNow: defaultCutoff,
-      });
-    const payload = {
-      ...this.telegramChannelAccessService.channelIdentityPatch({
-        ...info,
-        inviteLink:
-          importInput.type === 'invite'
-            ? canonicalTelegramInviteLink(importInput.inviteHash)
-            : info.inviteLink || undefined,
-      }),
-      sourceType: 'telegram',
-      lastPublicSyncedAt: new Date(),
-      acquisitionType: importPolicy.acquisitionType,
-      postsSyncFrom: importPolicy.postsSyncFrom,
-      inviteLinksSyncFrom: importPolicy.inviteLinksSyncFrom,
-      purchaseTransactionId: importPolicy.purchaseTransactionId,
-    };
+    const identity = this.telegramChannelAccessService.channelIdentityPatch({
+      ...info,
+      inviteLink:
+        importInput.type === 'invite'
+          ? canonicalTelegramInviteLink(importInput.inviteHash)
+          : info.inviteLink || undefined,
+    });
+    await this.telegramChannelImportPolicyService.ensureStorageAvailable();
     await this.telegramChannelImportPreparationService.notifyImportProgress(
       onProgress,
       steps,
       importInput.type === 'invite' ? 3 : 2,
     );
     const channel = await this.prisma.$transaction(async (tx) => {
-      let persisted;
+      await acquirePostgresTransactionLock(
+        tx,
+        JSON.stringify([
+          'telegram-channel-import',
+          workspaceId,
+          telegramChatId,
+        ]),
+      );
+      const matchingChannels =
+        await this.telegramChannelImportPreparationService.findMatchingChannels(
+          workspaceId,
+          username,
+          telegramChatId,
+          tx,
+        );
+      if (
+        !info.isCreator &&
+        !info.adminRights &&
+        !matchingChannels.some(
+          (candidate) =>
+            normalizeTelegramChannelId(candidate.telegramChatId) ===
+              telegramChatId && candidate.adminLinks.length > 0,
+        )
+      )
+        throw new BadRequestException(
+          'A connected Telegram account must be an administrator of the channel.',
+        );
+      const existing =
+        this.telegramChannelImportPreparationService.pickCanonicalChannel(
+          matchingChannels,
+        );
+      const importPolicy =
+        await this.telegramChannelImportPolicyService.resolveImportPolicy(
+          {
+            workspaceId,
+            channelId: existing?.id ?? null,
+            input: dto,
+            existing,
+            defaultNow: defaultCutoff,
+          },
+          tx,
+        );
+      const payload = {
+        ...identity,
+        ...importPolicy,
+        sourceType: 'telegram',
+        lastPublicSyncedAt: defaultCutoff,
+      };
+      let persisted: TelegramChannel;
       if (!existing) {
         persisted = await tx.telegramChannel.create({
           data: {
@@ -273,16 +283,31 @@ export class TelegramChannelImportService {
         const duplicateIds = matchingChannels
           .filter((candidate) => candidate.id !== existing.id)
           .map((candidate) => candidate.id);
+        try {
+          persisted = await tx.telegramChannel.update({
+            where: {
+              id: existing.id,
+              workspaceId,
+              telegramChatId: existing.telegramChatId,
+            },
+            data: { ...payload, isActive: true },
+          });
+        } catch (error) {
+          if (
+            !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+            error.code !== 'P2025'
+          )
+            throw error;
+          throw new ConflictException(
+            'Channel identity changed during import; retry the import.',
+          );
+        }
         await this.telegramChannelImportPreparationService.mergeDuplicateChannels(
           tx,
           workspaceId,
           existing.id,
           duplicateIds,
         );
-        persisted = await tx.telegramChannel.update({
-          where: { id: existing.id },
-          data: { ...payload, isActive: true },
-        });
       }
       await this.telegramPostGroupStore.ensureRequiredChannelSystemGroups(
         tx,
@@ -327,10 +352,10 @@ export class TelegramChannelImportService {
       steps,
       importInput.type === 'invite' ? 4 : 3,
     );
-    const importedChannel = await this.telegramChannelCatalogService.findOne(
+    const importedChannel = (await this.telegramChannelCatalogService.findOne(
       userId,
       channel.id,
-    );
+    )) as { id: string } & Record<string, unknown>;
     const initialSync =
       options.runInitialSync === false
         ? { success: true, skipped: true }

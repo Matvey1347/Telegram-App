@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import {
   createTelegramChannelsTestHarness,
   type TelegramChannelsTestHarness,
@@ -44,6 +45,13 @@ describe('TelegramChannelsService importChannel', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     resetTelegramTestBuilders();
+    prisma.$transaction.mockImplementation(
+      async (callback: (tx: unknown) => Promise<unknown>) =>
+        callback({
+          $executeRaw: jest.fn().mockResolvedValue(0),
+          telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+        }),
+    );
     service = createTelegramChannelsTestHarness(
       prisma as never,
       workspaceService as never,
@@ -68,9 +76,6 @@ describe('TelegramChannelsService importChannel', () => {
           sessionAuthTag: 'sesstag',
         }) as never,
       ] as never);
-    jest
-      .spyOn(service as never, 'findMatchingChannels' as never)
-      .mockResolvedValue([] as never);
     jest
       .spyOn(service as never, 'findOne' as never)
       .mockResolvedValue({ id: 'channel-1', title: 'Смак Життя' } as never);
@@ -99,7 +104,9 @@ describe('TelegramChannelsService importChannel', () => {
       await expect(
         service.importChannel('user-1', { input: '@unmanaged_source' }),
       ).rejects.toBeInstanceOf(BadRequestException);
-      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(prisma.$transaction).toHaveBeenCalledTimes(
+        kind === 'channel' ? 1 : 0,
+      );
     },
   );
 
@@ -119,7 +126,9 @@ describe('TelegramChannelsService importChannel', () => {
       }),
     );
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       telegramChannel: {
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({ id: 'channel-1' }),
       },
     };
@@ -182,10 +191,12 @@ describe('TelegramChannelsService importChannel', () => {
         {
           id: 'channel-1',
           createdAt: new Date('2026-01-01T00:00:00Z'),
+          telegramChatId: '123456',
           adminLinks: [],
         },
       ] as never);
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       telegramChannel: {
         update: jest.fn().mockResolvedValue({ id: 'channel-1' }),
       },
@@ -227,6 +238,7 @@ describe('TelegramChannelsService importChannel', () => {
         } as never),
       ] as never);
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       telegramChannel: {
         update: jest.fn().mockResolvedValue({ id: 'channel-1' }),
       },
@@ -241,7 +253,11 @@ describe('TelegramChannelsService importChannel', () => {
 
     expect(tx.telegramChannel.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'channel-1' },
+        where: {
+          id: 'channel-1',
+          workspaceId: 'ws-1',
+          telegramChatId: '123456',
+        },
         data: expect.objectContaining({
           username: null,
           telegramChatId: '123456',
@@ -251,6 +267,153 @@ describe('TelegramChannelsService importChannel', () => {
         }),
       }),
     );
+  });
+
+  it('creates a new channel when a recycled username belongs to a different known chat', async () => {
+    mtprotoClient.getPublicChannelInfo.mockResolvedValue(
+      buildResolvedTelegramEntity({
+        isCreator: true,
+        telegramChatId: '512348',
+        username: 'recycled_name',
+      }),
+    );
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      telegramChannel: {
+        findMany: jest.fn(({ where }: Prisma.TelegramChannelFindManyArgs) =>
+          Promise.resolve(
+            where?.username === 'recycled_name' && !where.OR
+              ? [{ id: 'old-channel', telegramChatId: '512349' }]
+              : [],
+          ),
+        ),
+        create: jest.fn().mockResolvedValue({ id: 'new-channel' }),
+        update: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
+    );
+
+    await service.importChannel('user-1', { input: '@recycled_name' });
+
+    expect(tx.telegramChannel.findMany.mock.calls[0]?.[0].where).toEqual({
+      workspaceId: 'ws-1',
+      telegramChatId: { in: ['512348', '-512348', '-100512348'] },
+    });
+    expect(tx.telegramChannel.findMany.mock.calls[1]?.[0].where).toEqual({
+      workspaceId: 'ws-1',
+      username: 'recycled_name',
+      OR: [{ telegramChatId: null }, { telegramChatId: '' }],
+    });
+    expect(tx.telegramChannel.create).toHaveBeenCalledTimes(1);
+    expect(tx.telegramChannel.update).not.toHaveBeenCalled();
+  });
+
+  it('does not use an administrator link from a username-only record as proof', async () => {
+    mtprotoClient.getPublicChannelInfo.mockResolvedValue(
+      buildResolvedTelegramEntity({
+        telegramChatId: '512348',
+        username: 'unbound_name',
+        isCreator: false,
+        adminRights: null,
+      }),
+    );
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      telegramChannel: {
+        findMany: jest
+          .fn()
+          .mockResolvedValueOnce([])
+          .mockResolvedValueOnce([
+            {
+              id: 'unbound-channel',
+              telegramChatId: null,
+              adminLinks: [{ id: 'previous-admin' }],
+            },
+          ]),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
+    );
+
+    await expect(
+      service.importChannel('user-1', { input: '@unbound_name' }),
+    ).rejects.toThrow('must be an administrator');
+    expect(tx.telegramChannel.create).not.toHaveBeenCalled();
+    expect(tx.telegramChannel.update).not.toHaveBeenCalled();
+  });
+
+  it('uses the same lock for concurrent aliases and rereads the committed identity', async () => {
+    const username = 'same_channel';
+    for (const telegramChatId of ['512348', '-100512348']) {
+      mtprotoClient.getPublicChannelInfo.mockResolvedValueOnce(
+        buildResolvedTelegramEntity({
+          telegramChatId,
+          username,
+          isCreator: true,
+        }),
+      );
+    }
+    let tail: Promise<unknown> = Promise.resolve();
+    let saved:
+      | { id: string; telegramChatId: string; createdAt: Date; adminLinks: [] }
+      | undefined;
+    const tx = {
+      $executeRaw: jest.fn<Promise<number>, [Prisma.Sql]>(() =>
+        Promise.resolve(0),
+      ),
+      telegramChannel: {
+        findMany: jest.fn<
+          Promise<Array<NonNullable<typeof saved>>>,
+          [Prisma.TelegramChannelFindManyArgs]
+        >(() => Promise.resolve(saved ? [saved] : [])),
+        create: jest.fn(() => {
+          saved = {
+            id: 'one-channel',
+            telegramChatId: '512348',
+            createdAt: new Date(),
+            adminLinks: [],
+          };
+          return Promise.resolve(saved);
+        }),
+        update: jest.fn(() => Promise.resolve(saved)),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (callback: (client: typeof tx) => Promise<unknown>) => {
+        const result = tail.then(() => callback(tx));
+        tail = result.catch(() => undefined);
+        return result;
+      },
+    );
+
+    await Promise.all([
+      service.importChannel('user-1', { input: '@same_channel' }),
+      service.importChannel('user-1', { input: 'https://t.me/same_channel' }),
+    ]);
+
+    const key = JSON.stringify(['telegram-channel-import', 'ws-1', '512348']);
+    expect(
+      tx.$executeRaw.mock.calls.map(([statement]) => statement.values),
+    ).toEqual([[key], [key]]);
+    const aliasLookups = tx.telegramChannel.findMany.mock.calls.flatMap(
+      ([query], index) =>
+        query.where?.telegramChatId
+          ? [tx.telegramChannel.findMany.mock.invocationCallOrder[index]]
+          : [],
+    );
+    expect(aliasLookups).toHaveLength(2);
+    for (const index of [0, 1]) {
+      expect(tx.$executeRaw.mock.invocationCallOrder[index]).toBeLessThan(
+        aliasLookups[index],
+      );
+    }
+    expect(tx.telegramChannel.create).toHaveBeenCalledTimes(1);
+    expect(tx.telegramChannel.update).toHaveBeenCalledTimes(1);
   });
 
   it('does not create a channel when resolution has no real telegramChatId', async () => {
@@ -299,7 +462,9 @@ describe('TelegramChannelsService importChannel', () => {
       }),
     );
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       telegramChannel: {
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({ id: 'channel-1' }),
       },
     };
@@ -374,7 +539,9 @@ describe('TelegramChannelsService importChannel', () => {
         }),
       );
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
       telegramChannel: {
+        findMany: jest.fn().mockResolvedValue([]),
         create: jest.fn().mockResolvedValue({ id: 'channel-1' }),
       },
     };

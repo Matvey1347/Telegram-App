@@ -1,5 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
-import { TransactionType } from '@prisma/client';
+import { type Prisma, TransactionType } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelSchemaCompatibilityService } from './telegram-channel-schema-compatibility.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
@@ -7,6 +7,11 @@ import {
   ResolvedTelegramImportPolicy,
   TelegramImportPolicyInput,
 } from './telegram-channels.internal';
+
+type ImportPolicyDb = Pick<
+  Prisma.TransactionClient,
+  'transaction' | 'telegramChannel'
+>;
 
 @Injectable()
 export class TelegramChannelImportPolicyService {
@@ -24,9 +29,10 @@ export class TelegramChannelImportPolicyService {
     workspaceId: string,
     channelId: string | null,
     purchaseTransactionId: string | null,
+    db: ImportPolicyDb = this.prisma,
   ) {
     if (!purchaseTransactionId) return null;
-    const transaction = await this.prisma.transaction.findFirst({
+    const transaction = await db.transaction.findFirst({
       where: { id: purchaseTransactionId, workspaceId },
       select: {
         id: true,
@@ -44,7 +50,7 @@ export class TelegramChannelImportPolicyService {
         'Purchase transaction must be an expense transaction.',
       );
     }
-    const linkedChannel = await (this.prisma.telegramChannel as any).findFirst({
+    const linkedChannel = await db.telegramChannel.findFirst({
       where: { purchaseTransactionId },
       select: { id: true },
     });
@@ -56,18 +62,21 @@ export class TelegramChannelImportPolicyService {
     return transaction.id;
   }
 
-  public async resolveImportPolicy(params: {
-    workspaceId: string;
-    channelId?: string | null;
-    input?: TelegramImportPolicyInput;
-    existing?: {
-      acquisitionType?: 'CREATED' | 'PURCHASED' | null;
-      postsSyncFrom?: Date | null;
-      inviteLinksSyncFrom?: Date | null;
-      purchaseTransactionId?: string | null;
-    } | null;
-    defaultNow?: Date;
-  }) {
+  public async resolveImportPolicy(
+    params: {
+      workspaceId: string;
+      channelId?: string | null;
+      input?: TelegramImportPolicyInput;
+      existing?: {
+        acquisitionType?: 'CREATED' | 'PURCHASED' | null;
+        postsSyncFrom?: Date | null;
+        inviteLinksSyncFrom?: Date | null;
+        purchaseTransactionId?: string | null;
+      } | null;
+      defaultNow?: Date;
+    },
+    db?: ImportPolicyDb,
+  ) {
     await this.telegramChannelSchemaCompatibilityService.ensureTelegramChannelImportPolicyColumnsAvailable();
     const {
       workspaceId,
@@ -114,6 +123,7 @@ export class TelegramChannelImportPolicyService {
         workspaceId,
         channelId,
         purchaseTransactionId ?? null,
+        db,
       ),
     } satisfies ResolvedTelegramImportPolicy;
   }
