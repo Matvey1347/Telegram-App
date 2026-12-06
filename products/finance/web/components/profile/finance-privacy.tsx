@@ -15,9 +15,11 @@ import { FinancePortabilityHistory } from "@consumer-finance/web/components/port
 export function FinancePrivacy({
   botId,
   locale,
+  allowDataDeletion = true,
 }: {
   botId: string;
   locale: FinanceLocale;
+  allowDataDeletion?: boolean;
 }) {
   const t = financeSettingsCopy(locale);
   const client = useQueryClient();
@@ -63,10 +65,12 @@ export function FinancePrivacy({
           <Upload aria-hidden size={16} />
           {t.importData}
         </Button>
-        <Button variant="danger" onClick={() => setConfirmDelete(true)}>
-          <Trash2 aria-hidden size={16} />
-          {t.deleteAllData}
-        </Button>
+        {allowDataDeletion ? (
+          <Button variant="danger" onClick={() => setConfirmDelete(true)}>
+            <Trash2 aria-hidden size={16} />
+            {t.deleteAllData}
+          </Button>
+        ) : null}
       </div>
       {exportMutation.isError ? (
         <p className="mt-2 text-sm text-rose-300">{t.exportError}</p>
@@ -74,15 +78,17 @@ export function FinancePrivacy({
       {deleteMutation.isError ? (
         <p className="mt-2 text-sm text-rose-300">{t.deleteDataError}</p>
       ) : null}
-      <FinanceConfirmModal
-        open={confirmDelete}
-        locale={locale}
-        onClose={() => setConfirmDelete(false)}
-        onConfirm={() => deleteMutation.mutateAsync()}
-        entityName={t.deleteAllDataConfirmation}
-        actionLabel={t.deleteAllData}
-        description={t.deleteAllDataDescription}
-      />
+      {allowDataDeletion ? (
+        <FinanceConfirmModal
+          open={confirmDelete}
+          locale={locale}
+          onClose={() => setConfirmDelete(false)}
+          onConfirm={() => deleteMutation.mutateAsync()}
+          entityName={t.deleteAllDataConfirmation}
+          actionLabel={t.deleteAllData}
+          description={t.deleteAllDataDescription}
+        />
+      ) : null}
       <FinanceImportModal
         open={importOpen}
         botId={botId}
