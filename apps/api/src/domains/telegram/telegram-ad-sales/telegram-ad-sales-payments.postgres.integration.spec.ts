@@ -3,6 +3,9 @@ import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { RequestContextService } from '../../../common/request-context/request-context.service';
+import { WorkspaceService } from '../../../common/workspace.service';
+import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import {
   includeSaleRelations,
   mapPayment,
@@ -82,6 +85,212 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
 
   afterAll(async () => {
     await Promise.all([db?.$disconnect(), second?.$disconnect()]);
+  });
+
+  it('recovers the committed checkout binding and one payment after losing the sale response', async () => {
+    const marker = randomUUID();
+    const workspace = await db.workspace.create({
+      data: { name: 'Isolated checkout binding QA', primaryCurrency: 'PLN' },
+    });
+    const actors = await Promise.all(
+      ['owner', 'other'].map(async (role) => {
+        const user = await db.user.create({
+          data: {
+            email: `${role}-checkout-${marker}@example.invalid`,
+            passwordHash: 'unusable-test-fixture',
+            name: 'Synthetic checkout actor',
+          },
+        });
+        await db.workspaceMember.create({
+          data: { workspaceId: workspace.id, userId: user.id, role: 'admin' },
+        });
+        return user.id;
+      }),
+    );
+    try {
+      const channel = await db.telegramChannel.create({
+        data: { workspaceId: workspace.id, title: 'Synthetic checkout target' },
+      });
+      const account = await db.account.create({
+        data: {
+          workspaceId: workspace.id,
+          name: 'Checkout cash fixture',
+          currency: 'PLN',
+        },
+      });
+      await db.transactionCategory.create({
+        data: {
+          workspaceId: workspace.id,
+          key: 'channel_advertising_revenue',
+          name: 'Advertising revenue fixture',
+          type: 'income',
+        },
+      });
+      const checkout = {
+        advertiserName: 'Synthetic checkout client',
+        origin: 'DIRECT' as const,
+        settlementCurrency: 'PLN',
+        payment: {
+          amount: 240,
+          currency: 'PLN',
+          accountId: account.id,
+          paidAt: '2026-12-01T10:00:00.000Z',
+          idempotencyKey: marker,
+        },
+        placements: [
+          '2030-07-14T16:30:00.000Z',
+          '2030-07-14T18:30:00+02:00',
+        ].map((scheduledAt, index) => ({
+          telegramChannelId: channel.id,
+          scheduledAt,
+          timezone: 'Europe/Warsaw',
+          pricingMode: 'MANUAL' as const,
+          agreedPrice: 120,
+          currency: 'PLN',
+          managedPostDraft: {
+            title: `Synthetic creative ${index + 1}`,
+            text: 'Checkout retry fixture',
+            buttonRows: [],
+          },
+        })),
+      };
+      const draftCalls = jest.fn();
+      const scheduleSale = jest.fn(
+        (
+          _actor: string,
+          _saleId: string,
+          payload: { placements: { placementId: string }[] },
+        ) =>
+          Promise.resolve({
+            results: payload.placements.map(({ placementId }) => ({
+              placementId,
+              success: true,
+            })),
+          }),
+      );
+      const host = (client: PrismaClient, loseResponse = false) => {
+        const workspaceService = new WorkspaceService(
+          client as never,
+          new RequestContextService(),
+          { headers: { 'x-workspace-id': workspace.id } } as never,
+        );
+        return new TelegramAdSalesCheckoutService(
+          client as never,
+          workspaceService,
+          { getRate: () => Promise.resolve(1) } as never,
+          { ensureSystemCategories: () => Promise.resolve() } as never,
+          { info: jest.fn() } as never,
+          { clearByPrefix: jest.fn() } as never,
+          {
+            getSale: async (_actor: string, saleId: string) => {
+              if (loseResponse)
+                throw new Error('Synthetic loss after sale commit');
+              const saved = await client.telegramAdSale.findFirstOrThrow({
+                where: { id: saleId, workspaceId: workspace.id },
+                include: { placements: true, payments: true },
+              });
+              return {
+                ...saved,
+                payments: saved.payments.map((entry) => ({
+                  ...entry,
+                  amount: entry.amount.toNumber(),
+                  paidAt: entry.paidAt.toISOString(),
+                })),
+                placements: [...saved.placements].reverse().map((entry) => ({
+                  ...entry,
+                  agreedPrice: entry.agreedPrice.toNumber(),
+                  scheduledAt: entry.scheduledAt.toISOString(),
+                })),
+              };
+            },
+            createManagedPostFromPlacement: draftCalls,
+            scheduleSale,
+            recalculateAdvertiserStats: jest.fn(),
+          } as never,
+        );
+      };
+
+      await expect(
+        host(db, true).createWorkflow(actors[0], checkout),
+      ).rejects.toThrow('Synthetic loss after sale commit');
+      expect(draftCalls).not.toHaveBeenCalled();
+      const saved = await db.telegramAdSale.findFirstOrThrow({
+        where: { workspaceId: workspace.id },
+        include: { payments: { include: { allocations: true } } },
+      });
+      expect(saved.payments).toHaveLength(1);
+      const { placementIds: expectedOrder } =
+        await db.telegramAdSaleCheckoutWorkflowBinding.findFirstOrThrow({
+          where: { workspaceId: workspace.id, telegramAdSaleId: saved.id },
+          select: { placementIds: true },
+        });
+      expect(expectedOrder).toHaveLength(2);
+      expect(new Set(expectedOrder)).toEqual(
+        new Set(
+          saved.payments[0].allocations.map(
+            ({ telegramAdSalePlacementId }) => telegramAdSalePlacementId,
+          ),
+        ),
+      );
+      const resumed = host(second);
+      await expect(
+        resumed.createWorkflow(actors[1], checkout),
+      ).rejects.toBeInstanceOf(ConflictException);
+      const altered = {
+        ...checkout,
+        placements: checkout.placements.map((placement) => ({
+          ...placement,
+          managedPostDraft: {
+            ...placement.managedPostDraft,
+            text: 'Changed after acceptance',
+          },
+        })),
+      };
+      await expect(
+        resumed.createWorkflow(actors[0], altered),
+      ).rejects.toBeInstanceOf(ConflictException);
+      expect(draftCalls).not.toHaveBeenCalled();
+      const equivalent = {
+        ...checkout,
+        payment: { ...checkout.payment, paidAt: '2026-12-01T11:00:00+01:00' },
+        placements: checkout.placements.map((placement) => ({
+          ...placement,
+          scheduledAt: '2030-07-14T16:30:00Z',
+        })),
+      };
+      await expect(
+        resumed.createWorkflow(actors[0], equivalent),
+      ).resolves.toMatchObject({
+        sale: { id: saved.id },
+        summary: { total: 5, successful: 5, failed: 0 },
+      });
+      expect(draftCalls.mock.calls.map((call) => call[2])).toEqual(
+        expectedOrder,
+      );
+      expect(
+        await db.telegramAdSalePayment.count({
+          where: { workspaceId: workspace.id },
+        }),
+      ).toBe(1);
+      expect(
+        await db.transaction.count({ where: { workspaceId: workspace.id } }),
+      ).toBe(1);
+      const ledger = await db.transaction.findFirstOrThrow({
+        where: { workspaceId: workspace.id, accountId: account.id },
+        select: { amount: true },
+      });
+      expect(ledger.amount.toNumber()).toBe(240);
+      expect(saved.payments[0].allocations.map(({ amount }) => amount.toNumber()))
+        .toEqual([120, 120]);
+      expect(scheduleSale).toHaveBeenCalledTimes(1);
+    } finally {
+      await db.telegramAdSalePayment.deleteMany({
+        where: { workspaceId: workspace.id },
+      });
+      await db.transaction.deleteMany({ where: { workspaceId: workspace.id } });
+      await db.workspace.deleteMany({ where: { id: workspace.id } });
+      await db.user.deleteMany({ where: { id: { in: actors } } });
+    }
   });
 
   it('admits one idempotent receipt and atomically resolves a competing note edit and reversal', async () => {

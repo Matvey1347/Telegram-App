@@ -1,6 +1,10 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-return, @typescript-eslint/require-await -- Prisma transaction and Jest asymmetric matcher mocks are intentionally partial. */
 import 'reflect-metadata';
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   Prisma,
   TelegramAdPricingMode,
@@ -10,6 +14,7 @@ import { plainToInstance } from 'class-transformer';
 import { validateSync } from 'class-validator';
 import { CreateTelegramAdSaleCheckoutDto } from './dto';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
+import { checkoutWorkflowRequestFingerprint } from './telegram-ad-sales-checkout-workflow-binding';
 
 function checkoutDto(): CreateTelegramAdSaleCheckoutDto {
   return {
@@ -69,6 +74,7 @@ function checkoutWithSharedInstant() {
   const reserved = {
     id: 'sale-1',
     status: 'RESERVED',
+    createdByUserId: 'user-1',
     settlementCurrency: checkout.settlementCurrency,
     placements: placementIds
       .map((id) => ({
@@ -109,6 +115,18 @@ function setup(overrides?: { account?: unknown }) {
     },
     telegramAdSalePayment: {
       create: jest.fn().mockResolvedValue({ id: 'payment-1' }),
+    },
+    telegramAdSaleCheckoutWorkflowBinding: {
+      create: jest
+        .fn<
+          Promise<unknown>,
+          [
+            {
+              data: Prisma.TelegramAdSaleCheckoutWorkflowBindingUncheckedCreateInput;
+            },
+          ]
+        >()
+        .mockResolvedValue({}),
     },
     telegramAdvertiser: {
       findFirst: jest.fn().mockResolvedValue(null),
@@ -152,6 +170,9 @@ function setup(overrides?: { account?: unknown }) {
     telegramAdvertiser: { findFirst: jest.fn() },
     telegramAdSale: { findFirst: jest.fn().mockResolvedValue(null) },
     telegramAdSalePayment: { findFirst: jest.fn().mockResolvedValue(null) },
+    telegramAdSaleCheckoutWorkflowBinding: {
+      findUnique: jest.fn().mockResolvedValue(null),
+    },
     telegramAdSalesWorkspaceSettings: {
       findUnique: jest.fn().mockResolvedValue(null),
     },
@@ -200,6 +221,21 @@ function setup(overrides?: { account?: unknown }) {
     salesService as never,
   );
   return { service, prisma, tx, expectedSale, salesService };
+}
+
+function persistedWorkflowBinding(
+  dto: CreateTelegramAdSaleCheckoutDto,
+  placementIds: string[],
+) {
+  return {
+    actorUserId: 'user-1',
+    requestFingerprint: checkoutWorkflowRequestFingerprint({
+      ...dto,
+      financeSkipped: false,
+      idempotencyKey: dto.payment.idempotencyKey ?? undefined,
+    }),
+    placementIds,
+  };
 }
 
 describe('TelegramAdSalesCheckoutService', () => {
@@ -498,6 +534,243 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(tx.telegramAdSalePayment.create).toHaveBeenCalledTimes(1);
   });
 
+  it('recovers original placement IDs in another instance after checkout commits and the response is lost', async () => {
+    const writer = setup();
+    const reader = setup();
+    const { dto, placementIds, reserved } = checkoutWithSharedInstant();
+    for (const id of placementIds) {
+      writer.tx.telegramAdSalePlacement.create.mockResolvedValueOnce({
+        id,
+        telegramChannelId: dto.placements[0].telegramChannelId,
+        agreedPrice: new Prisma.Decimal(dto.placements[0].agreedPrice),
+      });
+    }
+    writer.salesService.getSale.mockRejectedValueOnce(
+      new Error('Checkout response was lost'),
+    );
+
+    await expect(writer.service.createWorkflow('user-1', dto)).rejects.toThrow(
+      'Checkout response was lost',
+    );
+    const write = writer.tx.telegramAdSaleCheckoutWorkflowBinding.create;
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(writer.tx.telegramAdSalePayment.create).toHaveBeenCalledTimes(1);
+    expect(write.mock.invocationCallOrder[0]).toBeGreaterThan(
+      writer.tx.telegramAdSalePayment.create.mock.invocationCallOrder[0],
+    );
+    const { data: binding } = write.mock.calls[0][0];
+    expect(binding).toEqual({
+      telegramAdSaleId: reserved.id,
+      workspaceId: 'workspace-1',
+      ...persistedWorkflowBinding(dto, placementIds),
+    });
+    expect(
+      writer.salesService.createManagedPostFromPlacement,
+    ).not.toHaveBeenCalled();
+
+    reader.prisma.telegramAdSale.findFirst.mockResolvedValue({
+      id: reserved.id,
+    });
+    reader.prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique.mockResolvedValue(
+      binding,
+    );
+    reader.salesService.getSale.mockResolvedValue(reserved);
+    reader.salesService.scheduleSale.mockResolvedValue({
+      results: placementIds.map((placementId) => ({
+        placementId,
+        success: true,
+      })),
+    });
+    const equivalent = {
+      ...dto,
+      placements: dto.placements.map((placement) => ({
+        ...placement,
+        scheduledAt: new Date(placement.scheduledAt).toISOString(),
+      })),
+    };
+    await expect(
+      reader.service.createWorkflow('user-1', equivalent),
+    ).resolves.toMatchObject({
+      summary: { total: 5, successful: 5, failed: 0, skipped: 0 },
+      failures: [],
+    });
+    expect(reader.prisma.$transaction).not.toHaveBeenCalled();
+    expect(reader.tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    expect(
+      reader.salesService.createManagedPostFromPlacement.mock.calls,
+    ).toEqual(
+      placementIds.map((id, index) => [
+        'user-1',
+        reserved.id,
+        id,
+        dto.placements[index].managedPostDraft,
+      ]),
+    );
+    expect(reader.salesService.scheduleSale).toHaveBeenCalledTimes(1);
+    expect(reader.salesService.scheduleSale).toHaveBeenCalledWith(
+      'user-1',
+      reserved.id,
+      { placements: placementIds.map((placementId) => ({ placementId })) },
+    );
+  });
+
+  it.each(['changed draft', 'removed drafts', 'another actor'] as const)(
+    'rejects a bound checkout replay with %s before performing any placement work',
+    async (change) => {
+      const { service, salesService, prisma, tx } = setup();
+      const { dto, placementIds, reserved } = checkoutWithSharedInstant();
+      prisma.telegramAdSale.findFirst.mockResolvedValue({ id: reserved.id });
+      prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique.mockResolvedValue(
+        persistedWorkflowBinding(dto, placementIds),
+      );
+      salesService.getSale.mockResolvedValue(reserved);
+      if (change === 'changed draft')
+        dto.placements[0].managedPostDraft.text = 'Different post';
+      if (change === 'removed drafts')
+        for (const placement of dto.placements)
+          Reflect.deleteProperty(placement, 'managedPostDraft');
+      const actor = change === 'another actor' ? 'user-2' : 'user-1';
+
+      await expect(service.createWorkflow(actor, dto)).rejects.toBeInstanceOf(
+        ConflictException,
+      );
+      expect(
+        prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: {
+            telegramAdSaleId_workspaceId: {
+              telegramAdSaleId: reserved.id,
+              workspaceId: 'workspace-1',
+            },
+          },
+        }),
+      );
+      expect(prisma.$transaction).not.toHaveBeenCalled();
+      expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+      expect(
+        salesService.createManagedPostFromPlacement,
+      ).not.toHaveBeenCalled();
+      expect(salesService.scheduleSale).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each(['P2002', 'P2034'])(
+    'uses the same persisted binding after %s checkout recovery',
+    async (code) => {
+      const { service, salesService, prisma, tx } = setup();
+      const { dto, placementIds, reserved } = checkoutWithSharedInstant();
+      prisma.telegramAdSale.findFirst
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ id: reserved.id });
+      prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique.mockResolvedValue(
+        persistedWorkflowBinding(dto, placementIds),
+      );
+      prisma.$transaction.mockRejectedValueOnce(
+        new Prisma.PrismaClientKnownRequestError('Concurrent checkout', {
+          code,
+          clientVersion: 'test',
+        }),
+      );
+      salesService.getSale.mockResolvedValue(reserved);
+      salesService.scheduleSale.mockResolvedValue({
+        results: placementIds.map((placementId) => ({
+          placementId,
+          success: true,
+        })),
+      });
+
+      await expect(
+        service.createWorkflow('user-1', dto),
+      ).resolves.toMatchObject({
+        summary: { total: 5, successful: 5, failed: 0, skipped: 0 },
+        failures: [],
+      });
+      expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+      expect(
+        tx.telegramAdSaleCheckoutWorkflowBinding.create,
+      ).not.toHaveBeenCalled();
+      expect(
+        prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique,
+      ).toHaveBeenCalledTimes(1);
+      expect(salesService.createManagedPostFromPlacement.mock.calls).toEqual(
+        placementIds.map((id, index) => [
+          'user-1',
+          reserved.id,
+          id,
+          dto.placements[index].managedPostDraft,
+        ]),
+      );
+      expect(salesService.scheduleSale).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it('rejects a bound replay if two same-slot placements have exchanged prices and products', async () => {
+    const { service, salesService, prisma, tx } = setup();
+    const { dto, placementIds, reserved } = checkoutWithSharedInstant();
+    dto.placements[0] = {
+      ...dto.placements[0],
+      agreedPrice: 90,
+      telegramAdProductId: 'first-product',
+    };
+    dto.placements[1] = {
+      ...dto.placements[1],
+      agreedPrice: dto.payment.amount - 90,
+      telegramAdProductId: 'second-product',
+    };
+    const changed = reserved.placements.map((row) => {
+      const other = dto.placements[1 - placementIds.indexOf(row.id)];
+      return {
+        ...row,
+        agreedPrice: other.agreedPrice,
+        telegramAdProductId: other.telegramAdProductId,
+      };
+    });
+    prisma.telegramAdSale.findFirst.mockResolvedValue({ id: reserved.id });
+    prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique.mockResolvedValue(
+      persistedWorkflowBinding(dto, placementIds),
+    );
+    salesService.getSale.mockResolvedValue({
+      ...reserved,
+      placements: changed,
+    });
+
+    await expect(service.createWorkflow('user-1', dto)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(
+      prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique,
+    ).toHaveBeenCalledTimes(1);
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    expect(salesService.createManagedPostFromPlacement).not.toHaveBeenCalled();
+    expect(salesService.scheduleSale).not.toHaveBeenCalled();
+  });
+
+  it('prevents another actor from launching a draft on an unbound historical sale', async () => {
+    const { service, salesService, prisma, tx } = setup();
+    const { dto, placementIds, reserved } = checkoutWithSharedInstant();
+    dto.placements = dto.placements.slice(0, 1);
+    dto.payment.amount = dto.placements[0].agreedPrice;
+    prisma.telegramAdSale.findFirst.mockResolvedValue({ id: reserved.id });
+    salesService.getSale.mockResolvedValue({
+      ...reserved,
+      placements: reserved.placements.filter(
+        (row) => row.id === placementIds[0],
+      ),
+      payments: [{ ...reserved.payments[0], amount: dto.payment.amount }],
+    });
+
+    await expect(service.createWorkflow('user-2', dto)).rejects.toBeInstanceOf(
+      ConflictException,
+    );
+    expect(
+      prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique,
+    ).toHaveBeenCalledTimes(1);
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    expect(salesService.createManagedPostFromPlacement).not.toHaveBeenCalled();
+    expect(salesService.scheduleSale).not.toHaveBeenCalled();
+  });
+
   it('reports an ambiguous historical checkout slot without attaching or scheduling either post', async () => {
     const { service, salesService, prisma, tx } = setup();
     const { dto, reserved } = checkoutWithSharedInstant();
@@ -646,6 +919,9 @@ describe('TelegramAdSalesCheckoutService', () => {
       select: { id: true },
     });
     expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(
+      prisma.telegramAdSaleCheckoutWorkflowBinding.findUnique,
+    ).not.toHaveBeenCalled();
   });
 
   it('atomically reserves a sale without Finance side effects', async () => {
@@ -674,6 +950,9 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(prisma.transactionCategory.findFirst).not.toHaveBeenCalled();
     expect(tx.transaction.create).not.toHaveBeenCalled();
     expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    expect(
+      tx.telegramAdSaleCheckoutWorkflowBinding.create,
+    ).not.toHaveBeenCalled();
   });
 
   it('creates a finance-skipped checkout without a payment', async () => {

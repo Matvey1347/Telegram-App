@@ -5,7 +5,10 @@ import { decimal } from './domain/decimal';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { CreateTelegramAdSaleCheckoutDto } from './dto';
 
-type CheckoutIntent = Omit<CreateTelegramAdSaleCheckoutDto, 'payment'> & {
+export type CheckoutIntent = Omit<
+  CreateTelegramAdSaleCheckoutDto,
+  'payment'
+> & {
   payment?: CreateTelegramAdSaleCheckoutDto['payment'];
 };
 
@@ -17,6 +20,24 @@ export function checkoutPlacementSlotKey(placement: {
   return Number.isFinite(timestamp)
     ? `${placement.telegramChannelId}:${timestamp}`
     : null;
+}
+
+export function checkoutPlacementReplayMatches(
+  saved: TelegramAdSale['placements'][number],
+  requested: CheckoutIntent['placements'][number],
+  agreedPrice: number,
+  requestedSlot = checkoutPlacementSlotKey(requested),
+) {
+  return (
+    requestedSlot !== null &&
+    checkoutPlacementSlotKey(saved) === requestedSlot &&
+    saved.currency === requested.currency &&
+    decimal(saved.agreedPrice).equals(agreedPrice) &&
+    (saved.telegramAdProductId ?? null) ===
+      (requested.telegramAdProductId ?? null) &&
+    (saved.telegramChannelNetworkId ?? null) ===
+      (requested.telegramChannelNetworkId ?? null)
+  );
 }
 
 export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
@@ -79,15 +100,13 @@ export function assertCheckoutReplayMatches(
     dto.placements.every((requested, index) => {
       const requestedSlot = checkoutPlacementSlotKey(requested);
       if (!requestedSlot) return false;
-      const match = remaining.findIndex(
-        (saved) =>
-          checkoutPlacementSlotKey(saved) === requestedSlot &&
-          saved.currency === requested.currency &&
-          decimal(saved.agreedPrice).equals(prices[index]) &&
-          (saved.telegramAdProductId ?? null) ===
-            (requested.telegramAdProductId ?? null) &&
-          (saved.telegramChannelNetworkId ?? null) ===
-            (requested.telegramChannelNetworkId ?? null),
+      const match = remaining.findIndex((saved) =>
+        checkoutPlacementReplayMatches(
+          saved,
+          requested,
+          prices[index],
+          requestedSlot,
+        ),
       );
       if (match < 0) return false;
       remaining.splice(match, 1);

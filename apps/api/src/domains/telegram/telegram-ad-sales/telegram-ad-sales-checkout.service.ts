@@ -13,6 +13,10 @@ import {
   executeCheckoutWorkflow,
 } from './telegram-ad-sales-checkout-workflow';
 import {
+  checkoutWorkflowRequestFingerprint,
+  restoreCheckoutWorkflowPlacementIds,
+} from './telegram-ad-sales-checkout-workflow-binding';
+import {
   BadRequestException,
   Injectable,
   NotFoundException,
@@ -89,7 +93,7 @@ type TelegramAdSalesReservationInput = Omit<
 
 type CheckoutOptions = {
   generatedPaymentTimestamp?: boolean;
-  onCommittedPlacements?: (placementIds: readonly string[]) => void;
+  onWorkflowPlacements?: (placementIds: readonly string[]) => void;
   deferAdvertiserRefresh?: (refresh: () => Promise<void>) => void;
 };
 
@@ -158,7 +162,7 @@ export class TelegramAdSalesCheckoutService {
     let refreshAdvertiser: (() => Promise<void>) | undefined;
     try {
       const sale = await this.create(userId, dto, {
-        onCommittedPlacements: (ids) => {
+        onWorkflowPlacements: (ids) => {
           committedPlacementIds = ids;
         },
         deferAdvertiserRefresh: (refresh) => {
@@ -193,7 +197,7 @@ export class TelegramAdSalesCheckoutService {
     dto: TelegramAdSalesReservationInput,
     {
       generatedPaymentTimestamp = false,
-      onCommittedPlacements,
+      onWorkflowPlacements,
       deferAdvertiserRefresh,
     }: CheckoutOptions,
   ): Promise<TelegramAdSale> {
@@ -217,24 +221,39 @@ export class TelegramAdSalesCheckoutService {
         dto.assignedMemberId,
       );
     const idempotencyKey = dto.idempotencyKey?.trim() || null;
+    const acceptReplay = async (sale: TelegramAdSale) => {
+      assertCheckoutReplayMatches(
+        sale,
+        dto,
+        idempotencyKey,
+        generatedPaymentTimestamp,
+      );
+      if (onWorkflowPlacements) {
+        const placementIds = await restoreCheckoutWorkflowPlacementIds(
+          this.prisma,
+          { workspaceId, actorUserId: userId },
+          sale,
+          dto,
+        );
+        if (placementIds) onWorkflowPlacements(placementIds);
+      }
+      return sale;
+    };
     const replayId = await findCheckoutReplayId(
       this.prisma,
       workspaceId,
       idempotencyKey,
     );
     if (replayId) {
-      const replay = (await this.salesService.getSale(
-        userId,
-        replayId,
-      )) as TelegramAdSale;
-      assertCheckoutReplayMatches(
-        replay,
-        dto,
-        idempotencyKey,
-        generatedPaymentTimestamp,
+      return acceptReplay(
+        (await this.salesService.getSale(userId, replayId)) as TelegramAdSale,
       );
-      return replay;
     }
+    const workflowFingerprint =
+      onWorkflowPlacements &&
+      dto.placements.some((item) => item.managedPostDraft)
+        ? checkoutWorkflowRequestFingerprint(dto)
+        : null;
     const payment = dto.payment;
     if (
       payment &&
@@ -639,12 +658,21 @@ export class TelegramAdSalesCheckoutService {
               },
             });
           }
-          return {
-            saleId: sale.id,
-            committedPlacementIds: createdPlacements.map(
-              (placement) => placement.id,
-            ),
-          };
+          const committedPlacementIds = createdPlacements.map(
+            (placement) => placement.id,
+          );
+          if (workflowFingerprint) {
+            await tx.telegramAdSaleCheckoutWorkflowBinding.create({
+              data: {
+                telegramAdSaleId: sale.id,
+                workspaceId,
+                actorUserId: userId,
+                requestFingerprint: workflowFingerprint,
+                placementIds: committedPlacementIds,
+              },
+            });
+          }
+          return { saleId: sale.id, committedPlacementIds };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       )
@@ -682,15 +710,8 @@ export class TelegramAdSalesCheckoutService {
       userId,
       reservation.saleId,
     )) as TelegramAdSale;
-    if (reservation.committedPlacementIds)
-      onCommittedPlacements?.(reservation.committedPlacementIds);
-    else
-      assertCheckoutReplayMatches(
-        saved,
-        dto,
-        idempotencyKey,
-        generatedPaymentTimestamp,
-      );
+    if (!reservation.committedPlacementIds) return acceptReplay(saved);
+    onWorkflowPlacements?.(reservation.committedPlacementIds);
     return saved;
   }
 }

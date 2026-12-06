@@ -2767,6 +2767,7 @@ model TelegramAdSale {
   sourceAdvertiserActivity TelegramAdvertiserActivity?             @relation("TelegramAdSaleSourceActivity", fields: [sourceAdvertiserActivityId], references: [id], onDelete: SetNull)
   placements               TelegramAdSalePlacement[]
   payments                 TelegramAdSalePayment[]
+  checkoutWorkflowBinding  TelegramAdSaleCheckoutWorkflowBinding?
   activities               TelegramAdvertiserActivity[]
   tasks                    TelegramAdvertiserTask[]
   automationExecutions     TelegramAdvertiserAutomationExecution[]
@@ -2782,6 +2783,20 @@ model TelegramAdSale {
   @@index([sourceTaskId])
   @@index([workspaceId, sourceAdvertiserActivityId])
 
+}
+
+/// Immutable placement ordinals for a committed checkout with managed drafts.
+model TelegramAdSaleCheckoutWorkflowBinding {
+  telegramAdSaleId    String
+  workspaceId        String
+  actorUserId        String
+  requestFingerprint String  @db.VarChar(64)
+  placementIds       String[]
+  createdAt          DateTime @default(now())
+
+  sale TelegramAdSale @relation(fields: [telegramAdSaleId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "TelegramAdSaleCheckoutWorkflowBinding_sale_fkey")
+
+  @@id([telegramAdSaleId, workspaceId])
 }
 
 /// A user-owned, workspace-scoped snapshot of the new-sale form. Kept separate

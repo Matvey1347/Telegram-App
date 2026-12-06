@@ -232,6 +232,7 @@ function createService() {
       count: jest.fn(),
       create: jest.fn(),
       update: jest.fn(),
+      updateMany: jest.fn(),
       delete: jest.fn(),
       findUniqueOrThrow: jest.fn(),
     },
@@ -1267,6 +1268,63 @@ describe('TelegramAdSalesService', () => {
     } finally {
       jest.useRealTimers();
     }
+  });
+
+  it('does not overwrite a changed placement after the managed post schedule was accepted', async () => {
+    const { service, prisma, botConfirmation, telegramChannelsService } = createService();
+    const booked = makePlacement({
+      managedPostId: 'original-accepted-post',
+      status: TelegramAdPlacementStatus.RESERVED,
+    });
+    jest.spyOn(service as never, 'getSaleDetails' as never)
+      .mockResolvedValue(makeSale({ placements: [booked], status: TelegramAdSaleStatus.CONFIRMED }) as never);
+    prisma.telegramAdSalePlacement.update.mockRejectedValueOnce(
+      new Prisma.PrismaClientKnownRequestError('Projection snapshot no longer matches', {
+        code: 'P2025',
+        clientVersion: 'fixture',
+      }),
+    );
+
+    await expect(service.schedulePlacement('user-1', 'sale-1', booked.id, {}))
+      .rejects.toThrow('The managed post schedule was accepted, but the placement changed');
+    expect(telegramChannelsService.scheduleManagedPost).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramAdSalePlacement.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'ws-1',
+          telegramAdSaleId: 'sale-1',
+          telegramChannelId: 'channel-1',
+          managedPostId: 'original-accepted-post',
+          scheduledAt: booked.scheduledAt,
+          updatedAt: booked.updatedAt,
+        }),
+      }),
+    );
+    expect(prisma.telegramAdSale.updateMany).not.toHaveBeenCalled();
+    expect(botConfirmation.sendScheduledOnce).not.toHaveBeenCalled();
+  });
+
+  it('only advances a still-confirmed sale after accepting a placement schedule', async () => {
+    const { service, prisma } = createService();
+    const booked = makePlacement({
+      managedPostId: 'original-accepted-post',
+      status: TelegramAdPlacementStatus.RESERVED,
+    });
+    jest.spyOn(service as never, 'getSaleDetails' as never)
+      .mockResolvedValue(makeSale({ placements: [booked], status: TelegramAdSaleStatus.CONFIRMED }) as never);
+    prisma.telegramAdSalePlacement.update.mockResolvedValue({
+      ...booked,
+      status: TelegramAdPlacementStatus.SCHEDULED,
+    });
+    prisma.telegramAdSale.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.schedulePlacement('user-1', 'sale-1', booked.id, {}, { confirm: false }))
+      .resolves.toMatchObject({ status: TelegramAdPlacementStatus.SCHEDULED });
+    expect(prisma.telegramAdSale.updateMany).toHaveBeenCalledWith({
+      where: { id: 'sale-1', workspaceId: 'ws-1', status: TelegramAdSaleStatus.CONFIRMED },
+      data: { status: TelegramAdSaleStatus.IN_PROGRESS },
+    });
+    expect(prisma.telegramAdSale.update).not.toHaveBeenCalled();
   });
 
   it('persists deletion failure backoff before rearming the due scheduler', async () => {

@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { type TelegramAdSalePublicationDeletionProgress } from '@telegram-system/shared';
 import {
   Prisma,
@@ -111,6 +111,15 @@ export async function schedulePlacement(
   }
   operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.SCHEDULED);
   const scheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
+  const placementSnapshot = {
+    id: placementId,
+    workspaceId,
+    telegramAdSaleId: saleId,
+    telegramChannelId: placement.telegramChannelId,
+    managedPostId: placement.managedPostId,
+    scheduledAt: placement.scheduledAt,
+    updatedAt: placement.updatedAt,
+  };
   if (
     !dto.longTextMode &&
     placement.status === TelegramAdPlacementStatus.RESERVED &&
@@ -119,15 +128,7 @@ export async function schedulePlacement(
     placement.managedPost.scheduledAt?.getTime() === scheduledAt.getTime()
   ) {
     const updated = notifyManagedPostSchedulePersisted(
-      await recoverAcceptedAdPlacementSchedule(operations.prisma, {
-        id: placementId,
-        workspaceId,
-        telegramAdSaleId: saleId,
-        telegramChannelId: placement.telegramChannelId,
-        managedPostId: placement.managedPostId,
-        scheduledAt,
-        updatedAt: placement.updatedAt,
-      }),
+      await recoverAcceptedAdPlacementSchedule(operations.prisma, placementSnapshot),
       scheduledAt,
     );
     if (sale.status === TelegramAdSaleStatus.CONFIRMED)
@@ -149,7 +150,7 @@ export async function schedulePlacement(
     },
   );
   const updated = await operations.prisma.telegramAdSalePlacement.update({
-    where: { id: placementId },
+    where: { ...placementSnapshot, status: TelegramAdPlacementStatus.RESERVED },
     data: {
       scheduledAt,
       scheduledManagedAt: scheduledAt,
@@ -157,10 +158,16 @@ export async function schedulePlacement(
       plannedDeleteAt: null,
     },
     include: { paymentAllocations: { include: { payment: true } } },
+  }).catch((error: unknown) => {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
+      throw new ConflictException(
+        'The managed post schedule was accepted, but the placement changed. Reload the sale to reconcile it.',
+      );
+    throw error;
   });
   if (sale.status === TelegramAdSaleStatus.CONFIRMED) {
-    await operations.prisma.telegramAdSale.update({
-      where: { id: sale.id },
+    await operations.prisma.telegramAdSale.updateMany({
+      where: { id: saleId, workspaceId, status: TelegramAdSaleStatus.CONFIRMED },
       data: { status: TelegramAdSaleStatus.IN_PROGRESS },
     });
   }
