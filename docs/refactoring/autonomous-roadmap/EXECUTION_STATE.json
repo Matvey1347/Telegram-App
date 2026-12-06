@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "a2ee05e5",
-      "currentSlice": "03I-B",
+      "baseCommit": "e3c2b69e",
+      "currentSlice": "03I-B-B",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Lead history DB-clock claim, renewal and takeover, frozen source/account binding; broad Lead AI gate, command receipt/reload/UI and rolling QA remain open.",
+      "technicalScope": "Lead history immutable source/account binding across pages and resume, rolling compatibility. Parallel scope: actual panel mount and broad Lead AI opt-in fixture/replay repair; admission receipt and production QA remain open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -265,6 +265,15 @@
           "quality": "API typecheck/build, strict architecture, Graphify update PASS",
           "review": "PASS after lost-ACK P1 correction, actual worker + PG proof",
           "report": "reports/03I-A-LEAD-HISTORY-PAGE.md"
+        },
+        {
+          "id": "03I-B-A DB-clock Lead worker and session guard",
+          "commit": "e3c2b69e",
+          "localPostgres": "6 PG cases; 81 focused passing / 5 suites",
+          "fullApi": "4952 passing / 687 suites (nine fresh Jest batches, 222 opt-in skipped)",
+          "quality": "API typecheck/build, strict architecture, Graphify update PASS",
+          "review": "PASS after transient DB recovery and shutdown-await dispatch P1 corrections",
+          "report": "reports/03I-B-A-LEAD-HISTORY-CLOCK.md"
         }
       ]
     },
