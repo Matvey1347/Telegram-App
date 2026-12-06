@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import { TelegramUserAccountStatus } from '@prisma/client';
+import { type Prisma, TelegramUserAccountStatus } from '@prisma/client';
 import { TelegramUserAccountLoginFinalizer } from './telegram-user-account-login-finalizer';
 
 describe('TelegramUserAccountLoginFinalizer', () => {
@@ -7,6 +7,7 @@ describe('TelegramUserAccountLoginFinalizer', () => {
     id: 'account-1',
     workspaceId: 'workspace-1',
     label: '@revoked',
+    telegramUserId: '41',
     updatedAt: new Date('2026-08-23T10:00:00.000Z'),
   };
   const profile = {
@@ -27,36 +28,47 @@ describe('TelegramUserAccountLoginFinalizer', () => {
     },
   };
 
-  it('encrypts the new session, clears revoked/login state, and connects the account', async () => {
-    const connected = {
-      ...account,
-      status: TelegramUserAccountStatus.connected,
-    };
-    const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-    const findFirstOrThrow = jest.fn().mockResolvedValue(connected);
-    const finalizer = new TelegramUserAccountLoginFinalizer(
-      {
-        telegramUserAccountIntegration: { updateMany, findFirstOrThrow },
-      } as never,
-      {
-        encrypt: jest.fn().mockReturnValue({
-          encrypted: 'encrypted-session',
-          iv: 'session-iv',
-          authTag: 'session-tag',
-        }),
-      } as never,
-    );
+  it.each([false, true])(
+    'connects the encrypted session and preserves the public-import cooldown only for the same Telegram user (%s)',
+    async (sameUser) => {
+      const loginAccount = sameUser
+        ? { ...account, telegramUserId: profile.id }
+        : account;
+      const connected = {
+        ...account,
+        status: TelegramUserAccountStatus.connected,
+      };
+      const updateMany = jest
+        .fn<
+          Promise<{ count: number }>,
+          [Prisma.TelegramUserAccountIntegrationUpdateManyArgs]
+        >()
+        .mockResolvedValue({ count: 1 });
+      const findFirstOrThrow = jest.fn().mockResolvedValue(connected);
+      const finalizer = new TelegramUserAccountLoginFinalizer(
+        {
+          telegramUserAccountIntegration: { updateMany, findFirstOrThrow },
+        } as never,
+        {
+          encrypt: jest.fn().mockReturnValue({
+            encrypted: 'encrypted-session',
+            iv: 'session-iv',
+            authTag: 'session-tag',
+          }),
+        } as never,
+      );
 
-    await expect(
-      finalizer.finalize(account, { session: 'plain-session', profile }),
-    ).resolves.toBe(connected);
-    expect(updateMany).toHaveBeenCalledWith({
-      where: {
+      await expect(
+        finalizer.finalize(loginAccount, { session: 'plain-session', profile }),
+      ).resolves.toBe(connected);
+      expect(updateMany).toHaveBeenCalledTimes(1);
+      const [update] = updateMany.mock.calls[0];
+      expect(update.where).toEqual({
         id: account.id,
         workspaceId: account.workspaceId,
         updatedAt: account.updatedAt,
-      },
-      data: expect.objectContaining({
+      });
+      expect(update.data).toMatchObject({
         sessionEncrypted: 'encrypted-session',
         sessionIv: 'session-iv',
         sessionAuthTag: 'session-tag',
@@ -69,12 +81,17 @@ describe('TelegramUserAccountLoginFinalizer', () => {
         loginTempSessionAuthTag: null,
         loginStartedAt: null,
         isPremium: true,
-      }),
-    });
-    expect(JSON.stringify(updateMany.mock.calls)).not.toContain(
-      'plain-session',
-    );
-  });
+      });
+      expect(JSON.stringify(updateMany.mock.calls)).not.toContain(
+        'plain-session',
+      );
+      if (sameUser) {
+        expect(update.data).not.toHaveProperty('publicChannelImportRetryAfter');
+      } else {
+        expect(update.data.publicChannelImportRetryAfter).toBeNull();
+      }
+    },
+  );
 
   it('rejects a stale completion before reading back an account', async () => {
     const findFirstOrThrow = jest.fn();

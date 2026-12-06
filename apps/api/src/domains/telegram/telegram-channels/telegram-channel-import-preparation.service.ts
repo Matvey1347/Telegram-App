@@ -105,6 +105,7 @@ export class TelegramChannelImportPreparationService {
       sessionAuthTag: string | null;
     },
     input: TelegramImportInput,
+    respectFloodWait = false,
   ) {
     const credentials =
       this.telegramChannelAccessService.accountCredentials(account);
@@ -132,6 +133,7 @@ export class TelegramChannelImportPreparationService {
     return this.mtprotoClient.getPublicChannelInfo({
       ...credentials,
       channelRef: input.channelRef,
+      ...(respectFloodWait && { respectFloodWait }),
     });
   }
 
@@ -208,7 +210,22 @@ export class TelegramChannelImportPreparationService {
         isActive: true,
         status: TelegramUserAccountStatus.connected,
       },
-      include: {
+      select: {
+        id: true,
+        workspaceId: true,
+        label: true,
+        username: true,
+        firstName: true,
+        phoneMasked: true,
+        telegramUserId: true,
+        apiId: true,
+        apiHashEncrypted: true,
+        apiHashIv: true,
+        apiHashAuthTag: true,
+        sessionEncrypted: true,
+        sessionIv: true,
+        sessionAuthTag: true,
+        publicChannelImportRetryAfter: true,
         assignedMember: { select: { userId: true } },
       },
       orderBy: { createdAt: 'asc' },
@@ -243,6 +260,7 @@ export class TelegramChannelImportPreparationService {
     username: string | null,
     telegramChatId: string,
     db: Pick<Prisma.TransactionClient, 'telegramChannel'> = this.prisma,
+    duplicatePolicy: 'merge' | 'reject' = 'merge',
   ) {
     const normalizedChatId = normalizeTelegramChannelId(telegramChatId);
     if (!normalizedChatId) return [];
@@ -267,7 +285,8 @@ export class TelegramChannelImportPreparationService {
         telegramChatId: { in: aliases },
       },
       select,
-      take: CHANNEL_IDENTITY_CANDIDATE_LIMIT + 1,
+      take:
+        duplicatePolicy === 'reject' ? 2 : CHANNEL_IDENTITY_CANDIDATE_LIMIT + 1,
     });
     if (exact.length > CHANNEL_IDENTITY_CANDIDATE_LIMIT)
       throw new ConflictException(

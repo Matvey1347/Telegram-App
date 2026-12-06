@@ -972,6 +972,7 @@ model User {
   createdInvestments                        Investment[]                          @relation("InvestmentCreatedBy")
   createdTelegramChannels                   TelegramChannel[]                     @relation("TelegramChannelCreatedBy")
   telegramDraftImports                      TelegramDraftImportOperation[]
+  telegramPublicChannelImports              TelegramPublicChannelImportOperation[]
   createdTelegramBots                       TelegramBotIntegration[]              @relation("TelegramBotCreatedBy")
   createdTelegramUserAccounts               TelegramUserAccountIntegration[]      @relation("TelegramUserAccountCreatedBy")
   createdPromos                             Promo[]                               @relation("PromoCreatedBy")
@@ -1174,6 +1175,7 @@ model Workspace {
   scheduledTaskRuns                      ScheduledTaskRun[]
   scheduledTaskLeases                    ScheduledTaskLease[]
   telegramDraftImports                   TelegramDraftImportOperation[]
+  telegramPublicChannelImports           TelegramPublicChannelImportOperation[]
   operationsNotifications                OperationsNotification[]
   operationsNotificationPreferences      OperationsNotificationPreference[]
   avatarIcon                             Icon?                                          @relation("WorkspaceAvatarIcon", fields: [avatarIconId], references: [id], onDelete: SetNull)
@@ -1234,6 +1236,7 @@ model TelegramUserAccountIntegration {
   sessionEncrypted          String?
   sessionIv                 String?
   sessionAuthTag            String?
+  publicChannelImportRetryAfter DateTime?
   loginPhoneCodeHash        String?
   loginTempSessionEncrypted String?
   loginTempSessionIv        String?
@@ -3977,6 +3980,41 @@ model TelegramDraftImportOperation {
   @@index([status, dueAt, id], map: "TelegramDraftImportOperation_due_idx")
   @@index([channelId])
   @@index([actorUserId])
+}
+
+enum TelegramPublicChannelImportStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+model TelegramPublicChannelImportOperation {
+  id              String                            @id @default(cuid())
+  workspaceId     String
+  actorUserId     String
+  clientCommandId String
+  inputHash       String                            @db.VarChar(64)
+  inputs          String[]                          @default([])
+  status          TelegramPublicChannelImportStatus @default(PENDING)
+  total           Int
+  cursor          Int                               @default(0)
+  items           Json                              @default("[]")
+  claimToken      String?
+  dueAt           DateTime?
+  attempts        Int                               @default(0)
+  createdAt       DateTime                          @default(now())
+  updatedAt       DateTime                          @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor     User      @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramPublicChannelImport_scope_command_key")
+  @@index([workspaceId, actorUserId, updatedAt, id], map: "TelegramPublicChannelImport_scope_updated_idx")
+  @@index([status, dueAt, id], map: "TelegramPublicChannelImport_due_idx")
+  @@index([actorUserId], map: "TelegramPublicChannelImport_actor_idx")
 }
 
 model ApplicationLog {

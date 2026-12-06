@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
@@ -14,6 +14,8 @@ import { TelegramChannelSchemaCompatibilityService } from './telegram-channel-sc
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
 import { TelegramPostGroupStore } from './telegram-post-group.store';
+import { TelegramPublicChannelImportOperationsService } from './telegram-public-channel-import-operations.service';
+import { TelegramPublicChannelImportWorker } from './telegram-public-channel-import-worker.service';
 
 const databaseUrl = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
@@ -23,6 +25,7 @@ integration('Channel import identity in isolated PostgreSQL', () => {
   let second: PrismaClient;
   let workspaceId: string;
   let userId: string;
+  let peerUserId: string;
   let sourceId: string;
 
   beforeAll(() => {
@@ -54,6 +57,17 @@ integration('Channel import identity in isolated PostgreSQL', () => {
       },
     });
     userId = user.id;
+    const peer = await db.user.create({
+      data: {
+        name: 'Another workspace member',
+        email: `import-identity-${randomUUID()}@example.invalid`,
+        passwordHash: 'unusable-test-fixture',
+      },
+    });
+    peerUserId = peer.id;
+    await db.workspaceMember.create({
+      data: { workspaceId, userId: peerUserId, role: 'admin' },
+    });
     const member = await db.workspaceMember.create({
       data: { workspaceId, userId, role: 'admin' },
     });
@@ -77,7 +91,7 @@ integration('Channel import identity in isolated PostgreSQL', () => {
 
   afterEach(async () => {
     await db.workspace.deleteMany({ where: { id: workspaceId } });
-    await db.user.deleteMany({ where: { id: userId } });
+    await db.user.deleteMany({ where: { id: { in: [userId, peerUserId] } } });
   });
 
   afterAll(async () => {
@@ -241,5 +255,316 @@ integration('Channel import identity in isolated PostgreSQL', () => {
         where: { workspaceId, telegramChannelId: left.id, isSystem: true },
       }),
     ).toBeGreaterThan(0);
+  });
+
+  function durable(
+    client: PrismaClient,
+    readEntity: () => Promise<ReturnType<typeof buildResolvedTelegramEntity>>,
+  ) {
+    const channelImporter = importer(client, readEntity);
+    const worker = new TelegramPublicChannelImportWorker(
+      client as never,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: (target: unknown) => {
+          if (target !== TelegramChannelImportService)
+            throw new Error('Unexpected public import worker provider');
+          return Promise.resolve(channelImporter);
+        },
+      } as never,
+    );
+    jest.spyOn(worker, 'wake').mockImplementation(() => undefined);
+    const workspace = new WorkspaceService(
+      client as never,
+      new RequestContextService(),
+      {
+        headers: { 'x-workspace-id': workspaceId },
+      } as never,
+    );
+    const operations = new TelegramPublicChannelImportOperationsService(
+      client as never,
+      workspace,
+      worker,
+    );
+    return { worker, operations, channelImporter };
+  }
+
+  it('resumes a public batch on another worker after the first channel commit', async () => {
+    const first = durable(db, async () =>
+      buildResolvedTelegramEntity({
+        telegramChatId: '184900004',
+        username: 'durable_public_first',
+        isCreator: true,
+      }),
+    );
+    const resumed = durable(second, async () =>
+      buildResolvedTelegramEntity({
+        telegramChatId: '184900005',
+        username: 'durable_public_second',
+        isCreator: true,
+      }),
+    );
+    const payload = {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      inputs: ['@durable_public_first', 'https://t.me/durable_public_second'],
+    };
+    const accepted = await first.operations.admit(userId, payload);
+    expect(accepted).toMatchObject({
+      status: 'PENDING',
+      completed: 0,
+      total: 2,
+    });
+    expect(await first.worker.processNext()).toBe(true);
+    expect(
+      await resumed.operations.admit(userId, {
+        ...payload,
+        inputs: ['https://t.me/durable_public_first', '@durable_public_second'],
+      }),
+    ).toMatchObject({
+      id: accepted.id,
+      completed: 1,
+    });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await first.worker.processNext()).toBe(false);
+
+    const finished = await resumed.operations.detail(userId, accepted.id);
+    expect(finished).toMatchObject({
+      status: 'SUCCESS',
+      completed: 2,
+      total: 2,
+      items: [{ status: 'IMPORTED' }, { status: 'IMPORTED' }],
+    });
+    const channels = await db.telegramChannel.findMany({
+      where: { workspaceId },
+      orderBy: { telegramChatId: 'asc' },
+      select: { id: true },
+    });
+    expect(
+      finished.items.map((row) => row.status === 'IMPORTED' && row.channelId),
+    ).toEqual(channels.map((row) => row.id));
+    expect(
+      await db.telegramChannelSourceAccess.count({ where: { workspaceId } }),
+    ).toBe(2);
+  });
+
+  it('rejects private invite inputs before resolving any Telegram entity', async () => {
+    const read = jest.fn<
+      Promise<ReturnType<typeof buildResolvedTelegramEntity>>,
+      []
+    >();
+    const { operations, worker } = durable(db, read);
+    await expect(
+      operations.admit(userId, {
+        clientCommandId: `${Date.now()}:${randomUUID()}`,
+        inputs: ['https://t.me/+synthetic_invite'],
+      }),
+    ).rejects.toBeInstanceOf(BadRequestException);
+    expect(await worker.processNext()).toBe(false);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('scopes public batch history and cancellation to the requesting member', async () => {
+    const read = jest
+      .fn<Promise<ReturnType<typeof buildResolvedTelegramEntity>>, []>()
+      .mockResolvedValue(
+        buildResolvedTelegramEntity({
+          telegramChatId: '184900007',
+          username: 'durable_public_cancelled',
+          isCreator: true,
+        }),
+      );
+    const { operations, worker } = durable(db, read);
+    const operation = await operations.admit(userId, {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      inputs: ['@durable_public_cancelled', '@durable_public_unprocessed'],
+    });
+    expect(await worker.processNext()).toBe(true);
+    expect(await operations.list(peerUserId)).toEqual([]);
+    await expect(
+      operations.cancel(peerUserId, operation.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(await operations.cancel(userId, operation.id)).toMatchObject({
+      status: 'CANCELLED',
+      completed: 1,
+    });
+    expect(await worker.processNext()).toBe(false);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(1);
+  });
+
+  it('cannot leave a channel or access record when the batch claim expires before checkpoint', async () => {
+    const read = async () =>
+      buildResolvedTelegramEntity({
+        telegramChatId: '184900006',
+        username: 'durable_public_fenced',
+        isCreator: true,
+      });
+    const first = durable(db, read);
+    const resumed = durable(second, read);
+    const operation = await first.operations.admit(userId, {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      inputs: ['@durable_public_fenced'],
+    });
+    const importPublic = first.channelImporter.importPublicChannel.bind(
+      first.channelImporter,
+    );
+    jest
+      .spyOn(first.channelImporter, 'importPublicChannel')
+      .mockImplementationOnce((actor, input, options) =>
+        importPublic(actor, input, {
+          ...options,
+          onImported: async (tx, channelId) => {
+            await second.telegramPublicChannelImportOperation.update({
+              where: { id: operation.id },
+              data: { dueAt: new Date(Date.now() - 60_000) },
+            });
+            await options.onImported(tx, channelId);
+          },
+        }),
+      );
+
+    await first.worker.processNext();
+    expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(0);
+    expect(
+      await db.telegramChannelSourceAccess.count({ where: { workspaceId } }),
+    ).toBe(0);
+    expect(await db.postGroup.count({ where: { workspaceId } })).toBe(0);
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await resumed.operations.detail(userId, operation.id)).toMatchObject(
+      {
+        status: 'SUCCESS',
+        completed: 1,
+      },
+    );
+    expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(1);
+  });
+
+  it.each(['successful lookup', 'revoked session response'])(
+    'fences an old session %s after the same account reconnects',
+    async (outcome) => {
+      const current = buildResolvedTelegramEntity({
+        telegramChatId: '184900008',
+        username: 'durable_current_identity',
+        isCreator: true,
+      });
+      const first = durable(db, async () => {
+        await second.telegramUserAccountIntegration.update({
+          where: { id: sourceId },
+          data: {
+            telegramUserId: '184910000',
+            sessionEncrypted: 'replacement-fixture',
+            sessionIv: 'replacement-fixture',
+            sessionAuthTag: 'replacement-fixture',
+          },
+        });
+        if (outcome === 'revoked session response')
+          throw new Error('AUTH_KEY_UNREGISTERED');
+        return { ...current, telegramChatId: '184900009' };
+      });
+      const resumed = durable(second, async () => current);
+      const operation = await first.operations.admit(userId, {
+        clientCommandId: `${Date.now()}:${randomUUID()}`,
+        inputs: ['@durable_current_identity'],
+      });
+
+      expect(await first.worker.processNext()).toBe(true);
+      expect(
+        await db.telegramUserAccountIntegration.findUnique({
+          where: { id: sourceId },
+        }),
+      ).toMatchObject({
+        telegramUserId: '184910000',
+        status: 'connected',
+        lastErrorMessage: null,
+      });
+      expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(
+        0,
+      );
+      expect(await first.operations.detail(userId, operation.id)).toMatchObject(
+        { completed: 0 },
+      );
+
+      await db.telegramPublicChannelImportOperation.updateMany({
+        where: { id: operation.id, status: 'PENDING' },
+        data: { dueAt: new Date(Date.now() - 1_000) },
+      });
+      expect(await resumed.worker.processNext()).toBe(true);
+      expect(
+        await resumed.operations.detail(userId, operation.id),
+      ).toMatchObject({ status: 'SUCCESS', completed: 1 });
+      expect(
+        await db.telegramChannel.findMany({
+          where: { workspaceId },
+          select: { telegramChatId: true },
+        }),
+      ).toEqual([{ telegramChatId: '184900008' }]);
+    },
+  );
+
+  it('defers a second public operation during a persisted same-account FloodWait', async () => {
+    const read = jest
+      .fn<Promise<ReturnType<typeof buildResolvedTelegramEntity>>, []>()
+      .mockRejectedValueOnce(new Error('FLOOD_WAIT_42'))
+      .mockResolvedValue(
+        buildResolvedTelegramEntity({
+          telegramChatId: '184900010',
+          username: 'second_public_during_wait',
+          isCreator: true,
+        }),
+      );
+    const { operations, worker } = durable(db, read);
+    const first = await operations.admit(userId, {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      inputs: ['@first_public_flood_wait'],
+    });
+    expect(await worker.processNext()).toBe(true);
+    const account = await db.telegramUserAccountIntegration.findUniqueOrThrow({
+      where: { id: sourceId },
+    });
+    expect(account.publicChannelImportRetryAfter?.getTime()).toBeGreaterThan(
+      Date.now() + 30_000,
+    );
+
+    const resumed = durable(second, read);
+    const queued = await resumed.operations.admit(userId, {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      inputs: ['@second_public_during_wait'],
+    });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(0);
+    expect(await operations.detail(userId, first.id)).toMatchObject({
+      completed: 0,
+    });
+    expect(await operations.detail(userId, queued.id)).toMatchObject({
+      completed: 0,
+    });
+    const [active, deferred] = await Promise.all(
+      [first.id, queued.id].map((id) =>
+        db.telegramPublicChannelImportOperation.findUniqueOrThrow({
+          where: { id },
+          select: { attempts: true, dueAt: true },
+        }),
+      ),
+    );
+    expect(active.attempts).toBe(1);
+    expect(deferred.attempts).toBe(0);
+    expect(deferred.dueAt).toEqual(account.publicChannelImportRetryAfter);
+
+    const afterWait = new Date(Date.now() - 1_000);
+    await db.telegramUserAccountIntegration.update({
+      where: { id: sourceId },
+      data: { publicChannelImportRetryAfter: afterWait },
+    });
+    await db.telegramPublicChannelImportOperation.updateMany({
+      where: { id: queued.id },
+      data: { dueAt: afterWait },
+    });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await operations.detail(userId, queued.id)).toMatchObject({
+      status: 'SUCCESS',
+      completed: 1,
+    });
+    expect(read).toHaveBeenCalledTimes(2);
   });
 });

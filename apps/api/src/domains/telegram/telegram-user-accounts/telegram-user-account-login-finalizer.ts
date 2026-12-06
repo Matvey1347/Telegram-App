@@ -11,6 +11,7 @@ type LoginAccountSnapshot = {
   id: string;
   workspaceId: string;
   label: string;
+  telegramUserId: string | null;
   updatedAt: Date;
 };
 
@@ -58,6 +59,9 @@ export class TelegramUserAccountLoginFinalizer {
           sessionIv: encryptedSession.iv,
           sessionAuthTag: encryptedSession.authTag,
           telegramUserId: authorized.profile.id,
+          ...(account.telegramUserId !== authorized.profile.id && {
+            publicChannelImportRetryAfter: null,
+          }),
           username: authorized.profile.username,
           firstName: authorized.profile.firstName,
           lastName: authorized.profile.lastName,

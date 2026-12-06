@@ -9,11 +9,16 @@ import type {
 } from '@telegram-system/shared';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 
-export const DRAFT_IMPORT_HISTORY_LIMIT = 20;
+import {
+  IMPORT_OPERATION_HISTORY_LIMIT,
+  readTelegramImportClock,
+  telegramImportPruneBefore,
+} from './telegram-import-operation-time';
+
+export const DRAFT_IMPORT_HISTORY_LIMIT = IMPORT_OPERATION_HISTORY_LIMIT;
+export const draftImportClock = readTelegramImportClock;
 export const DRAFT_IMPORT_MAX_ATTEMPTS = 3;
 export const DRAFT_IMPORT_ACTIVE = ['PENDING', 'RUNNING'] as const;
-export const DRAFT_IMPORT_COMMAND_WINDOW_MS = 24 * 60 * 60_000;
-export const DRAFT_IMPORT_FUTURE_SKEW_MS = 10 * 60_000;
 const TERMINAL = ['SUCCESS', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
 const CLAIM_MS = 30_000;
 
@@ -77,13 +82,6 @@ function draftImportItems(items: Prisma.JsonValue) {
   return items as unknown as TelegramDraftImportItem[];
 }
 
-export async function draftImportClock(tx: Prisma.TransactionClient) {
-  const [row] = await tx.$queryRaw<{ now: Date }[]>`
-    SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now
-  `;
-  return row.now;
-}
-
 export function lockDraftImportScope(
   tx: Prisma.TransactionClient,
   scope: DraftImportScope,
@@ -100,13 +98,7 @@ export async function pruneDraftImportHistory(
   now: Date,
 ) {
   const completed = { ...scope, status: { in: [...TERMINAL] } };
-  // Keep command evidence until the same ID would be too old for admission,
-  // including every clock-skew allowance given on first acceptance.
-  const pruneBefore = new Date(
-    now.getTime() -
-      DRAFT_IMPORT_COMMAND_WINDOW_MS -
-      DRAFT_IMPORT_FUTURE_SKEW_MS,
-  );
+  const pruneBefore = telegramImportPruneBefore(now);
   const old = { ...completed, updatedAt: { lt: pruneBefore } };
   const eligible = await tx.telegramDraftImportOperation.findFirst({
     where: old,

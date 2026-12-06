@@ -20,24 +20,20 @@ import {
   DraftImportClaimLost,
   nextDraftImportDue,
 } from './telegram-draft-import-store';
+import { TelegramImportDueWorker } from './telegram-import-due-worker';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
-
-const ITEMS_PER_DRAIN = 8;
-const MIN_WAKE_MS = 250;
-const MIN_RECOVERY_MS = 2_000;
-const MAX_RECOVERY_MS = 60_000;
-const MAX_TIMER_MS = 2_147_483_647;
 
 @Injectable()
 export class TelegramDraftImportWorker
   implements OnApplicationBootstrap, OnApplicationShutdown
 {
   private readonly logger = new Logger(TelegramDraftImportWorker.name);
-  private timer?: NodeJS.Timeout;
-  private draining = false;
-  private wakeRequested = false;
   private stopped = false;
-  private recoveryDelay = MIN_RECOVERY_MS;
+  private readonly dueWorker = new TelegramImportDueWorker(
+    () => this.processNext(),
+    () => nextDraftImportDue(this.prisma),
+    () => this.logger.warn('Could not process queued draft import work'),
+  );
 
   constructor(
     private readonly prisma: PrismaService,
@@ -50,54 +46,11 @@ export class TelegramDraftImportWorker
 
   onApplicationShutdown() {
     this.stopped = true;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
+    this.dueWorker.stop();
   }
 
   wake() {
-    if (this.stopped) return;
-    if (this.timer) clearTimeout(this.timer);
-    this.timer = undefined;
-    if (this.draining) {
-      this.wakeRequested = true;
-      return;
-    }
-    this.draining = true;
-    void this.drain()
-      .catch(() => {
-        this.logger.warn('Could not process queued draft import work');
-        this.arm(this.recoveryDelay);
-        this.recoveryDelay = Math.min(this.recoveryDelay * 2, MAX_RECOVERY_MS);
-      })
-      .finally(() => {
-        this.draining = false;
-        if (this.wakeRequested) {
-          this.wakeRequested = false;
-          this.wake();
-        }
-      });
-  }
-
-  private async drain() {
-    for (let count = 0; count < ITEMS_PER_DRAIN && !this.stopped; count += 1) {
-      if (!(await this.processNext())) break;
-    }
-    if (this.stopped) return;
-    const earliest = await nextDraftImportDue(this.prisma);
-    this.recoveryDelay = MIN_RECOVERY_MS;
-    if (earliest) this.arm(earliest.getTime() - Date.now());
-  }
-
-  private arm(delay: number) {
-    if (this.stopped) return;
-    this.timer = setTimeout(
-      () => {
-        this.timer = undefined;
-        this.wake();
-      },
-      Math.min(MAX_TIMER_MS, Math.max(MIN_WAKE_MS, delay)),
-    );
-    this.timer.unref?.();
+    this.dueWorker.wake();
   }
 
   async processNext(): Promise<boolean> {

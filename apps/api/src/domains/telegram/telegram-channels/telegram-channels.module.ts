@@ -143,6 +143,8 @@ import { TelegramManagedPostRemoteDeleteExecutor } from './telegram-managed-post
 import { TelegramManagedPostMediaController } from './telegram-managed-post-media.controller';
 import { TelegramChannelInviteLinkRegistrationController } from './telegram-channel-invite-link-registration.controller';
 import { TelegramChannelImportController } from './telegram-channel-import.controller';
+import { TelegramPublicChannelImportOperationsService } from './telegram-public-channel-import-operations.service';
+import { TelegramPublicChannelImportWorker } from './telegram-public-channel-import-worker.service';
 import { TelegramPostBatchesController } from './telegram-post-batches.controller';
 import { TelegramPostBatchReadService } from './telegram-post-batch-read.service';
 import { TelegramPostBatchSummaryService } from './telegram-post-batch-summary.service';
@@ -168,6 +170,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramOperatorContractController,
     ChannelAvatarEmojiController,
     TelegramChannelPostGroupsController,
+    TelegramChannelImportController,
     TelegramChannelsController,
     TelegramAiPostingController,
     TelegramAiPostingAutopilotController,
@@ -183,7 +186,6 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelBoundedReadsController,
     TelegramManagedPostMediaController,
     TelegramChannelInviteLinkRegistrationController,
-    TelegramChannelImportController,
     TelegramPostBatchesController,
   ],
   providers: [
@@ -224,6 +226,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramUnifiedImportService,
     TelegramDraftImportOperationsService,
     TelegramDraftImportWorker,
+    TelegramPublicChannelImportOperationsService,
+    TelegramPublicChannelImportWorker,
     TelegramChannelAnalyticsService,
     TelegramPostCalendarPlannerService,
     TelegramManagedPostIdentityService,

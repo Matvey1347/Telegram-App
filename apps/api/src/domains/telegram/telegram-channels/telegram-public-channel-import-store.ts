@@ -1,0 +1,283 @@
+import { randomUUID } from 'node:crypto';
+import {
+  Prisma,
+  type TelegramPublicChannelImportOperation as ImportRow,
+} from '@prisma/client';
+import type {
+  TelegramPublicChannelImportItem,
+  TelegramPublicChannelImportOperation,
+} from '@telegram-system/shared';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
+import {
+  IMPORT_OPERATION_HISTORY_LIMIT,
+  readTelegramImportClock,
+  telegramImportPruneBefore,
+} from './telegram-import-operation-time';
+
+export const PUBLIC_CHANNEL_IMPORT_ACTIVE = ['PENDING', 'RUNNING'] as const;
+export const PUBLIC_CHANNEL_IMPORT_ATTEMPTS = 3;
+const TERMINAL = ['SUCCESS', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
+const CLAIM_MS = 120_000;
+
+export type PublicChannelImportScope = Pick<
+  ImportRow,
+  'workspaceId' | 'actorUserId'
+>;
+export type PublicChannelImportClaim = PublicChannelImportScope &
+  Pick<
+    ImportRow,
+    'id' | 'total' | 'cursor' | 'items' | 'claimToken' | 'attempts'
+  > & {
+    input: string;
+  };
+export const publicChannelImportStatusSelect = {
+  id: true,
+  inputHash: true,
+  status: true,
+  total: true,
+  cursor: true,
+  items: true,
+  createdAt: true,
+  updatedAt: true,
+} as const satisfies Prisma.TelegramPublicChannelImportOperationSelect;
+
+export class PublicChannelImportClaimLost extends Error {}
+export class PublicChannelImportAccessRevoked extends Error {}
+
+function importItems(items: Prisma.JsonValue) {
+  return items as unknown as TelegramPublicChannelImportItem[];
+}
+
+export function publicChannelImportStatus(
+  row: Prisma.TelegramPublicChannelImportOperationGetPayload<{
+    select: typeof publicChannelImportStatusSelect;
+  }>,
+): TelegramPublicChannelImportOperation {
+  return {
+    id: row.id,
+    status: row.status,
+    total: row.total,
+    completed: row.cursor,
+    items: importItems(row.items),
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+  };
+}
+
+export function lockPublicChannelImportScope(
+  tx: Prisma.TransactionClient,
+  scope: PublicChannelImportScope,
+) {
+  return acquirePostgresTransactionLock(
+    tx,
+    `telegram-public-channel-import:${JSON.stringify([scope.workspaceId, scope.actorUserId])}`,
+  );
+}
+
+export async function assertPublicChannelImportMembership(
+  tx: Prisma.TransactionClient,
+  scope: PublicChannelImportScope,
+) {
+  const member = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "WorkspaceMember"
+    WHERE "workspaceId" = ${scope.workspaceId} AND "userId" = ${scope.actorUserId}
+    FOR SHARE
+  `;
+  if (!member.length) throw new PublicChannelImportAccessRevoked();
+}
+
+export async function prunePublicChannelImportHistory(
+  tx: Prisma.TransactionClient,
+  scope: PublicChannelImportScope,
+  now: Date,
+) {
+  const completed = { ...scope, status: { in: [...TERMINAL] } };
+  const old = {
+    ...completed,
+    updatedAt: { lt: telegramImportPruneBefore(now) },
+  };
+  const eligible = await tx.telegramPublicChannelImportOperation.findFirst({
+    where: old,
+    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+    select: { id: true },
+  });
+  if (!eligible) return;
+  const protectedRows = await tx.telegramPublicChannelImportOperation.findMany({
+    where: completed,
+    orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+    take: IMPORT_OPERATION_HISTORY_LIMIT,
+    select: { id: true },
+  });
+  const stale = await tx.telegramPublicChannelImportOperation.findMany({
+    where: { ...old, id: { notIn: protectedRows.map((row) => row.id) } },
+    orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
+    take: IMPORT_OPERATION_HISTORY_LIMIT,
+    select: { id: true },
+  });
+  if (stale.length)
+    await tx.telegramPublicChannelImportOperation.deleteMany({
+      where: { ...old, id: { in: stale.map((row) => row.id) } },
+    });
+}
+
+function dueCandidate(
+  status: (typeof PUBLIC_CHANNEL_IMPORT_ACTIVE)[number],
+  claim: boolean,
+) {
+  return Prisma.sql`
+    SELECT "id", "dueAt" FROM "TelegramPublicChannelImportOperation"
+    WHERE "status" = ${status}::"TelegramPublicChannelImportStatus"
+      AND "dueAt" IS NOT NULL
+      ${claim ? Prisma.sql`AND "dueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')` : Prisma.empty}
+    ORDER BY "dueAt", "id" LIMIT 1
+    ${claim ? Prisma.sql`FOR UPDATE SKIP LOCKED` : Prisma.empty}
+  `;
+}
+
+export async function nextPublicChannelImportDue(
+  prisma: Prisma.TransactionClient,
+) {
+  const [row] = await prisma.$queryRaw<{ dueAt: Date }[]>(Prisma.sql`
+    SELECT "dueAt" FROM (
+      (${dueCandidate('PENDING', false)}) UNION ALL (${dueCandidate('RUNNING', false)})
+    ) candidate
+    ORDER BY "dueAt", "id" LIMIT 1
+  `);
+  return row?.dueAt ?? null;
+}
+
+export async function claimPublicChannelImport(
+  prisma: Prisma.TransactionClient,
+) {
+  const [row] = await prisma.$queryRaw<PublicChannelImportClaim[]>(Prisma.sql`
+    WITH pending AS (${dueCandidate('PENDING', true)}),
+    interrupted AS (${dueCandidate('RUNNING', true)}),
+    candidate AS (
+      SELECT "id" FROM (SELECT * FROM pending UNION ALL SELECT * FROM interrupted) ready
+      ORDER BY "dueAt", "id" LIMIT 1
+    )
+    UPDATE "TelegramPublicChannelImportOperation" AS operation
+    SET "status" = 'RUNNING', "claimToken" = ${randomUUID()},
+        "dueAt" = (clock_timestamp() AT TIME ZONE 'UTC') + ${CLAIM_MS}::double precision * INTERVAL '1 millisecond',
+        "attempts" = operation."attempts" + 1,
+        "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+    FROM candidate
+    WHERE operation."id" = candidate."id"
+    RETURNING operation."id", operation."workspaceId", operation."actorUserId",
+              operation."total", operation."cursor", operation."items",
+              operation."claimToken", operation."attempts",
+              operation."inputs"[operation."cursor" + 1] AS input
+  `);
+  return row ?? null;
+}
+
+function claimFilter(row: PublicChannelImportClaim) {
+  return Prisma.sql`
+    "id" = ${row.id} AND "workspaceId" = ${row.workspaceId} AND "actorUserId" = ${row.actorUserId}
+    AND "status" = 'RUNNING' AND "claimToken" = ${row.claimToken} AND "cursor" = ${row.cursor}
+  `;
+}
+
+export async function checkPublicChannelImportLookup(
+  prisma: Prisma.TransactionClient,
+  row: PublicChannelImportClaim,
+) {
+  const [claim] = await prisma.$queryRaw<{ member: boolean }[]>(Prisma.sql`
+    SELECT EXISTS (
+      SELECT 1 FROM "WorkspaceMember"
+      WHERE "workspaceId" = ${row.workspaceId} AND "userId" = ${row.actorUserId}
+    ) AS member
+    FROM "TelegramPublicChannelImportOperation"
+    WHERE ${claimFilter(row)} AND "dueAt" > (clock_timestamp() AT TIME ZONE 'UTC')
+  `);
+  if (!claim) throw new PublicChannelImportClaimLost();
+  if (!claim.member) throw new PublicChannelImportAccessRevoked();
+}
+
+export async function assertLivePublicChannelImport(
+  tx: Prisma.TransactionClient,
+  row: PublicChannelImportClaim,
+  checkMembership: boolean,
+) {
+  const [claim] = await tx.$queryRaw<{ dueAt: Date | null }[]>(Prisma.sql`
+    SELECT "dueAt" FROM "TelegramPublicChannelImportOperation"
+    WHERE ${claimFilter(row)} FOR UPDATE
+  `);
+  if (!claim?.dueAt) throw new PublicChannelImportClaimLost();
+  if (checkMembership) await assertPublicChannelImportMembership(tx, row);
+  const now = await readTelegramImportClock(tx);
+  if (claim.dueAt <= now) throw new PublicChannelImportClaimLost();
+  return now;
+}
+
+export async function checkpointPublicChannelImport(
+  tx: Prisma.TransactionClient,
+  row: PublicChannelImportClaim,
+  outcome:
+    | TelegramPublicChannelImportItem
+    | {
+        retryAfterMs: number;
+        retryAt?: Date;
+        refundAttempt?: boolean;
+      },
+) {
+  const scope = { workspaceId: row.workspaceId, actorUserId: row.actorUserId };
+  const nextCursor = row.cursor + 1;
+  const terminal = !('retryAfterMs' in outcome) && nextCursor === row.total;
+  if (terminal) await lockPublicChannelImportScope(tx, scope);
+  const now = await assertLivePublicChannelImport(
+    tx,
+    row,
+    'status' in outcome && outcome.status === 'IMPORTED',
+  );
+  const where = {
+    ...scope,
+    id: row.id,
+    status: 'RUNNING' as const,
+    cursor: row.cursor,
+    claimToken: row.claimToken,
+    dueAt: { gt: now },
+  };
+  if ('retryAfterMs' in outcome) {
+    const updated = await tx.telegramPublicChannelImportOperation.updateMany({
+      where,
+      data: {
+        status: 'PENDING',
+        claimToken: null,
+        dueAt: new Date(
+          Math.max(
+            now.getTime() + outcome.retryAfterMs,
+            outcome.retryAt?.getTime() ?? 0,
+          ),
+        ),
+        ...(outcome.refundAttempt && { attempts: { decrement: 1 } }),
+        updatedAt: now,
+      },
+    });
+    if (updated.count !== 1) throw new PublicChannelImportClaimLost();
+    return;
+  }
+  const items = [...importItems(row.items), outcome];
+  const imported = items.filter((item) => item.status === 'IMPORTED').length;
+  const updated = await tx.telegramPublicChannelImportOperation.updateMany({
+    where,
+    data: {
+      cursor: nextCursor,
+      items,
+      status: terminal
+        ? imported === row.total
+          ? 'SUCCESS'
+          : imported
+            ? 'PARTIAL'
+            : 'FAILED'
+        : 'PENDING',
+      claimToken: null,
+      attempts: 0,
+      dueAt: terminal ? null : now,
+      updatedAt: now,
+      ...(terminal && { inputs: [] }),
+    },
+  });
+  if (updated.count !== 1) throw new PublicChannelImportClaimLost();
+  if (terminal) await prunePublicChannelImportHistory(tx, scope, now);
+}

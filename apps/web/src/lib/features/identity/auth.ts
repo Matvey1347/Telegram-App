@@ -12,6 +12,22 @@ export function getAccessToken(): string | null {
   return localStorage.getItem(AUTH_TOKEN_KEY);
 }
 
+/** Reads the subject for browser session consistency checks. The API verifies the JWT. */
+export function getAccessTokenSubject(token: string | null): string | null {
+  const parts = token?.split('.');
+  if (parts?.length !== 3 || !parts[1]) return null;
+  try {
+    const binary = atob(parts[1].replace(/-/g, '+').replace(/_/g, '/'));
+    const bytes = Uint8Array.from(binary, (character) => character.charCodeAt(0));
+    const claims = JSON.parse(new TextDecoder().decode(bytes)) as {
+      sub?: unknown;
+    } | null;
+    return typeof claims?.sub === 'string' ? claims.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 export function setAccessToken(token: string): void {
   if (typeof window === 'undefined') return;
   localStorage.setItem(AUTH_TOKEN_KEY, token);

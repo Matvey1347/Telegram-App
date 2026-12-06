@@ -11,6 +11,7 @@ import {
   type TelegramChannelAccessMode,
 } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
+import { sendResolvedTelegramRequestOnce } from './telegram-mtproto-request-once';
 
 type Dependencies = {
   elapsed: TelegramMtprotoClient['elapsed'];
@@ -64,13 +65,32 @@ export class TelegramMtprotoChannelMetadata {
     fallbackRef: string,
     rawExtra?: Record<string, unknown>,
     accessOnly = false,
+    singleRequest = false,
   ): Promise<ResolvedTelegramEntity & { raw: Record<string, unknown> }> {
     const startedAt = this.context.now();
     this.context.logger.log(
       `Describing Telegram entity: kind=${this.entityKind(entity)} id=${this.entityIdToString(entity) || 'n/a'} fallback=${maskTelegramReferenceForLog(fallbackRef)}`,
     );
     let fullChannel: unknown = null;
-    if (!(entity instanceof Api.User)) {
+    if (singleRequest) {
+      if (entity instanceof Api.Channel && entity.accessHash) {
+        const result = await this.context.withTimeout(
+          sendResolvedTelegramRequestOnce(
+            client,
+            new Api.channels.GetFullChannel({
+              channel: new Api.InputChannel({
+                channelId: entity.id,
+                accessHash: entity.accessHash,
+              }),
+            }),
+          ),
+          this.context.telegramMetadataTimeoutMs,
+          'Telegram full channel lookup',
+        );
+        if (result instanceof Api.messages.ChatFull)
+          fullChannel = result.fullChat;
+      }
+    } else if (!(entity instanceof Api.User)) {
       try {
         const fullStartedAt = this.context.now();
         const full = await this.context.withTimeout(

@@ -4,6 +4,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import {
   Prisma,
@@ -18,7 +19,6 @@ import {
   canonicalTelegramInviteLink,
   parseTelegramImportInput,
   telegramChannelRawPermissions,
-  type ResolvedTelegramEntity,
 } from '@api/telegram/shared/imports/telegram-import.helpers';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
@@ -35,6 +35,10 @@ import { TelegramChannelsSupportService } from './telegram-channels-support.serv
 import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
 import { TelegramPostGroupStore } from './telegram-post-group.store';
+import {
+  assertPublicImportConnection,
+  resolvePublicImportEntity,
+} from './telegram-public-channel-import-account';
 import { REVOKED_TELEGRAM_SESSION_MESSAGE } from '@api/telegram/shared/mtproto/telegram-session-errors';
 
 type TelegramChannelBatchImportProgress = {
@@ -49,6 +53,28 @@ type TelegramChannelBatchImportProgressCallback = (
   current: number,
   total: number,
 ) => void | Promise<void>;
+
+type PublicChannelImportHooks = {
+  beforeLookup: (tx?: Prisma.TransactionClient) => Promise<void>;
+  onImported: (
+    tx: Prisma.TransactionClient,
+    channelId: string,
+  ) => Promise<void>;
+};
+type ChannelImportResult = { id: string; initialSync?: unknown } & Record<
+  string,
+  unknown
+>;
+
+export class DuplicatePublicChannelIdentity extends UnprocessableEntityException {
+  constructor() {
+    super({
+      code: 'TELEGRAM_PUBLIC_CHANNEL_IMPORT_DUPLICATE_IDENTITY',
+      message:
+        'Multiple workspace records match this Telegram channel. Review those records before importing again.',
+    });
+  }
+}
 
 function isImportedChannelRecord(
   value: unknown,
@@ -137,8 +163,12 @@ export class TelegramChannelImportService {
     userId: string,
     dto: ImportTelegramChannelDto,
     onProgress?: BulkProgressCallback,
-    options: { runInitialSync?: boolean } = {},
-  ) {
+    options: {
+      runInitialSync?: boolean;
+      publicImport?: PublicChannelImportHooks;
+    } = {},
+  ): Promise<ChannelImportResult> {
+    const publicImport = options.publicImport;
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
     const accounts =
@@ -148,6 +178,10 @@ export class TelegramChannelImportService {
       );
     const rawInput = dto.input ?? dto.username;
     const importInput = parseTelegramImportInput(rawInput || '');
+    if (publicImport && importInput.type !== 'username')
+      throw new BadRequestException(
+        'Only a public Telegram username or channel link can be imported in a batch',
+      );
     const steps =
       this.telegramChannelImportPreparationService.importProgressSteps(
         importInput.type,
@@ -169,33 +203,15 @@ export class TelegramChannelImportService {
       steps,
       importInput.type === 'invite' ? 2 : 1,
     );
-    let account = accounts[0];
-    let info: ResolvedTelegramEntity | undefined;
-    for (const candidate of accounts) {
-      try {
-        this.logger.log(
-          `Importing Telegram source: inputType=${importInput.type} account=${candidate.id} invite=${importInput.type === 'invite' ? maskTelegramInviteHash(importInput.inviteHash) : 'n/a'}`,
-        );
-        info =
-          this.telegramChannelImportPreparationService.ensureImportableChannelEntity(
-            await this.telegramChannelImportPreparationService.resolveImportEntity(
-              candidate,
-              importInput,
-            ),
-            importInput.type,
-          );
-        account = candidate;
-        break;
-      } catch (error) {
-        const invalidSession =
-          await this.telegramChannelImportPreparationService.markInvalidSession(
-            candidate.id,
-            error,
-          );
-        if (!invalidSession) throw error;
-      }
-    }
-    if (!info) throw new BadRequestException(REVOKED_TELEGRAM_SESSION_MESSAGE);
+    const { account, info } = publicImport
+      ? await resolvePublicImportEntity(
+          this.prisma,
+          this.telegramChannelImportPreparationService,
+          accounts,
+          importInput,
+          publicImport.beforeLookup,
+        )
+      : await this.resolveLegacyImportEntity(accounts, importInput);
     const username = this.telegramChannelsSupportService.normalizeUsername(
       info.username,
     );
@@ -209,6 +225,28 @@ export class TelegramChannelImportService {
       );
     }
     const defaultCutoff = new Date();
+    const rawPermissions =
+      info.isCreator !== undefined || info.adminRights !== undefined
+        ? telegramChannelRawPermissions(info)
+        : undefined;
+    const normalized = rawPermissions
+      ? this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions)
+      : undefined;
+    const writeAccess = (channelId: string, tx?: Prisma.TransactionClient) => {
+      if (!normalized || !rawPermissions) return;
+      const input = {
+        workspaceId,
+        channelId,
+        sourceId: account.id,
+        sourceType: TelegramSourceType.MTPROTO,
+        role: normalized.role,
+        permissions: normalized.permissions,
+        rawPermissions,
+      };
+      return tx
+        ? this.sourceAccessService.upsertAccess(input, tx)
+        : this.sourceAccessService.upsertAccess(input);
+    };
     const identity = this.telegramChannelAccessService.channelIdentityPatch({
       ...info,
       inviteLink:
@@ -231,13 +269,17 @@ export class TelegramChannelImportService {
           telegramChatId,
         ]),
       );
+      if (publicImport) await assertPublicImportConnection(tx, account);
       const matchingChannels =
         await this.telegramChannelImportPreparationService.findMatchingChannels(
           workspaceId,
           username,
           telegramChatId,
           tx,
+          publicImport ? 'reject' : 'merge',
         );
+      if (publicImport && matchingChannels.length > 1)
+        throw new DuplicatePublicChannelIdentity();
       if (
         !info.isCreator &&
         !info.adminRights &&
@@ -314,39 +356,49 @@ export class TelegramChannelImportService {
         workspaceId,
         persisted.id,
       );
+      if (publicImport) {
+        await writeAccess(persisted.id, tx);
+        await publicImport.onImported(tx, persisted.id);
+      }
       return persisted;
     });
-    if (info.isCreator !== undefined || info.adminRights !== undefined) {
-      const rawPermissions = telegramChannelRawPermissions(info);
-      const normalized =
-        this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
-      await this.sourceAccessService.upsertAccess({
+    const metadata = {
+      source: 'channel_import',
+      inputType: importInput.type,
+      joinedByInvite: Boolean(info.joinedByInvite),
+    };
+    const recordSource = () =>
+      this.sourceAccessService.recordDataSource({
         workspaceId,
         channelId: channel.id,
         sourceId: account.id,
         sourceType: TelegramSourceType.MTPROTO,
-        role: normalized.role,
-        permissions: normalized.permissions,
-        rawPermissions,
+        dataType: TelegramChannelDataType.CHANNEL_INFO,
+        status: TelegramDataSourceStatus.SUCCESS,
+        sourceDisplayName:
+          this.telegramChannelAccessService.sourceDisplayName(account),
+        metadata,
       });
-      if (normalized.role === 'OWNER')
-        await this.avatarEmojis?.enqueueInitial(workspaceId, channel.id);
+    const enqueueAvatar = () =>
+      normalized?.role === 'OWNER'
+        ? this.avatarEmojis?.enqueueInitial(workspaceId, channel.id)
+        : undefined;
+    if (publicImport) {
+      // The outcome is already durable and visible to the user. Waiting here
+      // bounds in-process follow-up work without holding its transaction open.
+      const results = await Promise.allSettled([
+        enqueueAvatar(),
+        recordSource(),
+      ]);
+      if (results.some((result) => result.status === 'rejected'))
+        this.logger.warn(
+          'Public channel import follow-up could not be completed',
+        );
+      return { id: channel.id, initialSync: { success: true, skipped: true } };
     }
-    await this.sourceAccessService.recordDataSource({
-      workspaceId,
-      channelId: channel.id,
-      sourceId: account.id,
-      sourceType: TelegramSourceType.MTPROTO,
-      dataType: TelegramChannelDataType.CHANNEL_INFO,
-      status: TelegramDataSourceStatus.SUCCESS,
-      sourceDisplayName:
-        this.telegramChannelAccessService.sourceDisplayName(account),
-      metadata: {
-        source: 'channel_import',
-        inputType: importInput.type,
-        joinedByInvite: Boolean(info.joinedByInvite),
-      },
-    });
+    await writeAccess(channel.id);
+    await enqueueAvatar();
+    await recordSource();
     await this.telegramChannelImportPreparationService.notifyImportProgress(
       onProgress,
       steps,
@@ -371,5 +423,54 @@ export class TelegramChannelImportService {
       `Imported Telegram entity: kind=${info.kind} chatId=${info.telegramChatId} joinedByInvite=${Boolean(info.joinedByInvite)} backfillSuccess=${Boolean(initialSync?.success)}`,
     );
     return { ...importedChannel, initialSync };
+  }
+
+  private async resolveLegacyImportEntity(
+    accounts: Awaited<
+      ReturnType<TelegramChannelImportPreparationService['connectedAccounts']>
+    >,
+    input: Parameters<
+      TelegramChannelImportPreparationService['resolveImportEntity']
+    >[1],
+  ) {
+    for (const account of accounts) {
+      try {
+        this.logger.log(
+          `Importing Telegram source: inputType=${input.type} account=${account.id} invite=${input.type === 'invite' ? maskTelegramInviteHash(input.inviteHash) : 'n/a'}`,
+        );
+        const entity =
+          await this.telegramChannelImportPreparationService.resolveImportEntity(
+            account,
+            input,
+          );
+        return {
+          account,
+          info: this.telegramChannelImportPreparationService.ensureImportableChannelEntity(
+            entity,
+            input.type,
+          ),
+        };
+      } catch (error) {
+        if (
+          !(await this.telegramChannelImportPreparationService.markInvalidSession(
+            account.id,
+            error,
+          ))
+        )
+          throw error;
+      }
+    }
+    throw new BadRequestException(REVOKED_TELEGRAM_SESSION_MESSAGE);
+  }
+
+  importPublicChannel(
+    userId: string,
+    input: string,
+    hooks: PublicChannelImportHooks,
+  ) {
+    return this.importChannel(userId, { input }, undefined, {
+      runInitialSync: false,
+      publicImport: hooks,
+    });
   }
 }

@@ -24,6 +24,7 @@ import {
   type ResolvedStoredTelegramChannel,
 } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
+import { sendResolvedTelegramRequestOnce } from './telegram-mtproto-request-once';
 
 type Dependencies = {
   resolveStoredChannel: TelegramMtprotoClient['resolveStoredChannel'];
@@ -562,6 +563,57 @@ export class TelegramMtprotoChannelResolution {
     );
   }
 
+  private async lookupPublicUsernameOnce(
+    params: { apiId: string; apiHash: string; session: string },
+    channelRef: string,
+  ) {
+    const connecting = new AbortController();
+    const timer = setTimeout(() => connecting.abort(), 30_000);
+    timer.unref();
+    const client = await this.context
+      .createClient(params, connecting.signal)
+      .finally(() => clearTimeout(timer));
+    try {
+      const username = normalizeTelegramUsername(channelRef);
+      if (!username)
+        throw new BadRequestException('Telegram username required.');
+      const resolved = await this.context.withTimeout(
+        sendResolvedTelegramRequestOnce(
+          client,
+          new Api.contacts.ResolveUsername({ username }),
+        ),
+        this.context.telegramResolveTimeoutMs,
+        'Telegram username lookup',
+      );
+      if (resolved instanceof Api.contacts.ResolvedPeer) {
+        const peer = resolved.peer;
+        if (peer instanceof Api.PeerChannel) {
+          const channel = resolved.chats.find(
+            (chat) =>
+              chat instanceof Api.Channel && chat.id.equals(peer.channelId),
+          );
+          if (channel instanceof Api.Channel) {
+            return await this.context.describeEntity(
+              client,
+              channel,
+              channelRef,
+              undefined,
+              true,
+              true,
+            );
+          }
+        }
+      }
+      throw new BadRequestException(
+        'Could not resolve a real public Telegram channel.',
+      );
+    } finally {
+      // The pooled transport may have other callers, including publications.
+      // Release this borrower without aborting unrelated in-flight requests.
+      await this.context.closeClient(client);
+    }
+  }
+
   async getPublicChannelInfo(params: {
     apiId: string;
     apiHash: string;
@@ -570,7 +622,17 @@ export class TelegramMtprotoChannelResolution {
     channel?: StoredTelegramChannelReference;
     inviteHash?: string;
     accessOnly?: boolean;
+    /** For direct reads that defer on FloodWait, skip optional photo and pending-request lookups. */
+    respectFloodWait?: boolean;
   }) {
+    if (
+      params.respectFloodWait &&
+      params.channelRef &&
+      !params.channel &&
+      !params.inviteHash
+    ) {
+      return this.lookupPublicUsernameOnce(params, params.channelRef);
+    }
     const startedAt = this.context.now();
     this.context.logger.log(
       `Starting Telegram public channel lookup: ref=${maskTelegramReferenceForLog(params.channelRef || params.channel?.telegramChatId || params.channel?.username)} invite=${maskTelegramInviteHash(params.inviteHash)}`,

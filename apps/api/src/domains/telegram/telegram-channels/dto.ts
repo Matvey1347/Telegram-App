@@ -171,6 +171,13 @@ export class ImportTelegramChannelsBatchDto {
   inputs!: string[];
 }
 
+export class ImportPublicTelegramChannelsOperationDto extends ImportTelegramChannelsBatchDto {
+  @IsString()
+  @MaxLength(160)
+  @Matches(/^\S+$/)
+  clientCommandId!: string;
+}
+
 export class HistoricalSyncDto {
   @IsOptional() @IsString() telegramUserAccountId?: string;
   @IsOptional() @IsBoolean() syncInviteLinks?: boolean;

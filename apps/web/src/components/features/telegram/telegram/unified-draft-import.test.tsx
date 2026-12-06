@@ -123,6 +123,7 @@ describe("Durable draft import in the unified modal", () => {
         manifestHash: "test-hash",
         clientCommandId: expect.stringMatching(/^\d{13}:[\da-f-]{36}$/u),
       }),
+      { workspaceId: "workspace-1", actorId: "actor-1" },
     );
     expect(api.applyUnifiedImportWithProgress).not.toHaveBeenCalled();
     expect(first.onApplied).not.toHaveBeenCalled();
@@ -186,6 +187,7 @@ describe("Durable draft import in the unified modal", () => {
     expect(api.cancelDraftImport).toHaveBeenCalledWith(
       "channel-1",
       accepted.id,
+      { workspaceId: "workspace-1", actorId: "actor-1" },
     );
     await waitFor(() => expect(view.onApplied).toHaveBeenCalledOnce());
   });

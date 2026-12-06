@@ -10,6 +10,7 @@ import {
   buildTelegramUserAccount,
   resetTelegramTestBuilders,
 } from '../../../test-support/telegram-test-builders';
+import type { TelegramChannelImportService } from './telegram-channel-import.service';
 
 describe('TelegramChannelsService importChannel', () => {
   const prisma = {
@@ -41,6 +42,7 @@ describe('TelegramChannelsService importChannel', () => {
   const analyticsService = {};
 
   let service: TelegramChannelsTestHarness;
+  let publicImporter: Pick<TelegramChannelImportService, 'importPublicChannel'>;
 
   beforeEach(() => {
     jest.clearAllMocks();
@@ -61,6 +63,8 @@ describe('TelegramChannelsService importChannel', () => {
       sourceAccessService as never,
       analyticsService as never,
     );
+    publicImporter = service as TelegramChannelsTestHarness &
+      typeof publicImporter;
     workspaceService.resolveWorkspaceIdForUser.mockResolvedValue('ws-1');
     encryptionService.decrypt.mockReturnValue('decrypted');
     jest
@@ -414,6 +418,80 @@ describe('TelegramChannelsService importChannel', () => {
     }
     expect(tx.telegramChannel.create).toHaveBeenCalledTimes(1);
     expect(tx.telegramChannel.update).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails a public batch item when saved aliases would require merging records', async () => {
+    const account = buildTelegramUserAccount({ workspaceId: 'ws-1' });
+    jest.spyOn(service, 'connectedAccounts').mockResolvedValue([account]);
+    prisma.$queryRaw
+      .mockResolvedValueOnce([{ now: new Date() }])
+      .mockResolvedValueOnce([
+        { ...account, publicChannelImportRetryAfter: null },
+      ]);
+    mtprotoClient.getPublicChannelInfo.mockResolvedValue(
+      buildResolvedTelegramEntity({
+        isCreator: true,
+        telegramChatId: '512348',
+        username: 'duplicate_channel',
+      }),
+    );
+    const merge = jest.spyOn(service, 'mergeDuplicateChannels');
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      $queryRaw: jest.fn().mockResolvedValue([account]),
+      telegramChannel: {
+        findMany: jest.fn().mockResolvedValue([
+          { id: 'existing-channel', telegramChatId: '512348' },
+          { id: 'other-channel', telegramChatId: '-100512348' },
+        ]),
+        create: jest.fn(),
+        update: jest.fn(),
+      },
+    };
+    prisma.$transaction.mockImplementation(
+      (callback: (client: typeof tx) => Promise<unknown>) => callback(tx),
+    );
+    const onImported = jest.fn();
+
+    await expect(
+      publicImporter.importPublicChannel('user-1', '@duplicate_channel', {
+        beforeLookup: jest.fn().mockResolvedValue(undefined),
+        onImported,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'TELEGRAM_PUBLIC_CHANNEL_IMPORT_DUPLICATE_IDENTITY' },
+    });
+    expect(merge).not.toHaveBeenCalled();
+    expect(tx.telegramChannel.create).not.toHaveBeenCalled();
+    expect(tx.telegramChannel.update).not.toHaveBeenCalled();
+    expect(service.ensureRequiredChannelSystemGroups).not.toHaveBeenCalled();
+    expect(sourceAccessService.upsertAccess).not.toHaveBeenCalled();
+    expect(onImported).not.toHaveBeenCalled();
+  });
+
+  it('keeps new public imports off a Telegram account during its saved cooldown', async () => {
+    const now = new Date();
+    const retryAt = new Date(now.getTime() + 42_000);
+    const account = {
+      ...buildTelegramUserAccount({ workspaceId: 'ws-1' }),
+      publicChannelImportRetryAfter: retryAt,
+    };
+    jest.spyOn(service, 'connectedAccounts').mockResolvedValue([account]);
+    prisma.$queryRaw.mockResolvedValueOnce([{ now }]);
+    const onImported = jest.fn<
+      Promise<void>,
+      [Prisma.TransactionClient, string]
+    >();
+
+    await expect(
+      publicImporter.importPublicChannel('user-1', '@next_public_channel', {
+        beforeLookup: () => Promise.resolve(),
+        onImported,
+      }),
+    ).rejects.toMatchObject({ retryAt, attempted: false });
+    expect(mtprotoClient.getPublicChannelInfo).not.toHaveBeenCalled();
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(onImported).not.toHaveBeenCalled();
   });
 
   it('does not create a channel when resolution has no real telegramChatId', async () => {

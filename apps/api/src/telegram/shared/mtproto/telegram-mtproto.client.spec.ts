@@ -6,6 +6,7 @@ import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtp
 describe('TelegramMtprotoClient import resolution', () => {
   let client: TelegramMtprotoClient;
   let fakeClient: {
+    _sender: { send: jest.Mock };
     invoke: jest.Mock;
     getEntity: jest.Mock;
     getDialogs: jest.Mock;
@@ -14,9 +15,66 @@ describe('TelegramMtprotoClient import resolution', () => {
     getMe: jest.Mock;
   };
 
+  it('propagates a full channel FloodWait without automatic retries or aborting pooled siblings', async () => {
+    const wait = new Error('FLOOD_WAIT_42');
+    const channel = new Api.Channel({
+      id: returnBigInt('123456'),
+      accessHash: returnBigInt('56789'),
+      title: 'Public channel fixture',
+      username: 'public_channel_fixture',
+      photo: new Api.ChatPhotoEmpty(),
+      date: 0,
+      broadcast: true,
+    });
+    const sender = fakeClient._sender.send;
+    sender
+      .mockResolvedValueOnce(
+        new Api.contacts.ResolvedPeer({
+          peer: new Api.PeerChannel({ channelId: channel.id }),
+          chats: [new Api.ChatEmpty({ id: returnBigInt('54321') }), channel],
+          users: [],
+        }),
+      )
+      .mockRejectedValueOnce(wait);
+    jest.useFakeTimers();
+    try {
+      await expect(
+        client.getPublicChannelInfo({
+          apiId: '1',
+          apiHash: 'fixture',
+          session: 'fixture',
+          channelRef: '@public_channel_fixture',
+          respectFloodWait: true,
+        }),
+      ).rejects.toBe(wait);
+      expect(sender).toHaveBeenCalledTimes(2);
+      expect(sender).toHaveBeenNthCalledWith(
+        1,
+        expect.objectContaining({ username: 'public_channel_fixture' }),
+      );
+      expect(sender).toHaveBeenNthCalledWith(
+        2,
+        expect.objectContaining({
+          channel: expect.objectContaining({
+            channelId: channel.id,
+            accessHash: channel.accessHash,
+          }),
+        }),
+      );
+      expect(fakeClient.invoke).not.toHaveBeenCalled();
+      expect(fakeClient.getEntity).not.toHaveBeenCalled();
+      const signal = jest.mocked(client.createClient).mock.calls[0][1];
+      await jest.advanceTimersByTimeAsync(31_000);
+      expect(signal?.aborted).toBe(false);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   beforeEach(() => {
     client = new TelegramMtprotoClient();
     fakeClient = {
+      _sender: { send: jest.fn() },
       invoke: jest.fn(),
       getEntity: jest.fn(),
       getDialogs: jest.fn(),

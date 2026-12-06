@@ -1,0 +1,204 @@
+"use client";
+
+import { useState } from "react";
+import type { TelegramPublicChannelImportStatus } from "@telegram-system/shared";
+import {
+  Button,
+  FormField,
+  Select,
+  Textarea,
+} from "@/components/ui/primitives";
+import { useI18n } from "@/providers/i18n-provider";
+import type { usePublicChannelImport } from "./use-public-channel-import";
+
+const MAX_CHANNELS = 20;
+const username = /^@([a-z][a-z0-9_]{3,31})$/i;
+const publicLink =
+  /^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\/([a-z][a-z0-9_]{3,31})\/?$/i;
+const statusLabels = {
+  PENDING: "telegram.channels.publicImport.status.pending",
+  RUNNING: "telegram.channels.publicImport.status.running",
+  SUCCESS: "telegram.channels.publicImport.status.success",
+  PARTIAL: "telegram.channels.publicImport.status.partial",
+  FAILED: "telegram.channels.publicImport.status.failed",
+  CANCELLED: "telegram.channels.publicImport.status.cancelled",
+} as const satisfies Record<TelegramPublicChannelImportStatus, string>;
+
+function parseLines(raw: string) {
+  const lines = raw
+    .split(/\r?\n/)
+    .map((line, index) => ({ value: line.trim(), number: index + 1 }))
+    .filter(({ value }) => value);
+  const inputs: string[] = [];
+  for (const line of lines) {
+    const name = (username.exec(line.value) ??
+      publicLink.exec(line.value))?.[1];
+    if (!name)
+      return { invalidLine: line.number, count: lines.length, inputs: [] };
+    inputs.push(`@${name.toLowerCase()}`);
+  }
+  return { invalidLine: undefined, count: lines.length, inputs };
+}
+
+export function PublicChannelImportPanel({
+  batch,
+}: {
+  batch: ReturnType<typeof usePublicChannelImport>;
+}) {
+  const { locale, t } = useI18n();
+  const [raw, setRaw] = useState("");
+  const operation = batch.operation;
+  const { count, invalidLine, inputs } = parseLines(raw);
+  const fieldError =
+    count > MAX_CHANNELS
+      ? t("telegram.channels.publicImport.limit")
+      : invalidLine
+        ? t("telegram.channels.publicImport.invalid", { line: invalidLine })
+        : undefined;
+
+  const submit = async () => {
+    if (!batch.ready || batch.busy || !count || fieldError) return;
+    try {
+      await batch.admit(inputs);
+      setRaw("");
+    } catch {
+      // Keep the text available for an explicit retry of the same command.
+    }
+  };
+
+  return (
+    <div className="space-y-4">
+      {batch.operations.length > 1 ? (
+        <Select
+          aria-label={t("telegram.channels.publicImport.history")}
+          value={operation?.id ?? ""}
+          onChange={(event) => batch.select(event.target.value)}
+          disabled={batch.busy}
+        >
+          {batch.operations.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {new Intl.DateTimeFormat(locale, {
+                dateStyle: "short",
+                timeStyle: "short",
+              }).format(new Date(entry.createdAt))}
+              {` · ${t(statusLabels[entry.status])} · ${entry.completed}/${entry.total}`}
+            </option>
+          ))}
+        </Select>
+      ) : null}
+      {batch.loading && !operation ? (
+        <p role="status" className="text-sm text-neutral-400">
+          {t("telegram.channels.publicImport.loading")}
+        </p>
+      ) : null}
+      {batch.readError || batch.actionError ? (
+        <p role="alert" className="text-sm text-rose-300">
+          {t(
+            batch.commandExpired
+              ? "telegram.channels.publicImport.expired"
+              : batch.readError
+                ? "telegram.channels.publicImport.readError"
+                : "telegram.channels.publicImport.actionError",
+          )}
+        </p>
+      ) : null}
+      {operation ? (
+        <section
+          aria-label={t("telegram.channels.publicImport.progress")}
+          className="space-y-2 rounded-xl border border-neutral-800 bg-neutral-950/70 p-3"
+        >
+          <div className="flex items-center justify-between gap-3 text-sm">
+            <span role="status">{t(statusLabels[operation.status])}</span>
+            <span className="text-neutral-400">
+              {operation.completed}/{operation.total}
+            </span>
+          </div>
+          {operation.items.length ? (
+            <ul
+              className="max-h-44 space-y-1 overflow-y-auto text-xs"
+              aria-label={t("telegram.channels.publicImport.results")}
+            >
+              {operation.items.map((item, index) => (
+                <li key={`${item.input}:${index}`} className="break-words">
+                  {item.status === "IMPORTED" ? (
+                    <a
+                      href={`/telegram/channels/${encodeURIComponent(item.channelId)}`}
+                      className="text-blue-300 underline underline-offset-2"
+                    >
+                      {t("telegram.channels.publicImport.channelLink", {
+                        input: item.input,
+                      })}
+                    </a>
+                  ) : (
+                    <span className="text-rose-300">
+                      {item.input}: {item.error}
+                    </span>
+                  )}
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          {batch.active ? (
+            <p className="text-xs text-neutral-400">
+              {t("telegram.channels.publicImport.background")}
+            </p>
+          ) : null}
+        </section>
+      ) : null}
+      {batch.active || batch.readError ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={batch.checking || batch.busy}
+            onClick={batch.refresh}
+          >
+            {t("common.refresh")}
+          </Button>
+          {operation && batch.active ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={batch.busy}
+              onClick={() => batch.cancel(operation.id)}
+            >
+              {t("telegram.channels.publicImport.cancel")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      <form
+        className="space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void submit();
+        }}
+      >
+        <FormField
+          label={t("telegram.channels.publicImport.inputs")}
+          required
+          error={fieldError}
+        >
+          <Textarea
+            aria-label={t("telegram.channels.publicImport.inputs")}
+            placeholder={"@example_channel\nhttps://t.me/another_channel"}
+            value={raw}
+            onChange={(event) => setRaw(event.target.value)}
+            rows={5}
+            disabled={batch.busy}
+          />
+        </FormField>
+        <div className="flex justify-end">
+          <Button
+            type="submit"
+            disabled={
+              !batch.ready || batch.busy || !count || Boolean(fieldError)
+            }
+          >
+            {t("telegram.channels.publicImport.start")}
+          </Button>
+        </div>
+      </form>
+    </div>
+  );
+}

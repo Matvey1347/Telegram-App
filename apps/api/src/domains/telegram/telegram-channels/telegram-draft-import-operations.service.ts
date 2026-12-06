@@ -14,8 +14,6 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import {
   assertDraftImportAccess,
   DRAFT_IMPORT_ACTIVE,
-  DRAFT_IMPORT_COMMAND_WINDOW_MS,
-  DRAFT_IMPORT_FUTURE_SKEW_MS,
   DRAFT_IMPORT_HISTORY_LIMIT,
   DraftImportAccessRevoked,
   draftImportClock,
@@ -31,26 +29,7 @@ import {
   unifiedImportHash,
 } from './telegram-unified-import.service';
 
-function validateNewDraftImportCommand(clientCommandId: string, now: Date) {
-  const timestamp = /^(\d{13}):[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.exec(
-    clientCommandId,
-  )?.[1];
-  if (!timestamp)
-    throw new BadRequestException({
-      code: 'TELEGRAM_DRAFT_IMPORT_COMMAND_INVALID',
-      message: 'Draft import command must contain a timestamp and UUID.',
-    });
-  const age = now.getTime() - Number(timestamp);
-  if (
-    age > DRAFT_IMPORT_COMMAND_WINDOW_MS ||
-    age < -DRAFT_IMPORT_FUTURE_SKEW_MS
-  )
-    throw new BadRequestException({
-      code: 'TELEGRAM_DRAFT_IMPORT_COMMAND_EXPIRED',
-      message:
-        'Draft import command timestamp is outside the admission window.',
-    });
-}
+import { validateTelegramImportCommand } from './telegram-import-operation-time';
 
 @Injectable()
 export class TelegramDraftImportOperationsService {
@@ -126,7 +105,11 @@ export class TelegramDraftImportOperationsService {
           throw new NotFoundException('Telegram channel not found');
         }
         const now = await draftImportClock(tx);
-        validateNewDraftImportCommand(clientCommandId, now);
+        validateTelegramImportCommand(
+          clientCommandId,
+          now,
+          'TELEGRAM_DRAFT_IMPORT',
+        );
         const active = await tx.telegramDraftImportOperation.count({
           where: { ...scope, status: { in: [...DRAFT_IMPORT_ACTIVE] } },
         });

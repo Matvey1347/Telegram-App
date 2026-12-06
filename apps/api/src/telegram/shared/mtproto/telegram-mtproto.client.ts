@@ -481,15 +481,9 @@ export class TelegramMtprotoClient {
     return this.accounts.getAdminChannelsWithProfile(params, options);
   }
 
-  async getPublicChannelInfo(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    inviteHash?: string;
-    accessOnly?: boolean;
-  }) {
+  async getPublicChannelInfo(
+    params: Parameters<TelegramMtprotoChannelResolution['getPublicChannelInfo']>[0],
+  ) {
     return this.channelResolution.getPublicChannelInfo(params);
   }
 

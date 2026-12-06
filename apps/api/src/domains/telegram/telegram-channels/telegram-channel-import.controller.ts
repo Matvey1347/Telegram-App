@@ -1,4 +1,14 @@
-import { Body, Controller, Post, Res, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Post,
+  Res,
+  UseGuards,
+} from '@nestjs/common';
 import type { Response } from 'express';
 import {
   CurrentUser,
@@ -7,10 +17,12 @@ import {
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
 import {
+  ImportPublicTelegramChannelsOperationDto,
   ImportTelegramChannelDto,
   ImportTelegramChannelsBatchDto,
 } from './dto';
 import { TelegramChannelImportService } from './telegram-channel-import.service';
+import { TelegramPublicChannelImportOperationsService } from './telegram-public-channel-import-operations.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-channels')
@@ -18,6 +30,7 @@ export class TelegramChannelImportController {
   constructor(
     private readonly imports: TelegramChannelImportService,
     private readonly streamResponse: StreamResponseService,
+    private readonly publicImports: TelegramPublicChannelImportOperationsService,
   ) {}
 
   @Post('import')
@@ -49,5 +62,36 @@ export class TelegramChannelImportController {
       action: (onProgress) =>
         this.imports.importChannels(user.sub, dto.inputs, onProgress as never),
     });
+  }
+
+  @Post('import-operations')
+  @HttpCode(HttpStatus.ACCEPTED)
+  admitPublicImport(
+    @CurrentUser() user: JwtUser,
+    @Body() input: ImportPublicTelegramChannelsOperationDto,
+  ) {
+    return this.publicImports.admit(user.sub, input);
+  }
+
+  @Get('import-operations')
+  listPublicImports(@CurrentUser() user: JwtUser) {
+    return this.publicImports.list(user.sub);
+  }
+
+  @Get('import-operations/:operationId')
+  publicImport(
+    @CurrentUser() user: JwtUser,
+    @Param('operationId') operationId: string,
+  ) {
+    return this.publicImports.detail(user.sub, operationId);
+  }
+
+  @Post('import-operations/:operationId/cancel')
+  @HttpCode(HttpStatus.OK)
+  cancelPublicImport(
+    @CurrentUser() user: JwtUser,
+    @Param('operationId') operationId: string,
+  ) {
+    return this.publicImports.cancel(user.sub, operationId);
   }
 }

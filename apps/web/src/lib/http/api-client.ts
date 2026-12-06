@@ -4,6 +4,7 @@ import { publicWebEnvironment } from "@/config/public-env";
 import {
   clearAccessToken,
   getAccessToken,
+  getAccessTokenSubject,
   getAuthRedirectPath,
   rememberAuthReturnTo,
 } from "../features/identity/auth";
@@ -149,6 +150,10 @@ function errorFeedback(error: unknown, fallback?: string) {
 type FeedbackAwareConfig = AxiosRequestConfig & {
   feedback?: ApiFeedbackConfig;
 };
+export type ApiRequestScope = { workspaceId: string; actorId: string };
+export type ScopeBoundRequestConfig = AxiosRequestConfig & {
+  expectedScope: ApiRequestScope;
+};
 export function withFeedback(config: FeedbackAwareConfig): FeedbackAwareConfig {
   return config;
 }
@@ -172,15 +177,36 @@ export function isApiNetworkError(error: unknown) {
   );
 }
 
+function getActiveWorkspaceId() {
+  return typeof window !== "undefined"
+    ? localStorage.getItem("selected-workspace-id")
+    : null;
+}
+
+function assertRequestScope(
+  scope: ApiRequestScope,
+  workspaceId: string | null,
+  token: string | null,
+) {
+  if (
+    workspaceId !== scope.workspaceId ||
+    getAccessTokenSubject(token) !== scope.actorId
+  ) {
+    throw new axios.CanceledError(
+      "The active workspace or account changed before dispatch.",
+    );
+  }
+}
+
 api.interceptors.request.use(async (config) => {
+  const workspaceId = getActiveWorkspaceId();
+  const token = getAccessToken();
+  const { expectedScope } = config as Partial<ScopeBoundRequestConfig>;
+  if (expectedScope) assertRequestScope(expectedScope, workspaceId, token);
   const correlationId = beginApiRequest();
   config.headers["X-Correlation-Id"] = correlationId;
-  const token = getAccessToken();
   if (token) config.headers.Authorization = `Bearer ${token}`;
-  if (typeof window !== "undefined") {
-    const workspaceId = localStorage.getItem("selected-workspace-id");
-    if (workspaceId) config.headers["X-Workspace-Id"] = workspaceId;
-  }
+  if (workspaceId) config.headers["X-Workspace-Id"] = workspaceId;
   if (
     String(config.method || "get").toLowerCase() === "get" &&
     freshReadRequestsInFlight > 0
@@ -202,6 +228,9 @@ api.interceptors.request.use(async (config) => {
       config.data,
       config.signal as AbortSignal | undefined,
     );
+    if (expectedScope) {
+      assertRequestScope(expectedScope, getActiveWorkspaceId(), getAccessToken());
+    }
     for (const name of ["x-live-action-confirmation", "x-operator-revision"]) {
       const value = liveHeaders.get(name);
       if (value) config.headers.set(name, value);
