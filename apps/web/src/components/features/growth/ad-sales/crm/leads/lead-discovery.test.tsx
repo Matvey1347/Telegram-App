@@ -1,9 +1,13 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
-import { authApi } from "@/lib/api";
+import { leadKeys } from "@/lib/features/growth/lead-discovery-query";
+import { accountApi, authApi } from "@/lib/api";
+import { accountKeys, authKeys } from "@/lib/query-keys";
+import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
+import { clearAccessToken, setAccessToken } from "@/lib/features/identity/auth";
 import { LeadDiscoveryPage } from "./lead-discovery-page";
 import { LeadSources } from "./lead-sources";
 import { LeadFeed } from "./lead-feed";
@@ -20,13 +24,18 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/components/layout/app-shell", () => ({
-  AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+  AppShell: ({ children }: { children: ReactNode }) => (
+    <AppShellWorkspaceContext.Provider value={{ workspaceId: "workspace-one", availableWorkspaces: [], onSwitchWorkspace: async () => undefined }}>
+      {children}
+    </AppShellWorkspaceContext.Provider>
+  ),
 }));
 vi.mock("../crm-navigation", () => ({ CrmNavigation: () => null }));
 function mount(node: ReactNode) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   });
+  client.setQueryData(accountKeys.shell(), { id: "actor-one" });
   return {
     ...render(
       <QueryClientProvider client={client}>{node}</QueryClientProvider>,
@@ -36,7 +45,10 @@ function mount(node: ReactNode) {
 }
 beforeEach(() => {
   vi.restoreAllMocks();
-  vi.spyOn(leadDiscoveryApi, "config").mockResolvedValue(leadConfig);
+  localStorage.setItem("selected-workspace-id", "workspace-one");
+  setAccessToken(`fixture.${btoa(JSON.stringify({ sub: "actor-one" })).replace(/=+$/, "")}.unsigned`);
+
+  vi.spyOn(leadDiscoveryApi, "configForScope").mockResolvedValue(leadConfig);
   vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
     items: [sourceFixture()],
     hasMore: false,
@@ -56,15 +68,94 @@ beforeEach(() => {
   });
   vi.spyOn(leadDiscoveryApi, "accounts").mockResolvedValue([]);
   vi.spyOn(authApi, "me").mockResolvedValue({
+    user: { id: "actor-one" },
     workspace: {
       id: "workspace-one",
       access: { isOwner: true, permissionKeys: [] },
     },
   } as never);
 });
+afterEach(() => {
+  clearAccessToken();
+  localStorage.removeItem("selected-workspace-id");
+});
 describe("Lead Discovery operational UI", () => {
+  it("waits for the selected browser workspace before requesting actor-scoped configuration", async () => {
+    localStorage.removeItem("selected-workspace-id");
+    mount(<LeadDiscoveryPage />);
+    await waitFor(() => expect(authApi.me).toHaveBeenCalledTimes(1));
+    expect(leadDiscoveryApi.configForScope).not.toHaveBeenCalled();
+    expect(leadDiscoveryApi.sources).not.toHaveBeenCalled();
+    await act(async () => {
+      localStorage.setItem("selected-workspace-id", "workspace-one");
+      window.dispatchEvent(new Event("storage"));
+    });
+    await screen.findByRole("heading", { name: "Evidence source 1" });
+    expect(leadDiscoveryApi.configForScope).toHaveBeenCalledWith(
+      { workspaceId: "workspace-one", actorId: "actor-one" }, expect.any(AbortSignal),
+    );
+  });
+  it("hides old actor controls until the new actor's authorization and configuration are loaded", async () => {
+    const firstMe = { user: { id: "actor-one" }, workspace: { id: "workspace-one", access: { isOwner: true, permissionKeys: [] } } } as unknown as Awaited<ReturnType<typeof authApi.me>>;
+    const secondMe = { user: { id: "actor-two" }, workspace: { id: "workspace-one", access: { isOwner: false, permissionKeys: ["adSales.leads.view"] } } } as unknown as Awaited<ReturnType<typeof authApi.me>>;
+    let release!: (value: typeof secondMe) => void;
+    vi.mocked(authApi.me).mockResolvedValueOnce(firstMe).mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    vi.spyOn(accountApi, "shell").mockResolvedValue({ id: "actor-two" } as Awaited<ReturnType<typeof accountApi.shell>>);
+    vi.mocked(leadDiscoveryApi.configForScope).mockResolvedValueOnce(leadConfig).mockResolvedValueOnce({ ...leadConfig, canManage: false, canAnalyze: false });
+    mount(<LeadDiscoveryPage />);
+    await screen.findByRole("button", { name: "Обновить все каналы" });
+    await act(async () => setAccessToken(`fixture.${btoa(JSON.stringify({ sub: "actor-two" })).replace(/=+$/, "")}.unsigned`));
+    await waitFor(() => expect(authApi.me).toHaveBeenCalledTimes(2));
+    expect(screen.queryByRole("button", { name: "Обновить все каналы" })).not.toBeInTheDocument();
+    expect(leadDiscoveryApi.configForScope).toHaveBeenCalledTimes(1);
+    await act(async () => release(secondMe));
+    await screen.findByRole("heading", { name: "Evidence source 1" });
+    expect(screen.queryByRole("button", { name: "Обновить все каналы" })).not.toBeInTheDocument();
+    expect(leadDiscoveryApi.configForScope).toHaveBeenLastCalledWith(
+      { workspaceId: "workspace-one", actorId: "actor-two" }, expect.any(AbortSignal),
+    );
+  });
+
+  it("fails closed when refreshing authorization after an actor switch fails and cached old permissions remain", async () => {
+    const firstMe = { user: { id: "actor-one" }, workspace: { id: "workspace-one", access: { isOwner: true, permissionKeys: [] } } } as unknown as Awaited<ReturnType<typeof authApi.me>>;
+    const secondMe = { user: { id: "actor-two" }, workspace: { id: "workspace-one", access: { isOwner: false, permissionKeys: ["adSales.leads.view"] } } } as unknown as Awaited<ReturnType<typeof authApi.me>>;
+    vi.mocked(authApi.me).mockResolvedValueOnce(firstMe).mockRejectedValueOnce(new Error("fixture authorization unavailable")).mockResolvedValueOnce(secondMe);
+    vi.spyOn(accountApi, "shell").mockResolvedValue({ id: "actor-two" } as Awaited<ReturnType<typeof accountApi.shell>>);
+    vi.mocked(leadDiscoveryApi.configForScope).mockResolvedValueOnce(leadConfig).mockResolvedValueOnce({ ...leadConfig, canManage: false, canAnalyze: false });
+    const { client } = mount(<LeadDiscoveryPage />);
+    await screen.findByRole("button", { name: "Обновить все каналы" });
+    await act(async () => setAccessToken(`fixture.${btoa(JSON.stringify({ sub: "actor-two" })).replace(/=+$/, "")}.unsigned`));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Could not verify workspace access.");
+    expect(client.getQueryData(authKeys.me())).toEqual(firstMe);
+    expect(screen.queryByRole("button", { name: "Обновить все каналы" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tablist", { name: "Lead Discovery" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Evidence source 1" })).not.toBeInTheDocument();
+    expect(leadDiscoveryApi.configForScope).toHaveBeenCalledTimes(1);
+    expect(leadDiscoveryApi.sources).toHaveBeenCalledTimes(1);
+
+    fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+    await screen.findByRole("heading", { name: "Evidence source 1" });
+    expect(leadDiscoveryApi.configForScope).toHaveBeenLastCalledWith(
+      { workspaceId: "workspace-one", actorId: "actor-two" }, expect.any(AbortSignal),
+    );
+    expect(screen.queryByRole("button", { name: "Обновить все каналы" })).not.toBeInTheDocument();
+  });
+
+  it("fails closed if an actor-scoped configuration refresh fails with cached permissions", async () => {
+    vi.mocked(leadDiscoveryApi.configForScope).mockResolvedValueOnce(leadConfig).mockRejectedValueOnce(new Error("fixture configuration unavailable"));
+    const { client } = mount(<LeadDiscoveryPage />);
+    await screen.findByRole("button", { name: "Обновить все каналы" });
+    const key = leadKeys.configForActor("workspace-one", "actor-one");
+    await act(async () => client.invalidateQueries({ queryKey: key, exact: true }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Lead Discovery could not be loaded");
+    expect(client.getQueryData(key)).toEqual(leadConfig);
+    expect(screen.queryByRole("button", { name: "Обновить все каналы" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Evidence source 1" })).not.toBeInTheDocument();
+  });
+
   it("blocks discovery reads without the view permission", async () => {
     vi.mocked(authApi.me).mockResolvedValue({
+      user: { id: "actor-one" },
       workspace: {
         id: "workspace-one",
         access: { isOwner: false, permissionKeys: [] },
@@ -72,7 +163,7 @@ describe("Lead Discovery operational UI", () => {
     } as never);
     mount(<LeadDiscoveryPage />);
     await screen.findByRole("alert");
-    expect(leadDiscoveryApi.config).not.toHaveBeenCalled();
+    expect(leadDiscoveryApi.configForScope).not.toHaveBeenCalled();
     expect(leadDiscoveryApi.sources).not.toHaveBeenCalled();
   });
   it("opens sources without AI calls, account enumeration or feed reads", async () => {
@@ -84,7 +175,7 @@ describe("Lead Discovery operational UI", () => {
     expect(leadDiscoveryApi.feed).not.toHaveBeenCalled();
   });
   it("shows distinct coverage and metrics without inventing a no-ads window or qualification", async () => {
-    mount(<LeadSources workspace="workspace-one" config={leadConfig} />);
+    mount(<LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} />);
     await screen.findByText("Evidence source 1");
     expect(screen.getByText("Активен")).toBeTruthy();
     expect(screen.getByRole("row", { name: /Evidence source 1.*3 1.*1 Активен/ })).toBeTruthy();
@@ -96,7 +187,7 @@ describe("Lead Discovery operational UI", () => {
       ? { items: [sourceFixture(2), { ...sourceFixture(3), channelId: null }], hasMore: false, nextCursor: null }
       : { items: [sourceFixture()], hasMore: true, nextCursor: "next" });
     vi.spyOn(leadDiscoveryApi, "refreshSources").mockResolvedValue({ updated: 1, failed: 1, skipped: 1 });
-    mount(<LeadSources workspace="workspace-one" config={leadConfig} />);
+    mount(<LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} />);
     fireEvent.click(await screen.findByRole("button", { name: "Обновить все каналы" }));
     expect(await screen.findByText(/Обновлено: 1 · Ошибок: 1 · Пропущено: 1/)).toBeTruthy();
     expect(leadDiscoveryApi.refreshSources).toHaveBeenCalledTimes(1);
@@ -104,6 +195,7 @@ describe("Lead Discovery operational UI", () => {
   it("disables management controls for read-only users", async () => {
     mount(
       <LeadSources
+        actorId="actor-one"
         workspace="workspace-one"
         config={{ ...leadConfig, canManage: false }}
       />,
@@ -116,7 +208,7 @@ describe("Lead Discovery operational UI", () => {
   });
   it("explains disconnected sources without pretending they are active", async () => {
     vi.mocked(leadDiscoveryApi.sources).mockResolvedValue({ items: [{ ...sourceFixture(), accountId: null, channelId: null, monitoringState: "PAUSED" }], hasMore: false, nextCursor: null });
-    mount(<LeadSources workspace="workspace-one" config={leadConfig}/>);
+    mount(<LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig}/>);
     await screen.findByText("Не подключён");
     expect(screen.getByRole("button", { name: "Обновить" })).toBeDisabled();
     expect(screen.getByRole("row", { name: /Evidence source 1/ }).querySelectorAll("td")[6]?.querySelector("[title]")?.getAttribute("title")).toMatch(/Требуется подключение Telegram/);
@@ -127,7 +219,7 @@ describe("Lead Discovery operational UI", () => {
       { ...sourceFixture(1), channelId: null, monitoringState: "ACCESS_LOST", lastErrorCode: "LEAD_CHANNEL_MEMBERSHIP_REQUIRED" },
       { ...sourceFixture(2), monitoringState: "PAUSED", accessType: "PUBLIC_CHANNEL" },
     ], hasMore: false, nextCursor: null });
-    mount(<LeadSources workspace="workspace-one" config={leadConfig}/>);
+    mount(<LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig}/>);
     await screen.findByText("Нет подписки");
     expect(screen.getByText("Проверка вручную")).toBeTruthy();
     expect(screen.getByRole("row", { name: /Evidence source 1/ }).querySelectorAll("td")[6]?.querySelector("[title]")?.getAttribute("title")).toMatch(/должен быть участником/);
@@ -145,7 +237,7 @@ describe("Lead Discovery operational UI", () => {
         hasMore: false,
         nextCursor: null,
       });
-    mount(<LeadSources workspace="workspace-one" config={leadConfig} />);
+    mount(<LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} />);
     fireEvent.click(
       (await within(await screen.findByRole("navigation")).findAllByRole("button"))[1],
     );
@@ -157,7 +249,7 @@ describe("Lead Discovery operational UI", () => {
     );
   });
   it("applies source search explicitly rather than refetching every keystroke", async () => {
-    mount(<LeadSources workspace="workspace-one" config={leadConfig} />);
+    mount(<LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} />);
     await screen.findByText("Evidence source 1");
     fireEvent.change(screen.getByRole("textbox", { name: "Поиск источников" }), {
       target: { value: "Education" },
@@ -177,7 +269,7 @@ describe("Lead Discovery operational UI", () => {
     vi.mocked(leadDiscoveryApi.sources).mockRejectedValueOnce(
       new Error("private-session-secret"),
     );
-    mount(<LeadSources workspace="workspace-one" config={leadConfig} />);
+    mount(<LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} />);
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "could not be loaded",
     );

@@ -13,7 +13,7 @@ describe("source table", () => {
     const paused = { ...sourceFixture(2), username: "../invalid", monitoringState: "PAUSED" as const, metrics: { ...sourceFixture().metrics, observedPosts: 25, advertisements: 4, uniqueCandidates: 1 } };
     const query = vi.spyOn(leadDiscoveryApi, "sources").mockImplementation(async ({ cursor }) => cursor ? {items: [paused], hasMore: false, nextCursor: null} : {items: [active], hasMore: true, nextCursor: "next"});
     const client = new QueryClient({ defaultOptions: { queries: {retry:false} } });
-    render(<QueryClientProvider client={client}><LeadSources workspace="workspace-one" config={leadConfig} /></QueryClientProvider>);
+    render(<QueryClientProvider client={client}><LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} /></QueryClientProvider>);
     expect(await screen.findByRole("heading", {name:"Канал"})).toBeTruthy();
     expect(screen.getByText("Тема")).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
@@ -56,13 +56,13 @@ describe("source table", () => {
     const query = vi.spyOn(leadDiscoveryApi, "sources").mockImplementation(async ({ cursor }) => cursor ? { items: [second, disabled], hasMore: false, nextCursor: null } : { items: [first], hasMore: true, nextCursor: "next" });
     const scan = vi.spyOn(leadDiscoveryApi, "refreshSources").mockResolvedValue({ updated: 1, failed: 1, skipped: 1 });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><LeadSources workspace="workspace-one" config={leadConfig} /></QueryClientProvider>);
+    render(<QueryClientProvider client={client}><LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} /></QueryClientProvider>);
     await screen.findByRole("heading", { name: first.title });
     fireEvent.click(screen.getByRole("button", { name: "Обновить все каналы" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Обновлено: 1 · Ошибок: 1 · Пропущено: 1");
     expect(scan).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("button", { name: /Действия источника/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /История за 90 дней/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: `История за 90 дней: ${first.title}` })).toBeInTheDocument();
     scan.mockRestore();
     query.mockRestore();
   });

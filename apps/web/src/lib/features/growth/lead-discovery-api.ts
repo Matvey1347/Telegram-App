@@ -25,8 +25,19 @@ import type {
 } from "@telegram-system/shared";
 export type { LeadHistoryJob } from "@telegram-system/shared";
 import { api, streamProgressAction } from "@/lib/api";
+import {
+  silentFeedbackConfig,
+  type ApiRequestScope,
+  type ScopeBoundRequestConfig,
+} from "@/lib/http/api-client";
 const base = "/telegram-crm/lead-discovery";
 const id = (value: string) => encodeURIComponent(value);
+const scopedRead = (scope: ApiRequestScope, signal?: AbortSignal): ScopeBoundRequestConfig => ({
+  expectedScope: scope, signal, headers: { "X-Bypass-Response-Cache": "1" },
+});
+const scopedWrite = (scope: ApiRequestScope): ScopeBoundRequestConfig => ({
+  ...silentFeedbackConfig, expectedScope: scope,
+});
 type RefreshProgress = { source: LeadSourceView; status: "updated" | "failed" | "skipped"; scanned: number; truncated: boolean };
 function isRouteNotFound(error: unknown) {
   return Boolean(error && typeof error === "object" && "response" in error && (error as { response?: { status?: number } }).response?.status === 404);
@@ -81,6 +92,8 @@ async function refreshSourcesWithIndividualScans(
 export const leadDiscoveryApi = {
   config: async () =>
     (await api.get<LeadDiscoveryConfig>(`${base}/config`)).data,
+  configForScope: async (scope: ApiRequestScope, signal?: AbortSignal) =>
+    (await api.get<LeadDiscoveryConfig>(`${base}/config`, scopedRead(scope, signal))).data,
   accounts: async () =>
     (await api.get<LeadAccountView[]>(`${base}/accounts`)).data,
   channels: async (account: string, cursor?: string, signal?: AbortSignal) =>
@@ -135,25 +148,26 @@ export const leadDiscoveryApi = {
         beforeId,
       })
     ).data,
-  historyJob: async (source: string, signal?: AbortSignal) =>
+  historyJob: async (scope: ApiRequestScope, source: string, signal?: AbortSignal) =>
     (
       await api.get<LeadHistoryJob | null>(
         `${base}/sources/${id(source)}/autopilot`,
-        { signal },
+        scopedRead(scope, signal),
       )
     ).data,
-  pipelineProgress: async (source: string, signal?: AbortSignal) =>
+  pipelineProgress: async (scope: ApiRequestScope, source: string, signal?: AbortSignal) =>
     (
       await api.get<LeadPipelineProgress>(
         `${base}/sources/${id(source)}/autopilot/progress`,
-        { signal },
+        scopedRead(scope, signal),
       )
     ).data,
-  historyAction: async (source: string, action: "start" | "pause" | "resume") =>
+  historyAction: async (scope: ApiRequestScope, source: string, action: "start" | "pause" | "resume") =>
     (
       await api.post<LeadHistoryJob | null>(
         `${base}/sources/${id(source)}/autopilot/${action}`,
         {},
+        scopedWrite(scope),
       )
     ).data,
   recover: async (source: string) =>

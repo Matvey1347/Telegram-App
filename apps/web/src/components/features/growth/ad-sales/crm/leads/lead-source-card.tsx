@@ -26,7 +26,12 @@ export function sourceState(source: LeadSourceView) {
   return { label: "На паузе", detail: "Автоматическое получение новых публикаций приостановлено." };
 }
 
-export function LeadSourceCard({ source, canManage, enabled }: { source: LeadSourceView; canManage: boolean; enabled: boolean }) {
+export function LeadSourceCard({ source, canManage, enabled, onOpenHistory }: {
+  source: LeadSourceView;
+  canManage: boolean;
+  enabled: boolean;
+  onOpenHistory?: () => void;
+}) {
   const client = useQueryClient();
   const { setProgress } = useAppToast();
   const state = sourceState(source);
@@ -72,7 +77,9 @@ export function LeadSourceCard({ source, canManage, enabled }: { source: LeadSou
     <td className="px-4 py-3"><span className="inline-flex items-center gap-2 text-sm text-neutral-200" title={ru ? "Кандидаты" : "Candidates"}><Users size={16} className="text-blue-400" />{source.metrics.uniqueCandidates}</span></td>
     <td className="px-4 py-3"><span title={state.detail}><LeadSourceStatus active={state.label === "Активен"}>{ru ? state.label : state.label === "Активен" ? "Active" : source.monitoringState === "PAUSED" ? "Paused" : source.monitoringState === "ACCESS_LOST" ? "No access" : "Inactive"}</LeadSourceStatus></span></td>
     <td className="whitespace-nowrap px-4 py-3 text-xs text-neutral-400">{source.lastObservedAt ? new Date(source.lastObservedAt).toLocaleString(ru ? "ru-RU" : "en-US") : "—"}<span className="mt-1 block">{ru ? "Покрытие" : "Coverage"}: {source.coverageFrom ? new Date(source.coverageFrom).toLocaleDateString(ru ? "ru-RU" : "en-US") : "—"} – {source.coverageTo ? new Date(source.coverageTo).toLocaleDateString(ru ? "ru-RU" : "en-US") : "—"}</span></td>
-    <td className="px-4 py-3"><div className="flex items-center justify-end gap-1">{canManage ? <>
+    <td className="px-4 py-3"><div className="flex flex-wrap items-center justify-end gap-1">
+      {source.type === "TELEGRAM_CHANNEL" ? <Button type="button" variant="secondary" className="!min-h-8 !px-2 !py-1 !text-xs" aria-label={ru ? `История за 90 дней: ${source.title}` : `90-day history: ${source.title}`} aria-haspopup="dialog" disabled={!onOpenHistory} onClick={onOpenHistory}>{ru ? "История за 90 дней" : "90-day history"}</Button> : null}
+      {canManage ? <>
         <Button disabled={!enabled || !connected || mutation.isPending} onClick={() => mutation.mutate()} className="!min-h-8 !px-2 !py-1 !text-xs">{mutation.isPending ? (ru ? "Проверяем…" : "Checking…") : (ru ? "Обновить" : "Refresh")}</Button>
       </> : null}</div></td></tr>
     {mutation.isError ? <tr><td colSpan={9} className="px-4 py-3">

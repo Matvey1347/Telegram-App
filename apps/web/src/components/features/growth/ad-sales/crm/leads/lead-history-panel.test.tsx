@@ -1,18 +1,20 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { useState } from "react";
 import type {
   LeadHistoryJob,
   LeadPipelineProgress,
 } from "@telegram-system/shared";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
+import { clearAccessToken, setAccessToken } from "@/lib/features/identity/auth";
 import { LeadHistoryPanel } from "./lead-history-panel";
 
 vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ setProgress: vi.fn(), pushToast: vi.fn() }),
 }));
 
+const scope = { workspaceId: "workspace-one", actorId: "actor-one" };
 const job = (status: LeadHistoryJob["status"]): LeadHistoryJob => ({
   sourceId: "source-1",
   status,
@@ -58,17 +60,23 @@ function mount() {
 }
 function HistoryHarness() {
   const [open, setOpen] = useState(false);
-  return <><button onClick={() => setOpen(true)}>История за 90 дней</button>{open ? <LeadHistoryPanel workspace="workspace-one" sourceId="source-1" canManage enabled /> : null}</>;
+  return <><button onClick={() => setOpen(true)}>История за 90 дней</button>{open ? <LeadHistoryPanel scope={scope} sourceId="source-1" canManage enabled canStartOrResume /> : null}</>;
 }
 function open() {
   fireEvent.click(screen.getByRole("button", { name: "История за 90 дней" }));
 }
 beforeEach(() => {
+  localStorage.setItem("selected-workspace-id", scope.workspaceId);
+  setAccessToken(`fixture.${btoa(JSON.stringify({ sub: scope.actorId })).replace(/=+$/, "")}.unsigned`);
   vi.restoreAllMocks();
   vi.spyOn(leadDiscoveryApi, "pipelineProgress").mockResolvedValue(
     progress(null),
   );
   vi.spyOn(leadDiscoveryApi, "historyAction").mockResolvedValue(job("RUNNING"));
+});
+afterEach(() => {
+  localStorage.removeItem("selected-workspace-id");
+  clearAccessToken();
 });
 describe("source pipeline controls", () => {
   it("starts collection and analysis without per-post requests", async () => {
@@ -87,6 +95,7 @@ describe("source pipeline controls", () => {
     );
     expect(await screen.findByText("Собираем историю")).toBeInTheDocument();
     expect(leadDiscoveryApi.historyAction).toHaveBeenCalledWith(
+      scope,
       "source-1",
       "start",
     );
@@ -125,6 +134,7 @@ describe("source pipeline controls", () => {
     );
     await waitFor(() =>
       expect(leadDiscoveryApi.historyAction).toHaveBeenLastCalledWith(
+        scope,
         "source-1",
         "resume",
       ),

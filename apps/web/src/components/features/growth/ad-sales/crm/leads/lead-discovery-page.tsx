@@ -1,6 +1,8 @@
 "use client";
 import { useLeadText } from "./lead-copy";
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { useActiveApiRequestScope } from "@/hooks/use-active-api-request-scope";
+import { withFreshApiReads } from "@/lib/http/api-client";
 import { Radio, Users } from "lucide-react";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useQuery } from "@tanstack/react-query";
@@ -18,8 +20,13 @@ import { LeadSources } from "./lead-sources";
 import { LeadCandidates } from "./lead-candidates";
 import { LeadQueryState } from "./lead-query-state";
 import { LeadSourceForm } from "./lead-source-form";
-import { Button } from "@/components/ui/primitives";
+import { Button, ErrorState } from "@/components/ui/primitives";
 export function LeadDiscoveryPage() {
+  return <AppShell><LeadDiscoveryWorkspace /></AppShell>;
+}
+
+function LeadDiscoveryWorkspace() {
+  const activeScope = useActiveApiRequestScope();
   const t = useLeadText();
   const ru = useOptionalI18n()?.locale === "ru";
   const [tab, setTab] = useState<"sources" | "candidates">("sources");
@@ -30,18 +37,32 @@ export function LeadDiscoveryPage() {
     staleTime: 300_000,
   });
   const workspace = me.data?.workspace.id ?? "";
+  const actorId = me.data?.user.id ?? "";
+  const scopeMatches = activeScope?.workspaceId === workspace && activeScope.actorId === actorId;
+  const refreshMe = me.refetch;
+  useEffect(() => {
+    if (!activeScope?.workspaceId || !actorId || scopeMatches) return;
+    void withFreshApiReads(() => refreshMe({ cancelRefetch: false }));
+  }, [activeScope?.actorId, activeScope?.workspaceId, actorId, scopeMatches, refreshMe]);
   const access = leadAccess(me.data?.workspace.access);
   const config = useQuery({
-    queryKey: leadKeys.config(workspace),
-    queryFn: leadDiscoveryApi.config,
-    enabled: !!workspace && access.view,
+    queryKey: leadKeys.configForActor(workspace, actorId),
+    queryFn: ({ signal }) => leadDiscoveryApi.configForScope({ workspaceId: workspace, actorId }, signal),
+    enabled: scopeMatches && !me.isError && access.view,
     ...leadQueryPolicy,
   });
   return (
-    <AppShell>
       <div className="min-w-0 space-y-4">
         <CrmNavigation />
-        {me.isLoading ? (
+        {me.isLoading || (me.isError && me.isFetching) ? (
+          <p role="status">{t("Loading workspace access…")}</p>
+        ) : me.isError ? (
+          <ErrorState
+            text={ru ? "Не удалось проверить доступ к рабочему пространству." : "Could not verify workspace access."}
+            onRetry={() => void withFreshApiReads(() => refreshMe({ cancelRefetch: false }))}
+            retryLabel={t("Retry")}
+          />
+        ) : !scopeMatches ? (
           <p role="status">{t("Loading workspace access…")}</p>
         ) : !access.view ? (
           <p role="alert">{t("Lead Discovery view permission is required.")}</p>
@@ -53,7 +74,7 @@ export function LeadDiscoveryPage() {
               empty={false}
               onRetry={() => void config.refetch()}
             />
-            {config.data ? (
+            {config.isSuccess && config.data ? (
               <>
                 {!config.data.enabled ? <div role="status" className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-4 text-sm text-amber-100">
                   Search is currently disabled. Add your sources to prepare the list; collection and analysis require the deployment and workspace permissions to be enabled.
@@ -66,7 +87,7 @@ export function LeadDiscoveryPage() {
                   {tab === "sources" && config.data.canManage ? <Button type="button" onClick={() => setAddSource(true)}>{ru ? "Добавить источник" : "Add source"}</Button> : null}
                 </div>
                 {addSource ? <LeadSourceForm workspace={workspace} onClose={() => setAddSource(false)} /> : null}
-                {tab === "sources" ? <LeadSources key={workspace} workspace={workspace} config={config.data} /> : <>
+                {tab === "sources" ? <LeadSources key={workspace} workspace={workspace} actorId={actorId} config={config.data} /> : <>
                   <LeadCandidates key={workspace} workspace={workspace} canReview={config.data.canReview}/>
                 </>}
               </>
@@ -74,6 +95,5 @@ export function LeadDiscoveryPage() {
           </>
         )}
       </div>
-    </AppShell>
   );
 }
