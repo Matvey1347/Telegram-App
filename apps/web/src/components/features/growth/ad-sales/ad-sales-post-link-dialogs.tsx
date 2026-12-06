@@ -4,6 +4,9 @@ import type { Dispatch, SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { Button, FormField, Input, Modal, Select, Textarea } from "@/components/ui/primitives";
+import { useAppToast } from "@/providers/toast-provider";
+import { useActiveApiRequestScope } from "@/hooks/use-active-api-request-scope";
+import { assertSalePlacementEditReady } from "./ad-sales-placement-edit-command";
 import { telegramAdSalesApi } from "@/lib/api";
 import {
   invalidateTelegramAdSaleReads,
@@ -16,6 +19,7 @@ type PastSlotAssignment = {
   saleId: string;
   placementId: string;
   channelTitle: string;
+  expectedUpdatedAt?: string;
   slotDateLabel: string;
   posts: Array<{
     id: string;
@@ -27,21 +31,7 @@ type PastSlotAssignment = {
 };
 type PostEditorPlacement = { saleId: string; placementId: string };
 
-export function AdSalesPostLinkDialogs({
-  pastSlotAssignment,
-  setPastSlotAssignment,
-  selectedPastPostId,
-  setSelectedPastPostId,
-  postEditorPlacement,
-  setPostEditorPlacement,
-  postTitle,
-  setPostTitle,
-  postText,
-  setPostText,
-  postImages,
-  setPostImages,
-  queryClient,
-}: {
+type AdSalesPostLinkDialogsProps = {
   pastSlotAssignment: PastSlotAssignment | null;
   setPastSlotAssignment: Dispatch<SetStateAction<PastSlotAssignment | null>>;
   selectedPastPostId: string;
@@ -55,7 +45,37 @@ export function AdSalesPostLinkDialogs({
   postImages: string;
   setPostImages: Dispatch<SetStateAction<string>>;
   queryClient: QueryClient;
-}) {
+};
+
+export function AdSalesPostLinkDialogs(props: AdSalesPostLinkDialogsProps) {
+  if (!props.pastSlotAssignment && !props.postEditorPlacement) return null;
+  return <OpenAdSalesPostLinkDialogs {...props} />;
+}
+
+function OpenAdSalesPostLinkDialogs({
+  pastSlotAssignment,
+  setPastSlotAssignment,
+  selectedPastPostId,
+  setSelectedPastPostId,
+  postEditorPlacement,
+  setPostEditorPlacement,
+  postTitle,
+  setPostTitle,
+  postText,
+  setPostText,
+  postImages,
+  setPostImages,
+  queryClient,
+}: AdSalesPostLinkDialogsProps) {
+  const activeScope = useActiveApiRequestScope();
+  const { pushToast } = useAppToast();
+  const ready = (saleId: string) => {
+    try { assertSalePlacementEditReady(activeScope, saleId); return true; }
+    catch (error) {
+      pushToast(error instanceof Error ? error.message : "Verify the pending placement edit first.", "error");
+      return false;
+    }
+  };
   return (
     <>
       <Modal
@@ -107,6 +127,7 @@ export function AdSalesPostLinkDialogs({
                 onClick={async () => {
                   if (!pastSlotAssignment || !selectedPastPostId) return;
                   const current = pastSlotAssignment;
+                  if (!ready(current.saleId)) return;
                   const selectedPost = current.posts.find(
                     (post) => post.id === selectedPastPostId,
                   );
@@ -116,6 +137,7 @@ export function AdSalesPostLinkDialogs({
                     current.saleId,
                     current.placementId,
                     {
+                      ...(current.expectedUpdatedAt ? { expectedUpdatedAt: current.expectedUpdatedAt } : {}),
                       ...(selectedPost?.kind === "telegram"
                         ? { telegramPostId: selectedPost.id }
                         : { managedPostId: selectedPost?.id }),
@@ -186,6 +208,7 @@ export function AdSalesPostLinkDialogs({
             <Button
               onClick={async () => {
                 if (!postEditorPlacement) return;
+                if (!ready(postEditorPlacement.saleId)) return;
                 await telegramAdSalesApi.createManagedPostFromPlacement(
                   postEditorPlacement.saleId,
                   postEditorPlacement.placementId,

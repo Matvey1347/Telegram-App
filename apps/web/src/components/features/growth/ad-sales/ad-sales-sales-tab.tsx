@@ -24,6 +24,9 @@ import { nativeAdSalePayment } from "./ad-sale-native-payment";
 import { AdSalePostMetrics } from "./ad-sale-post-metrics";
 import { AdSalePlacementLifecyclePreview } from "./ad-sale-placement-lifecycle-preview";
 import { hasLinkedPlacementPost } from "./ad-placement-lifecycle";
+import { useActiveApiRequestScope } from "@/hooks/use-active-api-request-scope";
+import { useAppToast } from "@/providers/toast-provider";
+import { assertSalePlacementEditReady } from "./ad-sales-placement-edit-command";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 
 const panelClass = "rounded-[18px] border border-neutral-800 bg-[#111111]";
@@ -95,7 +98,12 @@ export function SalesTab(props: {
     null,
   );
   const [now, setNow] = useState(() => Date.now());
-  const botConfirmation = useSendPublicationConfirmation(telegramAdSalesApi.sendToBot);
+  const activeScope = useActiveApiRequestScope();
+  const { pushToast } = useAppToast();
+  const botConfirmation = useSendPublicationConfirmation(async (saleId) => {
+    assertSalePlacementEditReady(activeScope, saleId);
+    return telegramAdSalesApi.sendToBot(saleId);
+  });
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!menuSaleId) return;
@@ -335,6 +343,12 @@ export function SalesTab(props: {
                                 disabled={botConfirmation.isPending}
                                 onClick={() => {
                                   setMenuSaleId(null);
+                                  try {
+                                    assertSalePlacementEditReady(activeScope, sale.id);
+                                  } catch (error) {
+                                    pushToast(error instanceof Error ? error.message : "Verify the pending placement edit first.", "error");
+                                    return;
+                                  }
                                   botConfirmation.mutate(sale.id);
                                 }}
                               >
@@ -389,6 +403,7 @@ export function SalesTab(props: {
         description="The deal, its placements, finance transactions, and linked posts will be deleted from the system. Published posts will also be deleted from Telegram."
         onConfirm={async () => {
           if (!deleteSale) return;
+          assertSalePlacementEditReady(activeScope, deleteSale.id);
           await props.onDeleteSale(deleteSale);
           setDeleteSale(null);
         }}

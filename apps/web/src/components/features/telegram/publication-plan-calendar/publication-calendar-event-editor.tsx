@@ -1,10 +1,11 @@
 "use client";
 
 import { useMemo, useState, type Dispatch, type SetStateAction } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, skipToken } from "@tanstack/react-query";
 import type {
   CreateCrossPromotionPlanPayload,
   TelegramPublicationPlanCalendarEvent,
+  TelegramAdSale,
 } from "@telegram-system/shared";
 import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
@@ -83,11 +84,10 @@ export function PublicationCalendarEventEditor({
     enabled: isVp,
   });
   const saleId = isAd ? (event?.adSaleId ?? null) : null;
-  const saleQuery = useQuery({
+  // The dialog owns the single actor/workspace-scoped detail request.
+  const saleQuery = useQuery<TelegramAdSale>({
     queryKey: telegramAdSalesKeys.detail(saleId ?? "none"),
-    queryFn: () => telegramAdSalesApi.getSale(saleId!),
-    enabled: Boolean(saleId),
-    retry: false,
+    queryFn: skipToken,
   });
   const { data: accounts = [] } = useQuery({
     queryKey: ["accounts"],

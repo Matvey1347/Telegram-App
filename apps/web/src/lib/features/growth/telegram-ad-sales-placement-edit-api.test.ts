@@ -40,10 +40,11 @@ describe("placement edit receipt transport", () => {
         signal,
       ),
     ).toEqual(receipt);
+    await api.getSale("sale/a", scope, signal);
     expect(http.post).toHaveBeenCalledExactlyOnceWith(path, payload, {
       expectedScope: scope,
     });
-    expect(http.get).toHaveBeenCalledExactlyOnceWith(
+    expect(http.get).toHaveBeenNthCalledWith(1,
       `${path}/${payload.clientCommandId}`,
       {
         expectedScope: scope,
@@ -51,5 +52,8 @@ describe("placement edit receipt transport", () => {
         headers: { "X-Bypass-Response-Cache": "1" },
       },
     );
+    expect(http.get).toHaveBeenNthCalledWith(2, "/telegram-ad-sales/sale%2Fa", {
+      expectedScope: scope, signal, headers: { "X-Bypass-Response-Cache": "1" },
+    });
   });
 });

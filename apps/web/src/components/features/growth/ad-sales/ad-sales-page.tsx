@@ -1,11 +1,11 @@
 "use client";
 
 import { useDeferredValue, useEffect, useMemo, useState } from "react";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { keepPreviousData, useMutation, useQuery, useQueryClient, skipToken } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { formatDate } from "@/lib/date-format";
-import { type TelegramAdAvailabilitySlot, type TelegramAdSaleCheckoutRequest } from "@telegram-system/shared";
+import { type TelegramAdAvailabilitySlot, type TelegramAdSale, type TelegramAdSaleCheckoutRequest } from "@telegram-system/shared";
 import { AppShell } from "@/components/layout/app-shell";
 import { networkKeys, telegramSystemBotKeys } from "@/lib/query-keys";
 import { PageTabHead } from "@/components/layout/page-tab-head";
@@ -84,6 +84,7 @@ const [selectedNetworkId, setSelectedNetworkId] = useState("");
     saleId: string;
     placementId: string;
     channelTitle: string;
+    expectedUpdatedAt?: string;
     slotDateLabel: string;
     posts: Array<{
       id: string;
@@ -197,18 +198,12 @@ const { data: settings } = useQuery({
     sales: salesQuery.data?.items ?? [],
     refetch: salesQuery.refetch,
   });
-  const selectedSaleQuery = useQuery({
-    queryKey: selectedSaleId
-      ? telegramAdSalesKeys.detail(selectedSaleId)
-      : ["telegram-ad-sale", "none"],
-    queryFn: () => telegramAdSalesApi.getSale(selectedSaleId!),
-    enabled: Boolean(selectedSaleId),
-    retry: false,
+  // The actual dialog owns the scope-bound detail read; this observer only
+  // supplies its verified placement channel IDs to the existing product query.
+  const selectedSaleQuery = useQuery<TelegramAdSale>({
+    queryKey: telegramAdSalesKeys.detail(selectedSaleId ?? "none"),
+    queryFn: skipToken,
   });
-  useEffect(() => {
-    // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (selectedSaleQuery.isError) setSelectedSaleId(null);
-  }, [selectedSaleQuery.isError]);
 
   const saleableChannelIdsList = useMemo(
     () => saleableChannels.map((channel) => channel.id),
@@ -426,6 +421,7 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
           setPastSlotAssignment({
             saleId: reserved.id,
             placementId: placement.id,
+            expectedUpdatedAt: placement.updatedAt,
             channelTitle:
               saleableChannels.find(
                 (channel) => channel.id === seedSlot.channelId,

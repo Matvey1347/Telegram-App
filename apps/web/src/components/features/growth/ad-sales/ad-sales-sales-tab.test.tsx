@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactElement } from "react";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
   TelegramAdSale,
   TelegramAdSaleListItem,
@@ -13,11 +13,28 @@ import {
 } from "./ad-sales-sales-tab";
 import { ToastProvider } from "@/providers/toast-provider";
 import { telegramAdSalesApi } from "@/lib/api";
+import { setAccessToken, clearAccessToken } from "@/lib/features/identity/auth";
+import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
+import { accountKeys } from "@/lib/query-keys";
+import { persistPlacementEdit } from "./ad-sales-placement-edit-command";
+
+const scope = { actorId: "fixture-actor", workspaceId: "fixture-workspace" };
+afterEach(() => {
+  clearAccessToken();
+  localStorage.removeItem("selected-workspace-id");
+  sessionStorage.clear();
+});
 
 function renderSales(tab: ReactElement) {
+  const client = new QueryClient();
+  client.setQueryData(accountKeys.shell(), { id: scope.actorId });
+  localStorage.setItem("selected-workspace-id", scope.workspaceId);
+  setAccessToken(`fixture.${btoa(JSON.stringify({ sub: scope.actorId }))}.unsigned`);
   return render(
-    <QueryClientProvider client={new QueryClient()}>
-      <ToastProvider>{tab}</ToastProvider>
+    <QueryClientProvider client={client}>
+      <AppShellWorkspaceContext.Provider value={{ workspaceId: scope.workspaceId, availableWorkspaces: [], onSwitchWorkspace: vi.fn() }}>
+        <ToastProvider>{tab}</ToastProvider>
+      </AppShellWorkspaceContext.Provider>
     </QueryClientProvider>,
   );
 }
@@ -229,8 +246,16 @@ describe("SalesTab", () => {
     fireEvent.click(screen.getByRole("button", { name: "Actions for Buyer" }));
     expect(screen.getByRole("menuitem", { name: "Edit deal" })).toBeTruthy();
     fireEvent.click(screen.getByRole("menuitem", { name: "Send confirmation to bot" }));
-    await waitFor(() => expect(send).toHaveBeenCalledWith(sale.id, expect.anything()));
+    await waitFor(() => expect(send).toHaveBeenCalledExactlyOnceWith(sale.id));
     expect(screen.queryByRole("dialog", { name: "Preview bot confirmation" })).toBeNull();
+    persistPlacementEdit(scope, sale.id, {
+      placementId: sale.placements[0].id,
+      payload: { clientCommandId: crypto.randomUUID(), edit: { expectedUpdatedAt: sale.createdAt, agreedPrice: 150 } },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Actions for Buyer" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Send confirmation to bot" }));
+    await screen.findByText("Verify the pending placement price edit in the deal details first.");
+    expect(send).toHaveBeenCalledTimes(1);
     send.mockRestore();
     fireEvent.click(screen.getByRole("button", { name: "Actions for Buyer" }));
     expect(screen.getByRole("menuitem", { name: "Delete deal" })).toBeTruthy();

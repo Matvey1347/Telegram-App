@@ -18,30 +18,18 @@ import {
   reconcileTelegramAdSaleCache,
 } from "@/lib/features/growth/telegram-ad-sales-query";
 import { useAppToast } from "@/providers/toast-provider";
+import { ErrorState, Modal } from "@/components/ui/primitives";
+import { useActiveApiRequestScope, apiRequestScopeKey } from "@/hooks/use-active-api-request-scope";
+import type { ApiRequestScope } from "@/lib/http/api-client";
+import { adSaleChanges, priceOnlyPlacementEdit } from "./ad-sales-placement-edit-command";
+import { useAdSalesPlacementEditCommand } from "./use-ad-sales-placement-edit-command";
+import { useScopedAdSaleDetail } from "./use-scoped-ad-sale-detail";
+import { AdSalesPlacementEditRecovery } from "./ad-sales-placement-edit-recovery";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 type PostEditorPlacement = { saleId: string; placementId: string };
 
-export function AdSalesSaleDetailsDialog({
-  selectedSale,
-  selectedSaleId,
-  setSelectedSaleId,
-  accounts,
-  channels,
-  productsByChannelId,
-  settings,
-  rates,
-  systemBotConnected,
-  systemBotUsername,
-  systemBotWorkspaceId,
-  queryClient,
-  setPostEditorPlacement,
-  setPostTitle,
-  setPostText,
-  setPostImages,
-  refreshSaleAfterMutation,
-  workspaceTimezone,
-}: {
+type AdSalesSaleDetailsDialogProps = {
   selectedSale: TelegramAdSale | null;
   workspaceTimezone?: string;
   selectedSaleId: string | null;
@@ -64,8 +52,57 @@ export function AdSalesSaleDetailsDialog({
     channelIds: string[],
     finance?: boolean,
   ) => Promise<void>;
-}) {
+};
+
+export function AdSalesSaleDetailsDialog(props: AdSalesSaleDetailsDialogProps) {
+  if (!props.selectedSaleId) return null;
+  return <ScopedAdSalesSaleDetailsDialog {...props} saleId={props.selectedSaleId} />;
+}
+
+function ScopedAdSalesSaleDetailsDialog(props: AdSalesSaleDetailsDialogProps & { saleId: string }) {
+  const scope = useActiveApiRequestScope();
+  if (!scope) {
+    return <Modal open title="Deal" size="xl" onClose={() => props.setSelectedSaleId(null)}><p role="status">Waiting for the active workspace and account…</p></Modal>;
+  }
+  return <BoundAdSalesSaleDetailsDialog key={JSON.stringify([apiRequestScopeKey(scope.workspaceId, scope.actorId), props.saleId])} {...props} scope={scope} saleId={props.saleId} />;
+}
+
+function BoundAdSalesSaleDetailsDialog({
+  scope,
+  selectedSaleId,
+  setSelectedSaleId,
+  accounts,
+  channels,
+  productsByChannelId,
+  settings,
+  rates,
+  systemBotConnected,
+  systemBotUsername,
+  systemBotWorkspaceId,
+  queryClient,
+  setPostEditorPlacement,
+  setPostTitle,
+  setPostText,
+  setPostImages,
+  refreshSaleAfterMutation,
+  workspaceTimezone,
+  saleId,
+}: AdSalesSaleDetailsDialogProps & { scope: ApiRequestScope; saleId: string }) {
   const { startOperation } = useAppToast();
+  const command = useAdSalesPlacementEditCommand(scope, saleId, queryClient);
+  const detail = useScopedAdSaleDetail(scope, saleId, !command.pending && !command.storageUnavailable);
+  if (command.pending || command.storageUnavailable) {
+    return <AdSalesPlacementEditRecovery command={command} onClose={() => setSelectedSaleId(null)} />;
+  }
+  if (detail.isError) {
+    return (
+      <Modal open title="Deal" size="xl" onClose={() => setSelectedSaleId(null)}>
+        <ErrorState text="Could not load this deal in the active account and workspace." onRetry={() => void detail.refetch()} />
+      </Modal>
+    );
+  }
+  // The caller's unscoped sale prop may still belong to the previous actor.
+  const selectedSale = detail.isFetchedAfterMount && detail.isSuccess ? detail.data : null;
   return (
     <SaleDetailsModal
       sale={selectedSale}
@@ -85,6 +122,7 @@ export function AdSalesSaleDetailsDialog({
         telegramAdSalesApi.searchAdvertisers({ q: query, limit: 20 })
       }
       onCreatePayment={async (sale, payload) => {
+        command.ensureReady();
         try {
           await telegramAdSalesApi.createPayment(sale.id, payload);
         } finally {
@@ -96,6 +134,7 @@ export function AdSalesSaleDetailsDialog({
         }
       }}
       onDeletePayment={async (sale, paymentId, options) => {
+        command.ensureReady();
         try {
           await telegramAdSalesApi.deletePayment(sale.id, paymentId, options);
         } finally {
@@ -107,40 +146,13 @@ export function AdSalesSaleDetailsDialog({
         }
       }}
       onSave={async (sale, draft) => {
-        const currentBuyer = sale.advertiserId
-          ? sale.advertiserTelegramSnapshot ??
-            sale.advertiserTelegram ??
-            sale.advertiserContact ??
-            sale.advertiserNameSnapshot ??
-            sale.advertiserName ??
-            ""
-          : "";
-        const buyerChanged = draft.buyerContact !== currentBuyer || draft.advertiserId !== sale.advertiserId;
-        const saleChanges = {
-          ...(draft.returnType === (sale.returnType ?? "UNSPECIFIED") ? {} : { returnType: draft.returnType }),
-          ...(draft.returnComment === (sale.returnComment ?? null) ? {} : { returnComment: draft.returnComment }),
-          ...(draft.origin !== sale.origin
-            ? { origin: draft.origin }
-            : {}),
-          ...(draft.sellerMemberId !== (sale.sellerMemberId ?? sale.assignedMemberId)
-            ? { sellerMemberId: draft.sellerMemberId }
-            : {}),
-          ...(buyerChanged
-            ? {
-                advertiserId: null,
-                advertiserName:
-                  draft.buyerContact.replace(/^@/, "") || "Advertiser",
-                advertiserContact: draft.buyerContact || null,
-                advertiserTelegram: draft.buyerContact.startsWith("@")
-                  ? draft.buyerContact
-                  : null,
-              }
-            : {}),
-          ...(draft.advertiserId &&
-          draft.advertiserId !== sale.advertiserId
-            ? { advertiserId: draft.advertiserId }
-            : {}),
-        };
+        command.ensureReady();
+        const saleChanges = adSaleChanges(sale, draft);
+        const localEdit = priceOnlyPlacementEdit(sale, draft, Object.keys(saleChanges).length > 0);
+        if (localEdit) {
+          await command.submit(localEdit);
+          return false;
+        }
         const operation = startOperation({
           id: `ad-sale-edit:${sale.id}`,
           title: "Saving deal changes",
@@ -225,6 +237,7 @@ export function AdSalesSaleDetailsDialog({
         }
       }}
       onUpdateSharedPost={async (sale, draft) => {
+        command.ensureReady();
         const linkedPlacements = sale.placements.filter(
           (placement) => placement.managedPostId,
         );
@@ -265,6 +278,7 @@ export function AdSalesSaleDetailsDialog({
         ]);
       }}
       onRecreateSharedPostViaBot={async (sale) => {
+        command.ensureReady();
         await telegramAdSalesApi.recreateScheduledPostsViaBot(sale.id);
         await Promise.all([
           refreshSaleAfterMutation(
@@ -281,6 +295,7 @@ export function AdSalesSaleDetailsDialog({
         ]);
       }}
       onAction={async (sale, action, placement) => {
+        command.ensureReady();
         const placementId = placement?.id;
         if (action === "confirm") {
           await telegramAdSalesApi.confirmSale(sale.id);

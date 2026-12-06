@@ -362,3 +362,30 @@ describe("CRM purchase projections after existing Deals mutations", () => {
     expect(client.getQueryData(telegramAdSalesKeys.detail("deleted-sale"))).toBeUndefined();
   });
 });
+
+describe("actor-scoped sale detail cache", () => {
+  it("invalidates scoped details for the changed sale without copying canonical data between actors", async () => {
+    const client = new QueryClient();
+    const canonical = telegramAdSalesKeys.detail("changed-sale");
+    const actorA = telegramAdSalesKeys.scopedDetail("workspace-a", "actor-a", "changed-sale");
+    const actorB = telegramAdSalesKeys.scopedDetail("workspace-a", "actor-b", "changed-sale");
+    const unrelated = telegramAdSalesKeys.scopedDetail("workspace-a", "actor-a", "other-sale");
+    const original = sale("changed-sale", "DRAFT", "client-a");
+    client.setQueryData(canonical, original);
+    client.setQueryData(actorA, original);
+    client.setQueryData(actorB, { ...original, advertiserName: "actor B snapshot" });
+    client.setQueryData(unrelated, sale("other-sale"));
+    reconcileTelegramAdSaleCache(client, { type: "update", sale: sale("changed-sale", "CONFIRMED", "next-client") });
+    expect(client.getQueryData(actorA)).toEqual(original);
+    expect(client.getQueryData(actorB)).toMatchObject({ advertiserName: "actor B snapshot" });
+    await invalidateTelegramAdSaleReads(client, { saleId: "changed-sale" });
+    expect(client.getQueryState(actorA)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(actorB)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(unrelated)?.isInvalidated).toBe(false);
+    reconcileTelegramAdSaleCache(client, { type: "delete", saleId: "changed-sale" });
+    expect(client.getQueryData(canonical)).toBeUndefined();
+    expect(client.getQueryData(actorA)).toBeUndefined();
+    expect(client.getQueryData(actorB)).toBeUndefined();
+    expect(client.getQueryData(unrelated)).toBeDefined();
+  });
+});

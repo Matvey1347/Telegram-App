@@ -124,8 +124,12 @@ export function createTelegramAdSalesApi({
           signal,
         })
       ).data,
-    getSale: async (id: string) =>
-      (await api.get<TelegramAdSale>(`/telegram-ad-sales/${id}`)).data,
+    getSale: async (id: string, scope?: ApiRequestScope, signal?: AbortSignal) => {
+      const path = `/telegram-ad-sales/${encodeURIComponent(id)}`;
+      return (scope
+        ? await api.get<TelegramAdSale>(path, operationReadConfig(scope, signal))
+        : await api.get<TelegramAdSale>(path)).data;
+    },
     listDrafts: async () =>
       (await api.get<TelegramAdSaleDraft[]>("/telegram-ad-sales/drafts")).data,
     createDraft: async (payload: {
@@ -580,6 +584,7 @@ export function createTelegramAdSalesApi({
         managedPostId?: string;
         telegramPostId?: string;
         telegramPostUrl?: string;
+        expectedUpdatedAt?: string;
       },
       silent = false,
     ) =>
@@ -590,10 +595,11 @@ export function createTelegramAdSalesApi({
           silent ? silentFeedbackConfig : undefined,
         )
       ).data,
-    detachManagedPost: async (saleId: string, placementId: string) =>
+    detachManagedPost: async (saleId: string, placementId: string, payload?: { expectedUpdatedAt?: string }) =>
       (
         await api.post(
           `/telegram-ad-sales/${saleId}/placements/${placementId}/detach-managed-post`,
+          payload,
         )
       ).data,
     schedulePlacement: async (

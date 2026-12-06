@@ -61,7 +61,7 @@ type SaleDetailsModalProps = {
   productsByChannelId: Record<string, TelegramAdProduct[]>;
   settings: Awaited<ReturnType<typeof currenciesApi.getSettings>> | undefined;
   rates: Awaited<ReturnType<typeof currenciesApi.listRates>> | undefined;
-  onSave: (sale: TelegramAdSale, draft: SaveDraft) => Promise<void>;
+  onSave: (sale: TelegramAdSale, draft: SaveDraft) => Promise<void | false>;
   onAction: (
     sale: TelegramAdSale,
     action: SaleActionKey,
@@ -302,7 +302,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           throw new Error("The agreed placement price cannot be reduced below allocated cash. Adjust the payment allocations first.");
         }
       }
-      await props.onSave(sale, {
+      const close = await props.onSave(sale, {
         origin,
         sellerMemberId: sellerMemberId || null,
         buyerContact: buyerContact.trim(),
@@ -347,7 +347,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           };
         }),
       });
-      props.onClose();
+      if (close !== false) props.onClose();
     } catch (cause) {
       setError(
         cause instanceof Error ? cause.message : "Could not save changes.",

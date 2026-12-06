@@ -1,0 +1,398 @@
+import type { ComponentProps } from "react";
+import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { AxiosError } from "axios";
+import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import type { TelegramAdSale, TelegramAdSalePlacementEditReceiptRequest } from "@telegram-system/shared";
+import { setAccessToken, clearAccessToken } from "@/lib/features/identity/auth";
+import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
+import { AdSalesSaleDetailsDialog } from "./ad-sales-sale-details-dialog";
+import { AdSalesPostLinkDialogs } from "./ad-sales-post-link-dialogs";
+import { assertSalePlacementEditReady, persistPlacementEdit, readPlacementEdit } from "./ad-sales-placement-edit-command";
+
+const state = vi.hoisted(() => ({
+  scope: { actorId: "actor-a", workspaceId: "workspace-a" },
+  submit: vi.fn(), receipt: vi.fn(), getSale: vi.fn(), proof: vi.fn(), workflow: vi.fn(),
+  startOperation: vi.fn(), pushToast: vi.fn(), attach: vi.fn(), reconcile: vi.fn(),
+}));
+vi.mock("@/hooks/use-active-api-request-scope", () => ({
+  useActiveApiRequestScope: () => state.scope,
+  apiRequestScopeKey: (workspaceId: string, actorId: string) => JSON.stringify([workspaceId, actorId]),
+}));
+vi.mock("@/lib/api", async (importOriginal) => {
+  const api = await importOriginal<typeof import("@/lib/api")>();
+  return {
+    ...api,
+    telegramAdSalesApi: {
+      ...api.telegramAdSalesApi,
+      editPlacementWithReceipt: state.submit,
+      getPlacementEditReceipt: state.receipt,
+      getSale: (...args: Parameters<typeof api.telegramAdSalesApi.getSale>) => args[2] ? state.proof(...args) : state.getSale(...args),
+      saveSaleWorkflow: state.workflow,
+      attachManagedPost: state.attach,
+      reconcileSale: state.reconcile,
+    },
+  };
+});
+vi.mock("@/providers/toast-provider", () => ({
+  useAppToast: () => ({ startOperation: state.startOperation, pushToast: state.pushToast }),
+}));
+vi.mock("@/components/features/workspace/member-select", () => ({
+  MemberSelect: () => <div>Member selector</div>,
+}));
+vi.mock("@/components/icons/icon-avatar", () => ({
+  IconAvatar: ({ label }: { label?: string }) => <span aria-label={label} />,
+}));
+vi.mock("./placement-post/placement-post-composer", () => ({ PlacementPostComposer: () => null }));
+vi.mock("./ad-sale-placement-bot-actions", () => ({ AdSalePlacementBotActions: () => null }));
+
+const expectedUpdatedAt = "2026-11-30T12:00:00.000Z";
+const resultUpdatedAt = "2026-11-30T12:01:00.000Z";
+
+function fixture(): TelegramAdSale {
+  return {
+    id: "sale-qa", workspaceId: state.scope.workspaceId, advertiserId: null,
+    advertiserName: "Synthetic buyer", advertiserTelegram: null, title: null, origin: "DIRECT",
+    assignedMemberId: "member-qa", status: "RESERVED", settlementCurrency: "UAH",
+    totalAgreedAmount: "100", totalPaidAmount: "0", updatedAt: expectedUpdatedAt,
+    placements: [{
+      id: "placement-qa", workspaceId: state.scope.workspaceId, telegramAdSaleId: "sale-qa",
+      telegramChannelId: "channel-qa", telegramAdProductId: "format-qa",
+      topDurationMinutesSnapshot: 120, feedDurationHoursSnapshot: 48, deleteAfterHoursSnapshot: 48,
+      isPermanentSnapshot: false, scheduledAt: "2026-12-12T16:00:00.000Z", timezone: "Europe/Warsaw",
+      agreedPrice: "100", recommendedPrice: "170", minimumPrice: "100", currency: "UAH",
+      status: "SCHEDULED", manualPriceReason: null, updatedAt: expectedUpdatedAt,
+      managedPostId: "post-qa",
+      managedPost: {
+        id: "post-qa", title: "Synthetic campaign", text: "Fixture", imageUrls: [], buttonRows: [],
+        status: "SCHEDULED", telegramRemoteStatus: "SCHEDULED", telegramMessageIds: [],
+        telegramMessageUrls: [], publishedAt: null,
+        scheduledAt: "2026-12-12T16:10:00.000Z", lastError: null,
+      },
+    }],
+    payments: [],
+  } as unknown as TelegramAdSale;
+}
+const updated = (sale: TelegramAdSale) => ({
+  ...sale, updatedAt: resultUpdatedAt,
+  placements: sale.placements.map((p) => ({ ...p, updatedAt: resultUpdatedAt, agreedPrice: "150" })),
+});
+function result(payload: TelegramAdSalePlacementEditReceiptRequest) {
+  return {
+    id: "receipt-qa", saleId: "sale-qa", placementId: "placement-qa",
+    clientCommandId: payload.clientCommandId, status: "SUCCESS",
+    acceptedAt: resultUpdatedAt, expectedUpdatedAt, resultUpdatedAt,
+  };
+}
+function httpError(status: number) {
+  const error = new AxiosError("Fixture failure");
+  error.response = { status } as NonNullable<AxiosError["response"]>;
+  return error;
+}
+function setScope(actorId: string, workspaceId: string) {
+  state.scope = { actorId, workspaceId };
+  localStorage.setItem("selected-workspace-id", workspaceId);
+  setAccessToken(`test.${btoa(JSON.stringify({ sub: actorId }))}.test`);
+}
+function setup(sale: TelegramAdSale = fixture(), suppliedClient?: QueryClient, seedProp = true) {
+  const client = suppliedClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  if (seedProp && !client.getQueryData(telegramAdSalesKeys.detail(sale.id)))
+    client.setQueryData(telegramAdSalesKeys.detail(sale.id), sale);
+  state.proof.mockImplementation(async () => sale);
+  const setSelectedSaleId = vi.fn();
+  const shared: Omit<ComponentProps<typeof AdSalesSaleDetailsDialog>, "selectedSale"> = {
+    selectedSaleId: sale.id, setSelectedSaleId,
+    accounts: [], channels: [{ id: "channel-qa", title: "Synthetic channel" } as never],
+    productsByChannelId: {}, settings: undefined, rates: undefined, queryClient: client,
+    setPostEditorPlacement: vi.fn(), setPostTitle: vi.fn(), setPostText: vi.fn(),
+    setPostImages: vi.fn(), refreshSaleAfterMutation: vi.fn().mockResolvedValue(undefined),
+  };
+  function Harness() {
+    const detail = useQuery<TelegramAdSale>({
+      queryKey: telegramAdSalesKeys.detail(sale.id), enabled: false, queryFn: state.getSale,
+    });
+    return <AdSalesSaleDetailsDialog {...shared} selectedSale={detail.data ?? null} />;
+  }
+  const tree = () => <QueryClientProvider client={client}><Harness /></QueryClientProvider>;
+  const view = render(tree());
+  return { ...view, refresh: () => view.rerender(tree()), client, setSelectedSaleId };
+}
+async function editPrice(price = "150") {
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Edit placement Synthetic channel" }));
+  const input = screen.getByLabelText("Price (UAH)");
+  await user.clear(input);
+  await user.type(input, price);
+  await user.click(screen.getByRole("button", { name: "Save changes" }));
+  return user;
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  sessionStorage.clear();
+  setScope("actor-a", "workspace-a");
+  state.submit.mockReset();
+  state.receipt.mockReset();
+  state.getSale.mockReset();
+  state.proof.mockReset();
+  state.workflow.mockReset();
+  state.attach.mockReset();
+  state.reconcile.mockReset();
+  state.startOperation.mockReturnValue({ update: vi.fn(), succeed: vi.fn(), fail: vi.fn() });
+});
+afterEach(() => { cleanup(); clearAccessToken(); sessionStorage.clear(); localStorage.clear(); });
+
+describe("AdSalesSaleDetailsDialog bounded price edit", () => {
+  it("persists only the sparse price command before dispatch, reconciles the receipt and never reschedules an out-of-sync post", async () => {
+    const sale = fixture();
+    state.submit.mockImplementation(async (scope, saleId, placementId, payload) => {
+      expect(readPlacementEdit(scope, saleId)).toEqual({ placementId, payload });
+      expect(payload.edit).toEqual({ expectedUpdatedAt, agreedPrice: 150 });
+      return result(payload);
+    });
+    state.getSale.mockResolvedValue(updated(sale));
+    const view = setup(sale);
+    const user = await editPrice();
+    await screen.findByText("The latest deal is loaded.");
+    expect(screen.getByText("The price edit was accepted.")).toBeTruthy();
+    expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(state.receipt).not.toHaveBeenCalled();
+    expect(state.workflow).not.toHaveBeenCalled();
+    expect(state.getSale).toHaveBeenCalledWith(sale.id, state.scope);
+    expect(state.proof).toHaveBeenCalledExactlyOnceWith(sale.id, state.scope, expect.any(AbortSignal));
+    expect(view.setSelectedSaleId).not.toHaveBeenCalled();
+    expect(() => assertSalePlacementEditReady(state.scope, sale.id)).toThrow(/pending/);
+    await user.click(screen.getByRole("button", { name: "Return to deal" }));
+    await screen.findByRole("button", { name: "Edit placement Synthetic channel" });
+    expect(readPlacementEdit(state.scope, sale.id)).toBeNull();
+    expect(view.client.getQueryData(telegramAdSalesKeys.detail(sale.id))).toEqual(updated(sale));
+    expect(state.proof).toHaveBeenCalledTimes(1);
+  });
+
+  it("lost 503 plus failed exact lookup: reopening verifies the same UUID without another POST", async () => {
+    const sale = fixture();
+    state.submit.mockRejectedValue(httpError(503));
+    state.receipt.mockRejectedValueOnce(httpError(503));
+    const view = setup(sale);
+    await editPrice();
+    await screen.findByText(/outcome is unverified/);
+    const pending = readPlacementEdit(state.scope, sale.id)!;
+    expect(screen.queryByRole("button", { name: "Edit placement Synthetic channel" })).toBeNull();
+    view.unmount();
+    state.receipt.mockResolvedValue(result(pending.payload));
+    state.getSale.mockResolvedValue(updated(sale));
+    setup(sale, undefined, false);
+    await screen.findByText("The latest deal is loaded.");
+    expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(state.receipt).toHaveBeenLastCalledWith(state.scope, sale.id, pending.placementId, pending.payload.clientCommandId);
+    expect(state.workflow).not.toHaveBeenCalled();
+  });
+
+  it.each([400, 503])("retains a %s command and retries the identical body only after exact 404 and current version proof", async (status) => {
+    const sale = fixture();
+    state.submit.mockRejectedValueOnce(httpError(status)).mockImplementation(async (_scope, _sale, _placement, payload) => result(payload));
+    state.receipt.mockRejectedValue(httpError(404));
+    state.getSale.mockResolvedValueOnce(sale).mockResolvedValue(updated(sale));
+    setup(sale);
+    const user = await editPrice();
+    await screen.findByRole("button", { name: "Retry same edit" });
+    const original = state.submit.mock.calls[0];
+    expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(readPlacementEdit(state.scope, sale.id)).toEqual({ placementId: original[2], payload: original[3] });
+    expect(screen.queryByRole("button", { name: "Return to deal" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Dismiss obsolete/ })).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Retry same edit" }));
+    await screen.findByText("The latest deal is loaded.");
+    expect(state.submit.mock.calls[1]).toEqual(original);
+    expect(state.workflow).not.toHaveBeenCalled();
+  });
+
+  it("requires exact second 404 after a newer version and explicit dismissal before a new command", async () => {
+    const sale = fixture();
+    state.submit.mockRejectedValueOnce(httpError(409)).mockImplementation(async (_scope, _sale, _placement, payload) => ({
+      ...result(payload), expectedUpdatedAt: resultUpdatedAt,
+    }));
+    state.receipt.mockRejectedValue(httpError(404));
+    state.getSale.mockResolvedValue(updated(sale));
+    setup(sale);
+    const user = await editPrice();
+    const dismiss = await screen.findByRole("button", { name: "Dismiss obsolete edit and reload deal" });
+    expect(state.receipt).toHaveBeenCalledTimes(2);
+    expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("button", { name: "Retry same edit" })).toBeNull();
+    const oldCommand = readPlacementEdit(state.scope, sale.id)!;
+    await user.click(dismiss);
+    await screen.findByRole("button", { name: "Edit placement Synthetic channel" });
+    expect(readPlacementEdit(state.scope, sale.id)).toBeNull();
+    await editPrice("160");
+    await waitFor(() => expect(state.submit).toHaveBeenCalledTimes(2));
+    const newCommand = state.submit.mock.calls[1][3];
+    expect(newCommand.clientCommandId).not.toBe(oldCommand.payload.clientCommandId);
+    expect(newCommand.edit).toEqual({ expectedUpdatedAt: resultUpdatedAt, agreedPrice: 160 });
+    expect(state.workflow).not.toHaveBeenCalled();
+  });
+
+  it("accepts a receipt on the second exact lookup instead of dismissing a late committed edit", async () => {
+    const sale = fixture();
+    state.submit.mockRejectedValue(httpError(503));
+    state.receipt.mockRejectedValueOnce(httpError(404)).mockImplementation(async (_scope, _sale, _placement, commandId) => ({
+      ...result({ clientCommandId: commandId, edit: { expectedUpdatedAt, agreedPrice: 150 } }),
+    }));
+    state.getSale.mockResolvedValue(updated(sale));
+    setup(sale);
+    await editPrice();
+    await screen.findByText("The latest deal is loaded.");
+    expect(state.receipt).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: /Dismiss obsolete/ })).toBeNull();
+    expect(state.submit).toHaveBeenCalledTimes(1);
+  });
+
+  it("retains the accepted receipt if detail refresh fails; blocks further mutations until a fresh read", async () => {
+    const sale = fixture();
+    state.submit.mockImplementation(async (_scope, _sale, _placement, payload) => result(payload));
+    state.getSale.mockRejectedValueOnce(httpError(503)).mockResolvedValue(updated(sale));
+    setup(sale);
+    const user = await editPrice();
+    await screen.findByText("The latest deal could not be loaded. Refresh before editing again.");
+    expect(screen.queryByRole("button", { name: "Return to deal" })).toBeNull();
+    expect(() => assertSalePlacementEditReady(state.scope, sale.id)).toThrow(/pending/);
+    await user.click(screen.getByRole("button", { name: "Refresh latest deal" }));
+    await screen.findByText("The latest deal is loaded.");
+    expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(state.receipt).not.toHaveBeenCalled();
+  });
+
+  it("keeps an explicit publication date change on the existing workflow without a receipt command", async () => {
+    const sale = fixture();
+    const next = { ...sale, placements: sale.placements.map((p) => ({ ...p, scheduledAt: "2026-12-13T16:00:00.000Z" })) };
+    state.workflow.mockResolvedValue(next);
+    setup(sale);
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Edit placement Synthetic channel" }));
+    await user.click(screen.getByRole("button", { name: "Select Publication date" }));
+    await user.click(screen.getAllByRole("button", { name: /^13$/ })[0]);
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(state.workflow).toHaveBeenCalledTimes(1));
+    expect(state.workflow.mock.calls[0][1].placements[0].scheduledAt).toBe("2026-12-13T16:00:00.000Z");
+    expect(state.submit).not.toHaveBeenCalled();
+    expect(readPlacementEdit(state.scope, sale.id)).toBeNull();
+  });
+
+  it("fails closed for a price-only edit without an authoritative baseline version", async () => {
+    const sale = fixture();
+    sale.placements[0].updatedAt = undefined as unknown as string;
+    setup(sale);
+    await editPrice();
+    await screen.findByText("Reload the latest deal before editing the placement price.");
+    expect(state.submit).not.toHaveBeenCalled();
+    expect(state.workflow).not.toHaveBeenCalled();
+  });
+
+  it("does not unlock from a mismatched receipt or a missing placement read", async () => {
+    const sale = fixture();
+    state.submit.mockImplementation(async (_scope, _sale, _placement, payload) => ({
+      ...result(payload), clientCommandId: crypto.randomUUID(),
+    }));
+    state.receipt.mockRejectedValue(httpError(404));
+    state.getSale.mockResolvedValue({ ...sale, placements: [] });
+    setup(sale);
+    await editPrice();
+    await screen.findByText(/outcome is unverified/);
+    expect(screen.queryByRole("button", { name: "Return to deal" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Retry same edit" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Dismiss obsolete/ })).toBeNull();
+    expect(readPlacementEdit(state.scope, sale.id)).not.toBeNull();
+    expect(state.workflow).not.toHaveBeenCalled();
+  });
+
+  it("never shows the previous actor's retained sale prop if the new actor's scoped detail read is forbidden", async () => {
+    const sale = { ...fixture(), advertiserName: "Actor A private buyer" };
+    const view = setup(sale);
+    await screen.findByRole("button", { name: "Edit placement Synthetic channel" });
+    expect(screen.getByText(/Actor A private buyer/)).toBeTruthy();
+    const actorBScope = { actorId: "actor-b", workspaceId: "workspace-a" };
+    // Simulate both an old canonical prop and a previously cached scope entry.
+    view.client.setQueryData(telegramAdSalesKeys.scopedDetail(actorBScope.workspaceId, actorBScope.actorId, sale.id), sale);
+    let reject!: (reason: unknown) => void;
+    state.proof.mockReturnValue(new Promise((_resolve, fail) => { reject = fail; }));
+    act(() => setScope(actorBScope.actorId, actorBScope.workspaceId));
+    view.refresh();
+    expect(screen.queryByText(/Actor A private buyer/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Edit placement Synthetic channel" })).toBeNull();
+    await waitFor(() => expect(state.proof).toHaveBeenLastCalledWith(sale.id, actorBScope, expect.any(AbortSignal)));
+    await act(async () => reject(httpError(403)));
+    expect(await screen.findByText("Could not load this deal in the active account and workspace.")).toBeTruthy();
+    expect(screen.queryByText(/Actor A private buyer/)).toBeNull();
+    expect(screen.queryByRole("button", { name: "Save changes" })).toBeNull();
+    expect(view.client.getQueryData(telegramAdSalesKeys.detail(sale.id))).toEqual(sale);
+    expect(state.submit).not.toHaveBeenCalled();
+    expect(state.workflow).not.toHaveBeenCalled();
+    state.proof.mockResolvedValue({ ...sale, advertiserName: "Actor B verified buyer" });
+    await userEvent.setup().click(screen.getByRole("button", { name: "Retry" }));
+    expect(await screen.findByText(/Actor B verified buyer/)).toBeTruthy();
+    expect(screen.queryByText(/Actor A private buyer/)).toBeNull();
+  });
+
+  it.each([
+    ["actor-b", "workspace-a"],
+    ["actor-a", "workspace-b"],
+  ])("does not carry an in-flight receipt into scope %s / %s", async (actor, workspace) => {
+    const sale = fixture();
+    const original = { ...state.scope };
+    let resolve!: (value: ReturnType<typeof result>) => void;
+    state.submit.mockReturnValue(new Promise((r) => { resolve = r; }));
+    const view = setup(sale);
+    await editPrice();
+    const pending = readPlacementEdit(original, sale.id)!;
+    act(() => setScope(actor, workspace));
+    view.rerender(<div />);
+    setup(fixture());
+    await screen.findByRole("button", { name: "Edit placement Synthetic channel" });
+    await act(async () => resolve(result(pending.payload)));
+    expect(state.getSale).not.toHaveBeenCalled();
+    expect(state.receipt).not.toHaveBeenCalled();
+    expect(readPlacementEdit(original, sale.id)).toEqual(pending);
+    expect(readPlacementEdit(state.scope, sale.id)).toBeNull();
+  });
+});
+
+describe("AdSalesPostLinkDialogs placement fence", () => {
+  function renderPastSlot() {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={client}>
+        <AdSalesPostLinkDialogs
+          pastSlotAssignment={{
+            saleId: "sale-qa", placementId: "placement-qa", expectedUpdatedAt,
+            channelTitle: "Synthetic channel", slotDateLabel: "12 Dec",
+            posts: [{ id: "post-qa", title: "Synthetic post", kind: "telegram", status: "PUBLISHED", dateValue: "" }],
+          }}
+          setPastSlotAssignment={vi.fn()} selectedPastPostId="post-qa" setSelectedPastPostId={vi.fn()}
+          postEditorPlacement={null} setPostEditorPlacement={vi.fn()}
+          postTitle="" setPostTitle={vi.fn()} postText="" setPostText={vi.fn()}
+          postImages="" setPostImages={vi.fn()} queryClient={client}
+        />
+      </QueryClientProvider>,
+    );
+  }
+  it("passes the exact frozen checkout placement revision to the dedicated attach API", async () => {
+    state.attach.mockResolvedValue(undefined);
+    state.reconcile.mockResolvedValue(fixture());
+    renderPastSlot();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Save$/ }));
+    await waitFor(() => expect(state.attach).toHaveBeenCalledWith("sale-qa", "placement-qa", {
+      telegramPostId: "post-qa", expectedUpdatedAt,
+    }));
+  });
+
+  it("blocks a separate direct post-link mutation while the same deal has a pending receipt", async () => {
+    persistPlacementEdit(state.scope, "sale-qa", {
+      placementId: "placement-qa", payload: { clientCommandId: crypto.randomUUID(), edit: { expectedUpdatedAt, agreedPrice: 150 } },
+    });
+    renderPastSlot();
+    await userEvent.setup().click(screen.getByRole("button", { name: /^Save$/ }));
+    expect(state.attach).not.toHaveBeenCalled();
+    expect(state.pushToast).toHaveBeenCalledWith(expect.stringMatching(/pending placement price edit/), "error");
+  });
+});

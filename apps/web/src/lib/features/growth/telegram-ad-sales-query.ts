@@ -47,6 +47,8 @@ export const telegramAdSalesKeys = {
   detailRoot: () => ["telegram-ad-sale"] as const,
   detail: (saleId: string) =>
     [...telegramAdSalesKeys.detailRoot(), saleId] as const,
+  scopedDetail: (workspaceId: string, actorId: string, saleId: string) =>
+    [...telegramAdSalesKeys.detail(saleId), "scope", workspaceId, actorId] as const,
   crmRoot: () => ["telegram-ad-sales", "crm"] as const,
   crmAdvertisersRoot: () =>
     [...telegramAdSalesKeys.crmRoot(), "advertisers"] as const,
@@ -167,7 +169,6 @@ export function reconcileTelegramAdSaleCache(
   if (change.type === "delete") {
     queryClient.removeQueries({
       queryKey: telegramAdSalesKeys.detail(change.saleId),
-      exact: true,
     });
   } else {
     queryClient.setQueryData(
@@ -252,7 +253,6 @@ export async function invalidateTelegramAdSaleReads(
       ? [
           queryClient.invalidateQueries({
             queryKey: telegramAdSalesKeys.detail(options.saleId),
-            exact: true,
           }),
         ]
       : []),
