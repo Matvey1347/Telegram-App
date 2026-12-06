@@ -5,7 +5,7 @@ import { exportFinanceData } from '@consumer-finance/api/catalog/finance-portabi
 const empty = () => ({ findMany: jest.fn().mockResolvedValue([]) });
 
 describe('exportFinanceData', () => {
-  it('produces an import-v1 document and excludes generated investment transactions', async () => {
+  function fixture() {
     const models = {
       financeProfile: {
         findUniqueOrThrow: jest.fn().mockResolvedValue({
@@ -47,11 +47,26 @@ describe('exportFinanceData', () => {
           {
             id: 'transaction-1',
             accountId: 'account-1',
-            categoryId: 'category-1',
+            categoryId: null,
             type: 'EXPENSE',
+            purpose: 'DEBT_REPAYMENT',
             amount: new Prisma.Decimal('2.50'),
+            economicAmount: new Prisma.Decimal(0),
             occurredAt: new Date('2026-09-08T09:00:00.000Z'),
-            description: 'Coffee',
+            description: 'Coffee debt',
+            merchantDisplay: null,
+            items: [],
+          },
+          {
+            id: 'transaction-origin',
+            accountId: 'account-1',
+            categoryId: null,
+            type: 'INCOME',
+            purpose: 'PASS_THROUGH',
+            amount: new Prisma.Decimal('2.50'),
+            economicAmount: new Prisma.Decimal(0),
+            occurredAt: new Date('2026-09-07T09:00:00.000Z'),
+            description: 'Coffee debt',
             merchantDisplay: null,
             items: [],
           },
@@ -83,19 +98,23 @@ describe('exportFinanceData', () => {
           {
             id: 'debt-1',
             accountId: 'account-1',
+            originTransactionId: 'transaction-origin',
             settlementTransactionId: 'transaction-1',
             direction: 'I_OWE',
             status: 'SETTLED',
             name: 'Coffee debt',
-            amount: new Prisma.Decimal('2.5'),
+            emoji: '☕',
+            amount: new Prisma.Decimal(0),
             dueAt: new Date('2026-09-08T08:00:00.000Z'),
             scheduleTimezone: 'Europe/Kyiv',
             note: null,
             settledAt: new Date('2026-09-08T09:00:00.000Z'),
+            version: 2,
           },
         ]),
       },
       financeRecurringPayment: empty(),
+      financeDebtSettlementReceipt: empty(),
       financeDataExportReceipt: {
         create: jest.fn().mockResolvedValue({ id: 'export-1' }),
         findMany: jest.fn().mockResolvedValue([]),
@@ -108,7 +127,12 @@ describe('exportFinanceData', () => {
         action(models),
       ),
     };
+    return { models, prisma };
+  }
 
+  it('exports v1 without debts and excludes generated investment transactions', async () => {
+    const { models, prisma } = fixture();
+    models.financeDebt.findMany.mockResolvedValueOnce([]);
     const result = await exportFinanceData(prisma as never, 'profile-1');
 
     expect(validateFinanceImportDocument(result)).toBe(result);
@@ -120,14 +144,11 @@ describe('exportFinanceData', () => {
       data: {
         accounts: [{ ref: 'account-1', openingBalance: '10' }],
         categories: [{ ref: 'category-1', necessity: 'DISCRETIONARY' }],
-        transactions: [{ ref: 'transaction-1', amount: '2.5' }],
+        transactions: expect.arrayContaining([
+          expect.objectContaining({ ref: 'transaction-1', amount: '2.5' }),
+        ]),
         savingsGoals: [{ ref: 'goal-1', initialAmount: '25' }],
-        debts: [
-          {
-            ref: 'debt-1',
-            settlementTransactionRef: 'transaction-1',
-          },
-        ],
+        debts: [],
       },
     });
     expect(prisma.financeTransaction.findMany).toHaveBeenCalledWith({
@@ -156,11 +177,103 @@ describe('exportFinanceData', () => {
         counts: {
           accounts: 1,
           categories: 1,
-          transactions: 1,
+          transactions: 2,
           savingsGoals: 1,
-          debts: 1,
         },
       },
+    });
+    expect(models.financeDebtSettlementReceipt.findMany).not.toHaveBeenCalled();
+  });
+
+  it('exports debts with v2 links and accepts legacy settled debts without receipts', async () => {
+    const { models, prisma } = fixture();
+    const exported = await exportFinanceData(prisma as never, 'profile-1');
+
+    expect(validateFinanceImportDocument(exported)).toBe(exported);
+    expect(exported).toMatchObject({
+      version: 2,
+      mode: 'ADD',
+      data: {
+        debts: [
+          {
+            ref: 'debt-1',
+            amount: '0',
+            originTransactionRef: 'transaction-origin',
+            settlementTransactionRef: 'transaction-1',
+            emoji: '☕',
+            version: 2,
+          },
+        ],
+        debtSettlementHistory: [],
+      },
+    });
+    expect(models.financeDataExportReceipt.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({ formatVersion: 2, exportedCount: 6 }),
+    });
+  });
+
+  it('exports importable receipt relationships and immutable valuations without command internals', async () => {
+    const { models, prisma } = fixture();
+    models.financeDebtSettlementReceipt.findMany.mockResolvedValueOnce([
+      {
+        id: 'receipt-1',
+        debtId: 'debt-1',
+        transactionId: 'transaction-1',
+        clientCommandId: 'private-command',
+        requestFingerprint: 'private-fingerprint',
+        response: { private: true },
+        amount: new Prisma.Decimal('2.5'),
+        currency: 'UAH',
+        balanceBefore: new Prisma.Decimal('2.5'),
+        balanceAfter: new Prisma.Decimal(0),
+        occurredAt: new Date('2026-09-08T09:00:00Z'),
+        createdAt: new Date('2026-09-08T09:00:01Z'),
+        transaction: {
+          amountInDefaultCurrency: new Prisma.Decimal('2.5'),
+          exchangeRateToDefault: new Prisma.Decimal(1),
+          valuationCurrency: 'USD',
+          amountInValuationCurrency: new Prisma.Decimal('0.06'),
+          economicAmountInValuationCurrency: new Prisma.Decimal(0),
+          exchangeRateToValuation: new Prisma.Decimal('0.024'),
+          valuationRateAt: new Date('2026-09-08T08:00:00Z'),
+        },
+      },
+    ]);
+
+    const exported = await exportFinanceData(prisma as never, 'profile-1');
+
+    expect(validateFinanceImportDocument(exported)).toBe(exported);
+    expect(exported.version).toBe(2);
+    if (exported.version !== 2)
+      throw new Error('Expected settlement export v2');
+    expect(exported.data.debtSettlementHistory).toEqual([
+      {
+        ref: 'receipt-1',
+        debtRef: 'debt-1',
+        transactionRef: 'transaction-1',
+        amount: '2.5',
+        currency: 'UAH',
+        balanceBefore: '2.5',
+        balanceAfter: '0',
+        occurredAt: '2026-09-08T09:00:00.000Z',
+        createdAt: '2026-09-08T09:00:01.000Z',
+        valuation: {
+          amountInDefaultCurrency: '2.5',
+          exchangeRateToDefault: '1',
+          valuationCurrency: 'USD',
+          amountInValuationCurrency: '0.06',
+          economicAmountInValuationCurrency: '0',
+          exchangeRateToValuation: '0.024',
+          valuationRateAt: '2026-09-08T08:00:00.000Z',
+        },
+      },
+    ]);
+    expect(models.financeDataExportReceipt.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        formatVersion: 2,
+        exportedCount: 7,
+        counts: expect.objectContaining({ debts: 1, debtSettlementHistory: 1 }),
+      }),
     });
   });
 });

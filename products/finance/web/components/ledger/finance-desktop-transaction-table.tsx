@@ -47,7 +47,8 @@ export function DesktopTransactionTable({
           const investment = item.purpose.startsWith("INVESTMENT_");
           const generated = investment;
           const debt = item.purpose === "DEBT_REPAYMENT";
-          const hasItemizedDetails = (item.itemCount ?? 0) > 0;
+          const protectedSettlement = Boolean(item.debtSettlementDebtId);
+          const hasDetails = (item.itemCount ?? 0) > 0 || protectedSettlement;
           const purposeTone = investment
             ? "text-violet-300"
             : debt
@@ -78,7 +79,7 @@ export function DesktopTransactionTable({
                 </td>
               ) : null}
               <td className="max-w-80 px-3 py-2.5">
-                {hasItemizedDetails ? (
+                {hasDetails ? (
                   <button
                     type="button"
                     className={`block max-w-full truncate text-left hover:underline ${purposeTone}`}
@@ -145,15 +146,18 @@ export function DesktopTransactionTable({
               </td>
               <td className="px-2 py-1.5">
                 <div className="flex justify-end gap-1">
-                  {hasItemizedDetails ? (
+                  {hasDetails ? (
                     <RowAction
-                      label={t.transactionDetails}
+                      label={protectedSettlement ? t.debtSettlementDetails : t.transactionDetails}
                       tone="text-sky-300"
                       onClick={() => onDetail(item)}
                     >
                       <List size={16} />
                     </RowAction>
                   ) : null}
+                  {protectedSettlement ? (
+                    <span className="text-xs text-neutral-400">{t.protectedDebtSettlement}</span>
+                  ) : <>
                   <RowAction
                     label={t.editTransactionLabel}
                     tone="text-neutral-300"
@@ -168,6 +172,7 @@ export function DesktopTransactionTable({
                   >
                     <Trash2 size={16} />
                   </RowAction>
+                  </>}
                 </div>
               </td>
             </tr>

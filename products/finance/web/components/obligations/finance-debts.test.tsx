@@ -8,6 +8,7 @@ import {
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConsumerFinanceDebt } from "@telegram-system/shared";
+import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { FinanceDebts } from "@consumer-finance/web/components/obligations/finance-debts";
 
 const api = vi.hoisted(() => ({
@@ -56,7 +57,7 @@ function renderDebts() {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <FinanceDebts botId="bot" locale="en" timezone="UTC" />
+        <FinanceDebts botId="bot" profileId="profile" locale="en" timezone="UTC" />
       </QueryClientProvider>,
     ),
   };
@@ -64,8 +65,9 @@ function renderDebts() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  localStorage.clear();
   api.debts.mockResolvedValue({ items: [debt], nextCursor: null });
-  api.accounts.mockResolvedValue([]);
+  api.accounts.mockResolvedValue([{ ...debt.account, archivedAt: null }]);
 });
 
 describe("FinanceDebts", () => {
@@ -101,18 +103,75 @@ describe("FinanceDebts", () => {
     renderDebts();
     fireEvent.click(await screen.findByRole("button", { name: "Settle" }));
     const dialog = screen.getByRole("dialog");
-    fireEvent.click(
-      within(dialog).getByRole("button", { name: "Create transaction" }),
-    );
+    const create = within(dialog).getByRole("button", { name: "Create transaction" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.click(create);
 
     await waitFor(() =>
       expect(api.settleDebt).toHaveBeenCalledWith("bot", "debt-1", {
+        clientCommandId: expect.any(String),
         accountId: "cash",
         amount: "42",
         settlementDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       }),
     );
     expect(await screen.findByText("No open debts.")).toBeInTheDocument();
+  });
+
+  it("retries the exact command after a lost response and screen remount, without reverting a newer debt", async () => {
+    api.settleDebt.mockRejectedValueOnce(new Error("response lost"));
+    const { unmount } = renderDebts();
+    fireEvent.click(await screen.findByRole("button", { name: "Settle" }));
+    const dialog = screen.getByRole("dialog");
+    const create = within(dialog).getByRole("button", { name: "Create transaction" });
+    await waitFor(() => expect(create).toBeEnabled());
+    fireEvent.change(within(dialog).getByLabelText("Amount"), { target: { value: "12" } });
+    fireEvent.click(create);
+    await within(dialog).findByRole("button", { name: "Check / retry repayment" });
+    const first = api.settleDebt.mock.calls[0];
+    unmount();
+
+    const newer = { ...debt, version: 3, amount: "15" };
+    api.debts.mockResolvedValue({ items: [newer], nextCursor: null });
+    api.settleDebt.mockResolvedValueOnce({
+      debt: { ...debt, version: 2, amount: "30" },
+      duplicate: true,
+      transaction: { id: "tx", accountId: "cash", type: "EXPENSE", amount: "12", currency: "USD", occurredAt: "2026-09-08T00:00:00.000Z" },
+    });
+    const { client } = renderDebts();
+    expect(await screen.findByRole("button", { name: "Settle" })).toBeDisabled();
+    fireEvent.click(screen.getByRole("button", { name: "Check / retry repayment" }));
+    await waitFor(() => expect(api.settleDebt.mock.calls[1]).toEqual(first));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Settle" })).toBeEnabled());
+    const cached = client.getQueryData<{ pages: Array<{ items: ConsumerFinanceDebt[] }> }>(
+      consumerFinanceKeys.debts("bot", { status: "OPEN", limit: 50 }),
+    );
+    expect(cached?.pages[0]?.items[0]).toMatchObject({ version: 3, amount: "15" });
+
+    // Two deliberate equal payments use separate command IDs.
+    api.settleDebt.mockResolvedValueOnce({
+      debt: { ...newer, version: 4, amount: "3" },
+      duplicate: false,
+      transaction: { id: "tx2", accountId: "cash", type: "EXPENSE", amount: "12", currency: "USD", occurredAt: "2026-09-08T00:00:00.000Z" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Settle" }));
+    const nextDialog = screen.getByRole("dialog");
+    fireEvent.change(within(nextDialog).getByLabelText("Amount"), { target: { value: "12" } });
+    const next = within(nextDialog).getByRole("button", { name: "Create transaction" });
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next);
+    await waitFor(() => expect(api.settleDebt).toHaveBeenCalledTimes(3));
+    expect(api.settleDebt.mock.calls[2][2].clientCommandId).not.toEqual(first[2].clientCommandId);
+  });
+
+  it("does not allow an account denominated in another currency", async () => {
+    api.accounts.mockResolvedValue([{ ...debt.account, id: "other", currency: "PLN", archivedAt: null }]);
+    renderDebts();
+    fireEvent.click(await screen.findByRole("button", { name: "Settle" }));
+    const dialog = screen.getByRole("dialog");
+    await waitFor(() => expect(within(dialog).getAllByText(/Cross-currency repayment is not supported/)).toHaveLength(2));
+    expect(within(dialog).getByRole("button", { name: "Create transaction" })).toBeDisabled();
+    expect(api.settleDebt).not.toHaveBeenCalled();
   });
 
   it("offers a retry after a collection failure", async () => {

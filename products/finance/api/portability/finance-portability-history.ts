@@ -2,10 +2,11 @@ import { promisify } from 'util';
 import { gzip, gunzip } from 'zlib';
 import type { Prisma } from '@prisma/client';
 import type {
-  ConsumerFinanceImportDocumentV1,
+  ConsumerFinanceImportDocument,
   ConsumerFinanceImportResult,
   ConsumerFinanceImportSection,
 } from '@telegram-system/shared';
+import type { FinanceSettlementCommandProof } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 const IMPORT_SECTIONS = [
   'accounts',
@@ -15,6 +16,7 @@ const IMPORT_SECTIONS = [
   'limits',
   'reminders',
   'debts',
+  'debtSettlementHistory',
   'regularPayments',
   'savingsGoals',
   'savingsMovements',
@@ -31,10 +33,18 @@ export const FINANCE_ROLLBACK_SNAPSHOT_LIMIT = 5;
 export const FINANCE_EXPORT_HISTORY_LIMIT = 100;
 
 export function financeDocumentCounts(
-  document: ConsumerFinanceImportDocumentV1,
+  document: ConsumerFinanceImportDocument,
 ): ConsumerFinanceImportResult['counts'] {
   const counts: ConsumerFinanceImportResult['counts'] = {};
   for (const section of IMPORT_SECTIONS) {
+    if (section === 'debtSettlementHistory') {
+      const count =
+        document.version === 2
+          ? (document.data.debtSettlementHistory?.length ?? 0)
+          : 0;
+      if (count) counts[section] = count;
+      continue;
+    }
     const count = document.data[section]?.length ?? 0;
     if (count) counts[section] = count;
   }
@@ -51,15 +61,34 @@ export function financeDocumentRecordCount(
 }
 
 export async function encodeFinanceRollbackSnapshot(
-  document: ConsumerFinanceImportDocumentV1,
+  document: ConsumerFinanceImportDocument,
+  commandProof?: FinanceSettlementCommandProof[],
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const contents =
+    commandProof === undefined ? document : { document, commandProof };
   return Uint8Array.from(
-    await gzipAsync(Buffer.from(JSON.stringify(document), 'utf8')),
+    await gzipAsync(Buffer.from(JSON.stringify(contents), 'utf8')),
   );
 }
 
 export async function decodeFinanceRollbackSnapshot(snapshot: Uint8Array) {
   return JSON.parse((await gunzipAsync(snapshot)).toString('utf8')) as unknown;
+}
+
+export function financeRollbackContents(value: unknown): {
+  document: unknown;
+  commandProof?: FinanceSettlementCommandProof[];
+} {
+  if (typeof value !== 'object' || value === null || !('document' in value)) {
+    return { document: value };
+  }
+  if (!('commandProof' in value) || !Array.isArray(value.commandProof)) {
+    throw new Error('Invalid stored Finance rollback snapshot');
+  }
+  return {
+    document: value.document,
+    commandProof: value.commandProof as FinanceSettlementCommandProof[],
+  };
 }
 
 export async function pruneFinanceRollbackSnapshots(

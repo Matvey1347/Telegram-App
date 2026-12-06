@@ -11,6 +11,7 @@ describe('clearFinanceDataForReplacement', () => {
       financeRecurringPaymentOccurrence: model(),
       financeInvestmentCashFlow: model(),
       financeSavingsMovement: model(),
+      financeDebtSettlementReceipt: model(),
       financeDebt: model(),
       financeRecurringPayment: model(),
       financeInvestment: model(),
@@ -45,6 +46,14 @@ describe('clearFinanceDataForReplacement', () => {
     expect(tx.financeInvestmentValuation.deleteMany).toHaveBeenCalledWith({
       where: { profileId: 'profile-1' },
     });
+    const [deleteSettlements] =
+      tx.financeDebtSettlementReceipt.deleteMany.mock.invocationCallOrder;
+    expect(deleteSettlements).toBeLessThan(
+      tx.financeDebt.deleteMany.mock.invocationCallOrder[0],
+    );
+    expect(deleteSettlements).toBeLessThan(
+      tx.financeTransaction.deleteMany.mock.invocationCallOrder[0],
+    );
     expect(tx).not.toHaveProperty('financeDataImportReceipt');
   });
 });

@@ -192,13 +192,17 @@ describe('FinanceDebtService', () => {
       financeDebt: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'debt-1',
+          version: 1,
+          settlementReceipts: [],
           originTransactionId: 'origin-transaction',
           settlementTransactionId: 'settlement-transaction',
         }),
         count: jest.fn().mockResolvedValue(0),
-        delete: jest.fn().mockResolvedValue({ id: 'debt-1' }),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
-      financeTransaction: { updateMany: jest.fn().mockResolvedValue({ count: 2 }) },
+      financeTransaction: {
+        updateMany: jest.fn().mockResolvedValue({ count: 2 }),
+      },
     };
     const prisma = { $transaction: jest.fn((callback) => callback(tx)) };
     const delivery = { reschedule: jest.fn().mockResolvedValue(undefined) };
@@ -212,7 +216,9 @@ describe('FinanceDebtService', () => {
     await expect(service.remove('profile-1', 'debt-1')).resolves.toEqual({
       deleted: true,
     });
-    expect(tx.financeDebt.delete).toHaveBeenCalledWith({ where: { id: 'debt-1' } });
+    expect(tx.financeDebt.deleteMany).toHaveBeenCalledWith({
+      where: { id: 'debt-1', profileId: 'profile-1', version: 1 },
+    });
     expect(tx.financeTransaction.updateMany).toHaveBeenCalledWith({
       where: {
         id: { in: ['settlement-transaction', 'origin-transaction'] },
@@ -229,11 +235,13 @@ describe('FinanceDebtService', () => {
       financeDebt: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'debt-1',
+          version: 1,
+          settlementReceipts: [],
           originTransactionId: 'shared-transaction',
           settlementTransactionId: null,
         }),
         count: jest.fn().mockResolvedValue(1),
-        delete: jest.fn().mockResolvedValue({ id: 'debt-1' }),
+        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       financeTransaction: { updateMany: jest.fn() },
     };
@@ -359,7 +367,9 @@ describe('FinanceDebtService', () => {
   it('creates an obligation without changing the account when no cash moved', async () => {
     const row = debtRow();
     const tx = {
-      financeProfile: { findUnique: jest.fn().mockResolvedValue(obligationProfile()) },
+      financeProfile: {
+        findUnique: jest.fn().mockResolvedValue(obligationProfile()),
+      },
       financeAccount: { findFirst: jest.fn().mockResolvedValue(account) },
       financeDebt: {
         create: jest.fn().mockResolvedValue(row),
@@ -376,18 +386,31 @@ describe('FinanceDebtService', () => {
       createTransactionInTransaction: jest.fn(),
     };
     const delivery = {
-      enqueueInTransaction: jest.fn().mockResolvedValue({ scheduledAt: row.dueAt }),
+      enqueueInTransaction: jest
+        .fn()
+        .mockResolvedValue({ scheduledAt: row.dueAt }),
       notify: jest.fn(),
     };
-    const presentation = { debtDue: jest.fn().mockReturnValue({ text: 'Due' }) };
+    const presentation = {
+      debtDue: jest.fn().mockReturnValue({ text: 'Due' }),
+    };
     const service = new FinanceDebtService(
-      prisma as never, ledger as never, delivery as never, presentation as never,
+      prisma as never,
+      ledger as never,
+      delivery as never,
+      presentation as never,
     );
 
-    await expect(service.create('profile-1', {
-      direction: 'I_OWE', name: 'Alex', amount: '50',
-      accountId: account.id, dueDate: '2026-09-01', recordTransaction: false,
-    })).resolves.toMatchObject({ originTransactionId: null, amount: '50' });
+    await expect(
+      service.create('profile-1', {
+        direction: 'I_OWE',
+        name: 'Alex',
+        amount: '50',
+        accountId: account.id,
+        dueDate: '2026-09-01',
+        recordTransaction: false,
+      }),
+    ).resolves.toMatchObject({ originTransactionId: null, amount: '50' });
 
     expect(tx.financeDebt.create).toHaveBeenCalledTimes(1);
     expect(tx.financeDebt.update).not.toHaveBeenCalled();
@@ -533,19 +556,30 @@ describe('FinanceDebtService', () => {
     }));
   });
 
-  it('settles atomically with prepared rates and cancels the due notification', async () => {
-    const open = debtRow();
-    const settled = debtRow({
+  function settlementHarness(overrides: Record<string, unknown> = {}) {
+    const open = debtRow(overrides);
+    const updated = debtRow({
+      ...overrides,
+      amount: new Prisma.Decimal(0),
       status: 'SETTLED',
       version: 2,
       settledAt: new Date(),
       settlementTransactionId: 'transaction-1',
     });
+    const receipt = {
+      findUnique: jest.fn().mockResolvedValue(null),
+      create: jest.fn().mockResolvedValue({ id: 'receipt-1' }),
+    };
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
       financeDebt: {
         findFirst: jest.fn().mockResolvedValue(open),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-        findUniqueOrThrow: jest.fn().mockResolvedValue(settled),
+        findUniqueOrThrow: jest.fn().mockResolvedValue(updated),
+      },
+      financeDebtSettlementReceipt: receipt,
+      financeProfile: {
+        findUnique: jest.fn().mockResolvedValue(obligationProfile()),
       },
     };
     const prisma = {
@@ -554,10 +588,15 @@ describe('FinanceDebtService', () => {
           .fn()
           .mockResolvedValue({ status: 'OPEN', currency: 'EUR' }),
       },
+      financeDebtSettlementReceipt: receipt,
       $transaction: jest.fn((callback) => callback(tx)),
     };
     const rates = { resolve: jest.fn() };
-    const writeContext = { accounts: new Map(), categories: new Map(), rates };
+    const writeContext = {
+      accounts: new Map([[account.id, account]]),
+      categories: new Map(),
+      rates,
+    };
     const ledger = {
       profileContext: jest.fn().mockResolvedValue({
         id: 'profile-1',
@@ -567,177 +606,212 @@ describe('FinanceDebtService', () => {
       }),
       prepareTransactionRateSource: jest.fn().mockResolvedValue(rates),
       prepareTransactionWriteContext: jest.fn().mockResolvedValue(writeContext),
-      createTransactionInTransaction: jest
-        .fn()
-        .mockResolvedValue({ id: 'transaction-1' }),
+      createTransactionInTransaction: jest.fn().mockResolvedValue({
+        id: 'transaction-1',
+        occurredAt: new Date('2026-12-06T00:00:00.000Z'),
+      }),
     };
     const delivery = {
       cancelPendingInTransaction: jest.fn().mockResolvedValue(1),
+      enqueueInTransaction: jest
+        .fn()
+        .mockResolvedValue({ scheduledAt: updated.dueAt }),
       notify: jest.fn(),
       reschedule: jest.fn().mockResolvedValue(undefined),
+    };
+    const presentation = {
+      debtDue: jest.fn().mockReturnValue({ text: 'Due' }),
     };
     const service = new FinanceDebtService(
       prisma as never,
       ledger as never,
       delivery as never,
-      {} as never,
+      presentation as never,
     );
-
-    const result = await service.settle('profile-1', 'debt-1');
-
-    expect(result).toMatchObject({
-      duplicate: false,
-      transaction: { id: 'transaction-1' },
-    });
-    expect(
-      ledger.prepareTransactionRateSource.mock.invocationCallOrder[0],
-    ).toBeLessThan(prisma.$transaction.mock.invocationCallOrder[0]);
-    expect(ledger.prepareTransactionWriteContext).toHaveBeenCalledWith(
+    return {
+      service,
+      prisma,
       tx,
-      'profile-1',
-      [expect.objectContaining({ accountId: account.id, type: 'EXPENSE' })],
+      receipt,
+      ledger,
+      delivery,
       rates,
-    );
-    expect(ledger.createTransactionInTransaction).toHaveBeenCalledWith(
-      tx,
-      expect.objectContaining({ id: 'profile-1' }),
-      expect.objectContaining({ accountId: account.id }),
-      'MINI_APP',
-      undefined,
       writeContext,
-      { purpose: 'DEBT_REPAYMENT', suppressMerchantMapping: true },
-    );
-    expect(delivery.cancelPendingInTransaction).toHaveBeenCalledWith(tx, {
-      financeDebtId: 'debt-1',
-    });
-    expect(delivery.reschedule).toHaveBeenCalled();
-  });
+    };
+  }
 
   it.each([
     ['I_OWE', 'EXPENSE', 'DEBT_REPAYMENT'],
     ['OWED_TO_ME', 'INCOME', 'REIMBURSEMENT'],
   ] as const)(
-    'maps %s settlement to a balance-only %s',
+    'settles %s atomically as a balance-only %s, saving an immutable receipt',
     async (direction, type, purpose) => {
-      const open = debtRow({ direction });
-      const settled = debtRow({
-        direction,
-        status: 'SETTLED',
-        settlementTransactionId: 'transaction-1',
-        version: 2,
+      const {
+        service,
+        prisma,
+        tx,
+        receipt,
+        ledger,
+        delivery,
+        rates,
+        writeContext,
+      } = settlementHarness({ direction });
+      const result = await service.settle('profile-1', 'debt-1', {
+        clientCommandId: 'command-123',
       });
-      const tx = {
-        financeDebt: {
-          findFirst: jest.fn().mockResolvedValue(open),
-          updateMany: jest.fn().mockResolvedValue({ count: 1 }),
-          findUniqueOrThrow: jest.fn().mockResolvedValue(settled),
-        },
-      };
-      const prisma = {
-        financeDebt: {
-          findFirst: jest
-            .fn()
-            .mockResolvedValue({ status: 'OPEN', currency: 'EUR' }),
-        },
-        $transaction: jest.fn((callback) => callback(tx)),
-      };
-      const ledger = {
-        profileContext: jest.fn().mockResolvedValue({
-          id: 'profile-1',
-          defaultCurrency: 'EUR',
-          timezone: 'UTC',
-        }),
-        prepareTransactionRateSource: jest.fn().mockResolvedValue({}),
-        prepareTransactionWriteContext: jest.fn().mockResolvedValue({}),
-        createTransactionInTransaction: jest
-          .fn()
-          .mockResolvedValue({ id: 'transaction-1' }),
-      };
-      const delivery = {
-        cancelPendingInTransaction: jest.fn().mockResolvedValue(1),
-        notify: jest.fn(),
-        reschedule: jest.fn().mockResolvedValue(undefined),
-      };
-      await new FinanceDebtService(
-        prisma as never,
-        ledger as never,
-        delivery as never,
-        {} as never,
-      ).settle('profile-1', 'debt-1');
+      expect(result).toMatchObject({
+        duplicate: false,
+        transaction: { id: 'transaction-1', debtSettlementDebtId: 'debt-1' },
+      });
+      expect(
+        ledger.prepareTransactionRateSource.mock.invocationCallOrder[0],
+      ).toBeLessThan(prisma.$transaction.mock.invocationCallOrder[0]);
+      expect(ledger.prepareTransactionWriteContext).toHaveBeenCalledWith(
+        tx,
+        'profile-1',
+        [expect.objectContaining({ accountId: account.id, type })],
+        rates,
+      );
       expect(ledger.createTransactionInTransaction).toHaveBeenCalledWith(
         tx,
-        expect.anything(),
-        expect.objectContaining({ type }),
+        expect.objectContaining({ id: 'profile-1' }),
+        expect.objectContaining({ accountId: account.id, type }),
         'MINI_APP',
         undefined,
-        expect.anything(),
+        writeContext,
         { purpose, suppressMerchantMapping: true },
       );
+      expect(receipt.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          profileId: 'profile-1',
+          debtId: 'debt-1',
+          transactionId: 'transaction-1',
+          clientCommandId: 'command-123',
+          amount: new Prisma.Decimal(50),
+          balanceBefore: new Prisma.Decimal(50),
+          balanceAfter: new Prisma.Decimal(0),
+          response: result,
+        }),
+      });
+      expect(delivery.cancelPendingInTransaction).toHaveBeenCalledWith(tx, {
+        financeDebtId: 'debt-1',
+      });
+      expect(delivery.reschedule).toHaveBeenCalled();
     },
   );
 
-  it('returns an already linked settlement without creating another transaction', async () => {
-    const settled = debtRow({
+  it('replays the original snapshot before preflight or delivery work and canonicalizes equivalent decimals', async () => {
+    const { service, receipt, ledger, delivery, prisma } = settlementHarness();
+    const command = { clientCommandId: 'same-command', amount: '50.000' };
+    const original = await service.settle('profile-1', 'debt-1', command);
+    const data = receipt.create.mock.calls[0][0].data;
+    receipt.findUnique.mockResolvedValue({
+      requestFingerprint: data.requestFingerprint,
+      response: original,
+    });
+    const replayed = await service.settle('profile-1', 'debt-1', {
+      ...command,
+      amount: '50',
+    });
+    expect(replayed).toEqual({ ...original, duplicate: true });
+    expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(ledger.createTransactionInTransaction).toHaveBeenCalledTimes(1);
+    expect(delivery.reschedule).toHaveBeenCalledTimes(1);
+    await expect(
+      service.settle('profile-1', 'debt-1', { ...command, amount: '51' }),
+    ).rejects.toThrow('Idempotency key was already used');
+    await expect(
+      service.settle('profile-1', 'another-debt', command),
+    ).rejects.toThrow('Idempotency key was already used');
+  });
+
+  it('rejects a distinct command for a settled debt without rate or transaction work', async () => {
+    const { service, prisma, ledger } = settlementHarness();
+    prisma.financeDebt.findFirst.mockResolvedValue({
       status: 'SETTLED',
-      settlementTransactionId: 'transaction-1',
-      settledAt: new Date(),
-    });
-    const transaction = {
-      id: 'transaction-1',
-      accountId: account.id,
-      categoryId: null,
-      type: 'EXPENSE',
-      amount: new Prisma.Decimal(50),
       currency: 'EUR',
-      valuationCurrency: 'USD',
-      amountInValuationCurrency: new Prisma.Decimal(55),
-      exchangeRateToValuation: new Prisma.Decimal(1.1),
-      valuationRateAt: new Date(),
-      occurredAt: new Date(),
-      description: 'Alex',
-      merchantDisplay: null,
-      merchantNormalized: 'alex',
-      source: 'MINI_APP',
-      deletedAt: null,
-      account,
-      category: null,
-      _count: { items: 0 },
-    };
-    const tx = {
-      financeDebt: { findFirst: jest.fn().mockResolvedValue(settled) },
-      financeTransaction: {
-        findUnique: jest.fn().mockResolvedValue(transaction),
-      },
-    };
-    const prisma = {
-      financeDebt: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue({ status: 'SETTLED', currency: 'EUR' }),
-      },
-      $transaction: jest.fn((callback) => callback(tx)),
-    };
-    const ledger = {
-      profileContext: jest.fn().mockResolvedValue({
-        id: 'profile-1',
-        defaultCurrency: 'EUR',
-        timezone: 'UTC',
-      }),
-      prepareTransactionRateSource: jest.fn(),
-      createTransactionInTransaction: jest.fn(),
-    };
-    const result = await new FinanceDebtService(
-      prisma as never,
-      ledger as never,
-      {} as never,
-      {} as never,
-    ).settle('profile-1', 'debt-1');
-    expect(result).toMatchObject({
-      duplicate: true,
-      transaction: { id: 'transaction-1' },
     });
+    await expect(
+      service.settle('profile-1', 'debt-1', { clientCommandId: 'new-command' }),
+    ).rejects.toThrow('Debt is already settled');
     expect(ledger.prepareTransactionRateSource).not.toHaveBeenCalled();
     expect(ledger.createTransactionInTransaction).not.toHaveBeenCalled();
+  });
+
+  it('preserves an uncertain command when durable verification is unavailable', async () => {
+    const { service, receipt, prisma } = settlementHarness();
+    receipt.findUnique
+      .mockResolvedValueOnce(null)
+      .mockRejectedValueOnce(new Error('database unavailable'));
+    prisma.financeDebt.findFirst.mockResolvedValue(null);
+    await expect(
+      service.settle('profile-1', 'debt-1', { clientCommandId: 'command-123' }),
+    ).rejects.toMatchObject({
+      status: 503,
+      response: expect.objectContaining({
+        code: 'FINANCE_DEBT_SETTLEMENT_OUTCOME_UNKNOWN',
+      }),
+    });
+  });
+
+  it('replaces an existing pending reminder with the remaining amount only on first commit', async () => {
+    const { service, tx, receipt, delivery } = settlementHarness();
+    const partial = debtRow({ amount: new Prisma.Decimal(20), version: 2 });
+    tx.financeDebt.findUniqueOrThrow.mockResolvedValue(partial);
+    const command = { clientCommandId: 'partial-command', amount: '30' };
+    const result = await service.settle('profile-1', 'debt-1', command);
+    expect(result.debt).toMatchObject({
+      amount: '20',
+      hasSettlementHistory: true,
+    });
+    expect(delivery.enqueueInTransaction).toHaveBeenCalledWith(
+      tx,
+      expect.objectContaining({
+        idempotencyKey: `finance-debt:debt-1:2:${partial.dueAt.toISOString()}`,
+      }),
+    );
+    receipt.findUnique.mockResolvedValue({
+      requestFingerprint:
+        receipt.create.mock.calls[0][0].data.requestFingerprint,
+      response: result,
+    });
+    await service.settle('profile-1', 'debt-1', command);
+    expect(delivery.enqueueInTransaction).toHaveBeenCalledTimes(1);
+    expect(delivery.reschedule).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects cross-currency settlement before money movement', async () => {
+    const { service, writeContext, ledger, receipt } = settlementHarness();
+    writeContext.accounts.set(account.id, { ...account, currency: 'USD' });
+    await expect(
+      service.settle('profile-1', 'debt-1', {
+        clientCommandId: 'cross-currency',
+      }),
+    ).rejects.toThrow('Settlement account currency must match debt currency');
+    expect(ledger.createTransactionInTransaction).not.toHaveBeenCalled();
+    expect(receipt.create).not.toHaveBeenCalled();
+  });
+
+  it.each(['0', '-1', 'not-a-number', '0.0000000000000000000000000000001'])(
+    'rejects invalid amount %s before any read',
+    async (amount) => {
+      const { service, receipt } = settlementHarness();
+      await expect(
+        service.settle('profile-1', 'debt-1', {
+          clientCommandId: 'command-123',
+          amount,
+        }),
+      ).rejects.toThrow('Settlement amount must be positive and representable');
+      expect(receipt.findUnique).not.toHaveBeenCalled();
+    },
+  );
+
+  it('rejects a missing command id before any read', async () => {
+    const { service, receipt } = settlementHarness();
+    await expect(
+      service.settle('profile-1', 'debt-1', {} as never),
+    ).rejects.toThrow('A valid clientCommandId is required');
+    expect(receipt.findUnique).not.toHaveBeenCalled();
   });
 
   it('rejects an account outside the current profile', async () => {

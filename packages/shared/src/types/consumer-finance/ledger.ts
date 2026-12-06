@@ -97,6 +97,8 @@ export type ConsumerFinanceTransaction = {
   merchantNormalized?: string | null;
   source?: ConsumerFinanceTransactionSource;
   recurringPaymentId?: string | null;
+  /** Source debt for a receipt-linked settlement, including partial installments. */
+  debtSettlementDebtId?: string | null;
   itemCount?: number;
   account?: ConsumerFinanceAccountSummary;
   category?: ConsumerFinanceCategorySummary | null;

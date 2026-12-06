@@ -27,6 +27,7 @@ import { FinanceDebtEditor } from "@consumer-finance/web/components/obligations/
 import { FinanceDebtSettlementModal } from "@consumer-finance/web/components/obligations/finance-debt-settlement-modal";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
+import { isSettledDebtRejection, useDebtSettlementCommand, type DebtSettlementCommand } from "@consumer-finance/web/lib/obligations/debt-settlement-command";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import {
   invalidateConsumerFinanceLedgerReads,
@@ -41,12 +42,14 @@ import type { ConsumerFinanceDebtTarget } from "@consumer-finance/web/components
 
 export function FinanceDebts({
   botId,
+  profileId,
   locale,
   timezone,
   target = null,
   targetMalformed = false,
 }: {
   botId: string;
+  profileId: string;
   locale: FinanceLocale;
   timezone: string;
   target?: ConsumerFinanceDebtTarget | null;
@@ -54,6 +57,7 @@ export function FinanceDebts({
 }) {
   const t = financeDebtsCopy(locale);
   const client = useQueryClient();
+  const command = useDebtSettlementCommand(botId, profileId);
   const [status, setStatus] = useState<ConsumerFinanceDebtStatus>("OPEN");
   const [editing, setEditing] = useState<ConsumerFinanceDebt | "create" | null>(
     null,
@@ -69,10 +73,10 @@ export function FinanceDebts({
   });
   useEffect(() => {
     const debt = targetedDebt.data?.items[0];
-    if (debt?.status === "OPEN" && !settling && dismissedTargetId !== debt.id) {
+    if (debt?.status === "OPEN" && !command.pending && !settling && dismissedTargetId !== debt.id) {
       setSettling(debt);
     }
-  }, [dismissedTargetId, settling, targetedDebt.data]);
+  }, [command.pending, dismissedTargetId, settling, targetedDebt.data]);
   const debts = useInfiniteQuery({
     queryKey: consumerFinanceKeys.debts(botId, { status, limit: 50 }),
     initialPageParam: undefined as string | undefined,
@@ -85,34 +89,35 @@ export function FinanceDebts({
     getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
   const settle = useMutation({
-    mutationFn: ({
-      debt,
-      accountId,
-      amount,
-      settlementDate,
-    }: {
-      debt: ConsumerFinanceDebt;
-      accountId: string;
-      amount: string;
-      settlementDate: string;
-    }) =>
-      consumerFinanceObligationsApi.settleDebt(botId, debt.id, {
-        accountId,
-        amount,
-        settlementDate,
-      }),
+    mutationFn: ({ id, ...input }: DebtSettlementCommand) =>
+      consumerFinanceObligationsApi.settleDebt(botId, id, input),
     onSuccess: (result) => {
-      reconcileConsumerDebtPages(client, botId, result.debt);
-      reconcileConsumerTransactionCaches(
-        client,
-        botId,
-        result.transaction,
-        timezone,
-      );
-      setSettling(null);
+      // A receipt replay is historical, not the current debt balance.
+      // Refetch only affected read families rather than applying stale snapshots.
+      if (result.duplicate) {
+        void client.invalidateQueries({ queryKey: consumerFinanceKeys.debtsRoot(botId) });
+        void client.invalidateQueries({ queryKey: consumerFinanceKeys.transaction(botId, result.transaction.id) });
+      } else {
+        reconcileConsumerDebtPages(client, botId, result.debt);
+        reconcileConsumerTransactionCaches(client, botId, result.transaction, timezone);
+      }
       void invalidateConsumerFinanceLedgerReads(client, botId);
     },
+    onError: (error) => {
+      if (isSettledDebtRejection(error)) {
+        void client.invalidateQueries({ queryKey: consumerFinanceKeys.debtsRoot(botId) });
+        setSettling(null);
+      }
+    },
   });
+  const retrySettlement = async () => {
+    try {
+      await command.submit(null, settle.mutateAsync);
+      setSettling(null);
+    } catch {
+      // The unresolved command stays available for retry.
+    }
+  };
   const remove = useMutation({
     mutationFn: (debt: ConsumerFinanceDebt) =>
       consumerFinanceObligationsApi.deleteDebt(botId, debt.id),
@@ -128,6 +133,15 @@ export function FinanceDebts({
   };
   return (
     <div className="space-y-4">
+      {command.pending && !settling ? (
+        <div className="space-y-2">
+          <ErrorState text={t.pendingSettlement} />
+          <p className="text-sm text-neutral-300">{command.pending.amount} · {command.pending.settlementDate}</p>
+          <Button disabled={command.busy} onClick={() => void retrySettlement()}>
+            {command.busy ? t.saving : t.retrySettlement}
+          </Button>
+        </div>
+      ) : null}
       <div className="space-y-3">
         <Button className="w-full" onClick={() => setCreating(true)}>
           {t.addDebt}
@@ -163,6 +177,8 @@ export function FinanceDebts({
               debt={debt}
               locale={locale}
               onEdit={() => setEditing(debt)}
+              settlementBlocked={Boolean(command.pending)}
+              pendingThisDebt={command.pending?.id === debt.id}
               onSettle={() => setSettling(debt)}
               onDelete={() => setDeleting(debt)}
             />
@@ -199,7 +215,7 @@ export function FinanceDebts({
       ) : null}
       {creating ? (
         <FinanceDebtCreateModal
-          debts={items.filter((debt) => debt.status === "OPEN")}
+          debts={items.filter((debt) => debt.status === "OPEN" && !command.pending)}
           locale={locale}
           onClose={() => setCreating(false)}
           onCreateNew={() => {
@@ -222,14 +238,10 @@ export function FinanceDebts({
             setSettling(null);
           }}
           botId={botId}
-          onCreate={(debt, accountId, amount, settlementDate) =>
-            settle.mutateAsync({
-              debt,
-              accountId,
-              amount,
-              settlementDate,
-            })
-          }
+          openDebts={items.filter((debt) => debt.status === "OPEN")}
+          command={command.pending}
+          pending={command.busy}
+          onCreate={(intent) => command.submit(intent, settle.mutateAsync)}
         />
       ) : null}
       {settle.isError ? <ErrorState text={t.debtSettleError} /> : null}
@@ -254,12 +266,16 @@ function DebtCard({
   onEdit,
   onSettle,
   onDelete,
+  settlementBlocked,
+  pendingThisDebt,
 }: {
   debt: ConsumerFinanceDebt;
   locale: FinanceLocale;
   onEdit: () => void;
   onSettle: () => void;
   onDelete: () => void;
+  settlementBlocked: boolean;
+  pendingThisDebt: boolean;
 }) {
   const t = financeDebtsCopy(locale);
   return (
@@ -284,7 +300,7 @@ function DebtCard({
           <strong className="shrink-0 tabular-nums">
             {formatMoney(debt.amount, debt.currency, "symbol")}
           </strong>
-          <div className="absolute right-0 top-0 sm:static">
+          {!debt.hasSettlementHistory && !pendingThisDebt ? <div className="absolute right-0 top-0 sm:static">
             <FinanceCardActionsMenu
               label={t.actions}
               actions={[
@@ -305,7 +321,7 @@ function DebtCard({
                 },
               ]}
             />
-          </div>
+          </div> : null}
         </div>
       </div>
       <p
@@ -317,12 +333,13 @@ function DebtCard({
         }).format(new Date(debt.dueAt))}
         {debt.status === "SETTLED" ? ` · ${t.settled}` : ""}
       </p>
+      {debt.hasSettlementHistory ? <p className="mt-2 text-xs text-neutral-400">{t.settlementHistoryProtected}</p> : null}
       {debt.note ? (
         <p className="mt-2 text-sm text-neutral-400">{debt.note}</p>
       ) : null}
       {debt.status === "OPEN" ? (
         <div className="mt-4 flex gap-2">
-          <Button onClick={onSettle}>{t.settle}</Button>
+          <Button disabled={settlementBlocked} onClick={onSettle}>{t.settle}</Button>
         </div>
       ) : null}
     </Card>

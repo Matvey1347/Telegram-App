@@ -1,6 +1,6 @@
 import type { MetadataRoute } from "next";
 
-export function buildFinanceManifest(botId: string): MetadataRoute.Manifest {
+function buildFinanceManifest(botId: string): MetadataRoute.Manifest {
   const encodedBotId = encodeURIComponent(botId);
   const appPath = `/finance/${encodedBotId}`;
   const faviconUrl = "/brand/groshly-icon.png";

@@ -120,6 +120,42 @@ describe('FinanceImportService', () => {
     expect(test.prisma.$transaction).toHaveBeenCalledTimes(1);
   });
 
+  it('refuses to write when the current history cannot fit in a restorable snapshot', async () => {
+    const test = setup();
+    test.prisma.financeProfile.findUnique.mockResolvedValue({
+      defaultCurrency: 'USD',
+      botIntegration: { workspaceId: 'workspace-1' },
+    });
+    jest.mocked(prepareFinanceImportRates).mockResolvedValue({} as never);
+    jest.mocked(financeDataSnapshot).mockResolvedValue({
+      ...validDocument,
+      version: 2,
+      data: {
+        accounts: Array.from({ length: 5_000 }, (_, i) => ({
+          ...validDocument.data.accounts[0],
+          ref: `account-${i}`,
+        })),
+        debtSettlementHistory: [{ ref: 'settlement' }],
+      },
+    } as never);
+
+    await expect(
+      test.service.import(
+        'profile-1',
+        {
+          ...validDocument,
+          version: 2,
+          mode: 'REPLACE',
+        },
+        jest.fn(),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow(
+      'Current Finance data could not be captured in a restorable backup',
+    );
+    expect(writeFinanceImport).not.toHaveBeenCalled();
+  });
+
   it('returns an existing receipt without duplicating an exact file', async () => {
     const test = setup();
     test.prisma.financeDataImportReceipt.findUnique.mockResolvedValue({

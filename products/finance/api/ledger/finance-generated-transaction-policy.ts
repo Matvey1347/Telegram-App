@@ -3,6 +3,7 @@ import type { PrismaService } from '@api/prisma/prisma.service';
 
 type GeneratedTransactionLinks = {
   debtSettlement: { id: string } | null;
+  debtSettlementReceipt?: { id: string } | null;
   recurringPaymentOccurrence: { id: string } | null;
   investmentCashFlow: { id: string } | null;
   originatedDebts?: Array<{ id: string }>;
@@ -13,6 +14,7 @@ export function assertFinanceTransactionMutable(
 ) {
   if (
     transaction.debtSettlement ||
+    transaction.debtSettlementReceipt ||
     transaction.recurringPaymentOccurrence ||
     transaction.investmentCashFlow ||
     transaction.originatedDebts?.length
@@ -33,6 +35,7 @@ export async function assertFinanceTransactionRemoved(
     where: { id, profileId, deletedAt: null },
     select: {
       debtSettlement: { select: { id: true } },
+      debtSettlementReceipt: { select: { id: true } },
       recurringPaymentOccurrence: { select: { id: true } },
       investmentCashFlow: { select: { id: true } },
       originatedDebts: { select: { id: true }, take: 1 },

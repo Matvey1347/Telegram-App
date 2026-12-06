@@ -38,6 +38,7 @@ export type ConsumerFinanceImportSection =
   | "limits"
   | "reminders"
   | "debts"
+  | "debtSettlementHistory"
   | "regularPayments"
   | "savingsGoals"
   | "savingsMovements"
@@ -262,6 +263,45 @@ export type ConsumerFinanceImportDocumentV1 = {
     investmentValuations?: ConsumerFinanceImportInvestmentValuation[];
   };
 };
+
+export type ConsumerFinanceImportDebtSettlement = RefRow & {
+  debtRef: string;
+  transactionRef: string;
+  amount: string;
+  currency: string;
+  balanceBefore: string;
+  balanceAfter: string;
+  occurredAt: string;
+  createdAt: string;
+  valuation?: {
+    amountInDefaultCurrency: string;
+    exchangeRateToDefault: string;
+    valuationCurrency: string | null;
+    amountInValuationCurrency: string | null;
+    economicAmountInValuationCurrency: string | null;
+    exchangeRateToValuation: string | null;
+    valuationRateAt: string | null;
+  };
+};
+
+export type ConsumerFinanceImportDocumentV2 = Omit<
+  ConsumerFinanceImportDocumentV1,
+  "version" | "data"
+> & {
+  version: 2;
+  data: Omit<ConsumerFinanceImportDocumentV1["data"], "debts"> & {
+    debts?: Array<ConsumerFinanceImportDebt & {
+      originTransactionRef?: string | null;
+      emoji?: string | null;
+      version?: number;
+    }>;
+    debtSettlementHistory?: ConsumerFinanceImportDebtSettlement[];
+  };
+};
+
+export type ConsumerFinanceImportDocument =
+  | ConsumerFinanceImportDocumentV1
+  | ConsumerFinanceImportDocumentV2;
 
 /** Canonical, validator-backed example used by the import instructions. */
 export const consumerFinanceImportExampleV1 = {

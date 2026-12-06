@@ -18,6 +18,9 @@ describe("FinanceCoreService consumer read models", () => {
       },
       financeTransaction: { count: jest.fn().mockResolvedValue(0) },
       financeTransfer: { count: jest.fn().mockResolvedValue(0) },
+      financeDebt: { count: jest.fn().mockResolvedValue(0) },
+      $executeRaw: jest.fn(),
+      $transaction: jest.fn((callback) => callback(prisma)),
     };
 
     await new FinanceCoreService(prisma).updateAccount(
@@ -30,6 +33,10 @@ describe("FinanceCoreService consumer read models", () => {
       },
     );
 
+    expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
+    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.financeAccount.findFirst.mock.invocationCallOrder[0],
+    );
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({ currency: "EUR" }),
@@ -46,6 +53,9 @@ describe("FinanceCoreService consumer read models", () => {
       },
       financeTransaction: { count: jest.fn().mockResolvedValue(1) },
       financeTransfer: { count: jest.fn().mockResolvedValue(0) },
+      financeDebt: { count: jest.fn().mockResolvedValue(0) },
+      $executeRaw: jest.fn(),
+      $transaction: jest.fn((callback) => callback(prisma)),
     };
 
     await expect(
@@ -53,6 +63,27 @@ describe("FinanceCoreService consumer read models", () => {
         currency: "EUR",
       }),
     ).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it("keeps account currency immutable when a debt has no origin transaction", async () => {
+    const prisma: any = {
+      financeAccount: {
+        findFirst: jest.fn().mockResolvedValue({ id: "account-1", currency: "USD" }),
+        update: jest.fn(),
+      },
+      financeTransaction: { count: jest.fn().mockResolvedValue(0) },
+      financeTransfer: { count: jest.fn().mockResolvedValue(0) },
+      financeDebt: { count: jest.fn().mockResolvedValue(1) },
+      $executeRaw: jest.fn(),
+      $transaction: jest.fn((callback) => callback(prisma)),
+    };
+    await expect(
+      new FinanceCoreService(prisma).updateAccount("profile-1", "account-1", { currency: "EUR" }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.financeAccount.update).not.toHaveBeenCalled();
+    expect(prisma.financeDebt.count).toHaveBeenCalledWith({
+      where: { profileId: "profile-1", accountId: "account-1" },
+    });
   });
 
   it("maps an explicit locale override and Telegram fallback deterministically", async () => {
@@ -684,6 +715,11 @@ describe("FinanceCoreService consumer read models", () => {
   it("deletes obligations and asset records before the profile during privacy deletion", async () => {
     const calls: string[] = [];
     const tx = {
+      financeDebtSettlementReceipt: {
+        deleteMany: jest.fn().mockImplementation(async () => {
+          calls.push("debt-settlements");
+        }),
+      },
       financeDebt: {
         deleteMany: jest.fn().mockImplementation(async () => {
           calls.push("debts");
@@ -736,6 +772,7 @@ describe("FinanceCoreService consumer read models", () => {
       new FinanceCoreService(prisma).deleteData("profile-1"),
     ).resolves.toEqual({ deleted: true });
     expect(calls).toEqual([
+      "debt-settlements",
       "debts",
       "regular-payments",
       "savings-movements",

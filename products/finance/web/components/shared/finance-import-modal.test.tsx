@@ -1,6 +1,7 @@
+import { webcrypto } from "node:crypto";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FinanceImportModal } from "@consumer-finance/web/components/shared/finance-import-modal";
 import {
   financeImportInstructions,
@@ -30,11 +31,11 @@ function renderModal(locale: "en" | "uk" | "ru" = "ru") {
   return { client, ...view };
 }
 
-function importFile() {
+function importFile(version = 1, mode = "ADD") {
   const contents = JSON.stringify({
     format: "telegram-system.consumer-finance",
-    version: 1,
-    mode: "ADD",
+    version,
+    mode,
     data: {
       accounts: [{ ref: "cash", name: "Cash", type: "CASH", currency: "UAH" }],
     },
@@ -45,13 +46,19 @@ function importFile() {
   Object.defineProperty(file, "text", {
     value: vi.fn().mockResolvedValue(contents),
   });
+  Object.defineProperty(file, "arrayBuffer", {
+    value: vi.fn().mockResolvedValue(new TextEncoder().encode(contents).buffer),
+  });
   return file;
 }
 
 describe("FinanceImportModal", () => {
   beforeEach(() => {
+    vi.stubGlobal("crypto", webcrypto);
+    sessionStorage.clear();
     portability.importData.mockReset();
   });
+  afterEach(() => vi.unstubAllGlobals());
 
   it("copies the complete localized format instruction with one click", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
@@ -208,6 +215,81 @@ describe("FinanceImportModal", () => {
       ),
     );
   });
+
+  it.each(["ADD", "REPLACE", "READ_ONLY"])(
+    "uploads a v2 %s backup using the confirmed mode",
+    async (documentMode) => {
+      portability.importData.mockResolvedValue({
+        importId: "restored",
+        duplicate: false,
+        imported: 1,
+        counts: { accounts: 1 },
+        warnings: [],
+      });
+      const { container } = renderModal("en");
+      const input = container.querySelector('input[type="file"]')!;
+      const file = importFile(2, documentMode);
+      fireEvent.change(input, { target: { files: [file] } });
+
+      await screen.findByText("finance.json");
+      const mode = documentMode === "REPLACE" ? "ADD" : "REPLACE";
+      if (mode === "REPLACE")
+        fireEvent.click(screen.getByRole("radio", { name: "Replace all" }));
+      const start = screen.getByRole("button", { name: "Start import" });
+      expect(start).toBeDisabled();
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(start);
+
+      expect(await screen.findByText("Imported records: 1")).toBeVisible();
+      expect(portability.importData).toHaveBeenCalledWith(
+        expect.objectContaining({ file, mode }),
+      );
+    },
+  );
+
+  it("retries a replacement with the same command after losing the response and remounting", async () => {
+    portability.importData
+      .mockRejectedValueOnce(new Error("Response lost"))
+      .mockResolvedValueOnce({ importId: "replacement", duplicate: true, imported: 1, counts: {}, warnings: [] });
+
+    const submit = async () => {
+      const modal = renderModal("en");
+      const input = modal.container.querySelector('input[type="file"]')!;
+      fireEvent.change(input, { target: { files: [importFile(2)] } });
+      await screen.findByText("finance.json");
+      fireEvent.click(screen.getByRole("radio", { name: "Replace all" }));
+      fireEvent.click(screen.getByRole("checkbox"));
+      fireEvent.click(screen.getByRole("button", { name: "Start import" }));
+      return modal;
+    };
+
+    const first = await submit();
+    expect(await screen.findByText("Response lost")).toBeVisible();
+    const command = portability.importData.mock.calls[0][0].replacementCommand;
+    expect(command).toMatch(/^[a-f0-9-]{36}:[a-f0-9]{64}$/);
+    first.unmount();
+
+    await submit();
+    await waitFor(() => expect(portability.importData).toHaveBeenCalledTimes(2));
+    expect(portability.importData.mock.calls[1][0].replacementCommand).toBe(command);
+  });
+
+  it.each([
+    [1, "READ_ONLY"],
+    [2, "UNKNOWN"],
+    [3, "ADD"],
+  ] as const)(
+    "rejects a v%s file with unsupported mode or version (%s)",
+    async (version, mode) => {
+      const { container } = renderModal("en");
+      const input = container.querySelector('input[type="file"]')!;
+      fireEvent.change(input, { target: { files: [importFile(version, mode)] } });
+
+      expect(await screen.findByRole("alert")).toBeVisible();
+      expect(screen.getByRole("button", { name: "Start import" })).toBeDisabled();
+      expect(portability.importData).not.toHaveBeenCalled();
+    },
+  );
 
   it("rejects a malformed file before making a network request", async () => {
     const { container } = renderModal("en");

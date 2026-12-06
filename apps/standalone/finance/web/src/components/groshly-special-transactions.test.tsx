@@ -202,6 +202,24 @@ describe("Groshly special transactions", () => {
     expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
   });
 
+  it("opens a linked partial settlement's protected debt instead of the ledger editor", () => {
+    const data = snapshot();
+    data.transactions = [{
+      id: "partial", type: "income", purpose: "REIMBURSEMENT", amount: 200,
+      accountId: "a1", categoryId: null, title: "Partial from Alex", date: today(), currency: "UAH",
+      debtSettlementDebtId: "source-debt",
+    }] as unknown as typeof data.transactions;
+    data.debts = [{ ...data.debts[0], id: "source-debt", name: "Alex", hasSettlementHistory: true }] as unknown as typeof data.debts;
+    render(<App initialData={data} />);
+    fireEvent.click(screen.getByRole("button", { name: /Activity/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Partial from Alex/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Open debt" }));
+    expect(screen.getByText("Alex")).toBeInTheDocument();
+    expect(screen.getByText(/Recorded repayment history is protected/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  });
+
   it("shows localized category names and returns from chart drilldown", () => {
     const data = snapshot();
     data.transactions = data.transactions.map((transaction) => ({ ...transaction, date: today() }));

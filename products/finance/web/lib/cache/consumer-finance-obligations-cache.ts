@@ -14,12 +14,26 @@ export function reconcileConsumerDebtPages(
   botId: string,
   debt: ConsumerFinanceDebt,
 ) {
-  for (const [queryKey, data] of client.getQueriesData<
-    InfiniteData<ConsumerFinanceDebtPage>
-  >({ queryKey: consumerFinanceKeys.debtsRoot(botId) })) {
-    if (!data || !isRecord(queryKey[3])) continue;
-    const filters = queryKey[3] as ConsumerFinanceDebtQuery;
-    reconcilePages(client, queryKey, data, debt, debtMatches(debt, filters));
+  const entries = client.getQueriesData<
+    InfiniteData<ConsumerFinanceDebtPage> | ConsumerFinanceDebtPage
+  >({ queryKey: consumerFinanceKeys.debtsRoot(botId) });
+  const hasNewerVersion = entries.some(([, data]) =>
+    data && ("pages" in data ? data.pages.flatMap((page) => page.items) : data.items)
+      .some((item) => item.id === debt.id && item.version > debt.version),
+  );
+  if (!hasNewerVersion) {
+    for (const [queryKey, data] of entries) {
+      if (!data || !isRecord(queryKey[3])) continue;
+      const filters = queryKey[3] as ConsumerFinanceDebtQuery;
+      const matches = debtMatches(debt, filters);
+      if ("pages" in data) {
+        reconcilePages(client, queryKey, data, debt, matches);
+      } else {
+        const items = data.items.filter((item) => item.id !== debt.id);
+        if (matches) items.unshift(debt);
+        client.setQueryData<ConsumerFinanceDebtPage>(queryKey, { ...data, items });
+      }
+    }
   }
   void client.invalidateQueries({
     queryKey: consumerFinanceKeys.debtsRoot(botId),
@@ -126,7 +140,7 @@ function debtMatches(
   debt: ConsumerFinanceDebt,
   query: ConsumerFinanceDebtQuery,
 ) {
-  return !query.status || debt.status === query.status;
+  return (!query.id || debt.id === query.id) && (!query.status || debt.status === query.status);
 }
 
 function regularPaymentMatches(

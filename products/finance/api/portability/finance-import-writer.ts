@@ -1,18 +1,26 @@
 import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import type {
-  ConsumerFinanceImportDocumentV1,
+  ConsumerFinanceImportDocument,
   ConsumerFinanceImportProgress,
   ConsumerFinanceImportResult,
 } from '@telegram-system/shared';
 import type { TelegramBotDeliveryWriterPort } from '@api/domains/telegram/telegram-bots/core/telegram-bot-delivery-writer';
 import type { FinanceObligationPresentationPort } from '@consumer-finance/api/obligations/finance-obligation-presentation.port';
 import { financeRequestFingerprint } from '@consumer-finance/api/assets/finance-asset-idempotency';
-import type { FinanceImportRates } from '@consumer-finance/api/portability/finance-import-rates';
+import type {
+  FinanceImportRates,
+  FinanceImportTransactionRates,
+} from '@consumer-finance/api/portability/finance-import-rates';
 import { pruneFinanceRollbackSnapshots } from '@consumer-finance/api/portability/finance-portability-history';
 import { writeFinanceAssetImport } from '@consumer-finance/api/portability/finance-import-asset-writer';
 import { writeFinanceObligationImport } from '@consumer-finance/api/portability/finance-import-obligation-writer';
 import { clearFinanceDataForReplacement } from '@consumer-finance/api/portability/finance-import-replace';
+import {
+  type FinanceSettlementCommandProof,
+  financeSettlementValuations,
+  writeFinanceSettlementHistory,
+} from '@consumer-finance/api/portability/finance-portability-settlements';
 
 type Progress = (
   item: ConsumerFinanceImportProgress,
@@ -57,13 +65,15 @@ function report(
 export async function writeFinanceImport(input: {
   tx: Tx;
   profileId: string;
-  document: ConsumerFinanceImportDocumentV1;
+  document: ConsumerFinanceImportDocument;
   rates: FinanceImportRates;
   fingerprint: string;
+  idempotentReplacement?: boolean;
   rollbackSnapshot: Uint8Array<ArrayBuffer>;
   operation?: 'IMPORT' | 'ROLLBACK';
   sourceFileName?: string | null;
   rollbackOfId?: string | null;
+  settlementCommandProof?: FinanceSettlementCommandProof[];
   initialWarnings?: string[];
   onProgress: Progress;
   signal: AbortSignal;
@@ -79,10 +89,12 @@ export async function writeFinanceImport(input: {
     document,
     rates,
     fingerprint,
+    idempotentReplacement = false,
     rollbackSnapshot,
     operation = 'IMPORT',
     sourceFileName = null,
     rollbackOfId = null,
+    settlementCommandProof,
     initialWarnings = [],
     onProgress,
     signal,
@@ -98,10 +110,7 @@ export async function writeFinanceImport(input: {
   const counts: ConsumerFinanceImportResult['counts'] = {};
   const warnings: string[] = [...initialWarnings];
 
-  await tx.$executeRaw(
-    Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance-import:${profileId}`}, 0))`,
-  );
-  if (document.mode === 'ADD') {
+  if (document.mode === 'ADD' || idempotentReplacement) {
     const duplicate = await tx.financeDataImportReceipt.findUnique({
       where: {
         profileId_requestFingerprint: {
@@ -218,6 +227,7 @@ export async function writeFinanceImport(input: {
   stopIfAborted(signal);
 
   const transactionIds = idMap(transactions);
+  const preservedValuations = financeSettlementValuations(document);
   const accountByRef = new Map(accounts.map((row) => [row.ref, row]));
   const categoryByRef = new Map(categories.map((row) => [row.ref, row]));
   await tx.financeTransaction.createMany({
@@ -226,7 +236,7 @@ export async function writeFinanceImport(input: {
       const category = row.categoryRef
         ? categoryByRef.get(row.categoryRef)
         : null;
-      const snapshot = rates.transactions.get(row.ref)!;
+      const preserved = preservedValuations.get(row.ref);
       const amount = decimal(row.amount);
       const purpose = row.purpose ?? ('ORDINARY' as const);
       const economicAmount =
@@ -243,19 +253,16 @@ export async function writeFinanceImport(input: {
         amount,
         economicAmount,
         currency: account.currency,
-        amountInDefaultCurrency: amount
-          .mul(snapshot.default.rate)
-          .toDecimalPlaces(8),
-        exchangeRateToDefault: decimal(snapshot.default.rate),
-        valuationCurrency: 'USD',
-        amountInValuationCurrency: amount
-          .mul(snapshot.usd.rate)
-          .toDecimalPlaces(8),
-        economicAmountInValuationCurrency: economicAmount
-          .mul(snapshot.usd.rate)
-          .toDecimalPlaces(8),
-        exchangeRateToValuation: decimal(snapshot.usd.rate),
-        valuationRateAt: snapshot.usd.rateAt,
+        ...(preserved
+          ? {
+              ...preserved,
+              valuationRateAt: optionalDate(preserved.valuationRateAt),
+            }
+          : financeImportedValuation(
+              amount,
+              economicAmount,
+              rates.transactions.get(row.ref)!,
+            )),
         occurredAt: new Date(row.occurredAt),
         description: row.description?.trim() || null,
         merchantDisplay: row.merchantDisplay?.trim() || null,
@@ -342,6 +349,20 @@ export async function writeFinanceImport(input: {
   });
   Object.assign(counts, obligations.counts);
   stopIfAborted(signal);
+  if (document.version === 2 && document.data.debtSettlementHistory?.length) {
+    const restored = await writeFinanceSettlementHistory({
+      tx,
+      profileId,
+      history: document.data.debtSettlementHistory,
+      accountIds,
+      debtIds: obligations.debtIds,
+      transactionIds,
+      commandProof: settlementCommandProof,
+      signal,
+    });
+    counts.debtSettlementHistory = restored;
+    report(onProgress, 'debtSettlementHistory', restored, 9);
+  }
 
   Object.assign(
     counts,
@@ -363,7 +384,7 @@ export async function writeFinanceImport(input: {
     0,
   );
   const receiptFingerprint =
-    operation === 'IMPORT' && document.mode === 'ADD'
+    operation === 'IMPORT' && (document.mode === 'ADD' || idempotentReplacement)
       ? fingerprint
       : financeRequestFingerprint({
           fingerprint,
@@ -377,7 +398,7 @@ export async function writeFinanceImport(input: {
       operation,
       mode: document.mode,
       sourceFileName,
-      formatVersion: 1,
+      formatVersion: document.version,
       importedCount: imported,
       counts,
       warnings,
@@ -405,5 +426,25 @@ export async function writeFinanceImport(input: {
       warnings,
     },
     scheduledAt: obligations.scheduledAt,
+  };
+}
+
+function financeImportedValuation(
+  amount: Prisma.Decimal,
+  economicAmount: Prisma.Decimal,
+  snapshot: FinanceImportTransactionRates,
+) {
+  return {
+    amountInDefaultCurrency: amount
+      .mul(snapshot.default.rate)
+      .toDecimalPlaces(8),
+    exchangeRateToDefault: decimal(snapshot.default.rate),
+    valuationCurrency: 'USD',
+    amountInValuationCurrency: amount.mul(snapshot.usd.rate).toDecimalPlaces(8),
+    economicAmountInValuationCurrency: economicAmount
+      .mul(snapshot.usd.rate)
+      .toDecimalPlaces(8),
+    exchangeRateToValuation: decimal(snapshot.usd.rate),
+    valuationRateAt: snapshot.usd.rateAt,
   };
 }

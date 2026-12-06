@@ -1,5 +1,6 @@
 import { BadRequestException } from '@nestjs/common';
-import type { ConsumerFinanceImportDocumentV1 } from '@telegram-system/shared';
+import type { ConsumerFinanceImportDocument } from '@telegram-system/shared';
+import { financeSettlementValuations } from '@consumer-finance/api/portability/finance-portability-settlements';
 import type {
   CurrencyConversionService,
   PreparedCurrencyRateSource,
@@ -8,9 +9,13 @@ import { financeRateDateForWrite } from '@consumer-finance/api/ledger/finance-tr
 import type { HistoricalExchangeRateService } from '@api/common/historical-exchange-rate.service';
 
 type RateValue = { rate: string; rateAt: Date };
+export type FinanceImportTransactionRates = {
+  default: RateValue;
+  usd: RateValue;
+};
 
 export type FinanceImportRates = {
-  transactions: Map<string, { default: RateValue; usd: RateValue }>;
+  transactions: Map<string, FinanceImportTransactionRates>;
   savingsMovements: Map<string, { usd: RateValue }>;
   investmentCashFlows: Map<
     string,
@@ -28,7 +33,7 @@ function unavailable(path: string, from: string, to: string): never {
 }
 
 export async function prepareFinanceImportRates(input: {
-  document: ConsumerFinanceImportDocumentV1;
+  document: ConsumerFinanceImportDocument;
   workspaceId: string;
   defaultCurrency: string;
   conversion: CurrencyConversionService;
@@ -60,12 +65,15 @@ export async function prepareFinanceImportRates(input: {
     const asOf = financeRateDateForWrite(new Date(at));
     historicalDates.push(asOf ?? currentRateDate);
   };
-  for (const row of input.document.data.transactions ?? [])
+  const preservedValuations = financeSettlementValuations(input.document);
+  for (const row of input.document.data.transactions ?? []) {
+    if (preservedValuations.has(row.ref)) continue;
     collectHistorical(
       accounts.get(row.accountRef)!,
       [input.defaultCurrency, 'USD'],
       row.occurredAt,
     );
+  }
   for (const row of input.document.data.savingsMovements ?? [])
     collectHistorical(accounts.get(row.accountRef)!, ['USD'], row.occurredAt);
   for (const row of input.document.data.investmentCashFlows ?? [])
@@ -180,6 +188,7 @@ export async function prepareFinanceImportRates(input: {
   >();
   await Promise.all(
     (input.document.data.transactions ?? []).map(async (row, index) => {
+      if (preservedValuations.has(row.ref)) return;
       const currency = accounts.get(row.accountRef)!;
       const [defaultRate, usd] = await Promise.all([
         resolve(

@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import type {
-  ConsumerFinanceImportDocumentV1,
+  ConsumerFinanceImportDocument,
   ConsumerFinanceImportProgress,
   ConsumerFinanceImportResult,
 } from '@telegram-system/shared';
@@ -41,7 +41,7 @@ function stopIfAborted(signal: AbortSignal) {
 export async function writeFinanceAssetImport(input: {
   tx: Prisma.TransactionClient;
   profileId: string;
-  document: ConsumerFinanceImportDocumentV1;
+  document: ConsumerFinanceImportDocument;
   rates: FinanceImportRates;
   fingerprint: string;
   accountIds: ReadonlyMap<string, string>;

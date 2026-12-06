@@ -31,7 +31,7 @@ export function FinanceTransactionDetailModal({
     <Modal
       open={!!transaction}
       onClose={onClose}
-      title={t.transactionDetails}
+      title={transaction?.debtSettlementDebtId ? t.debtSettlementDetails : t.transactionDetails}
       closeLabel={t.close}
     >
       {detail.isLoading ? (
@@ -67,7 +67,10 @@ export function FinanceTransactionDetailModal({
               {formatMoney(detail.data.amount, detail.data.currency, "symbol")}
             </strong>
           </div>
-          <section aria-label={t.items}>
+          {detail.data.debtSettlementDebtId ? (
+            <p className="text-sm text-neutral-400">{t.protectedDebtSettlement}</p>
+          ) : null}
+          {!detail.data.debtSettlementDebtId || detail.data.items.length > 0 ? <section aria-label={t.items}>
             <h4 className="text-sm font-medium">{t.items}</h4>
             {detail.data.items.length ? (
               <div className="mt-2 divide-y divide-neutral-800">
@@ -97,7 +100,7 @@ export function FinanceTransactionDetailModal({
             ) : (
               <p className="mt-2 text-sm text-neutral-400">{t.noLineItems}</p>
             )}
-          </section>
+          </section> : null}
         </div>
       ) : null}
     </Modal>

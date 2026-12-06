@@ -73,6 +73,7 @@ export function groshlySnapshot({
   transactions: {
     items: Array<{
       id: string;
+      debtSettlementDebtId?: string | null;
       accountId: string;
       categoryId?: string | null;
       type: "INCOME" | "EXPENSE";
@@ -155,6 +156,7 @@ export function groshlySnapshot({
         id: transaction.id,
         type: transaction.type.toLowerCase(),
         purpose: transaction.purpose,
+        debtSettlementDebtId: transaction.debtSettlementDebtId,
         amount: Number(transaction.amount),
         economicAmount: Number(
           transaction.economicAmount ?? transaction.amount,
@@ -218,6 +220,7 @@ export function groshlySnapshot({
         accountId: debt.accountId,
         originTransactionId: debt.originTransactionId,
         settlementTransactionId: debt.settlementTransactionId,
+        hasSettlementHistory: debt.hasSettlementHistory,
         recordTransaction: Boolean(debt.originTransactionId),
         currency: debt.currency,
         due: debt.dueAt.slice(0, 10),

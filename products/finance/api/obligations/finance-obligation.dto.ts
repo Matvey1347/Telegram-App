@@ -39,6 +39,11 @@ export class FinanceDebtQueryDto {
 }
 
 export class FinanceDebtSettlementDto {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(160)
+  @Matches(/^\S+$/u)
+  clientCommandId!: string;
   @IsOptional() @IsString() accountId?: string;
   @IsOptional() @IsNumberString() amount?: string;
   @IsOptional() @IsString() @Matches(DATE_ONLY) settlementDate?: string;

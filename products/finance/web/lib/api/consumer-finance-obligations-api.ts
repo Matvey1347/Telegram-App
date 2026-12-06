@@ -60,7 +60,7 @@ export const consumerFinanceObligationsApi = {
   settleDebt: async (
     botId: string,
     id: string,
-    input: ConsumerFinanceDebtSettlementInput = {},
+    input: ConsumerFinanceDebtSettlementInput,
   ) =>
     (
       await consumerFinanceHttp.post<ConsumerFinanceDebtSettlement>(

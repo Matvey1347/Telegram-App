@@ -2,6 +2,8 @@ import { financeCoreCopy, type FinanceLocale } from "@consumer-finance/web/compo
 const copy = {
   en: {
     editTransaction: "Edit transaction",
+    protectedDebtSettlement: "Recorded debt repayment (protected)",
+    debtSettlementDetails: "Debt repayment details",
     transactionType: "Type",
     transactionMeaning: "What this money means",
     ordinaryIncome: "Actual income",
@@ -66,6 +68,8 @@ const copy = {
   },
   uk: {
     editTransaction: "Редагувати операцію",
+    protectedDebtSettlement: "Зафіксоване погашення боргу (захищено)",
+    debtSettlementDetails: "Деталі погашення боргу",
     transactionType: "Тип",
     transactionMeaning: "Що означають ці гроші",
     ordinaryIncome: "Реальний дохід",
@@ -130,6 +134,8 @@ const copy = {
   },
   ru: {
     editTransaction: "Редактировать операцию",
+    protectedDebtSettlement: "Зафиксированное погашение долга (защищено)",
+    debtSettlementDetails: "Детали погашения долга",
     transactionType: "Тип",
     transactionMeaning: "Что означают эти деньги",
     ordinaryIncome: "Реальный доход",

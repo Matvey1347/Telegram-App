@@ -1,8 +1,11 @@
-import type { ConsumerFinanceImportDocumentV1 } from '@telegram-system/shared';
+import type { ConsumerFinanceImportDocument } from '@telegram-system/shared';
 import { Prisma } from '@prisma/client';
+import { validateFinanceImportDebts } from '@consumer-finance/api/portability/finance-import-debt-validator';
 import {
   type AnyRow,
   currency,
+  debtFieldsV2,
+  debtSettlementHistoryFields,
   decimal,
   exactKeys,
   fail,
@@ -26,15 +29,39 @@ const MAX_TOTAL_ROWS = 5_000;
 const MAX_SECTION_ROWS = 5_000;
 const sections = financeImportSections;
 
+function validateRows(
+  input: unknown,
+  section: string,
+  fields: readonly string[],
+): AnyRow[] {
+  const value = input ?? [];
+  const path = `data.${section}`;
+  if (!Array.isArray(value)) fail(path, 'Expected an array');
+  if (value.length > MAX_SECTION_ROWS)
+    fail(path, `Section exceeds ${MAX_SECTION_ROWS} rows`);
+  const rows = value.map((item, index) => {
+    const rowPath = `${path}[${index}]`;
+    const row = object(item, rowPath) as AnyRow;
+    exactKeys(row, rowPath, fields);
+    validateBase(row, rowPath);
+    return row;
+  });
+  if (new Set(rows.map((row) => row.ref)).size !== rows.length)
+    fail(path, 'Duplicate ref values are not allowed');
+  return rows;
+}
+
 export function validateFinanceImportDocument(
   input: unknown,
-): ConsumerFinanceImportDocumentV1 {
+): ConsumerFinanceImportDocument {
   const root = object(input, '$');
   exactKeys(root, '$', ['format', 'version', 'mode', 'settings', 'data']);
   if (root.format !== FORMAT) fail('format', `Expected ${FORMAT}`);
-  if (root.version !== 1)
-    fail('version', 'Only import format version 1 is supported');
-  oneOf(root.mode, 'mode', ['ADD', 'REPLACE']);
+  if (root.version !== 1 && root.version !== 2)
+    fail('version', 'Only import format versions 1 and 2 are supported');
+  const version = root.version;
+  if (root.mode !== 'ADD' && root.mode !== 'REPLACE')
+    fail('mode', 'Expected one of: ADD, REPLACE');
   if (root.settings != null) {
     const settings = object(root.settings, 'settings');
     exactKeys(settings, 'settings', [
@@ -53,28 +80,34 @@ export function validateFinanceImportDocument(
       text(settings.displayName, 'settings.displayName', { max: 120 });
   }
   const rawData = object(root.data, 'data');
-  exactKeys(rawData, 'data', sections);
+  exactKeys(
+    rawData,
+    'data',
+    version === 1 ? sections : [...sections, 'debtSettlementHistory'],
+  );
   const data = Object.fromEntries(
-    sections.map((section) => {
-      const value = rawData[section] ?? [];
-      if (!Array.isArray(value)) fail(`data.${section}`, 'Expected an array');
-      if (value.length > MAX_SECTION_ROWS)
-        fail(`data.${section}`, `Section exceeds ${MAX_SECTION_ROWS} rows`);
-      const rows = value.map((item, index) => {
-        const row = object(item, `data.${section}[${index}]`) as AnyRow;
-        exactKeys(row, `data.${section}[${index}]`, sectionFields[section]);
-        validateBase(row, `data.${section}[${index}]`);
-        return row;
-      });
-      const unique = new Set(rows.map((row) => row.ref));
-      if (unique.size !== rows.length)
-        fail(`data.${section}`, 'Duplicate ref values are not allowed');
-      return [section, rows];
-    }),
+    sections.map((section) => [
+      section,
+      validateRows(
+        rawData[section],
+        section,
+        version === 2 && section === 'debts'
+          ? debtFieldsV2
+          : sectionFields[section],
+      ),
+    ]),
   ) as Record<ImportSection, AnyRow[]>;
+  const settlements =
+    version === 2
+      ? validateRows(
+          rawData.debtSettlementHistory,
+          'debtSettlementHistory',
+          debtSettlementHistoryFields,
+        )
+      : [];
   const total = sections.reduce(
     (sum, section) => sum + data[section].length,
-    0,
+    settlements.length,
   );
   const itemTotal = data.transactions.reduce(
     (sum, row) => sum + (Array.isArray(row.items) ? row.items.length : 0),
@@ -156,59 +189,14 @@ export function validateFinanceImportDocument(
       fail(`${path}.enabled`, 'Expected a boolean');
     instant(row.nextOccurrenceAt, `${path}.nextOccurrenceAt`);
   });
-  const settlementRefs = data.debts
-    .map((row) => row.settlementTransactionRef)
-    .filter((ref): ref is string => typeof ref === 'string');
-  if (new Set(settlementRefs).size !== settlementRefs.length)
-    fail(
-      'data.debts',
-      'A settlement transaction can only be linked to one debt',
-    );
-  data.debts.forEach((row, index) => {
-    const path = `data.debts[${index}]`;
-    requireRef(row.accountRef, `${path}.accountRef`, accountRefs);
-    requireRef(
-      row.settlementTransactionRef,
-      `${path}.settlementTransactionRef`,
-      transactionRefs,
-      true,
-    );
-    oneOf(row.direction, `${path}.direction`, ['I_OWE', 'OWED_TO_ME']);
-    if (row.status != null)
-      oneOf(row.status, `${path}.status`, ['OPEN', 'SETTLED']);
-    text(row.name, `${path}.name`, { max: 120 });
-    decimal(row.amount, `${path}.amount`);
-    instant(row.dueAt, `${path}.dueAt`);
-    timezone(row.scheduleTimezone, `${path}.scheduleTimezone`);
-    text(row.note, `${path}.note`, { optional: true, max: 500 });
-    instant(row.settledAt, `${path}.settledAt`, true);
-    const status = row.status ?? 'OPEN';
-    const settlementRef =
-      typeof row.settlementTransactionRef === 'string'
-        ? row.settlementTransactionRef
-        : null;
-    if (status === 'SETTLED' && (!settlementRef || !row.settledAt))
-      fail(
-        path,
-        'A settled debt requires settledAt and settlementTransactionRef',
-      );
-    if (status === 'OPEN' && (settlementRef || row.settledAt))
-      fail(path, 'An open debt cannot have settlement fields');
-    if (settlementRef) {
-      const transaction = transactionByRef.get(settlementRef)!;
-      const expectedType = row.direction === 'I_OWE' ? 'EXPENSE' : 'INCOME';
-      if (
-        transaction.accountRef !== row.accountRef ||
-        transaction.type !== expectedType ||
-        new Prisma.Decimal(String(transaction.amount)).cmp(
-          new Prisma.Decimal(String(row.amount)),
-        ) !== 0
-      )
-        fail(
-          `${path}.settlementTransactionRef`,
-          'Settlement transaction must match the debt account, direction and amount',
-        );
-    }
+  validateFinanceImportDebts({
+    version,
+    debts: data.debts,
+    settlements,
+    accountRefs,
+    accountByRef,
+    transactionRefs,
+    transactionByRef,
   });
   data.regularPayments.forEach((row, index) => {
     const path = `data.regularPayments[${index}]`;
@@ -505,7 +493,7 @@ export function validateFinanceImportDocument(
     'data.investmentValuations',
     'Valuation correction cycle detected',
   );
-  return input as ConsumerFinanceImportDocumentV1;
+  return input as ConsumerFinanceImportDocument;
 }
 
 export { financeImportSections } from '@consumer-finance/api/portability/finance-import-validation';

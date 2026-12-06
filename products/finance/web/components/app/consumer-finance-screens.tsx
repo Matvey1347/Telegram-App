@@ -297,6 +297,8 @@ export function ConsumerFinanceScreens({
       ) : null}
       {screen === "debts" && (
         <FinanceDebts
+          key={financeProfile.id}
+          profileId={financeProfile.id}
           botId={botId}
           locale={locale}
           timezone={financeProfile.timezone}

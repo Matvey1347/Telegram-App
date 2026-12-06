@@ -1,20 +1,24 @@
 import { Prisma } from '@prisma/client';
-import type { ConsumerFinanceImportDocumentV1 } from '@telegram-system/shared';
+import type {
+  ConsumerFinanceImportDocument,
+  ConsumerFinanceImportDocumentV1,
+} from '@telegram-system/shared';
 import type { PrismaService } from '@api/prisma/prisma.service';
 import {
   financeDocumentCounts,
   financeDocumentRecordCount,
   pruneFinanceExportHistory,
 } from '@consumer-finance/api/portability/finance-portability-history';
+import { readFinanceSettlementHistory } from '@consumer-finance/api/portability/finance-portability-settlements';
 
 const iso = (value: Date | null) => value?.toISOString() ?? null;
 const decimal = (value: Prisma.Decimal) => value.toString();
 
-/** A bounded, user-triggered snapshot that is directly accepted by import v1. */
+/** A user-triggered snapshot directly accepted by the versioned importer. */
 export async function financeDataSnapshot(
   prisma: Prisma.TransactionClient,
   profileId: string,
-): Promise<ConsumerFinanceImportDocumentV1> {
+): Promise<ConsumerFinanceImportDocument> {
   const [
     profile,
     accounts,
@@ -70,7 +74,7 @@ export async function financeDataSnapshot(
     prisma.financeRecurringPayment.findMany({ where: { profileId } }),
   ]);
 
-  return {
+  const document: ConsumerFinanceImportDocumentV1 = {
     format: 'telegram-system.consumer-finance',
     version: 1,
     mode: 'ADD',
@@ -233,12 +237,29 @@ export async function financeDataSnapshot(
       })),
     },
   };
+  if (!debts.length) return document;
+
+  const debtSettlementHistory = await readFinanceSettlementHistory(
+    prisma,
+    profileId,
+  );
+  return {
+    ...document,
+    version: 2,
+    data: {
+      ...document.data,
+      debts: document.data.debts?.map((row, index) => ({
+        ...row,
+        originTransactionRef: debts[index].originTransactionId,
+        emoji: debts[index].emoji,
+        version: debts[index].version,
+      })),
+      debtSettlementHistory,
+    },
+  };
 }
 
-export function exportFinanceData(
-  prisma: PrismaService,
-  profileId: string,
-): Promise<ConsumerFinanceImportDocumentV1> {
+export function exportFinanceData(prisma: PrismaService, profileId: string) {
   return prisma.$transaction(
     async (tx) => {
       const document = await financeDataSnapshot(tx, profileId);

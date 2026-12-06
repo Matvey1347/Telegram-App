@@ -342,6 +342,23 @@ describe("FinanceTransactions receipt detail", () => {
     expect(await screen.findByText("First page")).toBeInTheDocument();
   });
 
+  it.each(["browser", "telegram"] as const)("protects a linked debt settlement in the %s ledger", async (surface) => {
+    vi.mocked(consumerFinanceApi.transactions).mockResolvedValue({
+      items: [{
+        id: "partial", debtSettlementDebtId: "source-debt", accountId: "cash",
+        type: "INCOME", purpose: "REIMBURSEMENT", amount: "300", currency: "PLN",
+        occurredAt: "2026-12-06T10:00:00.000Z", description: "Partial repayment",
+        source: "MINI_APP", itemCount: 0,
+      }],
+      nextCursor: null,
+    });
+    renderTransactions(surface);
+    expect(await screen.findByText("Recorded debt repayment (protected)")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Debt repayment details" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit transaction" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Delete transaction" })).not.toBeInTheDocument();
+  });
+
   it("does not offer receipt details for a transaction without itemized receipt data", async () => {
     vi.mocked(consumerFinanceApi.transactions).mockResolvedValue({
       items: [
