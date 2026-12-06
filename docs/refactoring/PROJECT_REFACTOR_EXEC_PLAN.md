@@ -4,7 +4,7 @@
 
 The [autonomous roadmap](autonomous-roadmap/MASTER_PLAN.md) tracks stage №03 and its verification. The first implementation slice fences scheduler metadata per attempt. It keeps publication effects under their existing per-post claim and journal. The candidate for Groshly debt settlement is tracked independently in [REL-011](autonomous-roadmap/reports/REL-011.md).
 
-Public and private channel imports now restore scoped progress in the Nexeloq catalog. The [private import report](autonomous-roadmap/reports/03D.md) records the exact 300-to-302 migration rehearsal and the browser and PostgreSQL evidence. The [checkout implementation](autonomous-roadmap/reports/03E-CHECKOUT.md) separates placement orchestration from the financial transaction. Atomic attachment and known schedule projection preserve each paid placement's identity and deadline. Background checkout admission and its recovery stages remain open in [stage №03E](autonomous-roadmap/prompts/PROMPT-03.md).
+Public and private channel imports now restore scoped progress in the Nexeloq catalog. The [private import report](autonomous-roadmap/reports/03D.md) records the exact 300-to-302 migration rehearsal and the browser and PostgreSQL evidence. Ad Sales checkout records the original placement IDs and draft fingerprint with the payment. Draft attachment and local scheduling checkpoint the exact placement in the same commit as the managed post. Background checkout admission and its recovery stages remain open. [Checkout implementation](autonomous-roadmap/reports/03E-CHECKOUT.md) · [Stage №03E](autonomous-roadmap/prompts/PROMPT-03.md).
 
 ## 2026-11-29 Independent post-refactoring audit
 
