@@ -10,8 +10,24 @@ import { TelegramLeadReadService } from './lead-read.service';
 import { TelegramLeadIngestService } from './lead-ingest.service';
 import { TelegramLeadTransportService } from './lead-transport.service';
 import { leadSource } from './lead.spec-fixtures';
+import { leadHistoryBindingKey } from './lead-history-binding';
 function fixture() {
   const source = leadSource();
+  const account = {
+    id: source.accountId!,
+    workspaceId: source.workspaceId,
+    status: 'connected' as const,
+    isActive: true,
+    crmSyncEnabled: true,
+    telegramUserId: '42',
+    apiId: '1',
+    apiHashEncrypted: 'fixture',
+    apiHashIv: 'fixture',
+    apiHashAuthTag: 'fixture',
+    sessionEncrypted: 'fixture',
+    sessionIv: 'fixture',
+    sessionAuthTag: 'fixture',
+  };
   const channel: TelegramLeadChannel = {
     channelId: '12345',
     username: 'source_channel',
@@ -63,12 +79,16 @@ function fixture() {
         (
           _workspace: string,
           _account: string,
-          operation: (port: typeof handle) => Promise<unknown>,
-        ) => operation(handle),
+          operation: (
+            port: typeof handle,
+            liveAccount: typeof account,
+          ) => Promise<unknown>,
+        ) => operation(handle, account),
       ),
     };
   const prisma = {
     telegramUserAccountIntegration: {
+      findFirst: jest.fn().mockResolvedValue(account),
       findMany: jest
         .fn()
         .mockResolvedValue([{ id: 'account', label: 'Account' }]),
@@ -122,6 +142,7 @@ function fixture() {
     events as unknown as TelegramLeadTransportEvents,
   );
   return {
+    account,
     service,
     source,
     channel,
@@ -323,6 +344,38 @@ describe('Lead reuse of already-live channel transport', () => {
     });
     expect(h.transport.history).toHaveBeenCalledTimes(1);
     expect(h.ingest.ingest).toHaveBeenCalledTimes(1);
+  });
+  it('rejects a frozen history binding mismatch before any remote page read', async () => {
+    const h = fixture();
+    await expect(
+      h.service.scan('manager', 'source', {
+        historyLeaseToken: 'token',
+        historyBindingKey: 'f'.repeat(64),
+        historyCheckpoint: () => Promise.resolve(),
+      }),
+    ).rejects.toThrow('LEAD_HISTORY_SOURCE_CHANGED');
+    expect(h.runtime.withLiveAccountHandle).not.toHaveBeenCalled();
+    expect(h.transport.history).not.toHaveBeenCalled();
+    expect(h.ingest.ingest).not.toHaveBeenCalled();
+  });
+  it('does not dispatch history when the actual live handle identity changes after binding preflight', async () => {
+    const h = fixture();
+    h.runtime.withLiveAccountHandle.mockImplementationOnce(
+      (_workspace, _account, operation) =>
+        operation(
+          { leadDiscovery: h.transport },
+          { ...h.account, telegramUserId: '43' },
+        ),
+    );
+    await expect(
+      h.service.scan('manager', 'source', {
+        historyLeaseToken: 'token',
+        historyBindingKey: leadHistoryBindingKey(h.source, h.account),
+        historyCheckpoint: () => Promise.resolve(),
+      }),
+    ).rejects.toThrow('LEAD_HISTORY_SOURCE_CHANGED');
+    expect(h.transport.history).not.toHaveBeenCalled();
+    expect(h.ingest.ingest).not.toHaveBeenCalled();
   });
   it('limits history ingestion to the requested cutoff and detects an entirely old page', async () => {
     const h = fixture();

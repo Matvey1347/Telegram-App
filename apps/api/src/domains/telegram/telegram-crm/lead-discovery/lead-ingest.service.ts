@@ -1,6 +1,7 @@
 import type { LeadTargetEvidence } from './lead-advertised-targets';
 import { loadLeadIngestSources } from './lead-ingest-sources';
 import { assertLeadHistoryLease } from './lead-history-lease';
+import { assertLeadHistoryBinding } from './lead-history-binding';
 import {
   leadTransportSnapshot,
   type LeadTransportSnapshot,
@@ -94,6 +95,7 @@ export class TelegramLeadIngestService {
       postMediaPresent?: Record<string, boolean>;
       postTargetEvidence?: Record<string, LeadTargetEvidence[]>;
       historyLeaseToken?: string;
+      historyBindingKey?: string;
       historyCheckpoint?: (
         tx: Prisma.TransactionClient,
         result: LeadIngestResult,
@@ -146,6 +148,7 @@ export class TelegramLeadIngestService {
         ? {
             sourceId,
             token: options.historyLeaseToken,
+            bindingKey: options.historyBindingKey,
             checkpoint: options.historyCheckpoint,
             expectedTransport: options.expectedTransport,
           }
@@ -161,6 +164,7 @@ export class TelegramLeadIngestService {
     historyLease?: {
       sourceId: string;
       token: string;
+      bindingKey?: string;
       checkpoint?: (
         tx: Prisma.TransactionClient,
         result: LeadIngestResult,
@@ -171,6 +175,8 @@ export class TelegramLeadIngestService {
     const access = await this.policy.access(userId, 'manage');
     if (access.workspaceId !== workspaceId)
       throw new ForbiddenException('LEAD_WORKSPACE_MISMATCH');
+    if (historyLease?.checkpoint && !historyLease.bindingKey)
+      throw new ConflictException('LEAD_HISTORY_LEGACY_BINDING_UNPROVEN');
     if (events.length > 100)
       throw new BadRequestException('LEAD_EVENT_BATCH_LIMIT');
     if (!events.length && !recovery && !historyLease?.checkpoint)
@@ -226,6 +232,17 @@ export class TelegramLeadIngestService {
         recovery,
       );
       const { eligible, blockedSourceIds } = gating;
+      if (historyLease?.bindingKey) {
+        const boundSource = eligible.get(historyLease.sourceId);
+        if (!boundSource)
+          throw new ConflictException('LEAD_HISTORY_ACCESS_REVOKED');
+        await assertLeadHistoryBinding(
+          tx,
+          boundSource,
+          historyLease.bindingKey,
+          true,
+        );
+      }
       let filtered = 0;
       let staleRpc = false;
       const contentGaps = new Set<string>();

@@ -53,9 +53,7 @@ export type TelegramLeadRecovery = {
 };
 export interface TelegramLeadChannelHandle {
   /** Public description and at most one pinned post on the existing session. */
-  publicProfile?(
-    username: string,
-  ): Promise<{
+  publicProfile?(username: string): Promise<{
     channelId: string;
     username: string;
     about: string;
@@ -74,7 +72,12 @@ export interface TelegramLeadChannelHandle {
   resolve(reference: string): Promise<TelegramLeadChannel>;
   history(
     channelId: string,
-    input: { beforeId?: number; limit?: number; reference?: string },
+    input: {
+      beforeId?: number;
+      limit?: number;
+      reference?: string;
+      expectedTelegramUserId?: string;
+    },
   ): Promise<{
     items: TelegramLeadPost[];
     hasMore: boolean;

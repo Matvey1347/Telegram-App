@@ -4,6 +4,7 @@ import { TelegramLeadHistoryJobService } from './lead-history-job.service';
 import type { TelegramLeadHistoryWorker } from './lead-history-worker.service';
 import type { TelegramLeadPolicy } from './lead-policy.service';
 import { leadSource } from './lead.spec-fixtures';
+import { HISTORY_RUNNING, HISTORY_PAUSING } from './lead-history-status';
 
 function fixture() {
   const source = leadSource();
@@ -15,11 +16,33 @@ function fixture() {
     })),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
   };
+  const account = {
+    id: source.accountId,
+    workspaceId: source.workspaceId,
+    status: 'connected',
+    isActive: true,
+    crmSyncEnabled: true,
+    telegramUserId: '42',
+    apiId: '1',
+    apiHashEncrypted: 'fixture',
+    apiHashIv: 'fixture',
+    apiHashAuthTag: 'fixture',
+    sessionEncrypted: 'fixture',
+    sessionIv: 'fixture',
+    sessionAuthTag: 'fixture',
+  };
+  const telegramUserAccountIntegration = {
+    findFirst: jest.fn().mockResolvedValue(account),
+  };
   const tx = {
+    telegramUserAccountIntegration,
+    telegramLeadSource: { findFirst: jest.fn().mockResolvedValue(source) },
+    $queryRaw: jest.fn().mockResolvedValue([{ id: source.id }]),
     telegramLeadHistoryJob: jobs,
     $executeRaw: jest.fn().mockResolvedValue(1),
   };
   const prisma = {
+    telegramUserAccountIntegration,
     telegramLeadHistoryJob: jobs,
     $transaction: jest.fn((operation: (value: typeof tx) => Promise<unknown>) =>
       operation(tx),
@@ -91,9 +114,9 @@ describe('scoped historical collection controls', () => {
       where: {
         sourceId: 'source',
         workspaceId: 'workspace',
-        status: 'RUNNING',
+        status: HISTORY_RUNNING,
       },
-      data: { status: 'PAUSING' },
+      data: { status: HISTORY_PAUSING },
     });
     expect(h.jobs.updateMany.mock.calls[0][0].data).not.toHaveProperty(
       'beforeId',

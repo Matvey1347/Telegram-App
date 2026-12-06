@@ -1,3 +1,4 @@
+import { HISTORY_RECOVERY_STATES } from './lead-history-status';
 import {
   BadRequestException,
   ConflictException,
@@ -124,7 +125,7 @@ export class TelegramLeadMetadataDiagnostics {
       select: { cutoffAt: true, status: true },
     });
     if (!job) throw new ConflictException('LEAD_HISTORY_REQUIRED');
-    if (['RUNNING', 'PAUSING'].includes(job.status))
+    if (HISTORY_RECOVERY_STATES.includes(job.status))
       throw new ConflictException('LEAD_HISTORY_IN_PROGRESS');
     return this.transport.scan(userId, sourceId, {
       ...input,

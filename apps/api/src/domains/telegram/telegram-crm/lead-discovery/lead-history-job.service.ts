@@ -8,19 +8,34 @@ import type {
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../../prisma/postgres-advisory-lock';
 import { TelegramLeadPolicy } from './lead-policy.service';
+import {
+  loadLeadHistoryBinding,
+  assertLeadHistoryBinding,
+} from './lead-history-binding';
+import {
+  leadTransportMatches,
+  leadTransportSnapshot,
+} from './lead-transport-snapshot';
+import {
+  HISTORY_RUNNING,
+  HISTORY_PAUSING,
+  HISTORY_RECOVERY_STATES,
+  publicLeadHistoryStatus,
+} from './lead-history-status';
 import { TelegramLeadHistoryWorker } from './lead-history-worker.service';
 import { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
 import { TelegramLeadReconciliationService } from './lead-reconciliation.service';
 import { TelegramCrmRuntimeManager } from '../telegram-crm-runtime-manager.service';
 
 export function historyJobView(job: TelegramLeadHistoryJob): LeadHistoryJob {
+  const status = publicLeadHistoryStatus(job.status);
   return {
     sourceId: job.sourceId,
     phase: 'HISTORY_COLLECTION_ONLY' as const,
     status: (['RUNNING', 'PAUSING', 'PAUSED', 'COMPLETED', 'FAILED'].includes(
-      job.status,
+      status,
     )
-      ? job.status
+      ? status
       : 'FAILED') as LeadHistoryJob['status'],
     cutoffAt: job.cutoffAt.toISOString(),
     pages: job.pages,
@@ -122,6 +137,7 @@ export class TelegramLeadHistoryJobService {
         .includes(source.accountId)
     )
       throw new ConflictException('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED');
+    const bindingKey = await loadLeadHistoryBinding(this.prisma, source);
     if (this.reconciliation)
       await this.reconciliation.setEnabled(userId, sourceId, true);
     const job = await this.prisma.$transaction(async (tx) => {
@@ -136,13 +152,28 @@ export class TelegramLeadHistoryJobService {
       });
       if (
         previous &&
-        ['RUNNING', 'PAUSING', 'PAUSED'].includes(previous.status)
+        (HISTORY_RECOVERY_STATES.includes(previous.status) ||
+          (previous.status === 'PAUSED' && previous.bindingKey !== null))
       )
         return previous;
+      await tx.$queryRaw(
+        Prisma.sql`SELECT id FROM "TelegramLeadSource" WHERE "workspaceId"=${source.workspaceId} AND id=${sourceId} FOR UPDATE`,
+      );
+      const current = await tx.telegramLeadSource.findFirst({
+        where: { id: sourceId, workspaceId: source.workspaceId },
+      });
+      if (
+        !current ||
+        !leadTransportMatches(current, leadTransportSnapshot(source))
+      )
+        throw new ConflictException('LEAD_HISTORY_SOURCE_CHANGED');
+      this.policy.assertProcessing(current, 'ingest', false);
+      await assertLeadHistoryBinding(tx, current, bindingKey, true);
       const now = new Date();
       const data = {
         actorUserId: userId,
-        status: 'RUNNING',
+        status: HISTORY_RUNNING,
+        bindingKey,
         cutoffAt: new Date(now.getTime() - 90 * 86400000),
         beforeId: null,
         pages: 0,
@@ -162,7 +193,7 @@ export class TelegramLeadHistoryJobService {
         update: data,
       });
     });
-    if (job.status === 'RUNNING') {
+    if (job.status === HISTORY_RUNNING || job.status === 'RUNNING') {
       this.worker.wake(job.workspaceId, job.sourceId);
       await this.executor?.retrySafeFailures({
         userId,
@@ -179,6 +210,14 @@ export class TelegramLeadHistoryJobService {
     if (this.reconciliation)
       await this.reconciliation.setEnabled(userId, sourceId, false);
     await this.prisma.telegramLeadHistoryJob.updateMany({
+      where: {
+        sourceId,
+        workspaceId: source.workspaceId,
+        status: HISTORY_RUNNING,
+      },
+      data: { status: HISTORY_PAUSING },
+    });
+    await this.prisma.telegramLeadHistoryJob.updateMany({
       where: { sourceId, workspaceId: source.workspaceId, status: 'RUNNING' },
       data: { status: 'PAUSING' },
     });
@@ -187,7 +226,7 @@ export class TelegramLeadHistoryJobService {
       where: {
         sourceId,
         workspaceId: source.workspaceId,
-        status: 'PAUSING',
+        status: { in: [HISTORY_PAUSING, 'PAUSING'] },
         leaseToken: null,
       },
       data: { status: 'PAUSED' },
@@ -207,17 +246,60 @@ export class TelegramLeadHistoryJobService {
         .includes(source.accountId)
     )
       throw new ConflictException('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED');
+    const previous = await this.prisma.telegramLeadHistoryJob.findUnique({
+      where: {
+        sourceId_workspaceId: { sourceId, workspaceId: source.workspaceId },
+      },
+    });
+    if (previous && ['PAUSED', 'FAILED'].includes(previous.status)) {
+      if (!previous.bindingKey)
+        throw new ConflictException('LEAD_HISTORY_LEGACY_BINDING_UNPROVEN');
+      await assertLeadHistoryBinding(this.prisma, source, previous.bindingKey);
+    }
     if (this.reconciliation)
       await this.reconciliation.setEnabled(userId, sourceId, true);
-    const changed = await this.prisma.telegramLeadHistoryJob.updateMany({
-      where: {
-        sourceId,
-        workspaceId: source.workspaceId,
-        status: { in: ['PAUSED', 'FAILED'] },
-        leaseToken: null,
-      },
-      data: { actorUserId: userId, status: 'RUNNING', lastErrorCode: null },
-    });
+    const changed =
+      previous?.bindingKey && ['PAUSED', 'FAILED'].includes(previous.status)
+        ? await this.prisma.$transaction(async (tx) => {
+            await acquirePostgresTransactionLock(
+              tx,
+              `lead-history:${source.workspaceId}:${sourceId}`,
+            );
+            await tx.$queryRaw(
+              Prisma.sql`SELECT id FROM "TelegramLeadSource" WHERE "workspaceId"=${source.workspaceId} AND id=${sourceId} FOR UPDATE`,
+            );
+            const current = await tx.telegramLeadSource.findFirst({
+              where: { id: sourceId, workspaceId: source.workspaceId },
+            });
+            if (
+              !current ||
+              !leadTransportMatches(current, leadTransportSnapshot(source))
+            )
+              throw new ConflictException('LEAD_HISTORY_SOURCE_CHANGED');
+            this.policy.assertProcessing(current, 'ingest', false);
+            await assertLeadHistoryBinding(
+              tx,
+              current,
+              previous.bindingKey!,
+              true,
+            );
+            return tx.telegramLeadHistoryJob.updateMany({
+              where: {
+                sourceId,
+                workspaceId: source.workspaceId,
+                status: { in: ['PAUSED', 'FAILED'] },
+                bindingKey: previous.bindingKey,
+                startedAt: previous.startedAt,
+                leaseToken: null,
+              },
+              data: {
+                actorUserId: userId,
+                status: HISTORY_RUNNING,
+                lastErrorCode: null,
+              },
+            });
+          })
+        : { count: 0 };
     if (changed.count) this.worker.wake(source.workspaceId, sourceId);
     const current = await this.status(userId, sourceId);
     if (changed.count || current?.status === 'COMPLETED') {

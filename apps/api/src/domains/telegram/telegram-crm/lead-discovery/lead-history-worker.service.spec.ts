@@ -7,6 +7,7 @@ import type {
   TelegramLeadTransportEvent,
 } from '../../../../telegram/shared/mtproto/telegram-lead-transport-events';
 import { TelegramLeadHistoryWorker } from './lead-history-worker.service';
+import { HISTORY_RUNNING, HISTORY_PAUSING } from './lead-history-status';
 import { TelegramLeadTransportService } from './lead-transport.service';
 import { leadSource } from './lead.spec-fixtures';
 import type { LeadHistoryPageCommit } from './lead-history-page';
@@ -18,6 +19,7 @@ type Row = {
   sourceId: string;
   actorUserId: string;
   status: string;
+  bindingKey: string | null;
   cutoffAt: Date;
   startedAt: Date;
   beforeId: number | null;
@@ -34,7 +36,8 @@ function fixture() {
     workspaceId: 'workspace',
     sourceId: 'source',
     actorUserId: 'user',
-    status: 'RUNNING',
+    status: HISTORY_RUNNING,
+    bindingKey: 'a'.repeat(64),
     cutoffAt: new Date('2026-08-01T00:00:00Z'),
     startedAt: new Date(),
     beforeId: null,
@@ -210,6 +213,20 @@ const page = (
   },
 });
 describe('bounded history collection worker', () => {
+  it('does not adopt an unbound legacy cursor under a new identity', async () => {
+    const h = fixture();
+    h.row.status = 'RUNNING';
+    h.row.bindingKey = null;
+    h.row.beforeId = 555;
+    h.row.pages = 3;
+    h.worker.wake('workspace', 'source');
+    await until(() => h.row.status === 'FAILED');
+    expect(h.row.lastErrorCode).toBe('LEAD_HISTORY_LEGACY_BINDING_UNPROVEN');
+    expect(h.row.beforeId).toBe(555);
+    expect(h.row.pages).toBe(3);
+    expect(h.scan).not.toHaveBeenCalled();
+    h.worker.onApplicationShutdown();
+  });
   it('does not wake a source outside the configured allowlist', () => {
     const h = fixture();
     h.config.get.mockImplementation((key: string) =>
@@ -285,7 +302,7 @@ describe('bounded history collection worker', () => {
       h.worker.wake('workspace', 'source');
       await jest.advanceTimersByTimeAsync(14_999);
       expect(h.scan).not.toHaveBeenCalled();
-      expect(h.row.status).toBe('RUNNING');
+      expect(h.row.status).toBe(HISTORY_RUNNING);
       expect(h.row.leaseToken).toBeNull();
       await jest.advanceTimersByTimeAsync(1);
       expect(h.row.status).toBe('COMPLETED');
@@ -310,7 +327,7 @@ describe('bounded history collection worker', () => {
     release();
     await until(() => h.row.leaseToken === null);
     expect(h.scan).not.toHaveBeenCalled();
-    expect(h.row.status).toBe('RUNNING');
+    expect(h.row.status).toBe(HISTORY_RUNNING);
     expect(h.row.pages).toBe(0);
   });
   it('processes multiple 50-post pages through the same lease and stops at the 90-day boundary', async () => {
@@ -364,7 +381,7 @@ describe('bounded history collection worker', () => {
     );
     h.worker.wake('workspace', 'source');
     await until(() => h.scan.mock.calls.length === 1);
-    h.row.status = 'PAUSING';
+    h.row.status = HISTORY_PAUSING;
     complete(page(100, true));
     await until(() => h.row.status === 'PAUSED');
     expect(h.row.beforeId).toBe(100);
@@ -480,7 +497,7 @@ describe('bounded history collection worker', () => {
     });
     h.worker.wake('workspace', 'source');
     await until(() => h.row.lastErrorCode === 'LEAD_HISTORY_LEASE_EXPIRED');
-    expect(h.row.status).toBe('RUNNING');
+    expect(h.row.status).toBe(HISTORY_RUNNING);
     expect(h.row.beforeId).toBeNull();
     expect(h.row.leaseToken).toBeNull();
     h.worker.onApplicationShutdown();
@@ -498,7 +515,7 @@ describe('bounded history collection worker', () => {
         ([call]) => call.data.lastErrorCode === 'LEAD_HISTORY_LEASE_EXPIRED',
       ),
     );
-    expect(h.row.status).toBe('RUNNING');
+    expect(h.row.status).toBe(HISTORY_RUNNING);
     expect(h.row.leaseToken).toBe('new-owner');
     h.worker.onApplicationShutdown();
   });

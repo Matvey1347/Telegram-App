@@ -2,12 +2,16 @@ import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { assertLeadHistoryLease } from './lead-history-lease';
+import { leadHistoryBindingKey } from './lead-history-binding';
+import { HISTORY_RUNNING } from './lead-history-status';
 import { TelegramLeadIngestService } from './lead-ingest.service';
 import {
   commitLeadHistoryPage,
   type LeadHistoryPageCommit,
 } from './lead-history-page';
 import { TelegramLeadHistoryWorker } from './lead-history-worker.service';
+import { TelegramLeadHistoryJobService } from './lead-history-job.service';
+import type { TelegramCrmRuntimeManager } from '../telegram-crm-runtime-manager.service';
 import type { TelegramLeadTransportEvents } from '../../../../telegram/shared/mtproto/telegram-lead-transport-events';
 import type { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
 import type { ModuleRef } from '@nestjs/core';
@@ -23,8 +27,10 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
   let second: PrismaClient;
   let workspaceId: string;
   let sourceId: string;
+  let accountId: string;
+  let bindingKey: string;
   const actor = 'fixture-actor';
-  const claim = () => ({ sourceId, token: 'fixture-token' });
+  const claim = () => ({ sourceId, token: 'fixture-token', bindingKey });
 
   beforeAll(() => {
     const parsed = new URL(url!);
@@ -41,11 +47,32 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
     workspaceId = randomUUID();
     sourceId = randomUUID();
     await db.workspace.create({ data: { id: workspaceId, name: 'Synthetic' } });
-    await db.telegramLeadSource.create({
+    accountId = randomUUID();
+    const account = await db.telegramUserAccountIntegration.create({
+      data: {
+        id: accountId,
+        workspaceId,
+        label: 'Synthetic',
+        apiId: '1',
+        apiHashEncrypted: 'fixture',
+        apiHashIv: 'fixture',
+        apiHashAuthTag: 'fixture',
+        status: 'connected',
+        isActive: true,
+        crmSyncEnabled: true,
+        telegramUserId: '42',
+        sessionEncrypted: 'fixture',
+        sessionIv: 'fixture',
+        sessionAuthTag: 'fixture',
+      },
+    });
+    const source = await db.telegramLeadSource.create({
       data: {
         id: sourceId,
         workspaceId,
         type: 'TELEGRAM_CHANNEL',
+        accountId,
+        channelId: '123456',
         normalizedKey: 'telegram:username:fixture_' + sourceId,
         title: 'Synthetic source',
         accessType: 'SUBSCRIBED_CHANNEL',
@@ -54,12 +81,14 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         monitoringState: 'ACTIVE',
       },
     });
+    bindingKey = leadHistoryBindingKey(source, account);
     await db.telegramLeadHistoryJob.create({
       data: {
         sourceId,
         workspaceId,
         actorUserId: actor,
-        status: 'RUNNING',
+        status: HISTORY_RUNNING,
+        bindingKey,
         cutoffAt: new Date(),
         leaseToken: claim().token,
         leaseUntil: new Date(Date.now() + 60_000),
@@ -81,6 +110,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       [workspaceId, 'different-actor', claim()],
       [randomUUID(), actor, claim()],
       [workspaceId, actor, { ...claim(), token: 'old' }],
+      [workspaceId, actor, { ...claim(), bindingKey: 'f'.repeat(64) }],
     ] as const) {
       await expect(
         db.$transaction((tx) =>
@@ -156,6 +186,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
     const options = {
       expectedTransport: leadTransportSnapshot(source),
       historyLeaseToken: claim().token,
+      historyBindingKey: bindingKey,
     };
     const checkpoint = {
       hasMore: true,
@@ -271,6 +302,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         input: {
           beforeId?: number;
           historyLeaseToken: string;
+          historyBindingKey: string;
           historyCheckpoint: LeadHistoryPageCommit;
         },
       ) => {
@@ -295,6 +327,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
           ],
           {
             historyLeaseToken: input.historyLeaseToken,
+            historyBindingKey: input.historyBindingKey,
             expectedTransport: leadTransportSnapshot(source),
             historyCheckpoint: (tx, value) =>
               input.historyCheckpoint(tx, value, page),
@@ -385,6 +418,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
           id: string,
           input: {
             historyLeaseToken: string;
+            historyBindingKey: string;
             historyCheckpoint: LeadHistoryPageCommit;
           },
         ) => {
@@ -412,6 +446,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
             ],
             {
               historyLeaseToken: input.historyLeaseToken,
+              historyBindingKey: input.historyBindingKey,
               expectedTransport: leadTransportSnapshot(source),
               historyCheckpoint: (tx, value) =>
                 input.historyCheckpoint(tx, value, page),
@@ -480,5 +515,166 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       firstWorker.onApplicationShutdown();
       secondWorker.onApplicationShutdown();
     }
+  });
+  it('isolates bound admissions from the old worker status lane and prevents downgrade', async () => {
+    expect(
+      await second.telegramLeadHistoryJob.findMany({
+        where: { workspaceId, status: { in: ['RUNNING', 'PAUSING'] } },
+      }),
+    ).toEqual([]);
+    expect(
+      await second.telegramLeadHistoryJob.updateMany({
+        where: { workspaceId, sourceId, status: 'RUNNING' },
+        data: {
+          leaseToken: 'old-worker',
+          leaseUntil: new Date(Date.now() + 60_000),
+        },
+      }),
+    ).toMatchObject({ count: 0 });
+    await expect(
+      second.telegramLeadHistoryJob.updateMany({
+        where: { workspaceId, sourceId },
+        data: { status: 'RUNNING' },
+      }),
+    ).rejects.toThrow();
+    expect(
+      await db.telegramLeadHistoryJob.findFirstOrThrow({
+        where: { workspaceId, sourceId },
+      }),
+    ).toMatchObject({
+      status: HISTORY_RUNNING,
+      bindingKey,
+      leaseToken: claim().token,
+    });
+  });
+
+  it.each(['session', 'source'] as const)(
+    'rolls back a historical page after the pinned %s changes',
+    async (change) => {
+      const policy = {
+        access: jest.fn().mockResolvedValue({ workspaceId }),
+        assertProcessing: jest.fn(),
+        granted: jest.fn().mockReturnValue(true),
+        refresh: jest.fn().mockResolvedValue(undefined),
+        source: jest.fn().mockImplementation(() =>
+          db.telegramLeadSource.findUniqueOrThrow({
+            where: { id: sourceId },
+          }),
+        ),
+      } as unknown as TelegramLeadPolicy;
+      const ingest = new TelegramLeadIngestService(db as PrismaService, policy);
+      const source = await db.telegramLeadSource.findUniqueOrThrow({
+        where: { id: sourceId },
+      });
+      const job = await db.telegramLeadHistoryJob.findFirstOrThrow({
+        where: { workspaceId, sourceId },
+      });
+      if (change === 'session')
+        await second.telegramUserAccountIntegration.update({
+          where: { id: accountId },
+          data: { sessionEncrypted: 'different-synthetic-session' },
+        });
+      else
+        await second.telegramLeadSource.update({
+          where: { id: sourceId },
+          data: { processingReference: 'changed-fixture-policy' },
+        });
+      await expect(
+        ingest.ingest(
+          actor,
+          sourceId,
+          [
+            {
+              externalMessageId: '101',
+              text: 'Synthetic history',
+              publishedAt: new Date().toISOString(),
+            },
+          ],
+          {
+            historyLeaseToken: claim().token,
+            historyBindingKey: bindingKey,
+            expectedTransport: leadTransportSnapshot(source),
+            historyCheckpoint: (tx, result) =>
+              commitLeadHistoryPage(tx, job, claim().token, result, {
+                hasMore: false,
+                reachedCutoff: false,
+                nextBeforeId: null,
+              }),
+          },
+        ),
+      ).rejects.toThrow('LEAD_HISTORY_SOURCE_CHANGED');
+      expect(
+        await db.telegramLeadObservation.count({
+          where: { workspaceId, sourceId },
+        }),
+      ).toBe(0);
+      expect(
+        await db.telegramLeadAnalysisQueue.count({
+          where: { workspaceId, sourceId },
+        }),
+      ).toBe(0);
+      expect(
+        await db.telegramLeadHistoryJob.findFirstOrThrow({
+          where: { workspaceId, sourceId },
+        }),
+      ).toMatchObject({ pages: 0, beforeId: null, bindingKey });
+    },
+  );
+  it('refuses to resume a paused cursor after account rotation and admits a new exact binding only on an explicit fresh start', async () => {
+    await db.telegramLeadHistoryJob.updateMany({
+      where: { workspaceId, sourceId },
+      data: {
+        status: 'PAUSED',
+        pages: 2,
+        beforeId: 100,
+        leaseToken: null,
+        leaseUntil: null,
+      },
+    });
+    const policy = {
+      source: jest
+        .fn()
+        .mockImplementation(() =>
+          db.telegramLeadSource.findUniqueOrThrow({ where: { id: sourceId } }),
+        ),
+      assertProcessing: jest.fn(),
+      account: jest.fn().mockResolvedValue({ id: accountId, workspaceId }),
+    } as unknown as TelegramLeadPolicy;
+    const worker = { wake: jest.fn() };
+    const jobs = new TelegramLeadHistoryJobService(
+      db as PrismaService,
+      policy,
+      worker as unknown as TelegramLeadHistoryWorker,
+      {
+        liveAccountIds: () => [accountId],
+      } as unknown as TelegramCrmRuntimeManager,
+    );
+    await second.telegramUserAccountIntegration.update({
+      where: { id: accountId },
+      data: { sessionEncrypted: 'rotated-fixture-session' },
+    });
+    await expect(jobs.resume(actor, sourceId)).rejects.toThrow(
+      'LEAD_HISTORY_SOURCE_CHANGED',
+    );
+    expect(worker.wake).not.toHaveBeenCalled();
+    expect(
+      await db.telegramLeadHistoryJob.findFirstOrThrow({
+        where: { workspaceId, sourceId },
+      }),
+    ).toMatchObject({ status: 'PAUSED', pages: 2, beforeId: 100, bindingKey });
+    // Explicit terminal/restart path; the immutable command receipt is a separate slice.
+    await db.telegramLeadHistoryJob.updateMany({
+      where: { workspaceId, sourceId },
+      data: { status: 'FAILED' },
+    });
+    const result = await jobs.start(actor, sourceId);
+    expect(result).toMatchObject({ status: 'RUNNING', pages: 0, received: 0 });
+    const next = await db.telegramLeadHistoryJob.findFirstOrThrow({
+      where: { workspaceId, sourceId },
+    });
+    expect(next.status).toBe(HISTORY_RUNNING);
+    expect(next.bindingKey).not.toBe(bindingKey);
+    expect(next.beforeId).toBeNull();
+    expect(worker.wake).toHaveBeenCalledTimes(1);
   });
 });

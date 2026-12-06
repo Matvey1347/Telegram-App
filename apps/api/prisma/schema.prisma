@@ -7346,6 +7346,7 @@ model TelegramLeadHistoryJob {
   sourceId      String
   actorUserId   String
   status        String @db.VarChar(24)
+  bindingKey    String? @db.VarChar(64)
   cutoffAt      DateTime
   beforeId      Int?
   pages         Int @default(0)

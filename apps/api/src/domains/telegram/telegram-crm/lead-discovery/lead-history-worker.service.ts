@@ -23,6 +23,11 @@ import { TelegramLeadTransportEvents } from '../../../../telegram/shared/mtproto
 import { TelegramLeadTransportService } from './lead-transport.service';
 import { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
 import { commitLeadHistoryPage } from './lead-history-page';
+import {
+  HISTORY_RUNNING,
+  HISTORY_PAUSING,
+  HISTORY_RECOVERY_STATES,
+} from './lead-history-status';
 
 const LEASE_MS = 120_000;
 type Identity = { workspaceId: string; sourceId: string };
@@ -61,7 +66,7 @@ export class TelegramLeadHistoryWorker
         );
     });
     const jobs = await this.prisma.telegramLeadHistoryJob.findMany({
-      where: { status: { in: ['RUNNING', 'PAUSING'] } },
+      where: { status: { in: HISTORY_RECOVERY_STATES } },
       select: { workspaceId: true, sourceId: true },
       orderBy: { id: 'asc' },
       take: 10001,
@@ -161,7 +166,11 @@ export class TelegramLeadHistoryWorker
   private async wakeAccount(workspaceId: string, accountId: string) {
     if (this.stopped) return;
     const jobs = await this.prisma.telegramLeadHistoryJob.findMany({
-      where: { workspaceId, status: 'RUNNING', source: { accountId } },
+      where: {
+        workspaceId,
+        status: { in: [HISTORY_RUNNING, 'RUNNING'] },
+        source: { accountId },
+      },
       select: { workspaceId: true, sourceId: true },
       take: 1000,
     });
@@ -209,22 +218,41 @@ export class TelegramLeadHistoryWorker
       const current = await tx.telegramLeadHistoryJob.findUnique({
         where: key,
       });
-      if (!current || !['RUNNING', 'PAUSING'].includes(current.status))
+      if (!current || !HISTORY_RECOVERY_STATES.includes(current.status))
         return null;
       if (current.leaseUntil && current.leaseUntil > now)
         return {
           delay: current.leaseUntil.getTime() - now.getTime() + 1,
           job: null,
         };
-      if (current.status === 'PAUSING') {
+      if (!current.bindingKey) {
+        // An old binary did not record the source/session binding. Never
+        // continue a potentially unrelated cursor under a newly pinned identity.
         await tx.telegramLeadHistoryJob.updateMany({
-          where: { ...id, status: 'PAUSING' },
+          where: {
+            ...id,
+            status: { in: ['RUNNING', 'PAUSING'] },
+            bindingKey: null,
+          },
+          data: {
+            status: 'FAILED',
+            lastErrorCode: 'LEAD_HISTORY_LEGACY_BINDING_UNPROVEN',
+            hasGaps: true,
+            leaseToken: null,
+            leaseUntil: null,
+          },
+        });
+        return null;
+      }
+      if (current.status === HISTORY_PAUSING) {
+        await tx.telegramLeadHistoryJob.updateMany({
+          where: { ...id, status: HISTORY_PAUSING },
           data: { status: 'PAUSED', leaseToken: null, leaseUntil: null },
         });
         return null;
       }
       const claimed = await tx.telegramLeadHistoryJob.updateMany({
-        where: { ...id, status: 'RUNNING' },
+        where: { ...id, status: HISTORY_RUNNING },
         data: {
           leaseToken: token,
           leaseUntil: new Date(now.getTime() + LEASE_MS),
@@ -244,11 +272,16 @@ export class TelegramLeadHistoryWorker
         job = await this.prisma.telegramLeadHistoryJob.findUnique({
           where: key,
         });
-        if (!job || job.leaseToken !== token || job.status !== 'RUNNING') break;
+        if (
+          !job?.bindingKey ||
+          job.leaseToken !== token ||
+          job.status !== HISTORY_RUNNING
+        )
+          break;
         const admitted = await this.clockedUpdate(id, (now) => ({
           where: {
             ...id,
-            status: 'RUNNING',
+            status: HISTORY_RUNNING,
             leaseToken: token,
             leaseUntil: { gt: now },
           },
@@ -264,6 +297,7 @@ export class TelegramLeadHistoryWorker
           beforeId: job.beforeId ?? undefined,
           cutoffAt: job.cutoffAt,
           historyLeaseToken: token,
+          historyBindingKey: job.bindingKey,
           historyCheckpoint: (tx, result, meta) =>
             commitLeadHistoryPage(tx, pageJob, token, result, meta),
         });
@@ -287,6 +321,7 @@ export class TelegramLeadHistoryWorker
         if (
           persisted &&
           persisted.actorUserId === admittedPage.actorUserId &&
+          persisted.bindingKey === admittedPage.bindingKey &&
           persisted.startedAt.getTime() === admittedPage.startedAt.getTime() &&
           persisted.pages === admittedPage.pages + 1
         ) {
@@ -299,7 +334,7 @@ export class TelegramLeadHistoryWorker
             const released = await this.clockedUpdate(id, () => ({
               where: {
                 ...id,
-                status: 'RUNNING',
+                status: HISTORY_RUNNING,
                 leaseToken: token,
                 pages: persisted.pages,
                 beforeId: persisted.beforeId,
@@ -315,7 +350,7 @@ export class TelegramLeadHistoryWorker
         // The progress reconciliation above established that this page did not
         // commit (or ownership has changed). Release only our exact claim.
         await this.clockedUpdate(id, () => ({
-          where: { ...id, status: 'RUNNING', leaseToken: token },
+          where: { ...id, status: HISTORY_RUNNING, leaseToken: token },
           data: { leaseToken: null, leaseUntil: null },
         }));
         throw error;
@@ -325,7 +360,9 @@ export class TelegramLeadHistoryWorker
         ? 'ACCOUNT_NOT_CONNECTED'
         : /LEAD_DAILY_POST_QUOTA/.test(message)
           ? 'LEAD_DAILY_POST_QUOTA'
-          : /LEAD_HISTORY_SOURCE_CHANGED/.test(message)
+          : /LEAD_HISTORY_SOURCE_CHANGED|LEAD_HISTORY_ACCOUNT_IDENTITY_UNVERIFIED/.test(
+                message,
+              )
             ? 'LEAD_HISTORY_SOURCE_CHANGED'
             : /LEAD_HISTORY_ACCESS_REVOKED/.test(message)
               ? 'LEAD_HISTORY_ACCESS_REVOKED'
@@ -333,14 +370,14 @@ export class TelegramLeadHistoryWorker
       await this.clockedUpdate(id, (now) => ({
         where: {
           ...id,
-          status: 'RUNNING',
+          status: HISTORY_RUNNING,
           leaseToken: token,
           leaseUntil: { gt: now },
         },
         data: {
           status:
             code === 'ACCOUNT_NOT_CONNECTED'
-              ? 'RUNNING'
+              ? HISTORY_RUNNING
               : [
                     'LEAD_DAILY_POST_QUOTA',
                     'LEAD_HISTORY_SOURCE_CHANGED',
@@ -366,7 +403,7 @@ export class TelegramLeadHistoryWorker
         await this.clockedUpdate(id, (now) => ({
           where: {
             ...id,
-            status: 'PAUSING',
+            status: HISTORY_PAUSING,
             leaseToken: token,
             leaseUntil: { gt: now },
           },
@@ -381,7 +418,7 @@ export class TelegramLeadHistoryWorker
     } finally {
       if (this.stopped && !admittedPage) {
         await this.clockedUpdate(id, () => ({
-          where: { ...id, status: 'RUNNING', leaseToken: token },
+          where: { ...id, status: HISTORY_RUNNING, leaseToken: token },
           data: { leaseToken: null, leaseUntil: null },
         }));
       }
@@ -389,12 +426,12 @@ export class TelegramLeadHistoryWorker
         const expired = await this.clockedUpdate(id, (now) => ({
           where: {
             ...id,
-            status: 'RUNNING',
+            status: HISTORY_RUNNING,
             leaseToken: token,
             leaseUntil: { lte: now },
           },
           data: {
-            status: 'RUNNING',
+            status: HISTORY_RUNNING,
             lastErrorCode: 'LEAD_HISTORY_LEASE_EXPIRED',
             leaseToken: null,
             leaseUntil: null,
@@ -403,7 +440,7 @@ export class TelegramLeadHistoryWorker
         if (expired.count) this.defer(id, Date.now() + 1000);
       }
       await this.clockedUpdate(id, () => ({
-        where: { ...id, status: 'PAUSING', leaseToken: token },
+        where: { ...id, status: HISTORY_PAUSING, leaseToken: token },
         data: { status: 'PAUSED', leaseToken: null, leaseUntil: null },
       }));
     }

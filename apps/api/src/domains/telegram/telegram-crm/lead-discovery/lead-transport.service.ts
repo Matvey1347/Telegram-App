@@ -1,4 +1,8 @@
 import type { LeadHistoryPageCommit } from './lead-history-page';
+import {
+  assertLeadHistoryBinding,
+  leadHistoryBindingKey,
+} from './lead-history-binding';
 import { extractLeadTargetEvidence } from './lead-advertised-targets';
 import {
   leadTransportMatches,
@@ -300,6 +304,7 @@ export class TelegramLeadTransportService {
       beforeId?: number;
       cutoffAt?: Date;
       historyLeaseToken?: string;
+      historyBindingKey?: string;
       historyCheckpoint?: LeadHistoryPageCommit;
     },
   ) {
@@ -308,17 +313,38 @@ export class TelegramLeadTransportService {
     if (!source.accountId || !source.channelId)
       throw new BadRequestException('LEAD_VALIDATE_SOURCE_FIRST');
     await this.policy.account(userId, source.accountId);
+    if (
+      input.historyCheckpoint &&
+      (!input.historyBindingKey || !input.historyLeaseToken)
+    )
+      throw new ConflictException('LEAD_HISTORY_LEGACY_BINDING_UNPROVEN');
+    if (input.historyBindingKey)
+      await assertLeadHistoryBinding(
+        this.prisma,
+        source,
+        input.historyBindingKey,
+      );
     const rpcStartedAt = new Date();
     const page = await this.runtime.withLiveAccountHandle(
       source.workspaceId,
       source.accountId,
-      async (handle) => {
+      async (handle, liveAccount) => {
+        if (
+          input.historyBindingKey &&
+          leadHistoryBindingKey(source, liveAccount) !== input.historyBindingKey
+        )
+          throw new ConflictException('LEAD_HISTORY_SOURCE_CHANGED');
         if (!handle.leadDiscovery)
           throw new ConflictException('LEAD_CHANNEL_TRANSPORT_UNAVAILABLE');
         return handle.leadDiscovery.history(source.channelId!, {
           limit: leadLimit(input.limit),
           beforeId: input.beforeId,
           reference: source.username ?? undefined,
+          ...(input.historyBindingKey
+            ? {
+                expectedTelegramUserId: liveAccount.telegramUserId ?? undefined,
+              }
+            : {}),
         });
       },
     );
@@ -369,6 +395,7 @@ export class TelegramLeadTransportService {
             expectedTransport: leadTransportSnapshot(source, true),
             rpcStartedAt,
             historyLeaseToken: input.historyLeaseToken,
+            historyBindingKey: input.historyBindingKey,
             ...(input.historyCheckpoint
               ? {
                   historyCheckpoint: (tx, result) =>

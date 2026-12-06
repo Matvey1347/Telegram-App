@@ -179,7 +179,10 @@ export class TelegramCrmRuntimeManager
   async withLiveAccountHandle<T>(
     workspaceId: string,
     accountId: string,
-    operation: (handle: TelegramCrmMtprotoHandle) => Promise<T>,
+    operation: (
+      handle: TelegramCrmMtprotoHandle,
+      account: CrmRuntimeAccount,
+    ) => Promise<T>,
   ): Promise<T> {
     await this.ensureRuntimeOwnership();
     const managed = this.accounts.get(accountId);
@@ -196,7 +199,7 @@ export class TelegramCrmRuntimeManager
     )
       throw new ConflictException('LEAD_EXISTING_LIVE_ACCOUNT_REQUIRED');
     if (this.folderRefresh?.needsRetry(accountId)) this.refreshFolders(managed);
-    return operation(managed.handle);
+    return operation(managed.handle, current);
   }
 
   async requestRecovery(accountId: string) {

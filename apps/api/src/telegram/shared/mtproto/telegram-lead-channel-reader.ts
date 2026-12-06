@@ -1,4 +1,8 @@
 import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
+import {
+  assertExpectedTelegramSender,
+  TelegramExpectedIdentityMismatch,
+} from './telegram-mtproto-expected-identity';
 import { TelegramLeadReadLimiter } from './telegram-lead-read-limiter';
 import { BadRequestException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -27,6 +31,8 @@ export class TelegramLeadChannelReader implements TelegramLeadChannelHandle {
   private readonly limiter = new TelegramLeadReadLimiter();
   private readonly peers = new Map<string, Api.InputPeerChannel>();
   private warmup?: Promise<void>;
+  private verifiedIdentity?: string;
+  private identityCheck?: Promise<void>;
   private readonly cursors = new Map<string, DialogCursor>();
   constructor(private readonly client: TelegramClient) {}
 
@@ -99,9 +105,42 @@ export class TelegramLeadChannelReader implements TelegramLeadChannelHandle {
   }
   history(
     channelId: string,
-    input: { beforeId?: number; limit?: number; reference?: string },
+    input: {
+      beforeId?: number;
+      limit?: number;
+      reference?: string;
+      expectedTelegramUserId?: string;
+    },
   ) {
-    return this.limiter.run(() => this.readHistory(channelId, input));
+    return this.limiter.run(async () => {
+      if (input.expectedTelegramUserId)
+        await this.verifyHistoryIdentity(input.expectedTelegramUserId);
+      return this.readHistory(channelId, input);
+    });
+  }
+  private async verifyHistoryIdentity(expected: string) {
+    if (this.verifiedIdentity === undefined) {
+      if (!this.identityCheck) {
+        this.identityCheck = assertExpectedTelegramSender(this.client, expected)
+          .then(() => {
+            this.verifiedIdentity = expected;
+          })
+          .finally(() => {
+            this.identityCheck = undefined;
+          });
+      }
+      try {
+        await this.identityCheck;
+      } catch (error) {
+        if (error instanceof TelegramExpectedIdentityMismatch)
+          throw new BadRequestException(
+            'LEAD_HISTORY_ACCOUNT_IDENTITY_UNVERIFIED',
+          );
+        throw error;
+      }
+    }
+    if (this.verifiedIdentity !== expected)
+      throw new BadRequestException('LEAD_HISTORY_ACCOUNT_IDENTITY_UNVERIFIED');
   }
   readPhoto(
     channelId: string,
@@ -353,16 +392,24 @@ export class TelegramLeadChannelReader implements TelegramLeadChannelHandle {
       throw new BadRequestException('LEAD_CHANNEL_ID_INVALID');
     const known = this.peers.get(channelId);
     if (known) return known;
+    let resolved: Api.TypeInputPeer | undefined;
     try {
-      const peer = await this.client.getInputEntity(
+      resolved = await this.client.getInputEntity(
         new Api.PeerChannel({ channelId: returnBigInt(channelId) }),
       );
-      if (peer instanceof Api.InputPeerChannel) {
-        this.cachePeer(channelId, peer);
-        return peer;
-      }
-    } catch {
+    } catch (error) {
+      if (
+        getTelegramFloodWaitSeconds(error) !== null ||
+        (error instanceof Error && /\bFLOOD_WAIT\b/i.test(error.message))
+      )
+        throw error;
       /* StringSession does not retain entity access hashes across restarts. */
+    }
+    if (resolved instanceof Api.InputPeerChannel) {
+      if (telegramLongString(resolved.channelId) !== channelId)
+        throw new BadRequestException('LEAD_SOURCE_IDENTITY_CHANGED');
+      this.cachePeer(channelId, resolved);
+      return resolved;
     }
     if (reference && /^@?[A-Za-z][A-Za-z0-9_]{3,31}$/.test(reference)) {
       const entity = await this.client.getEntity(reference);

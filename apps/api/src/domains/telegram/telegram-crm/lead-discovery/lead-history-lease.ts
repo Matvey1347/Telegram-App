@@ -8,19 +8,20 @@ export async function assertLeadHistoryLease(
   tx: Prisma.TransactionClient,
   workspaceId: string,
   actorUserId: string,
-  claim: { sourceId: string; token: string },
+  claim: { sourceId: string; token: string; bindingKey?: string | null },
 ) {
   const rows = await tx.$queryRaw<Array<{ id: string }>>(Prisma.sql`
     WITH locked AS MATERIALIZED (
-      SELECT id, "actorUserId", "leaseToken", "leaseUntil", status
+      SELECT id, "actorUserId", "leaseToken", "leaseUntil", "bindingKey", status
       FROM "TelegramLeadHistoryJob"
       WHERE "workspaceId"=${workspaceId} AND "sourceId"=${claim.sourceId}
       FOR UPDATE
     )
     SELECT id FROM locked
     WHERE "actorUserId"=${actorUserId} AND "leaseToken"=${claim.token}
+      AND "bindingKey"=${claim.bindingKey ?? null}
       AND "leaseUntil" > (clock_timestamp() AT TIME ZONE 'UTC')
-      AND status IN ('RUNNING', 'PAUSING')
+      AND status IN ('RUNNING_FENCED', 'PAUSING_FENCED')
   `);
   if (!rows.length) throw new ConflictException('LEAD_HISTORY_LEASE_LOST');
 }

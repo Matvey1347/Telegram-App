@@ -24,6 +24,7 @@ const setup = () => {
     invoke: jest.fn(),
     getDialogs: jest.fn(),
     getMessages: jest.fn(),
+    getMe: jest.fn(),
     getEntity: jest.fn(),
     addEventHandler: jest.fn(),
     removeEventHandler: jest.fn(),
@@ -147,7 +148,14 @@ describe('shared live-handle channel read transport (mocked Telegram only)', () 
   });
   it('maps a real GramJS flood-wait error without reporting source access lost', async () => {
     const { client, reader } = setup();
-    client.getEntity.mockRejectedValue(new FloodWaitError({ capture: 30, request: new Api.contacts.ResolveUsername({ username: "synthetic_source" }) }));
+    client.getEntity.mockRejectedValue(
+      new FloodWaitError({
+        capture: 30,
+        request: new Api.contacts.ResolveUsername({
+          username: 'synthetic_source',
+        }),
+      }),
+    );
     await expect(reader.resolve('@synthetic_source')).rejects.toThrow(
       'LEAD_TELEGRAM_RATE_LIMITED',
     );
@@ -270,6 +278,48 @@ describe('shared live-handle channel read transport (mocked Telegram only)', () 
       pts: 30,
       posts: [],
     });
+  });
+  it('authenticates the exact live account once before history and never reads under a different identity', async () => {
+    const { client, reader } = setup();
+    client.getMe.mockResolvedValue({ id: '42' });
+    client.getMessages.mockResolvedValue([]);
+    await reader.history(channelId, { expectedTelegramUserId: '42' });
+    await reader.history(channelId, { expectedTelegramUserId: '42' });
+    await expect(
+      reader.history(channelId, { expectedTelegramUserId: '43' }),
+    ).rejects.toThrow('LEAD_HISTORY_ACCOUNT_IDENTITY_UNVERIFIED');
+    expect(client.getMe).toHaveBeenCalledTimes(1);
+    expect(client.getMessages).toHaveBeenCalledTimes(2);
+  });
+  it('never resolves a reference after a provider FloodWait during channel lookup', async () => {
+    const { client, reader } = setup();
+    client.getInputEntity.mockRejectedValue(
+      new FloodWaitError({
+        capture: 60,
+        request: new Api.contacts.ResolveUsername({
+          username: 'synthetic_source',
+        }),
+      }),
+    );
+    await expect(
+      reader.history(channelId, { reference: 'permitted_channel' }),
+    ).rejects.toThrow();
+    expect(client.getEntity).not.toHaveBeenCalled();
+    expect(client.getMessages).not.toHaveBeenCalled();
+  });
+  it('does not read or fall back after the input peer resolves to a different channel', async () => {
+    const { client, reader } = setup();
+    client.getInputEntity.mockResolvedValue(
+      new Api.InputPeerChannel({
+        channelId: '999' as never,
+        accessHash: '202' as never,
+      }),
+    );
+    await expect(
+      reader.history(channelId, { reference: 'permitted_channel' }),
+    ).rejects.toThrow('LEAD_SOURCE_IDENTITY_CHANGED');
+    expect(client.getEntity).not.toHaveBeenCalled();
+    expect(client.getMessages).not.toHaveBeenCalled();
   });
   it('bounds history on the same client and cannot leak another channel messages', async () => {
     const { client, reader } = setup();

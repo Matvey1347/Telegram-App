@@ -2,6 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import type { Prisma, TelegramLeadHistoryJob } from '@prisma/client';
 import type { LeadIngestResult } from '@telegram-system/shared';
 import { assertLeadHistoryLease } from './lead-history-lease';
+import { HISTORY_RUNNING, HISTORY_PAUSING } from './lead-history-status';
 
 export type LeadHistoryPage = {
   nextBeforeId: number | null;
@@ -24,7 +25,12 @@ export async function commitLeadHistoryPage(
   tx: Prisma.TransactionClient,
   job: Pick<
     TelegramLeadHistoryJob,
-    'workspaceId' | 'sourceId' | 'actorUserId' | 'beforeId' | 'pages'
+    | 'workspaceId'
+    | 'sourceId'
+    | 'actorUserId'
+    | 'beforeId'
+    | 'pages'
+    | 'bindingKey'
   >,
   token: string,
   result: LeadIngestResult,
@@ -33,6 +39,7 @@ export async function commitLeadHistoryPage(
   await assertLeadHistoryLease(tx, job.workspaceId, job.actorUserId, {
     sourceId: job.sourceId,
     token,
+    bindingKey: job.bindingKey,
   });
   if (result.historyFenceLost)
     throw new ConflictException('LEAD_HISTORY_SOURCE_CHANGED');
@@ -55,6 +62,7 @@ export async function commitLeadHistoryPage(
     sourceId: job.sourceId,
     actorUserId: job.actorUserId,
     leaseToken: token,
+    bindingKey: job.bindingKey,
     beforeId: job.beforeId,
     pages: job.pages,
   };
@@ -66,7 +74,7 @@ export async function commitLeadHistoryPage(
     ...(result.gap || result.filtered ? { hasGaps: true } : {}),
   };
   const current = await tx.telegramLeadHistoryJob.updateMany({
-    where: { ...where, status: 'RUNNING' },
+    where: { ...where, status: HISTORY_RUNNING },
     data: {
       ...data,
       ...(complete || error
@@ -81,7 +89,7 @@ export async function commitLeadHistoryPage(
   });
   if (current.count) return;
   const paused = await tx.telegramLeadHistoryJob.updateMany({
-    where: { ...where, status: 'PAUSING' },
+    where: { ...where, status: HISTORY_PAUSING },
     data: {
       ...data,
       status: 'PAUSED',
