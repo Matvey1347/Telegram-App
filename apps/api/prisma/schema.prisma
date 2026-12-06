@@ -971,6 +971,7 @@ model User {
   createdTransfers                          Transfer[]                            @relation("TransferCreatedBy")
   createdInvestments                        Investment[]                          @relation("InvestmentCreatedBy")
   createdTelegramChannels                   TelegramChannel[]                     @relation("TelegramChannelCreatedBy")
+  telegramDraftImports                      TelegramDraftImportOperation[]
   createdTelegramBots                       TelegramBotIntegration[]              @relation("TelegramBotCreatedBy")
   createdTelegramUserAccounts               TelegramUserAccountIntegration[]      @relation("TelegramUserAccountCreatedBy")
   createdPromos                             Promo[]                               @relation("PromoCreatedBy")
@@ -1172,6 +1173,7 @@ model Workspace {
   scheduledTaskConfigs                   ScheduledTaskConfig[]
   scheduledTaskRuns                      ScheduledTaskRun[]
   scheduledTaskLeases                    ScheduledTaskLease[]
+  telegramDraftImports                   TelegramDraftImportOperation[]
   operationsNotifications                OperationsNotification[]
   operationsNotificationPreferences      OperationsNotificationPreference[]
   avatarIcon                             Icon?                                          @relation("WorkspaceAvatarIcon", fields: [avatarIconId], references: [id], onDelete: SetNull)
@@ -1797,6 +1799,7 @@ model TelegramChannel {
   broadcastInviteLink        TelegramInviteLink? @relation("TelegramChannelBroadcastInviteLink", fields: [broadcastInviteLinkId], references: [id], onDelete: SetNull)
   audienceTransferInviteLink TelegramInviteLink? @relation("TelegramChannelAudienceTransferInviteLink", fields: [audienceTransferInviteLinkId], references: [id], onDelete: SetNull)
   revenueTransactions        Transaction[]       @relation("TelegramChannelRevenueTransactions")
+  draftImportOperations      TelegramDraftImportOperation[]
 
   promos                        Promo[]
   adCampaigns                   AdCampaign[]
@@ -3935,6 +3938,45 @@ model ScheduledTaskLease {
 
   @@index([workspaceId, taskKey])
   @@index([expiresAt])
+}
+
+enum TelegramDraftImportOperationStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+model TelegramDraftImportOperation {
+  id              String                             @id @default(cuid())
+  workspaceId     String
+  channelId       String
+  actorUserId     String
+  clientCommandId String
+  manifestHash    String                             @db.VarChar(64)
+  manifest        Json
+  status          TelegramDraftImportOperationStatus @default(PENDING)
+  total           Int
+  cursor          Int                                @default(0)
+  items           Json                               @default("[]")
+  claimToken      String?
+  dueAt           DateTime?
+  attempts        Int                                @default(0)
+  createdAt       DateTime                           @default(now())
+  updatedAt       DateTime                           @updatedAt
+
+  workspace Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  channel   TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  actor     User            @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, channelId, actorUserId, clientCommandId], map: "TelegramDraftImportOperation_scope_command_key")
+  @@index([workspaceId, channelId, actorUserId, createdAt], map: "TelegramDraftImportOperation_scope_history_idx")
+  @@index([workspaceId, channelId, actorUserId, updatedAt, id], map: "TelegramDraftImportOperation_scope_updated_idx")
+  @@index([status, dueAt, id], map: "TelegramDraftImportOperation_due_idx")
+  @@index([channelId])
+  @@index([actorUserId])
 }
 
 model ApplicationLog {

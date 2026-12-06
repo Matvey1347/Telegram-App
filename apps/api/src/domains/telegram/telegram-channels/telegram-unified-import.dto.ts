@@ -1,6 +1,7 @@
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  IsDefined,
   IsArray,
   IsBoolean,
   IsIn,
@@ -8,12 +9,17 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
+  MinLength,
   ValidateNested,
   ValidateIf,
 } from 'class-validator';
-import type { TelegramUnifiedImportManifest } from '@telegram-system/shared';
+import type {
+  TelegramDraftImportAdmission,
+  TelegramUnifiedImportManifest,
+} from '@telegram-system/shared';
 
 class GroupRowDto {
   @IsString() @MaxLength(100) ref!: string;
@@ -163,4 +169,22 @@ export class TelegramUnifiedImportDto implements TelegramUnifiedImportManifest {
   @ValidateNested()
   @Type(() => DeleteSectionDto)
   delete?: DeleteSectionDto;
+}
+
+export class TelegramDraftImportAdmissionDto implements TelegramDraftImportAdmission {
+  @IsString()
+  @MinLength(8)
+  @MaxLength(160)
+  @Matches(/^\S+$/)
+  clientCommandId!: string;
+
+  @IsString()
+  @Matches(/^[0-9a-f]{64}$/)
+  manifestHash!: string;
+
+  @IsDefined()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => TelegramUnifiedImportDto)
+  manifest!: TelegramUnifiedImportDto;
 }

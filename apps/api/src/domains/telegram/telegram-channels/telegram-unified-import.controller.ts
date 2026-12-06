@@ -1,7 +1,10 @@
 import {
   Body,
   Controller,
+  Get,
   Headers,
+  HttpCode,
+  HttpStatus,
   Param,
   Post,
   Res,
@@ -14,7 +17,11 @@ import {
 } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
-import { TelegramUnifiedImportDto } from './telegram-unified-import.dto';
+import { TelegramDraftImportOperationsService } from './telegram-draft-import-operations.service';
+import {
+  TelegramDraftImportAdmissionDto,
+  TelegramUnifiedImportDto,
+} from './telegram-unified-import.dto';
 import { TelegramUnifiedImportService } from './telegram-unified-import.service';
 
 @UseGuards(JwtAuthGuard)
@@ -23,6 +30,7 @@ export class TelegramUnifiedImportController {
   constructor(
     private readonly service: TelegramUnifiedImportService,
     private readonly streams: StreamResponseService,
+    private readonly draftOperations: TelegramDraftImportOperationsService,
   ) {}
 
   @Post('preview')
@@ -54,5 +62,42 @@ export class TelegramUnifiedImportController {
           signal,
         ),
     });
+  }
+
+  @Post('draft-operations')
+  @HttpCode(HttpStatus.ACCEPTED)
+  admitDraftImport(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+    @Body() input: TelegramDraftImportAdmissionDto,
+  ) {
+    return this.draftOperations.admit(user.sub, channelId, input);
+  }
+
+  @Get('draft-operations')
+  listDraftImports(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+  ) {
+    return this.draftOperations.list(user.sub, channelId);
+  }
+
+  @Get('draft-operations/:operationId')
+  draftImport(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+    @Param('operationId') operationId: string,
+  ) {
+    return this.draftOperations.detail(user.sub, channelId, operationId);
+  }
+
+  @Post('draft-operations/:operationId/cancel')
+  @HttpCode(HttpStatus.OK)
+  cancelDraftImport(
+    @CurrentUser() user: JwtUser,
+    @Param('channelId') channelId: string,
+    @Param('operationId') operationId: string,
+  ) {
+    return this.draftOperations.cancel(user.sub, channelId, operationId);
   }
 }

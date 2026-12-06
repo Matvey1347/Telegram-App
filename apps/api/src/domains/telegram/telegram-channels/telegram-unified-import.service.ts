@@ -54,7 +54,7 @@ export class TelegramUnifiedImportService {
     private readonly hypotheses: TelegramContentHypothesesService,
   ) {}
 
-  private async context(userId: string, channelId: string) {
+  async resolveActiveChannelWorkspaceId(userId: string, channelId: string) {
     const membership =
       await this.workspaces.resolveWorkspaceMembershipForUser(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
@@ -76,7 +76,7 @@ export class TelegramUnifiedImportService {
   ): Promise<TelegramUnifiedImportPreview> {
     const sourceManifest = manifest;
     manifest = normalizeUnifiedImportManifest(manifest);
-    const workspaceId = await this.context(userId, channelId);
+    const workspaceId = await this.resolveActiveChannelWorkspaceId(userId, channelId);
     if (manifest.version !== 1)
       throw new BadRequestException('Unsupported unified import version');
     const editorialUpdates = manifest.posts?.some((row) => row.editorial && row.action === 'UPDATE');

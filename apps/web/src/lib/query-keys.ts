@@ -235,6 +235,10 @@ export const telegramPostKeys = {
     search: string,
   ) => ["telegram-channel-posts", channelId, page, pageSize, search] as const,
   postGroups: (channelId: string) => ["post-groups", channelId] as const,
+  draftImportOperations: (channelId: string, workspaceId: string, actorId: string) =>
+    ["telegram-managed-posts", channelId, "draft-import-operations", workspaceId, actorId] as const,
+  draftImportOperation: (channelId: string, workspaceId: string, actorId: string, operationId: string) =>
+    [...telegramPostKeys.draftImportOperations(channelId, workspaceId, actorId), operationId] as const,
 };
 
 export const telegramPublicationScheduleKeys = {

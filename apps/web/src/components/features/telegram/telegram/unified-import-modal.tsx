@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { CheckCircle2, Copy, Download, LoaderCircle } from "lucide-react";
 import {
   buildTelegramGptContextFilename,
+  isDurableTelegramDraftImport,
   TELEGRAM_UNIFIED_IMPORT_INSTRUCTION,
   type TelegramUnifiedImportPreview,
   type TelegramUnifiedImportProgressItem,
@@ -17,6 +18,8 @@ import { parseUnifiedImportManifest } from "./unified-import-model";
 import { ManagedPostsImportSource } from "./managed-posts-import-source";
 import { withCurrentUnifiedImportInstruction } from "./unified-import-context-download";
 import { UnifiedImportPreview } from "./unified-import-preview";
+import { UnifiedDraftImportStatus } from "./unified-draft-import-status";
+import { useUnifiedDraftImport } from "./use-unified-draft-import";
 import {
   applyUnifiedImportProgressToManifest,
   reconcileUnifiedImportResult,
@@ -45,7 +48,7 @@ export function UnifiedImportModal({
   captionLengthMax?: number;
   messageLengthMax?: number;
   onClose: () => void;
-  onApplied: () => Promise<void>;
+  onApplied: (kind?: "drafts") => Promise<void>;
 }) {
   const { pushToast, startOperation } = useAppToast();
   const { t } = useI18n();
@@ -90,6 +93,13 @@ export function UnifiedImportModal({
       };
     }
   }, [raw, t]);
+  const draft = useUnifiedDraftImport({
+    channelId,
+    open,
+    onApplied: () => onApplied("drafts"),
+  });
+  const durable = parsed.manifest ? isDurableTelegramDraftImport(parsed.manifest) : false;
+  const importBusy = applyBusy || draft.busy;
   const resetPreview = () => {
     previewRequestId.current += 1;
     setPreview(null);
@@ -165,6 +175,19 @@ export function UnifiedImportModal({
   };
   const apply = async () => {
     if (!parsed.manifest || !preview?.valid) return;
+    if (durable) {
+      try {
+        await draft.admit({ manifest: parsed.manifest, manifestHash: preview.manifestHash });
+        resetPreview();
+        resetProgress();
+        setRaw("");
+        setFileName(null);
+        setResult(null);
+      } catch {
+        // The operation panel offers a retry with the same command.
+      }
+      return;
+    }
     const controller = new AbortController();
     const operation = startOperation({
       id: `unified-import:${channelId}`,
@@ -281,6 +304,7 @@ export function UnifiedImportModal({
       size="xl"
     >
       <div className="space-y-4">
+        <UnifiedDraftImportStatus channelId={channelId} draft={draft} />
         <div className="flex flex-wrap gap-2">
           <Button
             type="button"
@@ -308,7 +332,7 @@ export function UnifiedImportModal({
           jsonOnly
           content={raw}
           fileName={fileName}
-          disabled={applyBusy}
+          disabled={importBusy}
           onContent={(content) => {
             setRaw(content);
             resetPreview();
@@ -358,7 +382,7 @@ export function UnifiedImportModal({
             channelTelegramChatId={channelTelegramChatId}
             captionLengthMax={captionLengthMax}
             messageLengthMax={messageLengthMax}
-            disabled={applyBusy}
+            disabled={importBusy}
             result={result}
             onChange={(manifest) => {
               setRaw(JSON.stringify(manifest, null, 2));
@@ -388,10 +412,10 @@ export function UnifiedImportModal({
           )}
           <Button
             type="button"
-            disabled={!preview?.valid || previewBusy || applyBusy}
+            disabled={!preview?.valid || previewBusy || importBusy || (durable && !draft.ready)}
             onClick={() => void apply()}
           >
-            {applyBusy ? (
+            {importBusy ? (
               <LoaderCircle className="animate-spin" size={16} />
             ) : (
               <CheckCircle2 size={16} />

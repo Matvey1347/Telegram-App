@@ -131,6 +131,48 @@ export type TelegramUnifiedImportResult = {
   manifest: TelegramUnifiedImportManifest;
 };
 
+export type TelegramDraftImportOperationStatus =
+  | "PENDING"
+  | "RUNNING"
+  | "SUCCESS"
+  | "PARTIAL"
+  | "FAILED"
+  | "CANCELLED";
+
+export type TelegramDraftImportItem =
+  | { ref: string; status: "CREATED"; postId: string }
+  | { ref: string; status: "FAILED"; error: string };
+
+export type TelegramDraftImportOperation = {
+  id: string;
+  manifestHash: string;
+  status: TelegramDraftImportOperationStatus;
+  total: number;
+  completed: number;
+  items: TelegramDraftImportItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type TelegramDraftImportAdmission = {
+  clientCommandId: string;
+  manifestHash: string;
+  manifest: TelegramUnifiedImportManifest;
+};
+
+export function isDurableTelegramDraftImport(manifest: TelegramUnifiedImportManifest) {
+  return Boolean(
+    manifest.posts?.length && manifest.posts.length <= 100 &&
+    !manifest.groups?.length && !manifest.hypotheses?.length &&
+    !manifest.schedule?.length && !manifest.delete?.posts?.length &&
+    !manifest.delete?.groups?.length && !manifest.delete?.hypotheses?.length &&
+    manifest.posts.every((post) =>
+      post.action === "CREATE" && !post.id && !post.imported &&
+      !post.groupRef && !post.hypothesisRefs?.length,
+    ),
+  );
+}
+
 export type TelegramUnifiedImportProgressSection =
   | "groups"
   | "hypotheses"

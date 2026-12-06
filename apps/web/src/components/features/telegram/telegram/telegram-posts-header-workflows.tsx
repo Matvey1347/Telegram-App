@@ -90,6 +90,7 @@ export function TelegramPostsHeaderWorkflows({
 
       {activeChannel && importTranslationsReady ? (
         <UnifiedImportModal
+          key={activeChannel.id}
           open={importMode === "unified"}
           channelId={activeChannel.id}
           channelTitle={activeChannel.title}
@@ -102,14 +103,14 @@ export function TelegramPostsHeaderWorkflows({
             activeChannel.publishingCapabilities.messageLengthMax
           }
           onClose={() => onImportModeChange(null)}
-          onApplied={async () => {
+          onApplied={async (kind) => {
             await Promise.all([
               queryClient.invalidateQueries({
                 queryKey: telegramPostKeys.managedLists(activeChannel.id),
               }),
-              queryClient.invalidateQueries({
+              ...(kind === "drafts" ? [] : [queryClient.invalidateQueries({
                 queryKey: telegramAiPostingKeys.settings(activeChannel.id),
-              }),
+              })]),
             ]);
           }}
         />

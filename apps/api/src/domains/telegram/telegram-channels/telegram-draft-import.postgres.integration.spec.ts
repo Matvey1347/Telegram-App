@@ -1,0 +1,398 @@
+import { randomUUID } from 'node:crypto';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import type { TelegramUnifiedImportManifest } from '@telegram-system/shared';
+import { RequestContextService } from '../../../common/request-context/request-context.service';
+import { WorkspaceService } from '../../../common/workspace.service';
+import { TelegramDraftImportOperationsService } from './telegram-draft-import-operations.service';
+import { TelegramDraftImportWorker } from './telegram-draft-import-worker.service';
+import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
+import { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
+import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
+import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
+import {
+  TelegramUnifiedImportService,
+  unifiedImportHash,
+} from './telegram-unified-import.service';
+
+const databaseUrl = process.env.PUBLICATION_TEST_DATABASE_URL;
+const integration = databaseUrl ? describe : describe.skip;
+
+integration('Durable unified draft import in isolated PostgreSQL', () => {
+  let db: PrismaClient;
+  let second: PrismaClient;
+  let workspaceId: string;
+  let channelId: string;
+  let actorId: string;
+  let otherActorId: string;
+
+  beforeAll(() => {
+    const url = new URL(databaseUrl!);
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      !['postgres:', 'postgresql:'].includes(url.protocol)
+    ) {
+      throw new Error(
+        'Draft import integration tests require an isolated localhost DB',
+      );
+    }
+    db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: databaseUrl! }),
+    });
+    second = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: databaseUrl! }),
+    });
+  });
+
+  async function createActor(label: string) {
+    const user = await db.user.create({
+      data: {
+        name: label,
+        email: `draft-import-${randomUUID()}@example.invalid`,
+        passwordHash: 'unusable-test-fixture',
+      },
+    });
+    await db.workspaceMember.create({
+      data: { workspaceId, userId: user.id, role: 'admin' },
+    });
+    return user.id;
+  }
+
+  beforeEach(async () => {
+    const workspace = await db.workspace.create({
+      data: { name: 'Isolated draft import fixture' },
+    });
+    workspaceId = workspace.id;
+    actorId = await createActor('Draft import actor');
+    otherActorId = await createActor('Another workspace member');
+    const channel = await db.telegramChannel.create({
+      data: {
+        title: 'Draft import destination',
+        workspaceId,
+        autoSyncEnabled: false,
+      },
+    });
+    channelId = channel.id;
+  });
+
+  afterEach(async () => {
+    await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
+    await db.workspace.deleteMany({ where: { id: workspaceId } });
+    await db.user.deleteMany({
+      where: { id: { in: [actorId, otherActorId] } },
+    });
+  });
+
+  afterAll(async () => {
+    await Promise.all([db?.$disconnect(), second?.$disconnect()]);
+  });
+
+  function services(client: PrismaClient) {
+    const workspace = new WorkspaceService(
+      client as never,
+      new RequestContextService(),
+      {
+        headers: { 'x-workspace-id': workspaceId },
+      } as never,
+    );
+    const catalog = {
+      findOne: async (_userId: string, id: string) => {
+        const channel = await client.telegramChannel.findFirst({
+          where: { id, workspaceId, isActive: true },
+        });
+        if (!channel)
+          throw new NotFoundException('Draft destination is unavailable');
+        return channel;
+      },
+    };
+    const commands = new TelegramManagedPostCommandService(
+      client as never,
+      workspace,
+      {} as never,
+      catalog as never,
+      new TelegramManagedPostGroupPresentationService(client as never),
+      {} as never,
+      {} as never,
+      new TelegramManagedPostMediaStorageService({} as never),
+      new TelegramManagedPostRevisionStore(client as never),
+    );
+    const unified = new TelegramUnifiedImportService(
+      client as never,
+      workspace,
+      {} as never,
+      commands,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const worker = new TelegramDraftImportWorker(
+      client as never,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: (target: unknown) => {
+          if (target === TelegramManagedPostCommandService)
+            return Promise.resolve(commands);
+          if (target === WorkspaceService) return Promise.resolve(workspace);
+          throw new Error('Unexpected request-scoped provider in fixture');
+        },
+      } as never,
+    );
+    jest.spyOn(worker, 'wake').mockImplementation(() => undefined);
+    const ops = new TelegramDraftImportOperationsService(
+      client as never,
+      unified,
+      worker,
+    );
+    return { worker, ops, commands };
+  }
+
+  function request(count = 2) {
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      posts: Array.from({ length: count }, (_, index) => ({
+        ref: `draft-${index + 1}`,
+        action: 'CREATE',
+        title: `Fixture draft ${index + 1}`,
+        text: 'Draft content',
+      })),
+    };
+    return {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      manifestHash: unifiedImportHash(manifest),
+      manifest,
+    };
+  }
+
+  it('deduplicates concurrent admission and restores progress in a fresh worker', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const input = request();
+    const [operation, replay] = await Promise.all([
+      first.ops.admit(actorId, channelId, input),
+      resumed.ops.admit(actorId, channelId, input),
+    ]);
+    expect(operation).toMatchObject({
+      status: 'PENDING',
+      completed: 0,
+      total: 2,
+    });
+    expect(replay.id).toBe(operation.id);
+    await expect(
+      first.ops.admit(actorId, channelId, {
+        ...request(1),
+        clientCommandId: input.clientCommandId,
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+    await expect(
+      first.ops.detail(otherActorId, channelId, operation.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(await first.ops.list(otherActorId, channelId)).toEqual([]);
+
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const paused = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const create = first.commands.createManagedPost.bind(first.commands);
+    jest
+      .spyOn(first.commands, 'createManagedPost')
+      .mockImplementationOnce(async (...params) => {
+        entered();
+        await paused;
+        return create(...params);
+      });
+    const processing = first.worker.processNext();
+    try {
+      await Promise.race([
+        started,
+        processing.then(() => {
+          throw new Error('Draft fixture did not start');
+        }),
+      ]);
+      expect(await resumed.worker.processNext()).toBe(false);
+    } finally {
+      release();
+      await processing;
+    }
+    expect(
+      await resumed.ops.detail(actorId, channelId, operation.id),
+    ).toMatchObject({ completed: 1, total: 2 });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await first.worker.processNext()).toBe(false);
+
+    const completed = await resumed.ops.detail(
+      actorId,
+      channelId,
+      operation.id,
+    );
+    expect(completed).toMatchObject({
+      status: 'SUCCESS',
+      completed: 2,
+      total: 2,
+    });
+    const posts = await db.telegramManagedPost.findMany({
+      where: { workspaceId },
+      orderBy: { title: 'asc' },
+    });
+    expect(posts.map(({ title, status }) => ({ title, status }))).toEqual([
+      { title: 'Fixture draft 1', status: 'DRAFT' },
+      { title: 'Fixture draft 2', status: 'DRAFT' },
+    ]);
+    expect(
+      completed.items.map((row) => row.status === 'CREATED' && row.postId),
+    ).toEqual(posts.map((row) => row.id));
+    expect(
+      await db.telegramManagedPostRevision.count({ where: { workspaceId } }),
+    ).toBe(2);
+  });
+
+  it('rolls back both draft and revision if the lease expired before the checkpoint', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const operation = await first.ops.admit(actorId, channelId, request(1));
+    const create = first.commands.createManagedPost.bind(first.commands);
+    jest
+      .spyOn(first.commands, 'createManagedPost')
+      .mockImplementationOnce((user, channel, dto, options) =>
+        create(user, channel, dto, {
+          ...options,
+          onCreated: async (tx, id) => {
+            await second.telegramDraftImportOperation.update({
+              where: { id: operation.id },
+              data: { dueAt: new Date(Date.now() - 60_000) },
+            });
+            await options?.onCreated?.(tx, id);
+          },
+        }),
+      );
+
+    await first.worker.processNext();
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(
+      0,
+    );
+    expect(
+      await db.telegramManagedPostRevision.count({ where: { workspaceId } }),
+    ).toBe(0);
+    expect(
+      await first.ops.detail(actorId, channelId, operation.id),
+    ).toMatchObject({ completed: 0 });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(
+      await first.ops.detail(actorId, channelId, operation.id),
+    ).toMatchObject({ status: 'SUCCESS', completed: 1 });
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(
+      1,
+    );
+  });
+
+  it('cancels the remaining work while keeping already committed drafts', async () => {
+    const { worker, ops } = services(db);
+    const operation = await ops.admit(actorId, channelId, request());
+    expect(await worker.processNext()).toBe(true);
+    await expect(
+      ops.cancel(otherActorId, channelId, operation.id),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(await ops.cancel(actorId, channelId, operation.id)).toMatchObject({
+      status: 'CANCELLED',
+      completed: 1,
+    });
+    expect(await worker.processNext()).toBe(false);
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(
+      1,
+    );
+  });
+
+  it('retains the successful draft when a later item is definitively rejected', async () => {
+    const { worker, ops, commands } = services(db);
+    const operation = await ops.admit(actorId, channelId, request());
+    expect(await worker.processNext()).toBe(true);
+    jest
+      .spyOn(commands, 'createManagedPost')
+      .mockRejectedValueOnce(new BadRequestException('Draft was rejected'));
+    expect(await worker.processNext()).toBe(true);
+    expect(await ops.detail(actorId, channelId, operation.id)).toMatchObject({
+      status: 'PARTIAL',
+      completed: 2,
+      items: [
+        { ref: 'draft-1', status: 'CREATED' },
+        { ref: 'draft-2', status: 'FAILED' },
+      ],
+    });
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(
+      1,
+    );
+  });
+
+  it('rejects an expired command with no retained receipt before creating work', async () => {
+    const { worker, ops } = services(db);
+    const expired = Date.now() - 25 * 60 * 60 * 1_000;
+    await expect(
+      ops.admit(actorId, channelId, {
+        ...request(1),
+        clientCommandId: `${expired}:${randomUUID()}`,
+      }),
+    ).rejects.toMatchObject({
+      response: { code: 'TELEGRAM_DRAFT_IMPORT_COMMAND_EXPIRED' },
+    });
+    expect(await worker.processNext()).toBe(false);
+    expect(
+      await db.telegramDraftImportOperation.count({ where: { workspaceId } }),
+    ).toBe(0);
+  });
+
+  it('rolls back draft writes when the channel is archived before the checkpoint', async () => {
+    const { worker, ops, commands } = services(db);
+    const admission = request(1);
+    const operation = await ops.admit(actorId, channelId, admission);
+    const create = commands.createManagedPost.bind(commands);
+    jest
+      .spyOn(commands, 'createManagedPost')
+      .mockImplementationOnce((user, channel, dto, options) =>
+        create(user, channel, dto, {
+          ...options,
+          onCreated: async (tx, id) => {
+            await second.telegramChannel.update({
+              where: { id: channelId },
+              data: { archivedAt: new Date() },
+            });
+            await options?.onCreated?.(tx, id);
+          },
+        }),
+      );
+
+    expect(await worker.processNext()).toBe(true);
+    expect(
+      await db.telegramDraftImportOperation.findUnique({
+        where: { id: operation.id },
+      }),
+    ).toMatchObject({
+      status: 'FAILED',
+      cursor: 1,
+    });
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(
+      0,
+    );
+    expect(
+      await db.telegramManagedPostRevision.count({ where: { workspaceId } }),
+    ).toBe(0);
+    expect(await ops.detail(actorId, channelId, operation.id)).toMatchObject({
+      status: 'FAILED',
+    });
+    expect(await ops.admit(actorId, channelId, admission)).toMatchObject({
+      id: operation.id,
+      status: 'FAILED',
+    });
+    await expect(
+      ops.admit(actorId, channelId, request(1)),
+    ).rejects.toBeInstanceOf(NotFoundException);
+  });
+});

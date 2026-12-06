@@ -1,0 +1,132 @@
+import type { TelegramDraftImportOperationStatus } from "@telegram-system/shared";
+import { Button, Select } from "@/components/ui/primitives";
+import { buildTelegramPostsUrl } from "@/lib/features/telegram/telegram-posts-url";
+import { useI18n } from "@/providers/i18n-provider";
+import {
+  UnifiedImportProgress,
+  type UnifiedImportProgressStatus,
+} from "./unified-import-progress";
+import type { useUnifiedDraftImport } from "./use-unified-draft-import";
+
+const progressStatus: Record<
+  TelegramDraftImportOperationStatus,
+  UnifiedImportProgressStatus
+> = {
+  PENDING: "queued",
+  RUNNING: "running",
+  SUCCESS: "completed",
+  PARTIAL: "completed-with-errors",
+  FAILED: "failed",
+  CANCELLED: "cancelled",
+};
+
+export function UnifiedDraftImportStatus({
+  channelId,
+  draft,
+}: {
+  channelId: string;
+  draft: ReturnType<typeof useUnifiedDraftImport>;
+}) {
+  const { t, locale } = useI18n();
+  const { operation, operations, loading, readError, actionError, active } =
+    draft;
+  if (!operation && !loading && !readError && !actionError) return null;
+
+  return (
+    <div className="space-y-2">
+      {operations.length > 1 ? (
+        <Select
+          aria-label={t("telegram.posts.import.draftHistory")}
+          value={operation?.id ?? ""}
+          onChange={(event) => draft.select(event.target.value)}
+          disabled={draft.busy}
+        >
+          {operations.map((entry) => (
+            <option key={entry.id} value={entry.id}>
+              {new Intl.DateTimeFormat(locale, {
+                dateStyle: "short",
+                timeStyle: "short",
+              }).format(new Date(entry.createdAt))}
+              {` · ${t(`telegram.posts.import.progressStatus.${progressStatus[entry.status]}`)} · ${entry.completed}/${entry.total}`}
+            </option>
+          ))}
+        </Select>
+      ) : null}
+      {loading && !operation ? (
+        <p role="status" className="text-sm text-neutral-400">
+          {t("telegram.posts.import.draftHistoryLoading")}
+        </p>
+      ) : null}
+      {readError || actionError ? (
+        <p role="alert" className="text-sm text-rose-300">
+          {t(
+            draft.commandExpired
+              ? "telegram.posts.import.draftCommandExpired"
+              : readError
+                ? "telegram.posts.import.draftReadError"
+                : "telegram.posts.import.draftActionError",
+          )}
+        </p>
+      ) : null}
+      {operation ? (
+        <UnifiedImportProgress
+          status={progressStatus[operation.status]}
+          draftCounts={{
+            completed: operation.completed,
+            total: operation.total,
+          }}
+          entries={operation.items.map((item, index) => ({
+            item: {
+              kind: "operation",
+              section: "posts",
+              action: "CREATE",
+              ref: item.ref,
+              status: item.status === "CREATED" ? "success" : "failed",
+              message:
+                item.status === "CREATED"
+                  ? t("telegram.posts.import.draftCreated", { ref: item.ref })
+                  : `${item.ref}: ${item.error}`,
+            },
+            current: index + 1,
+            total: operation.total,
+            ...(item.status === "CREATED"
+              ? {
+                  href: buildTelegramPostsUrl({
+                    channelId,
+                    postId: item.postId,
+                  }),
+                }
+              : {}),
+          }))}
+        />
+      ) : null}
+      {active ? (
+        <p className="text-xs text-neutral-400">
+          {t("telegram.posts.import.draftBackground")}
+        </p>
+      ) : null}
+      {active || readError ? (
+        <div className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            variant="secondary"
+            disabled={draft.checking || draft.busy}
+            onClick={draft.refresh}
+          >
+            {t("common.refresh")}
+          </Button>
+          {operation && active ? (
+            <Button
+              type="button"
+              variant="secondary"
+              disabled={draft.busy}
+              onClick={() => draft.cancel(operation.id)}
+            >
+              {t("telegram.posts.import.draftCancel")}
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}

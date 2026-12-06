@@ -18,9 +18,11 @@ export type UnifiedImportProgressEntry = {
   item: TelegramUnifiedImportProgressItem;
   current: number;
   total: number;
+  href?: string;
 };
 
 export type UnifiedImportProgressStatus =
+  | "queued"
   | "running"
   | "completed"
   | "completed-with-errors"
@@ -163,10 +165,12 @@ export function UnifiedImportProgress({
   entries,
   status,
   errorMessage,
+  draftCounts,
 }: {
   entries: UnifiedImportProgressEntry[];
   status: UnifiedImportProgressStatus;
   errorMessage?: string;
+  draftCounts?: { completed: number; total: number };
 }) {
   const { t } = useI18n();
   const summary = summarizeUnifiedImportProgress(entries);
@@ -176,7 +180,7 @@ export function UnifiedImportProgress({
   );
   const successful = successfulUnifiedImportProgressCount(summary);
   const StatusIcon =
-    status === "running"
+    status === "running" || status === "queued"
       ? LoaderCircle
       : status === "completed"
         ? CheckCircle2
@@ -241,18 +245,18 @@ export function UnifiedImportProgress({
             size={16}
           />
           {t("telegram.posts.import.progressTitle")}
-          <span className={`text-xs font-medium ${statusTone}`}>
+          <span role={draftCounts ? "status" : undefined} className={`text-xs font-medium ${statusTone}`}>
             {t(`telegram.posts.import.progressStatus.${status}`)}
           </span>
         </div>
-        {latest ? (
+        {draftCounts || latest ? (
           <span className="text-xs text-neutral-400">
-            {latest.current}/{latest.total}
+            {draftCounts?.completed ?? latest?.current}/{draftCounts?.total ?? latest?.total}
           </span>
         ) : null}
       </div>
-      <div className="mb-3 grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7">
-        {stats.map(([label, value, valueTone]) => (
+      <div className={`mb-3 grid grid-cols-2 gap-2 ${draftCounts ? "" : "sm:grid-cols-4 lg:grid-cols-7"}`}>
+        {(draftCounts ? [stats[1], stats[6]] : stats).map(([label, value, valueTone]) => (
           <div
             key={label}
             className="rounded-lg border border-neutral-800 px-2 py-1.5"
@@ -272,7 +276,7 @@ export function UnifiedImportProgress({
       ) : null}
       {operationEntries.length ? (
         <div className="max-h-48 space-y-1 overflow-y-auto pr-1" role="log">
-          {operationEntries.map(({ item }, index) => {
+          {operationEntries.map(({ item, href }, index) => {
             const Icon =
               item.status === "failed"
                 ? XCircle
@@ -299,7 +303,7 @@ export function UnifiedImportProgress({
                   }
                 />
                 {item.action ? <ActionBadge action={item.action} /> : null}
-                <span
+                {href ? <a href={href} className="min-w-0 break-words text-blue-300 underline underline-offset-2">{item.message}</a> : <span
                   className={
                     item.status === "failed"
                       ? "min-w-0 break-words text-rose-200"
@@ -307,12 +311,12 @@ export function UnifiedImportProgress({
                   }
                 >
                   {item.message}
-                </span>
+                </span>}
               </div>
             );
           })}
         </div>
-      ) : status === "running" ? (
+      ) : status === "running" && !draftCounts ? (
         <p role="status" className="text-xs text-neutral-400">
           {latest?.item.message ?? t("telegram.posts.import.progressStarting")}
         </p>

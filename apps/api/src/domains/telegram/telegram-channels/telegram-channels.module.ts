@@ -53,6 +53,8 @@ import { TelegramContentHypothesesController } from './telegram-content-hypothes
 import { TelegramContentHypothesesService } from './telegram-content-hypotheses.service';
 import { TelegramUnifiedImportController } from './telegram-unified-import.controller';
 import { TelegramUnifiedImportService } from './telegram-unified-import.service';
+import { TelegramDraftImportOperationsService } from './telegram-draft-import-operations.service';
+import { TelegramDraftImportWorker } from './telegram-draft-import-worker.service';
 import { TelegramChannelsService } from './telegram-channels.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
@@ -220,6 +222,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPublicationSchedulesService,
     TelegramContentHypothesesService,
     TelegramUnifiedImportService,
+    TelegramDraftImportOperationsService,
+    TelegramDraftImportWorker,
     TelegramChannelAnalyticsService,
     TelegramPostCalendarPlannerService,
     TelegramManagedPostIdentityService,
