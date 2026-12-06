@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "0b72af3c",
-      "currentSlice": "03J-A",
+      "baseCommit": "399a3a55",
+      "currentSlice": "03J-B",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "R-03-050 Ad Sales local placement CAS/lifecycle and managed-post fence, then durable edit workflow manifest and effect checkpoints; remote reschedule and production QA remain open.",
+      "technicalScope": "R-03-050 durable bounded local placement edit receipt, transactional exact effect and scoped authorization; then dedicated attach/detach/create/draft checkpoints and long edit workflow. Native reschedule R-03-054 separate.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -307,6 +307,15 @@
           "quality": "web typecheck/build, targeted ESLint, diff check PASS",
           "review": "PASS; missing-generation P2 hardened; no production",
           "report": "reports/03I-C-LEAD-HISTORY-UI.md"
+        },
+        {
+          "id": "03J-A local placement edit fence",
+          "commit": "399a3a55",
+          "localPostgres": "176 suites / 1429 passing, no skips; actual two Ad Sales financial concurrency suites",
+          "fullApi": "4959 passing / 688 suites",
+          "quality": "API typecheck/build, strict architecture, changed-line ESLint zero, Graphify update PASS",
+          "review": "PASS after same-version lifecycle, linked post NOWAIT, combined MISSED and generic link P1 fixes; remote reschedule excluded",
+          "report": "reports/03J-A-PLACEMENT-LOCAL-FENCE.md"
         }
       ]
     },
