@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "4c1d5e40",
-      "currentSlice": "03J-D-SCHEDULED-NOTIFICATION",
+      "baseCommit": "51bb0677",
+      "currentSlice": "03J-E-LOCAL-EDIT-BATCH",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "PUBLISHED protected confirmation local PASS; reuse lane for independent SCHEDULED kind after accepted draft/schedule, then multi-step edit. Live rolling/Telegram gates open.",
+      "technicalScope": "Protected scheduled/published confirmation parity locally verified. Next durable multi-placement local edit first price-only subset, then sale/payment/creative/link composition and remote effects. Live rolling/Telegram gate open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -362,6 +362,14 @@
           "fullApi": "4981",
           "review": "Turing PASS after material fence and known ACK local retry",
           "report": "reports/03J-D-PUBLISHED-NOTIFICATION.md"
+        },
+        {
+          "id": "03J-D-SCHEDULED-NOTIFICATION",
+          "commit": "51bb0677",
+          "localPostgres": "184 suites / 1490; focused 4 / 111; 333 migrations",
+          "fullApi": "4981",
+          "review": "Turing P1 stale mixed legacy projection fixed and repeat PASS",
+          "report": "reports/03J-D-SCHEDULED-NOTIFICATION.md"
         }
       ],
       "inProgressCheckpoint": {
