@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "a5ff94e6",
-      "currentSlice": "03H-B-B",
+      "baseCommit": "2a7b9579",
+      "currentSlice": "03I-A",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Durable stats-only command variant, distinct due field invisible to old public-info worker, typed claim/effect checkpoint and workspace history. Remaining №03 requirements and production QA open.",
+      "technicalScope": "Lead Discovery history atomic page checkpoint, database-clock fencing and original source identity. Admission replay, mounted UI and rolling handoff require further proof. Remaining №03 requirements and production QA open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -246,6 +246,16 @@
           "quality": "API/Web typecheck, builds, changed-line lint, strict architecture, Graphify update PASS",
           "review": "PASS after stale account quota and stats preflight P1 fixes; durable stats worker/production rollout still open",
           "report": "reports/03H-B-A-BROADCAST-STATS.md"
+        },
+        {
+          "id": "03H-B-B durable stats-only sync",
+          "commit": "2a7b9579",
+          "localPostgres": "175 suites / 1424 passed, 2 skipped; 316 migrations; 28 final focused tests",
+          "fullApi": "4946 passed / 687 suites; 216 opt-in skipped",
+          "fullWeb": "2403 passed / 476 suites",
+          "quality": "API/web/shared typecheck, builds, i18n, strict architecture, Graphify update PASS",
+          "review": "PASS after actor-scoped response cache P1; old-worker isolation tested; production QA open",
+          "report": "reports/03H-B-B-DURABLE-STATS.md"
         }
       ]
     },
