@@ -10,7 +10,11 @@ import type { TelegramUnifiedImportManifest } from '@telegram-system/shared';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { createManagedPostFromPlacement } from '../telegram-ad-sales/telegram-ad-sales-placement-editing';
-import { schedulePlacement } from '../telegram-ad-sales/telegram-ad-sales-publication-lifecycle';
+import {
+  publishPlacement,
+  schedulePlacement,
+  scheduleSale,
+} from '../telegram-ad-sales/telegram-ad-sales-publication-lifecycle';
 import { TelegramDraftImportOperationsService } from './telegram-draft-import-operations.service';
 import { TelegramDraftImportWorker } from './telegram-draft-import-worker.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
@@ -386,7 +390,7 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     },
   );
 
-  it('keeps the original native admission when Telegram acknowledgement is lost', async () => {
+  it('blocks another native request and immediate Ad Sales publication after a lost Telegram acknowledgement', async () => {
     const { commands } = services(db);
     const draft = await commands.createManagedPost(actorId, channelId, {
       title: 'Synthetic initial native schedule',
@@ -396,7 +400,32 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     const post = await db.telegramManagedPost.findUniqueOrThrow({
       where: { id: draft.id },
     });
-    const target = new Date('2030-07-14T16:30:00Z');
+    const target = new Date(Math.floor(Date.now() / 1_000) * 1_000 - 60_000);
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserName: 'Synthetic buyer after deadline',
+        settlementCurrency: 'PLN',
+        status: 'CONFIRMED',
+      },
+    });
+    const position = await db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId,
+        telegramAdSaleId: sale.id,
+        telegramChannelId: channelId,
+        managedPostId: post.id,
+        scheduledAt: target,
+        timezone: 'Europe/Warsaw',
+        pricingMode: 'MANUAL',
+        expectedViews: 100,
+        recommendedPrice: 100,
+        minimumPrice: 100,
+        agreedPrice: 100,
+        currency: 'PLN',
+        status: 'RESERVED',
+      },
+    });
     const transport = jest
       .fn()
       .mockRejectedValue(new Error('Synthetic lost Telegram response'));
@@ -413,7 +442,43 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     await expect(attempt(second)).rejects.toThrow(
       'An identical schedule request is in progress or needs reconciliation.',
     );
+    const workspace = async () => workspaceId;
+    const schedule = jest.fn();
+    const operations = {
+      workspace,
+      prisma: second,
+      botConfirmation: {
+        sendScheduledOnce: jest.fn(),
+        sendPublishedOnce: jest.fn(),
+      },
+      getSaleDetails: () =>
+        second.telegramAdSale.findUniqueOrThrow({
+          where: { id: sale.id, workspaceId },
+          include: { placements: true },
+        }),
+      schedulePlacement: schedule,
+      telegramManagedPostPublicationService: {
+        publishManagedPostNow: transport,
+      },
+    };
+    const publish = jest.fn(publishPlacement.bind(null, operations as never));
+    await expect(
+      scheduleSale({ ...operations, publishPlacement: publish } as never, actorId, sale.id, {}),
+    ).resolves.toMatchObject({
+      results: [
+        {
+          placementId: position.id,
+          success: false,
+          error: expect.stringContaining('needs reconciliation'),
+        },
+      ],
+    });
+    expect(schedule).not.toHaveBeenCalled();
+    expect(publish).toHaveBeenCalledTimes(1);
     expect(transport).toHaveBeenCalledTimes(1);
+    expect(
+      await db.telegramAdSalePlacement.findUniqueOrThrow({ where: { id: position.id } }),
+    ).toMatchObject({ status: 'RESERVED', scheduledAt: target, publishedAt: null });
     expect(
       await db.telegramManagedPostScheduleAdmission.findMany({
         where: { workspaceId, channelId },

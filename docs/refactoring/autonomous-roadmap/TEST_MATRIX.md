@@ -20,4 +20,4 @@
 | №03C. Канонический ID существующего importer | PASS. Два реальных PostgreSQL сценария конкурентности и разведения разных ID при повторном username. [Отчёт](reports/03C-IDENTITY.md) |
 | №03C. Устойчивый публичный пакет | PASS локально. PostgreSQL 17, 300 миграций и 357 API регрессий, Chromium и смена пользователя, независимое ревью. [Отчёт](reports/03C.md) |
 | №03D. Приватные приглашения | PASS локально. 428 PostgreSQL/API проверок, fresh и upgrade 300→302, production-сборка и Chromium с контролируемыми HTTP-ответами. [Отчёт](reports/03D.md) |
-| №03E. Ad Sales checkout | В работе. Транзакционное принятие, шаги размещения и регрессии дедлайнов описаны в [спецификации](prompts/PROMPT-03.md) |
+| №03E. Ad Sales checkout | Основа PASS локально. 578 PostgreSQL/API проверок, fresh и upgrade 302→303, независимое ревью. Фоновое принятие в работе. [Отчёт](reports/03E-CHECKOUT.md) |

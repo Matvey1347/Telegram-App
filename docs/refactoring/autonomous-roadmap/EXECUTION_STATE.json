@@ -56,7 +56,7 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "91cba618",
+      "baseCommit": "4f942239",
       "currentSlice": "03E",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
@@ -114,6 +114,27 @@
           "browser": "PASS with controlled HTTP, including a lost 503 admission response and blocked malformed invites",
           "review": "P1 and P2 fixes verified",
           "report": "reports/03D.md"
+        },
+        {
+          "id": "03E foundation",
+          "commit": "00ec9f9e",
+          "localPostgres": "564 tests in 57 API suites; publication and Ad Sales payment gates",
+          "review": "PASS",
+          "report": "reports/03E-CHECKOUT.md"
+        },
+        {
+          "id": "03E confirmed schedule recovery",
+          "commit": "ab5f2835",
+          "localPostgres": "10 focused scenarios passed including blocked cancel ownership and lock contention",
+          "review": "PASS",
+          "report": "reports/03E-CHECKOUT.md"
+        },
+        {
+          "id": "03E immutable workflow binding",
+          "commit": "4f942239",
+          "localPostgres": "578 tests in 57 API suites; 303 migrations applied; exact upgrade 302 to 303 preserves paid sale, payment, transaction and allocation",
+          "review": "PASS",
+          "report": "reports/03E-CHECKOUT.md"
         }
       ]
     },

@@ -6,6 +6,7 @@ import {
 import {
   Prisma,
   TelegramAdPlacementStatus,
+  type TelegramManagedPost,
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -19,7 +20,11 @@ export async function loadAdPublicationPlacement(
 ) {
   const placement = await prisma.telegramAdSalePlacement.findFirst({
     where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
-    include: { managedPost: true },
+    include: {
+      managedPost: {
+        include: { scheduleAdmission: { select: { postId: true } } },
+      },
+    },
   });
   if (!placement)
     throw new NotFoundException('Telegram ad sale placement not found');
@@ -132,6 +137,10 @@ export async function publishAdPlacement(
 ) {
   if (!placement.managedPostId)
     throw new BadRequestException('Managed post is required');
+  if (placement.managedPost?.scheduleAdmission)
+    throw new ConflictException(
+      'The previous Telegram schedule needs reconciliation before this placement can be published.',
+    );
   const publication = await publish();
   const publishedAt = publication.publishedAt ?? new Date();
   return prisma.telegramAdSalePlacement.update({
@@ -156,7 +165,9 @@ export async function publishAdPlacement(
 
 export async function reconcileAdPlacement(
   prisma: PrismaService,
-  placement: AdPublicationPlacement,
+  placement: Omit<AdPublicationPlacement, 'managedPost'> & {
+    managedPost: TelegramManagedPost | null;
+  },
 ) {
   const post = placement.managedPost;
   if (

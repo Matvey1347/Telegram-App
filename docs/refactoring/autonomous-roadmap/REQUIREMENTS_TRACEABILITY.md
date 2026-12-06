@@ -441,7 +441,7 @@
 | R-03-044 | 03 | 623 | Используй существующую PostgreSQL-инфраструктуру там, где она подходит. | PENDING | | | |
 | R-03-045 | 03 | 625 | Не добавляй Redis, BullMQ, отдельные workers или другие платные сервисы без доказанной необходимости. | PENDING | | | |
 | R-03-046 | 03 | 629 | Проверь и интегрируй все подходящие длительные операции: | PENDING | | | |
-| R-03-047 | 03 | 631 | - Ad Sales checkout. | IMPLEMENTING | TelegramAdSalesCheckoutService | Характеризация commit и workflow | Спецификация фонового checkout. [№03E](prompts/PROMPT-03.md) |
+| R-03-047 | 03 | 631 | - Ad Sales checkout. | IMPLEMENTING | TelegramAdSalesCheckoutService и запись привязки workflow | Реальная PostgreSQL, потеря ответа после оплаты и потерянное подтверждение Telegram | Проверены исходные ID, одна оплата и отказ от повторной немедленной отправки при сохранённом admission. [№03E](reports/03E-CHECKOUT.md) |
 | R-03-048 | 03 | 632 | - Direct VP. | PENDING | | | |
 | R-03-049 | 03 | 633 | - Folder VP. | PENDING | | | |
 | R-03-050 | 03 | 634 | - Создание и редактирование рекламных размещений. | PENDING | | | |
