@@ -1,8 +1,9 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { telegramChannelKeys } from "@/lib/query-keys";
+import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
+import { accountKeys, telegramChannelKeys } from "@/lib/query-keys";
 import {
   ChannelSyncScopeModal,
   DEFAULT_CHANNEL_SYNC_SELECTION,
@@ -10,17 +11,20 @@ import {
   syncSelectionFromChannel,
 } from "./channel-sync-scope-modal";
 
-const { clearProgress, pushToast, setProgress, syncWorkspaceChannels } =
+const { clearProgress, pushToast, setProgress, syncWorkspaceChannels, listManual, getManual, admitManual, cancelManual } =
   vi.hoisted(() => ({
     clearProgress: vi.fn(),
     pushToast: vi.fn(),
     setProgress: vi.fn(),
     syncWorkspaceChannels: vi.fn(),
+    listManual: vi.fn(), getManual: vi.fn(), admitManual: vi.fn(), cancelManual: vi.fn(),
   }));
 
 vi.mock("@/lib/api", () => ({
+  accountApi: { shell: vi.fn() },
   telegramChannelsApi: {
     syncWorkspaceChannelsWithProgress: syncWorkspaceChannels,
+    listManualSyncOperations: listManual, getManualSyncOperation: getManual, admitManualSyncOperation: admitManual, cancelManualSyncOperation: cancelManual,
   },
 }));
 
@@ -35,6 +39,8 @@ describe("ChannelSyncScopeModal", () => {
     setProgress.mockReset();
     clearProgress.mockReset();
     syncWorkspaceChannels.mockReset();
+    listManual.mockReset().mockResolvedValue([]); getManual.mockReset(); admitManual.mockReset(); cancelManual.mockReset();
+    sessionStorage.clear();
   });
 
   it("returns the selected workspace scope and disables an empty submission", async () => {
@@ -242,6 +248,120 @@ describe("ChannelSyncScopeModal", () => {
       failedCount: 1,
       skippedCount: 0,
     });
+  });
+
+  it("recovers public-only admission with one persisted UUID, closes independently and reads terminal history", async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    queryClient.setQueryData(accountKeys.shell(), { id: "actor-1" });
+    localStorage.setItem("telegram:workspace-channel-sync-selection:v1", JSON.stringify(
+      Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map((key) => [key, key === "syncIncludePublicInfo"])),
+    ));
+    const onClose = vi.fn();
+    const modal = () => (
+      <AppShellWorkspaceContext.Provider value={{ workspaceId: "workspace-1", availableWorkspaces: [], onSwitchWorkspace: async () => undefined }}>
+        <QueryClientProvider client={queryClient}><WorkspaceChannelSyncModal open onClose={onClose} /></QueryClientProvider>
+      </AppShellWorkspaceContext.Provider>
+    );
+    const summary = {
+      id: "op", clientCommandId: "", scope: "WORKSPACE", channelId: null, acceptedAt: "2026-12-06T10:00:00Z",
+      updatedAt: "2026-12-06T10:00:00Z", status: "PENDING", total: 1, completed: 0, successful: 0,
+      partial: 0, failed: 0, cancelled: 0, active: true,
+    };
+    const accepted = { ...summary, targets: [{ id: "target", channelId: "channel", channelTitle: "Fixture channel", status: "PENDING", subscribersCount: null, reason: null }] };
+    admitManual.mockRejectedValueOnce(new Error("Lost admission response")).mockResolvedValueOnce(accepted);
+    const first = render(modal());
+    const submit = () => screen.getByRole("button", { name: "Sync public info in background" });
+    await waitFor(() => expect(submit()).toBeEnabled());
+    await user.click(submit());
+    await waitFor(() => expect(admitManual).toHaveBeenCalledTimes(1));
+    const command = admitManual.mock.calls[0][1] as { clientCommandId: string };
+    expect(command.clientCommandId).toMatch(/^[0-9a-f-]{36}$/i);
+    await screen.findByRole("alert");
+    first.unmount();
+    const second = render(modal());
+    await waitFor(() => expect(submit()).toBeEnabled());
+    await user.click(submit());
+    await waitFor(() => expect(admitManual).toHaveBeenCalledTimes(2));
+    expect(admitManual.mock.calls[1][1]).toEqual({ scope: "WORKSPACE", clientCommandId: command.clientCommandId });
+    expect(syncWorkspaceChannels).not.toHaveBeenCalled();
+    await screen.findByText("Fixture channel");
+    expect(submit()).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Close" })).toBeEnabled();
+    expect(onClose).not.toHaveBeenCalled();
+    second.unmount();
+
+    const terminal = { ...summary, clientCommandId: command.clientCommandId, updatedAt: "2026-12-06T10:01:00Z",
+      status: "SUCCESS", completed: 1, successful: 1, active: false };
+    listManual.mockResolvedValue([terminal]);
+    getManual.mockResolvedValue({ ...terminal, targets: [{ ...accepted.targets[0], status: "SUCCESS", subscribersCount: 567 }] });
+    render(modal());
+    await screen.findByText(/567/);
+    expect(getManual).toHaveBeenCalledWith({ workspaceId: "workspace-1", actorId: "actor-1" }, "op", expect.any(AbortSignal));
+    expect(admitManual).toHaveBeenCalledTimes(2);
+    listManual.mockResolvedValue([]);
+    act(() => { queryClient.setQueryData(accountKeys.shell(), { id: "actor-2" }); });
+    await waitFor(() => expect(listManual).toHaveBeenLastCalledWith({ workspaceId: "workspace-1", actorId: "actor-2" }, expect.any(AbortSignal)));
+    expect(screen.queryByText("Fixture channel")).not.toBeInTheDocument();
+  });
+
+  it("confirms a lost receipt from history and uses a fresh command for intentional resync", async () => {
+    const user = userEvent.setup();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    qc.setQueryData(accountKeys.shell(), { id: "actor-1" });
+    localStorage.setItem("telegram:workspace-channel-sync-selection:v1", JSON.stringify(
+      Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map((key) => [key, key === "syncIncludePublicInfo"])),
+    ));
+    const modal = (
+      <AppShellWorkspaceContext.Provider value={{ workspaceId: "workspace-1", availableWorkspaces: [], onSwitchWorkspace: async () => undefined }}>
+        <QueryClientProvider client={qc}><WorkspaceChannelSyncModal open onClose={vi.fn()} /></QueryClientProvider>
+      </AppShellWorkspaceContext.Provider>
+    );
+    admitManual.mockRejectedValueOnce(new Error("Lost 202"));
+    const first = render(modal);
+    await user.click(screen.getByRole("button", { name: "Sync public info in background" }));
+    await screen.findByRole("alert");
+    const oldCommand = (admitManual.mock.calls[0][1] as { clientCommandId: string }).clientCommandId;
+    first.unmount();
+    const finished = { id: "prior", scope: "WORKSPACE", channelId: null, clientCommandId: oldCommand,
+      acceptedAt: "2026-12-06T10:00:00Z", updatedAt: "2026-12-06T10:01:00Z", status: "SUCCESS",
+      total: 1, completed: 1, successful: 1, partial: 0, failed: 0, cancelled: 0, active: false };
+    listManual.mockResolvedValue([finished]);
+    getManual.mockResolvedValue({ ...finished, targets: [{ id: "target", channelId: "c", channelTitle: "Confirmed channel", status: "SUCCESS", subscribersCount: 8, reason: null }] });
+    render(modal);
+    await screen.findByText("Confirmed channel");
+    admitManual.mockResolvedValueOnce({ ...finished, id: "new-operation", status: "PENDING", active: true, completed: 0, successful: 0, targets: [] });
+    await user.click(screen.getByRole("button", { name: "Sync public info in background" }));
+    await waitFor(() => expect(admitManual).toHaveBeenCalledTimes(2));
+    const newCommand = (admitManual.mock.calls[1][1] as { clientCommandId: string }).clientCommandId;
+    expect(newCommand).not.toBe(oldCommand);
+  });
+
+  it("keeps submission disabled while any synchronization is active even if older history is selected", async () => {
+    const user = userEvent.setup();
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    qc.setQueryData(accountKeys.shell(), { id: "actor-1" });
+    localStorage.setItem("telegram:workspace-channel-sync-selection:v1", JSON.stringify(
+      Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map((key) => [key, key === "syncIncludePublicInfo"])),
+    ));
+    const prior = { id: "prior", scope: "WORKSPACE", channelId: null, clientCommandId: "prior-command",
+      acceptedAt: "2026-12-06T09:00:00Z", updatedAt: "2026-12-06T09:01:00Z", status: "SUCCESS",
+      total: 1, completed: 1, successful: 1, partial: 0, failed: 0, cancelled: 0, active: false };
+    const running = { ...prior, id: "running", clientCommandId: "running-command", status: "RUNNING", completed: 0, successful: 0, active: true,
+      acceptedAt: "2026-12-06T10:00:00Z", updatedAt: "2026-12-06T10:00:00Z" };
+    listManual.mockResolvedValue([running, prior]);
+    getManual.mockImplementation((_scope, id) => Promise.resolve({ ...(id === "running" ? running : prior), targets: [] }));
+    render(
+      <AppShellWorkspaceContext.Provider value={{ workspaceId: "workspace-1", availableWorkspaces: [], onSwitchWorkspace: async () => undefined }}>
+        <QueryClientProvider client={qc}><WorkspaceChannelSyncModal open onClose={vi.fn()} /></QueryClientProvider>
+      </AppShellWorkspaceContext.Provider>
+    );
+    const history = await screen.findByRole("button", { name: "Synchronization history" });
+    await user.click(history);
+    await user.click(await screen.findByRole("option", { name: /Completed/ }));
+    await screen.findByText("A synchronization is still running. Select its history item to view progress.");
+    expect(screen.getByRole("button", { name: "Sync public info in background" })).toBeDisabled();
+    expect(admitManual).not.toHaveBeenCalled();
   });
 
   it("restores the previously selected workspace synchronization scope", async () => {

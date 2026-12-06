@@ -1,3 +1,4 @@
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import { telegramPublicPhotoUrl } from './telegram-mtproto-account-profile';
 import { Api, TelegramClient } from 'telegram';
 import {
@@ -66,6 +67,7 @@ export class TelegramMtprotoChannelMetadata {
     rawExtra?: Record<string, unknown>,
     accessOnly = false,
     singleRequest = false,
+    respectFloodWait = false,
   ): Promise<ResolvedTelegramEntity & { raw: Record<string, unknown> }> {
     const startedAt = this.context.now();
     this.context.logger.log(
@@ -102,7 +104,9 @@ export class TelegramMtprotoChannelMetadata {
         this.context.logger.log(
           `Telegram full channel lookup completed in ${this.context.elapsed(fullStartedAt)}: id=${this.entityIdToString(entity) || 'n/a'}`,
         );
-      } catch {
+      } catch (error) {
+        if (respectFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+          throw error;
         fullChannel = null;
         this.context.logger.warn(
           `Telegram full channel lookup failed or timed out for id=${this.entityIdToString(entity) || 'n/a'}`,
@@ -155,11 +159,16 @@ export class TelegramMtprotoChannelMetadata {
           (code) => {
             pendingJoinRequestsError = code;
           },
+          respectFloodWait,
         );
     const photoUrl = accessOnly
       ? null
-      : (await this.context.profilePhotoDataUrl(client, entity)) ||
-        telegramPublicPhotoUrl(username);
+      : (await this.context.profilePhotoDataUrl(
+          client,
+          entity,
+          true,
+          respectFloodWait,
+        )) || telegramPublicPhotoUrl(username);
     this.context.logger.log(
       `Telegram entity described in ${this.context.elapsed(startedAt)}: kind=${this.entityKind(entity)} id=${this.entityIdToString(entity) || 'n/a'} username=${username || 'n/a'}`,
     );

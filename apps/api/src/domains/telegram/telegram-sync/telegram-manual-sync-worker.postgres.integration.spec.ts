@@ -1,0 +1,608 @@
+import { randomInt, randomUUID } from 'node:crypto';
+import {
+  PrismaClient,
+  type TelegramUserAccountIntegration,
+} from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import type { ResolvedTelegramEntity } from '@api/telegram/shared/imports/telegram-import.helpers';
+import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
+import { TelegramInviteSyncService } from '../telegram-channels/telegram-invite-sync.service';
+import {
+  readPublicInfoObservationIdentity,
+  publicInfoObservationClock,
+} from '../telegram-channels/telegram-public-info-observation';
+import { TelegramChannelHistoricalSyncService } from '../telegram-channels/telegram-channel-historical-sync.service';
+import {
+  admitManualSync,
+  cancelManualSync,
+} from './telegram-manual-sync-operation.store';
+import { TelegramManualSyncWorker } from './telegram-manual-sync-worker.service';
+import { TelegramManualSyncOperationsService } from './telegram-manual-sync-operations.service';
+import { TelegramManualSyncOperationsController } from './telegram-manual-sync-operations.controller';
+import { WorkspaceService } from '../../../common/workspace.service';
+import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
+import { Test } from '@nestjs/testing';
+import { ValidationPipe, type ExecutionContext } from '@nestjs/common';
+import request from 'supertest';
+import type { TelegramManualSyncOperation } from '@telegram-system/shared';
+
+const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
+const integration = connectionString ? describe : describe.skip;
+
+integration('Manual public-info synchronization effects on PostgreSQL', () => {
+  let db: PrismaClient;
+  let other: PrismaClient;
+  let workspaceId: string;
+  let actorUserId: string;
+  let teammateId: string;
+  let channelId: string;
+  let account: TelegramUserAccountIntegration;
+  let chatId: string;
+  let username: string;
+
+  beforeAll(async () => {
+    if (
+      !['127.0.0.1', 'localhost', '[::1]'].includes(
+        new URL(connectionString!).hostname,
+      )
+    )
+      throw new Error('Local PostgreSQL only');
+    db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: connectionString! }),
+    });
+    other = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: connectionString! }),
+    });
+    await Promise.all([db.$connect(), other.$connect()]);
+  });
+
+  beforeEach(async () => {
+    const key = randomUUID();
+    actorUserId = (
+      await db.user.create({
+        data: {
+          email: `sync-${key}@example.invalid`,
+          name: 'Fixture',
+          passwordHash: 'fixture',
+        },
+      })
+    ).id;
+    teammateId = (
+      await db.user.create({
+        data: {
+          email: `sync-other-${key}@example.invalid`,
+          name: 'Fixture',
+          passwordHash: 'fixture',
+        },
+      })
+    ).id;
+    workspaceId = (await db.workspace.create({ data: { name: key } })).id;
+    await db.workspaceMember.createMany({
+      data: [
+        { workspaceId, userId: actorUserId, role: 'owner' },
+        { workspaceId, userId: teammateId, role: 'owner' },
+      ],
+    });
+    chatId = String(randomInt(100000000, 999999999));
+    username = `fixture_${key.replaceAll('-', '').slice(0, 10)}`;
+    channelId = (
+      await db.telegramChannel.create({
+        data: {
+          workspaceId,
+          title: 'Original',
+          telegramChatId: chatId,
+          username,
+          currentSubscribersCount: 100,
+          pendingJoinRequestsCount: 8,
+          photoUrl: 'fixture-photo',
+          autoSyncEnabled: false,
+        },
+      })
+    ).id;
+    account = await db.telegramUserAccountIntegration.create({
+      data: {
+        workspaceId,
+        label: 'Fixture source',
+        telegramUserId: String(randomInt(10000000, 99999999)),
+        apiId: '1',
+        apiHashEncrypted: 'fixture',
+        apiHashIv: 'fixture',
+        apiHashAuthTag: 'fixture',
+        sessionEncrypted: 'fixture',
+        sessionIv: 'fixture',
+        sessionAuthTag: 'fixture',
+        status: 'connected',
+      },
+    });
+    await db.telegramChannelAdminLink.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        telegramUserAccountIntegrationId: account.id,
+      },
+    });
+    await db.telegramChannelSourceAccess.create({
+      data: {
+        workspaceId,
+        channelId,
+        sourceId: account.id,
+        sourceType: 'MTPROTO',
+        role: 'ADMIN',
+      },
+    });
+  });
+
+  afterEach(async () => {
+    if (workspaceId)
+      await db.workspace.deleteMany({ where: { id: workspaceId } });
+    await db.user.deleteMany({
+      where: { id: { in: [actorUserId, teammateId] } },
+    });
+  });
+  afterAll(async () => Promise.all([db?.$disconnect(), other?.$disconnect()]));
+
+  const scope = () => ({ workspaceId, actorUserId });
+  function info(
+    count: number,
+    pending: number | null = 0,
+  ): ResolvedTelegramEntity {
+    return {
+      kind: 'channel',
+      telegramChatId: chatId,
+      username,
+      title: `Observed ${count}`,
+      description: null,
+      participantsCount: count,
+      pendingJoinRequestsCount: pending,
+      photoUrl: 'fixture-photo',
+      isCreator: true,
+    };
+  }
+
+  function components(client: PrismaClient, remote: jest.Mock) {
+    const source = new TelegramSourceAccessService(client as never);
+    const mtproto = { getPublicChannelInfo: remote };
+    const support = {
+      normalizeChatId: (id?: string | null) => id?.replace(/^-100/, '') || null,
+      normalizeUsername: (name?: string | null) =>
+        name?.replace(/^@/, '') || null,
+    };
+    const access = new TelegramChannelAccessService(
+      client as never,
+      {} as never,
+      mtproto as never,
+      source,
+      {} as never,
+      {} as never,
+      {} as never,
+      support as never,
+    );
+    jest
+      .spyOn(access, 'accountCredentials')
+      .mockReturnValue({ apiId: '1', apiHash: 'fixture', session: 'fixture' });
+    const historical = new TelegramChannelHistoricalSyncService(
+      client as never,
+      mtproto as never,
+      source,
+      support as never,
+      access,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const moduleRef = {
+      registerRequestByContextId: jest.fn(),
+      resolve: jest
+        .fn()
+        .mockImplementation((kind) =>
+          Promise.resolve(
+            kind === TelegramChannelAccessService ? access : historical,
+          ),
+        ),
+    };
+    return {
+      historical,
+      access,
+      source,
+      worker: new TelegramManualSyncWorker(client as never, moduleRef as never),
+    };
+  }
+
+  const service = () =>
+    new TelegramManualSyncOperationsService(
+      db as never,
+      { wake: jest.fn() } as never,
+    );
+  const channel = () =>
+    db.telegramChannel.findUniqueOrThrow({ where: { id: channelId } });
+  const attributions = () =>
+    db.telegramChannelDataSource.findMany({
+      where: { workspaceId, channelId },
+    });
+
+  it('rejects a delayed older observation after a newer one commits', async () => {
+    let release!: (value: ResolvedTelegramEntity) => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const remote = jest.fn().mockImplementation(() => {
+      entered();
+      return new Promise<ResolvedTelegramEntity>((resolve) => {
+        release = resolve;
+      });
+    });
+    const old = components(db, remote).historical.syncPublicChannelInfo(
+      workspaceId,
+      channelId,
+      account,
+    );
+    await started;
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await expect(
+      components(
+        other,
+        jest.fn().mockResolvedValue(info(250)),
+      ).historical.syncPublicChannelInfo(workspaceId, channelId, account),
+    ).resolves.toMatchObject({ updated: true, subscribersCount: 250 });
+    release(info(120));
+    await expect(old).resolves.toMatchObject({
+      updated: false,
+      reasonCode: 'STALE_OBSERVATION',
+    });
+    expect(await channel()).toMatchObject({
+      currentSubscribersCount: 250,
+      pendingJoinRequestsCount: 0,
+    });
+    expect(await attributions()).toHaveLength(1);
+  });
+
+  it('preserves a newer invite-only pending count against an older public observation', async () => {
+    let release!: (value: ResolvedTelegramEntity) => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const remote = jest.fn().mockImplementation(() => {
+      entered();
+      return new Promise<ResolvedTelegramEntity>((resolve) => {
+        release = resolve;
+      });
+    });
+    const old = components(db, remote).historical.syncPublicChannelInfo(
+      workspaceId,
+      channelId,
+      account,
+    );
+    await started;
+    await other.telegramChannel.update({
+      where: { id: channelId },
+      data: { pendingJoinRequestsCount: 31 },
+    });
+    release(info(250, 0));
+    await expect(old).resolves.toMatchObject({
+      updated: false,
+      reasonCode: 'STALE_OBSERVATION',
+    });
+    expect(await channel()).toMatchObject({
+      currentSubscribersCount: 100,
+      pendingJoinRequestsCount: 31,
+    });
+    expect(await attributions()).toHaveLength(0);
+  });
+
+  it('fences delayed historical identity and invite queue writes after newer public sync', async () => {
+    const baseline = await readPublicInfoObservationIdentity(
+      db,
+      workspaceId,
+      channelId,
+    );
+    if (!baseline) throw new Error('fixture missing');
+    const observedAt = await publicInfoObservationClock(db);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const { historical, access, source } = components(
+      other,
+      jest.fn().mockResolvedValue(info(350, 42)),
+    );
+    await historical.syncPublicChannelInfo(workspaceId, channelId, account);
+    await expect(
+      access.persistResolvedChannelIdentity(
+        workspaceId,
+        channelId,
+        info(120, 0),
+        {
+          identity: baseline,
+          observedAt,
+          account,
+        },
+      ),
+    ).resolves.toBeNull();
+    const audience = jest.fn();
+    const inviteSync = new TelegramInviteSyncService(
+      db as never,
+      {} as never,
+      source,
+      {} as never,
+      { createAudienceSnapshotSafely: audience } as never,
+      access,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    await inviteSync.finalizeInviteLinkSync({
+      workspaceId,
+      channelId,
+      account,
+      trackedLinksRefreshed: true,
+      channelObservation: {
+        updatedAt: baseline.updatedAt,
+        telegramChatId: baseline.telegramChatId,
+        pendingJoinRequestsCount: baseline.pendingJoinRequestsCount,
+      },
+      remote: {
+        scope: 'ALL_ADMINS',
+        expectedTotalLinks: 0,
+        pendingJoinRequestsCount: 0,
+        admins: [],
+        links: [],
+        warnings: [],
+      },
+      importedCount: 0,
+      updatedCount: 0,
+      matchedMembersCount: 0,
+      unresolvedCreatorsCount: 0,
+      affectedCampaignIds: new Set(),
+      progressStep: { current: 1, total: 1 },
+    });
+    expect(await channel()).toMatchObject({
+      currentSubscribersCount: 350,
+      pendingJoinRequestsCount: 42,
+    });
+    expect(audience).not.toHaveBeenCalled();
+  });
+
+  it('shares FloodWait across sibling targets and refunds a target that made no RPC', async () => {
+    const secondChannel = await db.telegramChannel.create({
+      data: {
+        workspaceId,
+        title: 'Sibling',
+        telegramChatId: String(randomInt(100000000, 999999999)),
+        username: `${username}_other`,
+      },
+    });
+    await db.telegramChannelAdminLink.create({
+      data: {
+        workspaceId,
+        telegramChannelId: secondChannel.id,
+        telegramUserAccountIntegrationId: account.id,
+      },
+    });
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'WORKSPACE',
+    });
+    const remote = jest.fn().mockRejectedValue(new Error('FLOOD_WAIT_600'));
+    const { worker } = components(other, remote);
+    await expect(worker.processNext()).resolves.toBe(true);
+    await expect(worker.processNext()).resolves.toBe(true);
+    expect(remote).toHaveBeenCalledTimes(1);
+    const targets = await db.telegramManualSyncTarget.findMany({
+      where: { operationId: id },
+      orderBy: { attempts: 'asc' },
+    });
+    expect(
+      targets.map(({ attempts, status }) => ({ attempts, status })),
+    ).toEqual([
+      { attempts: 0, status: 'PENDING' },
+      { attempts: 1, status: 'PENDING' },
+    ]);
+    const current = await db.telegramUserAccountIntegration.findUniqueOrThrow({
+      where: { id: account.id },
+    });
+    expect(current.manualSyncRetryAfter!.getTime()).toBeGreaterThan(
+      Date.now() + 590_000,
+    );
+    expect(await attributions()).toHaveLength(0);
+    await expect(worker.processNext()).resolves.toBe(false);
+  });
+
+  it('verifies a genuinely linked source even before the source-access cache exists', async () => {
+    await db.telegramChannelSourceAccess.deleteMany({
+      where: { workspaceId, channelId },
+    });
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'CHANNEL',
+      channelId,
+    });
+    const remote = jest.fn().mockResolvedValue(info(402));
+    const { worker } = components(other, remote);
+    await expect(worker.processNext()).resolves.toBe(true);
+    expect(await service().detail(scope(), id)).toMatchObject({
+      status: 'SUCCESS',
+      successful: 1,
+    });
+    expect(remote).toHaveBeenCalledTimes(2);
+    expect(
+      await db.telegramChannelSourceAccess.count({
+        where: { workspaceId, channelId },
+      }),
+    ).toBe(1);
+  });
+
+  it('rolls back channel and source writes if the durable checkpoint fails', async () => {
+    const historical = components(
+      db,
+      jest.fn().mockResolvedValue(info(250)),
+    ).historical;
+    await expect(
+      historical.syncPublicChannelInfo(workspaceId, channelId, account, {
+        allowedAccountIds: new Set([account.id]),
+        beforeRemote: () => Promise.resolve(),
+        assertLive: () => Promise.resolve(),
+        onCommitted: () => Promise.reject(new Error('Lost claim')),
+      }),
+    ).rejects.toThrow('Lost claim');
+    expect(await channel()).toMatchObject({
+      currentSubscribersCount: 100,
+      lastPublicSyncedAt: null,
+    });
+    expect(await attributions()).toHaveLength(0);
+    expect(
+      await db.telegramChannelSourceAccess.findFirst({
+        where: { workspaceId, channelId },
+      }),
+    ).toMatchObject({ role: 'ADMIN', lastCheckedAt: null });
+  });
+
+  it('commits the public observation and partial receipt together on worker recovery', async () => {
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'WORKSPACE',
+    });
+    const remote = jest.fn().mockResolvedValue(info(321, null));
+    const { worker } = components(other, remote);
+    await expect(worker.processNext()).resolves.toBe(true);
+    expect(remote).toHaveBeenCalledTimes(2); // capability read + authoritative full observation
+    const result = await service().detail(scope(), id);
+    expect(result).toMatchObject({
+      status: 'PARTIAL',
+      total: 1,
+      completed: 1,
+      partial: 1,
+      active: false,
+    });
+    expect(result.targets[0]).toMatchObject({
+      channelId,
+      status: 'PARTIAL',
+      subscribersCount: 321,
+    });
+    expect(await channel()).toMatchObject({
+      currentSubscribersCount: 321,
+      pendingJoinRequestsCount: 8,
+    });
+    expect(await attributions()).toHaveLength(1);
+    await expect(worker.processNext()).resolves.toBe(false);
+  });
+
+  it('cancels an in-flight read without committing stale data', async () => {
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'CHANNEL',
+      channelId,
+    });
+    let release!: (value: ResolvedTelegramEntity) => void;
+    let entered!: () => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    const remote = jest
+      .fn()
+      .mockResolvedValueOnce(info(100))
+      .mockImplementationOnce(() => {
+        entered();
+        return new Promise<ResolvedTelegramEntity>((resolve) => {
+          release = resolve;
+        });
+      });
+    const { worker } = components(other, remote);
+    const work = worker.processNext();
+    await started;
+    await cancelManualSync(db as never, scope(), id);
+    release(info(500));
+    await expect(work).resolves.toBe(true);
+    expect(await service().detail(scope(), id)).toMatchObject({
+      status: 'CANCELLED',
+      cancelled: 1,
+      completed: 1,
+    });
+    expect(await channel()).toMatchObject({
+      currentSubscribersCount: 100,
+      lastPublicSyncedAt: null,
+    });
+    expect(await attributions()).toHaveLength(0);
+  });
+
+  it('serves a durable 202, exact replay and author-scoped compact history', async () => {
+    const testModule = await Test.createTestingModule({
+      controllers: [TelegramManualSyncOperationsController],
+      providers: [
+        { provide: TelegramManualSyncOperationsService, useValue: service() },
+        {
+          provide: WorkspaceService,
+          useValue: {
+            resolveWorkspaceIdForUser: () => Promise.resolve(workspaceId),
+          },
+        },
+      ],
+    })
+      .overrideGuard(JwtAuthGuard)
+      .useValue({
+        canActivate(context: ExecutionContext) {
+          const req = context.switchToHttp().getRequest<{
+            headers: Record<string, string>;
+            user?: { sub: string };
+          }>();
+          const actor = req.headers['x-test-actor'];
+          if (actor !== actorUserId && actor !== teammateId) return false;
+          req.user = { sub: actor };
+          return true;
+        },
+      })
+      .compile();
+    const app = testModule.createNestApplication();
+    app.useGlobalPipes(
+      new ValidationPipe({
+        transform: true,
+        whitelist: true,
+        forbidNonWhitelisted: true,
+      }),
+    );
+    try {
+      await app.init();
+      const api = request(app.getHttpServer() as Parameters<typeof request>[0]);
+      const path = '/telegram-sync/manual-operations';
+      const input = { clientCommandId: randomUUID(), scope: 'WORKSPACE' };
+      const accepted = await api
+        .post(path)
+        .set('x-test-actor', actorUserId)
+        .send(input)
+        .expect(202);
+      expect(accepted.headers['cache-control']).toContain('no-store');
+      const body = accepted.body as TelegramManualSyncOperation;
+      expect(body).toMatchObject({ total: 1, active: true });
+      const replay = await api
+        .post(path)
+        .set('x-test-actor', actorUserId)
+        .send(input)
+        .expect(202);
+      expect((replay.body as TelegramManualSyncOperation).id).toBe(body.id);
+      const history = await api
+        .get(path)
+        .set('x-test-actor', actorUserId)
+        .expect(200);
+      const summaries = history.body as TelegramManualSyncOperation[];
+      expect(summaries).toHaveLength(1);
+      expect(summaries[0]).not.toHaveProperty('targets');
+      await api
+        .get(`${path}/${body.id}`)
+        .set('x-test-actor', teammateId)
+        .expect(404);
+      await api
+        .post(`${path}/${body.id}/cancel`)
+        .set('x-test-actor', teammateId)
+        .expect(404);
+      await api
+        .post(path)
+        .set('x-test-actor', actorUserId)
+        .send({ ...input, clientCommandId: 'invalid' })
+        .expect(400);
+    } finally {
+      await app.close();
+    }
+  });
+});

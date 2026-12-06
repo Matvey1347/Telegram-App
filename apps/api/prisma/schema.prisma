@@ -1153,6 +1153,7 @@ model Workspace {
   postGroups                             PostGroup[]
   telegramPostBatches                    TelegramPostBatch[]
   telegramPostBatchDispatchReceipts      TelegramPostBatchDispatchReceipt[]
+  telegramManualSyncOperations            TelegramManualSyncOperation[]
   telegramPostBatchPosts                 TelegramPostBatchPost[]
   telegramPostBatchDeliveries            TelegramPostBatchDelivery[]
   promos                                 Promo[]
@@ -1243,6 +1244,7 @@ model TelegramUserAccountIntegration {
   sessionIv                 String?
   sessionAuthTag            String?
   publicChannelImportRetryAfter DateTime?
+  manualSyncRetryAfter      DateTime?
   loginPhoneCodeHash        String?
   loginTempSessionEncrypted String?
   loginTempSessionIv        String?
@@ -6816,6 +6818,63 @@ model TelegramPostBatchDispatchReceipt {
   @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramPostBatchDispatchReceipt_scope_command_key")
   @@unique([workspaceId, batchId], map: "TelegramPostBatchDispatchReceipt_scope_batch_key")
   @@index([workspaceId, actorUserId, acceptedAt, id], map: "TelegramPostBatchDispatchReceipt_history_idx")
+}
+
+enum TelegramManualSyncScope {
+  WORKSPACE
+  CHANNEL
+}
+
+enum TelegramManualSyncTargetStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+// Public-info-only manual sync commands. The target IDs are frozen and
+// intentionally independent of TelegramChannel deletion/history.
+model TelegramManualSyncOperation {
+  id                 String                  @id @default(cuid())
+  workspaceId        String
+  actorUserId        String
+  clientCommandId    String                  @db.Uuid
+  requestHash        String                  @db.VarChar(64)
+  scope              TelegramManualSyncScope
+  requestedChannelId String?
+  requestedAccountId String?
+  requestedAccountTelegramUserId String?
+  acceptedAt         DateTime                @default(now())
+  cancelledAt        DateTime?
+
+  workspace Workspace                  @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  targets   TelegramManualSyncTarget[]
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramManualSyncOperation_scope_command_key")
+  @@index([workspaceId, actorUserId, acceptedAt, id], map: "TelegramManualSyncOperation_history_idx")
+}
+
+model TelegramManualSyncTarget {
+  id               String                         @id @default(cuid())
+  operationId      String
+  channelId        String
+  channelTitle     String
+  expectedChatId   String?
+  expectedUsername String?
+  status           TelegramManualSyncTargetStatus @default(PENDING)
+  dueAt            DateTime?
+  claimToken       String?                        @db.Uuid
+  attempts         Int                            @default(0)
+  result           Json?
+  updatedAt        DateTime                       @updatedAt
+
+  operation TelegramManualSyncOperation @relation(fields: [operationId], references: [id], onDelete: Cascade)
+
+  @@unique([operationId, channelId], map: "TelegramManualSyncTarget_operation_channel_key")
+  @@index([dueAt, id], map: "TelegramManualSyncTarget_due_idx")
+  @@index([operationId, status, id], map: "TelegramManualSyncTarget_operation_status_idx")
 }
 
 model TelegramPostBatchPost {

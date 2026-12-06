@@ -104,6 +104,8 @@ export const telegramChannelKeys = {
       params?.includeTest ?? null,
     ] as const,
   selects: () => ["telegram-channels", "select"] as const,
+  manualSyncOperations: (workspaceId: string, actorId: string) =>
+    ["telegram-channels", "manual-sync-operations", workspaceId, actorId] as const,
   publicImportOperations: (workspaceId: string, actorId: string) =>
     ["telegram-channels", "public-import-operations", workspaceId, actorId] as const,
   privateImportOperations: (workspaceId: string, actorId: string) =>

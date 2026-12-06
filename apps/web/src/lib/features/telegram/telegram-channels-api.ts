@@ -1,4 +1,5 @@
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
+import { createTelegramManualSyncApi } from "./telegram-manual-sync-api";
 import { createTelegramManagedPostsApi } from "./telegram-managed-posts-api";
 import { createTelegramInviteLinkMaintenanceApi } from "./telegram-invite-link-maintenance-api";
 import { createTelegramDraftImportApi } from "./telegram-draft-import-api";
@@ -129,6 +130,7 @@ export function createTelegramChannelsApi({
   const telegramChannelsApi = { ...createTelegramInviteLinkMaintenanceApi(api, quietMutationConfig),
     ...createTelegramDraftImportApi(api, silentFeedbackConfig),
     ...createTelegramPublicChannelImportApi(api, silentFeedbackConfig),
+    ...createTelegramManualSyncApi(api, silentFeedbackConfig),
     ...createTelegramPrivateChannelImportApi(api, silentFeedbackConfig),
     previewUnifiedImport: async (
       channelId: string,

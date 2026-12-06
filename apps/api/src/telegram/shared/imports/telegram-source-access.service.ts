@@ -189,13 +189,53 @@ export class TelegramSourceAccessService {
     });
   }
 
-  async recordDataSource(input: AttributionInput) {
+  /** Persist only an observation newer than the current permission record. */
+  async upsertObservedAccess(
+    input: AccessInput,
+    tx: Pick<Prisma.TransactionClient, 'telegramChannelSourceAccess'>,
+    observedAt: Date,
+  ) {
+    const identity = {
+      workspaceId: input.workspaceId,
+      channelId: input.channelId,
+      sourceId: input.sourceId,
+      sourceType: input.sourceType,
+    };
+    const data = {
+      role: input.role,
+      ...input.permissions,
+      rawPermissions: input.rawPermissions as Prisma.InputJsonValue,
+      lastCheckedAt: observedAt,
+    };
+    const fresh = {
+      ...identity,
+      OR: [{ lastCheckedAt: null }, { lastCheckedAt: { lt: observedAt } }],
+    };
+    if (
+      (await tx.telegramChannelSourceAccess.updateMany({ where: fresh, data }))
+        .count
+    )
+      return;
+    const inserted = await tx.telegramChannelSourceAccess.createMany({
+      data: { ...identity, ...data },
+      skipDuplicates: true,
+    });
+    if (!inserted.count)
+      await tx.telegramChannelSourceAccess.updateMany({ where: fresh, data });
+  }
+
+  async recordDataSource(
+    input: AttributionInput,
+    tx: Pick<Prisma.TransactionClient, 'telegramChannelDataSource'> = this
+      .prisma,
+    observedAt?: Date,
+  ) {
     // This is a current source-status signal, not an unbounded success log.
     // Keep an audit row only when the observable status changes; errors are
     // always retained because they are operationally meaningful.
     const status = input.status || TelegramDataSourceStatus.SUCCESS;
     const metadata = input.metadata as Prisma.InputJsonValue;
-    const previous = await this.prisma.telegramChannelDataSource.findFirst({
+    const previous = await tx.telegramChannelDataSource.findFirst({
       where: {
         workspaceId: input.workspaceId,
         channelId: input.channelId,
@@ -204,8 +244,15 @@ export class TelegramSourceAccessService {
         dataType: input.dataType,
       },
       orderBy: { syncedAt: 'desc' },
-      select: { status: true, errorMessage: true, metadata: true },
+      select: {
+        status: true,
+        errorMessage: true,
+        metadata: true,
+        ...(observedAt ? { syncedAt: true } : {}),
+      },
     });
+    if (observedAt && previous?.syncedAt && previous.syncedAt >= observedAt)
+      return previous;
     const unchangedSuccess =
       status === TelegramDataSourceStatus.SUCCESS &&
       previous?.status === TelegramDataSourceStatus.SUCCESS &&
@@ -213,7 +260,7 @@ export class TelegramSourceAccessService {
       JSON.stringify(previous.metadata ?? null) ===
         JSON.stringify(metadata ?? null);
     if (unchangedSuccess) return previous;
-    return this.prisma.telegramChannelDataSource.create({
+    return tx.telegramChannelDataSource.create({
       data: {
         workspaceId: input.workspaceId,
         channelId: input.channelId,
@@ -224,7 +271,7 @@ export class TelegramSourceAccessService {
         sourceDisplayName: input.sourceDisplayName || null,
         errorMessage: input.errorMessage || null,
         metadata,
-        syncedAt: new Date(),
+        syncedAt: observedAt ?? new Date(),
       },
     });
   }

@@ -1,3 +1,4 @@
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import { Api, TelegramClient } from 'telegram';
 
 type PendingJoinRequestsResponse = {
@@ -14,9 +15,18 @@ export async function livePending(
   fullChannel: unknown,
   run: <T>(request: Promise<T>) => Promise<T> = (request) => request,
   onFailure?: (code: string) => void,
+  respectFloodWait = false,
 ) {
   void fullChannel; // Metadata is not a verified live queue, even when nonzero.
-  return readInviteImporterCount(client, peer, true, run, undefined, onFailure);
+  return readInviteImporterCount(
+    client,
+    peer,
+    true,
+    run,
+    undefined,
+    onFailure,
+    respectFloodWait,
+  );
 }
 
 export async function readInviteImporterCount(
@@ -26,6 +36,7 @@ export async function readInviteImporterCount(
   run: <T>(request: Promise<T>) => Promise<T>,
   link?: string,
   onFailure?: (code: string) => void,
+  respectFloodWait = false,
 ) {
   try {
     const response = (await run(
@@ -45,6 +56,8 @@ export async function readInviteImporterCount(
     onFailure?.('INVALID_PENDING_COUNT');
     return null;
   } catch (error) {
+    if (respectFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+      throw error;
     const code = (error as { errorMessage?: unknown })?.errorMessage;
     onFailure?.(typeof code === 'string' && /^[A-Z0-9_]{1,100}$/.test(code) ? code : 'PENDING_LOOKUP_FAILED');
     return null;

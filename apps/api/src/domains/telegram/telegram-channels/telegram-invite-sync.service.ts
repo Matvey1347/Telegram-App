@@ -1,3 +1,4 @@
+import type { ChannelPendingObservation } from './telegram-public-info-observation';
 import { Injectable } from '@nestjs/common';
 import {
   TelegramChannelDataType,
@@ -207,6 +208,7 @@ export class TelegramInviteSyncService {
     trackedLinks?: Awaited<ReturnType<TelegramInviteSyncService['loadTrackedCampaignLinks']>>;
     channelReference?: Parameters<TelegramInviteSyncService['syncChannelInviteLinks']>[0]['channelReference'];
     remote: TelegramInviteLinksResult;
+    channelObservation: ChannelPendingObservation | null;
     importedCount: number;
     updatedCount: number;
     matchedMembersCount: number;
@@ -255,6 +257,7 @@ export class TelegramInviteSyncService {
     // links or pending metadata. They must never overwrite the channel queue.
     const pendingJoinRequestsCount = params.remote.pendingJoinRequestsCount;
     if (
+      params.channelObservation &&
       typeof pendingJoinRequestsCount === 'number' &&
       Number.isInteger(pendingJoinRequestsCount) &&
       pendingJoinRequestsCount >= 0
@@ -264,7 +267,17 @@ export class TelegramInviteSyncService {
           where: {
             id: params.channelId,
             workspaceId: params.workspaceId,
-            pendingJoinRequestsCount: { not: pendingJoinRequestsCount },
+            isActive: true,
+            archivedAt: null,
+            updatedAt: params.channelObservation.updatedAt,
+            telegramChatId: params.channelObservation.telegramChatId,
+            AND: [
+              {
+                pendingJoinRequestsCount:
+                  params.channelObservation.pendingJoinRequestsCount,
+              },
+              { pendingJoinRequestsCount: { not: pendingJoinRequestsCount } },
+            ],
           },
           data: { pendingJoinRequestsCount },
         });
@@ -448,6 +461,7 @@ export class TelegramInviteSyncService {
       telegramAccessHash?: string | null;
     };
     prefetchedRemote?: TelegramInviteLinksResult | null;
+    channelObservation: ChannelPendingObservation | null;
     onProgress?: BulkProgressCallback;
     progressStep?: { current: number; total: number };
   }) {
@@ -548,6 +562,7 @@ export class TelegramInviteSyncService {
       channelId: params.channelId,
       account: params.account,
       channelReference: params.channelReference,
+      channelObservation: params.channelObservation,
       remote,
       importedCount,
       updatedCount,

@@ -8,6 +8,8 @@ import type { TelegramChannel, TelegramChannelSyncSelection } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { scheduleProgressDismiss } from "@/lib/progress";
 import { useAppToast } from "@/providers/toast-provider";
+import { ManualChannelSyncPanel, useManualSyncCopy } from "./manual-channel-sync-panel";
+import { useManualChannelSync } from "./use-manual-channel-sync";
 import { ChannelPostSyncLimitField } from "./channel-post-sync-limit-field";
 
 export const DEFAULT_CHANNEL_SYNC_SELECTION: TelegramChannelSyncSelection = {
@@ -149,6 +151,7 @@ export function ChannelSyncScopeModal({
   statusContent,
   onSubmit,
   onSyncAll,
+  submitDisabled = false,
 }: {
   open: boolean;
   title: string;
@@ -164,6 +167,7 @@ export function ChannelSyncScopeModal({
   statusContent?: ReactNode;
   onSubmit: () => void;
   onSyncAll?: () => void;
+  submitDisabled?: boolean;
 }) {
   const selectedCount = SYNC_OPTIONS.filter(
     (option) => selection[option.key],
@@ -240,7 +244,7 @@ export function ChannelSyncScopeModal({
           <Button
             variant="primary"
             onClick={onSubmit}
-            disabled={isSyncing || selectedCount === 0}
+            disabled={isSyncing || submitDisabled || selectedCount === 0}
           >
             {isSyncing ? "Syncing…" : submitLabel}
           </Button>
@@ -263,10 +267,13 @@ export function WorkspaceChannelSyncModal({
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
+  const manualSync = useManualChannelSync(open);
+  const { text: syncCopy } = useManualSyncCopy();
   const { pushToast, setProgress, clearProgress } = useAppToast();
   const [selection, setSelection] = useState<TelegramChannelSyncSelection>(
     storedWorkspaceSyncSelection,
   );
+  const publicOnly = selection.syncIncludePublicInfo && Object.values(selection).filter(Boolean).length === 1;
   const updateSelection = (next: TelegramChannelSyncSelection) => {
     setSelection(next);
     storeWorkspaceSyncSelection(next);
@@ -347,11 +354,16 @@ export function WorkspaceChannelSyncModal({
       description="Choose what to synchronize across active channels your workspace can administer."
       helperText="This runs as one workspace operation. Channel-specific saved scopes are not changed."
       selection={selection}
-      isSyncing={mutation.isPending}
-      submitLabel="Sync all channels"
+      isSyncing={mutation.isPending || manualSync.busy}
+      submitDisabled={manualSync.anyActive || (publicOnly && !manualSync.ready)}
+      statusContent={<ManualChannelSyncPanel sync={manualSync} publicOnly={publicOnly} />}
+      submitLabel={publicOnly ? syncCopy("telegram.channels.manualSync.submit") : "Sync all channels"}
       onClose={onClose}
       onSelectionChange={updateSelection}
-      onSubmit={() => mutation.mutate()}
+      onSubmit={() => {
+        if (publicOnly) void manualSync.admit({ scope: "WORKSPACE" }).catch(() => undefined);
+        else mutation.mutate();
+      }}
     />
   );
 }

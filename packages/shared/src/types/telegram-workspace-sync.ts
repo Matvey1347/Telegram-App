@@ -48,3 +48,44 @@ export type TelegramWorkspaceFullSyncResult = {
     reason: string;
   }>;
 };
+
+/** Initial durable manual-sync scope: public channel identity/counters only. */
+export type TelegramManualSyncAdmission = {
+  clientCommandId: string;
+  scope: "WORKSPACE" | "CHANNEL";
+  channelId?: string;
+  telegramUserAccountId?: string;
+};
+
+export type TelegramManualSyncTargetStatus =
+  | "PENDING" | "RUNNING" | "SUCCESS" | "PARTIAL" | "FAILED" | "CANCELLED";
+
+export type TelegramManualSyncTarget = {
+  id: string;
+  channelId: string;
+  channelTitle: string;
+  status: TelegramManualSyncTargetStatus;
+  subscribersCount: number | null;
+  reason: string | null;
+};
+
+export type TelegramManualSyncOperationSummary = {
+  id: string;
+  clientCommandId: string;
+  scope: TelegramManualSyncAdmission["scope"];
+  channelId: string | null;
+  acceptedAt: string;
+  updatedAt: string;
+  status: TelegramManualSyncTargetStatus;
+  total: number;
+  completed: number;
+  successful: number;
+  partial: number;
+  failed: number;
+  cancelled: number;
+  active: boolean;
+};
+
+export type TelegramManualSyncOperation = TelegramManualSyncOperationSummary & {
+  targets: TelegramManualSyncTarget[];
+};

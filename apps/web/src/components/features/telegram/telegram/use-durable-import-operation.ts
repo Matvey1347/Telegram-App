@@ -53,6 +53,9 @@ export function useDurableImportOperation<
   operationApi,
   onApplied,
   persistCommand = true,
+  loadSelectedDetail = false,
+  requirePersistedCommand = false,
+  createCommandId = () => `${Date.now()}:${crypto.randomUUID()}`,
 }: {
   open: boolean;
   listKeyFor: (workspaceId: string, actorId: string) => QueryKey;
@@ -71,11 +74,15 @@ export function useDurableImportOperation<
     cancel: ImportControl<Operation>;
     commandKey: (workspaceId: string, actorId: string, input: Input) => string;
     hasAppliedItems: (operation: Operation) => boolean;
+    recoveredCommand?: (operation: Operation) => { input: Input; clientCommandId: string } | undefined;
     expiredCode: string;
     errorDetails?: (error: unknown) => { status?: number; code?: string };
   };
-  onApplied: () => Promise<void>;
+  onApplied: (operation: Operation) => Promise<void>;
   persistCommand?: boolean;
+  loadSelectedDetail?: boolean;
+  requirePersistedCommand?: boolean;
+  createCommandId?: () => string;
 }) {
   const errorDetails = operationApi.errorDetails ?? axiosErrorDetails;
   const client = useQueryClient();
@@ -117,7 +124,7 @@ export function useDurableImportOperation<
     enabled: false,
     retry: false,
   });
-  const operations = list.data ?? [];
+  const operations = useMemo(() => list.data ?? [], [list.data]);
   const preferred = operations.find(isImportActive) ?? operations[0];
   const selectedOperation = operations.find(
     ({ id }) => id === selectedByScope[scope],
@@ -143,6 +150,17 @@ export function useDurableImportOperation<
   } = detail;
   const detailError =
     detail.isError && detail.errorUpdatedAt >= list.dataUpdatedAt;
+  const needsInitialDetail = loadSelectedDetail && Boolean(summary &&
+    (!detail.data || detail.data.updatedAt < summary.updatedAt));
+  const initialDetailRead = useRef("");
+  useEffect(() => {
+    if (!watching || !selectedId || !needsInitialDetail || checking || detailError) return;
+    const key = JSON.stringify([scope, selectedId, summary?.updatedAt]);
+    if (initialDetailRead.current === key) return;
+    initialDetailRead.current = key;
+    void refreshDetail({ cancelRefetch: false });
+  }, [watching, selectedId, needsInitialDetail, checking, detailError,
+    scope, summary?.updatedAt, refreshDetail]);
 
   useEffect(() => {
     if (!watching || !active) {
@@ -184,14 +202,15 @@ export function useDurableImportOperation<
       !open ||
       !operation ||
       active ||
+      needsInitialDetail ||
       !operationApi.hasAppliedItems(operation)
     )
       return;
     const key = `${scope}:${operation.id}`;
     if (notified.current.has(key)) return;
     notified.current.add(key);
-    void onApplied().catch(() => undefined);
-  }, [active, onApplied, open, operation, operationApi, scope]);
+    void onApplied(operation).catch(() => undefined);
+  }, [active, needsInitialDetail, onApplied, open, operation, operationApi, scope]);
 
   const record = async (result: Operation, operationScope: ImportScope) => {
     const detailKey = [...operationScope.key, result.id];
@@ -227,12 +246,15 @@ export function useDurableImportOperation<
         input,
       );
       let clientCommandId =
-        commands.current.get(key) ?? `${Date.now()}:${crypto.randomUUID()}`;
+        commands.current.get(key) ?? createCommandId();
       if (persistCommand) {
         try {
           clientCommandId = sessionStorage.getItem(key) ?? clientCommandId;
           sessionStorage.setItem(key, clientCommandId);
-        } catch {
+          if (requirePersistedCommand && sessionStorage.getItem(key) !== clientCommandId)
+            throw new Error("Could not persist command identity");
+        } catch (error) {
+          if (requirePersistedCommand) throw error;
           // Keep retry identity in memory when session storage is disabled.
         }
       }
@@ -295,6 +317,28 @@ export function useDurableImportOperation<
   } = list;
   const currentAdmission = admission.variables?.request.id === scope;
   const currentControl = control.variables?.request.id === scope;
+  useEffect(() => {
+    if (!watching || !persistCommand || !operationApi.recoveredCommand) return;
+    for (const receipt of operations) {
+      const recovered = operationApi.recoveredCommand(receipt);
+      if (!recovered) continue;
+      const key = operationApi.commandKey(workspaceId, actorId, recovered.input);
+      let confirmed = commands.current.get(key) === recovered.clientCommandId;
+      if (confirmed) commands.current.delete(key);
+      try {
+        if (sessionStorage.getItem(key) === recovered.clientCommandId) {
+          sessionStorage.removeItem(key);
+          confirmed = true;
+        }
+      } catch { /* A received server receipt still remains authoritative. */ }
+      if (!confirmed) continue;
+      setSelectedByScope((previous) => previous[scope] === receipt.id ? previous : { ...previous, [scope]: receipt.id });
+      if (currentAdmission && admission.isError && admission.variables &&
+        operationApi.commandKey(workspaceId, actorId, admission.variables.input) === key) resetAdmission();
+    }
+  }, [watching, persistCommand, operationApi, operations, workspaceId, actorId, scope,
+    currentAdmission, admission.isError, admission.variables, resetAdmission]);
+
   const controlledOperation =
     operation?.id === control.variables?.operationId
       ? operation
@@ -370,10 +414,12 @@ export function useDurableImportOperation<
     watching,
   ]);
 
+  const anyActive = operations.some((item) => isImportActive(item.id === operation?.id ? operation : item));
   return {
     ready,
     scopeKey: scope,
     active,
+    anyActive,
     operation,
     operations: operations.map((item) =>
       item.id === operation?.id ? operation : item,
@@ -410,7 +456,7 @@ export function useDurableImportOperation<
     select,
     refresh: () => {
       refreshes.current.count = 0;
-      void (selectedId && !list.isError ? refreshDetail() : list.refetch());
+      void (selectedId && !list.isError && !(loadSelectedDetail && (uncertainAdmission || (anyActive && !active))) ? refreshDetail() : list.refetch());
     },
   };
 }

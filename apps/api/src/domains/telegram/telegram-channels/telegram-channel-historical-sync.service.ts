@@ -9,6 +9,7 @@ import {
   TelegramSourceType,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { HistoricalSyncDto } from './dto';
@@ -20,6 +21,15 @@ import { TelegramInviteAttributionService } from './telegram-invite-attribution.
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
+import {
+  lockFreshPublicInfoObservation,
+  publicInfoObservationClock,
+  readPublicInfoObservationIdentity,
+  PublicInfoAccountRateLimit,
+  type ChannelPendingObservation,
+  type PublicInfoAccount,
+  type PublicInfoSyncExecution,
+} from './telegram-public-info-observation';
 
 @Injectable()
 export class TelegramChannelHistoricalSyncService {
@@ -41,115 +51,220 @@ export class TelegramChannelHistoricalSyncService {
   public async syncPublicChannelInfo(
     workspaceId: string,
     channelId: string,
-    account: {
-      id: string;
-      apiId: string;
-      apiHashEncrypted: string;
-      apiHashIv: string;
-      apiHashAuthTag: string;
-      sessionEncrypted: string | null;
-      sessionIv: string | null;
-      sessionAuthTag: string | null;
-      label: string;
-      username: string | null;
-      firstName: string | null;
-      phoneMasked: string | null;
-    },
+    account: PublicInfoAccount,
+    execution?: PublicInfoSyncExecution,
   ) {
-    const channel = (await (this.prisma.telegramChannel as any).findFirst({
-      where: { id: channelId, workspaceId, isActive: true },
-    })) as {
-      id: string;
-      username: string | null;
-      telegramChatId: string | null;
-      postsSyncFrom?: Date | null;
-      inviteLinksSyncFrom?: Date | null;
-      photoUrl: string | null;
-    } | null;
-    if (!channel) throw new NotFoundException('Telegram channel not found');
+    const channel = await readPublicInfoObservationIdentity(
+      this.prisma,
+      workspaceId,
+      channelId,
+    );
+    if (
+      !channel ||
+      account.workspaceId !== workspaceId ||
+      (execution &&
+        (!execution.allowedAccountIds.has(account.id) ||
+          !account.telegramUserId))
+    )
+      throw new NotFoundException('Telegram channel or source not found');
     const channelReference =
       this.telegramChannelAccessService.mtprotoChannelReference(channel);
     if (!channelReference.telegramChatId && !channelReference.username)
       throw new BadRequestException('Channel must have username or chatId');
-    const info = await this.mtprotoClient.getPublicChannelInfo({
-      ...this.telegramChannelAccessService.accountCredentials(account),
-      channel: channelReference,
-    });
-    if (info.kind !== 'channel' || (channel.telegramChatId &&
-      this.telegramChannelsSupportService.normalizeChatId(channel.telegramChatId) !==
-      this.telegramChannelsSupportService.normalizeChatId(info.telegramChatId))) {
+    await execution?.beforeRemote(account.id);
+    const observedAt = await publicInfoObservationClock(this.prisma);
+    const readInfo = async (source: PublicInfoAccount) => {
+      try {
+        return await this.mtprotoClient.getPublicChannelInfo({
+          ...this.telegramChannelAccessService.accountCredentials(source),
+          channel: channelReference,
+          ...(execution
+            ? { readOnly: true, expectedTelegramUserId: source.telegramUserId! }
+            : {}),
+        });
+      } catch (error) {
+        const wait = getTelegramFloodWaitSeconds(error);
+        if (execution && source.telegramUserId && wait !== null)
+          throw new PublicInfoAccountRateLimit(
+            source.id,
+            source.telegramUserId,
+            wait * 1000,
+          );
+        throw error;
+      }
+    };
+    const info = await readInfo(account);
+    const normalizeChatId = (id: string | null | undefined) =>
+      this.telegramChannelsSupportService.normalizeChatId(id);
+    const username = (value: string | null | undefined) =>
+      value?.replace(/^@/, '').toLowerCase() ?? null;
+    if (
+      info.kind !== 'channel' ||
+      !normalizeChatId(info.telegramChatId) ||
+      (channel.telegramChatId
+        ? normalizeChatId(channel.telegramChatId) !==
+          normalizeChatId(info.telegramChatId)
+        : !channel.username ||
+          username(channel.username) !== username(info.username))
+    ) {
       return {
-        updated: false,
+        updated: false as const,
+        reasonCode: 'IDENTITY_MISMATCH' as const,
         reason: 'Resolved Telegram entity does not match this channel',
       };
     }
-    if (info.isCreator !== undefined || info.adminRights !== undefined) {
-      const rawPermissions = { isCreator: Boolean(info.isCreator), adminRights: info.adminRights ?? null, canViewStats: info.canViewStats ?? null };
-      const access = this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
-      await this.sourceAccessService.upsertAccess({
-        workspaceId, channelId, sourceId: account.id, sourceType: TelegramSourceType.MTPROTO,
-        ...access, rawPermissions,
-      });
-    }
+    const contributingAccounts = [account];
     let pendingJoinRequestsSourceId = account.id;
     const needsPhoto = () => !info.photoUrl && !channel.photoUrl;
     if (info.pendingJoinRequestsCount == null || needsPhoto()) {
-      const alternatives = (await this.sourceAccessService.sourcesForChannel(workspaceId, channelId))
-        .filter((source) => source.sourceType === TelegramSourceType.MTPROTO && source.sourceId !== account.id)
-        .sort((a, b) => Number(b.permissions.canManageInviteLinks) - Number(a.permissions.canManageInviteLinks))
+      const alternatives = (
+        await this.sourceAccessService.sourcesForChannel(workspaceId, channelId)
+      )
+        .filter(
+          (source) =>
+            source.sourceType === TelegramSourceType.MTPROTO &&
+            source.sourceId !== account.id &&
+            (!execution || execution.allowedAccountIds.has(source.sourceId)),
+        )
+        .sort(
+          (a, b) =>
+            Number(b.permissions.canManageInviteLinks) -
+            Number(a.permissions.canManageInviteLinks),
+        )
         .slice(0, 2);
       for (const source of alternatives) {
+        await execution?.beforeRemote(source.sourceId);
         try {
-          const alternate = await this.telegramChannelAccessService.connectedAccount(workspaceId, channelId, source.sourceId);
-          const verified = await this.mtprotoClient.getPublicChannelInfo({
-            ...this.telegramChannelAccessService.accountCredentials(alternate), channel: channelReference,
-          });
-          if (verified.kind !== 'channel' || verified.telegramChatId !== info.telegramChatId) continue;
+          const alternate =
+            await this.telegramChannelAccessService.connectedAccount(
+              workspaceId,
+              channelId,
+              source.sourceId,
+            );
+          if (execution && !alternate.telegramUserId) continue;
+          const verified = await readInfo(alternate);
+          if (
+            verified.kind !== 'channel' ||
+            normalizeChatId(verified.telegramChatId) !==
+              normalizeChatId(info.telegramChatId)
+          )
+            continue;
+          const suppliedPhoto = !info.photoUrl && Boolean(verified.photoUrl);
+          const suppliedCount =
+            info.pendingJoinRequestsCount == null &&
+            verified.pendingJoinRequestsCount != null;
+          if (suppliedPhoto || suppliedCount)
+            contributingAccounts.push(alternate);
           info.photoUrl ||= verified.photoUrl;
-          if (info.pendingJoinRequestsCount == null && verified.pendingJoinRequestsCount != null) {
+          if (suppliedCount) {
             info.pendingJoinRequestsCount = verified.pendingJoinRequestsCount;
             info.pendingJoinRequestsError = null;
             pendingJoinRequestsSourceId = source.sourceId;
           }
           if (info.pendingJoinRequestsCount != null && !needsPhoto()) break;
-        } catch { /* Preserve the original failure and stored counter; never synthesize zero. */ }
+        } catch (error) {
+          if (error instanceof PublicInfoAccountRateLimit) throw error;
+          /* Preserve the original failure and stored counter; never synthesize zero. */
+        }
       }
     }
-    const updated = await this.prisma.telegramChannel.update({
-      where: { id: channelId, workspaceId, telegramChatId: channel.telegramChatId },
-      data: {
-        ...this.telegramChannelAccessService.channelIdentityPatch(info),
-        ...(channel.telegramChatId ? { telegramChatId: channel.telegramChatId } : {}),
-        lastPublicSyncedAt: new Date(),
-      },
-    });
-    await this.sourceAccessService.recordDataSource({
-      workspaceId,
-      channelId,
-      sourceId: account.id,
-      sourceType: TelegramSourceType.MTPROTO,
-      dataType: TelegramChannelDataType.CHANNEL_INFO,
-      status: info.pendingJoinRequestsCount == null ? TelegramDataSourceStatus.PARTIAL : TelegramDataSourceStatus.SUCCESS,
-      sourceDisplayName:
-        this.telegramChannelAccessService.sourceDisplayName(account),
-      metadata: {
-        source: 'sync_public_channel_info',
+    return this.prisma.$transaction(async (tx) => {
+      await execution?.assertLive(
+        tx,
+        contributingAccounts.map(({ id }) => id),
+      );
+      if (
+        !(await lockFreshPublicInfoObservation(
+          tx,
+          channel,
+          observedAt,
+          contributingAccounts,
+        ))
+      ) {
+        return {
+          updated: false as const,
+          reasonCode: 'STALE_OBSERVATION' as const,
+          reason:
+            'Channel or source changed while Telegram data was being read',
+        };
+      }
+      const updated = await tx.telegramChannel.update({
+        where: {
+          id: channelId,
+          workspaceId,
+          telegramChatId: channel.telegramChatId,
+        },
+        data: {
+          ...this.telegramChannelAccessService.channelIdentityPatch(info),
+          ...(channel.telegramChatId
+            ? { telegramChatId: channel.telegramChatId }
+            : {}),
+          lastPublicSyncedAt: observedAt,
+          lastEntityResolvedAt: observedAt,
+        },
+      });
+      if (info.isCreator !== undefined || info.adminRights !== undefined) {
+        const rawPermissions = {
+          isCreator: Boolean(info.isCreator),
+          adminRights: info.adminRights ?? null,
+          canViewStats: info.canViewStats ?? null,
+        };
+        const access =
+          this.sourceAccessService.normalizeMtprotoPermissions(rawPermissions);
+        await this.sourceAccessService.upsertObservedAccess(
+          {
+            workspaceId,
+            channelId,
+            sourceId: account.id,
+            sourceType: TelegramSourceType.MTPROTO,
+            ...access,
+            rawPermissions,
+          },
+          tx,
+          observedAt,
+        );
+      }
+      const pendingJoinRequestsVerified = info.pendingJoinRequestsCount != null;
+      await this.sourceAccessService.recordDataSource(
+        {
+          workspaceId,
+          channelId,
+          sourceId: account.id,
+          sourceType: TelegramSourceType.MTPROTO,
+          dataType: TelegramChannelDataType.CHANNEL_INFO,
+          status: pendingJoinRequestsVerified
+            ? TelegramDataSourceStatus.SUCCESS
+            : TelegramDataSourceStatus.PARTIAL,
+          sourceDisplayName:
+            this.telegramChannelAccessService.sourceDisplayName(account),
+          metadata: {
+            source: 'sync_public_channel_info',
+            subscribersCount: updated.currentSubscribersCount,
+            pendingJoinRequestsVerified,
+            pendingJoinRequestsError: info.pendingJoinRequestsError ?? null,
+            pendingJoinRequestsSourceId,
+          },
+        },
+        tx,
+        observedAt,
+      );
+      // Checkpoint rechecks the token/lease after the writes and in the same
+      // transaction; it must not revalidate the identity we just established.
+      await execution?.onCommitted(tx, {
+        pendingJoinRequestsVerified,
         subscribersCount: updated.currentSubscribersCount,
-        pendingJoinRequestsVerified: info.pendingJoinRequestsCount != null,
+      });
+      return {
+        updated: true as const,
+        pendingJoinRequestsCount: info.pendingJoinRequestsCount ?? null,
+        pendingJoinRequestsVerified,
         pendingJoinRequestsError: info.pendingJoinRequestsError ?? null,
         pendingJoinRequestsSourceId,
-      },
+        title: updated.title,
+        subscribersCount: updated.currentSubscribersCount,
+        username: updated.username,
+      };
     });
-    return {
-      updated: true,
-      pendingJoinRequestsCount: info.pendingJoinRequestsCount ?? null,
-      pendingJoinRequestsVerified: info.pendingJoinRequestsCount != null,
-      pendingJoinRequestsError: info.pendingJoinRequestsError ?? null,
-      pendingJoinRequestsSourceId,
-      title: updated.title,
-      subscribersCount: updated.currentSubscribersCount,
-      username: updated.username,
-    };
   }
 
   async syncHistorical(
@@ -170,8 +285,14 @@ export class TelegramChannelHistoricalSyncService {
       channelId,
       dto.telegramUserAccountId,
     );
+    const observation = await readPublicInfoObservationIdentity(
+      this.prisma,
+      workspaceId,
+      channelId,
+    );
+    if (!observation) throw new NotFoundException('Telegram channel not found');
     const channelReference =
-      this.telegramChannelAccessService.mtprotoChannelReference(channel);
+      this.telegramChannelAccessService.mtprotoChannelReference(observation);
     if (!channelReference.telegramChatId && !channelReference.username)
       throw new BadRequestException('Channel must have username or chatId');
     const trackedLinks = dto.syncInviteLinks
@@ -202,6 +323,7 @@ export class TelegramChannelHistoricalSyncService {
           >(),
         }
       : null;
+    const observedAt = await publicInfoObservationClock(this.prisma);
     const historical = await this.mtprotoClient.getChannelHistorical({
       ...this.telegramChannelAccessService.accountCredentials(account),
       channel: channelReference,
@@ -272,13 +394,26 @@ export class TelegramChannelHistoricalSyncService {
       progressStep.total,
       'Telegram history loaded, saving channel details',
     );
+    let channelObservation: ChannelPendingObservation | null = {
+      updatedAt: observation.updatedAt,
+      telegramChatId: observation.telegramChatId,
+      pendingJoinRequestsCount: observation.pendingJoinRequestsCount,
+    };
     if (historical.channel) {
-      await this.telegramChannelAccessService.persistResolvedChannelIdentity(
-        workspaceId,
-        channelId,
-        historical.channel,
-        channel.telegramChatId,
+      const updated =
+        await this.telegramChannelAccessService.persistResolvedChannelIdentity(
+          workspaceId,
+          channelId,
+          historical.channel,
+          { identity: observation, observedAt, account },
       );
+      channelObservation = updated
+        ? {
+            updatedAt: updated.updatedAt,
+            telegramChatId: updated.telegramChatId,
+            pendingJoinRequestsCount: updated.pendingJoinRequestsCount,
+          }
+        : null;
     }
     let imported = 0;
     let updated = 0;
@@ -361,6 +496,7 @@ export class TelegramChannelHistoricalSyncService {
             account,
             channelReference,
             trackedLinks,
+            channelObservation,
             remote,
             importedCount: liveInviteLinkSync.importedCount,
             updatedCount: liveInviteLinkSync.updatedCount,
@@ -378,6 +514,7 @@ export class TelegramChannelHistoricalSyncService {
             account,
             channelReference,
             prefetchedRemote: remote,
+            channelObservation,
             onProgress,
             progressStep,
           });

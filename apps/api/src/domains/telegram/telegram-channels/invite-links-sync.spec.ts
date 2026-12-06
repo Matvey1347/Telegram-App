@@ -6,9 +6,26 @@ import {
 } from './__fixtures__/telegram-channels.test-harness';
 
 describe('TelegramChannelsService invite link sync', () => {
+  const observed = new Date('2026-12-06T00:00:00Z');
+  const channelObservation = {
+    updatedAt: observed,
+    telegramChatId: '7001',
+    pendingJoinRequestsCount: 302,
+  };
   const prisma = {
+    $queryRaw: jest.fn().mockResolvedValue([{ observedAt: observed }]),
     crossPromotionPlan: { findMany: jest.fn() },
-    telegramChannel: { updateMany: jest.fn() },
+    telegramChannel: {
+      updateMany: jest.fn(),
+      findFirst: jest.fn().mockResolvedValue({
+        id: 'channel-1',
+        workspaceId: 'ws-1',
+        telegramChatId: '7001',
+        username: null,
+        updatedAt: observed,
+        pendingJoinRequestsCount: 302,
+      }),
+    },
     workspaceMember: { findMany: jest.fn() },
     telegramUserAccountIntegration: { findMany: jest.fn() },
     telegramChannelDailyStats: { findMany: jest.fn() },
@@ -183,6 +200,7 @@ describe('TelegramChannelsService invite link sync', () => {
     }));
 
     const result = await (service as any).syncChannelInviteLinks({
+      channelObservation,
       workspaceId: 'ws-1',
       channelId: 'channel-1',
       account: {
@@ -274,6 +292,7 @@ describe('TelegramChannelsService invite link sync', () => {
 
   it.each([undefined, 31])('uses verified channel queue %s independently of empty invite links', async (pendingJoinRequestsCount) => {
     await (service as any).syncChannelInviteLinks({
+        channelObservation,
       workspaceId: 'ws-1', channelId: 'channel-1',
       account: { id: 'tg-account-1', label: 'Owner', username: 'owner_admin', firstName: 'Owner' },
       channelReference: { telegramChatId: '7001' },
@@ -295,6 +314,7 @@ describe('TelegramChannelsService invite link sync', () => {
     );
 
     await (service as any).syncChannelInviteLinks({
+      channelObservation,
       workspaceId: 'ws-1',
       channelId: 'channel-1',
       account: {
@@ -337,7 +357,14 @@ describe('TelegramChannelsService invite link sync', () => {
       where: {
         id: 'channel-1',
         workspaceId: 'ws-1',
-        pendingJoinRequestsCount: { not: 0 },
+        isActive: true,
+        archivedAt: null,
+        updatedAt: observed,
+        telegramChatId: '7001',
+        AND: [
+          { pendingJoinRequestsCount: 302 },
+          { pendingJoinRequestsCount: { not: 0 } },
+        ],
       },
       data: { pendingJoinRequestsCount: 0 },
     });
@@ -363,6 +390,7 @@ describe('TelegramChannelsService invite link sync', () => {
       .mockResolvedValueOnce({ url, usage: 27, requested: 0, usageObserved: true,
         requestedObserved: true, requestNeeded: true, revoked: false, telegramCreatorUserId: '200' });
     await (service as any).syncChannelInviteLinks({
+        channelObservation,
       workspaceId: 'ws-1', channelId: 'channel-1', account: { ...alternate, id: 'primary' },
       channelReference: { telegramChatId: '123' },
       prefetchedRemote: { scope: 'PARTIAL_ADMINS', expectedTotalLinks: 1, admins: [], links: [], warnings: [] },
@@ -480,6 +508,7 @@ describe('TelegramChannelsService invite link sync', () => {
     );
 
     const result = await (service as any).syncChannelInviteLinks({
+      channelObservation,
       workspaceId: 'ws-1',
       channelId: 'channel-1',
       account: {
@@ -561,6 +590,7 @@ describe('TelegramChannelsService invite link sync', () => {
       });
 
     const result = await (service as any).syncChannelInviteLinks({
+      channelObservation,
       workspaceId: 'ws-1',
       channelId: 'channel-1',
       account: {
@@ -667,6 +697,7 @@ describe('TelegramChannelsService invite link sync', () => {
       });
 
     const result = await (service as any).syncChannelInviteLinks({
+      channelObservation,
       workspaceId: 'ws-1',
       channelId: 'channel-1',
       account: {
@@ -750,6 +781,7 @@ describe('TelegramChannelsService invite link sync', () => {
     (service as any).telegramInviteLinkRequestedCountSupported = false;
 
     const result = await (service as any).syncChannelInviteLinks({
+      channelObservation,
       workspaceId: 'ws-1',
       channelId: 'channel-1',
       account: {
@@ -846,6 +878,7 @@ describe('TelegramChannelsService invite link sync', () => {
     (service as any).telegramInviteLinkRequestedCountSupported = false;
 
     const result = await (service as any).syncChannelInviteLinks({
+      channelObservation,
       workspaceId: 'ws-1',
       channelId: 'cmrf6qlrb000g2igcrc7pkabz',
       account: {
@@ -925,6 +958,7 @@ describe('TelegramChannelsService invite link sync', () => {
   it('avoids selecting the missing requestedCount column while syncing partial invite links', async () => {
     (service as any).telegramInviteLinkRequestedCountSupported = false;
     const result = await (service as any).syncChannelInviteLinks({
+      channelObservation,
       workspaceId: 'ws-1',
       channelId: 'cmrf6qlrb000g2igcrc7pkabz',
       account: {

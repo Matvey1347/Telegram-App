@@ -1,7 +1,7 @@
+import { assertExpectedTelegramSender } from './telegram-mtproto-expected-identity';
 import { assertScheduledCancellationAck } from './telegram-scheduled-cancellation-ack';
 import {
   publishTelegramPost,
-  assertExpectedTelegramSender,
   type TelegramPublishPostParams,
 } from './telegram-mtproto-publish-post';
 import { completeTelegramScheduledMessages } from './telegram-history-cutoff';

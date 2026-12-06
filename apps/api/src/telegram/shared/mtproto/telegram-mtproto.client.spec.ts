@@ -373,6 +373,63 @@ describe('TelegramMtprotoClient import resolution', () => {
     });
   });
 
+  it('checks the actual read-only session identity before resolving any channel', async () => {
+    fakeClient.getMe.mockResolvedValue({ id: returnBigInt('777') });
+    await expect(
+      client.getPublicChannelInfo({
+        apiId: '1',
+        apiHash: 'fixture',
+        session: 'fixture',
+        readOnly: true,
+        expectedTelegramUserId: '888',
+        channel: { telegramChatId: '123456' },
+      }),
+    ).rejects.toThrow('no longer identifies');
+    expect(fakeClient.getEntity).not.toHaveBeenCalled();
+    expect(fakeClient.invoke).not.toHaveBeenCalled();
+  });
+
+  it('never falls back to invite join during a read-only stored channel observation', async () => {
+    fakeClient.getMe.mockResolvedValue({ id: returnBigInt('777') });
+    fakeClient.getDialogs.mockResolvedValue([]);
+    await expect(
+      client.getPublicChannelInfo({
+        apiId: '1',
+        apiHash: 'fixture',
+        session: 'fixture',
+        readOnly: true,
+        expectedTelegramUserId: '777',
+        channel: {
+          telegramChatId: '123456',
+          inviteLink: 'https://t.me/+fixture',
+        },
+      }),
+    ).rejects.toThrow('Could not resolve');
+    expect(fakeClient.invoke).not.toHaveBeenCalled();
+  });
+
+  it('propagates a stored-channel lookup FloodWait instead of trying another reference', async () => {
+    const wait = new Error('FLOOD_WAIT_600');
+    fakeClient.getMe.mockResolvedValue({ id: returnBigInt('777') });
+    fakeClient.getEntity.mockRejectedValue(wait);
+    await expect(
+      client.getPublicChannelInfo({
+        apiId: '1',
+        apiHash: 'fixture',
+        session: 'fixture',
+        readOnly: true,
+        expectedTelegramUserId: '777',
+        channel: {
+          telegramChatId: '123456',
+          username: 'fixture_channel',
+          telegramAccessHash: '123',
+        },
+      }),
+    ).rejects.toBe(wait);
+    expect(fakeClient.getEntity).toHaveBeenCalledTimes(1);
+    expect(fakeClient.getDialogs).not.toHaveBeenCalled();
+  });
+
   it('imports an invite-only channel preview after Telegram sends a join request', async () => {
     fakeClient.invoke.mockImplementation((request: unknown) => {
       if (request instanceof Api.messages.CheckChatInvite) {

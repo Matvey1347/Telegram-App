@@ -1,3 +1,5 @@
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
+import { assertExpectedTelegramSender } from './telegram-mtproto-expected-identity';
 import type { TelegramMtprotoChannelMetadata } from './telegram-mtproto-channel-metadata';
 import {
   BadRequestException,
@@ -248,12 +250,15 @@ export class TelegramMtprotoChannelResolution {
   private async tryResolveEntity(
     client: TelegramClient,
     ref: unknown,
+    respectFloodWait = false,
   ): Promise<ImportableTelegramEntity | null> {
     if (ref == null) return null;
     try {
       const entity = await client.getEntity(ref as never);
       return this.isImportableTelegramEntity(entity) ? entity : null;
-    } catch {
+    } catch (error) {
+      if (respectFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+        throw error;
       return null;
     }
   }
@@ -261,11 +266,14 @@ export class TelegramMtprotoChannelResolution {
   private async tryResolvePeer(
     client: TelegramClient,
     ref: unknown,
+    respectFloodWait = false,
   ): Promise<Api.TypeInputPeer | null> {
     if (ref == null) return null;
     try {
       return await client.getInputEntity(ref as never);
-    } catch {
+    } catch (error) {
+      if (respectFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+        throw error;
       return null;
     }
   }
@@ -274,6 +282,8 @@ export class TelegramMtprotoChannelResolution {
     client: TelegramClient,
     channel: StoredTelegramChannelReference,
     accessOnly = false,
+    respectFloodWait = false,
+    allowInviteFallback = true,
   ): Promise<ResolvedStoredTelegramChannel> {
     const expectedId = this.context.normalizeChatId(channel.telegramChatId);
     const matches = (
@@ -296,6 +306,8 @@ export class TelegramMtprotoChannelResolution {
           channel.username || expectedId || 'Telegram channel',
           { inviteLink: channel.inviteLink || null },
           accessOnly,
+          false,
+          respectFloodWait,
         ));
       return {
         entity,
@@ -320,15 +332,27 @@ export class TelegramMtprotoChannelResolution {
 
     const storedPeer = this.storedInputPeer(channel);
     if (storedPeer) {
-      const entity = await this.tryResolveEntity(client, storedPeer);
+      const entity = await this.tryResolveEntity(
+        client,
+        storedPeer,
+        respectFloodWait,
+      );
       if (matches(entity)) return resolve(entity, storedPeer, 'stored-peer');
     }
 
     const username = normalizeTelegramUsername(channel.username);
     if (username) {
-      const entity = await this.tryResolveEntity(client, `@${username}`);
+      const entity = await this.tryResolveEntity(
+        client,
+        `@${username}`,
+        respectFloodWait,
+      );
       if (matches(entity)) {
-        const peer = await this.tryResolvePeer(client, entity);
+        const peer = await this.tryResolvePeer(
+          client,
+          entity,
+          respectFloodWait,
+        );
         if (peer) return resolve(entity, peer, 'username');
       }
     }
@@ -338,14 +362,18 @@ export class TelegramMtprotoChannelResolution {
       channel.telegramChatId,
     );
     if (matches(dialogEntity)) {
-      const peer = await this.tryResolvePeer(client, dialogEntity);
+      const peer = await this.tryResolvePeer(
+        client,
+        dialogEntity,
+        respectFloodWait,
+      );
       if (peer) return resolve(dialogEntity, peer, 'dialog-id');
     }
 
     const inviteHash = String(channel.inviteLink || '').match(
       /(?:joinchat\/|\+)([A-Za-z0-9_-]+)/i,
     )?.[1];
-    if (inviteHash) {
+    if (inviteHash && allowInviteFallback) {
       const info = await this.resolveInviteLinkInfo(
         client,
         'Telegram channel',
@@ -362,7 +390,8 @@ export class TelegramMtprotoChannelResolution {
         );
         if (matches(entity)) {
           const peer =
-            (await this.tryResolvePeer(client, entity)) || storedInvitePeer;
+            (await this.tryResolvePeer(client, entity, respectFloodWait)) ||
+            storedInvitePeer;
           if (peer) return resolve(entity, peer, 'invite-link', info);
         }
       }
@@ -588,11 +617,23 @@ export class TelegramMtprotoChannelResolution {
     channel?: StoredTelegramChannelReference;
     inviteHash?: string;
     accessOnly?: boolean;
+    expectedTelegramUserId?: string;
+    /** Never use invite join fallback from background observation. */
+    readOnly?: boolean;
     /** For direct reads that defer on FloodWait, skip optional photo and pending-request lookups. */
     respectFloodWait?: boolean;
   }) {
     if (
+      params.readOnly &&
+      (!params.channel || params.inviteHash || !params.expectedTelegramUserId)
+    )
+      throw new BadRequestException(
+        'Read-only observation requires an exact Telegram source and stored channel.',
+      );
+    if (
       params.respectFloodWait &&
+      !params.expectedTelegramUserId &&
+      !params.readOnly &&
       params.channelRef &&
       !params.channel &&
       !params.inviteHash
@@ -612,6 +653,13 @@ export class TelegramMtprotoChannelResolution {
     const abortRead = () => void this.context.closeClient(client);
     signal.addEventListener('abort', abortRead, { once: true });
     try {
+      if (params.expectedTelegramUserId) {
+        await this.context.withTimeout(
+          assertExpectedTelegramSender(client, params.expectedTelegramUserId),
+          this.context.telegramResolveTimeoutMs,
+          'Telegram source identity',
+        );
+      }
       if (params.inviteHash) {
         const resolved = await this.resolveInviteLinkInfo(
           client,
@@ -630,6 +678,8 @@ export class TelegramMtprotoChannelResolution {
             client,
             params.channel,
             params.accessOnly,
+            params.readOnly || params.respectFloodWait,
+            !params.readOnly,
           ),
           30_000,
           'Telegram channel metadata',

@@ -1,3 +1,4 @@
+import { assertExpectedTelegramSender } from './telegram-mtproto-expected-identity';
 import { Api, type TelegramClient } from 'telegram';
 import { getInputMedia } from 'telegram/Utils';
 import type { FileLike } from 'telegram/define';
@@ -320,16 +321,4 @@ async function withPublicationMutationFence<T>(
     if (previous) Object.defineProperty(client, 'invoke', previous);
     else Reflect.deleteProperty(client, 'invoke');
   }
-}
-
-/** Verify the authorization on the same connection used for the remote effect. */
-export async function assertExpectedTelegramSender(
-  client: TelegramClient,
-  expectedTelegramUserId: string,
-) {
-  const me = await client.getMe();
-  if (!me || String(me.id) !== expectedTelegramUserId)
-    throw new Error(
-      'The Telegram authorization no longer identifies the original sender.',
-    );
 }

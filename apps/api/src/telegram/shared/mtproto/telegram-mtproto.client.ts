@@ -1,3 +1,4 @@
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import { type TelegramPublishPostParams } from './telegram-mtproto-publish-post';
 import { type TelegramHistoryCutoff } from './telegram-history-cutoff';
 import { waitTelegramOperationWithTimeout } from './telegram-publication-deadline';
@@ -180,8 +181,7 @@ export class TelegramMtprotoClient {
   });
 
   private readonly channelResolution = new TelegramMtprotoChannelResolution({
-    resolveStoredChannel: (client, reference) =>
-      this.resolveStoredChannel(client, reference),
+    resolveStoredChannel: (...args) => this.resolveStoredChannel(...args),
     closeClient: (...args) => this.closeClient(...args),
     createClient: (...args) => this.createClient(...args),
     describeEntity: (...args) => this.channelMetadata.describeEntity(...args),
@@ -386,6 +386,7 @@ export class TelegramMtprotoClient {
     client: TelegramClient,
     entity: unknown,
     isBig = true,
+    respectFloodWait = false,
   ) {
     try {
       const photo = await this.withTimeout(
@@ -397,7 +398,9 @@ export class TelegramMtprotoClient {
       );
       if (!Buffer.isBuffer(photo) || photo.length === 0) return null;
       return `data:image/jpeg;base64,${photo.toString('base64')}`;
-    } catch {
+    } catch (error) {
+      if (respectFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+        throw error;
       return null;
     }
   }
@@ -410,11 +413,15 @@ export class TelegramMtprotoClient {
     client: TelegramClient,
     channel: StoredTelegramChannelReference,
     accessOnly = false,
+    respectFloodWait = false,
+    allowInviteFallback = true,
   ): Promise<ResolvedStoredTelegramChannel> {
     return this.channelResolution.resolveStoredChannel(
       client,
       channel,
       accessOnly,
+      respectFloodWait,
+      allowInviteFallback,
     );
   }
 
