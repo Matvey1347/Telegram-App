@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "2a40e262",
-      "currentSlice": "03J-B-UI / 03J-D-A",
+      "baseCommit": "bf2c4323",
+      "currentSlice": "03J-D-A",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Actual local receipt UI actor-scope review; R-03-050 durable existing RESERVED placement draft/schedule admission and execution, long edit workflow. Local link/reconcile fencing verified; native reschedule R-03-054 separate.",
+      "technicalScope": "Durable existing RESERVED placement draft/schedule admission, claims and exact effects; then long edit workflow. Local price receipt UI and link/reconcile verified; native reschedule R-03-054 separate.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -335,6 +335,15 @@
           "quality": "API typecheck/build, strict architecture, changed-line lint/diff",
           "review": "Repeated PASS after album/ACK alias, exact native identity, uncertain alias, reconcile ID/ownership and shared authorization fixes; old HTTP/worker drain open",
           "report": "reports/03J-C-PLACEMENT-LINKS.md"
+        },
+        {
+          "id": "03J-B-UI scoped price receipt recovery",
+          "commit": "bf2c4323",
+          "fullWeb": "2449 passed / 480 suites",
+          "browser": "Actual mobile Chrome lost 503, reload/reopen, exact UUID and one POST, scoped initial/recovery reads, no idle receipt/detail polling",
+          "quality": "Web typecheck/build, strict architecture and changed-file ESLint PASS",
+          "review": "Repeat PASS after Send to bot guard and fresh actor-scope detail proof",
+          "report": "reports/03J-B-PLACEMENT-RECEIPT-UI.md"
         }
       ]
     },
