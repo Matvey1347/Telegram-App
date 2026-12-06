@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "d2916fde",
-      "currentSlice": "03H-A1",
+      "baseCommit": "87f1c5f0",
+      "currentSlice": "03H-B-A",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Manual sync public-info observation fencing and freshness before durable channel sync admission; broadcast statistics and other effects still need verification. Remaining №03 requirements and production QA are open.",
+      "technicalScope": "Broadcast stats observation freshness, bounded atomic persistence, shared transport identity/cooldown and audience ownership. Only public-info manual sync is verified locally; all other sync sections and remaining №03 requirements plus production QA open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -226,6 +226,16 @@
           "quality": "API typecheck, packaging with local heap, changed-line ESLint, strict architecture, Graphify update PASS",
           "review": "PASS after P1 journal-aware generic failure/timeout classification and repeat independent review; mixed-version drain and production QA pending",
           "report": "reports/03G-B-MASS-EXECUTION.md"
+        },
+        {
+          "id": "03H-A durable public-info manual sync",
+          "commit": "87f1c5f0",
+          "localPostgres": "170 suites / 1387 passing, 2 skipped; 314 migrations; 10 store and 9 worker PG scenarios",
+          "fullApi": "4935 passing, 686 suites, 196 opt-in skipped",
+          "fullWeb": "2402 passing, 476 suites",
+          "quality": "API/web/shared typecheck, API packaging with local checker heap, web production build, i18n, changed-line lint, strict architecture, Graphify update PASS",
+          "review": "PASS bounded public-info slice after stale writer and remote identity P1 fixes; late/cross-replica FloodWait and production rolling/live QA open",
+          "report": "reports/03H-A-MANUAL-PUBLIC-INFO.md"
         }
       ]
     },
