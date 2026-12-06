@@ -43,7 +43,7 @@
       "isolatedPostgres": "12/12",
       "migrations": "298 replayed; safe bootstrap and current production-baseline upgrade passed",
       "report": "reports/REL-011.md",
-      "nextAction": "Obtain hosted CI for the exact candidate and verify authorized rollout gates",
+      "nextAction": "Await production authorization, then run the release gates and rollout documented in reports/REL-011.md",
       "candidate": "9340fb4cd6863cd1937b4cd4fb574c82145c970d",
       "pullRequest": "https://github.com/Matvey1347/Telegram-App/pull/11",
       "hostedCI": "PASS",
@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "1b187c84",
-      "currentSlice": "03C",
+      "baseCommit": "b3b2f16b",
+      "currentSlice": "03D",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Serialize existing channel imports by stable Telegram identity before durable public batch",
+      "technicalScope": "Private Telegram invite join journal, verified remote identity, no blind replay and exact reconciliation",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -81,6 +81,22 @@
           "fullWeb": "2342",
           "review": "P1 archive and reconnect fixes verified",
           "report": "reports/03B.md"
+        },
+        {
+          "id": "03C identity",
+          "commit": "c64befc9",
+          "localPostgres": "2/2 channel identity scenarios",
+          "report": "reports/03C-IDENTITY.md"
+        },
+        {
+          "id": "03C",
+          "commit": "b3b2f16b",
+          "localPostgres": "357 tests in 47 API suites; 300 migrations applied",
+          "fullApi": "4838",
+          "fullWeb": "2350",
+          "browser": "PASS with controlled HTTP, including same-workspace actor switch",
+          "review": "PASS",
+          "report": "reports/03C.md"
         }
       ]
     },

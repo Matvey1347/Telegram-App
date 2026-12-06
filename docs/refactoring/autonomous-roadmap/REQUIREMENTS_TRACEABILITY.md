@@ -400,44 +400,44 @@
 | R-03-003 | 03 | 563 | Это ключевой архитектурный этап. | PENDING | | | |
 | R-03-004 | 03 | 565 | Необходимо сделать длительные операции независимыми от состояния браузера, телефона и HTTP-соединения. | PENDING | | | |
 | R-03-005 | 03 | 567 | Изучи NEXT_IMPLEMENTATION_PLAN.md и OPERATION_FLOW_MATRIX.md. | PENDING | | | |
-| R-03-006 | 03 | 569 | Устрани REL-003 и REL-006. | PENDING | | | |
+| R-03-006 | 03 | 569 | Устрани REL-003 и REL-006. | IMPLEMENTING | ScheduledTaskLockService и ScheduledTaskRunnerService | 227 PostgreSQL и publication regressions | Метаданные проверены, full effect fencing требует следующих срезов. [№03A](reports/03A.md) |
 | R-03-007 | 03 | 573 | Пользователь запускает создание ВП, рекламы, импорт, генерацию или другую длительную операцию. | PENDING | | | |
 | R-03-008 | 03 | 575 | После этого он может: | PENDING | | | |
-| R-03-009 | 03 | 577 | - Обновить страницу. | PENDING | | | |
-| R-03-010 | 03 | 578 | - Закрыть вкладку. | PENDING | | | |
+| R-03-009 | 03 | 577 | - Обновить страницу. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-010 | 03 | 578 | - Закрыть вкладку. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
 | R-03-011 | 03 | 579 | - Закрыть Telegram Mini App. | PENDING | | | |
 | R-03-012 | 03 | 580 | - Заблокировать телефон. | PENDING | | | |
-| R-03-013 | 03 | 581 | - Потерять интернет. | PENDING | | | |
-| R-03-014 | 03 | 582 | - Вернуться в приложение позже. | PENDING | | | |
-| R-03-015 | 03 | 584 | Операция должна продолжаться на сервере после её подтверждённого принятия. | PENDING | | | |
-| R-03-016 | 03 | 586 | После возвращения пользователь должен видеть актуальный сохранённый прогресс и результат. | PENDING | | | |
-| R-03-017 | 03 | 590 | - Durable operation identity. | PENDING | | | |
-| R-03-018 | 03 | 591 | - Persisted payload. | PENDING | | | |
-| R-03-019 | 03 | 592 | - Persisted progress. | PENDING | | | |
-| R-03-020 | 03 | 593 | - Idempotent admission. | PENDING | | | |
-| R-03-021 | 03 | 594 | - Atomic acceptance. | PENDING | | | |
-| R-03-022 | 03 | 595 | - Worker ownership. | PENDING | | | |
-| R-03-023 | 03 | 596 | - Lease. | PENDING | | | |
-| R-03-024 | 03 | 597 | - Fencing. | PENDING | | | |
-| R-03-025 | 03 | 598 | - Heartbeat только активных операций. | PENDING | | | |
-| R-03-026 | 03 | 599 | - Checkpoints. | PENDING | | | |
-| R-03-027 | 03 | 600 | - Restart recovery. | PENDING | | | |
-| R-03-028 | 03 | 601 | - Retry policy. | PENDING | | | |
+| R-03-013 | 03 | 581 | - Потерять интернет. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-014 | 03 | 582 | - Вернуться в приложение позже. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-015 | 03 | 584 | Операция должна продолжаться на сервере после её подтверждённого принятия. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-016 | 03 | 586 | После возвращения пользователь должен видеть актуальный сохранённый прогресс и результат. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-017 | 03 | 590 | - Durable operation identity. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-018 | 03 | 591 | - Persisted payload. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-019 | 03 | 592 | - Persisted progress. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-020 | 03 | 593 | - Idempotent admission. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-021 | 03 | 594 | - Atomic acceptance. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-022 | 03 | 595 | - Worker ownership. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-023 | 03 | 596 | - Lease. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-024 | 03 | 597 | - Fencing. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-025 | 03 | 598 | - Heartbeat только активных операций. | IMPLEMENTING | ScheduledTaskLockService и ScheduledTaskRunnerService | 227 PostgreSQL и publication regressions | Метаданные проверены, full effect fencing требует следующих срезов. [№03A](reports/03A.md) |
+| R-03-026 | 03 | 599 | - Checkpoints. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-027 | 03 | 600 | - Restart recovery. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-028 | 03 | 601 | - Retry policy. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
 | R-03-029 | 03 | 602 | - Unknown remote outcome reconciliation. | PENDING | | | |
-| R-03-030 | 03 | 603 | - Terminal states. | PENDING | | | |
-| R-03-031 | 03 | 604 | - Partial success. | PENDING | | | |
-| R-03-032 | 03 | 605 | - Failure isolation. | PENDING | | | |
-| R-03-033 | 03 | 606 | - Controlled cancellation. | PENDING | | | |
-| R-03-034 | 03 | 607 | - Authorization. | PENDING | | | |
-| R-03-035 | 03 | 608 | - Workspace isolation. | PENDING | | | |
-| R-03-036 | 03 | 609 | - Result persistence. | PENDING | | | |
-| R-03-037 | 03 | 610 | - Retention. | PENDING | | | |
-| R-03-038 | 03 | 611 | - Backward compatibility. | PENDING | | | |
-| R-03-039 | 03 | 613 | Не используй HTTP request lifecycle как источник истины о выполнении бизнес-операции. | PENDING | | | |
-| R-03-040 | 03 | 615 | Не считать операцию принятой до её надёжной записи. | PENDING | | | |
+| R-03-030 | 03 | 603 | - Terminal states. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-031 | 03 | 604 | - Partial success. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-032 | 03 | 605 | - Failure isolation. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-033 | 03 | 606 | - Controlled cancellation. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-034 | 03 | 607 | - Authorization. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-035 | 03 | 608 | - Workspace isolation. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-036 | 03 | 609 | - Result persistence. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-037 | 03 | 610 | - Retention. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-038 | 03 | 611 | - Backward compatibility. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-039 | 03 | 613 | Не используй HTTP request lifecycle как источник истины о выполнении бизнес-операции. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-040 | 03 | 615 | Не считать операцию принятой до её надёжной записи. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
 | R-03-041 | 03 | 617 | Не считай timeout доказательством того, что внешний Telegram-запрос не был выполнен. | PENDING | | | |
 | R-03-042 | 03 | 619 | Не выполняй blind resend. | PENDING | | | |
-| R-03-043 | 03 | 621 | Сохраняй существующие Telegram send journals и per-post atomic claims. | PENDING | | | |
+| R-03-043 | 03 | 621 | Сохраняй существующие Telegram send journals и per-post atomic claims. | IMPLEMENTING | ScheduledTaskLockService и ScheduledTaskRunnerService | 227 PostgreSQL и publication regressions | Метаданные проверены, full effect fencing требует следующих срезов. [№03A](reports/03A.md) |
 | R-03-044 | 03 | 623 | Используй существующую PostgreSQL-инфраструктуру там, где она подходит. | PENDING | | | |
 | R-03-045 | 03 | 625 | Не добавляй Redis, BullMQ, отдельные workers или другие платные сервисы без доказанной необходимости. | PENDING | | | |
 | R-03-046 | 03 | 629 | Проверь и интегрируй все подходящие длительные операции: | PENDING | | | |
@@ -446,8 +446,8 @@
 | R-03-049 | 03 | 633 | - Folder VP. | PENDING | | | |
 | R-03-050 | 03 | 634 | - Создание и редактирование рекламных размещений. | PENDING | | | |
 | R-03-051 | 03 | 635 | - Массовое планирование. | PENDING | | | |
-| R-03-052 | 03 | 636 | - Импорт публикаций. | PENDING | | | |
-| R-03-053 | 03 | 637 | - Импорт каналов. | PENDING | | | |
+| R-03-052 | 03 | 636 | - Импорт публикаций. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-053 | 03 | 637 | - Импорт каналов. | IMPLEMENTING | TelegramChannelImportService, TelegramPublicChannelImportOperationsService, каталог Nexeloq | Изолированная PostgreSQL, Chromium, независимое ревью | Устойчивый публичный пакет завершён локально. Приватный журнал в работе. [№03C](reports/03C.md) |
 | R-03-054 | 03 | 638 | - Перепланирование. | PENDING | | | |
 | R-03-055 | 03 | 639 | - Массовое создание invite links. | PENDING | | | |
 | R-03-056 | 03 | 640 | - Синхронизация. | PENDING | | | |
@@ -458,21 +458,21 @@
 | R-03-061 | 03 | 645 | - Другие многоэтапные workflows, обнаруженные аудитом. | PENDING | | | |
 | R-03-062 | 03 | 647 | Обычные короткие атомарные финансовые операции сохраняй синхронными и идемпотентными. | PENDING | | | |
 | R-03-063 | 03 | 651 | Создай согласованный механизм отображения длительных операций: | PENDING | | | |
-| R-03-064 | 03 | 653 | - Persistent operation ID. | PENDING | | | |
-| R-03-065 | 03 | 654 | - Восстановление после reload. | PENDING | | | |
-| R-03-066 | 03 | 655 | - Восстановление после reconnect. | PENDING | | | |
-| R-03-067 | 03 | 656 | - Реальный прогресс с backend. | PENDING | | | |
-| R-03-068 | 03 | 657 | - Состояния ожидания и обработки. | PENDING | | | |
-| R-03-069 | 03 | 658 | - Выполненные и ошибочные элементы. | PENDING | | | |
-| R-03-070 | 03 | 659 | - Переход к готовым результатам. | PENDING | | | |
-| R-03-071 | 03 | 660 | - История активных операций. | PENDING | | | |
+| R-03-064 | 03 | 653 | - Persistent operation ID. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-065 | 03 | 654 | - Восстановление после reload. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-066 | 03 | 655 | - Восстановление после reconnect. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-067 | 03 | 656 | - Реальный прогресс с backend. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-068 | 03 | 657 | - Состояния ожидания и обработки. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-069 | 03 | 658 | - Выполненные и ошибочные элементы. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-070 | 03 | 659 | - Переход к готовым результатам. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-071 | 03 | 660 | - История активных операций. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
 | R-03-072 | 03 | 661 | - Повтор допустимых неудачных стадий. | PENDING | | | |
-| R-03-073 | 03 | 662 | - Корректная обработка частичного результата. | PENDING | | | |
-| R-03-074 | 03 | 664 | Прогресс не должен сбрасываться или искусственно перескакивать. | PENDING | | | |
+| R-03-073 | 03 | 662 | - Корректная обработка частичного результата. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
+| R-03-074 | 03 | 664 | Прогресс не должен сбрасываться или искусственно перескакивать. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
 | R-03-075 | 03 | 666 | Карточки ВП, рекламы и публикаций должны реально создаваться, а не существовать только в клиентском состоянии. | PENDING | | | |
 | R-03-076 | 03 | 668 | Не допускай ложного SUCCESS, если Telegram-операции не завершены. | PENDING | | | |
 | R-03-077 | 03 | 672 | Проверь закрытие браузера в середине каждой критической операции, reload, потерю сети, restart API, конкурентный запуск workers, истечение lease, поздний результат старого worker, частичный ответ Telegram и повторную команду. | PENDING | | | |
-| R-03-078 | 03 | 674 | Обязательно тестируй настоящую PostgreSQL и пользовательский интерфейс. | PENDING | | | |
+| R-03-078 | 03 | 674 | Обязательно тестируй настоящую PostgreSQL и пользовательский интерфейс. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Проверены черновики и публичный пакет каналов. Остальной объём №03 в работе. [№03B](reports/03B.md), [№03C](reports/03C.md) |
 
 ## 03.1
 
