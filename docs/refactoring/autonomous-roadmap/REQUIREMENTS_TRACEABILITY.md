@@ -451,7 +451,7 @@
 | R-03-054 | 03 | 638 | - Перепланирование. | PENDING | | | |
 | R-03-055 | 03 | 639 | - Массовое создание invite links. | PENDING | | | |
 | R-03-056 | 03 | 640 | - Синхронизация. | IMPLEMENTING | №03H-A durable public-info receipt/worker, actor scope, DB claims, observation CAS, authenticated MTProto source | PostgreSQL gate 1387, API 4935, web 2402, independent review | Public-info-only workspace UI и CHANNEL API проверены локально. Mixed sync, per-channel UI, остальные секции и production QA открыты. [Отчёт](reports/03H-A-MANUAL-PUBLIC-INFO.md) |
-| R-03-057 | 03 | 641 | - Аналитические операции. | IMPLEMENTING | №03H-B-A broadcast stats observation/effect foundation | Pending | Durable analytics admission and remaining analytics effects open. |
+| R-03-057 | 03 | 641 | - Аналитические операции. | IMPLEMENTING | Broadcast stats canonical atomic observation, exact source, point freshness, quota-aware transport | PostgreSQL gate 1415, API 4946, web 2402, independent review | №03H-B-A effect foundation проверен локально. Durable stats admission/worker и остальные analytics effects открыты. [Отчёт](reports/03H-B-A-BROADCAST-STATS.md) |
 | R-03-058 | 03 | 642 | - AI Content Generation. | PENDING | | | |
 | R-03-059 | 03 | 643 | - Lead Discovery history. | PENDING | | | |
 | R-03-060 | 03 | 644 | - Groshly AI. | PENDING | | | |
