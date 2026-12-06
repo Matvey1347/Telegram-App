@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "8d96d8d2",
-      "currentSlice": "03J-B-UI / 03J-C",
+      "baseCommit": "2a40e262",
+      "currentSlice": "03J-B-UI / 03J-D-A",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "R-03-050 actual bounded local edit receipt UI recovery and dedicated attach/detach fencing; then create/draft checkpoints and durable multi-step edit. Native reschedule R-03-054 separate.",
+      "technicalScope": "Actual local receipt UI actor-scope review; R-03-050 durable existing RESERVED placement draft/schedule admission and execution, long edit workflow. Local link/reconcile fencing verified; native reschedule R-03-054 separate.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -326,6 +326,15 @@
           "quality": "API/shared build/typecheck, web typecheck, strict architecture, changed-line lint zero, Graphify update PASS",
           "review": "PASS after editOwn preflight P1; remote reschedule excluded, actual UI integration still open",
           "report": "reports/03J-B-PLACEMENT-LOCAL-RECEIPT.md"
+        },
+        {
+          "id": "03J-C placement attach/detach and reconciliation fence",
+          "commit": "2a40e262",
+          "localPostgres": "179 suites / 1442 passed zero skipped; link and 9 reconcile actual PostgreSQL cases, 324 migrations Prisma with synthetic historical prerequisite",
+          "fullApi": "4960 passed / 688 suites (249 opt-in skipped)",
+          "quality": "API typecheck/build, strict architecture, changed-line lint/diff",
+          "review": "Repeated PASS after album/ACK alias, exact native identity, uncertain alias, reconcile ID/ownership and shared authorization fixes; old HTTP/worker drain open",
+          "report": "reports/03J-C-PLACEMENT-LINKS.md"
         }
       ]
     },
