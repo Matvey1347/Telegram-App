@@ -61,22 +61,66 @@ describe('TelegramChannelsService characterization seams', () => {
       return { service, clearByPrefix, updateChannel };
     };
 
+    it('does not label an explicitly unsuccessful or skipped stats-only response as success', async () => {
+      const { service } = setupSync();
+      service['resolveSyncSelection'] = jest.fn().mockReturnValue({
+        syncIncludePublicInfo: false,
+        syncIncludeInviteLinks: false,
+        syncIncludeHistoricalPosts: false,
+        syncIncludePostMetrics: false,
+        syncIncludeOlderPosts: false,
+        syncIncludeChannelStats: true,
+        syncIncludeManagedPosts: false,
+        syncIncludeAudienceSnapshot: false,
+      });
+      service['syncBroadcastStats'] = jest.fn().mockResolvedValue({
+        success: false,
+        sourceStatus: 'SKIPPED',
+        normalizedStatus: 'flood_wait',
+        snapshot: { normalizedStats: { status: 'available' } },
+      });
+      const result = await service.syncNow('user', 'channel');
+      expect(result.status).toBe('partial');
+      expect(result.steps).toContainEqual(
+        expect.objectContaining({ step: 'broadcast_stats', status: 'skipped' }),
+      );
+    });
+
     it('continues optional failures in order and reports a partial sync', async () => {
       const { service, clearByPrefix } = setupSync();
       const calls: string[] = [];
-      service['syncHistorical'] = jest.fn().mockImplementation(async (_user, _channel, dto) => {
-        calls.push(dto.telegramUserAccountId);
-        return {
-          imported: 1,
-          updated: 2,
-          postsUpdated: 3,
-          inviteLinksScope: dto.syncInviteLinks ? 'PARTIAL_ADMINS' : undefined,
-        };
-      });
-      service['syncBroadcastStats'] = jest.fn().mockImplementation(async (_user, _channel, dto) => {
-        calls.push(dto.telegramUserAccountId);
-        throw new Error('stats unavailable');
-      });
+      service['syncHistorical'] = jest
+        .fn()
+        .mockImplementation(
+          (
+            _user: string,
+            _channel: string,
+            dto: { telegramUserAccountId: string; syncInviteLinks?: boolean },
+          ) => {
+            calls.push(dto.telegramUserAccountId);
+            return Promise.resolve({
+              imported: 1,
+              updated: 2,
+              postsUpdated: 3,
+              inviteLinksScope: dto.syncInviteLinks
+                ? 'PARTIAL_ADMINS'
+                : undefined,
+            });
+          },
+        );
+      service['syncBroadcastStats'] = jest
+        .fn()
+        .mockImplementation(
+          (
+            _user: string,
+            _channel: string,
+            dto: { telegramUserAccountId?: string },
+          ) => {
+            calls.push('stats');
+            expect(dto.telegramUserAccountId).toBeUndefined();
+            return Promise.reject(new Error('stats unavailable'));
+          },
+        );
       service['syncManagedPosts'] = jest.fn().mockImplementation(async () => {
         calls.push('managed');
         throw new Error('managed unavailable');
@@ -84,7 +128,12 @@ describe('TelegramChannelsService characterization seams', () => {
 
       const result = await service.syncNow('user', 'channel');
 
-      expect(calls).toEqual([TelegramChannelDataType.POSTS, TelegramChannelDataType.INVITE_LINKS, TelegramChannelDataType.STATS, 'managed']);
+      expect(calls).toEqual([
+        TelegramChannelDataType.POSTS,
+        TelegramChannelDataType.INVITE_LINKS,
+        'stats',
+        'managed',
+      ]);
       expect(result.status).toBe('partial');
       expect(result.steps.map((step) => [step.step, step.status])).toEqual([
         ['historical_posts', 'success'],

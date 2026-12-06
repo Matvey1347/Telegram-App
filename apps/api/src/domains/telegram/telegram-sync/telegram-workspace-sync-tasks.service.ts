@@ -65,16 +65,23 @@ export class TelegramWorkspaceSyncTasksService {
     const channels = await this.broadcastStatsChannels(workspaceId);
     let synced = 0;
     let failed = 0;
+    let skipped = 0;
     for (const channel of channels) {
       try {
         const link = channel.adminLinks[0];
-        if (!link) continue;
-        await this.telegramBroadcastStatsService.syncBroadcastStatsForWorkspace(
-          workspaceId,
-          channel.id,
-          link.telegramUserAccountIntegrationId,
-        );
-        synced += 1;
+        if (!link) {
+          skipped += 1;
+          continue;
+        }
+        const result =
+          await this.telegramBroadcastStatsService.syncBroadcastStatsForWorkspace(
+            workspaceId,
+            channel.id,
+            link.telegramUserAccountIntegrationId,
+          );
+        if (result.success) synced += 1;
+        else if (result.sourceStatus === 'SKIPPED') skipped += 1;
+        else failed += 1;
       } catch (error) {
         failed += 1;
         this.logger.warn(
@@ -87,7 +94,7 @@ export class TelegramWorkspaceSyncTasksService {
     return {
       summary: `Synced broadcast stats for ${synced}/${channels.length} channels${
         failed ? `, ${failed} failed` : ''
-      }.`,
+      }${skipped ? `, ${skipped} skipped` : ''}.`,
     };
   }
 

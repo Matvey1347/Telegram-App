@@ -26,7 +26,9 @@ describe('TelegramWorkspaceSyncTasksService automatic selections', () => {
       snapshotsCreated: 0,
       affectedDays: 0,
     });
-    channels.syncBroadcastStatsForWorkspace.mockResolvedValue({});
+    channels.syncBroadcastStatsForWorkspace.mockResolvedValue({
+      success: true,
+    });
     prisma.telegramChannelAdminLink.findFirst.mockResolvedValue({
       telegramUserAccountIntegrationId: 'account-1',
     });
@@ -72,6 +74,26 @@ describe('TelegramWorkspaceSyncTasksService automatic selections', () => {
       'stats',
       'account-2',
     );
+  });
+
+  it('does not count unavailable or deferred statistics as synced', async () => {
+    prisma.telegramChannel.findMany.mockResolvedValueOnce(
+      Array.from({ length: 3 }, (_, index) => ({
+        id: `channel-${index}`,
+        autoSyncEnabled: true,
+        syncIncludeChannelStats: true,
+        adminLinks: [{ telegramUserAccountIntegrationId: 'account-1' }],
+      })),
+    );
+    channels.syncBroadcastStatsForWorkspace
+      .mockResolvedValueOnce({ success: true })
+      .mockResolvedValueOnce({ success: false, sourceStatus: 'SKIPPED' })
+      .mockResolvedValueOnce({ success: false, sourceStatus: 'FAILED' });
+    await expect(
+      service.syncBroadcastStatsForWorkspace('workspace-1'),
+    ).resolves.toEqual({
+      summary: 'Synced broadcast stats for 1/3 channels, 1 failed, 1 skipped.',
+    });
   });
 
   it('does not invoke Telegram for auto-sync disabled channels', async () => {

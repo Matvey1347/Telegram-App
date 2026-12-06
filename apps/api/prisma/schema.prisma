@@ -1788,6 +1788,7 @@ model TelegramChannel {
   photoUrl                    String?
   sourceType                  String?   @default("telegram")
   lastPublicSyncedAt          DateTime?
+  lastBroadcastStatsObservedAt DateTime?
   syncIncludePublicInfo       Boolean   @default(true)
   syncIncludeInviteLinks      Boolean   @default(true)
   syncIncludeHistoricalPosts  Boolean   @default(true)

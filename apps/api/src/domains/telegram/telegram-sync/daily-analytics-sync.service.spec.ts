@@ -30,7 +30,9 @@ function setup(channelCount: number) {
   };
   const postMetrics = { syncPostsMetricsForWorkspace: jest.fn() };
   const broadcastStats = {
-    syncBroadcastStatsForWorkspace: jest.fn().mockResolvedValue(undefined),
+    syncBroadcastStatsForWorkspace: jest
+      .fn()
+      .mockResolvedValue({ success: true }),
   };
   const channelAnalytics = { createAudienceSnapshot: jest.fn() };
   const campaignAnalytics = { recalculateCampaignAnalytics: jest.fn() };
@@ -46,7 +48,14 @@ function setup(channelCount: number) {
     campaignAnalytics as any,
     applicationLogger as any,
   );
-  return { service, prisma, postMetrics, broadcastStats, completedRun };
+  return {
+    service,
+    prisma,
+    postMetrics,
+    broadcastStats,
+    channelAnalytics,
+    completedRun,
+  };
 }
 
 describe('DailyAnalyticsSyncService performance', () => {
@@ -97,7 +106,7 @@ describe('DailyAnalyticsSyncService performance', () => {
     const { service, prisma, broadcastStats, completedRun } = setup(2);
     broadcastStats.syncBroadcastStatsForWorkspace
       .mockRejectedValueOnce(new Error('Telegram unavailable'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValueOnce({ success: true });
     prisma.dailyAnalyticsSyncRun.update.mockResolvedValue({
       ...completedRun,
       status: 'partial_failed',
@@ -117,6 +126,47 @@ describe('DailyAnalyticsSyncService performance', () => {
           status: 'partial_failed',
           channelsProcessed: 1,
           errorsCount: 1,
+        }),
+      }),
+    );
+  });
+
+  it('records an unsuccessful stats observation without blocking selected audience capture', async () => {
+    const { service, prisma, broadcastStats, channelAnalytics, completedRun } =
+      setup(1);
+    prisma.telegramChannel.findMany.mockResolvedValueOnce([
+      {
+        id: 'channel-1',
+        workspaceId: 'workspace-1',
+        syncIncludePostMetrics: false,
+        syncIncludeChannelStats: true,
+        syncIncludeAudienceSnapshot: true,
+        adminLinks: [{ telegramUserAccountIntegrationId: 'integration-1' }],
+      },
+    ]);
+    broadcastStats.syncBroadcastStatsForWorkspace.mockResolvedValueOnce({
+      success: false,
+      sourceStatus: 'FAILED',
+    });
+    prisma.dailyAnalyticsSyncRun.update.mockResolvedValue({
+      ...completedRun,
+      status: 'partial_failed',
+    });
+    await service.runDailyAnalyticsSync({
+      workspaceId: 'workspace-1',
+      source: 'manual',
+    });
+    expect(channelAnalytics.createAudienceSnapshot).toHaveBeenCalledWith(
+      'channel-1',
+      'manual_daily_sync',
+    );
+    expect(prisma.dailyAnalyticsSyncRun.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          status: 'partial_failed',
+          errorsCount: 1,
+          channelsProcessed: 0,
+          snapshotsCreated: 1,
         }),
       }),
     );

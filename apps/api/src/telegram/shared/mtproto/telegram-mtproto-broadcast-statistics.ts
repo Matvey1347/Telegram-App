@@ -1,3 +1,7 @@
+import {
+  assertExpectedTelegramSender,
+  TelegramExpectedIdentityMismatch,
+} from './telegram-mtproto-expected-identity';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
 import { Api, TelegramClient } from 'telegram';
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
@@ -113,6 +117,7 @@ export class TelegramMtprotoBroadcastStatistics {
           );
         }
       } catch (error) {
+        if (getTelegramFloodWaitSeconds(error) !== null) throw error;
         warnings.push(
           `${field}: async graph could not be loaded (${this.context.getTelegramErrorCode(error)})`,
         );
@@ -206,7 +211,8 @@ export class TelegramMtprotoBroadcastStatistics {
         'Telegram broadcast statistics DC lookup',
       );
       return this.context.toFiniteNumber((full as any)?.fullChat?.statsDc);
-    } catch {
+    } catch (error) {
+      if (getTelegramFloodWaitSeconds(error) !== null) throw error;
       return null;
     }
   }
@@ -280,7 +286,16 @@ export class TelegramMtprotoBroadcastStatistics {
     session: string;
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
+    expectedTelegramUserId?: string;
+    readOnly?: boolean;
   }) {
+    if (
+      params.readOnly &&
+      (!params.channel?.telegramChatId || !params.expectedTelegramUserId)
+    )
+      throw new Error(
+        'Broadcast statistics require an exact stored channel and Telegram source identity.',
+      );
     try {
       return await withTelegramReadDeadline({
         timeoutMs: 60_000,
@@ -288,8 +303,25 @@ export class TelegramMtprotoBroadcastStatistics {
         create: (signal) => this.context.createClient(params, signal),
         close: (client) => this.context.closeClient(client),
         run: async (client) => {
+          if (params.expectedTelegramUserId)
+            await this.context.withTimeout(
+              assertExpectedTelegramSender(
+                client,
+                params.expectedTelegramUserId,
+              ),
+              this.context.telegramResolveTimeoutMs,
+              'Telegram statistics source identity',
+            );
           const resolved = params.channel
-            ? await this.context.resolveStoredChannel(client, params.channel)
+            ? params.readOnly
+              ? await this.context.resolveStoredChannel(
+                  client,
+                  params.channel,
+                  true,
+                  true,
+                  false,
+                )
+              : await this.context.resolveStoredChannel(client, params.channel)
             : null;
           const entity = resolved
             ? resolved.entity
@@ -359,6 +391,7 @@ export class TelegramMtprotoBroadcastStatistics {
         },
       });
     } catch (error) {
+      if (error instanceof TelegramExpectedIdentityMismatch) throw error;
       const normalizedError = this.normalizeBroadcastStatsError(error);
       return {
         raw: { error: this.context.toJsonSafe(normalizedError) },

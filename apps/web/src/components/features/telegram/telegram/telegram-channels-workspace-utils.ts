@@ -71,9 +71,10 @@ export function summarizeSync(result: any) {
     dailyRows || syncedPosts || olderSyncedPosts
       ? `Posts: refreshed ${syncedPosts} post metrics, backfilled ${olderSyncedPosts} older posts, and ${dailyRows} daily rows.`
       : "Posts: no post updates returned.";
+  const normalizedStatsStatus = stats.normalizedStatus ?? stats.snapshot?.normalizedStats?.status;
   const statsText = stats.success
     ? `Analytics: loaded ${points} chart points${period !== "-" ? ` for ${period}` : ""}.`
-    : `Analytics: not updated${stats.snapshot?.normalizedStats?.status ? ` (${stats.snapshot.normalizedStats.status})` : ""}.`;
+    : `Analytics: not updated${normalizedStatsStatus ? ` (${normalizedStatsStatus})` : ""}.`;
   return [
     status === "partial" ? "Sync completed partially." : "Sync completed.",
     publicText,

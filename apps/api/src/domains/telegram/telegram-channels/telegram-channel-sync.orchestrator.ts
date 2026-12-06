@@ -318,38 +318,39 @@ export class TelegramChannelSyncOrchestrator {
       );
       const statsStartedAt = Date.now();
       try {
-        channelStatsSync =
+        const statsResult =
           await this.telegramBroadcastStatsService.syncBroadcastStats(
             userId,
             channelId,
             {
-              telegramUserAccountId: (await accountFor(TelegramChannelDataType.STATS)).id,
+              telegramUserAccountId: dto.telegramUserAccountId,
             },
           );
-        const statsStatus =
-          channelStatsSync?.success === true
-            ? 'success'
-            : channelStatsSync?.snapshot?.normalizedStats?.status ===
-                'available'
-              ? 'success'
-              : 'skipped';
+        channelStatsSync = statsResult;
+        const metadata = {
+          normalizedStatus: statsResult.normalizedStatus ?? null,
+        };
         steps.push(
-          statsStatus === 'success'
+          statsResult.success === true
             ? this.telegramChannelsSupportService.syncStepSuccess(
                 'broadcast_stats',
                 statsStartedAt,
                 'Broadcast stats synced',
-                { pointsUpserted: channelStatsSync?.pointsUpserted ?? 0 },
+                { pointsUpserted: statsResult.pointsUpserted ?? 0 },
               )
-            : this.telegramChannelsSupportService.syncStepSkipped(
-                'broadcast_stats',
-                statsStartedAt,
-                'Broadcast stats unavailable for this channel/source',
-                {
-                  normalizedStatus:
-                    channelStatsSync?.snapshot?.normalizedStats?.status ?? null,
-                },
-              ),
+            : statsResult.sourceStatus === 'SKIPPED'
+              ? this.telegramChannelsSupportService.syncStepSkipped(
+                  'broadcast_stats',
+                  statsStartedAt,
+                  'Broadcast stats unavailable for this channel/source',
+                  metadata,
+                )
+              : this.telegramChannelsSupportService.syncStepPartial(
+                  'broadcast_stats',
+                  statsStartedAt,
+                  'Broadcast stats were not updated',
+                  metadata,
+                ),
         );
       } catch (error) {
         steps.push(

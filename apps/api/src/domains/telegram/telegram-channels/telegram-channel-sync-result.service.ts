@@ -77,11 +77,21 @@ export class TelegramChannelSyncResultService {
     const hasOptionalFailure = steps.some((step) => step.status === 'failed');
     const hasOptionalPartial = steps.some((step) => step.status === 'partial');
     const hasUsefulResult = steps.some((step) => step.status === 'success' || step.status === 'partial');
-    const overallStatus = hasRequiredFailure && !hasUsefulResult
-      ? 'failed'
-      : hasRequiredPartial || hasOptionalFailure || hasOptionalPartial
-        ? 'partial'
-        : 'success';
+    const onlySkipped =
+      !hasUsefulResult &&
+      selection.syncIncludeChannelStats &&
+      steps.some(
+        (step) => step.step === 'broadcast_stats' && step.status === 'skipped',
+      );
+    const overallStatus =
+      hasRequiredFailure && !hasUsefulResult
+        ? 'failed'
+        : hasRequiredPartial ||
+            hasOptionalFailure ||
+            hasOptionalPartial ||
+            onlySkipped
+          ? 'partial'
+          : 'success';
     const result = {
       status: overallStatus,
       source: 'mtproto',

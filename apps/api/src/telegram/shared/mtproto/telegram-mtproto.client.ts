@@ -539,13 +539,11 @@ export class TelegramMtprotoClient {
     return this.channelHistory.getChannelHistorical(params);
   }
 
-  async getBroadcastStats(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-  }) {
+  async getBroadcastStats(
+    params: Parameters<
+      TelegramMtprotoBroadcastStatistics['getBroadcastStats']
+    >[0],
+  ) {
     return this.broadcastStatistics.getBroadcastStats(params);
   }
 

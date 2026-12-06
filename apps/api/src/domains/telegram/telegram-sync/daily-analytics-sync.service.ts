@@ -91,6 +91,7 @@ export class DailyAnalyticsSyncService {
 
         for (const channel of channels) {
           try {
+            let statsFailed = false;
             if (channel.syncIncludePostMetrics) {
               await this.telegramPostMetricsService.syncPostsMetricsForWorkspace(
                 channel.workspaceId,
@@ -105,11 +106,27 @@ export class DailyAnalyticsSyncService {
             if (channel.syncIncludeChannelStats) {
               const adminLink = channel.adminLinks[0];
               if (adminLink) {
-                await this.telegramBroadcastStatsService.syncBroadcastStatsForWorkspace(
-                  channel.workspaceId,
-                  channel.id,
-                  adminLink.telegramUserAccountIntegrationId,
-                );
+                try {
+                  const stats =
+                    await this.telegramBroadcastStatsService.syncBroadcastStatsForWorkspace(
+                      channel.workspaceId,
+                      channel.id,
+                      adminLink.telegramUserAccountIntegrationId,
+                    );
+                  if (!stats.success && stats.sourceStatus !== 'SKIPPED') {
+                    statsFailed = true;
+                    errorsCount += 1;
+                    errors.push(
+                      `channel=${channel.id}: broadcast stats were not updated.`,
+                    );
+                  }
+                } catch {
+                  statsFailed = true;
+                  errorsCount += 1;
+                  errors.push(
+                    `channel=${channel.id}: broadcast stats could not be synchronized.`,
+                  );
+                }
               }
             }
             // Post-metrics sync is the canonical owner when it is selected;
@@ -124,7 +141,7 @@ export class DailyAnalyticsSyncService {
               );
               snapshotsCreated += 1;
             }
-            channelsProcessed += 1;
+            if (!statsFailed) channelsProcessed += 1;
           } catch (error) {
             errorsCount += 1;
             const message = `channel=${channel.id}: ${error instanceof Error ? error.message : 'unknown error'}`;
