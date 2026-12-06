@@ -334,7 +334,7 @@ export class TelegramMtprotoPublicationTransport {
           ? await this.context.resolveStoredChannel(
               client,
               channel,
-              Boolean(params.expectedTelegramUserId),
+              ...(params.expectedTelegramUserId ? [true] as const : []),
             )
           : null;
         if (
