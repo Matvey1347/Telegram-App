@@ -23,6 +23,7 @@ export type TelegramCrmManagedAccount = {
   generation: number;
   abort: AbortController;
   handle?: TelegramCrmMtprotoHandle;
+  openingHandle?: TelegramCrmMtprotoHandle;
   connecting?: Promise<void>;
   detach?: () => void;
   queue: TelegramCrmMtprotoUpdate[];
@@ -59,7 +60,8 @@ export function sameCrmRuntimeSession(
 export async function closeCrmTransport(account: TelegramCrmManagedAccount) {
   account.detach?.();
   account.detach = undefined;
-  const handle = account.handle;
+  const handle = account.handle ?? account.openingHandle;
   account.handle = undefined;
+  account.openingHandle = undefined;
   if (handle) await handle.close();
 }

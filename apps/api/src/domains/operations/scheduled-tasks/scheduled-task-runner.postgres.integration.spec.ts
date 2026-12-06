@@ -275,4 +275,80 @@ integration('Scheduled task attempt fencing in PostgreSQL', () => {
       await db.scheduledTaskConfig.findUnique({ where: { id: config.id } }),
     ).toMatchObject({ nextScheduledRunAt: null, scheduledClaimOwner: null });
   });
+  it('admits one owner across clients and uses database time despite host clock skew', async () => {
+    const { config, locks } = await fixture();
+    const secondLocks = new ScheduledTaskLockService(second as never);
+    const ownerA = randomUUID();
+    const ownerB = randomUUID();
+    const params = {
+      lockKey: config.lockKey,
+      taskKey: config.taskKey,
+      workspaceId: null,
+      ttlMs: 90_000,
+    };
+    const hostClock = jest.spyOn(Date, 'now').mockReturnValue(0);
+    try {
+      const results = await Promise.all([
+        locks.acquire({ ...params, ownerId: ownerA }),
+        secondLocks.acquire({ ...params, ownerId: ownerB }),
+      ]);
+      expect(results.filter(Boolean)).toHaveLength(1);
+      const winner = results[0] ? ownerA : ownerB;
+      const loser = results[0] ? ownerB : ownerA;
+      const [stored] = await db.$queryRaw<
+        Array<{ ownerId: string; remainingMs: number }>
+      >`
+        SELECT "ownerId", extract(epoch FROM ("expiresAt" - (clock_timestamp() AT TIME ZONE 'UTC')))::float * 1000 AS "remainingMs"
+        FROM "ScheduledTaskLease" WHERE "lockKey" = ${config.lockKey}
+      `;
+      expect(stored.ownerId).toBe(winner);
+      expect(stored.remainingMs).toBeGreaterThan(85_000);
+      expect(stored.remainingMs).toBeLessThanOrEqual(90_000);
+      await expect(locks.renew(config.lockKey, loser, 90_000)).resolves.toEqual(
+        { count: 0 },
+      );
+      await locks.release(config.lockKey, loser);
+      await expect(
+        locks.renew(config.lockKey, winner, 90_000),
+      ).resolves.toEqual({ count: 1 });
+      await locks.release(config.lockKey, winner);
+      await expect(
+        secondLocks.acquire({ ...params, ownerId: loser }),
+      ).resolves.toBe(true);
+    } finally {
+      hostClock.mockRestore();
+    }
+  });
+
+  it('does not renew a lease that expires while waiting for the row lock', async () => {
+    const { config, locks } = await fixture();
+    const ownerId = randomUUID();
+    const held = deferred<void>();
+    const unlock = deferred<void>();
+    await locks.acquire({
+      lockKey: config.lockKey,
+      taskKey: config.taskKey,
+      workspaceId: null,
+      ownerId,
+      ttlMs: 300,
+    });
+    const blocker = second.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM "ScheduledTaskLease" WHERE "lockKey" = ${config.lockKey} FOR UPDATE`;
+      held.resolve(undefined);
+      await unlock.promise;
+    });
+    await held.promise;
+    const renewing = locks.renew(config.lockKey, ownerId, 90_000);
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    } finally {
+      unlock.resolve(undefined);
+      await blocker;
+    }
+    await expect(renewing).resolves.toEqual({ count: 0 });
+    const row = await db.scheduledTaskLease.findUniqueOrThrow({
+      where: { lockKey: config.lockKey },
+    });
+    expect(row.ownerId).toBe(ownerId);
+  });
 });

@@ -853,3 +853,145 @@ it('abandons targeted scope when the originating handle disappears after its dur
   expect(folderRefresh.abandonTargeted).toHaveBeenCalledWith(account.id);
   expect(folderRefresh.request).not.toHaveBeenCalled();
 });
+
+it.each(['shutdown', 'lease loss'] as const)(
+  'closes an opened transport waiting on markers during %s without attaching it later',
+  async (reason) => {
+    let markerEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      markerEntered = resolve;
+    });
+    let finishMarker!: () => void;
+    const marker = new Promise<void>((resolve) => {
+      finishMarker = resolve;
+    });
+    let finishClose!: () => void;
+    const closing = new Promise<void>((resolve) => {
+      finishClose = resolve;
+    });
+    let closeEntered!: () => void;
+    const closeStarted = new Promise<void>((resolve) => {
+      closeEntered = resolve;
+    });
+    let signalLost!: () => void;
+    const lease = {
+      acquire: jest.fn().mockResolvedValue(true),
+      release: jest.fn().mockResolvedValue(undefined),
+      startRenewing: jest.fn((onLost: () => void) => {
+        signalLost = onLost;
+      }),
+    };
+    const sessions = {
+      startupAccounts: jest.fn().mockResolvedValue([account]),
+      find: jest.fn().mockResolvedValue(account),
+      isLiveEligible: jest.fn().mockReturnValue(true),
+      credentials: jest.fn().mockReturnValue({}),
+    };
+    const handle = {
+      close: jest.fn(() => {
+        closeEntered();
+        return closing;
+      }),
+      onUpdate: jest.fn().mockReturnValue(jest.fn()),
+    };
+    const adapter = { open: jest.fn().mockResolvedValue(handle) };
+    const recovery = { recover: jest.fn() };
+    const folderRefresh = {
+      waitForMarkers: jest.fn(() => {
+        markerEntered();
+        return marker;
+      }),
+      resumePending: jest.fn(),
+    };
+    const manager = new TelegramCrmRuntimeManager(
+      { telegramUserAccountIntegration: { updateMany: jest.fn() } } as never,
+      sessions as never,
+      adapter,
+      {} as never,
+      new TelegramAccountRuntimeNotifier(),
+      recovery as never,
+      undefined,
+      undefined,
+      lease as never,
+      undefined,
+      folderRefresh as never,
+    );
+    const startup = manager.onApplicationBootstrap();
+    await entered;
+    let shutdown: Promise<void> | undefined;
+    if (reason === 'shutdown') shutdown = manager.onApplicationShutdown();
+    else {
+      signalLost();
+      await manager.wakeAccount(account.id, account.workspaceId);
+      expect(lease.acquire).toHaveBeenCalledTimes(1);
+      shutdown = manager.onApplicationShutdown();
+    }
+    await closeStarted;
+    expect(handle.close).toHaveBeenCalledTimes(1);
+    expect(lease.release).not.toHaveBeenCalled();
+    finishClose();
+    await shutdown;
+    expect(lease.release).toHaveBeenCalledTimes(1);
+    finishMarker();
+    await startup;
+    expect(adapter.open).toHaveBeenCalledTimes(1);
+    expect(handle.onUpdate).not.toHaveBeenCalled();
+    expect(recovery.recover).not.toHaveBeenCalled();
+    expect(folderRefresh.resumePending).not.toHaveBeenCalled();
+  },
+);
+
+it('waits for a transport already closing from reconciliation before releasing the runtime lease', async () => {
+  let finishClose!: () => void;
+  let closeEntered!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    closeEntered = resolve;
+  });
+  const close = new Promise<void>((resolve) => {
+    finishClose = resolve;
+  });
+  const lease = {
+    acquire: jest.fn().mockResolvedValue(true),
+    release: jest.fn().mockResolvedValue(undefined),
+    startRenewing: jest.fn(),
+  };
+  const sessions = {
+    startupAccounts: jest.fn().mockResolvedValue([account]),
+    find: jest.fn().mockResolvedValue(null),
+    credentials: jest.fn().mockReturnValue({}),
+  };
+  const handle = {
+    close: jest.fn(() => {
+      closeEntered();
+      return close;
+    }),
+    onUpdate: jest.fn().mockReturnValue(jest.fn()),
+  };
+  const manager = new TelegramCrmRuntimeManager(
+    { telegramUserAccountIntegration: { updateMany: jest.fn() } } as never,
+    sessions as never,
+    { open: jest.fn().mockResolvedValue(handle) },
+    {} as never,
+    new TelegramAccountRuntimeNotifier(),
+    {
+      recover: jest.fn().mockResolvedValue({
+        outcome: 'SUCCESS',
+        checkpoint: { pts: 1, qts: 0, date: 1, seq: 1 },
+      }),
+    } as never,
+    undefined,
+    undefined,
+    lease as never,
+  );
+  await manager.onApplicationBootstrap();
+  const reconcile = manager.wakeAccount(account.id, account.workspaceId);
+  await entered;
+  const shutdown = manager.onApplicationShutdown();
+  // Yield all immediate awaits in shutdown, while close remains unresolved.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(lease.release).not.toHaveBeenCalled();
+  finishClose();
+  await Promise.all([reconcile, shutdown]);
+  expect(handle.close).toHaveBeenCalledTimes(1);
+  expect(lease.release).toHaveBeenCalledTimes(1);
+});
