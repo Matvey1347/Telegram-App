@@ -79,6 +79,7 @@ import { TelegramChannelHistoricalSyncService } from './telegram-channel-histori
 import { TelegramChannelImportPolicyService } from './telegram-channel-import-policy.service';
 import { TelegramChannelImportService } from './telegram-channel-import.service';
 import { TelegramChannelImportPreparationService } from './telegram-channel-import-preparation.service';
+import { TelegramPrivateChannelJoinJournalService } from './telegram-private-channel-join-journal.service';
 import { TelegramChannelInsightsService } from './telegram-channel-insights.service';
 import { TelegramChannelLifecycleService } from './telegram-channel-lifecycle.service';
 import { TelegramChannelReadModelsService } from './telegram-channel-read-models.service';
@@ -295,6 +296,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelInsightsService,
     TelegramChannelImportService,
     TelegramChannelImportPreparationService,
+    TelegramPrivateChannelJoinJournalService,
     TelegramChannelSyncOrchestrator,
     TelegramChannelSyncResultService,
     TelegramChannelDeepSyncService,

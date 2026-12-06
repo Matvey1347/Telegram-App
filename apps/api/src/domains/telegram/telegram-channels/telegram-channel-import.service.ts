@@ -22,7 +22,6 @@ import {
 } from '@api/telegram/shared/imports/telegram-import.helpers';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { maskTelegramInviteHash } from '@api/telegram/shared/invites/telegram-invite-log';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { ImportTelegramChannelDto } from './dto';
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
@@ -105,10 +104,6 @@ export class TelegramChannelImportService {
   ) {}
   private readonly logger = new Logger('TelegramChannelsService');
 
-  private readonly initialPostBackfillLimit = 50;
-
-  private readonly olderPostBackfillMaxPages = 5;
-
   async importChannels(
     userId: string,
     inputs: string[],
@@ -171,6 +166,7 @@ export class TelegramChannelImportService {
     const publicImport = options.publicImport;
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
+    const scope = { workspaceId, actorUserId: userId };
     const accounts =
       await this.telegramChannelImportPreparationService.connectedAccounts(
         workspaceId,
@@ -211,7 +207,7 @@ export class TelegramChannelImportService {
           importInput,
           publicImport.beforeLookup,
         )
-      : await this.resolveLegacyImportEntity(accounts, importInput);
+      : await this.resolveLegacyImportEntity(accounts, importInput, scope);
     const username = this.telegramChannelsSupportService.normalizeUsername(
       info.username,
     );
@@ -270,6 +266,13 @@ export class TelegramChannelImportService {
         ]),
       );
       if (publicImport) await assertPublicImportConnection(tx, account);
+      if (importInput.type === 'invite') {
+        await this.telegramChannelImportPreparationService.assertPrivateImportConnection(
+          tx,
+          scope,
+          account,
+        );
+      }
       const matchingChannels =
         await this.telegramChannelImportPreparationService.findMatchingChannels(
           workspaceId,
@@ -356,8 +359,9 @@ export class TelegramChannelImportService {
         workspaceId,
         persisted.id,
       );
-      if (publicImport) {
+      if (publicImport || importInput.type === 'invite')
         await writeAccess(persisted.id, tx);
+      if (publicImport) {
         await publicImport.onImported(tx, persisted.id);
       }
       return persisted;
@@ -396,7 +400,7 @@ export class TelegramChannelImportService {
         );
       return { id: channel.id, initialSync: { success: true, skipped: true } };
     }
-    await writeAccess(channel.id);
+    if (importInput.type !== 'invite') await writeAccess(channel.id);
     await enqueueAvatar();
     await recordSource();
     await this.telegramChannelImportPreparationService.notifyImportProgress(
@@ -432,11 +436,18 @@ export class TelegramChannelImportService {
     input: Parameters<
       TelegramChannelImportPreparationService['resolveImportEntity']
     >[1],
+    scope: { workspaceId: string; actorUserId: string },
   ) {
+    if (input.type === 'invite')
+      return this.telegramChannelImportPreparationService.resolvePrivateImportEntity(
+        scope,
+        accounts,
+        input,
+      );
     for (const account of accounts) {
       try {
         this.logger.log(
-          `Importing Telegram source: inputType=${input.type} account=${account.id} invite=${input.type === 'invite' ? maskTelegramInviteHash(input.inviteHash) : 'n/a'}`,
+          `Importing Telegram source: inputType=${input.type} account=${account.id}`,
         );
         const entity =
           await this.telegramChannelImportPreparationService.resolveImportEntity(

@@ -24,7 +24,10 @@ import {
   type ResolvedStoredTelegramChannel,
 } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
-import { sendResolvedTelegramRequestOnce } from './telegram-mtproto-request-once';
+import {
+  borrowTelegramMtprotoForRequest,
+  sendResolvedTelegramRequestOnce,
+} from './telegram-mtproto-request-once';
 
 type Dependencies = {
   resolveStoredChannel: TelegramMtprotoClient['resolveStoredChannel'];
@@ -370,40 +373,6 @@ export class TelegramMtprotoChannelResolution {
     );
   }
 
-  private async importEntityFromInviteUpdates(
-    client: TelegramClient,
-    updates: unknown,
-    fallbackRef: string,
-    inviteLink: string,
-    joinedByInvite: boolean,
-  ) {
-    const candidates = this.searchResultCandidates(updates);
-    const entity =
-      candidates.find(
-        (candidate) =>
-          candidate instanceof Api.Channel || candidate instanceof Api.Chat,
-      ) || candidates[0];
-    if (!entity) {
-      throw new BadRequestException(
-        'Could not resolve a real Telegram channel from the invite link.',
-      );
-    }
-    const described = await this.context.describeEntity(
-      client,
-      entity,
-      fallbackRef,
-      {
-        inviteLink,
-        joinedByInvite,
-      },
-    );
-    return {
-      ...described,
-      inviteLink,
-      joinedByInvite,
-    };
-  }
-
   private async findInviteAlreadyEntity(
     client: TelegramClient,
     invite: Api.ChatInviteAlready,
@@ -567,12 +536,9 @@ export class TelegramMtprotoChannelResolution {
     params: { apiId: string; apiHash: string; session: string },
     channelRef: string,
   ) {
-    const connecting = new AbortController();
-    const timer = setTimeout(() => connecting.abort(), 30_000);
-    timer.unref();
-    const client = await this.context
-      .createClient(params, connecting.signal)
-      .finally(() => clearTimeout(timer));
+    const client = await borrowTelegramMtprotoForRequest((signal) =>
+      this.context.createClient(params, signal),
+    );
     try {
       const username = normalizeTelegramUsername(channelRef);
       if (!username)
@@ -699,45 +665,6 @@ export class TelegramMtprotoChannelResolution {
       return described;
     } finally {
       signal.removeEventListener('abort', abortRead);
-      await this.context.closeClient(client);
-    }
-  }
-
-  /**
-   * Joins a private invite only when an import explicitly needs access to its
-   * channel. A join-request invite remains pending until Telegram approves it
-   * and is deliberately not represented as a channel without a real chat ID.
-   */
-  async joinPrivateChannelByInvite(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef: string;
-    inviteHash: string;
-  }) {
-    const client = await this.context.createClient(params);
-    const inviteLink = canonicalTelegramInviteLink(params.inviteHash);
-    try {
-      let updates: unknown;
-      try {
-        updates = await this.context.withTimeout(
-          client.invoke(
-            new Api.messages.ImportChatInvite({ hash: params.inviteHash }),
-          ),
-          this.context.telegramResolveTimeoutMs,
-          'Telegram private channel join',
-        );
-      } catch (error) {
-        this.mapInviteError(error);
-      }
-      return this.importEntityFromInviteUpdates(
-        client,
-        updates,
-        params.channelRef,
-        inviteLink,
-        true,
-      );
-    } finally {
       await this.context.closeClient(client);
     }
   }

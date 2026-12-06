@@ -15,6 +15,7 @@ describe('TelegramChannelImportPreparationService account selection', () => {
     {} as never,
     {} as never,
     {} as never,
+    {} as never,
   );
 
   beforeEach(() => findMany.mockReset());

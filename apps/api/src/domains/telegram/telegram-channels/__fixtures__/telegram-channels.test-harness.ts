@@ -2,6 +2,7 @@ import { TelegramManagedPostNativeRecoveryStore } from '../telegram-managed-post
 import { ChannelAvatarEmojiService } from '../channel-avatar-emoji.service';
 import { TelegramManagedPostDeliveryDispatcherService } from '../telegram-managed-post-delivery-dispatcher.service';
 import { TelegramManagedPostSendJournalService } from '../telegram-managed-post-send-journal.service';
+import { TelegramPrivateChannelJoinJournalService } from '../telegram-private-channel-join-journal.service';
 import { CurrencyConversionService } from '../../../../common/currency-conversion.service';
 import { B2ObjectStorageService } from '../../../../common/object-storage/b2-object-storage.service';
 import { ResponseCacheService } from '../../../../common/response-cache.service';
@@ -213,6 +214,14 @@ export function createTelegramChannelsTestHarness(
     [ResponseCacheService, responseCache],
     [TokenEncryptionService, encryptionService],
     [TelegramMtprotoClient, mtprotoClient],
+    [
+      TelegramPrivateChannelJoinJournalService,
+      {
+        assertCurrentConnection: jest.fn().mockResolvedValue(undefined),
+        findScopedBinding: jest.fn().mockResolvedValue(null),
+        markPreDispatchRevoked: jest.fn().mockResolvedValue(true),
+      },
+    ],
     [TelegramSourceAccessService, sourceAccessService],
     [TelegramChannelAnalyticsService, analyticsService],
     [ApplicationLoggerService, applicationLogger],

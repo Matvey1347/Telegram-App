@@ -12,6 +12,7 @@ import {
 } from '@api/telegram/shared/imports/telegram-import.helpers';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { PrivateInvitePreDispatchSessionRevoked } from '@api/telegram/shared/mtproto/telegram-mtproto-exact-invite';
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
@@ -23,8 +24,16 @@ import {
   isRevokedTelegramSessionError,
   REVOKED_TELEGRAM_SESSION_MESSAGE,
 } from '@api/telegram/shared/mtproto/telegram-session-errors';
+import {
+  type PrivateChannelJoinClaim,
+  TelegramPrivateChannelJoinJournalService,
+} from './telegram-private-channel-join-journal.service';
 
 const CHANNEL_IDENTITY_CANDIDATE_LIMIT = 100;
+type ImportScope = { workspaceId: string; actorUserId: string };
+type ImportAccount = Awaited<
+  ReturnType<TelegramChannelImportPreparationService['connectedAccounts']>
+>[number];
 
 @Injectable()
 export class TelegramChannelImportPreparationService {
@@ -37,6 +46,7 @@ export class TelegramChannelImportPreparationService {
     private readonly telegramChannelHistoricalSyncService: TelegramChannelHistoricalSyncService,
     private readonly telegramPostMetricsService: TelegramPostMetricsService,
     private readonly telegramBroadcastStatsService: TelegramBroadcastStatsService,
+    private readonly privateJoinJournal: TelegramPrivateChannelJoinJournalService,
   ) {}
 
   private readonly logger = new Logger('TelegramChannelsService');
@@ -116,24 +126,126 @@ export class TelegramChannelImportPreparationService {
       });
     }
     if (input.type === 'invite') {
-      const preview = await this.mtprotoClient.getPublicChannelInfo({
-        ...credentials,
-        channelRef: input.inviteLink,
-        inviteHash: input.inviteHash,
-      });
-      if (preview.kind !== 'channel' || preview.telegramChatId) {
-        return preview;
-      }
-      return this.mtprotoClient.joinPrivateChannelByInvite({
-        ...credentials,
-        channelRef: input.inviteLink,
-        inviteHash: input.inviteHash,
-      });
+      throw new BadRequestException(
+        'Private invites require a journaled import.',
+      );
     }
     return this.mtprotoClient.getPublicChannelInfo({
       ...credentials,
       channelRef: input.channelRef,
       ...(respectFloodWait && { respectFloodWait }),
+    });
+  }
+
+  public async resolvePrivateImportEntity(
+    scope: ImportScope,
+    accounts: ImportAccount[],
+    input: Extract<TelegramImportInput, { type: 'invite' }>,
+  ) {
+    const binding = await this.privateJoinJournal.findScopedBinding({
+      ...scope,
+      inviteHash: input.inviteHash,
+    });
+    const candidates = binding
+      ? accounts
+          .filter(
+            ({ telegramUserId }) => telegramUserId === binding.telegramUserId,
+          )
+          .sort(
+            (left, right) =>
+              Number(right.id === binding.accountId) -
+              Number(left.id === binding.accountId),
+          )
+      : accounts;
+    for (const account of candidates) {
+      if (!account.telegramUserId) continue;
+      try {
+        const info = await this.importPrivateWithAccount(
+          scope,
+          account,
+          account.telegramUserId,
+          input.inviteHash,
+        );
+        return {
+          account,
+          info: this.ensureImportableChannelEntity(info, input.type),
+        };
+      } catch (error) {
+        if (!(error instanceof PrivateInvitePreDispatchSessionRevoked))
+          throw error;
+        await this.privateJoinJournal.markPreDispatchRevoked({
+          ...scope,
+          account,
+          verifiedTelegramUserId: account.telegramUserId,
+        });
+      }
+    }
+    throw new ConflictException(
+      'Reconnect the Telegram account used for this private invite.',
+    );
+  }
+
+  private importPrivateWithAccount(
+    scope: ImportScope,
+    account: ImportAccount,
+    expectedTelegramUserId: string,
+    inviteHash: string,
+  ) {
+    const credentials =
+      this.telegramChannelAccessService.accountCredentials(account);
+    let claim: PrivateChannelJoinClaim | null = null;
+    return this.mtprotoClient.importPrivateChannelInvite(
+      {
+        ...credentials,
+        expectedTelegramUserId,
+        inviteHash,
+      },
+      {
+        start: async (verifiedTelegramUserId) => {
+          claim = await this.privateJoinJournal.claimStart({
+            ...scope,
+            account,
+            verifiedTelegramUserId,
+            inviteHash,
+          });
+          if (!claim) {
+            throw new ConflictException({
+              code: 'TELEGRAM_PRIVATE_INVITE_JOIN_ALREADY_TRACKED',
+              message:
+                'Telegram has not confirmed membership yet. Check the same invite again after joining or receiving approval.',
+            });
+          }
+        },
+        observeMembership: async (verifiedTelegramUserId, telegramChatId) => {
+          await this.privateJoinJournal.confirmMembership({
+            ...scope,
+            account,
+            verifiedTelegramUserId,
+            inviteHash,
+            telegramChatId,
+          });
+        },
+        recordUnconfirmed: async (phase) => {
+          if (claim)
+            await this.privateJoinJournal.settleStarted(claim, { phase });
+        },
+      },
+    );
+  }
+
+  public assertPrivateImportConnection(
+    tx: Prisma.TransactionClient,
+    scope: ImportScope,
+    account: ImportAccount,
+  ) {
+    if (!account.telegramUserId)
+      throw new ConflictException(
+        'Could not verify the connected Telegram account.',
+      );
+    return this.privateJoinJournal.assertCurrentConnection(tx, {
+      ...scope,
+      account,
+      verifiedTelegramUserId: account.telegramUserId,
     });
   }
 

@@ -1,11 +1,16 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { Api, type TelegramClient } from 'telegram';
+import { returnBigInt } from 'telegram/Helpers';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
+import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { buildResolvedTelegramEntity } from '../../../test-support/telegram-test-builders';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
+import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelImportPolicyService } from './telegram-channel-import-policy.service';
 import { TelegramChannelImportPreparationService } from './telegram-channel-import-preparation.service';
@@ -16,6 +21,7 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramPostGroupStore } from './telegram-post-group.store';
 import { TelegramPublicChannelImportOperationsService } from './telegram-public-channel-import-operations.service';
 import { TelegramPublicChannelImportWorker } from './telegram-public-channel-import-worker.service';
+import { TelegramPrivateChannelJoinJournalService } from './telegram-private-channel-join-journal.service';
 
 const databaseUrl = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = databaseUrl ? describe : describe.skip;
@@ -27,6 +33,11 @@ integration('Channel import identity in isolated PostgreSQL', () => {
   let userId: string;
   let peerUserId: string;
   let sourceId: string;
+  const encryption = new TokenEncryptionService(
+    new ConfigService({
+      BOT_TOKEN_ENCRYPTION_KEY: Buffer.alloc(32, 71).toString('base64'),
+    }),
+  );
 
   beforeAll(() => {
     const url = new URL(databaseUrl!);
@@ -90,6 +101,9 @@ integration('Channel import identity in isolated PostgreSQL', () => {
   });
 
   afterEach(async () => {
+    await db.telegramPrivateChannelJoinJournal.deleteMany({
+      where: { workspaceId },
+    });
     await db.workspace.deleteMany({ where: { id: workspaceId } });
     await db.user.deleteMany({ where: { id: { in: [userId, peerUserId] } } });
   });
@@ -101,6 +115,7 @@ integration('Channel import identity in isolated PostgreSQL', () => {
   function importer(
     client: PrismaClient,
     readEntity: () => Promise<ReturnType<typeof buildResolvedTelegramEntity>>,
+    privateTransport?: TelegramMtprotoClient,
   ) {
     const prisma = client as never;
     const workspace = new WorkspaceService(
@@ -115,7 +130,9 @@ integration('Channel import identity in isolated PostgreSQL', () => {
       {} as never,
       {} as never,
     );
-    const transport = { getPublicChannelInfo: readEntity } as never;
+    const transport = (privateTransport ?? {
+      getPublicChannelInfo: readEntity,
+    }) as never;
     const sources = new TelegramSourceAccessService(prisma);
     const access = new TelegramChannelAccessService(
       prisma,
@@ -146,6 +163,7 @@ integration('Channel import identity in isolated PostgreSQL', () => {
       {} as never,
       {} as never,
       {} as never,
+      new TelegramPrivateChannelJoinJournalService(prisma, encryption),
     );
     const groups = new TelegramPostGroupStore(
       prisma,
@@ -167,6 +185,117 @@ integration('Channel import identity in isolated PostgreSQL', () => {
       groups,
     );
   }
+
+  it('resumes a lost private join result across single and batch imports without another Telegram write', async () => {
+    const inviteHash = randomBytes(16).toString('base64url');
+    const input = `https://t.me/+${inviteHash}`;
+    const originalIdentity = String(randomInt(100_000, 900_000));
+    let activeIdentity = originalIdentity;
+    let membershipVisible = false;
+    const updateIdentity = (telegramUserId: string) =>
+      db.telegramUserAccountIntegration.update({
+        where: { id: sourceId },
+        data: { telegramUserId },
+      });
+    await updateIdentity(activeIdentity);
+    const channel = new Api.Channel({
+      id: returnBigInt('184997106'),
+      date: 0,
+      title: 'Private import fixture',
+      photo: new Api.ChatPhotoEmpty(),
+      creator: true,
+      broadcast: true,
+    });
+    const send = jest.fn(async (request: Api.AnyRequest): Promise<unknown> => {
+      if (request instanceof Api.users.GetUsers)
+        return [new Api.User({ id: returnBigInt(activeIdentity), self: true })];
+      if (request instanceof Api.messages.CheckChatInvite)
+        return membershipVisible
+          ? new Api.ChatInviteAlready({ chat: channel })
+          : new Api.ChatInvite({
+              title: channel.title,
+              channel: true,
+              requestNeeded: true,
+              broadcast: true,
+              photo: new Api.PhotoEmpty({ id: returnBigInt(0) }),
+              participantsCount: 0,
+              color: 0,
+            });
+      if (!(request instanceof Api.messages.ImportChatInvite))
+        throw new Error('Unexpected request in the synthetic sender');
+      expect(
+        await db.telegramPrivateChannelJoinJournal.findFirst({
+          where: { workspaceId },
+        }),
+      ).toMatchObject({ phase: 'STARTED', telegramUserId: originalIdentity });
+      throw new Error('RPC_CALL_FAIL');
+    });
+    const importWith = (connection: PrismaClient) => {
+      const transport = new TelegramMtprotoClient();
+      jest
+        .spyOn(transport, 'createClient')
+        .mockResolvedValue({
+          _sender: { send },
+          invoke: jest.fn().mockResolvedValue({ fullChat: {} }),
+        } as unknown as TelegramClient);
+      jest.spyOn(transport, 'closeClient').mockResolvedValue();
+      return importer(
+        connection,
+        () => Promise.reject(new Error('Unexpected public lookup')),
+        transport,
+      );
+    };
+    const first = importWith(db);
+    const resumed = importWith(second);
+    await expect(first.importChannel(userId, { input })).rejects.toMatchObject({
+      response: { code: 'TELEGRAM_PRIVATE_INVITE_OUTCOME_UNKNOWN' },
+    });
+    await expect(
+      resumed.importChannels(userId, [input]),
+    ).resolves.toMatchObject({
+      channels: [],
+      failures: [
+        expect.objectContaining({
+          error: expect.stringMatching(/not confirmed membership/),
+        }),
+      ],
+    });
+    expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(0);
+
+    activeIdentity = String(Number(originalIdentity) + 1);
+    await updateIdentity(activeIdentity);
+    await expect(
+      resumed.importChannel(userId, { input }),
+    ).rejects.toMatchObject({
+      message: 'Reconnect the Telegram account used for this private invite.',
+    });
+    activeIdentity = originalIdentity;
+    await updateIdentity(activeIdentity);
+    membershipVisible = true;
+    await expect(
+      resumed.importChannels(userId, [input]),
+    ).resolves.toMatchObject({
+      channels: [{ telegramChatId: channel.id.toString() }],
+      failures: [],
+    });
+    expect(
+      send.mock.calls.filter(
+        ([rpc]) => rpc instanceof Api.messages.ImportChatInvite,
+      ),
+    ).toHaveLength(1);
+    expect(
+      await db.telegramPrivateChannelJoinJournal.findMany({
+        where: { workspaceId },
+        select: { phase: true, telegramChatId: true, claimToken: true },
+      }),
+    ).toEqual([
+      {
+        phase: 'CONFIRMED',
+        telegramChatId: channel.id.toString(),
+        claimToken: null,
+      },
+    ]);
+  });
 
   it('keeps an existing different Telegram identity separate when its username is reused', async () => {
     const old = await db.telegramChannel.create({

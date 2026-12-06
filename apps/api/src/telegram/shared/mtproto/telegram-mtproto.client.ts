@@ -34,6 +34,7 @@ import { TelegramMtprotoBroadcastStatistics } from './telegram-mtproto-broadcast
 import { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admin-reader';
 import { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
 import { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
+import { importExactPrivateInvite } from './telegram-mtproto-exact-invite';
 export type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 export type { TelegramAccountProfile } from './telegram-mtproto-account-profile';
 export type {
@@ -487,14 +488,21 @@ export class TelegramMtprotoClient {
     return this.channelResolution.getPublicChannelInfo(params);
   }
 
-  async joinPrivateChannelByInvite(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef: string;
-    inviteHash: string;
-  }) {
-    return this.channelResolution.joinPrivateChannelByInvite(params);
+  importPrivateChannelInvite(
+    params: Parameters<typeof importExactPrivateInvite>[1],
+    hooks: Parameters<typeof importExactPrivateInvite>[2],
+  ) {
+    return importExactPrivateInvite(
+      {
+        createClient: (...args) => this.createClient(...args),
+        closeClient: (...args) => this.closeClient(...args),
+        describeEntity: (...args) => this.channelMetadata.describeEntity(...args),
+        withTimeout: this.withTimeout,
+        telegramResolveTimeoutMs: this.telegramResolveTimeoutMs,
+      },
+      params,
+      hooks,
+    );
   }
 
   async findAccessibleChannelInfoByTitle(params: {

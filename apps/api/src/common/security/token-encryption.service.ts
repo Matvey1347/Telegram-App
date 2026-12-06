@@ -1,10 +1,17 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createCipheriv, createDecipheriv, randomBytes } from 'crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHmac,
+  hkdfSync,
+  randomBytes,
+} from 'crypto';
 
 @Injectable()
 export class TokenEncryptionService {
   private readonly key: Buffer;
+  private readonly fingerprintKey: Buffer;
 
   constructor(private readonly configService: ConfigService) {
     const rawKey = this.configService.get<string>('BOT_TOKEN_ENCRYPTION_KEY');
@@ -28,6 +35,15 @@ export class TokenEncryptionService {
     }
 
     this.key = key;
+    this.fingerprintKey = Buffer.from(
+      hkdfSync('sha256', key, '', 'nexeloq/token-fingerprint/v1', 32),
+    );
+  }
+
+  fingerprint(purpose: string, value: string) {
+    return createHmac('sha256', this.fingerprintKey)
+      .update(JSON.stringify([purpose, value]))
+      .digest('hex');
   }
 
   encrypt(plainText: string) {

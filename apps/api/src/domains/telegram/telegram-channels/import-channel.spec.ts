@@ -11,6 +11,7 @@ import {
   resetTelegramTestBuilders,
 } from '../../../test-support/telegram-test-builders';
 import type { TelegramChannelImportService } from './telegram-channel-import.service';
+import { PrivateInvitePreDispatchSessionRevoked } from '@api/telegram/shared/mtproto/telegram-mtproto-exact-invite';
 
 describe('TelegramChannelsService importChannel', () => {
   const prisma = {
@@ -28,7 +29,7 @@ describe('TelegramChannelsService importChannel', () => {
   };
   const mtprotoClient = {
     getPublicChannelInfo: jest.fn(),
-    joinPrivateChannelByInvite: jest.fn(),
+    importPrivateChannelInvite: jest.fn(),
     findAccessibleChannelInfoByTitle: jest.fn(),
   };
   const sourceAccessService = {
@@ -70,15 +71,19 @@ describe('TelegramChannelsService importChannel', () => {
     jest
       .spyOn(service as never, 'connectedAccounts' as never)
       .mockResolvedValue([
-        buildTelegramUserAccount({
-          id: 'tg-account-1',
-          apiId: '1',
-          username: 'mainuser',
-          firstName: 'Main',
-          sessionEncrypted: 'sess',
-          sessionIv: 'sessiv',
-          sessionAuthTag: 'sesstag',
-        }) as never,
+        {
+          ...buildTelegramUserAccount({
+            id: 'tg-account-1',
+            workspaceId: 'ws-1',
+            apiId: '1',
+            username: 'mainuser',
+            firstName: 'Main',
+            sessionEncrypted: 'sess',
+            sessionIv: 'sessiv',
+            sessionAuthTag: 'sesstag',
+          }),
+          telegramUserId: '190923',
+        } as never,
       ] as never);
     jest
       .spyOn(service as never, 'findOne' as never)
@@ -115,7 +120,7 @@ describe('TelegramChannelsService importChannel', () => {
   );
 
   it('imports an invite-resolved channel, stores inviteLink and backfill metadata', async () => {
-    mtprotoClient.getPublicChannelInfo.mockResolvedValue(
+    mtprotoClient.importPrivateChannelInvite.mockResolvedValue(
       buildResolvedTelegramEntity({
         isCreator: true,
         telegramChatId: '123456',
@@ -144,7 +149,7 @@ describe('TelegramChannelsService importChannel', () => {
       input: 'https://t.me/+dtmYmT-l2Mo1Yzgy',
     });
 
-    expect(mtprotoClient.getPublicChannelInfo).toHaveBeenCalled();
+    expect(mtprotoClient.importPrivateChannelInvite).toHaveBeenCalled();
     expect(tx.telegramChannel.create).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
@@ -215,7 +220,7 @@ describe('TelegramChannelsService importChannel', () => {
   });
 
   it('keeps the same channel row when a public channel becomes private', async () => {
-    mtprotoClient.getPublicChannelInfo.mockResolvedValue(
+    mtprotoClient.importPrivateChannelInvite.mockResolvedValue(
       buildResolvedTelegramEntity({
         isCreator: true,
         telegramChatId: '123456',
@@ -495,16 +500,7 @@ describe('TelegramChannelsService importChannel', () => {
   });
 
   it('does not create a channel when resolution has no real telegramChatId', async () => {
-    mtprotoClient.getPublicChannelInfo.mockResolvedValue({
-      kind: 'channel',
-      telegramChatId: '',
-      title: 'Preview only',
-      username: null,
-      description: null,
-      participantsCount: null,
-      photoUrl: null,
-    });
-    mtprotoClient.joinPrivateChannelByInvite.mockResolvedValue({
+    mtprotoClient.importPrivateChannelInvite.mockResolvedValue({
       kind: 'channel',
       telegramChatId: '',
       title: 'Preview only',
@@ -522,15 +518,7 @@ describe('TelegramChannelsService importChannel', () => {
   });
 
   it('joins an accessible private invite before importing its channel', async () => {
-    mtprotoClient.getPublicChannelInfo.mockResolvedValue({
-      kind: 'channel',
-      telegramChatId: '',
-      title: 'Private preview',
-      username: null,
-      description: null,
-      photoUrl: null,
-    });
-    mtprotoClient.joinPrivateChannelByInvite.mockResolvedValue(
+    mtprotoClient.importPrivateChannelInvite.mockResolvedValue(
       buildResolvedTelegramEntity({
         isCreator: true,
         telegramChatId: '445566',
@@ -554,8 +542,9 @@ describe('TelegramChannelsService importChannel', () => {
       input: 'https://t.me/+privateInvite',
     });
 
-    expect(mtprotoClient.joinPrivateChannelByInvite).toHaveBeenCalledWith(
-      expect.objectContaining({ inviteHash: 'privateInvite' }),
+    expect(mtprotoClient.importPrivateChannelInvite).toHaveBeenCalledWith(
+      expect.objectContaining({ inviteHash: 'privateInvite', expectedTelegramUserId: '190923' }),
+      expect.objectContaining({ start: expect.any(Function), observeMembership: expect.any(Function) }),
     );
     expect(tx.telegramChannel.create).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -565,15 +554,7 @@ describe('TelegramChannelsService importChannel', () => {
   });
 
   it('does not create a channel while Telegram awaits invite approval', async () => {
-    mtprotoClient.getPublicChannelInfo.mockResolvedValue({
-      kind: 'channel',
-      telegramChatId: '',
-      title: 'Approval-only channel',
-      username: null,
-      description: null,
-      photoUrl: null,
-    });
-    mtprotoClient.joinPrivateChannelByInvite.mockRejectedValue(
+    mtprotoClient.importPrivateChannelInvite.mockRejectedValue(
       new ConflictException(
         'Join request was sent. Wait for approval and retry the import.',
       ),
@@ -584,6 +565,27 @@ describe('TelegramChannelsService importChannel', () => {
         input: 'https://t.me/+approvalOnly',
       }),
     ).rejects.toThrow('Join request was sent');
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('tries another private import connection only after a proven pre-dispatch revocation', async () => {
+    const accounts = ['420001', '420002'].map((telegramUserId) => ({
+      ...buildTelegramUserAccount({ workspaceId: 'ws-1' }),
+      telegramUserId,
+    }));
+    jest.spyOn(service as never, 'connectedAccounts' as never).mockResolvedValue(accounts as never);
+    mtprotoClient.importPrivateChannelInvite
+      .mockRejectedValueOnce(new PrivateInvitePreDispatchSessionRevoked())
+      .mockRejectedValueOnce(new ConflictException('Waiting for confirmation'));
+
+    await expect(service.importChannel('user-1', { input: 'https://t.me/+PrivateFixture' }))
+      .rejects.toThrow('Waiting for confirmation');
+    expect(mtprotoClient.importPrivateChannelInvite).toHaveBeenCalledTimes(2);
+    expect(mtprotoClient.importPrivateChannelInvite).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ expectedTelegramUserId: accounts[1].telegramUserId }),
+      expect.any(Object),
+    );
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

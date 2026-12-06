@@ -4017,6 +4017,37 @@ model TelegramPublicChannelImportOperation {
   @@index([actorUserId], map: "TelegramPublicChannelImport_actor_idx")
 }
 
+enum TelegramPrivateChannelJoinPhase {
+  STARTED
+  UNKNOWN
+  PENDING_APPROVAL
+  REJECTED
+  CONFIRMED
+}
+
+model TelegramPrivateChannelJoinKey {
+  id          Int    @id
+  fingerprint String @db.VarChar(64)
+}
+
+/// Compact Telegram effect fence. Keep the proof when a local connection is deleted.
+model TelegramPrivateChannelJoinJournal {
+  id              String                         @id @default(uuid())
+  workspaceId     String
+  actorUserId     String
+  accountId       String
+  telegramUserId  String
+  inviteDigest    String                         @db.VarChar(64)
+  phase           TelegramPrivateChannelJoinPhase
+  claimToken      String?
+  telegramChatId  String?
+  createdAt       DateTime                       @default(now())
+  updatedAt       DateTime                       @updatedAt
+
+  @@unique([telegramUserId, inviteDigest], map: "TelegramPrivateChannelJoin_identity_invite_key")
+  @@unique([workspaceId, actorUserId, inviteDigest], map: "TelegramPrivateChannelJoin_scope_invite_key")
+}
+
 model ApplicationLog {
   id            String              @id @default(cuid())
   workspaceId   String?
