@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "2a9bc38f",
-      "currentSlice": "03G-B",
+      "baseCommit": "d2916fde",
+      "currentSlice": "03H-A1",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Mass publication actual effect fencing, per-delivery PostgreSQL lease, journal-aware recovery, independent publication/deletion lanes. Remaining №03 requirements and production QA are open.",
+      "technicalScope": "Manual sync public-info observation fencing and freshness before durable channel sync admission; broadcast statistics and other effects still need verification. Remaining №03 requirements and production QA are open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -217,6 +217,15 @@
           "browser": "PASS mobile Chromium controlled HTTP lost-response retry and history/conflict; follow-up P2 draft-preservation component/hook tests pass",
           "review": "Independent admission/backend and frontend review; findings fixed with tests; API-wide integration gates to be repeated with 03G-B",
           "report": "reports/03G-A-MASS-ADMISSION.md"
+        },
+        {
+          "id": "03G-B mass publication execution",
+          "commit": "d2916fde",
+          "localPostgres": "161 suites, 1318 passing; 2 skipped; final-attempt delayed ACK real takeover",
+          "fullApi": "4932 passing / 686 suites; 177 opt-in skipped",
+          "quality": "API typecheck, packaging with local heap, changed-line ESLint, strict architecture, Graphify update PASS",
+          "review": "PASS after P1 journal-aware generic failure/timeout classification and repeat independent review; mixed-version drain and production QA pending",
+          "report": "reports/03G-B-MASS-EXECUTION.md"
         }
       ]
     },
