@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "bf2c4323",
-      "currentSlice": "03J-D-A",
+      "baseCommit": "4570a201",
+      "currentSlice": "03J-D-LINEAGE",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Durable existing RESERVED placement draft/schedule admission, claims and exact effects; then long edit workflow. Local price receipt UI and link/reconcile verified; native reschedule R-03-054 separate.",
+      "technicalScope": "Finish exact scheduled-to-published native lineage and rolling gate for durable existing RESERVED draft/schedule; then multi-step edit workflow. R-03-050 remains IMPLEMENTING. R-03-054 native reschedule separate.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -345,7 +345,14 @@
           "review": "Repeat PASS after Send to bot guard and fresh actor-scope detail proof",
           "report": "reports/03J-B-PLACEMENT-RECEIPT-UI.md"
         }
-      ]
+      ],
+      "inProgressCheckpoint": {
+        "id": "03J-D",
+        "commit": "4570a201",
+        "report": "reports/03J-D-PLACEMENT-DRAFT-SCHEDULE.md",
+        "status": "IMPLEMENTING",
+        "focus": "123 tests after sale-version fencing; Grace narrow repeat PASS; late published lineage and browser/rolling open"
+      }
     },
     "03.1": {
       "title": "NEXELOQ | Branded Emoji Pack & Telegram Report Design System",
