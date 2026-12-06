@@ -1,6 +1,7 @@
 import {
   apiPort,
   adSalesPlacementPriceBatchEnabled,
+  adSalesLocalEditReceiptEnabled,
   adSalesPlacementDraftScheduleEnabled,
   crmRuntimeEnabled,
   crmLocalReactionAssetsEnabled,
@@ -32,6 +33,25 @@ describe('deployment config', () => {
     expect(
       adSalesPlacementPriceBatchEnabled({
         AD_SALES_PLACEMENT_PRICE_BATCH_ENABLED: 'true',
+        TELEGRAM_BOT_RUNTIME_ENVIRONMENT: 'LOCAL',
+      }),
+    ).toBe(false);
+  });
+  it('keeps local edit admission explicit, separate and disabled in local runtime', () => {
+    expect(adSalesLocalEditReceiptEnabled({})).toBe(false);
+    expect(
+      adSalesLocalEditReceiptEnabled({
+        AD_SALES_PLACEMENT_PRICE_BATCH_ENABLED: 'true',
+      }),
+    ).toBe(false);
+    expect(
+      adSalesLocalEditReceiptEnabled({
+        AD_SALES_LOCAL_EDIT_RECEIPT_ENABLED: 'true',
+      }),
+    ).toBe(true);
+    expect(
+      adSalesLocalEditReceiptEnabled({
+        AD_SALES_LOCAL_EDIT_RECEIPT_ENABLED: 'true',
         TELEGRAM_BOT_RUNTIME_ENVIRONMENT: 'LOCAL',
       }),
     ).toBe(false);

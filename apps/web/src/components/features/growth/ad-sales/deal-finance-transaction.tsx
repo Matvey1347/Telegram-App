@@ -80,7 +80,6 @@ export function DealFinanceTransaction({
               <PaymentEditor
                 payment={payment}
                 accounts={matchingAccounts}
-                showNotes={false}
                 onChange={(patch) => onPayment(payment.id, patch)}
               />
               <PaymentAllocationEditor payment={payment} sale={sale} channelTitles={channelTitles} onChange={(allocations) => onPayment(payment.id, { allocations })} />

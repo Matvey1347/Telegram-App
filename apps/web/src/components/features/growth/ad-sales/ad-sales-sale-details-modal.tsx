@@ -15,11 +15,14 @@ import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
+import type { LocalPaymentDraft } from "./ad-sales-local-edit-input";
 import { AdSaleReturnField } from "./ad-sale-return-field";
 import type { NativePublicationCheckResult } from "./check-saved-native-publication";
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
 
 type SaveDraft = {
+  /** Exact UI evidence for the local receipt; never sent to the legacy endpoint. */
+  localPaymentDrafts?: LocalPaymentDraft[];
   placements: Array<{
     id: string;
     expectedUpdatedAt?: string;
@@ -331,6 +334,15 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
             ...(managedPostDraft && p.id === placementId ? { managedPostDraft } : {}),
             ...(postAttachment && p.id === placementId ? { postAttachment } : {}),
           };
+        }),
+        localPaymentDrafts: payments.map(p => {
+          const original = sale.payments?.find(item => item.id === p.id);
+          const sameTime = original && p.paidDate === channelLocalDateKey(original.paidAt,paymentTimezone) &&
+            p.paidTime === channelLocalTime(original.paidAt,paymentTimezone);
+          return { id:p.id,accountId:p.accountId,amount:p.amount,currency:p.currency,
+            effectiveCurrency:props.accounts.find(a=>a.id===p.accountId)?.currency??p.currency,
+            paidAt:sameTime?original.paidAt:resolvePaymentTime(p.paidDate,p.paidTime,paymentTimezone)?.toISOString()??null,
+            notes:p.notes,allocations:p.allocations??[] };
         }),
         payments: paymentsToSave.map((p) => {
           const amount = toNumber(p.amount);

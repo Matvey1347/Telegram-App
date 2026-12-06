@@ -1,3 +1,4 @@
+import { adSaleDescriptionPatch } from './telegram-ad-sale-description-patch';
 import { assertSaleDraftSchedulesIdle } from './telegram-ad-sale-placement-draft-schedule-guard';
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
@@ -193,9 +194,7 @@ export async function updateSale(
           }),
       ...(dto.title === undefined ? {} : { title: dto.title?.trim() || null }),
       ...(dto.notes === undefined ? {} : { notes: dto.notes?.trim() || null }),
-      ...(dto.returnType === undefined ? {} : { returnType: dto.returnType }),
-      ...(dto.returnComment === undefined ? {} : { returnComment: dto.returnComment?.trim() || null }),
-      ...(dto.origin === undefined ? {} : { origin: dto.origin }),
+      ...adSaleDescriptionPatch(dto),
       ...(dto.settlementCurrency === undefined ? {} : { settlementCurrency: dto.settlementCurrency }),
       ...(dto.reservedUntil === undefined
         ? {}

@@ -213,6 +213,7 @@ export type TelegramAdSalesWorkspaceSettings = {
   workspaceId: string;
   placementDraftScheduleEnabled?: boolean;
   placementPriceBatchEnabled?: boolean;
+  localEditReceiptEnabled?: boolean;
   salesCommissionEnabled: boolean;
   defaultSalesCommissionRate: number;
   createdAt: string;

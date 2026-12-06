@@ -106,7 +106,7 @@ integration('Atomic ordered advertising price batch in PostgreSQL', () => {
       new WorkspaceAuthorizationService(
         client as PrismaService,
         new RequestContextService(),
-        { headers: { 'x-workspace-id': workspaceId } } as Request,
+        { headers: { 'x-workspace-id': workspaceId } } as unknown as Request,
       );
     const admission = (client = db) =>
       new TelegramAdSalesPriceBatchAdmissionService(

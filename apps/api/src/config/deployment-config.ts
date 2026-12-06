@@ -100,6 +100,17 @@ export function isLocalTelegramBotRuntime(
   return telegramBotRuntimeEnvironmentName(environment) === 'LOCAL';
 }
 
+/** Enable only after compatible HTTP writers have drained. */
+export function adSalesLocalEditReceiptEnabled(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return (
+    !isLocalTelegramBotRuntime(environment) &&
+    nonBlank(environment.AD_SALES_LOCAL_EDIT_RECEIPT_ENABLED)?.toLowerCase() ===
+      'true'
+  );
+}
+
 /** Enable admission after the old HTTP and scheduler instances have drained. */
 export function adSalesPlacementPriceBatchEnabled(
   environment: DeploymentEnvironment = process.env,

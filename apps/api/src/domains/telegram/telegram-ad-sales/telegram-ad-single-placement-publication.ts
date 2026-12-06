@@ -161,7 +161,8 @@ export function isAdSalePlacementWriteConflict(error: unknown) {
   return (
     error.code === 'P2025' ||
     error.code === 'P2034' ||
-    (error.code === 'P2010' && (sqlState === '55P03' || sqlState === '40P01'))
+    (error.code === 'P2010' &&
+      (sqlState === '55P03' || sqlState === '40P01' || sqlState === '40001'))
   );
 }
 

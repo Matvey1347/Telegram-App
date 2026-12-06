@@ -27,6 +27,19 @@ describe("placement edit receipt transport", () => {
     expect(http.post).toHaveBeenNthCalledWith(2,`${path}/${payload.clientCommandId}/cancel`,undefined,{expectedScope:scope});
   });
 
+  it("writes and reads only the scoped immutable local edit receipt",async()=>{
+    const payload={clientCommandId:crypto.randomUUID(),expectedSaleUpdatedAt:"2026-12-06T10:00:00.000Z",paymentNotes:[]};
+    const receipt={id:"notes",clientCommandId:payload.clientCommandId,status:"SUCCESS"};
+    const http={post:vi.fn().mockResolvedValue({data:receipt}),get:vi.fn().mockResolvedValue({data:receipt})};
+    const api=createTelegramAdSalesApi({api:http as unknown as AxiosInstance,getPaginated:vi.fn(),silentFeedbackConfig:{},streamProgressAction:vi.fn()});
+    const scope={workspaceId:"workspace-a",actorId:"actor-a"},signal=new AbortController().signal;
+    const path="/telegram-ad-sales/sale%2Fa/local-edit-receipts";
+    expect(await api.editLocalSaleWithReceipt(scope,"sale/a",payload)).toEqual(receipt);
+    expect(await api.getLocalEditReceipt(scope,"sale/a",payload.clientCommandId,signal)).toEqual(receipt);
+    expect(http.post).toHaveBeenCalledExactlyOnceWith(path,payload,{expectedScope:scope});
+    expect(http.get).toHaveBeenCalledExactlyOnceWith(`${path}/${payload.clientCommandId}`,{expectedScope:scope,signal,headers:{"X-Bypass-Response-Cache":"1"}});
+  });
+
   it("uses one scoped command and an uncached exact receipt read", async () => {
     const receipt = { status: "SUCCESS", clientCommandId: crypto.randomUUID() };
     const http = {

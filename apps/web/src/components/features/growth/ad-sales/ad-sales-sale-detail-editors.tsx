@@ -537,6 +537,7 @@ export function PaymentEditor(props: {
         <div className="md:col-span-2 lg:col-span-4">
           <FormField label="Notes">
             <Input
+              aria-label="Notes"
               value={props.payment.notes}
               onChange={(e) => props.onChange({ notes: e.target.value })}
             />

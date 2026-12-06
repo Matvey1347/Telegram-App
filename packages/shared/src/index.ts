@@ -40,6 +40,7 @@ export * from "./types/finance-investment-list";
 export * from "./types/telegram-ad-sales-create";
 export * from "./types/telegram-ad-sales-placement-edit";
 export * from "./types/telegram-ad-sales-price-batch";
+export * from "./types/telegram-ad-sales-local-edit";
 export * from "./types/telegram-ad-sales-placement-draft-schedule";
 export * from "./types/telegram-ad-sales-bulk";
 export * from "./types/telegram-workspace-sync";

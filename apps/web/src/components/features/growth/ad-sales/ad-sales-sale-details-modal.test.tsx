@@ -324,7 +324,7 @@ describe("SaleDetailsModal", () => {
     ).toEqual(["2026-08-25T17:30:00.000Z", "2026-08-25T17:30:00.000Z"]);
   });
 
-  it("saves payment edits with the deal footer and hides transaction notes", async () => {
+  it("saves payment amount and accessible notes together with the deal footer", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
 
@@ -347,7 +347,7 @@ describe("SaleDetailsModal", () => {
     const amount = screen.getByRole("textbox", { name: "Amount (UAH)" });
     await user.clear(amount);
     await user.type(amount, "125");
-    expect(screen.queryByLabelText("Notes")).toBeNull();
+    await user.type(screen.getByLabelText("Notes"), "Payment note");
     expect(screen.queryByRole("button", { name: "Update transaction" })).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "Save changes" }));
@@ -356,7 +356,8 @@ describe("SaleDetailsModal", () => {
         sale,
         expect.objectContaining({
           placements: [],
-          payments: [expect.objectContaining({ id: "payment-1", amount: 125 })],
+          payments: [expect.objectContaining({ id: "payment-1", amount: 125, notes: "Payment note" })],
+          localPaymentDrafts: [expect.objectContaining({ id: "payment-1", amount: "125", notes: "Payment note" })],
         }),
       ),
     );

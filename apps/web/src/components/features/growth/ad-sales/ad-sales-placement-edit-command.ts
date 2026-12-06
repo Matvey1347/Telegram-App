@@ -2,6 +2,7 @@ import type { ComponentProps } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { assertActiveRequestScope, type ApiRequestScope } from "@/lib/http/api-client";
 import { readPlacementPriceBatch, type PriceBatchInput } from "./ad-sales-placement-price-batch-command";
+import { readLocalEdit } from "./ad-sales-local-edit-command";
 import { readPlacementDraftSchedule } from "./ad-sales-placement-draft-schedule-command";
 import type { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
@@ -60,6 +61,8 @@ export function assertSalePlacementEditReady(scope: ApiRequestScope | null, sale
     throw new Error("Check the pending draft and schedule operation in the deal details first.");
   if (readPlacementPriceBatch(scope, saleId))
     throw new Error("Check the pending placement price batch in the deal details first.");
+  if (readLocalEdit(scope, saleId))
+    throw new Error("Check the pending deal note edit in the deal details first.");
 }
 
 export function samePendingPlacementEdit(a: PendingPlacementEdit | null, b: PendingPlacementEdit) {

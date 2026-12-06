@@ -36,6 +36,8 @@ import type {
   TelegramAdSalePlacementDraftScheduleRequest,
   TelegramAdSalePlacementDraftScheduleOperation,
   TelegramAdSalePriceBatchOperation,
+  TelegramAdSaleLocalEditReceipt,
+  TelegramAdSaleLocalEditReceiptRequest,
   TelegramAdSalePriceBatchRequest,
   TelegramAdSalePlacementNativePublicationProof,
   TelegramAdSaleEditWorkflowProgress,
@@ -75,6 +77,7 @@ export function createTelegramAdSalesApi({
 }: TelegramAdSalesApiDeps) {
   const placementDraftSchedulePath = (saleId: string, placementId: string) =>
     `/telegram-ad-sales/${encodeURIComponent(saleId)}/placements/${encodeURIComponent(placementId)}/draft-schedule-operations`;
+  const localEditReceiptPath = (saleId: string) => `/telegram-ad-sales/${encodeURIComponent(saleId)}/local-edit-receipts`;
   const priceBatchOperationsPath = (saleId: string) => `/telegram-ad-sales/${encodeURIComponent(saleId)}/price-batch-operations`;
   const checkoutOperationsPath = "/telegram-ad-sales/checkout-operations";
   const operationReadConfig = (
@@ -274,6 +277,12 @@ export function createTelegramAdSalesApi({
         `${placementDraftSchedulePath(saleId, placementId)}/${encodeURIComponent(commandId)}/check`,
         undefined, operationWriteConfig(scope),
       )
+    ).data,
+    editLocalSaleWithReceipt: async (scope: ApiRequestScope, saleId: string, payload: TelegramAdSaleLocalEditReceiptRequest) => (
+      await api.post<TelegramAdSaleLocalEditReceipt>(localEditReceiptPath(saleId),payload,operationWriteConfig(scope))
+    ).data,
+    getLocalEditReceipt: async (scope: ApiRequestScope,saleId: string,commandId: string,signal?: AbortSignal) => (
+      await api.get<TelegramAdSaleLocalEditReceipt>(`${localEditReceiptPath(saleId)}/${encodeURIComponent(commandId)}`,operationReadConfig(scope,signal))
     ).data,
     admitPlacementPriceBatch: async (scope: ApiRequestScope, saleId: string, payload: TelegramAdSalePriceBatchRequest) => (
       await api.post<TelegramAdSalePriceBatchOperation>(priceBatchOperationsPath(saleId), payload, operationWriteConfig(scope))

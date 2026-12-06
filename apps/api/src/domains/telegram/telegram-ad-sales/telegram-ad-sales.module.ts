@@ -1,3 +1,5 @@
+import { TelegramAdSalesLocalEditReceiptController } from './telegram-ad-sales-local-edit-receipt.controller';
+import { TelegramAdSalesLocalEditReceiptService } from './telegram-ad-sales-local-edit-receipt.service';
 import { TelegramAdSalesPriceBatchAdmissionService } from './telegram-ad-sales-price-batch-admission.service';
 import { TelegramAdSalesPriceBatchController } from './telegram-ad-sales-price-batch.controller';
 import { TelegramAdSalesPriceBatchWorker } from './telegram-ad-sales-price-batch-worker.service';
@@ -73,6 +75,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesCrmController,
     TelegramAdSalesPlacementEditReceiptsController,
     TelegramAdSalesPriceBatchController,
+    TelegramAdSalesLocalEditReceiptController,
     TelegramAdSalesPlacementDraftScheduleController,
     TelegramAdSalesNativePublicationController,
     TelegramAdSalesPlacementController,
@@ -82,6 +85,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesHttpAuthorizationService,
     TelegramAdSalesPlacementEditReceiptsService,
     TelegramAdSalesPriceBatchAdmissionService,
+    TelegramAdSalesLocalEditReceiptService,
     TelegramAdSalesPriceBatchWorker,
     TelegramAdSalesPlacementDraftScheduleAdmissionService,
     TelegramAdSalesPlacementNativePublicationService,

@@ -233,6 +233,7 @@ describe('TelegramAdSalesService performance contracts', () => {
       defaultSalesCommissionRate: 0,
       placementDraftScheduleEnabled: false,
       placementPriceBatchEnabled: false,
+      localEditReceiptEnabled: false,
       createdAt: '2026-08-01T00:00:00.000Z',
       updatedAt: '2026-08-01T00:00:00.000Z',
     });
@@ -300,6 +301,7 @@ describe('TelegramAdSalesService performance contracts', () => {
       defaultSalesCommissionRate: 0,
       placementDraftScheduleEnabled: false,
       placementPriceBatchEnabled: false,
+      localEditReceiptEnabled: false,
       createdAt: '2026-08-01T00:00:00.000Z',
       updatedAt: '2026-08-02T00:00:00.000Z',
     });

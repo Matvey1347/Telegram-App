@@ -3,6 +3,7 @@ import { WorkspaceRole } from '@prisma/client';
 import {
   adSalesPlacementDraftScheduleEnabled,
   adSalesPlacementPriceBatchEnabled,
+  adSalesLocalEditReceiptEnabled,
 } from '../../../config/deployment-config';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -28,6 +29,7 @@ export class TelegramAdSalesWorkspaceSettingsService {
       ),
       placementDraftScheduleEnabled: adSalesPlacementDraftScheduleEnabled(),
       placementPriceBatchEnabled: adSalesPlacementPriceBatchEnabled(),
+      localEditReceiptEnabled: adSalesLocalEditReceiptEnabled(),
     };
   }
 
@@ -65,6 +67,7 @@ export class TelegramAdSalesWorkspaceSettingsService {
       ...mapAdSalesWorkspaceSettings(settings),
       placementDraftScheduleEnabled: adSalesPlacementDraftScheduleEnabled(),
       placementPriceBatchEnabled: adSalesPlacementPriceBatchEnabled(),
+      localEditReceiptEnabled: adSalesLocalEditReceiptEnabled(),
     };
   }
 }
