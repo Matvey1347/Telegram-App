@@ -314,6 +314,7 @@ export class TelegramSystemBotHandlerService {
     });
     return {
       status: 'SENT' as const,
+      messageId: message?.message_id,
       ...(input.parseMode === 'HTML' && {
         customEmojiCount: message?.entities?.filter(({ type }) => type === 'custom_emoji').length ?? 0,
       }),

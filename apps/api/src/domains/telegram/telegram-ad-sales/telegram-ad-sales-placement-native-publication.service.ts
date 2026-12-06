@@ -1,4 +1,8 @@
 import {
+  enqueueNativePublicationNotification,
+  NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+} from './telegram-ad-sales-native-publication-notification.store';
+import {
   unavailable,
   sameIds,
   matchesAck,
@@ -253,6 +257,7 @@ export class TelegramAdSalesPlacementNativePublicationService {
     )
       throw unavailable();
 
+    let notificationArmed = false;
     const proof = await this.prisma.$transaction(async (tx) => {
       await tx.$executeRaw`SET LOCAL lock_timeout = '100ms'`;
       await authorize(tx, workspaceId);
@@ -413,7 +418,7 @@ export class TelegramAdSalesPlacementNativePublicationService {
       });
       await advanceDraftScheduleSaleVersion(tx, workspaceId, saleId, true);
       await authorize(tx, workspaceId);
-      return view(
+      const evidence = view(
         await tx.telegramAdSalePlacementNativeScheduleAck.update({
           where: {
             operationId: operation.id,
@@ -431,7 +436,17 @@ export class TelegramAdSalesPlacementNativePublicationService {
           },
         }),
       );
+      notificationArmed = await enqueueNativePublicationNotification(
+        tx,
+        workspaceId,
+        saleId,
+      );
+      return evidence;
     });
+    if (notificationArmed)
+      notifyScheduledTaskDueWorkChanged(
+        NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+      );
     notifyScheduledTaskDueWorkChanged('telegram_ad_sales.due_deletions');
     return proof;
   }

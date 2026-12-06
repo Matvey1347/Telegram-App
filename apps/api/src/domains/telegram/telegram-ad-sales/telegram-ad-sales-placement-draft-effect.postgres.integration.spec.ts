@@ -338,7 +338,11 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
             target.name === 'TelegramAdSalesService' ? sales : access,
           ),
       } as never);
-      async function admitNext(submit = true, bookedAt?: Date) {
+      async function admitNext(
+        submit = true,
+        bookedAt?: Date,
+        targetSaleId = sale.id,
+      ) {
         const fields = {
           ...placement,
           id: undefined,
@@ -348,6 +352,7 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         const target = await db.telegramAdSalePlacement.create({
           data: {
             ...fields,
+            telegramAdSaleId: targetSaleId,
             scheduledAt:
               bookedAt ??
               new Date(
@@ -363,7 +368,7 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
           draft: { title: 'Durable creative', text: 'Fixture content' },
         };
         if (submit)
-          await admission.admit(actor.id, sale.id, target.id, command);
+          await admission.admit(actor.id, targetSaleId, target.id, command);
         return { target, command };
       }
       async function runNext() {
@@ -799,7 +804,16 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       ).resolves.toMatchObject({ status: 'SCHEDULED' });
 
       const proofBookedAt = new Date(Date.now() + 14_000);
-      const proofTarget = await admitNext(true, proofBookedAt);
+      const proofSale = await db.telegramAdSale.create({
+        data: {
+          workspaceId: workspace.id,
+          advertiserName: 'Synthetic proof deal',
+          settlementCurrency: 'PLN',
+          status: 'RESERVED',
+          createdByUserId: actor.id,
+        },
+      });
+      const proofTarget = await admitNext(true, proofBookedAt, proofSale.id);
       expect((await runNext()).phase).toBe('DRAFT');
       controlledSchedule.mockImplementationOnce(
         nativeSchedule(() => Promise.resolve(), true),
@@ -808,7 +822,7 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       expect((await runNext()).phase).toBe('SCHEDULE');
       const proofReceipt = await admission.get(
         actor.id,
-        sale.id,
+        proofSale.id,
         proofTarget.target.id,
         proofTarget.command.clientCommandId,
       );
@@ -822,7 +836,7 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         publicationCheckAttempts: 0,
         publicationCheckOwner: null,
       });
-      const proofUrl = `/telegram-ad-sales/${sale.id}/placements/${proofTarget.target.id}/draft-schedule-operations/${proofTarget.command.clientCommandId}/publication-check`;
+      const proofUrl = `/telegram-ad-sales/${proofSale.id}/placements/${proofTarget.target.id}/draft-schedule-operations/${proofTarget.command.clientCommandId}/publication-check`;
       await server.post(proofUrl).expect(409);
       expect(nativeProofRead).not.toHaveBeenCalled();
 
@@ -1047,9 +1061,23 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       await expect(
         nativePublication.verifyDue(lastDue!, () => false),
       ).resolves.toMatchObject({ messageIds: factualIds });
+      await expect(
+        prisma.telegramAdSaleNativePublicationNotification.findUnique({
+          where: {
+            telegramAdSaleId_workspaceId: {
+              telegramAdSaleId: proofSale.id,
+              workspaceId: workspace.id,
+            },
+          },
+        }),
+      ).resolves.toMatchObject({
+        phase: 'PENDING',
+        dueAt: expect.any(Date) as Date,
+        attemptId: null,
+      });
       const positive = await server
         .post(
-          `/telegram-ad-sales/${sale.id}/placements/${proofTarget.target.id}/native-publication/check`,
+          `/telegram-ad-sales/${proofSale.id}/placements/${proofTarget.target.id}/native-publication/check`,
         )
         .expect(200);
       expect(positive.body).toMatchObject({

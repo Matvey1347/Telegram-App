@@ -21,6 +21,10 @@ export class TelegramSystemBotNotificationsService {
     text: string;
     parseMode?: string;
     publicationState?: 'scheduled' | 'published';
+    beforePublicationSend?: (dispatch: {
+      chatId: string;
+      text: string;
+    }) => Promise<void>;
   }) {
     if (input.publicationState) {
       const workspace = await this.prisma.workspace.findUnique({
@@ -32,15 +36,20 @@ export class TelegramSystemBotNotificationsService {
           telegramNotificationUserChatId: true,
         },
       });
-      const destination = input.publicationState === 'scheduled'
-        ? workspace?.scheduledConfirmationDestination
-        : workspace?.publishedConfirmationDestination;
+      const destination =
+        input.publicationState === 'scheduled'
+          ? workspace?.scheduledConfirmationDestination
+          : workspace?.publishedConfirmationDestination;
       if (destination === 'DISABLED') return { status: 'DISABLED' as const };
-      const chatId = destination === 'TELEGRAM_GROUP'
-        ? workspace?.telegramNotificationChatId
-        : workspace?.telegramNotificationUserChatId;
+      const chatId =
+        destination === 'TELEGRAM_GROUP'
+          ? workspace?.telegramNotificationChatId
+          : workspace?.telegramNotificationUserChatId;
       if (!chatId) return { status: 'NOT_CONNECTED' as const };
-      return this.sendMessage({ chatId, text: input.text, parseMode: input.parseMode });
+      return this.sendMessage(
+        { chatId, text: input.text, parseMode: input.parseMode },
+        input.beforePublicationSend,
+      );
     }
     return this.sendToWorkspaceAccount(
       input.workspaceId,
@@ -81,13 +90,18 @@ export class TelegramSystemBotNotificationsService {
     });
   }
 
-  private async sendMessage(input: {
-    chatId: string;
-    text: string;
-    parseMode?: string;
-  }) {
-    const send = (text: string) =>
-      this.handler.sendSystemMessage({ ...input, text });
+  private async sendMessage(
+    input: {
+      chatId: string;
+      text: string;
+      parseMode?: string;
+    },
+    beforeSend?: (dispatch: { chatId: string; text: string }) => Promise<void>,
+  ) {
+    const send = async (text: string) => {
+      await beforeSend?.({ chatId: input.chatId, text });
+      return this.handler.sendSystemMessage({ ...input, text });
+    };
     return input.parseMode === 'HTML'
       ? sendTelegramCustomEmojiHtml(input.text, send)
       : send(input.text);

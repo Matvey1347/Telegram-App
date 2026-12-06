@@ -1,3 +1,18 @@
+import { createHash } from 'node:crypto';
+import {
+  claimNativePublicationNotification,
+  deferNativePublicationNotification,
+  enqueueNativePublicationNotification,
+  NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+  releaseUnsentNativePublicationNotification,
+  recordNativePublicationNotificationDispatch,
+  lockNativePublicationNotificationMaterial,
+  settleNativePublicationNotification,
+  skipIneligibleNativePublicationNotification,
+  type NativePublicationNotificationScope,
+  type NativePublicationNotificationOutcome,
+} from './telegram-ad-sales-native-publication-notification.store';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import {
   BadRequestException,
   forwardRef,
@@ -6,6 +21,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  type Prisma,
   TelegramAdPlacementStatus,
   TelegramManagedPostStatus,
 } from '@prisma/client';
@@ -76,6 +92,23 @@ export class TelegramAdSaleBotNotificationService {
     if (!sale?.createdByUserId || sale.publishedBotConfirmationSentAt) return;
     const detail = await this.sale(sale.workspaceId, saleId);
     if (!isFullyPublished(detail.placements)) return;
+    if (
+      detail.placements.some(
+        (p) => p.managedPost?.nativeScheduleLineageRequired,
+      )
+    ) {
+      if (
+        await enqueueNativePublicationNotification(
+          this.prisma,
+          sale.workspaceId,
+          saleId,
+        )
+      )
+        notifyScheduledTaskDueWorkChanged(
+          NATIVE_PUBLICATION_NOTIFICATION_WAKE_KEY,
+        );
+      return;
+    }
     const message = this.render(detail, 'published');
     const delivery = await this.notifications.sendToWorkspaceUser({
       workspaceId: sale.workspaceId,
@@ -91,6 +124,115 @@ export class TelegramAdSaleBotNotificationService {
     });
   }
 
+  /** Separate due consumer for a protected sale, never called from its
+   * publication/deletion lane. A committed STARTED token is not reclaimable. */
+  async deliverNativePublicationNotification(
+    scope: NativePublicationNotificationScope,
+    stopped: () => boolean,
+  ) {
+    const detail = await this.sale(scope.workspaceId, scope.saleId);
+    if (
+      !detail.createdByUserId ||
+      detail.publishedBotConfirmationSentAt ||
+      !isFullyPublished(detail.placements)
+    ) {
+      if (
+        !(await skipIneligibleNativePublicationNotification(this.prisma, scope))
+      )
+        await deferNativePublicationNotification(this.prisma, scope);
+      return;
+    }
+    const message = this.render(detail, 'published');
+    if (stopped()) return;
+    const claim = await claimNativePublicationNotification(
+      this.prisma,
+      scope,
+      detail.updatedAt,
+    );
+    if (!claim) {
+      if (
+        !(await skipIneligibleNativePublicationNotification(this.prisma, scope))
+      )
+        await deferNativePublicationNotification(this.prisma, scope);
+      return;
+    }
+    let attempted = false;
+    let outcome: NativePublicationNotificationOutcome;
+    let remoteMessageId: string | undefined;
+    try {
+      const delivery = await this.notifications.sendToWorkspaceUser({
+        workspaceId: scope.workspaceId,
+        userId: detail.createdByUserId,
+        publicationState: 'published',
+        text: message,
+        parseMode: 'HTML',
+        beforePublicationSend: async ({ chatId, text }) => {
+          if (stopped())
+            throw new Error('Publication notification worker stopped');
+          const admitted = await this.prisma.$transaction(async (tx) => {
+            if (!(await lockNativePublicationNotificationMaterial(tx, scope)))
+              return false;
+            const fresh = await this.sale(scope.workspaceId, scope.saleId, tx);
+            if (
+              fresh.updatedAt.getTime() !== detail.updatedAt.getTime() ||
+              !isFullyPublished(fresh.placements) ||
+              this.render(fresh, 'published') !== message ||
+              stopped()
+            )
+              return false;
+            return recordNativePublicationNotificationDispatch(
+              tx,
+              claim,
+              detail.updatedAt,
+              chatId,
+              createHash('sha256').update(text).digest('hex'),
+            );
+          });
+          if (!admitted || stopped())
+            throw new Error('Publication notification scope changed');
+          attempted = true;
+        },
+      });
+      outcome =
+        delivery.status === 'SENT'
+          ? Number.isSafeInteger(delivery.messageId) && delivery.messageId > 0
+            ? 'SENT'
+            : 'UNCERTAIN'
+          : delivery.status === 'DISABLED' ||
+              delivery.status === 'NOT_CONNECTED' ||
+              delivery.status === 'NOT_CONFIGURED'
+            ? delivery.status
+            : 'UNCERTAIN';
+      if (outcome === 'SENT' && delivery.status === 'SENT' && attempted)
+        remoteMessageId = String(delivery.messageId);
+      else if (outcome === 'SENT') outcome = 'UNCERTAIN';
+    } catch {
+      if (!attempted) {
+        await releaseUnsentNativePublicationNotification(this.prisma, claim);
+        return;
+      }
+      outcome = 'UNCERTAIN';
+    }
+    // Retain a known response in memory through bounded local contention;
+    // never invoke the delivery adapter again, even if all commits fail.
+    for (let attempt = 0; ; attempt++) {
+      try {
+        await this.prisma.$transaction((tx) =>
+          settleNativePublicationNotification(
+            tx,
+            claim,
+            outcome,
+            remoteMessageId,
+          ),
+        );
+        break;
+      } catch (error) {
+        if (attempt >= 2) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 50 * (attempt + 1)));
+      }
+    }
+  }
+
   private async messageFor(
     workspaceId: string,
     saleId: string,
@@ -100,19 +242,32 @@ export class TelegramAdSaleBotNotificationService {
     if (!sale.placements.length)
       throw new BadRequestException('This deal has no scheduled channels');
     const state = isFullyPublished(sale.placements) ? 'published' : 'scheduled';
-    if (requireConfirmed && state === 'scheduled' && !isFullyScheduled(sale.placements)) {
-      throw new BadRequestException('Schedule all placements before sending a confirmation');
+    if (
+      requireConfirmed &&
+      state === 'scheduled' &&
+      !isFullyScheduled(sale.placements)
+    ) {
+      throw new BadRequestException(
+        'Schedule all placements before sending a confirmation',
+      );
     }
     return { state, text: this.render(sale, state) };
   }
 
-  private sale(workspaceId: string, id: string) {
-    return this.prisma.telegramAdSale
+  private sale(
+    workspaceId: string,
+    id: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    return db.telegramAdSale
       .findFirst({
         where: { id, workspaceId },
         select: {
           title: true,
           scheduledBotConfirmationSentAt: true,
+          publishedBotConfirmationSentAt: true,
+          createdByUserId: true,
+          updatedAt: true,
           workspace: { select: { timezone: true } },
           placements: {
             orderBy: { scheduledAt: 'asc' },
@@ -128,6 +283,8 @@ export class TelegramAdSaleBotNotificationService {
                   status: true,
                   title: true,
                   publishedAt: true,
+                  nativeScheduleLineageRequired: true,
+                  nativeSchedulePublicationVerifiedAt: true,
                   telegramMessageUrls: true,
                 },
               },
@@ -207,9 +364,24 @@ function isFullyScheduled(
 function isFullyPublished(
   placements: Array<{
     status: TelegramAdPlacementStatus;
-    managedPost: { status: TelegramManagedPostStatus } | null;
+    managedPost: {
+      status: TelegramManagedPostStatus;
+      nativeScheduleLineageRequired?: boolean;
+      nativeSchedulePublicationVerifiedAt?: Date | null;
+    } | null;
   }>,
 ) {
+  const protectedSale = placements.some(
+    (p) => p.managedPost?.nativeScheduleLineageRequired,
+  );
+  if (protectedSale)
+    return placements.every(
+      (p) =>
+        (p.status === TelegramAdPlacementStatus.PUBLISHED ||
+          p.status === TelegramAdPlacementStatus.COMPLETED) &&
+        (!p.managedPost?.nativeScheduleLineageRequired ||
+          !!p.managedPost.nativeSchedulePublicationVerifiedAt),
+    );
   return (
     placements.length > 0 &&
     placements.every(

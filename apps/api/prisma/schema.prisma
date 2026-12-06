@@ -2779,6 +2779,7 @@ model TelegramAdSale {
   placements               TelegramAdSalePlacement[]
   payments                 TelegramAdSalePayment[]
   checkoutWorkflowBinding  TelegramAdSaleCheckoutWorkflowBinding?
+  nativePublicationNotification TelegramAdSaleNativePublicationNotification?
   activities               TelegramAdvertiserActivity[]
   tasks                    TelegramAdvertiserTask[]
   automationExecutions     TelegramAdvertiserAutomationExecution[]
@@ -2794,6 +2795,35 @@ model TelegramAdSale {
   @@index([sourceTaskId])
   @@index([workspaceId, sourceAdvertiserActivityId])
 
+}
+
+enum TelegramAdSaleNativePublicationNotificationPhase {
+  PENDING
+  STARTED
+  SENT
+  SKIPPED
+  UNKNOWN
+}
+
+/// One non-critical confirmation per sale containing verified native lineage.
+model TelegramAdSaleNativePublicationNotification {
+  telegramAdSaleId String
+  workspaceId String
+  phase TelegramAdSaleNativePublicationNotificationPhase @default(PENDING)
+  attempts Int @default(0)
+  dueAt DateTime?
+  attemptId String? @db.Uuid
+  startedAt DateTime?
+  completedAt DateTime?
+  outcome String? @db.VarChar(24)
+  dispatchChatId String?
+  dispatchPayloadHash String? @db.VarChar(64)
+  remoteMessageId String?
+  createdAt DateTime @default(now())
+
+  sale TelegramAdSale @relation(fields: [telegramAdSaleId, workspaceId], references: [id, workspaceId], onDelete: Cascade, map: "AdNativePublicationNotification_sale_fkey")
+
+  @@id([telegramAdSaleId, workspaceId], map: "AdNativePublicationNotification_pkey")
 }
 
 /// Immutable placement ordinals for a committed checkout with managed drafts.

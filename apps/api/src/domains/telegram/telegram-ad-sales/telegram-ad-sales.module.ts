@@ -1,3 +1,4 @@
+import { TelegramAdSalesNativePublicationNotificationWorker } from './telegram-ad-sales-native-publication-notification-worker.service';
 import { TelegramAdSalesNativePublicationController } from './telegram-ad-sales-native-publication.controller';
 import { TelegramAdSalesNativePublicationWorker } from './telegram-ad-sales-native-publication-worker.service';
 import { TelegramAdSalesPlacementNativePublicationService } from './telegram-ad-sales-placement-native-publication.service';
@@ -79,6 +80,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesPlacementDraftScheduleAdmissionService,
     TelegramAdSalesPlacementNativePublicationService,
     TelegramAdSalesNativePublicationWorker,
+    TelegramAdSalesNativePublicationNotificationWorker,
     TelegramAdSalesPlacementDraftScheduleWorker,
     TelegramAdSalesService,
     TelegramAdSalesWorkspaceSettingsService,

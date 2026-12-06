@@ -140,6 +140,48 @@ describe('TelegramSystemBotNotificationsService', () => {
       .toEqual(['personal', 'group']);
   });
 
+  it('fences both publication RPCs, including the confirmed custom emoji fallback', async () => {
+    const handler = {
+      sendSystemMessage: jest.fn().mockRejectedValueOnce(rejected()),
+    };
+    const service = new TelegramSystemBotNotificationsService(
+      {
+        workspace: {
+          findUnique: jest.fn().mockResolvedValue({
+            publishedConfirmationDestination: 'TELEGRAM_GROUP',
+            telegramNotificationChatId: 'fixture-group',
+          }),
+        },
+      } as never,
+      handler as never,
+    );
+    const fenceLost = new Error('dispatch no longer authorized');
+    const beforePublicationSend = jest
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(fenceLost);
+    await expect(
+      service.sendToWorkspaceUser({
+        workspaceId: 'workspace-a',
+        userId: 'actor',
+        publicationState: 'published',
+        text: customText,
+        parseMode: 'HTML',
+        beforePublicationSend,
+      }),
+    ).rejects.toBe(fenceLost);
+    expect(beforePublicationSend.mock.calls).toEqual([
+      [{ chatId: 'fixture-group', text: customText }],
+      [
+        {
+          chatId: 'fixture-group',
+          text: '📢 <a href="https://t.me/news">News</a>',
+        },
+      ],
+    ]);
+    expect(handler.sendSystemMessage).toHaveBeenCalledTimes(1);
+  });
+
   it('does not fall back to a different recipient when the route is disabled or disconnected', async () => {
     const handler = { sendSystemMessage: jest.fn() };
     const service = new TelegramSystemBotNotificationsService({
