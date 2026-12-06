@@ -607,8 +607,8 @@ export class TelegramAdSalesService {
   private assertPlacementTransition(from: TelegramAdPlacementStatus, to: TelegramAdPlacementStatus) {
     return publicationLifecycle.assertPlacementTransition(this.operations, from, to);
   }
-  schedulePlacement(userId: string, saleId: string, placementId: string, dto: SchedulePlacementDto) {
-    return publicationLifecycle.schedulePlacement(this.operations, userId, saleId, placementId, dto);
+  schedulePlacement(userId: string, saleId: string, placementId: string, dto: SchedulePlacementDto, options?: { confirm?: boolean }) {
+    return publicationLifecycle.schedulePlacement(this.operations, userId, saleId, placementId, dto, options);
   }
   recreateScheduledPostsViaBot(userId: string, saleId: string) {
     return publicationLifecycle.recreateScheduledPostsViaBot(this.operations, userId, saleId);
@@ -616,8 +616,8 @@ export class TelegramAdSalesService {
   scheduleSale(userId: string, saleId: string, dto: ScheduleSaleDto) {
     return publicationLifecycle.scheduleSale(this.operations, userId, saleId, dto);
   }
-  publishPlacement(userId: string, saleId: string, placementId: string, dto: PublishPlacementDto) {
-    return publicationLifecycle.publishPlacement(this.operations, userId, saleId, placementId, dto);
+  publishPlacement(userId: string, saleId: string, placementId: string, dto: PublishPlacementDto, options?: { confirm?: boolean }) {
+    return publicationLifecycle.publishPlacement(this.operations, userId, saleId, placementId, dto, options);
   }
   reconcilePublishedPlacement(userId: string, saleId: string, placementId: string) {
     return publicationLifecycle.reconcilePublishedPlacement(this.operations, userId, saleId, placementId);

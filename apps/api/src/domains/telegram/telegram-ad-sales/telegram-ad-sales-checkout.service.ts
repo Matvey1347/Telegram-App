@@ -9,6 +9,10 @@ import {
   findCheckoutReplayId,
 } from './telegram-ad-sales-checkout-replay';
 import {
+  type CheckoutWorkflowProgress,
+  executeCheckoutWorkflow,
+} from './telegram-ad-sales-checkout-workflow';
+import {
   BadRequestException,
   Injectable,
   NotFoundException,
@@ -30,7 +34,6 @@ import {
 } from '@telegram-system/shared';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { ResponseCacheService } from '../../../common/response-cache.service';
-import { runBounded } from '../../../common/run-bounded';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -84,6 +87,17 @@ type TelegramAdSalesReservationInput = Omit<
   payment?: CreateTelegramAdSaleCheckoutPaymentDto;
 };
 
+type CheckoutOptions = {
+  generatedPaymentTimestamp?: boolean;
+  onCommittedPlacements?: (placementIds: readonly string[]) => void;
+  deferAdvertiserRefresh?: (refresh: () => Promise<void>) => void;
+};
+
+type ReservationCommit = {
+  saleId: string;
+  committedPlacementIds?: readonly string[];
+};
+
 @Injectable()
 export class TelegramAdSalesCheckoutService {
   constructor(
@@ -100,7 +114,7 @@ export class TelegramAdSalesCheckoutService {
   async create(
     userId: string,
     dto: CreateTelegramAdSaleCheckoutDto,
-    options: { generatedPaymentTimestamp?: boolean } = {},
+    options: CheckoutOptions = {},
   ): Promise<TelegramAdSale> {
     if (dto.financeSkipped) {
       if (dto.payment) {
@@ -114,11 +128,11 @@ export class TelegramAdSalesCheckoutService {
           'An idempotency key is required for a finance-skipped sale',
         );
       }
-      return this.reserveWithoutPayment(userId, {
-        ...dto,
-        idempotencyKey,
-        financeSkipped: true,
-      });
+      return this.reserveWithoutPayment(
+        userId,
+        { ...dto, idempotencyKey, financeSkipped: true },
+        options,
+      );
     }
     if (!dto.payment) {
       throw new BadRequestException('Payment is required');
@@ -131,177 +145,57 @@ export class TelegramAdSalesCheckoutService {
         financeSkipped: false,
         payment: dto.payment,
       },
-      options.generatedPaymentTimestamp ?? false,
+      options,
     );
   }
 
   async createWorkflow(
     userId: string,
     dto: CreateTelegramAdSaleCheckoutDto,
-    onProgress?: (
-      item: { operation: string; message: string; placementId?: string },
-      current: number,
-      total: number,
-    ) => void,
+    onProgress?: CheckoutWorkflowProgress,
   ): Promise<TelegramAdSaleCheckoutWorkflowResponse> {
-    const total =
-      1 +
-      dto.placements.filter((placement) => placement.managedPostDraft).length *
-        2;
-    let current = 0;
-    const report = (item: {
-      operation: string;
-      message: string;
-      placementId?: string;
-    }) => onProgress?.(item, ++current, total);
-    const sale = await this.create(userId, dto);
-    report({ operation: 'CREATE_SALE', message: sale.externalChannelOwner ? 'Sale and payment saved' : 'Sale and placements saved' });
-    const placementByTarget = new Map(
-      sale.placements.map((placement) => [
-        `${placement.telegramChannelId}:${placement.scheduledAt}`,
-        placement,
-      ]),
-    );
-    const failures: TelegramAdSaleCheckoutWorkflowResponse['failures'] = [];
-    const schedulePlacementIds: string[] = [];
-    let successful = 1;
-    let skipped = 0;
-
-    await runBounded(dto.placements, 4, async (input) => {
-      const managedPostDraft = input.managedPostDraft;
-      if (!managedPostDraft) return;
-      const placement = placementByTarget.get(
-        `${input.telegramChannelId}:${input.scheduledAt}`,
-      );
-      if (!placement) {
-        failures.push({
-          placementId: '',
-          channelId: input.telegramChannelId,
-          operation: 'CREATE_POST',
-          message: 'Reserved placement could not be matched',
-        });
-        skipped += 1;
-        report({ operation: 'CREATE_POST', message: 'Post creation skipped' });
-        report({ operation: 'SCHEDULE_POST', message: 'Scheduling skipped' });
-        return;
-      }
-      if (placement.managedPostId) {
-        skipped += 1;
-        report({
-          operation: 'CREATE_POST',
-          placementId: placement.id,
-          message: 'Post already exists',
-        });
-        if (!['SCHEDULED', 'PUBLISHED'].includes(placement.status)) {
-          schedulePlacementIds.push(placement.id);
-        } else {
-          report({
-            operation: 'SCHEDULE_POST',
-            placementId: placement.id,
-            message: 'Post already scheduled',
-          });
-        }
-        return;
-      }
-      try {
-        await this.salesService.createManagedPostFromPlacement(
-          userId,
-          sale.id,
-          placement.id,
-          {
-            ...managedPostDraft,
-            buttonRows: managedPostDraft.buttonRows ?? [],
-          },
-        );
-        successful += 1;
-        schedulePlacementIds.push(placement.id);
-        report({
-          operation: 'CREATE_POST',
-          placementId: placement.id,
-          message: 'Advertising post created',
-        });
-      } catch (error) {
-        failures.push({
-          placementId: placement.id,
-          channelId: input.telegramChannelId,
-          operation: 'CREATE_POST',
-          message:
-            error instanceof Error ? error.message : 'Could not create post',
-        });
-        skipped += 1;
-        report({
-          operation: 'CREATE_POST',
-          placementId: placement.id,
-          message: 'Post creation failed',
-        });
-        report({
-          operation: 'SCHEDULE_POST',
-          placementId: placement.id,
-          message: 'Scheduling skipped',
-        });
-      }
-    });
-    if (schedulePlacementIds.length) {
-      const scheduled = await this.salesService.scheduleSale(userId, sale.id, {
-        placements: schedulePlacementIds.map((placementId) => ({
-          placementId,
-        })),
+    let committedPlacementIds: readonly string[] | undefined;
+    let refreshAdvertiser: (() => Promise<void>) | undefined;
+    try {
+      const sale = await this.create(userId, dto, {
+        onCommittedPlacements: (ids) => {
+          committedPlacementIds = ids;
+        },
+        deferAdvertiserRefresh: (refresh) => {
+          refreshAdvertiser = refresh;
+        },
       });
-      for (const result of scheduled.results) {
-        const placement = sale.placements.find(
-          (item) => item.id === result.placementId,
-        );
-        if (result.success) {
-          successful += 1;
-          report({
-            operation: 'SCHEDULE_POST',
-            placementId: String(result.placementId),
-            message: 'Post scheduled',
-          });
-          continue;
-        }
-        failures.push({
-          placementId: String(result.placementId),
-          channelId: placement?.telegramChannelId ?? '',
-          operation: 'SCHEDULE_POST',
-          message:
-            typeof result.error === 'string'
-              ? result.error
-              : 'Could not schedule post',
-        });
-        report({
-          operation: 'SCHEDULE_POST',
-          placementId: String(result.placementId),
-          message: 'Post scheduling failed',
-        });
-      }
-    }
-    return {
-      sale: (await this.salesService.getSale(
+      return await executeCheckoutWorkflow({
+        salesService: this.salesService,
         userId,
-        sale.id,
-      )) as TelegramAdSale,
-      summary: {
-        total,
-        successful,
-        failed: failures.length,
-        skipped,
-      },
-      failures,
-    };
+        inputs: dto.placements,
+        sale,
+        committedPlacementIds,
+        onProgress,
+      });
+    } finally {
+      // Refresh once after scheduling. Its result cannot change the checkout outcome.
+      if (refreshAdvertiser)
+        await Promise.allSettled([Promise.resolve().then(refreshAdvertiser)]);
+    }
   }
 
   async reserveWithoutPayment(
     userId: string,
     dto: TelegramAdSalesPaymentlessReservationInput,
+    options: CheckoutOptions = {},
   ): Promise<TelegramAdSale> {
-    return this.createReservation(userId, dto);
+    return this.createReservation(userId, dto, options);
   }
 
   private async createReservation(
     userId: string,
     dto: TelegramAdSalesReservationInput,
-    generatedPaymentTimestamp = false,
+    {
+      generatedPaymentTimestamp = false,
+      onCommittedPlacements,
+      deferAdvertiserRefresh,
+    }: CheckoutOptions,
   ): Promise<TelegramAdSale> {
     const externalOwner = dto.externalChannelOwner?.trim();
     if (dto.externalChannelOwner !== undefined && !externalOwner)
@@ -520,10 +414,9 @@ export class TelegramAdSalesCheckoutService {
       assignedMemberId,
     );
     let advertiserId: string | null = null;
-    let replayed = false;
-    const saleId = await this.prisma
+    const reservation: ReservationCommit = await this.prisma
       .$transaction(
-        async (tx) => {
+        async (tx): Promise<ReservationCommit> => {
           if (externalOwner && idempotencyKey) {
             await acquirePostgresTransactionLock(
               tx,
@@ -533,10 +426,7 @@ export class TelegramAdSalesCheckoutService {
               where: { workspaceId, idempotencyKey },
               select: { id: true },
             });
-            if (existing) {
-              replayed = true;
-              return existing.id;
-            }
+            if (existing) return { saleId: existing.id };
           }
           if (payment)
             await verifyPaymentAccount(
@@ -749,7 +639,12 @@ export class TelegramAdSalesCheckoutService {
               },
             });
           }
-          return sale.id;
+          return {
+            saleId: sale.id,
+            committedPlacementIds: createdPlacements.map(
+              (placement) => placement.id,
+            ),
+          };
         },
         { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
       )
@@ -763,18 +658,19 @@ export class TelegramAdSalesCheckoutService {
             workspaceId,
             idempotencyKey,
           );
-          if (existingId) {
-            replayed = true;
-            return existingId;
-          }
+          if (existingId) return { saleId: existingId };
         }
         rethrowPaymentWriteConflict(error);
       });
     if (advertiserId) {
-      await this.salesService.recalculateAdvertiserStats(
-        workspaceId,
-        advertiserId,
-      );
+      const committedAdvertiserId = advertiserId;
+      const refresh = () =>
+        this.salesService.recalculateAdvertiserStats(
+          workspaceId,
+          committedAdvertiserId,
+        );
+      if (deferAdvertiserRefresh) deferAdvertiserRefresh(refresh);
+      else await refresh();
     }
     if (channelIds.length) this.responseCache.clearByPrefix(
       `telegram-ad-sales:availability:${workspaceId}:`,
@@ -784,9 +680,11 @@ export class TelegramAdSalesCheckoutService {
     }
     const saved = (await this.salesService.getSale(
       userId,
-      saleId,
+      reservation.saleId,
     )) as TelegramAdSale;
-    if (replayed)
+    if (reservation.committedPlacementIds)
+      onCommittedPlacements?.(reservation.committedPlacementIds);
+    else
       assertCheckoutReplayMatches(
         saved,
         dto,

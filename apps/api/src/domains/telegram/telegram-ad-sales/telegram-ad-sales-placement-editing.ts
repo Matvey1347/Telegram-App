@@ -361,7 +361,6 @@ export async function createManagedPostFromPlacement(
   operations: Pick<
     TelegramAdSalesOperations,
     | 'getSaleDetails'
-    | 'prisma'
     | 'telegramManagedPostCommandService'
     | 'telegramPostGroupsService'
     | 'workspace'
@@ -375,6 +374,8 @@ export async function createManagedPostFromPlacement(
   const sale = await operations.getSaleDetails(workspaceId, saleId);
   const placement = sale.placements.find((item: any) => item.id === placementId);
   if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
+  if (placement.managedPostId)
+    throw new ConflictException('This ad placement already has a managed post.');
   const managedPostDeleteAfterHours = placement.isPermanentSnapshot
     ? null
     : (([24, 48, 72] as const).find((hours) => hours === placement.deleteAfterHoursSnapshot) ?? null);
@@ -383,7 +384,7 @@ export async function createManagedPostFromPlacement(
     placement.telegramChannelId,
     dto.assignedMemberId ?? sale.assignedMemberId ?? undefined,
   );
-  const managedPost = await operations.telegramManagedPostCommandService.createManagedPost(
+  return operations.telegramManagedPostCommandService.createManagedPost(
     userId,
     placement.telegramChannelId,
     {
@@ -398,13 +399,30 @@ export async function createManagedPostFromPlacement(
       deleteAfterHours: managedPostDeleteAfterHours,
       buttonRows: dto.buttonRows ?? [],
     },
-    { groupId: advertiseGroup.id },
+    {
+      groupId: advertiseGroup.id,
+      onCreated: async (tx, managedPostId) => {
+        const { count } = await tx.telegramAdSalePlacement.updateMany({
+          where: {
+            id: placementId,
+            telegramAdSaleId: saleId,
+            workspaceId,
+            telegramChannelId: placement.telegramChannelId,
+            scheduledAt: placement.scheduledAt,
+            status: placement.status,
+            isPermanentSnapshot: placement.isPermanentSnapshot,
+            deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
+            managedPostId: null,
+          },
+          data: { managedPostId },
+        });
+        if (count !== 1)
+          throw new ConflictException(
+            'The ad placement changed while its post was being created. Reload the sale.',
+          );
+      },
+    },
   );
-  await operations.prisma.telegramAdSalePlacement.update({
-    where: { id: placementId },
-    data: { managedPostId: managedPost.id },
-  });
-  return managedPost;
 }
 
 export async function attachManagedPost(

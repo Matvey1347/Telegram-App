@@ -1234,6 +1234,41 @@ describe('TelegramAdSalesService', () => {
     jest.useRealTimers();
   });
 
+  it('commits every selected future placement before trying one sale confirmation', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-08-27T07:30:00Z'));
+    try {
+      const { service, prisma, botConfirmation } = createService();
+      const target = new Date('2026-08-27T08:30:00Z');
+      const placements = [
+        makePlacement({ id: 'one', managedPostId: 'draft-one', scheduledAt: target, status: TelegramAdPlacementStatus.RESERVED }),
+        makePlacement({ id: 'two', managedPostId: 'draft-two', scheduledAt: target, status: TelegramAdPlacementStatus.RESERVED }),
+      ];
+      jest.spyOn(service as never, 'getSaleDetails' as never)
+        .mockResolvedValue(makeSale({ placements, status: TelegramAdSaleStatus.CONFIRMED }) as never);
+      const observed: string[] = [];
+      prisma.telegramAdSalePlacement.update.mockImplementation(
+        ({ where }: { where: { id: string } }) => {
+          observed.push(where.id);
+          return Promise.resolve(makePlacement({
+            id: where.id, scheduledAt: target, status: TelegramAdPlacementStatus.SCHEDULED,
+          }));
+        },
+      );
+      botConfirmation.sendScheduledOnce.mockImplementation(() => {
+        observed.push('confirmation');
+        return Promise.reject(new Error('Synthetic confirmation failure'));
+      });
+
+      const result = await service.scheduleSale('user-1', 'sale-1', {});
+      expect(observed).toEqual(['one', 'two', 'confirmation']);
+      expect(result.results.map(({ placementId, success }) => ({ placementId, success })))
+        .toEqual([{ placementId: 'one', success: true }, { placementId: 'two', success: true }]);
+      expect(botConfirmation.sendScheduledOnce).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('persists deletion failure backoff before rearming the due scheduler', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-08-19T10:00:00.000Z'));
     const { service, prisma } = createService();
@@ -2042,30 +2077,38 @@ describe('TelegramAdSalesService', () => {
     expect(notificationProjector.publish).toHaveBeenCalledWith([]);
   });
 
-  it('creates advertising managed posts inside the channel Advertise system group', async () => {
+  it.each([1, 0])('creates and attaches advertising drafts in the same transaction when the snapshot matches (%s)', async (count) => {
     const {
       service,
       prisma,
       telegramChannelsService,
       telegramPostGroupsService,
     } = createService();
+    const placement = makePlacement();
     jest.spyOn(service as any, 'getSaleDetails').mockResolvedValue(
       makeSale({
         assignedMemberId: 'member-1',
-        placements: [makePlacement()],
+        placements: [placement],
       }),
     );
-    telegramChannelsService.createManagedPost.mockResolvedValue({
-      id: 'managed-post-1',
-    });
-    prisma.telegramAdSalePlacement.update.mockResolvedValue({});
-
-    await service.createManagedPostFromPlacement(
+    const updateMany = jest.fn().mockResolvedValue({ count });
+    const tx = { telegramAdSalePlacement: { updateMany } } as never;
+    telegramChannelsService.createManagedPost.mockImplementation(
+      async (_userId: string, _channelId: string, _dto: unknown, options: {
+        onCreated: (transaction: never, postId: string) => Promise<void>;
+      }) => {
+        await options.onCreated(tx, 'managed-post-1');
+        return { id: 'managed-post-1' };
+      },
+    );
+    const result = service.createManagedPostFromPlacement(
       'user-1',
       'sale-1',
       'placement-1',
       { title: 'Advertising post' },
     );
+    if (count) await expect(result).resolves.toMatchObject({ id: 'managed-post-1' });
+    else await expect(result).rejects.toThrow('The ad placement changed');
 
     expect(
       telegramPostGroupsService.ensureAdvertiseSystemGroup,
@@ -2077,8 +2120,23 @@ describe('TelegramAdSalesService', () => {
         title: 'Advertising post',
         deleteAfterHours: 24,
       }),
-      { groupId: 'advertise-group-1' },
+      expect.objectContaining({ groupId: 'advertise-group-1' }),
     );
+    expect(updateMany).toHaveBeenCalledWith({
+      where: {
+        id: 'placement-1',
+        telegramAdSaleId: 'sale-1',
+        workspaceId: 'ws-1',
+        telegramChannelId: 'channel-1',
+        scheduledAt: placement.scheduledAt,
+        status: placement.status,
+        isPermanentSnapshot: placement.isPermanentSnapshot,
+        deleteAfterHoursSnapshot: placement.deleteAfterHoursSnapshot,
+        managedPostId: null,
+      },
+      data: { managedPostId: 'managed-post-1' },
+    });
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
   });
 
   it('attaches a published managed post to a past placement and marks it published', async () => {

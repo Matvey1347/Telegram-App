@@ -143,7 +143,7 @@ describe('Telegram managed post scheduled identity', () => {
     expect(update).not.toHaveBeenCalled();
   });
 
-  it('does not report success when Telegram returns no scheduled message id', async () => {
+  it('keeps schedule admission unresolved when Telegram returns no scheduled message id', async () => {
     const { service, update, mtproto, prisma } = setup(
       TelegramManagedPostStatus.DRAFT,
       [],
@@ -158,7 +158,7 @@ describe('Telegram managed post scheduled identity', () => {
         scheduledAt: '2026-08-10T12:00:00.000Z',
       }),
     ).rejects.toThrow(
-      'Telegram did not confirm the scheduled post. Nothing was added to Telegram Scheduled Messages.',
+      'Telegram did not confirm the scheduled post. Verify the Telegram schedule before retrying.',
     );
     expect(prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({

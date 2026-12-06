@@ -9,6 +9,16 @@ type CheckoutIntent = Omit<CreateTelegramAdSaleCheckoutDto, 'payment'> & {
   payment?: CreateTelegramAdSaleCheckoutDto['payment'];
 };
 
+export function checkoutPlacementSlotKey(placement: {
+  telegramChannelId: string;
+  scheduledAt: string;
+}) {
+  const timestamp = Date.parse(placement.scheduledAt);
+  return Number.isFinite(timestamp)
+    ? `${placement.telegramChannelId}:${timestamp}`
+    : null;
+}
+
 export function checkoutAgreedPrices(dto: CheckoutIntent): number[] {
   if (dto.priceAllocation?.mode !== 'PROPORTIONAL_BY_AUDIENCE') {
     return dto.placements.map((placement) => placement.agreedPrice);
@@ -67,11 +77,11 @@ export function assertCheckoutReplayMatches(
   const placementsMatch =
     dto.placements.length === remaining.length &&
     dto.placements.every((requested, index) => {
+      const requestedSlot = checkoutPlacementSlotKey(requested);
+      if (!requestedSlot) return false;
       const match = remaining.findIndex(
         (saved) =>
-          saved.telegramChannelId === requested.telegramChannelId &&
-          new Date(saved.scheduledAt).getTime() ===
-            new Date(requested.scheduledAt).getTime() &&
+          checkoutPlacementSlotKey(saved) === requestedSlot &&
           saved.currency === requested.currency &&
           decimal(saved.agreedPrice).equals(prices[index]) &&
           (saved.telegramAdProductId ?? null) ===

@@ -95,6 +95,7 @@ export async function schedulePlacement(
   saleId: string,
   placementId: string,
   dto: SchedulePlacementDto,
+  options: { confirm?: boolean } = {},
 ) {
   const workspaceId = await operations.workspace(userId);
   const sale = await operations.getSaleDetails(workspaceId, saleId);
@@ -133,7 +134,8 @@ export async function schedulePlacement(
       data: { status: TelegramAdSaleStatus.IN_PROGRESS },
     });
   }
-  await operations.botConfirmation.sendScheduledOnce(userId, saleId);
+  if (options.confirm !== false)
+    await sendPlacementConfirmations(operations, userId, saleId, false);
   return operations.mapPlacement(operations.appendPlacementFinancials(updated));
 }
 
@@ -201,6 +203,7 @@ export async function scheduleSale(
       )
     : sale.placements.filter((placement: any) => Boolean(placement.managedPostId));
   const results: Array<Record<string, unknown>> = [];
+  let published = false;
   for (const placement of targets) {
     try {
       const override = dto.placements?.find((item) => item.placementId === placement.id);
@@ -209,15 +212,27 @@ export async function scheduleSale(
         : new Date(placement.scheduledAt);
       // Never publish before the booked instant. Bot API posts are scheduled
       // locally and the due worker releases them only once this time arrives.
+      const publishNow = targetDate.getTime() <= Date.now();
       const scheduled =
-        targetDate.getTime() <= Date.now()
-          ? await operations.publishPlacement(userId, saleId, placement.id, {
-              longTextMode: override?.longTextMode,
-            })
-          : await operations.schedulePlacement(userId, saleId, placement.id, {
-              scheduledAt: targetDate.toISOString(),
-              longTextMode: override?.longTextMode,
-            });
+        publishNow
+          ? await operations.publishPlacement(
+              userId,
+              saleId,
+              placement.id,
+              { longTextMode: override?.longTextMode },
+              { confirm: false },
+            )
+          : await operations.schedulePlacement(
+              userId,
+              saleId,
+              placement.id,
+              {
+                scheduledAt: targetDate.toISOString(),
+                longTextMode: override?.longTextMode,
+              },
+              { confirm: false },
+            );
+      published ||= publishNow;
       results.push({
         placementId: placement.id,
         success: true,
@@ -232,7 +247,7 @@ export async function scheduleSale(
       });
     }
   }
-  await operations.botConfirmation.sendScheduledOnce(userId, saleId);
+  await sendPlacementConfirmations(operations, userId, saleId, published);
   return { saleId, results };
 }
 
@@ -251,6 +266,7 @@ export async function publishPlacement(
   saleId: string,
   placementId: string,
   dto: PublishPlacementDto,
+  options: { confirm?: boolean } = {},
 ) {
   const workspaceId = await operations.workspace(userId);
   const placement = await loadAdPublicationPlacement(operations.prisma, workspaceId, saleId, placementId);
@@ -263,9 +279,30 @@ export async function publishPlacement(
     ),
   );
   operations.notifyAdDeletionDueWorkChanged();
-  await operations.botConfirmation.sendScheduledOnce(userId, saleId);
-  await operations.botConfirmation.sendPublishedOnce(saleId);
+  if (options.confirm !== false)
+    await sendPlacementConfirmations(operations, userId, saleId, true);
   return operations.mapPlacement(operations.appendPlacementFinancials(updated));
+}
+
+async function sendPlacementConfirmations(
+  operations: Pick<TelegramAdSalesOperations, 'botConfirmation'>,
+  userId: string,
+  saleId: string,
+  published: boolean,
+) {
+  // The placement result was already committed. Notification failure cannot
+  // change its status or postpone scheduling the other placements in a sale.
+  await Promise.allSettled([
+    Promise.resolve().then(() =>
+      operations.botConfirmation.sendScheduledOnce(userId, saleId),
+    ),
+  ]);
+  if (published)
+    await Promise.allSettled([
+      Promise.resolve().then(() =>
+        operations.botConfirmation.sendPublishedOnce(saleId),
+      ),
+    ]);
 }
 
 export async function reconcilePublishedPlacement(

@@ -9,6 +9,7 @@ import { PrismaClient } from '@prisma/client';
 import type { TelegramUnifiedImportManifest } from '@telegram-system/shared';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
 import { WorkspaceService } from '../../../common/workspace.service';
+import { createManagedPostFromPlacement } from '../telegram-ad-sales/telegram-ad-sales-placement-editing';
 import { TelegramDraftImportOperationsService } from './telegram-draft-import-operations.service';
 import { TelegramDraftImportWorker } from './telegram-draft-import-worker.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
@@ -151,6 +152,120 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     );
     return { worker, ops, commands };
   }
+
+  it('rolls back a competing advertising draft and its revision when attachment loses the placement', async () => {
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserName: 'Synthetic advertiser',
+        settlementCurrency: 'PLN',
+      },
+    });
+    const position = await db.telegramAdSalePlacement.create({
+      data: {
+        workspaceId,
+        telegramAdSaleId: sale.id,
+        telegramChannelId: channelId,
+        scheduledAt: new Date('2030-07-14T16:30:00Z'),
+        timezone: 'Europe/Warsaw',
+        pricingMode: 'MANUAL',
+        expectedViews: 100,
+        recommendedPrice: 100,
+        minimumPrice: 100,
+        agreedPrice: 100,
+        currency: 'PLN',
+      },
+    });
+    const member = await db.workspaceMember.findUniqueOrThrow({
+      where: { workspaceId_userId: { workspaceId, userId: actorId } },
+      select: { id: true },
+    });
+    const group = await db.postGroup.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        createdByMemberId: member.id,
+        title: 'Advertise',
+        isSystem: true,
+        systemKey: 'ADVERTISE',
+      },
+    });
+    let arrivals = 0;
+    let release!: () => void;
+    const ready = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const waitForCompetingRead = async () => {
+      if (++arrivals === 2) release();
+      await ready;
+    };
+    const attempt = (
+      client: PrismaClient,
+      title: string,
+      afterRead = waitForCompetingRead,
+    ) => {
+      const { commands } = services(client);
+      return createManagedPostFromPlacement(
+        {
+          workspace: () => Promise.resolve(workspaceId),
+          getSaleDetails: async (scope: string, id: string) => {
+            const snapshot = await client.telegramAdSale.findFirstOrThrow({
+              where: { workspaceId: scope, id },
+              include: { placements: true },
+            });
+            await afterRead();
+            return snapshot;
+          },
+          telegramManagedPostCommandService: commands,
+          telegramPostGroupsService: {
+            ensureAdvertiseSystemGroup: () => Promise.resolve(group),
+          },
+        } as never,
+        actorId,
+        sale.id,
+        position.id,
+        { title, text: 'Synthetic ad draft' },
+      );
+    };
+    await expect(
+      attempt(db, 'Draft with stale removal policy', async () => {
+        await second.telegramAdSalePlacement.update({
+          where: { id: position.id },
+          data: { isPermanentSnapshot: true, deleteAfterHoursSnapshot: null },
+        });
+      }),
+    ).rejects.toThrow('The ad placement changed');
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(
+      0,
+    );
+    const results = await Promise.allSettled([
+      attempt(db, 'First advertising draft'),
+      attempt(second, 'Competing advertising draft'),
+    ]);
+    const committed = results.filter((result) => result.status === 'fulfilled');
+    const rejected = results.filter((result) => result.status === 'rejected');
+    expect(committed).toHaveLength(1);
+    expect(rejected).toHaveLength(1);
+    expect(rejected[0].reason).toBeInstanceOf(ConflictException);
+    await expect(attempt(second, 'Late advertising draft')).rejects.toThrow(
+      'This ad placement already has a managed post.',
+    );
+    const posts = await db.telegramManagedPost.findMany({
+      where: { workspaceId },
+    });
+    expect(posts).toHaveLength(1);
+    expect(
+      await db.telegramManagedPostRevision.count({ where: { workspaceId } }),
+    ).toBe(1);
+    expect(
+      await db.telegramAdSalePlacement.findUniqueOrThrow({
+        where: { id: position.id },
+      }),
+    ).toMatchObject({
+      managedPostId: posts[0].id,
+      scheduledAt: position.scheduledAt,
+    });
+  });
 
   function request(count = 2) {
     const manifest: TelegramUnifiedImportManifest = {

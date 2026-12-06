@@ -629,7 +629,7 @@ export class TelegramManagedPostPublisherService {
         throw telegramPostsBadRequest(
           'TELEGRAM_POST_PUBLISH_FAILED',
           scheduleAt
-            ? 'Telegram did not confirm the scheduled post. Nothing was added to Telegram Scheduled Messages.'
+            ? 'Telegram did not confirm the scheduled post. Verify the Telegram schedule before retrying.'
             : 'Telegram did not confirm the published post.',
         );
       }

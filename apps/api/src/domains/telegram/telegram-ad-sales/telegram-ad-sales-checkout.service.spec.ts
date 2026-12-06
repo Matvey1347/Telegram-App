@@ -39,6 +39,53 @@ function checkoutDto(): CreateTelegramAdSaleCheckoutDto {
   };
 }
 
+function checkoutWithSharedInstant() {
+  const checkout = checkoutDto();
+  const [placement] = checkout.placements;
+  if (!checkout.payment)
+    throw new Error('Expected the checkout payment fixture');
+  const payment = { ...checkout.payment, amount: 2 * placement.agreedPrice };
+  const placements = [
+    {
+      ...placement,
+      scheduledAt: '2026-08-25T18:00:00+02:00',
+      managedPostDraft: {
+        title: 'First creative',
+        text: 'First post',
+        buttonRows: [],
+      },
+    },
+    {
+      ...placement,
+      scheduledAt: '2026-08-25T12:00:00-04:00',
+      managedPostDraft: {
+        title: 'Second creative',
+        text: 'Second post',
+        buttonRows: [],
+      },
+    },
+  ];
+  const placementIds = ['first-reservation', 'second-reservation'];
+  const reserved = {
+    id: 'sale-1',
+    status: 'RESERVED',
+    settlementCurrency: checkout.settlementCurrency,
+    placements: placementIds
+      .map((id) => ({
+        id,
+        telegramChannelId: placement.telegramChannelId,
+        scheduledAt: placement.scheduledAt,
+        status: 'RESERVED',
+        managedPostId: null,
+        agreedPrice: placement.agreedPrice,
+        currency: placement.currency,
+      }))
+      .reverse(),
+    payments: [{ ...payment, notes: null, status: 'ACTIVE' }],
+  };
+  return { dto: { ...checkout, placements, payment }, placementIds, reserved };
+}
+
 function setup(overrides?: { account?: unknown }) {
   const tx = {
     account: { findFirst: jest.fn().mockResolvedValue({ id: 'account-1' }) },
@@ -368,6 +415,142 @@ describe('TelegramAdSalesCheckoutService', () => {
     expect(salesService.createManagedPostFromPlacement).toHaveBeenCalledTimes(
       1,
     );
+  });
+
+  it.each(['2026-08-25T18:00:00+02:00', '2026-08-25T12:00:00-04:00'])(
+    'schedules the reserved placement for the same accepted instant expressed as %s',
+    async (scheduledAt) => {
+      const { service, salesService } = setup();
+      const base = checkoutDto();
+      const draft = { title: 'Campaign', text: 'Ad text', buttonRows: [] };
+      const dto = {
+        ...base,
+        placements: [{
+          ...base.placements[0], scheduledAt, managedPostDraft: draft,
+        }],
+      };
+      const reserved = {
+        id: 'sale-1',
+        placements: [{
+          id: 'placement-1',
+          telegramChannelId: base.placements[0].telegramChannelId,
+          scheduledAt: base.placements[0].scheduledAt,
+          status: 'RESERVED',
+          managedPostId: null,
+        }],
+      };
+      jest.spyOn(service, 'create').mockResolvedValue(reserved as never);
+      salesService.getSale.mockResolvedValue(reserved);
+      salesService.scheduleSale.mockResolvedValue({
+        results: [{ placementId: 'placement-1', success: true }],
+      });
+
+      await expect(service.createWorkflow('user-1', dto)).resolves.toMatchObject({
+        summary: { total: 3, successful: 3, failed: 0, skipped: 0 },
+      });
+      expect(salesService.createManagedPostFromPlacement).toHaveBeenCalledWith(
+        'user-1', 'sale-1', 'placement-1', draft,
+      );
+      expect(salesService.scheduleSale).toHaveBeenCalledWith('user-1', 'sale-1', {
+        placements: [{ placementId: 'placement-1' }],
+      });
+    },
+  );
+
+  it('uses the committed input-order IDs for distinct creatives at one canonical slot', async () => {
+    const { service, salesService, tx } = setup();
+    const { dto, placementIds, reserved } = checkoutWithSharedInstant();
+    for (const id of placementIds) {
+      tx.telegramAdSalePlacement.create.mockResolvedValueOnce({
+        id,
+        telegramChannelId: dto.placements[0].telegramChannelId,
+        agreedPrice: new Prisma.Decimal(dto.placements[0].agreedPrice),
+      });
+    }
+    salesService.getSale.mockResolvedValue(reserved);
+    salesService.scheduleSale.mockResolvedValue({
+      results: placementIds.map((placementId) => ({
+        placementId,
+        success: true,
+      })),
+    });
+
+    await expect(service.createWorkflow('user-1', dto)).resolves.toMatchObject({
+      summary: { total: 5, successful: 5, failed: 0, skipped: 0 },
+      failures: [],
+    });
+    expect(salesService.createManagedPostFromPlacement.mock.calls).toEqual(
+      placementIds.map((id, index) => [
+        'user-1',
+        reserved.id,
+        id,
+        dto.placements[index].managedPostDraft,
+      ]),
+    );
+    expect(salesService.scheduleSale).toHaveBeenCalledTimes(1);
+    expect(salesService.scheduleSale).toHaveBeenCalledWith(
+      'user-1',
+      reserved.id,
+      {
+        placements: placementIds.map((placementId) => ({ placementId })),
+      },
+    );
+    expect(tx.telegramAdSalePayment.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports an ambiguous historical checkout slot without attaching or scheduling either post', async () => {
+    const { service, salesService, prisma, tx } = setup();
+    const { dto, reserved } = checkoutWithSharedInstant();
+    prisma.telegramAdSale.findFirst.mockResolvedValue({ id: reserved.id });
+    salesService.getSale.mockResolvedValue(reserved);
+
+    await expect(service.createWorkflow('user-1', dto)).resolves.toEqual({
+      sale: reserved,
+      summary: { total: 5, successful: 1, failed: 2, skipped: 2 },
+      failures: dto.placements.map((placement) => ({
+        placementId: '',
+        channelId: placement.telegramChannelId,
+        operation: 'CREATE_POST',
+        message: 'Reserved placement is ambiguous for this channel and time',
+      })),
+    });
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
+    expect(salesService.createManagedPostFromPlacement).not.toHaveBeenCalled();
+    expect(salesService.scheduleSale).not.toHaveBeenCalled();
+  });
+
+  it('schedules the paid checkout before refreshing the advertiser and preserves the result if refresh fails', async () => {
+    const { service, salesService, tx } = setup();
+    const dto = checkoutDto();
+    dto.advertiserContact = '@same_client';
+    dto.createAdvertiser = true;
+    dto.placements[0].managedPostDraft = { title: 'Campaign', text: 'Ad text', buttonRows: [] };
+    const reserved = {
+      id: 'sale-1',
+      placements: [{
+        id: 'placement-1',
+        telegramChannelId: dto.placements[0].telegramChannelId,
+        scheduledAt: dto.placements[0].scheduledAt,
+        status: 'RESERVED',
+        managedPostId: null,
+      }],
+    };
+    const stages: string[] = [];
+    salesService.getSale.mockResolvedValue(reserved);
+    salesService.scheduleSale.mockImplementation(() => {
+      stages.push('schedule');
+      return Promise.resolve({ results: [{ placementId: 'placement-1', success: true }] });
+    });
+    salesService.recalculateAdvertiserStats.mockImplementation(() => {
+      stages.push('advertiser refresh');
+      return Promise.reject(new Error('Synthetic statistics failure'));
+    });
+    await expect(service.createWorkflow('user-1', dto)).resolves.toMatchObject({
+      summary: { total: 3, successful: 3, failed: 0 },
+    });
+    expect(stages).toEqual(['schedule', 'advertiser refresh']);
+    expect(tx.telegramAdSalePayment.create).toHaveBeenCalledTimes(1);
   });
 
   it('keeps inline buttons when creating a managed post during checkout', async () => {
