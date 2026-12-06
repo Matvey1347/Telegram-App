@@ -10,6 +10,7 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import { ManagedPostScheduleCheckpointConflict } from '../telegram-channels/telegram-managed-post-schedule-admission';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 
 export async function loadAdPublicationPlacement(
@@ -46,7 +47,7 @@ type PlacementScheduleSnapshot = Pick<
   | 'updatedAt'
 >;
 
-export function isPlacementScheduleWriteConflict(error: unknown) {
+function isPlacementScheduleWriteConflict(error: unknown) {
   if (!(error instanceof Prisma.PrismaClientKnownRequestError)) return false;
   const meta = error.meta as
     | {
@@ -62,6 +63,38 @@ export function isPlacementScheduleWriteConflict(error: unknown) {
   );
 }
 
+export async function assertAdPlacementScheduleAdmission(
+  tx: Prisma.TransactionClient,
+  placement: PlacementScheduleSnapshot,
+) {
+  const conflict = () =>
+    new ManagedPostScheduleCheckpointConflict(
+      'The placement changed before the schedule was accepted. Reload the sale.',
+    );
+  try {
+    // Sale deletion may hold this row and then need the managed post.
+    const [booked] = await tx.$queryRaw<{ id: string }[]>`
+      SELECT booked."id" FROM "TelegramAdSalePlacement" booked
+      JOIN "TelegramAdSale" sale ON sale."id" = booked."telegramAdSaleId"
+        AND sale."workspaceId" = booked."workspaceId"
+      WHERE booked."id" = ${placement.id}
+        AND booked."workspaceId" = ${placement.workspaceId}
+        AND booked."telegramAdSaleId" = ${placement.telegramAdSaleId}
+        AND booked."telegramChannelId" = ${placement.telegramChannelId}
+        AND booked."managedPostId" = ${placement.managedPostId}
+        AND booked."scheduledAt" = (${placement.scheduledAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND booked."updatedAt" = (${placement.updatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND booked."status" = 'RESERVED'
+        AND sale."status" IN ('RESERVED', 'CONFIRMED', 'IN_PROGRESS')
+      FOR NO KEY UPDATE OF booked NOWAIT
+    `;
+    if (!booked) throw conflict();
+  } catch (error) {
+    if (isPlacementScheduleWriteConflict(error)) throw conflict();
+    throw error;
+  }
+}
+
 /** Project a schedule the managed post has already accepted without resending it. */
 export async function recoverAcceptedAdPlacementSchedule(
   prisma: PrismaService,
@@ -72,6 +105,8 @@ export async function recoverAcceptedAdPlacementSchedule(
       const [scheduled] = await tx.$queryRaw<{ id: string }[]>`
         SELECT post."id"
         FROM "TelegramAdSalePlacement" booked
+        JOIN "TelegramAdSale" sale ON sale."id" = booked."telegramAdSaleId"
+          AND sale."workspaceId" = booked."workspaceId"
         JOIN "TelegramManagedPost" post ON post."id" = booked."managedPostId"
         WHERE booked."id" = ${placement.id}
           AND booked."workspaceId" = ${placement.workspaceId}
@@ -81,6 +116,7 @@ export async function recoverAcceptedAdPlacementSchedule(
           AND booked."scheduledAt" = (${placement.scheduledAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
           AND booked."updatedAt" = (${placement.updatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
           AND booked."status" = 'RESERVED'
+          AND sale."status" IN ('RESERVED', 'CONFIRMED', 'IN_PROGRESS')
           AND post."workspaceId" = booked."workspaceId"
           AND post."telegramChannelId" = booked."telegramChannelId"
           AND post."scheduledAt" = booked."scheduledAt"
@@ -140,6 +176,8 @@ export async function publishAdPlacement(
 ) {
   if (!placement.managedPostId)
     throw new BadRequestException('Managed post is required');
+  if (placement.status === TelegramAdPlacementStatus.CANCELLED)
+    throw new ConflictException('A cancelled placement cannot be published.');
   if (placement.managedPost?.scheduleAdmission)
     throw new ConflictException(
       'The previous Telegram schedule needs reconciliation before this placement can be published.',
@@ -152,6 +190,7 @@ export async function publishAdPlacement(
       workspaceId: placement.workspaceId,
       telegramAdSaleId: placement.telegramAdSaleId,
       managedPostId: placement.managedPostId,
+      status: placement.status,
       updatedAt: placement.updatedAt,
     },
     data: {

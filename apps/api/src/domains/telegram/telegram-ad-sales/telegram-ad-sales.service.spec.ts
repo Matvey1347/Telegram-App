@@ -476,7 +476,9 @@ function createFinancialReviewService() {
       $transaction: jest.Mock;
     };
     telegramChannelsService: Delegate<
-      'cancelScheduledManagedPost' | 'scheduleManagedPost'
+      | 'cancelScheduledManagedPost'
+      | 'publishManagedPostNow'
+      | 'scheduleManagedPost'
     >;
   };
 }
@@ -1184,6 +1186,36 @@ describe('TelegramAdSalesService', () => {
       }),
     );
     expect(wake).toHaveBeenCalledWith('telegram_ad_sales.due_deletions');
+  });
+
+  it('does not publish an overdue cancelled placement that still has its draft', async () => {
+    const { service, prisma, telegramChannelsService } =
+      createFinancialReviewService();
+    const placement = makePlacement({
+      managedPostId: 'draft-kept-after-cancellation',
+      scheduledAt: new Date(Date.now() - 60_000),
+      status: TelegramAdPlacementStatus.CANCELLED,
+    });
+    jest
+      .spyOn(service as never, 'getSaleDetails' as never)
+      .mockResolvedValue(makeSale({ placements: [placement] }) as never);
+    prisma.telegramAdSalePlacement.findFirst.mockResolvedValue(placement);
+
+    await expect(
+      service.scheduleSale('user-1', 'sale-1', {}),
+    ).resolves.toMatchObject({
+      results: [
+        {
+          placementId: placement.id,
+          success: false,
+          error: 'A cancelled placement cannot be published.',
+        },
+      ],
+    });
+    expect(
+      telegramChannelsService.publishManagedPostNow,
+    ).not.toHaveBeenCalled();
+    expect(prisma.telegramAdSalePlacement.update).not.toHaveBeenCalled();
   });
 
   it('schedules every future placement without publishing up to a minute early', async () => {

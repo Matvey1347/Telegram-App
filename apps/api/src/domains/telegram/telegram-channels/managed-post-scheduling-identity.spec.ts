@@ -1,5 +1,10 @@
 import { TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
+  publishTelegramPost,
+  type TelegramPublishPostParams,
+} from '@api/telegram/shared/mtproto/telegram-mtproto-publish-post';
+import { Api } from 'telegram';
+import {
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
   TelegramSourceType,
@@ -10,6 +15,7 @@ import {
   type TelegramChannelsTestHarness,
 } from './__fixtures__/telegram-channels.test-harness';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+import { ManagedPostScheduleCheckpointConflict } from './telegram-managed-post-schedule-admission';
 
 describe('Telegram managed post scheduled identity', () => {
   beforeAll(() => {
@@ -17,7 +23,11 @@ describe('Telegram managed post scheduled identity', () => {
   });
   afterAll(() => jest.useRealTimers());
 
-  const setup = (status: TelegramManagedPostStatus, scheduledIds: string[]) => {
+  const setup = (
+    status: TelegramManagedPostStatus,
+    scheduledIds: string[],
+    verifiedSchedule = false,
+  ) => {
     const post = {
       id: 'post',
       workspaceId: 'workspace',
@@ -34,6 +44,11 @@ describe('Telegram managed post scheduled identity', () => {
       sourceType: status === 'SCHEDULED' ? TelegramSourceType.MTPROTO : null,
       sourceId: status === 'SCHEDULED' ? 'account' : null,
       groupId: null,
+      ...(verifiedSchedule && {
+        origin: 'SYSTEM',
+        telegramLinkSource: 'AUTO',
+        scheduleMode: 'TELEGRAM_NATIVE',
+      }),
     };
     let stored = post as Record<string, unknown>;
     const update = jest.fn().mockImplementation(async ({ data }) => {
@@ -41,17 +56,22 @@ describe('Telegram managed post scheduled identity', () => {
       return stored;
     });
     const prisma = {
+      telegramManagedPostNativeRecovery: {
+        findUnique: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({}),
+      },
       telegramManagedPostScheduleAdmission: {
         create: jest.fn().mockResolvedValue({ postId: post.id }),
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       telegramManagedPost: {
+        count: jest.fn().mockResolvedValue(1),
         findMany: jest.fn().mockResolvedValue([]),
         findFirst: jest.fn().mockResolvedValue(post),
         update,
-        updateMany: jest.fn().mockImplementation(async ({ data }) => {
+        updateMany: jest.fn(({ data }: { data: Record<string, unknown> }) => {
           stored = { ...stored, ...data };
-          return { count: 1 };
+          return Promise.resolve({ count: 1 });
         }),
         findUnique: jest.fn().mockImplementation(async () => stored),
       },
@@ -67,10 +87,12 @@ describe('Telegram managed post scheduled identity', () => {
       $transaction: jest.fn().mockImplementation(async (fn) => fn(prisma)),
     };
     const mtproto = {
-      publishPost: jest.fn(async ({ beforeSend }: { beforeSend?: () => Promise<void> }) => {
-        await beforeSend?.();
-        return ['2806'];
-      }),
+      publishPost: jest.fn(
+        async ({ beforeSend }: TelegramPublishPostParams) => {
+          await beforeSend?.();
+          return ['2806'];
+        },
+      ),
       deleteScheduledPost: jest.fn().mockResolvedValue(undefined),
     };
     const service = createTelegramChannelsTestHarness(
@@ -84,7 +106,10 @@ describe('Telegram managed post scheduled identity', () => {
           {
             sourceId: 'account',
             sourceType: TelegramSourceType.MTPROTO,
-            permissions: { canPostMessages: true },
+            permissions: {
+              canPostMessages: true,
+              ...(verifiedSchedule && { canDeleteMessages: true }),
+            },
           },
         ]),
       } as never,
@@ -141,6 +166,112 @@ describe('Telegram managed post scheduled identity', () => {
     expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
     expect(mtproto.publishPost).not.toHaveBeenCalled();
     expect(update).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'returns the typed native checkpoint rejection without failing the post (transport cleanup fails: %s)',
+    async (failClose) => {
+      const { service, update, mtproto, prisma } = setup(
+        TelegramManagedPostStatus.DRAFT,
+        [],
+      );
+      const conflict = new ManagedPostScheduleCheckpointConflict(
+        'The placement no longer owns this schedule',
+      );
+      const beforeLocalPersist = jest.fn();
+      const beforeNativeDispatch = jest.fn().mockRejectedValue(conflict);
+      const sendText = jest.fn();
+      const close = failClose
+        ? jest
+            .fn()
+            .mockRejectedValue(new Error('Synthetic transport close failed'))
+        : jest.fn().mockResolvedValue(undefined);
+      mtproto.publishPost.mockImplementationOnce((params) =>
+        publishTelegramPost(
+          {
+            create: jest.fn().mockResolvedValue({}),
+            close,
+            resolve: jest.fn().mockResolvedValue({
+              entity: {},
+              peer: new Api.InputPeerEmpty(),
+            }),
+            parse: (text) => ({ text, entities: [] }),
+            downloadImage: jest.fn(),
+            sendText,
+            serialize: jest.fn(),
+          },
+          params,
+        ),
+      );
+
+      await expect(
+        service.scheduleManagedPost(
+          'user',
+          'channel',
+          'post',
+          {
+            scheduledAt: '2026-08-10T12:00:00.000Z',
+          },
+          undefined,
+          { beforeLocalPersist, beforeNativeDispatch },
+        ),
+      ).rejects.toBe(conflict);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(beforeLocalPersist).not.toHaveBeenCalled();
+      expect(beforeNativeDispatch).toHaveBeenCalledTimes(1);
+      expect(beforeNativeDispatch).toHaveBeenCalledWith(prisma);
+      expect(
+        prisma.telegramManagedPostScheduleAdmission.create.mock
+          .invocationCallOrder[0],
+      ).toBeLessThan(beforeNativeDispatch.mock.invocationCallOrder[0]);
+      expect(sendText).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+      expect(
+        prisma.telegramManagedPost.updateMany.mock.calls.map(
+          ([{ data }]) => data.status,
+        ),
+      ).not.toContain(TelegramManagedPostStatus.FAILED);
+    },
+  );
+
+  it('passes the checkpoint through native replacement before it can cancel the old schedule', async () => {
+    const { service, update, mtproto, prisma } = setup(
+      TelegramManagedPostStatus.SCHEDULED,
+      ['101'],
+      true,
+    );
+    const conflict = new ManagedPostScheduleCheckpointConflict(
+      'The original placement has changed',
+    );
+    const beforeNativeDispatch = jest.fn().mockRejectedValue(conflict);
+    const cancelOrSend = jest.fn();
+    mtproto.publishPost.mockImplementationOnce(async (params) => {
+      expect(params.replacement).toBeDefined();
+      await params.beforeSend?.();
+      cancelOrSend();
+      return ['202'];
+    });
+
+    await expect(
+      service.scheduleManagedPost(
+        'user',
+        'channel',
+        'post',
+        {
+          scheduledAt: '2026-08-10T12:00:00.000Z',
+        },
+        undefined,
+        { beforeNativeDispatch },
+      ),
+    ).rejects.toBe(conflict);
+    expect(beforeNativeDispatch).toHaveBeenCalledWith(prisma);
+    expect(cancelOrSend).not.toHaveBeenCalled();
+    expect(update).not.toHaveBeenCalled();
+    expect(
+      prisma.telegramManagedPost.updateMany.mock.calls.map(
+        ([{ data }]) => data.status,
+      ),
+    ).not.toContain(TelegramManagedPostStatus.FAILED);
   });
 
   it('keeps schedule admission unresolved when Telegram returns no scheduled message id', async () => {

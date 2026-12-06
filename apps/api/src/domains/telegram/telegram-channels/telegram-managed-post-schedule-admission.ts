@@ -11,6 +11,7 @@ import {
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
 import { managedPostSendPayloadHash } from './telegram-managed-post-send-journal.service';
+import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 const contentFields = {
@@ -26,19 +27,63 @@ type Schedule = Content &
     TelegramManagedPost,
     'id' | 'workspaceId' | 'telegramChannelId' | 'updatedAt' | 'status'
   >;
+type ScheduleSource = { sourceId: string; sourceType: TelegramSourceType };
 
 class ManagedPostScheduleAdmissionError extends Error {}
 class ManagedPostScheduleSnapshotChanged extends ManagedPostScheduleAdmissionError {}
 class ManagedPostScheduleAdmissionPending extends ManagedPostScheduleAdmissionError {}
 
-export class LocalManagedPostScheduleConflict extends ConflictException {}
+export class ManagedPostScheduleCheckpointConflict extends ConflictException {}
 
-export type LocalManagedPostScheduleCheckpoint = (
-  tx: Prisma.TransactionClient,
-) => Promise<void>;
+export type ManagedPostScheduleCheckpoints = {
+  beforeLocalPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
+  beforeNativeDispatch?: (tx: Prisma.TransactionClient) => Promise<void>;
+};
 
 const changedScheduleMessage =
   'The post changed during scheduling. Refresh it before retrying.';
+
+const noDeliveryEvidence = {
+  deliveryClaimOwner: null,
+  deliveryClaimExpiresAt: null,
+  telegramMessageIds: { isEmpty: true },
+  telegramScheduledMessageIds: { isEmpty: true },
+  sendOperations: { none: { status: { in: ['STARTED', 'UNKNOWN', 'ACKED'] } } },
+} satisfies Prisma.TelegramManagedPostWhereInput;
+
+function nativeScheduleCheckpointWhere(
+  postId: string,
+): Prisma.TelegramManagedPostWhereInput {
+  const replacement = rescheduleContext.getStore();
+  if (
+    replacement?.replacementFor === postId ||
+    replacement?.confirmedMissingScheduleFor === postId
+  ) {
+    return {
+      status: 'SCHEDULED',
+      deliveryClaimOwner: replacement.owner,
+      deliveryClaimExpiresAt: { gt: new Date() },
+    };
+  }
+  // A LOCAL schedule remains owned by the due-delivery lane even before its claim.
+  return {
+    ...noDeliveryEvidence,
+    status: { not: 'PUBLISHING' },
+    AND: [
+      { OR: [{ scheduleMode: null }, { scheduleMode: { not: 'LOCAL' } }] },
+      {
+        OR: [
+          { nativeRecovery: { is: null } },
+          {
+            nativeRecovery: {
+              is: { status: { notIn: ['STARTED', 'UNKNOWN', 'ACKED'] } },
+            },
+          },
+        ],
+      },
+    ],
+  };
+}
 
 export function managedPostScheduleAdmissionHttpError(
   error: unknown,
@@ -76,6 +121,7 @@ export async function admitManagedPostSchedule(
   tx: Prisma.TransactionClient,
   post: Schedule,
   scheduleAt: Date,
+  beforeNativeDispatch?: ManagedPostScheduleCheckpoints['beforeNativeDispatch'],
 ) {
   const second = Math.floor(scheduleAt.getTime() / 1_000) * 1_000;
   const scheduledAt = new Date(second);
@@ -108,11 +154,19 @@ export async function admitManagedPostSchedule(
       telegramChannelId: post.telegramChannelId,
       updatedAt: post.updatedAt,
       status: post.status,
+      ...(beforeNativeDispatch && {
+        AND: nativeScheduleCheckpointWhere(post.id),
+      }),
     },
     select: { id: true },
   });
-  if (!current)
+  if (!current) {
+    if (beforeNativeDispatch)
+      throw new ManagedPostScheduleCheckpointConflict(
+        'The post changed or has pending delivery evidence. Reconcile it before scheduling in Telegram.',
+      );
     throw new ManagedPostScheduleSnapshotChanged(changedScheduleMessage);
+  }
 
   const scheduled = await tx.telegramManagedPost.findMany({
     where: {
@@ -128,6 +182,49 @@ export async function admitManagedPostSchedule(
     throw new ManagedPostScheduleAdmissionError(
       'An identical post is already scheduled for this channel and time.',
     );
+  if (beforeNativeDispatch) await beforeNativeDispatch(tx);
+}
+
+export function managedPostScheduleAdmission(
+  prisma: PrismaService,
+  checkpoints?: ManagedPostScheduleCheckpoints,
+) {
+  let nativeHeld = false;
+  let nativeConflict: ManagedPostScheduleCheckpointConflict | undefined;
+  return {
+    get nativeHeld() {
+      return nativeHeld;
+    },
+    get nativeConflict() {
+      return nativeConflict;
+    },
+    persistLocal: (post: Schedule, scheduleAt: Date, source: ScheduleSource) =>
+      persistLocalManagedPostSchedule(
+        prisma,
+        post,
+        scheduleAt,
+        source,
+        checkpoints?.beforeLocalPersist,
+      ),
+    async admitNative(post: Schedule, scheduleAt: Date) {
+      try {
+        await prisma.$transaction((tx) =>
+          admitManagedPostSchedule(
+            tx,
+            post,
+            scheduleAt,
+            checkpoints?.beforeNativeDispatch,
+          ),
+        );
+        nativeHeld = true;
+      } catch (error) {
+        // A transport close failure can hide the error that stopped admission.
+        if (error instanceof ManagedPostScheduleCheckpointConflict)
+          nativeConflict = error;
+        throw error;
+      }
+    },
+  };
 }
 
 export async function releaseManagedPostSchedule(
@@ -143,13 +240,13 @@ export async function persistLocalManagedPostSchedule(
   prisma: PrismaService,
   post: Schedule,
   scheduleAt: Date,
-  source: { sourceId: string; sourceType: TelegramSourceType },
-  checkpoint?: LocalManagedPostScheduleCheckpoint,
+  source: ScheduleSource,
+  checkpoint?: ManagedPostScheduleCheckpoints['beforeLocalPersist'],
 ) {
   return prisma
     .$transaction(async (tx) => {
       if (checkpoint && post.status === TelegramManagedPostStatus.PUBLISHING) {
-        throw new LocalManagedPostScheduleConflict(
+        throw new ManagedPostScheduleCheckpointConflict(
           'The post is being delivered. Reconcile its publication before scheduling.',
         );
       }
@@ -162,13 +259,7 @@ export async function persistLocalManagedPostSchedule(
           telegramChannelId: post.telegramChannelId,
           status: post.status,
           updatedAt: post.updatedAt,
-          ...(checkpoint && {
-            deliveryClaimOwner: null,
-            deliveryClaimExpiresAt: null,
-            telegramMessageIds: { isEmpty: true },
-            telegramScheduledMessageIds: { isEmpty: true },
-            sendOperations: { none: { status: { in: ['STARTED', 'UNKNOWN', 'ACKED'] } } },
-          }),
+          ...(checkpoint && noDeliveryEvidence),
         },
         data: {
           status: TelegramManagedPostStatus.SCHEDULED,
@@ -193,7 +284,7 @@ export async function persistLocalManagedPostSchedule(
     })
     .catch((error: unknown) => {
       if (checkpoint && error instanceof ManagedPostScheduleAdmissionPending) {
-        throw new LocalManagedPostScheduleConflict(error.message);
+        throw new ManagedPostScheduleCheckpointConflict(error.message);
       }
       if (
         checkpoint &&
@@ -201,7 +292,7 @@ export async function persistLocalManagedPostSchedule(
           (error instanceof Prisma.PrismaClientKnownRequestError &&
             (error.code === 'P2025' || error.code === 'P2034')))
       ) {
-        throw new LocalManagedPostScheduleConflict(changedScheduleMessage);
+        throw new ManagedPostScheduleCheckpointConflict(changedScheduleMessage);
       }
       throw managedPostScheduleAdmissionHttpError(error, true) ?? error;
     });

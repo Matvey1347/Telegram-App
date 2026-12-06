@@ -33,8 +33,8 @@ import { nativeScheduleContentMatches } from './telegram-managed-post-reschedule
 import type { TelegramManagedPost } from '@prisma/client';
 import { publicationScheduleTimeAtInstant } from './telegram-publication-schedule-times';
 import {
-  type LocalManagedPostScheduleCheckpoint,
-  LocalManagedPostScheduleConflict,
+  type ManagedPostScheduleCheckpoints,
+  ManagedPostScheduleCheckpointConflict,
 } from './telegram-managed-post-schedule-admission';
 
 @Injectable()
@@ -65,7 +65,7 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-    onLocalSchedule?: LocalManagedPostScheduleCheckpoint,
+    checkpoints?: ManagedPostScheduleCheckpoints,
   ) {
     await requireNonBatchManagedPosts(this.prisma, {
       workspaceId,
@@ -81,7 +81,7 @@ export class TelegramManagedPostPublicationService {
       actorUserId,
       requireTelegramNativeSchedule,
       onRescheduleProgress,
-      onLocalSchedule,
+      checkpoints,
     );
   }
 
@@ -112,7 +112,7 @@ export class TelegramManagedPostPublicationService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-    onLocalSchedule?: LocalManagedPostScheduleCheckpoint,
+    checkpoints?: ManagedPostScheduleCheckpoints,
   ) {
     try {
       return await this.telegramManagedPostPublisherService.publishManagedPost(
@@ -124,10 +124,10 @@ export class TelegramManagedPostPublicationService {
         actorUserId,
         requireTelegramNativeSchedule,
         onRescheduleProgress,
-        onLocalSchedule,
+        checkpoints,
       );
     } catch (error) {
-      if (error instanceof LocalManagedPostScheduleConflict) throw error;
+      if (error instanceof ManagedPostScheduleCheckpointConflict) throw error;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       const message =
         error instanceof Error ? error.message : 'Telegram publish failed';
@@ -256,7 +256,7 @@ export class TelegramManagedPostPublicationService {
       current: number,
       total: number,
     ) => void,
-    onLocalSchedule?: LocalManagedPostScheduleCheckpoint,
+    checkpoints?: ManagedPostScheduleCheckpoints,
   ) {
     const scheduledAt = new Date(dto.scheduledAt);
     if (scheduledAt.getTime() <= Date.now())
@@ -351,7 +351,7 @@ export class TelegramManagedPostPublicationService {
       userId,
       false,
       (stage, message) => onProgress?.({ stage, message }, 1, 1),
-      onLocalSchedule,
+      checkpoints,
     );
     return result;
   }

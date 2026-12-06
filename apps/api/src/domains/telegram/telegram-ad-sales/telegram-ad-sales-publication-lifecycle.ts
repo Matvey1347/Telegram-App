@@ -11,7 +11,6 @@ import {
 } from '@prisma/client';
 import { runBounded } from '../../../common/run-bounded';
 import { notifyManagedPostSchedulePersisted } from '../telegram-channels/managed-post-publication-wake';
-import { LocalManagedPostScheduleConflict } from '../telegram-channels/telegram-managed-post-schedule-admission';
 import {
   CancelPlacementDto,
   CompletePermanentPlacementDto,
@@ -23,7 +22,7 @@ import {
 import { decimalToString } from './domain/decimal';
 import { reconcileTelegramAdPlacementMetrics } from './telegram-ad-placement-metrics';
 import {
-  isPlacementScheduleWriteConflict,
+  assertAdPlacementScheduleAdmission,
   loadAdPublicationPlacement,
   publishAdPlacement,
   reconcileAdPlacement,
@@ -156,25 +155,13 @@ export async function schedulePlacement(
         longTextMode: dto.longTextMode,
       },
       undefined,
-      async (tx) => {
-        const conflict = () => new LocalManagedPostScheduleConflict(
-          'The placement changed before the local schedule was accepted. Reload the sale.',
-        );
-        try {
-          // Sale deletion may hold this row and then need the managed post.
-          const [booked] = await tx.$queryRaw<{ id: string }[]>`
-            SELECT "id" FROM "TelegramAdSalePlacement"
-            WHERE "id" = ${placementId} AND "workspaceId" = ${workspaceId}
-              AND "telegramAdSaleId" = ${saleId}
-            FOR NO KEY UPDATE NOWAIT
-          `;
-          if (!booked) throw conflict();
+      {
+        beforeLocalPersist: async (tx) => {
+          await assertAdPlacementScheduleAdmission(tx, placementSnapshot);
           localProjection = await projectSchedule(tx);
-        } catch (error) {
-          if (isPlacementScheduleWriteConflict(error))
-            throw conflict();
-          throw error;
-        }
+        },
+        beforeNativeDispatch: (tx) =>
+          assertAdPlacementScheduleAdmission(tx, placementSnapshot),
       },
     );
     updated = localProjection ?? await projectSchedule(operations.prisma).catch((error: unknown) => {

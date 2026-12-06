@@ -1,8 +1,7 @@
 import {
-  admitManagedPostSchedule,
-  type LocalManagedPostScheduleCheckpoint,
+  managedPostScheduleAdmission,
+  type ManagedPostScheduleCheckpoints,
   managedPostScheduleAdmissionHttpError,
-  persistLocalManagedPostSchedule,
   releaseManagedPostSchedule,
 } from './telegram-managed-post-schedule-admission';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
@@ -108,7 +107,7 @@ export class TelegramManagedPostPublisherService {
       stage: 'REMOVING_OLD_SCHEDULE' | 'SCHEDULING_AGAIN',
       message?: string,
     ) => void,
-    onLocalSchedule?: LocalManagedPostScheduleCheckpoint,
+    checkpoints?: ManagedPostScheduleCheckpoints,
   ): Promise<Prisma.TelegramManagedPostGetPayload<{ include: typeof managedPostPublisherInclude }>> {
     const [foundPost, channel, initialSources] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
@@ -140,8 +139,18 @@ export class TelegramManagedPostPublisherService {
         prisma: this.prisma, post: foundPost, scheduleAt,
         access: this.telegramChannelAccessService, mtprotoClient: this.mtprotoClient,
         channelReference: this.telegramChannelAccessService.mtprotoChannelReference(channel),
-        publish: (next) => this.publishManagedPost(workspaceId, channelId, postId, next,
-          longTextMode, actorUserId, true, onRescheduleProgress),
+        publish: (next) =>
+          this.publishManagedPost(
+            workspaceId,
+            channelId,
+            postId,
+            next,
+            longTextMode,
+            actorUserId,
+            true,
+            onRescheduleProgress,
+            checkpoints,
+          ),
       });
     }
     let { _count, ...post } = foundPost;
@@ -239,6 +248,7 @@ export class TelegramManagedPostPublisherService {
           : 'No connected source has posting permission',
       );
     }
+    const admission = managedPostScheduleAdmission(this.prisma, checkpoints);
     if (scheduleAt && source.sourceType !== TelegramSourceType.MTPROTO) {
       // LOCAL can schedule production-bot work without reading the production token.
       // The production runtime validates the token before accepting its own schedules.
@@ -253,9 +263,7 @@ export class TelegramManagedPostPublisherService {
           'Scheduled Bot API delivery must use the production bot',
         );
       }
-      const scheduled = await persistLocalManagedPostSchedule(
-        this.prisma, post, scheduleAt, source, onLocalSchedule,
-      );
+      const scheduled = await admission.persistLocal(post, scheduleAt, source);
       return notifyManagedPostSchedulePersisted(scheduled, scheduleAt);
     }
     const channelReference =
@@ -273,7 +281,6 @@ export class TelegramManagedPostPublisherService {
       sourceId: source.sourceId,
     });
     let repairEmoji: (() => Promise<unknown>) | undefined;
-    let heldScheduleAdmission = false;
     try {
       const mediaItemsBeforeStorage = mediaItems;
       const persistMediaUrls =
@@ -428,12 +435,7 @@ export class TelegramManagedPostPublisherService {
               mediaItems,
               scheduleAt,
               beforeSend: scheduleAt
-                ? async () => {
-                    await this.prisma.$transaction((tx) =>
-                      admitManagedPostSchedule(tx, post, scheduleAt),
-                    );
-                    heldScheduleAdmission = true;
-                  }
+                ? () => admission.admitNative(post, scheduleAt)
                 : undefined,
               signal:
                 rescheduleContext.getStore()?.signal ??
@@ -696,7 +698,7 @@ export class TelegramManagedPostPublisherService {
           },
           include: managedPostPublisherInclude,
         });
-        if (heldScheduleAdmission) await releaseManagedPostSchedule(tx, post.id);
+        if (admission.nativeHeld) await releaseManagedPostSchedule(tx, post.id);
         if (post.groupId) {
           await this.telegramPostGroupsService.normalizePostGroupNumbering(
             tx,
@@ -722,7 +724,11 @@ export class TelegramManagedPostPublisherService {
         Boolean(post.deleteAfterHours),
       );
     } catch (error) {
-      const admissionError = managedPostScheduleAdmissionHttpError(error, Boolean(scheduleAt) && !heldScheduleAdmission);
+      if (admission.nativeConflict) throw admission.nativeConflict;
+      const admissionError = managedPostScheduleAdmissionHttpError(
+        error,
+        Boolean(scheduleAt) && !admission.nativeHeld,
+      );
       if (admissionError) throw admissionError;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
       await rethrowNativeReplacementFailure({
