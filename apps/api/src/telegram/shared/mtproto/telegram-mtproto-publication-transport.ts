@@ -1,6 +1,7 @@
 import { assertScheduledCancellationAck } from './telegram-scheduled-cancellation-ack';
 import {
   publishTelegramPost,
+  assertExpectedTelegramSender,
   type TelegramPublishPostParams,
 } from './telegram-mtproto-publish-post';
 import { completeTelegramScheduledMessages } from './telegram-history-cutoff';
@@ -273,6 +274,7 @@ export class TelegramMtprotoPublicationTransport {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduleAt?: Date;
+    expectedTelegramUserId?: string;
   }) {
     return withTelegramPublicationDeadline({
       timeoutMs: 60_000,
@@ -280,6 +282,11 @@ export class TelegramMtprotoPublicationTransport {
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client, checkpoint) => {
+        if (params.expectedTelegramUserId)
+          await assertExpectedTelegramSender(
+            client,
+            params.expectedTelegramUserId,
+          );
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
@@ -344,6 +351,7 @@ export class TelegramMtprotoPublicationTransport {
     scheduledMessageIds: string[];
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
+    expectedTelegramUserId?: string;
   }): Promise<TelegramManagedPostHistory> {
     return withTelegramReadDeadline({
       timeoutMs: 60_000,
@@ -351,6 +359,11 @@ export class TelegramMtprotoPublicationTransport {
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
+        if (params.expectedTelegramUserId)
+          await assertExpectedTelegramSender(
+            client,
+            params.expectedTelegramUserId,
+          );
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
@@ -437,6 +450,7 @@ export class TelegramMtprotoPublicationTransport {
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
     requirePostingAccess?: boolean;
+    expectedTelegramUserId?: string;
   }): Promise<TelegramScheduledMessage[]> {
     return withTelegramReadDeadline({
       timeoutMs: this.context.telegramMetadataTimeoutMs,
@@ -444,6 +458,11 @@ export class TelegramMtprotoPublicationTransport {
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
+        if (params.expectedTelegramUserId)
+          await assertExpectedTelegramSender(
+            client,
+            params.expectedTelegramUserId,
+          );
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel)
           : null;
@@ -485,6 +504,7 @@ export class TelegramMtprotoPublicationTransport {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     requireCompleteResponse?: boolean;
+    expectedTelegramUserId?: string;
   }): Promise<TelegramScheduledMessage[]> {
     const messageIds = [...new Set(params.messageIds)]
       .map(Number)
@@ -499,6 +519,11 @@ export class TelegramMtprotoPublicationTransport {
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
+        if (params.expectedTelegramUserId)
+          await assertExpectedTelegramSender(
+            client,
+            params.expectedTelegramUserId,
+          );
         const resolved = params.channel
           ? await this.context.resolveStoredChannel(client, params.channel, params.requireCompleteResponse === true)
           : null;

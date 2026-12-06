@@ -41,7 +41,7 @@ export class TelegramDraftImportWorker
   ) {}
 
   onApplicationBootstrap() {
-    this.wake();
+    this.dueWorker.start();
   }
 
   onApplicationShutdown() {

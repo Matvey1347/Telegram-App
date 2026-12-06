@@ -114,6 +114,7 @@ const workspaceScopedQueryKeys = new Set<string>([
   "telegram-ad-price-history",
   "telegram-ad-analytics",
   "mutual-promotion-folders",
+  "mutual-promotion-activation-operations",
   "cross-promotion-plans",
   "telegram-crm",
   "dashboard-summary",

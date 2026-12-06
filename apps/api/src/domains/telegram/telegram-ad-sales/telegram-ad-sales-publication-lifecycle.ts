@@ -199,6 +199,9 @@ export async function schedulePlacement(
           localProjection = await projectSchedule(tx);
           await checkout?.afterProjection(tx);
         },
+        ...(checkout?.beforeFailurePersist && {
+          beforeFailurePersist: checkout.beforeFailurePersist,
+        }),
         beforeNativeDispatch: async (tx) => {
           await assertAdPlacementScheduleAdmission(tx, placementSnapshot);
           await checkout?.beforeNativeDispatch(tx);

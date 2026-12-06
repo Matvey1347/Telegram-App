@@ -4,6 +4,8 @@ import { TelegramChannelsModule } from '../../telegram/telegram-channels/telegra
 import { MutualPromotionCommandService } from './mutual-promotion-command.service';
 import { MutualPromotionBoundaryService } from './mutual-promotion-boundary.service';
 import { MutualPromotionActivationService } from './mutual-promotion-activation.service';
+import { MutualPromotionActivationReceiptsController } from './mutual-promotion-activation-receipts.controller';
+import { MutualPromotionActivationReceiptsService } from './mutual-promotion-activation-receipts.service';
 import { MutualPromotionAttributionHistoryService } from './mutual-promotion-attribution-history.service';
 import { MutualPromotionExpenseService } from './mutual-promotion-expense.service';
 import { MutualPromotionFoldersController } from './mutual-promotion-folders.controller';
@@ -22,9 +24,14 @@ import { MutualPromotionBotNotificationService } from './mutual-promotion-bot-no
     TelegramChannelsModule,
     forwardRef(() => TelegramSystemBotModule),
   ],
-  controllers: [MutualPromotionFoldersController],
+  // Static activation history route must precede the legacy /:id route.
+  controllers: [
+    MutualPromotionActivationReceiptsController,
+    MutualPromotionFoldersController,
+  ],
   providers: [
     MutualPromotionActivationService,
+    MutualPromotionActivationReceiptsService,
     MutualPromotionBotNotificationService,
     MutualPromotionAttributionHistoryService,
     MutualPromotionBoundaryService,

@@ -293,7 +293,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
 
   it('fences Folder VP fallback during native admission and after a lost response', async () => {
     const now = new Date();
-    const bookedAt = new Date(now.getTime() - 1_000);
+    const bookedAt = new Date(now.getTime() + 3_000);
     const folder = await db.mutualPromotionFolder.create({
       data: {
         workspaceId,
@@ -383,6 +383,9 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         .fn()
         .mockRejectedValue(new Error('Lost Telegram response'));
       await expect(remote()).rejects.toThrow('Lost Telegram response');
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, Math.max(0, bookedAt.getTime() - Date.now() + 10)),
+      );
       await expect(dispatch()).resolves.toBe(false);
       await secondDb.telegramManagedPost.update({
         where: { id: postId },

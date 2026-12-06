@@ -23,7 +23,8 @@ import { MutualPromotionFolderFormModal } from "./mutual-promotion-folder-form-m
 import { MutualPromotionFolderDetailModal } from "./mutual-promotion-folder-detail-modal";
 import { MutualPromotionFolderDetailSkeletonModal } from "./mutual-promotion-folder-detail-skeleton-modal";
 import { MutualPromotionInviteLinksEditor } from "./mutual-promotion-invite-links-editor";
-import { useAppToast } from "@/providers/toast-provider";
+import { samePromotionScope, useCrossPromotionDirectScope } from "../use-cross-promotion-direct-scope";
+import { folderActivationRequest, useFolderActivation, type FolderActivationSelection } from "./use-folder-activation";
 import {
   invalidateMutualPromotionFinance,
   reconcileMutualPromotionFolder,
@@ -38,13 +39,15 @@ export function MutualPromotionFolderModals({
   flow,
   onBack,
   onClose,
+  onActivationAccepted,
 }: {
   flow: PromotionFolderFlow;
   onBack?: () => void;
   onClose: () => void;
+  onActivationAccepted?: (selection: FolderActivationSelection) => void;
 }) {
   const queryClient = useQueryClient();
-  const { setProgress } = useAppToast();
+  const activationScope = useCrossPromotionDirectScope();
   const [formOpen, setFormOpen] = useState(flow.kind === "create");
   const [editingFolder, setEditingFolder] = useState<MutualPromotionFolderDetail | null>(null);
   const [selectedFolderId, setSelectedFolderId] = useState<string | null>(
@@ -123,72 +126,11 @@ export function MutualPromotionFolderModals({
     if (renameFolder) setSelectedFolderId(renameFolder.id);
     setRenameFolder(null);
   };
-  const activateMutation = useMutation({
-    mutationFn: async ({ folderId, expectedTotal }: { folderId: string; expectedTotal: number }) => {
-      if (expectedTotal === 0) {
-        return mutualPromotionFoldersApi.activate(folderId, () => undefined);
-      }
-      const progressId = `mutual-promotion-activation:${folderId}`;
-      let successCount = 0;
-      let failedCount = 0;
-      let total = expectedTotal;
-      setProgress({
-        id: progressId,
-        title: "Activating mutual-promotion folder",
-        current: 0,
-        total,
-        successCount,
-        failedCount,
-        message: `Preparing ${total} channel publications…`,
-        iconEmoji: "🤝",
-      });
-      try {
-        const result = await mutualPromotionFoldersApi.activate(folderId, (item, current, streamTotal) => {
-          total = streamTotal;
-          if (item.status === "SCHEDULED" && item.success) successCount += 1;
-          if (item.status === "FAILED") failedCount += 1;
-          setProgress({
-            id: progressId,
-            title: "Activating mutual-promotion folder",
-            current,
-            total,
-            successCount,
-            failedCount,
-            message: item.message,
-            iconEmoji: "🤝",
-          });
-        });
-        setProgress({
-          id: progressId,
-          title: "Mutual-promotion folder activated",
-          current: total,
-          total,
-          completed: true,
-          successCount: result.successCount,
-          failedCount: result.failedCount,
-          skippedCount: 0,
-          message: `${result.successCount}/${total} channel publications scheduled successfully.`,
-          iconEmoji: "🤝",
-        });
-        return result;
-      } catch (error) {
-        setProgress({
-          id: progressId,
-          title: "Folder activation finished with errors",
-          current: successCount + failedCount,
-          total,
-          completed: true,
-          successCount,
-          failedCount: Math.max(1, failedCount),
-          skippedCount: Math.max(0, total - successCount - Math.max(1, failedCount)),
-          message: `${successCount} successful · ${Math.max(1, failedCount)} failed`,
-          iconEmoji: "🤝",
-        });
-        throw error;
-      }
-    },
-    onSuccess: ({ folder }) => reconcile(folder),
+  const activateMutation = useFolderActivation((selection) => {
+    onActivationAccepted?.(selection);
   });
+  const sameActivationScope = activateMutation.variables &&
+    samePromotionScope(activationScope, activateMutation.variables.scope);
   const cancelMutation = useMutation({
     mutationFn: (folderId: string) => mutualPromotionFoldersApi.cancel(folderId),
     onSuccess: (folder) => reconcile(folder),
@@ -255,19 +197,21 @@ export function MutualPromotionFolderModals({
   const folder = detailQuery.data?.id === selectedFolderId ? detailQuery.data : null;
   const selectedFolderTitle = flow.kind === "detail" ? flow.title : undefined;
   const mutating =
-    activateMutation.isPending ||
+    (sameActivationScope && activateMutation.isPending) ||
     cancelMutation.isPending ||
     addPostMutation.isPending ||
     updatePostMutation.isPending ||
     removePostMutation.isPending ||
     expenseMutation.isPending;
   const actionError =
-    activateMutation.isError ||
+    (sameActivationScope && activateMutation.isError) ||
     cancelMutation.isError ||
     updatePostMutation.isError ||
     removePostMutation.isError ||
     expenseMutation.isError
-      ? "The folder action could not be completed. Check its current status and try again."
+      ? sameActivationScope && activateMutation.isError
+        ? "Activation was not confirmed. Check Folder activation history before retrying. The same command will be reused."
+        : "The folder action could not be completed. Check its current status and try again."
       : null;
   return (
     <>
@@ -340,14 +284,11 @@ export function MutualPromotionFolderModals({
         onEditInviteLinks={() => {
           setInviteLinksEditorOpen(true);
         }}
-        onActivate={() =>
-          activateMutation
-            .mutateAsync({
-              folderId: folder!.id,
-              expectedTotal: folder!.postCount * folder!.publisherCount,
-            })
-            .then(() => undefined)
-        }
+        activationEnabled={Boolean(activationScope)}
+        onActivate={async () => {
+          if (!folder) return;
+          await activateMutation.mutateAsync(folderActivationRequest(activationScope, folder.id));
+        }}
         onCancel={() => cancelMutation.mutateAsync(folder!.id).then(() => undefined)}
         onAddPost={(payload) =>
           addPostMutation.mutateAsync({ folderId: folder!.id, payload }).then(() => undefined)

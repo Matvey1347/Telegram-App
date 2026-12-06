@@ -1,5 +1,6 @@
 import { TelegramManagedPostDeliveryAlertsService } from './telegram-managed-post-delivery-alerts.service';
 import { managedPostDeliveryEligibility } from './managed-post-delivery-eligibility';
+import type { Prisma } from '@prisma/client';
 import { Injectable, Logger } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
@@ -28,12 +29,15 @@ export class TelegramManagedPostDeliveryDispatcherService {
     private readonly alerts?: TelegramManagedPostDeliveryAlertsService,
   ) {}
 
-  async dispatch(post: Post) {
+  async dispatch(
+    post: Post,
+    beforeClaim?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) {
     const admission = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     try {
       return await Promise.race([
-        this.claimAndStart(post, admission.signal),
+        this.claimAndStart(post, admission.signal, beforeClaim),
         new Promise<boolean>((resolve) => {
           timer = setTimeout(() => {
             admission.abort();
@@ -47,7 +51,11 @@ export class TelegramManagedPostDeliveryDispatcherService {
     }
   }
 
-  private async claimAndStart(post: Post, admission: AbortSignal) {
+  private async claimAndStart(
+    post: Post,
+    admission: AbortSignal,
+    beforeClaim?: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) {
     const disposition = await this.journal.summarise(
       post.id,
       post.workspaceId,
@@ -68,6 +76,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
           FOR NO KEY UPDATE SKIP LOCKED
         `;
         if (!locked) return false;
+        await beforeClaim?.(tx);
         admission.throwIfAborted();
         const now = new Date();
         // Check the journal in a fresh statement after obtaining the same post

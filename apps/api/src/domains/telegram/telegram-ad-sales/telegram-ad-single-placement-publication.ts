@@ -53,6 +53,7 @@ export type ScheduleAdPlacementOptions = {
   checkout?: AcceptedCheckoutPlacement & {
     managedPostId: string;
     beforeNativeDispatch: (tx: Prisma.TransactionClient) => Promise<void>;
+    beforeFailurePersist?: (tx: Prisma.TransactionClient) => Promise<void>;
     afterProjection: (tx: Prisma.TransactionClient) => Promise<void>;
   };
 };

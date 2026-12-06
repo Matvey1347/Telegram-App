@@ -53,7 +53,7 @@ export class TelegramAdSalesCheckoutWorker
   ) {}
 
   onApplicationBootstrap() {
-    this.wake();
+    if (!isLocalTelegramBotRuntime()) this.dueWorker.start();
   }
 
   onApplicationShutdown() {
@@ -154,6 +154,8 @@ export class TelegramAdSalesCheckoutWorker
                 if (stage.bookedAt <= now)
                   throw new ManagedPostNativeScheduleWindowElapsed(true);
               }),
+            beforeFailurePersist: (tx) =>
+              this.scheduleFence(() => assertLiveCheckoutStage(tx, stage)),
             afterProjection: (tx) =>
               this.scheduleFence(() =>
                 advanceCheckoutStage(tx, stage, { phase: 'SCHEDULED' }),

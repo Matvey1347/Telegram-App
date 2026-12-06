@@ -15,13 +15,19 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
       findFirst: jest.fn().mockResolvedValue(null),
       update: jest.fn(),
       updateMany: jest.fn().mockResolvedValue({ count: 0 }),
+      updateManyAndReturn: jest.fn(
+        (input: { where: { OR: Array<{ id: string }> } }) =>
+          Promise.resolve(input.where.OR.map(({ id }) => ({ id }))),
+      ),
     },
   };
   const sourceAccess = { sourcesForChannel: jest.fn() };
   const access = {
     botTokenForSource: jest.fn().mockResolvedValue('bot-token'),
     botChatId: jest.fn().mockReturnValue('-100123'),
-    connectedAccount: jest.fn().mockResolvedValue({ id: 'account-1' }),
+    connectedAccount: jest
+      .fn()
+      .mockResolvedValue({ id: 'account-1', telegramUserId: '456' }),
     accountCredentials: jest.fn().mockReturnValue({
       apiId: '1',
       apiHash: 'hash',
@@ -62,36 +68,115 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
     identity.findPublishedIdentity.mockReset();
   });
 
-  it.each([true, false])('requires positive queue evidence before removing an absent reservation (verified: %s)', async (verified) => {
-    const row = { ...nativeScheduledPost('duplicate'), scheduledAt: new Date(Date.now() + 86_400_000) };
+  it.each([true, false])(
+    'requires positive queue evidence before removing an absent reservation (verified: %s)',
+    async (verified) => {
+      const row = {
+        ...nativeScheduledPost('duplicate'),
+        scheduledAt: new Date(Date.now() + 86_400_000),
+      };
+      prisma.telegramManagedPost.findMany.mockResolvedValue([row]);
+      mtproto.getScheduledMessagesByIds.mockImplementationOnce(() => {
+        if (!verified) return Promise.reject(new Error('Telegram unavailable'));
+        return Promise.resolve([]);
+      });
+      const result = await service.deletePublishedManagedPosts({
+        workspaceId: 'workspace-1',
+        managedPostIds: [row.id],
+        exactNativeSchedules: true,
+      });
+      expect(result).toMatchObject({
+        failed: Number(!verified),
+        deleted: Number(verified),
+      });
+      expect(mtproto.getManagedPostMessages).not.toHaveBeenCalled();
+      expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
+      expect(access.connectedAccount).toHaveBeenCalledWith(
+        'workspace-1',
+        row.telegramChannelId,
+        row.sourceId,
+      );
+    },
+  );
+
+  it.each([true, false])(
+    'only cancels a scheduled ID with matching content (match: %s)',
+    async (matches) => {
+      const row = {
+        ...nativeScheduledPost('duplicate'),
+        scheduledAt: new Date(Date.now() + 86_400_000),
+      };
+      prisma.telegramManagedPost.findMany.mockResolvedValue([row]);
+      mtproto.getScheduledMessagesByIds.mockResolvedValueOnce([
+        {
+          id: '301',
+          date: row.scheduledAt.toISOString(),
+          text: matches ? row.text : 'An unrelated publication',
+          hasMedia: false,
+        },
+      ]);
+
+      const result = await service.deletePublishedManagedPosts({
+        workspaceId: 'workspace-1',
+        managedPostIds: [row.id],
+        exactNativeSchedules: true,
+      });
+
+      expect(result).toMatchObject({
+        failed: Number(!matches),
+        deleted: Number(matches),
+      });
+      expect(mtproto.deleteScheduledPost).toHaveBeenCalledTimes(
+        Number(matches),
+      );
+      expect(mtproto.deletePublishedMessages).not.toHaveBeenCalled();
+    },
+  );
+
+  it('leaves a future cancellation unverified when the connected account was relinked', async () => {
+    const row = {
+      ...nativeScheduledPost('relinked'),
+      scheduledAt: new Date(Date.now() + 86_400_000),
+    };
     prisma.telegramManagedPost.findMany.mockResolvedValue([row]);
-    mtproto.getScheduledMessagesByIds.mockImplementationOnce(async () => {
-      if (!verified) throw new Error('Telegram unavailable');
-      return [];
+    access.connectedAccount.mockResolvedValueOnce({
+      id: 'account-1',
+      telegramUserId: '789',
     });
     const result = await service.deletePublishedManagedPosts({
-      workspaceId: 'workspace-1', managedPostIds: [row.id], exactNativeSchedules: true,
+      workspaceId: 'workspace-1',
+      managedPostIds: [row.id],
+      exactNativeSchedules: true,
     });
-    expect(result).toMatchObject({ failed: Number(!verified), deleted: Number(verified) });
-    expect(mtproto.getManagedPostMessages).not.toHaveBeenCalled();
+    expect(result.results).toEqual([
+      expect.objectContaining({
+        postId: row.id,
+        success: false,
+        verificationRequired: true,
+      }),
+    ]);
+    expect(mtproto.getScheduledMessagesByIds).not.toHaveBeenCalled();
     expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
-    expect(access.connectedAccount).toHaveBeenCalledWith('workspace-1', row.telegramChannelId, row.sourceId);
   });
 
-  it.each([true, false])('only cancels a scheduled ID with matching content (match: %s)', async (matches) => {
-    const row = { ...nativeScheduledPost('duplicate'), scheduledAt: new Date(Date.now() + 86_400_000) };
-    prisma.telegramManagedPost.findMany.mockResolvedValue([row]);
-    mtproto.getScheduledMessagesByIds.mockResolvedValueOnce([{
-      id: '301', date: row.scheduledAt.toISOString(), text: matches ? row.text : 'An unrelated publication', hasMedia: false,
-    }]);
-
-    const result = await service.deletePublishedManagedPosts({
-      workspaceId: 'workspace-1', managedPostIds: [row.id], exactNativeSchedules: true,
-    });
-
-    expect(result).toMatchObject({ failed: Number(!matches), deleted: Number(matches) });
-    expect(mtproto.deleteScheduledPost).toHaveBeenCalledTimes(Number(matches));
-    expect(mtproto.deletePublishedMessages).not.toHaveBeenCalled();
+  it('does not treat absence during fractional booked timestamp as proof of cancellation', async () => {
+    const now = Date.now();
+    const date = new Date(Math.floor(now / 1000) * 1000 + 999);
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(date.getTime() - 1);
+    try {
+      const row = { ...nativeScheduledPost('fractional'), scheduledAt: date };
+      prisma.telegramManagedPost.findMany.mockResolvedValue([row]);
+      mtproto.getScheduledMessagesByIds.mockResolvedValueOnce([]);
+      const result = await service.deletePublishedManagedPosts({
+        workspaceId: 'workspace-1',
+        managedPostIds: [row.id],
+        exactNativeSchedules: true,
+      });
+      expect(result).toMatchObject({ failed: 1, deleted: 0 });
+      expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('batches posts through their original capable bot and retains their rows', async () => {
@@ -418,5 +503,7 @@ function nativeScheduledPost(id: string) {
     telegramScheduledMessageIds: ['301'],
     sourceId: 'account-1',
     sourceType: TelegramSourceType.MTPROTO,
+    nativeTelegramChatId: '123',
+    nativeTelegramUserId: '456',
   };
 }

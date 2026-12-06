@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   type Prisma,
@@ -20,9 +21,24 @@ import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
 
 const CHANNEL_DELETE_CONCURRENCY = 5;
+import {
+  FOLDER_NATIVE_CANCEL_PREFIX,
+  matchesNativeCancellationPublicationProof,
+  assertNativeCancellationPublicationStillVerified,
+  nativeCancellationEvidenceSelect,
+} from './telegram-managed-post-native-cancellation-proof';
+import { managedPostScheduleContentHash } from './telegram-managed-post-schedule-admission';
+import { projectExactManagedDeletionEvidence } from './telegram-managed-post-deletion-evidence';
+type BeforeRemoteMutation = (tx?: Prisma.TransactionClient) => Promise<void>;
 
 type ManagedPostDeletionCandidate = {
   id: string;
+  workspaceId: string;
+  nativeCancellationEvidence: Prisma.TelegramManagedPostNativeCancellationEvidenceGetPayload<{
+    select: typeof nativeCancellationEvidenceSelect;
+  }> | null;
+  mutualPromotionDelivery: { folderPost: { scheduledAt: Date } } | null;
+  buttonRows: Prisma.JsonValue;
   origin: TelegramManagedPostOrigin;
   text: string | null;
   imageUrls: string[];
@@ -34,6 +50,12 @@ type ManagedPostDeletionCandidate = {
   telegramScheduledMessageIds: string[];
   telegramMessageIds: string[];
   sourceId: string | null;
+  status: TelegramManagedPostStatus;
+  telegramRemoteStatus: TelegramManagedPostRemoteStatus;
+  telegramIdVerificationStatus: string;
+  deliveryClaimOwner: string | null;
+  nativeTelegramChatId: string | null;
+  nativeTelegramUserId: string | null;
   sourceType: TelegramSourceType | null;
   telegramChannelId: string;
   telegramChannel: {
@@ -49,7 +71,12 @@ export type ManagedPostRemoteDeletionResult = {
   deleted: number;
   skipped: number;
   failed: number;
-  results: Array<{ postId: string; success: boolean; error?: string }>;
+  results: Array<{
+    postId: string;
+    success: boolean;
+    error?: string;
+    verificationRequired?: boolean;
+  }>;
 };
 
 /**
@@ -72,12 +99,21 @@ export class TelegramManagedPostRemoteDeletionService {
     workspaceId: string;
     managedPostIds: string[];
     exactNativeSchedules?: boolean;
+    beforeRemoteMutation?: BeforeRemoteMutation;
   }): Promise<ManagedPostRemoteDeletionResult> {
     const ids = [...new Set(input.managedPostIds.filter(Boolean))];
     const posts = await this.prisma.telegramManagedPost.findMany({
       where: { id: { in: ids }, workspaceId: input.workspaceId },
       select: {
         id: true,
+        workspaceId: true,
+        nativeCancellationEvidence: {
+          select: nativeCancellationEvidenceSelect,
+        },
+        mutualPromotionDelivery: {
+          select: { folderPost: { select: { scheduledAt: true } } },
+        },
+        buttonRows: true,
         origin: true,
         text: true,
         imageUrls: true,
@@ -88,9 +124,13 @@ export class TelegramManagedPostRemoteDeletionService {
         publishMode: true,
         status: true,
         telegramRemoteStatus: true,
+        telegramIdVerificationStatus: true,
         telegramScheduledMessageIds: true,
         telegramMessageIds: true,
         sourceId: true,
+        deliveryClaimOwner: true,
+        nativeTelegramChatId: true,
+        nativeTelegramUserId: true,
         sourceType: true,
         telegramChannelId: true,
         telegramChannel: {
@@ -121,9 +161,15 @@ export class TelegramManagedPostRemoteDeletionService {
         post.telegramRemoteStatus !==
           TelegramManagedPostRemoteStatus.AUTO_DELETED,
     );
-    const nativeByChannel = groupBy(
-      nativeSchedules,
-      (post) => input.exactNativeSchedules ? JSON.stringify([post.telegramChannelId, post.sourceId]) : post.telegramChannelId,
+    const nativeByChannel = groupBy(nativeSchedules, (post) =>
+      input.exactNativeSchedules
+        ? JSON.stringify([
+            post.telegramChannelId,
+            post.sourceId,
+            post.nativeTelegramChatId,
+            post.nativeTelegramUserId,
+          ])
+        : post.telegramChannelId,
     );
     const nativeChannelGroups = [...nativeByChannel.entries()];
     for (
@@ -136,8 +182,16 @@ export class TelegramManagedPostRemoteDeletionService {
           .slice(index, index + CHANNEL_DELETE_CONCURRENCY)
           .map(([, channelPosts]) =>
             input.exactNativeSchedules
-              ? this.deleteExactNativeSchedules(input.workspaceId, channelPosts)
-              : this.resolveNativeScheduledPosts(input.workspaceId, channelPosts[0].telegramChannelId, channelPosts),
+              ? this.deleteExactNativeSchedules(
+                  input.workspaceId,
+                  channelPosts,
+                  input.beforeRemoteMutation,
+                )
+              : this.resolveNativeScheduledPosts(
+                  input.workspaceId,
+                  channelPosts[0].telegramChannelId,
+                  channelPosts,
+                ),
           ),
       );
       for (const resolved of outcomes) {
@@ -156,13 +210,39 @@ export class TelegramManagedPostRemoteDeletionService {
     results.push(
       ...alreadyDeleted.map((post) => ({ postId: post.id, success: true })),
     );
-    const candidates = posts.filter(
+    const publishedCandidates = posts.filter(
       (post) =>
         post.telegramRemoteStatus !==
           TelegramManagedPostRemoteStatus.AUTO_DELETED &&
         !nativeScheduleIds.has(post.id) &&
         post.telegramMessageIds.length > 0,
     );
+    const candidates = publishedCandidates.filter((post) => {
+      if (
+        !input.exactNativeSchedules ||
+        !post.deliveryClaimOwner?.startsWith(FOLDER_NATIVE_CANCEL_PREFIX)
+      )
+        return true;
+      const verified =
+        post.status === 'PUBLISHED' &&
+        post.telegramRemoteStatus === 'PUBLISHED' &&
+        post.telegramIdVerificationStatus === 'VERIFIED' &&
+        !post.telegramScheduledMessageIds.length &&
+        post.nativeTelegramChatId &&
+        post.telegramChannel.telegramChatId === post.nativeTelegramChatId &&
+        matchesNativeCancellationPublicationProof(post) &&
+        post.nativeCancellationEvidence?.payloadHash ===
+          managedPostScheduleContentHash(post);
+      if (!verified)
+        results.push({
+          postId: post.id,
+          success: false,
+          verificationRequired: true,
+          error:
+            'Published identity of the uncertain cancellation is not verified',
+        });
+      return Boolean(verified);
+    });
     const withoutRemoteIds = posts.filter(
       (post) =>
         post.telegramRemoteStatus !==
@@ -189,7 +269,12 @@ export class TelegramManagedPostRemoteDeletionService {
         channelGroups
           .slice(index, index + CHANNEL_DELETE_CONCURRENCY)
           .map(([channelId, channelPosts]) =>
-            this.deleteChannelPosts(input.workspaceId, channelId, channelPosts),
+            this.deleteChannelPosts(
+              input.workspaceId,
+              channelId,
+              channelPosts,
+              input.beforeRemoteMutation,
+            ),
           ),
       );
       for (const outcome of outcomes) {
@@ -198,89 +283,220 @@ export class TelegramManagedPostRemoteDeletionService {
       }
     }
     if (deletedPostIds.length) {
-      await this.prisma.telegramManagedPost.updateMany({
-        where: {
-          id: { in: deletedPostIds },
-          workspaceId: input.workspaceId,
-        },
-        data: {
-          status: TelegramManagedPostStatus.PUBLISHED,
-          telegramRemoteStatus: TelegramManagedPostRemoteStatus.AUTO_DELETED,
-          lastTelegramSyncedAt: new Date(),
-          lastTelegramSyncNote:
-            'Published Telegram messages were automatically deleted; the managed post record was retained.',
-          lastError: null,
-        },
-      });
+      const data = {
+        status: TelegramManagedPostStatus.PUBLISHED,
+        telegramRemoteStatus: TelegramManagedPostRemoteStatus.AUTO_DELETED,
+        lastTelegramSyncedAt: new Date(),
+        lastTelegramSyncNote:
+          'Published Telegram messages were automatically deleted; the managed post record was retained.',
+        lastError: null,
+      };
+      if (input.beforeRemoteMutation || input.exactNativeSchedules) {
+        const confirmed = await projectExactManagedDeletionEvidence(
+          this.prisma,
+          input.workspaceId,
+          deletedPostIds.flatMap((id) => {
+            const post = found.get(id);
+            return post ? [post] : [];
+          }),
+          data,
+        );
+        const projectedIds = new Set(deletedPostIds);
+        for (const outcome of results) {
+          if (
+            !projectedIds.has(outcome.postId) ||
+            confirmed.has(outcome.postId)
+          )
+            continue;
+          outcome.success = false;
+          outcome.verificationRequired = true;
+          outcome.error =
+            'Managed post identity changed before deletion evidence was saved';
+        }
+      } else {
+        await this.prisma.telegramManagedPost.updateMany({
+          where: { id: { in: deletedPostIds }, workspaceId: input.workspaceId },
+          data,
+        });
+      }
     }
     const failed = results.filter((result) => !result.success).length;
+    const successfulIds = new Set(
+      results.filter((item) => item.success).map((item) => item.postId),
+    );
     return {
       considered: ids.length,
-      deleted: deletedPostIds.length,
+      deleted: deletedPostIds.filter((id) => successfulIds.has(id)).length,
       skipped: alreadyDeleted.length,
       failed,
       results,
     };
   }
 
-  private async deleteExactNativeSchedules(workspaceId: string, posts: ManagedPostDeletionCandidate[]) {
-    const { sourceId, sourceType, telegramChannelId, telegramChannel } = posts[0];
+  private async deleteExactNativeSchedules(
+    workspaceId: string,
+    posts: ManagedPostDeletionCandidate[],
+    beforeRemoteMutation?: BeforeRemoteMutation,
+  ) {
+    const {
+      sourceId,
+      sourceType,
+      telegramChannelId,
+      telegramChannel,
+      nativeTelegramChatId,
+      nativeTelegramUserId,
+    } = posts[0];
     const results: ManagedPostRemoteDeletionResult['results'] = [];
     const deletedPostIds: string[] = [];
     const failure = (postId: string) => ({
       postId,
       success: false,
-      error: 'Telegram could not verify cancellation from the original publishing account. The promotion was kept.',
+      verificationRequired: true,
+      error:
+        'Telegram could not verify cancellation from the original publishing account. The promotion was kept.',
     });
-    if (!sourceId || sourceType !== TelegramSourceType.MTPROTO || !telegramChannel.telegramChatId) {
+    if (
+      !sourceId ||
+      sourceType !== TelegramSourceType.MTPROTO ||
+      !nativeTelegramChatId ||
+      !nativeTelegramUserId ||
+      telegramChannel.telegramChatId !== nativeTelegramChatId
+    ) {
       return { deletedPostIds, results: posts.map(({ id }) => failure(id)) };
     }
     try {
-      const account = await this.access.connectedAccount(workspaceId, telegramChannelId, sourceId);
+      const account = await this.access.connectedAccount(
+        workspaceId,
+        telegramChannelId,
+        sourceId,
+      );
+      if (account.telegramUserId !== nativeTelegramUserId)
+        return { deletedPostIds, results: posts.map(({ id }) => failure(id)) };
       const credentials = this.access.accountCredentials(account);
       const channel = this.access.mtprotoChannelReference(telegramChannel);
       const ids = posts.flatMap((post) => post.telegramScheduledMessageIds);
       const overlapping = await this.prisma.telegramManagedPost.findFirst({
-        where: { workspaceId, telegramChannelId, id: { notIn: posts.map(({ id }) => id) }, telegramScheduledMessageIds: { hasSome: ids } },
+        where: {
+          workspaceId,
+          telegramChannelId,
+          id: { notIn: posts.map(({ id }) => id) },
+          telegramScheduledMessageIds: { hasSome: ids },
+        },
         select: { id: true },
       });
       if (overlapping || new Set(ids).size !== ids.length) {
         return { deletedPostIds, results: posts.map(({ id }) => failure(id)) };
       }
-      const pending = await this.mtproto.getScheduledMessagesByIds({ ...credentials, channel, messageIds: ids, requireCompleteResponse: true });
+      const pending = await this.mtproto.getScheduledMessagesByIds({
+        ...credentials,
+        channel,
+        messageIds: ids,
+        requireCompleteResponse: true,
+        expectedTelegramUserId: nativeTelegramUserId,
+      });
       for (const post of posts) {
         const scheduledAt = post.scheduledAt;
-        if (!scheduledAt || scheduledAt.getTime() <= Date.now()) {
+        const cutoff =
+          scheduledAt &&
+          new Date(Math.floor(scheduledAt.getTime() / 1000) * 1000);
+        if (!scheduledAt || !cutoff || cutoff.getTime() <= Date.now()) {
           results.push(failure(post.id));
           continue;
         }
-        const matched = pending.filter(({ id }) => post.telegramScheduledMessageIds.includes(id));
+        const matched = pending.filter(({ id }) =>
+          post.telegramScheduledMessageIds.includes(id),
+        );
         const scheduledSecond = Math.floor(scheduledAt.getTime() / 1000);
-        if (matched.length && (
-          !nativeScheduleContentMatches(post, matched) ||
-          matched.some(({ date }) => !date || Math.floor(Date.parse(date) / 1000) !== scheduledSecond)
-        )) {
+        if (
+          matched.length &&
+          (!nativeScheduleContentMatches(post, matched) ||
+            matched.some(
+              ({ date }) =>
+                !date ||
+                Math.floor(Date.parse(date) / 1000) !== scheduledSecond,
+            ))
+        ) {
           results.push(failure(post.id));
           continue;
         }
         const messageIds = matched.map(({ id }) => id);
         if (messageIds.length) {
-          try {
-            await this.mtproto.deleteScheduledPost({ ...credentials, channel, messageIds, scheduleAt: scheduledAt });
-          } catch {
-            const remaining = await this.mtproto.getScheduledMessagesByIds({ ...credentials, channel, messageIds, requireCompleteResponse: true });
-            if (remaining.length || scheduledAt.getTime() <= Date.now()) {
+          if (beforeRemoteMutation) {
+            // A cancellation started under an old work lease is not licensed
+            // to repeat merely because the lease expired. Its successor may
+            // read the original queue, but only absence before the deadline
+            // or acknowledgement can settle this durable claim.
+            const claimed = await this.prisma.$transaction(async (tx) => {
+              await beforeRemoteMutation(tx);
+              const [clock] = await tx.$queryRaw<
+                { now: Date }[]
+              >`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now`;
+              if (!clock || cutoff <= clock.now) return false;
+              const { count } = await tx.telegramManagedPost.updateMany({
+                where: {
+                  id: post.id,
+                  workspaceId,
+                  telegramChannelId,
+                  status: 'SCHEDULED',
+                  scheduledAt,
+                  sourceId,
+                  sourceType,
+                  nativeTelegramChatId,
+                  nativeTelegramUserId,
+                  telegramScheduledMessageIds: {
+                    equals: post.telegramScheduledMessageIds,
+                  },
+                  telegramMessageIds: { isEmpty: true },
+                  deliveryClaimOwner: null,
+                  scheduleAdmission: { is: null },
+                },
+                data: {
+                  deliveryClaimOwner: `${FOLDER_NATIVE_CANCEL_PREFIX}${randomUUID()}`,
+                },
+              });
+              return count === 1;
+            });
+            if (!claimed) {
               results.push(failure(post.id));
               continue;
             }
           }
+          try {
+            await this.mtproto.deleteScheduledPost({
+              ...credentials,
+              channel,
+              messageIds,
+              scheduleAt: cutoff,
+              expectedTelegramUserId: nativeTelegramUserId,
+            });
+          } catch {
+            const remaining = await this.mtproto.getScheduledMessagesByIds({
+              ...credentials,
+              channel,
+              messageIds,
+              requireCompleteResponse: true,
+              expectedTelegramUserId: nativeTelegramUserId,
+            });
+            if (remaining.length || cutoff.getTime() <= Date.now()) {
+              results.push(failure(post.id));
+              continue;
+            }
+          }
+        }
+        if (!messageIds.length && cutoff.getTime() <= Date.now()) {
+          results.push(failure(post.id));
+          continue;
         }
         deletedPostIds.push(post.id);
         results.push({ postId: post.id, success: true });
       }
     } catch {
       const accounted = new Set(results.map(({ postId }) => postId));
-      results.push(...posts.filter(({ id }) => !accounted.has(id)).map(({ id }) => failure(id)));
+      results.push(
+        ...posts
+          .filter(({ id }) => !accounted.has(id))
+          .map(({ id }) => failure(id)),
+      );
     }
     return { deletedPostIds, results };
   }
@@ -412,8 +628,42 @@ export class TelegramManagedPostRemoteDeletionService {
     workspaceId: string,
     channelId: string,
     channelPosts: ManagedPostDeletionCandidate[],
+    beforeRemoteMutation?: BeforeRemoteMutation,
   ) {
-    const sources = await this.sourceAccess.sourcesForChannel(workspaceId, channelId).catch(() => []);
+    const verificationFailures: ManagedPostRemoteDeletionResult['results'] = [];
+    const cancellationPosts = channelPosts.filter((post) =>
+      post.deliveryClaimOwner?.startsWith(FOLDER_NATIVE_CANCEL_PREFIX),
+    );
+    if (cancellationPosts.length) {
+      const ids = cancellationPosts.flatMap((post) => post.telegramMessageIds);
+      const overlap = await this.prisma.telegramManagedPost.findFirst({
+        where: {
+          workspaceId,
+          telegramChannelId: channelId,
+          id: { notIn: cancellationPosts.map((post) => post.id) },
+          telegramMessageIds: { hasSome: ids },
+        },
+        select: { id: true },
+      });
+      if (overlap || new Set(ids).size !== ids.length) {
+        verificationFailures.push(
+          ...cancellationPosts.map((post) => ({
+            postId: post.id,
+            success: false,
+            verificationRequired: true,
+            error:
+              'Published Telegram IDs require unique verification before cancellation cleanup',
+          })),
+        );
+        const blocked = new Set(cancellationPosts.map((post) => post.id));
+        channelPosts = channelPosts.filter((post) => !blocked.has(post.id));
+        if (!channelPosts.length)
+          return { deletedPostIds: [], results: verificationFailures };
+      }
+    }
+    const sources = await this.sourceAccess
+      .sourcesForChannel(workspaceId, channelId)
+      .catch(() => []);
     const bySource = groupBy(channelPosts, (post) => {
       const selected = this.selectDeletionSource(sources, post);
       return selected
@@ -421,7 +671,8 @@ export class TelegramManagedPostRemoteDeletionService {
         : 'unavailable';
     });
     const deletedPostIds: string[] = [];
-    const results: ManagedPostRemoteDeletionResult['results'] = [];
+    const results: ManagedPostRemoteDeletionResult['results'] =
+      verificationFailures;
     for (const sourcePosts of bySource.values()) {
       const source = this.selectDeletionSource(sources, sourcePosts[0]);
       if (!source) {
@@ -441,13 +692,38 @@ export class TelegramManagedPostRemoteDeletionService {
           channel: sourcePosts[0].telegramChannel,
           source,
           rawMessageIds: sourcePosts.flatMap((post) => post.telegramMessageIds),
+          ...(beforeRemoteMutation && { beforeRemoteMutation }),
+          ...(sourcePosts.some((post) =>
+            post.deliveryClaimOwner?.startsWith(FOLDER_NATIVE_CANCEL_PREFIX),
+          ) && {
+            beforeRemoteMutation: () =>
+              this.prisma.$transaction(async (tx) => {
+                await beforeRemoteMutation?.(tx);
+                await assertNativeCancellationPublicationStillVerified(
+                  tx,
+                  sourcePosts.filter((post) =>
+                    post.deliveryClaimOwner?.startsWith(
+                      FOLDER_NATIVE_CANCEL_PREFIX,
+                    ),
+                  ),
+                );
+              }),
+          }),
         });
         for (const post of sourcePosts) {
           const error = post.telegramMessageIds
             .map(Number)
             .map((messageId) => failures.get(messageId))
             .find(Boolean);
-          results.push({ postId: post.id, success: !error, error });
+          results.push({
+            postId: post.id,
+            success: !error,
+            error,
+            ...(error &&
+              post.deliveryClaimOwner?.startsWith(
+                FOLDER_NATIVE_CANCEL_PREFIX,
+              ) && { verificationRequired: true }),
+          });
           if (!error) deletedPostIds.push(post.id);
         }
       } catch (error) {
@@ -456,6 +732,9 @@ export class TelegramManagedPostRemoteDeletionService {
           ...sourcePosts.map((post) => ({
             postId: post.id,
             success: false,
+            ...(post.deliveryClaimOwner?.startsWith(
+              FOLDER_NATIVE_CANCEL_PREFIX,
+            ) && { verificationRequired: true }),
             error: message,
           })),
         );

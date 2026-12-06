@@ -58,6 +58,7 @@ function harness(messages: Api.TypeMessage[] = [rawMessage()]) {
     sendFile,
     getInputEntity: jest.fn().mockResolvedValue(peer),
     getEntity: jest.fn().mockResolvedValue({}),
+    getMe: jest.fn().mockResolvedValue({ id: 42 }),
   } as unknown as TelegramClient;
   const deps = {
     create: jest.fn().mockResolvedValue(client),
@@ -373,5 +374,63 @@ describe('prepared native schedule replacement', () => {
       '203',
     ]);
     expect(h.events).toEqual(['read', 'before', 'delete', 'ack', 'text']);
+  });
+});
+
+describe('Native schedule sender identity', () => {
+  it('rejects a different authorization before admitting or sending', async () => {
+    const { deps, params, events } = harness();
+    const beforeSend = jest.fn();
+    await expect(
+      publishTelegramPost(deps, {
+        ...params,
+        expectedTelegramUserId: '43',
+        beforeSend,
+      }),
+    ).rejects.toThrow('original sender');
+    expect(beforeSend).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+});
+
+describe('Native schedule Telegram-second deadline', () => {
+  afterEach(() => jest.useRealTimers());
+
+  it('rejects a booking in an elapsed Telegram second even while raw milliseconds are in the future', async () => {
+    const second = Math.floor(Date.now() / 1000) * 1000;
+    jest.useFakeTimers().setSystemTime(second + 100);
+    const { deps, params, events } = harness();
+    const beforeSend = jest.fn();
+    await expect(
+      publishTelegramPost(deps, {
+        ...params,
+        scheduleAt: new Date(second + 900),
+        beforeSend,
+      }),
+    ).rejects.toThrow('schedule time elapsed');
+    expect(deps.create).not.toHaveBeenCalled();
+    expect(beforeSend).not.toHaveBeenCalled();
+    expect(events).toEqual([]);
+  });
+
+  it('fences the remote RPC after admission crosses the Telegram second', async () => {
+    const second = Math.floor(Date.now() / 1000) * 1000 + 1000;
+    jest.useFakeTimers().setSystemTime(second - 100);
+    const { deps, params, events } = harness();
+    const beforeSend = jest.fn(() => {
+      jest.setSystemTime(second + 100);
+      return Promise.resolve();
+    });
+    await expect(
+      publishTelegramPost(deps, {
+        ...params,
+        scheduleAt: new Date(second + 900),
+        replacement: undefined,
+        imageUrls: [],
+        beforeSend,
+      }),
+    ).rejects.toThrow('schedule time elapsed');
+    expect(beforeSend).toHaveBeenCalledTimes(1);
+    expect(events).toEqual([]);
   });
 });

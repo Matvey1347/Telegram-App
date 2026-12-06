@@ -15,6 +15,7 @@ import { managedPostSendPayloadHash } from './telegram-managed-post-send-journal
 import { rescheduleContext } from './telegram-managed-post-rescheduler.remote';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 
 const contentFields = {
   text: true,
@@ -46,6 +47,8 @@ export type ManagedPostScheduleCheckpoints = {
   beforeLocalPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
   beforeNativeDispatch?: (tx: Prisma.TransactionClient) => Promise<void>;
   afterSchedulePersisted?: (tx: Prisma.TransactionClient) => Promise<void>;
+  beforeFailurePersist?: (tx: Prisma.TransactionClient) => Promise<void>;
+  beforePreparationPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
   allowOverdueLocal?: boolean;
   initialScheduleOnly?: boolean;
 };
@@ -144,7 +147,7 @@ function managedPostScheduleAdmissionHttpError(
   return null;
 }
 
-function contentHash(post: Content) {
+export function managedPostScheduleContentHash(post: Content) {
   return managedPostSendPayloadHash({
     text: (post.text ?? '').trim().normalize('NFC'),
     media: normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls).map(
@@ -212,12 +215,14 @@ export async function admitManagedPostSchedule(
   beforeNativeDispatch?: ManagedPostScheduleCheckpoints['beforeNativeDispatch'],
   nativeDispatch = false,
   nativeSourceId?: string,
+  nativeIdentity?: { telegramChatId: string; telegramUserId: string },
+  allowOverdueLocal = false,
 ) {
   const folderDelivery =
     nativeDispatch && (await lockNativeSchedulePost(tx, post, scheduleAt));
   const second = Math.floor(scheduleAt.getTime() / 1_000) * 1_000;
   const scheduledAt = new Date(second);
-  const payloadHash = contentHash(post);
+  const payloadHash = managedPostScheduleContentHash(post);
   try {
     await tx.telegramManagedPostScheduleAdmission.create({
       data: {
@@ -227,6 +232,11 @@ export async function admitManagedPostSchedule(
         scheduledAt,
         payloadHash,
         nativeSourceId,
+        ...(nativeIdentity && {
+          nativeTelegramChatId: nativeIdentity.telegramChatId,
+          nativeTelegramUserId: nativeIdentity.telegramUserId,
+          nativeBookedAt: scheduleAt,
+        }),
       },
     });
   } catch (error) {
@@ -271,11 +281,25 @@ export async function admitManagedPostSchedule(
     },
     select: contentFields,
   });
-  if (scheduled.some((candidate) => contentHash(candidate) === payloadHash))
+  if (
+    scheduled.some(
+      (candidate) => managedPostScheduleContentHash(candidate) === payloadHash,
+    )
+  )
     throw new ManagedPostScheduleAdmissionError(
       'An identical post is already scheduled for this channel and time.',
     );
   if (beforeNativeDispatch) await beforeNativeDispatch(tx);
+  if (nativeDispatch) {
+    // The Telegram RPC truncates milliseconds. Read the database clock last,
+    // after the same transaction acquires all required locks and checkpoints.
+    const [clock] = await tx.$queryRaw<{ future: boolean }[]>`
+      SELECT ((${scheduledAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        > clock_timestamp() AT TIME ZONE 'UTC') AS future
+    `;
+    if (!clock?.future)
+      throw new ManagedPostNativeScheduleWindowElapsed(allowOverdueLocal);
+  }
 }
 
 export function managedPostScheduleAdmission(
@@ -283,6 +307,12 @@ export function managedPostScheduleAdmission(
   checkpoints?: ManagedPostScheduleCheckpoints,
 ) {
   let nativeHeld = false;
+  let acknowledgedIdentity:
+    | {
+        nativeTelegramChatId: string | null;
+        nativeTelegramUserId: string | null;
+      }
+    | undefined;
   let nativeConflict: ManagedPostScheduleCheckpointConflict | undefined;
   const nativeWindowElapsed = (scheduleAt?: Date) =>
     Boolean(
@@ -303,11 +333,13 @@ export function managedPostScheduleAdmission(
     },
     httpError(error: unknown, scheduled: boolean) {
       if (
-        checkpoints?.allowOverdueLocal &&
+        scheduled &&
         !nativeHeld &&
         error instanceof TelegramPublicationScheduleElapsed
       )
-        return new ManagedPostNativeScheduleWindowElapsed(true);
+        return new ManagedPostNativeScheduleWindowElapsed(
+          Boolean(checkpoints?.allowOverdueLocal),
+        );
       return managedPostScheduleAdmissionHttpError(
         error,
         scheduled && !nativeHeld,
@@ -322,7 +354,6 @@ export function managedPostScheduleAdmission(
       sourceType: TelegramSourceType,
     ) {
       if (
-        checkpoints?.allowOverdueLocal &&
         sourceType === 'MTPROTO' &&
         nativeWindowElapsed(scheduleAt)
       )
@@ -331,8 +362,15 @@ export function managedPostScheduleAdmission(
     get nativeHeld() {
       return nativeHeld;
     },
-    get nativeConflict() {
-      return nativeConflict;
+    get acknowledgedIdentity() {
+      return acknowledgedIdentity ?? {};
+    },
+    throwCheckpointConflict(error: unknown) {
+      if (
+        nativeConflict ||
+        error instanceof ManagedPostScheduleCheckpointConflict
+      )
+        throw nativeConflict ?? error;
     },
     persistLocal: (post: Schedule, scheduleAt: Date, source: ScheduleSource) =>
       persistLocalManagedPostSchedule(
@@ -343,25 +381,71 @@ export function managedPostScheduleAdmission(
         checkpoints?.beforeLocalPersist,
         checkpoints?.afterSchedulePersisted,
       ),
-    async admitNative(post: Schedule, scheduleAt: Date, sourceId?: string) {
-      try {
-        await prisma.$transaction((tx) =>
-          admitManagedPostSchedule(
-            tx,
-            post,
-            scheduleAt,
-            checkpoints?.beforeNativeDispatch,
-            true,
-            sourceId,
-          ),
+    persistPreparation<T>(
+      action: (tx: Prisma.TransactionClient) => Promise<T>,
+    ) {
+      const fence =
+        checkpoints?.beforePreparationPersist ??
+        checkpoints?.beforeFailurePersist;
+      if (!fence) return action(prisma);
+      return prisma.$transaction(async (tx) => {
+        await fence(tx);
+        return action(tx);
+      });
+    },
+    native(
+      post: Schedule,
+      scheduleAt: Date | undefined,
+      account: { id: string; telegramUserId: string | null },
+      channel: { telegramChatId: string | null },
+    ) {
+      if (!scheduleAt) return {};
+      const { telegramUserId } = account;
+      const { telegramChatId } = channel;
+      const identity =
+        telegramChatId &&
+        telegramUserId &&
+        normalizeTelegramChannelId(telegramChatId) &&
+        /^[1-9]\d*$/.test(telegramUserId)
+          ? { telegramChatId, telegramUserId }
+          : undefined;
+      if (
+        (checkpoints?.initialScheduleOnly ||
+          checkpoints?.beforeNativeDispatch) &&
+        !identity
+      )
+        throw new ManagedPostScheduleCheckpointConflict(
+          'The original Telegram sender and destination must be verified before scheduling.',
         );
-        nativeHeld = true;
-      } catch (error) {
-        // A transport close failure can hide the error that stopped admission.
-        if (error instanceof ManagedPostScheduleCheckpointConflict)
-          nativeConflict = error;
-        throw error;
-      }
+      return {
+        expectedTelegramUserId: telegramUserId ?? undefined,
+        beforeSend: async () => {
+          try {
+            await prisma.$transaction((tx) =>
+              admitManagedPostSchedule(
+                tx,
+                post,
+                scheduleAt,
+                checkpoints?.beforeNativeDispatch,
+                true,
+                account.id,
+                identity,
+                checkpoints?.allowOverdueLocal,
+              ),
+            );
+            nativeHeld = true;
+            acknowledgedIdentity = {
+              nativeTelegramChatId: identity?.telegramChatId ?? null,
+              nativeTelegramUserId: identity?.telegramUserId ?? null,
+            };
+          } catch (error) {
+            // A transport close failure can hide the error that stopped admission.
+            if (error instanceof ManagedPostScheduleCheckpointConflict)
+              nativeConflict = error;
+            throw error;
+          }
+        },
+      };
     },
   };
 }
@@ -412,6 +496,8 @@ export async function persistLocalManagedPostSchedule(
           telegramMessageUrls: [],
           sourceType: source.sourceType,
           sourceId: source.sourceId,
+          nativeTelegramChatId: null,
+          nativeTelegramUserId: null,
           lastError: null,
           lastTelegramSyncedAt: new Date(),
           lastTelegramSyncNote:

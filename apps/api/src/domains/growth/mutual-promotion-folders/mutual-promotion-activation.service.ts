@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   forwardRef,
   Inject,
   Injectable,
@@ -8,18 +9,24 @@ import {
 import { MutualPromotionWorkKind, Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
 import type {
+  MutualPromotionActivationReceipt,
   MutualPromotionActivationProgressHandler,
   MutualPromotionActivationResult,
 } from '@telegram-system/shared';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
 import { TelegramManagedPostPublicationService } from '../../telegram/telegram-channels/telegram-managed-post-publication.service';
 import { MutualPromotionReadService } from './mutual-promotion-read.service';
 import { runMutualPromotionBounded } from './mutual-promotion-lifecycle.utils';
 import { MutualPromotionValidationService } from './mutual-promotion-validation.service';
 import { MutualPromotionBotNotificationService } from './mutual-promotion-bot-notification.service';
+import {
+  nextNativePreparationDueAt,
+  processNativePreparations,
+} from './mutual-promotion-native-preparation';
 
 type ActivationDelivery = {
   deliveryId: string;
@@ -46,6 +53,34 @@ export class MutualPromotionActivationService {
     @Inject(forwardRef(() => MutualPromotionBotNotificationService))
     private readonly botConfirmation?: MutualPromotionBotNotificationService,
   ) {}
+
+  async admit(
+    userId: string,
+    folderId: string,
+    clientCommandId: string,
+  ): Promise<MutualPromotionActivationReceipt> {
+    const membership =
+      await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
+    const { receipt } = await this.prepareActivation(folderId, membership, {
+      userId,
+      clientCommandId: clientCommandId.toLowerCase(),
+    });
+    if (!receipt) throw new Error('Activation receipt was not committed');
+    return receipt;
+  }
+
+  nextNativePreparationDueAt(): Promise<Date | null> {
+    return nextNativePreparationDueAt(this.prisma);
+  }
+
+  processNativePreparations(limit = 2): Promise<void> {
+    return processNativePreparations(
+      this.prisma,
+      this.publication,
+      this.botConfirmation,
+      limit,
+    );
+  }
 
   async activate(
     userId: string,
@@ -199,7 +234,8 @@ export class MutualPromotionActivationService {
         `${schedulingErrors.length} publication delivery(s) could not be added to Telegram Scheduled Messages: ${schedulingErrors[0]}`,
       );
     }
-    if (!pendingCount) await this.botConfirmation?.sendScheduledOnce(folderId);
+    if (!pendingCount && !preparedByAnotherRequest)
+      await this.botConfirmation?.sendScheduledOnce(folderId);
     return {
       folder: await this.read.detailForWorkspace(
         membership.workspaceId,
@@ -216,23 +252,63 @@ export class MutualPromotionActivationService {
   private async prepareActivation(
     folderId: string,
     membership: { id: string; workspaceId: string },
+    command?: { userId: string; clientCommandId: string },
   ) {
     let activationDeliveries: ActivationDelivery[] = [];
     let preparedByAnotherRequest = false;
-    const currentState = await this.prisma.mutualPromotionFolder.findFirst({
-      where: { id: folderId, workspaceId: membership.workspaceId },
-      select: { status: true, activatedAt: true },
-    });
-    if (!currentState) {
+    let receipt: MutualPromotionActivationReceipt | undefined;
+    const currentState = command
+      ? null
+      : await this.prisma.mutualPromotionFolder.findFirst({
+          where: { id: folderId, workspaceId: membership.workspaceId },
+          select: { status: true, activatedAt: true },
+        });
+    if (!currentState && !command) {
       throw new NotFoundException('Mutual-promotion folder not found');
     }
-    if (currentState.status === 'SCHEDULED' && currentState.activatedAt) {
+    if (currentState?.status === 'SCHEDULED' && currentState.activatedAt) {
+      // A rolling legacy client may still open the old stream. It must not
+      // launch a parallel native preparation path for a durable activation.
+      preparedByAnotherRequest = Boolean(
+        await this.prisma.mutualPromotionActivationReceipt.findFirst({
+          where: { workspaceId: membership.workspaceId, folderId },
+          select: { id: true },
+        }),
+      );
       activationDeliveries = await this.preparedDeliveries(
         membership.workspaceId,
         folderId,
       );
     } else {
       await this.prisma.$transaction(async (tx) => {
+        if (command) {
+          // Serialize the command even if a concurrent caller sends a
+          // different folder ID. The folder lock independently excludes
+          // commands from other actors and the legacy activation route.
+          await acquirePostgresTransactionLock(
+            tx,
+            `mutual-promotion-activation:${membership.workspaceId}:${command.userId}:${command.clientCommandId}`,
+          );
+          const previous = await tx.mutualPromotionActivationReceipt.findFirst({
+            where: {
+              workspaceId: membership.workspaceId,
+              actorUserId: command.userId,
+              clientCommandId: command.clientCommandId,
+            },
+            select: { id: true, folderId: true, acceptedAt: true },
+          });
+          if (previous) {
+            if (previous.folderId !== folderId)
+              throw new ConflictException(
+                'Activation command already identifies another folder',
+              );
+            receipt = {
+              ...previous,
+              acceptedAt: previous.acceptedAt.toISOString(),
+            };
+            return;
+          }
+        }
         await this.validation.lockFolder(tx, folderId);
         const folder = await tx.mutualPromotionFolder.findFirst({
           where: { id: folderId, workspaceId: membership.workspaceId },
@@ -243,6 +319,10 @@ export class MutualPromotionActivationService {
         });
         if (!folder)
           throw new NotFoundException('Mutual-promotion folder not found');
+        if (command && folder.status !== 'DRAFT')
+          throw new ConflictException(
+            'Folder activation has already been accepted or is no longer available',
+          );
         if (folder.status === 'SCHEDULED' && folder.activatedAt) {
           preparedByAnotherRequest = true;
           return;
@@ -260,6 +340,16 @@ export class MutualPromotionActivationService {
             );
           }
           const activatedAt = new Date();
+          await tx.mutualPromotionWorkItem.createMany({
+            data: [
+              this.work(
+                folder,
+                MutualPromotionWorkKind.FINISH_FOLDER,
+                folder.endsAt,
+                'finish',
+              ),
+            ],
+          });
           await tx.mutualPromotionFolder.update({
             where: { id: folder.id },
             data: {
@@ -269,6 +359,8 @@ export class MutualPromotionActivationService {
               nextDueAt: folder.endsAt,
             },
           });
+          if (command)
+            receipt = await this.recordReceipt(tx, folder, command, 0);
           return;
         }
         const now = new Date();
@@ -431,6 +523,25 @@ export class MutualPromotionActivationService {
             ),
           ],
         });
+        if (command) {
+          const nativeWork: Prisma.MutualPromotionNativePreparationCreateManyInput[] =
+            folder.posts
+              .filter(
+                (post) =>
+                  !normalizeTelegramPostButtonRows(post.buttonRows).length,
+              )
+              .map((post) => ({ folderPostId: post.id, dueAt: now }));
+          if (!nativeWork.length && folder.posts[0])
+            nativeWork.push({
+              folderPostId: folder.posts[0].id,
+              dueAt: now,
+              confirmation: true,
+            });
+          if (nativeWork.length)
+            await tx.mutualPromotionNativePreparation.createMany({
+              data: nativeWork,
+            });
+        }
         await tx.mutualPromotionFolder.update({
           where: { id: folder.id },
           data: {
@@ -443,18 +554,47 @@ export class MutualPromotionActivationService {
             ].sort((left, right) => left.getTime() - right.getTime())[0],
           },
         });
+        if (command)
+          receipt = await this.recordReceipt(
+            tx,
+            folder,
+            command,
+            deliveries.length,
+          );
       });
     }
     // LOCAL deliveries and due work are already committed. Native scheduling
     // or a notification must not keep the publication lane asleep.
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+    if (command)
+      notifyScheduledTaskDueWorkChanged('mutual_promotion.publish_due');
     if (preparedByAnotherRequest) {
       activationDeliveries = await this.preparedDeliveries(
         membership.workspaceId,
         folderId,
       );
     }
-    return { activationDeliveries, preparedByAnotherRequest };
+    return { activationDeliveries, preparedByAnotherRequest, receipt };
+  }
+
+  private async recordReceipt(
+    tx: Prisma.TransactionClient,
+    folder: { id: string; workspaceId: string; title: string },
+    command: { userId: string; clientCommandId: string },
+    total: number,
+  ): Promise<MutualPromotionActivationReceipt> {
+    const accepted = await tx.mutualPromotionActivationReceipt.create({
+      data: {
+        workspaceId: folder.workspaceId,
+        folderId: folder.id,
+        folderTitle: folder.title,
+        actorUserId: command.userId,
+        clientCommandId: command.clientCommandId,
+        total,
+      },
+      select: { id: true, folderId: true, acceptedAt: true },
+    });
+    return { ...accepted, acceptedAt: accepted.acceptedAt.toISOString() };
   }
 
   private async preparedDeliveries(

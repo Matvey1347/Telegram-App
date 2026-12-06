@@ -328,7 +328,7 @@ describe("MutualPromotionFolderDetailModal", () => {
         Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
     expect(
-      screen.getByText(/added immediately to Telegram Scheduled Messages/),
+      screen.getByText(/prepared in the background for Telegram Scheduled Messages/),
     ).toBeVisible();
     expect(screen.getByText("Estimated unsubscribes ≈")).toBeVisible();
   });

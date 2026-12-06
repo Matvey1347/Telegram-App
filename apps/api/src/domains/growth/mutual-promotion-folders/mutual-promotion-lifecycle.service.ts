@@ -23,6 +23,25 @@ import {
   attemptMutualPromotionConfirmation,
 } from './mutual-promotion-lifecycle.utils';
 import { MutualPromotionBotNotificationService } from './mutual-promotion-bot-notification.service';
+import {
+  managedPostEvidence,
+  managedPostCleanupEvidence,
+  hasLiveDeliveryClaim,
+  hasPendingNativeClaim,
+  hasPendingNativeRecovery,
+  hasNativeEvidence,
+  hasProjectedNativeSchedule,
+  cleanupDisposition,
+  MUTUAL_PROMOTION_CANCELLATION_VERIFICATION,
+} from './mutual-promotion-delivery-evidence';
+import { MutualPromotionActivationService } from './mutual-promotion-activation.service';
+import {
+  assertMutualPromotionWorkLease,
+  claimMutualPromotionWork,
+  MutualPromotionWorkLeaseLost,
+  type MutualPromotionWorkFence,
+} from './mutual-promotion-work-lease';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 
 export type MutualPromotionLifecycleLane = 'publication' | 'maintenance';
 
@@ -35,91 +54,11 @@ export type MutualPromotionLifecycleResult = {
   nextDueAt: Date | null;
 };
 
-const managedPostEvidence = {
-  status: true,
-  scheduleMode: true,
-  scheduledAt: true,
-  telegramScheduledMessageIds: true,
-  telegramMessageIds: true,
-  telegramRemoteStatus: true,
-  deliveryClaimOwner: true,
-  deliveryClaimExpiresAt: true,
-  deliveryNextAttemptAt: true,
-  scheduleAdmission: { select: { postId: true } },
-  nativeRecovery: { select: { status: true, newMessageIds: true } },
-} as const satisfies Prisma.TelegramManagedPostSelect;
-
-const managedPostCleanupEvidence = {
-  ...managedPostEvidence,
-  sendOperations: {
-    where: { status: { in: ['STARTED', 'UNKNOWN', 'ACKED'] } },
-    select: { status: true, messageIds: true },
-  },
-} as const satisfies Prisma.TelegramManagedPostSelect;
-
-type ManagedPostEvidence = Prisma.TelegramManagedPostGetPayload<{
-  select: typeof managedPostEvidence;
-}>;
-
-type ManagedPostCleanupEvidence = Prisma.TelegramManagedPostGetPayload<{
-  select: typeof managedPostCleanupEvidence;
-}>;
-
 type CleanupDelivery = {
   id: string;
   workspaceId: string;
   managedPostId: string;
 };
-
-function hasLiveDeliveryClaim(post: ManagedPostEvidence, now: Date) {
-  return Boolean(
-    post.deliveryClaimExpiresAt && post.deliveryClaimExpiresAt > now,
-  );
-}
-
-function hasPendingNativeClaim(post: ManagedPostEvidence) {
-  const nativeCancellation =
-    post.deliveryClaimOwner?.startsWith('native-cancel') &&
-    !(
-      post.deliveryClaimOwner.startsWith('native-cancel-acked:') &&
-      post.telegramRemoteStatus === 'AUTO_DELETED'
-    );
-  return Boolean(
-    nativeCancellation || post.deliveryClaimOwner?.startsWith('reschedule:'),
-  );
-}
-
-function hasPendingNativeRecovery(post: ManagedPostEvidence) {
-  const recovery = post.nativeRecovery;
-  if (!recovery || recovery.status === 'REJECTED') return false;
-  return (
-    recovery.status !== 'ACKED' ||
-    (post.telegramRemoteStatus !== 'AUTO_DELETED' &&
-      (!recovery.newMessageIds.length ||
-        recovery.newMessageIds.some(
-          (id) =>
-            !post.telegramScheduledMessageIds.includes(id) &&
-            !post.telegramMessageIds.includes(id),
-        )))
-  );
-}
-
-function hasNativeEvidence(post: ManagedPostEvidence) {
-  return (
-    post.scheduleMode === 'TELEGRAM_NATIVE' ||
-    Boolean(post.telegramScheduledMessageIds?.length) ||
-    post.telegramRemoteStatus === 'SCHEDULED' ||
-    (post.scheduleMode !== 'LOCAL' && post.telegramRemoteStatus === 'UNKNOWN')
-  );
-}
-
-function hasProjectedNativeSchedule(post: ManagedPostEvidence) {
-  return (
-    post.scheduleMode === 'TELEGRAM_NATIVE' &&
-    post.telegramRemoteStatus === 'SCHEDULED' &&
-    Boolean(post.telegramScheduledMessageIds?.length)
-  );
-}
 
 function ambiguityRetryAt(work: MutualPromotionWorkItem, now: Date) {
   // Keep the failure budget for real cleanup errors. The work's due time
@@ -137,45 +76,6 @@ function ambiguityRetryAt(work: MutualPromotionWorkItem, now: Date) {
   );
 }
 
-function cleanupDisposition(
-  post: ManagedPostCleanupEvidence | null,
-  now: Date,
-) {
-  if (!post) return 'SKIP';
-  if (hasLiveDeliveryClaim(post, now)) return 'WAIT';
-  if (
-    hasPendingNativeClaim(post) ||
-    post.scheduleAdmission ||
-    hasPendingNativeRecovery(post) ||
-    post.telegramRemoteStatus === 'UNKNOWN' ||
-    post.sendOperations?.some(
-      (send) =>
-        send.status !== 'ACKED' ||
-        (post.telegramRemoteStatus !== 'AUTO_DELETED' &&
-          (!send.messageIds.length ||
-            send.messageIds.some(
-              (id) => !post.telegramMessageIds.includes(id),
-            ))),
-    )
-  ) {
-    return 'CHECK';
-  }
-  if (
-    post.telegramMessageIds?.length ||
-    post.telegramRemoteStatus === 'AUTO_DELETED' ||
-    (hasProjectedNativeSchedule(post) &&
-      post.scheduledAt &&
-      post.scheduledAt > now)
-  ) {
-    return 'DELETE';
-  }
-  return hasNativeEvidence(post) ||
-    post.status === 'PUBLISHED' ||
-    post.telegramRemoteStatus === 'PUBLISHED'
-    ? 'CHECK'
-    : 'SKIP';
-}
-
 @Injectable()
 export class MutualPromotionLifecycleService {
   constructor(
@@ -186,6 +86,7 @@ export class MutualPromotionLifecycleService {
     @Inject(forwardRef(() => MutualPromotionBotNotificationService))
     private readonly botConfirmation?: MutualPromotionBotNotificationService,
     private readonly dispatcher?: TelegramManagedPostDeliveryDispatcherService,
+    private readonly activation?: MutualPromotionActivationService,
   ) {}
 
   async nextDueAt(lane?: MutualPromotionLifecycleLane): Promise<Date | null> {
@@ -216,6 +117,9 @@ export class MutualPromotionLifecycleService {
       ready?.nextAttemptAt,
       leased?.leaseExpiresAt,
       confirmationAt,
+      lane !== 'publication'
+        ? await this.activation?.nextNativePreparationDueAt()
+        : null,
     ].filter((value): value is Date => Boolean(value));
     return (
       values.sort((left, right) => left.getTime() - right.getTime())[0] ?? null
@@ -245,40 +149,15 @@ export class MutualPromotionLifecycleService {
       take: limit,
       select: { id: true },
     });
-    const claimedIds: string[] = [];
-    const leaseExpiresAt = new Date(now.getTime() + 15 * 60_000);
+    const work: MutualPromotionWorkItem[] = [];
     for (const candidate of candidates) {
-      const claim = await this.prisma.mutualPromotionWorkItem.updateMany({
-        where: {
-          id: candidate.id,
-          ...mutualPromotionLaneWhere(options.lane),
-          OR: [
-            {
-              status: { in: ['PENDING', 'RETRY'] },
-              nextAttemptAt: { lte: now },
-            },
-            { status: 'PROCESSING', leaseExpiresAt: { lte: now } },
-          ],
-        },
-        data: {
-          status: 'PROCESSING',
-          claimedAt: now,
-          leaseExpiresAt,
-          attemptCount: { increment: 1 },
-        },
-      });
-      if (claim.count) claimedIds.push(candidate.id);
+      const claimed = await claimMutualPromotionWork(
+        this.prisma,
+        candidate.id,
+        now,
+      );
+      if (claimed) work.push(claimed);
     }
-    const work = await this.prisma.mutualPromotionWorkItem.findMany({
-      where: {
-        ...mutualPromotionLaneWhere(options.lane),
-        id: { in: claimedIds },
-        status: 'PROCESSING',
-        claimedAt: now,
-        leaseExpiresAt,
-      },
-      orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
-    });
     const result = {
       considered: candidates.length,
       processed: work.length,
@@ -305,6 +184,8 @@ export class MutualPromotionLifecycleService {
     await runMutualPromotionBounded(publishes, 4, (item) =>
       this.runOne(item, now, result),
     );
+    if (options.lane !== 'publication')
+      await this.activation?.processNativePreparations();
 
     await refreshMutualPromotionFolderDueTimes(this.prisma, [
       ...new Set(work.map((item) => item.folderId)),
@@ -336,7 +217,12 @@ export class MutualPromotionLifecycleService {
             },
           },
         ],
-        managedPost: { status: 'PUBLISHED' },
+        managedPost: {
+          status: 'PUBLISHED',
+          telegramRemoteStatus: { not: 'AUTO_DELETED' },
+          telegramMessageIds: { isEmpty: false },
+        },
+        folderPost: { folder: { status: { in: ['ACTIVE', 'SCHEDULED'] } } },
       },
       orderBy: [{ updatedAt: 'asc' }, { id: 'asc' }],
       take: Math.max(1, Math.min(limit, 100)),
@@ -378,41 +264,48 @@ export class MutualPromotionLifecycleService {
       'completed' | 'retried' | 'failed'
     >,
   ) {
+    const fence: MutualPromotionWorkFence = (tx) =>
+      assertMutualPromotionWorkLease(tx, work);
     const lease = {
       id: work.id,
       workspaceId: work.workspaceId,
       status: 'PROCESSING',
-      claimedAt: work.claimedAt,
-      leaseExpiresAt: work.leaseExpiresAt,
+      leaseOwner: work.leaseOwner,
     } as const;
+    const persist = (
+      data: Prisma.MutualPromotionWorkItemUpdateManyMutationInput,
+    ) =>
+      this.prisma.$transaction(async (tx) => {
+        await fence(tx);
+        return tx.mutualPromotionWorkItem.updateMany({ where: lease, data });
+      });
     try {
+      await this.prisma.$transaction(fence);
       if (work.kind === MutualPromotionWorkKind.CAPTURE_START_BASELINE) {
-        await this.boundaries.captureStart(work.folderId, now);
+        await this.boundaries.captureStart(work.folderId, now, fence);
       } else if (work.kind === MutualPromotionWorkKind.PUBLISH_POST) {
-        await this.publishPost(work, now);
+        await this.publishPost(work, now, fence);
       } else {
-        await this.finishFolder(work, now);
+        await this.finishFolder(work, now, fence);
       }
-      const { count } = await this.prisma.mutualPromotionWorkItem.updateMany({
-        where: lease,
-        data: {
-          status: 'COMPLETED',
-          completedAt: now,
-          claimedAt: null,
-          leaseExpiresAt: null,
-          lastError: null,
-        },
+      const { count } = await persist({
+        status: 'COMPLETED',
+        completedAt: now,
+        claimedAt: null,
+        leaseExpiresAt: null,
+        leaseOwner: null,
+        lastError: null,
       });
       result.completed += count;
     } catch (error) {
+      if (error instanceof MutualPromotionWorkLeaseLost) return;
       const deferred =
         error instanceof MutualPromotionFinishDeferredError ? error : null;
       const terminal =
         error instanceof ManagedPostDeliveryBlockedError ||
         (!deferred && work.attemptCount >= work.maxAttempts);
-      const { count } = await this.prisma.mutualPromotionWorkItem.updateMany({
-        where: lease,
-        data: {
+      try {
+        const { count } = await persist({
           status: terminal ? 'FAILED' : 'RETRY',
           nextAttemptAt: terminal
             ? work.nextAttemptAt
@@ -421,15 +314,34 @@ export class MutualPromotionLifecycleService {
           attemptCount: deferred ? { decrement: 1 } : undefined,
           claimedAt: null,
           leaseExpiresAt: null,
+          leaseOwner: null,
           lastError: error instanceof Error ? error.message : String(error),
-        },
-      });
-      if (terminal) result.failed += count;
-      else result.retried += count;
+        });
+        if (terminal) result.failed += count;
+        else result.retried += count;
+      } catch (persistError) {
+        if (!(persistError instanceof MutualPromotionWorkLeaseLost))
+          throw persistError;
+      }
     }
   }
 
-  private async publishPost(work: MutualPromotionWorkItem, now: Date) {
+  private async fencedWrite<T>(
+    fence: MutualPromotionWorkFence | undefined,
+    write: (tx: Prisma.TransactionClient) => Promise<T>,
+  ) {
+    if (!fence) return write(this.prisma);
+    return this.prisma.$transaction(async (tx) => {
+      await fence(tx);
+      return write(tx);
+    });
+  }
+
+  private async publishPost(
+    work: MutualPromotionWorkItem,
+    now: Date,
+    fence?: MutualPromotionWorkFence,
+  ) {
     const folderPostId = work.folderPostId;
     if (!folderPostId) throw new Error('Publish work has no logical post');
     const folder = await this.prisma.mutualPromotionFolder.findUnique({
@@ -465,10 +377,12 @@ export class MutualPromotionLifecycleService {
     await runMutualPromotionBounded(deliveries, 5, async (delivery) => {
       const post = delivery.managedPost;
       if (post?.status === 'PUBLISHED') {
-        await this.prisma.mutualPromotionPostDelivery.update({
-          where: { id: delivery.id },
-          data: { status: 'PUBLISHED', publishedAt: now, lastError: null },
-        });
+        await this.fencedWrite(fence, (tx) =>
+          tx.mutualPromotionPostDelivery.update({
+            where: { id: delivery.id },
+            data: { status: 'PUBLISHED', publishedAt: now, lastError: null },
+          }),
+        );
         return;
       }
       if (post && hasLiveDeliveryClaim(post, now)) {
@@ -494,27 +408,34 @@ export class MutualPromotionLifecycleService {
         wakeTimes.push(post.deliveryNextAttemptAt);
         return;
       }
-      await this.prisma.mutualPromotionPostDelivery.update({
-        where: { id: delivery.id },
-        data: { status: 'PUBLISHING', lastError: null },
-      });
+      await this.fencedWrite(fence, (tx) =>
+        tx.mutualPromotionPostDelivery.update({
+          where: { id: delivery.id },
+          data: { status: 'PUBLISHING', lastError: null },
+        }),
+      );
       try {
         if (!this.dispatcher)
           throw new Error('Durable publication dispatcher unavailable');
-        await this.dispatcher.dispatch({
-          id: delivery.managedPostId!,
-          workspaceId: delivery.workspaceId,
-          telegramChannelId: delivery.telegramChannelId,
-        });
+        await this.dispatcher.dispatch(
+          {
+            id: delivery.managedPostId!,
+            workspaceId: delivery.workspaceId,
+            telegramChannelId: delivery.telegramChannelId,
+          },
+          ...(fence ? ([fence] as const) : []),
+        );
         wakeTimes.push(nearWake);
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
         if (error instanceof ManagedPostDeliveryBlockedError) blocked = error;
         else wakeTimes.push(nearWake);
-        await this.prisma.mutualPromotionPostDelivery.update({
-          where: { id: delivery.id },
-          data: { status: 'FAILED', lastError: message },
-        });
+        await this.fencedWrite(fence, (tx) =>
+          tx.mutualPromotionPostDelivery.update({
+            where: { id: delivery.id },
+            data: { status: 'FAILED', lastError: message },
+          }),
+        );
       }
     });
     // Confirmation runs in reconciliation maintenance; it must never occupy
@@ -528,16 +449,26 @@ export class MutualPromotionLifecycleService {
     if (blocked) throw blocked;
   }
 
-  private async finishFolder(work: MutualPromotionWorkItem, now: Date) {
-    await this.boundaries.captureFinal(work.folderId, now);
-    await this.prisma.mutualPromotionWorkItem.updateMany({
-      where: {
-        folderId: work.folderId,
-        kind: MutualPromotionWorkKind.PUBLISH_POST,
-        status: { in: ['PENDING', 'RETRY'] },
-      },
-      data: { status: 'CANCELLED', completedAt: now },
-    });
+  private async finishFolder(
+    work: MutualPromotionWorkItem,
+    now: Date,
+    fence?: MutualPromotionWorkFence,
+  ) {
+    await this.boundaries.captureFinal(
+      work.folderId,
+      now,
+      ...(fence ? ([fence] as const) : []),
+    );
+    await this.fencedWrite(fence, (tx) =>
+      tx.mutualPromotionWorkItem.updateMany({
+        where: {
+          folderId: work.folderId,
+          kind: MutualPromotionWorkKind.PUBLISH_POST,
+          status: { in: ['PENDING', 'RETRY'] },
+        },
+        data: { status: 'CANCELLED', completedAt: now },
+      }),
+    );
     const unfinishedPublications =
       await this.prisma.mutualPromotionWorkItem.findMany({
         where: {
@@ -561,10 +492,15 @@ export class MutualPromotionLifecycleService {
       );
     }
     const { remotelyPublished, waiting, ambiguous } =
-      await this.prepareFolderCleanup(work, now);
+      await this.prepareFolderCleanup(work, now, fence);
     if (remotelyPublished.length) {
       try {
-        await this.deleteFolderDeliveries(remotelyPublished, now);
+        await this.deleteFolderDeliveries(
+          remotelyPublished,
+          now,
+          fence,
+          ambiguityRetryAt(work, now),
+        );
       } catch (error) {
         if (!waiting && !ambiguous) throw error;
       }
@@ -578,6 +514,13 @@ export class MutualPromotionLifecycleService {
       );
     }
     await this.prisma.$transaction(async (tx) => {
+      if (fence) {
+        await acquirePostgresTransactionLock(
+          tx,
+          `mutual-promotion-folder:${work.folderId}`,
+        );
+        await fence(tx);
+      }
       const folder = await tx.mutualPromotionFolder.findUnique({
         where: { id: work.folderId },
         select: { cancelledAt: true },
@@ -593,9 +536,14 @@ export class MutualPromotionLifecycleService {
     });
   }
 
-  private async prepareFolderCleanup(work: MutualPromotionWorkItem, now: Date) {
+  private async prepareFolderCleanup(
+    work: MutualPromotionWorkItem,
+    now: Date,
+    fence?: MutualPromotionWorkFence,
+  ) {
     return this.prisma.$transaction(
       async (tx) => {
+        await fence?.(tx);
         // captureFinal has closed admissions for the folder. Skip any linked
         // post still locked by an admission that started before the close.
         const locked = await tx.$queryRaw<{ id: string }[]>`
@@ -668,11 +616,18 @@ export class MutualPromotionLifecycleService {
   private async deleteFolderDeliveries(
     deliveries: CleanupDelivery[],
     now: Date,
+    fence?: MutualPromotionWorkFence,
+    verificationRetryAt = new Date(now.getTime() + 5 * 60_000),
   ) {
+    if (fence) await this.prisma.$transaction(fence);
     const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
       workspaceId: deliveries[0].workspaceId,
       managedPostIds: deliveries.map(({ managedPostId }) => managedPostId),
       exactNativeSchedules: true,
+      ...(fence && {
+        beforeRemoteMutation: (tx?: Prisma.TransactionClient) =>
+          tx ? fence(tx) : this.prisma.$transaction(fence),
+      }),
     });
     const byPost = new Map(
       deliveries.map(({ managedPostId, id }) => [managedPostId, id]),
@@ -683,25 +638,52 @@ export class MutualPromotionLifecycleService {
       .filter((id): id is string => Boolean(id));
     const failed = deletion.results.filter((item) => !item.success);
     if (successfulIds.length) {
-      await this.prisma.mutualPromotionPostDelivery.updateMany({
-        where: { id: { in: successfulIds } },
-        data: { status: 'DELETED', deletedAt: now, lastError: null },
-      });
+      await this.fencedWrite(fence, (tx) =>
+        tx.mutualPromotionPostDelivery.updateMany({
+          where: { id: { in: successfulIds }, status: { not: 'DELETED' } },
+          data: { status: 'DELETED', deletedAt: now, lastError: null },
+        }),
+      );
     }
     if (failed.length) {
-      await this.prisma.mutualPromotionPostDelivery.updateMany({
-        where: {
-          id: {
-            in: failed
-              .map((item) => byPost.get(item.postId))
-              .filter((id): id is string => Boolean(id)),
-          },
-        },
-        data: {
-          status: 'FAILED',
-          lastError: 'Remote deletion failed; retry is scheduled',
-        },
+      const verificationPending = failed.filter(
+        (item) => item.verificationRequired,
+      ).length;
+      await this.fencedWrite(fence, async (tx) => {
+        for (const verificationRequired of [true, false]) {
+          const ids = failed
+            .filter(
+              (item) =>
+                Boolean(item.verificationRequired) === verificationRequired,
+            )
+            .map((item) => byPost.get(item.postId))
+            .filter((id): id is string => Boolean(id));
+          if (!ids.length) continue;
+          const status = verificationRequired
+            ? ('DELETING' as const)
+            : ('FAILED' as const);
+          const lastError = verificationRequired
+            ? MUTUAL_PROMOTION_CANCELLATION_VERIFICATION
+            : 'Remote deletion failed; retry is scheduled';
+          await tx.mutualPromotionPostDelivery.updateMany({
+            where: {
+              status: { notIn: ['DELETED', 'SKIPPED'] },
+              id: { in: ids },
+              OR: [
+                { status: { not: status } },
+                { lastError: null },
+                { lastError: { not: lastError } },
+              ],
+            },
+            data: { status, lastError },
+          });
+        }
       });
+      if (verificationPending)
+        throw new MutualPromotionFinishDeferredError(
+          verificationRetryAt,
+          verificationPending,
+        );
       throw new Error(
         `${failed.length} remote deletions failed: ${failed[0].error}`,
       );

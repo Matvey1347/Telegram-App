@@ -1,18 +1,24 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import type { MutualPromotionWorkFence } from './mutual-promotion-work-lease';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 
 @Injectable()
 export class MutualPromotionBoundaryService {
   constructor(private readonly prisma: PrismaService) {}
 
-  async captureStart(folderId: string, capturedAt: Date) {
+  async captureStart(
+    folderId: string,
+    capturedAt: Date,
+    fence?: MutualPromotionWorkFence,
+  ) {
     await this.prisma.$transaction(async (tx) => {
       await acquirePostgresTransactionLock(
         tx,
         `mutual-promotion-folder:${folderId}`,
       );
+      await fence?.(tx);
       await tx.$executeRaw(Prisma.sql`
         UPDATE "MutualPromotionFolderParticipant" participant
         SET "subscribersAtStart" = channel."currentSubscribersCount",
@@ -52,12 +58,17 @@ export class MutualPromotionBoundaryService {
     if (missing) throw new Error('Participant start boundaries are not ready');
   }
 
-  async captureFinal(folderId: string, capturedAt: Date) {
+  async captureFinal(
+    folderId: string,
+    capturedAt: Date,
+    fence?: MutualPromotionWorkFence,
+  ) {
     await this.prisma.$transaction(async (tx) => {
       await acquirePostgresTransactionLock(
         tx,
         `mutual-promotion-folder:${folderId}`,
       );
+      await fence?.(tx);
       await tx.mutualPromotionFolder.updateMany({
         where: {
           id: folderId,

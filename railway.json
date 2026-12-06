@@ -23,6 +23,9 @@
     "startCommand": "node scripts/deployment/start-railway.mjs",
     "healthcheckPath": "/api/health",
     "restartPolicyType": "ON_FAILURE",
-    "restartPolicyMaxRetries": 10
+    "restartPolicyMaxRetries": 10,
+    "overlapSeconds": 0,
+    "drainingSeconds": 10,
+    "numReplicas": 1
   }
 }

@@ -135,6 +135,9 @@ import { TelegramManagedPostRecoveryController } from './telegram-managed-post-r
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
 import { TelegramManagedPostRecoverySnapshotService } from './telegram-managed-post-recovery-snapshot.service';
+import { TelegramManagedPostInitialNativeReconciliationService } from './telegram-managed-post-initial-native-reconciliation.service';
+import { TelegramManagedPostLegacyNativeIdentityService } from './telegram-managed-post-legacy-native-identity.service';
+import { TelegramManagedPostNativeCancellationReconciliationService } from './telegram-managed-post-native-cancellation-reconciliation.service';
 import { TelegramPostCalendarPlannerController } from './telegram-post-calendar-planner.controller';
 import { TelegramChannelBoundedReadsController } from './telegram-channel-bounded-reads.controller';
 import { TelegramManagedPostLookupService } from './telegram-managed-post-lookup.service';
@@ -289,6 +292,9 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostScheduledResetService,
     TelegramManagedPostReschedulerService,
     TelegramManagedPostRecoverySnapshotService,
+    TelegramManagedPostInitialNativeReconciliationService,
+    TelegramManagedPostLegacyNativeIdentityService,
+    TelegramManagedPostNativeCancellationReconciliationService,
     TelegramManagedPostPublicationService,
     TelegramManagedPostPublisherService,
     TelegramManagedPostDeliveryDispatcherService,
@@ -351,6 +357,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelAccessService,
     TelegramChannelImportPolicyService,
     TelegramInviteAttributionService,
+    TelegramManagedPostInitialNativeReconciliationService,
     TelegramManagedPostPublicationService,
     TelegramManagedPostMoveService,
     TelegramManagedPostBulkService,

@@ -45,7 +45,7 @@ export class TelegramPublicChannelImportWorker
   ) {}
 
   onApplicationBootstrap() {
-    this.wake();
+    this.dueWorker.start();
   }
 
   onApplicationShutdown() {

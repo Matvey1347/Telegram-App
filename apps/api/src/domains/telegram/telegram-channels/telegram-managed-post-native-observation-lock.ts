@@ -1,0 +1,61 @@
+import { ConflictException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
+
+export const nativeObservationUnavailable = () =>
+  new ConflictException(
+    'The original native schedule could not be verified. Existing evidence remains blocked; no new send is permitted.',
+  );
+
+export type NativeObservationScope = {
+  postId: string;
+  workspaceId: string;
+  channelId: string;
+};
+
+/** Short locks after network I/O: preserve exact account and destination,
+ * serialize operator projections within the channel, and read DB time. */
+export async function lockNativeObservationScope(
+  tx: Prisma.TransactionClient,
+  scope: NativeObservationScope & {
+    telegramChatId: string;
+    telegramUserId: string;
+    sourceId: string;
+    accountUpdatedAt: Date;
+    scheduledAt: Date;
+    timing?: 'before' | 'after';
+  },
+) {
+  const [locked] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "TelegramManagedPost"
+    WHERE "id" = ${scope.postId} AND "workspaceId" = ${scope.workspaceId}
+      AND "telegramChannelId" = ${scope.channelId}
+    FOR NO KEY UPDATE NOWAIT
+  `;
+  if (!locked) throw nativeObservationUnavailable();
+  const [target] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "TelegramChannel"
+    WHERE "id" = ${scope.channelId} AND "workspaceId" = ${scope.workspaceId}
+      AND "telegramChatId" = ${scope.telegramChatId} AND "isActive"
+    FOR NO KEY UPDATE NOWAIT
+  `;
+  const [sender] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT "id" FROM "TelegramUserAccountIntegration"
+    WHERE "id" = ${scope.sourceId} AND "workspaceId" = ${scope.workspaceId}
+      AND "telegramUserId" = ${scope.telegramUserId}
+      AND "status" = 'connected' AND "isActive"
+      AND "updatedAt" = (${scope.accountUpdatedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    FOR SHARE NOWAIT
+  `;
+  const [clock] = await tx.$queryRaw<{ now: Date }[]>`
+    SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now
+  `;
+  if (
+    !target ||
+    !sender ||
+    (scope.timing === 'after'
+      ? scope.scheduledAt > clock.now
+      : scope.scheduledAt <= clock.now)
+  )
+    throw nativeObservationUnavailable();
+  return clock.now;
+}

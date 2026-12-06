@@ -237,3 +237,31 @@ export function crmRuntimeEnabled(
     throw new Error('CRM_RUNTIME_OWNER_API_PORT must be a valid TCP port');
   return apiPort(environment) === ownerPort;
 }
+
+/** Match the checked-in Railway single-replica overlap/drain contract. */
+export function railwayHandoffWindowMs(
+  environment: DeploymentEnvironment = process.env,
+) {
+  if (
+    !environment.RAILWAY_DEPLOYMENT_ID ||
+    isLocalTelegramBotRuntime(environment)
+  )
+    return 0;
+  // Railway config-as-code sets 0s overlap and 10s graceful drain. Include
+  // the preceding deployment's configured bounds when explicitly supplied.
+  const parseSeconds = (value: string | undefined, fallback: number) => {
+    const parsed = value === undefined ? fallback : Number(value);
+    return Number.isSafeInteger(parsed) && parsed >= 0 && parsed <= 300
+      ? parsed
+      : fallback;
+  };
+  const overlap = parseSeconds(
+    environment.RAILWAY_DEPLOYMENT_OVERLAP_SECONDS,
+    0,
+  );
+  const drain = parseSeconds(
+    environment.RAILWAY_DEPLOYMENT_DRAINING_SECONDS,
+    10,
+  );
+  return (overlap + drain + 5) * 1_000;
+}

@@ -3,6 +3,18 @@ import { MutualPromotionLifecycleService } from './mutual-promotion-lifecycle.se
 import { ManagedPostDeliveryBlockedError } from '../../telegram/telegram-channels/telegram-managed-post-delivery-dispatcher.service';
 import * as scheduledTaskWakeNotifier from '../../../common/scheduled-task-wake-notifier';
 
+function withWorkLease<T extends object>(prisma: T) {
+  return Object.assign(prisma, {
+    $transaction: jest.fn((callback) =>
+      callback(
+        Object.assign(prisma, {
+          $queryRaw: jest.fn().mockResolvedValue([{ id: 'work', valid: true }]),
+        }),
+      ),
+    ),
+  });
+}
+
 describe('MutualPromotionLifecycleService', () => {
   afterEach(() => jest.restoreAllMocks());
 
@@ -238,7 +250,7 @@ describe('MutualPromotionLifecycleService', () => {
     };
     const dispatcher = { dispatch: jest.fn().mockResolvedValue(true) };
     const service = new MutualPromotionLifecycleService(
-      prisma as never,
+      withWorkLease(prisma) as never,
       {} as never,
       {} as never,
       {} as never,
@@ -249,6 +261,9 @@ describe('MutualPromotionLifecycleService', () => {
     await service['runOne'](
       {
         id: 'work',
+        leaseOwner: 'owner',
+        claimedAt: now,
+        leaseExpiresAt: new Date(now.getTime() + 900_000),
         folderId: 'folder',
         folderPostId: 'logical-post',
         kind: 'PUBLISH_POST',
@@ -258,11 +273,14 @@ describe('MutualPromotionLifecycleService', () => {
       now,
       result,
     );
-    expect(dispatcher.dispatch).toHaveBeenCalledWith({
-      id: 'managed',
-      workspaceId: 'workspace',
-      telegramChannelId: 'channel',
-    });
+    expect(dispatcher.dispatch).toHaveBeenCalledWith(
+      {
+        id: 'managed',
+        workspaceId: 'workspace',
+        telegramChannelId: 'channel',
+      },
+      expect.any(Function),
+    );
     expect(prisma.mutualPromotionWorkItem.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({ id: 'work', status: 'PROCESSING' }),
@@ -287,7 +305,7 @@ describe('MutualPromotionLifecycleService', () => {
     const leaseExpiresAt = new Date(now.getTime() + 15 * 60_000);
     const updateMany = jest.fn().mockResolvedValue({ count: 0 });
     const service = new MutualPromotionLifecycleService(
-      { mutualPromotionWorkItem: { updateMany } } as never,
+      withWorkLease({ mutualPromotionWorkItem: { updateMany } }) as never,
       { captureStart: jest.fn().mockResolvedValue(undefined) } as never,
       {} as never,
       {} as never,
@@ -301,6 +319,7 @@ describe('MutualPromotionLifecycleService', () => {
         kind: 'CAPTURE_START_BASELINE',
         claimedAt: now,
         leaseExpiresAt,
+        leaseOwner: 'owner',
       } as never,
       now,
       result,
@@ -311,8 +330,7 @@ describe('MutualPromotionLifecycleService', () => {
           id: 'work',
           workspaceId: 'workspace',
           status: 'PROCESSING',
-          claimedAt: now,
-          leaseExpiresAt,
+          leaseOwner: 'owner',
         },
         data: expect.objectContaining({ status: 'COMPLETED' }),
       }),
@@ -341,7 +359,20 @@ describe('MutualPromotionLifecycleService', () => {
       expect.objectContaining({
         where: {
           publishedBotConfirmationSentAt: null,
-          deliveries: { some: {}, every: { status: 'PUBLISHED' } },
+          folder: { status: { in: ['SCHEDULED', 'ACTIVE'] } },
+          deliveries: {
+            some: {},
+            every: {
+              status: 'PUBLISHED',
+              managedPost: {
+                is: {
+                  status: 'PUBLISHED',
+                  telegramRemoteStatus: { not: 'AUTO_DELETED' },
+                  telegramMessageUrls: { isEmpty: false },
+                },
+              },
+            },
+          },
         },
       }),
     );
@@ -379,7 +410,7 @@ describe('MutualPromotionLifecycleService', () => {
       },
     };
     const service = new MutualPromotionLifecycleService(
-      prisma as never,
+      withWorkLease(prisma) as never,
       {} as never,
       {} as never,
       {} as never,
@@ -390,6 +421,9 @@ describe('MutualPromotionLifecycleService', () => {
     await service['runOne'](
       {
         id: 'work',
+        leaseOwner: 'owner',
+        claimedAt: now,
+        leaseExpiresAt: new Date(now.getTime() + 900_000),
         kind: 'PUBLISH_POST',
         folderId: 'folder',
         folderPostId: 'logical-post',
@@ -757,11 +791,13 @@ describe('MutualPromotionLifecycleService', () => {
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     };
     const tx = {
-      $queryRaw: jest
-        .fn()
-        .mockResolvedValue(
-          entries.filter(([id]) => id !== 'locked').map(([id]) => ({ id })),
+      $queryRaw: jest.fn((query) =>
+        Promise.resolve(
+          query.join(' ').includes('MutualPromotionWorkItem')
+            ? [{ id: 'work', valid: true }]
+            : entries.filter(([id]) => id !== 'locked').map(([id]) => ({ id })),
         ),
+      ),
       mutualPromotionPostDelivery: deliveries,
       mutualPromotionFolder: { update: jest.fn() },
     };
@@ -773,6 +809,9 @@ describe('MutualPromotionLifecycleService', () => {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
+    Object.assign(tx, {
+      mutualPromotionWorkItem: prisma.mutualPromotionWorkItem,
+    });
     const remoteDeletion = {
       deletePublishedManagedPosts: jest.fn().mockResolvedValue({
         results: [
@@ -791,6 +830,9 @@ describe('MutualPromotionLifecycleService', () => {
     await service['runOne'](
       {
         id: 'work',
+        leaseOwner: 'owner',
+        claimedAt: now,
+        leaseExpiresAt: new Date(now.getTime() + 900_000),
         kind: 'FINISH_FOLDER',
         folderId: 'folder',
         workspaceId: 'workspace',
@@ -818,7 +860,10 @@ describe('MutualPromotionLifecycleService', () => {
       ],
       [
         {
-          where: { id: { in: ['confirmed', 'future-native'] } },
+          where: {
+            id: { in: ['confirmed', 'future-native'] },
+            status: { not: 'DELETED' },
+          },
           data: { status: 'DELETED', deletedAt: now, lastError: null },
         },
       ],
@@ -827,6 +872,7 @@ describe('MutualPromotionLifecycleService', () => {
       workspaceId: 'workspace',
       managedPostIds: ['confirmed', 'future-native'],
       exactNativeSchedules: true,
+      beforeRemoteMutation: expect.any(Function),
     });
     expect(tx.mutualPromotionFolder.update).not.toHaveBeenCalled();
     expect(prisma.mutualPromotionWorkItem.updateMany).toHaveBeenCalledWith(
@@ -849,6 +895,9 @@ describe('MutualPromotionLifecycleService', () => {
     ]);
     const work = {
       id: 'work',
+      leaseOwner: 'owner',
+      claimedAt: now,
+      leaseExpiresAt: new Date(now.getTime() + 900_000),
       kind: 'FINISH_FOLDER',
       folderId: 'folder',
       workspaceId: 'workspace',

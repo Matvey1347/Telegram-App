@@ -45,7 +45,7 @@ export class CrossPromotionDirectWorker
   onApplicationBootstrap() {
     if (isLocalTelegramBotRuntime()) return;
     scheduledTaskWakeNotifier.on('changed', this.wakeForKey);
-    this.dueWorker.wake();
+    this.dueWorker.start();
   }
 
   onApplicationShutdown() {

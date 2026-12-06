@@ -10,6 +10,7 @@ import { AdHypothesesModule } from './domains/growth/ad-hypotheses/ad-hypotheses
 import { MutualPromotionFoldersModule } from './domains/growth/mutual-promotion-folders/mutual-promotion-folders.module';
 import { CrossPromotionPlansModule } from './domains/growth/cross-promotion-plans/cross-promotion-plans.module';
 import { AppController } from './app.controller';
+import { RollingDeploymentHandoff } from './common/rolling-deployment-handoff';
 import { AuthModule } from './domains/identity/auth/auth.module';
 import { CommonModule } from './common/common.module';
 import { DashboardModule } from './domains/operations/dashboard/dashboard.module';
@@ -99,7 +100,10 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     TrashModule,
   ],
   controllers: [AppController],
-  providers: [{ provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor }],
+  providers: [
+    RollingDeploymentHandoff,
+    { provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

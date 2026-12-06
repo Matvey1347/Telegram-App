@@ -9,7 +9,7 @@ import {
   publishNativeManagedPost,
   withOrdinaryNativeReplacement,
   rethrowNativeReplacementFailure,
-  managedPostPublicationProjectionWhere,
+  managedPostPublicationProjectionWhere as projectionWhere,
 } from './telegram-managed-post-native-replacement';
 import {
   assertRescheduleActive,
@@ -309,7 +309,8 @@ export class TelegramManagedPostPublisherService {
           (url, index) => url !== post.imageUrls[index],
         )
       ) {
-        post = await this.prisma.telegramManagedPost.update({
+        post = await admission.persistPreparation((tx) =>
+          tx.telegramManagedPost.update({
           where: {
             id: post.id,
             ...(scheduleAt ? { updatedAt: post.updatedAt, status: post.status } : {}),
@@ -318,7 +319,8 @@ export class TelegramManagedPostPublisherService {
             imageUrls: storedMedia.imageUrls,
             mediaItems: mediaItems as never,
           },
-        });
+          }),
+        );
       }
       const resolvedText =
         await this.telegramManagedPostPresentationService.resolveInternalPostLinksForPublish(
@@ -436,9 +438,7 @@ export class TelegramManagedPostPublisherService {
               imageUrls: post.imageUrls,
               mediaItems,
               scheduleAt,
-              beforeSend: scheduleAt
-                ? () => admission.admitNative(post, scheduleAt, source.sourceId)
-                : undefined,
+              ...admission.native(post, scheduleAt, account, channelReference),
               signal:
                 rescheduleContext.getStore()?.signal ??
                 managedPostDeliveryContext.getStore()?.signal,
@@ -592,7 +592,7 @@ export class TelegramManagedPostPublisherService {
           call,
           persist: async (messageIds) => {
             await this.prisma.telegramManagedPost.update({
-              where: managedPostPublicationProjectionWhere(post),
+              where: projectionWhere(post),
               data: {
                 telegramMessageIds: messageIds,
                 telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
@@ -660,7 +660,7 @@ export class TelegramManagedPostPublisherService {
               })
             : null;
         const updated = await tx.telegramManagedPost.update({
-          where: managedPostPublicationProjectionWhere(post),
+          where: projectionWhere(post, admission.nativeHeld),
           data: {
             status: scheduleAt ? 'SCHEDULED' : 'PUBLISHED',
             telegramRemoteStatus: scheduleAt
@@ -687,6 +687,7 @@ export class TelegramManagedPostPublisherService {
             telegramIdLastCheckedAt: scheduleAt ? null : new Date(),
             sourceType: source.sourceType,
             sourceId: source.sourceId,
+            ...admission.acknowledgedIdentity,
             sourceWasPremium:
               source.sourceType === TelegramSourceType.MTPROTO
                 ? Boolean((source as { isPremium?: boolean | null }).isPremium)
@@ -727,7 +728,7 @@ export class TelegramManagedPostPublisherService {
         Boolean(post.deleteAfterHours),
       );
     } catch (error) {
-      if (admission.nativeConflict) throw admission.nativeConflict;
+      admission.throwCheckpointConflict(error);
       const admissionError = admission.httpError(error, Boolean(scheduleAt));
       if (admissionError) throw admissionError;
       if (managedPostDeliveryContext.getStore()?.signal.aborted) throw error;
@@ -746,6 +747,7 @@ export class TelegramManagedPostPublisherService {
           ? REVOKED_TELEGRAM_SESSION_MESSAGE
           : rawMessage;
       await this.prisma.$transaction(async (tx) => {
+        await checkpoints?.beforeFailurePersist?.(tx);
         if (
           source.sourceType === TelegramSourceType.MTPROTO &&
           isRevokedTelegramSessionError(error)
@@ -765,7 +767,7 @@ export class TelegramManagedPostPublisherService {
         }
         const failure = {
           where: {
-            ...managedPostPublicationProjectionWhere(post),
+            ...projectionWhere(post),
             ...(scheduleAt ? { updatedAt: post.updatedAt, status: post.status } : {}),
           },
           data: {

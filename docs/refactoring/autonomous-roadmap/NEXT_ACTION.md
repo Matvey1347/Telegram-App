@@ -1,11 +1,9 @@
 # Следующее действие
 
-Активен №03F. Direct VP сохраняет команду, привязывает этапы к исходным срокам и восстанавливает историю по автору и workspace. Для потерянной первой квитанции MTProto остаётся операторская сверка по сохранённому `nativeSourceId`, точной цели, исходному времени и независимо подтверждённым Telegram ID. Состояние `VERIFY` удерживает этап без повторной отправки. [Спецификация](prompts/PROMPT-03.md) · [Отчёт](reports/03F-DIRECT-VP.md).
+№03 остаётся **IMPLEMENTING**. Локальный №03F прошёл повторный независимый review и публикационный regression gate; отдельные production проверки ещё не выполнялись. [Отчёт №03F](reports/03F-HANDOFF.md) · [Сверка MTProto](../../telegram/INITIAL_NATIVE_RECONCILIATION.md).
 
-Для Folder VP добавить авторскую квитанцию приёма в выделенную транзакцию подготовки активации и компактную историю поверх существующих доставок. Защита LOCAL при неопределённом native, точная отмена и запись результата под исходной арендой проверены локально. Отдельно проверить отмену, начатую до перехвата просроченной задачи. [Спецификация](prompts/PROMPT-03.md) · [Отчёт](reports/03F-FOLDER-VP.md).
+Следующий локальный срез №03G-A: durable mass-publication admission поверх существующих TelegramPostBatch deliveries. Приём команды должен атомарно сохранять receipt и полноценные deliveries или гарантированно возобновляемую materialization-stage; потеря HTTP ответа не должна создавать второй batch. Отдельно проверить fencing batch delivery и независимость публикационной lane от удаления. [Спецификация](prompts/PROMPT-03.md) · R-03-051. Не переходить к №03.1, пока остальные требования №03 не проверены: Ad Sales edit workflow, смешанный импорт, перепланирование, invite links, ручная синхронизация/аналитика, AI generation и history, consumer Finance AI. Уже устойчивые короткие финансовые операции не превращать в jobs.
 
-Фоновый Ad Sales checkout №03E локально проверен с оплатой, восстановлением после перезапуска, историей и сверкой. Для production остаются проверка rolling deploy и живой Telegram QA. [Отчёт](reports/03E-CHECKOUT.md).
+Срезы №03A–№03E и Direct/Folder VP проверены локально в соответствующих границах. [Планировщик](reports/03A.md), [импорт черновиков](reports/03B.md), [публичный пакет каналов](reports/03C.md), [приватный импорт](reports/03D.md), [checkout](reports/03E-CHECKOUT.md). Проверки rolling выполнены локально, не заменяют подтверждение реального Railway teardown и live Telegram QA.
 
-Срезы №03A–№03D проверены локально. [Планировщик](reports/03A.md), [импорт черновиков](reports/03B.md), [публичный пакет каналов](reports/03C.md), [приватный импорт](reports/03D.md).
-
-№02.2 готов к штатному выпуску. [PR №11](https://github.com/Matvey1347/Telegram-App/pull/11) и [CI](https://github.com/Matvey1347/Telegram-App/actions/runs/47600794507) подтверждают точный SHA `9340fb4c`. Production rollout ожидает разрешения.
+№02.2 готов к отдельному штатному выпуску. [PR №11](https://github.com/Matvey1347/Telegram-App/pull/11) и [CI](https://github.com/Matvey1347/Telegram-App/actions/runs/47600794507) подтверждают точный SHA `9340fb4c`. Production rollout ожидает разрешения. Не смешивать REL-011 с №03.

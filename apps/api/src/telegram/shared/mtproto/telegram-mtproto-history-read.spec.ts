@@ -19,6 +19,7 @@ function transport() {
   const client = new TelegramMtprotoClient();
   const remote = {
     getEntity: jest.fn().mockResolvedValue({ id: 123 }),
+    getMe: jest.fn().mockResolvedValue({ id: 42 }),
     getInputEntity: jest.fn().mockResolvedValue({ id: 123 }),
     getMessages: jest.fn().mockResolvedValue([]),
     invoke: jest.fn().mockResolvedValue({ messages: [] }),
@@ -121,6 +122,57 @@ describe('Telegram history completeness transport', () => {
     await expect(client.getScheduledHistory({ ...credentials, requirePostingAccess: true }))
       .rejects.toThrow('posting rights');
     expect(remote.invoke).not.toHaveBeenCalled();
+  });
+
+  it('validates the original sender on the same queue connection', async () => {
+    const { client, remote } = transport();
+    await expect(
+      client.getScheduledHistory({
+        ...credentials,
+        expectedTelegramUserId: '43',
+      }),
+    ).rejects.toThrow('original sender');
+    expect(remote.invoke).not.toHaveBeenCalled();
+    await expect(
+      client.getScheduledHistory({
+        ...credentials,
+        expectedTelegramUserId: '42',
+      }),
+    ).resolves.toEqual([]);
+    expect(remote.invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('validates the original sender before exact schedule lookup or deletion', async () => {
+    const { client, remote } = transport();
+    const input = {
+      ...credentials,
+      expectedTelegramUserId: '43',
+      messageIds: ['123'],
+    };
+    await expect(
+      client.getScheduledMessagesByIds({
+        ...input,
+        requireCompleteResponse: true,
+      }),
+    ).rejects.toThrow('original sender');
+    await expect(client.deleteScheduledPost(input)).rejects.toThrow(
+      'original sender',
+    );
+    expect(remote.invoke).not.toHaveBeenCalled();
+  });
+
+  it('verifies the original sender before exact published identity reads', async () => {
+    const { client, remote } = transport();
+    await expect(
+      client.getManagedPostMessages({
+        ...credentials,
+        publishedMessageIds: ['123'],
+        scheduledMessageIds: [],
+        expectedTelegramUserId: '43',
+        recentPublishedFrom: from,
+      }),
+    ).rejects.toThrow('original sender');
+    expect(remote.getMessages).not.toHaveBeenCalled();
   });
 
   it('accepts an explicitly empty complete scheduled queue', async () => {

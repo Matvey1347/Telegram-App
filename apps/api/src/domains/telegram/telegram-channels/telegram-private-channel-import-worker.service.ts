@@ -79,7 +79,7 @@ export class TelegramPrivateChannelImportWorker
   ) {}
 
   onApplicationBootstrap() {
-    this.wake();
+    this.dueWorker.start();
   }
 
   onApplicationShutdown() {

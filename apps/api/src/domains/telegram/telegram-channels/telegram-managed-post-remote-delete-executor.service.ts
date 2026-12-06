@@ -34,6 +34,7 @@ export class TelegramManagedPostRemoteDeleteExecutor {
     channel: DeletionChannel;
     source: ManagedPostDeletionSource;
     rawMessageIds: string[];
+    beforeRemoteMutation?: () => Promise<void>;
   }) {
     const messageIds = [
       ...new Set(input.rawMessageIds.map(Number).filter(Number.isSafeInteger)),
@@ -41,7 +42,13 @@ export class TelegramManagedPostRemoteDeleteExecutor {
     const noFailures = new Map<number, string>();
     if (!messageIds.length) return noFailures;
     if (input.source.sourceType === TelegramSourceType.BOT) {
-      await this.deleteViaBot(input.workspaceId, input.channel, input.source.sourceId, messageIds);
+      await this.deleteViaBot(
+        input.workspaceId,
+        input.channel,
+        input.source.sourceId,
+        messageIds,
+        input.beforeRemoteMutation,
+      );
       return noFailures;
     }
     return this.deleteViaMtprotoWithIsolation(input, input.source, messageIds);
@@ -52,6 +59,7 @@ export class TelegramManagedPostRemoteDeleteExecutor {
     channel: DeletionChannel,
     sourceId: string,
     messageIds: number[],
+    beforeRemoteMutation?: () => Promise<void>,
   ) {
     const token = await this.access.botTokenForSource(workspaceId, sourceId);
     const chatId = this.access.botChatId(channel);
@@ -62,6 +70,7 @@ export class TelegramManagedPostRemoteDeleteExecutor {
       index += BOT_DELETE_BATCH_SIZE
     ) {
       const batch = messageIds.slice(index, index + BOT_DELETE_BATCH_SIZE);
+      await beforeRemoteMutation?.();
       try {
         await this.botApi.call<boolean>(token, 'deleteMessages', {
           chat_id: chatId,
@@ -70,6 +79,7 @@ export class TelegramManagedPostRemoteDeleteExecutor {
       } catch (bulkError) {
         if (isTelegramMessageAlreadyAbsent(bulkError)) continue;
         for (const messageId of batch) {
+          await beforeRemoteMutation?.();
           try {
             await this.botApi.deleteMessage(token, {
               chat_id: chatId,
@@ -89,6 +99,7 @@ export class TelegramManagedPostRemoteDeleteExecutor {
       workspaceId: string;
       channelId: string;
       channel: DeletionChannel;
+      beforeRemoteMutation?: () => Promise<void>;
     },
     source: ManagedPostDeletionSource,
     messageIds: number[],
@@ -98,12 +109,14 @@ export class TelegramManagedPostRemoteDeleteExecutor {
       input.channelId,
       source.sourceId,
     );
-    const request = (ids: number[]) =>
-      this.mtproto.deletePublishedMessages({
+    const request = async (ids: number[]) => {
+      await input.beforeRemoteMutation?.();
+      await this.mtproto.deletePublishedMessages({
         ...this.access.accountCredentials(account),
         channel: this.access.mtprotoChannelReference(input.channel),
         messageIds: ids.map(String),
       });
+    };
     try {
       await request(messageIds);
       return new Map<number, string>();

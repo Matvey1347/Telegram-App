@@ -33,17 +33,21 @@ export async function refreshMutualPromotionFolderDueTimes(
   prisma: PrismaService,
   folderIds: string[],
 ) {
-  for (const folderId of folderIds) {
-    const next = await prisma.mutualPromotionWorkItem.findFirst({
-      where: { folderId, status: { in: ['PENDING', 'RETRY', 'PROCESSING'] } },
-      orderBy: [{ nextAttemptAt: 'asc' }, { id: 'asc' }],
-      select: { nextAttemptAt: true },
-    });
-    await prisma.mutualPromotionFolder.updateMany({
-      where: { id: folderId, nextDueAt: { not: next?.nextAttemptAt ?? null } },
-      data: { nextDueAt: next?.nextAttemptAt ?? null },
-    });
-  }
+  if (!folderIds.length) return;
+  await prisma.$executeRaw(Prisma.sql`
+    UPDATE "MutualPromotionFolder" AS folder
+    SET "nextDueAt" = due.next_due, "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+    FROM (
+      SELECT f.id, min(work."nextAttemptAt") AS next_due
+      FROM "MutualPromotionFolder" f
+      LEFT JOIN "MutualPromotionWorkItem" work ON work."folderId" = f.id
+        AND work.status IN ('PENDING', 'RETRY', 'PROCESSING')
+      WHERE f.id IN (${Prisma.join(folderIds)})
+      GROUP BY f.id
+    ) due
+    WHERE folder.id = due.id AND folder.status NOT IN ('COMPLETED', 'CANCELLED')
+      AND folder."nextDueAt" IS DISTINCT FROM due.next_due
+  `);
 }
 import type { PrismaService } from '../../../prisma/prisma.service';
 
@@ -54,7 +58,20 @@ export async function pendingMutualPromotionConfirmationAt(
   const pending = await prisma.mutualPromotionFolderPost.findFirst({
     where: {
       publishedBotConfirmationSentAt: null,
-      deliveries: { some: {}, every: { status: 'PUBLISHED' } },
+      folder: { status: { in: ['SCHEDULED', 'ACTIVE'] } },
+      deliveries: {
+        some: {},
+        every: {
+          status: 'PUBLISHED',
+          managedPost: {
+            is: {
+              status: 'PUBLISHED',
+              telegramRemoteStatus: { not: 'AUTO_DELETED' },
+              telegramMessageUrls: { isEmpty: false },
+            },
+          },
+        },
+      },
     },
     orderBy: { updatedAt: 'asc' },
     select: { updatedAt: true },

@@ -322,6 +322,11 @@ export const adCampaignKeys = {
 
 export const mutualPromotionFolderKeys = {
   all: ["mutual-promotion-folders"] as const,
+  lists: () => ["mutual-promotion-folders", "list"] as const,
+  activationHistory: (workspaceId: string, actorId: string) =>
+    ["mutual-promotion-activation-operations", workspaceId, actorId, "history"] as const,
+  activationDetail: (workspaceId: string, actorId: string, id: string) =>
+    ["mutual-promotion-activation-operations", workspaceId, actorId, "detail", id] as const,
   inviteOptionsRoot: () =>
     ["mutual-promotion-folders", "invite-options"] as const,
   list: (params?: { page?: number; pageSize?: number; status?: string }) =>

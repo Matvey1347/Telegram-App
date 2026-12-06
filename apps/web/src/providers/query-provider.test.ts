@@ -105,6 +105,16 @@ describe("workspace query isolation", () => {
     );
   });
 
+  it("keeps actor-scoped folder activation receipts in memory and clears them on workspace change", () => {
+    for (const key of [
+      ["mutual-promotion-activation-operations", "workspace-one", "actor-one", "history"],
+      ["mutual-promotion-activation-operations", "workspace-one", "actor-one", "detail", "receipt-one"],
+    ]) {
+      expect(isWorkspaceScopedQuery(key)).toBe(true);
+      expect(isPersistedQuery(key)).toBe(false);
+    }
+  });
+
   it("never persists manual communication history", () => {
     expect(
       isPersistedQuery(["crm-manual", "workspace-one", "workflow", "contact"]),

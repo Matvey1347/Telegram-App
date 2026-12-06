@@ -34,6 +34,10 @@ describe('native schedule recreation orchestration', () => {
     const prisma = {
       $transaction: jest.fn((evaluate: (tx: unknown) => unknown): unknown => evaluate(prisma)),
       telegramManagedPostScheduleAdmission: {
+        findFirst: jest.fn().mockResolvedValue({
+          nativeTelegramChatId: '4242',
+          nativeTelegramUserId: '1234',
+        }),
         deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       telegramManagedPost: {
@@ -246,6 +250,8 @@ describe('native schedule recreation orchestration', () => {
     expect(update.data).toMatchObject({
       sourceId: 'priority',
       telegramScheduledMessageIds: ['22'],
+      nativeTelegramChatId: '4242',
+      nativeTelegramUserId: '1234',
       lastError: null,
     });
     expect(h.mtproto.publishPost).not.toHaveBeenCalled();

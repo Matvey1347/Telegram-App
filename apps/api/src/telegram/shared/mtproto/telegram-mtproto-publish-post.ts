@@ -19,6 +19,7 @@ export type TelegramPublishPostParams = {
   session: string;
   channelRef?: string;
   channel?: StoredTelegramChannelReference;
+  expectedTelegramUserId?: string;
   html: string;
   textHtmlParts?: string[];
   scheduleAt?: Date | null;
@@ -69,13 +70,21 @@ export function publishTelegramPost(
   deps: PublishDependencies,
   params: TelegramPublishPostParams,
 ) {
+  const schedule = params.scheduleAt
+    ? Math.floor(params.scheduleAt.getTime() / 1000)
+    : undefined;
   return withTelegramPublicationDeadline({
     timeoutMs: 60_000,
     signal: params.signal,
-    scheduleAt: params.scheduleAt,
+    scheduleAt: schedule === undefined ? undefined : new Date(schedule * 1000),
     create: (signal) => deps.create(params, signal),
     close: deps.close,
     run: async (client, checkpoint) => {
+      if (params.expectedTelegramUserId)
+        await assertExpectedTelegramSender(
+          client,
+          params.expectedTelegramUserId,
+        );
       const resolved = params.channel
         ? await deps.resolve(client, params.channel)
         : null;
@@ -85,9 +94,6 @@ export function publishTelegramPost(
       if (entity instanceof Api.Channel && entity.broadcast && !entity.creator && !entity.adminRights?.postMessages)
         throw new Error('The selected Telegram account no longer has posting rights');
       checkpoint();
-      const schedule = params.scheduleAt
-        ? Math.floor(params.scheduleAt.getTime() / 1000)
-        : undefined;
       const mediaItems = normalizeTelegramPostMediaItems(
         params.mediaItems,
         params.imageUrls,
@@ -258,4 +264,16 @@ export function publishTelegramPost(
       return messageIds;
     },
   });
+}
+
+/** Verify the authorization on the same connection used for the remote effect. */
+export async function assertExpectedTelegramSender(
+  client: TelegramClient,
+  expectedTelegramUserId: string,
+) {
+  const me = await client.getMe();
+  if (!me || String(me.id) !== expectedTelegramUserId)
+    throw new Error(
+      'The Telegram authorization no longer identifies the original sender.',
+    );
 }

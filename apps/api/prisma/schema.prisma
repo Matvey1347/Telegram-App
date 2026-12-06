@@ -1158,6 +1158,7 @@ model Workspace {
   advertisingSources                     AdvertisingSource[]
   adCampaigns                            AdCampaign[]
   mutualPromotionFolders                 MutualPromotionFolder[]
+  mutualPromotionActivationReceipts      MutualPromotionActivationReceipt[]
   crossPromotionPlans                    CrossPromotionPlan[]
   crossPromotionDirectOperations         CrossPromotionDirectOperation[]
   mutualPromotionParticipants            MutualPromotionFolderParticipant[]
@@ -4416,6 +4417,25 @@ model CrossPromotionDirectStage {
   @@index([managedPostId, phase], map: "CrossPromotionDirectStage_managed_post_idx")
 }
 
+// Durable activation admission. The folder reference is deliberately scalar:
+// replaying a command after a terminal folder has been removed returns its receipt.
+model MutualPromotionActivationReceipt {
+  id              String   @id @default(uuid()) @db.Uuid
+  workspaceId     String
+  actorUserId     String
+  clientCommandId String   @db.Uuid
+  folderId        String
+  folderTitle     String
+  total           Int
+  acceptedAt      DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "MutualPromotionActivationReceipt_scope_command_key")
+  @@unique([workspaceId, folderId], map: "MutualPromotionActivationReceipt_scope_folder_key")
+  @@index([workspaceId, actorUserId, acceptedAt, id], map: "MutualPromotionActivationReceipt_scope_history_idx")
+}
+
 model MutualPromotionFolderParticipant {
   id                     String                         @id @default(cuid())
   workspaceId            String
@@ -4466,6 +4486,7 @@ model MutualPromotionFolderPost {
   folder         MutualPromotionFolder         @relation(fields: [folderId], references: [id], onDelete: Cascade)
   deliveries     MutualPromotionPostDelivery[]
   workItems      MutualPromotionWorkItem[]
+  nativePreparation MutualPromotionNativePreparation?
   sourceWorkflow TelegramSystemBotWorkflow?
 
   createdAt DateTime @default(now())
@@ -4473,6 +4494,20 @@ model MutualPromotionFolderPost {
 
   @@unique([folderId, position], map: "MutualPromotionFolderPost_folder_position_key")
   @@index([workspaceId, scheduledAt], map: "MutualPromotionFolderPost_workspace_scheduled_idx")
+}
+
+// Separate queue keeps old lifecycle workers from seeing a new work kind
+// during an additive rolling deployment.
+model MutualPromotionNativePreparation {
+  folderPostId String @id
+  dueAt        DateTime?
+  leaseOwner   String?
+  attempts     Int @default(0)
+  confirmation Boolean @default(false)
+
+  folderPost MutualPromotionFolderPost @relation(fields: [folderPostId], references: [id], onDelete: Cascade)
+
+  @@index([dueAt, folderPostId], map: "MutualPromotionNativePreparation_due_idx")
 }
 
 model MutualPromotionPostDelivery {
@@ -4515,6 +4550,7 @@ model MutualPromotionWorkItem {
   maxAttempts    Int                       @default(8)
   claimedAt      DateTime?
   leaseExpiresAt DateTime?
+  leaseOwner     String?
   lastError      String?
   completedAt    DateTime?
 
@@ -6438,6 +6474,8 @@ model TelegramManagedPost {
   lastTelegramSyncNote         String?
   sourceType                   TelegramSourceType?
   sourceId                     String?
+  nativeTelegramChatId         String?
+  nativeTelegramUserId         String?
   sourceWasPremium             Boolean?
   captionLengthMaxUsed         Int?
   messageLengthMaxUsed         Int?
@@ -6476,6 +6514,7 @@ model TelegramManagedPost {
   plannerSlot             TelegramPostPlannerSlot?               @relation(fields: [plannerSlotId], references: [id], onDelete: SetNull)
   scheduleAdmission       TelegramManagedPostScheduleAdmission?
   nativeRecovery          TelegramManagedPostNativeRecovery?
+  nativeCancellationEvidence TelegramManagedPostNativeCancellationEvidence?
   sendOperations          TelegramManagedPostSendOperation[]
   revisions               TelegramManagedPostRevision[]
   adSalePlacements        TelegramAdSalePlacement[]              @relation("TelegramAdPlacementManagedPost")
@@ -6519,6 +6558,9 @@ model TelegramManagedPostScheduleAdmission {
   scheduledAt DateTime
   payloadHash String
   nativeSourceId String?
+  nativeTelegramChatId String?
+  nativeTelegramUserId String?
+  nativeBookedAt DateTime?
   createdAt   DateTime @default(now())
 
   post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Restrict)
@@ -6543,6 +6585,22 @@ model TelegramManagedPostNativeRecovery {
   post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, channelId])
+}
+
+model TelegramManagedPostNativeCancellationEvidence {
+  postId               String   @id
+  workspaceId          String
+  channelId            String
+  claimOwner           String
+  nativeTelegramChatId String
+  nativeTelegramUserId String
+  nativeSourceId       String
+  bookedAt             DateTime
+  publishedMessageIds  String[]
+  payloadHash          String
+  verifiedAt           DateTime @default(now())
+
+  post TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
 }
 
 model TelegramManagedPostSendOperation {

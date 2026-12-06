@@ -465,7 +465,12 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     };
     const publish = jest.fn(publishPlacement.bind(null, operations as never));
     await expect(
-      scheduleSale({ ...operations, publishPlacement: publish } as never, actorId, sale.id, {}),
+      scheduleSale(
+        { ...operations, publishPlacement: publish } as never,
+        actorId,
+        sale.id,
+        {},
+      ),
     ).resolves.toMatchObject({
       results: [
         {
@@ -479,8 +484,14 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     expect(publish).toHaveBeenCalledTimes(1);
     expect(transport).toHaveBeenCalledTimes(1);
     expect(
-      await db.telegramAdSalePlacement.findUniqueOrThrow({ where: { id: position.id } }),
-    ).toMatchObject({ status: 'RESERVED', scheduledAt: target, publishedAt: null });
+      await db.telegramAdSalePlacement.findUniqueOrThrow({
+        where: { id: position.id },
+      }),
+    ).toMatchObject({
+      status: 'RESERVED',
+      scheduledAt: target,
+      publishedAt: null,
+    });
     expect(
       await db.telegramManagedPostScheduleAdmission.findMany({
         where: { workspaceId, channelId },
@@ -697,6 +708,10 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
 
   it('checks the exact advertising booking in the native admission transaction before Telegram send', async () => {
     const { commands, workspaceService } = services(db);
+    await db.telegramChannel.update({
+      where: { id: channelId },
+      data: { telegramChatId: '-1009124' },
+    });
     const post = await commands.createManagedPost(actorId, channelId, {
       title: 'Native Ad Sales fixture',
       text: 'Natively scheduled advertising',
@@ -759,7 +774,10 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     publication['mtprotoChannelReference'] = jest
       .fn()
       .mockReturnValue({ telegramChatId: '-1009124' });
-    publication['connectedAccount'] = jest.fn().mockResolvedValue({});
+    publication['connectedAccount'] = jest.fn().mockResolvedValue({
+      id: 'native-ad-fixture',
+      telegramUserId: '9900124',
+    });
     publication['accountCredentials'] = jest.fn().mockReturnValue({});
     const schedule = () =>
       schedulePlacement(
@@ -890,6 +908,8 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       scheduledAt,
       telegramRemoteStatus: 'SCHEDULED',
       telegramScheduledMessageIds: ['9124'],
+      nativeTelegramChatId: '-1009124',
+      nativeTelegramUserId: '9900124',
     });
   });
 

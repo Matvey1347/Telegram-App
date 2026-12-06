@@ -47,6 +47,8 @@ import {
 import { CrossPromotionKindChoice, PromotionTypeBadge, type PromotionKind } from "./cross-promotion-create-steps";
 
 import type { PromotionFolderFlow } from "./mutual-promotion/mutual-promotion-folder-modals";
+import { FolderActivationHistoryControl } from "./mutual-promotion/folder-activation-history";
+import type { FolderActivationSelection } from "./mutual-promotion/use-folder-activation";
 
 import { CrossPromotionDraftChooser } from "./cross-promotion-draft-chooser";
 import {
@@ -90,6 +92,7 @@ export function CrossPromotionPlansPage({
   const [editingPlan, setEditingPlan] = useState<CrossPromotionPlan | null>(null);
   const [directHistorySelection, setDirectHistorySelection] =
     useState<DirectPromotionHistorySelection | null>(null);
+  const [folderActivationSelection, setFolderActivationSelection] = useState<FolderActivationSelection | null>(null);
   const returnToKindChoice = () => {
     setOpen(false);
     setFolderFlow(null);
@@ -521,6 +524,7 @@ export function CrossPromotionPlansPage({
               selection={directHistorySelection}
               onClose={() => setDirectHistorySelection(null)}
             />
+            <FolderActivationHistoryControl selection={folderActivationSelection} onClose={() => setFolderActivationSelection(null)} />
             <Button
               onClick={() => {
                 setEditingPlan(null);
@@ -627,6 +631,10 @@ export function CrossPromotionPlansPage({
           key={folderFlow.kind === "create" ? "create" : `${folderFlow.kind}:${folderFlow.folderId}`}
           flow={folderFlow}
           onClose={() => setFolderFlow(null)}
+          onActivationAccepted={(selection) => {
+            setFolderFlow(null);
+            setFolderActivationSelection(selection);
+          }}
           onBack={folderFlow.kind === "create" ? returnToKindChoice : undefined}
         />
       ) : null}

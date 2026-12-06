@@ -156,6 +156,9 @@ export class CrossPromotionDirectStageRunner {
               )
                 throw new ManagedPostNativeScheduleWindowElapsed(true);
             },
+            beforeFailurePersist: async (tx) => {
+              await checkpoint(tx);
+            },
             afterSchedulePersisted: async (tx) => {
               await tx.crossPromotionDirectStage.updateMany({
                 where: {

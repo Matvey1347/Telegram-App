@@ -292,6 +292,25 @@ export type MutualPromotionActivationResult = {
   localSchedulerCount: number;
 };
 
+export type MutualPromotionActivationReceipt = {
+  id: string;
+  folderId: string;
+  acceptedAt: string;
+};
+
+export type MutualPromotionActivationOperation = MutualPromotionActivationReceipt & {
+  folderTitle: string;
+  status: Exclude<MutualPromotionFolderStatus, "DRAFT"> | "DELETED";
+  total: number;
+  scheduled: number;
+  published: number;
+  pending: number;
+  verificationPending: number;
+  failed: number;
+  deleted: number;
+  skipped: number;
+};
+
 export type MutualPromotionActivationProgress = {
   deliveryId: string | null;
   folderPostId: string | null;

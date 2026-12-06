@@ -192,7 +192,9 @@ export function createTelegramChannelsTestHarness(
   };
   fixturePrisma.$queryRaw ??= jest.fn((query: TemplateStringsArray) =>
     Promise.resolve(
-      query.join('').includes('"MutualPromotionFolder"')
+      query.join('').includes(' AS future')
+        ? [{ future: true }]
+        : query.join('').includes('"MutualPromotionFolder"')
         ? []
         : [{ id: 'locked-post' }],
     ),

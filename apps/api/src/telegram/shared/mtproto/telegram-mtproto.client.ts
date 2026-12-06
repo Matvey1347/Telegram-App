@@ -41,6 +41,7 @@ export type {
   ResolvedTelegramCustomEmojiPack,
   StoredTelegramChannelReference,
   TelegramScheduledMessage,
+  TelegramManagedPostHistory,
 } from './telegram-mtproto-client-types';
 
 @Injectable()
@@ -684,6 +685,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     scheduleAt?: Date;
+    expectedTelegramUserId?: string;
   }) {
     return this.publicationTransport.deleteScheduledPost(params);
   }
@@ -709,6 +711,7 @@ export class TelegramMtprotoClient {
     scheduledMessageIds: string[];
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
+    expectedTelegramUserId?: string;
   }): Promise<TelegramManagedPostHistory> {
     return this.publicationTransport.getManagedPostMessages(params);
   }
@@ -721,6 +724,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     requireDeletionAccess?: boolean;
     requirePostingAccess?: boolean;
+    expectedTelegramUserId?: string;
   }): Promise<TelegramScheduledMessage[]> {
     return this.publicationTransport.getScheduledHistory(params);
   }
@@ -733,6 +737,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
     requireCompleteResponse?: boolean;
+    expectedTelegramUserId?: string;
   }): Promise<TelegramScheduledMessage[]> {
     return this.publicationTransport.getScheduledMessagesByIds(params);
   }

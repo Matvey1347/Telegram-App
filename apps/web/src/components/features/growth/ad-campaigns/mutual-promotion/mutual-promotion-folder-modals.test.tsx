@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -11,6 +11,17 @@ const api = vi.hoisted(() => ({
   list: vi.fn(),
   updateTitle: vi.fn(),
   remove: vi.fn(),
+  activate: vi.fn(),
+}));
+
+const scope = { workspaceId: "workspace-1", actorId: "actor-1" };
+vi.mock("../use-cross-promotion-direct-scope", () => ({
+  useCrossPromotionDirectScope: () => scope,
+  isCurrentPromotionScope: (value: typeof scope) => value.workspaceId === scope.workspaceId && value.actorId === scope.actorId,
+  samePromotionScope: (a: typeof scope | null, b: typeof scope | null) => a?.workspaceId === b?.workspaceId && a?.actorId === b?.actorId,
+}));
+vi.mock("@/lib/features/growth/mutual-promotion-activation-api", () => ({
+  mutualPromotionActivationApi: { start: api.activate },
 }));
 
 vi.mock("@/lib/features/growth/mutual-promotion-folders-api", () => ({
@@ -62,11 +73,15 @@ vi.mock("./mutual-promotion-folder-detail-modal", () => ({
     folder,
     onClose,
     onEdit,
+    onActivate,
+    actionError,
   }: {
     open: boolean;
     folder: { title: string } | null;
     onClose: () => void;
     onEdit: () => void;
+    onActivate: () => Promise<void>;
+    actionError: string | null;
   }) =>
     open && folder ? (
       <div data-testid="folder-detail">
@@ -74,6 +89,8 @@ vi.mock("./mutual-promotion-folder-detail-modal", () => ({
         <button type="button" onClick={onClose}>
           Close detail
         </button>
+        {actionError ? <p role="alert">{actionError}</p> : null}
+        <button type="button" onClick={() => void onActivate().catch(() => undefined)}>Activate folder</button>
         <button type="button" onClick={onEdit}>
           Edit folder
         </button>
@@ -113,16 +130,50 @@ describe("MutualPromotionFolderModals", () => {
   function openFolder(folderId: string, title: string) {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     const onClose = vi.fn();
-    render(
+    const onActivationAccepted = vi.fn();
+    const view = render(
       <QueryClientProvider client={client}>
         <MutualPromotionFolderModals
           flow={{ kind: "detail", folderId, title }}
           onClose={onClose}
+          onActivationAccepted={onActivationAccepted}
         />
       </QueryClientProvider>,
     );
-    return { client, onClose };
+    return { client, onClose, onActivationAccepted, ...view };
   }
+
+
+  it("retries a lost admission response with the same UUID after closing and reopening", async () => {
+    const folderId = crypto.randomUUID();
+    const receipt = { id: crypto.randomUUID(), folderId, acceptedAt: "2026-12-06T09:00:00Z" };
+    api.get.mockResolvedValue(folder(folderId, "Draft folder", "DRAFT"));
+    api.activate.mockRejectedValueOnce(new Error("Lost 202")).mockResolvedValueOnce(receipt);
+    const first = openFolder(folderId, "Draft folder");
+    await userEvent.click(await screen.findByRole("button", { name: "Activate folder" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Activation was not confirmed");
+    expect(first.onActivationAccepted).not.toHaveBeenCalled();
+    const [, , commandId] = api.activate.mock.calls[0];
+    first.unmount();
+    const second = openFolder(folderId, "Draft folder");
+    await userEvent.click(await screen.findByRole("button", { name: "Activate folder" }));
+    await waitFor(() => expect(second.onActivationAccepted).toHaveBeenCalledWith({ scope, operationId: receipt.id }));
+    expect(api.activate).toHaveBeenNthCalledWith(2, scope, folderId, commandId);
+    expect(sessionStorage.getItem(`folder-activation-command:${JSON.stringify([scope.workspaceId, scope.actorId, folderId])}`)).toBeNull();
+  });
+  it("does not navigate away from a new dialog when the closed activation is accepted later", async () => {
+    const folderId = crypto.randomUUID();
+    const receipt = { id: crypto.randomUUID(), folderId, acceptedAt: "2026-12-06T09:00:00Z" };
+    api.get.mockResolvedValue(folder(folderId, "Draft folder", "DRAFT"));
+    let finish!: (value: typeof receipt) => void;
+    api.activate.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    const first = openFolder(folderId, "Draft folder");
+    await userEvent.click(await screen.findByRole("button", { name: "Activate folder" }));
+    await waitFor(() => expect(api.activate).toHaveBeenCalledTimes(1));
+    first.unmount();
+    await act(async () => finish(receipt));
+    expect(first.onActivationAccepted).not.toHaveBeenCalled();
+  });
 
   it("loads only the selected folder and closes the overlay", async () => {
     api.get.mockResolvedValue(folder("draft", "Draft folder", "DRAFT"));

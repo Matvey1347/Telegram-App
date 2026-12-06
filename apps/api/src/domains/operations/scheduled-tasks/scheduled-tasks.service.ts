@@ -46,6 +46,8 @@ export class ScheduledTasksService
   private readonly inFlight = new Set<string>();
   private readonly failedDueRefreshes = new Map<string, boolean>();
   private shuttingDown = false;
+  private readonly handoffRefreshing = new Set<string>();
+  private readonly handoffRequested = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -82,12 +84,14 @@ export class ScheduledTasksService
     await this.automaticEligibility.recover();
     await this.scheduleNextWake();
     scheduledTaskWakeNotifier.on('changed', this.onDueWorkChanged);
+    scheduledTaskWakeNotifier.on('rolling-handoff', this.onRollingHandoff);
   }
 
   onApplicationShutdown() {
     this.shuttingDown = true;
     this.wakeTimer.destroy();
     scheduledTaskWakeNotifier.off('changed', this.onDueWorkChanged);
+    scheduledTaskWakeNotifier.off('rolling-handoff', this.onRollingHandoff);
   }
 
   // Due-driven: an empty system never polls Postgres.
@@ -293,6 +297,31 @@ export class ScheduledTasksService
         take: safeLimit,
       })
     ).map(toRunSummary);
+  }
+
+  private readonly onRollingHandoff = () => {
+    if (this.shuttingDown) return;
+    for (const { key, dueDriven } of this.registry.definitions()) {
+      if (dueDriven) this.refreshForHandoff(key);
+    }
+  };
+
+  private refreshForHandoff(key: string) {
+    if (this.shuttingDown) return;
+    if (this.handoffRefreshing.has(key)) {
+      this.handoffRequested.add(key);
+      return;
+    }
+    this.handoffRefreshing.add(key);
+    // Coalesce per key, never let blocked maintenance suppress a later
+    // publication wake during the rolling window.
+    void this.refreshDueDrivenTask(key)
+      .then(() => this.scheduleNextWake())
+      .catch(() => this.armRecoveryWake())
+      .finally(() => {
+        this.handoffRefreshing.delete(key);
+        if (this.handoffRequested.delete(key)) this.refreshForHandoff(key);
+      });
   }
 
   private readonly onDueWorkChanged = (taskKey: string) => {

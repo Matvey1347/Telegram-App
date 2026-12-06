@@ -179,6 +179,16 @@ export async function recoverAcknowledgedNativeReplacement(input: {
       'Saved native acknowledgement is not confirmed in Telegram; no replacement sent',
     );
   const result = await input.prisma.$transaction(async (tx) => {
+    const admission = await tx.telegramManagedPostScheduleAdmission.findFirst({
+      where: {
+        postId: input.post.id,
+        workspaceId: input.post.workspaceId,
+        channelId: input.post.telegramChannelId,
+        nativeSourceId: receipt.sourceId,
+        nativeBookedAt: receipt.scheduledAt,
+      },
+      select: { nativeTelegramChatId: true, nativeTelegramUserId: true },
+    });
     const updated = await tx.telegramManagedPost.updateMany({
       where: {
         id: input.post.id,
@@ -193,6 +203,8 @@ export async function recoverAcknowledgedNativeReplacement(input: {
         scheduledAt: receipt.scheduledAt,
         telegramScheduledMessageIds: receipt.newMessageIds,
         sourceId: receipt.sourceId,
+        nativeTelegramChatId: admission?.nativeTelegramChatId ?? null,
+        nativeTelegramUserId: admission?.nativeTelegramUserId ?? null,
         sourceType: 'MTPROTO',
         scheduleMode: 'TELEGRAM_NATIVE',
         telegramRemoteStatus: 'SCHEDULED',
@@ -241,7 +253,11 @@ export async function rethrowNativeReplacementFailure(
 
 /** Fence projection with the same live claim that admitted native replacement. */
 export function managedPostPublicationProjectionWhere(
-  post: Pick<TelegramManagedPost, 'id' | 'workspaceId' | 'telegramChannelId'>,
+  post: Pick<
+    TelegramManagedPost,
+    'id' | 'workspaceId' | 'telegramChannelId' | 'updatedAt' | 'status'
+  >,
+  nativeAdmissionHeld = false,
 ): Prisma.TelegramManagedPostWhereUniqueInput {
   const context = rescheduleContext.getStore();
   const delivery = managedPostDeliveryContext.getStore();
@@ -249,6 +265,11 @@ export function managedPostPublicationProjectionWhere(
     id: post.id,
     workspaceId: post.workspaceId,
     telegramChannelId: post.telegramChannelId,
+    ...(nativeAdmissionHeld && {
+      updatedAt: post.updatedAt,
+      status: post.status,
+      scheduleAdmission: { isNot: null },
+    }),
     ...(context
       ? {
           status: 'SCHEDULED',

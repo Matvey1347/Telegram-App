@@ -2,11 +2,8 @@ import type {
   CreateMutualPromotionFolderPayload,
   CreateMutualPromotionPostPayload,
   ImportMutualPromotionInviteLinkPayload,
-  MutualPromotionActivationResult,
-  MutualPromotionActivationProgress,
   MutualPromotionExpensePayload,
   MutualPromotionFolderDetail,
-  MutualPromotionFolderListItem,
   MutualPromotionFolderListResponse,
   MutualPromotionFolderListStatus,
   MutualPromotionInviteLinkOption,
@@ -15,7 +12,7 @@ import type {
   UpdateMutualPromotionInviteLinksPayload,
   UpdateMutualPromotionPostPayload,
 } from "@telegram-system/shared";
-import { api, streamProgressAction } from "@/lib/api";
+import { api } from "@/lib/api";
 
 const basePath = "/mutual-promotion-folders";
 
@@ -62,18 +59,6 @@ export const mutualPromotionFoldersApi = {
         payload,
       )
     ).data,
-  activate: async (
-    id: string,
-    onProgress: (
-      item: MutualPromotionActivationProgress,
-      current: number,
-      total: number,
-    ) => void,
-  ) =>
-    streamProgressAction<
-      MutualPromotionActivationResult,
-      MutualPromotionActivationProgress
-    >(`${basePath}/${id}/activate`, {}, onProgress),
   cancel: async (id: string) =>
     (await api.post<MutualPromotionFolderDetail>(`${basePath}/${id}/cancel`))
       .data,

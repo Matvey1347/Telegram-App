@@ -53,6 +53,16 @@ describe('MutualPromotionActivationService', () => {
       posts,
     };
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(0),
+      mutualPromotionActivationReceipt: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockResolvedValue({
+          id: 'receipt-1',
+          folderId: 'folder-1',
+          acceptedAt: now,
+        }),
+      },
+      mutualPromotionNativePreparation: { createMany: jest.fn() },
       mutualPromotionFolder: {
         findFirst: jest.fn().mockResolvedValue(folder),
         update: jest.fn().mockResolvedValue(folder),
@@ -81,6 +91,9 @@ describe('MutualPromotionActivationService', () => {
       },
     };
     const prisma = {
+      mutualPromotionActivationReceipt: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
       $transaction: jest.fn((callback) => callback(tx)),
       mutualPromotionFolder: {
         findFirst: jest.fn().mockResolvedValue({
@@ -166,7 +179,7 @@ describe('MutualPromotionActivationService', () => {
     );
   });
 
-  it('activates a paid-only folder without future-date validation or lifecycle work', async () => {
+  it('activates a paid-only folder without future-date validation and persists finalization', async () => {
     const { service, tx, publication } = setup(0, 0);
     const paidOnlyFolder = await tx.mutualPromotionFolder.findFirst();
     paidOnlyFolder.startsAt = new Date(now.getTime() - 60_000);
@@ -177,7 +190,9 @@ describe('MutualPromotionActivationService', () => {
     expect(result.deliveriesCreated).toBe(0);
     expect(tx.telegramManagedPost.createMany).not.toHaveBeenCalled();
     expect(tx.mutualPromotionPostDelivery.createMany).not.toHaveBeenCalled();
-    expect(tx.mutualPromotionWorkItem.createMany).not.toHaveBeenCalled();
+    expect(tx.mutualPromotionWorkItem.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ kind: 'FINISH_FOLDER', dueAt: endsAt })],
+    });
     expect(tx.mutualPromotionFolder.update).toHaveBeenCalledWith({
       where: { id: 'folder-1' },
       data: expect.objectContaining({

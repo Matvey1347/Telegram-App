@@ -1,3 +1,5 @@
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+
 const ITEMS_PER_DRAIN = 8;
 const MIN_WAKE_MS = 250;
 const MIN_RECOVERY_MS = 2_000;
@@ -11,6 +13,8 @@ export class TelegramImportDueWorker {
   private wakeRequested = false;
   private stopped = false;
   private recoveryDelay = MIN_RECOVERY_MS;
+  private listening = false;
+  private readonly onHandoff = () => this.wake();
 
   constructor(
     private readonly processNext: () => Promise<boolean>,
@@ -20,8 +24,18 @@ export class TelegramImportDueWorker {
 
   stop() {
     this.stopped = true;
+    if (this.listening)
+      scheduledTaskWakeNotifier.off('rolling-handoff', this.onHandoff);
+    this.listening = false;
     if (this.timer) clearTimeout(this.timer);
     this.timer = undefined;
+  }
+
+  start() {
+    if (this.stopped || this.listening) return;
+    this.listening = true;
+    scheduledTaskWakeNotifier.on('rolling-handoff', this.onHandoff);
+    this.wake();
   }
 
   wake() {

@@ -1,6 +1,8 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
+import { TelegramImportDueWorker } from '../../telegram/telegram-channels/telegram-import-due-worker';
+import { RollingDeploymentHandoff } from '../../../common/rolling-deployment-handoff';
 import {
   advanceDirectStage,
   assertLiveDirectStage,
@@ -299,5 +301,56 @@ integration('Direct VP stage store in PostgreSQL', () => {
       { phase: 'VERIFY', bookedAt: nextBookedAt, owner: null, dueAt: null },
     ]);
     await expect(findNextDirectStageDueAt(second)).resolves.toBeNull();
+  });
+  it('finds a committed admission from the retiring process after the successor drained its initial scan', async () => {
+    let scanned!: () => void;
+    const initial = new Promise<void>((resolve) => {
+      scanned = resolve;
+    });
+    let handoffScanned!: () => void;
+    const secondScan = new Promise<void>((resolve) => {
+      handoffScanned = resolve;
+    });
+    let found!: (claim: DirectStageClaim) => void;
+    const processed = new Promise<DirectStageClaim>((resolve) => {
+      found = resolve;
+    });
+    let scans = 0;
+    const worker = new TelegramImportDueWorker(
+      async () => {
+        const claim = await claimDirectStage(second, 'successor', 30_000);
+        if (!claim) return false;
+        await advance(second, claim, {
+          phase: 'FAILED',
+          errorCode: 'SYNTHETIC_ROLLING_TEST',
+        });
+        found(claim);
+        return true;
+      },
+      async () => {
+        const due = await findNextDirectStageDueAt(second);
+        if (++scans === 1) scanned();
+        if (scans === 2) handoffScanned();
+        return due;
+      },
+      jest.fn(),
+    );
+    const handoff = new RollingDeploymentHandoff();
+    try {
+      worker.start();
+      await initial;
+      handoff.ready(500);
+      await secondScan;
+      const fixture = await register([
+        { bookedAt: firstBookedAt, dueAt: new Date(0) },
+      ]);
+      const claim = await processed;
+      expect(claim.operationId).toBe(fixture.operation.id);
+      expect(claim.bookedAt).toEqual(firstBookedAt);
+      expect(await findNextDirectStageDueAt(second)).toBe(null);
+    } finally {
+      worker.stop();
+      handoff.onApplicationShutdown();
+    }
   });
 });

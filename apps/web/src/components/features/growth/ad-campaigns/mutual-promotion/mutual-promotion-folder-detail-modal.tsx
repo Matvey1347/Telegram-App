@@ -106,6 +106,7 @@ export function MutualPromotionFolderDetailModal({
   onClose,
   onEdit,
   onEditInviteLinks,
+  activationEnabled = true,
   onActivate,
   onCancel,
   onAddPost,
@@ -125,6 +126,7 @@ export function MutualPromotionFolderDetailModal({
   onClose: () => void;
   onEdit: () => void;
   onEditInviteLinks: () => void;
+  activationEnabled?: boolean;
   onActivate: () => Promise<void>;
   onCancel: () => Promise<void>;
   onAddPost: Parameters<typeof MutualPromotionPostImport>[0]["onAddPost"];
@@ -142,7 +144,7 @@ export function MutualPromotionFolderDetailModal({
   const editable = folder.status === "DRAFT" || folder.status === "ACTIVE";
   const removable = folder.status === "DRAFT";
   const canActivate =
-    editable &&
+    folder.status === "DRAFT" &&
     folder.participantCount > 0 &&
     (folder.publisherCount === 0
       ? folder.postCount === 0
@@ -201,7 +203,7 @@ export function MutualPromotionFolderDetailModal({
           </div>
         </div>
 
-        {editable && folder.publisherCount > 0 && !canActivate ? (
+        {folder.status === "DRAFT" && folder.publisherCount > 0 && !canActivate ? (
           <p className="rounded-lg border border-amber-900/60 bg-amber-950/20 p-3 text-sm text-amber-200">
             Activation requires at least five publications and one publishing
             channel.
@@ -347,7 +349,7 @@ export function MutualPromotionFolderDetailModal({
           </section>
         ) : null}
 
-        {editable && folder.publisherCount > 0 ? (
+        {folder.status === "DRAFT" && folder.publisherCount > 0 ? (
           <section className="rounded-xl border border-blue-900/70 bg-blue-950/20 p-4">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex min-w-0 items-start gap-3">
@@ -362,14 +364,14 @@ export function MutualPromotionFolderDetailModal({
                   {folder.publisherCount > 0 ? (
                     <>
                       <p className="text-neutral-300">
-                        Posts without inline buttons are added immediately to
+                        Posts without inline buttons are prepared in the background for
                         Telegram Scheduled Messages in every 📣 Publisher
                         channel. Posts with inline buttons stay in our scheduler
                         and are sent at their selected time. 💳 Paid channels
                         never publish.
                       </p>
                       <p className="text-xs text-neutral-400">
-                        Activation locks the folder setup. Published messages
+                        Once the command is accepted, its receipt is available in Folder activation history. Activation locks the folder setup. Published messages
                         are removed automatically when the folder ends.
                       </p>
                     </>
@@ -380,7 +382,7 @@ export function MutualPromotionFolderDetailModal({
                 type="button"
                 className="shrink-0 sm:self-end"
                 onClick={() => void onActivate().catch(() => undefined)}
-                disabled={!canActivate || mutating}
+                disabled={!activationEnabled || !canActivate || mutating}
               >
                 <Play size={16} /> {mutating ? "Activating…" : "Activate"}
               </Button>

@@ -6,6 +6,8 @@ The [autonomous roadmap](autonomous-roadmap/MASTER_PLAN.md) tracks stage №03 a
 
 Public and private channel imports now restore scoped progress in the Nexeloq catalog. The [private import report](autonomous-roadmap/reports/03D.md) records the exact 300-to-302 migration rehearsal and the browser and PostgreSQL evidence. Ad Sales checkout records the original placement IDs and draft fingerprint with the payment. Draft attachment and local scheduling checkpoint the exact placement in the same commit as the managed post. Background checkout admission and its recovery stages remain open. [Checkout implementation](autonomous-roadmap/reports/03E-CHECKOUT.md) · [Stage №03E](autonomous-roadmap/prompts/PROMPT-03.md).
 
+Direct and Folder VP now share the guarded native admission evidence without merging their product workflows. Folder acceptance, preparation, immutable sender identity, cancellation fencing, and bounded rolling handoff are tracked in [03F handoff](autonomous-roadmap/reports/03F-HANDOFF.md). The full №03 workflow matrix and production authorization remain open.
+
 ## 2026-11-29 Independent post-refactoring audit
 
 The [audit report](POST_REFACTOR_AUDIT.md) records confirmed defects, regression

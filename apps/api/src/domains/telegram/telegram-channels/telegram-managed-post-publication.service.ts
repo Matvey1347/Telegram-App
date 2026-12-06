@@ -12,6 +12,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   PublishTelegramManagedPostDto,
@@ -142,7 +143,7 @@ export class TelegramManagedPostPublicationService {
       // Persist that failure for drafts/local deliveries so retries remain
       // observable instead of leaving a claimed post stuck in PUBLISHING.
       try {
-        await this.prisma.telegramManagedPost.updateMany({
+        const failure = {
           where: {
             id: postId,
             workspaceId,
@@ -157,7 +158,13 @@ export class TelegramManagedPostPublicationService {
             status: TelegramManagedPostStatus.FAILED,
             lastError: message,
           },
-        });
+        };
+        if (checkpoints?.beforeFailurePersist) {
+          await this.prisma.$transaction(async (tx) => {
+            await checkpoints.beforeFailurePersist?.(tx);
+            await tx.telegramManagedPost.updateMany(failure);
+          });
+        } else await this.prisma.telegramManagedPost.updateMany(failure);
       } catch {
         // Failure observability is best effort and must never replace the
         // actionable Telegram/publisher error returned to the caller.
@@ -393,6 +400,8 @@ export class TelegramManagedPostPublicationService {
       updatedAt?: Date;
       scheduleMode?: string | null;
       telegramRemoteStatus?: TelegramManagedPostRemoteStatus;
+      nativeTelegramChatId?: string | null;
+      nativeTelegramUserId?: string | null;
       telegramChannel: { username: string | null; telegramChatId: string | null };
     },
   ) {
@@ -419,6 +428,17 @@ export class TelegramManagedPostPublicationService {
     const scheduleAt = post.scheduledAt;
     if (!channelReference.telegramChatId || !scheduleAt)
       throw new Error('The original future Telegram schedule must be verified before cancellation.');
+    if (
+      (post.nativeTelegramChatId || post.nativeTelegramUserId) &&
+      (!post.nativeTelegramUserId ||
+        !post.nativeTelegramChatId ||
+        !normalizeTelegramChannelId(post.nativeTelegramChatId) ||
+        normalizeTelegramChannelId(post.nativeTelegramChatId) !==
+          normalizeTelegramChannelId(channelReference.telegramChatId))
+    )
+      throw new Error(
+        'The original Telegram target or sender changed; reconcile before cancellation.',
+      );
     const owner = `native-cancel:${randomUUID()}`;
     const acknowledgedOwner = owner.replace('native-cancel:', 'native-cancel-acked:');
     const where = {
@@ -427,6 +447,10 @@ export class TelegramManagedPostPublicationService {
     const scheduledIdentity = {
       ...where, status: TelegramManagedPostStatus.SCHEDULED, scheduledAt: scheduleAt,
       sourceId: post.sourceId, sourceType: TelegramSourceType.MTPROTO,
+      ...(post.nativeTelegramUserId && {
+        nativeTelegramUserId: post.nativeTelegramUserId,
+        nativeTelegramChatId: post.nativeTelegramChatId,
+      }),
       telegramScheduledMessageIds: { equals: post.telegramScheduledMessageIds },
     };
     const readAcknowledgement = async () => (
@@ -474,9 +498,19 @@ export class TelegramManagedPostPublicationService {
         post.telegramChannelId,
         post.sourceId,
       );
+      if (
+        post.nativeTelegramUserId &&
+        account.telegramUserId !== post.nativeTelegramUserId
+      )
+        throw new Error(
+          'The original Telegram sender changed; reconcile before cancellation.',
+        );
       const credentials = this.telegramChannelAccessService.accountCredentials(account);
       const queue = await this.mtprotoClient.getScheduledHistory({
         ...credentials, channel: channelReference, requireDeletionAccess: true,
+        ...(post.nativeTelegramUserId && {
+          expectedTelegramUserId: post.nativeTelegramUserId,
+        }),
       });
       const planned = Math.floor(scheduleAt.getTime() / 1000);
       if (!nativeScheduleContentMatches(post, queue) ||
@@ -490,6 +524,9 @@ export class TelegramManagedPostPublicationService {
       await this.mtprotoClient.deleteScheduledPost({
         ...credentials, channel: channelReference,
         messageIds: post.telegramScheduledMessageIds, scheduleAt,
+        ...(post.nativeTelegramUserId && {
+          expectedTelegramUserId: post.nativeTelegramUserId,
+        }),
       });
       const ack = await this.prisma.telegramManagedPost.updateMany({
         where: { ...scheduledIdentity, deliveryClaimOwner: owner },
