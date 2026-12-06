@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "4106ac13",
-      "currentSlice": "03I-C-UI",
+      "baseCommit": "0b72af3c",
+      "currentSlice": "03J-A",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Backend immutable command and automatic AI gate verified locally; receipt UI final Chromium and web checkpoint in progress. Begin next R-03-050 Ad Sales placement edit audit, do not close №03.",
+      "technicalScope": "R-03-050 Ad Sales local placement CAS/lifecycle and managed-post fence, then durable edit workflow manifest and effect checkpoints; remote reschedule and production QA remain open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -298,6 +298,15 @@
           "fullWeb": "2418 before final focused route regressions",
           "review": "PASS after actor scope and fail-closed me/config errors; not independently releasable",
           "report": "reports/03I-UI-LEAD-HISTORY-MOUNT.md"
+        },
+        {
+          "id": "03I-C UI durable command reload",
+          "commit": "0b72af3c",
+          "fullWeb": "2432 passing / 478 suites",
+          "browser": "PASS actual local mobile Chrome lost 503/reload exact UUID, one POST, hidden/terminal/closed polling zero; server stopped",
+          "quality": "web typecheck/build, targeted ESLint, diff check PASS",
+          "review": "PASS; missing-generation P2 hardened; no production",
+          "report": "reports/03I-C-LEAD-HISTORY-UI.md"
         }
       ]
     },
