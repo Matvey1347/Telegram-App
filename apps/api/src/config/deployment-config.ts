@@ -101,6 +101,18 @@ export function isLocalTelegramBotRuntime(
 }
 
 /** Enable admission after the old HTTP and scheduler instances have drained. */
+export function adSalesPlacementPriceBatchEnabled(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return (
+    !isLocalTelegramBotRuntime(environment) &&
+    nonBlank(
+      environment.AD_SALES_PLACEMENT_PRICE_BATCH_ENABLED,
+    )?.toLowerCase() === 'true'
+  );
+}
+
+/** Enable admission after the old HTTP and scheduler instances have drained. */
 export function adSalesPlacementDraftScheduleEnabled(
   environment: DeploymentEnvironment = process.env,
 ) {

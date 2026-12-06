@@ -35,6 +35,8 @@ import type {
   TelegramAdSalePlacementEditReceiptRequest,
   TelegramAdSalePlacementDraftScheduleRequest,
   TelegramAdSalePlacementDraftScheduleOperation,
+  TelegramAdSalePriceBatchOperation,
+  TelegramAdSalePriceBatchRequest,
   TelegramAdSalePlacementNativePublicationProof,
   TelegramAdSaleEditWorkflowProgress,
   TelegramAdSaleDraft,
@@ -73,6 +75,7 @@ export function createTelegramAdSalesApi({
 }: TelegramAdSalesApiDeps) {
   const placementDraftSchedulePath = (saleId: string, placementId: string) =>
     `/telegram-ad-sales/${encodeURIComponent(saleId)}/placements/${encodeURIComponent(placementId)}/draft-schedule-operations`;
+  const priceBatchOperationsPath = (saleId: string) => `/telegram-ad-sales/${encodeURIComponent(saleId)}/price-batch-operations`;
   const checkoutOperationsPath = "/telegram-ad-sales/checkout-operations";
   const operationReadConfig = (
     scope: ApiRequestScope,
@@ -271,6 +274,15 @@ export function createTelegramAdSalesApi({
         `${placementDraftSchedulePath(saleId, placementId)}/${encodeURIComponent(commandId)}/check`,
         undefined, operationWriteConfig(scope),
       )
+    ).data,
+    admitPlacementPriceBatch: async (scope: ApiRequestScope, saleId: string, payload: TelegramAdSalePriceBatchRequest) => (
+      await api.post<TelegramAdSalePriceBatchOperation>(priceBatchOperationsPath(saleId), payload, operationWriteConfig(scope))
+    ).data,
+    getPlacementPriceBatch: async (scope: ApiRequestScope, saleId: string, commandId: string, signal?: AbortSignal) => (
+      await api.get<TelegramAdSalePriceBatchOperation>(`${priceBatchOperationsPath(saleId)}/${encodeURIComponent(commandId)}`, operationReadConfig(scope, signal))
+    ).data,
+    cancelPlacementPriceBatch: async (scope: ApiRequestScope, saleId: string, commandId: string) => (
+      await api.post<TelegramAdSalePriceBatchOperation>(`${priceBatchOperationsPath(saleId)}/${encodeURIComponent(commandId)}/cancel`, undefined, operationWriteConfig(scope))
     ).data,
     saveSaleWorkflow: async (
       saleId: string,

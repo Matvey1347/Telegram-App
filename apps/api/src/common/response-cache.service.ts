@@ -66,16 +66,19 @@ export class ResponseCacheService {
   }
 
   clearWorkspacePath(workspaceId: string, path: string) {
+    this.clearWorkspacePaths(workspaceId, [path]);
+  }
+
+  /** One scan for related read models after a background workspace commit. */
+  clearWorkspacePaths(workspaceId: string, paths: readonly string[]) {
     const workspaceScope = `:${workspaceId}:GET:`;
+    const matches = (key: string) =>
+      key.includes(workspaceScope) && paths.some((path) => key.includes(path));
     for (const key of this.entries.keys()) {
-      if (key.includes(workspaceScope) && key.includes(path)) {
-        this.entries.delete(key);
-      }
+      if (matches(key)) this.entries.delete(key);
     }
     for (const key of this.pending.keys()) {
-      if (key.includes(workspaceScope) && key.includes(path)) {
-        this.pending.delete(key);
-      }
+      if (matches(key)) this.pending.delete(key);
     }
   }
 

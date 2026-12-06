@@ -1,5 +1,7 @@
 import {
   apiPort,
+  adSalesPlacementPriceBatchEnabled,
+  adSalesPlacementDraftScheduleEnabled,
   crmRuntimeEnabled,
   crmLocalReactionAssetsEnabled,
   crmLocalWorkspaceExportEnabled,
@@ -10,6 +12,30 @@ import {
 } from './deployment-config';
 
 describe('deployment config', () => {
+  it('requires separate explicit admission enablement after rolling drain and never starts local snapshot work', () => {
+    expect(adSalesPlacementPriceBatchEnabled({})).toBe(false);
+    expect(
+      adSalesPlacementDraftScheduleEnabled({
+        AD_SALES_PLACEMENT_PRICE_BATCH_ENABLED: 'true',
+      }),
+    ).toBe(false);
+    expect(
+      adSalesPlacementPriceBatchEnabled({
+        AD_SALES_PLACEMENT_DRAFT_SCHEDULE_ENABLED: 'true',
+      }),
+    ).toBe(false);
+    expect(
+      adSalesPlacementPriceBatchEnabled({
+        AD_SALES_PLACEMENT_PRICE_BATCH_ENABLED: 'true',
+      }),
+    ).toBe(true);
+    expect(
+      adSalesPlacementPriceBatchEnabled({
+        AD_SALES_PLACEMENT_PRICE_BATCH_ENABLED: 'true',
+        TELEGRAM_BOT_RUNTIME_ENVIRONMENT: 'LOCAL',
+      }),
+    ).toBe(false);
+  });
   it('routes CRM only to an explicitly trusted origin and disables a relay host runtime', () => {
     const relay = { CRM_RUNTIME_PROXY_URL: 'https://api.example/' };
     expect(crmRuntimeProxyOrigin(relay)).toBe('https://api.example');

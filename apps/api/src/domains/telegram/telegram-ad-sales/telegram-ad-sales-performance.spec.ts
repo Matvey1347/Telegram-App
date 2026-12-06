@@ -232,6 +232,7 @@ describe('TelegramAdSalesService performance contracts', () => {
       workspaceId: 'ws-1',
       defaultSalesCommissionRate: 0,
       placementDraftScheduleEnabled: false,
+      placementPriceBatchEnabled: false,
       createdAt: '2026-08-01T00:00:00.000Z',
       updatedAt: '2026-08-01T00:00:00.000Z',
     });
@@ -298,6 +299,7 @@ describe('TelegramAdSalesService performance contracts', () => {
       workspaceId: 'ws-1',
       defaultSalesCommissionRate: 0,
       placementDraftScheduleEnabled: false,
+      placementPriceBatchEnabled: false,
       createdAt: '2026-08-01T00:00:00.000Z',
       updatedAt: '2026-08-02T00:00:00.000Z',
     });

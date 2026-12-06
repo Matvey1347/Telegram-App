@@ -21,12 +21,14 @@ import { useAppToast } from "@/providers/toast-provider";
 import { ErrorState, Modal } from "@/components/ui/primitives";
 import { useActiveApiRequestScope, apiRequestScopeKey } from "@/hooks/use-active-api-request-scope";
 import type { ApiRequestScope } from "@/lib/http/api-client";
-import { adSaleChanges, priceOnlyPlacementEdit } from "./ad-sales-placement-edit-command";
+import { adSaleChanges, priceOnlyPlacementEdit, priceOnlyPlacementBatch } from "./ad-sales-placement-edit-command";
 import { useAdSalesPlacementEditCommand } from "./use-ad-sales-placement-edit-command";
 import { useScopedAdSaleDetail } from "./use-scoped-ad-sale-detail";
 import { draftScheduleInput } from "./ad-sales-placement-draft-schedule-command";
 import { useAdSalesPlacementDraftSchedule } from "./use-ad-sales-placement-draft-schedule";
 import { AdSalesPlacementDraftScheduleRecovery } from "./ad-sales-placement-draft-schedule-recovery";
+import { useAdSalesPlacementPriceBatch } from "./use-ad-sales-placement-price-batch";
+import { AdSalesPlacementPriceBatchRecovery } from "./ad-sales-placement-price-batch-recovery";
 import { AdSalesPlacementEditRecovery } from "./ad-sales-placement-edit-recovery";
 import { checkSavedNativePublication } from "./check-saved-native-publication";
 import { pendingNativePublicationLineage } from "./ad-placement-lifecycle";
@@ -96,12 +98,16 @@ function BoundAdSalesSaleDetailsDialog({
   const { startOperation } = useAppToast();
   const command = useAdSalesPlacementEditCommand(scope, saleId, queryClient);
   const draftSchedule = useAdSalesPlacementDraftSchedule(scope, saleId, queryClient);
-  const detail = useScopedAdSaleDetail(scope, saleId, !command.pending && !command.storageUnavailable && !draftSchedule.pending && !draftSchedule.storageUnavailable);
+  const priceBatch = useAdSalesPlacementPriceBatch(scope, saleId, queryClient, !command.pending && !command.storageUnavailable && !draftSchedule.pending && !draftSchedule.storageUnavailable);
+  const detail = useScopedAdSaleDetail(scope, saleId, !command.pending && !command.storageUnavailable && !draftSchedule.pending && !draftSchedule.storageUnavailable && !priceBatch.pending && !priceBatch.storageUnavailable);
   if (command.pending || command.storageUnavailable) {
     return <AdSalesPlacementEditRecovery command={command} onClose={() => setSelectedSaleId(null)} />;
   }
   if (draftSchedule.pending || draftSchedule.storageUnavailable) {
     return <AdSalesPlacementDraftScheduleRecovery command={draftSchedule} onClose={() => setSelectedSaleId(null)} />;
+  }
+  if (priceBatch.pending || priceBatch.storageUnavailable) {
+    return <AdSalesPlacementPriceBatchRecovery command={priceBatch} channels={channels} onClose={() => setSelectedSaleId(null)} />;
   }
   if (detail.isError) {
     return (
@@ -164,6 +170,8 @@ function BoundAdSalesSaleDetailsDialog({
         const hasSaleChanges = Object.keys(saleChanges).length > 0;
         const schedule = draftScheduleInput(sale, draft, hasSaleChanges);
         if (schedule && await draftSchedule.submitIfEnabled(schedule)) return false;
+        const batch = priceOnlyPlacementBatch(sale, draft, hasSaleChanges);
+        if (batch && await priceBatch.submitIfEnabled(batch)) return false;
         const localEdit = priceOnlyPlacementEdit(sale, draft, hasSaleChanges);
         if (localEdit) {
           await command.submit(localEdit);

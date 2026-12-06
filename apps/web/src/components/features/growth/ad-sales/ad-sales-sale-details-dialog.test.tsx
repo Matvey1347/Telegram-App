@@ -1,22 +1,25 @@
-import type { ComponentProps } from "react";
+import { StrictMode, type ComponentProps } from "react";
+import * as apiClient from "@/lib/http/api-client";
 import { QueryClient, QueryClientProvider, useQuery } from "@tanstack/react-query";
-import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { AxiosError } from "axios";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
-import type { TelegramAdSale, TelegramAdSalePlacementDraftScheduleOperation, TelegramAdSalePlacementDraftScheduleRequest, TelegramAdSalePlacementEditReceiptRequest } from "@telegram-system/shared";
+import type { TelegramAdSale, TelegramAdSalePlacementDraftScheduleOperation, TelegramAdSalePlacementDraftScheduleRequest, TelegramAdSalePlacementEditReceiptRequest, TelegramAdSalePriceBatchOperation, TelegramAdSalePriceBatchRequest } from "@telegram-system/shared";
 import { setAccessToken, clearAccessToken } from "@/lib/features/identity/auth";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { AdSalesSaleDetailsDialog } from "./ad-sales-sale-details-dialog";
 import { AdSalesPostLinkDialogs } from "./ad-sales-post-link-dialogs";
 import { compareAndStoreDraftSchedule, readPlacementDraftSchedule } from "./ad-sales-placement-draft-schedule-command";
+import { compareAndStorePlacementPriceBatch, readPlacementPriceBatch } from "./ad-sales-placement-price-batch-command";
+import { useAdSalesPlacementPriceBatch } from "./use-ad-sales-placement-price-batch";
 import { assertSalePlacementEditReady, persistPlacementEdit, readPlacementEdit } from "./ad-sales-placement-edit-command";
 
 const state = vi.hoisted(() => ({
   scope: { actorId: "actor-a", workspaceId: "workspace-a" },
   submit: vi.fn(), receipt: vi.fn(), getSale: vi.fn(), proof: vi.fn(), workflow: vi.fn(),
   startOperation: vi.fn(), pushToast: vi.fn(), attach: vi.fn(), reconcile: vi.fn(),
-  settings: vi.fn(), admitDraft: vi.fn(), readDraft: vi.fn(), checkDraft: vi.fn(), nativeCheck:vi.fn(), publish:vi.fn(), reconcilePublished:vi.fn(),
+  settings: vi.fn(), admitDraft: vi.fn(), readDraft: vi.fn(), checkDraft: vi.fn(), nativeCheck:vi.fn(), publish:vi.fn(), reconcilePublished:vi.fn(), batchAdmit:vi.fn(), batchGet:vi.fn(), batchCancel:vi.fn(),
 }));
 vi.mock("@/hooks/use-active-api-request-scope", () => ({
   useActiveApiRequestScope: () => state.scope,
@@ -39,6 +42,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
       getPlacementDraftSchedule: state.readDraft,
       checkPlacementDraftSchedule: state.checkDraft,
       checkNativePlacementPublication:state.nativeCheck,
+      admitPlacementPriceBatch:state.batchAdmit, getPlacementPriceBatch:state.batchGet, cancelPlacementPriceBatch:state.batchCancel,
       publishPlacement:state.publish,
       reconcilePublishedPlacement:state.reconcilePublished,
     },
@@ -163,6 +167,7 @@ beforeEach(() => {
   state.getSale.mockReset();
   state.proof.mockReset();
   state.nativeCheck.mockReset();
+  state.batchAdmit.mockReset();state.batchGet.mockReset();state.batchCancel.mockReset();
   state.workflow.mockReset();
   state.attach.mockReset();
   state.reconcile.mockReset();
@@ -659,4 +664,123 @@ describe("saved native publication check",()=>{
     await act(async()=>{setScope("actor-other","workspace-a");refresh();done(nativeProof);});
     expect(state.getSale).not.toHaveBeenCalled();expect(screen.queryByText("Post published")).toBeNull();
   });
+});
+
+
+describe("saved multi-placement price batch",()=>{
+  const multiple=()=>{const sale=fixture();return {...sale,placements:[sale.placements[0],{...sale.placements[0],id:"placement-qa-2"}]};};
+  const receipt=(payload:TelegramAdSalePriceBatchRequest,status:"RUNNING"|"PARTIAL"|"SUCCESS"):TelegramAdSalePriceBatchOperation=>({
+    id:"batch-qa",saleId:"sale-qa",clientCommandId:payload.clientCommandId,status,expectedSaleUpdatedAt:expectedUpdatedAt, currentSaleUpdatedAt:status==="RUNNING"?expectedUpdatedAt:resultUpdatedAt,createdAt:expectedUpdatedAt,total:2,completed:status==="RUNNING"?0:2,canCancel:status==="RUNNING",
+    items:payload.placements.map((item,i)=>({...item,channelId:"channel-qa",agreedPrice:String(item.agreedPrice),status:status==="RUNNING"?"RUNNING":status==="PARTIAL"&&i===1?"CANCELLED":"SUCCESS",resultUpdatedAt:status==="RUNNING"||status==="PARTIAL"&&i===1?null:resultUpdatedAt,errorCode:null}))
+  });
+  async function editBoth(){const user=userEvent.setup();for(const [index,price] of ["150","160"].entries()){
+    await user.click((await screen.findAllByRole("button",{name:"Edit placement Synthetic channel"}))[index]);const input=screen.getByLabelText("Price (UAH)");await user.clear(input);await user.type(input,price);await user.click(screen.getByRole("button",{name:"Back to deal"}));}
+    await user.click(screen.getByRole("button",{name:"Save changes"}));return user;
+  }
+  it("persists one exact price-only manifest before admission, recovers lost response and keeps partial cancellation results until fresh acknowledgement",async()=>{
+    const freshReads=vi.spyOn(apiClient,"withFreshApiReads");
+    const sale=multiple();state.settings.mockResolvedValue({placementPriceBatchEnabled:true});let command!:TelegramAdSalePriceBatchRequest;
+    state.batchAdmit.mockImplementation(async (scope,id,payload)=>{command=payload;expect(readPlacementPriceBatch(scope,id)).toEqual(payload);throw httpError(503);});state.batchGet.mockRejectedValueOnce(httpError(503));
+    const first=setup(sale);await editBoth();await screen.findByText(/price batch outcome is unverified/);
+    expect(command).toEqual({clientCommandId:expect.any(String),expectedSaleUpdatedAt:expectedUpdatedAt,placements:[{placementId:"placement-qa",expectedUpdatedAt,agreedPrice:150},{placementId:"placement-qa-2",expectedUpdatedAt,agreedPrice:160}]});
+    expect(()=>assertSalePlacementEditReady(state.scope,sale.id)).toThrow(/pending placement price batch/);
+    expect(state.workflow).not.toHaveBeenCalled();expect(state.submit).not.toHaveBeenCalled();first.unmount();
+    state.batchGet.mockResolvedValue(receipt(command,"RUNNING"));state.batchCancel.mockResolvedValue(receipt(command,"PARTIAL"));const reopened=setup(sale);
+    await screen.findByText("0 of 2 items finished");expect(state.batchAdmit).toHaveBeenCalledTimes(1);
+    const fresh={...sale,updatedAt:resultUpdatedAt,placements:[{...sale.placements[0],agreedPrice:"150",updatedAt:resultUpdatedAt},sale.placements[1]]};state.proof.mockResolvedValue(fresh);
+    await userEvent.click(screen.getByRole("button",{name:"Cancel remaining price changes"}));
+    expect(state.batchCancel).toHaveBeenCalledExactlyOnceWith(state.scope,sale.id,command.clientCommandId);
+    expect(await screen.findByText("Some prices were saved; other items failed or were cancelled.")).toBeVisible();expect(screen.getByText("SUCCESS",{exact:true})).toBeVisible();expect(screen.getByText("CANCELLED",{exact:true})).toBeVisible();
+    const acknowledge=await screen.findByRole("button",{name:"Acknowledge results and return to deal"});
+    expect(readPlacementPriceBatch(state.scope,sale.id)).toEqual(command);expect(reopened.client.getQueryData(telegramAdSalesKeys.detail(sale.id))).toEqual(fresh);
+    expect(freshReads).toHaveBeenCalledOnce();freshReads.mockRestore();
+    await userEvent.click(acknowledge);expect(readPlacementPriceBatch(state.scope,sale.id)).toBeNull();
+  });
+  it("retains the legacy workflow for multi-price edits with the flag absent",async()=>{
+    const sale=multiple();state.workflow.mockResolvedValue({...sale,placements:sale.placements.map((p,i)=>({...p,agreedPrice:["150","160"][i]}))});setup(sale);await editBoth();await waitFor(()=>expect(state.workflow).toHaveBeenCalledOnce());expect(state.batchAdmit).not.toHaveBeenCalled();expect(state.submit).not.toHaveBeenCalled();
+  });
+  const manifest=()=>({clientCommandId:crypto.randomUUID(),expectedSaleUpdatedAt:expectedUpdatedAt,placements:multiple().placements.map((p,i)=>({placementId:p.id,expectedUpdatedAt:p.updatedAt!,agreedPrice:150+i*10}))});
+  function recover(sale=multiple(), scope=state.scope) {
+    const client=new QueryClient({defaultOptions:{queries:{retry:false}}});
+    state.proof.mockResolvedValue(sale);
+    return renderHook(()=>useAdSalesPlacementPriceBatch(scope,sale.id,client),{wrapper:StrictMode});
+  }
+  it("requires exact 404 plus fresh matching versions and explicit retry with the original UUID",async()=>{
+    const sale=multiple(), pending=manifest();
+    compareAndStorePlacementPriceBatch(state.scope,sale.id,null,pending);
+    state.batchGet.mockRejectedValue(httpError(404));
+    state.settings.mockResolvedValue({placementPriceBatchEnabled:true});
+    state.batchAdmit.mockResolvedValue(receipt(pending,"RUNNING"));
+    const {result}=recover(sale);
+    await waitFor(()=>expect(result.current.state.kind).toBe("missing"));
+    expect(state.batchAdmit).not.toHaveBeenCalled();
+    await act(async()=>result.current.retry());
+    await waitFor(()=>expect(result.current.state.kind).toBe("operation"));
+    expect(state.batchAdmit).toHaveBeenCalledExactlyOnceWith(state.scope,sale.id,pending);
+    expect(state.batchGet).toHaveBeenCalledTimes(2);
+    expect(state.proof).toHaveBeenCalledTimes(2);
+  });
+  it("does not replay an obsolete command and requires two exact 404s before dismissal",async()=>{
+    const sale=multiple(), pending=manifest();
+    compareAndStorePlacementPriceBatch(state.scope,sale.id,null,pending);
+    state.batchGet.mockRejectedValue(httpError(404));
+    const {result}=recover({...sale,updatedAt:resultUpdatedAt});
+    await waitFor(()=>expect(result.current.state.kind).toBe("obsolete"));
+    expect(state.batchGet).toHaveBeenCalledTimes(2);
+    expect(result.current.canRetry).toBe(false);
+    expect(state.batchAdmit).not.toHaveBeenCalled();
+    await act(()=>result.current.finish());
+    expect(readPlacementPriceBatch(state.scope,sale.id)).toBeNull();
+  });
+  it("bounds visible active polling, pauses while hidden and stops after close",async()=>{
+    vi.useFakeTimers();
+    const visibility=vi.spyOn(document,"visibilityState","get");
+    visibility.mockReturnValue("visible");
+    try {
+      const sale=multiple(), pending=manifest();
+      compareAndStorePlacementPriceBatch(state.scope,sale.id,null,pending);
+      state.batchGet.mockResolvedValue(receipt(pending,"RUNNING"));
+      const view=recover(sale);
+      await act(async()=>{});
+      expect(state.batchGet).toHaveBeenCalledTimes(1);
+      await act(async()=>{visibility.mockReturnValue("hidden");document.dispatchEvent(new Event("visibilitychange"));});
+      await act(async()=>{await vi.advanceTimersByTimeAsync(60_000)});
+      expect(state.batchGet).toHaveBeenCalledTimes(1);
+      await act(async()=>{visibility.mockReturnValue("visible");document.dispatchEvent(new Event("visibilitychange"));});
+      for(let i=0;i<24;i++) await act(async()=>{await vi.advanceTimersByTimeAsync(2_500);});
+      expect(state.batchGet).toHaveBeenCalledTimes(25);
+      await act(async()=>{await vi.advanceTimersByTimeAsync(60_000);});
+      expect(state.batchGet).toHaveBeenCalledTimes(25);
+      await act(async()=>view.result.current.refresh());
+      expect(state.batchGet).toHaveBeenCalledTimes(26);
+      view.unmount();
+      await act(async()=>{await vi.advanceTimersByTimeAsync(10_000);});
+      expect(state.batchGet).toHaveBeenCalledTimes(26);
+    } finally {visibility.mockRestore();vi.useRealTimers();}
+  });
+  it("does not use a late old-actor receipt to refresh the new account or clear its command",async()=>{
+    const sale=multiple(), pending=manifest(), oldScope={...state.scope};
+    compareAndStorePlacementPriceBatch(oldScope,sale.id,null,pending);
+    let finish!:(v:TelegramAdSalePriceBatchOperation)=>void;
+    state.batchGet.mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+    const old=recover(sale,oldScope);
+    await waitFor(()=>expect(state.batchGet).toHaveBeenCalledOnce());
+    old.unmount();setScope("actor-other","workspace-a");
+    const next=recover(sale);
+    await act(async()=>finish(receipt(pending,"SUCCESS")));
+    expect(state.proof).not.toHaveBeenCalled();
+    expect(state.batchGet).toHaveBeenCalledOnce();
+    expect(next.result.current.pending).toBeNull();
+    expect(readPlacementPriceBatch(oldScope,sale.id)).toEqual(pending);
+  });
+  it("fails closed before admission when command persistence fails",async()=>{
+    const {result}=recover();
+    state.settings.mockResolvedValue({placementPriceBatchEnabled:true});
+    const setItem=vi.spyOn(Storage.prototype,"setItem").mockImplementation(()=>{throw new Error("Storage full")});
+    try{await act(async()=>{await expect(result.current.submitIfEnabled(()=>{const {expectedSaleUpdatedAt,placements}=manifest();return {expectedSaleUpdatedAt,placements};})).rejects.toThrow("Storage full");});
+      expect(state.batchAdmit).not.toHaveBeenCalled();
+      expect(state.batchGet).not.toHaveBeenCalled();
+    }finally{setItem.mockRestore();}
+  });
+
 });

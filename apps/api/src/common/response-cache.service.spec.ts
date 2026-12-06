@@ -51,4 +51,19 @@ describe('ResponseCacheService', () => {
     });
     expect(freshLoad).toHaveBeenCalledTimes(1);
   });
+  it('invalidates related workspace read models in one pass without clearing other scopes', async () => {
+    const cache = new ResponseCacheService();
+    const dashboard = 'api:user-1:ws-1:GET:/dashboard/summary';
+    const transactions = 'api:user-2:ws-1:GET:/transactions';
+    const unrelated = 'api:user-1:ws-1:GET:/auth/me';
+    const otherWorkspace = 'api:user-1:ws-2:GET:/dashboard/summary';
+    for (const key of [dashboard, transactions, unrelated, otherWorkspace])
+      await cache.getOrSet(key, 30_000, () => Promise.resolve('old'));
+    cache.clearWorkspacePaths('ws-1', ['/dashboard/', '/transactions']);
+    const fresh = () => Promise.resolve('fresh');
+    expect(await cache.getOrSet(dashboard, 30_000, fresh)).toBe('fresh');
+    expect(await cache.getOrSet(transactions, 30_000, fresh)).toBe('fresh');
+    expect(await cache.getOrSet(unrelated, 30_000, fresh)).toBe('old');
+    expect(await cache.getOrSet(otherWorkspace, 30_000, fresh)).toBe('old');
+  });
 });

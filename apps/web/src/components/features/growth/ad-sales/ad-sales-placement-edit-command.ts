@@ -1,6 +1,7 @@
 import type { ComponentProps } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { assertActiveRequestScope, type ApiRequestScope } from "@/lib/http/api-client";
+import { readPlacementPriceBatch, type PriceBatchInput } from "./ad-sales-placement-price-batch-command";
 import { readPlacementDraftSchedule } from "./ad-sales-placement-draft-schedule-command";
 import type { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
@@ -57,6 +58,8 @@ export function assertSalePlacementEditReady(scope: ApiRequestScope | null, sale
     throw new Error("Verify the pending placement price edit in the deal details first.");
   if (readPlacementDraftSchedule(scope, saleId))
     throw new Error("Check the pending draft and schedule operation in the deal details first.");
+  if (readPlacementPriceBatch(scope, saleId))
+    throw new Error("Check the pending placement price batch in the deal details first.");
 }
 
 export function samePendingPlacementEdit(a: PendingPlacementEdit | null, b: PendingPlacementEdit) {
@@ -87,18 +90,15 @@ export function clearPlacementEdit(scope: ApiRequestScope, saleId: string, pendi
   }
 }
 
-/** The bounded price-only subset deliberately omits even unchanged schedule metadata. */
-export function priceOnlyPlacementEdit(sale: TelegramAdSale, draft: SaveDraft, hasSaleChanges: boolean):
-  { placementId: string; edit: PriceEdit } | null {
-  if (hasSaleChanges || draft.payments.length || draft.placements.length !== 1) return null;
-  const [p] = draft.placements;
-  const original = sale.placements.find((item) => item.id === p.id);
-  if (!original) throw new Error("Reload the latest deal before editing the placement price.");
-  if (p.managedPostDraft || p.postAttachment || p.telegramAdProductId !== undefined ||
-    Date.parse(p.scheduledAt) !== Date.parse(original.scheduledAt) ||
-    p.agreedPrice === Number(original.agreedPrice)) return null;
-  // These fields are not editable in the current form. A malformed/partial
-  // baseline must not silently divert a price edit to the old streaming path.
+type PlacementEdit = SaveDraft["placements"][number];
+type SavedPlacement = TelegramAdSale["placements"][number];
+function isPriceOnlyChange(p: PlacementEdit, original: SavedPlacement) {
+  return !p.managedPostDraft && !p.postAttachment && p.telegramAdProductId === undefined &&
+    Date.parse(p.scheduledAt) === Date.parse(original.scheduledAt) && p.agreedPrice !== Number(original.agreedPrice);
+}
+function strictPriceEdit(p: PlacementEdit, original: SavedPlacement): PriceEdit {
+  // A malformed/partial baseline may not silently divert an otherwise pure
+  // price edit onto the old streaming path.
   if (p.timezone !== original.timezone || p.currency !== original.currency ||
     p.recommendedPrice !== Number(original.recommendedPrice) ||
     p.minimumPrice !== Number(original.minimumPrice) ||
@@ -108,7 +108,49 @@ export function priceOnlyPlacementEdit(sale: TelegramAdSale, draft: SaveDraft, h
     !Number.isFinite(Date.parse(p.expectedUpdatedAt)) ||
     !Number.isFinite(p.agreedPrice) || p.agreedPrice < 0)
     throw new Error("Reload the latest deal before editing the placement price.");
-  return { placementId: p.id, edit: { expectedUpdatedAt: p.expectedUpdatedAt, agreedPrice: p.agreedPrice } };
+  return { expectedUpdatedAt: p.expectedUpdatedAt, agreedPrice: p.agreedPrice };
+}
+
+/** The bounded price-only subset deliberately omits even unchanged schedule metadata. */
+export function priceOnlyPlacementEdit(sale: TelegramAdSale, draft: SaveDraft, hasSaleChanges: boolean):
+  { placementId: string; edit: PriceEdit } | null {
+  if (hasSaleChanges || draft.payments.length || draft.placements.length !== 1) return null;
+  const [p] = draft.placements;
+  const original = sale.placements.find((item) => item.id === p.id);
+  if (!original) throw new Error("Reload the latest deal before editing the placement price.");
+  if (!isPriceOnlyChange(p, original)) return null;
+  return { placementId: p.id, edit: strictPriceEdit(p, original) };
+}
+
+/** Mirrors the server's decimal admission bounds without rounding operator input. */
+function assertBatchPricePrecision(price: number) {
+  const [mantissa, exponent = "0"] = String(price).toLowerCase().split("e");
+  const [whole, fraction = ""] = mantissa.split(".");
+  const decimalPosition = whole.length + Number(exponent);
+  const integerDigits = Math.max(1, decimalPosition);
+  const fractionalDigits = Math.max(0, whole.length + fraction.length - decimalPosition);
+  if (integerDigits > 35 || fractionalDigits > 30 || integerDigits + fractionalDigits + Number(fractionalDigits > 0) > 64)
+    throw new Error("Price exceeds the supported decimal precision.");
+}
+
+/** A lazy normalization preserves the old workflow exactly while the feature
+ * flag is off. The enabled path never falls back on malformed pure prices. */
+export function priceOnlyPlacementBatch(sale: TelegramAdSale, draft: SaveDraft, hasSaleChanges: boolean): (() => PriceBatchInput) | null {
+  if (hasSaleChanges || draft.payments.length || draft.placements.length < 2) return null;
+  const originals = new Map(sale.placements.map(item => [item.id, item]));
+  const pairs = draft.placements.map(edit => ({edit, original: originals.get(edit.id)}));
+  if (pairs.some(({edit, original}) => !original || !isPriceOnlyChange(edit, original))) return null;
+  return () => {
+    if (pairs.length > 100) throw new Error("One price batch supports at most 100 changed placements.");
+    if (new Set(pairs.map(({edit}) => edit.id)).size !== pairs.length || !Number.isFinite(Date.parse(sale.updatedAt)))
+      throw new Error("Reload the latest deal before editing placement prices.");
+    return { expectedSaleUpdatedAt: sale.updatedAt, placements: pairs.map(({edit, original}) => {
+      const price = strictPriceEdit(edit, original!);
+      assertBatchPricePrecision(price.agreedPrice);
+      return {placementId: edit.id, ...price};
+    })
+      .sort((a,b) => a.placementId < b.placementId ? -1 : a.placementId > b.placementId ? 1 : 0) };
+  };
 }
 
 export function adSaleChanges(sale: TelegramAdSale, draft: SaveDraft) {

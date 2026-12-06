@@ -1,3 +1,6 @@
+import { TelegramAdSalesPriceBatchAdmissionService } from './telegram-ad-sales-price-batch-admission.service';
+import { TelegramAdSalesPriceBatchController } from './telegram-ad-sales-price-batch.controller';
+import { TelegramAdSalesPriceBatchWorker } from './telegram-ad-sales-price-batch-worker.service';
 import { TelegramAdSalesNativePublicationNotificationWorker } from './telegram-ad-sales-native-publication-notification-worker.service';
 import { TelegramAdSalesNativePublicationController } from './telegram-ad-sales-native-publication.controller';
 import { TelegramAdSalesNativePublicationWorker } from './telegram-ad-sales-native-publication-worker.service';
@@ -69,6 +72,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesAnalyticsController,
     TelegramAdSalesCrmController,
     TelegramAdSalesPlacementEditReceiptsController,
+    TelegramAdSalesPriceBatchController,
     TelegramAdSalesPlacementDraftScheduleController,
     TelegramAdSalesNativePublicationController,
     TelegramAdSalesPlacementController,
@@ -77,6 +81,8 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
   providers: [
     TelegramAdSalesHttpAuthorizationService,
     TelegramAdSalesPlacementEditReceiptsService,
+    TelegramAdSalesPriceBatchAdmissionService,
+    TelegramAdSalesPriceBatchWorker,
     TelegramAdSalesPlacementDraftScheduleAdmissionService,
     TelegramAdSalesPlacementNativePublicationService,
     TelegramAdSalesNativePublicationWorker,

@@ -1185,6 +1185,7 @@ model Workspace {
   telegramAdSaleCheckoutOperations      TelegramAdSaleCheckoutOperation[]
   telegramAdSalePlacementEditReceipts  TelegramAdSalePlacementEditReceipt[]
   telegramAdSalePlacementDraftScheduleOperations TelegramAdSalePlacementDraftScheduleOperation[]
+  telegramAdSalePriceBatchOperations TelegramAdSalePriceBatchOperation[]
   telegramAdSalePlacementNativeScheduleAcks TelegramAdSalePlacementNativeScheduleAck[]
   operationsNotifications                OperationsNotification[]
   operationsNotificationPreferences      OperationsNotificationPreference[]
@@ -2899,6 +2900,56 @@ enum TelegramAdSalePlacementDraftSchedulePhase {
   SCHEDULED
   VERIFY
   FAILED
+}
+
+enum TelegramAdSalePriceBatchPhase {
+  PENDING
+  SUCCESS
+  FAILED
+  CANCELLED
+}
+
+model TelegramAdSalePriceBatchOperation {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String
+  actorUserId String
+  clientCommandId String @db.Uuid
+  telegramAdSaleId String
+  requestHash String @db.VarChar(64)
+  saleSnapshotHash String @db.VarChar(64)
+  expectedSaleUpdatedAt DateTime
+  currentSaleUpdatedAt DateTime
+  cancelledAt DateTime?
+  createdAt DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "AdSalePriceBatch_workspace_fkey")
+  stages TelegramAdSalePriceBatchStage[]
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "AdSalePriceBatch_command_key")
+  @@index([workspaceId, actorUserId, createdAt, id], map: "AdSalePriceBatch_history_idx")
+}
+
+model TelegramAdSalePriceBatchStage {
+  id String @id @default(uuid()) @db.Uuid
+  operationId String @db.Uuid
+  ordinal Int
+  telegramAdSalePlacementId String
+  telegramChannelId String
+  expectedUpdatedAt DateTime
+  targetSnapshotHash String @db.VarChar(64)
+  agreedPrice String @db.VarChar(64)
+  phase TelegramAdSalePriceBatchPhase @default(PENDING)
+  dueAt DateTime?
+  owner String?
+  attempts Int @default(0)
+  resultUpdatedAt DateTime?
+  errorCode String? @db.VarChar(64)
+  createdAt DateTime @default(now())
+
+  operation TelegramAdSalePriceBatchOperation @relation(fields: [operationId], references: [id], onDelete: Cascade, map: "AdSalePriceBatchStage_operation_fkey")
+
+  @@unique([operationId, ordinal], map: "AdSalePriceBatchStage_ordinal_key")
+  @@unique([operationId, telegramAdSalePlacementId], map: "AdSalePriceBatchStage_placement_key")
 }
 
 model TelegramAdSalePlacementDraftScheduleOperation {

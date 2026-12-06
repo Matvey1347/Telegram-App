@@ -1,4 +1,7 @@
-import { assertPlacementDraftScheduleIdle } from './telegram-ad-sale-placement-draft-schedule-guard';
+import {
+  assertPlacementDraftScheduleIdle,
+  lockIdlePlacementDraftSchedule,
+} from './telegram-ad-sale-placement-draft-schedule-guard';
 import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import {
   Prisma,
@@ -269,6 +272,10 @@ export async function updatePlacement(
     );
   }
   if (reschedulesManagedPost) {
+    await assertPlacementDraftScheduleIdle(operations.prisma, {
+      id: placementId,
+      workspaceId,
+    });
     await operations.telegramManagedPostPublicationService.scheduleManagedPost(
       userId,
       placement.telegramChannelId,
@@ -338,6 +345,12 @@ export async function updatePlacement(
     ? await operations.prisma
         .$transaction(
           async (tx) => {
+            await lockIdlePlacementDraftSchedule(
+              tx,
+              workspaceId,
+              saleId,
+              placementId,
+            );
             await guardLocalPost(tx);
             await guardFinance(tx);
             const sale = await tx.telegramAdSale.findFirst({
@@ -387,11 +400,17 @@ export async function updatePlacement(
         .catch(conflict)
     : financialChanged ||
         checkpoint ||
-        (localVersion && placement.managedPostId)
+        localVersion
       ? await operations.prisma
           .$transaction(
             async (tx) => {
               await checkpoint?.beforeWrite(tx, workspaceId);
+              await lockIdlePlacementDraftSchedule(
+                tx,
+                workspaceId,
+                saleId,
+                placementId,
+              );
               await guardLocalPost(tx);
               await guardFinance(tx);
               const changed = await tx.telegramAdSalePlacement.update({
