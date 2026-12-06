@@ -215,28 +215,26 @@ describe('MutualPromotionLifecycleService', () => {
     const now = new Date('2026-11-13T12:00:00Z');
     const prisma = {
       mutualPromotionFolder: {
-        findUnique: jest
-          .fn()
-          .mockResolvedValue({
-            status: 'ACTIVE',
-            endsAt: new Date('2026-12-01'),
-          }),
+        findUnique: jest.fn().mockResolvedValue({
+          status: 'ACTIVE',
+          endsAt: new Date('2026-12-01'),
+        }),
       },
       mutualPromotionPostDelivery: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue([
-            {
-              id: 'delivery',
-              managedPostId: 'managed',
-              workspaceId: 'workspace',
-              telegramChannelId: 'channel',
-              managedPost: { status: 'SCHEDULED', scheduleMode: 'LOCAL' },
-            },
-          ]),
+        findMany: jest.fn().mockResolvedValue([
+          {
+            id: 'delivery',
+            managedPostId: 'managed',
+            workspaceId: 'workspace',
+            telegramChannelId: 'channel',
+            managedPost: { status: 'SCHEDULED', scheduleMode: 'LOCAL' },
+          },
+        ]),
         update: jest.fn().mockResolvedValue({}),
       },
-      mutualPromotionWorkItem: { update: jest.fn().mockResolvedValue({}) },
+      mutualPromotionWorkItem: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
     };
     const dispatcher = { dispatch: jest.fn().mockResolvedValue(true) };
     const service = new MutualPromotionLifecycleService(
@@ -265,9 +263,9 @@ describe('MutualPromotionLifecycleService', () => {
       workspaceId: 'workspace',
       telegramChannelId: 'channel',
     });
-    expect(prisma.mutualPromotionWorkItem.update).toHaveBeenCalledWith(
+    expect(prisma.mutualPromotionWorkItem.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'work' },
+        where: expect.objectContaining({ id: 'work', status: 'PROCESSING' }),
         data: expect.objectContaining({
           status: 'RETRY',
           attemptCount: { decrement: 1 },
@@ -282,6 +280,44 @@ describe('MutualPromotionLifecycleService', () => {
         data: expect.objectContaining({ status: 'PUBLISHED' }),
       }),
     );
+  });
+
+  it('lets only the current Folder work lease persist completion', async () => {
+    const now = new Date('2026-11-18T07:00:00.123Z');
+    const leaseExpiresAt = new Date(now.getTime() + 15 * 60_000);
+    const updateMany = jest.fn().mockResolvedValue({ count: 0 });
+    const service = new MutualPromotionLifecycleService(
+      { mutualPromotionWorkItem: { updateMany } } as never,
+      { captureStart: jest.fn().mockResolvedValue(undefined) } as never,
+      {} as never,
+      {} as never,
+    );
+    const result = { completed: 0, retried: 0, failed: 0 };
+    await service['runOne'](
+      {
+        id: 'work',
+        workspaceId: 'workspace',
+        folderId: 'folder',
+        kind: 'CAPTURE_START_BASELINE',
+        claimedAt: now,
+        leaseExpiresAt,
+      } as never,
+      now,
+      result,
+    );
+    expect(updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id: 'work',
+          workspaceId: 'workspace',
+          status: 'PROCESSING',
+          claimedAt: now,
+          leaseExpiresAt,
+        },
+        data: expect.objectContaining({ status: 'COMPLETED' }),
+      }),
+    );
+    expect(result).toEqual({ completed: 0, retried: 0, failed: 0 });
   });
 
   it('persists a maintenance wake for already verified local post confirmations', async () => {
@@ -338,7 +374,9 @@ describe('MutualPromotionLifecycleService', () => {
         findMany: jest.fn().mockResolvedValue(deliveries),
         update: jest.fn(),
       },
-      mutualPromotionWorkItem: { update: jest.fn() },
+      mutualPromotionWorkItem: {
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
     };
     const service = new MutualPromotionLifecycleService(
       prisma as never,
@@ -732,8 +770,7 @@ describe('MutualPromotionLifecycleService', () => {
       mutualPromotionPostDelivery: deliveries,
       mutualPromotionWorkItem: {
         findMany: jest.fn().mockResolvedValue([]),
-        updateMany: jest.fn().mockResolvedValue({ count: 0 }),
-        update: jest.fn(),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
     const remoteDeletion = {
@@ -792,7 +829,7 @@ describe('MutualPromotionLifecycleService', () => {
       exactNativeSchedules: true,
     });
     expect(tx.mutualPromotionFolder.update).not.toHaveBeenCalled();
-    expect(prisma.mutualPromotionWorkItem.update).toHaveBeenCalledWith(
+    expect(prisma.mutualPromotionWorkItem.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
           status: 'RETRY',
@@ -823,7 +860,9 @@ describe('MutualPromotionLifecycleService', () => {
       [new Date(now.getTime() - 10 * 24 * 60 * 60_000), 6 * 60 * 60_000],
     ] as const) {
       await service['runOne']({ ...work, dueAt } as never, now, result);
-      expect(prisma.mutualPromotionWorkItem.update).toHaveBeenLastCalledWith(
+      expect(
+        prisma.mutualPromotionWorkItem.updateMany,
+      ).toHaveBeenLastCalledWith(
         expect.objectContaining({
           data: expect.objectContaining({
             status: 'RETRY',

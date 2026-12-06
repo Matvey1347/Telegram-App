@@ -211,6 +211,7 @@ export async function admitManagedPostSchedule(
   scheduleAt: Date,
   beforeNativeDispatch?: ManagedPostScheduleCheckpoints['beforeNativeDispatch'],
   nativeDispatch = false,
+  nativeSourceId?: string,
 ) {
   const folderDelivery =
     nativeDispatch && (await lockNativeSchedulePost(tx, post, scheduleAt));
@@ -225,6 +226,7 @@ export async function admitManagedPostSchedule(
         channelId: post.telegramChannelId,
         scheduledAt,
         payloadHash,
+        nativeSourceId,
       },
     });
   } catch (error) {
@@ -341,7 +343,7 @@ export function managedPostScheduleAdmission(
         checkpoints?.beforeLocalPersist,
         checkpoints?.afterSchedulePersisted,
       ),
-    async admitNative(post: Schedule, scheduleAt: Date) {
+    async admitNative(post: Schedule, scheduleAt: Date, sourceId?: string) {
       try {
         await prisma.$transaction((tx) =>
           admitManagedPostSchedule(
@@ -350,6 +352,7 @@ export function managedPostScheduleAdmission(
             scheduleAt,
             checkpoints?.beforeNativeDispatch,
             true,
+            sourceId,
           ),
         );
         nativeHeld = true;

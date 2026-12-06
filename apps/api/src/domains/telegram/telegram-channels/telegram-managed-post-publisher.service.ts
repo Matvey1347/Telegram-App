@@ -437,7 +437,7 @@ export class TelegramManagedPostPublisherService {
               mediaItems,
               scheduleAt,
               beforeSend: scheduleAt
-                ? () => admission.admitNative(post, scheduleAt)
+                ? () => admission.admitNative(post, scheduleAt, source.sourceId)
                 : undefined,
               signal:
                 rescheduleContext.getStore()?.signal ??

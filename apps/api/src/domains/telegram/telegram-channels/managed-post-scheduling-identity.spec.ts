@@ -264,6 +264,16 @@ describe('Telegram managed post scheduled identity', () => {
     expect(
       second.prisma.telegramManagedPostScheduleAdmission.create,
     ).toHaveBeenCalledTimes(1);
+    const admissionWrites = second.prisma.telegramManagedPostScheduleAdmission
+      .create.mock.calls as unknown[][];
+    expect(admissionWrites[0]?.[0]).toMatchObject({
+      data: {
+        nativeSourceId: 'account',
+        postId: 'post',
+        workspaceId: 'workspace',
+        channelId: 'channel',
+      },
+    });
     expect(
       second.prisma.telegramManagedPostScheduleAdmission.deleteMany,
     ).not.toHaveBeenCalled();

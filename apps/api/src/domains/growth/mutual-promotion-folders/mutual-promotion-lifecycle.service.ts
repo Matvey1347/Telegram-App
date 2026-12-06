@@ -274,6 +274,8 @@ export class MutualPromotionLifecycleService {
         ...mutualPromotionLaneWhere(options.lane),
         id: { in: claimedIds },
         status: 'PROCESSING',
+        claimedAt: now,
+        leaseExpiresAt,
       },
       orderBy: [{ dueAt: 'asc' }, { id: 'asc' }],
     });
@@ -376,6 +378,13 @@ export class MutualPromotionLifecycleService {
       'completed' | 'retried' | 'failed'
     >,
   ) {
+    const lease = {
+      id: work.id,
+      workspaceId: work.workspaceId,
+      status: 'PROCESSING',
+      claimedAt: work.claimedAt,
+      leaseExpiresAt: work.leaseExpiresAt,
+    } as const;
     try {
       if (work.kind === MutualPromotionWorkKind.CAPTURE_START_BASELINE) {
         await this.boundaries.captureStart(work.folderId, now);
@@ -384,8 +393,8 @@ export class MutualPromotionLifecycleService {
       } else {
         await this.finishFolder(work, now);
       }
-      await this.prisma.mutualPromotionWorkItem.update({
-        where: { id: work.id },
+      const { count } = await this.prisma.mutualPromotionWorkItem.updateMany({
+        where: lease,
         data: {
           status: 'COMPLETED',
           completedAt: now,
@@ -394,15 +403,15 @@ export class MutualPromotionLifecycleService {
           lastError: null,
         },
       });
-      result.completed += 1;
+      result.completed += count;
     } catch (error) {
       const deferred =
         error instanceof MutualPromotionFinishDeferredError ? error : null;
       const terminal =
         error instanceof ManagedPostDeliveryBlockedError ||
         (!deferred && work.attemptCount >= work.maxAttempts);
-      await this.prisma.mutualPromotionWorkItem.update({
-        where: { id: work.id },
+      const { count } = await this.prisma.mutualPromotionWorkItem.updateMany({
+        where: lease,
         data: {
           status: terminal ? 'FAILED' : 'RETRY',
           nextAttemptAt: terminal
@@ -415,8 +424,8 @@ export class MutualPromotionLifecycleService {
           lastError: error instanceof Error ? error.message : String(error),
         },
       });
-      if (terminal) result.failed += 1;
-      else result.retried += 1;
+      if (terminal) result.failed += count;
+      else result.retried += count;
     }
   }
 

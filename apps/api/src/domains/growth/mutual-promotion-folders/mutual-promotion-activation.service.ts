@@ -54,7 +54,169 @@ export class MutualPromotionActivationService {
   ): Promise<MutualPromotionActivationResult> {
     const membership =
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
-    let deliveriesCreated = 0;
+    const { activationDeliveries, preparedByAnotherRequest } =
+      await this.prepareActivation(folderId, membership);
+    const total = activationDeliveries.length;
+    let completed = 0;
+    let successCount = 0;
+    let failedCount = 0;
+    let pendingCount = 0;
+    const telegramNativeCount = activationDeliveries.filter(
+      (delivery) => delivery.mode === 'TELEGRAM_NATIVE',
+    ).length;
+    const localSchedulerCount = total - telegramNativeCount;
+    onProgress?.(
+      {
+        deliveryId: null,
+        folderPostId: null,
+        postTitle: null,
+        telegramChannelId: null,
+        channelTitle: null,
+        mode: null,
+        status: 'PREPARING',
+        success: null,
+        message: `${total} channel publication(s) prepared. Starting Telegram scheduling…`,
+      },
+      0,
+      total,
+    );
+    const schedulingErrors: string[] = [];
+    const deliveriesByChannel = new Map<string, ActivationDelivery[]>();
+    for (const delivery of activationDeliveries) {
+      deliveriesByChannel.set(delivery.telegramChannelId, [
+        ...(deliveriesByChannel.get(delivery.telegramChannelId) ?? []),
+        delivery,
+      ]);
+    }
+    await runMutualPromotionBounded(
+      [...deliveriesByChannel.values()],
+      4,
+      async (channelDeliveries) => {
+        for (const delivery of channelDeliveries) {
+          if (delivery.mode === 'LOCAL_SCHEDULER') {
+            completed += 1;
+            successCount += 1;
+            onProgress?.(
+              this.progressItem(
+                delivery,
+                'SCHEDULED',
+                true,
+                `“${delivery.postTitle}” was saved for ${delivery.channelTitle}; inline buttons will be delivered by the local scheduler.`,
+              ),
+              completed,
+              total,
+            );
+            continue;
+          }
+          if (delivery.alreadyScheduled) {
+            completed += 1;
+            successCount += 1;
+            onProgress?.(
+              this.progressItem(
+                delivery,
+                'SCHEDULED',
+                true,
+                `“${delivery.postTitle}” is already present in Telegram Scheduled Messages for ${delivery.channelTitle}.`,
+              ),
+              completed,
+              total,
+            );
+            continue;
+          }
+          if (preparedByAnotherRequest || delivery.verificationPending) {
+            completed += 1;
+            pendingCount += 1;
+            onProgress?.(
+              this.progressItem(
+                delivery,
+                'SCHEDULING',
+                null,
+                `Waiting for the saved Telegram result for ${delivery.channelTitle}.`,
+              ),
+              completed,
+              total,
+            );
+            continue;
+          }
+          onProgress?.(
+            this.progressItem(
+              delivery,
+              'SCHEDULING',
+              null,
+              `Sending “${delivery.postTitle}” to Telegram Scheduled Messages for ${delivery.channelTitle}…`,
+            ),
+            completed,
+            total,
+          );
+          try {
+            await this.publication.scheduleManagedPostNatively(
+              delivery.workspaceId,
+              delivery.telegramChannelId,
+              delivery.managedPostId,
+              delivery.scheduledAt,
+            );
+            completed += 1;
+            successCount += 1;
+            onProgress?.(
+              this.progressItem(
+                delivery,
+                'SCHEDULED',
+                true,
+                `“${delivery.postTitle}” was added to Telegram Scheduled Messages for ${delivery.channelTitle}.`,
+              ),
+              completed,
+              total,
+            );
+          } catch (error) {
+            const message =
+              error instanceof Error ? error.message : String(error);
+            schedulingErrors.push(message);
+            completed += 1;
+            failedCount += 1;
+            await this.prisma.mutualPromotionPostDelivery.update({
+              where: { id: delivery.deliveryId },
+              data: { status: 'FAILED', lastError: message },
+            });
+            onProgress?.(
+              {
+                ...this.progressItem(
+                  delivery,
+                  'FAILED',
+                  false,
+                  `Could not schedule “${delivery.postTitle}” for ${delivery.channelTitle}.`,
+                ),
+                error: message,
+              },
+              completed,
+              total,
+            );
+          }
+        }
+      },
+    );
+    if (schedulingErrors.length) {
+      throw new BadRequestException(
+        `${schedulingErrors.length} publication delivery(s) could not be added to Telegram Scheduled Messages: ${schedulingErrors[0]}`,
+      );
+    }
+    if (!pendingCount) await this.botConfirmation?.sendScheduledOnce(folderId);
+    return {
+      folder: await this.read.detailForWorkspace(
+        membership.workspaceId,
+        folderId,
+      ),
+      deliveriesCreated: total,
+      successCount,
+      failedCount,
+      telegramNativeCount,
+      localSchedulerCount,
+    };
+  }
+
+  private async prepareActivation(
+    folderId: string,
+    membership: { id: string; workspaceId: string },
+  ) {
     let activationDeliveries: ActivationDelivery[] = [];
     let preparedByAnotherRequest = false;
     const currentState = await this.prisma.mutualPromotionFolder.findFirst({
@@ -69,7 +231,6 @@ export class MutualPromotionActivationService {
         membership.workspaceId,
         folderId,
       );
-      deliveriesCreated = activationDeliveries.length;
     } else {
       await this.prisma.$transaction(async (tx) => {
         await this.validation.lockFolder(tx, folderId);
@@ -243,7 +404,6 @@ export class MutualPromotionActivationService {
           await tx.telegramManagedPost.createMany({ data: managedPosts });
         if (deliveries.length)
           await tx.mutualPromotionPostDelivery.createMany({ data: deliveries });
-        deliveriesCreated = deliveries.length;
         await tx.mutualPromotionWorkItem.createMany({
           data: [
             this.work(
@@ -293,163 +453,8 @@ export class MutualPromotionActivationService {
         membership.workspaceId,
         folderId,
       );
-      deliveriesCreated = activationDeliveries.length;
     }
-    const total = activationDeliveries.length;
-    let completed = 0;
-    let successCount = 0;
-    let failedCount = 0;
-    let pendingCount = 0;
-    const telegramNativeCount = activationDeliveries.filter(
-      (delivery) => delivery.mode === 'TELEGRAM_NATIVE',
-    ).length;
-    const localSchedulerCount = total - telegramNativeCount;
-    onProgress?.(
-      {
-        deliveryId: null,
-        folderPostId: null,
-        postTitle: null,
-        telegramChannelId: null,
-        channelTitle: null,
-        mode: null,
-        status: 'PREPARING',
-        success: null,
-        message: `${total} channel publication(s) prepared. Starting Telegram scheduling…`,
-      },
-      0,
-      total,
-    );
-    const schedulingErrors: string[] = [];
-    const deliveriesByChannel = new Map<string, ActivationDelivery[]>();
-    for (const delivery of activationDeliveries) {
-      deliveriesByChannel.set(delivery.telegramChannelId, [
-        ...(deliveriesByChannel.get(delivery.telegramChannelId) ?? []),
-        delivery,
-      ]);
-    }
-    await runMutualPromotionBounded(
-      [...deliveriesByChannel.values()],
-      4,
-      async (channelDeliveries) => {
-        for (const delivery of channelDeliveries) {
-          if (delivery.mode === 'LOCAL_SCHEDULER') {
-            completed += 1;
-            successCount += 1;
-            onProgress?.(
-              this.progressItem(
-                delivery,
-                'SCHEDULED',
-                true,
-                `“${delivery.postTitle}” was saved for ${delivery.channelTitle}; inline buttons will be delivered by the local scheduler.`,
-              ),
-              completed,
-              total,
-            );
-            continue;
-          }
-          if (delivery.alreadyScheduled) {
-            completed += 1;
-            successCount += 1;
-            onProgress?.(
-              this.progressItem(
-                delivery,
-                'SCHEDULED',
-                true,
-                `“${delivery.postTitle}” is already present in Telegram Scheduled Messages for ${delivery.channelTitle}.`,
-              ),
-              completed,
-              total,
-            );
-            continue;
-          }
-          if (preparedByAnotherRequest || delivery.verificationPending) {
-            completed += 1;
-            pendingCount += 1;
-            onProgress?.(
-              this.progressItem(
-                delivery,
-                'SCHEDULING',
-                null,
-                `Waiting for the saved Telegram result for ${delivery.channelTitle}.`,
-              ),
-              completed,
-              total,
-            );
-            continue;
-          }
-          onProgress?.(
-            this.progressItem(
-              delivery,
-              'SCHEDULING',
-              null,
-              `Sending “${delivery.postTitle}” to Telegram Scheduled Messages for ${delivery.channelTitle}…`,
-            ),
-            completed,
-            total,
-          );
-          try {
-            await this.publication.scheduleManagedPostNatively(
-              delivery.workspaceId,
-              delivery.telegramChannelId,
-              delivery.managedPostId,
-              delivery.scheduledAt,
-            );
-            completed += 1;
-            successCount += 1;
-            onProgress?.(
-              this.progressItem(
-                delivery,
-                'SCHEDULED',
-                true,
-                `“${delivery.postTitle}” was added to Telegram Scheduled Messages for ${delivery.channelTitle}.`,
-              ),
-              completed,
-              total,
-            );
-          } catch (error) {
-            const message =
-              error instanceof Error ? error.message : String(error);
-            schedulingErrors.push(message);
-            completed += 1;
-            failedCount += 1;
-            await this.prisma.mutualPromotionPostDelivery.update({
-              where: { id: delivery.deliveryId },
-              data: { status: 'FAILED', lastError: message },
-            });
-            onProgress?.(
-              {
-                ...this.progressItem(
-                  delivery,
-                  'FAILED',
-                  false,
-                  `Could not schedule “${delivery.postTitle}” for ${delivery.channelTitle}.`,
-                ),
-                error: message,
-              },
-              completed,
-              total,
-            );
-          }
-        }
-      },
-    );
-    if (schedulingErrors.length) {
-      throw new BadRequestException(
-        `${schedulingErrors.length} publication delivery(s) could not be added to Telegram Scheduled Messages: ${schedulingErrors[0]}`,
-      );
-    }
-    if (!pendingCount) await this.botConfirmation?.sendScheduledOnce(folderId);
-    return {
-      folder: await this.read.detailForWorkspace(
-        membership.workspaceId,
-        folderId,
-      ),
-      deliveriesCreated,
-      successCount,
-      failedCount,
-      telegramNativeCount,
-      localSchedulerCount,
-    };
+    return { activationDeliveries, preparedByAnotherRequest };
   }
 
   private async preparedDeliveries(
