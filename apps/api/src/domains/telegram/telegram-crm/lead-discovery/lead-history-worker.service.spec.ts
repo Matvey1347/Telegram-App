@@ -20,6 +20,7 @@ type Row = {
   actorUserId: string;
   status: string;
   bindingKey: string | null;
+  generationId: string | null;
   cutoffAt: Date;
   startedAt: Date;
   beforeId: number | null;
@@ -38,6 +39,7 @@ function fixture() {
     actorUserId: 'user',
     status: HISTORY_RUNNING,
     bindingKey: 'a'.repeat(64),
+    generationId: 'fixture-generation',
     cutoffAt: new Date('2026-08-01T00:00:00Z'),
     startedAt: new Date(),
     beforeId: null,

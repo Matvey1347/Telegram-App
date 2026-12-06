@@ -1,6 +1,6 @@
 import { ForbiddenException, Inject, Injectable, Scope } from '@nestjs/common';
 import { REQUEST } from '@nestjs/core';
-import { WorkspaceRole } from '@prisma/client';
+import { Prisma, WorkspaceRole } from '@prisma/client';
 import type { Request } from 'express';
 import {
   accessibleWorkspaceFeatureIds,
@@ -20,6 +20,57 @@ export type WorkspaceAuthorizationContext = EffectiveWorkspaceAccess & {
 export type WorkspaceOwnershipScope =
   | { assignedMemberId: string }
   | Record<string, never>;
+
+const membershipAccessSelect = {
+  id: true,
+  workspaceId: true,
+  role: true,
+  roleDefinition: {
+    select: {
+      id: true,
+      version: true,
+      mode: true,
+      permissions: { select: { permissionKey: true } },
+    },
+  },
+} satisfies Prisma.WorkspaceMemberSelect;
+type MembershipAccess = Prisma.WorkspaceMemberGetPayload<{
+  select: typeof membershipAccessSelect;
+}>;
+
+function resolveMembershipAccess(
+  userId: string,
+  membership: MembershipAccess,
+): WorkspaceAuthorizationContext {
+  const isOwner = membership.role === WorkspaceRole.owner;
+  // Missing role definition grants no ordinary member permission.
+  const permissionKeys = membership.roleDefinition
+    ? effectiveWorkspacePermissionKeys(
+        {
+          mode: membership.roleDefinition.mode,
+          permissionKeys: membership.roleDefinition.permissions.map(
+            (permission) => permission.permissionKey,
+          ),
+        },
+        isOwner,
+      )
+    : effectiveWorkspacePermissionKeys(
+        { mode: 'ALLOWLIST', permissionKeys: [] },
+        isOwner,
+      );
+  const access: WorkspaceAuthorizationContext = {
+    userId,
+    workspaceId: membership.workspaceId,
+    memberId: membership.id,
+    roleId: membership.roleDefinition?.id ?? null,
+    roleVersion: membership.roleDefinition?.version ?? 0,
+    isOwner,
+    permissionKeys,
+    featureIds: [],
+  };
+  access.featureIds = accessibleWorkspaceFeatureIds(access);
+  return access;
+}
 
 /**
  * Request-scoped authorization facade. The membership and role graph is loaded
@@ -96,6 +147,53 @@ export class WorkspaceAuthorizationService {
     throw new ForbiddenException('Insufficient workspace permission');
   }
 
+  /** Revalidate a durable write after the caller's business locks. Lock the
+   * exact membership and role graph so a concurrent revoke cannot commit
+   * between authorization and the admission transaction's commit.
+   */
+  async requireInTransaction(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    workspaceId: string,
+    permissions: readonly string[],
+  ): Promise<WorkspaceAuthorizationContext> {
+    const rows = await tx.$queryRaw<
+      Array<{ id: string; roleDefinitionId: string | null }>
+    >(Prisma.sql`
+      SELECT id, "roleDefinitionId" FROM "WorkspaceMember"
+      WHERE "workspaceId"=${workspaceId} AND "userId"=${userId}
+      FOR UPDATE
+    `);
+    const member = rows[0];
+    if (!member)
+      throw new ForbiddenException('Access denied for this workspace');
+    if (member.roleDefinitionId) {
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM "WorkspaceRoleDefinition"
+        WHERE id=${member.roleDefinitionId} AND "workspaceId"=${workspaceId}
+        FOR UPDATE
+      `);
+      await tx.$queryRaw(Prisma.sql`
+        SELECT id FROM "WorkspaceRolePermission"
+        WHERE "roleId"=${member.roleDefinitionId}
+        FOR SHARE
+      `);
+    }
+    const membership = await tx.workspaceMember.findUnique({
+      where: { id: member.id },
+      select: membershipAccessSelect,
+    });
+    if (!membership || membership.workspaceId !== workspaceId)
+      throw new ForbiddenException('Access denied for this workspace');
+    const access = resolveMembershipAccess(userId, membership);
+    for (const permission of permissions)
+      if (!hasWorkspacePermission(access, permission))
+        throw new ForbiddenException(
+          `Missing workspace permission: ${permission}`,
+        );
+    return access;
+  }
+
   private async loadContext(
     userId: string,
   ): Promise<WorkspaceAuthorizationContext> {
@@ -106,51 +204,12 @@ export class WorkspaceAuthorizationService {
     const membership = await this.prisma.workspaceMember.findFirst({
       where: { userId, workspaceId: selectedWorkspaceId || undefined },
       orderBy: selectedWorkspaceId ? undefined : { createdAt: 'asc' },
-      select: {
-        id: true,
-        workspaceId: true,
-        role: true,
-        roleDefinition: {
-          select: {
-            id: true,
-            version: true,
-            mode: true,
-            permissions: { select: { permissionKey: true } },
-          },
-        },
-      },
+      select: membershipAccessSelect,
     });
     if (!membership)
       throw new ForbiddenException('Access denied for this workspace');
     this.requestContext.set({ userId, workspaceId: membership.workspaceId });
 
-    const isOwner = membership.role === WorkspaceRole.owner;
-    // A missing role definition is invalid state and must never grant access.
-    const permissionKeys = membership.roleDefinition
-      ? effectiveWorkspacePermissionKeys(
-          {
-            mode: membership.roleDefinition.mode,
-            permissionKeys: membership.roleDefinition.permissions.map(
-              (permission) => permission.permissionKey,
-            ),
-          },
-          isOwner,
-        )
-      : effectiveWorkspacePermissionKeys(
-          { mode: 'ALLOWLIST', permissionKeys: [] },
-          isOwner,
-        );
-    const access: WorkspaceAuthorizationContext = {
-      userId,
-      workspaceId: membership.workspaceId,
-      memberId: membership.id,
-      roleId: membership.roleDefinition?.id ?? null,
-      roleVersion: membership.roleDefinition?.version ?? 0,
-      isOwner,
-      permissionKeys,
-      featureIds: [],
-    };
-    access.featureIds = accessibleWorkspaceFeatureIds(access);
-    return access;
+    return resolveMembershipAccess(userId, membership);
   }
 }

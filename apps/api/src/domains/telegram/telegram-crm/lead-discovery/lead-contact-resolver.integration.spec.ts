@@ -215,12 +215,26 @@ const url = process.env.LEAD_CONTACT_TEST_DATABASE_URL;
             assertProcessing.mockImplementation(() => {
               throw new ForbiddenException('LEAD_PROCESSING_NOT_APPROVED');
             });
-          await executor.runSource({ workspaceId, sourceId, userId: actor });
+          const run = executor.runSource({
+            workspaceId,
+            sourceId,
+            userId: actor,
+          });
+          if (i === 8)
+            await expect(run).rejects.toThrow('LEAD_PROCESSING_NOT_APPROVED');
+          else await run;
           const result = await prisma.telegramLeadObservation.findUniqueOrThrow(
             { where: { id } },
           );
           if (i === 8) {
             expect(result.candidateId).toBeNull();
+            expect(
+              (
+                await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({
+                  where: { id: `contact-queue-${i}` },
+                })
+              ).status,
+            ).toBe('WAIT_AUTH_RECHECK');
             break;
           }
           expect(result.candidateId).not.toBeNull();

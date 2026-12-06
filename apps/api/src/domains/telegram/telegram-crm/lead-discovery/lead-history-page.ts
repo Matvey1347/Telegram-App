@@ -31,6 +31,7 @@ export async function commitLeadHistoryPage(
     | 'beforeId'
     | 'pages'
     | 'bindingKey'
+    | 'generationId'
   >,
   token: string,
   result: LeadIngestResult,
@@ -63,6 +64,7 @@ export async function commitLeadHistoryPage(
     actorUserId: job.actorUserId,
     leaseToken: token,
     bindingKey: job.bindingKey,
+    generationId: job.generationId,
     beforeId: job.beforeId,
     pages: job.pages,
   };

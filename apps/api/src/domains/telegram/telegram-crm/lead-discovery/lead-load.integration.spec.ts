@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { LeadHistoryPageCommit } from './lead-history-page';
 import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -20,7 +21,7 @@ import { TelegramLeadIngestService } from './lead-ingest.service';
 import { TelegramLeadTransportService } from './lead-transport.service';
 import { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
 import { TelegramLeadHistoryWorker } from './lead-history-worker.service';
-import { TelegramLeadHistoryJobService } from './lead-history-job.service';
+import { TelegramLeadHistoryCommandService } from './lead-history-command.service';
 import { extractLeadTargetEvidence } from './lead-advertised-targets';
 import { leadTransportSnapshot } from './lead-transport-snapshot';
 
@@ -55,6 +56,24 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
       await prisma.workspace.create({
         data: { id: 'pipeline-w', name: 'Mock pipeline' },
       });
+      await prisma.aiCategoryConfig.createMany({
+        data: ['LEAD_AD_CLASSIFICATION', 'LEAD_CONTACT_EXTRACTION'].map(
+          (category) => ({
+            workspaceId: 'pipeline-w',
+            category,
+            modelId: 'gpt-6-luna',
+            enabled: true,
+            automaticEnabled: true,
+            maxInputTokens: 8000,
+            maxOutputTokens: 1000,
+            timeoutMs: 30000,
+            concurrencyLimit: 2,
+            dailyBudget: '10',
+            monthlyBudget: '10',
+            maxRequestCost: '1',
+          }),
+        ),
+      });
       await prisma.telegramUserAccountIntegration.create({
         data: {
           id: 'pipeline-account',
@@ -64,6 +83,13 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
           apiHashEncrypted: 'x',
           apiHashIv: 'x',
           apiHashAuthTag: 'x',
+          status: 'connected',
+          isActive: true,
+          crmSyncEnabled: true,
+          telegramUserId: '33333',
+          sessionEncrypted: 'fixture-session',
+          sessionIv: 'fixture-iv',
+          sessionAuthTag: 'fixture-tag',
         },
       });
       const source = await prisma.telegramLeadSource.create({
@@ -105,7 +131,11 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
       } as ConfigService;
       const auth = {
         require: jest.fn().mockResolvedValue({ workspaceId: 'pipeline-w' }),
+        requireInTransaction: jest
+          .fn()
+          .mockResolvedValue({ workspaceId: 'pipeline-w' }),
         refresh: jest.fn().mockResolvedValue(undefined),
+        can: jest.fn().mockResolvedValue(true),
       } as unknown as WorkspaceAuthorizationService;
       const policy = new TelegramLeadPolicy(db, auth, config);
       const read = new TelegramLeadReadService(db, policy);
@@ -186,6 +216,7 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
             sourceId: string,
             input: {
               historyLeaseToken: string;
+              historyBindingKey: string;
               historyCheckpoint: LeadHistoryPageCommit;
             },
           ) => {
@@ -209,6 +240,7 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
             const result = await ingest
               .ingest(userId, sourceId, items, {
                 historyLeaseToken: input.historyLeaseToken,
+                historyBindingKey: input.historyBindingKey,
                 historyCheckpoint: (tx, result) =>
                   input.historyCheckpoint(tx, result, {
                     hasMore: (page + 1) * 50 < texts.length,
@@ -267,20 +299,25 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
         config,
         executor,
       );
-      const history = new TelegramLeadHistoryJobService(
+      const commands = new TelegramLeadHistoryCommandService(
         db,
         policy,
+        reconciliation,
         worker,
+        executor,
         {
           liveAccountIds: () => ['pipeline-account'],
         } as unknown as TelegramCrmRuntimeManager,
-        reconciliation,
-        executor,
       );
       sqlCount = 0;
       const started = performance.now();
       let statusReads = 0;
-      await history.start('actor', source.id);
+      const receipt = await commands.admit('actor', source.id, {
+        kind: 'START',
+        clientCommandId: randomUUID(),
+        expectedGenerationId: null,
+      });
+      expect(receipt.generationId).toBeTruthy();
       for (let i = 0; i < 3000; i++) {
         statusReads += 2;
         const job = await prisma.telegramLeadHistoryJob.findFirst({
@@ -299,6 +336,14 @@ const url = process.env.LEAD_LOAD_TEST_DATABASE_URL;
         if (job?.status === 'COMPLETED' && done === 1000) break;
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
+      expect(
+        await prisma.telegramLeadHistoryJob.findFirstOrThrow({
+          where: { sourceId: source.id },
+        }),
+      ).toMatchObject({
+        generationId: receipt.generationId,
+        status: 'COMPLETED',
+      });
       const elapsedMs = Math.round(performance.now() - started);
       const measuredSql = sqlCount;
       const counts = await prisma.telegramLeadAnalysisQueue.groupBy({

@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import type { TelegramLeadSource } from '@prisma/client';
+import type { Prisma, TelegramLeadSource } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../../workspace/workspace-authorization/workspace-authorization.service';
 
@@ -110,6 +110,22 @@ export class TelegramLeadPolicy {
       await this.authorization.require(userId, 'operations.executeAi');
     return access;
   }
+  async assertControlInTransaction(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    workspaceId: string,
+    enableAnalysis: boolean,
+  ) {
+    await this.authorization.requireInTransaction(tx, userId, workspaceId, [
+      'adSales.crm.view',
+      'adSales.leads.view',
+      'adSales.leads.manage',
+      ...(enableAnalysis
+        ? ['adSales.leads.analyze', 'operations.executeAi']
+        : []),
+    ]);
+  }
+
   async configuration(userId: string) {
     await this.access(userId);
     return {

@@ -38,6 +38,7 @@ import { TelegramLeadCrmLinker } from './lead-discovery/lead-crm-linker.service'
 import { TelegramLeadExportService } from './lead-discovery/lead-export.service';
 import { TelegramLeadMonitorService } from './lead-discovery/lead-monitor.service';
 import { TelegramLeadHistoryJobService } from './lead-discovery/lead-history-job.service';
+import { TelegramLeadHistoryCommandService } from './lead-discovery/lead-history-command.service';
 import { TelegramLeadHistoryWorker } from './lead-discovery/lead-history-worker.service';
 import { TelegramLeadAnalysisExecutor } from './lead-discovery/lead-analysis-executor.service';
 import { TelegramLeadReconciliationService } from './lead-discovery/lead-reconciliation.service';
@@ -162,6 +163,7 @@ import { TelegramCrmRuntimeLeaseService } from './telegram-crm-runtime-lease.ser
     TelegramLeadExportService,
     TelegramLeadMonitorService,
     TelegramLeadHistoryJobService,
+    TelegramLeadHistoryCommandService,
     TelegramLeadHistoryWorker,
     TelegramLeadAnalysisExecutor,
     TelegramLeadReconciliationService,

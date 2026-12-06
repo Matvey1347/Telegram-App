@@ -1,10 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
 import { ModuleRef } from '@nestjs/core';
 import type { PrismaService } from '../../../../prisma/prisma.service';
 import type { WorkspaceAuthorizationService } from '../../../workspace/workspace-authorization/workspace-authorization.service';
+import type { TelegramCrmRuntimeManager } from '../telegram-crm-runtime-manager.service';
 import {
   AiAdmissionService,
   type AiExecutionRequest,
@@ -23,6 +24,7 @@ import { TelegramLeadReadService } from './lead-read.service';
 import { TelegramLeadCandidateService } from './lead-candidate.service';
 import type { TelegramLeadCrmLinker } from './lead-crm-linker.service';
 import { TelegramLeadAnalysisService } from './lead-analysis.service';
+import { TelegramLeadIngestService } from './lead-ingest.service';
 import { TelegramLeadReconciliationService } from './lead-reconciliation.service';
 import { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
 import { TelegramLeadHistoryJobService } from './lead-history-job.service';
@@ -133,6 +135,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       const authorization = {
         require: jest.fn().mockResolvedValue({ workspaceId: 'durable-w' }),
         refresh: jest.fn().mockResolvedValue(undefined),
+        can: jest.fn().mockResolvedValue(true),
       } as unknown as WorkspaceAuthorizationService;
       const policy = new TelegramLeadPolicy(db, authorization, config);
       const read = new TelegramLeadReadService(db, policy);
@@ -331,7 +334,20 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
           })
         ).candidateId,
       ).toBeNull();
+      expect(
+        (
+          await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({
+            where: { id: 'q-durable-observation' },
+          })
+        ).status,
+      ).toBe('UNKNOWN');
       grants = validGrants;
+      // A deployed predecessor may already have moved this exact row to WAIT
+      // while leaving its observation UNKNOWN. The new claim must recover it.
+      await prisma.telegramLeadAnalysisQueue.update({
+        where: { id: 'q-durable-observation' },
+        data: { status: 'WAIT_AUTH_RECHECK' },
+      });
       executor.onApplicationShutdown();
       executor = new TelegramLeadAnalysisExecutor(db, moduleRef, config);
       second = new TelegramLeadAnalysisExecutor(db, moduleRef, config);
@@ -375,6 +391,161 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         row.reserved.toString(),
       ]);
       expect(after).toEqual(before);
+      // Admission atomically binds the ledger receipt to immutable queue
+      // content. A metadata-only hash change is not a new paid input, while a
+      // genuinely edited input may run once and recover its settled result.
+      second?.onApplicationShutdown();
+      const editId = 'edited-proof';
+      const originalText = 'Project Apollo stable paid material';
+      await insert(editId, originalText);
+      await executor.runSource(work);
+      const original = await prisma.telegramLeadObservation.findUniqueOrThrow({
+        where: { id: editId },
+      });
+      const originalQueue =
+        await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({
+          where: { id: `q-${editId}` },
+        });
+      expect(originalQueue.status).toBe('COMPLETED');
+      expect(originalQueue.classificationOperationId).toBe(
+        original.classificationOperationId,
+      );
+      expect(originalQueue.extractionOperationId).toBe(
+        original.extractionOperationId,
+      );
+      expect(originalQueue.classificationOperationId).toBeTruthy();
+      expect(originalQueue.extractionOperationId).toBeTruthy();
+      expect(originalQueue.analysisInputHash).toMatch(/^[a-f0-9]{64}$/);
+      const originalCalls = provider.execute.mock.calls.length;
+      const originalOperationCount = await prisma.aiOperation.count({
+        where: { workspaceId: 'durable-w', businessObjectId: editId },
+      });
+      const ingest = new TelegramLeadIngestService(db, policy);
+      const edit = (text: string) =>
+        ingest.ingest(
+          'actor',
+          source.id,
+          [
+            {
+              externalMessageId: editId,
+              text,
+              publishedAt: original.publishedAt.toISOString(),
+            },
+          ],
+          {
+            postMetadataComplete: { [editId]: true },
+            postMetadataTextOnly: { [editId]: true },
+            postTargetEvidence: { [editId]: [] },
+          },
+        );
+      // A predecessor may have requeued a paid result. Ingest must retain
+      // its stage links instead of deleting its immutable content evidence.
+      await prisma.telegramLeadAnalysisQueue.update({
+        where: { id: originalQueue.id },
+        data: { status: 'WAIT_AUTH_RECHECK' },
+      });
+      await edit(originalText);
+      const metadataOnly =
+        await prisma.telegramLeadObservation.findUniqueOrThrow({
+          where: { id: editId },
+        });
+      expect(metadataOnly.contentHash).not.toBe(original.contentHash);
+      expect(
+        await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({
+          where: { id: originalQueue.id },
+        }),
+      ).toMatchObject({
+        status: 'SUPERSEDED',
+        classificationOperationId: originalQueue.classificationOperationId,
+        extractionOperationId: originalQueue.extractionOperationId,
+        analysisInputHash: originalQueue.analysisInputHash,
+      });
+      await executor.runSource(work);
+      expect(provider.execute).toHaveBeenCalledTimes(originalCalls);
+      expect(
+        await prisma.aiOperation.count({
+          where: { workspaceId: 'durable-w', businessObjectId: editId },
+        }),
+      ).toBe(originalOperationCount);
+      expect(
+        await prisma.telegramLeadAnalysisQueue.findFirstOrThrow({
+          where: {
+            observationId: editId,
+            contentHash: metadataOnly.contentHash,
+          },
+        }),
+      ).toMatchObject({
+        status: 'WAIT_AUTH_RECHECK',
+        classificationOperationId: null,
+        analysisInputHash: null,
+      });
+
+      await edit('Project Apollo truly changed material');
+      const changed = await prisma.telegramLeadObservation.findUniqueOrThrow({
+        where: { id: editId },
+      });
+      expect(changed.contentHash).not.toBe(metadataOnly.contentHash);
+      crash = true;
+      await executor.runSource(work);
+      const changedQueue =
+        await prisma.telegramLeadAnalysisQueue.findFirstOrThrow({
+          where: { observationId: editId, contentHash: changed.contentHash },
+        });
+      expect(changedQueue.status).toBe('UNKNOWN');
+      expect(changedQueue.classificationOperationId).toBeTruthy();
+      expect(changedQueue.extractionOperationId).toBeTruthy();
+      expect(changedQueue.analysisInputHash).toMatch(/^[a-f0-9]{64}$/);
+      expect(changedQueue.analysisInputHash).not.toBe(
+        originalQueue.analysisInputHash,
+      );
+      expect(provider.execute).toHaveBeenCalledTimes(originalCalls + 2);
+      await executor.runSource(work);
+      const recoveredEdit =
+        await prisma.telegramLeadObservation.findUniqueOrThrow({
+          where: { id: editId },
+        });
+      expect(recoveredEdit.candidateId).toBeTruthy();
+      expect(
+        (
+          await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({
+            where: { id: changedQueue.id },
+          })
+        ).status,
+      ).toBe('COMPLETED');
+      expect(provider.execute).toHaveBeenCalledTimes(originalCalls + 2);
+
+      // Simulate an orphaned predecessor receipt for this same current hash:
+      // null stage refs and a PENDING observation are not evidence of no call.
+      await prisma.telegramLeadObservation.update({
+        where: { id: editId },
+        data: {
+          processingStatus: 'PENDING',
+          classification: Prisma.DbNull,
+          extraction: Prisma.DbNull,
+          classificationOperationId: null,
+          extractionOperationId: null,
+          classificationOperationDbId: null,
+          extractionOperationDbId: null,
+        },
+      });
+      await prisma.telegramLeadAnalysisQueue.update({
+        where: { id: changedQueue.id },
+        data: {
+          status: 'WAIT_AUTH_RECHECK',
+          classificationOperationId: null,
+          extractionOperationId: null,
+        },
+      });
+      await executor.runSource(work);
+      expect(provider.execute).toHaveBeenCalledTimes(originalCalls + 2);
+      expect(
+        (
+          await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({
+            where: { id: changedQueue.id },
+          })
+        ).status,
+      ).toBe('WAIT_AUTH_RECHECK');
+
       // Uncertain provider outcome remains UNKNOWN and is never dispatched twice.
       await insert(
         'unknown-observation',
@@ -793,8 +964,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         const progressService = new TelegramLeadHistoryJobService(
           peerDb,
           peerPolicy,
-          undefined as never,
-          undefined as never,
+          { liveAccountIds: () => [] } as unknown as TelegramCrmRuntimeManager,
         );
         expect(
           (await progressService.progress('actor', source.id))

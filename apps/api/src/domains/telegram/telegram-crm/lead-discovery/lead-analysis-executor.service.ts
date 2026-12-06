@@ -24,7 +24,6 @@ import {
   finishLeadAnalysisClaim,
   recoverDurableLeadClaims,
 } from './lead-analysis-claim';
-import { LEAD_DISCOVERY_VERSION } from './lead-analysis-version';
 import { routeLeadAnalysis } from './lead-analysis-routing';
 import { persistLeadPromotion } from './lead-promotion-persistence';
 import { TelegramLeadPolicy } from './lead-policy.service';
@@ -120,24 +119,33 @@ export class TelegramLeadAnalysisExecutor
     this.pending.set(this.key(work), work);
     this.drain();
   }
-  /** Only explicit user actions reopen failures with no missing paid result. */
+  private async authorizedBinding(
+    work: SourceWork,
+    policy: TelegramLeadPolicy,
+  ) {
+    const source = await policy.recheckAi(work.userId, work.sourceId);
+    policy.assertProcessing(source, 'ai', true);
+    if (
+      source.workspaceId !== work.workspaceId ||
+      source.monitoringActorUserId !== work.userId
+    )
+      throw new ForbiddenException('LEAD_AUTOMATION_NOT_AUTHORIZED');
+    return {
+      actorUserId: work.userId,
+      bindingRevision: source.bindingRevision,
+    };
+  }
+  /** Only explicit authorized user actions reopen known-safe failures. */
   async retrySafeFailures(work: SourceWork) {
-    await this.prisma.$executeRaw(Prisma.sql`
-      UPDATE "TelegramLeadAnalysisQueue" q SET status='WAIT_AUTH_RECHECK', "lastErrorCode"=NULL
-      FROM "TelegramLeadObservation" o, "TelegramLeadSource" s
-      WHERE q."workspaceId"=${work.workspaceId} AND q."sourceId"=${work.sourceId}
-        AND q."actorUserId"=${work.userId} AND q.status='FAILED'
-        AND o.id=q."observationId" AND o."workspaceId"=q."workspaceId" AND o."sourceId"=q."sourceId"
-        AND s.id=q."sourceId" AND s."workspaceId"=q."workspaceId"
-        AND s."bindingRevision"=q."bindingRevision" AND o."contentHash"=q."contentHash"
-        AND (o."classificationOperationId" IS NULL OR o.classification IS NOT NULL OR (
-          o."classificationVersion"=${LEAD_DISCOVERY_VERSION} AND EXISTS (SELECT 1 FROM "AiOperation" a JOIN "AiOperationResult" r ON r."operationDbId"=a.id
-            WHERE a."workspaceId"=q."workspaceId" AND a."operationId"=o."classificationOperationId" AND a."actorUserId"=q."actorUserId"
-              AND a."businessObjectId"=o.id AND a.category='LEAD_AD_CLASSIFICATION' AND (a.status='SUCCEEDED' OR (a.status='RECONCILED' AND a."providerModel"=a.model)) AND a."expiresAt">clock_timestamp() AND r.version=${LEAD_DISCOVERY_VERSION})))
-        AND (o."extractionOperationId" IS NULL OR o.extraction IS NOT NULL OR (
-          o."extractionVersion"=${LEAD_DISCOVERY_VERSION} AND EXISTS (SELECT 1 FROM "AiOperation" a JOIN "AiOperationResult" r ON r."operationDbId"=a.id
-            WHERE a."workspaceId"=q."workspaceId" AND a."operationId"=o."extractionOperationId" AND a."actorUserId"=q."actorUserId"
-              AND a."businessObjectId"=o.id AND a.category='LEAD_CONTACT_EXTRACTION' AND (a.status='SUCCEEDED' OR (a.status='RECONCILED' AND a."providerModel"=a.model)) AND a."expiresAt">clock_timestamp() AND r.version=${LEAD_DISCOVERY_VERSION})))`);
+    const { policy } = await this.services(work);
+    const binding = await this.authorizedBinding(work, policy);
+    await recoverDurableLeadClaims(
+      this.prisma,
+      work.workspaceId,
+      work.sourceId,
+      binding,
+      'FAILED',
+    );
   }
   private async stopSource(work: SourceWork, bindingRevision: number) {
     await this.prisma.$transaction(async (tx) => {
@@ -276,23 +284,28 @@ export class TelegramLeadAnalysisExecutor
   async runSource(work: SourceWork, selectedObservationId?: string) {
     const { analysis, reconciliation, policy, candidates, runtime } =
       await this.services(work);
-    if (!selectedObservationId)
+    const page = selectedObservationId
+      ? { blocked: false, complete: true }
+      : await reconciliation.reconcilePage(work.userId, work.sourceId);
+    if (page.blocked) return false;
+    // Authorization precedes recovery writes. Keep the authorized source
+    // revision through the drain rather than claiming work after a rebind.
+    const binding = selectedObservationId
+      ? null
+      : await this.authorizedBinding(work, policy);
+    if (binding) {
       await expireLeadAnalysisClaims(
         this.prisma,
         work.workspaceId,
         work.sourceId,
       );
-    if (!selectedObservationId)
       await recoverDurableLeadClaims(
         this.prisma,
         work.workspaceId,
         work.sourceId,
-        LEAD_DISCOVERY_VERSION,
+        binding,
       );
-    const page = selectedObservationId
-      ? { blocked: false, complete: true }
-      : await reconciliation.reconcilePage(work.userId, work.sourceId);
-    if (page.blocked) return false;
+    }
     for (
       let i = 0;
       i < (selectedObservationId ? 1 : BATCH_SIZE) && !this.stopped;
@@ -312,6 +325,7 @@ export class TelegramLeadAnalysisExecutor
             work.workspaceId,
             work.sourceId,
             LEASE_MS,
+            binding!,
           );
       if (!claim) {
         const active = await this.prisma.telegramLeadAnalysisQueue.findFirst({
@@ -332,11 +346,15 @@ export class TelegramLeadAnalysisExecutor
       try {
         if (claim.actorUserId !== work.userId)
           throw new Error('LEAD_CLAIM_INVALID');
-        const route = await routeLeadAnalysis(this.prisma, policy, claim);
+        // Do not re-route a paid recovery through duplicate/prefilter
+        // decisions that could overwrite the exact settled result.
+        const route = claim.durableRecovery
+          ? null
+          : await routeLeadAnalysis(this.prisma, policy, claim);
         if (
-          route.decision === 'NEEDS_METADATA' ||
-          route.decision === 'NEEDS_MEDIA_ANALYSIS' ||
-          route.decision === 'SAFE_SKIP'
+          route?.decision === 'NEEDS_METADATA' ||
+          route?.decision === 'NEEDS_MEDIA_ANALYSIS' ||
+          route?.decision === 'SAFE_SKIP'
         ) {
           const updated = await finishLeadAnalysisClaim(
             this.prisma,
@@ -346,7 +364,7 @@ export class TelegramLeadAnalysisExecutor
           if (!updated) return false;
           continue;
         }
-        if (route.deterministicTitle) {
+        if (route?.deterministicTitle) {
           await policy.recheckAi(work.userId, work.sourceId);
           await candidates.materialCandidate(
             work.workspaceId,
@@ -369,7 +387,7 @@ export class TelegramLeadAnalysisExecutor
           if (!updated) return false;
           continue;
         }
-        if (route.decision === 'LIKELY_AD' && route.textCandidate) {
+        if (route?.decision === 'LIKELY_AD' && route.textCandidate) {
           const source = await policy.recheckAi(work.userId, work.sourceId);
           policy.assertProcessing(source, 'ingest', true);
           let profile:
@@ -414,13 +432,16 @@ export class TelegramLeadAnalysisExecutor
             profile,
           );
         }
-        if (route.decision === 'LIKELY_AD' && !route.textCandidate) {
+        if (route?.decision === 'LIKELY_AD' && !route.textCandidate) {
           await policy.recheckAi(work.userId, work.sourceId);
           await candidates.materialCandidate(
             work.workspaceId,
             work.userId,
             claim.observationId,
-            { title: 'Неустановленный проект', contacts: route.directContacts },
+            {
+              title: 'Неустановленный проект',
+              contacts: route.directContacts,
+            },
             claim.contentHash,
             'ai',
             true,
@@ -431,7 +452,7 @@ export class TelegramLeadAnalysisExecutor
             true,
           );
         }
-        if (['LIKELY_AD', 'LIKELY_VP'].includes(route.decision)) {
+        if (route && ['LIKELY_AD', 'LIKELY_VP'].includes(route.decision)) {
           const updated = await finishLeadAnalysisClaim(
             this.prisma,
             claim,
@@ -442,7 +463,7 @@ export class TelegramLeadAnalysisExecutor
         }
         // An AI verdict based only on text cannot rule out an advertisement
         // contained in unexamined media, even when text signals are positive.
-        if (route.mediaUnanalyzed) {
+        if (route?.mediaUnanalyzed) {
           const updated = await finishLeadAnalysisClaim(
             this.prisma,
             claim,
@@ -466,6 +487,17 @@ export class TelegramLeadAnalysisExecutor
           select: { category: true },
         });
         if (new Set(aiCategories.map((item) => item.category)).size < 2) {
+          // Preserve a recoverable receipt while automatic processing is
+          // disabled; a later authorized wake may replay it, not re-dispatch it.
+          if (claim.durableRecovery) {
+            await finishLeadAnalysisClaim(
+              this.prisma,
+              claim,
+              'UNKNOWN',
+              'AI_AUTOMATIC_DISABLED',
+            );
+            return false;
+          }
           await finishLeadAnalysisClaim(this.prisma, claim, 'NEEDS_REVIEW');
           continue;
         }
@@ -482,6 +514,7 @@ export class TelegramLeadAnalysisExecutor
             : 'COMPLETED';
         if (
           status === 'COMPLETED' &&
+          route &&
           ['LIKELY_AD', 'LIKELY_VP'].includes(route.decision)
         )
           await persistLeadPromotion(this.prisma, policy, claim);

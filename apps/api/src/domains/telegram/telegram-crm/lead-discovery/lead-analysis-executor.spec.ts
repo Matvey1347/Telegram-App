@@ -56,7 +56,14 @@ describe('lead executor automatic AI gate', () => {
             .mockResolvedValue({ blocked: false, complete: true }),
         },
         analysis: { analyzeAutomatically },
-        policy: { recheckAi: jest.fn() },
+        policy: {
+          recheckAi: jest.fn().mockResolvedValue({
+            workspaceId: 'workspace',
+            monitoringActorUserId: 'actor',
+            bindingRevision: 1,
+          }),
+          assertProcessing: jest.fn(),
+        },
         candidates: { materialCandidate: jest.fn() },
       }),
     });
@@ -85,6 +92,55 @@ describe('lead executor automatic AI gate', () => {
       'NEEDS_REVIEW',
     );
     expect(analyzeAutomatically).not.toHaveBeenCalled();
+    jest.clearAllMocks();
+  });
+  it('does not re-route a recoverable receipt or lose it when automatic AI is disabled', async () => {
+    const analyzeAutomatically = jest.fn();
+    const reconcilePage = jest
+      .fn()
+      .mockResolvedValue({ blocked: false, complete: true });
+    const executor = new TelegramLeadAnalysisExecutor(
+      {
+        aiCategoryConfig: { findMany: jest.fn().mockResolvedValue([]) },
+      } as unknown as PrismaService,
+      {} as ModuleRef,
+      {} as ConfigService,
+    );
+    Object.defineProperty(executor, 'services', {
+      value: jest.fn().mockResolvedValue({
+        reconciliation: { reconcilePage },
+        analysis: { analyzeAutomatically },
+        policy: {
+          recheckAi: jest.fn().mockResolvedValue({
+            workspaceId: 'workspace',
+            monitoringActorUserId: 'actor',
+            bindingRevision: 1,
+          }),
+          assertProcessing: jest.fn(),
+        },
+      }),
+    });
+    jest.mocked(claims.claimLeadAnalysis).mockResolvedValue({
+      actorUserId: 'actor',
+      observationId: 'observation',
+      durableRecovery: true,
+    } as never);
+    jest.mocked(claims.finishLeadAnalysisClaim).mockResolvedValue(1);
+    await expect(
+      executor.runSource({
+        workspaceId: 'workspace',
+        sourceId: 'source',
+        userId: 'actor',
+      }),
+    ).resolves.toBe(false);
+    expect(claims.finishLeadAnalysisClaim).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'UNKNOWN',
+      'AI_AUTOMATIC_DISABLED',
+    );
+    expect(analyzeAutomatically).not.toHaveBeenCalled();
+    expect(routing.routeLeadAnalysis).not.toHaveBeenCalled();
     jest.clearAllMocks();
   });
   it.each([
@@ -125,7 +181,14 @@ describe('lead executor automatic AI gate', () => {
               .fn()
               .mockResolvedValue({ failed: 1, failures: [{ code }] }),
           },
-          policy: {},
+          policy: {
+            recheckAi: jest.fn().mockResolvedValue({
+              workspaceId: 'workspace',
+              monitoringActorUserId: 'actor',
+              bindingRevision: 1,
+            }),
+            assertProcessing: jest.fn(),
+          },
           candidates: {},
         }),
       });

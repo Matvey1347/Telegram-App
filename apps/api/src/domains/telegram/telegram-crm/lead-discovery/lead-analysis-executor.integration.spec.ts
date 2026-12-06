@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import { ConfigService } from '@nestjs/config';
@@ -14,7 +15,7 @@ import { TelegramLeadAnalysisService } from './lead-analysis.service';
 import { TelegramLeadReconciliationService } from './lead-reconciliation.service';
 import { expireLeadAnalysisClaims } from './lead-analysis-claim';
 import { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
-import { TelegramLeadHistoryJobService } from './lead-history-job.service';
+import { TelegramLeadHistoryCommandService } from './lead-history-command.service';
 import type { TelegramLeadHistoryWorker } from './lead-history-worker.service';
 
 const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
@@ -24,6 +25,7 @@ isolated(
   () => {
     let prisma: PrismaClient;
     let executor: TelegramLeadAnalysisExecutor;
+    const activeRuns = new Set<Promise<boolean>>();
     beforeAll(async () => {
       prisma = new PrismaClient({
         adapter: new PrismaPg({ connectionString: url! }),
@@ -31,10 +33,32 @@ isolated(
     });
     afterAll(async () => {
       executor?.onApplicationShutdown();
+      // An exact START replay can enqueue a normal drain while the test also
+      // exercises a direct runSource. Join admitted fixture work before
+      // disposing its shared PostgreSQL connection pool.
+      await Promise.allSettled([...activeRuns]);
       await prisma.$disconnect();
     });
     it('persists and reads advertisers with and without contacts, without repeat AI', async () => {
       await prisma.workspace.create({ data: { id: 'w', name: 'Isolated' } });
+      await prisma.aiCategoryConfig.createMany({
+        data: ['LEAD_AD_CLASSIFICATION', 'LEAD_CONTACT_EXTRACTION'].map(
+          (category) => ({
+            workspaceId: 'w',
+            category,
+            modelId: 'gpt-6-luna',
+            enabled: true,
+            automaticEnabled: true,
+            maxInputTokens: 8000,
+            maxOutputTokens: 1000,
+            timeoutMs: 30000,
+            concurrencyLimit: 2,
+            dailyBudget: '10',
+            monthlyBudget: '10',
+            maxRequestCost: '1',
+          }),
+        ),
+      });
       await prisma.telegramUserAccountIntegration.create({
         data: {
           id: 'account',
@@ -44,6 +68,13 @@ isolated(
           apiHashEncrypted: 'x',
           apiHashIv: 'x',
           apiHashAuthTag: 'x',
+          status: 'connected',
+          isActive: true,
+          crmSyncEnabled: true,
+          telegramUserId: '11111',
+          sessionEncrypted: 'fixture-session',
+          sessionIv: 'fixture-iv',
+          sessionAuthTag: 'fixture-tag',
         },
       });
       await prisma.telegramLeadSource.create({
@@ -104,7 +135,9 @@ isolated(
       } as ConfigService;
       const auth = {
         require: jest.fn().mockResolvedValue({ workspaceId: 'w' }),
+        requireInTransaction: jest.fn().mockResolvedValue({ workspaceId: 'w' }),
         refresh: jest.fn().mockResolvedValue(undefined),
+        can: jest.fn().mockResolvedValue(true),
       } as unknown as WorkspaceAuthorizationService;
       const db = prisma as PrismaService;
       const policy = new TelegramLeadPolicy(db, auth, config);
@@ -176,17 +209,39 @@ isolated(
         ),
       } as unknown as ModuleRef;
       executor = new TelegramLeadAnalysisExecutor(db, moduleRef, config);
-      const history = new TelegramLeadHistoryJobService(
+      const runSource = executor.runSource.bind(
+        executor,
+      ) as TelegramLeadAnalysisExecutor['runSource'];
+      jest
+        .spyOn(executor, 'runSource')
+        .mockImplementation(
+          (...args: Parameters<TelegramLeadAnalysisExecutor['runSource']>) => {
+            const run: Promise<boolean> = runSource(...args);
+            activeRuns.add(run);
+            void run.then(
+              () => activeRuns.delete(run),
+              () => activeRuns.delete(run),
+            );
+            return run;
+          },
+        );
+      const commands = new TelegramLeadHistoryCommandService(
         db,
         policy,
+        reconciliation,
         { wake: jest.fn() } as unknown as TelegramLeadHistoryWorker,
+        executor,
         {
           liveAccountIds: () => ['account'],
         } as unknown as TelegramCrmRuntimeManager,
-        reconciliation,
-        executor,
       );
-      await history.start('actor', 'source');
+      const startCommand = {
+        kind: 'START' as const,
+        clientCommandId: randomUUID(),
+        expectedGenerationId: null,
+      };
+      const receipt = await commands.admit('actor', 'source', startCommand);
+      expect(receipt.generationId).toBeTruthy();
       for (let i = 0; i < 200; i++) {
         if (
           (await prisma.telegramLeadAnalysisQueue.count({
@@ -215,7 +270,9 @@ isolated(
       ]);
       expect(views[1].contacts).toEqual([]);
       expect(execute).toHaveBeenCalledTimes(4);
-      await history.start('actor', 'source');
+      expect(await commands.admit('actor', 'source', startCommand)).toEqual(
+        receipt,
+      );
       await executor.runSource({
         userId: 'actor',
         workspaceId: 'w',

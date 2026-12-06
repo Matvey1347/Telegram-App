@@ -322,6 +322,7 @@ export class TelegramLeadHistoryWorker
           persisted &&
           persisted.actorUserId === admittedPage.actorUserId &&
           persisted.bindingKey === admittedPage.bindingKey &&
+          persisted.generationId === admittedPage.generationId &&
           persisted.startedAt.getTime() === admittedPage.startedAt.getTime() &&
           persisted.pages === admittedPage.pages + 1
         ) {

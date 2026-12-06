@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { LeadHistoryPageCommit } from './lead-history-page';
 import { ConflictException } from '@nestjs/common';
 import { PrismaPg } from '@prisma/adapter-pg';
@@ -21,6 +22,7 @@ import { TelegramLeadTransportService } from './lead-transport.service';
 import { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
 import { TelegramLeadHistoryWorker } from './lead-history-worker.service';
 import { TelegramLeadHistoryJobService } from './lead-history-job.service';
+import { TelegramLeadHistoryCommandService } from './lead-history-command.service';
 import { extractLeadTargetEvidence } from './lead-advertised-targets';
 import { leadTransportSnapshot } from './lead-transport-snapshot';
 
@@ -46,6 +48,24 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       await prisma.workspace.create({
         data: { id: 'pipeline-w', name: 'Mock pipeline' },
       });
+      await prisma.aiCategoryConfig.createMany({
+        data: ['LEAD_AD_CLASSIFICATION', 'LEAD_CONTACT_EXTRACTION'].map(
+          (category) => ({
+            workspaceId: 'pipeline-w',
+            category,
+            modelId: 'gpt-6-luna',
+            enabled: true,
+            automaticEnabled: true,
+            maxInputTokens: 8000,
+            maxOutputTokens: 1000,
+            timeoutMs: 30000,
+            concurrencyLimit: 2,
+            dailyBudget: '10',
+            monthlyBudget: '10',
+            maxRequestCost: '1',
+          }),
+        ),
+      });
       await prisma.telegramUserAccountIntegration.create({
         data: {
           id: 'pipeline-account',
@@ -55,6 +75,13 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
           apiHashEncrypted: 'x',
           apiHashIv: 'x',
           apiHashAuthTag: 'x',
+          status: 'connected',
+          isActive: true,
+          crmSyncEnabled: true,
+          telegramUserId: '22222',
+          sessionEncrypted: 'fixture-session',
+          sessionIv: 'fixture-iv',
+          sessionAuthTag: 'fixture-tag',
         },
       });
       const source = await prisma.telegramLeadSource.create({
@@ -96,7 +123,11 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       } as ConfigService;
       const auth = {
         require: jest.fn().mockResolvedValue({ workspaceId: 'pipeline-w' }),
+        requireInTransaction: jest
+          .fn()
+          .mockResolvedValue({ workspaceId: 'pipeline-w' }),
         refresh: jest.fn().mockResolvedValue(undefined),
+        can: jest.fn().mockResolvedValue(true),
       } as unknown as WorkspaceAuthorizationService;
       const policy = new TelegramLeadPolicy(db, auth, config);
       const read = new TelegramLeadReadService(db, policy);
@@ -181,6 +212,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
             sourceId: string,
             input: {
               historyLeaseToken: string;
+              historyBindingKey: string;
               historyCheckpoint: LeadHistoryPageCommit;
             },
           ) => {
@@ -204,6 +236,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
             const result = await ingest
               .ingest(userId, sourceId, items, {
                 historyLeaseToken: input.historyLeaseToken,
+                historyBindingKey: input.historyBindingKey,
                 historyCheckpoint: (tx, result) =>
                   input.historyCheckpoint(tx, result, {
                     hasMore: page === 0,
@@ -260,17 +293,25 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         config,
         executor,
       );
-      let history = new TelegramLeadHistoryJobService(
+      const runtime = {
+        liveAccountIds: () => ['pipeline-account'],
+      } as unknown as TelegramCrmRuntimeManager;
+      const history = new TelegramLeadHistoryJobService(db, policy, runtime);
+      let commands = new TelegramLeadHistoryCommandService(
         db,
         policy,
-        worker,
-        {
-          liveAccountIds: () => ['pipeline-account'],
-        } as unknown as TelegramCrmRuntimeManager,
         reconciliation,
+        worker,
         executor,
+        runtime,
       );
-      await history.start('actor', source.id);
+      const startedReceipt = await commands.admit('actor', source.id, {
+        kind: 'START',
+        clientCommandId: randomUUID(),
+        expectedGenerationId: null,
+      });
+      const generationId = startedReceipt.generationId;
+      expect(generationId).toBeTruthy();
       for (let i = 0; i < 2000; i++) {
         const job = await prisma.telegramLeadHistoryJob.findFirst({
           where: { sourceId: source.id },
@@ -288,6 +329,11 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         if (job?.status === 'COMPLETED' && done === 100) break;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
+      expect(
+        await prisma.telegramLeadHistoryJob.findFirstOrThrow({
+          where: { sourceId: source.id },
+        }),
+      ).toMatchObject({ generationId, status: 'COMPLETED' });
       const queued = await prisma.telegramLeadAnalysisQueue.findMany({
         where: { sourceId: source.id },
       });
@@ -343,7 +389,14 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         },
       });
       executor = new TelegramLeadAnalysisExecutor(db, moduleRef, config);
-      history = new TelegramLeadHistoryJobService(db, policy, worker, { liveAccountIds: () => ['pipeline-account'] } as unknown as TelegramCrmRuntimeManager, reconciliation, executor);
+      commands = new TelegramLeadHistoryCommandService(
+        db,
+        policy,
+        reconciliation,
+        worker,
+        executor,
+        runtime,
+      );
       await executor.onApplicationBootstrap();
       for (let i = 0; i < 300; i++) {
         if (
@@ -397,7 +450,11 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         });
       };
       await addPending('pause-observation', 'Project Pause advert', -2000);
-      await addPending('pause-following', 'A different ambiguous project offer', -1000);
+      await addPending(
+        'pause-following',
+        'A different ambiguous project offer',
+        -1000,
+      );
       let release!: () => void;
       let called!: () => void;
       const started = new Promise<void>((resolve) => {
@@ -433,8 +490,15 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       const running = executor.runSource(work);
       await started;
       const callCountAtPause = gateway.execute.mock.calls.length;
-      expect((await history.progress('actor', source.id)).analysis.running).toBe(1);
-      await history.pause('actor', source.id);
+      expect(
+        (await history.progress('actor', source.id)).analysis.running,
+      ).toBe(1);
+      const pausedReceipt = await commands.admit('actor', source.id, {
+        kind: 'PAUSE',
+        clientCommandId: randomUUID(),
+        expectedGenerationId: generationId,
+      });
+      expect(pausedReceipt.generationId).toBe(generationId);
       release();
       await running;
       expect(gateway.execute).toHaveBeenCalledTimes(callCountAtPause);
@@ -455,12 +519,30 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         ).status,
       ).toBe('UNKNOWN');
 
-      await history.resume('actor', source.id);
+      const resumedReceipt = await commands.admit('actor', source.id, {
+        kind: 'RESUME',
+        clientCommandId: randomUUID(),
+        expectedGenerationId: pausedReceipt.generationId,
+      });
+      expect(resumedReceipt.generationId).toBe(generationId);
       for (let i = 0; i < 300; i++) {
-        if ((await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({ where: { id: 'q-pause-following' } })).status === 'COMPLETED') break;
+        if (
+          (
+            await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({
+              where: { id: 'q-pause-following' },
+            })
+          ).status === 'COMPLETED'
+        )
+          break;
         await new Promise((resolve) => setTimeout(resolve, 10));
       }
-      expect((await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({ where: { id: 'q-pause-following' } })).status).toBe('COMPLETED');
+      expect(
+        (
+          await prisma.telegramLeadAnalysisQueue.findUniqueOrThrow({
+            where: { id: 'q-pause-following' },
+          })
+        ).status,
+      ).toBe('COMPLETED');
       executor.onApplicationShutdown();
       executor = new TelegramLeadAnalysisExecutor(db, moduleRef, config);
       await addPending('budget-observation', 'Project Budget advert', -2000);
@@ -547,7 +629,7 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
         -1000,
       );
       await executor.runSource(work);
-      expect(gateway.execute).toHaveBeenCalledTimes(aiCallsBeforeAmbiguous + 4);
+      expect(gateway.execute).toHaveBeenCalledTimes(aiCallsBeforeAmbiguous);
       const targetRows = await prisma.telegramLeadAnalysisQueue.findMany({
         where: { id: { in: ['q-target-ad', 'q-target-vp'] } },
         orderBy: { id: 'asc' },
@@ -561,40 +643,52 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
           JSON.stringify(row.prefilterTargets).includes('98765'),
         ),
       ).toBe(true);
+      // Positive but ambiguous text is a hypothesis for manual review,
+      // not provider admission or verified promotion/identity.
       expect(targetRows.map((row) => row.status)).toEqual([
-        'COMPLETED',
-        'COMPLETED',
+        'NEEDS_REVIEW',
+        'NEEDS_REVIEW',
       ]);
       const targetPosts = await prisma.telegramLeadObservation.findMany({
         where: { id: { in: ['target-ad', 'target-vp'] } },
+        orderBy: { id: 'asc' },
       });
+      expect(targetPosts.map((post) => post.processingStatus)).toEqual([
+        'MANUAL_REVIEW_TEXT',
+        'MANUAL_REVIEW_TEXT',
+      ]);
+      expect(targetPosts.every((post) => post.classification === null)).toBe(
+        true,
+      );
       expect(targetPosts[0].candidateId).toBeTruthy();
-      expect(targetPosts[0].candidateId).toBe(targetPosts[1].candidateId);
+      expect(targetPosts[1].candidateId).toBeNull();
       const targetCandidate = await read.candidate(
         'actor',
         targetPosts[0].candidateId!,
       );
-      expect(targetCandidate.title).toBe('Project Beta');
-      const directed = await prisma.telegramLeadPromotion.findUniqueOrThrow({
-        where: {
-          workspaceId_observationId: {
+      expect(targetCandidate.riskStatus).toBe('NEEDS_REVIEW');
+      expect(
+        targetCandidate.contacts.every((contact) => !contact.confirmed),
+      ).toBe(true);
+      const targetIdentity =
+        await prisma.telegramLeadCandidate.findUniqueOrThrow({
+          where: { id: targetPosts[0].candidateId! },
+        });
+      expect(targetIdentity.identityKey).toBe('telegram-channel:98765');
+      expect(
+        await prisma.telegramLeadPromotion.count({
+          where: {
             workspaceId: 'pipeline-w',
-            observationId: 'target-ad',
+            observationId: { in: ['target-ad', 'target-vp'] },
           },
-        },
-      });
-      expect(directed).toMatchObject({
-        sourceChannelId: '123456',
-        targetChannelId: '98765',
-        verificationStatus: 'PROMOTION_VERIFIED',
-        pairedObservationId: null,
-      });
+        }),
+      ).toBe(0);
       expect(
-        (await read.observation('actor', 'target-ad')).promotion?.status,
-      ).toBe('AD');
+        (await read.observation('actor', 'target-ad')).promotion,
+      ).toBeNull();
       expect(
-        (await read.observation('actor', 'target-vp')).promotion?.status,
-      ).toBe('POSSIBLE_VP');
+        (await read.observation('actor', 'target-vp')).promotion,
+      ).toBeNull();
       const paidCallsBeforeDeterministic = gateway.execute.mock.calls.length;
       await addPending(
         'explicit-ad',
@@ -608,6 +702,24 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       });
       expect(explicit.analysisQueue[0].prefilterDecision).toBe('LIKELY_AD');
       expect(explicit.candidateId).toBe(targetPosts[0].candidateId);
+      expect(explicit.analysisQueue[0].status).toBe('COMPLETED');
+      const directed = await prisma.telegramLeadPromotion.findUniqueOrThrow({
+        where: {
+          workspaceId_observationId: {
+            workspaceId: 'pipeline-w',
+            observationId: explicit.id,
+          },
+        },
+      });
+      expect(directed).toMatchObject({
+        sourceChannelId: '123456',
+        targetChannelId: '98765',
+        verificationStatus: 'PROMOTION_VERIFIED',
+        pairedObservationId: null,
+      });
+      expect(
+        (await read.observation('actor', explicit.id)).promotion?.status,
+      ).toBe('AD');
       expect(gateway.execute).toHaveBeenCalledTimes(
         paidCallsBeforeDeterministic,
       );
@@ -686,6 +798,21 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       ).toEqual(['LIKELY_AD', 'LIKELY_AD']);
       expect(hiddenPosts[0].candidateId).toBe(targetPosts[0].candidateId);
       expect(hiddenPosts[1].candidateId).toBe(targetPosts[0].candidateId);
+      expect(hiddenPosts.map((post) => post.analysisQueue[0].status)).toEqual([
+        'NEEDS_REVIEW',
+        'NEEDS_REVIEW',
+      ]);
+      expect(
+        await prisma.telegramLeadPromotion.count({
+          where: {
+            workspaceId: 'pipeline-w',
+            observationId: { in: hiddenPosts.map((post) => post.id) },
+          },
+        }),
+      ).toBe(0);
+      expect(gateway.execute).toHaveBeenCalledTimes(
+        paidCallsBeforeDeterministic,
+      );
       expect(JSON.stringify(hiddenPosts[0].targetEvidence)).toContain(
         'TEXT_URL',
       );

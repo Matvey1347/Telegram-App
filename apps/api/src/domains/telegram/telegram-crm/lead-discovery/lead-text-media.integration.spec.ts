@@ -199,6 +199,7 @@ const url = process.env.LEAD_METADATA_TEST_DATABASE_URL;
             workspaceId,
             sourceId,
             60_000,
+            { actorUserId: actor, bindingRevision: source.bindingRevision },
           );
           expect(claim).not.toBeNull();
           const result = await routeLeadAnalysis(db, policy, claim!);

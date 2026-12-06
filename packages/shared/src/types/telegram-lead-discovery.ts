@@ -13,6 +13,7 @@ export type LeadMonitoringState =
   | "ACCESS_LOST";
 export type LeadHistoryJob = {
   sourceId: string;
+  generationId?: string | null;
   phase: "HISTORY_COLLECTION_ONLY";
   status: "RUNNING" | "PAUSING" | "PAUSED" | "COMPLETED" | "FAILED";
   cutoffAt: string;
@@ -23,8 +24,30 @@ export type LeadHistoryJob = {
   startedAt: string;
   completedAt: string | null;
 };
+export type LeadHistoryCommandKind = "START" | "PAUSE" | "RESUME";
+export type LeadHistoryCommandInput = {
+  clientCommandId: string;
+  kind: LeadHistoryCommandKind;
+  expectedGenerationId: string | null;
+};
+export type LeadHistoryCommandReceipt = {
+  id: string;
+  sourceId: string;
+  clientCommandId: string;
+  kind: LeadHistoryCommandKind;
+  generationId: string | null;
+  acceptedAt: string;
+  collection: LeadHistoryJob | null;
+  analysisEnabled: boolean;
+};
 export type LeadPipelineProgress = {
   collection: LeadHistoryJob | null;
+  controls?: {
+    canStart: boolean;
+    canPause: boolean;
+    canResume: boolean;
+    restartRequired: boolean;
+  };
   analysisEnabled: boolean;
   reconciliationPending: boolean;
   admittedAiOperations: number;

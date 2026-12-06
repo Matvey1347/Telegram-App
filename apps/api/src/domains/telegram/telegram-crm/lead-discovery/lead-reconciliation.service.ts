@@ -3,7 +3,7 @@ import {
   ForbiddenException,
   Injectable,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
+import { Prisma, type TelegramLeadSource } from '@prisma/client';
 import { PrismaService } from '../../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../../prisma/postgres-advisory-lock';
 import { TelegramLeadPolicy } from './lead-policy.service';
@@ -22,7 +22,7 @@ export class TelegramLeadReconciliationService {
     private readonly policy: TelegramLeadPolicy,
   ) {}
 
-  async setEnabled(userId: string, sourceId: string, enabled: boolean) {
+  async authorizeControl(userId: string, sourceId: string, enabled: boolean) {
     await this.policy.refresh(userId);
     const source = await this.policy.source(userId, sourceId, 'manage');
     if (enabled) {
@@ -34,6 +34,11 @@ export class TelegramLeadReconciliationService {
         throw new ForbiddenException('LEAD_AUTOMATION_ACTOR_MISMATCH');
       this.policy.assertProcessing(source, 'ai', true);
     }
+    return source;
+  }
+
+  async setEnabled(userId: string, sourceId: string, enabled: boolean) {
+    const source = await this.authorizeControl(userId, sourceId, enabled);
     return this.prisma.$transaction(async (tx) => {
       await acquirePostgresTransactionLock(
         tx,
@@ -51,31 +56,46 @@ export class TelegramLeadReconciliationService {
         current.monitoringActorUserId !== source.monitoringActorUserId
       )
         throw new ConflictException('LEAD_SOURCE_CHANGED');
-      if (enabled) this.policy.assertProcessing(current, 'ai', true);
-      const key = {
-        sourceId_workspaceId: { sourceId, workspaceId: source.workspaceId },
-      };
-      const old = await tx.telegramLeadAutoConfig.findUnique({ where: key });
-      if ((old?.enabled ?? false) === enabled) return old;
-      const reset = {
-        reconcileNeeded: enabled,
-        reconcileCursorObservedAt: null,
-        reconcileCursorId: null,
-        reconcileSnapshotObservedAt: null,
-        reconcileSnapshotId: null,
-        reconcileRunningGeneration: null,
-      };
-      return tx.telegramLeadAutoConfig.upsert({
-        where: key,
-        create: {
-          sourceId,
-          workspaceId: source.workspaceId,
-          enabled,
-          ...reset,
-          reconcileGeneration: 1,
-        },
-        update: { enabled, ...reset, reconcileGeneration: { increment: 1 } },
-      });
+      return this.setEnabledLocked(tx, userId, current, enabled);
+    });
+  }
+
+  /** Caller owns the workspace advisory lock and the current source row lock.
+   * Keep the config change in the same transaction as the command receipt.
+   */
+  async setEnabledLocked(
+    tx: Prisma.TransactionClient,
+    userId: string,
+    current: TelegramLeadSource,
+    enabled: boolean,
+  ) {
+    if (enabled) {
+      if (current.monitoringActorUserId !== userId)
+        throw new ForbiddenException('LEAD_AUTOMATION_ACTOR_MISMATCH');
+      this.policy.assertProcessing(current, 'ai', true);
+    }
+    const { id: sourceId, workspaceId } = current;
+    const key = { sourceId_workspaceId: { sourceId, workspaceId } };
+    const old = await tx.telegramLeadAutoConfig.findUnique({ where: key });
+    if ((old?.enabled ?? false) === enabled) return old;
+    const reset = {
+      reconcileNeeded: enabled,
+      reconcileCursorObservedAt: null,
+      reconcileCursorId: null,
+      reconcileSnapshotObservedAt: null,
+      reconcileSnapshotId: null,
+      reconcileRunningGeneration: null,
+    };
+    return tx.telegramLeadAutoConfig.upsert({
+      where: key,
+      create: {
+        sourceId,
+        workspaceId,
+        enabled,
+        ...reset,
+        reconcileGeneration: 1,
+      },
+      update: { enabled, ...reset, reconcileGeneration: { increment: 1 } },
     });
   }
 

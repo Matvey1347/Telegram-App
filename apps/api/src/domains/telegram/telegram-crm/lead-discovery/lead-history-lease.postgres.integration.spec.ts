@@ -10,8 +10,6 @@ import {
   type LeadHistoryPageCommit,
 } from './lead-history-page';
 import { TelegramLeadHistoryWorker } from './lead-history-worker.service';
-import { TelegramLeadHistoryJobService } from './lead-history-job.service';
-import type { TelegramCrmRuntimeManager } from '../telegram-crm-runtime-manager.service';
 import type { TelegramLeadTransportEvents } from '../../../../telegram/shared/mtproto/telegram-lead-transport-events';
 import type { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
 import type { ModuleRef } from '@nestjs/core';
@@ -620,61 +618,4 @@ const url = process.env.LEAD_EXECUTOR_TEST_DATABASE_URL;
       ).toMatchObject({ pages: 0, beforeId: null, bindingKey });
     },
   );
-  it('refuses to resume a paused cursor after account rotation and admits a new exact binding only on an explicit fresh start', async () => {
-    await db.telegramLeadHistoryJob.updateMany({
-      where: { workspaceId, sourceId },
-      data: {
-        status: 'PAUSED',
-        pages: 2,
-        beforeId: 100,
-        leaseToken: null,
-        leaseUntil: null,
-      },
-    });
-    const policy = {
-      source: jest
-        .fn()
-        .mockImplementation(() =>
-          db.telegramLeadSource.findUniqueOrThrow({ where: { id: sourceId } }),
-        ),
-      assertProcessing: jest.fn(),
-      account: jest.fn().mockResolvedValue({ id: accountId, workspaceId }),
-    } as unknown as TelegramLeadPolicy;
-    const worker = { wake: jest.fn() };
-    const jobs = new TelegramLeadHistoryJobService(
-      db as PrismaService,
-      policy,
-      worker as unknown as TelegramLeadHistoryWorker,
-      {
-        liveAccountIds: () => [accountId],
-      } as unknown as TelegramCrmRuntimeManager,
-    );
-    await second.telegramUserAccountIntegration.update({
-      where: { id: accountId },
-      data: { sessionEncrypted: 'rotated-fixture-session' },
-    });
-    await expect(jobs.resume(actor, sourceId)).rejects.toThrow(
-      'LEAD_HISTORY_SOURCE_CHANGED',
-    );
-    expect(worker.wake).not.toHaveBeenCalled();
-    expect(
-      await db.telegramLeadHistoryJob.findFirstOrThrow({
-        where: { workspaceId, sourceId },
-      }),
-    ).toMatchObject({ status: 'PAUSED', pages: 2, beforeId: 100, bindingKey });
-    // Explicit terminal/restart path; the immutable command receipt is a separate slice.
-    await db.telegramLeadHistoryJob.updateMany({
-      where: { workspaceId, sourceId },
-      data: { status: 'FAILED' },
-    });
-    const result = await jobs.start(actor, sourceId);
-    expect(result).toMatchObject({ status: 'RUNNING', pages: 0, received: 0 });
-    const next = await db.telegramLeadHistoryJob.findFirstOrThrow({
-      where: { workspaceId, sourceId },
-    });
-    expect(next.status).toBe(HISTORY_RUNNING);
-    expect(next.bindingKey).not.toBe(bindingKey);
-    expect(next.beforeId).toBeNull();
-    expect(worker.wake).toHaveBeenCalledTimes(1);
-  });
 });

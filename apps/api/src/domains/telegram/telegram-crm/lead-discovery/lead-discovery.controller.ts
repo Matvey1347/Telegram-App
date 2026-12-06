@@ -1,5 +1,9 @@
 import {
   Body,
+  ConflictException,
+  Header,
+  HttpCode,
+  ParseUUIDPipe,
   ForbiddenException,
   Controller,
   Get,
@@ -27,6 +31,8 @@ import { TelegramLeadAnalysisService } from './lead-analysis.service';
 import { TelegramLeadCandidateService } from './lead-candidate.service';
 import { TelegramLeadExportService } from './lead-export.service';
 import { TelegramLeadHistoryJobService } from './lead-history-job.service';
+import { TelegramLeadHistoryCommandService } from './lead-history-command.service';
+import { LeadHistoryCommandDto } from './lead-history-command.dto';
 import { TelegramLeadMetadataDiagnostics } from './lead-metadata-diagnostics.service';
 import { TelegramLeadMediaPilotService } from './lead-media-pilot.service';
 import { TelegramLeadAnalysisExecutor } from './lead-analysis-executor.service';
@@ -65,6 +71,7 @@ export class TelegramLeadDiscoveryController {
     private readonly candidates: TelegramLeadCandidateService,
     private readonly exporter: TelegramLeadExportService,
     private readonly historyJobs: TelegramLeadHistoryJobService,
+    private readonly historyCommands: TelegramLeadHistoryCommandService,
     private readonly metadataDiagnostics: TelegramLeadMetadataDiagnostics,
     private readonly mediaPilot: TelegramLeadMediaPilotService,
     private readonly executor: TelegramLeadAnalysisExecutor,
@@ -133,7 +140,8 @@ export class TelegramLeadDiscoveryController {
     return this.streamResponse.stream(response, {
       eventPrefix: 'lead_discovery.refresh',
       persistLifecycleLogs: false,
-      action: (progress, signal) => this.refreshService.run(user.sub, progress, signal),
+      action: (progress, signal) =>
+        this.refreshService.run(user.sub, progress, signal),
     });
   }
   @Post('sources/:id/refresh-stream') async refreshSourceStream(
@@ -145,7 +153,8 @@ export class TelegramLeadDiscoveryController {
     return this.streamResponse.stream(response, {
       eventPrefix: 'lead_discovery.refresh_source',
       persistLifecycleLogs: false,
-      action: (progress, signal) => this.refreshService.run(user.sub, progress, signal, id),
+      action: (progress, signal) =>
+        this.refreshService.run(user.sub, progress, signal, id),
     });
   }
   @Post('sources/:id/scan') scan(
@@ -215,29 +224,43 @@ export class TelegramLeadDiscoveryController {
       input.observationIds,
     );
   }
-  @Get('sources/:id/autopilot/progress') pipelineProgress(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-  ) {
+  @Get('sources/:id/autopilot/progress')
+  @Header('Cache-Control', 'no-store')
+  pipelineProgress(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.historyJobs.progress(user.sub, id);
   }
-  @Post('sources/:id/autopilot/start') startHistory(
+  @Post('sources/:id/autopilot/commands')
+  @HttpCode(202)
+  @Header('Cache-Control', 'no-store')
+  admitHistoryCommand(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
+    @Body() input: LeadHistoryCommandDto,
   ) {
-    return this.historyJobs.start(user.sub, id);
+    return this.historyCommands.admit(user.sub, id, input);
   }
-  @Post('sources/:id/autopilot/pause') pauseHistory(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-  ) {
-    return this.historyJobs.pause(user.sub, id);
+  @Get('sources/:id/autopilot/commands')
+  @Header('Cache-Control', 'no-store')
+  historyCommandList(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.historyCommands.list(user.sub, id);
   }
-  @Post('sources/:id/autopilot/resume') resumeHistory(
+  @Get('sources/:id/autopilot/commands/:clientCommandId')
+  @Header('Cache-Control', 'no-store')
+  historyCommandReceipt(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
+    @Param('clientCommandId', new ParseUUIDPipe({ version: '4' }))
+    clientCommandId: string,
   ) {
-    return this.historyJobs.resume(user.sub, id);
+    return this.historyCommands.receipt(user.sub, id, clientCommandId);
+  }
+  @Post([
+    'sources/:id/autopilot/start',
+    'sources/:id/autopilot/pause',
+    'sources/:id/autopilot/resume',
+  ])
+  legacyHistoryMutation() {
+    throw new ConflictException('LEAD_HISTORY_COMMAND_REQUIRED');
   }
   @Post('sources/:id/recover') recover(
     @CurrentUser() user: JwtUser,

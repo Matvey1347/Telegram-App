@@ -76,11 +76,24 @@ export async function enqueueLeadAnalysisHints(
     const keys = stale.map(
       (row) => Prisma.sql`(${row.sourceId},${row.externalMessageId})`,
     );
+    // A predecessor-requeued paid result may still be WAIT. Keep its exact
+    // content/receipt proof until ordinary observation retention deletes it;
+    // it is no longer runnable and does not consume the waiting queue cap.
     await tx.$executeRaw(Prisma.sql`
+      WITH retained AS (
+        UPDATE "TelegramLeadAnalysisQueue" q SET status='SUPERSEDED', "lastErrorCode"='LEAD_CONTENT_CHANGED'
+        FROM "TelegramLeadObservation" o
+        WHERE q."observationId"=o.id AND q."workspaceId"=${workspaceId}
+          AND o."workspaceId"=${workspaceId} AND (o."sourceId",o."externalMessageId") IN (${Prisma.join(keys)})
+          AND q.status='WAIT_AUTH_RECHECK'
+          AND (q."classificationOperationId" IS NOT NULL OR q."extractionOperationId" IS NOT NULL)
+        RETURNING q.id
+      )
       DELETE FROM "TelegramLeadAnalysisQueue" q USING "TelegramLeadObservation" o
       WHERE q."observationId"=o.id AND q."workspaceId"=${workspaceId}
         AND o."workspaceId"=${workspaceId} AND (o."sourceId",o."externalMessageId") IN (${Prisma.join(keys)})
-        AND q.status='WAIT_AUTH_RECHECK'`);
+        AND q.status='WAIT_AUTH_RECHECK'
+        AND q."classificationOperationId" IS NULL AND q."extractionOperationId" IS NULL`);
   }
   const candidates = [...new Set(materialChanges.map((row) => row.sourceId))];
   const enabled = await tx.$queryRaw<Array<{ sourceId: string }>>(Prisma.sql`
