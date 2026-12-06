@@ -1,0 +1,165 @@
+{
+  "date": "2026-12-06",
+  "initialHead": "32d9fcbdaee72c4dda672668e9ba16b00ec28235",
+  "observedRemoteMain": "32d9fcbdaee72c4dda672668e9ba16b00ec28235",
+  "activeStage": "03",
+  "stages": {
+    "01": {
+      "title": "Ad Sales Financial Integrity",
+      "status": "VERIFIED"
+    },
+    "01.1": {
+      "title": "Independent Review",
+      "status": "VERIFIED"
+    },
+    "01.2": {
+      "title": "Production Release",
+      "status": "DEPLOYED"
+    },
+    "02": {
+      "title": "Global Reliability Audit",
+      "status": "VERIFIED"
+    },
+    "02.1": {
+      "title": "Scheduler Recovery & CI Hotfix",
+      "status": "VERIFIED"
+    },
+    "02.2": {
+      "title": "Groshly Debt Settlement Financial Integrity",
+      "status": "READY_FOR_RELEASE",
+      "baseCommit": "32d9fcbdaee72c4dda672668e9ba16b00ec28235",
+      "requirements": "R-00.10-*",
+      "priority": "P0",
+      "dependencies": [
+        "02",
+        "02.1"
+      ],
+      "localBuilds": "PASS",
+      "deployed": false,
+      "verified": false,
+      "specification": "prompts/PROMPT-02.2.md",
+      "localImplementation": "COMPLETE",
+      "independentReview": "PASS",
+      "isolatedPostgres": "12/12",
+      "migrations": "298 replayed; safe bootstrap and current production-baseline upgrade passed",
+      "report": "reports/REL-011.md",
+      "nextAction": "Obtain hosted CI for the exact candidate and verify authorized rollout gates",
+      "candidate": "9340fb4cd6863cd1937b4cd4fb574c82145c970d",
+      "pullRequest": "https://github.com/Matvey1347/Telegram-App/pull/11",
+      "hostedCI": "PASS",
+      "hostedWorkflow": "https://github.com/Matvey1347/Telegram-App/actions/runs/47600794507",
+      "aiDryRun": "PASS",
+      "aiCheck": "PASS",
+      "deployment": "AWAITING_PRODUCTION_AUTHORIZATION",
+      "localReleaseCheck": "PASS on combined local checkpoint with 03A"
+    },
+    "03": {
+      "title": "SYSTEM | Durable Background Operations",
+      "status": "IMPLEMENTING",
+      "baseCommit": "1b187c84",
+      "currentSlice": "03C",
+      "priority": "P0",
+      "documentation": "prompts/PROMPT-03.md",
+      "dependencies": [
+        "02",
+        "02.1"
+      ],
+      "technicalScope": "Serialize existing channel imports by stable Telegram identity before durable public batch",
+      "completedLocalSlices": [
+        {
+          "id": "03A",
+          "commit": "d6f9791a",
+          "localPostgres": "227 tests, 31 suites",
+          "review": "PASS",
+          "report": "reports/03A.md"
+        },
+        {
+          "id": "03B",
+          "commit": "1b187c84",
+          "localPostgres": "43 tests, 6 suites",
+          "fullApi": "4831",
+          "fullWeb": "2342",
+          "review": "P1 archive and reconnect fixes verified",
+          "report": "reports/03B.md"
+        }
+      ]
+    },
+    "03.1": {
+      "title": "NEXELOQ | Branded Emoji Pack & Telegram Report Design System",
+      "status": "PENDING"
+    },
+    "04": {
+      "title": "NEXELOQ | Publication Reliability & Scheduling",
+      "status": "PENDING"
+    },
+    "04.1": {
+      "title": "NEXELOQ | Autonomous AI Content Generation",
+      "status": "PENDING"
+    },
+    "05": {
+      "title": "NEXELOQ | Ad Sales & VP Reliability",
+      "status": "PENDING"
+    },
+    "06": {
+      "title": "NEXELOQ | Analytics Integrity & Synchronization",
+      "status": "PENDING"
+    },
+    "07": {
+      "title": "NEXELOQ | Automatic Link & Campaign Naming",
+      "status": "PENDING"
+    },
+    "07.1": {
+      "title": "NEXELOQ | Autonomous Lead Discovery",
+      "status": "PENDING"
+    },
+    "07.2": {
+      "title": "NEXELOQ | Lead Intelligence, CRM & Market Analytics",
+      "status": "PENDING"
+    },
+    "08": {
+      "title": "GROSHLY | Transactions, Refunds & Debts",
+      "status": "PENDING"
+    },
+    "09": {
+      "title": "GROSHLY | Recurring Payments, Categories & Quick Creation",
+      "status": "PENDING"
+    },
+    "10": {
+      "title": "GROSHLY | Authentication & Session Hydration",
+      "status": "PENDING"
+    },
+    "11": {
+      "title": "GROSHLY | Multilingual Automatic Emoji Selection",
+      "status": "PENDING"
+    },
+    "12": {
+      "title": "NEXELOQ | UI & Mobile Experience",
+      "status": "PENDING"
+    },
+    "13": {
+      "title": "GROSHLY | AI Chat Redesign",
+      "status": "PENDING"
+    },
+    "14": {
+      "title": "SYSTEM | Reliability Audit, Dependency Review & Cleanup",
+      "status": "PENDING"
+    },
+    "15": {
+      "title": "SYSTEM | Local Speech Recognition",
+      "status": "PENDING"
+    },
+    "16": {
+      "title": "NEXELOQ | Telegram Organic Growth Analytics",
+      "status": "PENDING"
+    },
+    "17": {
+      "title": "SYSTEM | Telegram Serverless & Infrastructure Optimization",
+      "status": "PENDING"
+    },
+    "final": {
+      "title": "Итоговый системный аудит",
+      "status": "PENDING"
+    }
+  },
+  "historicalStatusSource": "../../qa/reliability-audit/"
+}

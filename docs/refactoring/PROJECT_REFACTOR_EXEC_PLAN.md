@@ -1,5 +1,9 @@
 # Project Refactor ExecPlan
 
+## 2026-12-06 — durable operations
+
+The [autonomous roadmap](autonomous-roadmap/MASTER_PLAN.md) tracks stage №03 and its verification. The first implementation slice fences scheduler metadata per attempt. It keeps publication effects under their existing per-post claim and journal. The candidate for Groshly debt settlement is tracked independently in [REL-011](autonomous-roadmap/reports/REL-011.md).
+
 ## 2026-11-29 Independent post-refactoring audit
 
 The [audit report](POST_REFACTOR_AUDIT.md) records confirmed defects, regression
