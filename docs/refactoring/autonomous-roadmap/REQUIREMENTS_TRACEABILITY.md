@@ -435,19 +435,19 @@
 | R-03-038 | 03 | 611 | - Backward compatibility. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
 | R-03-039 | 03 | 613 | Не используй HTTP request lifecycle как источник истины о выполнении бизнес-операции. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
 | R-03-040 | 03 | 615 | Не считать операцию принятой до её надёжной записи. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
-| R-03-041 | 03 | 617 | Не считай timeout доказательством того, что внешний Telegram-запрос не был выполнен. | PENDING | | | |
-| R-03-042 | 03 | 619 | Не выполняй blind resend. | PENDING | | | |
+| R-03-041 | 03 | 617 | Не считай timeout доказательством того, что внешний Telegram-запрос не был выполнен. | IMPLEMENTING | TelegramPrivateChannelJoinJournalService | Реальная PostgreSQL и контролируемый sender | Для приватных приглашений потеря ответа сохраняет блокировку. [№03D](reports/03D.md) |
+| R-03-042 | 03 | 619 | Не выполняй blind resend. | IMPLEMENTING | TelegramPrivateChannelJoinJournalService | Реальная PostgreSQL и контролируемый sender | Точная проверка членства уже принятого приватного приглашения без нового Telegram-вступления. [№03D](reports/03D.md) |
 | R-03-043 | 03 | 621 | Сохраняй существующие Telegram send journals и per-post atomic claims. | IMPLEMENTING | ScheduledTaskLockService и ScheduledTaskRunnerService | 227 PostgreSQL и publication regressions | Метаданные проверены, full effect fencing требует следующих срезов. [№03A](reports/03A.md) |
 | R-03-044 | 03 | 623 | Используй существующую PostgreSQL-инфраструктуру там, где она подходит. | PENDING | | | |
 | R-03-045 | 03 | 625 | Не добавляй Redis, BullMQ, отдельные workers или другие платные сервисы без доказанной необходимости. | PENDING | | | |
 | R-03-046 | 03 | 629 | Проверь и интегрируй все подходящие длительные операции: | PENDING | | | |
-| R-03-047 | 03 | 631 | - Ad Sales checkout. | PENDING | | | |
+| R-03-047 | 03 | 631 | - Ad Sales checkout. | IMPLEMENTING | TelegramAdSalesCheckoutService | Характеризация commit и workflow | Спецификация фонового checkout. [№03E](prompts/PROMPT-03.md) |
 | R-03-048 | 03 | 632 | - Direct VP. | PENDING | | | |
 | R-03-049 | 03 | 633 | - Folder VP. | PENDING | | | |
 | R-03-050 | 03 | 634 | - Создание и редактирование рекламных размещений. | PENDING | | | |
 | R-03-051 | 03 | 635 | - Массовое планирование. | PENDING | | | |
 | R-03-052 | 03 | 636 | - Импорт публикаций. | IMPLEMENTING | Telegram draft import API и диалог Nexeloq | PostgreSQL, Chromium и web-тесты | Подтверждено для черновиков. Остальной объём №03 в работе. [№03B](reports/03B.md) |
-| R-03-053 | 03 | 637 | - Импорт каналов. | IMPLEMENTING | TelegramChannelImportService, TelegramPublicChannelImportOperationsService, каталог Nexeloq | Изолированная PostgreSQL, Chromium, независимое ревью | Устойчивый публичный пакет завершён локально. Приватный журнал в работе. [№03C](reports/03C.md) |
+| R-03-053 | 03 | 637 | - Импорт каналов. | IMPLEMENTING | TelegramChannelImportService, TelegramPublicChannelImportOperationsService, TelegramPrivateChannelImportOperationsService | Изолированная PostgreSQL, Chromium, независимое ревью | Публичный пакет и приватная операция завершены локально. Одиночный поиск по названию сохраняет прежний путь. [№03C](reports/03C.md), [№03D](reports/03D.md) |
 | R-03-054 | 03 | 638 | - Перепланирование. | PENDING | | | |
 | R-03-055 | 03 | 639 | - Массовое создание invite links. | PENDING | | | |
 | R-03-056 | 03 | 640 | - Синхронизация. | PENDING | | | |

@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "b3b2f16b",
-      "currentSlice": "03D",
+      "baseCommit": "91cba618",
+      "currentSlice": "03E",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Private Telegram invite join journal, verified remote identity, no blind replay and exact reconciliation",
+      "technicalScope": "Ad Sales checkout durable acceptance, placement-level state and distinct Telegram scheduling proof",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -97,6 +97,23 @@
           "browser": "PASS with controlled HTTP, including same-workspace actor switch",
           "review": "PASS",
           "report": "reports/03C.md"
+        },
+        {
+          "id": "03D journal",
+          "commit": "b81f3ebd",
+          "localPostgres": "375 tests in 49 API suites; 301 migrations applied",
+          "review": "PASS",
+          "report": "reports/03D-JOIN.md"
+        },
+        {
+          "id": "03D",
+          "commit": "91cba618",
+          "localPostgres": "428 tests in 51 API suites; fresh 302 and exact upgrade from b3b2f16b",
+          "fullApi": "4853",
+          "fullWeb": "2367",
+          "browser": "PASS with controlled HTTP, including a lost 503 admission response and blocked malformed invites",
+          "review": "P1 and P2 fixes verified",
+          "report": "reports/03D.md"
         }
       ]
     },
