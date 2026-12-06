@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "df85c724",
-      "currentSlice": "03E",
+      "baseCommit": "859cab2b",
+      "currentSlice": "03F",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "Ad Sales checkout durable acceptance, placement-level state and distinct Telegram scheduling proof",
+      "technicalScope": "Direct VP stable publisher placement identity and atomic draft attachment, followed by background acceptance and scoped recovery",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -159,6 +159,16 @@
           "fullWeb": "2367",
           "quality": "API production build, API/Web typecheck, changed-line ESLint and strict architecture PASS",
           "review": "PASS after native lane-ownership and overdue cancellation fixes",
+          "report": "reports/03E-CHECKOUT.md"
+        },
+        {
+          "id": "03E background checkout",
+          "commit": "859cab2b",
+          "localPostgres": "594 tests in 59 API suites; fresh 304 and exact 303 to 304 upgrade; real Nest 202, lost-response receipt, worker restart and confirmed reconciliation",
+          "fullApi": "4875",
+          "fullWeb": "2374",
+          "browser": "PASS in mobile-size Chromium with controlled HTTP, lost response, history, poll stop and workspace isolation",
+          "review": "PASS locally; production rolling deployment wake and live Telegram QA pending",
           "report": "reports/03E-CHECKOUT.md"
         }
       ]
