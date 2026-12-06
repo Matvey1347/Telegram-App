@@ -109,6 +109,44 @@ function harness(messages: Api.TypeMessage[] = [rawMessage()]) {
 }
 
 describe('prepared native schedule replacement', () => {
+  it('captures a checkpoint from the same session before admitting a new native send', async () => {
+    const h = harness();
+    h.params.replacement = undefined;
+    h.params.imageUrls = [];
+    h.params.captureNativeScheduleCheckpoint = true;
+    const checkpoint = { pts: 17, qts: 0, date: 1800000000, seq: 4 };
+    h.invoke.mockImplementation((request: unknown) => {
+      if (!(request instanceof Api.updates.GetState))
+        return Promise.reject(new Error('unexpected RPC'));
+      h.events.push('state');
+      return Promise.resolve(
+        new Api.updates.State({ ...checkpoint, unreadCount: 0 }),
+      );
+    });
+    h.params.beforeSend = jest.fn((value) => {
+      expect(value).toEqual(checkpoint);
+      h.events.push('admitted');
+      return Promise.resolve();
+    });
+    await expect(publishTelegramPost(h.deps, h.params)).resolves.toEqual([
+      '203',
+    ]);
+    expect(h.events).toEqual(['state', 'admitted', 'text']);
+  });
+
+  it('does not admit or send if the pre-send checkpoint cannot be read', async () => {
+    const h = harness();
+    h.params.replacement = undefined;
+    h.params.imageUrls = [];
+    h.params.captureNativeScheduleCheckpoint = true;
+    h.params.beforeSend = jest.fn();
+    await expect(publishTelegramPost(h.deps, h.params)).rejects.toThrow(
+      'unexpected RPC',
+    );
+    expect(h.params.beforeSend).not.toHaveBeenCalled();
+    expect(h.deps.sendText).not.toHaveBeenCalled();
+  });
+
   it('does not publish when the resolved broadcast channel no longer grants posting rights', async () => {
     const h = harness();
     h.params.replacement = undefined;

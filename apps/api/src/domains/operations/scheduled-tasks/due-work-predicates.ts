@@ -22,6 +22,7 @@ export function managedPostIdentityCandidateWhere(
   now: Date,
 ): Prisma.TelegramManagedPostWhereInput {
   return {
+    nativeScheduleLineageRequired: false,
     OR: [
       managedPostUnverifiedIdentityCandidateWhere(now),
       managedPostDependentRepairCandidateWhere(),
@@ -75,6 +76,7 @@ export function managedPostIdentityReadyWhere(
   now: Date,
 ): Prisma.TelegramManagedPostWhereInput {
   return {
+    nativeScheduleLineageRequired: false,
     OR: [
       {
         ...managedPostUnverifiedIdentityCandidateWhere(now),
@@ -128,6 +130,21 @@ export function managedPostIdentityReadyWhere(
   };
 }
 
+export function adDeletionIdentityWhere(): Prisma.TelegramAdSalePlacementWhereInput {
+  return {
+    OR: [
+      { managedPostId: null },
+      { managedPost: { nativeScheduleLineageRequired: false } },
+      {
+        managedPost: {
+          nativeScheduleLineageRequired: true,
+          nativeSchedulePublicationVerifiedAt: { not: null },
+        },
+      },
+    ],
+  };
+}
+
 export function adDeletionReadyWhere(
   now: Date,
 ): Prisma.TelegramAdSalePlacementWhereInput {
@@ -136,6 +153,7 @@ export function adDeletionReadyWhere(
     plannedDeleteAt: { lte: now },
     deletedAt: null,
     isPermanentSnapshot: false,
+    AND: [adDeletionIdentityWhere()],
     OR: [
       { lastDeletionAttemptAt: null },
       {
@@ -161,6 +179,7 @@ export function adPlacementLifecycleReadyWhere(): Prisma.TelegramAdSalePlacement
           },
         ],
         managedPost: {
+          nativeScheduleLineageRequired: false,
           status: TelegramManagedPostStatus.PUBLISHED,
           telegramIdVerificationStatus:
             TelegramManagedPostIdVerificationStatus.VERIFIED,

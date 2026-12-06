@@ -1,5 +1,5 @@
 import { ConflictException } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import type { Prisma, TelegramUserAccountIntegration } from '@prisma/client';
 
 export const nativeObservationUnavailable = () =>
   new ConflictException(
@@ -69,4 +69,40 @@ export function validNativeObservationIds(ids: string[]) {
     new Set(ids).size === ids.length &&
     ids.every((id) => /^[1-9]\d{0,9}$/.test(id) && Number(id) <= 2147483647)
   );
+}
+
+const nativeCredentialFields = {
+  apiId: true,
+  apiHashEncrypted: true,
+  apiHashIv: true,
+  apiHashAuthTag: true,
+  sessionEncrypted: true,
+  sessionIv: true,
+  sessionAuthTag: true,
+} as const satisfies Prisma.TelegramUserAccountIntegrationSelect;
+export type NativeScheduleAccount = Pick<
+  TelegramUserAccountIntegration,
+  'id' | 'telegramUserId'
+> &
+  Partial<
+    Pick<
+      TelegramUserAccountIntegration,
+      'updatedAt' | keyof typeof nativeCredentialFields
+    >
+  >;
+
+export async function assertNativeAccountCredentialSnapshot(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  account: NativeScheduleAccount,
+) {
+  const current = await tx.telegramUserAccountIntegration.findUnique({
+    where: { id: account.id, workspaceId },
+    select: nativeCredentialFields,
+  });
+  const fields = Object.keys(
+    nativeCredentialFields,
+  ) as (keyof typeof nativeCredentialFields)[];
+  if (!current || fields.some((key) => current[key] !== account[key]))
+    throw nativeObservationUnavailable();
 }

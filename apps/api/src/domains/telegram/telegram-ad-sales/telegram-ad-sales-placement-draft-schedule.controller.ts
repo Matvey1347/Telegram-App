@@ -1,3 +1,4 @@
+import { TelegramAdSalesPlacementNativePublicationService } from './telegram-ad-sales-placement-native-publication.service';
 import {
   Body,
   Controller,
@@ -51,6 +52,7 @@ export class TelegramAdSalesPlacementDraftScheduleController {
   constructor(
     private readonly operations: TelegramAdSalesPlacementDraftScheduleAdmissionService,
     private readonly worker: TelegramAdSalesPlacementDraftScheduleWorker,
+    private readonly nativePublication: TelegramAdSalesPlacementNativePublicationService,
   ) {}
 
   @Post()
@@ -97,5 +99,21 @@ export class TelegramAdSalesPlacementDraftScheduleController {
     @Param('commandId', new ParseUUIDPipe({ version: '4' })) commandId: string,
   ) {
     return this.operations.check(user.sub, saleId, placementId, commandId);
+  }
+  @Post(':commandId/publication-check')
+  @HttpCode(200)
+  @Header('Cache-Control', 'private, no-store')
+  publicationCheck(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+    @Param('placementId') placementId: string,
+    @Param('commandId', new ParseUUIDPipe({ version: '4' })) commandId: string,
+  ) {
+    return this.nativePublication.check(
+      user.sub,
+      saleId,
+      placementId,
+      commandId.toLowerCase(),
+    );
   }
 }

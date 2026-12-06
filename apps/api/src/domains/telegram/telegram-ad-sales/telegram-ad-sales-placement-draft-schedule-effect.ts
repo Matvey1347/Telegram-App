@@ -1,3 +1,7 @@
+import {
+  validNativeScheduleCheckpoint,
+  type TelegramNativeScheduleCheckpoint,
+} from '@api/telegram/shared/mtproto/telegram-native-schedule-lineage';
 import { advanceDraftScheduleSaleVersion } from './telegram-ad-sale-placement-draft-schedule-guard';
 import { recordPlacementNativeScheduleAck } from '../telegram-channels/telegram-managed-post-placement-schedule-ack';
 import { ConflictException } from '@nestjs/common';
@@ -109,6 +113,7 @@ async function guardDraftSchedule(
   claim: ScheduleClaim | VerifiedOperation,
   authorize: PlacementWriteFence,
   mode: 'prepare' | 'local' | 'admit-native' | 'native-mutation' | 'accepted',
+  nativeCheckpoint?: TelegramNativeScheduleCheckpoint,
 ) {
   const placement = await requirePlacement(tx, claim, authorize);
   const post = await readPlacementLinkTarget(
@@ -179,13 +184,22 @@ async function guardDraftSchedule(
     mode === 'prepare' ? post : { ...post, scheduleAdmission: null },
   );
   if (mode === 'admit-native') {
+    if (!nativeCheckpoint || !validNativeScheduleCheckpoint(nativeCheckpoint))
+      throw changed();
     const marked = await tx.$executeRaw`
       UPDATE "TelegramAdSalePlacementDraftScheduleOperation"
-      SET "nativeDispatchStartedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+      SET "nativeDispatchStartedAt" = clock_timestamp() AT TIME ZONE 'UTC',
+          "nativeUpdatesCheckpoint" = ${JSON.stringify(nativeCheckpoint)}::jsonb
       WHERE id=${claim.id}::uuid AND "workspaceId"=${claim.workspaceId}
         AND owner=${claim.owner} AND phase='SCHEDULE' AND "nativeDispatchStartedAt" IS NULL
     `;
     if (marked !== 1) throw changed();
+    const postMarked = await tx.$executeRaw`
+      UPDATE "TelegramManagedPost" SET "nativeScheduleLineageRequired"=true
+      WHERE id=${claim.managedPostId} AND "workspaceId"=${claim.workspaceId}
+        AND "telegramChannelId"=${claim.telegramChannelId} AND status='DRAFT'
+    `;
+    if (postMarked !== 1) throw changed();
   } else if (mode === 'native-mutation') {
     const row =
       await tx.telegramAdSalePlacementDraftScheduleOperation.findUnique({
@@ -194,9 +208,13 @@ async function guardDraftSchedule(
           owner: claim.owner,
           workspaceId: claim.workspaceId,
         },
-        select: { nativeDispatchStartedAt: true },
+        select: {
+          nativeDispatchStartedAt: true,
+          nativeUpdatesCheckpoint: true,
+        },
       });
-    if (!row?.nativeDispatchStartedAt) throw changed();
+    if (!row?.nativeDispatchStartedAt || !row.nativeUpdatesCheckpoint)
+      throw changed();
   } else if (claim.nativeDispatchStartedAt) throw changed();
 }
 
@@ -347,9 +365,12 @@ export async function executePlacementDraftSchedule(
 ) {
   const fence =
     (mode: Parameters<typeof guardDraftSchedule>[3]) =>
-    async (tx: Prisma.TransactionClient) => {
+    async (
+      tx: Prisma.TransactionClient,
+      checkpoint?: TelegramNativeScheduleCheckpoint,
+    ) => {
       try {
-        await guardDraftSchedule(tx, claim, authorize, mode);
+        await guardDraftSchedule(tx, claim, authorize, mode, checkpoint);
       } catch (error) {
         if (
           error instanceof ConflictException ||

@@ -1,3 +1,7 @@
+import type {
+  NativeSchedulePublicationRead,
+  NativeSchedulePublicationMessages,
+} from './telegram-native-schedule-lineage';
 import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import { type TelegramPublishPostParams } from './telegram-mtproto-publish-post';
 import { type TelegramHistoryCutoff } from './telegram-history-cutoff';
@@ -305,7 +309,7 @@ export class TelegramMtprotoClient {
     withTimeout: (...args) => this.withTimeout(...args),
   });
 
-  private readonly publicationTransport =
+  private readonly publicationTransport: TelegramMtprotoPublicationTransport =
     new TelegramMtprotoPublicationTransport({
       closeClient: (...args) => this.closeClient(...args),
       createClient: (...args) => this.createClient(...args),
@@ -702,9 +706,16 @@ export class TelegramMtprotoClient {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    expectedTelegramUserId?: string;
     beforeMutation?: () => Promise<void>;
   }) {
     return this.publicationTransport.deletePublishedMessages(params);
+  }
+
+  getNativeSchedulePublishedMessages(
+    params: NativeSchedulePublicationRead,
+  ): Promise<NativeSchedulePublicationMessages> {
+    return this.publicationTransport.getNativeSchedulePublishedMessages(params);
   }
 
   async getManagedPostMessages(params: {

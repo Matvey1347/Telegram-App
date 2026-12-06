@@ -8,6 +8,7 @@ import {
   MANAGED_POST_LOCAL_PUBLISHING_STALE_MS,
   MANAGED_POST_MISSING_IDENTITY_RETRY_MS,
   adDeletionReadyWhere,
+  adDeletionIdentityWhere,
   adPlacementLifecycleReadyWhere,
   managedPostIdentityCandidateWhere,
   managedPostIdentityReadyWhere,
@@ -246,6 +247,7 @@ export class DueTaskSchedule {
       this.prisma.telegramManagedPost.findFirst({
         where: {
           status: 'SCHEDULED',
+          nativeScheduleLineageRequired: false,
           telegramIdVerificationStatus: 'UNVERIFIED',
           scheduledAt: { gt: now },
           AND: [
@@ -384,6 +386,7 @@ export class DueTaskSchedule {
           plannedDeleteAt: { gt: now },
           deletedAt: null,
           isPermanentSnapshot: false,
+          AND: [adDeletionIdentityWhere()],
         },
         orderBy: { plannedDeleteAt: 'asc' },
         select: { plannedDeleteAt: true },
@@ -394,6 +397,7 @@ export class DueTaskSchedule {
           plannedDeleteAt: { lte: now },
           deletedAt: null,
           isPermanentSnapshot: false,
+          AND: [adDeletionIdentityWhere()],
           lastDeletionAttemptAt: { gt: retryCutoff },
         },
         orderBy: { lastDeletionAttemptAt: 'asc' },

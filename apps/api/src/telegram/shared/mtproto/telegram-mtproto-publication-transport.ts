@@ -1,3 +1,9 @@
+import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
+import {
+  readTelegramNativeScheduleLineage,
+  type NativeSchedulePublicationRead,
+  type NativeSchedulePublicationMessages,
+} from './telegram-native-schedule-lineage';
 import { assertExpectedTelegramSender } from './telegram-mtproto-expected-identity';
 import { assertScheduledCancellationAck } from './telegram-scheduled-cancellation-ack';
 import {
@@ -313,16 +319,45 @@ export class TelegramMtprotoPublicationTransport {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    expectedTelegramUserId?: string;
     beforeMutation?: () => Promise<void>;
   }) {
     const client = await this.context.createClient(params);
     try {
+      if (params.expectedTelegramUserId)
+        await assertExpectedTelegramSender(
+          client,
+          params.expectedTelegramUserId,
+        );
       const deleteFrom = async (channel?: StoredTelegramChannelReference) => {
-        const resolved = channel ? await this.context.resolveStoredChannel(client, channel) : null;
-        if (resolved && !resolved.channel.isCreator && !resolved.channel.adminRights?.deleteMessages) {
-          throw new BadRequestException('The selected Telegram account no longer has delete rights.');
+        const resolved = channel
+          ? await this.context.resolveStoredChannel(
+              client,
+              channel,
+              Boolean(params.expectedTelegramUserId),
+            )
+          : null;
+        if (
+          resolved &&
+          !resolved.channel.isCreator &&
+          !resolved.channel.adminRights?.deleteMessages
+        ) {
+          throw new BadRequestException(
+            'The selected Telegram account no longer has delete rights.',
+          );
         }
-        const peer = resolved?.peer ?? await client.getInputEntity(params.channelRef as string);
+        const peer =
+          resolved?.peer ??
+          (await client.getInputEntity(params.channelRef as string));
+        if (
+          params.expectedTelegramUserId &&
+          (!(peer instanceof Api.InputPeerChannel) ||
+            String(peer.channelId) !==
+              normalizeTelegramChannelId(channel?.telegramChatId))
+        )
+          throw new Error(
+            'The original Telegram channel could not be verified.',
+          );
         await params.beforeMutation?.();
         await client.invoke(new Api.channels.DeleteMessages({
           channel: peer,
@@ -341,6 +376,60 @@ export class TelegramMtprotoPublicationTransport {
     } finally {
       await this.context.closeClient(client);
     }
+  }
+
+  async getNativeSchedulePublishedMessages(
+    params: NativeSchedulePublicationRead,
+  ): Promise<NativeSchedulePublicationMessages> {
+    return withTelegramReadDeadline({
+      timeoutMs: 45_000,
+      label: 'Telegram native schedule lineage lookup',
+      create: (signal) => this.context.createClient(params, signal),
+      close: (client) => this.context.closeClient(client),
+      run: async (client) => {
+        await assertExpectedTelegramSender(
+          client,
+          params.expectedTelegramUserId,
+        );
+        const { entity, peer } = await this.context.resolveStoredChannel(
+          client,
+          params.channel,
+          true,
+        );
+        if (
+          !(peer instanceof Api.InputPeerChannel) ||
+          String(peer.channelId) !==
+            normalizeTelegramChannelId(params.channel.telegramChatId)
+        )
+          return null;
+        const ids = await readTelegramNativeScheduleLineage(client, {
+          checkpoint: params.checkpoint,
+          scheduledMessageIds: params.scheduledMessageIds,
+          peer,
+        });
+        if (!ids) return null;
+        const messages = await client.getMessages(entity, {
+          ids: ids.map(Number),
+        });
+        if (messages.length !== ids.length) return null;
+        const byId = new Map<string, Api.Message>();
+        for (const message of messages) {
+          if (
+            !(message instanceof Api.Message) ||
+            !(message.peerId instanceof Api.PeerChannel) ||
+            !message.peerId.channelId.equals(peer.channelId) ||
+            !message.date ||
+            byId.has(String(message.id))
+          )
+            return null;
+          byId.set(String(message.id), message);
+        }
+        if (ids.some((id) => !byId.has(id))) return null;
+        return ids.map((id) =>
+          this.serializeManagedPostMessage(byId.get(id)!, false),
+        );
+      },
+    });
   }
 
   async getManagedPostMessages(params: {

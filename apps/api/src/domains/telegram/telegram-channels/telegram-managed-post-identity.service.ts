@@ -1,4 +1,8 @@
 import {
+  updateManagedPostIdentityIfUnchanged,
+  type ManagedPostIdentitySnapshot,
+} from './telegram-managed-post-identity-write';
+import {
   normalizeManagedPostMarkup,
   normalizeTelegramPlainText,
 } from './telegram-managed-post-identity-text';
@@ -358,39 +362,16 @@ export class TelegramManagedPostIdentityService {
   }
 
   async updateIdentityIfUnchanged(
-    post: {
-      id: string;
-      telegramLinkSource: TelegramManagedPostLinkSource;
-      telegramMessageIds: string[];
-      telegramScheduledMessageIds: string[];
-    },
+    post: ManagedPostIdentitySnapshot,
     data: Record<string, unknown>,
     targetDelegate?: unknown,
   ) {
-    if (!this.prisma) return false;
-    const delegate = (targetDelegate ??
-      this.prisma.telegramManagedPost) as unknown as {
-      updateMany?: (
-        args: Record<string, unknown>,
-      ) => Promise<{ count: number }>;
-      update: (args: Record<string, unknown>) => Promise<unknown>;
-    };
-    if (delegate.updateMany) {
-      const result = await delegate.updateMany({
-        where: {
-          id: post.id,
-          telegramLinkSource: post.telegramLinkSource,
-          telegramMessageIds: { equals: post.telegramMessageIds },
-          telegramScheduledMessageIds: {
-            equals: post.telegramScheduledMessageIds,
-          },
-        },
-        data,
-      });
-      return result.count === 1;
-    }
-    await delegate.update({ where: { id: post.id }, data });
-    return true;
+    return updateManagedPostIdentityIfUnchanged(
+      this.prisma,
+      post,
+      data,
+      targetDelegate,
+    );
   }
 
   async repairDependants(params: {
@@ -512,6 +493,7 @@ export class TelegramManagedPostIdentityService {
     let posts = await this.prisma.telegramManagedPost.findMany({
       where: {
         workspaceId: params.workspaceId,
+        nativeScheduleLineageRequired: false,
         ...(params.channelId ? { telegramChannelId: params.channelId } : {}),
         ...(params.postId ? { id: params.postId } : {}),
         ...(params.explicit

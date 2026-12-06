@@ -53,6 +53,7 @@ export class TelegramManagedPostRemoteLoaderService {
       where: {
         workspaceId,
         telegramChannelId: channelId,
+        nativeScheduleLineageRequired: false,
         telegramRemoteStatus: {
           not: TelegramManagedPostRemoteStatus.AUTO_DELETED,
         },

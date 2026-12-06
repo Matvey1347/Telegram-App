@@ -1,3 +1,4 @@
+import { verifyPublishedDeletionMutation } from './telegram-managed-post-remote-deletion-fence';
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
@@ -24,11 +25,13 @@ const CHANNEL_DELETE_CONCURRENCY = 5;
 import {
   FOLDER_NATIVE_CANCEL_PREFIX,
   matchesNativeCancellationPublicationProof,
-  assertNativeCancellationPublicationStillVerified,
   nativeCancellationEvidenceSelect,
 } from './telegram-managed-post-native-cancellation-proof';
 import { managedPostScheduleContentHash } from './telegram-managed-post-schedule-admission';
-import { findActivePlacementDraftSchedulePosts } from './telegram-managed-post-ownership';
+import {
+  findActivePlacementDraftSchedulePosts,
+  findProtectedNativePublicationAliases,
+} from './telegram-managed-post-ownership';
 import { projectExactManagedDeletionEvidence } from './telegram-managed-post-deletion-evidence';
 type BeforeRemoteMutation = (
   tx?: Prisma.TransactionClient,
@@ -111,7 +114,7 @@ export class TelegramManagedPostRemoteDeletionService {
       postIds: ids,
     });
     const eligible = ids.filter((id) => !pending.has(id));
-    const posts = await this.prisma.telegramManagedPost.findMany({
+    const loadedPosts = await this.prisma.telegramManagedPost.findMany({
       where: { id: { in: eligible }, workspaceId: input.workspaceId },
       select: {
         id: true,
@@ -152,6 +155,13 @@ export class TelegramManagedPostRemoteDeletionService {
         },
       },
     });
+    const protectedAliases = await findProtectedNativePublicationAliases(
+      this.prisma,
+      input.workspaceId,
+      loadedPosts,
+    );
+    for (const id of protectedAliases) pending.add(id);
+    const posts = loadedPosts.filter(({ id }) => !protectedAliases.has(id));
     const found = new Map(posts.map((post) => [post.id, post]));
     const results: ManagedPostRemoteDeletionResult['results'] = ids
       .filter((id) => !found.has(id))
@@ -707,32 +717,13 @@ export class TelegramManagedPostRemoteDeletionService {
           channel: sourcePosts[0].telegramChannel,
           source,
           rawMessageIds: sourcePosts.flatMap((post) => post.telegramMessageIds),
-          ...(beforeRemoteMutation && {
-            beforeRemoteMutation: () =>
-              beforeRemoteMutation(
-                undefined,
-                sourcePosts.map((post) => post.id),
-              ),
-          }),
-          ...(sourcePosts.some((post) =>
-            post.deliveryClaimOwner?.startsWith(FOLDER_NATIVE_CANCEL_PREFIX),
-          ) && {
-            beforeRemoteMutation: () =>
-              this.prisma.$transaction(async (tx) => {
-                await beforeRemoteMutation?.(
-                  tx,
-                  sourcePosts.map((post) => post.id),
-                );
-                await assertNativeCancellationPublicationStillVerified(
-                  tx,
-                  sourcePosts.filter((post) =>
-                    post.deliveryClaimOwner?.startsWith(
-                      FOLDER_NATIVE_CANCEL_PREFIX,
-                    ),
-                  ),
-                );
-              }),
-          }),
+          beforeRemoteMutation: () =>
+            verifyPublishedDeletionMutation(
+              this.prisma,
+              workspaceId,
+              sourcePosts,
+              beforeRemoteMutation,
+            ),
         });
         for (const post of sourcePosts) {
           const error = post.telegramMessageIds

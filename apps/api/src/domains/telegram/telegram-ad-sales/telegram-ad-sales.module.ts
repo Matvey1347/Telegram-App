@@ -1,3 +1,4 @@
+import { TelegramAdSalesPlacementNativePublicationService } from './telegram-ad-sales-placement-native-publication.service';
 import { forwardRef, Module } from '@nestjs/common';
 import { ApplicationLogsModule } from '../../operations/application-logs/application-logs.module';
 import { FinanceCategoriesModule } from '../../finance/finance-categories/finance-categories.module';
@@ -73,6 +74,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesHttpAuthorizationService,
     TelegramAdSalesPlacementEditReceiptsService,
     TelegramAdSalesPlacementDraftScheduleAdmissionService,
+    TelegramAdSalesPlacementNativePublicationService,
     TelegramAdSalesPlacementDraftScheduleWorker,
     TelegramAdSalesService,
     TelegramAdSalesWorkspaceSettingsService,

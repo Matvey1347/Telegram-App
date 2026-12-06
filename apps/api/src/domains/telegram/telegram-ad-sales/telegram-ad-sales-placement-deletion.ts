@@ -1,5 +1,28 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
-import { TelegramAdPlacementStatus, TelegramSourceType } from '@prisma/client';
+import {
+  findProtectedNativePublicationAliases,
+  assertNoProtectedNativePublicationAliases,
+  ProtectedNativePublicationIdentity,
+} from '../telegram-channels/telegram-managed-post-ownership';
+import {
+  assertNativeAccountCredentialSnapshot,
+  lockNativeObservationScope,
+} from '../telegram-channels/telegram-managed-post-native-observation-lock';
+import {
+  NativePlacementDeletionProofMissing,
+  readNativePlacementDeletionProof,
+  lockNativePlacementDeletionProof,
+  type NativePlacementDeletionFence,
+} from './telegram-ad-sales-native-publication-deletion-proof';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
+import {
+  type Prisma,
+  TelegramAdPlacementStatus,
+  TelegramSourceType,
+} from '@prisma/client';
 import { completedAdvertisingPostUpdate } from '../telegram-channels/completed-advertising-managed-post';
 import { adDeletionReadyWhere } from '../../operations/scheduled-tasks/due-work-predicates';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
@@ -42,7 +65,30 @@ export async function deletePublishedPlacement(
   });
   if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
   await assertPlacementDraftScheduleIdle(operations.prisma, placement);
+  const nativeProof = placement.managedPost
+    ? await readNativePlacementDeletionProof(
+        operations.prisma,
+        placement,
+        placement.managedPost,
+        placement.telegramChannel.telegramChatId,
+      )
+    : null;
   const messageIds = resolveAdPlacementDeletionMessageIds(placement);
+  if (!nativeProof) {
+    const protectedIdentities = await findProtectedNativePublicationAliases(
+      operations.prisma,
+      workspaceId,
+      [
+        {
+          id: placement.id,
+          telegramChannelId: placement.telegramChannelId,
+          telegramMessageIds: messageIds,
+        },
+      ],
+    );
+    if (protectedIdentities.size)
+      throw new NativePlacementDeletionProofMissing();
+  }
   if (!messageIds.length) {
     throw new BadRequestException('Managed post has no published telegram messages');
   }
@@ -54,7 +100,13 @@ export async function deletePublishedPlacement(
     placement.telegramChannelId,
   );
   const selectedSource = selectAdPlacementDeletionSource(
-    sources,
+    nativeProof
+      ? sources.filter(
+          (source) =>
+            source.sourceId === nativeProof.sourceId &&
+            source.sourceType === 'MTPROTO',
+        )
+      : sources,
     placement.managedPost ?? {
       sourceType: null,
       sourceId: null,
@@ -71,6 +123,20 @@ export async function deletePublishedPlacement(
       placement.telegramChannel,
       selectedSource.sourceId,
       messageIds,
+      ...(nativeProof
+        ? ([
+            {
+              telegramUserId: nativeProof.telegramUserId,
+              beforeMutation: (tx: Prisma.TransactionClient) =>
+                lockNativePlacementDeletionProof(
+                  tx,
+                  workspaceId,
+                  placement.id,
+                  nativeProof.operationId,
+                ),
+            },
+          ] as const)
+        : []),
     );
   } else {
     const token = await operations.telegramChannelAccessService.botTokenForSource(
@@ -82,12 +148,24 @@ export async function deletePublishedPlacement(
     }
     try {
       for (const messageId of messageIds) {
+        await assertNoProtectedNativePublicationAliases(
+          operations.prisma,
+          workspaceId,
+          [
+            {
+              id: placement.id,
+              telegramChannelId: placement.telegramChannelId,
+              telegramMessageIds: [messageId],
+            },
+          ],
+        );
         await operations.telegramBotApiClient.deleteMessage(token, {
           chat_id: placement.telegramChannel.telegramChatId,
           message_id: Number(messageId),
         });
       }
     } catch (botError) {
+      if (botError instanceof ConflictException) throw botError;
       if (!isTelegramMessageAlreadyAbsent(botError)) {
         const mtprotoFallback = sources.find(
           (source) =>
@@ -108,17 +186,20 @@ export async function deletePublishedPlacement(
     }
   }
 
-  await operations.prisma.$transaction([
+  const projectDeletion = (tx: Prisma.TransactionClient) => [
     ...(placement.managedPost
       ? [
-          operations.prisma.telegramManagedPost.update({
-            where: { id: placement.managedPost.id },
+          tx.telegramManagedPost.update({
+            where: {
+              id: placement.managedPost.id,
+              ...(nativeProof && { workspaceId }),
+            },
             data: completedAdvertisingPostUpdate(placement, new Date()),
           }),
         ]
       : []),
-    operations.prisma.telegramAdSalePlacement.update({
-      where: { id: placement.id },
+    tx.telegramAdSalePlacement.update({
+      where: { id: placement.id, ...(nativeProof && { workspaceId }) },
       data: {
         deletedAt: new Date(),
         status: TelegramAdPlacementStatus.COMPLETED,
@@ -132,7 +213,20 @@ export async function deletePublishedPlacement(
         actualCpm: metrics.actualCpm,
       },
     }),
-  ]);
+  ];
+  if (nativeProof) {
+    await operations.prisma.$transaction(async (tx) => {
+      await lockNativePlacementDeletionProof(
+        tx,
+        workspaceId,
+        placement.id,
+        nativeProof.operationId,
+      );
+      for (const write of projectDeletion(tx)) await write;
+    });
+  } else {
+    await operations.prisma.$transaction(projectDeletion(operations.prisma));
+  }
   if (options.notifyScheduler !== false) {
     operations.notifyAdDeletionDueWorkChanged();
   }
@@ -143,16 +237,25 @@ export async function deletePlacementMessagesWithMtproto(
   operations: Pick<TelegramAdSalesOperations, 'encryptionService' | 'mtprotoClient' | 'prisma'>,
   workspaceId: string,
   channel: {
+    id?: string;
     telegramChatId: string | null;
     username: string | null;
     telegramAccessHash: string | null;
   },
   sourceId: string,
   messageIds: string[],
+  nativeProof?: NativePlacementDeletionFence,
 ) {
-  const account = await operations.prisma.telegramUserAccountIntegration.findFirst({
-    where: { id: sourceId, workspaceId, isActive: true },
-  });
+  const account =
+    await operations.prisma.telegramUserAccountIntegration.findFirst({
+      where: { id: sourceId, workspaceId, isActive: true },
+    });
+  if (
+    nativeProof &&
+    (account?.telegramUserId !== nativeProof.telegramUserId ||
+      account.status !== 'connected')
+  )
+    throw new NativePlacementDeletionProofMissing();
   if (!account?.sessionEncrypted) {
     throw new BadRequestException('MTProto source is not connected');
   }
@@ -173,6 +276,46 @@ export async function deletePlacementMessagesWithMtproto(
       session,
       channel,
       messageIds,
+      ...(!nativeProof &&
+        channel.id && {
+          beforeMutation: () =>
+            assertNoProtectedNativePublicationAliases(
+              operations.prisma,
+              workspaceId,
+              [
+                {
+                  id: channel.id!,
+                  telegramChannelId: channel.id!,
+                  telegramMessageIds: messageIds,
+                },
+              ],
+            ),
+        }),
+      ...(nativeProof && {
+        expectedTelegramUserId: nativeProof.telegramUserId,
+        beforeMutation: () =>
+          operations.prisma.$transaction(async (tx) => {
+            const live = await nativeProof.beforeMutation(tx);
+            if (!live.managedPostId || !channel.telegramChatId)
+              throw new NativePlacementDeletionProofMissing();
+            await lockNativeObservationScope(tx, {
+              postId: live.managedPostId,
+              workspaceId,
+              channelId: live.telegramChannelId,
+              telegramChatId: channel.telegramChatId,
+              telegramUserId: nativeProof.telegramUserId,
+              sourceId,
+              accountUpdatedAt: account.updatedAt,
+              scheduledAt: live.scheduledAt,
+              timing: 'identity-only',
+            });
+            await assertNativeAccountCredentialSnapshot(
+              tx,
+              workspaceId,
+              account,
+            );
+          }),
+      }),
     });
   } catch (error) {
     if (!isTelegramMessageAlreadyAbsent(error)) throw error;
@@ -202,7 +345,12 @@ export async function retryDeletion(
   try {
     await operations.deletePublishedPlacement(workspaceId, placement.id);
   } catch (error) {
-    if (error instanceof PlacementDraftScheduleInProgress) throw error;
+    if (
+      error instanceof PlacementDraftScheduleInProgress ||
+      error instanceof NativePlacementDeletionProofMissing ||
+      error instanceof ProtectedNativePublicationIdentity
+    )
+      throw error;
     await operations.prisma.telegramAdSalePlacement.update({
       where: { id: placement.id },
       data: {
@@ -266,7 +414,12 @@ export async function processDueDeletionBatch(
       });
       processed += 1;
     } catch (error) {
-      if (error instanceof PlacementDraftScheduleInProgress) continue;
+      if (
+        error instanceof PlacementDraftScheduleInProgress ||
+        error instanceof NativePlacementDeletionProofMissing ||
+        error instanceof ProtectedNativePublicationIdentity
+      )
+        continue;
       failed += 1;
       await operations.prisma.telegramAdSalePlacement.update({
         where: { id: item.id },

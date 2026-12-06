@@ -1,3 +1,4 @@
+import { TelegramAdSalesPlacementNativePublicationService } from './telegram-ad-sales-placement-native-publication.service';
 import { randomUUID } from 'node:crypto';
 import type { Server } from 'node:http';
 import {
@@ -8,7 +9,7 @@ import {
 import { Test } from '@nestjs/testing';
 import request from 'supertest';
 import { PrismaPg } from '@prisma/adapter-pg';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { TelegramAdSalesPlacementDraftScheduleController } from './telegram-ad-sales-placement-draft-schedule.controller';
@@ -32,6 +33,7 @@ import {
   deleteAdSaleRecords,
 } from './telegram-ad-sales-lifecycle-records';
 import {
+  deletePlacementMessagesWithMtproto,
   deletePublishedPlacement,
   retryDeletion,
 } from './telegram-ad-sales-placement-deletion';
@@ -111,6 +113,7 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
           timezone: 'UTC',
           status: 'RESERVED',
           pricingMode: 'MANUAL',
+          deleteAfterHoursSnapshot: 24,
           expectedViews: 10,
           agreedPrice: 100,
           minimumPrice: 80,
@@ -364,12 +367,32 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       }
 
       const wake = jest.fn();
+      const nativeProofRead = jest.fn();
+      const connectedProofAccount = jest.fn();
+      const nativePublication =
+        new TelegramAdSalesPlacementNativePublicationService(
+          prisma,
+          authorization,
+          access,
+          {
+            connectedAccount: connectedProofAccount,
+            accountCredentials: () => ({}),
+            mtprotoChannelReference: (row: { telegramChatId: string }) => ({
+              telegramChatId: row.telegramChatId,
+            }),
+          } as never,
+          { getNativeSchedulePublishedMessages: nativeProofRead } as never,
+        );
       const HTTP = await Test.createTestingModule({
         controllers: [TelegramAdSalesPlacementDraftScheduleController],
         providers: [
           {
             provide: TelegramAdSalesPlacementDraftScheduleAdmissionService,
             useValue: admission,
+          },
+          {
+            provide: TelegramAdSalesPlacementNativePublicationService,
+            useValue: nativePublication,
           },
           {
             provide: TelegramAdSalesPlacementDraftScheduleWorker,
@@ -630,6 +653,7 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
           status: 'connected',
         },
       });
+      connectedProofAccount.mockResolvedValue(account);
       const rpcInvocations: string[] = [];
       const nativeSchedule =
         (betweenMutations: () => Promise<void>, acknowledge: boolean) =>
@@ -651,7 +675,12 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
           ).native(post, scheduledAt, account, { telegramChatId: nativeChat });
           if (!('beforeSend' in transport) || !transport.beforeSend)
             throw new Error('Expected native transport admission.');
-          await transport.beforeSend();
+          await transport.beforeSend({
+            pts: 12,
+            qts: 0,
+            date: Math.floor(Date.now() / 1000),
+            seq: 3,
+          });
           await transport.beforeEachSend?.();
           rpcInvocations.push('first');
           await betweenMutations();
@@ -730,6 +759,19 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         status: 'SCHEDULE',
         errorCode: 'SCHEDULE_ACK_READBACK',
       });
+      await expect(
+        prisma.telegramAdSalePlacementDraftScheduleOperation.findUnique({
+          where: { id: readback.id },
+        }),
+      ).resolves.toMatchObject({
+        nativeDispatchStartedAt: expect.any(Date) as Date,
+        nativeUpdatesCheckpoint: {
+          pts: 12,
+          qts: 0,
+          seq: 3,
+          date: expect.any(Number) as number,
+        },
+      });
       const sendsBeforeRecovery = controlledSchedule.mock.calls.length;
       expect((await runNext()).phase).toBe('SCHEDULE');
       expect(controlledSchedule.mock.calls).toHaveLength(sendsBeforeRecovery);
@@ -742,7 +784,26 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         ),
       ).resolves.toMatchObject({ status: 'SCHEDULED' });
 
-      const soon = new Date(Date.now() + 11_600);
+      const proofBookedAt = new Date(Date.now() + 14_000);
+      const proofTarget = await admitNext(true, proofBookedAt);
+      expect((await runNext()).phase).toBe('DRAFT');
+      controlledSchedule.mockImplementationOnce(
+        nativeSchedule(() => Promise.resolve(), true),
+      );
+      expect((await runNext()).phase).toBe('SCHEDULE');
+      expect((await runNext()).phase).toBe('SCHEDULE');
+      const proofReceipt = await admission.get(
+        actor.id,
+        sale.id,
+        proofTarget.target.id,
+        proofTarget.command.clientCommandId,
+      );
+      expect(proofReceipt.status).toBe('SCHEDULED');
+      const proofUrl = `/telegram-ad-sales/${sale.id}/placements/${proofTarget.target.id}/draft-schedule-operations/${proofTarget.command.clientCommandId}/publication-check`;
+      await server.post(proofUrl).expect(409);
+      expect(nativeProofRead).not.toHaveBeenCalled();
+
+      const soon = new Date(proofBookedAt.getTime() + 1_500);
       const published = await admitNext(true, soon);
       expect((await runNext()).phase).toBe('DRAFT');
       controlledSchedule.mockImplementationOnce(
@@ -767,6 +828,350 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       await new Promise((resolve) =>
         setTimeout(resolve, Math.max(0, soon.getTime() - Date.now() + 5)),
       );
+      const exactDeleteTransport = jest.fn(
+        async (
+          _workspace: string,
+          _channel: unknown,
+          _sourceId: string,
+          _ids: string[],
+          fence?: {
+            telegramUserId: string;
+            beforeMutation: (tx: Prisma.TransactionClient) => Promise<unknown>;
+          },
+        ) => {
+          expect(fence?.telegramUserId).toBe(account.telegramUserId);
+          if (fence)
+            await prisma.$transaction((tx) => fence.beforeMutation(tx));
+        },
+      );
+      const exactDeletion = {
+        prisma,
+        deletePlacementMessagesWithMtproto: exactDeleteTransport,
+        getSaleDetails: jest.fn().mockResolvedValue(sale),
+        notifyAdDeletionDueWorkChanged: jest.fn(),
+        reconcilePlacementMetrics: jest.fn().mockResolvedValue({
+          actualViews24h: null,
+          actualViews48h: null,
+          actualViewsFinal: null,
+          actualReactionsFinal: null,
+          actualCpm: null,
+        }),
+        sourceAccessService: {
+          sourcesForChannel: () =>
+            Promise.resolve([
+              {
+                sourceType: 'MTPROTO',
+                sourceId: account.id,
+                permissions: { canDeleteMessages: true },
+              },
+            ]),
+        } as never,
+        telegramBotApiClient: {} as never,
+        telegramChannelAccessService: {} as never,
+      };
+      await expect(
+        deletePublishedPlacement(
+          exactDeletion,
+          workspace.id,
+          proofTarget.target.id,
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(exactDeleteTransport).not.toHaveBeenCalled();
+
+      nativeProofRead.mockResolvedValueOnce(null);
+      await server.post(proofUrl).expect(409);
+      await expect(
+        prisma.telegramAdSalePlacement.findUnique({
+          where: { id: proofTarget.target.id },
+        }),
+      ).resolves.toMatchObject({
+        status: 'SCHEDULED',
+        publishedAt: null,
+        plannedDeleteAt: null,
+      });
+      const factualPublicationAt = new Date(
+        Math.floor(proofBookedAt.getTime() / 1000) * 1000,
+      );
+      const factualIds = ['7823', '7824'];
+      const exactMessages = factualIds.map((id, index) => ({
+        id,
+        date: factualPublicationAt.toISOString(),
+        text: index === 0 ? 'Fixture' : 'content',
+        hasMedia: false,
+        html: '',
+        groupedId: null,
+        mediaKind: null,
+        isScheduled: false,
+      }));
+      const duplicateChannel = await prisma.telegramChannel.create({
+        data: {
+          workspaceId: workspace.id,
+          title: 'Duplicate canonical chat',
+          telegramChatId: nativeChat.slice(4),
+        },
+      });
+      const earlyAlias = await prisma.telegramManagedPost.create({
+        data: {
+          workspaceId: workspace.id,
+          telegramChannelId: duplicateChannel.id,
+          title: 'Alias before proof',
+          assignedMemberId: member.id,
+          status: 'PUBLISHED',
+          telegramRemoteStatus: 'PUBLISHED',
+          telegramIdVerificationStatus: 'VERIFIED',
+          telegramMessageIds: [factualIds[0]],
+          publishedAt: factualPublicationAt,
+        },
+      });
+      nativeProofRead.mockResolvedValueOnce(exactMessages);
+      await server.post(proofUrl).expect(409);
+      await expect(
+        prisma.telegramAdSalePlacement.findUnique({
+          where: { id: proofTarget.target.id },
+        }),
+      ).resolves.toMatchObject({ status: 'SCHEDULED', publishedAt: null });
+      await prisma.telegramManagedPost.delete({ where: { id: earlyAlias.id } });
+      const rawAlias = await prisma.telegramPost.create({
+        data: {
+          workspaceId: workspace.id,
+          telegramChannelId: duplicateChannel.id,
+          telegramMessageId: factualIds[0],
+          postDate: factualPublicationAt,
+        },
+      });
+      const rawTarget = await admitNext(false);
+      await prisma.telegramAdSalePlacement.update({
+        where: { id: rawTarget.target.id },
+        data: {
+          telegramChannelId: duplicateChannel.id,
+          telegramPostId: rawAlias.id,
+          status: 'PUBLISHED',
+          publishedAt: factualPublicationAt,
+        },
+      });
+      nativeProofRead.mockResolvedValueOnce(exactMessages);
+      await server.post(proofUrl).expect(409);
+      await prisma.telegramAdSalePlacement.delete({
+        where: { id: rawTarget.target.id },
+      });
+      await prisma.telegramPost.delete({ where: { id: rawAlias.id } });
+
+      nativeProofRead.mockResolvedValueOnce(exactMessages);
+      const positive = await server.post(proofUrl).expect(200);
+      expect(positive.body).toMatchObject({
+        operationId: proofReceipt.id,
+        managedPostId: proofReceipt.managedPostId,
+        publishedAt: factualPublicationAt.toISOString(),
+        messageIds: factualIds,
+      });
+      await expect(
+        prisma.telegramManagedPost.findUnique({
+          where: { id: proofReceipt.managedPostId! },
+        }),
+      ).resolves.toMatchObject({
+        nativeScheduleLineageRequired: true,
+        status: 'PUBLISHED',
+        telegramMessageIds: factualIds,
+        telegramScheduledMessageIds: [],
+        publishedAt: factualPublicationAt,
+      });
+      await expect(
+        prisma.telegramAdSalePlacement.findUnique({
+          where: { id: proofTarget.target.id },
+        }),
+      ).resolves.toMatchObject({
+        status: 'PUBLISHED',
+        publishedAt: factualPublicationAt,
+      });
+      await expect(
+        prisma.telegramAdSalePlacementNativeScheduleAck.findUnique({
+          where: { operationId: proofReceipt.id },
+        }),
+      ).resolves.toMatchObject({
+        publishedMessageIds: factualIds,
+        publishedAt: factualPublicationAt,
+        publicationVerifiedAt: expect.any(Date) as Date,
+      });
+      await expect(
+        prisma.telegramAdSalePlacement.findUnique({
+          where: { id: proofTarget.target.id },
+        }),
+      ).resolves.toMatchObject({
+        plannedDeleteAt: new Date(
+          factualPublicationAt.getTime() + 24 * 3_600_000,
+        ),
+      });
+      const alias = await prisma.telegramManagedPost.create({
+        data: {
+          workspaceId: workspace.id,
+          telegramChannelId: duplicateChannel.id,
+          title: 'Unrelated managed record',
+          assignedMemberId: member.id,
+          text: 'Fixture alias',
+          status: 'PUBLISHED',
+          telegramRemoteStatus: 'PUBLISHED',
+          telegramIdVerificationStatus: 'VERIFIED',
+          telegramMessageIds: [factualIds[0]],
+          publishedAt: factualPublicationAt,
+        },
+      });
+      const aliasDeletion = new TelegramManagedPostRemoteDeletionService(
+        prisma,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+        {} as never,
+      );
+      await expect(
+        aliasDeletion.deletePublishedManagedPosts({
+          workspaceId: workspace.id,
+          managedPostIds: [alias.id],
+        }),
+      ).resolves.toMatchObject({
+        deleted: 0,
+        results: [
+          { postId: alias.id, success: false, verificationRequired: true },
+        ],
+      });
+
+      await prisma.telegramManagedPost.update({
+        where: { id: proofReceipt.managedPostId! },
+        data: { telegramMessageIds: ['9823'] },
+      });
+      await expect(
+        deletePublishedPlacement(
+          exactDeletion,
+          workspace.id,
+          proofTarget.target.id,
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(exactDeleteTransport).not.toHaveBeenCalled();
+      await prisma.telegramManagedPost.update({
+        where: { id: proofReceipt.managedPostId! },
+        data: { telegramMessageIds: factualIds },
+      });
+      // The actual RPC wrapper must recheck the same credential snapshot
+      // immediately before deletion, even if the replacement keeps updatedAt.
+      const connected = await prisma.telegramUserAccountIntegration.update({
+        where: { id: account.id },
+        data: {
+          sessionEncrypted: 'fixture-session',
+          sessionIv: 'fixture',
+          sessionAuthTag: 'fixture',
+        },
+      });
+      const actualDeletionRpc = jest.fn();
+      await expect(
+        deletePlacementMessagesWithMtproto(
+          {
+            prisma,
+            encryptionService: { decrypt: () => 'fixture' } as never,
+            mtprotoClient: {
+              deletePublishedMessages: async (params: {
+                beforeMutation?: () => Promise<void>;
+              }) => {
+                await second.telegramUserAccountIntegration.update({
+                  where: { id: connected.id },
+                  data: {
+                    sessionEncrypted: 'rotated-fixture-session',
+                    updatedAt: connected.updatedAt,
+                  },
+                });
+                await params.beforeMutation?.();
+                actualDeletionRpc();
+              },
+            } as never,
+          },
+          workspace.id,
+          {
+            telegramChatId: nativeChat,
+            username: null,
+            telegramAccessHash: null,
+          },
+          connected.id,
+          factualIds,
+          {
+            telegramUserId: connected.telegramUserId!,
+            beforeMutation: (tx) =>
+              tx.telegramAdSalePlacement.findUniqueOrThrow({
+                where: { id: proofTarget.target.id },
+                select: {
+                  managedPostId: true,
+                  telegramChannelId: true,
+                  scheduledAt: true,
+                },
+              }),
+          },
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(actualDeletionRpc).not.toHaveBeenCalled();
+      await prisma.telegramUserAccountIntegration.update({
+        where: { id: account.id },
+        data: {
+          sessionEncrypted: account.sessionEncrypted,
+          sessionIv: account.sessionIv,
+          sessionAuthTag: account.sessionAuthTag,
+          updatedAt: account.updatedAt,
+        },
+      });
+
+      exactDeleteTransport.mockImplementationOnce(
+        async (_workspace, _channel, _sourceId, _ids, fence) => {
+          if (fence)
+            await prisma.$transaction((tx) => fence.beforeMutation(tx));
+          await second.telegramAdSalePlacement.update({
+            where: { id: proofTarget.target.id },
+            data: { status: 'COMPLETED', completedAt: factualPublicationAt },
+          });
+        },
+      );
+      await expect(
+        deletePublishedPlacement(
+          exactDeletion,
+          workspace.id,
+          proofTarget.target.id,
+        ),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        prisma.telegramAdSalePlacement.findUnique({
+          where: { id: proofTarget.target.id },
+        }),
+      ).resolves.toMatchObject({
+        status: 'COMPLETED',
+        completedAt: factualPublicationAt,
+        deletedAt: null,
+      });
+      await expect(
+        prisma.telegramManagedPost.findUnique({
+          where: { id: proofReceipt.managedPostId! },
+        }),
+      ).resolves.toMatchObject({
+        telegramRemoteStatus: 'PUBLISHED',
+        telegramMessageIds: factualIds,
+      });
+      await prisma.telegramAdSalePlacement.update({
+        where: { id: proofTarget.target.id },
+        data: { status: 'PUBLISHED', completedAt: null },
+      });
+      exactDeleteTransport.mockClear();
+
+      await deletePublishedPlacement(
+        exactDeletion,
+        workspace.id,
+        proofTarget.target.id,
+      );
+      expect(exactDeleteTransport).toHaveBeenCalledTimes(1);
+      expect(exactDeleteTransport.mock.calls[0][3]).toEqual(factualIds);
+      await expect(
+        prisma.telegramAdSalePlacement.findUnique({
+          where: { id: proofTarget.target.id },
+        }),
+      ).resolves.toMatchObject({ status: 'COMPLETED' });
+      const readCount = nativeProofRead.mock.calls.length;
+      await server.post(proofUrl).expect(200);
+      expect(nativeProofRead.mock.calls).toHaveLength(readCount);
+
       const raw = await prisma.telegramPost.create({
         data: {
           workspaceId: workspace.id,
@@ -963,6 +1368,8 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
       );
       expect(uncertain.status).toBe('VERIFY');
       expect(rpcInvocations).toEqual([
+        'first',
+        'second',
         'first',
         'second',
         'first',

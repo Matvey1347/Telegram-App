@@ -2875,6 +2875,7 @@ model TelegramAdSalePlacementDraftScheduleOperation {
   telegramAdSalePlacementId   String
   telegramChannelId          String
   nativeDispatchStartedAt     DateTime?
+  nativeUpdatesCheckpoint     Json?
   bookedAt                   DateTime
   expectedUpdatedAt          DateTime
   telegramAdProductId        String?
@@ -2916,6 +2917,9 @@ model TelegramAdSalePlacementNativeScheduleAck {
   telegramChatId         String
   telegramUserId         String
   scheduledMessageIds    String[]
+  publishedMessageIds    String[] @default([])
+  publishedAt            DateTime?
+  publicationVerifiedAt  DateTime?
   createdAt              DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -6569,6 +6573,8 @@ model TelegramManagedPost {
   sourceType                   TelegramSourceType?
   sourceId                     String?
   nativeTelegramChatId         String?
+  nativeScheduleLineageRequired Boolean @default(false)
+  nativeSchedulePublicationVerifiedAt DateTime?
   nativeTelegramUserId         String?
   sourceWasPremium             Boolean?
   captionLengthMaxUsed         Int?

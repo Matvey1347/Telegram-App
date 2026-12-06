@@ -218,6 +218,7 @@ export async function schedulePlacement(
         ...(checkout && { allowOverdueLocal: true }),
         ...(initialDraft && {
           initialScheduleOnly: true,
+          captureNativeScheduleCheckpoint: true,
           keepDraftOnFailure: true,
           beforePreparationPersist: initialDraft.beforePreparationPersist,
           beforeNativeAckRelease: initialDraft.beforeNativeAckRelease,
@@ -242,13 +243,14 @@ export async function schedulePlacement(
         ...(checkout?.beforeFailurePersist && {
           beforeFailurePersist: checkout.beforeFailurePersist,
         }),
-        beforeNativeDispatch: async (tx) => {
+        beforeNativeDispatch: async (tx, checkpoint) => {
           await assertAdPlacementScheduleAdmission(
             tx,
             placementSnapshot,
             Boolean(initialDraft),
           );
-          await checkout?.beforeNativeDispatch(tx);
+          if (checkpoint) await checkout?.beforeNativeDispatch(tx, checkpoint);
+          else await checkout?.beforeNativeDispatch(tx);
         },
       },
     );

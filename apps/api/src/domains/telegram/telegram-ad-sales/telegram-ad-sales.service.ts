@@ -1,3 +1,4 @@
+import type { NativePlacementDeletionArgs } from './telegram-ad-sales-native-publication-deletion-proof';
 import { TelegramCrmLegacyAuthorizationService } from '../telegram-crm/telegram-crm-legacy-authorization.service';
 import { BadRequestException, Injectable, NotFoundException, Optional } from '@nestjs/common';
 import { type TelegramAdSalePublicationDeletionProgress } from '@telegram-system/shared';
@@ -662,12 +663,13 @@ export class TelegramAdSalesService {
   private deletePublishedPlacement(workspaceId: string, placementId: string, options: { notifyScheduler?: boolean } = {}) {
     return placementDeletion.deletePublishedPlacement(this.operations, workspaceId, placementId, options);
   }
-  private deletePlacementMessagesWithMtproto(workspaceId: string, channel: {
-      telegramChatId: string | null;
-      username: string | null;
-      telegramAccessHash: string | null;
-    }, sourceId: string, messageIds: string[]) {
-    return placementDeletion.deletePlacementMessagesWithMtproto(this.operations, workspaceId, channel, sourceId, messageIds);
+  private deletePlacementMessagesWithMtproto(
+    ...args: NativePlacementDeletionArgs
+  ) {
+    return placementDeletion.deletePlacementMessagesWithMtproto(
+      this.operations,
+      ...args,
+    );
   }
   retryDeletion(userId: string, saleId: string, placementId: string, _dto: RetryPlacementDeletionDto) {
     return placementDeletion.retryDeletion(this.operations, userId, saleId, placementId, _dto);

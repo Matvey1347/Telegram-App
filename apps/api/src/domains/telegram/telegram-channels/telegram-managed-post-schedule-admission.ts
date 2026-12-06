@@ -1,3 +1,4 @@
+import type { TelegramNativeScheduleCheckpoint } from '@api/telegram/shared/mtproto/telegram-native-schedule-lineage';
 import { ConflictException } from '@nestjs/common';
 import { managedPostPublisherInclude } from './managed-post-publisher-read-model';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -7,7 +8,6 @@ import {
   TelegramManagedPostRemoteStatus,
   type TelegramSourceType,
   type TelegramManagedPost,
-  type TelegramUserAccountIntegration,
 } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
@@ -20,7 +20,11 @@ import {
   assertManagedPostDeliveryActive,
 } from './telegram-managed-post-delivery-context';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
-import { lockNativeObservationScope } from './telegram-managed-post-native-observation-lock';
+import {
+  lockNativeObservationScope,
+  assertNativeAccountCredentialSnapshot,
+  type NativeScheduleAccount,
+} from './telegram-managed-post-native-observation-lock';
 
 const contentFields = {
   text: true,
@@ -36,26 +40,6 @@ type Schedule = Content &
     'id' | 'workspaceId' | 'telegramChannelId' | 'updatedAt' | 'status'
   >;
 type ScheduleSource = { sourceId: string; sourceType: TelegramSourceType };
-const nativeCredentialFields = {
-  apiId: true,
-  apiHashEncrypted: true,
-  apiHashIv: true,
-  apiHashAuthTag: true,
-  sessionEncrypted: true,
-  sessionIv: true,
-  sessionAuthTag: true,
-} as const satisfies Prisma.TelegramUserAccountIntegrationSelect;
-type NativeScheduleAccount = Pick<
-  TelegramUserAccountIntegration,
-  'id' | 'telegramUserId'
-> &
-  Partial<
-    Pick<
-      TelegramUserAccountIntegration,
-      'updatedAt' | keyof typeof nativeCredentialFields
-    >
-  >;
-
 async function lockNativeDispatchIdentity(
   tx: Prisma.TransactionClient,
   post: Schedule,
@@ -77,17 +61,15 @@ async function lockNativeDispatchIdentity(
     timing: 'identity-only',
     ...identity,
   });
-  const current = await tx.telegramUserAccountIntegration.findUnique({
-    where: { id: account.id, workspaceId: post.workspaceId },
-    select: nativeCredentialFields,
-  });
-  const fields = Object.keys(
-    nativeCredentialFields,
-  ) as (keyof typeof nativeCredentialFields)[];
-  if (!current || fields.some((key) => current[key] !== account[key]))
+  await assertNativeAccountCredentialSnapshot(
+    tx,
+    post.workspaceId,
+    account,
+  ).catch(() => {
     throw new ManagedPostScheduleCheckpointConflict(
       'The original native credentials have changed.',
     );
+  });
 }
 
 class ManagedPostScheduleAdmissionError extends Error {}
@@ -103,7 +85,11 @@ export class ManagedPostNativeScheduleWindowElapsed extends ManagedPostScheduleC
 
 export type ManagedPostScheduleCheckpoints = {
   beforeLocalPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
-  beforeNativeDispatch?: (tx: Prisma.TransactionClient) => Promise<void>;
+  captureNativeScheduleCheckpoint?: boolean;
+  beforeNativeDispatch?: (
+    tx: Prisma.TransactionClient,
+    checkpoint?: TelegramNativeScheduleCheckpoint,
+  ) => Promise<void>;
   beforeNativePublicationMutation?: (
     tx: Prisma.TransactionClient,
   ) => Promise<void>;
@@ -546,7 +532,12 @@ export function managedPostScheduleAdmission(
                 throw error;
               }),
         }),
-        beforeSend: async () => {
+        ...(checkpoints?.captureNativeScheduleCheckpoint && {
+          captureNativeScheduleCheckpoint: true,
+        }),
+        beforeSend: async (
+          nativeCheckpoint?: TelegramNativeScheduleCheckpoint,
+        ) => {
           try {
             await prisma.$transaction((tx) =>
               admitManagedPostSchedule(
@@ -555,7 +546,10 @@ export function managedPostScheduleAdmission(
                 scheduleAt,
                 checkpoints?.beforeNativePublicationMutation
                   ? async (client) => {
-                      await checkpoints.beforeNativeDispatch?.(client);
+                      await checkpoints.beforeNativeDispatch?.(
+                        client,
+                        nativeCheckpoint,
+                      );
                       await lockNativeDispatchIdentity(
                         client,
                         post,

@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { ConflictException } from '@nestjs/common';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -82,7 +83,10 @@ export async function findActivePlacementDraftSchedulePosts(
       workspaceId: input.workspaceId,
       managedPostId: { in: input.postIds },
       ...(input.channelId && { telegramChannelId: input.channelId }),
-      phase: { in: ['SCHEDULE', 'VERIFY'] },
+      OR: [
+        { phase: { in: ['SCHEDULE', 'VERIFY'] } },
+        { nativeDispatchStartedAt: { not: null } },
+      ],
     },
     select: { managedPostId: true },
   });
@@ -104,4 +108,93 @@ export function nonBatchPost(
     ...(channelId ? { telegramChannelId: channelId } : {}),
     postBatchDelivery: { is: null },
   } as const;
+}
+
+/** A different managed record can carry a duplicate channel message ID.
+ * Treat positive placement publication proof as the authoritative owner. */
+export async function findProtectedNativePublicationAliases(
+  prisma: PrismaService,
+  workspaceId: string,
+  posts: Array<{
+    id: string;
+    telegramChannelId: string;
+    telegramMessageIds: string[];
+  }>,
+) {
+  const channels = new Map<string, Set<string>>();
+  for (const post of posts) {
+    if (!post.telegramMessageIds.length) continue;
+    const ids = channels.get(post.telegramChannelId) ?? new Set<string>();
+    post.telegramMessageIds.forEach((id) => ids.add(id));
+    channels.set(post.telegramChannelId, ids);
+  }
+  if (!channels.size || typeof prisma.$queryRaw !== 'function')
+    return new Set<string>();
+
+  const requested = [...channels].map(
+    ([channelId, ids]) =>
+      Prisma.sql`(${channelId}, ARRAY[${Prisma.join([...ids])}]::text[])`,
+  );
+  const proofs = await prisma.$queryRaw<
+    Array<{
+      telegramChannelId: string;
+      publishedMessageIds: string[];
+    }>
+  >(Prisma.sql`
+    WITH requested("channelId", "messageIds") AS (VALUES ${Prisma.join(requested)})
+    SELECT candidate.id AS "telegramChannelId", ack."publishedMessageIds"
+    FROM requested
+    JOIN "TelegramChannel" candidate ON candidate.id=requested."channelId"
+      AND candidate."workspaceId"=${workspaceId}
+    JOIN "TelegramAdSalePlacementNativeScheduleAck" ack
+      ON ack."workspaceId"=${workspaceId}
+      AND ack."publishedMessageIds" && requested."messageIds"
+    JOIN "TelegramAdSalePlacementDraftScheduleOperation" operation
+      ON operation.id=ack."operationId" AND operation."workspaceId"=ack."workspaceId"
+    WHERE ack."publicationVerifiedAt" IS NOT NULL
+      AND (
+        operation."telegramChannelId"=candidate.id OR (
+          candidate."telegramChatId" IS NOT NULL
+          AND regexp_replace(btrim(candidate."telegramChatId"), '^(-100|-)', '') =
+            regexp_replace(btrim(ack."telegramChatId"), '^(-100|-)', '')
+        )
+      )
+  `);
+  const owned = new Map<string, Set<string>>();
+  for (const proof of proofs) {
+    const ids = owned.get(proof.telegramChannelId) ?? new Set<string>();
+    proof.publishedMessageIds.forEach((id) => ids.add(id));
+    owned.set(proof.telegramChannelId, ids);
+  }
+  return new Set(
+    posts
+      .filter((post) =>
+        post.telegramMessageIds.some((id) =>
+          owned.get(post.telegramChannelId)?.has(id),
+        ),
+      )
+      .map(({ id }) => id),
+  );
+}
+
+export class ProtectedNativePublicationIdentity extends ConflictException {
+  constructor() {
+    super('A publication identity is owned by a verified native placement.');
+  }
+}
+
+export async function assertNoProtectedNativePublicationAliases(
+  prisma: PrismaService,
+  workspaceId: string,
+  posts: Array<{
+    id: string;
+    telegramChannelId: string;
+    telegramMessageIds: string[];
+  }>,
+) {
+  if (
+    (await findProtectedNativePublicationAliases(prisma, workspaceId, posts))
+      .size
+  )
+    throw new ProtectedNativePublicationIdentity();
 }

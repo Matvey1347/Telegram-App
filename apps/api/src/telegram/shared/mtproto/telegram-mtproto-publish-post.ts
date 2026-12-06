@@ -1,3 +1,7 @@
+import {
+  validNativeScheduleCheckpoint,
+  type TelegramNativeScheduleCheckpoint,
+} from './telegram-native-schedule-lineage';
 import { assertExpectedTelegramSender } from './telegram-mtproto-expected-identity';
 import { Api, type TelegramClient } from 'telegram';
 import { getInputMedia } from 'telegram/Utils';
@@ -30,7 +34,8 @@ export type TelegramPublishPostParams = {
   mediaItems?: TelegramPostMediaItem[];
   onUploadProgress?: (progressPercent: number) => void;
   /** Admits the network side effect only after all local/media preparation. */
-  beforeSend?: () => Promise<void>;
+  captureNativeScheduleCheckpoint?: boolean;
+  beforeSend?: (checkpoint?: TelegramNativeScheduleCheckpoint) => Promise<void>;
   beforeEachSend?: () => Promise<void>;
   replacement?: {
     messageIds: string[];
@@ -204,7 +209,20 @@ export function publishTelegramPost(
         );
       }
       checkpoint();
-      await params.beforeSend?.();
+      let nativeCheckpoint: TelegramNativeScheduleCheckpoint | undefined;
+      if (params.captureNativeScheduleCheckpoint) {
+        const { pts, qts, date, seq } = await client.invoke(
+          new Api.updates.GetState(),
+        );
+        nativeCheckpoint = { pts, qts, date, seq };
+        if (!validNativeScheduleCheckpoint(nativeCheckpoint))
+          throw new Error(
+            'Telegram did not provide a valid native schedule checkpoint',
+          );
+        checkpoint();
+      }
+      if (nativeCheckpoint) await params.beforeSend?.(nativeCheckpoint);
+      else await params.beforeSend?.();
       checkpoint();
       if (params.replacement) {
         await params.replacement.beforeChange();

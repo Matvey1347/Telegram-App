@@ -1,3 +1,4 @@
+import type { TelegramNativeScheduleCheckpoint } from '@api/telegram/shared/mtproto/telegram-native-schedule-lineage';
 import {
   BadRequestException,
   ConflictException,
@@ -57,7 +58,10 @@ export type ScheduleAdPlacementOptions = {
   confirm?: boolean;
   checkout?: AcceptedCheckoutPlacement & {
     managedPostId: string;
-    beforeNativeDispatch: (tx: Prisma.TransactionClient) => Promise<void>;
+    beforeNativeDispatch: (
+      tx: Prisma.TransactionClient,
+      checkpoint?: TelegramNativeScheduleCheckpoint,
+    ) => Promise<void>;
     beforeFailurePersist?: (tx: Prisma.TransactionClient) => Promise<void>;
     initialDraft?: {
       expectedPlacementUpdatedAt: Date;
@@ -325,6 +329,10 @@ export async function reconcileAdPlacement(
   },
 ) {
   const post = placement.managedPost;
+  if (post?.nativeScheduleLineageRequired && placement.status !== 'PUBLISHED')
+    throw new ConflictException(
+      'The original native publication needs exact lineage verification.',
+    );
   if (
     !post ||
     post.status !== TelegramManagedPostStatus.PUBLISHED ||

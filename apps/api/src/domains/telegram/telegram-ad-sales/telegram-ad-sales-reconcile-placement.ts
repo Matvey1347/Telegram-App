@@ -59,6 +59,7 @@ async function readProof(
       telegramPostId: true,
       deliveryClaimOwner: true,
       deliveryClaimExpiresAt: true,
+      nativeScheduleLineageRequired: true,
       scheduleAdmission: { select: { postId: true } },
       nativeRecovery: { select: { status: true } },
       nativeCancellationEvidence: { select: { postId: true } },
@@ -71,6 +72,7 @@ async function readProof(
   });
   if (
     !managed ||
+    managed.nativeScheduleLineageRequired ||
     managed.status !== 'PUBLISHED' ||
     managed.telegramRemoteStatus !== 'PUBLISHED' ||
     managed.telegramIdVerificationStatus !== 'VERIFIED' ||
