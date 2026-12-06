@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   Body,
@@ -21,6 +22,7 @@ import {
 import { FinanceImportService } from '@consumer-finance/api/portability/finance-import.service';
 
 const MAX_IMPORT_BYTES = 10 * 1024 * 1024;
+const REPLACEMENT_COMMAND = /^[\da-f-]{36}:[\da-f]{64}$/u;
 
 @Controller('finance-bots/:botId')
 @UseGuards(FinanceConsumerAuthGuard)
@@ -54,6 +56,7 @@ export class FinanceImportController {
     @Res() response: Response,
     @UploadedFile() file: Express.Multer.File | undefined,
     @Body('mode') requestedMode?: string,
+    @Body('replacementCommand') replacementCommand?: string,
   ) {
     return this.streams.stream(response, {
       eventPrefix: 'consumer-finance.import',
@@ -87,12 +90,35 @@ export class FinanceImportController {
           }
           document = { ...document, mode: requestedMode };
         }
+        const replacingV2 =
+          document !== null &&
+          typeof document === 'object' &&
+          'version' in document &&
+          document.version === 2 &&
+          'mode' in document &&
+          document.mode === 'REPLACE';
+        if (replacementCommand !== undefined || replacingV2) {
+          const fileHash = createHash('sha256')
+            .update(file.buffer)
+            .digest('hex');
+          if (
+            requestedMode !== 'REPLACE' ||
+            typeof replacementCommand !== 'string' ||
+            !REPLACEMENT_COMMAND.test(replacementCommand) ||
+            !replacementCommand.endsWith(`:${fileHash}`)
+          ) {
+            throw new BadRequestException(
+              'Invalid Finance replacement command',
+            );
+          }
+        }
         return this.imports.import(
           request.financeConsumerSession.profileId,
           document,
           onProgress,
           signal,
           file.originalname,
+          replacementCommand,
         );
       },
     });

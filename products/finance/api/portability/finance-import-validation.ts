@@ -155,6 +155,26 @@ export const sectionFields: Record<ImportSection, readonly string[]> = {
   ],
 };
 
+export const debtFieldsV2 = [
+  ...sectionFields.debts,
+  'originTransactionRef',
+  'emoji',
+  'version',
+] as const;
+
+export const debtSettlementHistoryFields = [
+  'ref',
+  'debtRef',
+  'transactionRef',
+  'amount',
+  'currency',
+  'balanceBefore',
+  'balanceAfter',
+  'occurredAt',
+  'createdAt',
+  'valuation',
+] as const;
+
 export function fail(path: string, message: string): never {
   throw new BadRequestException({
     code: 'FINANCE_IMPORT_INVALID',

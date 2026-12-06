@@ -25,6 +25,9 @@ export function normalizeFinanceImportDocument(
 ): NormalizedFinanceImport {
   if (!isRecord(input)) return { input, warnings: [] };
   const normalized = structuredClone(input);
+  if (normalized.version === 2 && normalized.mode === 'READ_ONLY') {
+    normalized.mode = 'ADD';
+  }
   if (!isRecord(normalized.data)) return { input: normalized, warnings: [] };
 
   const investments = Array.isArray(normalized.data.investments)

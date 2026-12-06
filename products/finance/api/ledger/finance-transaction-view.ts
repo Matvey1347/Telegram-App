@@ -31,6 +31,7 @@ export const financeTransactionSelect = {
   category: {
     select: { id: true, name: true, key: true, type: true, emoji: true },
   },
+  debtSettlementReceipt: { select: { debtId: true } },
   recurringPaymentOccurrence: {
     select: { recurringPaymentId: true },
   },
@@ -58,6 +59,7 @@ export function financeTransactionView(row: FinanceTransactionViewRow) {
     merchantNormalized: row.merchantNormalized,
     source: row.source,
     recurringPaymentId: row.recurringPaymentOccurrence?.recurringPaymentId ?? null,
+    debtSettlementDebtId: row.debtSettlementReceipt?.debtId ?? null,
     itemCount: row._count?.items ?? 0,
     account: row.account
       ? {

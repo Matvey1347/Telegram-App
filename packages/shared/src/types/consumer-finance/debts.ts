@@ -25,6 +25,8 @@ export type ConsumerFinanceDebt = {
   isOverdue: boolean;
   settledAt?: string | null;
   settlementTransactionId?: string | null;
+  /** New receipt-backed history prevents editing/deleting its source debt. */
+  hasSettlementHistory?: boolean;
   originTransactionId?: string | null;
   version: number;
   createdAt: string;
@@ -84,6 +86,8 @@ export type ConsumerFinanceDebtSettlement = {
 };
 
 export type ConsumerFinanceDebtSettlementInput = {
+  /** Stable across retries of this one settlement command. */
+  clientCommandId: string;
   accountId?: string;
   amount?: string;
   /** Profile-local calendar date in YYYY-MM-DD format. */

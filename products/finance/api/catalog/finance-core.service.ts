@@ -6,6 +6,7 @@ import {
 } from "@nestjs/common";
 import { Prisma } from "@prisma/client";
 import { PrismaService } from "@api/prisma/prisma.service";
+import { acquirePostgresTransactionLock } from "@api/prisma/postgres-advisory-lock";
 import type {
   CreateFinanceAccountDto,
   CreateFinanceCategoryDto,
@@ -24,6 +25,7 @@ import {
   financeIconPresentation,
 } from "@consumer-finance/api/catalog/finance-entity-emoji";
 import { exportFinanceData } from "@consumer-finance/api/catalog/finance-portability";
+import { financeAccountAllocationLockKey } from "@consumer-finance/api/assets/finance-asset-locks";
 import {
   archiveFinanceAccount,
   assertFinanceCategoryArchivable,
@@ -326,40 +328,44 @@ export class FinanceCoreService {
     id: string,
     dto: UpdateFinanceAccountDto,
   ) {
-    const row = await this.prisma.financeAccount.findFirst({
-      where: { id, profileId },
-    });
-    if (!row) throw new NotFoundException("Finance account not found");
     const currency = dto.currency?.toUpperCase();
-    if (currency && currency !== row.currency) {
-      const [transactions, outgoingTransfers, incomingTransfers] =
-        await Promise.all([
-          this.prisma.financeTransaction.count({
-            where: { profileId, accountId: id },
-          }),
-          this.prisma.financeTransfer.count({
-            where: { profileId, fromAccountId: id },
-          }),
-          this.prisma.financeTransfer.count({
-            where: { profileId, toAccountId: id },
-          }),
-        ]);
-      if (transactions || outgoingTransfers || incomingTransfers)
-        throw new ConflictException(
-          "Account currency cannot change after transactions or transfers exist",
-        );
-    }
-    return this.prisma.financeAccount.update({
-      where: { id },
-      data: {
-        ...(dto.name ? { name: dto.name.trim() } : {}),
-        ...(dto.type ? { type: dto.type } : {}),
-        ...(currency ? { currency } : {}),
-        ...(Object.prototype.hasOwnProperty.call(dto, "emoji")
-          ? { emoji: dto.emoji || null }
-          : {}),
-      },
-      select: { id: true },
+    const apply = async (tx: Prisma.TransactionClient) => {
+      const row = await tx.financeAccount.findFirst({ where: { id, profileId } });
+      if (!row) throw new NotFoundException("Finance account not found");
+      if (currency && currency !== row.currency) {
+        const [transactions, outgoingTransfers, incomingTransfers, debts] =
+          await Promise.all([
+            tx.financeTransaction.count({ where: { profileId, accountId: id } }),
+            tx.financeTransfer.count({ where: { profileId, fromAccountId: id } }),
+            tx.financeTransfer.count({ where: { profileId, toAccountId: id } }),
+            tx.financeDebt.count({ where: { profileId, accountId: id } }),
+          ]);
+        if (transactions || outgoingTransfers || incomingTransfers || debts)
+          throw new ConflictException(
+            "Account currency cannot change after transactions, transfers or debts exist",
+          );
+      }
+      return tx.financeAccount.update({
+        where: { id },
+        data: {
+          ...(dto.name ? { name: dto.name.trim() } : {}),
+          ...(dto.type ? { type: dto.type } : {}),
+          ...(currency ? { currency } : {}),
+          ...(Object.prototype.hasOwnProperty.call(dto, "emoji")
+            ? { emoji: dto.emoji || null }
+            : {}),
+        },
+        select: { id: true },
+      });
+    };
+    // A settlement must not validate one account currency while a concurrent
+    // metadata update writes another. Share the existing account lock.
+    if (!currency) return apply(this.prisma);
+    return this.prisma.$transaction(async (tx) => {
+      await acquirePostgresTransactionLock(
+        tx, financeAccountAllocationLockKey(profileId, id),
+      );
+      return apply(tx);
     });
   }
   async archiveAccount(profileId: string, id: string) {
@@ -688,6 +694,7 @@ export class FinanceCoreService {
     await this.prisma.$transaction(async (tx) => {
       // Remove obligation rows first so their RESTRICT links to generated
       // transactions cannot interfere with the profile's remaining cascades.
+      await tx.financeDebtSettlementReceipt.deleteMany({ where: { profileId } });
       await tx.financeDebt.deleteMany({ where: { profileId } });
       await tx.financeRecurringPayment.deleteMany({ where: { profileId } });
       await tx.financeSavingsMovement.deleteMany({ where: { profileId } });

@@ -25,7 +25,8 @@ export function FinanceMobileTransactionRow({
   const income = item.type === "INCOME" || item.purpose === "INVESTMENT_RETURN";
   const investment = item.purpose.startsWith("INVESTMENT_");
   const debt = item.purpose === "DEBT_REPAYMENT";
-  const hasItemizedDetails = (item.itemCount ?? 0) > 0;
+  const protectedSettlement = Boolean(item.debtSettlementDebtId);
+  const hasDetails = (item.itemCount ?? 0) > 0 || protectedSettlement;
   const purposeTitle =
     item.purpose === "INVESTMENT_CONTRIBUTION"
       ? t.investmentContribution
@@ -69,7 +70,7 @@ export function FinanceMobileTransactionRow({
       className={`flex min-w-0 items-center gap-1 px-3 py-1 sm:px-4 ${investment ? "bg-violet-950/20" : debt ? "bg-amber-950/15" : ""}`}
     >
       <div
-        className={`relative grid min-h-16 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded px-1 text-left ${hasItemizedDetails ? "cursor-pointer outline-none focus-within:ring-2 focus-within:ring-sky-300" : ""}`}
+        className={`relative grid min-h-16 min-w-0 flex-1 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded px-1 text-left ${hasDetails ? "cursor-pointer outline-none focus-within:ring-2 focus-within:ring-sky-300" : ""}`}
       >
         <IconAvatar
           icon={item.account?.iconPresentation}
@@ -77,10 +78,10 @@ export function FinanceMobileTransactionRow({
           size="sm"
         />
         <span className="min-w-0">
-          {hasItemizedDetails ? (
+          {hasDetails ? (
             <button
               type="button"
-              aria-label={t.transactionDetails}
+              aria-label={protectedSettlement ? t.debtSettlementDetails : t.transactionDetails}
               onClick={onDetail}
               className="absolute inset-0 z-10 rounded outline-none focus-visible:ring-2 focus-visible:ring-sky-300"
             />
@@ -116,6 +117,9 @@ export function FinanceMobileTransactionRow({
           {amount}
         </strong>
       </div>
+      {protectedSettlement ? (
+        <span className="text-xs text-neutral-400">{t.protectedDebtSettlement}</span>
+      ) : <>
       <MobileRowAction
         label={t.editTransactionLabel}
         tone="text-neutral-300"
@@ -130,6 +134,7 @@ export function FinanceMobileTransactionRow({
       >
         <Trash2 size={16} />
       </MobileRowAction>
+      </>}
     </div>
   );
 }

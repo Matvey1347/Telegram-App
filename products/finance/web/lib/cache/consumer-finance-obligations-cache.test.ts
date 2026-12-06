@@ -85,6 +85,23 @@ describe("Consumer Finance obligation page caches", () => {
     ).toBe("SETTLED");
   });
 
+  it("does not overwrite a newer debt or another debt's detail query", () => {
+    const client = new QueryClient();
+    const openKey = consumerFinanceKeys.debts("bot", { status: "OPEN" });
+    const detailKey = consumerFinanceKeys.debts("bot", { id: debt.id, limit: 1 });
+    const otherKey = consumerFinanceKeys.debts("bot", { id: "other", limit: 1 });
+    const newer = { ...debt, version: 4, amount: "3" };
+    const other = { ...debt, id: "other" };
+    client.setQueryData(openKey, { pages: [{ items: [newer], nextCursor: null }], pageParams: [undefined] });
+    client.setQueryData(detailKey, { items: [newer], nextCursor: null });
+    client.setQueryData(otherKey, { items: [other], nextCursor: null });
+    reconcileConsumerDebtPages(client, "bot", { ...debt, version: 2, amount: "7" });
+    expect(client.getQueryData<ConsumerFinanceDebtPage>(detailKey)?.items).toEqual([newer]);
+    reconcileConsumerDebtPages(client, "bot", { ...newer, version: 5, status: "SETTLED" });
+    expect(client.getQueryData<ConsumerFinanceDebtPage>(detailKey)?.items[0].status).toBe("SETTLED");
+    expect(client.getQueryData<ConsumerFinanceDebtPage>(otherKey)?.items).toEqual([other]);
+  });
+
   it("removes a deleted debt from every cached debt list", () => {
     const client = new QueryClient();
     const openKey = consumerFinanceKeys.debts("bot", { status: "OPEN" });

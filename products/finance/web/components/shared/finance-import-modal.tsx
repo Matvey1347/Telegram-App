@@ -19,6 +19,26 @@ import { financeImportInstructions } from "@consumer-finance/web/components/shar
 
 type ImportError = Error & { path?: string; code?: string };
 
+async function prepareReplacementCommand(
+  file: File,
+  storageKey: string,
+  attempt: { current: { digest: string; command: string } | null },
+) {
+  const bytes = await file.arrayBuffer();
+  const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
+    .map((byte) => byte.toString(16).padStart(2, "0"))
+    .join("");
+  if (attempt.current?.digest === digest) return attempt.current.command;
+  let command = `${crypto.randomUUID()}:${digest}`;
+  try {
+    const saved = sessionStorage.getItem(storageKey);
+    if (saved?.endsWith(`:${digest}`)) command = saved;
+    sessionStorage.setItem(storageKey, command);
+  } catch { /* Private browsing can disable session storage. */ }
+  attempt.current = { digest, command };
+  return command;
+}
+
 export function FinanceImportModal({
   open,
   botId,
@@ -33,6 +53,7 @@ export function FinanceImportModal({
   const copy = financeSettingsCopy(locale);
   const queryClient = useQueryClient();
   const abortRef = useRef<AbortController | null>(null);
+  const replacementRef = useRef<{ digest: string; command: string } | null>(null);
   const copiedTimerRef = useRef<number | null>(null);
   const [file, setFile] = useState<File | null>(null);
   const [fileError, setFileError] = useState("");
@@ -79,10 +100,13 @@ export function FinanceImportModal({
     }
     try {
       const parsed = JSON.parse(await next.text()) as Record<string, unknown>;
+      const { version, mode: documentMode } = parsed;
       if (
         parsed.format !== "telegram-system.consumer-finance" ||
-        parsed.version !== 1 ||
-        (parsed.mode !== "ADD" && parsed.mode !== "REPLACE") ||
+        (version !== 1 && version !== 2) ||
+        (documentMode !== "ADD" &&
+          documentMode !== "REPLACE" &&
+          !(version === 2 && documentMode === "READ_ONLY")) ||
         !parsed.data
       ) {
         throw new Error("invalid envelope");
@@ -102,16 +126,29 @@ export function FinanceImportModal({
     setResult(null);
     setStep({ current: 0, total: 15 });
     try {
+      const storageKey = `finance-replacement:${botId}`;
+      const replacementCommand = mode === "REPLACE"
+        ? await prepareReplacementCommand(file, storageKey, replacementRef)
+        : undefined;
       const imported = await importConsumerFinanceData({
         botId,
         file,
         mode,
+        ...(replacementCommand ? { replacementCommand } : {}),
         signal: controller.signal,
         onProgress: (next, current, total) => {
           setProgress(next);
           setStep({ current, total });
         },
       });
+      if (replacementCommand) {
+        replacementRef.current = null;
+        try {
+          if (sessionStorage.getItem(storageKey) === replacementCommand) {
+            sessionStorage.removeItem(storageKey);
+          }
+        } catch { /* The in-memory attempt remains usable without storage. */ }
+      }
       setFile(null);
       setConfirmed(false);
       setProgress(null);

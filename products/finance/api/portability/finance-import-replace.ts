@@ -18,6 +18,7 @@ export async function clearFinanceDataForReplacement(
   await tx.financeInvestmentCashFlow.deleteMany({ where });
   await tx.financeInvestmentValuation.deleteMany({ where });
   await tx.financeSavingsMovement.deleteMany({ where });
+  await tx.financeDebtSettlementReceipt.deleteMany({ where });
   await tx.financeDebt.deleteMany({ where });
   await tx.financeRecurringPayment.deleteMany({ where });
   await tx.financeInvestment.deleteMany({ where });

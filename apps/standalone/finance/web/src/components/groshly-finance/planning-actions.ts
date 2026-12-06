@@ -8,6 +8,7 @@ import type {
   ConsumerFinanceTransferPage,
   ConsumerFinanceStartup,
 } from "@telegram-system/shared";
+import type { DebtSettlementCommand } from "@consumer-finance/web/lib/obligations/debt-settlement-command";
 import { groshlySnapshot } from "./snapshot";
 import type { GroshlyReadModel } from "./use-read-model";
 
@@ -114,18 +115,14 @@ export function groshlyPlanningActions(botId: string, model: GroshlyReadModel) {
     await consumerFinanceObligationsApi.deleteDebt(botId, id);
     return refreshSnapshot();
   };
-  const settleDebt = async (input: {
-    id: string;
-    accountId: string;
-    amount: string;
-    settlementDate: string;
-  }) => {
-    await consumerFinanceObligationsApi.settleDebt(botId, input.id, {
-      accountId: input.accountId,
-      amount: input.amount,
-      settlementDate: input.settlementDate,
-    });
-    return refreshSnapshot();
+  const settleDebt = async ({ id, ...input }: DebtSettlementCommand) => {
+    await consumerFinanceObligationsApi.settleDebt(botId, id, input);
+    try {
+      return await refreshSnapshot();
+    } catch {
+      // The write may be committed even if the subsequent read fails.
+      throw new Error("Debt settlement snapshot could not be refreshed");
+    }
   };
   const saveSettings = async (
     changes: Partial<ConsumerFinanceSettingsInput>,

@@ -380,6 +380,7 @@ export class FinanceLedgerService {
           type: true,
           amountInValuationCurrency: true,
           debtSettlement: { select: { id: true } },
+          debtSettlementReceipt: { select: { id: true } },
           recurringPaymentOccurrence: { select: { id: true } },
           investmentCashFlow: {
             select: {
@@ -399,7 +400,7 @@ export class FinanceLedgerService {
         assertFinanceTransactionMutable(existing);
         return this.createReplacement(tx, profile, existing, dto);
       }
-      if (existing.debtSettlement || existing.recurringPaymentOccurrence || existing.originatedDebts.length)
+      if (existing.debtSettlement || existing.debtSettlementReceipt || existing.recurringPaymentOccurrence || existing.originatedDebts.length)
         throw new BadRequestException('Transaction has other linked records');
       if (dto.type !== existing.type || dto.categoryId)
         throw new BadRequestException('Investment cash flow type and category cannot be changed');
@@ -564,6 +565,7 @@ export class FinanceLedgerService {
         profileId,
         deletedAt: null,
         debtSettlement: { is: null },
+        debtSettlementReceipt: { is: null },
         recurringPaymentOccurrence: { is: null },
         investmentCashFlow: { is: null },
         originatedDebts: { none: {} },

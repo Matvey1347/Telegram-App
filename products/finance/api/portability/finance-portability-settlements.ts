@@ -1,0 +1,202 @@
+import { randomUUID } from 'node:crypto';
+import { Prisma } from '@prisma/client';
+import type {
+  ConsumerFinanceDebtSettlement,
+  ConsumerFinanceImportDebtSettlement,
+  ConsumerFinanceImportDocument,
+} from '@telegram-system/shared';
+import { acquirePostgresTransactionLock } from '@api/prisma/postgres-advisory-lock';
+import { financeRequestFingerprint } from '@consumer-finance/api/assets/finance-asset-idempotency';
+
+export const IMPORTED_SETTLEMENT_COMMAND_PREFIX = 'imported:';
+
+const profileLockKey = (profileId: string) => `finance-import:${profileId}`;
+
+export function lockFinanceImport(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  return acquirePostgresTransactionLock(tx, profileLockKey(profileId));
+}
+
+export async function lockFinanceSettlementAgainstImport(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  await tx.$executeRaw(
+    Prisma.sql`SELECT pg_advisory_xact_lock_shared(hashtextextended(${profileLockKey(profileId)}, 0))`,
+  );
+}
+
+export function financeSettlementValuations(
+  document: ConsumerFinanceImportDocument,
+) {
+  const entries =
+    document.version === 2 ? (document.data.debtSettlementHistory ?? []) : [];
+  return new Map(
+    entries.flatMap(({ transactionRef, valuation }) =>
+      valuation ? [[transactionRef, valuation] as const] : [],
+    ),
+  );
+}
+
+export async function readFinanceSettlementHistory(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+): Promise<ConsumerFinanceImportDebtSettlement[]> {
+  const receipts = await tx.financeDebtSettlementReceipt.findMany({
+    where: { profileId },
+    orderBy: [{ debtId: 'asc' }, { balanceBefore: 'desc' }],
+    select: {
+      id: true,
+      debtId: true,
+      transactionId: true,
+      amount: true,
+      currency: true,
+      balanceBefore: true,
+      balanceAfter: true,
+      occurredAt: true,
+      createdAt: true,
+      transaction: {
+        select: {
+          amountInDefaultCurrency: true,
+          exchangeRateToDefault: true,
+          valuationCurrency: true,
+          amountInValuationCurrency: true,
+          economicAmountInValuationCurrency: true,
+          exchangeRateToValuation: true,
+          valuationRateAt: true,
+        },
+      },
+    },
+  });
+  return receipts.map((row) => ({
+    ref: row.id,
+    debtRef: row.debtId,
+    transactionRef: row.transactionId,
+    amount: row.amount.toString(),
+    currency: row.currency,
+    balanceBefore: row.balanceBefore.toString(),
+    balanceAfter: row.balanceAfter.toString(),
+    occurredAt: row.occurredAt.toISOString(),
+    createdAt: row.createdAt.toISOString(),
+    valuation: {
+      amountInDefaultCurrency:
+        row.transaction.amountInDefaultCurrency.toString(),
+      exchangeRateToDefault: row.transaction.exchangeRateToDefault.toString(),
+      valuationCurrency: row.transaction.valuationCurrency,
+      amountInValuationCurrency:
+        row.transaction.amountInValuationCurrency?.toString() ?? null,
+      economicAmountInValuationCurrency:
+        row.transaction.economicAmountInValuationCurrency?.toString() ?? null,
+      exchangeRateToValuation:
+        row.transaction.exchangeRateToValuation?.toString() ?? null,
+      valuationRateAt: row.transaction.valuationRateAt?.toISOString() ?? null,
+    },
+  }));
+}
+
+export type FinanceSettlementCommandProof = Awaited<
+  ReturnType<typeof readFinanceSettlementCommandProof>
+>[number];
+
+/** Private rollback storage only. Public documents contain settlement facts. */
+export function readFinanceSettlementCommandProof(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+) {
+  return tx.financeDebtSettlementReceipt.findMany({
+    where: { profileId },
+    select: {
+      id: true,
+      clientCommandId: true,
+      requestFingerprint: true,
+      response: true,
+    },
+  });
+}
+
+export async function writeFinanceSettlementHistory(input: {
+  tx: Prisma.TransactionClient;
+  profileId: string;
+  history: ConsumerFinanceImportDebtSettlement[];
+  debtIds: ReadonlyMap<string, string>;
+  accountIds: ReadonlyMap<string, string>;
+  transactionIds: ReadonlyMap<string, string>;
+  commandProof?: FinanceSettlementCommandProof[];
+  signal: AbortSignal;
+}) {
+  const proofById = new Map(input.commandProof?.map((row) => [row.id, row]));
+  const rows = input.history.map(
+    (entry): Prisma.FinanceDebtSettlementReceiptCreateManyInput => {
+      const proof = proofById.get(entry.ref);
+      const id = randomUUID();
+      const debtId = input.debtIds.get(entry.debtRef)!;
+      const transactionId = input.transactionIds.get(entry.transactionRef)!;
+      const saved = proof?.response as
+        | ConsumerFinanceDebtSettlement
+        | null
+        | undefined;
+      const response = saved
+        ? {
+            ...saved,
+            debt: {
+              ...saved.debt,
+              id: debtId,
+              accountId: input.accountIds.get(saved.debt.accountId)!,
+              account: {
+                ...saved.debt.account,
+                id: input.accountIds.get(saved.debt.accountId)!,
+              },
+              originTransactionId: saved.debt.originTransactionId
+                ? input.transactionIds.get(saved.debt.originTransactionId)!
+                : null,
+              settlementTransactionId: saved.debt.settlementTransactionId
+                ? transactionId
+                : null,
+            },
+            transaction: {
+              ...saved.transaction,
+              id: transactionId,
+              accountId: input.accountIds.get(saved.transaction.accountId)!,
+              ...(saved.transaction.account
+                ? {
+                    account: {
+                      ...saved.transaction.account,
+                      id: input.accountIds.get(saved.transaction.accountId)!,
+                    },
+                  }
+                : {}),
+              debtSettlementDebtId: debtId,
+            },
+          }
+        : Prisma.JsonNull;
+      return {
+        id,
+        profileId: input.profileId,
+        debtId,
+        transactionId,
+        clientCommandId:
+          proof?.clientCommandId ??
+          `${IMPORTED_SETTLEMENT_COMMAND_PREFIX}${id}`,
+        requestFingerprint:
+          proof?.requestFingerprint ??
+          financeRequestFingerprint({ importedSettlementId: id }),
+        response: response as Prisma.InputJsonValue | typeof Prisma.JsonNull,
+        amount: entry.amount,
+        currency: entry.currency,
+        balanceBefore: entry.balanceBefore,
+        balanceAfter: entry.balanceAfter,
+        occurredAt: new Date(entry.occurredAt),
+        createdAt: new Date(entry.createdAt),
+      };
+    },
+  );
+  for (let offset = 0; offset < rows.length; offset += 250) {
+    input.signal.throwIfAborted();
+    await input.tx.financeDebtSettlementReceipt.createMany({
+      data: rows.slice(offset, offset + 250),
+    });
+  }
+  return rows.length;
+}

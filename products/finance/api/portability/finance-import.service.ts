@@ -30,7 +30,12 @@ import { normalizeFinanceImportDocument } from '@consumer-finance/api/portabilit
 import {
   decodeFinanceRollbackSnapshot,
   encodeFinanceRollbackSnapshot,
+  financeRollbackContents,
 } from '@consumer-finance/api/portability/finance-portability-history';
+import {
+  lockFinanceImport,
+  readFinanceSettlementCommandProof,
+} from '@consumer-finance/api/portability/finance-portability-settlements';
 import { validateFinanceImportDocument } from '@consumer-finance/api/portability/finance-import-validator';
 import { writeFinanceImport } from '@consumer-finance/api/portability/finance-import-writer';
 
@@ -39,6 +44,40 @@ type Progress = (
   current: number,
   total: number,
 ) => void;
+
+async function captureFinanceRollback(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+  protectsCurrentDebtHistory: boolean,
+) {
+  const document = await financeDataSnapshot(tx, profileId);
+  const hasSettlementHistory =
+    document.version === 2 &&
+    Boolean(document.data.debtSettlementHistory?.length);
+  if (hasSettlementHistory && !protectsCurrentDebtHistory) {
+    throw new ConflictException(
+      'Replacing debt settlement history requires a version 2 import or a history-aware rollback snapshot',
+    );
+  }
+  if (document.version === 2) {
+    try {
+      validateFinanceImportDocument(document);
+    } catch (cause) {
+      throw new ConflictException(
+        {
+          code: 'FINANCE_ROLLBACK_SNAPSHOT_NOT_RESTORABLE',
+          message:
+            'Current Finance data could not be captured in a restorable backup',
+        },
+        { cause },
+      );
+    }
+  }
+  const proof = hasSettlementHistory
+    ? await readFinanceSettlementCommandProof(tx, profileId)
+    : [];
+  return encodeFinanceRollbackSnapshot(document, proof);
+}
 
 @Injectable()
 export class FinanceImportService {
@@ -58,6 +97,7 @@ export class FinanceImportService {
     onProgress: Progress,
     signal: AbortSignal,
     sourceFileName?: string,
+    replacementCommand?: string,
   ): Promise<ConsumerFinanceImportResult> {
     onProgress(
       {
@@ -71,8 +111,12 @@ export class FinanceImportService {
     );
     const normalized = normalizeFinanceImportDocument(input);
     const document = validateFinanceImportDocument(normalized.input);
-    const fingerprint = financeRequestFingerprint(document);
-    if (document.mode === 'ADD') {
+    const fingerprint = financeRequestFingerprint(
+      replacementCommand === undefined
+        ? document
+        : { replacementCommand, document },
+    );
+    if (document.mode === 'ADD' || replacementCommand !== undefined) {
       const existing = await this.prisma.financeDataImportReceipt.findUnique({
         where: {
           profileId_requestFingerprint: {
@@ -120,11 +164,11 @@ export class FinanceImportService {
     });
     const write = await this.prisma.$transaction(
       async (tx) => {
-        await tx.$executeRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance-import:${profileId}`}, 0))`,
-        );
-        const rollbackSnapshot = await encodeFinanceRollbackSnapshot(
-          await financeDataSnapshot(tx, profileId),
+        await lockFinanceImport(tx, profileId);
+        const rollbackSnapshot = await captureFinanceRollback(
+          tx,
+          profileId,
+          document.mode === 'ADD' || document.version === 2,
         );
         return writeFinanceImport({
           tx,
@@ -132,6 +176,7 @@ export class FinanceImportService {
           document,
           rates,
           fingerprint,
+          idempotentReplacement: replacementCommand !== undefined,
           rollbackSnapshot,
           sourceFileName: sourceFileName?.trim().slice(0, 255) || null,
           initialWarnings: normalized.warnings,
@@ -227,9 +272,10 @@ export class FinanceImportService {
         'This Finance import can no longer be rolled back',
       );
     }
-    const snapshot = validateFinanceImportDocument(
+    const stored = financeRollbackContents(
       await decodeFinanceRollbackSnapshot(source.rollbackSnapshot),
     );
+    const snapshot = validateFinanceImportDocument(stored.document);
     const document = { ...snapshot, mode: 'REPLACE' as const };
     const profile = await this.prisma.financeProfile.findUnique({
       where: { id: profileId },
@@ -255,9 +301,7 @@ export class FinanceImportService {
     });
     const write = await this.prisma.$transaction(
       async (tx) => {
-        await tx.$executeRaw(
-          Prisma.sql`SELECT pg_advisory_xact_lock(hashtextextended(${`finance-import:${profileId}`}, 0))`,
-        );
+        await lockFinanceImport(tx, profileId);
         const current = await tx.financeDataImportReceipt.findFirst({
           where: { id: importId, profileId },
           select: { rollbackSnapshot: true, rolledBackAt: true },
@@ -267,8 +311,10 @@ export class FinanceImportService {
             'This Finance import can no longer be rolled back',
           );
         }
-        const rollbackSnapshot = await encodeFinanceRollbackSnapshot(
-          await financeDataSnapshot(tx, profileId),
+        const rollbackSnapshot = await captureFinanceRollback(
+          tx,
+          profileId,
+          stored.commandProof !== undefined,
         );
         const restored = await writeFinanceImport({
           tx,
@@ -279,6 +325,7 @@ export class FinanceImportService {
           rollbackSnapshot,
           operation: 'ROLLBACK',
           rollbackOfId: importId,
+          settlementCommandProof: stored.commandProof,
           onProgress: () => undefined,
           signal,
           delivery: this.delivery,

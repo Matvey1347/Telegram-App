@@ -13,16 +13,13 @@ import {
 } from '@api/domains/telegram/telegram-bots/core/telegram-bot-delivery-writer';
 import { FinanceLedgerService } from '@consumer-finance/api/ledger/finance-ledger.service';
 import {
-  financeTransactionSelect,
-  financeTransactionView,
-} from '@consumer-finance/api/ledger/finance-transaction-view';
-import {
   FINANCE_OBLIGATION_PRESENTATION,
   type FinanceObligationPresentationPort,
 } from '@consumer-finance/api/obligations/finance-obligation-presentation.port';
 import type {
   FinanceDebtInputDto,
   FinanceDebtQueryDto,
+  FinanceDebtSettlementDto,
   FinanceSharedExpenseInputDto,
 } from '@consumer-finance/api/obligations/finance-obligation.dto';
 import {
@@ -30,7 +27,11 @@ import {
   financeObligationProfile,
 } from '@consumer-finance/api/obligations/finance-obligation-context';
 import { financeObligationDate } from '@consumer-finance/api/obligations/finance-obligation-date';
-import { financeDebtSelect, financeDebtView } from '@consumer-finance/api/obligations/finance-obligation-view';
+import { settleFinanceDebt } from './finance-debt-settlement';
+import {
+  financeDebtSelect,
+  financeDebtView,
+} from '@consumer-finance/api/obligations/finance-obligation-view';
 
 @Injectable()
 export class FinanceDebtService {
@@ -269,6 +270,10 @@ export class FinanceDebtService {
       if (!existing) throw new NotFoundException('Finance debt not found');
       if (existing.status !== 'OPEN')
         throw new ConflictException('Settled debt cannot be changed');
+      if (existing.settlementReceipts?.length)
+        throw new ConflictException(
+          'Debt with settlement history cannot be edited',
+        );
       const [profile, account] = await Promise.all([
         financeObligationProfile(tx, profileId),
         tx.financeAccount.findFirst({
@@ -309,21 +314,25 @@ export class FinanceDebtService {
       if (claimed.count !== 1)
         throw new ConflictException('Finance debt changed concurrently');
       if (existing.originTransactionId) {
-        await this.ledger.syncDebtOriginInTransaction(tx, {
-          id: profileId,
-          defaultCurrency: profile.defaultCurrency,
-          timezone: profile.timezone,
-          workspaceId: profile.botIntegration.workspaceId,
-        }, {
-          transactionId: existing.originTransactionId,
-          previousAmount: existing.amount,
-          previousAccountId: existing.accountId,
-          previousDirection: existing.direction,
-          amount,
-          accountId: account.id,
-          direction: input.direction,
-          name: values.name,
-        });
+        await this.ledger.syncDebtOriginInTransaction(
+          tx,
+          {
+            id: profileId,
+            defaultCurrency: profile.defaultCurrency,
+            timezone: profile.timezone,
+            workspaceId: profile.botIntegration.workspaceId,
+          },
+          {
+            transactionId: existing.originTransactionId,
+            previousAmount: existing.amount,
+            previousAccountId: existing.accountId,
+            previousDirection: existing.direction,
+            amount,
+            accountId: account.id,
+            direction: input.direction,
+            name: values.name,
+          },
+        );
       }
       const debt = await tx.financeDebt.findUniqueOrThrow({
         where: { id },
@@ -354,9 +363,15 @@ export class FinanceDebtService {
           id: true,
           originTransactionId: true,
           settlementTransactionId: true,
+          version: true,
+          settlementReceipts: { select: { id: true }, take: 1 },
         },
       });
       if (!debt) throw new NotFoundException('Finance debt not found');
+      if (debt.settlementReceipts?.length)
+        throw new ConflictException(
+          'Debt with settlement history cannot be deleted',
+        );
 
       const otherOriginatedDebts = debt.originTransactionId
         ? await tx.financeDebt.count({
@@ -366,12 +381,18 @@ export class FinanceDebtService {
             },
           })
         : 0;
-      await tx.financeDebt.delete({ where: { id: debt.id } });
+      const removed = await tx.financeDebt.deleteMany({
+        where: { id: debt.id, profileId, version: debt.version },
+      });
+      if (removed.count !== 1)
+        throw new ConflictException('Finance debt changed concurrently');
 
       const transactionIds = [
         debt.settlementTransactionId,
         otherOriginatedDebts === 0 ? debt.originTransactionId : null,
-      ].filter((transactionId): transactionId is string => Boolean(transactionId));
+      ].filter((transactionId): transactionId is string =>
+        Boolean(transactionId),
+      );
       if (transactionIds.length) {
         await tx.financeTransaction.updateMany({
           where: { id: { in: transactionIds }, profileId, deletedAt: null },
@@ -384,148 +405,17 @@ export class FinanceDebtService {
     return result;
   }
 
-  async settle(
-    profileId: string,
-    id: string,
-    settlementAccountId?: string,
-    amount?: string,
-    settlementDate?: string,
-  ) {
-    const profile = await this.ledger.profileContext(profileId);
-    const now = settlementDate
-      ? financeObligationDate(
-          settlementDate,
-          profile.timezone ?? 'UTC',
-        ).toISOString()
-      : new Date().toISOString();
-    const settledAt = new Date(now);
-    const preflight = await this.prisma.financeDebt.findFirst({
-      where: { id, profileId },
-      select: { status: true, currency: true },
-    });
-    if (!preflight) throw new NotFoundException('Finance debt not found');
-    const rates =
-      preflight.status === 'OPEN'
-        ? await this.ledger.prepareTransactionRateSource(profile, [
-            {
-              currency: preflight.currency,
-              occurredAt: now,
-            },
-          ])
-        : null;
-    const result = await this.prisma.$transaction(async (tx) => {
-      const existing = await tx.financeDebt.findFirst({
-        where: { id, profileId },
-        select: financeDebtSelect,
-      });
-      if (!existing) throw new NotFoundException('Finance debt not found');
-      if (existing.status === 'SETTLED') {
-        if (!existing.settlementTransactionId)
-          throw new ConflictException('Debt settlement is incomplete');
-        const transaction = await tx.financeTransaction.findUnique({
-          where: { id: existing.settlementTransactionId },
-          select: financeTransactionSelect,
-        });
-        if (!transaction)
-          throw new ConflictException('Debt settlement transaction is missing');
-        return {
-          value: {
-            debt: financeDebtView(existing, profile.timezone ?? 'UTC', settledAt),
-            transaction: financeTransactionView(transaction),
-            duplicate: true,
-          },
-          reschedule: false,
-        };
-      }
-      const settledAmount = amount
-        ? new Prisma.Decimal(amount)
-        : existing.amount;
-      if (
-        !settledAmount.isFinite() ||
-        !settledAmount.isPositive()
-      )
-        throw new BadRequestException('Settlement amount must not exceed debt');
-      // A real settlement can include a small overpayment (for example 510
-      // returned against a 500 debt). Keep the actual cash movement while
-      // never storing a negative debt balance.
-      const remainingAmount = Prisma.Decimal.max(
-        new Prisma.Decimal(0),
-        existing.amount.minus(settledAmount),
-      );
-      const fullySettled = remainingAmount.isZero();
-      const transactionInput = {
-        accountId: settlementAccountId ?? existing.accountId,
-        type:
-          existing.direction === 'I_OWE'
-            ? ('EXPENSE' as const)
-            : ('INCOME' as const),
-        amount: settledAmount.toString(),
-        description: existing.name,
-        occurredAt: now,
-      };
-      if (settlementAccountId && settlementAccountId !== existing.accountId) {
-        const account = await tx.financeAccount.findFirst({
-          where: {
-            id: settlementAccountId,
-            profileId,
-            archivedAt: null,
-          },
-          select: { id: true },
-        });
-        if (!account)
-          throw new BadRequestException(
-            'Settlement account must be active',
-          );
-      }
-      if (!rates)
-        throw new ConflictException('Debt settlement state has changed');
-      const writeContext = await this.ledger.prepareTransactionWriteContext(
-        tx,
-        profile.id,
-        [transactionInput],
-        rates,
-      );
-      const transaction = await this.ledger.createTransactionInTransaction(
-        tx,
-        profile,
-        transactionInput,
-        'MINI_APP',
-        undefined,
-        writeContext,
-        {
-          suppressMerchantMapping: true,
-          purpose:
-            existing.direction === 'I_OWE' ? 'DEBT_REPAYMENT' : 'REIMBURSEMENT',
-        },
-      );
-      const claimed = await tx.financeDebt.updateMany({
-        where: { id, profileId, status: 'OPEN', version: existing.version },
-        data: {
-          amount: remainingAmount,
-          status: fullySettled ? 'SETTLED' : 'OPEN',
-          settledAt: fullySettled ? settledAt : null,
-          settlementTransactionId: fullySettled ? transaction.id : null,
-          version: { increment: 1 },
-        },
-      });
-      if (claimed.count !== 1)
-        throw new ConflictException('Finance debt changed concurrently');
-      const debt = await tx.financeDebt.findUniqueOrThrow({
-        where: { id },
-        select: financeDebtSelect,
-      });
-      await this.delivery.cancelPendingInTransaction(tx, { financeDebtId: id });
-      return {
-        value: {
-          debt: financeDebtView(debt, profile.timezone ?? 'UTC', settledAt),
-          transaction,
-          duplicate: false,
-        },
-        reschedule: true,
-      };
-    });
-    if (result.reschedule) await this.delivery.reschedule();
-    return result.value;
+  settle(profileId: string, id: string, input: FinanceDebtSettlementDto) {
+    return settleFinanceDebt(
+      this.prisma,
+      this.ledger,
+      this.delivery,
+      profileId,
+      id,
+      input,
+      async (tx, debt) =>
+        this.schedule(tx, await financeObligationProfile(tx, profileId), debt),
+    );
   }
 
   private async schedule(

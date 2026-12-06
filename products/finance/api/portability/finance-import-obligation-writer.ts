@@ -1,7 +1,8 @@
 import { randomUUID } from 'crypto';
 import { Prisma } from '@prisma/client';
 import type {
-  ConsumerFinanceImportDocumentV1,
+  ConsumerFinanceImportDocument,
+  ConsumerFinanceImportDocumentV2,
   ConsumerFinanceImportProgress,
   ConsumerFinanceImportResult,
 } from '@telegram-system/shared';
@@ -75,7 +76,7 @@ async function enqueueDeliveries(
 export async function writeFinanceObligationImport(input: {
   tx: Prisma.TransactionClient;
   profileId: string;
-  document: ConsumerFinanceImportDocumentV1;
+  document: ConsumerFinanceImportDocument;
   accountIds: ReadonlyMap<string, string>;
   categoryIds: ReadonlyMap<string, string>;
   transactionIds: ReadonlyMap<string, string>;
@@ -94,7 +95,8 @@ export async function writeFinanceObligationImport(input: {
     signal,
   } = input;
   const reminders = document.data.reminders ?? [];
-  const debts = document.data.debts ?? [];
+  const debts: NonNullable<ConsumerFinanceImportDocumentV2['data']['debts']> =
+    document.data.debts ?? [];
   const regularPayments = document.data.regularPayments ?? [];
   const accounts = document.data.accounts ?? [];
   const categories = document.data.categories ?? [];
@@ -166,6 +168,7 @@ export async function writeFinanceObligationImport(input: {
   const preparedDebts = debts.map((row) => ({
     id: randomUUID(),
     row,
+    version: row.version ?? 1,
     account: accountByRef.get(row.accountRef)!,
     dueAt: new Date(row.dueAt),
   }));
@@ -173,7 +176,7 @@ export async function writeFinanceObligationImport(input: {
   for (const batch of batches(preparedDebts)) {
     stopIfAborted(signal);
     await tx.financeDebt.createMany({
-      data: batch.map(({ id, row, account, dueAt }) => ({
+      data: batch.map(({ id, row, account, dueAt, version }) => ({
         id,
         profileId,
         accountId: input.accountIds.get(row.accountRef)!,
@@ -183,6 +186,11 @@ export async function writeFinanceObligationImport(input: {
         direction: row.direction,
         status: row.status ?? 'OPEN',
         name: row.name.trim(),
+        emoji: row.emoji?.trim() || null,
+        version,
+        originTransactionId: row.originTransactionRef
+          ? input.transactionIds.get(row.originTransactionRef)!
+          : null,
         amount: decimal(row.amount),
         currency: account.currency,
         dueAt,
@@ -196,25 +204,26 @@ export async function writeFinanceObligationImport(input: {
   }
   if (!preparedDebts.length) report(onProgress, 'debts', 0, 0, 7);
   if (target) {
-    const deliveries = preparedDebts.flatMap(({ id, row, account, dueAt }) =>
-      (row.status ?? 'OPEN') === 'OPEN'
-        ? [
-            {
-              ...target,
-              financeDebtId: id,
-              message: presentation.debtDue({
-                botIntegrationId: profile.botIntegrationId,
-                debtId: id,
-                debtName: row.name.trim(),
-                amount: row.amount,
-                currency: account.currency,
-                locale: target.locale,
-              }),
-              scheduledAt: dueAt,
-              idempotencyKey: `finance-debt:${id}:0:${dueAt.toISOString()}`,
-            },
-          ]
-        : [],
+    const deliveries = preparedDebts.flatMap(
+      ({ id, row, account, dueAt, version }) =>
+        (row.status ?? 'OPEN') === 'OPEN'
+          ? [
+              {
+                ...target,
+                financeDebtId: id,
+                message: presentation.debtDue({
+                  botIntegrationId: profile.botIntegrationId,
+                  debtId: id,
+                  debtName: row.name.trim(),
+                  amount: row.amount,
+                  currency: account.currency,
+                  locale: target.locale,
+                }),
+                scheduledAt: dueAt,
+                idempotencyKey: `finance-debt:${id}:${document.version === 2 ? version : 0}:${dueAt.toISOString()}`,
+              },
+            ]
+          : [],
     );
     scheduledAt.push(
       ...(await enqueueDeliveries(tx, delivery, deliveries, signal)),
@@ -363,5 +372,6 @@ export async function writeFinanceObligationImport(input: {
     debts: debts.length,
     regularPayments: regularPayments.length,
   };
-  return { counts, scheduledAt };
+  const debtIds = new Map(preparedDebts.map(({ id, row }) => [row.ref, id]));
+  return { counts, scheduledAt, debtIds };
 }

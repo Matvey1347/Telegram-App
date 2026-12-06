@@ -30,6 +30,7 @@ describe("consumerFinanceObligationsApi", () => {
     await consumerFinanceObligationsApi.updateDebt("bot", "debt", input);
     await consumerFinanceObligationsApi.deleteDebt("bot", "debt");
     await consumerFinanceObligationsApi.settleDebt("bot", "debt", {
+      clientCommandId: "settlement-command-1",
       accountId: "cash",
       amount: "42",
       settlementDate: "2026-09-21",
@@ -44,6 +45,7 @@ describe("consumerFinanceObligationsApi", () => {
     ]);
     expect(requests[0]?.params).toEqual({ status: "OPEN" });
     expect(JSON.parse(String(requests[4]?.data))).toEqual({
+      clientCommandId: "settlement-command-1",
       accountId: "cash",
       amount: "42",
       settlementDate: "2026-09-21",

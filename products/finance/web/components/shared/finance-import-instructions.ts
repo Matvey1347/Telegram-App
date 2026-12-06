@@ -12,8 +12,8 @@ const details: Record<FinanceLocale, string> = {
 
 GENERAL RULES
 • File: one UTF-8 JSON document, up to 10 MB and 5,000 rows total including transaction items; one transaction may contain up to 100 items.
-• A file downloaded with “Export data” already uses this format and can be uploaded directly.
-• format and version must exactly match the template. mode is "ADD" (keep current records) or "REPLACE" (atomically delete the current ledger/planning data and load only this file). The switch in the import window overrides the file mode. Profile identity, access and paid plan are never replaced.
+• Upload a file downloaded with “Export data” directly. Version 2 backups include debt settlement history.
+• Use version 1 and the format in the template when building a file from another source. Choose "ADD" to keep current records or "REPLACE" to atomically replace ledger and planning data from the file. The switch in the import window overrides the file mode. Profile identity, access and paid plan are never replaced.
 • Every object needs a unique ref within its section. A ref is your local identifier (for example "cash-uah"), not a database ID.
 • Relations use ...Ref fields and must point to ref values included in this same file. Import referenced accounts/categories/goals/investments before using their refs conceptually; physical JSON order does not matter.
 • Amounts are strings with a decimal point: "1250.50". Do not add spaces, commas or currency symbols. Opening balance may be negative; other amounts must be positive, while a valuation may be zero.
@@ -64,8 +64,8 @@ EXAMPLE
 
 ЗАГАЛЬНІ ПРАВИЛА
 • Файл: один JSON-документ у UTF-8, до 10 МБ і 5 000 записів загалом разом із позиціями транзакцій; в одній транзакції може бути до 100 позицій.
-• Файл, завантажений кнопкою «Експортувати дані», уже має цей формат і готовий до імпорту.
-• format і version мають збігатися із шаблоном. mode: "ADD" зберігає поточні записи, "REPLACE" атомарно видаляє поточні фінансові/планові дані й завантажує лише файл. Перемикач у вікні імпорту має пріоритет над mode у файлі. Ідентичність, доступ і платний тариф не замінюються.
+• Файл, завантажений кнопкою «Експортувати дані», готовий до імпорту. Резервні копії версії 2 містять історію погашень боргів.
+• Для файлів з інших джерел використовуйте версію 1 і формат із шаблона. Виберіть "ADD", щоб зберегти поточні записи, або "REPLACE", щоб атомарно замінити фінансові дані та плани даними з файлу. Перемикач у вікні імпорту має пріоритет над mode у файлі. Ідентичність, доступ і платний тариф не замінюються.
 • Кожен об’єкт має унікальний ref у межах свого розділу. Це ваш локальний ідентифікатор (наприклад "cash-uah"), а не ID з бази даних.
 • Зв’язки задаються полями ...Ref і посилаються на ref із цього самого файлу. Порядок об’єктів у JSON не має значення.
 • Суми передавайте рядками з крапкою: "1250.50", без пробілів, ком і символів валют. openingBalance може бути від’ємним; інші суми мають бути додатними, а оцінка інвестиції може дорівнювати нулю.
@@ -116,8 +116,8 @@ investmentValuations — історія оцінки активу; останн�
 
 ОБЩИЕ ПРАВИЛА
 • Файл: один JSON-документ в UTF-8, до 10 МБ и 5 000 записей всего вместе с позициями транзакций; в одной транзакции может быть до 100 позиций.
-• Файл, скачанный кнопкой «Экспортировать данные», уже имеет этот формат и готов к импорту.
-• format и version должны совпадать с шаблоном. mode: "ADD" сохраняет текущие записи, "REPLACE" атомарно удаляет текущие финансовые/плановые данные и загружает только файл. Переключатель в окне импорта имеет приоритет над mode файла. Личность, доступ и платный тариф не заменяются.
+• Файл, скачанный кнопкой «Экспортировать данные», готов к импорту. Резервные копии версии 2 содержат историю погашения долгов.
+• Для файлов из других источников используйте версию 1 и формат из шаблона. Выберите "ADD", чтобы сохранить текущие записи, или "REPLACE", чтобы атомарно заменить финансовые данные и планы данными из файла. Переключатель в окне импорта имеет приоритет над mode файла. Личность, доступ и платный тариф не заменяются.
 • У каждого объекта должен быть уникальный ref внутри его раздела. Это ваш локальный идентификатор (например "cash-uah"), а не ID из базы данных.
 • Связи задаются полями ...Ref и указывают на ref из этого же файла. Фактический порядок объектов в JSON значения не имеет.
 • Суммы передаются строками с точкой: "1250.50", без пробелов, запятых и символов валют. openingBalance может быть отрицательным; остальные суммы должны быть положительными, а оценка инвестиции может быть нулевой.

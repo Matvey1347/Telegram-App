@@ -62,6 +62,7 @@ export async function importConsumerFinanceData(input: {
   botId: string;
   file: File;
   mode: "ADD" | "REPLACE";
+  replacementCommand?: string;
   signal?: AbortSignal;
   onProgress: (
     progress: ConsumerFinanceImportProgress,
@@ -73,6 +74,9 @@ export async function importConsumerFinanceData(input: {
   const form = new FormData();
   form.append("file", input.file, input.file.name);
   form.append("mode", input.mode);
+  if (input.replacementCommand) {
+    form.append("replacementCommand", input.replacementCommand);
+  }
   const response = await fetch(
     `${resolveConsumerFinanceApiBase()}${consumerFinanceRoot(encodeURIComponent(input.botId))}/import-stream`,
     {

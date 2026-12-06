@@ -567,7 +567,10 @@ describe('FinanceLedgerService tenant and money rules', () => {
     expect(tx.financeMerchantMapping.upsert).toHaveBeenCalled();
   });
 
-  it('protects debt settlements and recurring occurrences from generic edits and deletes', async () => {
+  it.each([
+    { debtSettlement: { id: 'debt-1' }, debtSettlementReceipt: null },
+    { debtSettlement: null, debtSettlementReceipt: { id: 'receipt-1' } },
+  ])('protects generated debt settlements from generic edits and deletes (%j)', async (links) => {
     const tx = {
       financeTransaction: {
         findFirst: jest.fn().mockResolvedValue({
@@ -575,7 +578,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
           accountId: 'account-a',
           categoryId: null,
           merchantDisplay: null,
-          debtSettlement: { id: 'debt-1' },
+          ...links,
           recurringPaymentOccurrence: null,
         }),
       },
@@ -585,8 +588,8 @@ describe('FinanceLedgerService tenant and money rules', () => {
       financeTransaction: {
         updateMany: jest.fn().mockResolvedValue({ count: 0 }),
         findFirst: jest.fn().mockResolvedValue({
-          debtSettlement: null,
-          recurringPaymentOccurrence: { id: 'occurrence-1' },
+          ...links,
+          recurringPaymentOccurrence: null,
         }),
       },
     };
@@ -610,6 +613,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
       expect.objectContaining({
         where: expect.objectContaining({
           debtSettlement: { is: null },
+          debtSettlementReceipt: { is: null },
           recurringPaymentOccurrence: { is: null },
         }),
       }),

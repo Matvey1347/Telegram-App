@@ -4906,6 +4906,7 @@ model FinanceProfile {
   limits                 FinanceSpendingLimit[]
   reminders              FinanceReminder[]
   debts                  FinanceDebt[]
+  debtSettlementReceipts FinanceDebtSettlementReceipt[]
   recurringPayments      FinanceRecurringPayment[]
   recurringOccurrences   FinanceRecurringPaymentOccurrence[]
   savingsGoals           FinanceSavingsGoal[]
@@ -5161,10 +5162,12 @@ model FinanceTransaction {
   category                          FinanceCategory?                   @relation(fields: [categoryId], references: [id], onDelete: SetNull)
   items                             FinanceTransactionItem[]
   debtSettlement                    FinanceDebt?
+  debtSettlementReceipt             FinanceDebtSettlementReceipt?
   originatedDebts                   FinanceDebt[]                      @relation("FinanceDebtOrigin")
   recurringPaymentOccurrence        FinanceRecurringPaymentOccurrence?
   investmentCashFlow                FinanceInvestmentCashFlow?
 
+  @@unique([profileId, id])
   @@index([profileId, occurredAt])
   @@index([profileId, purpose, occurredAt])
   @@index([profileId, accountId, occurredAt])
@@ -5310,10 +5313,36 @@ model FinanceDebt {
   settlementTransaction   FinanceTransaction?   @relation(fields: [settlementTransactionId], references: [id], onDelete: Restrict)
   originTransaction       FinanceTransaction?   @relation("FinanceDebtOrigin", fields: [originTransactionId], references: [id], onDelete: Restrict)
   deliveries              TelegramBotDelivery[]
+  settlementReceipts      FinanceDebtSettlementReceipt[]
 
+  @@unique([profileId, id])
   @@index([profileId, status, dueAt, id])
   @@index([accountId])
   @@index([originTransactionId])
+}
+
+// One immutable receipt for each successfully committed debt settlement command.
+model FinanceDebtSettlementReceipt {
+  id                 String             @id @default(cuid())
+  profileId          String
+  debtId             String
+  transactionId      String
+  clientCommandId    String             @db.VarChar(160)
+  requestFingerprint String             @db.VarChar(64)
+  amount             Decimal
+  currency           String             @db.VarChar(3)
+  balanceBefore      Decimal
+  balanceAfter       Decimal
+  occurredAt         DateTime
+  response           Json
+  createdAt          DateTime           @default(now())
+  profile            FinanceProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  debt               FinanceDebt        @relation(fields: [profileId, debtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+  transaction        FinanceTransaction @relation(fields: [profileId, transactionId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([profileId, clientCommandId])
+  @@unique([profileId, transactionId])
+  @@index([profileId, debtId])
 }
 
 model FinanceRecurringPayment {

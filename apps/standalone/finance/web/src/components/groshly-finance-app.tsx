@@ -73,12 +73,7 @@ const GroshlyRoot = GroshlyApp as ComponentType<{
     values: Record<string, unknown>;
   }) => Promise<GroshlySnapshot>;
   onDeleteDebt: (id: string) => Promise<GroshlySnapshot>;
-  onSettleDebt: (input: {
-    id: string;
-    accountId: string;
-    amount: string;
-    settlementDate: string;
-  }) => Promise<GroshlySnapshot>;
+  onSettleDebt: ReturnType<typeof groshlyPlanningActions>["settleDebt"];
   onSaveSettings: (
     input: Partial<ConsumerFinanceSettingsInput>,
   ) => Promise<GroshlySnapshot>;
@@ -196,6 +191,7 @@ export function GroshlyFinanceApp({
   }
   return (
     <GroshlyRoot
+      key={financeData.data.profile.id}
       financeBotId={botId}
       assistantProfileId={financeData.data.profile.id}
       supportBotUsername={supportBotUsername}
