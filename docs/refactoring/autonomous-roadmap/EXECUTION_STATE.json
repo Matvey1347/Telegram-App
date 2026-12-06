@@ -56,15 +56,15 @@
     "03": {
       "title": "SYSTEM | Durable Background Operations",
       "status": "IMPLEMENTING",
-      "baseCommit": "60691235",
-      "currentSlice": "03J-D-NOTIFICATION",
+      "baseCommit": "4c1d5e40",
+      "currentSlice": "03J-D-SCHEDULED-NOTIFICATION",
       "priority": "P0",
       "documentation": "prompts/PROMPT-03.md",
       "dependencies": [
         "02",
         "02.1"
       ],
-      "technicalScope": "03J-D-LINEAGE-AUTO locally reviewed and verified; P2 publication notification parity with durable dedup outside deadline lane, then multi-step edit. Live Telegram/rolling deployment gates open; admission off. R-03-050 IMPLEMENTING.",
+      "technicalScope": "PUBLISHED protected confirmation local PASS; reuse lane for independent SCHEDULED kind after accepted draft/schedule, then multi-step edit. Live rolling/Telegram gates open.",
       "completedLocalSlices": [
         {
           "id": "03A",
@@ -354,6 +354,14 @@
           "browser": "PASS controlled Chrome, scoped manual check 409 then explicit 200, no implicit polls",
           "review": "Grace + Turing no P0/P1; P2 notification parity next",
           "report": "reports/03J-D-NATIVE-LINEAGE-AUTO.md"
+        },
+        {
+          "id": "03J-D-PUBLISHED-NOTIFICATION",
+          "commit": "4c1d5e40",
+          "localPostgres": "184 suites / 1489; focused 4 / 26; 332 migrations",
+          "fullApi": "4981",
+          "review": "Turing PASS after material fence and known ACK local retry",
+          "report": "reports/03J-D-PUBLISHED-NOTIFICATION.md"
         }
       ],
       "inProgressCheckpoint": {
