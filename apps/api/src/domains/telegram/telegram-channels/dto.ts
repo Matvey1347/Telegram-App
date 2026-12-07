@@ -179,6 +179,13 @@ export class ImportPublicTelegramChannelsOperationDto extends ImportTelegramChan
   clientCommandId!: string;
 }
 
+export class ImportMixedTelegramChannelsOperationDto extends ImportTelegramChannelsBatchDto {
+  @IsString()
+  @MaxLength(160)
+  @Matches(/^\S+$/)
+  clientCommandId!: string;
+}
+
 export class ImportPrivateTelegramChannelOperationDto {
   @IsString()
   @MaxLength(300)

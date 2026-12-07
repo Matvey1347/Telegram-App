@@ -44,6 +44,41 @@ function parseInviteHash(value: string) {
   return parsed.inviteHash;
 }
 
+export function privateChannelImportDigest(
+  encryption: TokenEncryptionService,
+  inviteHash: string,
+) {
+  return encryption.fingerprint(
+    'telegram-private-channel-import-command',
+    inviteHash,
+  );
+}
+
+export function privateChannelImportCreateData(
+  encryption: TokenEncryptionService,
+  scope: PrivateChannelImportScope,
+  clientCommandId: string,
+  inviteHash: string,
+  inputDigest: string,
+  now: Date,
+  mixed?: { id: string; index: number },
+): Prisma.TelegramPrivateChannelImportOperationUncheckedCreateInput {
+  const encrypted = encryption.encrypt(inviteHash);
+  return {
+    ...scope,
+    clientCommandId,
+    inputDigest,
+    inviteEncrypted: encrypted.encrypted,
+    inviteIv: encrypted.iv,
+    inviteAuthTag: encrypted.authTag,
+    ...(mixed && { mixedImportId: mixed.id, mixedIndex: mixed.index }),
+    createdAt: now,
+    updatedAt: now,
+    expiresAt: new Date(now.getTime() + PRIVATE_CHANNEL_IMPORT_EXPIRY_MS),
+    dueAt: now,
+  };
+}
+
 @Injectable()
 export class TelegramPrivateChannelImportOperationsService {
   constructor(
@@ -60,10 +95,7 @@ export class TelegramPrivateChannelImportOperationsService {
       );
     const scope = await this.scope(userId);
     const inviteHash = parseInviteHash(input.input);
-    const inputDigest = this.encryption.fingerprint(
-      'telegram-private-channel-import-command',
-      inviteHash,
-    );
+    const inputDigest = privateChannelImportDigest(this.encryption, inviteHash);
     const where = {
       workspaceId_actorUserId_clientCommandId: {
         ...scope,
@@ -97,22 +129,15 @@ export class TelegramPrivateChannelImportOperationsService {
         });
         if (count >= IMPORT_OPERATION_HISTORY_LIMIT)
           throw new ConflictException('Too many open private channel imports');
-        const encrypted = this.encryption.encrypt(inviteHash);
         const row = await tx.telegramPrivateChannelImportOperation.create({
-          data: {
-            ...scope,
-            clientCommandId: input.clientCommandId,
+          data: privateChannelImportCreateData(
+            this.encryption,
+            scope,
+            input.clientCommandId,
+            inviteHash,
             inputDigest,
-            inviteEncrypted: encrypted.encrypted,
-            inviteIv: encrypted.iv,
-            inviteAuthTag: encrypted.authTag,
-            createdAt: now,
-            updatedAt: now,
-            expiresAt: new Date(
-              now.getTime() + PRIVATE_CHANNEL_IMPORT_EXPIRY_MS,
-            ),
-            dueAt: now,
-          },
+            now,
+          ),
           select: privateChannelImportStatusSelect,
         });
         return privateChannelImportStatus(row);
@@ -131,7 +156,11 @@ export class TelegramPrivateChannelImportOperationsService {
     const scope = await this.scope(userId);
     const active =
       await this.prisma.telegramPrivateChannelImportOperation.findMany({
-        where: { ...scope, status: { in: [...PRIVATE_CHANNEL_IMPORT_OPEN] } },
+        where: {
+          ...scope,
+          mixedImportId: null,
+          status: { in: [...PRIVATE_CHANNEL_IMPORT_OPEN] },
+        },
         select: privateChannelImportStatusSelect,
         orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
         take: IMPORT_OPERATION_HISTORY_LIMIT,
@@ -141,6 +170,7 @@ export class TelegramPrivateChannelImportOperationsService {
       ? await this.prisma.telegramPrivateChannelImportOperation.findMany({
           where: {
             ...scope,
+            mixedImportId: null,
             status: { notIn: [...PRIVATE_CHANNEL_IMPORT_OPEN] },
             id: { notIn: active.map(({ id }) => id) },
           },

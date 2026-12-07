@@ -155,6 +155,8 @@ import { TelegramManagedPostRemoteDeleteExecutor } from './telegram-managed-post
 import { TelegramManagedPostMediaController } from './telegram-managed-post-media.controller';
 import { TelegramChannelInviteLinkRegistrationController } from './telegram-channel-invite-link-registration.controller';
 import { TelegramChannelImportController } from './telegram-channel-import.controller';
+import { TelegramMixedChannelImportController } from './telegram-mixed-channel-import.controller';
+import { TelegramMixedChannelImportService } from './telegram-mixed-channel-import.service';
 import { TelegramPublicChannelImportOperationsService } from './telegram-public-channel-import-operations.service';
 import { TelegramPublicChannelImportWorker } from './telegram-public-channel-import-worker.service';
 import { TelegramPrivateChannelImportOperationsService } from './telegram-private-channel-import-operations.service';
@@ -187,6 +189,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     ChannelAvatarEmojiController,
     TelegramChannelPostGroupsController,
     TelegramChannelImportController,
+    TelegramMixedChannelImportController,
     TelegramInviteLinkOperationsController,
     TelegramChannelsController,
     TelegramAiPostingController,
@@ -246,6 +249,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramDraftImportOperationsService,
     TelegramDraftImportWorker,
     TelegramPublicChannelImportOperationsService,
+    TelegramMixedChannelImportService,
     TelegramPublicChannelImportWorker,
     TelegramPrivateChannelImportOperationsService,
     TelegramPrivateChannelImportWorker,

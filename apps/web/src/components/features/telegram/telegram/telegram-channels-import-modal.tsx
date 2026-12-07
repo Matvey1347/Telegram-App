@@ -7,11 +7,13 @@ import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useI18n } from "@/providers/i18n-provider";
 import { PublicChannelImportPanel } from "./public-channel-import-panel";
 import { PrivateChannelImportPanel } from "./private-channel-import-panel";
+import { MixedChannelImportPanel } from "./mixed-channel-import-panel";
 import { isPrivateInviteInput } from "./private-invite-input";
 import { usePublicChannelImport } from "./use-public-channel-import";
 import { usePrivateChannelImport } from "./use-private-channel-import";
+import { useMixedChannelImport } from "./use-mixed-channel-import";
 
-type ImportMode = "single" | "public" | "private";
+type ImportMode = "single" | "public" | "private" | "mixed";
 
 export function ImportChannelModal({
   open,
@@ -31,8 +33,11 @@ export function ImportChannelModal({
     scope: string;
     value: string;
   } | null>(null);
-  const publicBatch = usePublicChannelImport(open && mode !== "private");
+  const publicBatch = usePublicChannelImport(
+    open && (mode === "single" || mode === "public"),
+  );
   const privateJob = usePrivateChannelImport(open && mode === "private");
+  const mixedJob = useMixedChannelImport(open && mode === "mixed");
   const singleInput =
     singleDraft?.scope === publicBatch.scopeKey ? singleDraft.value : "";
   const setSingleInput = (value: string) =>
@@ -94,6 +99,10 @@ export function ImportChannelModal({
               value: "private",
               label: t("telegram.channels.privateImport.mode"),
             },
+            {
+              value: "mixed",
+              label: t("telegram.channels.mixedImport.mode"),
+            },
           ]}
           ariaLabel={t("telegram.channels.publicImport.importMode")}
           onChange={(next) => {
@@ -104,10 +113,15 @@ export function ImportChannelModal({
             if (next !== "private") setPrivateInput("");
             setMode(next);
           }}
-          disabled={publicBatch.busy || privateJob.busy}
+          disabled={publicBatch.busy || privateJob.busy || mixedJob.busy}
         />
       </div>
-      {mode === "public" ? (
+      {mode === "mixed" ? (
+        <MixedChannelImportPanel
+          key={JSON.stringify([mixedJob.scopeKey, open])}
+          job={mixedJob}
+        />
+      ) : mode === "public" ? (
         <PublicChannelImportPanel batch={publicBatch} />
       ) : mode === "private" ? (
         <PrivateChannelImportPanel

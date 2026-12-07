@@ -37,7 +37,7 @@ export const MAX_PUBLIC_CHANNEL_IMPORT_INPUTS = 20;
 const publicChannelInputError =
   'Enter a public Telegram username, channel link, or title';
 
-function publicChannelInputs(values: string[]) {
+export function publicChannelInputs(values: string[]) {
   if (
     !Array.isArray(values) ||
     !values.length ||
@@ -67,6 +67,39 @@ function publicChannelInputs(values: string[]) {
   return [...new Set(parsed)];
 }
 
+export function publicChannelImportInputHash(
+  inputs: string[],
+  initialSync = false,
+) {
+  return createHash('sha256')
+    .update(
+      JSON.stringify(initialSync ? { inputs, initialSync: true } : inputs),
+    )
+    .digest('hex');
+}
+
+export function publicChannelImportCreateData(
+  scope: PublicChannelImportScope,
+  clientCommandId: string,
+  inputs: string[],
+  now: Date,
+  initialSync = false,
+  mixedImportId?: string,
+): Prisma.TelegramPublicChannelImportOperationUncheckedCreateInput {
+  return {
+    ...scope,
+    clientCommandId,
+    inputHash: publicChannelImportInputHash(inputs, initialSync),
+    inputs,
+    total: inputs.length,
+    ...(initialSync && { initialSync: { stage: 'IMPORT' } }),
+    mixedImportId,
+    dueAt: now,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 @Injectable()
 export class TelegramPublicChannelImportOperationsService {
   constructor(
@@ -87,13 +120,7 @@ export class TelegramPublicChannelImportOperationsService {
         'Initial synchronization requires a single channel',
       );
     const { clientCommandId } = input;
-    const inputHash = createHash('sha256')
-      .update(
-        JSON.stringify(
-          input.initialSync ? { inputs, initialSync: true } : inputs,
-        ),
-      )
-      .digest('hex');
+    const inputHash = publicChannelImportInputHash(inputs, input.initialSync);
     const where = {
       workspaceId_actorUserId_clientCommandId: { ...scope, clientCommandId },
     };
@@ -145,17 +172,13 @@ export class TelegramPublicChannelImportOperationsService {
           throw new ConflictException('Too many active channel imports');
         return publicChannelImportStatus(
           await tx.telegramPublicChannelImportOperation.create({
-            data: {
-              ...scope,
+            data: publicChannelImportCreateData(
+              scope,
               clientCommandId,
-              inputHash,
               inputs,
-              ...(input.initialSync && { initialSync: { stage: 'IMPORT' } }),
-              total: inputs.length,
-              dueAt: now,
-              createdAt: now,
-              updatedAt: now,
-            },
+              now,
+              input.initialSync,
+            ),
             select: publicChannelImportStatusSelect,
           }),
         );
@@ -173,7 +196,11 @@ export class TelegramPublicChannelImportOperationsService {
     const scope = await this.scope(userId);
     const active =
       await this.prisma.telegramPublicChannelImportOperation.findMany({
-        where: { ...scope, status: { in: [...PUBLIC_CHANNEL_IMPORT_ACTIVE] } },
+        where: {
+          ...scope,
+          mixedImportId: null,
+          status: { in: [...PUBLIC_CHANNEL_IMPORT_ACTIVE] },
+        },
         orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
         take: IMPORT_OPERATION_HISTORY_LIMIT,
         select: publicChannelImportStatusSelect,
@@ -183,6 +210,7 @@ export class TelegramPublicChannelImportOperationsService {
       ? await this.prisma.telegramPublicChannelImportOperation.findMany({
           where: {
             ...scope,
+            mixedImportId: null,
             status: { notIn: [...PUBLIC_CHANNEL_IMPORT_ACTIVE] },
             id: { notIn: active.map((row) => row.id) },
           },

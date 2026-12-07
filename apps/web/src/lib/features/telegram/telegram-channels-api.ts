@@ -5,6 +5,7 @@ import { createTelegramInviteLinkMaintenanceApi } from "./telegram-invite-link-m
 import { createTelegramDraftImportApi } from "./telegram-draft-import-api";
 import { createTelegramPublicChannelImportApi } from "./telegram-public-channel-import-api";
 import { createTelegramPrivateChannelImportApi } from "./telegram-private-channel-import-api";
+import { createTelegramMixedChannelImportApi } from "./telegram-mixed-channel-import-api";
 import type {
   BulkActionResult,
   BulkActionResultItem,
@@ -130,6 +131,7 @@ export function createTelegramChannelsApi({
   const telegramChannelsApi = { ...createTelegramInviteLinkMaintenanceApi(api, quietMutationConfig),
     ...createTelegramDraftImportApi(api, silentFeedbackConfig),
     ...createTelegramPublicChannelImportApi(api, silentFeedbackConfig),
+    ...createTelegramMixedChannelImportApi(api, silentFeedbackConfig),
     ...createTelegramManualSyncApi(api, silentFeedbackConfig),
     ...createTelegramPrivateChannelImportApi(api, silentFeedbackConfig),
     previewUnifiedImport: async (

@@ -19,6 +19,7 @@ export function validateTelegramImportCommand(
     | 'TELEGRAM_DRAFT_IMPORT'
     | 'TELEGRAM_PUBLIC_CHANNEL_IMPORT'
     | 'TELEGRAM_PRIVATE_CHANNEL_IMPORT'
+    | 'TELEGRAM_MIXED_CHANNEL_IMPORT'
     | 'TELEGRAM_INVITE_LINK'
     | 'TELEGRAM_LOCAL_RESCHEDULE',
 ) {
@@ -26,6 +27,7 @@ export function validateTelegramImportCommand(
     TELEGRAM_DRAFT_IMPORT: 'Draft import',
     TELEGRAM_PUBLIC_CHANNEL_IMPORT: 'Channel import',
     TELEGRAM_PRIVATE_CHANNEL_IMPORT: 'Channel import',
+    TELEGRAM_MIXED_CHANNEL_IMPORT: 'Channel import',
     TELEGRAM_INVITE_LINK: 'Invite link',
     TELEGRAM_LOCAL_RESCHEDULE: 'Reschedule',
   }[prefix];

@@ -974,6 +974,7 @@ model User {
   telegramDraftImports                      TelegramDraftImportOperation[]
   telegramPublicChannelImports              TelegramPublicChannelImportOperation[]
   telegramPrivateChannelImports             TelegramPrivateChannelImportOperation[]
+  telegramMixedChannelImports               TelegramMixedChannelImportOperation[]
   telegramInviteLinkOperations              TelegramInviteLinkOperation[]
   createdTelegramBots                       TelegramBotIntegration[]              @relation("TelegramBotCreatedBy")
   createdTelegramUserAccounts               TelegramUserAccountIntegration[]      @relation("TelegramUserAccountCreatedBy")
@@ -1184,6 +1185,7 @@ model Workspace {
   telegramDraftImports                   TelegramDraftImportOperation[]
   telegramPublicChannelImports           TelegramPublicChannelImportOperation[]
   telegramPrivateChannelImports          TelegramPrivateChannelImportOperation[]
+  telegramMixedChannelImports            TelegramMixedChannelImportOperation[]
   telegramInviteLinkOperations           TelegramInviteLinkOperation[]
   telegramAdSaleCheckoutOperations      TelegramAdSaleCheckoutOperation[]
   telegramAdSalePlacementEditReceipts  TelegramAdSalePlacementEditReceipt[]
@@ -4292,6 +4294,7 @@ model TelegramPublicChannelImportOperation {
   cursor          Int                               @default(0)
   items           Json                              @default("[]")
   initialSync     Json?
+  mixedImportId   String?
   claimToken      String?
   dueAt           DateTime?
   attempts        Int                               @default(0)
@@ -4300,11 +4303,31 @@ model TelegramPublicChannelImportOperation {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   actor     User      @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  mixedImport TelegramMixedChannelImportOperation? @relation(fields: [mixedImportId], references: [id], onDelete: SetNull)
 
   @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramPublicChannelImport_scope_command_key")
   @@index([workspaceId, actorUserId, updatedAt, id], map: "TelegramPublicChannelImport_scope_updated_idx")
   @@index([status, dueAt, id], map: "TelegramPublicChannelImport_due_idx")
   @@index([actorUserId], map: "TelegramPublicChannelImport_actor_idx")
+  @@index([mixedImportId], map: "TelegramPublicChannelImport_mixed_idx")
+}
+
+model TelegramMixedChannelImportOperation {
+  id String @id @default(cuid())
+  workspaceId String
+  actorUserId String
+  clientCommandId String
+  inputHash String @db.VarChar(64)
+  total Int
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  publicImports TelegramPublicChannelImportOperation[]
+  privateImports TelegramPrivateChannelImportOperation[]
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramMixedChannelImport_scope_command_key")
+  @@index([workspaceId, actorUserId, createdAt, id], map: "TelegramMixedChannelImport_scope_history_idx")
+  @@index([actorUserId], map: "TelegramMixedChannelImport_actor_idx")
 }
 
 enum TelegramInviteLinkStagePhase {
@@ -4410,6 +4433,8 @@ model TelegramPrivateChannelImportOperation {
   actorUserId     String
   clientCommandId String
   inputDigest     String                             @db.VarChar(64)
+  mixedImportId   String?
+  mixedIndex      Int?
   inviteEncrypted String?
   inviteIv        String?
   inviteAuthTag   String?
@@ -4425,11 +4450,13 @@ model TelegramPrivateChannelImportOperation {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   actor     User      @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+  mixedImport TelegramMixedChannelImportOperation? @relation(fields: [mixedImportId], references: [id], onDelete: SetNull)
 
   @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramPrivateChannelImport_scope_command_key")
   @@index([workspaceId, actorUserId, updatedAt, id], map: "TelegramPrivateChannelImport_scope_updated_idx")
   @@index([status, dueAt, id], map: "TelegramPrivateChannelImport_due_idx")
   @@index([actorUserId], map: "TelegramPrivateChannelImport_actor_idx")
+  @@index([mixedImportId], map: "TelegramPrivateChannelImport_mixed_idx")
 }
 
 model ApplicationLog {

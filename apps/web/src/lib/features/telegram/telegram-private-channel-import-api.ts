@@ -18,18 +18,25 @@ const operationPath = (operationId: string) =>
   `${path}/${encodeURIComponent(operationId)}`;
 export const PRIVATE_IMPORT_COMMAND_EXPIRED =
   "TELEGRAM_PRIVATE_CHANNEL_IMPORT_COMMAND_EXPIRED";
+export const MIXED_IMPORT_COMMAND_EXPIRED =
+  "TELEGRAM_MIXED_CHANNEL_IMPORT_COMMAND_EXPIRED";
 
 export class PrivateChannelImportRequestError extends Error {
   constructor(
     readonly status?: number,
-    readonly code?: typeof PRIVATE_IMPORT_COMMAND_EXPIRED | "ERR_CANCELED",
+    readonly code?:
+      | typeof PRIVATE_IMPORT_COMMAND_EXPIRED
+      | typeof MIXED_IMPORT_COMMAND_EXPIRED
+      | "ERR_CANCELED",
   ) {
     super("Private channel import request failed");
     this.name = "PrivateChannelImportRequestError";
   }
 }
 
-async function safeResponse<T>(request: Promise<AxiosResponse<T>>): Promise<T> {
+export async function safeInviteImportResponse<T>(
+  request: Promise<AxiosResponse<T>>,
+): Promise<T> {
   try {
     return (await request).data;
   } catch (error) {
@@ -37,8 +44,9 @@ async function safeResponse<T>(request: Promise<AxiosResponse<T>>): Promise<T> {
       throw new PrivateChannelImportRequestError();
     }
     const code =
-      error.response?.data?.code === PRIVATE_IMPORT_COMMAND_EXPIRED
-        ? PRIVATE_IMPORT_COMMAND_EXPIRED
+      error.response?.data?.code === PRIVATE_IMPORT_COMMAND_EXPIRED ||
+      error.response?.data?.code === MIXED_IMPORT_COMMAND_EXPIRED
+        ? error.response.data.code
         : error.code === "ERR_CANCELED"
           ? "ERR_CANCELED"
           : undefined;
@@ -67,7 +75,7 @@ export function createTelegramPrivateChannelImportApi(
     operationId: string,
     action: "cancel" | "check",
   ) =>
-    safeResponse(
+    safeInviteImportResponse(
       api.post<TelegramPrivateChannelImportOperation>(
         `${operationPath(operationId)}/${action}`,
         undefined,
@@ -77,7 +85,7 @@ export function createTelegramPrivateChannelImportApi(
 
   return {
     listPrivateChannelImports: (scope: ApiRequestScope, signal?: AbortSignal) =>
-      safeResponse(
+      safeInviteImportResponse(
         api.get<TelegramPrivateChannelImportOperation[]>(
           path,
           readConfig(scope, signal),
@@ -88,7 +96,7 @@ export function createTelegramPrivateChannelImportApi(
       operationId: string,
       signal?: AbortSignal,
     ) =>
-      safeResponse(
+      safeInviteImportResponse(
         api.get<TelegramPrivateChannelImportOperation>(
           operationPath(operationId),
           readConfig(scope, signal),
@@ -98,7 +106,7 @@ export function createTelegramPrivateChannelImportApi(
       scope: ApiRequestScope,
       input: TelegramPrivateChannelImportAdmission,
     ) =>
-      safeResponse(
+      safeInviteImportResponse(
         api.post<TelegramPrivateChannelImportOperation>(
           path,
           input,

@@ -99,7 +99,7 @@ export async function prunePrivateChannelImportHistory(
   scope: PrivateChannelImportScope,
   now: Date,
 ) {
-  const completed = { ...scope, status: { in: [...TERMINAL] } };
+  const completed = { ...scope, mixedImportId: null, status: { in: [...TERMINAL] } };
   const old = {
     ...completed,
     updatedAt: { lt: telegramImportPruneBefore(now) },

@@ -6,7 +6,7 @@ import { Button, FormField, Input, Select } from "@/components/ui/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import type { usePrivateChannelImport } from "./use-private-channel-import";
 
-const statusLabels = {
+export const privateChannelImportStatusLabels = {
   PENDING: "telegram.channels.privateImport.status.pending",
   RUNNING: "telegram.channels.privateImport.status.running",
   AWAITING_APPROVAL: "telegram.channels.privateImport.status.approval",
@@ -62,7 +62,7 @@ export function PrivateChannelImportPanel({
                 dateStyle: "short",
                 timeStyle: "short",
               }).format(new Date(entry.createdAt))}
-              {` · ${t(statusLabels[entry.status])}`}
+              {` · ${t(privateChannelImportStatusLabels[entry.status])}`}
             </option>
           ))}
         </Select>
@@ -89,7 +89,7 @@ export function PrivateChannelImportPanel({
           className="space-y-2 rounded-xl border border-neutral-800 bg-neutral-950/70 p-3"
         >
           <p role="status" className="text-sm font-semibold text-neutral-100">
-            {t(statusLabels[operation.status])}
+            {t(privateChannelImportStatusLabels[operation.status])}
           </p>
           {operation.status === "AWAITING_APPROVAL" ? (
             <p className="text-xs text-neutral-400">

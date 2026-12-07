@@ -118,7 +118,7 @@ export class ResponseCacheInterceptor implements NestInterceptor {
       /^\/(?:api\/)?telegram-channels\/[^/]+\/ai-posting\/test-runs(?:[/?]|$)/.test(
         url,
       ) ||
-      /^\/(?:api\/)?telegram-channels\/(?:(?:private-)?import-operations|[^/]+\/unified-import\/draft-operations)(?:[/?]|$)/.test(
+      /^\/(?:api\/)?telegram-channels\/(?:(?:(?:private|mixed)-)?import-operations|[^/]+\/unified-import\/draft-operations)(?:[/?]|$)/.test(
         url,
       ) ||
       /^\/(?:api\/)?operations\/ai(?:\?|\/|$)/.test(url) ||

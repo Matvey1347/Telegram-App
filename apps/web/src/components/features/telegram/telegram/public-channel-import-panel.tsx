@@ -17,7 +17,7 @@ const MAX_CHANNELS = 20;
 const username = /^@?([a-z][a-z0-9_]{3,31})$/i;
 const publicLink =
   /^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\/([a-z][a-z0-9_]{3,31})\/?$/i;
-const statusLabels = {
+export const publicChannelImportStatusLabels = {
   PENDING: "telegram.channels.publicImport.status.pending",
   RUNNING: "telegram.channels.publicImport.status.running",
   SUCCESS: "telegram.channels.publicImport.status.success",
@@ -26,7 +26,7 @@ const statusLabels = {
   CANCELLED: "telegram.channels.publicImport.status.cancelled",
 } as const satisfies Record<TelegramPublicChannelImportStatus, string>;
 
-function parseLines(raw: string) {
+export function parsePublicChannelImportLines(raw: string) {
   const lines = raw
     .split(/\r?\n/)
     .map((line, index) => ({ value: line.trim(), number: index + 1 }))
@@ -65,7 +65,7 @@ export function PublicChannelImportPanel({
   const setRaw = single ? single.onChange : setBatchRaw;
   const privateInvite = Boolean(single && isPrivateInviteInput(raw));
   const operation = batch.operation;
-  const { count, invalidLine, inputs } = parseLines(raw);
+  const { count, invalidLine, inputs } = parsePublicChannelImportLines(raw);
   const fieldError = privateInvite
     ? undefined
     : count > MAX_CHANNELS
@@ -103,7 +103,7 @@ export function PublicChannelImportPanel({
                 dateStyle: "short",
                 timeStyle: "short",
               }).format(new Date(entry.createdAt))}
-              {` · ${t(statusLabels[entry.status])} · ${entry.completed}/${entry.total}`}
+              {` · ${t(publicChannelImportStatusLabels[entry.status])} · ${entry.completed}/${entry.total}`}
             </option>
           ))}
         </Select>
@@ -130,7 +130,9 @@ export function PublicChannelImportPanel({
           className="space-y-2 rounded-xl border border-neutral-800 bg-neutral-950/70 p-3"
         >
           <div className="flex items-center justify-between gap-3 text-sm">
-            <span role="status">{t(statusLabels[operation.status])}</span>
+            <span role="status">
+              {t(publicChannelImportStatusLabels[operation.status])}
+            </span>
             <span className="text-neutral-400">
               {operation.completed}/{operation.total}
             </span>
