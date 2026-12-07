@@ -276,7 +276,8 @@ export function WorkspaceChannelSyncModal({
   const onlyOneSection = Object.values(selection).filter(Boolean).length === 1;
   const publicOnly = onlyOneSection && selection.syncIncludePublicInfo;
   const statsOnly = onlyOneSection && selection.syncIncludeChannelStats;
-  const backgroundSection = publicOnly ? "PUBLIC_INFO" : statsOnly ? "BROADCAST_STATS" : undefined;
+  const mixed = Object.values(selection).filter(Boolean).length === 2 && selection.syncIncludePublicInfo && selection.syncIncludeChannelStats;
+  const backgroundSection = publicOnly ? "PUBLIC_INFO" : statsOnly ? "BROADCAST_STATS" : mixed ? "PUBLIC_INFO_AND_STATS" : undefined;
   const updateSelection = (next: TelegramChannelSyncSelection) => {
     setSelection(next);
     storeWorkspaceSyncSelection(next);
@@ -360,12 +361,13 @@ export function WorkspaceChannelSyncModal({
       isSyncing={mutation.isPending || manualSync.busy}
       submitDisabled={manualSync.anyActive || (Boolean(backgroundSection) && !manualSync.ready)}
       statusContent={<ManualChannelSyncPanel sync={manualSync} backgroundSection={backgroundSection} />}
-      submitLabel={publicOnly ? syncCopy("telegram.channels.manualSync.submit") : statsOnly ? syncCopy("telegram.channels.manualSync.statsSubmit") : "Sync all channels"}
+      submitLabel={publicOnly ? syncCopy("telegram.channels.manualSync.submit") : statsOnly ? syncCopy("telegram.channels.manualSync.statsSubmit") : mixed ? syncCopy("telegram.channels.manualSync.mixedSubmit") : "Sync all channels"}
       onClose={onClose}
       onSelectionChange={updateSelection}
       onSubmit={() => {
         if (publicOnly) void manualSync.admit({ scope: "WORKSPACE" }).catch(() => undefined);
         else if (statsOnly) void manualSync.admit({ scope: "WORKSPACE", section: "BROADCAST_STATS" }).catch(() => undefined);
+        else if (mixed) void manualSync.admit({ scope: "WORKSPACE", section: "PUBLIC_INFO_AND_STATS" }).catch(() => undefined);
         else mutation.mutate();
       }}
     />

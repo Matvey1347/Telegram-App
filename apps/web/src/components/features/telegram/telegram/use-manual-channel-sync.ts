@@ -24,17 +24,16 @@ export function useManualChannelSync(open: boolean) {
         telegramChannelsApi.admitManualSyncOperation(scope, { ...input, clientCommandId }),
       cancel: (scope, id) => telegramChannelsApi.cancelManualSyncOperation(scope, id),
       commandKey: (workspaceId, actorId, input) => `telegram-manual-sync:${JSON.stringify([workspaceId, actorId, input])}`,
-      hasAppliedItems: (operation) => operation.section === "BROADCAST_STATS"
-        ? operation.targets.some((target) => target.pointsUpserted != null)
-        : operation.successful + operation.partial > 0,
+      hasAppliedItems: (operation) => operation.targets.some((target) => target.pointsUpserted != null) ||
+        (operation.section !== "BROADCAST_STATS" && operation.successful + operation.partial > 0),
       recoveredCommand: (receipt) => receipt.scope === "WORKSPACE" ? {
-        input: receipt.section === "BROADCAST_STATS" ? { scope: "WORKSPACE", section: "BROADCAST_STATS" } : { scope: "WORKSPACE" },
+        input: receipt.section && receipt.section !== "PUBLIC_INFO" ? { scope: "WORKSPACE", section: receipt.section } : { scope: "WORKSPACE" },
         clientCommandId: receipt.clientCommandId,
       } : undefined,
       expiredCode: "TELEGRAM_MANUAL_SYNC_COMMAND_EXPIRED",
     },
     onApplied: async (operation) => {
-      if (operation.section === "BROADCAST_STATS") {
+      if (operation.section === "BROADCAST_STATS" || operation.section === "PUBLIC_INFO_AND_STATS") {
         const affected = new Set(operation.targets.filter(({ pointsUpserted }) => pointsUpserted != null).map(({ channelId }) => channelId));
         const analyticsKey = telegramChannelKeys.analytics("")[0];
         const sourcesKey = telegramChannelKeys.analyticsSources()[0];
@@ -43,7 +42,7 @@ export function useManualChannelSync(open: boolean) {
           predicate: ({ queryKey }) => ((queryKey[0] === analyticsKey || queryKey[0] === sourcesKey || queryKey[0] === historyKey) &&
             typeof queryKey[1] === "string" && affected.has(queryKey[1])) || (queryKey[0] === sourcesKey && queryKey.length === 1),
         }));
-        return;
+        if (operation.section === "BROADCAST_STATS") return;
       }
       const affected = new Set(operation.targets.filter(({ status }) => status === "SUCCESS" || status === "PARTIAL").map(({ channelId }) => channelId));
       await withFreshApiReads(() => Promise.all([

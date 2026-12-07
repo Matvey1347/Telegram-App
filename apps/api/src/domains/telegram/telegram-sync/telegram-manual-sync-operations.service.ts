@@ -93,6 +93,7 @@ function target(row: TargetRow): TelegramManualSyncTarget {
     id: row.id,
     channelId: row.channelId,
     channelTitle: row.channelTitle,
+    ...(row.section !== 'PUBLIC_INFO_AND_STATS' && { section: row.section }),
     status: row.status,
     subscribersCount:
       typeof result?.subscribersCount === 'number'

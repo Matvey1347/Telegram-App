@@ -16,6 +16,7 @@ enum ManualSyncScope {
 enum ManualSyncSection {
   PUBLIC_INFO = 'PUBLIC_INFO',
   BROADCAST_STATS = 'BROADCAST_STATS',
+  PUBLIC_INFO_AND_STATS = 'PUBLIC_INFO_AND_STATS',
 }
 
 export class TelegramManualSyncAdmissionDto implements TelegramManualSyncAdmission {

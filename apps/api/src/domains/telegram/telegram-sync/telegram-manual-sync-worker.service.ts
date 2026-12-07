@@ -72,16 +72,19 @@ export class TelegramManualSyncWorker
     if (this.stopped || isLocalTelegramBotRuntime()) return false;
     const claim = await claimManualSyncTarget(this.prisma);
     if (!claim) return false;
+    const controller = new AbortController();
     let timer: NodeJS.Timeout | undefined;
     try {
       if (claim.attempts > MANUAL_SYNC_MAX_ATTEMPTS)
         throw new Error('Manual sync attempts exhausted');
       await Promise.race([
-        this.execute(claim),
+        this.execute(claim, controller.signal),
         new Promise<never>((_resolve, reject) => {
           timer = setTimeout(
-            () =>
-              reject(new Error('Manual sync observation deadline exceeded')),
+            () => {
+              controller.abort();
+              reject(new Error('Manual sync observation deadline exceeded'));
+            },
             claim.section === 'BROADCAST_STATS'
               ? STATS_EXECUTION_LIMIT_MS
               : EXECUTION_LIMIT_MS,
@@ -98,11 +101,15 @@ export class TelegramManualSyncWorker
     return true;
   }
 
-  private async execute(claim: ManualSyncClaim) {
+  private async execute(claim: ManualSyncClaim, signal: AbortSignal) {
+    const checkActive = () => {
+      if (signal.aborted || this.stopped) throw new ManualSyncClaimLost();
+    };
     // The network read is outside the transaction. Its eventual response can
     // commit only through the exact live claim in the observation transaction.
     const beforeRemote = async (sourceId?: string) =>
       this.prisma.$transaction(async (tx) => {
+        checkActive();
         const now = await assertManualSyncLive(tx, claim);
         if (sourceId) {
           const source = await tx.telegramUserAccountIntegration.findFirst({
@@ -126,6 +133,7 @@ export class TelegramManualSyncWorker
               source.manualSyncRetryAfter.getTime() - now.getTime(),
             );
         }
+        checkActive();
         return now;
       });
     const now = await beforeRemote();
@@ -224,7 +232,7 @@ export class TelegramManualSyncWorker
       if (!candidateIds.length) throw new ManualSyncAccessRevoked();
       await this.executeStats(claim, stats, candidateIds, async (id) => {
         await beforeRemote(id);
-      });
+      }, checkActive);
       return;
     }
     const historical = await this.moduleRef.resolve(
@@ -259,11 +267,13 @@ export class TelegramManualSyncWorker
           await beforeRemote(id);
         },
         assertLive: async (tx, sourceIds) => {
+          checkActive();
           await assertManualSyncLive(tx, claim);
           await this.assertSources(tx, claim, sourceIds);
         },
-        onCommitted: (tx, result) =>
-          checkpointManualSyncTarget(tx, claim, {
+        onCommitted: (tx, result) => {
+          checkActive();
+          return checkpointManualSyncTarget(tx, claim, {
             status: result.pendingJoinRequestsVerified ? 'SUCCESS' : 'PARTIAL',
             result: {
               subscribersCount: result.subscribersCount,
@@ -271,7 +281,8 @@ export class TelegramManualSyncWorker
                 ? null
                 : 'Pending request count not verified; previous count preserved.',
             },
-          }),
+          });
+        },
       },
     );
     if (!result.updated) {
@@ -286,8 +297,10 @@ export class TelegramManualSyncWorker
     stats: TelegramBroadcastStatsService,
     accountIds: string[],
     beforeRemote: (id: string) => Promise<void>,
+    checkActive: () => void,
   ) {
     for (const [index, accountId] of accountIds.entries()) {
+      checkActive();
       const hasNext = index + 1 < accountIds.length;
       let committed = false;
       const result = await stats.syncBroadcastStatsForWorkspace(
@@ -299,10 +312,12 @@ export class TelegramManualSyncWorker
           deferDeniedSource: hasNext,
           beforeRemote: () => beforeRemote(accountId),
           assertLive: async (tx) => {
+            checkActive();
             await assertManualSyncLive(tx, claim);
             await this.assertSources(tx, claim, [accountId]);
           },
           onCommitted: async (tx, result) => {
+            checkActive();
             const normalized = result.snapshot?.normalizedStats;
             const graphs =
               normalized &&

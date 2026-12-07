@@ -7124,6 +7124,7 @@ enum TelegramManualSyncScope {
 enum TelegramManualSyncSection {
   PUBLIC_INFO
   BROADCAST_STATS
+  PUBLIC_INFO_AND_STATS
 }
 
 enum TelegramManualSyncTargetStatus {
@@ -7163,6 +7164,7 @@ model TelegramManualSyncTarget {
   id               String                         @id @default(cuid())
   operationId      String
   section          TelegramManualSyncSection      @default(PUBLIC_INFO)
+  operationSection TelegramManualSyncSection
   channelId        String
   channelTitle     String
   expectedChatId   String?
@@ -7175,9 +7177,9 @@ model TelegramManualSyncTarget {
   result           Json?
   updatedAt        DateTime                       @updatedAt
 
-  operation TelegramManualSyncOperation @relation(fields: [operationId, section], references: [id, section], onDelete: Cascade, onUpdate: Restrict, map: "TelegramManualSyncTarget_operation_section_fkey")
+  operation TelegramManualSyncOperation @relation(fields: [operationId, operationSection], references: [id, section], onDelete: Cascade, onUpdate: Restrict, map: "TelegramManualSyncTarget_operation_section_fkey")
 
-  @@unique([operationId, channelId], map: "TelegramManualSyncTarget_operation_channel_key")
+  @@unique([operationId, channelId, section], map: "TelegramManualSyncTarget_operation_channel_section_key")
   @@index([dueAt, id], map: "TelegramManualSyncTarget_due_idx")
   @@index([status, statsDueAt, id], map: "TelegramManualSyncTarget_stats_due_idx")
   @@index([operationId, status, id], map: "TelegramManualSyncTarget_operation_status_idx")

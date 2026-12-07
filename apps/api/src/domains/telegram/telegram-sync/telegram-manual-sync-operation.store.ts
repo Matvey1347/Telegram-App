@@ -10,13 +10,14 @@ import { createHash, randomUUID } from 'node:crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
+import type { TelegramManualSyncSection } from '@telegram-system/shared';
 
 export type ManualSyncSection = 'PUBLIC_INFO' | 'BROADCAST_STATS';
 export type ManualSyncScope = { workspaceId: string; actorUserId: string };
 export type ManualSyncAdmission = {
   clientCommandId: string;
   scope: 'WORKSPACE' | 'CHANNEL';
-  section?: ManualSyncSection;
+  section?: TelegramManualSyncSection;
   channelId?: string | null;
   telegramUserAccountId?: string | null;
 };
@@ -33,6 +34,7 @@ export type ManualSyncClaim = FrozenTarget &
     id: string;
     operationId: string;
     section: ManualSyncSection;
+    operationSection?: TelegramManualSyncSection;
     status: 'RUNNING';
     dueAt: Date;
     claimToken: string;
@@ -69,6 +71,7 @@ export const manualSyncTargetSelect = {
   id: true,
   channelId: true,
   channelTitle: true,
+  section: true,
   status: true,
   result: true,
   updatedAt: true,
@@ -201,7 +204,7 @@ export async function admitManualSync(
   )
     throw new BadRequestException('Manual synchronization target is invalid');
   const section = input.section ?? 'PUBLIC_INFO';
-  if (section !== 'PUBLIC_INFO' && section !== 'BROADCAST_STATS')
+  if (!['PUBLIC_INFO', 'BROADCAST_STATS', 'PUBLIC_INFO_AND_STATS'].includes(section))
     throw new BadRequestException('Manual synchronization section is invalid');
   const requestHash = createHash('sha256')
     .update(
@@ -209,7 +212,7 @@ export async function admitManualSync(
         scope: input.scope,
         requestedChannelId,
         requestedAccountId,
-        section: section === 'PUBLIC_INFO' ? 'publicInfo' : 'broadcastStats',
+        section: { PUBLIC_INFO: 'publicInfo', BROADCAST_STATS: 'broadcastStats', PUBLIC_INFO_AND_STATS: 'publicInfoAndStats' }[section],
       }),
     )
     .digest('hex');
@@ -289,14 +292,15 @@ export async function admitManualSync(
     });
     if (targets.length)
       await tx.telegramManualSyncTarget.createMany({
-        data: targets.map((target) => ({
+        data: targets.flatMap((target) => (section === 'PUBLIC_INFO_AND_STATS' ? ['PUBLIC_INFO', 'BROADCAST_STATS'] as const : [section]).map((stage) => ({
           ...target,
           operationId: op.id,
-          section,
-          dueAt: section === 'PUBLIC_INFO' ? now : null,
-          statsDueAt: section === 'BROADCAST_STATS' ? now : null,
+          section: stage,
+          operationSection: section,
+          dueAt: stage === 'PUBLIC_INFO' ? now : null,
+          statsDueAt: stage === 'BROADCAST_STATS' ? now : null,
           updatedAt: now,
-        })),
+        }))),
       });
     return op.id;
   });
@@ -370,7 +374,7 @@ export async function claimManualSyncTarget(
       FROM clock, "TelegramManualSyncOperation" operation
       WHERE target."id" = clock."id" AND operation."id" = target."operationId"
       RETURNING target."id", target."operationId", target."channelId", target."channelTitle",
-        target."expectedChatId", target."expectedUsername", target."status", target."section",
+        target."expectedChatId", target."expectedUsername", target."status", target."section", target."operationSection",
         COALESCE(target."dueAt", target."statsDueAt") AS "dueAt",
         target."claimToken", target."attempts", operation."workspaceId", operation."actorUserId",
         operation."requestedAccountId", operation."requestedAccountTelegramUserId"
@@ -394,7 +398,7 @@ async function lockCurrentClaim(
     SELECT "id" FROM "TelegramManualSyncOperation"
     WHERE "id" = ${claim.operationId} AND "workspaceId" = ${claim.workspaceId}
       AND "actorUserId" = ${claim.actorUserId} AND "cancelledAt" IS NULL
-      AND "section" = ${claim.section}::"TelegramManualSyncSection"
+      AND "section" = ${claim.operationSection ?? claim.section}::"TelegramManualSyncSection"
       AND "requestedAccountId" IS NOT DISTINCT FROM ${claim.requestedAccountId}
       AND "requestedAccountTelegramUserId" IS NOT DISTINCT FROM ${claim.requestedAccountTelegramUserId}
     FOR SHARE
@@ -412,6 +416,7 @@ async function lockCurrentClaim(
     WHERE "id" = ${claim.id} AND "operationId" = ${claim.operationId}
       AND "channelId" = ${claim.channelId} AND "status" = 'RUNNING' AND "claimToken" = ${claim.claimToken}::uuid
       AND "section" = ${claim.section}::"TelegramManualSyncSection"
+      AND "operationSection" = ${claim.operationSection ?? claim.section}::"TelegramManualSyncSection"
     FOR UPDATE
   `;
   if (

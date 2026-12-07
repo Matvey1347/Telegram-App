@@ -49,8 +49,8 @@ export type TelegramWorkspaceFullSyncResult = {
   }>;
 };
 
-/** Independently fenced manual sync sections; mixed selections remain legacy. */
-export type TelegramManualSyncSection = "PUBLIC_INFO" | "BROADCAST_STATS";
+/** Each selected section is fenced and checkpointed independently. */
+export type TelegramManualSyncSection = "PUBLIC_INFO" | "BROADCAST_STATS" | "PUBLIC_INFO_AND_STATS";
 export type TelegramManualSyncAdmission = {
   clientCommandId: string;
   scope: "WORKSPACE" | "CHANNEL";
@@ -66,6 +66,7 @@ export type TelegramManualSyncTarget = {
   id: string;
   channelId: string;
   channelTitle: string;
+  section?: Exclude<TelegramManualSyncSection, "PUBLIC_INFO_AND_STATS">;
   status: TelegramManualSyncTargetStatus;
   subscribersCount: number | null;
   pointsUpserted?: number | null;

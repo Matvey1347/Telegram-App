@@ -366,6 +366,27 @@ describe("ChannelSyncScopeModal", () => {
     expect(admitManual).not.toHaveBeenCalled();
   });
 
+  it("admits public information and statistics as one durable operation", async () => {
+    const user = userEvent.setup();
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    queryClient.setQueryData(accountKeys.shell(), { id: "actor-1" });
+    localStorage.setItem("telegram:workspace-channel-sync-selection:v1", JSON.stringify(
+      Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map(key => [key, ["syncIncludePublicInfo", "syncIncludeChannelStats"].includes(key)])),
+    ));
+    admitManual.mockResolvedValue({id:"mixed-op", clientCommandId:"mixed-command",scope:"WORKSPACE",section:"PUBLIC_INFO_AND_STATS",channelId:null,acceptedAt:"2026-12-06T10:00:00Z",updatedAt:"2026-12-06T10:01:00Z",status:"SUCCESS",total:2,completed:2,successful:2,partial:0,failed:0,cancelled:0,active:false,targets:[
+      {id:"public",channelId:"channel",channelTitle:"Mixed fixture",section:"PUBLIC_INFO",status:"SUCCESS",subscribersCount:500,reason:null},
+      {id:"stats",channelId:"channel",channelTitle:"Mixed fixture",section:"BROADCAST_STATS",status:"SUCCESS",subscribersCount:null,pointsUpserted:2,reason:null},
+    ]});
+    render(<AppShellWorkspaceContext.Provider value={{ workspaceId: "workspace-1", availableWorkspaces: [], onSwitchWorkspace: async () => undefined }}>
+      <QueryClientProvider client={queryClient}><WorkspaceChannelSyncModal open onClose={vi.fn()} /></QueryClientProvider>
+    </AppShellWorkspaceContext.Provider>);
+    await user.click(screen.getByRole("button", { name: "Sync information and stats in background" }));
+    await screen.findByText(/2 chart points/);
+    expect(admitManual).toHaveBeenCalledWith({workspaceId:"workspace-1",actorId:"actor-1"},expect.objectContaining({scope:"WORKSPACE",section:"PUBLIC_INFO_AND_STATS"}));
+    expect(syncWorkspaceChannels).not.toHaveBeenCalled();
+    expect(screen.getByText("Channel information and stats · Completed")).toBeVisible();
+  });
+
   it("admits the statistics-only selection with its own receipt and point count", async () => {
     const user = userEvent.setup();
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });

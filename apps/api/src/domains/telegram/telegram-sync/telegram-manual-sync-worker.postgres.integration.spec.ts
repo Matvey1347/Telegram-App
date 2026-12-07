@@ -479,6 +479,29 @@ integration('Manual synchronization effects on PostgreSQL', () => {
     warnings: [],
   });
 
+  it('recovers a single mixed receipt across workers with one checkpoint per section', async () => {
+    const input = { clientCommandId: randomUUID(), scope: 'CHANNEL' as const, channelId, section: 'PUBLIC_INFO_AND_STATS' as const };
+    const [id, replay] = await Promise.all([admitManualSync(db as never, scope(), input), admitManualSync(other as never, scope(), input)]);
+    expect(replay).toBe(id);
+    const publicRemote = jest.fn().mockResolvedValue(info(500));
+    const statsRemote = jest.fn().mockResolvedValue(statsFixture());
+    const first = components(db, publicRemote, statsRemote);
+    const second = components(other, publicRemote, statsRemote);
+    expect(await first.worker.processNext()).toBe(true);
+    expect(await service().detail(scope(), id)).toMatchObject({ section: 'PUBLIC_INFO_AND_STATS', status: 'RUNNING', total: 2, completed: 1 });
+    expect(await second.worker.processNext()).toBe(true);
+    expect(await second.worker.processNext()).toBe(false);
+    const result = await service().detail(scope(), id);
+    expect(result).toMatchObject({ section: 'PUBLIC_INFO_AND_STATS', total: 2, completed: 2, active: false });
+    expect(result.targets).toEqual(expect.arrayContaining([
+      expect.objectContaining({ channelId, section: 'PUBLIC_INFO', subscribersCount: 500 }),
+      expect.objectContaining({ channelId, section: 'BROADCAST_STATS', pointsUpserted: 2 }),
+    ]));
+    expect(statsRemote).toHaveBeenCalledTimes(1);
+    expect(await db.telegramChannelStatsSnapshot.count({ where: { workspaceId, telegramChannelId: channelId } })).toBe(1);
+    expect(await channel()).toMatchObject({ currentSubscribersCount: 500 });
+  });
+
   it('recovers a stats-only receipt, atomically checkpoints graph points and never executes public info', async () => {
     const id = await admitManualSync(db as never, scope(), {
       clientCommandId: randomUUID(),
@@ -842,6 +865,46 @@ integration('Manual synchronization effects on PostgreSQL', () => {
       lastPublicSyncedAt: null,
     });
     expect(await attributions()).toHaveLength(0);
+  });
+
+  it('releases a timed-out read slot while its late response remains fenced', async () => {
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(), scope: 'CHANNEL', channelId,
+    });
+    let release!: (value: ResolvedTelegramEntity) => void;
+    let enter!: () => void;
+    const entered = new Promise<void>(resolve => { enter = resolve; });
+    const remote = jest.fn().mockResolvedValueOnce(info(100)).mockImplementationOnce(() => {
+      enter();
+      return new Promise<ResolvedTelegramEntity>(resolve => { release = resolve; });
+    });
+    const { worker, historical } = components(other, remote);
+    let finished!: () => void;
+    const settled = new Promise<void>(resolve => { finished = resolve; });
+    const sync = historical.syncPublicChannelInfo.bind(historical);
+    jest.spyOn(historical, 'syncPublicChannelInfo').mockImplementation(async (...args) => {
+      try { return await sync(...args); } finally { finished(); }
+    });
+    const nativeTimer = global.setTimeout;
+    let expire!: () => void;
+    const timer = jest.spyOn(global, 'setTimeout').mockImplementation(((callback: () => void, delay?: number) => {
+      if (delay === 45_000 && !expire) expire = callback;
+      return nativeTimer(callback, delay);
+    }) as typeof setTimeout);
+    try {
+      const work = worker.processNext();
+      await entered;
+      expire();
+      await expect(work).resolves.toBe(true);
+      expect(await service().detail(scope(), id)).toMatchObject({ status: 'PENDING', completed: 0 });
+      release(info(500));
+      await settled;
+      expect(await channel()).toMatchObject({ currentSubscribersCount: 100, lastPublicSyncedAt: null });
+      expect(await attributions()).toHaveLength(0);
+    } finally {
+      release?.(info(500));
+      timer.mockRestore();
+    }
   });
 
   it('serves a durable 202, exact replay and author-scoped compact history', async () => {
