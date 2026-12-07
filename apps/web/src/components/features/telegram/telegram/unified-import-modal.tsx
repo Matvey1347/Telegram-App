@@ -96,7 +96,8 @@ export function UnifiedImportModal({
   const draft = useUnifiedDraftImport({
     channelId,
     open,
-    onApplied: (operation) => onApplied(operation.items.some(item => item.status === "GROUP_CREATED" || item.status === "HYPOTHESIS_CREATED") ? undefined : "drafts"),
+    onApplied: (operation) =>
+      onApplied(operation.items.some(item => item.status === "GROUP_CREATED" || item.status === "GROUP_UPDATED" || item.status === "HYPOTHESIS_CREATED" || ("hypothesesChanged" in item && item.hypothesesChanged)) ? undefined : "drafts"),
   });
   const durable = parsed.manifest ? isDurableTelegramDraftImport(parsed.manifest, preview ?? undefined) : false;
   const importBusy = applyBusy || draft.busy;

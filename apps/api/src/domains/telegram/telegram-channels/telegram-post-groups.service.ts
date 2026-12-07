@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -443,6 +444,11 @@ export class TelegramPostGroupsService {
     userId: string,
     groupId: string,
     dto: UpdatePostGroupDto,
+    checkpoint?: {
+      channelId: string;
+      expectedRevision: Date;
+      onUpdated(tx: Prisma.TransactionClient, id: string): Promise<void>;
+    },
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -462,9 +468,7 @@ export class TelegramPostGroupsService {
         'Title is required',
       );
     }
-    await this.prisma.postGroup.update({
-      where: { id: groupId },
-      data: {
+    const data = {
         title: dto.title?.trim(),
         description:
           dto.description === undefined
@@ -478,8 +482,19 @@ export class TelegramPostGroupsService {
             : dto.archived
               ? new Date()
               : null,
-      },
-    });
+    };
+    if (checkpoint) {
+      await this.prisma.$transaction(async tx => {
+        const updated = await tx.postGroup.updateMany({
+          where: { id: groupId, workspaceId, telegramChannelId: checkpoint.channelId, isSystem: false, systemKey: null, updatedAt: checkpoint.expectedRevision },
+          data: { ...data, updatedAt: new Date(Math.max(Date.now(), +checkpoint.expectedRevision + 1)) },
+        });
+        if (updated.count !== 1) throw new ConflictException('Post group changed after admission');
+        await checkpoint.onUpdated(tx, groupId);
+      });
+    } else {
+      await this.prisma.postGroup.update({ where: { id: groupId }, data });
+    }
     return this.telegramPostGroupStore.postGroupForWorkspace(
       workspaceId,
       groupId,

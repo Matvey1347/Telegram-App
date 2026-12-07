@@ -119,14 +119,37 @@ export class TelegramDraftImportWorker
       contextId,
     );
     if (item.kind === 'GROUP') {
-      if (item.action !== 'CREATE' || !item.title || item.id)
-        throw new BadRequestException('Invalid group import item');
       const groups = await this.moduleRef.resolve(
         TelegramPostGroupsService,
         contextId,
         { strict: false },
       );
       assertActive();
+      if (item.action === 'UPDATE') {
+        const expectedRevision = new Date(item.expectedRevision ?? '');
+        if (!item.id || item.imported || !Number.isFinite(+expectedRevision))
+          throw new BadRequestException('Invalid group update item');
+        await groups.updatePostGroup(
+          operation.actorUserId,
+          item.id,
+          { title: item.title, icon: item.icon },
+          {
+            channelId: operation.channelId,
+            expectedRevision,
+            onUpdated: (tx, entityId) => {
+              assertActive();
+              return checkpointDraftImportItem(tx, operation, {
+                ref: item.ref,
+                status: 'GROUP_UPDATED',
+                entityId,
+              });
+            },
+          },
+        );
+        return;
+      }
+      if (item.action !== 'CREATE' || !item.title || item.id || item.imported)
+        throw new BadRequestException('Invalid group import item');
       await groups.createPostGroup(
         operation.actorUserId,
         {
@@ -181,9 +204,20 @@ export class TelegramDraftImportWorker
       );
       return;
     }
+    const completed = operation.items as unknown as TelegramDraftImportItem[];
+    const hypotheses = (item.hypothesisRefs ?? []).map((ref) =>
+      draftImportDependency(completed, ref, 'HYPOTHESIS_CREATED'),
+    );
+    if (hypotheses.some((id) => !id))
+      throw new BadRequestException('A related import item failed');
     if (item.action === 'UPDATE') {
-      if (item.imported || item.groupRef || item.hypothesisRefs !== undefined)
+      if (item.imported || item.groupRef)
         throw new BadRequestException('Invalid draft update item');
+      if (
+        Array.isArray(item.hypothesisRefs) &&
+        !Array.isArray(item.expectedHypothesisIds)
+      )
+        throw new BadRequestException('Missing confirmed hypothesis links');
       const expectedRevision = new Date(item.expectedRevision ?? '');
       if (!item.id || !Number.isFinite(+expectedRevision))
         throw new DraftImportAccessRevoked();
@@ -209,12 +243,27 @@ export class TelegramDraftImportWorker
           ...(item.editorial && { editorial: item.editorial }),
           draftImport: {
             beforeUpdate: assertActive,
-            onUpdated: (tx, postId) => {
+            onUpdated: async (tx, postId) => {
+              assertActive();
+              if (Array.isArray(item.hypothesisRefs))
+                await writePostHypothesisLinks(
+                  tx,
+                  {
+                    workspaceId: operation.workspaceId,
+                    channelId: operation.channelId,
+                    postId,
+                  },
+                  hypotheses as string[],
+                  item.expectedHypothesisIds,
+                );
               assertActive();
               return checkpointDraftImportItem(tx, operation, {
                 ref: item.ref,
                 status: 'UPDATED',
                 postId,
+                ...(Array.isArray(item.hypothesisRefs) && {
+                  hypothesesChanged: true as const,
+                }),
               });
             },
           },
@@ -229,14 +278,10 @@ export class TelegramDraftImportWorker
     );
     if (item.action !== 'CREATE' || item.id || !item.title || item.imported)
       throw new BadRequestException('Invalid draft import item');
-    const completed = operation.items as unknown as TelegramDraftImportItem[];
     const groupId = item.groupRef
       ? draftImportDependency(completed, item.groupRef, 'GROUP_CREATED')
       : undefined;
-    const hypotheses = (item.hypothesisRefs ?? []).map((ref) =>
-      draftImportDependency(completed, ref, 'HYPOTHESIS_CREATED'),
-    );
-    if ((item.groupRef && !groupId) || hypotheses.some((id) => !id))
+    if (item.groupRef && !groupId)
       throw new BadRequestException('A related import item failed');
     assertActive();
     await drafts.createManagedPost(

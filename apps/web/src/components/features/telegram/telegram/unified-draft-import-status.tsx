@@ -79,18 +79,23 @@ export function UnifiedDraftImportStatus({
             item: {
               kind: "operation",
               section:
-                item.status === "GROUP_CREATED"
+                item.status === "GROUP_CREATED" ||
+                item.status === "GROUP_UPDATED"
                   ? "groups"
                   : item.status === "HYPOTHESIS_CREATED"
                     ? "hypotheses"
                     : "posts",
-              action: item.status === "UPDATED" ? "UPDATE" : "CREATE",
+              action:
+                item.status === "UPDATED" || item.status === "GROUP_UPDATED"
+                  ? "UPDATE"
+                  : "CREATE",
               ref: item.ref,
               status: item.status !== "FAILED" ? "success" : "failed",
               message:
                 item.status !== "FAILED"
                   ? t(
-                      item.status === "GROUP_CREATED"
+                      item.status === "GROUP_CREATED" ||
+                        item.status === "GROUP_UPDATED"
                         ? "telegram.posts.import.draftGroupCreated"
                         : item.status === "HYPOTHESIS_CREATED"
                           ? "telegram.posts.import.draftHypothesisCreated"
@@ -109,7 +114,7 @@ export function UnifiedDraftImportStatus({
                           channelId,
                           postId: item.postId,
                         })
-                      : `/telegram-posts/${encodeURIComponent(channelId)}/${item.status === "GROUP_CREATED" ? "groups" : "hypotheses"}`,
+                      : `/telegram-posts/${encodeURIComponent(channelId)}/${item.status === "GROUP_CREATED" || item.status === "GROUP_UPDATED" ? "groups" : "hypotheses"}`,
                 }
               : {}),
           }))}

@@ -93,6 +93,7 @@ export type TelegramUnifiedImportPreviewItem = {
   status?: TelegramContentHypothesisInput["status"];
   /** Present for a locally editable ordinary draft at this revision. */
   draftUpdateRevision?: string;
+  groupUpdateRevision?: string;
   imported?: boolean;
   approved?: boolean;
   changes?: Array<{
@@ -142,8 +143,8 @@ export type TelegramDraftImportOperationStatus =
   | "CANCELLED";
 
 export type TelegramDraftImportItem =
-  | { ref: string; status: "CREATED" | "UPDATED"; postId: string }
-  | { ref: string; status: "GROUP_CREATED" | "HYPOTHESIS_CREATED"; entityId: string }
+  | { ref: string; status: "CREATED" | "UPDATED"; postId: string; hypothesesChanged?: true }
+  | { ref: string; status: "GROUP_CREATED" | "GROUP_UPDATED" | "HYPOTHESIS_CREATED"; entityId: string }
   | { ref: string; status: "FAILED"; error: string };
 
 export type TelegramDraftImportOperation = {
@@ -176,6 +177,8 @@ export function isDurableTelegramDraftImport(
   const updateIds = (manifest.posts ?? [])
     .filter((post) => post.action === "UPDATE")
     .map((post) => post.id);
+  const groupUpdateIds = groups.filter(group => group.action === "UPDATE").map(group => group.id);
+  const groupPreviewItems = new Map(preview?.sections?.find(section => section.key === "groups")?.items.map(item => [item.ref, item]));
   const previewItems = new Map(
     preview?.sections
       ?.find((section) => section.key === "posts")
@@ -194,19 +197,24 @@ export function isDurableTelegramDraftImport(
   };
   return Boolean(
     total > 0 && total <= 100 &&
-      groups.every(group => group.action === "CREATE" && !group.id && !group.imported) &&
+      groups.every(group => !group.imported && (
+        (group.action === "CREATE" && !group.id) ||
+        (group.action === "UPDATE" && Boolean(group.id) && (!preview ||
+          (groupPreviewItems.get(group.ref)?.entityId === group.id && Boolean(groupPreviewItems.get(group.ref)?.groupUpdateRevision))))
+      )) &&
       hypotheses.every(hypothesis => hypothesis.action === "CREATE" && !hypothesis.id && !hypothesis.imported && !hypothesis.value?.postIds?.length) &&
     !manifest.schedule?.length &&
     !manifest.delete?.posts?.length &&
     !manifest.delete?.groups?.length &&
     !manifest.delete?.hypotheses?.length &&
     new Set(updateIds).size === updateIds.length &&
+    new Set(groupUpdateIds).size === groupUpdateIds.length &&
       posts.every(
       (post) =>
         ((post.action === "CREATE" && !post.id) || validDraftUpdate(post)) &&
           !post.imported &&
-          (post.action === "UPDATE" ? !post.groupRef && post.hypothesisRefs === undefined :
-            (!post.groupRef || groupRefs.has(post.groupRef)) && (post.hypothesisRefs ?? []).every(ref => hypothesisRefs.has(ref))),
+        (!post.groupRef || (post.action === "CREATE" && groupRefs.has(post.groupRef))) &&
+        (post.hypothesisRefs ?? []).every(ref => hypothesisRefs.has(ref)),
     ),
   );
 }

@@ -298,6 +298,53 @@ describe("Durable draft import in the unified modal", () => {
     );
   });
 
+  it("refreshes hypothesis data when an existing draft's links were cleared", async () => {
+    api.listDraftImports.mockResolvedValue([
+      {
+        ...accepted,
+        total: 1,
+        completed: 1,
+        status: "SUCCESS",
+        items: [
+          {
+            ref: "clear",
+            status: "UPDATED",
+            postId: "existing",
+            hypothesesChanged: true,
+          },
+        ],
+      },
+    ]);
+    const view = renderImport();
+    expect(
+      await screen.findByRole("link", { name: "Open draft clear" }),
+    ).toBeVisible();
+    await waitFor(() => expect(view.onApplied).toHaveBeenCalledWith(undefined));
+  });
+
+  it("restores an updated group with the original group route", async () => {
+    api.listDraftImports.mockResolvedValue([
+      {
+        ...accepted,
+        total: 1,
+        completed: 1,
+        status: "SUCCESS",
+        items: [
+          {
+            ref: "updated",
+            status: "GROUP_UPDATED",
+            entityId: "group-existing",
+          },
+        ],
+      },
+    ]);
+    const view = renderImport();
+    expect(
+      await screen.findByRole("link", { name: "Open groups (updated)" }),
+    ).toHaveAttribute("href", "/telegram-posts/channel-1/groups");
+    await waitFor(() => expect(view.onApplied).toHaveBeenCalledWith(undefined));
+  });
+
   it("preserves completed drafts when the user explicitly stops a running import", async () => {
     const running: TelegramDraftImportOperation = {
       ...accepted,

@@ -156,7 +156,7 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     );
     const compatibility = new TelegramChannelSchemaCompatibilityService(client as never);
     const presentation = new TelegramManagedPostGroupPresentationService(client as never);
-    const groups = new TelegramPostGroupsService(client as never, workspace, {} as never, compatibility, presentation, new TelegramPostGroupStore(client as never, compatibility, presentation));
+    const groups = new TelegramPostGroupsService(client as never, workspace, { workspace: (userId: string) => workspace.resolveWorkspaceIdForUser(userId) } as never, compatibility, presentation, new TelegramPostGroupStore(client as never, compatibility, presentation));
     const hypotheses = new TelegramContentHypothesesService(client as never, workspace);
     const worker = new TelegramDraftImportWorker(
       client as never,
@@ -179,7 +179,7 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       unified,
       worker,
     );
-    return { worker, ops, commands, workspaceService: workspace };
+    return { worker, ops, commands, groups, workspaceService: workspace };
   }
 
   it('rolls back a competing advertising draft and its revision when attachment loses the placement', async () => {
@@ -1001,6 +1001,84 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       { ref: 'post', status: 'FAILED' },
     ] });
     expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(0);
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+  });
+
+  it('updates ordinary groups once and rejects stale or failed group dependencies', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const existing = await first.groups.createPostGroup(actorId, { telegramChannelId: channelId, title: 'Original group' });
+    const stale = await first.groups.createPostGroup(actorId, { telegramChannelId: channelId, title: 'Stale group' });
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      groups: [
+        { ref: 'existing', action: 'UPDATE', id: existing.id, title: 'Updated group' },
+        { ref: 'stale', action: 'UPDATE', id: stale.id, title: 'Must not overwrite' },
+      ],
+      posts: [
+        { ref: 'valid-post', action: 'CREATE', title: 'Related draft', groupRef: 'existing' },
+        { ref: 'stale-post', action: 'CREATE', title: 'Invalid draft', groupRef: 'stale' },
+      ],
+    };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    await db.postGroup.update({ where: { id: stale.id }, data: { title: 'Newer edit', updatedAt: new Date(Date.now() + 1000) } });
+    expect(await first.worker.processNext()).toBe(true);
+    for (let i = 0; i < 3; i++) expect(await resumed.worker.processNext()).toBe(true);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 4, items: [
+      { ref: 'existing', status: 'GROUP_UPDATED', entityId: existing.id },
+      { ref: 'stale', status: 'FAILED' },
+      { ref: 'valid-post', status: 'CREATED' },
+      { ref: 'stale-post', status: 'FAILED' },
+    ] });
+    expect(await db.postGroup.findUniqueOrThrow({ where: { id: existing.id } })).toMatchObject({ title: 'Updated group' });
+    expect(await db.postGroup.findUniqueOrThrow({ where: { id: stale.id } })).toMatchObject({ title: 'Newer edit' });
+    const posts = await db.telegramManagedPost.findMany({ where: { workspaceId, telegramChannelId: channelId } });
+    expect(posts).toMatchObject([{ title: 'Related draft', groupId: existing.id }]);
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+  });
+
+  it('atomically updates and clears hypothesis links under the confirmed post revision', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const existing = await first.commands.createManagedPost(actorId, channelId, { title: 'Existing draft' });
+    const stale = await first.commands.createManagedPost(actorId, channelId, { title: 'Newer draft' });
+    const cleared = await first.commands.createManagedPost(actorId, channelId, { title: 'Clear links' });
+    const relinked = await first.commands.createManagedPost(actorId, channelId, { title: 'Concurrent link change' });
+    const old = await db.telegramContentHypothesis.create({ data: { workspaceId, telegramChannelId: channelId, name: 'Previous hypothesis' } });
+    await db.telegramManagedPostContentHypothesis.createMany({ data: [existing, stale, cleared, relinked].map(post => ({ managedPostId: post.id, hypothesisId: old.id })) });
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      hypotheses: [{ ref: 'new', action: 'CREATE', value: { name: 'New hypothesis' } }],
+      posts: [
+        { ref: 'attach', action: 'UPDATE', id: existing.id, text: 'Updated', hypothesisRefs: ['new'] },
+        { ref: 'stale', action: 'UPDATE', id: stale.id, text: 'Must not overwrite', hypothesisRefs: ['new'] },
+        { ref: 'clear', action: 'UPDATE', id: cleared.id, hypothesisRefs: [] },
+        { ref: 'changed-links', action: 'UPDATE', id: relinked.id, text: 'Must not overwrite links', hypothesisRefs: ['new'] },
+      ],
+    };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    await db.telegramManagedPost.update({ where: { id: stale.id }, data: { text: 'Newer edit', updatedAt: new Date(Date.now() + 1000) } });
+    await db.telegramManagedPostContentHypothesis.deleteMany({ where: { managedPostId: relinked.id } });
+    expect(await first.worker.processNext()).toBe(true);
+    for (let i = 0; i < 4; i++) expect(await resumed.worker.processNext()).toBe(true);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    const hypothesis = await db.telegramContentHypothesis.findFirstOrThrow({ where: { workspaceId, name: 'New hypothesis' } });
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 5, items: [
+      { ref: 'new', status: 'HYPOTHESIS_CREATED', entityId: hypothesis.id },
+      { ref: 'attach', status: 'UPDATED', postId: existing.id, hypothesesChanged: true },
+      { ref: 'stale', status: 'FAILED' },
+      { ref: 'clear', status: 'UPDATED', postId: cleared.id, hypothesesChanged: true },
+      { ref: 'changed-links', status: 'FAILED' },
+    ] });
+    expect(await db.telegramManagedPostContentHypothesis.findMany({ where: { managedPostId: existing.id } })).toMatchObject([{ hypothesisId: hypothesis.id }]);
+    expect(await db.telegramManagedPostContentHypothesis.findMany({ where: { managedPostId: stale.id } })).toMatchObject([{ hypothesisId: old.id }]);
+    expect(await db.telegramManagedPostContentHypothesis.count({ where: { managedPostId: cleared.id } })).toBe(0);
+    expect(await db.telegramManagedPostContentHypothesis.count({ where: { managedPostId: relinked.id } })).toBe(0);
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: relinked.id } })).not.toMatchObject({ text: 'Must not overwrite links' });
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: stale.id } })).toMatchObject({ text: 'Newer edit' });
     expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
   });
 

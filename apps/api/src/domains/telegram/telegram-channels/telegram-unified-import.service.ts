@@ -119,7 +119,7 @@ export class TelegramUnifiedImportService {
               workspaceId,
               telegramChannelId: channelId,
             },
-            select: { id: true, title: true, description: true, icon: true },
+            select: { id: true, title: true, description: true, icon: true, updatedAt: true, isSystem: true, systemKey: true },
           })
         : [],
       postIds.length

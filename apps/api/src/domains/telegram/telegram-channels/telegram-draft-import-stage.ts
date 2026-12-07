@@ -5,11 +5,12 @@ import type {
 
 export type DraftImportPost = NonNullable<
   TelegramUnifiedImportManifest['posts']
->[number] & { expectedRevision?: string };
+>[number] & { expectedRevision?: string; expectedHypothesisIds?: string[] };
 export type DraftImportStage =
   | (DraftImportPost & { kind?: 'POST' })
   | (NonNullable<TelegramUnifiedImportManifest['groups']>[number] & {
       kind: 'GROUP';
+      expectedRevision?: string;
     })
   | (NonNullable<TelegramUnifiedImportManifest['hypotheses']>[number] & {
       kind: 'HYPOTHESIS';
@@ -18,11 +19,16 @@ export type DraftImportStage =
 export function draftImportStages(
   manifest: TelegramUnifiedImportManifest,
   revisions: ReadonlyMap<string, string>,
+  hypothesisIdsByPost: ReadonlyMap<string, string[]>,
+  groupRevisions: ReadonlyMap<string, string>,
 ): DraftImportStage[] {
   return [
     ...(manifest.groups ?? []).map((row) => ({
       ...row,
       kind: 'GROUP' as const,
+      ...(row.action === 'UPDATE' && {
+        expectedRevision: groupRevisions.get(row.ref),
+      }),
     })),
     ...(manifest.hypotheses ?? []).map((row) => ({
       ...row,
@@ -33,6 +39,9 @@ export function draftImportStages(
       kind: 'POST' as const,
       ...(row.action === 'UPDATE' && {
         expectedRevision: revisions.get(row.ref),
+        ...(Array.isArray(row.hypothesisRefs) && {
+          expectedHypothesisIds: hypothesisIdsByPost.get(row.id!) ?? [],
+        }),
       }),
     })),
   ];
@@ -43,6 +52,11 @@ export function draftImportDependency(
   ref: string,
   kind: 'GROUP_CREATED' | 'HYPOTHESIS_CREATED',
 ) {
-  const item = items.find((item) => item.ref === ref && item.status === kind);
+  const item = items.find(
+    (item) =>
+      item.ref === ref &&
+      (item.status === kind ||
+        (kind === 'GROUP_CREATED' && item.status === 'GROUP_UPDATED')),
+  );
   return item && 'entityId' in item ? item.entityId : undefined;
 }

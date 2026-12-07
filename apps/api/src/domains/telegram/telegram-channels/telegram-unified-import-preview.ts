@@ -12,6 +12,9 @@ type PreviewScope = {
     title?: string;
     description?: string | null;
     icon?: string | null;
+    updatedAt?: Date;
+    isSystem?: boolean;
+    systemKey?: string | null;
   }>;
   existingPosts: Array<{
     id: string;
@@ -120,6 +123,7 @@ const previewItem = (
     | 'changes'
     | 'editorial'
     | 'draftUpdateRevision'
+    | 'groupUpdateRevision'
   >,
 ): TelegramUnifiedImportPreviewItem => ({
   ref,
@@ -271,6 +275,7 @@ export function buildUnifiedImportPreviewSections(
               : row.action === 'UPDATE'
                 ? {
                     entityId: row.id,
+                    ...(existing?.updatedAt && !existing.isSystem && !existing.systemKey && { groupUpdateRevision: existing.updatedAt.toISOString() }),
                     changes: changesFor([
                       {
                         field: 'icon',
