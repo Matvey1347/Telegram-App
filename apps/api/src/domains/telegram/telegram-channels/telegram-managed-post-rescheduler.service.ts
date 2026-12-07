@@ -1,3 +1,5 @@
+import type { Prisma } from '@prisma/client';
+import type { BatchRescheduleExecution } from './telegram-reschedule-batch-store';
 import { recoverAcknowledgedNativeReplacement } from './telegram-managed-post-native-replacement';
 import { randomUUID } from 'node:crypto';
 import { structuredErrorPayload } from '../../../common/http/structured-http-error';
@@ -59,6 +61,7 @@ export class TelegramManagedPostReschedulerService {
       total: number,
     ) => void,
     postIds?: string[],
+    durable?: BatchRescheduleExecution,
   ): Promise<RescheduleChannelScheduledPostsResult> {
     postIds = postIds ? [...new Set(postIds)] : undefined;
     const workspaceId = await this.support.workspace(userId);
@@ -119,7 +122,11 @@ export class TelegramManagedPostReschedulerService {
       failedPostIds,
       results,
     });
-    results.forEach((item, index) => onProgress?.(item, index + 1, total));
+    for (const [index, item] of results.entries()) {
+      onProgress?.(item, index + 1, total);
+      if (item.postId) await durable?.afterOutcome(item.postId, item.stage);
+    }
+    const terminalByPost = new Map<string, RescheduleChannelScheduledPostProgress['stage']>();
 
     if (!posts.length) {
       onProgress?.(
@@ -152,8 +159,10 @@ export class TelegramManagedPostReschedulerService {
           'LOCAL_SCHEDULE_PRESERVED',
           'NATIVE_SCHEDULE_PRESERVED',
         ].includes(stage)
-      )
+      ) {
         results.push(item);
+        terminalByPost.set(post.id, stage);
+      }
       onProgress?.(item, index + ineligibleCount, total);
     };
 
@@ -168,6 +177,8 @@ export class TelegramManagedPostReschedulerService {
           posts,
           total,
           onProgress,
+          originalSenderOnly: Boolean(durable),
+          expectedSenders: durable?.expectedSenders,
         },
       );
     const now = new Date();
@@ -222,6 +233,12 @@ export class TelegramManagedPostReschedulerService {
     for (const [index, post] of posts.entries()) {
       const current = index + 1;
       progressFor(index, post, 'RECONCILING_TELEGRAM');
+      const fence = await durable?.beforePost(post);
+      if (durable && !fence) {
+        failedPostIds.push(post.id);
+        progressFor(current, post, 'FAILED', 'The original saved schedule changed or is unavailable.');
+        continue;
+      }
       const scheduledAt = post.scheduledAt;
       const scheduledIds = post.telegramScheduledMessageIds ?? [];
       const future = Boolean(scheduledAt && scheduledAt > now);
@@ -245,9 +262,10 @@ export class TelegramManagedPostReschedulerService {
           locallyScheduledCount += 1;
         else nativelyScheduledCount += 1;
         progressFor(current, post, preserved);
+        await durable?.afterOutcome(post.id, preserved);
         continue;
       }
-      const owner = `reschedule:${randomUUID()}`;
+      const owner = fence?.owner ?? `reschedule:${randomUUID()}`;
       let claimed = false;
       let uncertain = false;
       try {
@@ -256,7 +274,7 @@ export class TelegramManagedPostReschedulerService {
           throw new Error(
             'Stored native schedule IDs overlap another candidate; reconcile identity before retrying.',
           );
-        const admission = await this.prisma.telegramManagedPost.updateMany({
+        const claimPost = (tx: Prisma.TransactionClient) => tx.telegramManagedPost.updateMany({
           where: {
             id: post.id,
             ...ordinaryScheduledPostWhere(workspaceId, channelId),
@@ -274,8 +292,10 @@ export class TelegramManagedPostReschedulerService {
           data: {
             deliveryClaimOwner: owner,
             deliveryClaimExpiresAt: new Date(Date.now() + 120_000),
+            ...(fence && { updatedAt: post.updatedAt }),
           },
         });
+        const admission = fence ? await this.prisma.$transaction(async tx => { await fence.assertActive(tx); return claimPost(tx); }) : await claimPost(this.prisma);
         if (admission.count !== 1)
           throw new Error(
             'Post changed or is already being processed. Refresh before retrying.',
@@ -287,6 +307,7 @@ export class TelegramManagedPostReschedulerService {
             post,
             owner,
             queuesBySource,
+            ...(fence && { afterProjection: tx => fence.afterPersist(tx, 'RESCHEDULED') }),
           })
         ) {
           rescheduledCount += 1;
@@ -298,6 +319,7 @@ export class TelegramManagedPostReschedulerService {
           );
           continue;
         }
+        if (fence?.reconcileOnly) throw new Error('The previous remote result still requires exact confirmation; no new schedule sent.');
         if (
           future &&
           post.scheduleMode !== 'LOCAL' &&
@@ -360,6 +382,7 @@ export class TelegramManagedPostReschedulerService {
                 access: this.access,
                 revisions: this.revisions,
                 groups: this.groups,
+                ...(fence && { assertActive: fence.assertActive, afterPersist: tx => fence.afterPersist(tx, 'ALREADY_PUBLISHED') }),
               },
               workspaceId,
               channelId,
@@ -399,6 +422,7 @@ export class TelegramManagedPostReschedulerService {
                 access: this.access,
                 revisions: this.revisions,
                 groups: this.groups,
+                ...(fence && { assertActive: fence.assertActive, afterPersist: tx => fence.afterPersist(tx, 'DRAFTED') }),
               },
               userId,
               workspaceId,
@@ -440,7 +464,8 @@ export class TelegramManagedPostReschedulerService {
         await rescheduleContext.run(
           {
             owner,
-            signal: AbortSignal.timeout(60_000),
+            signal: fence ? AbortSignal.any([AbortSignal.timeout(60_000), fence.signal]) : AbortSignal.timeout(60_000),
+            assertOperationActive: fence ? () => this.prisma.$transaction(fence.assertActive) : undefined,
             scheduledAt,
             replacementFor: knownNativeIdentity ? post.id : undefined,
             ordinaryReplacement: knownNativeIdentity,
@@ -457,10 +482,11 @@ export class TelegramManagedPostReschedulerService {
               channelId,
               post.id,
               scheduledAt,
-              'IMAGES_THEN_TEXT',
+              fence && post.publishMode === 'CAPTION_THEN_TEXT' ? 'CAPTION_THEN_TEXT' : 'IMAGES_THEN_TEXT',
               userId,
               true,
               (stage, message) => progressFor(index, post, stage, message),
+              ...(fence ? [{ beforeNativeDispatch: fence.assertActive, beforeNativePublicationMutation: fence.assertActive, beforePreparationPersist: fence.assertActive, afterSchedulePersisted: (tx: Prisma.TransactionClient) => fence.afterPersist(tx, 'RESCHEDULED') }] as const : []),
             ),
         );
         uncertain = false;
@@ -493,6 +519,8 @@ export class TelegramManagedPostReschedulerService {
               'Operation completed but claim cleanup failed; inspect the stored claim and Telegram receipt before retrying.',
             );
           }
+        const terminal = terminalByPost.get(post.id);
+        if (terminal) await durable?.afterOutcome(post.id, terminal, uncertain);
       }
     }
     this.support.invalidateTelegramChannelReadCache(userId, workspaceId);

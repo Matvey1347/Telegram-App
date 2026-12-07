@@ -143,6 +143,9 @@ import { TelegramLocalRescheduleService } from './telegram-local-reschedule.serv
 import { TelegramNativeRescheduleController } from './telegram-native-reschedule.controller';
 import { TelegramNativeRescheduleService } from './telegram-native-reschedule.service';
 import { TelegramNativeRescheduleWorker } from './telegram-native-reschedule-worker.service';
+import { TelegramRescheduleBatchController } from './telegram-reschedule-batch.controller';
+import { TelegramRescheduleBatchService } from './telegram-reschedule-batch.service';
+import { TelegramRescheduleBatchWorker } from './telegram-reschedule-batch-worker.service';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
 import { TelegramManagedPostRecoverySnapshotService } from './telegram-managed-post-recovery-snapshot.service';
@@ -207,6 +210,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostRecoveryController,
     TelegramLocalRescheduleController,
     TelegramNativeRescheduleController,
+    TelegramRescheduleBatchController,
     TelegramPostCalendarPlannerController,
     TelegramChannelBoundedReadsController,
     TelegramManagedPostMediaController,
@@ -317,6 +321,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramLocalRescheduleService,
     TelegramNativeRescheduleService,
     TelegramNativeRescheduleWorker,
+    TelegramRescheduleBatchService,
+    TelegramRescheduleBatchWorker,
     TelegramManagedPostRecoverySnapshotService,
     TelegramManagedPostInitialNativeReconciliationService,
     TelegramManagedPostLegacyNativeIdentityService,

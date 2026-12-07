@@ -1157,6 +1157,7 @@ model Workspace {
   telegramPostBatchDispatchReceipts      TelegramPostBatchDispatchReceipt[]
   telegramLocalRescheduleReceipts        TelegramManagedPostLocalRescheduleReceipt[]
   telegramNativeRescheduleOperations     TelegramManagedPostNativeRescheduleOperation[]
+  telegramRescheduleBatchOperations      TelegramManagedPostRescheduleBatchOperation[]
   telegramManualSyncOperations            TelegramManualSyncOperation[]
   telegramPostBatchPosts                 TelegramPostBatchPost[]
   telegramPostBatchDeliveries            TelegramPostBatchDelivery[]
@@ -6931,6 +6932,70 @@ model TelegramManagedPostNativeRescheduleOperation {
   @@index([workspaceId, postId, status], map: "TelegramNativeReschedule_post_status_idx")
   @@index([workspaceId, actorUserId, acceptedAt], map: "TelegramNativeReschedule_scope_history_idx")
   @@index([status, dueAt, id], map: "TelegramNativeReschedule_due_idx")
+}
+
+enum TelegramRescheduleBatchStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  PARTIAL
+  FAILED
+  CANCELLED
+}
+
+enum TelegramRescheduleItemStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+
+model TelegramManagedPostRescheduleBatchOperation {
+  id              String @id @default(cuid())
+  workspaceId     String
+  actorUserId     String
+  channelId       String
+  telegramChatId  String?
+  clientCommandId String
+  status          TelegramRescheduleBatchStatus @default(PENDING)
+  total           Int
+  claimToken      String?
+  dueAt           DateTime?
+  failures        Int @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  workspace       Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  items           TelegramManagedPostRescheduleBatchItem[]
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramRescheduleBatch_scope_command_key")
+  @@index([workspaceId, channelId, status], map: "TelegramRescheduleBatch_channel_status_idx")
+  @@index([workspaceId, actorUserId, channelId, createdAt], map: "TelegramRescheduleBatch_history_idx")
+  @@index([status, dueAt, id], map: "TelegramRescheduleBatch_due_idx")
+}
+
+model TelegramManagedPostRescheduleBatchItem {
+  id                    String @id @default(cuid())
+  operationId           String
+  position              Int
+  postId                String
+  title                 String
+  expectedRevision      DateTime
+  originalScheduledAt   DateTime?
+  scheduleMode          String?
+  sourceId              String?
+  telegramUserId        String?
+  oldMessageIds         String[]
+  resultRevision        DateTime?
+  resultScheduledAt     DateTime?
+  resultMessageIds      String[] @default([])
+  resultStage           String?
+  errorCode             String?
+  status                TelegramRescheduleItemStatus @default(PENDING)
+  operation             TelegramManagedPostRescheduleBatchOperation @relation(fields: [operationId], references: [id], onDelete: Cascade, map: "TelegramRescheduleBatchItem_operation_fkey")
+  @@unique([operationId, postId], map: "TelegramRescheduleBatchItem_post_key")
+  @@index([operationId, status, position], map: "TelegramRescheduleBatchItem_due_idx")
+  @@index([postId, status], map: "TelegramRescheduleBatchItem_post_status_idx")
 }
 
 model TelegramManagedPostNativeRecovery {

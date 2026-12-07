@@ -56,6 +56,8 @@ export async function loadTelegramScheduledQueues(
     >;
     total: number;
     verifyPastScheduledIdentity?: boolean;
+    originalSenderOnly?: boolean;
+    expectedSenders?: ReadonlyMap<string, string>;
     onProgress?: ProgressHandler;
   },
 ) {
@@ -103,7 +105,7 @@ export async function loadTelegramScheduledQueues(
     input.total,
   );
 
-  const allowAlternatePublisher = !recoveryAuthorization.getStore();
+  const allowAlternatePublisher = !input.originalSenderOnly && !recoveryAuthorization.getStore();
   let readerId: string | undefined;
   let readerCredentials: ReschedulerAccountContext['credentials'];
   let confirmation: ReschedulerAccountContext['scheduledMessages'];
@@ -114,12 +116,17 @@ export async function loadTelegramScheduledQueues(
   const readAccount = (accountId: string) => {
     let account = accounts.get(accountId);
     if (!account) {
-      account = deps.access.connectedAccount(input.workspaceId, input.channelId, accountId || undefined);
+      account = deps.access.connectedAccount(input.workspaceId, input.channelId, accountId || undefined).then(account => {
+        if (input.expectedSenders && nativePosts.some(post => post.scheduleMode === 'TELEGRAM_NATIVE' && (post.sourceId ?? '') === accountId) &&
+          (account.id !== accountId || !input.expectedSenders.get(accountId) || account.telegramUserId !== input.expectedSenders.get(accountId)))
+          throw new Error('The captured native Telegram sender is no longer available');
+        return account;
+      });
       accounts.set(accountId, account);
     }
     return account;
   };
-  if (nativePosts.length) {
+  if (nativePosts.length && !input.originalSenderOnly) {
     const publisherIds = await deps.access.recoveryPublisherIds(input.workspaceId, input.channelId)
       .catch(() => []);
     const pending = new Set(nativePosts.filter((post) =>

@@ -208,7 +208,7 @@ export class TelegramManagedPostPublisherService {
           requiresRichMessage,
         });
     const replacement = rescheduleContext.getStore();
-    const eligibleSources = replacement?.replacementFor === post.id
+    const eligibleSources = replacement?.replacementFor === post.id || (replacement?.confirmedMissingScheduleFor === post.id && replacement.assertOperationActive)
       ? sources.filter((candidate) =>
           candidate.sourceId === (replacement.verifiedReplacementSourceId ?? post.sourceId) &&
           candidate.sourceType === TelegramSourceType.MTPROTO)

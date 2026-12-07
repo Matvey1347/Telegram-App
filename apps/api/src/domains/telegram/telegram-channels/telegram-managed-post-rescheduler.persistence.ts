@@ -3,6 +3,7 @@ import {
   TelegramManagedPostLinkSource,
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
+  type Prisma,
 } from '@prisma/client';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -17,6 +18,8 @@ type ReschedulerPersistence = {
   access: TelegramChannelAccessService;
   revisions: TelegramManagedPostRevisionStore;
   groups: TelegramPostGroupsService;
+  assertActive?: (tx: Prisma.TransactionClient) => Promise<void>;
+  afterPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
 };
 
 export async function markScheduledPostPublished(
@@ -41,6 +44,7 @@ export async function markScheduledPostPublished(
     normalizeTelegramPostMediaItems(post.mediaItems, post.imageUrls).length,
   );
   await deps.prisma.$transaction(async (tx) => {
+    await deps.assertActive?.(tx);
     await deps.revisions.createManagedPostRevision(
       tx,
       post,
@@ -83,6 +87,7 @@ export async function markScheduledPostPublished(
       );
     if (post.groupId)
       await deps.groups.normalizePostGroupNumbering(tx, post.groupId);
+    await deps.afterPersist?.(tx);
   });
 }
 
@@ -94,6 +99,7 @@ export async function returnScheduledPostToDraft(
   post: ManagedPostRevisionSource,
 ) {
   await deps.prisma.$transaction(async (tx) => {
+    await deps.assertActive?.(tx);
     await deps.revisions.createManagedPostRevision(
       tx,
       post,
@@ -143,5 +149,6 @@ export async function returnScheduledPostToDraft(
       );
     if (post.groupId)
       await deps.groups.normalizePostGroupNumbering(tx, post.groupId);
+    await deps.afterPersist?.(tx);
   });
 }

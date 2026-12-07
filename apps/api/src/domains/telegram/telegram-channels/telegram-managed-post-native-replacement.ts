@@ -14,6 +14,7 @@ import {
 } from './telegram-managed-post-rescheduler.remote';
 import type { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { assertNativeRescheduleSource, NATIVE_RESCHEDULE_OWNER_PREFIX } from './telegram-native-reschedule-store';
+import { finishBatchAckProjection, loadBatchAckProjection } from './telegram-reschedule-batch-acknowledgement';
 
 /** One claimed replacement generation; accepted IDs survive projection failure. */
 export async function publishNativeReplacement(input: {
@@ -45,7 +46,7 @@ export async function publishNativeReplacement(input: {
     ...identity,
     sourceId: input.sourceId,
     scheduledAt: input.params.scheduleAt,
-    ...(context.ordinaryReplacement ? {
+    ...(context.ordinaryReplacement || context.assertOperationActive ? {
       previousScheduledAt: input.post.scheduledAt,
       previousSourceId: input.post.sourceId,
       verifiedReplacementSourceId: context.verifiedReplacementSourceId,
@@ -148,6 +149,7 @@ export async function recoverAcknowledgedNativeReplacement(input: {
   post: TelegramManagedPost;
   owner: string;
   queuesBySource: ReadonlyMap<string, NonNullable<Parameters<typeof nativeScheduleContentMatches>[1]>>;
+  afterProjection?: (tx: Prisma.TransactionClient) => Promise<void>;
 }) {
   const receipt =
     await input.prisma.telegramManagedPostNativeRecovery.findFirst({
@@ -202,6 +204,7 @@ export async function recoverAcknowledgedNativeReplacement(input: {
       if (!command) throw new Error('Native reschedule receipt has changed before reconciliation');
       await assertNativeRescheduleSource(tx, command);
     }
+    const batchItem = await loadBatchAckProjection(tx, receipt);
     const admission = await tx.telegramManagedPostScheduleAdmission.findFirst({
       where: {
         postId: input.post.id,
@@ -232,8 +235,8 @@ export async function recoverAcknowledgedNativeReplacement(input: {
         ...(command && { publicationSlotId: null }),
         telegramScheduledMessageIds: receipt.newMessageIds,
         sourceId: receipt.sourceId,
-        nativeTelegramChatId: admission?.nativeTelegramChatId ?? command?.telegramChatId ?? null,
-        nativeTelegramUserId: admission?.nativeTelegramUserId ?? command?.telegramUserId ?? null,
+        nativeTelegramChatId: admission?.nativeTelegramChatId ?? command?.telegramChatId ?? batchItem?.operation.telegramChatId ?? null,
+        nativeTelegramUserId: admission?.nativeTelegramUserId ?? command?.telegramUserId ?? batchItem?.telegramUserId ?? null,
         sourceType: 'MTPROTO',
         scheduleMode: 'TELEGRAM_NATIVE',
         telegramRemoteStatus: 'SCHEDULED',
@@ -255,6 +258,8 @@ export async function recoverAcknowledgedNativeReplacement(input: {
         });
         if (saved.count !== 1) throw new Error('Native reschedule receipt changed before acknowledgement projection');
       }
+      if (batchItem) await finishBatchAckProjection(tx, batchItem, receipt);
+      await input.afterProjection?.(tx);
     }
     return updated;
   });

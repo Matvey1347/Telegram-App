@@ -60,6 +60,16 @@ another reader cannot clear an unresolved claim. Channel reset takes explicit
 post IDs and reports each item separately. An empty selection performs zero
 remote mutations. This flow does not own advertising or VP posts.
 
+The channel reschedule dialog admits one persisted command for the frozen set of
+ordinary scheduled posts and exposes per-item receipts. The worker reads one
+queue snapshot per original sender in each bounded batch, fences each target by
+its original revision and the live operation claim, and atomically checkpoints
+confirmed mutations. Unchanged LOCAL schedules do not trigger Telegram reads.
+An interrupted target with ambiguous remote evidence remains UNKNOWN, while
+untouched targets continue after restart. A later exact acknowledgement may
+complete its original receipt without another send. Receipt and status reads
+are scoped to the accepting actor and workspace.
+
 Per-post claims and a dispatch context fence replace whole-batch waiting.
 A 30-second dispatch deadline aborts the transport and fences preparation that
 resumes later. Fencing is rechecked after the database ownership read and before

@@ -205,6 +205,40 @@ export type RescheduleChannelScheduledPostProgress = {
   message?: string;
 };
 
+export type TelegramRescheduleBatchItem = {
+  postId: string;
+  title: string;
+  status: "PENDING" | "RUNNING" | "SUCCESS" | "FAILED" | "UNKNOWN" | "CANCELLED";
+  originalScheduledAt: string | null;
+  originalMessageIds: string[];
+  resultScheduledAt?: string | null;
+  resultRevision?: string;
+  resultMessageIds: string[];
+  resultStage?: RescheduleChannelScheduledPostProgress["stage"];
+  errorCode?: string;
+};
+
+export type TelegramRescheduleBatchOperation = {
+  id: string;
+  channelId: string;
+  clientCommandId: string;
+  status: "PENDING" | "RUNNING" | "SUCCESS" | "PARTIAL" | "FAILED" | "CANCELLED";
+  total: number;
+  completed: number;
+  successful: number;
+  failed: number;
+  uncertain: number;
+  rescheduledCount: number;
+  returnedToDraftCount: number;
+  alreadyPublishedCount: number;
+  locallyScheduledCount: number;
+  nativelyScheduledCount: number;
+  canCancel: boolean;
+  items: TelegramRescheduleBatchItem[];
+  createdAt: string;
+  updatedAt: string;
+};
+
 export type TelegramManagedPostCalendarItem = {
   id: string;
   telegramChannelId: string;

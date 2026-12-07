@@ -1,6 +1,16 @@
 import type en from "@/i18n/locales/en/telegram/posts/common";
 
 const messages = {
+  "telegram.posts.rescheduleBatch.previous": "Назад",
+  "telegram.posts.rescheduleBatch.next": "Далее",
+  "telegram.posts.rescheduleBatch.PENDING": "В очереди",
+  "telegram.posts.rescheduleBatch.RUNNING": "Перепланирование публикаций",
+  "telegram.posts.rescheduleBatch.SUCCESS": "Перепланирование завершено",
+  "telegram.posts.rescheduleBatch.PARTIAL": "Перепланирование завершено частично",
+  "telegram.posts.rescheduleBatch.FAILED": "Перепланирование требует внимания",
+  "telegram.posts.rescheduleBatch.CANCELLED": "Перепланирование отменено",
+  "telegram.posts.rescheduleBatch.uncertain": "{count} публикаций требуют подтверждения Telegram.",
+  "telegram.posts.rescheduleBatch.visibleItems": "Показано {count} из {total} сохранённых результатов.",
   "telegram.posts.nativeReschedule.PENDING": "Перенос принят",
   "telegram.posts.nativeReschedule.RUNNING": "Перенос в Telegram",
   "telegram.posts.nativeReschedule.SUCCESS": "Перенос подтверждён",

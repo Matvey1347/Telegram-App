@@ -84,6 +84,7 @@ describe('ResponseCacheInterceptor', () => {
     '/api/telegram-channels/private-import-operations/import-1',
     '/api/telegram-channels/mixed-import-operations/import-1',
     '/api/telegram-channels/channel-1/managed-posts/post-1/native-reschedule/command-1',
+    '/api/telegram-channels/channel-1/managed-posts/reschedule-operations/operation-1?offset=100',
     '/api/telegram-channels/channel-1/managed-posts/post-1/local-reschedule/command-1',
     '/telegram-channels/channel-1/unified-import/draft-operations/import-1',
     '/telegram-crm/conversations/conversation-1/messages?pageSize=50',

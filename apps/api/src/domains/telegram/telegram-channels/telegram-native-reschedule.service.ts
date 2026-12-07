@@ -141,6 +141,8 @@ export class TelegramNativeRescheduleService {
           throw new ConflictException(
             'A reschedule already awaits confirmation.',
           );
+        const uncertainBatch = await tx.telegramManagedPostRescheduleBatchItem.findFirst({ where: { postId, status: 'UNKNOWN', operation: { workspaceId: scope.workspaceId, channelId } }, select: { id: true } });
+        if (uncertainBatch) throw new ConflictException('An earlier reschedule still awaits confirmation.');
         const post = await tx.telegramManagedPost.findFirst({
           where: {
             ...ordinaryNativeRescheduleWhere(
