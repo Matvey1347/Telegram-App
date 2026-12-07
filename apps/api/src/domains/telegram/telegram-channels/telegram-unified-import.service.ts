@@ -191,7 +191,7 @@ export class TelegramUnifiedImportService {
           })
         : [],
     ]);
-    const revisions = new Map(draftUpdates.map(post => [post.id, post.updatedAt]));
+    const revisions = new Map<string, Date>(draftUpdates.map(post => [post.id, post.updatedAt] as const));
     const iconIds = [
       ...(manifest.posts ?? []).map((post) => post.icon),
       ...existingPosts.map((post) => post.icon),
