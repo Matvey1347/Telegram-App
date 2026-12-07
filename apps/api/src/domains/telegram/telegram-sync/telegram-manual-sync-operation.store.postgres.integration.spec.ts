@@ -297,7 +297,7 @@ integration(
         ORDER BY target."dueAt", target."id" LIMIT 1 FOR UPDATE OF target SKIP LOCKED
       `;
       expect(oldClaimCandidate).toEqual([]);
-      expect(await nextManualSyncDue(db)).toBeInstanceOf(Date);
+      expect(await nextManualSyncDue(db)).toMatchObject({ dueAt: expect.any(Date), dbNow: expect.any(Date) });
       const first = (await claimManualSyncTarget(db))!;
       expect(first.dueAt).toBeInstanceOf(Date);
       expect(first).toMatchObject({
@@ -388,7 +388,7 @@ integration(
         where: { operationId: stats },
         data: { statsDueAt: earlier },
       });
-      expect(await nextManualSyncDue(db)).toEqual(earlier);
+      expect(await nextManualSyncDue(db)).toMatchObject({ dueAt: earlier, dbNow: expect.any(Date) });
       const claim = (await claimManualSyncTarget(db))!;
       expect(claim).toMatchObject({
         operationId: stats,
@@ -880,7 +880,7 @@ integration(
         }),
       );
       const due = await nextManualSyncDue(second);
-      expect(due!.getTime()).toBeGreaterThan(Date.now() + 23 * 60 * 60_000);
+      expect(due!.dueAt.getTime()).toBeGreaterThan(Date.now() + 23 * 60 * 60_000);
       expect(await claimManualSyncTarget(second)).toBeNull();
       await db.telegramManualSyncTarget.update({
         where: { id: first!.id },

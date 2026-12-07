@@ -463,9 +463,7 @@ integration(
           f.actorMember.userId,
           sooner,
         );
-        expect(await findNextPlacementDraftScheduleDueAt(db)).toBeInstanceOf(
-          Date,
-        );
+        expect(await findNextPlacementDraftScheduleDueAt(db)).toMatchObject({ dueAt: expect.any(Date), dbNow: expect.any(Date) });
         const a = (await claimPlacementDraftSchedule(db, 'worker-a', 30_000))!;
         const b = (await claimPlacementDraftSchedule(
           second,

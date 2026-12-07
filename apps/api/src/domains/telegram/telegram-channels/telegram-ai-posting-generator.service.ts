@@ -42,7 +42,7 @@ import {
 import { telegramAiPostingOperationFromError } from './telegram-ai-posting-test-run-errors';
 import { appendChannelEndingSignature, MAX_TELEGRAM_AI_POSTING_BATCH_SIZE } from '@telegram-system/shared';
 import {
-  assertTelegramAiPostingRunActive, claimTelegramAiPostingRetrySlot, createTelegramAiPostingGenerationRun, readTelegramAiPostingGenerationSettings,
+  assertTelegramAiPostingRunActive, claimTelegramAiPostingRetrySlot, createTelegramAiPostingGenerationRun, findTelegramAiPostingCommand, readTelegramAiPostingGenerationSettings,
   settleTelegramAiPostingRetrySlot, type TelegramAiPostingRetrySlot,
 } from './telegram-ai-posting-generation-store';
 import { readAiPostingEditorialHistory } from './telegram-ai-posting-editorial-history';
@@ -81,6 +81,7 @@ export class TelegramAiPostingGeneratorService {
     topicOverride?: string,
     retrySlot?: TelegramAiPostingRetrySlot,
     onAccepted?: (runId: string) => void,
+    clientCommandId?: string,
   ) {
     if (
       !Number.isInteger(count) ||
@@ -89,6 +90,18 @@ export class TelegramAiPostingGeneratorService {
     )
       throw new ConflictException('AI_POSTING_COUNT_INVALID');
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const command = onAccepted && clientCommandId
+      ? { commandActorId: userId, clientCommandId }
+      : undefined;
+    if (command) {
+      const prior = await findTelegramAiPostingCommand(
+        this.prisma, { workspaceId, telegramChannelId: channelId }, command, count,
+      );
+      if (prior) {
+        onAccepted?.(prior.id);
+        throw new TelegramAiPostingRunStopped();
+      }
+    }
     const { channel, settings } = await readTelegramAiPostingGenerationSettings(this.prisma, workspaceId, channelId);
     const run = retrySlot
       ? { ...await claimTelegramAiPostingRetrySlot(this.prisma, workspaceId, channelId, retrySlot), editorialOffset: 0, existing: false }
@@ -96,6 +109,7 @@ export class TelegramAiPostingGeneratorService {
           this.prisma, workspaceId, channelId, count, settings.configurationVersion,
           (settings.configuration as { imageMode?: string } | null)?.imageMode === 'hybrid',
           Boolean(onAccepted),
+          command,
         );
     onAccepted?.(run.id);
     if (run.existing) throw new TelegramAiPostingRunStopped();

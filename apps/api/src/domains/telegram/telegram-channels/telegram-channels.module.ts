@@ -109,6 +109,9 @@ import { TelegramInvitePersistenceService } from './telegram-invite-persistence.
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramInviteLinkRegistrationService } from './telegram-invite-link-registration.service';
+import { TelegramInviteLinkOperationsController } from './telegram-invite-link-operations.controller';
+import { TelegramInviteLinkOperationsService } from './telegram-invite-link-operations.service';
+import { TelegramInviteLinkOperationWorker } from './telegram-invite-link-operation-worker.service';
 import { TelegramInviteLinkMaintenanceService } from './telegram-invite-link-maintenance.service';
 import { TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 import { TelegramManagedPostBulkService } from './telegram-managed-post-bulk.service';
@@ -182,6 +185,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     ChannelAvatarEmojiController,
     TelegramChannelPostGroupsController,
     TelegramChannelImportController,
+    TelegramInviteLinkOperationsController,
     TelegramChannelsController,
     TelegramAiPostingController,
     TelegramAiPostingAutopilotController,
@@ -262,6 +266,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramInviteHistoryService,
     TelegramInviteSyncService,
     TelegramInviteLinkRegistrationService,
+    TelegramInviteLinkOperationsService,
+    TelegramInviteLinkOperationWorker,
     TelegramInviteLinkMaintenanceService,
     TelegramInviteLinkCreatorService,
     TelegramManagedPostPresentationService,

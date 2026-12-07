@@ -341,3 +341,13 @@ describe("workspace query isolation", () => {
     ).toBe(false);
   });
 });
+
+
+describe("durable operation history", () => {
+  it.each(["invite-link-operations", "private-import-operations", "public-import-operations", "manual-sync-operations"])("keeps %s in memory", (key) => {
+    const history = ["telegram-channels", key, "workspace", "actor"];
+    expect(isPersistedQuery(history)).toBe(false);
+    expect(isPersistedQuery([...history, "operation"])).toBe(false);
+    expect(isWorkspaceScopedQuery(history)).toBe(true);
+  });
+});

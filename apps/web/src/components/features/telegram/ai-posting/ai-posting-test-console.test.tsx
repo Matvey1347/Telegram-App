@@ -1,3 +1,4 @@
+import { webcrypto } from "node:crypto";
 import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { api, streamProgressAction } from "@/lib/api";
@@ -50,6 +51,10 @@ describe("AiPostingTestConsole", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     window.localStorage.clear();
+    window.sessionStorage.clear();
+    vi.stubGlobal("crypto", webcrypto);
+    window.localStorage.setItem("selected-workspace-id", "workspace-1");
+    window.localStorage.setItem("telegram_system_access_token", `x.${btoa(JSON.stringify({ sub: "user-1" }))}.x`);
     vi.mocked(api.get).mockResolvedValue({ data: [] });
     vi.mocked(api.post).mockResolvedValue({
       data: { runId: "run-1", generated: [] },
@@ -85,8 +90,8 @@ describe("AiPostingTestConsole", () => {
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
         "/telegram-channels/channel-1/ai-posting/generate/background",
-        { count: 3 },
-        { feedback: { mode: "managed" } },
+        { count: 3, clientCommandId: expect.any(String) },
+        { feedback: { mode: "managed" }, expectedScope: { workspaceId: "workspace-1", actorId: "user-1" } },
       ),
     );
   });
@@ -114,6 +119,22 @@ describe("AiPostingTestConsole", () => {
     expect(streamProgressAction).not.toHaveBeenCalled();
   });
 
+  it("reuses the initial command after a lost response and reopening the console", async () => {
+    vi.mocked(api.post).mockRejectedValueOnce(new Error("lost acknowledgement"));
+    const view = <AiPostingTestConsole channelId="recovery" channelTitle="Channel" settingsReady />;
+    const first = renderWithProviders(view);
+    fireEvent.click(await screen.findByRole("button", { name: "Сгенерировать" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(1));
+    const original = vi.mocked(api.post).mock.calls[0]?.[1];
+    first.unmount();
+    window.sessionStorage.clear();
+    renderWithProviders(view);
+    fireEvent.change(screen.getByRole("spinbutton", { name: "Число публикаций" }), { target: { value: "2" } });
+    fireEvent.click(await screen.findByRole("button", { name: "Сгенерировать" }));
+    await waitFor(() => expect(api.post).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(api.post).mock.calls[1]?.[1]).toEqual(original);
+  });
+
   it("allows an ad hoc publication count", async () => {
     renderWithProviders(
       <AiPostingTestConsole
@@ -135,8 +156,8 @@ describe("AiPostingTestConsole", () => {
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
         "/telegram-channels/channel-1/ai-posting/generate/background",
-        { count: 2 },
-        { feedback: { mode: "managed" } },
+        { count: 2, clientCommandId: expect.any(String) },
+        { feedback: { mode: "managed" }, expectedScope: { workspaceId: "workspace-1", actorId: "user-1" } },
       ),
     );
   });
@@ -173,8 +194,8 @@ describe("AiPostingTestConsole", () => {
     await waitFor(() =>
       expect(api.post).toHaveBeenCalledWith(
         "/telegram-channels/channel-count-memory/ai-posting/generate/background",
-        { count: 1 },
-        { feedback: { mode: "managed" } },
+        { count: 1, clientCommandId: expect.any(String) },
+        { feedback: { mode: "managed" }, expectedScope: { workspaceId: "workspace-1", actorId: "user-1" } },
       ),
     );
   });
@@ -187,8 +208,8 @@ describe("AiPostingTestConsole", () => {
     fireEvent.click(screen.getByRole("button", { name: "Сгенерировать" }));
     await waitFor(() => expect(api.post).toHaveBeenCalledWith(
       "/telegram-channels/channel-ten/ai-posting/generate/background",
-      { count: 10 },
-      { feedback: { mode: "managed" } },
+      { count: 10, clientCommandId: expect.any(String) },
+      { feedback: { mode: "managed" }, expectedScope: { workspaceId: "workspace-1", actorId: "user-1" } },
     ));
   });
 

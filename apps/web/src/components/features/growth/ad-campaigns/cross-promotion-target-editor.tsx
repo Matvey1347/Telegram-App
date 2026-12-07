@@ -45,7 +45,7 @@ export function CrossPromotionTargetEditor({
   trailing?: ReactNode;
   inviteLinkTitle?: string;
 }) {
-  const [registeredLinks, setRegisteredLinks] = useState<TelegramInviteLink[]>(
+  const [registeredLinks, setRegisteredLinks] = useState<TelegramInviteLinkOption[]>(
     [],
   );
   const [creatingInviteLink, setCreatingInviteLink] = useState(false);

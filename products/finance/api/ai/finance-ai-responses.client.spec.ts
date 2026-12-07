@@ -148,6 +148,18 @@ describe('requestFinanceStructuredResponse', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['gateway response', 'lost network response'])('preserves an uncertain paid assistant dispatch after a %s', async (failure) => {
+    const fetchMock = failure === 'gateway response'
+      ? jest.fn().mockResolvedValue(response(503, {}))
+      : jest.fn().mockRejectedValue(new Error('upstream connection closed'));
+    global.fetch = fetchMock as never;
+    await expect(requestFinanceStructuredResponse({
+      ...input,
+      signal: new AbortController().signal,
+    })).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('preserves provider diagnostics after the bounded retry fails', async () => {
     global.fetch = jest.fn().mockResolvedValue(
       response(503, {

@@ -1,3 +1,4 @@
+import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 import {
   HttpException,
   Injectable,
@@ -45,7 +46,7 @@ export class TelegramPublicChannelImportWorker
   ) {}
 
   onApplicationBootstrap() {
-    this.dueWorker.start();
+    if (!isLocalTelegramBotRuntime()) this.dueWorker.start();
   }
 
   onApplicationShutdown() {
@@ -54,11 +55,11 @@ export class TelegramPublicChannelImportWorker
   }
 
   wake() {
-    this.dueWorker.wake();
+    if (!isLocalTelegramBotRuntime()) this.dueWorker.wake();
   }
 
   async processNext(): Promise<boolean> {
-    if (this.stopped) return false;
+    if (this.stopped || isLocalTelegramBotRuntime()) return false;
     const operation = await claimPublicChannelImport(this.prisma);
     if (!operation) return false;
     if (

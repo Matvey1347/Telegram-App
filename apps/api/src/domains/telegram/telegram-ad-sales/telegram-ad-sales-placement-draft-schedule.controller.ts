@@ -1,3 +1,4 @@
+import { wakeAfterDurableAdmission } from '../../../common/wake-after-durable-admission';
 import { TelegramAdSalesPlacementNativePublicationService } from './telegram-ad-sales-placement-native-publication.service';
 import {
   Body,
@@ -68,13 +69,10 @@ export class TelegramAdSalesPlacementDraftScheduleController {
       throw new ServiceUnavailableException(
         'Placement draft and schedule admission is unavailable.',
       );
-    const receipt = await this.operations.admit(
-      user.sub,
-      saleId,
-      placementId,
-      input,
+    const receipt = await wakeAfterDurableAdmission(
+      () => this.operations.admit(user.sub, saleId, placementId, input),
+      () => this.worker.wake(),
     );
-    this.worker.wake();
     return receipt;
   }
 

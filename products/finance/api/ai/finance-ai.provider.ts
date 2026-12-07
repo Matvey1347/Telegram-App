@@ -277,6 +277,7 @@ export class FinanceAiProviderService {
     files: Array<{ bytes: Buffer; mime: string }>;
     timezone: string;
     defaultCurrency: string;
+    signal?: AbortSignal;
   }) {
     if (!input.files.length || input.files.length > 5)
       throw new BadRequestException('Upload between 1 and 5 receipts');
@@ -364,7 +365,9 @@ export class FinanceAiProviderService {
     botIntegrationId: string;
     bytes: Buffer;
     mime: string;
+    signal?: AbortSignal;
   }) {
+    input.signal?.throwIfAborted();
     await this.assertVoiceAccess(input);
     const maxBytes = 8 * 1024 * 1024;
     if (!input.bytes.length || input.bytes.length > maxBytes)
@@ -382,6 +385,7 @@ export class FinanceAiProviderService {
       key,
       profileId: input.profileId,
       botIntegrationId: input.botIntegrationId,
+      signal: input.signal,
     });
   }
 
@@ -412,6 +416,7 @@ export class FinanceAiProviderService {
     key: string;
     profileId: string;
     botIntegrationId: string;
+    signal?: AbortSignal;
   }) {
     const startedAt = Date.now();
     const model = AI_MODEL_POLICY.VOICE_TRANSCRIPTION;
@@ -436,7 +441,7 @@ export class FinanceAiProviderService {
           method: 'POST',
           headers: { Authorization: `Bearer ${input.key}` },
           body: form,
-          signal: AbortSignal.timeout(20_000),
+          signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(20_000)]) : AbortSignal.timeout(20_000),
         },
       );
       const body = (await response.json()) as {

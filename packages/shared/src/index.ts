@@ -100,3 +100,5 @@ export type {
 export type * from "./types/dashboard-theory";
 
 export type { TransactionAdSalePayment } from "./types/finance-ad-sale-payment";
+
+export type * from "./types/telegram-invite-link-operations";

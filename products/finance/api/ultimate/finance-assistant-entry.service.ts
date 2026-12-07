@@ -56,7 +56,8 @@ export class FinanceAssistantEntryService {
     return this.fromFiles(identity, file ? [file] : []);
   }
 
-  async fromFiles(identity: AssistantIdentity, files: Express.Multer.File[]) {
+  async fromFiles(identity: AssistantIdentity, files: Express.Multer.File[], signal?: AbortSignal) {
+    signal?.throwIfAborted();
     if (!files.length || files.some((file) => !file.buffer?.length))
       throw new BadRequestException('At least one file is required');
     if (files.length > MAX_ASSISTANT_FILES)
@@ -90,6 +91,7 @@ export class FinanceAssistantEntryService {
           })),
           timezone: profile.timezone,
           defaultCurrency: profile.defaultCurrency,
+          signal,
         })
       : await this.ai
           .transcribeVoice({
@@ -97,6 +99,7 @@ export class FinanceAssistantEntryService {
             botIntegrationId: identity.botIntegrationId,
             bytes: files[0].buffer,
             mime,
+            signal,
           })
           .then((text) =>
             this.ai.extractText({
@@ -105,8 +108,10 @@ export class FinanceAssistantEntryService {
               text,
               timezone: profile.timezone,
               defaultCurrency: profile.defaultCurrency,
+              signal,
             }),
           );
+    signal?.throwIfAborted();
     return this.propose(
       identity,
       profile,

@@ -8,14 +8,16 @@ import type {
   ConsumerFinanceAssistantMessage,
   ConsumerFinanceAssistantChatMode,
   ConsumerFinanceAssistantMessageInput,
+  ConsumerFinanceAssistantMessageResult,
   ConsumerFinanceAssistantProposal,
   ConsumerFinanceAssistantScreen,
+  ConsumerFinanceAssistantTurn,
 } from "@telegram-system/shared";
 import { consumerFinanceAssistantApi, FinanceAssistantRequestError } from "@consumer-finance/web/lib/api/consumer-finance-assistant-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { Button } from "@consumer-finance/web/components/ui";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
-import { financeAssistantCopy, groshlyAssistantCopy } from "@consumer-finance/web/components/i18n/assistant";
+import { financeAssistantCopy, financeAssistantRecoveryCopy, groshlyAssistantCopy } from "@consumer-finance/web/components/i18n/assistant";
 import { useFinanceAssistantMedia } from "@consumer-finance/web/components/hooks/use-finance-assistant-media";
 import { useGroshlyDictation } from "@consumer-finance/web/components/hooks/use-groshly-dictation";
 import {
@@ -30,11 +32,13 @@ import {
   FinanceTierBadge,
 } from "@consumer-finance/web/components/planning/finance-plan-promotion";
 import { useFinanceEntitlements } from "@consumer-finance/web/components/hooks/use-finance-entitlements";
+import { isAssistantTurnActive, useAssistantTurnRecovery, type AssistantTurnPointer } from "./use-assistant-turn-recovery";
 
 type ChatMessage = ConsumerFinanceAssistantMessage & { id?: string; replyTo?: ConsumerFinanceAssistantMessage };
 type Conversation = {
   id: string;
   mode: ConsumerFinanceAssistantChatMode;
+  latestTurn?: ConsumerFinanceAssistantTurn;
   initialMessages: ChatMessage[];
   olderMessages: ChatMessage[];
   loadEarlier?: () => void;
@@ -80,12 +84,17 @@ export function FinanceAssistantDrawer({
   const isPage = presentation !== "drawer";
   const allowAttachments = conversation?.mode !== "ADVICE";
   const t = isGroshly ? groshlyAssistantCopy(locale) : financeAssistantCopy(locale);
+  const recoveryCopy = financeAssistantRecoveryCopy(locale);
   const client = useQueryClient();
   const fileInput = useRef<HTMLInputElement>(null);
   const messageEnd = useRef<HTMLDivElement>(null);
   const transcript = useRef<HTMLDivElement>(null);
   const followReply = useRef(true);
   const activeStream = useRef<AbortController | null>(null);
+  const activeTurn = useRef<AssistantTurnPointer | null>(null);
+  const [unsettledTurn, setUnsettledTurn] = useState<AssistantTurnPointer | null>(null);
+  const [observedTurn, setObservedTurn] = useState<ConsumerFinanceAssistantTurn | null>(null);
+  const [cancelTurnFailed, setCancelTurnFailed] = useState(false);
   const [text, setText] = useState("");
   const [replyTo, setReplyTo] = useState<ConsumerFinanceAssistantMessage | null>(null);
   const [streamingText, setStreamingText] = useState("");
@@ -96,11 +105,24 @@ export function FinanceAssistantDrawer({
   const messages = localMessages ?? conversation?.initialMessages;
   const appendMessage = (message: ChatMessage) =>
     setMessages((current) => [...(current ?? conversation?.initialMessages ?? []), message]);
+  const upsertTurnMessage = (turnId: string, value: string) => {
+    const id = `${turnId}-assistant`;
+    setMessages((current) => {
+      const previous = current ?? conversation?.initialMessages ?? [];
+      const message = { id, role: "assistant" as const, text: value };
+      return previous.some((item) => item.id === id)
+        ? previous.map((item) => item.id === id ? message : item)
+        : [...previous, message];
+    });
+  };
   const turnIdentity = async (title: string, signal: AbortSignal, turnId?: string) => {
     if (!turnId) return undefined;
     const chatId = conversation?.id ?? await createConversation?.(title, signal);
     signal.throwIfAborted();
-    return chatId ? { chatId, turnId } : undefined;
+    if (!chatId) return undefined;
+    const pointer = { chatId, turnId };
+    activeTurn.current = pointer;
+    return pointer;
   };
   const [notice, setNotice] = useState<string | null>(null);
   const [voiceOfferDismissed, setVoiceOfferDismissed] = useState(
@@ -114,6 +136,10 @@ export function FinanceAssistantDrawer({
     useState<ConsumerFinanceAssistantScreen | null>(null);
   const [proposal, setProposal] =
     useState<ConsumerFinanceAssistantProposal | null>(null);
+  const resultText = (result: ConsumerFinanceAssistantMessageResult) =>
+    result.proposal && !result.message
+      ? t.preparedProposal.replace("{count}", String(result.proposal.operations.length))
+      : result.message;
   const media = useFinanceAssistantMedia();
   const entitlements = useFinanceEntitlements(botId, open);
   const aiUsage = entitlements.data?.usage.find(
@@ -151,26 +177,25 @@ export function FinanceAssistantDrawer({
         },
       });
     },
-    onSuccess: (result) => {
-      appendMessage({
-        role: "assistant",
-        text: result.proposal && !result.message
-          ? t.preparedProposal.replace("{count}", String(result.proposal.operations.length))
-          : result.message,
-      });
+    onSuccess: (result, input) => {
+      if (input.turnId) upsertTurnMessage(input.turnId, resultText(result));
+      else appendMessage({ role: "assistant", text: resultText(result) });
       setProposal(result.proposal ?? null);
       setRecommendedScreen(result.recommendedScreen ?? null);
       setStreamingText("");
       setLastRequest(null);
+      setUnsettledTurn(null);
       void entitlements.refetch();
     },
     onError: () => {
+      if (activeTurn.current) setUnsettledTurn(activeTurn.current);
       const aborted = activeStream.current?.signal.aborted;
       if (!isGroshly || aborted) setStreamingText("");
       if (aborted) setStreamCancelled(true);
     },
     onSettled: () => {
       activeStream.current = null;
+      activeTurn.current = null;
       conversation?.onChanged();
     },
   });
@@ -183,16 +208,22 @@ export function FinanceAssistantDrawer({
         ? consumerFinanceAssistantApi.proposeFiles(botId, files, identity, controller.signal)
         : consumerFinanceAssistantApi.proposeFiles(botId, files);
     },
-    onSuccess: (result) => {
+    onSuccess: (result, request) => {
       setProposal(result);
-      appendMessage({ role: "assistant", text: t.proposal });
+      if (request.turnId) upsertTurnMessage(request.turnId, t.proposal);
+      else appendMessage({ role: "assistant", text: t.proposal });
       setRecommendedScreen(null);
       setLastRequest(null);
+      setUnsettledTurn(null);
       media.clearAttachments();
       void entitlements.refetch();
     },
+    onError: () => {
+      if (activeTurn.current) setUnsettledTurn(activeTurn.current);
+    },
     onSettled: () => {
       activeStream.current = null;
+      activeTurn.current = null;
       conversation?.onChanged();
     },
   });
@@ -255,7 +286,34 @@ export function FinanceAssistantDrawer({
       current ? { ...current, operations } : current,
     ),
   });
-  const pending = send.isPending || proposeFiles.isPending;
+  const submitting = send.isPending || proposeFiles.isPending;
+  const latest = observedTurn ?? (!lastRequest ? conversation?.latestTurn : undefined);
+  const mayRecover = !submitting && open && isGroshly;
+  const recoveryTarget = mayRecover
+    ? unsettledTurn ?? (conversation && latest && isAssistantTurnActive(latest)
+      ? { chatId: conversation.id, turnId: latest.id }
+      : null)
+    : null;
+  const recoveryUnavailable = useAssistantTurnRecovery(botId, recoveryTarget, (turn) => {
+    setObservedTurn(turn);
+    if (isAssistantTurnActive(turn)) return;
+    setUnsettledTurn(null);
+    setStreamingText("");
+    if (turn.result) {
+      upsertTurnMessage(turn.id, resultText(turn.result));
+      setRecommendedScreen(turn.result.recommendedScreen ?? null);
+      setProposal(turn.result.proposal ?? null);
+      setLastRequest(null);
+      send.reset();
+      proposeFiles.reset();
+      conversation?.onChanged();
+      void entitlements.refetch();
+    } else if (turn.assistantText) {
+      upsertTurnMessage(turn.id, turn.assistantText);
+    }
+  });
+  const recovering = Boolean(recoveryTarget && !recoveryUnavailable);
+  const pending = submitting || recovering;
   const failed =
     (send.isError && !streamCancelled) ||
     proposeFiles.isError;
@@ -304,6 +362,9 @@ export function FinanceAssistantDrawer({
     setStreamCancelled(false);
     setProgress(null);
     setThinkingStage(0);
+    setObservedTurn(null);
+    setUnsettledTurn(null);
+    setCancelTurnFailed(false);
     send.reset();
     proposeFiles.reset();
   };
@@ -332,7 +393,7 @@ export function FinanceAssistantDrawer({
             .map((item) => ({ role: item.role, text: item.text.trim().slice(0, 1200) }))
             .filter((item) => item.text),
         };
-    appendMessage({ role: "user", text: files.length ? files.map((file) => file.name).join(", ") : value, replyTo: quotedMessage });
+    appendMessage({ id: turnId ? `${turnId}-user` : undefined, role: "user", text: files.length ? files.map((file) => file.name).join(", ") : value, replyTo: quotedMessage });
     setReplyTo(null);
     if (!files.length) setText("");
     setLastRequest(request);
@@ -347,10 +408,36 @@ export function FinanceAssistantDrawer({
   };
 
   const stop = () => {
-    if (streamingText) appendMessage({ role: "assistant", text: streamingText });
+    const pointer = activeTurn.current ?? recoveryTarget;
+    if (streamingText) {
+      if (pointer) upsertTurnMessage(pointer.turnId, streamingText);
+      else appendMessage({ role: "assistant", text: streamingText });
+    }
     setStreamCancelled(true);
     setStreamingText("");
     activeStream.current?.abort();
+    if (!pointer) return;
+    if (typeof consumerFinanceAssistantApi.cancelTurn !== "function") return;
+    void consumerFinanceAssistantApi.cancelTurn(botId, pointer.chatId, pointer.turnId)
+      .then((turn) => {
+        setObservedTurn(turn);
+        if (isAssistantTurnActive(turn)) setUnsettledTurn(pointer);
+        else {
+          setUnsettledTurn(null);
+          if (turn.result) {
+            upsertTurnMessage(turn.id, resultText(turn.result));
+            setProposal(turn.result.proposal ?? null);
+            setRecommendedScreen(turn.result.recommendedScreen ?? null);
+          }
+        }
+      }, () => setCancelTurnFailed(true));
+  };
+  const resumeQueued = () => {
+    if (!latest || latest.status !== "QUEUED" || latest.attachment || pending) return;
+    const request = { kind: "message" as const, text: latest.userText, history: [], turnId: latest.id, replyTo: latest.replyTo ?? undefined };
+    resetTransientState();
+    setLastRequest(request);
+    sendRequest(request);
   };
 
   const allMessages = [...(conversation?.olderMessages ?? []), ...(messages ?? [])];
@@ -456,10 +543,10 @@ export function FinanceAssistantDrawer({
             )}
             {isGroshly && ((pending && !streamCancelled) || (failed && streamingText)) ? (
               <GroshlyAssistantProgress
-                text={streamingText}
+                text={streamingText || (recovering ? latest?.assistantText ?? "" : "")}
                 waitingLabel={t.thinking}
                 stopLabel={t.stop}
-                onStop={send.isPending ? stop : undefined}
+                onStop={send.isPending || recovering ? stop : undefined}
               />
             ) : null}
             {!isGroshly && send.isPending && streamingText ? (
@@ -523,7 +610,20 @@ export function FinanceAssistantDrawer({
             {notice ? (
               <p className="text-sm text-emerald-300">{notice}</p>
             ) : null}
-            {failed || confirm.isError || cancel.isError || revise.isError ? (
+            {isGroshly && latest?.status === "QUEUED" && !submitting && (
+              <GroshlyAssistantError
+                message={latest.attachment ? recoveryCopy.queuedAttachment : recoveryCopy.queuedTurn}
+                retryLabel={recoveryCopy.resumeTurn}
+                onRetry={latest.attachment ? (lastRequest?.kind === "files" ? retry : undefined) : resumeQueued}
+              />
+            )}
+            {isGroshly && latest?.status === "UNKNOWN" && !submitting && (
+              <GroshlyAssistantError message={recoveryCopy.uncertainTurn} retryLabel={t.retry} />
+            )}
+            {isGroshly && latest?.status === "CANCEL_REQUESTED" && <p role="status">{recoveryCopy.stoppingTurn}</p>}
+            {isGroshly && latest?.status === "CANCELLED" && <p role="status">{recoveryCopy.cancelledTurn}</p>}
+            {cancelTurnFailed && <GroshlyAssistantError message={t.error} retryLabel={t.retry} onRetry={stop} />}
+            {(failed && (!isGroshly || !latest?.status) && !recovering) || confirm.isError || cancel.isError || revise.isError ? (
               isGroshly ? (
                 <GroshlyAssistantError message={assistantError} retryLabel={t.retry} onRetry={lastRequest ? retry : undefined} />
               ) : <div

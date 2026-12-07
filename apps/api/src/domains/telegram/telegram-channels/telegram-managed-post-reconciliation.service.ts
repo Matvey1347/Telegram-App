@@ -1,3 +1,5 @@
+import type { ManagedPostIdentityRecoveryClaim } from './telegram-managed-post-identity-write';
+import { telegramOperationSignal } from '@api/telegram/shared/mtproto/telegram-operation-signal';
 import { managedPostDeliveryEligibility } from './managed-post-delivery-eligibility';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { Injectable, Optional } from '@nestjs/common';
@@ -230,10 +232,21 @@ export class TelegramManagedPostReconciliationService {
     postId?: string;
     explicit?: boolean;
     publishedOnly?: boolean;
+    exactPublishedIds?: boolean;
+    recoveryClaim?: ManagedPostIdentityRecoveryClaim;
   }) {
     return this.identityService.reconcile({
       ...params,
       loadRemote: async (channelId, posts) => {
+        const publishedMessageIds = posts.flatMap((post) =>
+          params.exactPublishedIds || post.status === 'PUBLISHED'
+            ? post.telegramMessageIds
+            : post.telegramScheduledMessageIds,
+        );
+        // Without exact IDs there is nothing the transport can verify.
+        if (params.exactPublishedIds && publishedMessageIds.length === 0)
+          return { published: [], recentPublished: [] };
+        params.recoveryClaim?.signal.throwIfAborted();
         const account =
           await this.telegramChannelAccessService.connectedAccount(
             params.workspaceId,
@@ -266,19 +279,21 @@ export class TelegramManagedPostReconciliationService {
                 publicationMatchMarginMs,
             )
           : undefined;
-        const remote = await this.mtprotoClient.getManagedPostMessages({
+        const read = () => this.mtprotoClient.getManagedPostMessages({
           ...this.telegramChannelAccessService.accountCredentials(account),
           channel: channelReference,
-          publishedMessageIds: posts.flatMap((post) =>
-            post.status === 'PUBLISHED'
-              ? post.telegramMessageIds
-              : post.telegramScheduledMessageIds,
-          ),
+          publishedMessageIds,
           scheduledMessageIds,
-          recentPublishedFrom: earliestScheduledAt,
-          recentPublishedUntil: latestScheduledAt,
+          recentPublishedFrom: params.exactPublishedIds ? undefined : earliestScheduledAt,
+          recentPublishedUntil: params.exactPublishedIds ? undefined : latestScheduledAt,
         });
-        if (!earliestScheduledAt || !latestScheduledAt) return remote;
+        params.recoveryClaim?.signal.throwIfAborted();
+        const remote = params.recoveryClaim
+          ? await telegramOperationSignal.run(params.recoveryClaim.signal, read)
+          : await read();
+        params.recoveryClaim?.signal.throwIfAborted();
+        if (params.exactPublishedIds || !earliestScheduledAt || !latestScheduledAt)
+          return remote;
         const synchronized = await this.prisma.telegramPost.findMany({
           where: {
             workspaceId: params.workspaceId,
@@ -336,11 +351,16 @@ export class TelegramManagedPostReconciliationService {
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
+    const uncertain = await this.prisma.telegramManagedPostSendOperation.findFirst({
+      where: { postId, workspaceId, channelId, status: { in: ['UNKNOWN', 'STARTED'] } },
+      select: { id: true },
+    });
     await this.reconcileManagedPostIdentities({
       workspaceId,
       channelId,
       postId,
       explicit: true,
+      ...(uncertain ? { exactPublishedIds: true } : {}),
     });
     this.telegramChannelsSupportService.invalidateTelegramChannelReadCache(
       userId,

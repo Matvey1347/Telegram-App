@@ -111,9 +111,9 @@ integration('Private Telegram channel import store in PostgreSQL', () => {
 
   it('grants one 180-second claim and fences a worker after another recovers its lease', async () => {
     const operation = await enqueue();
-    await expect(nextPrivateChannelImportDue(db)).resolves.toEqual(
-      operation.dueAt,
-    );
+    await expect(nextPrivateChannelImportDue(db)).resolves.toMatchObject({
+      dueAt: operation.dueAt, dbNow: expect.any(Date),
+      });
     const first = await Promise.all([
       claimPrivateChannelImport(db),
       claimPrivateChannelImport(second),
@@ -135,9 +135,9 @@ integration('Private Telegram channel import store in PostgreSQL', () => {
     expect(running.dueAt!.getTime() - running.updatedAt.getTime()).toBe(
       180_000,
     );
-    await expect(nextPrivateChannelImportDue(db)).resolves.toEqual(
-      running.dueAt,
-    );
+    await expect(nextPrivateChannelImportDue(db)).resolves.toMatchObject({
+      dueAt: running.dueAt, dbNow: expect.any(Date),
+      });
 
     await db.telegramPrivateChannelImportOperation.update({
       where: { id: operation.id },
@@ -179,9 +179,9 @@ integration('Private Telegram channel import store in PostgreSQL', () => {
         inviteEncrypted: operation.inviteEncrypted,
       });
       await expect(claimPrivateChannelImport(second)).resolves.toBeNull();
-      await expect(nextPrivateChannelImportDue(second)).resolves.toEqual(
-        operation.expiresAt,
-      );
+      await expect(nextPrivateChannelImportDue(second)).resolves.toMatchObject({
+        dueAt: operation.expiresAt, dbNow: expect.any(Date),
+        });
 
       const now = await readTelegramImportClock(db);
       const expiredAt = new Date(now.getTime() - 1);
@@ -218,9 +218,9 @@ integration('Private Telegram channel import store in PostgreSQL', () => {
     });
     expect(privateChannelImportStatus(operation).canCancel).toBe(true);
     const claim = await requireClaim();
-    await expect(nextPrivateChannelImportDue(db)).resolves.toEqual(
-      operation.expiresAt,
-    );
+    await expect(nextPrivateChannelImportDue(db)).resolves.toMatchObject({
+      dueAt: operation.expiresAt, dbNow: expect.any(Date),
+      });
     const channelId = randomUUID();
     await db.$transaction((tx) =>
       checkpointPrivateChannelImport(tx, claim, {
@@ -324,8 +324,8 @@ integration('Private Telegram channel import store in PostgreSQL', () => {
     await prune();
     await expect(terminalCount(scope)).resolves.toBe(20);
     await expect(terminalCount(foreign)).resolves.toBe(1);
-    await expect(nextPrivateChannelImportDue(db)).resolves.toEqual(
-      active.dueAt,
-    );
+    await expect(nextPrivateChannelImportDue(db)).resolves.toMatchObject({
+      dueAt: active.dueAt, dbNow: expect.any(Date),
+      });
   });
 });

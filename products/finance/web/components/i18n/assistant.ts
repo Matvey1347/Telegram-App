@@ -257,6 +257,35 @@ type FinanceAssistantCopy = {
     : string;
 };
 
+const recoveryCopy = {
+  en: {
+    queuedTurn: "Your message was saved and is ready to resume.",
+    queuedAttachment: "Your upload was saved as a request. Attach the same files to resume it.",
+    uncertainTurn: "The result could not be confirmed. Groshly will not send this request again automatically.",
+    cancelledTurn: "Reply stopped.",
+    stoppingTurn: "Stopping the reply…",
+    resumeTurn: "Resume",
+  },
+  uk: {
+    queuedTurn: "Повідомлення збережено. Його можна продовжити.",
+    queuedAttachment: "Запит збережено. Щоб продовжити, додай ті самі файли.",
+    uncertainTurn: "Результат не вдалося підтвердити. Groshly не повторюватиме цей запит автоматично.",
+    cancelledTurn: "Відповідь зупинено.",
+    stoppingTurn: "Зупиняю відповідь…",
+    resumeTurn: "Продовжити",
+  },
+  ru: {
+    queuedTurn: "Сообщение сохранено. Его можно продолжить.",
+    queuedAttachment: "Запрос сохранён. Чтобы продолжить, прикрепи те же файлы.",
+    uncertainTurn: "Результат не удалось подтвердить. Groshly не повторит этот запрос автоматически.",
+    cancelledTurn: "Ответ остановлен.",
+    stoppingTurn: "Останавливаю ответ…",
+    resumeTurn: "Продолжить",
+  },
+} as const;
+
+export const financeAssistantRecoveryCopy = (locale: FinanceLocale) => recoveryCopy[locale] ?? recoveryCopy.uk;
+
 export const financeAssistantCopy = (locale: FinanceLocale): FinanceAssistantCopy => copy[locale] ?? copy.uk;
 
 export function groshlyAssistantCopy(locale: FinanceLocale): FinanceAssistantCopy {

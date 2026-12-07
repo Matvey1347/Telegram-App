@@ -2,6 +2,8 @@ import type { TelegramManagedPostLinkSource } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { findProtectedNativePublicationAliases } from './telegram-managed-post-ownership';
 
+export type ManagedPostIdentityRecoveryClaim = { owner: string; signal: AbortSignal };
+
 export type ManagedPostIdentitySnapshot = {
   id: string;
   workspaceId?: string;
@@ -16,6 +18,7 @@ export async function updateManagedPostIdentityIfUnchanged(
   post: ManagedPostIdentitySnapshot,
   data: Record<string, unknown>,
   targetDelegate?: unknown,
+  recoveryClaim?: ManagedPostIdentityRecoveryClaim,
 ) {
   if (!prisma) return false;
   const nextIds = data.telegramMessageIds;
@@ -45,11 +48,17 @@ export async function updateManagedPostIdentityIfUnchanged(
     updateMany?: (args: Record<string, unknown>) => Promise<{ count: number }>;
     update: (args: Record<string, unknown>) => Promise<unknown>;
   };
+  recoveryClaim?.signal.throwIfAborted();
   if (delegate.updateMany) {
     const result = await delegate.updateMany({
       where: {
         id: post.id,
         nativeScheduleLineageRequired: false,
+        ...(recoveryClaim ? {
+          status: 'PUBLISHING',
+          deliveryClaimOwner: recoveryClaim.owner,
+          deliveryClaimExpiresAt: { gt: new Date() },
+        } : {}),
         telegramLinkSource: post.telegramLinkSource,
         telegramMessageIds: { equals: post.telegramMessageIds },
         telegramScheduledMessageIds: {
@@ -60,6 +69,7 @@ export async function updateManagedPostIdentityIfUnchanged(
     });
     return result.count === 1;
   }
+  if (recoveryClaim) return false;
   await delegate.update({ where: { id: post.id }, data });
   return true;
 }

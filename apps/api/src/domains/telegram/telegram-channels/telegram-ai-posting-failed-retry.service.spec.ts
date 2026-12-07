@@ -7,6 +7,7 @@ describe('TelegramAiPostingFailedRetryService', () => {
   };
   const prisma = {
     telegramAiPostingTestRun: { findFirst: jest.fn() },
+    aiOperation: { findFirst: jest.fn() },
   };
   const generator = { generate: jest.fn() };
   const service = new TelegramAiPostingFailedRetryService(
@@ -17,6 +18,7 @@ describe('TelegramAiPostingFailedRetryService', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.aiOperation.findFirst.mockResolvedValue(null);
     workspace.resolveWorkspaceIdForUser.mockResolvedValue('workspace-a');
     prisma.telegramAiPostingTestRun.findFirst.mockResolvedValue({
       version: 2,
@@ -74,6 +76,20 @@ describe('TelegramAiPostingFailedRetryService', () => {
       'user-a', 'channel-a', 1, 'MANUAL', undefined, undefined, 'A distinct topic',
       expect.objectContaining({ id: 'run-a', version: 2, failureIndex: 0, publicationIndex: 2 }),
     );
+  });
+
+  it('requires an uncertain paid stage to settle before starting another generation', async () => {
+    prisma.aiOperation.findFirst.mockResolvedValueOnce({ id: 'existing-paid-operation' });
+    await expect(service.regenerateFailedPublication('user-a', 'channel-a', 'run-a', 0, 2))
+      .rejects.toThrow('AI_POSTING_PAID_STAGE_UNCERTAIN');
+    expect(prisma.aiOperation.findFirst).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-a', aiPostingChannelId: 'channel-a', aiPostingTestRunId: 'run-a',
+        status: { in: ['RUNNING', 'UNKNOWN'] },
+      },
+      select: { id: true },
+    });
+    expect(generator.generate).not.toHaveBeenCalled();
   });
 
   it('retries failures without a topic and rejects stale or missing failures', async () => {

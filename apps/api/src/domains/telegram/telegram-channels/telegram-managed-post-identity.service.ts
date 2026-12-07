@@ -1,3 +1,4 @@
+import type { ManagedPostIdentityRecoveryClaim } from './telegram-managed-post-identity-write';
 import {
   updateManagedPostIdentityIfUnchanged,
   type ManagedPostIdentitySnapshot,
@@ -365,12 +366,14 @@ export class TelegramManagedPostIdentityService {
     post: ManagedPostIdentitySnapshot,
     data: Record<string, unknown>,
     targetDelegate?: unknown,
+    recoveryClaim?: ManagedPostIdentityRecoveryClaim,
   ) {
     return updateManagedPostIdentityIfUnchanged(
       this.prisma,
       post,
       data,
       targetDelegate,
+      recoveryClaim,
     );
   }
 
@@ -474,6 +477,8 @@ export class TelegramManagedPostIdentityService {
     postId?: string;
     explicit?: boolean;
     publishedOnly?: boolean;
+    exactPublishedIds?: boolean;
+    recoveryClaim?: ManagedPostIdentityRecoveryClaim;
     loadRemote: (
       channelId: string,
       posts: any[],
@@ -490,6 +495,8 @@ export class TelegramManagedPostIdentityService {
   }) {
     if (!this.prisma) throw new Error('Prisma is required for reconciliation');
     const now = new Date();
+    const updateIdentity = (post: ManagedPostIdentitySnapshot, data: Record<string, unknown>) =>
+      this.updateIdentityIfUnchanged(post, data, undefined, params.recoveryClaim);
     let posts = await this.prisma.telegramManagedPost.findMany({
       where: {
         workspaceId: params.workspaceId,
@@ -577,27 +584,28 @@ export class TelegramManagedPostIdentityService {
         continue;
       }
       for (const post of channelPosts) {
+        params.recoveryClaim?.signal.throwIfAborted();
         result.checked += 1;
         // GramJS currently exposes Bot API rich messages without their rich
         // text blocks. Verify those messages by the exact journaled ID returned
         // by sendRichMessage instead of incorrectly marking them as missing.
-        const richMessages =
-          post.publishMode === 'RICH_MESSAGE' &&
+        const exactMessages =
+          (params.exactPublishedIds || post.publishMode === 'RICH_MESSAGE') &&
           post.telegramMessageIds.length > 0
             ? post.telegramMessageIds.map((messageId) =>
                 remote.published.find((message) => message.id === messageId),
               )
             : [];
-        const richMatch =
-          richMessages.length > 0 && richMessages.every(Boolean)
+        const exactMatch =
+          exactMessages.length > 0 && exactMessages.every(Boolean)
             ? {
                 messageIds: [...post.telegramMessageIds],
-                matchedMessage: richMessages[0]!,
+                matchedMessage: exactMessages[0]!,
               }
             : null;
         const match =
-          richMatch ??
-          this.findPublishedIdentity(
+          exactMatch ??
+          (params.exactPublishedIds ? null : this.findPublishedIdentity(
             {
               text: post.text,
               imageCount: normalizeTelegramPostMediaItems(
@@ -609,7 +617,7 @@ export class TelegramManagedPostIdentityService {
               origin: post.origin,
             },
             remote.recentPublished,
-          );
+          ));
         const currentIdsMatch =
           Boolean(match) &&
           match!.messageIds.length === post.telegramMessageIds.length &&
@@ -623,7 +631,7 @@ export class TelegramManagedPostIdentityService {
             : match
               ? TelegramManagedPostIdVerificationStatus.MISMATCH
               : TelegramManagedPostIdVerificationStatus.MISSING;
-          const updated = await this.updateIdentityIfUnchanged(post, {
+          const updated = await updateIdentity(post, {
             telegramIdVerificationStatus: verification,
             telegramIdVerifiedAt: currentIdsMatch ? checkedAt : null,
             telegramIdLastCheckedAt: checkedAt,
@@ -641,7 +649,7 @@ export class TelegramManagedPostIdentityService {
           if (
             // An automatic bounded history check cannot prove absence of an
             // imported schedule. Retain it for explicit evidence-based repair.
-            params.explicit &&
+            params.explicit && !params.exactPublishedIds &&
             post.origin === TelegramManagedPostOrigin.TELEGRAM &&
             post.remoteImportKey &&
             post.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -666,7 +674,7 @@ export class TelegramManagedPostIdentityService {
               post.scheduledAt &&
               checkedAt.getTime() - post.scheduledAt.getTime() >= 15 * 60_000,
             );
-          const updated = await this.updateIdentityIfUnchanged(post, {
+          const updated = await updateIdentity(post, {
             telegramIdLastCheckedAt: checkedAt,
             ...(graceExpired
               ? {
@@ -709,7 +717,7 @@ export class TelegramManagedPostIdentityService {
         const publishedAt = match.matchedMessage.date
           ? new Date(match.matchedMessage.date)
           : (post.scheduledAt ?? checkedAt);
-        const identityUpdated = await this.updateIdentityIfUnchanged(post, {
+        const identityUpdated = await updateIdentity(post, {
           status: TelegramManagedPostStatus.PUBLISHED,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
           telegramScheduledMessageIds: [],

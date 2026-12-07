@@ -1,3 +1,6 @@
+import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
+import { ServiceUnavailableException } from '@nestjs/common';
+import { wakeAfterDurableAdmission } from '../../../common/wake-after-durable-admission';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma, TelegramManualSyncTargetStatus } from '@prisma/client';
 import type {
@@ -109,8 +112,14 @@ export class TelegramManualSyncOperationsService {
   ) {}
 
   async admit(scope: ManualSyncScope, input: ManualSyncAdmission) {
-    const id = await admitManualSync(this.prisma, scope, input);
-    this.worker.wake();
+    if (isLocalTelegramBotRuntime())
+      throw new ServiceUnavailableException(
+        'The local Telegram bot runtime cannot admit remote background operations.',
+      );
+    const id = await wakeAfterDurableAdmission(
+      () => admitManualSync(this.prisma, scope, input),
+      () => this.worker.wake(),
+    );
     return this.detail(scope, id);
   }
 

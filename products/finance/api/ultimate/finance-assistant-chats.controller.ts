@@ -63,6 +63,16 @@ export class FinanceAssistantChatsController {
     return this.chats.turns(this.identity(botId, request), chatId, page.cursor);
   }
 
+  @Get(':chatId/turns/:turnId')
+  turn(@Param('botId') botId: string, @Param('chatId', ParseUUIDPipe) chatId: string, @Param('turnId', ParseUUIDPipe) turnId: string, @Req() request: Request) {
+    return this.chats.turn(this.identity(botId, request), chatId, turnId);
+  }
+
+  @Post(':chatId/turns/:turnId/cancel')
+  cancel(@Param('botId') botId: string, @Param('chatId', ParseUUIDPipe) chatId: string, @Param('turnId', ParseUUIDPipe) turnId: string, @Req() request: Request) {
+    return this.chats.cancel(this.identity(botId, request), chatId, turnId);
+  }
+
   private identity(botIntegrationId: string, request: Request) {
     const { profileId, telegramBotUserId } = this.requests.authenticate(botIntegrationId, request);
     return { profileId, botIntegrationId, telegramBotUserId };

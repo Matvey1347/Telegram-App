@@ -7,7 +7,7 @@ import {
   promosApi,
   telegramSystemBotApi,
   type Promo,
-  type TelegramInviteLink,
+  type TelegramInviteLinkOption,
 } from "@/lib/api";
 import { telegramSystemBotKeys } from "@/lib/query-keys";
 import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
@@ -45,7 +45,7 @@ export function PromoQuickSendModal({
   );
   const [inviteLinkSearch, setInviteLinkSearch] = useState("");
   const [createdInviteLink, setCreatedInviteLink] =
-    useState<TelegramInviteLink | null>(null);
+    useState<TelegramInviteLinkOption | null>(null);
   // Promo cards contain a compact list read model, not the post or saved link.
   const detail = useQuery({
     queryKey: ["promos", "detail", promo.id],

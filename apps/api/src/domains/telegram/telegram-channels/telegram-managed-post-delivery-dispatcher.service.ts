@@ -9,6 +9,11 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
+import {
+  MANAGED_POST_MANUAL_ATTENTION,
+  MANAGED_POST_RECONCILIATION_BUDGET,
+  uncertainPublicationRetryAt,
+} from './managed-post-uncertain-recovery';
 
 export class ManagedPostDeliveryBlockedError extends Error {}
 
@@ -66,6 +71,14 @@ export class TelegramManagedPostDeliveryDispatcherService {
       throw new ManagedPostDeliveryBlockedError(
         'Telegram permanently rejected this publication; correct channel access or content',
       );
+    if (disposition.state === 'UNKNOWN') {
+      const current = await this.prisma.telegramManagedPost.findFirst({
+        where: { id: post.id, workspaceId: post.workspaceId, telegramChannelId: post.telegramChannelId },
+        select: { status: true, lastError: true },
+      });
+      if (current?.status === 'FAILED' && current.lastError === MANAGED_POST_MANUAL_ATTENTION)
+        throw new ManagedPostDeliveryBlockedError(MANAGED_POST_MANUAL_ATTENTION);
+    }
     const owner = randomUUID();
     const claimed = await this.prisma.$transaction(
       async (tx) => {
@@ -166,6 +179,12 @@ export class TelegramManagedPostDeliveryDispatcherService {
 
   private async run(post: Post, owner: string) {
     const controller = new AbortController();
+    const scope = {
+      id: post.id,
+      workspaceId: post.workspaceId,
+      telegramChannelId: post.telegramChannelId,
+    };
+    let stoppedForUncertainty = false;
     const execute = async () => {
       const outcome = await this.journal.summarise(
         post.id,
@@ -173,12 +192,27 @@ export class TelegramManagedPostDeliveryDispatcherService {
         post.telegramChannelId,
       );
       if (outcome.state === 'UNKNOWN') {
+        stoppedForUncertainty = true;
+        const { count } = await this.prisma.telegramManagedPost.updateMany({
+          where: {
+            ...scope,
+            status: 'PUBLISHING',
+            deliveryClaimOwner: owner,
+            deliveryClaimExpiresAt: { gt: new Date() },
+            deliveryReconciliationAttempts: { lt: MANAGED_POST_RECONCILIATION_BUDGET },
+          },
+          data: { deliveryReconciliationAttempts: { increment: 1 } },
+        });
+        controller.signal.throwIfAborted();
+        if (count !== 1) throw new Error(MANAGED_POST_MANUAL_ATTENTION);
         const reconciliation = await this.moduleRef.resolve<{
           reconcileManagedPostIdentities(params: {
             workspaceId: string;
             channelId: string;
             postId: string;
             explicit: boolean;
+            exactPublishedIds: boolean;
+            recoveryClaim: { owner: string; signal: AbortSignal };
           }): Promise<unknown>;
         }>('managed-post-reconciler', undefined, { strict: false });
         await reconciliation.reconcileManagedPostIdentities({
@@ -186,15 +220,16 @@ export class TelegramManagedPostDeliveryDispatcherService {
           channelId: post.telegramChannelId,
           postId: post.id,
           explicit: true,
+          exactPublishedIds: true,
+          recoveryClaim: { owner, signal: controller.signal },
         });
+        controller.signal.throwIfAborted();
         const recovered = await this.prisma.telegramManagedPost.findFirst({
           where: { id: post.id, workspaceId: post.workspaceId },
           select: { status: true },
         });
         if (recovered?.status === 'PUBLISHED') return;
-        throw new Error(
-          'Telegram outcome is uncertain; checking remote history before any resend',
-        );
+        throw new Error('Telegram outcome is uncertain; awaiting publication evidence');
       }
       if (outcome.state === 'BLOCKED')
         throw new Error(
@@ -234,7 +269,7 @@ export class TelegramManagedPostDeliveryDispatcherService {
       );
       const current = await this.prisma.telegramManagedPost.findFirst({
         where: { id: post.id, workspaceId: post.workspaceId },
-        select: { deliveryAttemptCount: true },
+        select: { deliveryAttemptCount: true, deliveryReconciliationAttempts: true },
       });
       const backoff = Math.min(
         15 * 60_000,
@@ -242,14 +277,16 @@ export class TelegramManagedPostDeliveryDispatcherService {
           2 **
             Math.min(5, Math.max(0, (current?.deliveryAttemptCount ?? 1) - 1)),
       );
-      const retryAt =
-        outcome.state === 'BLOCKED'
+      const uncertain = stoppedForUncertainty || outcome.state === 'UNKNOWN';
+      // A late receipt may change the journal after the uncertain branch has
+      // started. The recovery path must still never authorize a new send.
+      const retryAt = uncertain
+        ? uncertainPublicationRetryAt(current?.deliveryReconciliationAttempts ?? 0, Date.now())
+        : outcome.state === 'BLOCKED'
           ? null
-          : (outcome.retryAt ??
-            new Date(
-              Date.now() + (outcome.state === 'UNKNOWN' ? 5 * 60_000 : backoff),
-            ));
-      await this.prisma.telegramManagedPost.updateMany({
+          : (outcome.retryAt ?? new Date(Date.now() + backoff));
+      const manualAttention = uncertain && retryAt === null;
+      const persisted = await this.prisma.telegramManagedPost.updateMany({
         where: {
           id: post.id,
           workspaceId: post.workspaceId,
@@ -258,17 +295,20 @@ export class TelegramManagedPostDeliveryDispatcherService {
         },
         data: {
           status: 'FAILED',
-          lastError:
-            error instanceof Error ? error.message : 'Publication failed',
+          lastError: manualAttention
+            ? MANAGED_POST_MANUAL_ATTENTION
+            : error instanceof Error ? error.message : 'Publication failed',
           deliveryNextAttemptAt: retryAt,
         },
       });
-      const alertState =
-        outcome.state === 'UNKNOWN' || outcome.state === 'BLOCKED'
-          ? outcome.state
-          : 'RETRY';
-      void this.alerts
-        ?.notify(post, alertState)
+      const alertState = uncertain
+        ? 'UNKNOWN'
+        : outcome.state === 'BLOCKED' ? 'BLOCKED' : 'RETRY';
+      // Initial unknown and exhausted budget are sufficient. Existing
+      // notification source-key dedup also covers process restart.
+      if (persisted.count === 1 && (!uncertain || !stoppedForUncertainty || manualAttention))
+        void this.alerts
+          ?.notify(post, alertState)
         .catch(() =>
           this.logger.warn(
             'Publication failure notification could not be delivered',

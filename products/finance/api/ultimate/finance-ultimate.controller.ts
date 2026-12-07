@@ -10,6 +10,7 @@ import {
   UseInterceptors,
 } from '@nestjs/common';
 import { FileFieldsInterceptor } from '@nestjs/platform-express';
+import { createHash } from 'node:crypto';
 import type { Request, Response } from 'express';
 import type { ConsumerFinanceAssistantStreamEvent } from '@telegram-system/shared';
 import { FinanceConsumerRequestService } from '@consumer-finance/api/http/finance-consumer-request.service';
@@ -74,10 +75,15 @@ export class FinanceUltimateController {
     this.validateTurn(body);
     const identity = this.identity(session, botId);
     const abortController = new AbortController();
-    request.once('aborted', () => abortController.abort());
-    response.once('close', () => {
-      if (!response.writableEnded) abortController.abort();
-    });
+    // Durable turns own their cancellation signal independently of the
+    // connection. Closing a browser, losing Wi-Fi or switching chats only
+    // detaches the stream; explicit cancel uses the scoped turn endpoint.
+    if (!body.chatId) {
+      request.once('aborted', () => abortController.abort());
+      response.once('close', () => {
+        if (!response.writableEnded) abortController.abort();
+      });
+    }
     response.status(200);
     response.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
     response.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -102,9 +108,15 @@ export class FinanceUltimateController {
         onTiming: (timing) => write({ type: 'timing', ...timing }),
       };
       const result = body.chatId
-        ? await this.chats.run(identity, body, (history, mode) =>
-            this.ultimate.message(identity, { ...body, history }, stream, mode),
-          { signal: stream.signal, partialText: () => partialText })
+        ? await this.chats.run(identity, body, (history, mode, signal, checkpoint) =>
+            this.ultimate.message(identity, { ...body, history }, {
+              ...stream,
+              signal,
+              onMessageDelta: (delta) => {
+                stream.onMessageDelta(delta);
+                checkpoint(partialText);
+              },
+            }, mode), { partialText: () => partialText })
         : await this.ultimate.message(identity, body, stream);
       write({ type: 'done', result });
     } catch (error) {
@@ -143,13 +155,20 @@ export class FinanceUltimateController {
     this.validateTurn(body);
     const files = [...(uploaded?.file ?? []), ...(uploaded?.files ?? [])];
     if (!body.chatId) return this.entries.fromFiles(identity, files);
+    // A filename is not a payload identity. Only an identical upload can
+    // replay an admitted command, without retaining receipt/audio bytes.
+    const attachmentFingerprint = createHash('sha256').update(JSON.stringify(files.map((file) => ({
+      name: file.originalname,
+      mime: file.mimetype,
+      digest: createHash('sha256').update(file.buffer).digest('hex'),
+    })))).digest('hex');
     const result = await this.chats.run(identity, {
       ...body, text: files.map((file) => file.originalname).join(', ').slice(0, 2000),
-    }, async () => ({
+    }, async (_history, _mode, signal) => ({
       kind: 'PROPOSAL',
       message: '',
-      proposal: await this.entries.fromFiles(identity, files),
-    }), { attachment: true });
+      proposal: await this.entries.fromFiles(identity, files, signal),
+    }), { attachmentFingerprint });
     return result.proposal;
   }
 

@@ -279,31 +279,17 @@ export function MutualPromotionInviteLinksModal({
                       if (!open) setCreatingParticipantId(null);
                     }}
                     onCreated={(link) => {
-                      const option: MutualPromotionInviteLinkOption = {
-                        ...link,
-                        available: true,
-                        unavailableReason: null,
-                        creatorUsername: link.creatorUsername ?? null,
-                        creatorFirstName: link.creatorFirstName ?? null,
-                        creatorPhotoUrl: link.creatorPhotoUrl ?? null,
-                        creatorMember: link.creatorMember
-                          ? {
-                              id: link.creatorMember.id,
-                              name: link.creatorMember.user.name,
-                              avatarPresentation:
-                                link.creatorMember.avatarPresentation ?? null,
-                            }
-                          : null,
-                      };
-                      queryClient.setQueryData<MutualPromotionInviteLinkOption[]>(
-                        mutualPromotionFolderKeys.inviteOptions(queryInput),
-                        (current = []) => [
-                          ...current.filter((item) => item.id !== option.id),
-                          option,
-                        ],
-                      );
-                      update(participant.id, { inviteLinkId: link.id });
-                      setCreatingParticipantId(null);
+                      // The receipt intentionally carries no counters or folder availability.
+                      // Refresh the existing scoped read model before choosing the new link.
+                      void inviteLinks.refetch().then(({ data, error }) => {
+                        if (!error && data?.some((option) => option.id === link.id && option.available)) {
+                          update(participant.id, { inviteLinkId: link.id });
+                        } else {
+                          setImportErrors((current) => ({ ...current, [participant.id]: "Invite link created. Refresh the available links before selecting it." }));
+                        }
+                        setCreatingParticipantId(null);
+                      });
+
                     }}
                   />
                 </div>

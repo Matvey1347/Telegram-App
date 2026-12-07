@@ -570,7 +570,7 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
     });
   });
 
-  it('clears history and cancels background tests without deleting recent autopilot runs', async () => {
+  it('clears history while retaining active runs and durable command receipts', async () => {
     const ctx = setup();
     await expect(
       ctx.service.clearHistory('user-1', 'channel-1'),
@@ -578,16 +578,27 @@ describe('TelegramAiPostingTestRunService review lifecycle', () => {
     expect(ctx.workspace.resolveWorkspaceIdForUser).toHaveBeenCalledWith(
       'user-1',
     );
-    const deleteArgs = ctx.prisma.telegramAiPostingTestRun.deleteMany.mock
-      .calls[0]?.[0] as { where: Record<string, unknown> };
-    expect(deleteArgs.where).toMatchObject({
-      workspaceId: 'workspace-1',
-      telegramChannelId: 'channel-1',
-      OR: [
-        { status: { not: 'RUNNING' } },
-        { status: 'RUNNING', publications: { path: ['background'], equals: true } },
-        { status: 'RUNNING', updatedAt: { lt: expect.any(Date) } },
-      ],
+    expect(ctx.tx.telegramAiPostingTestRun.deleteMany).toHaveBeenCalledWith({
+      where: expect.objectContaining({
+        workspaceId: 'workspace-1',
+        telegramChannelId: 'channel-1',
+        historyHiddenAt: null,
+        clientCommandId: null,
+        OR: [
+          { status: { not: 'RUNNING' } },
+          { status: 'RUNNING', updatedAt: { lt: expect.any(Date) } },
+        ],
+      }),
+    });
+    expect(ctx.tx.telegramAiPostingTestRun.updateMany).toHaveBeenCalledWith({
+      where: {
+        workspaceId: 'workspace-1',
+        telegramChannelId: 'channel-1',
+        historyHiddenAt: null,
+        clientCommandId: { not: null },
+        status: { not: 'RUNNING' },
+      },
+      data: { historyHiddenAt: expect.any(Date) },
     });
   });
 

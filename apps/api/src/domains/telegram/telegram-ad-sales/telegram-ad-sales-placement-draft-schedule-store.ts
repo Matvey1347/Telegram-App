@@ -1,3 +1,4 @@
+import type { DbDueSample } from '../../../common/db-due-sample';
 import { randomUUID } from 'node:crypto';
 import {
   Prisma,
@@ -233,11 +234,11 @@ export async function settleVerifiedPlacementDraftSchedule(
 
 export async function findNextPlacementDraftScheduleDueAt(
   prisma: Prisma.TransactionClient,
-): Promise<Date | null> {
-  const [next] = await prisma.$queryRaw<{ dueAt: Date }[]>`
-    SELECT "dueAt" FROM "TelegramAdSalePlacementDraftScheduleOperation"
+): Promise<DbDueSample | null> {
+  const [next] = await prisma.$queryRaw<DbDueSample[]>`
+    SELECT "dueAt", clock_timestamp() AT TIME ZONE 'UTC' AS "dbNow" FROM "TelegramAdSalePlacementDraftScheduleOperation"
     WHERE "dueAt" IS NOT NULL AND phase IN ('DRAFT', 'SCHEDULE')
     ORDER BY "dueAt", "bookedAt", id LIMIT 1
   `;
-  return next?.dueAt ?? null;
+  return next ?? null;
 }

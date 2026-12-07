@@ -16,7 +16,9 @@ function setup() {
   };
   const turns = {
     createMany: jest.fn().mockResolvedValue({ count: 1 }),
-    findUniqueOrThrow: jest.fn().mockResolvedValue({ createdAt: date }),
+    findUniqueOrThrow: jest.fn().mockImplementation(({ select }) => Promise.resolve(select ? { status: 'PENDING' } : {
+      createdAt: date, userText: draft.text, status: 'QUEUED', attempt: 1, replyTo: null,
+    })),
     updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     findMany: jest.fn().mockResolvedValue([
       { userText: 'My rent is fixed', assistantText: 'Look at flexible expenses.' },
@@ -46,9 +48,9 @@ describe('FinanceAssistantChatsService', () => {
       { role: 'assistant', text: 'List your fixed expenses.' },
       { role: 'user', text: 'My rent is fixed' },
       { role: 'assistant', text: 'Look at flexible expenses.' },
-    ], 'ADVICE');
+    ], 'ADVICE', expect.any(AbortSignal), expect.any(Function));
     expect(turns.updateMany).toHaveBeenCalledWith({
-      where: { chatId: 'advice', requestId: 'request', attempt: 1, status: 'PENDING' },
+      where: { chatId: 'advice', requestId: 'request', attempt: 1, status: { in: ['PENDING', 'CANCEL_REQUESTED'] } },
       data: { status: 'COMPLETE', assistantText: answer.message, result: answer },
     });
   });
@@ -102,13 +104,14 @@ describe('FinanceAssistantChatsService', () => {
   it('saves the visible response fragment on stop and keeps the incomplete turn out of later context', async () => {
     const { service, turns } = setup();
     const stop = new AbortController();
-    await expect(service.run(profile, draft, async () => {
+    await expect(service.run(profile, draft, async (_history, _mode, signal) => {
       stop.abort();
-      return answer;
+      signal.throwIfAborted();
+      return answer; // unreachable after the controlled stop
     }, { signal: stop.signal, partialText: () => 'Start with' })).rejects.toHaveProperty('name', 'AbortError');
     expect(turns.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ status: 'PENDING', attempt: 1 }),
-      data: { status: 'FAILED', assistantText: 'Start with' },
+      where: expect.objectContaining({ status: { in: ['PENDING', 'CANCEL_REQUESTED'] }, attempt: 1 }),
+      data: { status: 'CANCELLED', assistantText: 'Start with' },
     }));
   });
 });

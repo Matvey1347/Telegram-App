@@ -1,3 +1,4 @@
+import type { DbDueSample } from '../../../common/db-due-sample';
 import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import type {
@@ -102,13 +103,13 @@ export async function claimDirectStage(
 
 export async function findNextDirectStageDueAt(
   prisma: Prisma.TransactionClient,
-): Promise<Date | null> {
-  const [stage] = await prisma.$queryRaw<{ dueAt: Date }[]>`
-    SELECT "dueAt" FROM "CrossPromotionDirectStage"
+): Promise<DbDueSample | null> {
+  const [stage] = await prisma.$queryRaw<DbDueSample[]>`
+    SELECT "dueAt", clock_timestamp() AT TIME ZONE 'UTC' AS "dbNow" FROM "CrossPromotionDirectStage"
     WHERE "dueAt" IS NOT NULL
     ORDER BY "dueAt", "bookedAt", "id" LIMIT 1
   `;
-  return stage?.dueAt ?? null;
+  return stage ?? null;
 }
 
 export async function assertLiveDirectStage(

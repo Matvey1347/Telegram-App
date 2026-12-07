@@ -74,44 +74,72 @@ export class TelegramDraftImportWorker
       return true;
     }
 
+    const controller = new AbortController();
+    let timer: NodeJS.Timeout | undefined;
     try {
-      const contextId = ContextIdFactory.create();
-      this.moduleRef.registerRequestByContextId(
-        {
-          headers: { 'x-workspace-id': operation.workspaceId },
-          user: { sub: operation.actorUserId },
-        },
-        contextId,
-      );
-      const drafts = await this.moduleRef.resolve(
-        TelegramManagedPostCommandService,
-        contextId,
-        { strict: false },
-      );
-      await drafts.createManagedPost(
-        operation.actorUserId,
-        operation.channelId,
-        {
-          title: item.title!,
-          icon: item.icon,
-          text: item.text ?? undefined,
-          imageUrls: item.imageUrls,
-        },
-        {
-          ...(item.editorial && { editorial: item.editorial }),
-          onCreated: (tx, postId) =>
-            checkpointDraftImportItem(tx, operation, {
-              ref: item.ref,
-              status: 'CREATED',
-              postId,
-            }),
-        },
-      );
+      await Promise.race([
+        this.createDraft(operation, item, controller.signal),
+        new Promise<void>((resolve) => {
+          timer = setTimeout(() => {
+            controller.abort();
+            resolve();
+          }, 25_000);
+          timer.unref?.();
+        }),
+      ]);
     } catch (error) {
       if (!(error instanceof DraftImportClaimLost))
         await this.recordFailure(operation, item.ref, error);
+    } finally {
+      if (timer) clearTimeout(timer);
     }
     return true;
+  }
+
+  private async createDraft(
+    operation: DraftImportClaim,
+    item: NonNullable<TelegramUnifiedImportManifest['posts']>[number],
+    signal: AbortSignal,
+  ) {
+    const assertActive = () => {
+      if (signal.aborted || this.stopped) throw new DraftImportClaimLost();
+    };
+    const contextId = ContextIdFactory.create();
+    this.moduleRef.registerRequestByContextId(
+      {
+        headers: { 'x-workspace-id': operation.workspaceId },
+        user: { sub: operation.actorUserId },
+      },
+      contextId,
+    );
+    const drafts = await this.moduleRef.resolve(
+      TelegramManagedPostCommandService,
+      contextId,
+      { strict: false },
+    );
+    assertActive();
+    await drafts.createManagedPost(
+      operation.actorUserId,
+      operation.channelId,
+      {
+        title: item.title!,
+        icon: item.icon,
+        text: item.text ?? undefined,
+        imageUrls: item.imageUrls,
+      },
+      {
+        ...(item.editorial && { editorial: item.editorial }),
+        beforeCreate: async () => assertActive(),
+        onCreated: (tx, postId) => {
+          assertActive();
+          return checkpointDraftImportItem(tx, operation, {
+            ref: item.ref,
+            status: 'CREATED',
+            postId,
+          });
+        },
+      },
+    );
   }
 
   private async recordFailure(

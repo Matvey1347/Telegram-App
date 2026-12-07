@@ -166,7 +166,7 @@ integration('Advertising checkout operation store in PostgreSQL', () => {
     const [claimed] = claims.filter((claim) => claim !== null);
     expect(claims.filter((claim) => claim === null)).toHaveLength(1);
     const original = requireClaim(claimed);
-    expect(await findNextCheckoutStageDueAt(second)).toEqual(original.dueAt);
+    expect(await findNextCheckoutStageDueAt(second)).toMatchObject({ dueAt: original.dueAt, dbNow: expect.any(Date) });
     await db.telegramAdSaleCheckoutStage.update({
       where: { id: original.id },
       data: { dueAt: new Date(0) },
@@ -241,9 +241,9 @@ integration('Advertising checkout operation store in PostgreSQL', () => {
     });
     const urgent = await persist(earlierDeadline);
 
-    await expect(findNextCheckoutStageDueAt(second)).resolves.toEqual(
-      new Date(0),
-    );
+    await expect(findNextCheckoutStageDueAt(second)).resolves.toMatchObject({
+      dueAt: new Date(0), dbNow: expect.any(Date),
+      });
     await expect(
       claimCheckoutStage(second, 'deadline-priority', 30_000),
     ).resolves.toMatchObject({

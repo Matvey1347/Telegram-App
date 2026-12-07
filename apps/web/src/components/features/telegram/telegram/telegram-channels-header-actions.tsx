@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, RefreshCw } from "lucide-react";
+import { Download, Link2, RefreshCw } from "lucide-react";
 import { Button } from "@/components/ui/primitives";
 import type {
   TelegramChannelsTab,
@@ -14,6 +14,7 @@ export function TelegramChannelsHeaderActions({
   onSyncAll,
   onExport,
   onImport,
+  onCreateInviteLinks,
 }: {
   tab: TelegramChannelsTab;
   hasChannels: boolean;
@@ -22,6 +23,7 @@ export function TelegramChannelsHeaderActions({
   onSyncAll: () => void;
   onExport: () => void;
   onImport: () => void;
+  onCreateInviteLinks: () => void;
 }) {
   if (tab === "networks") {
     return <Button onClick={onCreateNetwork}>Create network</Button>;
@@ -47,6 +49,9 @@ export function TelegramChannelsHeaderActions({
       >
         <Download size={16} />
         Export
+      </Button>
+      <Button type="button" variant="secondary" onClick={onCreateInviteLinks}>
+        <Link2 size={16} aria-hidden /> Invite links
       </Button>
       <Button onClick={onImport}>Import</Button>
     </div>

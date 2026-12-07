@@ -44,6 +44,22 @@ export class TelegramAiPostingFailedRetryService {
     const failure = failures[failureIndex];
     if (!failure || typeof failure !== 'object' || Array.isArray(failure))
       throw new NotFoundException('AI_POSTING_FAILURE_NOT_RETRYABLE');
+    const publicationIndex = typeof failure.publicationIndex === 'number'
+      ? failure.publicationIndex
+      : null;
+    const uncertain = await this.prisma.aiOperation.findFirst({
+      where: {
+        workspaceId,
+        aiPostingChannelId: channelId,
+        aiPostingTestRunId: runId,
+        status: { in: ['RUNNING', 'UNKNOWN'] },
+        ...(publicationIndex === null ? {} : {
+          OR: [{ aiPostingPublicationIndex: publicationIndex }, { aiPostingPublicationIndex: null }],
+        }),
+      },
+      select: { id: true },
+    });
+    if (uncertain) throw new ConflictException('AI_POSTING_PAID_STAGE_UNCERTAIN');
     const interrupted = failure.code === 'AI_POSTING_GENERATION_INTERRUPTED';
     const topic = typeof failure.topic === 'string' ? failure.topic.trim().slice(0, 200) : '';
     const reasons = Array.isArray(failure.reasons)

@@ -118,9 +118,9 @@ integration('Direct VP stage store in PostgreSQL', () => {
       { bookedAt: firstBookedAt, dueAt: new Date(1) },
       { bookedAt: firstBookedAt, dueAt: new Date('2099-01-01T00:00:00Z') },
     ]);
-    await expect(findNextDirectStageDueAt(second)).resolves.toEqual(
-      new Date(0),
-    );
+    await expect(findNextDirectStageDueAt(second)).resolves.toMatchObject({
+      dueAt: new Date(0), dbNow: expect.any(Date),
+      });
     const urgent = requireClaim(
       await claimDirectStage(second, 'direct-urgency', 30_000),
     );
@@ -168,9 +168,9 @@ integration('Direct VP stage store in PostgreSQL', () => {
     const [claimed] = contenders.filter((claim) => claim !== null);
     expect(contenders.filter((claim) => claim === null)).toHaveLength(1);
     const original = requireClaim(claimed);
-    await expect(findNextDirectStageDueAt(second)).resolves.toEqual(
-      original.dueAt,
-    );
+    await expect(findNextDirectStageDueAt(second)).resolves.toMatchObject({
+      dueAt: original.dueAt, dbNow: expect.any(Date),
+      });
     await db.crossPromotionDirectStage.update({
       where: { id: original.id },
       data: { dueAt: new Date(0) },

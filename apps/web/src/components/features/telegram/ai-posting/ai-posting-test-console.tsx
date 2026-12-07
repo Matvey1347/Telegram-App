@@ -10,7 +10,6 @@ import {
   Trash2,
 } from "lucide-react";
 import { api, streamProgressAction } from "@/lib/api";
-import { withFeedback } from "@/lib/http/api-client";
 import {
   aiPostingTestRunKeys,
   failureMessage,
@@ -19,6 +18,7 @@ import {
   type Publication,
   type TestRun,
 } from "./ai-posting-test-console-model";
+import { admitAiPostingBackgroundRun } from "./ai-posting-background-command";
 import { AiPostingRunProgress } from "./ai-posting-run-progress";
 import { useRestoredAiPostingRun } from "./use-restored-ai-posting-run";
 import { AiPostingTestRunCard } from "./ai-posting-test-run-card";
@@ -32,7 +32,6 @@ import type {
   ResolvedEmoji,
   TelegramCustomEmojiPackSummary,
   TelegramAiPostingRunProgress,
-  TelegramAiPostingRunAccepted,
 } from "@telegram-system/shared";
 import { useOperationFeedback } from "@/providers/toast-provider";
 
@@ -98,13 +97,8 @@ export function AiPostingTestConsole({
         .data as TestRun[],
   });
   const generate = useMutation({
-    mutationFn: async (count: number) =>
-      (await api.post<TelegramAiPostingRunAccepted>(
-        `/telegram-channels/${channelId}/ai-posting/generate/background`,
-        { count },
-        withFeedback({ feedback: { mode: "managed" } }),
-      )).data,
-    onSuccess: async ({ runId }, count) => {
+    mutationFn: (count: number) => admitAiPostingBackgroundRun(channelId, count),
+    onSuccess: async ({ runId, count }) => {
       if (runId) setAcceptedRun({
         id: runId, channelId, status: "RUNNING", canStop: true, requestedCount: count,
         settingsVersion: 0, version: 0, createdAt: new Date().toISOString(),

@@ -18,10 +18,12 @@ export function validateTelegramImportCommand(
   prefix:
     | 'TELEGRAM_DRAFT_IMPORT'
     | 'TELEGRAM_PUBLIC_CHANNEL_IMPORT'
-    | 'TELEGRAM_PRIVATE_CHANNEL_IMPORT',
+    | 'TELEGRAM_PRIVATE_CHANNEL_IMPORT'
+    | 'TELEGRAM_INVITE_LINK',
 ) {
   const label =
-    prefix === 'TELEGRAM_DRAFT_IMPORT' ? 'Draft import' : 'Channel import';
+    prefix === 'TELEGRAM_INVITE_LINK' ? 'Invite link'
+      : prefix === 'TELEGRAM_DRAFT_IMPORT' ? 'Draft import' : 'Channel import';
   const timestamp = /^(\d{13}):[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.exec(
     clientCommandId,
   )?.[1];

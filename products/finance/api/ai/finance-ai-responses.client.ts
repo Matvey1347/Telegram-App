@@ -51,55 +51,43 @@ export async function requestFinanceStructuredResponse(
     ...(input.onOutputTextDelta ? { stream: true } : {}),
   });
 
-  let response: Response | undefined;
   const deadline = AbortSignal.timeout(25_000);
-  for (let attempt = 0; attempt < 3; attempt += 1) {
-    try {
-      response = await fetch(OPENAI_RESPONSES_URL, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${input.apiKey}`,
-        'Content-Type': 'application/json',
-        'X-Client-Request-Id': randomUUID(),
-      },
-      body: requestBody,
-      signal: input.signal
-        ? AbortSignal.any([input.signal, deadline])
-        : deadline,
-      });
-    } catch (error) {
-      if (input.signal?.aborted || deadline.aborted || attempt === 2) throw error;
-      await new Promise((resolve) => setTimeout(resolve, PROVIDER_RETRY_DELAY_MS * (attempt + 1)));
-      continue;
-    }
-    if (!RETRYABLE_PROVIDER_STATUSES.has(response.status) || attempt === 2) {
-      break;
-    }
-    await new Promise((resolve) =>
-      setTimeout(resolve, PROVIDER_RETRY_DELAY_MS * (attempt + 1)),
-    );
+  input.signal?.throwIfAborted();
+  const dispatch = () => fetch(OPENAI_RESPONSES_URL, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${input.apiKey}`,
+      'Content-Type': 'application/json',
+      'X-Client-Request-Id': randomUUID(),
+    },
+    body: requestBody,
+    signal: input.signal ? AbortSignal.any([input.signal, deadline]) : deadline,
+  });
+  // The assistant owns its execution signal and its paid attempt. A network
+  // failure or 5xx may contain an unseen billable effect. Preserve the legacy
+  // retry policy only for callers outside that assistant lifecycle.
+  const response = input.signal ? await dispatch() : await retryLegacyResponse(dispatch, deadline);
+
+  if (response.ok && input.onOutputTextDelta) {
+    return readStreamingResponse(response, input.onOutputTextDelta);
   }
 
-  if (response!.ok && input.onOutputTextDelta) {
-    return readStreamingResponse(response!, input.onOutputTextDelta);
-  }
-
-  const body = (await response!.json().catch(() => ({}))) as {
+  const body = (await response.json().catch(() => ({}))) as {
     output_text?: string;
     output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
     usage?: FinanceAiResponseUsage;
     error?: { code?: string; type?: string };
   };
-  if (!response!.ok) {
-    const providerRequestId = response!.headers.get('x-request-id');
+  if (!response.ok) {
+    const providerRequestId = response.headers.get('x-request-id');
     throw new BadGatewayException({
       message:
-        response!.status === 401
+        response.status === 401
           ? 'Finance AI credential is invalid'
           : input.providerFailureMessage,
       code: 'FINANCE_AI_PROVIDER_ERROR',
       details: {
-        providerStatus: response!.status,
+        providerStatus: response.status,
         providerCode: body.error?.code || body.error?.type || null,
         providerRequestId,
       },
@@ -111,6 +99,20 @@ export async function requestFinanceStructuredResponse(
       ?.flatMap((item) => item.content || [])
       .find((item) => item.type === 'output_text')?.text;
   return { text, usage: body.usage };
+}
+
+async function retryLegacyResponse(dispatch: () => Promise<Response>, deadline: AbortSignal) {
+  for (let attempt = 1; attempt < 3; attempt += 1) {
+    try {
+      const response = await dispatch();
+      if (!RETRYABLE_PROVIDER_STATUSES.has(response.status)) return response;
+    } catch (error) {
+      if (deadline.aborted) throw error;
+    }
+    await new Promise((resolve) => setTimeout(resolve, PROVIDER_RETRY_DELAY_MS * attempt));
+    deadline.throwIfAborted();
+  }
+  return dispatch();
 }
 
 async function readStreamingResponse(

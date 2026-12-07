@@ -1,10 +1,13 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import * as Slider from "@radix-ui/react-slider";
 import { CirclePlus } from "lucide-react";
-import type { TelegramInviteLink, TelegramInviteLinkOption } from "@/lib/api";
+import type { TelegramInviteLinkOption } from "@/lib/api";
+import type { TelegramInviteLinkOperationItem } from "@telegram-system/shared";
+import { useInviteLinkOperation } from "./use-invite-link-operation";
+import { InviteLinkOperationHistory } from "./invite-link-operation-history";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import {
@@ -102,7 +105,7 @@ export function TelegramInviteLinkCreateInline({
   initialTitle = "",
 }: {
   channelId: string;
-  onCreated: (link: TelegramInviteLink) => void;
+  onCreated: (link: TelegramInviteLinkOption) => void;
   open?: boolean;
   initialTitle?: string;
   onOpenChange?: (open: boolean) => void;
@@ -136,46 +139,15 @@ export function TelegramInviteLinkCreateInline({
   const selectedAccount = accounts.find((account) => account.sourceId === accountId)
     ?? accounts.find((account) => account.isPreferredInviteLinkAccount)
     ?? accounts[0];
-  const create = useMutation({
-    mutationFn: (submission: {
-      channelId: string;
-      request: Parameters<typeof telegramChannelsApi.createInviteLink>[1];
-      creatorUsername: string;
-      creatorPhotoUrl?: string | null;
-    }) =>
-      telegramChannelsApi.createInviteLink(submission.channelId, submission.request),
-    onSuccess: (link, submission) => {
-      // During rolling upgrades the create endpoint can omit presentation.
-      // Use the submitted actor even if the account query changed in flight.
-      const immediatelySelectableLink: TelegramInviteLink = {
-        ...link,
-        name: link.name || submission.request.title,
-        creatorUsername: link.creatorUsername ?? submission.creatorUsername,
-        creatorPhotoUrl: link.creatorPhotoUrl ?? submission.creatorPhotoUrl ?? null,
-      };
-      queryClient.setQueryData<TelegramInviteLinkOption[]>(
-        telegramChannelKeys.inviteLinkInitial(
-          submission.channelId,
-          immediatelySelectableLink.id,
-        ),
-        [immediatelySelectableLink],
-      );
-      onCreated(immediatelySelectableLink);
-      setTitle("");
-      setOpen(false);
-      void queryClient.invalidateQueries({
-        queryKey: telegramChannelKeys.inviteLinks(submission.channelId),
-        refetchType: "none",
-      });
-    },
-  });
-  function submit() {
-    if (!selectedAccount) return;
-    create.mutate({
-      channelId,
-      creatorUsername: selectedAccount.displayName.replace(/^@/, ""),
-      creatorPhotoUrl: selectedAccount.avatarUrl,
-      request: {
+  const operations = useInviteLinkOperation(channelId, open);
+  const [submittedAccount, setSubmittedAccount] = useState<{ operationId: string; username: string; photoUrl?: string | null; scope: string } | null>(null);
+  const unknownTitle = operations.operations.some(({ items }) => items.some((item) => item.channelId === channelId && item.title === title.trim() && item.status === "UNKNOWN"));
+  const createPending = operations.busy;
+  async function submit() {
+    if (!selectedAccount || !operations.ready || (operations.loading || operations.refreshingHistory) || operations.readError || operations.anyActive || unknownTitle) return;
+    try {
+      const accepted = await operations.admit([{
+        channelId,
         title: title.trim(),
         requestNeeded,
         mtprotoAccountId: selectedAccount.sourceId,
@@ -188,8 +160,25 @@ export function TelegramInviteLinkCreateInline({
         ...(monthlyFeeEnabled && Number(monthlyFeeStars) > 0
           ? { monthlyFeeStars: Number(monthlyFeeStars) }
           : {}),
-      },
-    });
+      }]);
+      setSubmittedAccount({ operationId: accepted.id, scope: operations.scopeKey, username: selectedAccount.displayName.replace(/^@/, ""), photoUrl: selectedAccount.avatarUrl });
+    } catch { /* History/retry controls expose uncertain admission. */ }
+  }
+  function selectCreated(item: TelegramInviteLinkOperationItem) {
+    if (item.status !== "SUCCESS" || !item.result || item.channelId !== channelId) return;
+    const actor = submittedAccount?.operationId === operations.operation?.id && submittedAccount?.scope === operations.scopeKey ? submittedAccount : null;
+    const option: TelegramInviteLinkOption = {
+      ...item.result,
+      name: item.result.name || item.title,
+      telegramChannelId: channelId,
+      creatorUsername: actor?.username,
+      creatorPhotoUrl: actor?.photoUrl,
+    };
+    // Only persisted SUCCESS receipts are selectable. No invented counters.
+    queryClient.setQueryData<TelegramInviteLinkOption[]>(telegramChannelKeys.inviteLinkInitial(channelId, option.id), [option]);
+    onCreated(option);
+    setTitle("");
+    setOpen(false);
   }
 
   if (!open && controlledOpen === undefined) {
@@ -235,14 +224,14 @@ export function TelegramInviteLinkCreateInline({
           maxLength={32}
           placeholder="e.g. Mutual promotion October"
           onChange={(event) => setTitle(event.target.value)}
-          disabled={create.isPending}
+          disabled={createPending}
         />
       </FormField>
       <FormField label="MTProto account" required>
         <CustomSelect
           value={selectedAccount?.sourceId ?? ""}
           onChange={setAccountId}
-          disabled={sources.isLoading || create.isPending || !accounts.length}
+          disabled={sources.isLoading || createPending || !accounts.length}
           placeholder={
             sources.isLoading ? "Loading accounts…" : "Select MTProto account"
           }
@@ -278,7 +267,7 @@ export function TelegramInviteLinkCreateInline({
             inputMode="numeric"
             value={monthlyFeeStars}
             onChange={(event) => setMonthlyFeeStars(event.target.value)}
-            disabled={create.isPending}
+            disabled={createPending}
             placeholder="Telegram validates its current maximum"
           />
         </FormField>
@@ -304,14 +293,14 @@ export function TelegramInviteLinkCreateInline({
                 value={expiryDate}
                 min={localDateParts(new Date()).date}
                 onChange={(event) => setExpiryDate(event.target.value)}
-                disabled={create.isPending}
+                disabled={createPending}
               />
             </FormField>
             <FormField label="Expiry time" required>
               <TimeInput
                 value={expiryTime}
                 onChange={(event) => setExpiryTime(event.target.value)}
-                disabled={create.isPending}
+                disabled={createPending}
               />
             </FormField>
           </div>
@@ -343,7 +332,7 @@ export function TelegramInviteLinkCreateInline({
               inputMode="numeric"
               value={usageLimit}
               onChange={(event) => setUsageLimit(event.target.value)}
-              disabled={create.isPending}
+              disabled={createPending}
               placeholder="Telegram validates its current maximum"
             />
           </FormField>
@@ -355,30 +344,32 @@ export function TelegramInviteLinkCreateInline({
       {!sources.isLoading && !sources.isError && !accounts.length ? (
         <FormError message="No connected MTProto account can manage invite links for this channel." />
       ) : null}
-      {create.isError ? (
-        <FormError message="Telegram could not create the invite link. Check the selected account's channel permissions and try again." />
-      ) : null}
+      <InviteLinkOperationHistory operations={operations.operations} selected={operations.operation} channelId={channelId}
+        select={operations.select} cancel={operations.cancel}
+        retry={operations.retry} refresh={operations.refresh} busy={operations.busy}
+        readError={operations.readError} loading={operations.loading} onSelectResult={selectCreated} />
+      {operations.actionError ? <FormError message={operations.commandExpired ? "The unaccepted command has expired. Refresh operation history before creating again." : "Could not confirm the request. Refresh history or retry the exact same parameters; do not create a replacement blindly."} /> : null}
+      {unknownTitle ? <FormError message="An earlier request with this name has an uncertain outcome. Verify the original link before creating another." /> : null}
       <div className="flex justify-end gap-2">
         <Button
           type="button"
           variant="secondary"
           onClick={() => setOpen(false)}
-          disabled={create.isPending}
         >
-          Cancel
+          Close
         </Button>
         <Button
           type="button"
           disabled={
             !title.trim() ||
             !selectedAccount ||
-            create.isPending ||
+            createPending || !operations.ready || (operations.loading || operations.refreshingHistory) || operations.readError || operations.anyActive || unknownTitle ||
             hasInvalidEnabledNumber ||
             (timeLimitPreset < 3 && (!expiryDate || !expiryTime))
           }
-          onClick={submit}
+          onClick={() => void submit()}
         >
-          {create.isPending ? "Creating in Telegram…" : "Create and select"}
+          {createPending ? "Sending request…" : "Create invite link"}
         </Button>
       </div>
     </div>

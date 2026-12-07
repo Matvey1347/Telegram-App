@@ -1,3 +1,4 @@
+import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 import {
   HttpException,
   Injectable,
@@ -57,18 +58,18 @@ export class TelegramManualSyncWorker
   ) {}
 
   onApplicationBootstrap() {
-    this.due.start();
+    if (!isLocalTelegramBotRuntime()) this.due.start();
   }
   onApplicationShutdown() {
     this.stopped = true;
     this.due.stop();
   }
   wake() {
-    this.due.wake();
+    if (!isLocalTelegramBotRuntime()) this.due.wake();
   }
 
   async processNext() {
-    if (this.stopped) return false;
+    if (this.stopped || isLocalTelegramBotRuntime()) return false;
     const claim = await claimManualSyncTarget(this.prisma);
     if (!claim) return false;
     let timer: NodeJS.Timeout | undefined;

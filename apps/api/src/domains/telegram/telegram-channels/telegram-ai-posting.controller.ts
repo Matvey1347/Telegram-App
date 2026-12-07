@@ -16,7 +16,7 @@ import { TELEGRAM_AI_POSTING_MAX_MEDIA_GUIDANCE_LENGTH, TELEGRAM_AI_POSTING_MAX_
 import { TelegramAiPostingChannelAnalysisService } from './telegram-ai-posting-channel-analysis.service';
 import { TelegramAiPostingReferenceAnalysisService } from './telegram-ai-posting-reference-analysis.service';
 import type { Response } from 'express';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUrl, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, IsUrl, IsUUID, Max, MaxLength, Min } from 'class-validator';
 import {
   CurrentUser,
   type JwtUser,
@@ -50,6 +50,9 @@ class ImportTelegramAiPostingSettingsDto {
 }
 class GenerateTelegramAiPostingDto {
   @IsInt() @Min(1) @Max(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE) count!: number;
+}
+class GenerateTelegramAiPostingBackgroundDto extends GenerateTelegramAiPostingDto {
+  @IsOptional() @IsUUID('4') clientCommandId?: string;
 }
 class RegenerateFailedPublicationDto {
   @IsInt() @Min(0) failureIndex!: number;
@@ -140,11 +143,11 @@ export class TelegramAiPostingController {
   generateInBackground(
     @CurrentUser() user: JwtUser,
     @Param('channelId') id: string,
-    @Body() dto: GenerateTelegramAiPostingDto,
+    @Body() dto: GenerateTelegramAiPostingBackgroundDto,
   ): Promise<TelegramAiPostingRunAccepted> {
     return new Promise((resolve, reject) => {
       void this.generator
-        .generate(user.sub, id, dto.count, 'MANUAL', undefined, undefined, undefined, undefined, (runId) => resolve({ runId }))
+        .generate(user.sub, id, dto.count, 'MANUAL', undefined, undefined, undefined, undefined, (runId) => resolve({ runId }), dto.clientCommandId)
         .catch(reject);
     });
   }

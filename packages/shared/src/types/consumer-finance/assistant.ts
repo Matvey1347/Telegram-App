@@ -90,7 +90,19 @@ export type ConsumerFinanceAssistantTurn = {
   userText: string;
   assistantText: string | null;
   replyTo: ConsumerFinanceAssistantMessage | null;
+  /** Optional for transcripts persisted/read by older clients. */
+  status?: ConsumerFinanceAssistantTurnStatus;
+  result?: ConsumerFinanceAssistantMessageResult | null;
+  attachment?: boolean;
 };
+
+export type ConsumerFinanceAssistantTurnStatus =
+  | "QUEUED"
+  | "PENDING"
+  | "CANCEL_REQUESTED"
+  | "CANCELLED"
+  | "UNKNOWN"
+  | "COMPLETE";
 
 export type ConsumerFinanceAssistantPage<T> = {
   items: T[];

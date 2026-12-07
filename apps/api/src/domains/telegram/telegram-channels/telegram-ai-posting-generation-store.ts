@@ -48,6 +48,23 @@ export async function readTelegramAiPostingGenerationSettings(
   return { channel, settings };
 }
 
+type BackgroundCommand = { commandActorId: string; clientCommandId: string };
+
+export async function findTelegramAiPostingCommand(
+  client: Prisma.TransactionClient,
+  scope: { workspaceId: string; telegramChannelId: string },
+  command: BackgroundCommand,
+  count: number,
+) {
+  const prior = await client.telegramAiPostingTestRun.findUnique({
+    where: { workspaceId_telegramChannelId_commandActorId_clientCommandId: { ...scope, ...command } },
+    select: { id: true, version: true, requestedCount: true },
+  });
+  if (prior && prior.requestedCount !== count)
+    throw new ConflictException('AI_POSTING_COMMAND_PAYLOAD_CHANGED');
+  return prior;
+}
+
 export async function createTelegramAiPostingGenerationRun(
   prisma: PrismaService,
   workspaceId: string,
@@ -56,9 +73,18 @@ export async function createTelegramAiPostingGenerationRun(
   settingsVersion: number,
   hybrid: boolean,
   background = false,
+  command?: BackgroundCommand,
 ) {
   const create = async (client: Prisma.TransactionClient) => {
     const scope = { workspaceId, telegramChannelId: channelId };
+    if (command) {
+      const prior = await findTelegramAiPostingCommand(client, scope, command, count);
+      if (prior) return { ...prior, editorialOffset: 0, existing: true };
+    }
+    const reuseActive = (active: { id: string; version: number }) => {
+      if (command) throw new ConflictException('AI_POSTING_BACKGROUND_RUN_ACTIVE');
+      return { id: active.id, version: active.version, editorialOffset: 0, existing: true };
+    };
     if (background) {
       const pendingScope = { ...scope, ...AI_POSTING_BACKGROUND_RUN_FILTER, status: 'RUNNING' };
       const active = await client.telegramAiPostingTestRun.findFirst({
@@ -66,12 +92,12 @@ export async function createTelegramAiPostingGenerationRun(
         select: { id: true, version: true, status: true, updatedAt: true, requestedCount: true, publications: true, failures: true },
       });
       if (active && serializeTelegramAiPostingRunProgress(active).status === 'RUNNING')
-        return { id: active.id, version: active.version, editorialOffset: 0, existing: true };
+        return reuseActive(active);
       if (active && !await recoverInterruptedAiPostingRun(client, scope, active)) {
         const stillActive = await client.telegramAiPostingTestRun.findFirst({
           where: { ...pendingScope, id: active.id }, select: { id: true, version: true },
         });
-        if (stillActive) return { ...stillActive, editorialOffset: 0, existing: true };
+        if (stillActive) return reuseActive(stillActive);
       }
     }
     const { _sum } = await client.telegramAiPostingTestRun.aggregate({
@@ -81,6 +107,7 @@ export async function createTelegramAiPostingGenerationRun(
     const run = await client.telegramAiPostingTestRun.create({
       data: {
         ...scope,
+        ...command,
         requestedCount: count,
         settingsVersion,
         status: 'RUNNING',

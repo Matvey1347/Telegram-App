@@ -974,6 +974,7 @@ model User {
   telegramDraftImports                      TelegramDraftImportOperation[]
   telegramPublicChannelImports              TelegramPublicChannelImportOperation[]
   telegramPrivateChannelImports             TelegramPrivateChannelImportOperation[]
+  telegramInviteLinkOperations              TelegramInviteLinkOperation[]
   createdTelegramBots                       TelegramBotIntegration[]              @relation("TelegramBotCreatedBy")
   createdTelegramUserAccounts               TelegramUserAccountIntegration[]      @relation("TelegramUserAccountCreatedBy")
   createdPromos                             Promo[]                               @relation("PromoCreatedBy")
@@ -1182,6 +1183,7 @@ model Workspace {
   telegramDraftImports                   TelegramDraftImportOperation[]
   telegramPublicChannelImports           TelegramPublicChannelImportOperation[]
   telegramPrivateChannelImports          TelegramPrivateChannelImportOperation[]
+  telegramInviteLinkOperations           TelegramInviteLinkOperation[]
   telegramAdSaleCheckoutOperations      TelegramAdSaleCheckoutOperation[]
   telegramAdSalePlacementEditReceipts  TelegramAdSalePlacementEditReceipt[]
   telegramAdSalePlacementDraftScheduleOperations TelegramAdSalePlacementDraftScheduleOperation[]
@@ -2088,6 +2090,9 @@ model TelegramAiPostingTestRun {
   id                String          @id @default(cuid())
   workspaceId       String
   telegramChannelId String
+  commandActorId    String?
+  clientCommandId   String?
+  historyHiddenAt   DateTime?
   requestedCount    Int
   settingsVersion   Int
   version           Int             @default(1)
@@ -2105,6 +2110,7 @@ model TelegramAiPostingTestRun {
   workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   telegramChannel   TelegramChannel @relation(fields: [telegramChannelId], references: [id], onDelete: Cascade)
 
+  @@unique([workspaceId, telegramChannelId, commandActorId, clientCommandId], map: "TelegramAiPostingTestRun_command_key")
   @@index([workspaceId, telegramChannelId, createdAt])
 }
 
@@ -4297,6 +4303,62 @@ model TelegramPublicChannelImportOperation {
   @@index([workspaceId, actorUserId, updatedAt, id], map: "TelegramPublicChannelImport_scope_updated_idx")
   @@index([status, dueAt, id], map: "TelegramPublicChannelImport_due_idx")
   @@index([actorUserId], map: "TelegramPublicChannelImport_actor_idx")
+}
+
+enum TelegramInviteLinkStagePhase {
+  PENDING
+  PREPARING
+  STARTED
+  ACKED
+  SUCCESS
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+
+/// A durable command retains immutable actor/channel/account binding and item evidence.
+model TelegramInviteLinkOperation {
+  id              String                    @id @default(uuid()) @db.Uuid
+  workspaceId     String
+  actorUserId     String
+  clientCommandId String
+  requestHash     String                    @db.VarChar(64)
+  createdAt       DateTime                  @default(now())
+  workspace       Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  actor           User                      @relation(fields: [actorUserId], references: [id], onDelete: Restrict)
+  stages          TelegramInviteLinkStage[]
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "InviteLinkOperation_command_key")
+  @@index([workspaceId, actorUserId, createdAt, id], map: "InviteLinkOperation_history_idx")
+  @@index([actorUserId])
+}
+
+model TelegramInviteLinkStage {
+  id                 String                       @id @default(uuid()) @db.Uuid
+  operationId        String                       @db.Uuid
+  ordinal            Int
+  channelId          String
+  telegramChatId     String
+  accountId          String
+  telegramUserId     String
+  title              String                       @db.VarChar(32)
+  requestNeeded      Boolean
+  expiresAt          DateTime?
+  usageLimit         Int?
+  monthlyFeeStars    Int?
+  phase              TelegramInviteLinkStagePhase @default(PENDING)
+  dueAt              DateTime?
+  owner              String?
+  attempts           Int                          @default(0)
+  projectionAttempts Int                          @default(0)
+  receipt            Json?
+  resultId           String?
+  errorCode          String?                      @db.VarChar(64)
+  updatedAt          DateTime                     @default(now())
+  operation          TelegramInviteLinkOperation  @relation(fields: [operationId], references: [id], onDelete: Cascade)
+
+  @@unique([operationId, ordinal], map: "InviteLinkStage_ordinal_key")
+  @@index([phase, dueAt, id], map: "InviteLinkStage_due_idx")
 }
 
 enum TelegramPrivateChannelJoinPhase {
@@ -6697,6 +6759,7 @@ model TelegramManagedPost {
   deliveryClaimExpiresAt       DateTime?
   deliveryNextAttemptAt       DateTime?
   deliveryAttemptCount        Int                                     @default(0)
+  deliveryReconciliationAttempts Int                                  @default(0)
   lastError                    String?
   plannerFormatId              String?
   plannerSlotId                String?

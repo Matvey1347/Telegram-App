@@ -47,6 +47,7 @@ import {
   TelegramNetworksSection,
   NetworkFormModal,
 } from "./telegram-channels-networks-panel";
+import { InviteLinkBatchModal } from "./invite-link-batch-modal";
 import { ImportChannelModal } from "./telegram-channels-import-modal";
 import {
   requestErrorMessage,
@@ -74,6 +75,7 @@ export function TelegramChannelsWorkspace() {
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
   const [importOpen, setImportOpen] = useState(false);
+  const [inviteLinksOpen, setInviteLinksOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [mtprotoCreateOpen, setMtprotoCreateOpen] = useState(false);
@@ -216,6 +218,7 @@ export function TelegramChannelsWorkspace() {
       onSyncAll={() => setWorkspaceSyncOpen(true)}
       onExport={() => setExportOpen(true)}
       onImport={() => setImportOpen(true)}
+      onCreateInviteLinks={() => setInviteLinksOpen(true)}
     />
   );
   return (
@@ -319,6 +322,9 @@ export function TelegramChannelsWorkspace() {
           createOpen={mtprotoCreateOpen}
           onCreateClose={() => setMtprotoCreateOpen(false)}
         />
+      ) : null}
+      {tab === "channels" && inviteLinksOpen ? (
+        <InviteLinkBatchModal channels={channels ?? []} onClose={() => setInviteLinksOpen(false)} />
       ) : null}
       <ImportChannelModal
         open={importOpen}

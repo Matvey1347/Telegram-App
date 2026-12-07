@@ -164,7 +164,7 @@ export function GroshlyAssistantChats(props: Props) {
           detail.isError
             ? <GroshlyAssistantError message={copy.loadError} retryLabel={copy.create} onRetry={() => select("", true)} />
             : <p role="status">{copy.loading}</p>
-        ) : <ChatTranscript key={selection.version} {...props} chat={current} fresh={selection.fresh} createConversation={createConversation} />}
+        ) : <ChatTranscript key={`${profileId}:${selection.version}`} {...props} chat={current} fresh={selection.fresh} createConversation={createConversation} />}
       </section>
     </div>
   );
@@ -196,6 +196,7 @@ function ChatTranscript({ chat, fresh, createConversation, profileId, ...props }
   return <FinanceAssistantDrawer {...props} open onOpenChange={() => {}} presentation="groshly" createConversation={createConversation} conversation={chat && {
     id: chat.id,
     mode: chat.mode,
+    latestTurn: latest?.items[0],
     initialMessages: transcriptMessages(latest?.items ?? [], assistant.proposal),
     olderMessages: transcriptMessages(older.flatMap((page) => page.items), assistant.proposal),
     loadEarlier: turns.hasNextPage ? () => void turns.fetchNextPage() : undefined,

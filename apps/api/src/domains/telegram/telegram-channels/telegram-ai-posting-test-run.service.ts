@@ -1,3 +1,4 @@
+import { clearTelegramAiPostingHistory } from './telegram-ai-posting-history';
 import { readStoredPostcardLettering, telegramAiPostingPostcardProfile } from './telegram-ai-posting-postcard';
 import { validateBotWatermark } from './telegram-ai-posting-bot-watermark';
 import {
@@ -8,7 +9,7 @@ import {
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
-import { AI_POSTING_BACKGROUND_RUN_FILTER, AI_POSTING_STALE_RUN_MS, readTelegramAiPostingRunProgress, recoverInterruptedAiPostingRun, serializeTelegramAiPostingRunProgress } from './telegram-ai-posting-progress';
+import { AI_POSTING_BACKGROUND_RUN_FILTER, readTelegramAiPostingRunProgress, recoverInterruptedAiPostingRun, serializeTelegramAiPostingRunProgress } from './telegram-ai-posting-progress';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AiGateway } from '../../operations/ai/ai-gateway';
@@ -63,7 +64,7 @@ export class TelegramAiPostingTestRunService {
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
     const runs = await this.prisma.telegramAiPostingTestRun.findMany({
-      where: { workspaceId, telegramChannelId: channelId },
+      where: { workspaceId, telegramChannelId: channelId, historyHiddenAt: null },
       orderBy: { createdAt: 'desc' },
       take: 20,
       select: {
@@ -124,19 +125,7 @@ export class TelegramAiPostingTestRunService {
 
   async clearHistory(userId: string, channelId: string) {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
-    const staleRunCutoff = new Date(Date.now() - AI_POSTING_STALE_RUN_MS);
-    const result = await this.prisma.telegramAiPostingTestRun.deleteMany({
-      where: {
-        workspaceId,
-        telegramChannelId: channelId,
-        OR: [
-          { status: { not: 'RUNNING' } },
-          { status: 'RUNNING', ...AI_POSTING_BACKGROUND_RUN_FILTER },
-          { status: 'RUNNING', updatedAt: { lt: staleRunCutoff } },
-        ],
-      },
-    });
-    return { deletedCount: result.count };
+    return clearTelegramAiPostingHistory(this.prisma, workspaceId, channelId);
   }
 
   async prepareBotImage(userId: string, channelId: string, runId: string, input: {

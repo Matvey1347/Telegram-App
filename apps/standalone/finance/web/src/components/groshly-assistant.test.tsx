@@ -13,11 +13,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GroshlyApp } from "@finance-web/groshly/main";
 import { initial } from "@finance-web/groshly/data";
 
-const { message, chat, chats, turns, createChat, renameChat, moveChat, deleteChat } = vi.hoisted(() => ({
-  message: vi.fn(), chat: vi.fn(), chats: vi.fn(), turns: vi.fn(), createChat: vi.fn(), renameChat: vi.fn(), moveChat: vi.fn(), deleteChat: vi.fn(),
+const { message, chat, chats, turn, turns, cancelTurn, createChat, renameChat, moveChat, deleteChat } = vi.hoisted(() => ({
+  message: vi.fn(), chat: vi.fn(), chats: vi.fn(), turn: vi.fn(), turns: vi.fn(), cancelTurn: vi.fn(), createChat: vi.fn(), renameChat: vi.fn(), moveChat: vi.fn(), deleteChat: vi.fn(),
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-assistant-api", () => ({
-  consumerFinanceAssistantApi: { message, chat, chats, turns, createChat, renameChat, moveChat, deleteChat },
+  consumerFinanceAssistantApi: { message, chat, chats, turn, turns, cancelTurn, createChat, renameChat, moveChat, deleteChat },
   FinanceAssistantRequestError: Error,
 }));
 const entitlement = vi.hoisted(() => ({ remaining: null as number | null }));
@@ -379,6 +379,11 @@ describe("Groshly AI", () => {
 
   it("stops the stream and keeps the visible fragment without showing an error", async () => {
     let signal: AbortSignal | undefined;
+    cancelTurn.mockImplementation(async (_botId, _chatId, id) => ({
+      id,
+      status: "CANCELLED",
+      result: null,
+    }));
     message.mockImplementationOnce((_botId, _input, options) =>
       new Promise((_resolve, reject) => {
         signal = options.signal;
@@ -398,6 +403,7 @@ describe("Groshly AI", () => {
     partial.replaceChildren(wrapper);
     fireEvent.click(stop);
     await waitFor(() => expect(signal?.aborted).toBe(true));
+    expect(cancelTurn).toHaveBeenCalledWith("fixture-bot", "new-chat", expect.any(String));
     expect(screen.getByText("Your balance is")).toBeVisible();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });

@@ -1,3 +1,6 @@
+import { MANAGED_POST_MANUAL_ATTENTION } from './managed-post-uncertain-recovery';
+import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
+import { DueTaskSchedule } from '../../operations/scheduled-tasks/due-task-schedule';
 import { admitManagedPostSchedule, releaseManagedPostSchedule } from './telegram-managed-post-schedule-admission';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
@@ -217,6 +220,64 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       secondJournal.runOperation(input(), remote, () => ['1001']),
     ).rejects.toThrow('outcome is unknown');
     expect(remote).toHaveBeenCalledTimes(1);
+  });
+
+  it('bounds uncertain readback across worker instances without losing evidence or the next deadline', async () => {
+    const target = await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+    const futureAt = new Date(Date.now() + 2 * 60 * 60_000);
+    const future = await db.telegramManagedPost.create({
+      data: {
+        workspaceId, telegramChannelId: channelId, assignedMemberId: target.assignedMemberId,
+        title: 'Independent accepted publication', status: 'SCHEDULED',
+        scheduleMode: 'LOCAL', scheduledAt: futureAt,
+      },
+    });
+    try {
+      const firstSend = jest.fn(async () => { throw new Error('test lost ACK'); });
+      await expect(journal.runOperation(input(), firstSend, () => ['1023'])).rejects.toThrow('lost ACK');
+      const originalEvidence = await db.telegramManagedPostSendOperation.findFirstOrThrow({ where: { postId } });
+      const publishManagedPost = jest.fn();
+      const loadRemote = jest.fn(async () => ({
+        published: [],
+        // A coincident matching body is not causal publication evidence.
+        recentPublished: [{ id: '1023', text: target.text!, date: target.scheduledAt!.toISOString(), hasMedia: false, groupedId: null }],
+      }));
+      for (let attempt = 1; attempt <= 3; attempt++) {
+        const client = attempt % 2 ? db : secondDb;
+        const identity = new TelegramManagedPostIdentityService(client as never);
+        const dispatcher = new TelegramManagedPostDeliveryDispatcherService(
+          client as never, { publishManagedPost } as never,
+          (attempt % 2 ? journal : secondJournal),
+          { resolve: async () => ({
+            reconcileManagedPostIdentities: (params: Parameters<typeof identity.reconcile>[0]) =>
+              identity.reconcile({ ...params, loadRemote, repairDependants: async () => undefined }),
+          }) } as never,
+        );
+        await db.telegramManagedPost.update({
+          where: { id: postId },
+          data: { status: 'FAILED', deliveryNextAttemptAt: new Date(0) },
+        });
+        expect(await dispatcher.dispatch({ id: postId, workspaceId, telegramChannelId: channelId })).toBe(true);
+        await eventually(async () => {
+          expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } })).toMatchObject({
+            status: 'FAILED', deliveryClaimOwner: null,
+            deliveryReconciliationAttempts: attempt, telegramMessageIds: [],
+            deliveryNextAttemptAt: attempt === 3 ? null : expect.any(Date),
+          });
+        });
+        if (attempt === 3) {
+          await expect(dispatcher.dispatch({ id: postId, workspaceId, telegramChannelId: channelId }))
+            .rejects.toThrow(MANAGED_POST_MANUAL_ATTENTION);
+        }
+      }
+      expect(await db.telegramManagedPostSendOperation.findFirstOrThrow({ where: { postId } })).toEqual(originalEvidence);
+      expect(firstSend).toHaveBeenCalledTimes(1);
+      expect(loadRemote).toHaveBeenCalledTimes(3);
+      expect(publishManagedPost).not.toHaveBeenCalled();
+      expect(await new DueTaskSchedule(db as never).nextDueAt('telegram.managed_posts.publish_due')).toEqual(futureAt);
+    } finally {
+      await db.telegramManagedPost.delete({ where: { id: future.id } });
+    }
   });
 
   it('resumes a rate-limited follow-up without repeating its acknowledged prefix', async () => {

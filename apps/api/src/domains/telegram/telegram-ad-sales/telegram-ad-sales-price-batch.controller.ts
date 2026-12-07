@@ -1,3 +1,4 @@
+import { wakeAfterDurableAdmission } from '../../../common/wake-after-durable-admission';
 import {
   Body,
   Controller,
@@ -74,8 +75,10 @@ export class TelegramAdSalesPriceBatchController {
       throw new ServiceUnavailableException(
         'Price batch admission is unavailable.',
       );
-    const receipt = await this.operations.admit(user.sub, saleId, body);
-    this.worker.wake();
+    const receipt = await wakeAfterDurableAdmission(
+      () => this.operations.admit(user.sub, saleId, body),
+      () => this.worker.wake(),
+    );
     return receipt;
   }
 

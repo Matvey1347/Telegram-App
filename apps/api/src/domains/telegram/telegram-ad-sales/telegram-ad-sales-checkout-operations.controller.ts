@@ -1,3 +1,4 @@
+import { wakeAfterDurableAdmission } from '../../../common/wake-after-durable-admission';
 import {
   Body,
   Controller,
@@ -55,12 +56,10 @@ export class TelegramAdSalesCheckoutOperationsController {
       throw new ServiceUnavailableException(
         'The local Telegram bot runtime cannot process production checkout commands.',
       );
-    const accepted = await this.checkout.admitOperation(
-      user.sub,
-      input.clientCommandId,
-      input.checkout,
+    const accepted = await wakeAfterDurableAdmission(
+      () => this.checkout.admitOperation(user.sub, input.clientCommandId, input.checkout),
+      () => this.worker.wake(),
     );
-    this.worker.wake();
     void accepted.refreshAdvertiser?.().catch(() => undefined);
     return this.operations.detailForActor(user.sub, accepted.id);
   }

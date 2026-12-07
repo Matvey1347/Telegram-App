@@ -1,3 +1,5 @@
+import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
+import { ServiceUnavailableException } from '@nestjs/common';
 import {
   BadRequestException,
   ConflictException,
@@ -71,6 +73,10 @@ export class TelegramPublicChannelImportOperationsService {
   ) {}
 
   async admit(userId: string, input: TelegramPublicChannelImportAdmission) {
+    if (isLocalTelegramBotRuntime())
+      throw new ServiceUnavailableException(
+        'The local Telegram bot runtime cannot admit remote background operations.',
+      );
     const scope = await this.scope(userId);
     const inputs = publicChannelInputs(input.inputs);
     const { clientCommandId } = input;

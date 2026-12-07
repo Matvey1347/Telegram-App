@@ -56,6 +56,14 @@ export const consumerFinanceAssistantApi = {
     (await consumerFinanceHttp.get<ConsumerFinanceAssistantPage<ConsumerFinanceAssistantTurn>>(
       `${chatPath(botId, chatId)}/turns`, consumerRequest({ params: { cursor }, signal }),
     )).data,
+  turn: async (botId: string, chatId: string, turnId: string, signal?: AbortSignal) =>
+    (await consumerFinanceHttp.get<ConsumerFinanceAssistantTurn>(
+      `${chatPath(botId, chatId)}/turns/${encodeURIComponent(turnId)}`, consumerRequest({ signal }),
+    )).data,
+  cancelTurn: async (botId: string, chatId: string, turnId: string) =>
+    (await consumerFinanceHttp.post<ConsumerFinanceAssistantTurn>(
+      `${chatPath(botId, chatId)}/turns/${encodeURIComponent(turnId)}/cancel`, {}, consumerRequest(),
+    )).data,
   message: async (
     botId: string,
     input: ConsumerFinanceAssistantMessageInput,

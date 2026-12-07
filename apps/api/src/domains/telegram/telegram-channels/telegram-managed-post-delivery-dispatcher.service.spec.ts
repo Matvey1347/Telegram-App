@@ -1,3 +1,4 @@
+import { MANAGED_POST_MANUAL_ATTENTION } from './managed-post-uncertain-recovery';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import {
   assertManagedPostDeliveryActive,
@@ -154,6 +155,25 @@ describe('durable publication dispatch', () => {
         ([input]) => input.data.status === 'FAILED',
       ),
     ).toBe(false);
+  });
+
+  it('exhausts the independent readback budget and blocks automatic redispatch', async () => {
+    const test = setup('UNKNOWN');
+    test.prisma.telegramManagedPost.findFirst
+      .mockResolvedValueOnce({ status: 'FAILED' })
+      .mockResolvedValueOnce({ status: 'PUBLISHING' })
+      .mockResolvedValueOnce({ deliveryReconciliationAttempts: 3 })
+      .mockResolvedValueOnce({ status: 'FAILED', lastError: MANAGED_POST_MANUAL_ATTENTION });
+    await expect(test.service.dispatch(post)).resolves.toBe(true);
+    await flush();
+    expect(test.prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({
+        status: 'FAILED', lastError: MANAGED_POST_MANUAL_ATTENTION, deliveryNextAttemptAt: null,
+      }) }),
+    );
+    await expect(test.service.dispatch(post)).rejects.toThrow(MANAGED_POST_MANUAL_ATTENTION);
+    expect(test.reconciliation.reconcileManagedPostIdentities).toHaveBeenCalledTimes(1);
+    expect(test.publication.publishManagedPost).not.toHaveBeenCalled();
   });
 
   it('schedules confirmed rate-limit rejection at Telegram retry deadline', async () => {

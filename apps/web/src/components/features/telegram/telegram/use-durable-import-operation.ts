@@ -10,6 +10,7 @@ import {
 import { isAxiosError } from "axios";
 import { useDocumentVisibility } from "@/hooks/use-document-visibility";
 import { accountApi } from "@/lib/api";
+import { clearDurableCommandPointer, fingerprintCommandKey, persistDurableCommandPointer, readDurableCommandPointer } from "@/lib/durable-command-pointer";
 import type { ApiRequestScope } from "@/lib/http/api-client";
 import { accountKeys } from "@/lib/query-keys";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
@@ -54,7 +55,8 @@ export function useDurableImportOperation<
   onApplied,
   persistCommand = true,
   loadSelectedDetail = false,
-  requirePersistedCommand = false,
+  matchesOperation,
+  requirePersistedCommand = true,
   createCommandId = () => `${Date.now()}:${crypto.randomUUID()}`,
 }: {
   open: boolean;
@@ -81,6 +83,7 @@ export function useDurableImportOperation<
   onApplied: (operation: Operation) => Promise<void>;
   persistCommand?: boolean;
   loadSelectedDetail?: boolean;
+  matchesOperation?: (operation: Operation) => boolean;
   requirePersistedCommand?: boolean;
   createCommandId?: () => string;
 }) {
@@ -121,10 +124,15 @@ export function useDurableImportOperation<
   const list = useQuery({
     queryKey: listKey,
     queryFn: ({ signal }) => operationApi.list(authScope, signal),
+    placeholderData: () => undefined,
     enabled: false,
     retry: false,
   });
-  const operations = useMemo(() => list.data ?? [], [list.data]);
+  const history = useMemo(() => list.data ?? [], [list.data]);
+  const operations = useMemo(
+    () => matchesOperation ? history.filter(matchesOperation) : history,
+    [history, matchesOperation],
+  );
   const preferred = operations.find(isImportActive) ?? operations[0];
   const selectedOperation = operations.find(
     ({ id }) => id === selectedByScope[scope],
@@ -134,6 +142,7 @@ export function useDurableImportOperation<
     queryKey: [...listKey, selectedId ?? ""],
     queryFn: ({ signal }) =>
       operationApi.detail(authScope, selectedId!, signal),
+    placeholderData: () => undefined,
     enabled: false,
     retry: false,
   });
@@ -199,7 +208,7 @@ export function useDurableImportOperation<
 
   useEffect(() => {
     if (
-      !open ||
+      !watching ||
       !operation ||
       active ||
       needsInitialDetail ||
@@ -210,7 +219,7 @@ export function useDurableImportOperation<
     if (notified.current.has(key)) return;
     notified.current.add(key);
     void onApplied(operation).catch(() => undefined);
-  }, [active, needsInitialDetail, onApplied, open, operation, operationApi, scope]);
+  }, [active, needsInitialDetail, onApplied, watching, operation, operationApi, scope]);
 
   const record = async (result: Operation, operationScope: ImportScope) => {
     const detailKey = [...operationScope.key, result.id];
@@ -247,28 +256,24 @@ export function useDurableImportOperation<
       );
       let clientCommandId =
         commands.current.get(key) ?? createCommandId();
+      let durableKey: string | undefined;
       if (persistCommand) {
         try {
-          clientCommandId = sessionStorage.getItem(key) ?? clientCommandId;
-          sessionStorage.setItem(key, clientCommandId);
-          if (requirePersistedCommand && sessionStorage.getItem(key) !== clientCommandId)
-            throw new Error("Could not persist command identity");
+          durableKey = await fingerprintCommandKey(key);
+          clientCommandId = readDurableCommandPointer(durableKey, key) ?? clientCommandId;
+          persistDurableCommandPointer(durableKey, clientCommandId, key);
         } catch (error) {
           if (requirePersistedCommand) throw error;
-          // Keep retry identity in memory when session storage is disabled.
         }
       }
       commands.current.set(key, clientCommandId);
       const clearCommand = () => {
         if (commands.current.get(key) === clientCommandId)
           commands.current.delete(key);
-        if (!persistCommand) return;
+        if (!durableKey) return;
         try {
-          if (sessionStorage.getItem(key) === clientCommandId)
-            sessionStorage.removeItem(key);
-        } catch {
-          // In-memory cleanup is sufficient when storage is disabled.
-        }
+          clearDurableCommandPointer(durableKey, clientCommandId, key);
+        } catch { /* The authoritative receipt remains recoverable. */ }
       };
       let accepted: Operation;
       try {
@@ -319,24 +324,32 @@ export function useDurableImportOperation<
   const currentControl = control.variables?.request.id === scope;
   useEffect(() => {
     if (!watching || !persistCommand || !operationApi.recoveredCommand) return;
-    for (const receipt of operations) {
-      const recovered = operationApi.recoveredCommand(receipt);
-      if (!recovered) continue;
-      const key = operationApi.commandKey(workspaceId, actorId, recovered.input);
-      let confirmed = commands.current.get(key) === recovered.clientCommandId;
-      if (confirmed) commands.current.delete(key);
-      try {
-        if (sessionStorage.getItem(key) === recovered.clientCommandId) {
-          sessionStorage.removeItem(key);
-          confirmed = true;
+    let disposed = false;
+    void (async () => {
+      for (const receipt of history) {
+        const recovered = operationApi.recoveredCommand?.(receipt);
+        if (!recovered) continue;
+        const key = operationApi.commandKey(workspaceId, actorId, recovered.input);
+        let confirmed = commands.current.get(key) === recovered.clientCommandId;
+        try {
+          const durableKey = await fingerprintCommandKey(key);
+          if (disposed) return;
+          if (readDurableCommandPointer(durableKey, key) === recovered.clientCommandId) {
+            clearDurableCommandPointer(durableKey, recovered.clientCommandId, key);
+            confirmed = true;
+          }
+        } catch { /* A received server receipt still remains authoritative. */ }
+        if (disposed || !confirmed) continue;
+        if (commands.current.get(key) === recovered.clientCommandId) commands.current.delete(key);
+        if (!matchesOperation || matchesOperation(receipt)) {
+          setSelectedByScope((previous) => previous[scope] === receipt.id ? previous : { ...previous, [scope]: receipt.id });
         }
-      } catch { /* A received server receipt still remains authoritative. */ }
-      if (!confirmed) continue;
-      setSelectedByScope((previous) => previous[scope] === receipt.id ? previous : { ...previous, [scope]: receipt.id });
-      if (currentAdmission && admission.isError && admission.variables &&
-        operationApi.commandKey(workspaceId, actorId, admission.variables.input) === key) resetAdmission();
-    }
-  }, [watching, persistCommand, operationApi, operations, workspaceId, actorId, scope,
+        if (currentAdmission && admission.isError && admission.variables &&
+          operationApi.commandKey(workspaceId, actorId, admission.variables.input) === key) resetAdmission();
+      }
+    })();
+    return () => { disposed = true; };
+  }, [watching, persistCommand, operationApi, history, matchesOperation, workspaceId, actorId, scope,
     currentAdmission, admission.isError, admission.variables, resetAdmission]);
 
   const controlledOperation =
@@ -425,6 +438,7 @@ export function useDurableImportOperation<
       item.id === operation?.id ? operation : item,
     ),
     loading: watching && list.isPending,
+    refreshingHistory: watching && list.isFetching,
     readError: list.isError || detailError,
     checking,
     busy:
@@ -456,7 +470,12 @@ export function useDurableImportOperation<
     select,
     refresh: () => {
       refreshes.current.count = 0;
-      void (selectedId && !list.isError && !(loadSelectedDetail && (uncertainAdmission || (anyActive && !active))) ? refreshDetail() : list.refetch());
+      if (!watching || document.visibilityState === "hidden") return;
+      if (!selectedId || list.isError || uncertainAdmission || uncertainControl || (loadSelectedDetail && anyActive && !active)) {
+        void refreshList({ cancelRefetch: false });
+      } else {
+        void refreshDetail({ cancelRefetch: false });
+      }
     },
   };
 }

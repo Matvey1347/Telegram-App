@@ -1,3 +1,4 @@
+import type { DbDueSample } from '../../../common/db-due-sample';
 import { randomUUID } from 'node:crypto';
 import {
   Prisma,
@@ -137,13 +138,13 @@ function dueCandidate(
 export async function nextPublicChannelImportDue(
   prisma: Prisma.TransactionClient,
 ) {
-  const [row] = await prisma.$queryRaw<{ dueAt: Date }[]>(Prisma.sql`
-    SELECT "dueAt" FROM (
+  const [row] = await prisma.$queryRaw<DbDueSample[]>(Prisma.sql`
+    SELECT "dueAt", clock_timestamp() AT TIME ZONE 'UTC' AS "dbNow" FROM (
       (${dueCandidate('PENDING', false)}) UNION ALL (${dueCandidate('RUNNING', false)})
     ) candidate
     ORDER BY "dueAt", "id" LIMIT 1
   `);
-  return row?.dueAt ?? null;
+  return row ?? null;
 }
 
 export async function claimPublicChannelImport(

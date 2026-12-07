@@ -1,3 +1,4 @@
+import { dueWakeDelay, type DbDueSample } from '../../../common/db-due-sample';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 
 const ITEMS_PER_DRAIN = 8;
@@ -18,7 +19,7 @@ export class TelegramImportDueWorker {
 
   constructor(
     private readonly processNext: () => Promise<boolean>,
-    private readonly nextDue: () => Promise<Date | null>,
+    private readonly nextDue: () => Promise<DbDueSample | Date | null>,
     private readonly reportUnavailable: () => void,
   ) {}
 
@@ -69,7 +70,7 @@ export class TelegramImportDueWorker {
     if (this.stopped) return;
     const earliest = await this.nextDue();
     this.recoveryDelay = MIN_RECOVERY_MS;
-    if (earliest) this.arm(earliest.getTime() - Date.now());
+    if (earliest) this.arm(dueWakeDelay(earliest));
   }
 
   private arm(delay: number) {

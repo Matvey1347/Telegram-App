@@ -1,3 +1,4 @@
+import type { DbDueSample } from '../../../common/db-due-sample';
 import {
   BadRequestException,
   ConflictException,
@@ -304,8 +305,8 @@ export async function admitManualSync(
 export async function nextManualSyncDue(prisma: Prisma.TransactionClient) {
   // Read one index head per lane/status. H-A's public due column remains
   // isolated; old cancellation may leave a terminal stats marker.
-  const [next] = await prisma.$queryRaw<{ dueAt: Date }[]>`
-    SELECT "dueAt" FROM (
+  const [next] = await prisma.$queryRaw<DbDueSample[]>`
+    SELECT "dueAt", clock_timestamp() AT TIME ZONE 'UTC' AS "dbNow" FROM (
       (SELECT "dueAt", "id" FROM "TelegramManualSyncTarget"
        WHERE "dueAt" IS NOT NULL ORDER BY "dueAt", "id" LIMIT 1)
       UNION ALL
@@ -318,7 +319,7 @@ export async function nextManualSyncDue(prisma: Prisma.TransactionClient) {
        ORDER BY "statsDueAt", "id" LIMIT 1)
     ) lanes ORDER BY "dueAt", "id" LIMIT 1
   `;
-  return next?.dueAt ?? null;
+  return next ?? null;
 }
 
 export async function claimManualSyncTarget(

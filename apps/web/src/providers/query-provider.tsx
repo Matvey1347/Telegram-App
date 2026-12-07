@@ -136,7 +136,14 @@ export function clearPersistedQueryCache() {
 }
 
 export function isPersistedQuery(queryKey: readonly unknown[]) {
-  const [root] = queryKey;
+  const [root, feature] = queryKey;
+  if (root === "telegram-channels" && (
+    feature === "invite-link-operations" || feature === "private-import-operations" ||
+    feature === "public-import-operations" || feature === "manual-sync-operations"
+  )) {
+    // Operation history can contain invite URLs and actor-scoped progress.
+    return false;
+  }
   if (root === "telegram-publication-schedules") {
     if (queryKey[1] === "list" || queryKey[1] === "assignment") return true;
     if (queryKey[1] !== "calendar" || queryKey.length !== 4) return false;
