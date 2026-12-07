@@ -1,4 +1,4 @@
-import { releaseManagedPostSchedule } from './telegram-managed-post-schedule-admission';
+import { releaseManagedPostSchedule, type ManagedPostScheduleCheckpoints } from './telegram-managed-post-schedule-admission';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { randomUUID } from 'node:crypto';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -13,6 +13,7 @@ import {
   verifyOverdueNativeReplacement,
 } from './telegram-managed-post-rescheduler.remote';
 import type { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
+import { assertNativeRescheduleSource, NATIVE_RESCHEDULE_OWNER_PREFIX } from './telegram-native-reschedule-store';
 
 /** One claimed replacement generation; accepted IDs survive projection failure. */
 export async function publishNativeReplacement(input: {
@@ -110,6 +111,15 @@ export async function retainNativeReplacementFailure(input: {
   )
     return false;
   const identity = { ...input, owner: context.owner };
+  if (context.assertOperationActive) {
+    try {
+      const receipt = await input.store.read(input.postId, input.workspaceId, input.channelId);
+      // PREPARED is written before the transport starts cancellation. A failed
+      // preparation must keep the original schedule and leave the same command
+      // eligible for a fenced retry; the worker separately examines admission.
+      if (!receipt || receipt.owner !== context.owner || (receipt.status === 'PREPARED' && !receipt.cancelledAt)) return true;
+    } catch { /* An unavailable journal cannot establish a pre-effect failure. */ }
+  }
   try {
     await input.store.failed(identity);
   } catch {
@@ -179,6 +189,19 @@ export async function recoverAcknowledgedNativeReplacement(input: {
       'Saved native acknowledgement is not confirmed in Telegram; no replacement sent',
     );
   const result = await input.prisma.$transaction(async (tx) => {
+    const commandId = receipt.owner.startsWith(NATIVE_RESCHEDULE_OWNER_PREFIX)
+      ? receipt.owner.slice(NATIVE_RESCHEDULE_OWNER_PREFIX.length) : undefined;
+    const command = commandId ? await tx.telegramManagedPostNativeRescheduleOperation.findFirst({
+      where: {
+        id: commandId, workspaceId: input.post.workspaceId, channelId: input.post.telegramChannelId, postId: input.post.id,
+        status: { in: ['RUNNING', 'UNKNOWN'] }, originalScheduledAt: input.post.scheduledAt!, scheduledAt: receipt.scheduledAt,
+        sourceId: receipt.sourceId, oldMessageIds: { equals: receipt.oldMessageIds },
+      },
+    }) : undefined;
+    if (commandId) {
+      if (!command) throw new Error('Native reschedule receipt has changed before reconciliation');
+      await assertNativeRescheduleSource(tx, command);
+    }
     const admission = await tx.telegramManagedPostScheduleAdmission.findFirst({
       where: {
         postId: input.post.id,
@@ -206,10 +229,11 @@ export async function recoverAcknowledgedNativeReplacement(input: {
       },
       data: {
         scheduledAt: receipt.scheduledAt,
+        ...(command && { publicationSlotId: null }),
         telegramScheduledMessageIds: receipt.newMessageIds,
         sourceId: receipt.sourceId,
-        nativeTelegramChatId: admission?.nativeTelegramChatId ?? null,
-        nativeTelegramUserId: admission?.nativeTelegramUserId ?? null,
+        nativeTelegramChatId: admission?.nativeTelegramChatId ?? command?.telegramChatId ?? null,
+        nativeTelegramUserId: admission?.nativeTelegramUserId ?? command?.telegramUserId ?? null,
         sourceType: 'MTPROTO',
         scheduleMode: 'TELEGRAM_NATIVE',
         telegramRemoteStatus: 'SCHEDULED',
@@ -220,8 +244,18 @@ export async function recoverAcknowledgedNativeReplacement(input: {
         lastError: null,
       },
     });
-    if (updated.count === 1)
+    if (updated.count === 1) {
       await releaseManagedPostSchedule(tx, input.post.id);
+      if (command) {
+        const projected = await tx.telegramManagedPost.findUniqueOrThrow({ where: { id: input.post.id }, select: { updatedAt: true } });
+        const saved = await tx.telegramManagedPostNativeRescheduleOperation.updateMany({
+          where: { id: command.id, status: command.status, updatedAt: command.updatedAt },
+          data: { status: 'SUCCESS', resultRevision: projected.updatedAt, newMessageIds: receipt.newMessageIds,
+            dueAt: null, claimToken: null, errorCode: null },
+        });
+        if (saved.count !== 1) throw new Error('Native reschedule receipt changed before acknowledgement projection');
+      }
+    }
     return updated;
   });
   if (result.count !== 1)
@@ -298,6 +332,7 @@ export async function withOrdinaryNativeReplacement<T>(input: {
   access: TelegramChannelAccessService;
   mtprotoClient: TelegramMtprotoClient;
   scheduleAt?: Date;
+  command?: ManagedPostScheduleCheckpoints['ordinaryNativeReschedule'];
   publish: (scheduleAt: Date) => Promise<T>;
 }) {
   const { prisma, post, scheduleAt, channelReference } = input;
@@ -311,9 +346,13 @@ export async function withOrdinaryNativeReplacement<T>(input: {
   if (isOverdue && (post.publishedAt || post.deliveryAttemptCount ||
       post.telegramMessageIds.some((id) => !post.telegramScheduledMessageIds.includes(id))))
     throw telegramPostsBadRequest('TELEGRAM_POST_NOT_SCHEDULED', 'Overdue post has previous delivery evidence that requires reconciliation');
-  const owner = `reschedule:${randomUUID()}`;
+  const command = input.command;
+  if (command && (+post.updatedAt !== +command.expectedRevision || +post.scheduledAt !== +command.originalScheduledAt ||
+    post.sourceId !== command.sourceId || JSON.stringify(post.telegramScheduledMessageIds) !== JSON.stringify(command.oldMessageIds)))
+    throw new Error('The original native schedule changed after admission');
+  const owner = command?.owner ?? `reschedule:${randomUUID()}`;
   const scope = { id: post.id, workspaceId: post.workspaceId, telegramChannelId: post.telegramChannelId };
-  const admitted = await prisma.telegramManagedPost.updateMany({
+  const claim = (tx: Prisma.TransactionClient) => tx.telegramManagedPost.updateMany({
     where: {
       ...ordinaryScheduledPostWhere(post.workspaceId, post.telegramChannelId),
       ...scope, updatedAt: post.updatedAt,
@@ -323,8 +362,10 @@ export async function withOrdinaryNativeReplacement<T>(input: {
         { nativeRecovery: { is: { status: { in: ['ACKED', 'PREPARED', 'REJECTED'] } } } },
       ],
     },
-    data: { deliveryClaimOwner: owner, deliveryClaimExpiresAt: new Date(Date.now() + 120_000) },
+    data: { deliveryClaimOwner: owner, deliveryClaimExpiresAt: new Date(Date.now() + 120_000),
+      ...(command && { updatedAt: post.updatedAt }) },
   });
+  const admitted = command ? await prisma.$transaction(async tx => { await command.beforeClaim(tx); return claim(tx); }) : await claim(prisma);
   if (admitted.count !== 1) throw new Error('The native schedule changed or is already claimed');
   let projected = false;
   try {
@@ -342,13 +383,24 @@ export async function withOrdinaryNativeReplacement<T>(input: {
     const result = await rescheduleContext.run(
       { owner, scheduledAt: scheduleAt, replacementFor: post.id,
         ordinaryReplacement: true, verifiedOverdueReplacement: isOverdue, verifiedReplacementSourceId,
-        signal: AbortSignal.timeout(60_000) },
+        signal: command ? AbortSignal.any([AbortSignal.timeout(60_000), command.signal]) : AbortSignal.timeout(60_000),
+        assertOperationActive: command?.assertActive },
       () => input.publish(scheduleAt),
     );
     projected = true;
     return result;
   } finally {
-    await prisma.telegramManagedPost.updateMany({
+    if (command) {
+      await prisma.$executeRaw`
+        UPDATE "TelegramManagedPost" post SET "deliveryClaimOwner" = NULL, "deliveryClaimExpiresAt" = NULL
+        WHERE id = ${post.id} AND "workspaceId" = ${post.workspaceId} AND "telegramChannelId" = ${post.telegramChannelId}
+          AND "deliveryClaimOwner" = ${owner}
+          AND (${projected} OR NOT EXISTS (
+            SELECT 1 FROM "TelegramManagedPostNativeRecovery" recovery
+            WHERE recovery."postId" = post.id AND recovery.owner = ${owner}
+              AND recovery.status NOT IN ('PREPARED', 'REJECTED')
+          ))`.catch(() => undefined);
+    } else await prisma.telegramManagedPost.updateMany({
       where: {
         ...scope, deliveryClaimOwner: owner,
         ...(projected ? {} : {

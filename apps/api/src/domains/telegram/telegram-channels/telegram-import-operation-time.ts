@@ -21,7 +21,8 @@ export function validateTelegramImportCommand(
     | 'TELEGRAM_PRIVATE_CHANNEL_IMPORT'
     | 'TELEGRAM_MIXED_CHANNEL_IMPORT'
     | 'TELEGRAM_INVITE_LINK'
-    | 'TELEGRAM_LOCAL_RESCHEDULE',
+    | 'TELEGRAM_LOCAL_RESCHEDULE'
+    | 'TELEGRAM_NATIVE_RESCHEDULE',
 ) {
   const label = {
     TELEGRAM_DRAFT_IMPORT: 'Draft import',
@@ -30,6 +31,7 @@ export function validateTelegramImportCommand(
     TELEGRAM_MIXED_CHANNEL_IMPORT: 'Channel import',
     TELEGRAM_INVITE_LINK: 'Invite link',
     TELEGRAM_LOCAL_RESCHEDULE: 'Reschedule',
+    TELEGRAM_NATIVE_RESCHEDULE: 'Reschedule',
   }[prefix];
   const timestamp = /^(\d{13}):[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.exec(
     clientCommandId,

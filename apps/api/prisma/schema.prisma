@@ -1156,6 +1156,7 @@ model Workspace {
   telegramPostBatches                    TelegramPostBatch[]
   telegramPostBatchDispatchReceipts      TelegramPostBatchDispatchReceipt[]
   telegramLocalRescheduleReceipts        TelegramManagedPostLocalRescheduleReceipt[]
+  telegramNativeRescheduleOperations     TelegramManagedPostNativeRescheduleOperation[]
   telegramManualSyncOperations            TelegramManualSyncOperation[]
   telegramPostBatchPosts                 TelegramPostBatchPost[]
   telegramPostBatchDeliveries            TelegramPostBatchDelivery[]
@@ -6891,6 +6892,45 @@ model TelegramManagedPostLocalRescheduleReceipt {
 
   @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramLocalReschedule_scope_command_key")
   @@index([workspaceId, actorUserId, acceptedAt], map: "TelegramLocalReschedule_scope_history_idx")
+}
+
+enum TelegramNativeRescheduleStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+
+model TelegramManagedPostNativeRescheduleOperation {
+  id String @id @default(cuid())
+  workspaceId String
+  actorUserId String
+  channelId String
+  postId String
+  clientCommandId String
+  originalScheduledAt DateTime
+  scheduledAt DateTime
+  expectedRevision DateTime
+  sourceId String
+  telegramChatId String
+  telegramUserId String
+  oldMessageIds String[]
+  newMessageIds String[] @default([])
+  resultRevision DateTime?
+  status TelegramNativeRescheduleStatus @default(PENDING)
+  errorCode String?
+  claimToken String?
+  dueAt DateTime?
+  attempts Int @default(0)
+  acceptedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramNativeReschedule_scope_command_key")
+  @@index([workspaceId, postId, status], map: "TelegramNativeReschedule_post_status_idx")
+  @@index([workspaceId, actorUserId, acceptedAt], map: "TelegramNativeReschedule_scope_history_idx")
+  @@index([status, dueAt, id], map: "TelegramNativeReschedule_due_idx")
 }
 
 model TelegramManagedPostNativeRecovery {

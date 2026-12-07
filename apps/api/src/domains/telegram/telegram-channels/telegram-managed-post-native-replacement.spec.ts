@@ -47,6 +47,7 @@ describe('native schedule recreation orchestration', () => {
       telegramManagedPostNativeRecovery: {
         findFirst: jest.fn().mockResolvedValue({
           status: 'ACKED',
+          owner: 'reschedule:legacy-fixture',
           sourceId: 'priority',
           scheduledAt: date,
           newMessageIds: ['22'],

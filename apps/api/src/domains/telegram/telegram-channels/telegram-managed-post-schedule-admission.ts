@@ -84,6 +84,16 @@ export class ManagedPostNativeScheduleWindowElapsed extends ManagedPostScheduleC
 }
 
 export type ManagedPostScheduleCheckpoints = {
+  ordinaryNativeReschedule?: {
+    owner: string;
+    expectedRevision: Date;
+    originalScheduledAt: Date;
+    sourceId: string;
+    oldMessageIds: string[];
+    beforeClaim(tx: Prisma.TransactionClient): Promise<void>;
+    assertActive(): Promise<void>;
+    signal: AbortSignal;
+  };
   beforeLocalPersist?: (tx: Prisma.TransactionClient) => Promise<void>;
   captureNativeScheduleCheckpoint?: boolean;
   beforeNativeDispatch?: (

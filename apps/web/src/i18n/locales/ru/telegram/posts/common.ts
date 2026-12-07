@@ -1,6 +1,16 @@
 import type en from "@/i18n/locales/en/telegram/posts/common";
 
 const messages = {
+  "telegram.posts.nativeReschedule.PENDING": "Перенос принят",
+  "telegram.posts.nativeReschedule.RUNNING": "Перенос в Telegram",
+  "telegram.posts.nativeReschedule.SUCCESS": "Перенос подтверждён",
+  "telegram.posts.nativeReschedule.FAILED": "Перенос не выполнен",
+  "telegram.posts.nativeReschedule.UNKNOWN": "Требуется подтверждение Telegram",
+  "telegram.posts.nativeReschedule.CANCELLED": "Перенос отменён",
+  "telegram.posts.nativeReschedule.loading": "Проверяем предыдущие переносы…",
+  "telegram.posts.nativeReschedule.checkRequired": "Проверьте сохранённую операцию перед повторной попыткой.",
+  "telegram.posts.nativeReschedule.refresh": "Проверить статус",
+  "telegram.posts.nativeReschedule.cancel": "Отменить ожидающий перенос",
   "telegram.posts.title": "Публикации Telegram",
   "telegram.posts.subtitle":
     "Создавайте черновики, публикуйте сразу или планируйте публикации в Telegram",

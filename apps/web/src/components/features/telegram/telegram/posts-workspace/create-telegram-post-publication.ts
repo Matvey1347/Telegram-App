@@ -29,9 +29,10 @@ import type { useTelegramPostPendingState } from "./use-telegram-post-pending-st
 import type { useTelegramPostSidebarList } from "./use-telegram-post-sidebar-list";
 import type { TelegramPostWorkspaceProps } from "./telegram-post-workspace-model";
 import type { useTelegramPostSelection } from "./use-telegram-post-selection";
+import type { useNativeReschedule } from "./use-native-reschedule";
 import { rescheduleLocalPost } from "./local-reschedule-command";
 
-type Input = Pick<
+type Input = { nativeReschedule: ReturnType<typeof useNativeReschedule> } & Pick<
   ReturnType<typeof useTelegramPostEditorContext>,
   | "isReadOnlyTelegramPost"
   | "effectivePublishingMode"
@@ -114,10 +115,11 @@ export function createTelegramPostPublication(input: Input) {
     channelId,
     onPostSelect,
     selectPost,
+    nativeReschedule,
   } = input;
 
   const run = () => {
-    if (isReadOnlyTelegramPost) return;
+    if (isReadOnlyTelegramPost || nativeReschedule.blocked || nativeReschedule.busy) return;
     setError("");
     const editingPost = editing;
     const saveMode = effectivePublishingMode;
@@ -164,12 +166,13 @@ export function createTelegramPostPublication(input: Input) {
     if (selectedMemberId && (!editingPost || memberSelectionTouched)) {
       payload.assignedMemberId = selectedMemberId;
     }
-    const timeOnlyLocalEdit = Boolean(
+    const timeOnlyEdit = Boolean(
       saveScheduledAt &&
       editingPost?.status === "SCHEDULED" &&
-      editingPost.scheduleMode === "LOCAL" &&
+      (editingPost.scheduleMode === "LOCAL" || editingPost.scheduleMode === "TELEGRAM_NATIVE") &&
       editingPost.origin === "SYSTEM" &&
       !editingPost.scheduleTimezone &&
+      ((editingPost.publishMode !== "IMAGES_THEN_TEXT" && editingPost.publishMode !== "CAPTION_THEN_TEXT") || editingPost.publishMode === saveLongTextMode) &&
       !publicationSlotId &&
       !managedPostScheduleUnchanged(editingPost, saveScheduledAt) &&
       (!payload.assignedMemberId ||
@@ -191,6 +194,8 @@ export function createTelegramPostPublication(input: Input) {
       JSON.stringify(payload.buttonRows) ===
         JSON.stringify(editingPost.buttonRows ?? []),
     );
+    const timeOnlyLocalEdit = timeOnlyEdit && editingPost?.scheduleMode === "LOCAL";
+    const timeOnlyNativeEdit = timeOnlyEdit && editingPost?.scheduleMode === "TELEGRAM_NATIVE";
     const isPublishedEdit = editingMeta?.status === "PUBLISHED";
     const shouldRepublishPublished =
       editingMeta?.status === "PUBLISHED" && telegramLinkBroken;
@@ -244,6 +249,10 @@ export function createTelegramPostPublication(input: Input) {
               t("telegram.posts.editor.error.inlineButtonsPermission"),
             );
           }
+        }
+        if (timeOnlyNativeEdit && editingPost?.scheduledAt && saveScheduledAt) {
+          await nativeReschedule.admit({ originalScheduledAt: editingPost.scheduledAt, scheduledAt: saveScheduledAt, expectedRevision: editingPost.updatedAt });
+          return;
         }
         let post: TelegramManagedPost;
         if (timeOnlyLocalEdit && editingPost && saveScheduledAt) {

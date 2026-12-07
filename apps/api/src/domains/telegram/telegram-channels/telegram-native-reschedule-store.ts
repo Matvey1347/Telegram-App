@@ -1,0 +1,181 @@
+import { randomUUID } from 'node:crypto';
+import {
+  Prisma,
+  type TelegramManagedPostNativeRescheduleOperation as NativeRow,
+} from '@prisma/client';
+import type { TelegramNativeRescheduleOperation } from '@telegram-system/shared';
+import type { DbDueSample } from '../../../common/db-due-sample';
+import { readTelegramImportClock } from './telegram-import-operation-time';
+import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
+
+export const NATIVE_RESCHEDULE_UNRESOLVED = [
+  'PENDING',
+  'RUNNING',
+  'UNKNOWN',
+] as const;
+export const NATIVE_RESCHEDULE_ATTEMPTS = 3;
+export type NativeRescheduleClaim = NativeRow;
+export const NATIVE_RESCHEDULE_OWNER_PREFIX = 'reschedule:command:';
+export const nativeRescheduleOwner = (id: string) =>
+  `${NATIVE_RESCHEDULE_OWNER_PREFIX}${id}`;
+export class NativeRescheduleClaimLost extends Error {}
+export class NativeRescheduleScopeChanged extends Error {}
+
+export function nativeRescheduleOperation(
+  row: NativeRow,
+): TelegramNativeRescheduleOperation {
+  return {
+    id: row.id,
+    postId: row.postId,
+    channelId: row.channelId,
+    clientCommandId: row.clientCommandId,
+    originalScheduledAt: row.originalScheduledAt.toISOString(),
+    scheduledAt: row.scheduledAt.toISOString(),
+    expectedRevision: row.expectedRevision.toISOString(),
+    acceptedAt: row.acceptedAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    canCancel: row.status === 'PENDING' && row.attempts === 0,
+    originalMessageIds: row.oldMessageIds,
+    resultMessageIds: row.newMessageIds,
+    status: row.status,
+    ...(row.resultRevision && {
+      resultRevision: row.resultRevision.toISOString(),
+    }),
+    ...(row.errorCode && { errorCode: row.errorCode }),
+  };
+}
+
+export function ordinaryNativeRescheduleWhere(
+  workspaceId: string,
+  channelId: string,
+  postId: string,
+): Prisma.TelegramManagedPostWhereInput {
+  return {
+    ...ordinaryScheduledPostWhere(workspaceId, channelId, [postId]),
+    id: postId,
+    scheduleMode: 'TELEGRAM_NATIVE',
+    sourceType: 'MTPROTO',
+    telegramRemoteStatus: 'SCHEDULED',
+    origin: 'SYSTEM',
+    telegramLinkSource: 'AUTO',
+    remoteImportKey: null,
+    telegramScheduledMessageIds: { isEmpty: false },
+    publishedAt: null,
+    sendOperations: { none: {} },
+    scheduleAdmission: { is: null },
+    OR: [
+      { nativeRecovery: { is: null } },
+      {
+        nativeRecovery: {
+          is: { status: { in: ['PREPARED', 'REJECTED', 'ACKED'] } },
+        },
+      },
+    ],
+  };
+}
+
+export async function nextNativeRescheduleDue(
+  prisma: Prisma.TransactionClient,
+) {
+  const [row] = await prisma.$queryRaw<DbDueSample[]>`
+    SELECT "dueAt", clock_timestamp() AT TIME ZONE 'UTC' AS "dbNow"
+    FROM "TelegramManagedPostNativeRescheduleOperation"
+    WHERE status IN ('PENDING', 'RUNNING') AND "dueAt" IS NOT NULL
+    ORDER BY "dueAt", id LIMIT 1`;
+  return row ?? null;
+}
+
+export async function claimNativeReschedule(prisma: Prisma.TransactionClient) {
+  const [row] = await prisma.$queryRaw<NativeRescheduleClaim[]>`
+    WITH candidate AS (
+      SELECT id FROM "TelegramManagedPostNativeRescheduleOperation"
+      WHERE status IN ('PENDING', 'RUNNING') AND "dueAt" <= (statement_timestamp() AT TIME ZONE 'UTC')
+      ORDER BY "dueAt", id LIMIT 1 FOR UPDATE SKIP LOCKED
+    )
+    UPDATE "TelegramManagedPostNativeRescheduleOperation" operation
+    SET status = 'RUNNING', "claimToken" = ${randomUUID()},
+        "dueAt" = (clock_timestamp() AT TIME ZONE 'UTC') + INTERVAL '120 seconds',
+        "attempts" = operation."attempts" + 1, "updatedAt" = clock_timestamp() AT TIME ZONE 'UTC'
+    FROM candidate WHERE operation.id = candidate.id RETURNING operation.*`;
+  return row ?? null;
+}
+
+export async function assertNativeRescheduleClaim(
+  tx: Prisma.TransactionClient,
+  row: NativeRescheduleClaim,
+  requireFuture = false,
+  verifyMembership = true,
+) {
+  const [live] = await tx.$queryRaw<Array<{ dueAt: Date }>>`
+    SELECT "dueAt" FROM "TelegramManagedPostNativeRescheduleOperation"
+    WHERE id = ${row.id} AND "workspaceId" = ${row.workspaceId} AND "actorUserId" = ${row.actorUserId}
+      AND status = 'RUNNING' AND "claimToken" = ${row.claimToken} FOR UPDATE`;
+  const now = await readTelegramImportClock(tx);
+  if (!live?.dueAt || live.dueAt <= now) throw new NativeRescheduleClaimLost();
+  if (verifyMembership) {
+    const [member] = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "WorkspaceMember" WHERE "workspaceId" = ${row.workspaceId} AND "userId" = ${row.actorUserId} FOR SHARE`;
+    if (!member) throw new NativeRescheduleScopeChanged();
+  }
+  if (
+    requireFuture &&
+    (row.originalScheduledAt <= now || row.scheduledAt <= now)
+  )
+    throw new NativeRescheduleScopeChanged();
+  return now;
+}
+
+export async function assertNativeRescheduleSource(
+  tx: Prisma.TransactionClient,
+  row: NativeRescheduleClaim,
+) {
+  const [identity] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT channel.id FROM "TelegramChannel" channel
+    JOIN "TelegramUserAccountIntegration" account ON account."workspaceId" = channel."workspaceId"
+    WHERE channel.id = ${row.channelId} AND channel."workspaceId" = ${row.workspaceId}
+      AND channel."telegramChatId" = ${row.telegramChatId} AND channel."isActive" AND channel."archivedAt" IS NULL
+      AND account.id = ${row.sourceId} AND account."telegramUserId" = ${row.telegramUserId}
+      AND account."isActive" AND account.status = 'connected' FOR SHARE OF channel, account`;
+  if (!identity) throw new NativeRescheduleScopeChanged();
+}
+
+export async function checkpointNativeReschedule(
+  tx: Prisma.TransactionClient,
+  row: NativeRescheduleClaim,
+  result:
+    | { status: 'SUCCESS'; resultRevision: Date; newMessageIds: string[] }
+    | { status: 'FAILED' | 'UNKNOWN'; errorCode: string }
+    | { status: 'PENDING'; retryAfterMs: number },
+) {
+  const now = await assertNativeRescheduleClaim(tx, row, false, false);
+  const changed =
+    await tx.telegramManagedPostNativeRescheduleOperation.updateMany({
+      where: {
+        id: row.id,
+        workspaceId: row.workspaceId,
+        actorUserId: row.actorUserId,
+        claimToken: row.claimToken,
+        status: 'RUNNING',
+        dueAt: { gt: now },
+      },
+      data: {
+        status: result.status,
+        claimToken: null,
+        updatedAt: now,
+        dueAt:
+          result.status === 'PENDING'
+            ? new Date(+now + result.retryAfterMs)
+            : null,
+        ...(result.status === 'SUCCESS'
+          ? {
+              resultRevision: result.resultRevision,
+              newMessageIds: result.newMessageIds,
+              errorCode: null,
+            }
+          : result.status === 'PENDING'
+            ? {}
+            : { errorCode: result.errorCode }),
+      },
+    });
+  if (changed.count !== 1) throw new NativeRescheduleClaimLost();
+}

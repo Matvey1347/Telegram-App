@@ -143,6 +143,7 @@ export class TelegramManagedPostPublisherService {
     ) {
       return withOrdinaryNativeReplacement({
         prisma: this.prisma, post: foundPost, scheduleAt,
+        command: checkpoints?.ordinaryNativeReschedule,
         access: this.telegramChannelAccessService, mtprotoClient: this.mtprotoClient,
         channelReference: this.telegramChannelAccessService.mtprotoChannelReference(channel),
         publish: (next) =>
@@ -650,6 +651,7 @@ export class TelegramManagedPostPublisherService {
               ? TelegramManagedPostRemoteStatus.SCHEDULED
               : TelegramManagedPostRemoteStatus.PUBLISHED,
             scheduledAt: scheduleAt ?? null,
+            ...(checkpoints?.ordinaryNativeReschedule && { publicationSlotId: null }),
             scheduleMode: scheduleAt ? 'TELEGRAM_NATIVE' : null,
             publishedAt: scheduleAt ? null : new Date(),
             deleteAt:

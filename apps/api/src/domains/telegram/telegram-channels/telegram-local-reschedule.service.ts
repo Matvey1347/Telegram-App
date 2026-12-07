@@ -37,7 +37,7 @@ type Target = {
   postId: string;
 };
 
-function parseInstant(value: string) {
+export function parseRescheduleInstant(value: string) {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime()) || date.toISOString() !== value)
     throw new BadRequestException(
@@ -79,9 +79,9 @@ export class TelegramLocalRescheduleService {
     const scope = { workspaceId, actorUserId };
     const target = { ...scope, channelId, postId };
     const clientCommandId = command.clientCommandId.toLowerCase();
-    const scheduledAt = parseInstant(command.scheduledAt);
-    const originalScheduledAt = parseInstant(command.originalScheduledAt);
-    const expectedRevision = parseInstant(command.expectedRevision);
+    const scheduledAt = parseRescheduleInstant(command.scheduledAt);
+    const originalScheduledAt = parseRescheduleInstant(command.originalScheduledAt);
+    const expectedRevision = parseRescheduleInstant(command.expectedRevision);
     if (+scheduledAt === +originalScheduledAt)
       throw new BadRequestException('Choose a different publication time.');
     const wake = () =>

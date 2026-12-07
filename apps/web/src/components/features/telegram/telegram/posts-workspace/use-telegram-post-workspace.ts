@@ -20,6 +20,7 @@ import { useTelegramPostSelection } from "./use-telegram-post-selection";
 import { createTelegramPostDeletion } from "./create-telegram-post-deletion";
 import { useTelegramWorkspaceDeepLinks } from "./use-telegram-workspace-deep-links";
 import { createTelegramPostPublication } from "./create-telegram-post-publication";
+import { useNativeReschedule } from "./use-native-reschedule";
 import { useTelegramPostEditorAutofill } from "./use-telegram-post-editor-autofill";
 
 export function useTelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
@@ -127,7 +128,9 @@ export function useTelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
     ...sidebarState,
     ...postSelection,
   });
+  const nativeReschedule = useNativeReschedule(view.postView === "editor", props.channelId, editorState);
   const publication = createTelegramPostPublication({
+    nativeReschedule,
     ...editorContext,
     ...editorState,
     ...view,
@@ -161,6 +164,7 @@ export function useTelegramPostWorkspace(props: TelegramPostWorkspaceProps) {
     ...postSelection,
     ...deletion,
     ...publication,
+    nativeReschedule,
     ...editorAutofill,
   };
 }

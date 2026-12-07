@@ -91,6 +91,7 @@ type Model = Pick<
   | "canReturnScheduledPostToDraft"
   | "returnManagedPostToDraft"
   | "setHistoryOpen"
+  | "nativeReschedule"
   | "run"
   | "publishDisabledReason"
   | "dependencyPublishBlocked"

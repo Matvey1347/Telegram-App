@@ -22,6 +22,21 @@ export type TelegramLocalRescheduleReceipt = TelegramLocalRescheduleCommand & {
   resultRevision: string;
 };
 
+export type TelegramNativeRescheduleCommand = TelegramLocalRescheduleCommand;
+export type TelegramNativeRescheduleOperation = TelegramNativeRescheduleCommand & {
+  id: string;
+  postId: string;
+  channelId: string;
+  status: "PENDING" | "RUNNING" | "SUCCESS" | "FAILED" | "UNKNOWN" | "CANCELLED";
+  acceptedAt: string;
+  updatedAt: string;
+  canCancel: boolean;
+  originalMessageIds: string[];
+  resultMessageIds: string[];
+  resultRevision?: string;
+  errorCode?: string;
+};
+
 export type TelegramManagedPostAiOrigin = {
   /** True when the post was saved from an AI Posting generation. */
   aiGenerated?: boolean;

@@ -365,6 +365,7 @@ export const rescheduleContext = new AsyncLocalStorage<{
   verifiedReplacementSourceId?: string;
   ordinaryReplacement?: boolean;
   verifiedOverdueReplacement?: boolean;
+  assertOperationActive?: () => Promise<void>;
 }>();
 export async function assertRescheduleActive(
   prisma: PrismaService,
@@ -373,6 +374,7 @@ export async function assertRescheduleActive(
   const context = rescheduleContext.getStore();
   if (!context) return;
   context.signal.throwIfAborted();
+  await context.assertOperationActive?.();
   if (context.scheduledAt && context.scheduledAt.getTime() <= Date.now())
     throw new Error(
       'Native reschedule time has elapsed; refresh before retrying',

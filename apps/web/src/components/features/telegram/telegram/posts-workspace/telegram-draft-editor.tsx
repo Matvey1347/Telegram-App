@@ -1,5 +1,6 @@
 "use client";
 
+import { NativeRescheduleStatus } from "./native-reschedule-status";
 import { ManagedPostAiBadge } from "./managed-post-ai-badge";
 
 import {
@@ -116,6 +117,7 @@ type Model = Pick<
   | "returnManagedPostToDraft"
   | "setHistoryOpen"
   | "imageUrls"
+  | "nativeReschedule"
   | "run"
   | "publishDisabledReason"
   | "dependencyPublishBlocked"
@@ -201,6 +203,7 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
     setHistoryOpen,
     imageUrls,
     run,
+    nativeReschedule,
     publishDisabledReason,
     dependencyPublishBlocked,
     publishedPostNeedsRepublish,
@@ -530,7 +533,7 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
         />
         <Button
           onClick={run}
-          disabled={!!publishDisabledReason || dependencyPublishBlocked}
+          disabled={!!publishDisabledReason || dependencyPublishBlocked || nativeReschedule.blocked || nativeReschedule.busy}
           className="w-full sm:w-auto"
         >
           {publishedPostNeedsRepublish
@@ -546,6 +549,7 @@ export function TelegramDraftEditor({ model }: { model: Model }) {
                     : t("telegram.posts.editor.schedulePost")}
         </Button>
       </div>
+      {editing?.scheduleMode === "TELEGRAM_NATIVE" && <NativeRescheduleStatus job={nativeReschedule} timezone={scheduleTimezone} />}
       {error ? (
         <p role="alert" className="text-right text-sm text-rose-300">
           {error}

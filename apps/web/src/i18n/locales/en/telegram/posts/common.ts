@@ -1,6 +1,16 @@
 import type { TranslationCatalog } from "@/i18n/types";
 
 const messages = {
+  "telegram.posts.nativeReschedule.PENDING": "Reschedule accepted",
+  "telegram.posts.nativeReschedule.RUNNING": "Rescheduling in Telegram",
+  "telegram.posts.nativeReschedule.SUCCESS": "Reschedule confirmed",
+  "telegram.posts.nativeReschedule.FAILED": "Reschedule could not be completed",
+  "telegram.posts.nativeReschedule.UNKNOWN": "Telegram confirmation required",
+  "telegram.posts.nativeReschedule.CANCELLED": "Reschedule cancelled",
+  "telegram.posts.nativeReschedule.loading": "Checking previous reschedules…",
+  "telegram.posts.nativeReschedule.checkRequired": "Check the saved operation before trying again.",
+  "telegram.posts.nativeReschedule.refresh": "Check status",
+  "telegram.posts.nativeReschedule.cancel": "Cancel pending reschedule",
   "telegram.posts.title": "Telegram posts",
   "telegram.posts.subtitle":
     "Create drafts, publish now, or schedule directly in Telegram",
