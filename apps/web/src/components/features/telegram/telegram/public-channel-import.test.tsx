@@ -43,7 +43,6 @@ function renderImport() {
   client.setQueryData(accountKeys.shell(), { id: "actor-1" });
   const invalidate = vi.spyOn(client, "invalidateQueries");
   const onClose = vi.fn();
-  const onSubmit = vi.fn();
   const content = (open: boolean) => (
     <QueryClientProvider client={client}>
       <AppShellWorkspaceContext.Provider
@@ -53,12 +52,7 @@ function renderImport() {
           onSwitchWorkspace: async () => {},
         }}
       >
-        <ImportChannelModal
-          open={open}
-          onClose={onClose}
-          onSubmit={onSubmit}
-          isSubmitting={false}
-        />
+        <ImportChannelModal open={open} onClose={onClose} />
       </AppShellWorkspaceContext.Provider>
     </QueryClientProvider>
   );
@@ -67,7 +61,6 @@ function renderImport() {
     ...view,
     invalidate,
     onClose,
-    onSubmit,
     show: (open: boolean) => view.rerender(content(open)),
   };
 }
@@ -98,7 +91,12 @@ describe("Public channel batch import in the catalog", () => {
   });
 
   it("keeps single import as the default and validates public batch inputs before admission", async () => {
-    const view = renderImport();
+    api.admitPublicChannelImport.mockResolvedValueOnce({
+      ...accepted,
+      id: "single-1",
+      total: 1,
+    });
+    renderImport();
     expect(
       screen.getByRole("button", { name: "Single channel" }),
     ).toHaveAttribute("aria-pressed", "true");
@@ -107,14 +105,20 @@ describe("Public channel batch import in the catalog", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Import" }));
     await waitFor(() =>
-      expect(view.onSubmit).toHaveBeenCalledWith("Local channel title"),
+      expect(api.admitPublicChannelImport).toHaveBeenCalledWith(
+        { workspaceId: "workspace-1", actorId: "actor-1" },
+        expect.objectContaining({ inputs: ["Local channel title"] }),
+      ),
     );
-    expect(api.listPublicChannelImports).not.toHaveBeenCalled();
+    expect(await screen.findByText("Queued")).toBeVisible();
+    expect(api.listPublicChannelImports).toHaveBeenCalled();
 
     chooseBatch();
     enterBatch("@channel_one\n\nhttps://t.me/+example_invite");
     expect(
-      screen.getByText(/Line 3 needs a channel title, public link or @username/),
+      screen.getByText(
+        /Line 3 needs a channel title, public link or @username/,
+      ),
     ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Start batch import" }),
@@ -123,7 +127,7 @@ describe("Public channel batch import in the catalog", () => {
       Array.from({ length: 21 }, (_, index) => `@channel${index}`).join("\n"),
     );
     expect(screen.getByText("Enter at most 20 channels.")).toBeVisible();
-    expect(api.admitPublicChannelImport).not.toHaveBeenCalled();
+    expect(api.admitPublicChannelImport).toHaveBeenCalledTimes(1);
 
     enterBatch(`${batchInput}\nCommunity news and events`);
     startBatch();

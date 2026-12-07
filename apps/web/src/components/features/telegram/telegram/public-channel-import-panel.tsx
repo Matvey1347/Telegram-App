@@ -5,11 +5,13 @@ import type { TelegramPublicChannelImportStatus } from "@telegram-system/shared"
 import {
   Button,
   FormField,
+  Input,
   Select,
   Textarea,
 } from "@/components/ui/primitives";
 import { useI18n } from "@/providers/i18n-provider";
 import type { usePublicChannelImport } from "./use-public-channel-import";
+import { isPrivateInviteInput } from "./private-invite-input";
 
 const MAX_CHANNELS = 20;
 const username = /^@?([a-z][a-z0-9_]{3,31})$/i;
@@ -36,7 +38,7 @@ function parseLines(raw: string) {
     if (
       line.value.length > 300 ||
       (!name &&
-        (/^(?:[@+]|[\w+.-]+:\/|tg:)/i.test(line.value) ||
+        (/^(?:@|\+(?!\s)|[\w+.-]+:\/|tg:)/i.test(line.value) ||
           /(?:t\.me|telegram\.me)\//i.test(line.value)))
     )
       return { invalidLine: line.number, count: lines.length, inputs: [] };
@@ -47,21 +49,36 @@ function parseLines(raw: string) {
 
 export function PublicChannelImportPanel({
   batch,
+  single,
 }: {
   batch: ReturnType<typeof usePublicChannelImport>;
+  single?: {
+    value: string;
+    onChange(value: string): void;
+    onPrivateInvite(value: string): void;
+    onClose(): void;
+  };
 }) {
   const { locale, t } = useI18n();
-  const [raw, setRaw] = useState("");
+  const [batchRaw, setBatchRaw] = useState("");
+  const raw = single ? single.value : batchRaw;
+  const setRaw = single ? single.onChange : setBatchRaw;
+  const privateInvite = Boolean(single && isPrivateInviteInput(raw));
   const operation = batch.operation;
   const { count, invalidLine, inputs } = parseLines(raw);
-  const fieldError =
-    count > MAX_CHANNELS
+  const fieldError = privateInvite
+    ? undefined
+    : count > MAX_CHANNELS
       ? t("telegram.channels.publicImport.limit")
       : invalidLine
         ? t("telegram.channels.publicImport.invalid", { line: invalidLine })
         : undefined;
 
   const submit = async () => {
+    if (single && privateInvite) {
+      single.onPrivateInvite(raw);
+      return;
+    }
     if (!batch.ready || batch.busy || !count || fieldError) return;
     try {
       await batch.admit(inputs);
@@ -180,27 +197,59 @@ export function PublicChannelImportPanel({
         }}
       >
         <FormField
-          label={t("telegram.channels.publicImport.inputs")}
+          label={
+            single
+              ? "Username, Telegram link, invite link or exact title"
+              : t("telegram.channels.publicImport.inputs")
+          }
           required
           error={fieldError}
         >
-          <Textarea
-            aria-label={t("telegram.channels.publicImport.inputs")}
-            placeholder={"@example_channel\nhttps://t.me/another_channel"}
-            value={raw}
-            onChange={(event) => setRaw(event.target.value)}
-            rows={5}
-            disabled={batch.busy}
-          />
+          {single ? (
+            <Input
+              autoComplete="off"
+              value={raw}
+              onChange={(event) => setRaw(event.target.value)}
+              onPaste={(event) => {
+                const value = event.clipboardData.getData("text/plain");
+                if (!isPrivateInviteInput(value)) return;
+                event.preventDefault();
+                single.onPrivateInvite(value);
+              }}
+              placeholder="@channel, https://t.me/channel, https://t.me/+invite or Channel title"
+              disabled={batch.busy}
+            />
+          ) : (
+            <Textarea
+              aria-label={t("telegram.channels.publicImport.inputs")}
+              placeholder={"@example_channel\nhttps://t.me/another_channel"}
+              value={raw}
+              onChange={(event) => setRaw(event.target.value)}
+              rows={5}
+              disabled={batch.busy}
+            />
+          )}
         </FormField>
-        <div className="flex justify-end">
+        {single ? (
+          <p className="text-xs leading-5 text-slate-400">
+            {t("telegram.channels.privateImport.singleHint")}
+          </p>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          {single ? (
+            <Button variant="secondary" type="button" onClick={single.onClose}>
+              Cancel
+            </Button>
+          ) : null}
           <Button
             type="submit"
             disabled={
-              !batch.ready || batch.busy || !count || Boolean(fieldError)
+              batch.busy ||
+              !count ||
+              (!privateInvite && (!batch.ready || Boolean(fieldError)))
             }
           >
-            {t("telegram.channels.publicImport.start")}
+            {single ? "Import" : t("telegram.channels.publicImport.start")}
           </Button>
         </div>
       </form>

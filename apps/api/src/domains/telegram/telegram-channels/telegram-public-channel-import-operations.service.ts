@@ -57,7 +57,7 @@ function publicChannelInputs(values: string[]) {
     if (input.type === 'username') return input.channelRef;
     if (
       input.type === 'title' &&
-      !/^(?:[@+]|[\w+.-]+:\/|tg:)/i.test(input.titleQuery) &&
+      !/^(?:@|\+(?!\s)|[\w+.-]+:\/|tg:)/i.test(input.titleQuery) &&
       !/(?:t\.me|telegram\.me)\//i.test(input.titleQuery)
     )
       return input.titleQuery;

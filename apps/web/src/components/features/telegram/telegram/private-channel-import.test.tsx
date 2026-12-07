@@ -14,6 +14,9 @@ import { renderWithI18n } from "@/test/render-with-i18n";
 import { ImportChannelModal } from "./telegram-channels-import-modal";
 
 const api = vi.hoisted(() => ({
+  admitPublicChannelImport: vi.fn(),
+  listPublicChannelImports: vi.fn(),
+  getPublicChannelImport: vi.fn(),
   admitPrivateChannelImport: vi.fn(),
   listPrivateChannelImports: vi.fn(),
   getPrivateChannelImport: vi.fn(),
@@ -42,7 +45,6 @@ function renderImport() {
   client.setQueryData(accountKeys.shell(), { id: scope.actorId });
   const invalidate = vi.spyOn(client, "invalidateQueries");
   const onClose = vi.fn();
-  const onSubmit = vi.fn();
   const content = (open: boolean) => (
     <QueryClientProvider client={client}>
       <AppShellWorkspaceContext.Provider
@@ -52,12 +54,7 @@ function renderImport() {
           onSwitchWorkspace: async () => {},
         }}
       >
-        <ImportChannelModal
-          open={open}
-          onClose={onClose}
-          onSubmit={onSubmit}
-          isSubmitting={false}
-        />
+        <ImportChannelModal open={open} onClose={onClose} />
       </AppShellWorkspaceContext.Provider>
     </QueryClientProvider>
   );
@@ -67,7 +64,6 @@ function renderImport() {
     client,
     invalidate,
     onClose,
-    onSubmit,
     show: (open: boolean) => view.rerender(content(open)),
   };
 }
@@ -87,12 +83,22 @@ describe("Private channel import in the catalog", () => {
   beforeEach(() => {
     vi.resetAllMocks();
     sessionStorage.clear();
+    api.listPublicChannelImports.mockResolvedValue([]);
+    api.admitPublicChannelImport.mockResolvedValue({
+      id: "public-operation",
+      status: "PENDING",
+      total: 1,
+      completed: 0,
+      items: [],
+      createdAt: queued.createdAt,
+      updatedAt: queued.updatedAt,
+    });
     api.listPrivateChannelImports.mockResolvedValue([]);
     api.admitPrivateChannelImport.mockResolvedValue(queued);
   });
 
   it("moves a pasted invite from the default single form and submits it only on confirmation", async () => {
-    const view = renderImport();
+    renderImport();
     const clipboard = "https://telegram.me/joinchat/FIxture_1/";
     fireEvent.paste(screen.getByPlaceholderText(/https:\/\/t.me\/\+invite/), {
       clipboardData: { getData: () => clipboard },
@@ -101,7 +107,7 @@ describe("Private channel import in the catalog", () => {
       screen.getByRole("button", { name: "Private invite" }),
     ).toHaveAttribute("aria-pressed", "true");
     expect(privateInput()).toHaveValue(clipboard);
-    expect(view.onSubmit).not.toHaveBeenCalled();
+    expect(api.admitPublicChannelImport).not.toHaveBeenCalled();
     expect(api.admitPrivateChannelImport).not.toHaveBeenCalled();
 
     startImport();
@@ -128,7 +134,7 @@ describe("Private channel import in the catalog", () => {
     expect(
       await screen.findByRole("textbox", { name: "Private invite link" }),
     ).toHaveValue("https://t.me/+Closed_2");
-    expect(view.onSubmit).not.toHaveBeenCalled();
+    expect(api.admitPublicChannelImport).not.toHaveBeenCalled();
     enterInvite("https://t.me/+Closed_2 https://t.me/+Second_3");
     expect(
       screen.getByText("Enter one exact private Telegram invite link."),
@@ -185,7 +191,7 @@ describe("Private channel import in the catalog", () => {
   ])(
     "rejects a malformed or embedded invite before either admission",
     async (input) => {
-      const view = renderImport();
+      renderImport();
       fireEvent.change(
         screen.getByPlaceholderText(/https:\/\/t.me\/\+invite/),
         {
@@ -201,7 +207,7 @@ describe("Private channel import in the catalog", () => {
       expect(
         screen.getByRole("button", { name: "Import private channel" }),
       ).toBeDisabled();
-      expect(view.onSubmit).not.toHaveBeenCalled();
+      expect(api.admitPublicChannelImport).not.toHaveBeenCalled();
       expect(api.admitPrivateChannelImport).not.toHaveBeenCalled();
     },
   );
@@ -209,12 +215,20 @@ describe("Private channel import in the catalog", () => {
   it.each(["News +Culture", "+ Culture Weekly"])(
     "keeps an exact title with a plus sign in single import",
     async (input) => {
-      const view = renderImport();
-      fireEvent.change(screen.getByPlaceholderText(/https:\/\/t.me\/\+invite/), {
-        target: { value: input },
-      });
+      renderImport();
+      fireEvent.change(
+        screen.getByPlaceholderText(/https:\/\/t.me\/\+invite/),
+        {
+          target: { value: input },
+        },
+      );
       fireEvent.click(screen.getByRole("button", { name: "Import" }));
-      await waitFor(() => expect(view.onSubmit).toHaveBeenCalledWith(input));
+      await waitFor(() =>
+        expect(api.admitPublicChannelImport).toHaveBeenCalledWith(
+          scope,
+          expect.objectContaining({ inputs: [input] }),
+        ),
+      );
       expect(api.admitPrivateChannelImport).not.toHaveBeenCalled();
     },
   );

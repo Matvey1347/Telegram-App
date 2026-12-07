@@ -1,9 +1,8 @@
 "use client";
 
-import { useForm } from "react-hook-form";
 import { useState } from "react";
 import { parseExactTelegramPrivateInvite } from "@telegram-system/shared/telegram-private-invite";
-import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
+import { Modal } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { useI18n } from "@/providers/i18n-provider";
 import { PublicChannelImportPanel } from "./public-channel-import-panel";
@@ -17,13 +16,9 @@ type ImportMode = "single" | "public" | "private";
 export function ImportChannelModal({
   open,
   onClose,
-  onSubmit,
-  isSubmitting,
 }: {
   open: boolean;
   onClose: () => void;
-  onSubmit: (input: string) => void;
-  isSubmitting: boolean;
 }) {
   const { t } = useI18n();
   const [mode, setMode] = useState<ImportMode>("single");
@@ -32,8 +27,23 @@ export function ImportChannelModal({
     value: string;
     retryKey: string;
   } | null>(null);
-  const publicBatch = usePublicChannelImport(open && mode === "public");
+  const [singleDraft, setSingleDraft] = useState<{
+    scope: string;
+    value: string;
+  } | null>(null);
+  const publicBatch = usePublicChannelImport(open && mode !== "private");
   const privateJob = usePrivateChannelImport(open && mode === "private");
+  const singleInput =
+    singleDraft?.scope === publicBatch.scopeKey ? singleDraft.value : "";
+  const setSingleInput = (value: string) =>
+    setSingleDraft(value ? { scope: publicBatch.scopeKey, value } : null);
+  if (
+    singleDraft &&
+    (singleDraft.scope !== publicBatch.scopeKey ||
+      (!open && isPrivateInviteInput(singleDraft.value)))
+  ) {
+    setSingleDraft(null);
+  }
   if (privateDraft && (!open || privateDraft.scope !== privateJob.scopeKey)) {
     setPrivateDraft(null);
   }
@@ -56,21 +66,14 @@ export function ImportChannelModal({
           : newRetryKey,
     }));
   };
-  const {
-    register,
-    handleSubmit,
-    getValues,
-    reset,
-    formState: { errors },
-  } = useForm<{ input: string }>({ defaultValues: { input: "" } });
   const routePrivateInvite = (value: string) => {
     setPrivateInput(value.trim());
     setMode("private");
-    reset({ input: "" });
+    setSingleInput("");
   };
   const close = () => {
     setPrivateInput("");
-    if (isPrivateInviteInput(getValues("input"))) reset({ input: "" });
+    if (isPrivateInviteInput(singleInput)) setSingleInput("");
     onClose();
   };
   return (
@@ -94,17 +97,14 @@ export function ImportChannelModal({
           ]}
           ariaLabel={t("telegram.channels.publicImport.importMode")}
           onChange={(next) => {
-            if (
-              next === "private" &&
-              isPrivateInviteInput(getValues("input"))
-            ) {
-              routePrivateInvite(getValues("input"));
+            if (next === "private" && isPrivateInviteInput(singleInput)) {
+              routePrivateInvite(singleInput);
               return;
             }
             if (next !== "private") setPrivateInput("");
             setMode(next);
           }}
-          disabled={isSubmitting}
+          disabled={publicBatch.busy || privateJob.busy}
         />
       </div>
       {mode === "public" ? (
@@ -122,51 +122,15 @@ export function ImportChannelModal({
           }
         />
       ) : (
-        <form
-          className="space-y-3"
-          onSubmit={handleSubmit((values) => {
-            if (isPrivateInviteInput(values.input)) {
-              routePrivateInvite(values.input);
-              return;
-            }
-            onSubmit(values.input);
-            reset({ input: "" });
-          })}
-        >
-          <FormField
-            label="Username, Telegram link, invite link or exact title"
-            required
-            error={errors.input ? "Required field" : undefined}
-          >
-            <Input
-              autoComplete="off"
-              onPaste={(event) => {
-                const value = event.clipboardData.getData("text/plain");
-                if (!isPrivateInviteInput(value)) return;
-                event.preventDefault();
-                routePrivateInvite(value);
-              }}
-              placeholder="@channel, https://t.me/channel, https://t.me/+invite or Channel title"
-              {...register("input", {
-                required: true,
-                validate: (value) =>
-                  String(value || "").trim().length > 0 || "Required field",
-                maxLength: 300,
-              })}
-            />
-          </FormField>
-          <p className="text-xs leading-5 text-slate-400">
-            {t("telegram.channels.privateImport.singleHint")}
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button variant="secondary" type="button" onClick={close}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={isSubmitting}>
-              {isSubmitting ? "Importing..." : "Import"}
-            </Button>
-          </div>
-        </form>
+        <PublicChannelImportPanel
+          batch={publicBatch}
+          single={{
+            value: singleInput,
+            onChange: setSingleInput,
+            onPrivateInvite: routePrivateInvite,
+            onClose: close,
+          }}
+        />
       )}
     </Modal>
   );

@@ -790,6 +790,25 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     return { worker, operations, channelImporter };
   }
 
+  it('admits a single exact title containing a leading plus as a public operation', async () => {
+    const title = '+ Culture Weekly';
+    const resolve = jest.fn(async () => buildResolvedTelegramEntity({
+      telegramChatId: '184900007', username: 'durable_single_title', title, isCreator: true,
+    }));
+    const first = durable(db, resolve);
+    const resumed = durable(second, resolve);
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, inputs: [title] };
+    const accepted = await first.operations.admit(userId, input);
+    expect(accepted).toMatchObject({ status: 'PENDING', total: 1 });
+    expect(await resumed.worker.processNext()).toBe(true);
+    const completed = await first.operations.detail(userId, accepted.id);
+    expect(completed).toMatchObject({ status: 'SUCCESS', completed: 1, items: [{ input: title, status: 'IMPORTED' }] });
+    expect(await resumed.operations.admit(userId, input)).toEqual(completed);
+    expect(resolve).toHaveBeenCalledWith(expect.objectContaining({ titleQuery: title }));
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(1);
+  });
+
   it('resumes a username and title batch on another worker after the first channel commit', async () => {
     const first = durable(db, async () =>
       buildResolvedTelegramEntity({

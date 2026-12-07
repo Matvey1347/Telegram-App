@@ -329,8 +329,6 @@ export function TelegramChannelsWorkspace() {
       <ImportChannelModal
         open={importOpen}
         onClose={() => setImportOpen(false)}
-        onSubmit={(input) => importMutation.mutate({ input, mode: "import" })}
-        isSubmitting={importMutation.isPending}
       />
       {exportOpen ? (
         <TelegramChannelExportModal
