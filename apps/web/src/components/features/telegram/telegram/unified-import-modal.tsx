@@ -98,7 +98,7 @@ export function UnifiedImportModal({
     open,
     onApplied: () => onApplied("drafts"),
   });
-  const durable = parsed.manifest ? isDurableTelegramDraftImport(parsed.manifest) : false;
+  const durable = parsed.manifest ? isDurableTelegramDraftImport(parsed.manifest, preview ?? undefined) : false;
   const importBusy = applyBusy || draft.busy;
   const resetPreview = () => {
     previewRequestId.current += 1;

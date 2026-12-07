@@ -56,7 +56,7 @@ export function useUnifiedDraftImport({
       commandKey: (workspaceId, actorId, input) =>
         `telegram-draft-import:${JSON.stringify([workspaceId, actorId, channelId])}:${input.manifestHash}`,
       hasAppliedItems: ({ items }) =>
-        items.some(({ status }) => status === "CREATED"),
+        items.some(({ status }) => status !== "FAILED"),
       expiredCode: "TELEGRAM_DRAFT_IMPORT_COMMAND_EXPIRED",
     },
   });

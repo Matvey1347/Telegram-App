@@ -30,6 +30,7 @@ import {
 } from './telegram-unified-import.service';
 
 import { validateTelegramImportCommand } from './telegram-import-operation-time';
+import { ordinaryDraftImportWhere } from './telegram-draft-import-update-scope';
 
 @Injectable()
 export class TelegramDraftImportOperationsService {
@@ -75,7 +76,7 @@ export class TelegramDraftImportOperationsService {
 
     if (!isDurableTelegramDraftImport(manifest))
       throw new BadRequestException(
-        'This operation only accepts new drafts without related changes',
+        'This operation only accepts ordinary draft creation and updates without related changes',
       );
     const preview = await this.unifiedImport.preview(
       userId,
@@ -89,6 +90,8 @@ export class TelegramDraftImportOperationsService {
       throw new BadRequestException('Manifest changed after preview');
     if (!preview.valid)
       throw new BadRequestException('Unified import has validation errors');
+    if (!isDurableTelegramDraftImport(manifest, preview))
+      throw new BadRequestException('An update target is no longer an ordinary draft');
     const normalized = normalizeUnifiedImportManifest(manifest);
     const result = await this.prisma
       .$transaction(async (tx) => {
@@ -117,13 +120,25 @@ export class TelegramDraftImportOperationsService {
           throw new ConflictException(
             'Too many active draft imports for this channel',
           );
+        const revisions = new Map(preview.sections?.find(section => section.key === 'posts')?.items
+          .filter(item => item.draftUpdateRevision).map(item => [item.ref, item.draftUpdateRevision!]) ?? []);
+        const updateIds = normalized.posts!.flatMap(post => post.action === 'UPDATE' && post.id ? [post.id] : []);
+        if (updateIds.length) {
+          const current = await tx.telegramManagedPost.findMany({
+            where: { ...ordinaryDraftImportWhere, workspaceId: scope.workspaceId, telegramChannelId: scope.channelId, id: { in: updateIds } },
+            select: { id: true, updatedAt: true },
+          });
+          const byId = new Map(current.map(post => [post.id, post.updatedAt.toISOString()]));
+          if (normalized.posts!.some(post => post.action === 'UPDATE' && byId.get(post.id!) !== revisions.get(post.ref)))
+            throw new ConflictException('An import draft changed before admission');
+        }
         const row = await tx.telegramDraftImportOperation.create({
           data: {
             ...scope,
             clientCommandId,
             manifestHash: actualHash,
             manifest: JSON.parse(
-              JSON.stringify(normalized),
+              JSON.stringify({ ...normalized, posts: normalized.posts!.map(post => ({ ...post, ...(post.action === 'UPDATE' && { expectedRevision: revisions.get(post.ref) }) })) }),
             ) as Prisma.InputJsonValue,
             total: normalized.posts!.length,
             dueAt: now,

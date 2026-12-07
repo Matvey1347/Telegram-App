@@ -28,6 +28,7 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
+import { ordinaryDraftImportWhere } from './telegram-draft-import-update-scope';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import {
   managedPostNotFound,
@@ -231,7 +232,8 @@ export class TelegramManagedPostHistoryService {
     channelId: string,
     postId: string,
     dto: UpdateTelegramManagedPostDto,
-    options?: { draftOnly: true; editorial?: TelegramUnifiedImportEditorial; expectedRevision?: Date; placementId?: string; saleId?: string },
+    options?: { draftOnly: true; editorial?: TelegramUnifiedImportEditorial; expectedRevision?: Date; placementId?: string; saleId?: string;
+      draftImport?: { beforeUpdate(): void; onUpdated(tx: Prisma.TransactionClient, postId: string): Promise<void> } },
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -268,6 +270,7 @@ export class TelegramManagedPostHistoryService {
               status: { in: ['DRAFT', 'RESERVED', 'SCHEDULED'] as ('DRAFT' | 'RESERVED' | 'SCHEDULED')[] } },
           } : { none: {} },
           mutualPromotionDelivery: { is: null },
+          ...(options.draftImport && ordinaryDraftImportWhere),
         }
       : undefined;
     const post = await this.prisma.telegramManagedPost.findFirst({
@@ -401,6 +404,7 @@ export class TelegramManagedPostHistoryService {
           )
         : null;
     const update = this.prisma.$transaction(async (tx) => {
+      options?.draftImport?.beforeUpdate();
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
         post,
@@ -410,7 +414,7 @@ export class TelegramManagedPostHistoryService {
       const editorial = options?.editorial
         ? await resolveImportedEditorial(tx, workspaceId, channelId, options.editorial)
         : undefined;
-      return tx.telegramManagedPost.update({
+      const updated = await tx.telegramManagedPost.update({
         where: {
           id: postId, workspaceId, telegramChannelId: channelId,
           status: post.status, deliveryClaimOwner: cancellation ?? null,
@@ -419,6 +423,7 @@ export class TelegramManagedPostHistoryService {
           ...(editableDraft && { ...editableDraft, workspaceId, telegramChannelId: channelId, updatedAt: post.updatedAt }),
         },
         data: {
+          ...(options?.draftImport && { updatedAt: new Date(Math.max(Date.now(), +post.updatedAt + 1)) }),
           ...editorial,
           ...(editorial &&
             editorial.aiPostingSphereId === post.aiPostingSphereId &&
@@ -478,6 +483,8 @@ export class TelegramManagedPostHistoryService {
         },
         include: this.managedPostInclude,
       });
+      await options?.draftImport?.onUpdated(tx, updated.id);
+      return updated;
     });
     const updatedPost = await update.catch((error: unknown) => {
       if (

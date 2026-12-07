@@ -79,17 +79,17 @@ export function UnifiedDraftImportStatus({
             item: {
               kind: "operation",
               section: "posts",
-              action: "CREATE",
+              action: item.status === "UPDATED" ? "UPDATE" : "CREATE",
               ref: item.ref,
-              status: item.status === "CREATED" ? "success" : "failed",
+              status: item.status !== "FAILED" ? "success" : "failed",
               message:
-                item.status === "CREATED"
+                item.status !== "FAILED"
                   ? t("telegram.posts.import.draftCreated", { ref: item.ref })
                   : `${item.ref}: ${item.error}`,
             },
             current: index + 1,
             total: operation.total,
-            ...(item.status === "CREATED"
+            ...(item.status !== "FAILED"
               ? {
                   href: buildTelegramPostsUrl({
                     channelId,

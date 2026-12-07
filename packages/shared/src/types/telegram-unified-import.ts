@@ -91,6 +91,8 @@ export type TelegramUnifiedImportPreviewItem = {
   warnings: string[];
   errors: string[];
   status?: TelegramContentHypothesisInput["status"];
+  /** Present for a locally editable ordinary draft at this revision. */
+  draftUpdateRevision?: string;
   imported?: boolean;
   approved?: boolean;
   changes?: Array<{
@@ -140,7 +142,7 @@ export type TelegramDraftImportOperationStatus =
   | "CANCELLED";
 
 export type TelegramDraftImportItem =
-  | { ref: string; status: "CREATED"; postId: string }
+  | { ref: string; status: "CREATED" | "UPDATED"; postId: string }
   | { ref: string; status: "FAILED"; error: string };
 
 export type TelegramDraftImportOperation = {
@@ -160,15 +162,45 @@ export type TelegramDraftImportAdmission = {
   manifest: TelegramUnifiedImportManifest;
 };
 
-export function isDurableTelegramDraftImport(manifest: TelegramUnifiedImportManifest) {
+export function isDurableTelegramDraftImport(
+  manifest: TelegramUnifiedImportManifest,
+  preview?: TelegramUnifiedImportPreview,
+) {
+  const updateIds = (manifest.posts ?? [])
+    .filter((post) => post.action === "UPDATE")
+    .map((post) => post.id);
+  const previewItems = new Map(
+    preview?.sections
+      ?.find((section) => section.key === "posts")
+      ?.items.map((item) => [item.ref, item]),
+  );
+  const validDraftUpdate = (
+    post: NonNullable<TelegramUnifiedImportManifest["posts"]>[number],
+  ) => {
+    const item = previewItems.get(post.ref);
+    return (
+      post.action === "UPDATE" &&
+      Boolean(post.id) &&
+      (!preview ||
+        (item?.entityId === post.id && Boolean(item?.draftUpdateRevision)))
+    );
+  };
   return Boolean(
-    manifest.posts?.length && manifest.posts.length <= 100 &&
-    !manifest.groups?.length && !manifest.hypotheses?.length &&
-    !manifest.schedule?.length && !manifest.delete?.posts?.length &&
-    !manifest.delete?.groups?.length && !manifest.delete?.hypotheses?.length &&
-    manifest.posts.every((post) =>
-      post.action === "CREATE" && !post.id && !post.imported &&
-      !post.groupRef && !post.hypothesisRefs?.length,
+    manifest.posts?.length &&
+    manifest.posts.length <= 100 &&
+    !manifest.groups?.length &&
+    !manifest.hypotheses?.length &&
+    !manifest.schedule?.length &&
+    !manifest.delete?.posts?.length &&
+    !manifest.delete?.groups?.length &&
+    !manifest.delete?.hypotheses?.length &&
+    new Set(updateIds).size === updateIds.length &&
+    manifest.posts.every(
+      (post) =>
+        ((post.action === "CREATE" && !post.id) || validDraftUpdate(post)) &&
+        !post.imported &&
+        !post.groupRef &&
+        !post.hypothesisRefs?.length,
     ),
   );
 }

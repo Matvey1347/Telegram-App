@@ -214,7 +214,7 @@ export async function checkpointDraftImportItem(
   if (terminal) await lockDraftImportScope(tx, scope);
   const expiresAt = await lockDraftImportClaim(tx, row);
   if (!expiresAt) throw new DraftImportClaimLost();
-  if ('status' in outcome && outcome.status === 'CREATED')
+  if ('status' in outcome && outcome.status !== 'FAILED')
     await assertDraftImportAccess(tx, scope);
   const now = await draftImportClock(tx);
   if (expiresAt <= now) throw new DraftImportClaimLost();
@@ -241,7 +241,7 @@ export async function checkpointDraftImportItem(
   }
 
   const items = [...draftImportItems(row.items), outcome];
-  const created = items.filter((item) => item.status === 'CREATED').length;
+  const created = items.filter((item) => item.status !== 'FAILED').length;
   const updated = await tx.telegramDraftImportOperation.updateMany({
     where,
     data: {

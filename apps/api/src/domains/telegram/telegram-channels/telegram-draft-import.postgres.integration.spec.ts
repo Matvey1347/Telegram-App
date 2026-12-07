@@ -20,6 +20,7 @@ import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-chann
 import { TelegramDraftImportOperationsService } from './telegram-draft-import-operations.service';
 import { TelegramDraftImportWorker } from './telegram-draft-import-worker.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
+import { TelegramManagedPostHistoryService } from './telegram-managed-post-history.service';
 import { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
@@ -143,6 +144,12 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       {} as never,
       {} as never,
     );
+    const history = new TelegramManagedPostHistoryService(
+      client as never, workspace, {} as never, { workspace: (userId: string) => workspace.resolveWorkspaceIdForUser(userId) } as never, {} as never,
+      new TelegramManagedPostRevisionStore(client as never), {} as never,
+      catalog as never, new TelegramManagedPostGroupPresentationService(client as never),
+      {} as never, {} as never, new TelegramManagedPostMediaStorageService({} as never),
+    );
     const worker = new TelegramDraftImportWorker(
       client as never,
       {
@@ -150,6 +157,7 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
         resolve: (target: unknown) => {
           if (target === TelegramManagedPostCommandService)
             return Promise.resolve(commands);
+          if (target === TelegramManagedPostHistoryService) return Promise.resolve(history);
           if (target === WorkspaceService) return Promise.resolve(workspace);
           throw new Error('Unexpected request-scoped provider in fixture');
         },
@@ -929,6 +937,33 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       manifest,
     };
   }
+
+  it('resumes mixed draft creation and revision-guarded updates on another worker', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const existing = await first.commands.createManagedPost(actorId, channelId, { title: 'Original draft', text: 'Before' });
+    const changed = await first.commands.createManagedPost(actorId, channelId, { title: 'Concurrent edit', text: 'Before' });
+    const manifest: TelegramUnifiedImportManifest = { version: 1, posts: [
+      { ref: 'create', action: 'CREATE', title: 'New draft', text: 'Created' },
+      { ref: 'update', action: 'UPDATE', id: existing.id, title: 'Updated draft', text: 'After' },
+      { ref: 'stale', action: 'UPDATE', id: changed.id, text: 'Must not replace later edit' },
+    ] };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    await db.telegramManagedPost.update({ where: { id: changed.id }, data: { text: 'Newer editor change', updatedAt: new Date(Date.now()+1000) } });
+    expect(await first.worker.processNext()).toBe(true);
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await resumed.worker.processNext()).toBe(false);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 3, items: [
+      { ref: 'create', status: 'CREATED' }, { ref: 'update', status: 'UPDATED', postId: existing.id }, { ref: 'stale', status: 'FAILED' },
+    ] });
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: existing.id } })).toMatchObject({ text: 'After' });
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: changed.id } })).toMatchObject({ text: 'Newer editor change' });
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+    expect(await db.telegramManagedPost.count({ where: { workspaceId, telegramChannelId: channelId } })).toBe(3);
+  });
 
   it('deduplicates concurrent admission and restores progress in a fresh worker', async () => {
     const first = services(db);

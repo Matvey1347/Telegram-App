@@ -26,6 +26,8 @@ type PreviewScope = {
     mutualPromotionDelivery?: { id: string } | null;
     _count?: { adSalePlacements: number };
     scheduledAt?: Date | string | null;
+    updatedAt?: Date;
+    draftUpdateEligible?: boolean;
     publicationSlot?: {
       id: string;
       kind: 'CONTENT' | 'AD';
@@ -117,6 +119,7 @@ const previewItem = (
     | 'slotTitle'
     | 'changes'
     | 'editorial'
+    | 'draftUpdateRevision'
   >,
 ): TelegramUnifiedImportPreviewItem => ({
   ref,
@@ -493,6 +496,9 @@ export function buildUnifiedImportPreviewSections(
                 ? {
                     entityId: row.id,
                     editorial,
+                    ...(existing?.draftUpdateEligible && existing.updatedAt && {
+                      draftUpdateRevision: existing.updatedAt.toISOString(),
+                    }),
                     iconPresentation: postIconPresentation(
                       row.icon ?? existing?.icon,
                     ),

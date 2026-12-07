@@ -34,6 +34,7 @@ import { resolveUnifiedImportHypothesisIconId } from './telegram-unified-import-
 import { normalizeUnifiedImportManifest } from './telegram-unified-import-normalize';
 
 import { readImportedEditorialCatalog } from './telegram-unified-import-editorial';
+import { ordinaryDraftImportWhere } from './telegram-draft-import-update-scope';
 
 type SectionKey = TelegramUnifiedImportSectionResult['key'];
 
@@ -80,6 +81,7 @@ export class TelegramUnifiedImportService {
     if (manifest.version !== 1)
       throw new BadRequestException('Unsupported unified import version');
     const editorialUpdates = manifest.posts?.some((row) => row.editorial && row.action === 'UPDATE');
+    const draftUpdateIds = (manifest.posts ?? []).flatMap(row => row.action === 'UPDATE' && row.id ? [row.id] : []);
     const deleteGroups = manifest.delete?.groups ?? [];
     const deleteHypotheses = manifest.delete?.hypotheses ?? [];
     const deletePosts = manifest.delete?.posts ?? [];
@@ -108,6 +110,7 @@ export class TelegramUnifiedImportService {
       existingSlots,
       scheduleAssignment,
       editorialCatalog,
+      draftUpdates,
     ] = await Promise.all([
       groupIds.length
         ? this.prisma.postGroup.findMany({
@@ -181,7 +184,14 @@ export class TelegramUnifiedImportService {
       manifest.posts?.some((post) => post.editorial)
         ? readImportedEditorialCatalog(this.prisma, workspaceId, channelId)
         : undefined,
+      draftUpdateIds.length
+        ? this.prisma.telegramManagedPost.findMany({
+            where: { ...ordinaryDraftImportWhere, workspaceId, telegramChannelId: channelId, id: { in: draftUpdateIds } },
+            select: { id: true, updatedAt: true },
+          })
+        : [],
     ]);
+    const revisions = new Map(draftUpdates.map(post => [post.id, post.updatedAt]));
     const iconIds = [
       ...(manifest.posts ?? []).map((post) => post.icon),
       ...existingPosts.map((post) => post.icon),
@@ -208,7 +218,7 @@ export class TelegramUnifiedImportService {
       : [];
     const sections = buildUnifiedImportPreviewSections(manifest, {
       existingGroups,
-      existingPosts,
+      existingPosts: existingPosts.map(post => ({ ...post, updatedAt: revisions.get(post.id), draftUpdateEligible: revisions.has(post.id) })),
       existingHypotheses,
       existingSlots,
       scheduleAssignment,

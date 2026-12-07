@@ -22,6 +22,9 @@ import {
 } from './telegram-draft-import-store';
 import { TelegramImportDueWorker } from './telegram-import-due-worker';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
+import { TelegramManagedPostHistoryService } from './telegram-managed-post-history.service';
+
+type DraftImportManifestItem = NonNullable<TelegramUnifiedImportManifest['posts']>[number] & { expectedRevision?: string };
 
 @Injectable()
 export class TelegramDraftImportWorker
@@ -58,7 +61,7 @@ export class TelegramDraftImportWorker
     const operation = await claimDraftImportItem(this.prisma);
     if (!operation) return false;
     const item = operation.item as unknown as
-      | NonNullable<TelegramUnifiedImportManifest['posts']>[number]
+      | DraftImportManifestItem
       | null;
     if (
       !item ||
@@ -78,7 +81,7 @@ export class TelegramDraftImportWorker
     let timer: NodeJS.Timeout | undefined;
     try {
       await Promise.race([
-        this.createDraft(operation, item, controller.signal),
+        this.applyDraft(operation, item, controller.signal),
         new Promise<void>((resolve) => {
           timer = setTimeout(() => {
             controller.abort();
@@ -96,9 +99,9 @@ export class TelegramDraftImportWorker
     return true;
   }
 
-  private async createDraft(
+  private async applyDraft(
     operation: DraftImportClaim,
-    item: NonNullable<TelegramUnifiedImportManifest['posts']>[number],
+    item: DraftImportManifestItem,
     signal: AbortSignal,
   ) {
     const assertActive = () => {
@@ -112,6 +115,27 @@ export class TelegramDraftImportWorker
       },
       contextId,
     );
+    if (item.action === 'UPDATE') {
+      const expectedRevision = new Date(item.expectedRevision ?? '');
+      if (!item.id || !Number.isFinite(+expectedRevision))
+        throw new DraftImportAccessRevoked();
+      const history = await this.moduleRef.resolve(TelegramManagedPostHistoryService, contextId, { strict: false });
+      assertActive();
+      await history.updateManagedPost(operation.actorUserId, operation.channelId, item.id, {
+        title: item.title, icon: item.icon, text: item.text ?? undefined, imageUrls: item.imageUrls,
+      }, {
+        draftOnly: true, expectedRevision,
+        ...(item.editorial && { editorial: item.editorial }),
+        draftImport: {
+          beforeUpdate: assertActive,
+          onUpdated: (tx, postId) => {
+            assertActive();
+            return checkpointDraftImportItem(tx, operation, { ref: item.ref, status: 'UPDATED', postId });
+          },
+        },
+      });
+      return;
+    }
     const drafts = await this.moduleRef.resolve(
       TelegramManagedPostCommandService,
       contextId,

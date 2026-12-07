@@ -88,11 +88,11 @@ function renderImport() {
   return { ...view, onApplied, onClose };
 }
 
-async function submitManifest() {
+async function submitManifest(input: TelegramUnifiedImportManifest = manifest) {
   fireEvent.paste(
     screen.getByRole("region", { name: "File drop and paste area" }),
     {
-      clipboardData: { files: [], getData: () => JSON.stringify(manifest) },
+      clipboardData: { files: [], getData: () => JSON.stringify(input) },
     },
   );
   const submit = screen.getByRole("button", { name: "Import" });
@@ -159,6 +159,84 @@ describe("Durable draft import in the unified modal", () => {
     ).not.toBeInTheDocument();
     await waitFor(() =>
       expect(reopened.onApplied).toHaveBeenCalledWith("drafts"),
+    );
+  });
+
+  it("uses a durable command for CREATE and a confirmed ordinary draft UPDATE", async () => {
+    const mixed: TelegramUnifiedImportManifest = {
+      version: 1,
+      posts: [
+        manifest.posts[0],
+        {
+          ref: "update",
+          action: "UPDATE",
+          id: "existing",
+          text: "Updated content",
+        },
+      ],
+    };
+    api.previewUnifiedImport.mockResolvedValue({
+      valid: true,
+      manifestHash: "mixed-hash",
+      sections: [
+        {
+          key: "posts",
+          validCount: 2,
+          invalidCount: 0,
+          items: [
+            {
+              ref: "first",
+              label: "First draft",
+              action: "CREATE",
+              valid: true,
+              errors: [],
+              warnings: [],
+            },
+            {
+              ref: "update",
+              label: "Existing draft",
+              entityId: "existing",
+              action: "UPDATE",
+              valid: true,
+              errors: [],
+              warnings: [],
+              draftUpdateRevision: "2026-12-06T09:00:00.000Z",
+            },
+          ],
+        },
+      ],
+    });
+    const view = renderImport();
+    await submitManifest(mixed);
+    await waitFor(() =>
+      expect(api.admitDraftImport).toHaveBeenCalledWith(
+        "channel-1",
+        expect.objectContaining({
+          manifestHash: "mixed-hash",
+          manifest: mixed,
+        }),
+        expect.anything(),
+      ),
+    );
+    expect(api.applyUnifiedImportWithProgress).not.toHaveBeenCalled();
+    view.unmount();
+    api.listDraftImports.mockResolvedValue([
+      {
+        ...accepted,
+        status: "SUCCESS",
+        completed: 2,
+        items: [
+          firstDraft,
+          { ref: "update", status: "UPDATED", postId: "existing" },
+        ],
+      },
+    ]);
+    renderImport();
+    expect(
+      await screen.findByRole("link", { name: "Open draft update" }),
+    ).toHaveAttribute(
+      "href",
+      "/telegram-posts/channel-1/editor?postId=existing",
     );
   });
 
