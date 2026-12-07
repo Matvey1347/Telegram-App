@@ -50,6 +50,12 @@ export class TelegramInviteLinkCreatorService {
         )
       : await this.mtproto.createClient(params);
     let collectLateAck = false;
+    const stopPreparation = () => {
+      void this.mtproto.closeClient(client).catch(() => undefined);
+    };
+    params.durable?.signal.addEventListener('abort', stopPreparation, {
+      once: true,
+    });
     try {
       params.durable?.signal.throwIfAborted();
       const resolved = await this.mtproto.resolveStoredChannel(
@@ -96,6 +102,7 @@ export class TelegramInviteLinkCreatorService {
       }
       await params.durable?.beforeExport();
       params.durable?.signal.throwIfAborted();
+      params.durable?.signal.removeEventListener('abort', stopPreparation);
       // GramJS invoke retries internal server errors. ExportChatInvite has no
       // random_id, so a durable stage submits one request to the active sender.
       const responsePromise = sender ? sender.send(request) : client.invoke(request);
@@ -171,6 +178,7 @@ export class TelegramInviteLinkCreatorService {
         throw this.inviteError(error);
       }
     } finally {
+      params.durable?.signal.removeEventListener('abort', stopPreparation);
       if (!collectLateAck) await this.mtproto.closeClient(client);
     }
   }

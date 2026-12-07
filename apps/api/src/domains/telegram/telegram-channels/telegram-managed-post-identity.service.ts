@@ -606,7 +606,11 @@ export class TelegramManagedPostIdentityService {
         // A lost send acknowledgement can leave only an earlier fragment
         // projected on the post. Its presence says nothing about the rest of
         // the publication. Complete ACKs are projected by the send journal.
-        if (params.exactPublishedIds && exactMatch) {
+        if (
+          params.exactPublishedIds &&
+          exactMatch &&
+          post.telegramLinkSource !== TelegramManagedPostLinkSource.MANUAL
+        ) {
           result.skipped += 1;
           continue;
         }
