@@ -381,7 +381,7 @@ describe("ChannelSyncScopeModal", () => {
     await user.click(screen.getByRole("button", { name: "Sync selected" }));
     await waitFor(() => expect(admitManual).toHaveBeenCalledWith({workspaceId:"workspace-1",actorId:"actor-1"},expect.objectContaining({scope:"CHANNEL",channelId:"channel",section:"PUBLIC_INFO",saveSelection:true,postLimit:61})));
     expect(onSubmit).not.toHaveBeenCalled();
-    await user.click(screen.getByRole("button", { name: "Close", exact: true }));
+    await user.click(screen.getByRole("button", { name: /^Close$/ }));
     expect(onClose).toHaveBeenCalledOnce();
   });
 

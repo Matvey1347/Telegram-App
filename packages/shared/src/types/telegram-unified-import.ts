@@ -143,6 +143,7 @@ export type TelegramDraftImportOperationStatus =
 
 export type TelegramDraftImportItem =
   | { ref: string; status: "CREATED" | "UPDATED"; postId: string }
+  | { ref: string; status: "GROUP_CREATED" | "HYPOTHESIS_CREATED"; entityId: string }
   | { ref: string; status: "FAILED"; error: string };
 
 export type TelegramDraftImportOperation = {
@@ -166,6 +167,12 @@ export function isDurableTelegramDraftImport(
   manifest: TelegramUnifiedImportManifest,
   preview?: TelegramUnifiedImportPreview,
 ) {
+  const posts = manifest.posts ?? [];
+  const groups = manifest.groups ?? [];
+  const hypotheses = manifest.hypotheses ?? [];
+  const groupRefs = new Set(groups.map(group => group.ref));
+  const hypothesisRefs = new Set(hypotheses.map(hypothesis => hypothesis.ref));
+  const total = groups.length + hypotheses.length + posts.length;
   const updateIds = (manifest.posts ?? [])
     .filter((post) => post.action === "UPDATE")
     .map((post) => post.id);
@@ -186,21 +193,20 @@ export function isDurableTelegramDraftImport(
     );
   };
   return Boolean(
-    manifest.posts?.length &&
-    manifest.posts.length <= 100 &&
-    !manifest.groups?.length &&
-    !manifest.hypotheses?.length &&
+    total > 0 && total <= 100 &&
+      groups.every(group => group.action === "CREATE" && !group.id && !group.imported) &&
+      hypotheses.every(hypothesis => hypothesis.action === "CREATE" && !hypothesis.id && !hypothesis.imported && !hypothesis.value?.postIds?.length) &&
     !manifest.schedule?.length &&
     !manifest.delete?.posts?.length &&
     !manifest.delete?.groups?.length &&
     !manifest.delete?.hypotheses?.length &&
     new Set(updateIds).size === updateIds.length &&
-    manifest.posts.every(
+      posts.every(
       (post) =>
         ((post.action === "CREATE" && !post.id) || validDraftUpdate(post)) &&
-        !post.imported &&
-        !post.groupRef &&
-        !post.hypothesisRefs?.length,
+          !post.imported &&
+          (post.action === "UPDATE" ? !post.groupRef && post.hypothesisRefs === undefined :
+            (!post.groupRef || groupRefs.has(post.groupRef)) && (post.hypothesisRefs ?? []).every(ref => hypothesisRefs.has(ref))),
     ),
   );
 }

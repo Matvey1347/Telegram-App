@@ -1,7 +1,7 @@
-import { PrismaService } from '../../../prisma/prisma.service';
+import type { Prisma } from '@prisma/client';
 
 export async function resolveUnifiedImportHypothesisIconId(
-  prisma: PrismaService,
+  prisma: Prisma.TransactionClient,
   workspaceId: string,
   userId: string,
   rawIcon: string | null | undefined,

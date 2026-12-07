@@ -18,7 +18,7 @@ export function useUnifiedDraftImport({
 }: {
   channelId: string;
   open: boolean;
-  onApplied: () => Promise<void>;
+  onApplied: (operation: TelegramDraftImportOperation) => Promise<void>;
 }) {
   const listKeyFor = useCallback(
     (workspaceId: string, actorId: string) =>

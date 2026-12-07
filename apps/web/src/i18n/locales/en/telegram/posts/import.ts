@@ -155,6 +155,8 @@ const messages = {
   "telegram.posts.import.draftActionError": "Could not confirm the action. Try again.",
   "telegram.posts.import.draftCommandExpired": "The retry window expired. Check your drafts before starting another import.",
   "telegram.posts.import.draftCreated": "Open draft {ref}",
+  "telegram.posts.import.draftGroupCreated": "Open groups ({ref})",
+  "telegram.posts.import.draftHypothesisCreated": "Open hypotheses ({ref})",
   "telegram.posts.import.draftBackground": "Import continues if you close this window. Cancellation keeps drafts already created.",
   "telegram.posts.import.draftCancel": "Cancel import",
   "telegram.posts.import.progressStatus.completed": "Completed",

@@ -31,6 +31,7 @@ import {
 
 import { validateTelegramImportCommand } from './telegram-import-operation-time';
 import { ordinaryDraftImportWhere } from './telegram-draft-import-update-scope';
+import { draftImportStages } from './telegram-draft-import-stage';
 
 @Injectable()
 export class TelegramDraftImportOperationsService {
@@ -122,25 +123,29 @@ export class TelegramDraftImportOperationsService {
           );
         const revisions = new Map(preview.sections?.find(section => section.key === 'posts')?.items
           .filter(item => item.draftUpdateRevision).map(item => [item.ref, item.draftUpdateRevision!]) ?? []);
-        const updateIds = normalized.posts!.flatMap(post => post.action === 'UPDATE' && post.id ? [post.id] : []);
+        const updateIds = (normalized.posts ?? []).flatMap(post => post.action === 'UPDATE' && post.id ? [post.id] : []);
         if (updateIds.length) {
           const current = await tx.telegramManagedPost.findMany({
             where: { ...ordinaryDraftImportWhere, workspaceId: scope.workspaceId, telegramChannelId: scope.channelId, id: { in: updateIds } },
             select: { id: true, updatedAt: true },
           });
           const byId = new Map(current.map(post => [post.id, post.updatedAt.toISOString()]));
-          if (normalized.posts!.some(post => post.action === 'UPDATE' && byId.get(post.id!) !== revisions.get(post.ref)))
+          if (normalized.posts?.some(post => post.action === 'UPDATE' && byId.get(post.id!) !== revisions.get(post.ref)))
             throw new ConflictException('An import draft changed before admission');
         }
+        const stages = draftImportStages(normalized, revisions);
+        const storedManifest = normalized.groups?.length || normalized.hypotheses?.length
+          ? { ...normalized, stages }
+          : { ...normalized, posts: (normalized.posts ?? []).map(post => ({ ...post, ...(post.action === 'UPDATE' && { expectedRevision: revisions.get(post.ref) }) })) };
         const row = await tx.telegramDraftImportOperation.create({
           data: {
             ...scope,
             clientCommandId,
             manifestHash: actualHash,
             manifest: JSON.parse(
-              JSON.stringify({ ...normalized, posts: normalized.posts!.map(post => ({ ...post, ...(post.action === 'UPDATE' && { expectedRevision: revisions.get(post.ref) }) })) }),
+              JSON.stringify(storedManifest),
             ) as Prisma.InputJsonValue,
-            total: normalized.posts!.length,
+            total: stages.length,
             dueAt: now,
             createdAt: now,
             updatedAt: now,

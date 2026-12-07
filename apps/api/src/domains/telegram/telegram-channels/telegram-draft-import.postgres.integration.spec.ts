@@ -19,6 +19,10 @@ import {
 import { createTelegramChannelsTestHarness } from './__fixtures__/telegram-channels.test-harness';
 import { TelegramDraftImportOperationsService } from './telegram-draft-import-operations.service';
 import { TelegramDraftImportWorker } from './telegram-draft-import-worker.service';
+import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import { TelegramPostGroupStore } from './telegram-post-group.store';
+import { TelegramContentHypothesesService } from './telegram-content-hypotheses.service';
+import { TelegramChannelSchemaCompatibilityService } from './telegram-channel-schema-compatibility.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
 import { TelegramManagedPostHistoryService } from './telegram-managed-post-history.service';
 import { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
@@ -150,6 +154,10 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       catalog as never, new TelegramManagedPostGroupPresentationService(client as never),
       {} as never, {} as never, new TelegramManagedPostMediaStorageService({} as never),
     );
+    const compatibility = new TelegramChannelSchemaCompatibilityService(client as never);
+    const presentation = new TelegramManagedPostGroupPresentationService(client as never);
+    const groups = new TelegramPostGroupsService(client as never, workspace, {} as never, compatibility, presentation, new TelegramPostGroupStore(client as never, compatibility, presentation));
+    const hypotheses = new TelegramContentHypothesesService(client as never, workspace);
     const worker = new TelegramDraftImportWorker(
       client as never,
       {
@@ -158,6 +166,8 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
           if (target === TelegramManagedPostCommandService)
             return Promise.resolve(commands);
           if (target === TelegramManagedPostHistoryService) return Promise.resolve(history);
+          if (target === TelegramPostGroupsService) return Promise.resolve(groups);
+          if (target === TelegramContentHypothesesService) return Promise.resolve(hypotheses);
           if (target === WorkspaceService) return Promise.resolve(workspace);
           throw new Error('Unexpected request-scoped provider in fixture');
         },
@@ -937,6 +947,62 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       manifest,
     };
   }
+
+  it('resumes related groups, hypotheses and drafts without duplicate entities', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      groups: [{ ref: 'group', action: 'CREATE', title: 'Imported group' }],
+      hypotheses: [{ ref: 'hypothesis', action: 'CREATE', value: { name: 'Imported hypothesis' } }],
+      posts: [{ ref: 'post', action: 'CREATE', title: 'Related draft', groupRef: 'group', hypothesisRefs: ['hypothesis'] }],
+    };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    expect(accepted).toMatchObject({ status: 'PENDING', total: 3 });
+    expect(await first.worker.processNext()).toBe(true);
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await first.worker.processNext()).toBe(false);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    const group = await db.postGroup.findFirstOrThrow({ where: { workspaceId, telegramChannelId: channelId, title: 'Imported group' } });
+    const hypothesis = await db.telegramContentHypothesis.findFirstOrThrow({ where: { workspaceId, telegramChannelId: channelId } });
+    const post = await db.telegramManagedPost.findFirstOrThrow({ where: { workspaceId, telegramChannelId: channelId } });
+    expect(post.groupId).toBe(group.id);
+    expect(await db.telegramManagedPostContentHypothesis.findMany({ where: { managedPostId: post.id } })).toMatchObject([{ hypothesisId: hypothesis.id }]);
+    expect(result).toMatchObject({ status: 'SUCCESS', completed: 3, items: [
+      { ref: 'group', status: 'GROUP_CREATED', entityId: group.id },
+      { ref: 'hypothesis', status: 'HYPOTHESIS_CREATED', entityId: hypothesis.id },
+      { ref: 'post', status: 'CREATED', postId: post.id },
+    ] });
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+    expect(await db.postGroup.count({ where: { workspaceId, title: 'Imported group' } })).toBe(1);
+    expect(await db.telegramContentHypothesis.count({ where: { workspaceId } })).toBe(1);
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(1);
+  });
+
+  it('does not commit a draft when a completed hypothesis disappears before attachment', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      hypotheses: [{ ref: 'hypothesis', action: 'CREATE', value: { name: 'Removed hypothesis' } }],
+      posts: [{ ref: 'post', action: 'CREATE', title: 'Related draft', hypothesisRefs: ['hypothesis'] }],
+    };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    expect(await first.worker.processNext()).toBe(true);
+    await db.telegramContentHypothesis.deleteMany({ where: { workspaceId, telegramChannelId: channelId } });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await resumed.worker.processNext()).toBe(false);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 2, items: [
+      { ref: 'hypothesis', status: 'HYPOTHESIS_CREATED' },
+      { ref: 'post', status: 'FAILED' },
+    ] });
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(0);
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+  });
 
   it('resumes mixed draft creation and revision-guarded updates on another worker', async () => {
     const first = services(db);

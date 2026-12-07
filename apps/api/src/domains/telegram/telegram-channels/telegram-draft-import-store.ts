@@ -169,7 +169,7 @@ export async function claimDraftImportItem(prisma: Prisma.TransactionClient) {
     RETURNING operation."id", operation."workspaceId", operation."channelId",
               operation."actorUserId", operation."total", operation."cursor",
               operation."items", operation."claimToken", operation."attempts",
-              operation."manifest" -> 'posts' -> operation."cursor" AS item
+              COALESCE(operation."manifest" -> 'stages' -> operation."cursor", operation."manifest" -> 'posts' -> operation."cursor") AS item
   `);
   return row ?? null;
 }

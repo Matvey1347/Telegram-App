@@ -3,6 +3,7 @@ import { TelegramContentHypothesesService } from './telegram-content-hypotheses.
 
 describe('TelegramContentHypothesesService', () => {
   const tx: any = {
+    telegramContentHypothesis: { count: jest.fn() },
     telegramManagedPostContentHypothesis: {
       deleteMany: jest.fn(),
       createMany: jest.fn(),
@@ -37,7 +38,7 @@ describe('TelegramContentHypothesesService', () => {
 
   it('does not attach a hypothesis from another channel or workspace', async () => {
     prisma.telegramManagedPost.findFirst.mockResolvedValue({ id: 'post-1' });
-    prisma.telegramContentHypothesis.count.mockResolvedValue(0);
+    tx.telegramContentHypothesis.count.mockResolvedValue(0);
     await expect(
       service.setPostHypotheses('user-1', 'channel-1', 'post-1', {
         hypothesisIds: ['foreign'],
@@ -59,7 +60,7 @@ describe('TelegramContentHypothesesService', () => {
 
   it('atomically replaces post hypotheses', async () => {
     prisma.telegramManagedPost.findFirst.mockResolvedValue({ id: 'post-1' });
-    prisma.telegramContentHypothesis.count.mockResolvedValue(2);
+    tx.telegramContentHypothesis.count.mockResolvedValue(2);
     await expect(
       service.setPostHypotheses('user-1', 'channel-1', 'post-1', {
         hypothesisIds: ['h1', 'h2'],

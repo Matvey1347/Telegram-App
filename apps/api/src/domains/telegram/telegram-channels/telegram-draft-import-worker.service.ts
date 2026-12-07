@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   HttpException,
   Injectable,
   Logger,
@@ -6,10 +7,7 @@ import {
   type OnApplicationShutdown,
 } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
-import {
-  isDurableTelegramDraftImport,
-  type TelegramUnifiedImportManifest,
-} from '@telegram-system/shared';
+import type { TelegramDraftImportItem } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   checkpointDraftImportItem,
@@ -23,8 +21,14 @@ import {
 import { TelegramImportDueWorker } from './telegram-import-due-worker';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
 import { TelegramManagedPostHistoryService } from './telegram-managed-post-history.service';
-
-type DraftImportManifestItem = NonNullable<TelegramUnifiedImportManifest['posts']>[number] & { expectedRevision?: string };
+import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import { TelegramContentHypothesesService } from './telegram-content-hypotheses.service';
+import { writePostHypothesisLinks } from './telegram-content-hypothesis-links';
+import { resolveUnifiedImportHypothesisIconId } from './telegram-unified-import-icon';
+import {
+  type DraftImportStage,
+  draftImportDependency,
+} from './telegram-draft-import-stage';
 
 @Injectable()
 export class TelegramDraftImportWorker
@@ -60,12 +64,11 @@ export class TelegramDraftImportWorker
     if (this.stopped) return false;
     const operation = await claimDraftImportItem(this.prisma);
     if (!operation) return false;
-    const item = operation.item as unknown as
-      | DraftImportManifestItem
-      | null;
+    const item = operation.item as unknown as DraftImportStage | null;
     if (
       !item ||
-      !isDurableTelegramDraftImport({ version: 1, posts: [item] }) ||
+      !['CREATE', 'UPDATE'].includes(item.action) ||
+      (item.kind && !['POST', 'GROUP', 'HYPOTHESIS'].includes(item.kind)) ||
       operation.attempts > DRAFT_IMPORT_MAX_ATTEMPTS
     ) {
       await this.recordFailure(
@@ -101,7 +104,7 @@ export class TelegramDraftImportWorker
 
   private async applyDraft(
     operation: DraftImportClaim,
-    item: DraftImportManifestItem,
+    item: DraftImportStage,
     signal: AbortSignal,
   ) {
     const assertActive = () => {
@@ -115,25 +118,108 @@ export class TelegramDraftImportWorker
       },
       contextId,
     );
+    if (item.kind === 'GROUP') {
+      if (item.action !== 'CREATE' || !item.title || item.id)
+        throw new BadRequestException('Invalid group import item');
+      const groups = await this.moduleRef.resolve(
+        TelegramPostGroupsService,
+        contextId,
+        { strict: false },
+      );
+      assertActive();
+      await groups.createPostGroup(
+        operation.actorUserId,
+        {
+          telegramChannelId: operation.channelId,
+          title: item.title,
+          icon: item.icon,
+        },
+        (tx, entityId) => {
+          assertActive();
+          return checkpointDraftImportItem(tx, operation, {
+            ref: item.ref,
+            status: 'GROUP_CREATED',
+            entityId,
+          });
+        },
+      );
+      return;
+    }
+    if (item.kind === 'HYPOTHESIS') {
+      if (item.action !== 'CREATE' || !item.value || item.id)
+        throw new BadRequestException('Invalid hypothesis import item');
+      const hypotheses = await this.moduleRef.resolve(
+        TelegramContentHypothesesService,
+        contextId,
+        { strict: false },
+      );
+      const value = item.value;
+      assertActive();
+      await hypotheses.create(
+        operation.actorUserId,
+        operation.channelId,
+        value,
+        {
+          resolveIcon: (tx) =>
+            resolveUnifiedImportHypothesisIconId(
+              tx,
+              operation.workspaceId,
+              operation.actorUserId,
+              item.icon,
+              undefined,
+              value.name,
+            ),
+          onCreated: (tx, entityId) => {
+            assertActive();
+            return checkpointDraftImportItem(tx, operation, {
+              ref: item.ref,
+              status: 'HYPOTHESIS_CREATED',
+              entityId,
+            });
+          },
+        },
+      );
+      return;
+    }
     if (item.action === 'UPDATE') {
+      if (item.imported || item.groupRef || item.hypothesisRefs !== undefined)
+        throw new BadRequestException('Invalid draft update item');
       const expectedRevision = new Date(item.expectedRevision ?? '');
       if (!item.id || !Number.isFinite(+expectedRevision))
         throw new DraftImportAccessRevoked();
-      const history = await this.moduleRef.resolve(TelegramManagedPostHistoryService, contextId, { strict: false });
+      const history = await this.moduleRef.resolve(
+        TelegramManagedPostHistoryService,
+        contextId,
+        { strict: false },
+      );
       assertActive();
-      await history.updateManagedPost(operation.actorUserId, operation.channelId, item.id, {
-        title: item.title, icon: item.icon, text: item.text ?? undefined, imageUrls: item.imageUrls,
-      }, {
-        draftOnly: true, expectedRevision,
-        ...(item.editorial && { editorial: item.editorial }),
-        draftImport: {
-          beforeUpdate: assertActive,
-          onUpdated: (tx, postId) => {
-            assertActive();
-            return checkpointDraftImportItem(tx, operation, { ref: item.ref, status: 'UPDATED', postId });
+      await history.updateManagedPost(
+        operation.actorUserId,
+        operation.channelId,
+        item.id,
+        {
+          title: item.title,
+          icon: item.icon,
+          text: item.text ?? undefined,
+          imageUrls: item.imageUrls,
+        },
+        {
+          draftOnly: true,
+          expectedRevision,
+          ...(item.editorial && { editorial: item.editorial }),
+          draftImport: {
+            beforeUpdate: assertActive,
+            onUpdated: (tx, postId) => {
+              assertActive();
+              return checkpointDraftImportItem(tx, operation, {
+                ref: item.ref,
+                status: 'UPDATED',
+                postId,
+              });
+            },
           },
         },
-      });
+      );
       return;
     }
     const drafts = await this.moduleRef.resolve(
@@ -141,6 +227,17 @@ export class TelegramDraftImportWorker
       contextId,
       { strict: false },
     );
+    if (item.action !== 'CREATE' || item.id || !item.title || item.imported)
+      throw new BadRequestException('Invalid draft import item');
+    const completed = operation.items as unknown as TelegramDraftImportItem[];
+    const groupId = item.groupRef
+      ? draftImportDependency(completed, item.groupRef, 'GROUP_CREATED')
+      : undefined;
+    const hypotheses = (item.hypothesisRefs ?? []).map((ref) =>
+      draftImportDependency(completed, ref, 'HYPOTHESIS_CREATED'),
+    );
+    if ((item.groupRef && !groupId) || hypotheses.some((id) => !id))
+      throw new BadRequestException('A related import item failed');
     assertActive();
     await drafts.createManagedPost(
       operation.actorUserId,
@@ -152,9 +249,21 @@ export class TelegramDraftImportWorker
         imageUrls: item.imageUrls,
       },
       {
+        ...(groupId && { groupId }),
         ...(item.editorial && { editorial: item.editorial }),
         beforeCreate: async () => assertActive(),
-        onCreated: (tx, postId) => {
+        onCreated: async (tx, postId) => {
+          assertActive();
+          if (hypotheses.length)
+            await writePostHypothesisLinks(
+              tx,
+              {
+                workspaceId: operation.workspaceId,
+                channelId: operation.channelId,
+                postId,
+              },
+              hypotheses as string[],
+            );
           assertActive();
           return checkpointDraftImportItem(tx, operation, {
             ref: item.ref,

@@ -48,10 +48,11 @@ export class TelegramPostGroupsService {
     userId: string,
     rawIcon: string | null | undefined,
     title: string,
+    client: Prisma.TransactionClient = this.prisma,
   ) {
     const icon = rawIcon?.trim();
     if (!icon) return null;
-    const existingById = await this.prisma.icon.findFirst({
+    const existingById = await client.icon.findFirst({
       where: {
         id: icon,
         OR: [{ workspaceId }, { workspaceId: null }],
@@ -59,13 +60,13 @@ export class TelegramPostGroupsService {
       select: { id: true },
     });
     if (existingById) return existingById.id;
-    const existingByEmoji = await this.prisma.icon.findFirst({
+    const existingByEmoji = await client.icon.findFirst({
       where: { workspaceId, type: 'emoji', emoji: icon },
       select: { id: true },
     });
     if (existingByEmoji) return existingByEmoji.id;
     return (
-      await this.prisma.icon.create({
+      await client.icon.create({
         data: {
           workspaceId,
           type: 'emoji',
@@ -291,7 +292,7 @@ export class TelegramPostGroupsService {
     );
   }
 
-  async createPostGroup(userId: string, dto: CreatePostGroupDto) {
+  async createPostGroup(userId: string, dto: CreatePostGroupDto, onCreated?: (tx: Prisma.TransactionClient, groupId: string) => Promise<void>) {
     await this.telegramChannelSchemaCompatibilityService.ensurePostGroupSystemColumnsAvailable();
     const membership =
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
@@ -333,13 +334,8 @@ export class TelegramPostGroupsService {
         'postIds must not contain duplicates',
       );
     }
-    const iconId = await this.resolvePostGroupIconId(
-      membership.workspaceId,
-      userId,
-      dto.icon,
-      title,
-    );
     const previousGroupIds = await this.prisma.$transaction(async (tx) => {
+      const iconId = await this.resolvePostGroupIconId(membership.workspaceId, userId, dto.icon, title, tx);
       const posts = postIds.length
         ? await tx.telegramManagedPost.findMany({
             where: {
@@ -392,6 +388,7 @@ export class TelegramPostGroupsService {
         tx,
         group.id,
       );
+      await onCreated?.(tx, group.id);
       return { groupId: group.id, oldGroupIds };
     });
     return this.telegramPostGroupStore.postGroupForWorkspace(

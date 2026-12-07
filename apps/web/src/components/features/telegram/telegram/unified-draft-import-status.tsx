@@ -78,23 +78,38 @@ export function UnifiedDraftImportStatus({
           entries={operation.items.map((item, index) => ({
             item: {
               kind: "operation",
-              section: "posts",
+              section:
+                item.status === "GROUP_CREATED"
+                  ? "groups"
+                  : item.status === "HYPOTHESIS_CREATED"
+                    ? "hypotheses"
+                    : "posts",
               action: item.status === "UPDATED" ? "UPDATE" : "CREATE",
               ref: item.ref,
               status: item.status !== "FAILED" ? "success" : "failed",
               message:
                 item.status !== "FAILED"
-                  ? t("telegram.posts.import.draftCreated", { ref: item.ref })
+                  ? t(
+                      item.status === "GROUP_CREATED"
+                        ? "telegram.posts.import.draftGroupCreated"
+                        : item.status === "HYPOTHESIS_CREATED"
+                          ? "telegram.posts.import.draftHypothesisCreated"
+                          : "telegram.posts.import.draftCreated",
+                      { ref: item.ref },
+                    )
                   : `${item.ref}: ${item.error}`,
             },
             current: index + 1,
             total: operation.total,
             ...(item.status !== "FAILED"
               ? {
-                  href: buildTelegramPostsUrl({
-                    channelId,
-                    postId: item.postId,
-                  }),
+                  href:
+                    "postId" in item
+                      ? buildTelegramPostsUrl({
+                          channelId,
+                          postId: item.postId,
+                        })
+                      : `/telegram-posts/${encodeURIComponent(channelId)}/${item.status === "GROUP_CREATED" ? "groups" : "hypotheses"}`,
                 }
               : {}),
           }))}

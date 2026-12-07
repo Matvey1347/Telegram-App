@@ -240,6 +240,64 @@ describe("Durable draft import in the unified modal", () => {
     );
   });
 
+  it("restores related entity results and refreshes the full channel view", async () => {
+    const related: TelegramUnifiedImportManifest = {
+      version: 1,
+      groups: [{ ref: "group", action: "CREATE", title: "Group" }],
+      hypotheses: [
+        { ref: "hypothesis", action: "CREATE", value: { name: "Hypothesis" } },
+      ],
+      posts: [
+        {
+          ref: "first",
+          action: "CREATE",
+          title: "Related draft",
+          groupRef: "group",
+          hypothesisRefs: ["hypothesis"],
+        },
+      ],
+    };
+    api.admitDraftImport.mockResolvedValue({ ...accepted, total: 3 });
+    const view = renderImport();
+    await submitManifest(related);
+    await waitFor(() =>
+      expect(api.admitDraftImport).toHaveBeenCalledWith(
+        "channel-1",
+        expect.objectContaining({ manifest: related }),
+        expect.anything(),
+      ),
+    );
+    expect(api.applyUnifiedImportWithProgress).not.toHaveBeenCalled();
+    view.unmount();
+    api.listDraftImports.mockResolvedValue([
+      {
+        ...accepted,
+        total: 3,
+        completed: 3,
+        status: "SUCCESS",
+        items: [
+          { ref: "group", status: "GROUP_CREATED", entityId: "group-1" },
+          {
+            ref: "hypothesis",
+            status: "HYPOTHESIS_CREATED",
+            entityId: "hypothesis-1",
+          },
+          firstDraft,
+        ],
+      },
+    ]);
+    const reopened = renderImport();
+    expect(
+      await screen.findByRole("link", { name: "Open groups (group)" }),
+    ).toHaveAttribute("href", "/telegram-posts/channel-1/groups");
+    expect(
+      screen.getByRole("link", { name: "Open hypotheses (hypothesis)" }),
+    ).toHaveAttribute("href", "/telegram-posts/channel-1/hypotheses");
+    await waitFor(() =>
+      expect(reopened.onApplied).toHaveBeenCalledWith(undefined),
+    );
+  });
+
   it("preserves completed drafts when the user explicitly stops a running import", async () => {
     const running: TelegramDraftImportOperation = {
       ...accepted,

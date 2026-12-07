@@ -7,6 +7,7 @@ import { Prisma, TelegramContentHypothesisStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { writePostHypothesisLinks } from './telegram-content-hypothesis-links';
 import {
   TelegramContentHypothesisInputDto,
   TelegramManagedPostHypothesesInputDto,
@@ -265,28 +266,42 @@ export class TelegramContentHypothesesService {
     userId: string,
     channelId: string,
     dto: TelegramContentHypothesisInputDto,
+    checkpoint?: {
+      resolveIcon(
+        tx: Prisma.TransactionClient,
+      ): Promise<string | null | undefined>;
+      onCreated(tx: Prisma.TransactionClient, id: string): Promise<void>;
+    },
   ) {
     const workspaceId = await this.scope(userId, channelId);
     await this.validateIcon(workspaceId, dto.iconId);
     const postIds =
       (await this.validatePostIds(workspaceId, channelId, dto.postIds)) ?? [];
     const status = dto.status ?? TelegramContentHypothesisStatus.ACTIVE;
-    const row = await this.prisma.telegramContentHypothesis.create({
-      data: {
-        workspaceId,
-        telegramChannelId: channelId,
-        name: dto.name.trim(),
-        description: dto.description?.trim() || null,
-        status,
-        iconId: dto.iconId ?? null,
-        conclusion: dto.conclusion?.trim() || null,
-        ...this.lifecycle(status),
-        posts: postIds.length
-          ? { create: postIds.map((managedPostId) => ({ managedPostId })) }
-          : undefined,
-      },
-      include: hypothesisInclude,
-    });
+    const create = async (tx: Prisma.TransactionClient) => {
+      const iconId = checkpoint ? await checkpoint.resolveIcon(tx) : dto.iconId;
+      const row = await tx.telegramContentHypothesis.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channelId,
+          name: dto.name.trim(),
+          description: dto.description?.trim() || null,
+          status,
+          iconId: iconId ?? null,
+          conclusion: dto.conclusion?.trim() || null,
+          ...this.lifecycle(status),
+          posts: postIds.length
+            ? { create: postIds.map((managedPostId) => ({ managedPostId })) }
+            : undefined,
+        },
+        include: hypothesisInclude,
+      });
+      await checkpoint?.onCreated(tx, row.id);
+      return row;
+    };
+    const row = checkpoint
+      ? await this.prisma.$transaction(create)
+      : await create(this.prisma);
     return this.map(row);
   }
 
@@ -353,26 +368,13 @@ export class TelegramContentHypothesesService {
       select: { id: true },
     });
     if (!post) throw new NotFoundException('Managed post not found');
-    const ids = [...new Set(dto.hypothesisIds)];
-    const count = await this.prisma.telegramContentHypothesis.count({
-      where: { id: { in: ids }, workspaceId, telegramChannelId: channelId },
-    });
-    if (count !== ids.length)
-      throw new BadRequestException(
-        'One or more hypotheses do not belong to this channel',
-      );
-    await this.prisma.$transaction(async (tx) => {
-      await tx.telegramManagedPostContentHypothesis.deleteMany({
-        where: { managedPostId: postId },
-      });
-      if (ids.length)
-        await tx.telegramManagedPostContentHypothesis.createMany({
-          data: ids.map((hypothesisId) => ({
-            managedPostId: postId,
-            hypothesisId,
-          })),
-        });
-    });
+    const ids = await this.prisma.$transaction((tx) =>
+      writePostHypothesisLinks(
+        tx,
+        { workspaceId, channelId, postId },
+        dto.hypothesisIds,
+      ),
+    );
     return { postId, hypothesisIds: ids };
   }
 }

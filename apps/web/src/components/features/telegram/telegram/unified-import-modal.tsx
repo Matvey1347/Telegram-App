@@ -96,7 +96,7 @@ export function UnifiedImportModal({
   const draft = useUnifiedDraftImport({
     channelId,
     open,
-    onApplied: () => onApplied("drafts"),
+    onApplied: (operation) => onApplied(operation.items.some(item => item.status === "GROUP_CREATED" || item.status === "HYPOTHESIS_CREATED") ? undefined : "drafts"),
   });
   const durable = parsed.manifest ? isDurableTelegramDraftImport(parsed.manifest, preview ?? undefined) : false;
   const importBusy = applyBusy || draft.busy;
