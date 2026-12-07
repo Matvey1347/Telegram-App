@@ -158,7 +158,7 @@ export class TelegramManagedPostReschedulerService {
     };
 
     const channelReference = this.access.mtprotoChannelReference(channel);
-    const { accountContexts, accountIds, remoteScheduledCount, verifiedPublishers, publisherQueues } =
+    const { accountContexts, accountIds, remoteScheduledCount, verifiedPublishers, queuesBySource } =
       await loadTelegramScheduledQueues(
         { access: this.access, mtprotoClient: this.mtprotoClient },
         {
@@ -286,10 +286,7 @@ export class TelegramManagedPostReschedulerService {
             prisma: this.prisma,
             post,
             owner,
-            snapshots: [
-              accountContext?.scheduledMessages,
-              ...publisherQueues,
-            ],
+            queuesBySource,
           })
         ) {
           rescheduledCount += 1;

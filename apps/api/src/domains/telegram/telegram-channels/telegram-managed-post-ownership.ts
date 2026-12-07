@@ -39,7 +39,7 @@ export async function requireNonBatchManagedPosts(
 }
 
 export async function requireNotActiveDirectManagedPosts(
-  prisma: PrismaService,
+  prisma: Prisma.TransactionClient,
   input: { workspaceId: string; channelId?: string; postIds: string[] },
 ) {
   const placementOwned = await findActivePlacementDraftSchedulePosts(
@@ -73,7 +73,7 @@ export async function requireNotActiveDirectManagedPosts(
 }
 
 export async function findActivePlacementDraftSchedulePosts(
-  prisma: PrismaService,
+  prisma: Prisma.TransactionClient,
   input: { workspaceId: string; channelId?: string; postIds: string[] },
 ) {
   const operation = prisma.telegramAdSalePlacementDraftScheduleOperation;

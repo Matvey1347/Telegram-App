@@ -38,7 +38,7 @@ type Schedule = Content &
   Pick<
     TelegramManagedPost,
     'id' | 'workspaceId' | 'telegramChannelId' | 'updatedAt' | 'status'
-  >;
+  > & Partial<Pick<TelegramManagedPost, 'scheduledAt'>>;
 type ScheduleSource = { sourceId: string; sourceType: TelegramSourceType };
 async function lockNativeDispatchIdentity(
   tx: Prisma.TransactionClient,
@@ -592,6 +592,90 @@ export async function releaseManagedPostSchedule(
   });
 }
 
+export async function persistLocalManagedPostScheduleInTransaction(
+  tx: Prisma.TransactionClient,
+  post: Schedule,
+  scheduleAt: Date,
+  source: ScheduleSource,
+  checkpoint?: ManagedPostScheduleCheckpoints['beforeLocalPersist'],
+  afterSchedulePersisted?: ManagedPostScheduleCheckpoints['afterSchedulePersisted'],
+  publicationSlotId?: string | null,
+) {
+  if (post.status === TelegramManagedPostStatus.PUBLISHING) {
+    throw new ManagedPostScheduleCheckpointConflict(
+      'The post is being delivered. Reconcile its publication before scheduling.',
+    );
+  }
+  await admitManagedPostSchedule(tx, post, scheduleAt);
+  await checkpoint?.(tx);
+  const replacingLocalSchedule =
+    post.status === TelegramManagedPostStatus.SCHEDULED;
+  let revision = post.updatedAt;
+  if (replacingLocalSchedule) {
+    if (!post.scheduledAt)
+      throw new ManagedPostScheduleCheckpointConflict(changedScheduleMessage);
+    await tx.$queryRaw`
+      SELECT id FROM "TelegramManagedPost"
+      WHERE id = ${post.id} AND "workspaceId" = ${post.workspaceId}
+        AND "telegramChannelId" = ${post.telegramChannelId}
+      FOR NO KEY UPDATE
+    `;
+    const [changed] = await tx.$queryRaw<{ updatedAt: Date }[]>`
+      UPDATE "TelegramManagedPost"
+      SET "scheduledAt" = (${scheduleAt.toISOString()}::timestamptz AT TIME ZONE 'UTC'),
+          "updatedAt" = GREATEST(
+            date_trunc('milliseconds', clock_timestamp() AT TIME ZONE 'UTC'),
+            "updatedAt" + INTERVAL '1 millisecond'
+          )
+      WHERE id = ${post.id} AND "workspaceId" = ${post.workspaceId}
+        AND "telegramChannelId" = ${post.telegramChannelId}
+        AND status = 'SCHEDULED' AND "scheduleMode" = 'LOCAL'
+        AND "updatedAt" = (${revision.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND "scheduledAt" = (${post.scheduledAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+        AND "scheduledAt" > clock_timestamp() AT TIME ZONE 'UTC'
+        AND (${scheduleAt.toISOString()}::timestamptz AT TIME ZONE 'UTC') > clock_timestamp() AT TIME ZONE 'UTC'
+      RETURNING "updatedAt"
+    `;
+    if (!changed)
+      throw new ManagedPostScheduleCheckpointConflict(changedScheduleMessage);
+    revision = changed.updatedAt;
+  }
+  const updated = await tx.telegramManagedPost.update({
+    where: {
+      id: post.id,
+      workspaceId: post.workspaceId,
+      telegramChannelId: post.telegramChannelId,
+      status: post.status,
+      updatedAt: revision,
+      ...((checkpoint || post.status !== 'DRAFT') && noDeliveryEvidence),
+    },
+    data: {
+      status: TelegramManagedPostStatus.SCHEDULED,
+      scheduleMode: 'LOCAL',
+      scheduledAt: scheduleAt,
+      ...(replacingLocalSchedule && { updatedAt: revision }),
+      ...(publicationSlotId !== undefined && { publicationSlotId }),
+      publishedAt: null,
+      telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
+      telegramScheduledMessageIds: [],
+      telegramMessageIds: [],
+      telegramMessageUrls: [],
+      sourceType: source.sourceType,
+      sourceId: source.sourceId,
+      nativeTelegramChatId: null,
+      nativeTelegramUserId: null,
+      lastError: null,
+      lastTelegramSyncedAt: new Date(),
+      lastTelegramSyncNote:
+        'Scheduled locally for Bot API delivery; no Telegram scheduled message exists yet.',
+    },
+    include: managedPostPublisherInclude,
+  });
+  await releaseManagedPostSchedule(tx, post.id);
+  await afterSchedulePersisted?.(tx);
+  return updated;
+}
+
 export async function persistLocalManagedPostSchedule(
   prisma: PrismaService,
   post: Schedule,
@@ -601,59 +685,27 @@ export async function persistLocalManagedPostSchedule(
   afterSchedulePersisted?: ManagedPostScheduleCheckpoints['afterSchedulePersisted'],
 ) {
   return prisma
-    .$transaction(async (tx) => {
-      if (checkpoint && post.status === TelegramManagedPostStatus.PUBLISHING) {
-        throw new ManagedPostScheduleCheckpointConflict(
-          'The post is being delivered. Reconcile its publication before scheduling.',
-        );
-      }
-      await admitManagedPostSchedule(tx, post, scheduleAt);
-      await checkpoint?.(tx);
-      const updated = await tx.telegramManagedPost.update({
-        where: {
-          id: post.id,
-          workspaceId: post.workspaceId,
-          telegramChannelId: post.telegramChannelId,
-          status: post.status,
-          updatedAt: post.updatedAt,
-          ...(checkpoint && noDeliveryEvidence),
-        },
-        data: {
-          status: TelegramManagedPostStatus.SCHEDULED,
-          scheduleMode: 'LOCAL',
-          scheduledAt: scheduleAt,
-          publishedAt: null,
-          telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
-          telegramScheduledMessageIds: [],
-          telegramMessageIds: [],
-          telegramMessageUrls: [],
-          sourceType: source.sourceType,
-          sourceId: source.sourceId,
-          nativeTelegramChatId: null,
-          nativeTelegramUserId: null,
-          lastError: null,
-          lastTelegramSyncedAt: new Date(),
-          lastTelegramSyncNote:
-            'Scheduled locally for Bot API delivery; no Telegram scheduled message exists yet.',
-        },
-        include: managedPostPublisherInclude,
-      });
-      await releaseManagedPostSchedule(tx, post.id);
-      await afterSchedulePersisted?.(tx);
-      return updated;
-    })
+    .$transaction((tx) =>
+      persistLocalManagedPostScheduleInTransaction(
+        tx, post, scheduleAt, source, checkpoint, afterSchedulePersisted,
+      ),
+    )
     .catch((error: unknown) => {
-      if (checkpoint && error instanceof ManagedPostScheduleAdmissionPending) {
-        throw new ManagedPostScheduleCheckpointConflict(error.message);
-      }
-      if (
-        checkpoint &&
-        (error instanceof ManagedPostScheduleSnapshotChanged ||
-          (error instanceof Prisma.PrismaClientKnownRequestError &&
-            (error.code === 'P2025' || error.code === 'P2034')))
-      ) {
-        throw new ManagedPostScheduleCheckpointConflict(changedScheduleMessage);
-      }
-      throw managedPostScheduleAdmissionHttpError(error, true) ?? error;
+      throw localManagedPostScheduleError(
+        error, Boolean(checkpoint) || post.status === 'SCHEDULED',
+      );
     });
+}
+
+export function localManagedPostScheduleError(error: unknown, guarded: boolean) {
+  if (guarded && error instanceof ManagedPostScheduleAdmissionPending)
+    return new ManagedPostScheduleCheckpointConflict(error.message);
+  if (
+    guarded &&
+    (error instanceof ManagedPostScheduleSnapshotChanged ||
+      (error instanceof Prisma.PrismaClientKnownRequestError &&
+        (error.code === 'P2025' || error.code === 'P2034')))
+  )
+    return new ManagedPostScheduleCheckpointConflict(changedScheduleMessage);
+  return managedPostScheduleAdmissionHttpError(error, true) ?? error;
 }

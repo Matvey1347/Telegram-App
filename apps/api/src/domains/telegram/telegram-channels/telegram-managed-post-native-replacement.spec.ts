@@ -225,23 +225,21 @@ describe('native schedule recreation orchestration', () => {
 
   it('projects saved acknowledged new IDs only after exact native queue verification', async () => {
     const h = setup();
-    const result = await recoverAcknowledgedNativeReplacement({
+    const snapshot = [{
+      id: '22', text: 'Body', date: date.toISOString(), hasMedia: false,
+      html: 'Body', mediaKind: null, groupedId: null,
+    }];
+    const input = {
       prisma: h.prisma,
       post: { ...post, lastError: 'Lost response' },
       owner: 'claim',
-      snapshots: [
-        [
-          {
-            id: '22',
-            text: 'Body',
-            date: date.toISOString(),
-            hasMedia: false,
-            html: 'Body',
-            mediaKind: null,
-            groupedId: null,
-          },
-        ],
-      ],
+    };
+    await expect(recoverAcknowledgedNativeReplacement({
+      ...input, queuesBySource: new Map([['unrelated-sender', snapshot]]),
+    } as never)).rejects.toThrow('not confirmed in Telegram');
+    expect(h.prisma.telegramManagedPost.updateMany).not.toHaveBeenCalled();
+    const result = await recoverAcknowledgedNativeReplacement({
+      ...input, queuesBySource: new Map([['priority', snapshot]]),
     } as never);
     expect(result).toBe(true);
     const update = (

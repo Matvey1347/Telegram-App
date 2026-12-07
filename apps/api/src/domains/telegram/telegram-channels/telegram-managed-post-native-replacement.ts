@@ -137,7 +137,7 @@ export async function recoverAcknowledgedNativeReplacement(input: {
   prisma: PrismaService;
   post: TelegramManagedPost;
   owner: string;
-  snapshots: Array<Parameters<typeof nativeScheduleContentMatches>[1]>;
+  queuesBySource: ReadonlyMap<string, NonNullable<Parameters<typeof nativeScheduleContentMatches>[1]>>;
 }) {
   const receipt =
     await input.prisma.telegramManagedPostNativeRecovery.findFirst({
@@ -155,25 +155,25 @@ export async function recoverAcknowledgedNativeReplacement(input: {
       JSON.stringify(input.post.telegramScheduledMessageIds)
   )
     return false;
+  if (
+    receipt.originalScheduledAt &&
+    (input.post.scheduledAt?.getTime() !== +receipt.originalScheduledAt ||
+      input.post.sourceId !== receipt.originalSourceId ||
+      JSON.stringify(input.post.telegramScheduledMessageIds) !== JSON.stringify(receipt.oldMessageIds))
+  ) {
+    throw new Error('Original native schedule changed; the saved acknowledgement needs reconciliation');
+  }
   const projected = {
     ...input.post,
     telegramScheduledMessageIds: receipt.newMessageIds,
   };
-  const confirmed = input.snapshots.some((snapshot) => {
-    if (!nativeScheduleContentMatches(projected, snapshot)) return false;
-    const byId = new Map(snapshot!.map((message) => [message.id, message]));
-    return (
-      receipt.newMessageIds.length > 0 &&
-      receipt.newMessageIds.every((id) => {
-        const date = byId.get(id)?.date;
-        return (
-          date &&
-          Math.floor(new Date(date).getTime() / 1000) ===
-            Math.floor(receipt.scheduledAt.getTime() / 1000)
-        );
-      })
-    );
-  });
+  const snapshot = input.queuesBySource.get(receipt.sourceId);
+  const byId = new Map(snapshot?.map((message) => [message.id, message]));
+  const confirmed = nativeScheduleContentMatches(projected, snapshot) &&
+    receipt.newMessageIds.length > 0 && receipt.newMessageIds.every((id) => {
+      const date = byId.get(id)?.date;
+      return date && Math.floor(new Date(date).getTime() / 1000) === Math.floor(+receipt.scheduledAt / 1000);
+    });
   if (!confirmed)
     throw new Error(
       'Saved native acknowledgement is not confirmed in Telegram; no replacement sent',
@@ -196,6 +196,11 @@ export async function recoverAcknowledgedNativeReplacement(input: {
         telegramChannelId: input.post.telegramChannelId,
         status: 'SCHEDULED',
         scheduledAt: input.post.scheduledAt,
+        sourceId: input.post.sourceId,
+        telegramScheduledMessageIds: { equals: input.post.telegramScheduledMessageIds },
+        nativeRecovery: {
+          is: { owner: receipt.owner, status: 'ACKED', newMessageIds: { equals: receipt.newMessageIds } },
+        },
         deliveryClaimOwner: input.owner,
         deliveryClaimExpiresAt: { gt: new Date() },
       },

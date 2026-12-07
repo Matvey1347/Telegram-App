@@ -138,6 +138,8 @@ import { TelegramPostMediaBackfillService } from './telegram-post-media-backfill
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import { TelegramSystemPostGroupsService } from './telegram-system-post-groups.service';
 import { TelegramManagedPostRecoveryController } from './telegram-managed-post-recovery.controller';
+import { TelegramLocalRescheduleController } from './telegram-local-reschedule.controller';
+import { TelegramLocalRescheduleService } from './telegram-local-reschedule.service';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
 import { TelegramManagedPostReschedulerService } from './telegram-managed-post-rescheduler.service';
 import { TelegramManagedPostRecoverySnapshotService } from './telegram-managed-post-recovery-snapshot.service';
@@ -197,6 +199,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramContentHypothesesController,
     TelegramUnifiedImportController,
     TelegramManagedPostRecoveryController,
+    TelegramLocalRescheduleController,
     TelegramPostCalendarPlannerController,
     TelegramChannelBoundedReadsController,
     TelegramManagedPostMediaController,
@@ -303,6 +306,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostHistoryService,
     TelegramManagedPostScheduledResetService,
     TelegramManagedPostReschedulerService,
+    TelegramLocalRescheduleService,
     TelegramManagedPostRecoverySnapshotService,
     TelegramManagedPostInitialNativeReconciliationService,
     TelegramManagedPostLegacyNativeIdentityService,

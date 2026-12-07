@@ -85,6 +85,8 @@ export class TelegramManagedPostNativeRecoveryStore {
             prior.status === 'PREPARED' &&
             prior.sourceId === input.sourceId &&
             prior.scheduledAt.getTime() === input.scheduledAt.getTime() &&
+            (!prior.originalScheduledAt || +prior.originalScheduledAt === +post.scheduledAt) &&
+            (!prior.originalScheduledAt || prior.originalSourceId === post.sourceId) &&
             sameIds(prior.oldMessageIds, input.oldMessageIds)
           )
             return prior;
@@ -105,6 +107,8 @@ export class TelegramManagedPostNativeRecoveryStore {
           channelId: input.channelId,
           sourceId: input.sourceId,
           owner: input.owner,
+          originalScheduledAt: post.scheduledAt,
+          originalSourceId: post.sourceId,
           scheduledAt: input.scheduledAt,
           oldMessageIds: input.oldMessageIds,
           newMessageIds: [],
@@ -149,6 +153,9 @@ export class TelegramManagedPostNativeRecoveryStore {
       );
       const now = new Date();
       if (!row || row.scheduledAt <= now || (previous && !previous.verifiedOverdueReplacement && previous.scheduledAt <= now)) throw conflict();
+      if (previous && row.originalScheduledAt && (
+        +row.originalScheduledAt !== +previous.scheduledAt || row.originalSourceId !== previous.sourceId
+      )) throw conflict();
       const updated =
         await this.prisma.telegramManagedPostNativeRecovery.updateMany({
           where: {
@@ -158,7 +165,7 @@ export class TelegramManagedPostNativeRecoveryStore {
             post: {
               is: {
                 ...this.livePost(input, now),
-                scheduledAt: previous?.scheduledAt ?? row.scheduledAt,
+                scheduledAt: row.originalScheduledAt ?? previous?.scheduledAt ?? row.scheduledAt,
                 ...(previous ? { updatedAt: previous.updatedAt, sourceId: previous.sourceId } : {}),
                 telegramScheduledMessageIds: { equals: row.oldMessageIds },
               },
@@ -179,7 +186,7 @@ export class TelegramManagedPostNativeRecoveryStore {
         await this.prisma.telegramManagedPostNativeRecovery.updateMany({
           where: {
             ...this.scope(input),
-            status: { in: ['PREPARED', 'STARTED', 'ACKED'] },
+            status: { in: ['PREPARED', 'STARTED', 'ACKED', 'UNKNOWN'] },
             cancelledAt: null,
           },
           data: { cancelledAt: new Date() },
@@ -205,7 +212,7 @@ export class TelegramManagedPostNativeRecoveryStore {
     try {
       const changed =
         await this.prisma.telegramManagedPostNativeRecovery.updateMany({
-          where: { ...this.scope(input), status: 'STARTED' },
+          where: { ...this.scope(input), status: { in: ['STARTED', 'UNKNOWN'] } },
           data: { status: 'ACKED', newMessageIds: input.newMessageIds },
         });
       if (!changed.count) {

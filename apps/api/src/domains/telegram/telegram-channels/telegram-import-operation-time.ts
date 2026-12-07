@@ -19,11 +19,16 @@ export function validateTelegramImportCommand(
     | 'TELEGRAM_DRAFT_IMPORT'
     | 'TELEGRAM_PUBLIC_CHANNEL_IMPORT'
     | 'TELEGRAM_PRIVATE_CHANNEL_IMPORT'
-    | 'TELEGRAM_INVITE_LINK',
+    | 'TELEGRAM_INVITE_LINK'
+    | 'TELEGRAM_LOCAL_RESCHEDULE',
 ) {
-  const label =
-    prefix === 'TELEGRAM_INVITE_LINK' ? 'Invite link'
-      : prefix === 'TELEGRAM_DRAFT_IMPORT' ? 'Draft import' : 'Channel import';
+  const label = {
+    TELEGRAM_DRAFT_IMPORT: 'Draft import',
+    TELEGRAM_PUBLIC_CHANNEL_IMPORT: 'Channel import',
+    TELEGRAM_PRIVATE_CHANNEL_IMPORT: 'Channel import',
+    TELEGRAM_INVITE_LINK: 'Invite link',
+    TELEGRAM_LOCAL_RESCHEDULE: 'Reschedule',
+  }[prefix];
   const timestamp = /^(\d{13}):[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.exec(
     clientCommandId,
   )?.[1];

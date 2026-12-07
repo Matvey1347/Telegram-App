@@ -1,13 +1,14 @@
 import { MANAGED_POST_MANUAL_ATTENTION } from './managed-post-uncertain-recovery';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { DueTaskSchedule } from '../../operations/scheduled-tasks/due-task-schedule';
-import { admitManagedPostSchedule, releaseManagedPostSchedule } from './telegram-managed-post-schedule-admission';
+import { admitManagedPostSchedule, persistLocalManagedPostSchedule, releaseManagedPostSchedule } from './telegram-managed-post-schedule-admission';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
 import { AdCampaignInviteWindowsService } from '../../growth/ad-campaigns/ad-campaign-invite-windows.service';
 import { TelegramManagedPostGroupBulkService } from './telegram-managed-post-group-bulk.service';
 import { TelegramManagedPostScheduledResetService } from './telegram-managed-post-scheduled-reset.service';
+import { TelegramLocalRescheduleService } from './telegram-local-reschedule.service';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
@@ -220,6 +221,89 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       secondJournal.runOperation(input(), remote, () => ['1001']),
     ).rejects.toThrow('outcome is unknown');
     expect(remote).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves a future LOCAL deadline and preserves it when another worker starts delivery', async () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
+    const original = new Date(tomorrow).setUTCHours(18, 10, 0, 0);
+    const target = new Date(new Date(tomorrow).setUTCHours(10, 10, 0, 0));
+    const source = { sourceType: 'BOT' as const, sourceId: 'test-source-no-credentials' };
+    const initial = await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { scheduledAt: new Date(original), ...source },
+    });
+    const moved = await persistLocalManagedPostSchedule(db as never, initial, target, source);
+    expect(moved).toMatchObject({ status: 'SCHEDULED', scheduleMode: 'LOCAL', scheduledAt: target });
+    await expect(persistLocalManagedPostSchedule(secondDb as never, initial, new Date(original), source))
+      .rejects.toThrow('changed during scheduling');
+
+    await journal.begin(input());
+    const proposedLater = new Date(original);
+    await expect(persistLocalManagedPostSchedule(secondDb as never, moved, proposedLater, source))
+      .rejects.toThrow('changed during scheduling');
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } })).toMatchObject({
+      scheduledAt: target, status: 'SCHEDULED', scheduleMode: 'LOCAL',
+    });
+    expect(await db.telegramManagedPostSendOperation.findFirstOrThrow({ where: { postId } })).toMatchObject({ status: 'STARTED' });
+    expect(await db.telegramManagedPostScheduleAdmission.count({ where: { postId } })).toBe(0);
+  });
+
+  it('leaves a due LOCAL publication in the delivery lane when a reschedule arrives late', async () => {
+    const due = await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+    const target = new Date(Date.now() + 60 * 60_000);
+    await expect(persistLocalManagedPostSchedule(secondDb as never, due, target, {
+      sourceType: 'BOT', sourceId: 'test-source-no-credentials',
+    })).rejects.toThrow('changed during scheduling');
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } })).toEqual(due);
+    expect(await db.telegramManagedPostScheduleAdmission.count({ where: { postId } })).toBe(0);
+  });
+
+  it('checks the original LOCAL deadline again after a delayed admission transaction', async () => {
+    const origin = new Date(Date.now() + 500);
+    const initial = await db.telegramManagedPost.update({ where: { id: postId }, data: { scheduledAt: origin } });
+    await expect(persistLocalManagedPostSchedule(secondDb as never, initial, new Date(Date.now() + 60_000), {
+      sourceType: 'BOT', sourceId: 'test-source-no-credentials',
+    }, async (tx) => { await tx.$executeRaw`SELECT pg_sleep(0.75)`; })).rejects.toThrow('changed during scheduling');
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } })).toEqual(initial);
+    expect(await db.telegramManagedPostScheduleAdmission.count({ where: { postId } })).toBe(0);
+  });
+
+  it('replays a committed LOCAL reschedule without moving the publication a second time', async () => {
+    const tomorrow = new Date(Date.now() + 24 * 60 * 60_000);
+    const original = new Date(new Date(tomorrow).setUTCHours(18, 10, 0, 0));
+    const target = new Date(new Date(tomorrow).setUTCHours(10, 10, 0, 0));
+    const initial = await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { scheduledAt: original, sourceType: 'BOT', sourceId: 'fixture' },
+    });
+    const scope = {
+      workspace: async () => workspaceId,
+      invalidateTelegramChannelReadCache: () => undefined,
+    };
+    const first = new TelegramLocalRescheduleService(db as never, scope as never);
+    const resumed = new TelegramLocalRescheduleService(secondDb as never, scope as never);
+    const command = {
+      clientCommandId: `${Date.now()}:${randomUUID()}`,
+      originalScheduledAt: original.toISOString(),
+      scheduledAt: target.toISOString(),
+      expectedRevision: initial.updatedAt.toISOString(),
+    };
+    const [accepted, replay] = await Promise.all([
+      first.admit(userId, channelId, postId, command),
+      resumed.admit(userId, channelId, postId, command),
+    ]);
+    expect(accepted).toEqual(replay);
+    expect(accepted).toMatchObject(command);
+    expect(await resumed.detail(userId, channelId, postId, command.clientCommandId)).toEqual(accepted);
+    await expect(resumed.detail(randomUUID(), channelId, postId, command.clientCommandId)).rejects.toHaveProperty('status', 404);
+    await expect(resumed.admit(userId, channelId, postId, {
+      ...command, scheduledAt: new Date(+target + 60_000).toISOString(),
+    })).rejects.toHaveProperty('status', 409);
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } })).toMatchObject({
+      status: 'SCHEDULED', scheduleMode: 'LOCAL', scheduledAt: target, updatedAt: new Date(accepted.resultRevision),
+    });
+    expect(await db.telegramManagedPostLocalRescheduleReceipt.count({ where: { workspaceId } })).toBe(1);
+    expect(await db.telegramManagedPostSendOperation.count({ where: { postId } })).toBe(0);
   });
 
   it.each([{ prefix: [] }, { prefix: ['1022'] }])('bounds uncertain readback with acknowledged IDs $prefix', async ({ prefix }) => {
@@ -731,7 +815,18 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     await store.failed(identity);
     await expect(store.prepare({ ...identity, sourceId, scheduledAt: next, previousScheduledAt: previous,
       previousSourceId: sourceId, oldMessageIds: ['812'] })).rejects.toThrow();
-    expect(await store.read(postId, workspaceId, channelId)).toMatchObject({ status: 'UNKNOWN', scheduledAt: next });
+    expect(await store.read(postId, workspaceId, channelId)).toMatchObject({
+      status: 'UNKNOWN', originalScheduledAt: previous, originalSourceId: sourceId,
+      scheduledAt: next, oldMessageIds: ['812'],
+    });
+    const restarted = new TelegramManagedPostNativeRecoveryStore(secondDb as never);
+    await expect(restarted.acknowledged({ ...identity, owner: randomUUID(), newMessageIds: ['815'] })).rejects.toThrow();
+    await restarted.cancelled(identity);
+    await restarted.acknowledged({ ...identity, newMessageIds: ['815'] });
+    expect(await restarted.read(postId, workspaceId, channelId)).toMatchObject({
+      status: 'ACKED', originalScheduledAt: previous, originalSourceId: sourceId,
+      scheduledAt: next, oldMessageIds: ['812'], newMessageIds: ['815'], cancelledAt: expect.any(Date),
+    });
   });
 
   it('stores an unobserved counter separately from confirmed zero in the link and its snapshot', async () => {

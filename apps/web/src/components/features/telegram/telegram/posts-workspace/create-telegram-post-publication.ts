@@ -4,10 +4,12 @@ import { hasInvalidTelegramInlineButtons } from "@/lib/features/telegram/telegra
 import { isValidTimeInputValue } from "@/components/ui/primitives";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import {
+  normalizeTelegramPostMediaItems,
   type TelegramPostMediaItem,
   type TelegramPostButtonRows,
 } from "@telegram-system/shared";
 import { telegramChannelsApi } from "@/lib/api";
+import type { TelegramManagedPost } from "@/lib/api-types/telegram/telegram-posts";
 import { telegramPostKeys } from "@/lib/query-keys";
 import {
   managedPostScheduleUnchanged,
@@ -16,6 +18,7 @@ import {
 import {
   reconcileManagedPost,
   invalidateManagedPostScheduleReads,
+  newestManagedPost,
 } from "@/components/features/telegram/telegram/managed-post-cache";
 import { type PostStatusTab } from "./telegram-post-workspace-model";
 import type { useTelegramPostEditorContext } from "./use-telegram-post-editor-context";
@@ -26,6 +29,7 @@ import type { useTelegramPostPendingState } from "./use-telegram-post-pending-st
 import type { useTelegramPostSidebarList } from "./use-telegram-post-sidebar-list";
 import type { TelegramPostWorkspaceProps } from "./telegram-post-workspace-model";
 import type { useTelegramPostSelection } from "./use-telegram-post-selection";
+import { rescheduleLocalPost } from "./local-reschedule-command";
 
 type Input = Pick<
   ReturnType<typeof useTelegramPostEditorContext>,
@@ -160,6 +164,33 @@ export function createTelegramPostPublication(input: Input) {
     if (selectedMemberId && (!editingPost || memberSelectionTouched)) {
       payload.assignedMemberId = selectedMemberId;
     }
+    const timeOnlyLocalEdit = Boolean(
+      saveScheduledAt &&
+      editingPost?.status === "SCHEDULED" &&
+      editingPost.scheduleMode === "LOCAL" &&
+      editingPost.origin === "SYSTEM" &&
+      !editingPost.scheduleTimezone &&
+      !publicationSlotId &&
+      !managedPostScheduleUnchanged(editingPost, saveScheduledAt) &&
+      (!payload.assignedMemberId ||
+        payload.assignedMemberId === editingPost.assignedMemberId) &&
+      payload.title === editingPost.title &&
+      payload.text === (editingPost.text ?? "") &&
+      (payload.icon ?? null) === (editingPost.icon ?? null) &&
+      (payload.deleteAfterHours ?? null) ===
+        (editingPost.deleteAfterHours ?? null) &&
+      JSON.stringify(payload.imageUrls) ===
+        JSON.stringify(editingPost.imageUrls) &&
+      JSON.stringify(payload.mediaItems) ===
+        JSON.stringify(
+          normalizeTelegramPostMediaItems(
+            editingPost.mediaItems,
+            editingPost.imageUrls,
+          ),
+        ) &&
+      JSON.stringify(payload.buttonRows) ===
+        JSON.stringify(editingPost.buttonRows ?? []),
+    );
     const isPublishedEdit = editingMeta?.status === "PUBLISHED";
     const shouldRepublishPublished =
       editingMeta?.status === "PUBLISHED" && telegramLinkBroken;
@@ -214,18 +245,27 @@ export function createTelegramPostPublication(input: Input) {
             );
           }
         }
-        let post = editingPost
-          ? await telegramChannelsApi.updateManagedPost(
-              channelId,
-              editingPost.id,
-              payload,
-              true,
-            )
-          : await telegramChannelsApi.createManagedPost(
-              channelId,
-              payload,
-              true,
-            );
+        let post: TelegramManagedPost;
+        if (timeOnlyLocalEdit && editingPost && saveScheduledAt) {
+          const { current } = await rescheduleLocalPost(
+            editingPost,
+            saveScheduledAt,
+          );
+          post = newestManagedPost(queryClient, channelId, current);
+        } else {
+          post = editingPost
+            ? await telegramChannelsApi.updateManagedPost(
+                channelId,
+                editingPost.id,
+                payload,
+                true,
+              )
+            : await telegramChannelsApi.createManagedPost(
+                channelId,
+                payload,
+                true,
+              );
+        }
         persisted = true;
         if (shouldRepublishPublished) {
           post = await telegramChannelsApi.publishManagedPost(
@@ -245,6 +285,7 @@ export function createTelegramPostPublication(input: Input) {
             true,
           );
         } else if (
+          !timeOnlyLocalEdit &&
           saveMode === "schedule" &&
           saveScheduledAt &&
           !managedPostScheduleUnchanged(editingPost, saveScheduledAt)
@@ -265,7 +306,10 @@ export function createTelegramPostPublication(input: Input) {
           });
         }
         if (editingPost) {
-          setEditing((current) => (current?.id === post.id ? post : current));
+          setEditing((current) => (
+            current?.id === post.id && (!timeOnlyLocalEdit || current.updatedAt <= post.updatedAt)
+              ? post : current
+          ));
         } else if (creatingPostIdRef.current === pendingId) {
           selectPost(post);
           onPostSelect(post.id);

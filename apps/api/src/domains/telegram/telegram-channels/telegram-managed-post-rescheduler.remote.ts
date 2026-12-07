@@ -108,6 +108,7 @@ export async function loadTelegramScheduledQueues(
   let readerCredentials: ReschedulerAccountContext['credentials'];
   let confirmation: ReschedulerAccountContext['scheduledMessages'];
   const publisherQueues: NonNullable<ReschedulerAccountContext['scheduledMessages']>[] = [];
+  const queuesBySource = new Map<string, NonNullable<ReschedulerAccountContext['scheduledMessages']>>();
   const verifiedPublishers = new Map<RemotePost, string>();
   const accounts = new Map<string, ReturnType<TelegramChannelAccessService['connectedAccount']>>();
   const readAccount = (accountId: string) => {
@@ -136,6 +137,7 @@ export async function loadTelegramScheduledQueues(
           confirmation = messages;
         }
         publisherQueues.push(messages);
+        queuesBySource.set(publisherId, messages);
         for (const post of pending) {
           if (exactNativeScheduleMatches(post, messages)) {
             verifiedPublishers.set(post, publisherId);
@@ -178,6 +180,7 @@ export async function loadTelegramScheduledQueues(
       const account = await readAccount(accountId);
       const credentials = deps.access.accountCredentials(account);
       const remoteScheduled = await readQueue(credentials);
+      if (accountId) queuesBySource.set(accountId, remoteScheduled);
       const scheduledIds = new Set(
         remoteScheduled.map((message) => message.id),
       );
@@ -220,7 +223,7 @@ export async function loadTelegramScheduledQueues(
     }
   }
 
-  return { accountContexts, accountIds, remoteScheduledCount, verifiedPublishers, publisherQueues };
+  return { accountContexts, accountIds, remoteScheduledCount, verifiedPublishers, publisherQueues, queuesBySource };
 }
 
 export async function loadTelegramPublishedHistory(

@@ -65,6 +65,20 @@ export function reconcileManagedPost(
   );
 }
 
+export function newestManagedPost(
+  queryClient: QueryClient,
+  channelId: string,
+  post: TelegramManagedPost,
+) {
+  const detail = queryClient.getQueryData<TelegramManagedPost>(
+    telegramPostKeys.managedDetail(channelId, post.id),
+  );
+  const candidates = [detail, ...snapshotManagedPostPages(queryClient, channelId)
+    .map(([, page]) => page?.items.find((item) => item.id === post.id))];
+  return candidates.reduce<TelegramManagedPost>((latest, candidate) =>
+    candidate && candidate.updatedAt > latest.updatedAt ? candidate : latest, post);
+}
+
 export function snapshotManagedPostPages(
   queryClient: QueryClient,
   channelId: string,

@@ -1154,6 +1154,7 @@ model Workspace {
   postGroups                             PostGroup[]
   telegramPostBatches                    TelegramPostBatch[]
   telegramPostBatchDispatchReceipts      TelegramPostBatchDispatchReceipt[]
+  telegramLocalRescheduleReceipts        TelegramManagedPostLocalRescheduleReceipt[]
   telegramManualSyncOperations            TelegramManualSyncOperation[]
   telegramPostBatchPosts                 TelegramPostBatchPost[]
   telegramPostBatchDeliveries            TelegramPostBatchDelivery[]
@@ -6845,12 +6846,33 @@ model TelegramManagedPostScheduleAdmission {
   @@unique([workspaceId, channelId, scheduledAt, payloadHash], map: "TelegramManagedPostScheduleAdmission_identity_key")
 }
 
+model TelegramManagedPostLocalRescheduleReceipt {
+  id                  String   @id @default(cuid())
+  workspaceId         String
+  actorUserId         String
+  channelId           String
+  postId              String
+  clientCommandId     String
+  originalScheduledAt DateTime
+  scheduledAt         DateTime
+  expectedRevision    DateTime
+  resultRevision      DateTime
+  acceptedAt          DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "TelegramLocalReschedule_workspace_fkey")
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramLocalReschedule_scope_command_key")
+  @@index([workspaceId, actorUserId, acceptedAt], map: "TelegramLocalReschedule_scope_history_idx")
+}
+
 model TelegramManagedPostNativeRecovery {
   postId          String   @id
   workspaceId     String
   channelId       String
   sourceId        String
   owner           String
+  originalScheduledAt DateTime?
+  originalSourceId String?
   scheduledAt     DateTime
   oldMessageIds   String[]
   newMessageIds   String[] @default([])

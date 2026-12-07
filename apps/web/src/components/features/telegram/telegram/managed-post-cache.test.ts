@@ -8,12 +8,20 @@ import {
 import {
   invalidateManagedPostScheduleReads,
   reconcileManagedPost,
+  newestManagedPost,
   upsertManagedPostInCache,
 } from "./managed-post-cache";
 
 const post = (id: string, title: string) => ({ id, title }) as TelegramManagedPost;
 
 describe("upsertManagedPostInCache", () => {
+  it("preserves a newer cached publication when a reschedule receipt arrives late", () => {
+    const client = new QueryClient();
+    const scheduled = { ...post("1", "Scheduled"), status: "SCHEDULED" as const, updatedAt: "2027-01-08T09:00:00.000Z" };
+    const published = { ...scheduled, status: "PUBLISHED" as const, updatedAt: "2027-01-08T10:00:00.000Z" };
+    client.setQueryData(telegramPostKeys.managedDetail("channel", "1"), published);
+    expect(newestManagedPost(client, "channel", scheduled)).toEqual(published);
+  });
   it("replaces only the post returned by an update mutation", () => {
     expect(
       upsertManagedPostInCache(

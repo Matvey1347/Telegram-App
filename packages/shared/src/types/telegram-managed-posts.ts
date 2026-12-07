@@ -7,6 +7,21 @@ export const TELEGRAM_MANAGED_POST_LOOKUP_MAX_IDS = 1_000;
 /** Maximum channel group summaries returned by the bounded sidebar contract. */
 export const TELEGRAM_POST_GROUP_SUMMARY_MAX_ITEMS = 1_000;
 
+export type TelegramLocalRescheduleCommand = {
+  clientCommandId: string;
+  originalScheduledAt: string;
+  scheduledAt: string;
+  expectedRevision: string;
+};
+
+export type TelegramLocalRescheduleReceipt = TelegramLocalRescheduleCommand & {
+  id: string;
+  postId: string;
+  channelId: string;
+  acceptedAt: string;
+  resultRevision: string;
+};
+
 export type TelegramManagedPostAiOrigin = {
   /** True when the post was saved from an AI Posting generation. */
   aiGenerated?: boolean;

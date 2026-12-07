@@ -60,6 +60,7 @@ import {
   REVOKED_TELEGRAM_SESSION_MESSAGE,
 } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
+import { wakeAfterDurableAdmission } from '../../../common/wake-after-durable-admission';
 import {
   telegramPostsBadRequest,
   telegramPostsNotFound,
@@ -286,8 +287,10 @@ export class TelegramManagedPostPublisherService {
           'Scheduled Bot API delivery must use the production bot',
         );
       }
-      const scheduled = await admission.persistLocal(post, scheduleAt, source);
-      return notifyManagedPostSchedulePersisted(scheduled, scheduleAt);
+      return wakeAfterDurableAdmission(
+        () => admission.persistLocal(post, scheduleAt, source),
+        () => notifyManagedPostSchedulePersisted(undefined, scheduleAt),
+      );
     }
     const channelReference =
       this.telegramChannelAccessService.mtprotoChannelReference(channel);
