@@ -464,6 +464,13 @@ describe('TelegramChannelsService characterization seams', () => {
   it('creates and attaches a post group within one workspace-scoped transaction', async () => {
     const events: string[] = [];
     const tx = {
+      icon: {
+        findFirst: jest.fn().mockResolvedValue(null),
+        create: jest.fn().mockImplementation(async () => {
+          events.push('create-icon');
+          return { id: 'heart-icon' };
+        }),
+      },
       telegramManagedPost: {
         findMany: jest.fn().mockImplementation(async () => {
           events.push('load-posts');
@@ -487,10 +494,6 @@ describe('TelegramChannelsService characterization seams', () => {
       },
       workspaceMember: {
         findFirst: jest.fn().mockResolvedValue({ id: 'author-member' }),
-      },
-      icon: {
-        findFirst: jest.fn().mockResolvedValue(null),
-        create: jest.fn().mockResolvedValue({ id: 'heart-icon' }),
       },
       $transaction: jest.fn().mockImplementation(async (callback) => {
         events.push('begin');
@@ -540,7 +543,7 @@ describe('TelegramChannelsService characterization seams', () => {
         icon: 'heart-icon',
       }),
     });
-    expect(prisma.icon.create).toHaveBeenCalledWith({
+    expect(tx.icon.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         workspaceId: 'workspace',
         type: 'emoji',
@@ -551,6 +554,7 @@ describe('TelegramChannelsService characterization seams', () => {
 
     expect(events).toEqual([
       'begin',
+      'create-icon',
       'load-posts',
       'create-group',
       'attach-post',
