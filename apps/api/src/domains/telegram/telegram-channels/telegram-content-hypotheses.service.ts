@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -310,6 +311,13 @@ export class TelegramContentHypothesesService {
     channelId: string,
     id: string,
     dto: TelegramContentHypothesisInputDto,
+    checkpoint?: {
+      expectedRevision: Date;
+      resolveIcon(
+        tx: Prisma.TransactionClient,
+      ): Promise<string | null | undefined>;
+      onUpdated(tx: Prisma.TransactionClient, id: string): Promise<void>;
+    },
   ) {
     const workspaceId = await this.scope(userId, channelId);
     await this.validateIcon(workspaceId, dto.iconId);
@@ -324,25 +332,54 @@ export class TelegramContentHypothesesService {
       dto.postIds,
     );
     const status = dto.status ?? existing.status;
-    const row = await this.prisma.telegramContentHypothesis.update({
-      where: { id },
-      data: {
-        name: dto.name.trim(),
-        description: dto.description?.trim() || null,
-        status,
-        iconId: dto.iconId ?? null,
-        conclusion: dto.conclusion?.trim() || null,
-        ...this.lifecycle(status, existing),
-        posts:
-          postIds === undefined
-            ? undefined
-            : {
-                deleteMany: {},
-                create: postIds.map((managedPostId) => ({ managedPostId })),
-              },
-      },
-      include: hypothesisInclude,
-    });
+    const update = async (tx: Prisma.TransactionClient) => {
+      const iconId = checkpoint ? await checkpoint.resolveIcon(tx) : dto.iconId;
+      const row = await tx.telegramContentHypothesis.update({
+        where: {
+          id,
+          ...(checkpoint && {
+            workspaceId,
+            telegramChannelId: channelId,
+            updatedAt: checkpoint.expectedRevision,
+          }),
+        },
+        data: {
+          ...(checkpoint && {
+            updatedAt: new Date(
+              Math.max(Date.now(), +checkpoint.expectedRevision + 1),
+            ),
+          }),
+          name: dto.name.trim(),
+          description: dto.description?.trim() || null,
+          status,
+          iconId: iconId ?? null,
+          conclusion: dto.conclusion?.trim() || null,
+          ...this.lifecycle(status, existing),
+          posts:
+            postIds === undefined
+              ? undefined
+              : {
+                  deleteMany: {},
+                  create: postIds.map((managedPostId) => ({ managedPostId })),
+                },
+        },
+        include: hypothesisInclude,
+      });
+      await checkpoint?.onUpdated(tx, row.id);
+      return row;
+    };
+    const row = checkpoint
+      ? await this.prisma.$transaction(update).catch((error: unknown) => {
+          if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2025'
+          )
+            throw new ConflictException(
+              'Content hypothesis changed after admission',
+            );
+          throw error;
+        })
+      : await update(this.prisma);
     return this.map(row);
   }
 

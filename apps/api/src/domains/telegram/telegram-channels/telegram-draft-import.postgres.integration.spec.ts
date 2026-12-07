@@ -1004,6 +1004,66 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
   });
 
+  it('creates hypotheses with existing scoped post assignments and rejects missing posts', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const existing = await first.commands.createManagedPost(actorId, channelId, { title: 'Existing draft' });
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      hypotheses: [
+        { ref: 'valid', action: 'CREATE', value: { name: 'Attached hypothesis', postIds: [existing.id] } },
+        { ref: 'invalid', action: 'CREATE', value: { name: 'Invalid hypothesis', postIds: [randomUUID()] } },
+      ],
+    };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    expect(await first.worker.processNext()).toBe(true);
+    expect(await resumed.worker.processNext()).toBe(true);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    const row = await db.telegramContentHypothesis.findFirstOrThrow({ where: { workspaceId, name: 'Attached hypothesis' } });
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 2, items: [
+      { ref: 'valid', status: 'HYPOTHESIS_CREATED', entityId: row.id },
+      { ref: 'invalid', status: 'FAILED' },
+    ] });
+    expect(await db.telegramManagedPostContentHypothesis.findMany({ where: { managedPostId: existing.id } })).toMatchObject([{ hypothesisId: row.id }]);
+    expect(await db.telegramContentHypothesis.count({ where: { workspaceId } })).toBe(1);
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+  });
+
+  it('resumes hypothesis edits and archival with exact revisions and dependent drafts', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const [existing, archived, stale] = await Promise.all(['Original', 'Archive this', 'Concurrent'].map(name =>
+      db.telegramContentHypothesis.create({ data: { workspaceId, telegramChannelId: channelId, name, description: 'Original description' } })));
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      hypotheses: [
+        { ref: 'edit', action: 'UPDATE', id: existing.id, value: { name: 'Changed hypothesis' } },
+        { ref: 'archive', action: 'ARCHIVE', id: archived.id },
+        { ref: 'stale', action: 'UPDATE', id: stale.id, value: { name: 'Must not overwrite' } },
+      ],
+      posts: [{ ref: 'post', action: 'CREATE', title: 'Related draft', hypothesisRefs: ['edit'] }],
+    };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    await db.telegramContentHypothesis.update({ where: { id: stale.id }, data: { name: 'Newer edit', updatedAt: new Date(Date.now() + 1000) } });
+    expect(await first.worker.processNext()).toBe(true);
+    for (let i = 0; i < 3; i++) expect(await resumed.worker.processNext()).toBe(true);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 4, items: [
+      { ref: 'edit', status: 'HYPOTHESIS_UPDATED', entityId: existing.id },
+      { ref: 'archive', status: 'HYPOTHESIS_UPDATED', entityId: archived.id },
+      { ref: 'stale', status: 'FAILED' },
+      { ref: 'post', status: 'CREATED' },
+    ] });
+    expect(await db.telegramContentHypothesis.findUniqueOrThrow({ where: { id: existing.id } })).toMatchObject({ name: 'Changed hypothesis' });
+    expect(await db.telegramContentHypothesis.findUniqueOrThrow({ where: { id: archived.id } })).toMatchObject({ name: 'Archive this', description: 'Original description', status: 'ARCHIVED' });
+    expect(await db.telegramContentHypothesis.findUniqueOrThrow({ where: { id: stale.id } })).toMatchObject({ name: 'Newer edit' });
+    const post = await db.telegramManagedPost.findFirstOrThrow({ where: { workspaceId, telegramChannelId: channelId } });
+    expect(await db.telegramManagedPostContentHypothesis.findMany({ where: { managedPostId: post.id } })).toMatchObject([{ hypothesisId: existing.id }]);
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+  });
+
   it('updates ordinary groups once and rejects stale or failed group dependencies', async () => {
     const first = services(db);
     const resumed = services(second);

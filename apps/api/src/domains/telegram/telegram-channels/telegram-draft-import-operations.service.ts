@@ -92,7 +92,9 @@ export class TelegramDraftImportOperationsService {
     if (!preview.valid)
       throw new BadRequestException('Unified import has validation errors');
     if (!isDurableTelegramDraftImport(manifest, preview))
-      throw new BadRequestException('An update target is no longer an ordinary draft');
+      throw new BadRequestException(
+        'An update target is no longer an ordinary draft',
+      );
     const normalized = normalizeUnifiedImportManifest(manifest);
     const result = await this.prisma
       .$transaction(async (tx) => {
@@ -121,20 +123,46 @@ export class TelegramDraftImportOperationsService {
           throw new ConflictException(
             'Too many active draft imports for this channel',
           );
-        const revisions = new Map(preview.sections?.find(section => section.key === 'posts')?.items
-          .filter(item => item.draftUpdateRevision).map(item => [item.ref, item.draftUpdateRevision!]) ?? []);
-        const updateIds = (normalized.posts ?? []).flatMap(post => post.action === 'UPDATE' && post.id ? [post.id] : []);
+        const revisions = new Map(
+          preview.sections
+            ?.find((section) => section.key === 'posts')
+            ?.items.filter((item) => item.draftUpdateRevision)
+            .map((item) => [item.ref, item.draftUpdateRevision!]) ?? [],
+        );
+        const updateIds = (normalized.posts ?? []).flatMap((post) =>
+          post.action === 'UPDATE' && post.id ? [post.id] : [],
+        );
         if (updateIds.length) {
           const current = await tx.telegramManagedPost.findMany({
-            where: { ...ordinaryDraftImportWhere, workspaceId: scope.workspaceId, telegramChannelId: scope.channelId, id: { in: updateIds } },
+            where: {
+              ...ordinaryDraftImportWhere,
+              workspaceId: scope.workspaceId,
+              telegramChannelId: scope.channelId,
+              id: { in: updateIds },
+            },
             select: { id: true, updatedAt: true },
           });
-          const byId = new Map(current.map(post => [post.id, post.updatedAt.toISOString()]));
-          if (normalized.posts?.some(post => post.action === 'UPDATE' && byId.get(post.id!) !== revisions.get(post.ref)))
-            throw new ConflictException('An import draft changed before admission');
+          const byId = new Map(
+            current.map((post) => [post.id, post.updatedAt.toISOString()]),
+          );
+          if (
+            normalized.posts?.some(
+              (post) =>
+                post.action === 'UPDATE' &&
+                byId.get(post.id!) !== revisions.get(post.ref),
+            )
+          )
+            throw new ConflictException(
+              'An import draft changed before admission',
+            );
         }
-        const linkUpdateIds = (normalized.posts ?? []).flatMap(post =>
-          post.action === 'UPDATE' && post.id && Array.isArray(post.hypothesisRefs) ? [post.id] : []);
+        const linkUpdateIds = (normalized.posts ?? []).flatMap((post) =>
+          post.action === 'UPDATE' &&
+          post.id &&
+          Array.isArray(post.hypothesisRefs)
+            ? [post.id]
+            : [],
+        );
         const hypothesisIdsByPost = new Map<string, string[]>();
         if (linkUpdateIds.length) {
           const links = await tx.telegramManagedPostContentHypothesis.findMany({
@@ -148,22 +176,96 @@ export class TelegramDraftImportOperationsService {
             hypothesisIdsByPost.set(link.managedPostId, ids);
           }
         }
-        const groupRevisions = new Map(preview.sections?.find(section => section.key === 'groups')?.items
-          .filter(item => item.groupUpdateRevision).map(item => [item.ref, item.groupUpdateRevision!]) ?? []);
-        const groupUpdateIds = (normalized.groups ?? []).flatMap(group => group.action === 'UPDATE' && group.id ? [group.id] : []);
+        const groupRevisions = new Map(
+          preview.sections
+            ?.find((section) => section.key === 'groups')
+            ?.items.filter((item) => item.groupUpdateRevision)
+            .map((item) => [item.ref, item.groupUpdateRevision!]) ?? [],
+        );
+        const groupUpdateIds = (normalized.groups ?? []).flatMap((group) =>
+          group.action === 'UPDATE' && group.id ? [group.id] : [],
+        );
         if (groupUpdateIds.length) {
           const current = await tx.postGroup.findMany({
-            where: { workspaceId: scope.workspaceId, telegramChannelId: scope.channelId, isSystem: false, systemKey: null, id: { in: groupUpdateIds } },
+            where: {
+              workspaceId: scope.workspaceId,
+              telegramChannelId: scope.channelId,
+              isSystem: false,
+              systemKey: null,
+              id: { in: groupUpdateIds },
+            },
             select: { id: true, updatedAt: true },
           });
-          const byId = new Map(current.map(group => [group.id, group.updatedAt.toISOString()]));
-          if (normalized.groups?.some(group => group.action === 'UPDATE' && byId.get(group.id!) !== groupRevisions.get(group.ref)))
-            throw new ConflictException('An import group changed before admission');
+          const byId = new Map(
+            current.map((group) => [group.id, group.updatedAt.toISOString()]),
+          );
+          if (
+            normalized.groups?.some(
+              (group) =>
+                group.action === 'UPDATE' &&
+                byId.get(group.id!) !== groupRevisions.get(group.ref),
+            )
+          )
+            throw new ConflictException(
+              'An import group changed before admission',
+            );
         }
-        const stages = draftImportStages(normalized, revisions, hypothesisIdsByPost, groupRevisions);
-        const storedManifest = normalized.groups?.length || normalized.hypotheses?.length || normalized.posts?.some(post => post.action === 'UPDATE' && Array.isArray(post.hypothesisRefs))
-          ? { version: normalized.version, stages }
-          : { ...normalized, posts: (normalized.posts ?? []).map(post => ({ ...post, ...(post.action === 'UPDATE' && { expectedRevision: revisions.get(post.ref) }) })) };
+        const hypothesisRevisions = new Map(
+          preview.sections
+            ?.find((section) => section.key === 'hypotheses')
+            ?.items.filter((item) => item.hypothesisUpdateRevision)
+            .map((item) => [item.ref, item.hypothesisUpdateRevision!]) ?? [],
+        );
+        const hypothesisUpdateIds = (normalized.hypotheses ?? []).flatMap(
+          (row) => (row.action !== 'CREATE' && row.id ? [row.id] : []),
+        );
+        if (hypothesisUpdateIds.length) {
+          const current = await tx.telegramContentHypothesis.findMany({
+            where: {
+              workspaceId: scope.workspaceId,
+              telegramChannelId: scope.channelId,
+              id: { in: hypothesisUpdateIds },
+            },
+            select: { id: true, updatedAt: true },
+          });
+          const byId = new Map(
+            current.map((row) => [row.id, row.updatedAt.toISOString()]),
+          );
+          if (
+            normalized.hypotheses?.some(
+              (row) =>
+                row.action !== 'CREATE' &&
+                byId.get(row.id!) !== hypothesisRevisions.get(row.ref),
+            )
+          )
+            throw new ConflictException(
+              'An import hypothesis changed before admission',
+            );
+        }
+        const stages = draftImportStages(
+          normalized,
+          revisions,
+          hypothesisIdsByPost,
+          groupRevisions,
+          hypothesisRevisions,
+        );
+        const storedManifest =
+          normalized.groups?.length ||
+          normalized.hypotheses?.length ||
+          normalized.posts?.some(
+            (post) =>
+              post.action === 'UPDATE' && Array.isArray(post.hypothesisRefs),
+          )
+            ? { version: normalized.version, stages }
+            : {
+                ...normalized,
+                posts: (normalized.posts ?? []).map((post) => ({
+                  ...post,
+                  ...(post.action === 'UPDATE' && {
+                    expectedRevision: revisions.get(post.ref),
+                  }),
+                })),
+              };
         const row = await tx.telegramDraftImportOperation.create({
           data: {
             ...scope,

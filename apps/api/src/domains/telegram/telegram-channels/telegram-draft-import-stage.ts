@@ -14,6 +14,7 @@ export type DraftImportStage =
     })
   | (NonNullable<TelegramUnifiedImportManifest['hypotheses']>[number] & {
       kind: 'HYPOTHESIS';
+      expectedRevision?: string;
     });
 
 export function draftImportStages(
@@ -21,6 +22,7 @@ export function draftImportStages(
   revisions: ReadonlyMap<string, string>,
   hypothesisIdsByPost: ReadonlyMap<string, string[]>,
   groupRevisions: ReadonlyMap<string, string>,
+  hypothesisRevisions: ReadonlyMap<string, string>,
 ): DraftImportStage[] {
   return [
     ...(manifest.groups ?? []).map((row) => ({
@@ -33,6 +35,9 @@ export function draftImportStages(
     ...(manifest.hypotheses ?? []).map((row) => ({
       ...row,
       kind: 'HYPOTHESIS' as const,
+      ...(row.action !== 'CREATE' && {
+        expectedRevision: hypothesisRevisions.get(row.ref),
+      }),
     })),
     ...(manifest.posts ?? []).map((row) => ({
       ...row,
@@ -56,7 +61,9 @@ export function draftImportDependency(
     (item) =>
       item.ref === ref &&
       (item.status === kind ||
-        (kind === 'GROUP_CREATED' && item.status === 'GROUP_UPDATED')),
+        (kind === 'GROUP_CREATED' && item.status === 'GROUP_UPDATED') ||
+        (kind === 'HYPOTHESIS_CREATED' &&
+          item.status === 'HYPOTHESIS_UPDATED')),
   );
   return item && 'entityId' in item ? item.entityId : undefined;
 }

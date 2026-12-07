@@ -82,11 +82,14 @@ export function UnifiedDraftImportStatus({
                 item.status === "GROUP_CREATED" ||
                 item.status === "GROUP_UPDATED"
                   ? "groups"
-                  : item.status === "HYPOTHESIS_CREATED"
+                  : item.status === "HYPOTHESIS_CREATED" ||
+                      item.status === "HYPOTHESIS_UPDATED"
                     ? "hypotheses"
                     : "posts",
               action:
-                item.status === "UPDATED" || item.status === "GROUP_UPDATED"
+                item.status === "UPDATED" ||
+                item.status === "GROUP_UPDATED" ||
+                item.status === "HYPOTHESIS_UPDATED"
                   ? "UPDATE"
                   : "CREATE",
               ref: item.ref,
@@ -97,7 +100,8 @@ export function UnifiedDraftImportStatus({
                       item.status === "GROUP_CREATED" ||
                         item.status === "GROUP_UPDATED"
                         ? "telegram.posts.import.draftGroupCreated"
-                        : item.status === "HYPOTHESIS_CREATED"
+                        : item.status === "HYPOTHESIS_CREATED" ||
+                            item.status === "HYPOTHESIS_UPDATED"
                           ? "telegram.posts.import.draftHypothesisCreated"
                           : "telegram.posts.import.draftCreated",
                       { ref: item.ref },

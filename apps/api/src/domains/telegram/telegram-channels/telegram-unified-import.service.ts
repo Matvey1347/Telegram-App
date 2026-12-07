@@ -163,6 +163,7 @@ export class TelegramUnifiedImportService {
               description: true,
               status: true,
               conclusion: true,
+              updatedAt: true,
               icon: { select: { emoji: true } },
             },
           })

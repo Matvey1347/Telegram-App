@@ -67,7 +67,8 @@ export class TelegramDraftImportWorker
     const item = operation.item as unknown as DraftImportStage | null;
     if (
       !item ||
-      !['CREATE', 'UPDATE'].includes(item.action) ||
+      (!['CREATE', 'UPDATE'].includes(item.action) &&
+        !(item.kind === 'HYPOTHESIS' && item.action === 'ARCHIVE')) ||
       (item.kind && !['POST', 'GROUP', 'HYPOTHESIS'].includes(item.kind)) ||
       operation.attempts > DRAFT_IMPORT_MAX_ATTEMPTS
     ) {
@@ -169,13 +170,80 @@ export class TelegramDraftImportWorker
       return;
     }
     if (item.kind === 'HYPOTHESIS') {
-      if (item.action !== 'CREATE' || !item.value || item.id)
-        throw new BadRequestException('Invalid hypothesis import item');
       const hypotheses = await this.moduleRef.resolve(
         TelegramContentHypothesesService,
         contextId,
         { strict: false },
       );
+      if (item.action === 'UPDATE' || item.action === 'ARCHIVE') {
+        const expectedRevision = new Date(item.expectedRevision ?? '');
+        if (
+          !item.id ||
+          item.imported ||
+          !Number.isFinite(+expectedRevision) ||
+          item.value?.postIds !== undefined
+        )
+          throw new BadRequestException('Invalid hypothesis update item');
+        const archived =
+          item.action === 'ARCHIVE' && !item.value?.name
+            ? await this.prisma.telegramContentHypothesis.findFirstOrThrow({
+                where: {
+                  id: item.id,
+                  workspaceId: operation.workspaceId,
+                  telegramChannelId: operation.channelId,
+                  updatedAt: expectedRevision,
+                },
+                select: {
+                  name: true,
+                  description: true,
+                  iconId: true,
+                  conclusion: true,
+                },
+              })
+            : null;
+        const merged = {
+          ...archived,
+          ...item.value,
+          name: item.value?.name ?? archived?.name,
+        };
+        if (!merged.name)
+          throw new BadRequestException('Hypothesis name is required');
+        const name = merged.name;
+        assertActive();
+        await hypotheses.update(
+          operation.actorUserId,
+          operation.channelId,
+          item.id,
+          {
+            ...merged,
+            name,
+            status: item.action === 'ARCHIVE' ? 'ARCHIVED' : item.value?.status,
+          },
+          {
+            expectedRevision,
+            resolveIcon: (tx) =>
+              resolveUnifiedImportHypothesisIconId(
+                tx,
+                operation.workspaceId,
+                operation.actorUserId,
+                item.icon,
+                merged.iconId,
+                name,
+              ),
+            onUpdated: (tx, entityId) => {
+              assertActive();
+              return checkpointDraftImportItem(tx, operation, {
+                ref: item.ref,
+                status: 'HYPOTHESIS_UPDATED',
+                entityId,
+              });
+            },
+          },
+        );
+        return;
+      }
+      if (item.action !== 'CREATE' || !item.value || item.id || item.imported)
+        throw new BadRequestException('Invalid hypothesis import item');
       const value = item.value;
       assertActive();
       await hypotheses.create(

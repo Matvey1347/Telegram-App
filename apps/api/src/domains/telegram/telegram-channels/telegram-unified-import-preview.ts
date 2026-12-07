@@ -39,6 +39,7 @@ type PreviewScope = {
   }>;
   existingHypotheses: Array<{
     id: string;
+    updatedAt?: Date;
     name?: string;
     description?: string | null;
     status?: TelegramUnifiedImportPreviewItem['status'];
@@ -124,6 +125,7 @@ const previewItem = (
     | 'editorial'
     | 'draftUpdateRevision'
     | 'groupUpdateRevision'
+    | 'hypothesisUpdateRevision'
   >,
 ): TelegramUnifiedImportPreviewItem => ({
   ref,
@@ -369,6 +371,7 @@ export function buildUnifiedImportPreviewSections(
               : row.action === 'UPDATE' || row.action === 'ARCHIVE'
                 ? {
                     entityId: row.id,
+                    ...(existing?.updatedAt && { hypothesisUpdateRevision: existing.updatedAt.toISOString() }),
                     changes: changesFor([
                       {
                         field: 'icon',

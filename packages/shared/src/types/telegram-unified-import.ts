@@ -94,6 +94,7 @@ export type TelegramUnifiedImportPreviewItem = {
   /** Present for a locally editable ordinary draft at this revision. */
   draftUpdateRevision?: string;
   groupUpdateRevision?: string;
+  hypothesisUpdateRevision?: string;
   imported?: boolean;
   approved?: boolean;
   changes?: Array<{
@@ -143,8 +144,21 @@ export type TelegramDraftImportOperationStatus =
   | "CANCELLED";
 
 export type TelegramDraftImportItem =
-  | { ref: string; status: "CREATED" | "UPDATED"; postId: string; hypothesesChanged?: true }
-  | { ref: string; status: "GROUP_CREATED" | "GROUP_UPDATED" | "HYPOTHESIS_CREATED"; entityId: string }
+  | {
+      ref: string;
+      status: "CREATED" | "UPDATED";
+      postId: string;
+      hypothesesChanged?: true;
+    }
+  | {
+      ref: string;
+      status:
+        | "GROUP_CREATED"
+        | "GROUP_UPDATED"
+        | "HYPOTHESIS_CREATED"
+        | "HYPOTHESIS_UPDATED";
+      entityId: string;
+    }
   | { ref: string; status: "FAILED"; error: string };
 
 export type TelegramDraftImportOperation = {
@@ -171,14 +185,30 @@ export function isDurableTelegramDraftImport(
   const posts = manifest.posts ?? [];
   const groups = manifest.groups ?? [];
   const hypotheses = manifest.hypotheses ?? [];
-  const groupRefs = new Set(groups.map(group => group.ref));
-  const hypothesisRefs = new Set(hypotheses.map(hypothesis => hypothesis.ref));
+  const groupRefs = new Set(groups.map((group) => group.ref));
+  const hypothesisRefs = new Set(
+    hypotheses.map((hypothesis) => hypothesis.ref),
+  );
   const total = groups.length + hypotheses.length + posts.length;
   const updateIds = (manifest.posts ?? [])
     .filter((post) => post.action === "UPDATE")
     .map((post) => post.id);
-  const groupUpdateIds = groups.filter(group => group.action === "UPDATE").map(group => group.id);
-  const groupPreviewItems = new Map(preview?.sections?.find(section => section.key === "groups")?.items.map(item => [item.ref, item]));
+  const groupUpdateIds = groups
+    .filter((group) => group.action === "UPDATE")
+    .map((group) => group.id);
+  const groupPreviewItems = new Map(
+    preview?.sections
+      ?.find((section) => section.key === "groups")
+      ?.items.map((item) => [item.ref, item]),
+  );
+  const hypothesisUpdateIds = hypotheses
+    .filter((row) => row.action !== "CREATE")
+    .map((row) => row.id);
+  const hypothesisPreviewItems = new Map(
+    preview?.sections
+      ?.find((section) => section.key === "hypotheses")
+      ?.items.map((item) => [item.ref, item]),
+  );
   const previewItems = new Map(
     preview?.sections
       ?.find((section) => section.key === "posts")
@@ -196,25 +226,50 @@ export function isDurableTelegramDraftImport(
     );
   };
   return Boolean(
-    total > 0 && total <= 100 &&
-      groups.every(group => !group.imported && (
-        (group.action === "CREATE" && !group.id) ||
-        (group.action === "UPDATE" && Boolean(group.id) && (!preview ||
-          (groupPreviewItems.get(group.ref)?.entityId === group.id && Boolean(groupPreviewItems.get(group.ref)?.groupUpdateRevision))))
-      )) &&
-      hypotheses.every(hypothesis => hypothesis.action === "CREATE" && !hypothesis.id && !hypothesis.imported && !hypothesis.value?.postIds?.length) &&
+    total > 0 &&
+    total <= 100 &&
+    groups.every(
+      (group) =>
+        !group.imported &&
+        ((group.action === "CREATE" && !group.id) ||
+          (group.action === "UPDATE" &&
+            Boolean(group.id) &&
+            (!preview ||
+              (groupPreviewItems.get(group.ref)?.entityId === group.id &&
+                Boolean(
+                  groupPreviewItems.get(group.ref)?.groupUpdateRevision,
+                ))))),
+    ) &&
+    hypotheses.every(
+      (hypothesis) =>
+        !hypothesis.imported &&
+        ((hypothesis.action === "CREATE" && !hypothesis.id) ||
+          ((hypothesis.action === "UPDATE" ||
+            hypothesis.action === "ARCHIVE") &&
+            Boolean(hypothesis.id) &&
+            hypothesis.value?.postIds === undefined &&
+            (!preview ||
+              (hypothesisPreviewItems.get(hypothesis.ref)?.entityId ===
+                hypothesis.id &&
+                Boolean(
+                  hypothesisPreviewItems.get(hypothesis.ref)
+                    ?.hypothesisUpdateRevision,
+                ))))),
+    ) &&
     !manifest.schedule?.length &&
     !manifest.delete?.posts?.length &&
     !manifest.delete?.groups?.length &&
     !manifest.delete?.hypotheses?.length &&
     new Set(updateIds).size === updateIds.length &&
     new Set(groupUpdateIds).size === groupUpdateIds.length &&
-      posts.every(
+    new Set(hypothesisUpdateIds).size === hypothesisUpdateIds.length &&
+    posts.every(
       (post) =>
         ((post.action === "CREATE" && !post.id) || validDraftUpdate(post)) &&
-          !post.imported &&
-        (!post.groupRef || (post.action === "CREATE" && groupRefs.has(post.groupRef))) &&
-        (post.hypothesisRefs ?? []).every(ref => hypothesisRefs.has(ref)),
+        !post.imported &&
+        (!post.groupRef ||
+          (post.action === "CREATE" && groupRefs.has(post.groupRef))) &&
+        (post.hypothesisRefs ?? []).every((ref) => hypothesisRefs.has(ref)),
     ),
   );
 }
