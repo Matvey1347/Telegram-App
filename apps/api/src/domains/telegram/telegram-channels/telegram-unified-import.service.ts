@@ -81,7 +81,10 @@ export class TelegramUnifiedImportService {
     if (manifest.version !== 1)
       throw new BadRequestException('Unsupported unified import version');
     const editorialUpdates = manifest.posts?.some((row) => row.editorial && row.action === 'UPDATE');
-    const draftUpdateIds = (manifest.posts ?? []).flatMap(row => row.action === 'UPDATE' && row.id ? [row.id] : []);
+    const draftUpdateIds = [
+      ...(manifest.posts ?? []).flatMap(row => row.action !== 'CREATE' && row.id ? [row.id] : []),
+      ...(manifest.delete?.posts ?? []).map(row => row.id),
+    ];
     const deleteGroups = manifest.delete?.groups ?? [];
     const deleteHypotheses = manifest.delete?.hypotheses ?? [];
     const deletePosts = manifest.delete?.posts ?? [];

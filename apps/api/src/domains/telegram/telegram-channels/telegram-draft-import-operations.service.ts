@@ -129,9 +129,18 @@ export class TelegramDraftImportOperationsService {
             ?.items.filter((item) => item.draftUpdateRevision)
             .map((item) => [item.ref, item.draftUpdateRevision!]) ?? [],
         );
-        const updateIds = (normalized.posts ?? []).flatMap((post) =>
-          post.action === 'UPDATE' && post.id ? [post.id] : [],
-        );
+        const updateTargets = [
+          ...(normalized.posts ?? []).flatMap((post) =>
+            post.action !== 'CREATE' && post.id
+              ? [{ id: post.id, ref: post.ref }]
+              : [],
+          ),
+          ...(normalized.delete?.posts ?? []).map((row) => ({
+            id: row.id,
+            ref: `delete:post:${row.id}`,
+          })),
+        ];
+        const updateIds = updateTargets.map((post) => post.id);
         if (updateIds.length) {
           const current = await tx.telegramManagedPost.findMany({
             where: {
@@ -146,10 +155,8 @@ export class TelegramDraftImportOperationsService {
             current.map((post) => [post.id, post.updatedAt.toISOString()]),
           );
           if (
-            normalized.posts?.some(
-              (post) =>
-                post.action === 'UPDATE' &&
-                byId.get(post.id!) !== revisions.get(post.ref),
+            updateTargets.some(
+              (post) => byId.get(post.id) !== revisions.get(post.ref),
             )
           )
             throw new ConflictException(
@@ -252,9 +259,11 @@ export class TelegramDraftImportOperationsService {
         const storedManifest =
           normalized.groups?.length ||
           normalized.hypotheses?.length ||
+          normalized.delete?.posts?.length ||
           normalized.posts?.some(
             (post) =>
-              post.action === 'UPDATE' && Array.isArray(post.hypothesisRefs),
+              post.action === 'DELETE' ||
+              (post.action === 'UPDATE' && Array.isArray(post.hypothesisRefs)),
           )
             ? { version: normalized.version, stages }
             : {

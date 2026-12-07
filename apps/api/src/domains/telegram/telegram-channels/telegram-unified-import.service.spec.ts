@@ -965,6 +965,7 @@ describe('TelegramUnifiedImportService', () => {
           icon: '📝',
         },
       ])
+      .mockResolvedValueOnce([])
       .mockResolvedValueOnce([
         {
           id: 'post-existing',
@@ -973,7 +974,8 @@ describe('TelegramUnifiedImportService', () => {
           imageUrls: ['https://example.com/image.jpg'],
           icon: '📝',
         },
-      ]);
+      ])
+      .mockResolvedValueOnce([]);
     const manifest = {
       version: 1 as const,
       delete: {

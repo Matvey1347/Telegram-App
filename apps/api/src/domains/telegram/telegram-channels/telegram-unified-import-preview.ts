@@ -497,6 +497,7 @@ export function buildUnifiedImportPreviewSections(
               ? {
                   entityId: row.id,
                   iconPresentation: postIconPresentation(existing?.icon),
+                  ...(existing?.draftUpdateEligible && existing.updatedAt && { draftUpdateRevision: existing.updatedAt.toISOString() }),
                   text: existing?.text,
                   imageUrls: existing?.imageUrls,
                 }
@@ -568,6 +569,7 @@ export function buildUnifiedImportPreviewSections(
             {
               entityId: row.id,
               iconPresentation: postIconPresentation(existing?.icon),
+              ...(existing?.draftUpdateEligible && existing.updatedAt && { draftUpdateRevision: existing.updatedAt.toISOString() }),
               text: existing?.text,
               imageUrls: existing?.imageUrls,
             },

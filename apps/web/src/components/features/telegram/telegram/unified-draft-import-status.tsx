@@ -87,30 +87,34 @@ export function UnifiedDraftImportStatus({
                     ? "hypotheses"
                     : "posts",
               action:
-                item.status === "UPDATED" ||
-                item.status === "GROUP_UPDATED" ||
-                item.status === "HYPOTHESIS_UPDATED"
-                  ? "UPDATE"
-                  : "CREATE",
+                item.status === "DELETED"
+                  ? "DELETE"
+                  : item.status === "UPDATED" ||
+                      item.status === "GROUP_UPDATED" ||
+                      item.status === "HYPOTHESIS_UPDATED"
+                    ? "UPDATE"
+                    : "CREATE",
               ref: item.ref,
               status: item.status !== "FAILED" ? "success" : "failed",
               message:
                 item.status !== "FAILED"
                   ? t(
-                      item.status === "GROUP_CREATED" ||
-                        item.status === "GROUP_UPDATED"
-                        ? "telegram.posts.import.draftGroupCreated"
-                        : item.status === "HYPOTHESIS_CREATED" ||
-                            item.status === "HYPOTHESIS_UPDATED"
-                          ? "telegram.posts.import.draftHypothesisCreated"
-                          : "telegram.posts.import.draftCreated",
+                      item.status === "DELETED"
+                        ? "telegram.posts.import.draftDeleted"
+                        : item.status === "GROUP_CREATED" ||
+                            item.status === "GROUP_UPDATED"
+                          ? "telegram.posts.import.draftGroupCreated"
+                          : item.status === "HYPOTHESIS_CREATED" ||
+                              item.status === "HYPOTHESIS_UPDATED"
+                            ? "telegram.posts.import.draftHypothesisCreated"
+                            : "telegram.posts.import.draftCreated",
                       { ref: item.ref },
                     )
                   : `${item.ref}: ${item.error}`,
             },
             current: index + 1,
             total: operation.total,
-            ...(item.status !== "FAILED"
+            ...(item.status !== "FAILED" && item.status !== "DELETED"
               ? {
                   href:
                     "postId" in item

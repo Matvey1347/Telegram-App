@@ -21,6 +21,7 @@ import {
 import { TelegramImportDueWorker } from './telegram-import-due-worker';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
 import { TelegramManagedPostHistoryService } from './telegram-managed-post-history.service';
+import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { TelegramContentHypothesesService } from './telegram-content-hypotheses.service';
 import { writePostHypothesisLinks } from './telegram-content-hypothesis-links';
@@ -67,7 +68,7 @@ export class TelegramDraftImportWorker
     const item = operation.item as unknown as DraftImportStage | null;
     if (
       !item ||
-      (!['CREATE', 'UPDATE'].includes(item.action) &&
+      (!['CREATE', 'UPDATE', 'DELETE'].includes(item.action) &&
         !(item.kind === 'HYPOTHESIS' && item.action === 'ARCHIVE')) ||
       (item.kind && !['POST', 'GROUP', 'HYPOTHESIS'].includes(item.kind)) ||
       operation.attempts > DRAFT_IMPORT_MAX_ATTEMPTS
@@ -266,6 +267,34 @@ export class TelegramDraftImportWorker
               ref: item.ref,
               status: 'HYPOTHESIS_CREATED',
               entityId,
+            });
+          },
+        },
+      );
+      return;
+    }
+    if (item.action === 'DELETE') {
+      const expectedRevision = new Date(item.expectedRevision ?? '');
+      if (!item.id || item.imported || !Number.isFinite(+expectedRevision))
+        throw new BadRequestException('Invalid draft deletion item');
+      const moves = await this.moduleRef.resolve(
+        TelegramManagedPostMoveService,
+        contextId,
+        { strict: false },
+      );
+      assertActive();
+      await moves.deleteManagedPost(
+        operation.actorUserId,
+        operation.channelId,
+        item.id,
+        {
+          expectedRevision,
+          onDeleted: (tx, postId) => {
+            assertActive();
+            return checkpointDraftImportItem(tx, operation, {
+              ref: item.ref,
+              status: 'DELETED',
+              postId,
             });
           },
         },

@@ -42,12 +42,20 @@ export function draftImportStages(
     ...(manifest.posts ?? []).map((row) => ({
       ...row,
       kind: 'POST' as const,
-      ...(row.action === 'UPDATE' && {
+      ...(row.action !== 'CREATE' && {
         expectedRevision: revisions.get(row.ref),
         ...(Array.isArray(row.hypothesisRefs) && {
           expectedHypothesisIds: hypothesisIdsByPost.get(row.id!) ?? [],
         }),
       }),
+    })),
+    ...(manifest.delete?.posts ?? []).map((row) => ({
+      kind: 'POST' as const,
+      action: 'DELETE' as const,
+      id: row.id,
+      imported: row.imported,
+      ref: `delete:post:${row.id}`,
+      expectedRevision: revisions.get(`delete:post:${row.id}`),
     })),
   ];
 }

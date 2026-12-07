@@ -1,4 +1,5 @@
 import { Injectable, InternalServerErrorException } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { TelegramManagedPostStatus } from '@prisma/client';
 import type { BulkActionResultItem } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -19,6 +20,7 @@ import {
 } from './telegram-managed-post-ownership';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
+import { ordinaryDraftImportWhere } from './telegram-draft-import-update-scope';
 import {
   managedPostNotFound,
   postGroupNotFound,
@@ -406,7 +408,15 @@ export class TelegramManagedPostMoveService {
     };
   }
 
-  async deleteManagedPost(userId: string, channelId: string, postId: string) {
+  async deleteManagedPost(
+    userId: string,
+    channelId: string,
+    postId: string,
+    checkpoint?: {
+      expectedRevision: Date;
+      onDeleted(tx: Prisma.TransactionClient, id: string): Promise<void>;
+    },
+  ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
     await requireNotActiveDirectManagedPosts(this.prisma, {
@@ -415,7 +425,13 @@ export class TelegramManagedPostMoveService {
       postIds: [postId],
     });
     const post = await this.prisma.telegramManagedPost.findFirst({
-      where: nonBatchPost(workspaceId, postId, channelId),
+      where: {
+        ...nonBatchPost(workspaceId, postId, channelId),
+        ...(checkpoint && {
+          ...ordinaryDraftImportWhere,
+          updatedAt: checkpoint.expectedRevision,
+        }),
+      },
       include: { telegramChannel: true },
     });
     if (!post) throw managedPostNotFound();
@@ -430,7 +446,17 @@ export class TelegramManagedPostMoveService {
         userId,
       );
       const deleted = await tx.telegramManagedPost.delete({
-        where: { id: postId, workspaceId, telegramChannelId: channelId, status: post.status, deliveryClaimOwner: deleteClaim ?? null },
+        where: {
+          id: postId,
+          workspaceId,
+          telegramChannelId: channelId,
+          status: post.status,
+          deliveryClaimOwner: deleteClaim ?? null,
+          ...(checkpoint && {
+            ...ordinaryDraftImportWhere,
+            updatedAt: checkpoint.expectedRevision,
+          }),
+        },
       });
       if (post.groupId) {
         await this.telegramPostGroupsService.normalizePostGroupNumbering(
@@ -438,6 +464,7 @@ export class TelegramManagedPostMoveService {
           post.groupId,
         );
       }
+      await checkpoint?.onDeleted(tx, postId);
       return deleted;
     });
   }

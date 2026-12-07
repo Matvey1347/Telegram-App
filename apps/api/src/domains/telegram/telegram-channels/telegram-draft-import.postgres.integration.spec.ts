@@ -25,6 +25,7 @@ import { TelegramContentHypothesesService } from './telegram-content-hypotheses.
 import { TelegramChannelSchemaCompatibilityService } from './telegram-channel-schema-compatibility.service';
 import { TelegramManagedPostCommandService } from './telegram-managed-post-command.service';
 import { TelegramManagedPostHistoryService } from './telegram-managed-post-history.service';
+import { TelegramManagedPostMoveService } from './telegram-managed-post-move.service';
 import { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
 import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-media-storage.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
@@ -158,6 +159,8 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     const presentation = new TelegramManagedPostGroupPresentationService(client as never);
     const groups = new TelegramPostGroupsService(client as never, workspace, { workspace: (userId: string) => workspace.resolveWorkspaceIdForUser(userId) } as never, compatibility, presentation, new TelegramPostGroupStore(client as never, compatibility, presentation));
     const hypotheses = new TelegramContentHypothesesService(client as never, workspace);
+    const cancelScheduledManagedPost = jest.fn().mockRejectedValue(new Error('Unexpected remote cancellation'));
+    const moves = new TelegramManagedPostMoveService(client as never, {} as never, { workspace: (userId: string) => workspace.resolveWorkspaceIdForUser(userId) } as never, {} as never, new TelegramManagedPostRevisionStore(client as never), groups, { cancelScheduledManagedPost } as never);
     const worker = new TelegramDraftImportWorker(
       client as never,
       {
@@ -168,6 +171,7 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
           if (target === TelegramManagedPostHistoryService) return Promise.resolve(history);
           if (target === TelegramPostGroupsService) return Promise.resolve(groups);
           if (target === TelegramContentHypothesesService) return Promise.resolve(hypotheses);
+          if (target === TelegramManagedPostMoveService) return Promise.resolve(moves);
           if (target === WorkspaceService) return Promise.resolve(workspace);
           throw new Error('Unexpected request-scoped provider in fixture');
         },
@@ -179,7 +183,7 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
       unified,
       worker,
     );
-    return { worker, ops, commands, groups, workspaceService: workspace };
+    return { worker, ops, commands, groups, cancelScheduledManagedPost, workspaceService: workspace };
   }
 
   it('rolls back a competing advertising draft and its revision when attachment loses the placement', async () => {
@@ -1002,6 +1006,40 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     ] });
     expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(0);
     expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+  });
+
+  it('checkpoints mixed local draft replacement and refuses a draft scheduled after admission', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const existing = await first.commands.createManagedPost(actorId, channelId, { title: 'Delete inline' });
+    const root = await first.commands.createManagedPost(actorId, channelId, { title: 'Delete root' });
+    const scheduled = await first.commands.createManagedPost(actorId, channelId, { title: 'Preserve scheduled' });
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      posts: [
+        { ref: 'replacement', action: 'CREATE', title: 'Replacement' },
+        { ref: 'inline-delete', action: 'DELETE', id: existing.id },
+      ],
+      delete: { posts: [{ id: root.id }, { id: scheduled.id }] },
+    };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    await db.telegramManagedPost.update({ where: { id: scheduled.id }, data: { status: 'SCHEDULED', scheduledAt: new Date(Date.now() + 60_000) } });
+    expect(await first.worker.processNext()).toBe(true);
+    for (let i = 0; i < 3; i++) expect(await resumed.worker.processNext()).toBe(true);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 4, items: [
+      { ref: 'replacement', status: 'CREATED' },
+      { ref: 'inline-delete', status: 'DELETED', postId: existing.id },
+      { ref: `delete:post:${root.id}`, status: 'DELETED', postId: root.id },
+      { ref: `delete:post:${scheduled.id}`, status: 'FAILED' },
+    ] });
+    expect(await db.telegramManagedPost.findUnique({ where: { id: existing.id } })).toBeNull();
+    expect(await db.telegramManagedPost.findUnique({ where: { id: root.id } })).toBeNull();
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: scheduled.id } })).toMatchObject({ status: 'SCHEDULED' });
+    expect(resumed.cancelScheduledManagedPost).not.toHaveBeenCalled();
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+    expect(await db.telegramManagedPost.count({ where: { workspaceId } })).toBe(2);
   });
 
   it('creates hypotheses with existing scoped post assignments and rejects missing posts', async () => {

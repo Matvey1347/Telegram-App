@@ -161,6 +161,7 @@ const messages = {
   "telegram.posts.import.draftActionError": "Не удалось подтвердить действие. Попробуйте ещё раз.",
   "telegram.posts.import.draftCommandExpired": "Срок повтора истёк. Проверьте черновики перед запуском нового импорта.",
   "telegram.posts.import.draftCreated": "Открыть черновик {ref}",
+  "telegram.posts.import.draftDeleted": "Черновик {ref} удалён",
   "telegram.posts.import.draftGroupCreated": "Открыть группы ({ref})",
   "telegram.posts.import.draftHypothesisCreated": "Открыть гипотезы ({ref})",
   "telegram.posts.import.draftBackground": "Импорт продолжится после закрытия окна. При отмене созданные черновики сохранятся.",

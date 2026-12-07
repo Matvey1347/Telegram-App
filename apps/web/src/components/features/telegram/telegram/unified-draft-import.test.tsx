@@ -345,6 +345,24 @@ describe("Durable draft import in the unified modal", () => {
     await waitFor(() => expect(view.onApplied).toHaveBeenCalledWith(undefined));
   });
 
+  it("restores a deletion receipt without linking to the deleted draft", async () => {
+    api.listDraftImports.mockResolvedValue([
+      {
+        ...accepted,
+        total: 1,
+        completed: 1,
+        status: "SUCCESS",
+        items: [{ ref: "removed", status: "DELETED", postId: "old-post" }],
+      },
+    ]);
+    const view = renderImport();
+    expect(await screen.findByText("Deleted draft removed")).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Deleted draft removed" }),
+    ).not.toBeInTheDocument();
+    await waitFor(() => expect(view.onApplied).toHaveBeenCalledWith(undefined));
+  });
+
   it("preserves completed drafts when the user explicitly stops a running import", async () => {
     const running: TelegramDraftImportOperation = {
       ...accepted,

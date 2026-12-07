@@ -159,6 +159,7 @@ export type TelegramDraftImportItem =
         | "HYPOTHESIS_UPDATED";
       entityId: string;
     }
+  | { ref: string; status: "DELETED"; postId: string }
   | { ref: string; status: "FAILED"; error: string };
 
 export type TelegramDraftImportOperation = {
@@ -182,7 +183,17 @@ export function isDurableTelegramDraftImport(
   manifest: TelegramUnifiedImportManifest,
   preview?: TelegramUnifiedImportPreview,
 ) {
-  const posts = manifest.posts ?? [];
+  const posts = [
+    ...(manifest.posts ?? []),
+    ...(manifest.delete?.posts ?? []).map((row) => ({
+      ref: `delete:post:${row.id}`,
+      action: "DELETE" as const,
+      id: row.id,
+      imported: row.imported,
+      groupRef: undefined,
+      hypothesisRefs: undefined,
+    })),
+  ];
   const groups = manifest.groups ?? [];
   const hypotheses = manifest.hypotheses ?? [];
   const groupRefs = new Set(groups.map((group) => group.ref));
@@ -190,8 +201,8 @@ export function isDurableTelegramDraftImport(
     hypotheses.map((hypothesis) => hypothesis.ref),
   );
   const total = groups.length + hypotheses.length + posts.length;
-  const updateIds = (manifest.posts ?? [])
-    .filter((post) => post.action === "UPDATE")
+  const updateIds = posts
+    .filter((post) => post.action !== "CREATE")
     .map((post) => post.id);
   const groupUpdateIds = groups
     .filter((group) => group.action === "UPDATE")
@@ -219,7 +230,7 @@ export function isDurableTelegramDraftImport(
   ) => {
     const item = previewItems.get(post.ref);
     return (
-      post.action === "UPDATE" &&
+      (post.action === "UPDATE" || post.action === "DELETE") &&
       Boolean(post.id) &&
       (!preview ||
         (item?.entityId === post.id && Boolean(item?.draftUpdateRevision)))
@@ -257,7 +268,6 @@ export function isDurableTelegramDraftImport(
                 ))))),
     ) &&
     !manifest.schedule?.length &&
-    !manifest.delete?.posts?.length &&
     !manifest.delete?.groups?.length &&
     !manifest.delete?.hypotheses?.length &&
     new Set(updateIds).size === updateIds.length &&
