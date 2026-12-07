@@ -33,6 +33,9 @@ import { TelegramPublicChannelImportWorker } from './telegram-public-channel-imp
 
 export const MAX_PUBLIC_CHANNEL_IMPORT_INPUTS = 20;
 
+const publicChannelInputError =
+  'Enter a public Telegram username, channel link, or title';
+
 function publicChannelInputs(values: string[]) {
   if (
     !Array.isArray(values) ||
@@ -44,22 +47,21 @@ function publicChannelInputs(values: string[]) {
     );
   const parsed = values.map((value) => {
     if (typeof value !== 'string' || value.length > 300)
-      throw new BadRequestException(
-        'Enter a public Telegram username or channel link',
-      );
+      throw new BadRequestException(publicChannelInputError);
     let input: ReturnType<typeof parseTelegramImportInput>;
     try {
       input = parseTelegramImportInput(value);
     } catch {
-      throw new BadRequestException(
-        'Enter a public Telegram username or channel link',
-      );
+      throw new BadRequestException(publicChannelInputError);
     }
-    if (input.type !== 'username')
-      throw new BadRequestException(
-        'Enter a public Telegram username or channel link',
-      );
-    return input.channelRef;
+    if (input.type === 'username') return input.channelRef;
+    if (
+      input.type === 'title' &&
+      !/^(?:[@+]|[\w+.-]+:\/|tg:)/i.test(input.titleQuery) &&
+      !/(?:t\.me|telegram\.me)\//i.test(input.titleQuery)
+    )
+      return input.titleQuery;
+    throw new BadRequestException(publicChannelInputError);
   });
   return [...new Set(parsed)];
 }

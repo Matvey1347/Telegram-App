@@ -12,7 +12,7 @@ import { useI18n } from "@/providers/i18n-provider";
 import type { usePublicChannelImport } from "./use-public-channel-import";
 
 const MAX_CHANNELS = 20;
-const username = /^@([a-z][a-z0-9_]{3,31})$/i;
+const username = /^@?([a-z][a-z0-9_]{3,31})$/i;
 const publicLink =
   /^(?:https?:\/\/)?(?:www\.)?(?:t\.me|telegram\.me)\/([a-z][a-z0-9_]{3,31})\/?$/i;
 const statusLabels = {
@@ -33,9 +33,14 @@ function parseLines(raw: string) {
   for (const line of lines) {
     const name = (username.exec(line.value) ??
       publicLink.exec(line.value))?.[1];
-    if (!name)
+    if (
+      line.value.length > 300 ||
+      (!name &&
+        (/^(?:[@+]|[\w+.-]+:\/|tg:)/i.test(line.value) ||
+          /(?:t\.me|telegram\.me)\//i.test(line.value)))
+    )
       return { invalidLine: line.number, count: lines.length, inputs: [] };
-    inputs.push(`@${name.toLowerCase()}`);
+    inputs.push(name ? `@${name.toLowerCase()}` : line.value);
   }
   return { invalidLine: undefined, count: lines.length, inputs };
 }

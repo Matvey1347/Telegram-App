@@ -137,6 +137,7 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     );
     const transport = (privateTransport ?? {
       getPublicChannelInfo: readEntity,
+      findAccessibleChannelInfoByTitle: readEntity,
     }) as never;
     const sources = new TelegramSourceAccessService(prisma);
     const access = new TelegramChannelAccessService(
@@ -789,7 +790,7 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     return { worker, operations, channelImporter };
   }
 
-  it('resumes a public batch on another worker after the first channel commit', async () => {
+  it('resumes a username and title batch on another worker after the first channel commit', async () => {
     const first = durable(db, async () =>
       buildResolvedTelegramEntity({
         telegramChatId: '184900004',
@@ -797,16 +798,19 @@ integration('Channel import identity in isolated PostgreSQL', () => {
         isCreator: true,
       }),
     );
-    const resumed = durable(second, async () =>
+    const title = 'Community news and events';
+    const lookupTitle = jest.fn(async () =>
       buildResolvedTelegramEntity({
         telegramChatId: '184900005',
         username: 'durable_public_second',
+        title,
         isCreator: true,
       }),
     );
+    const resumed = durable(second, lookupTitle);
     const payload = {
       clientCommandId: `${Date.now()}:${randomUUID()}`,
-      inputs: ['@durable_public_first', 'https://t.me/durable_public_second'],
+      inputs: ['@durable_public_first', title],
     };
     const accepted = await first.operations.admit(userId, payload);
     expect(accepted).toMatchObject({
@@ -818,13 +822,16 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     expect(
       await resumed.operations.admit(userId, {
         ...payload,
-        inputs: ['https://t.me/durable_public_first', '@durable_public_second'],
+        inputs: ['https://t.me/durable_public_first', title],
       }),
     ).toMatchObject({
       id: accepted.id,
       completed: 1,
     });
     expect(await resumed.worker.processNext()).toBe(true);
+    expect(lookupTitle).toHaveBeenCalledWith(
+      expect.objectContaining({ titleQuery: title }),
+    );
     expect(await first.worker.processNext()).toBe(false);
 
     const finished = await resumed.operations.detail(userId, accepted.id);
@@ -847,7 +854,11 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     ).toBe(2);
   });
 
-  it('rejects private invite inputs before resolving any Telegram entity', async () => {
+  it.each([
+    'https://t.me/+synthetic_invite',
+    'tg://join?invite=synthetic_invite',
+    't.me/%2Bsynthetic_invite',
+  ])('rejects private invite reference %s before resolving a Telegram entity', async (input) => {
     const read = jest.fn<
       Promise<ReturnType<typeof buildResolvedTelegramEntity>>,
       []
@@ -856,7 +867,7 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     await expect(
       operations.admit(userId, {
         clientCommandId: `${Date.now()}:${randomUUID()}`,
-        inputs: ['https://t.me/+synthetic_invite'],
+        inputs: [input],
       }),
     ).rejects.toBeInstanceOf(BadRequestException);
     expect(await worker.processNext()).toBe(false);

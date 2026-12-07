@@ -136,8 +136,13 @@ export class TelegramMtprotoChannelResolution {
     });
   }
 
-  private async titleCandidates(client: TelegramClient, titleQuery: string) {
+  private async titleCandidates(
+    client: TelegramClient,
+    titleQuery: string,
+    signal: AbortSignal,
+  ) {
     const dialogs = await client.getDialogs({ limit: 300 });
+    signal.throwIfAborted();
     const dialogCandidates = dialogs
       .map((dialog: unknown) => {
         const row = dialog as { title?: string; entity?: unknown };
@@ -540,8 +545,13 @@ export class TelegramMtprotoChannelResolution {
     };
   }
 
-  private async resolveTitleInfo(client: TelegramClient, titleQuery: string) {
-    const candidates = await this.titleCandidates(client, titleQuery);
+  private async resolveTitleInfo(
+    client: TelegramClient,
+    titleQuery: string,
+    signal: AbortSignal,
+  ) {
+    const candidates = await this.titleCandidates(client, titleQuery, signal);
+    signal.throwIfAborted();
     const resolved = resolveTelegramTitleCandidates(titleQuery, candidates);
     if (!resolved.resolved) {
       throw new BadRequestException(
@@ -725,10 +735,18 @@ export class TelegramMtprotoChannelResolution {
     session: string;
     titleQuery: string;
   }) {
-    const client = await this.context.createClient(params);
+    const client = await borrowTelegramMtprotoForRequest((signal) =>
+      this.context.createClient(params, signal),
+    );
+    const lookup = new AbortController();
     try {
-      return this.resolveTitleInfo(client, params.titleQuery);
+      return await this.context.withTimeout(
+        this.resolveTitleInfo(client, params.titleQuery, lookup.signal),
+        this.context.telegramResolveTimeoutMs,
+        'Telegram channel title lookup',
+      );
     } finally {
+      lookup.abort();
       await this.context.closeClient(client);
     }
   }

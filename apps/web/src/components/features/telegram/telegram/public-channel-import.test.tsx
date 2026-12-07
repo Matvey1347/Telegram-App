@@ -79,7 +79,7 @@ function chooseBatch() {
 function enterBatch(value: string) {
   fireEvent.change(
     screen.getByRole("textbox", {
-      name: "Public links or @usernames, one per line",
+      name: "Channel titles, public links or @usernames, one per line",
     }),
     { target: { value } },
   );
@@ -114,7 +114,7 @@ describe("Public channel batch import in the catalog", () => {
     chooseBatch();
     enterBatch("@channel_one\n\nhttps://t.me/+example_invite");
     expect(
-      screen.getByText(/Line 3 needs a public channel link or @username/),
+      screen.getByText(/Line 3 needs a channel title, public link or @username/),
     ).toBeVisible();
     expect(
       screen.getByRole("button", { name: "Start batch import" }),
@@ -125,13 +125,13 @@ describe("Public channel batch import in the catalog", () => {
     expect(screen.getByText("Enter at most 20 channels.")).toBeVisible();
     expect(api.admitPublicChannelImport).not.toHaveBeenCalled();
 
-    enterBatch(batchInput);
+    enterBatch(`${batchInput}\nCommunity news and events`);
     startBatch();
     expect(await screen.findByText("Queued")).toBeVisible();
     expect(api.admitPublicChannelImport).toHaveBeenCalledWith(
       { workspaceId: "workspace-1", actorId: "actor-1" },
       {
-        inputs: ["@channel_one", "@channel_two"],
+        inputs: ["@channel_one", "@channel_two", "Community news and events"],
         clientCommandId: expect.stringMatching(/^\d{13}:[\da-f-]{36}$/u),
       },
     );

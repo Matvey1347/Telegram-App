@@ -187,9 +187,9 @@ export class TelegramChannelImportService {
       throw new BadRequestException(
         'Enter an exact private Telegram invite link.',
       );
-    if (publicImport && importInput.type !== 'username')
+    if (publicImport && importInput.type === 'invite')
       throw new BadRequestException(
-        'Only a public Telegram username or channel link can be imported in a batch',
+        'Use private invite import for channels that require joining.',
       );
     if (options.privateImport && importInput.type !== 'invite')
       throw new BadRequestException(
