@@ -283,9 +283,13 @@ export class TelegramManagedPostReconciliationService {
           ...this.telegramChannelAccessService.accountCredentials(account),
           channel: channelReference,
           publishedMessageIds,
-          scheduledMessageIds,
-          recentPublishedFrom: params.exactPublishedIds ? undefined : earliestScheduledAt,
-          recentPublishedUntil: params.exactPublishedIds ? undefined : latestScheduledAt,
+          scheduledMessageIds: params.exactPublishedIds ? [] : scheduledMessageIds,
+          ...(params.exactPublishedIds
+            ? { includeRecentPublished: false }
+            : {
+                recentPublishedFrom: earliestScheduledAt,
+                recentPublishedUntil: latestScheduledAt,
+              }),
         });
         params.recoveryClaim?.signal.throwIfAborted();
         const remote = params.recoveryClaim

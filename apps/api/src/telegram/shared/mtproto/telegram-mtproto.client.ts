@@ -726,6 +726,7 @@ export class TelegramMtprotoClient {
     channel?: StoredTelegramChannelReference;
     publishedMessageIds: string[];
     scheduledMessageIds: string[];
+    includeRecentPublished?: boolean;
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
     expectedTelegramUserId?: string;

@@ -11,6 +11,7 @@ import {
   type TelegramPublishPostParams,
 } from './telegram-mtproto-publish-post';
 import { completeTelegramScheduledMessages } from './telegram-history-cutoff';
+import { borrowTelegramMtprotoForRequest } from './telegram-mtproto-request-once';
 import {
   withTelegramPublicationDeadline,
   withTelegramReadDeadline,
@@ -440,6 +441,7 @@ export class TelegramMtprotoPublicationTransport {
     channel?: StoredTelegramChannelReference;
     publishedMessageIds: string[];
     scheduledMessageIds: string[];
+    includeRecentPublished?: boolean;
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
     expectedTelegramUserId?: string;
@@ -447,7 +449,9 @@ export class TelegramMtprotoPublicationTransport {
     return withTelegramReadDeadline({
       timeoutMs: 60_000,
       label: 'Telegram managed-post reconciliation read',
-      create: (signal) => this.context.createClient(params, signal),
+      create: (signal) => params.includeRecentPublished === false
+        ? borrowTelegramMtprotoForRequest((connecting) => this.context.createClient(params, connecting))
+        : this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
         if (params.expectedTelegramUserId)
@@ -465,13 +469,6 @@ export class TelegramMtprotoPublicationTransport {
               this.context.telegramResolveTimeoutMs,
               'Telegram managed-post channel lookup',
             );
-        const peer =
-          resolved?.peer ||
-          (await this.context.withTimeout(
-            client.getInputEntity(params.channelRef as string),
-            this.context.telegramResolveTimeoutMs,
-            'Telegram managed-post peer lookup',
-          ));
         const publishedIds = params.publishedMessageIds
           .map(Number)
           .filter(Number.isFinite);
@@ -486,7 +483,9 @@ export class TelegramMtprotoPublicationTransport {
             )
           : [];
         let recentPublishedComplete = false;
-        const recentPublished = params.recentPublishedFrom
+        const recentPublished = params.includeRecentPublished === false
+          ? []
+          : params.recentPublishedFrom
           ? await this.context.getChannelMessagesFromCutoff(client, entity, {
               postLimit: 500,
               postsFrom: params.recentPublishedFrom,
@@ -504,7 +503,13 @@ export class TelegramMtprotoPublicationTransport {
           ? await this.context.withTimeout(
               client.invoke(
                 new Api.messages.GetScheduledMessages({
-                  peer,
+                  peer:
+                    resolved?.peer ||
+                    (await this.context.withTimeout(
+                      client.getInputEntity(params.channelRef as string),
+                      this.context.telegramResolveTimeoutMs,
+                      'Telegram managed-post peer lookup',
+                    )),
                   id: scheduledIds,
                 }),
               ),

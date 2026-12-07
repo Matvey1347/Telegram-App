@@ -222,7 +222,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     expect(remote).toHaveBeenCalledTimes(1);
   });
 
-  it('bounds uncertain readback across worker instances without losing evidence or the next deadline', async () => {
+  it.each([{ prefix: [] }, { prefix: ['1022'] }])('bounds uncertain readback with acknowledged IDs $prefix', async ({ prefix }) => {
     const target = await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
     const futureAt = new Date(Date.now() + 2 * 60 * 60_000);
     const future = await db.telegramManagedPost.create({
@@ -233,14 +233,23 @@ integration('Publication durable ownership with real PostgreSQL', () => {
       },
     });
     try {
+      if (prefix.length) {
+        await journal.runOperation(input(), async () => prefix, (ids) => ids);
+        await db.telegramManagedPost.update({
+          where: { id: postId },
+          data: { telegramMessageIds: prefix },
+        });
+      }
       const firstSend = jest.fn(async () => { throw new Error('test lost ACK'); });
-      await expect(journal.runOperation(input(), firstSend, () => ['1023'])).rejects.toThrow('lost ACK');
-      const originalEvidence = await db.telegramManagedPostSendOperation.findFirstOrThrow({ where: { postId } });
+      await expect(journal.runOperation(input(prefix.length), firstSend, () => ['1023'])).rejects.toThrow('lost ACK');
+      const readEvidence = () => db.telegramManagedPostSendOperation.findMany({ where: { postId }, orderBy: { ordinal: 'asc' } });
+      const originalEvidence = await readEvidence();
       const publishManagedPost = jest.fn();
+      const message = (id: string) => ({ id, text: target.text!, date: target.scheduledAt!.toISOString(), hasMedia: false, groupedId: null });
       const loadRemote = jest.fn(async () => ({
-        published: [],
+        published: prefix.map(message),
         // A coincident matching body is not causal publication evidence.
-        recentPublished: [{ id: '1023', text: target.text!, date: target.scheduledAt!.toISOString(), hasMedia: false, groupedId: null }],
+        recentPublished: [message('1023')],
       }));
       for (let attempt = 1; attempt <= 3; attempt++) {
         const client = attempt % 2 ? db : secondDb;
@@ -261,7 +270,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
         await eventually(async () => {
           expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } })).toMatchObject({
             status: 'FAILED', deliveryClaimOwner: null,
-            deliveryReconciliationAttempts: attempt, telegramMessageIds: [],
+            deliveryReconciliationAttempts: attempt, telegramMessageIds: prefix,
             deliveryNextAttemptAt: attempt === 3 ? null : expect.any(Date),
           });
         });
@@ -270,7 +279,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
             .rejects.toThrow(MANAGED_POST_MANUAL_ATTENTION);
         }
       }
-      expect(await db.telegramManagedPostSendOperation.findFirstOrThrow({ where: { postId } })).toEqual(originalEvidence);
+      expect(await readEvidence()).toEqual(originalEvidence);
       expect(firstSend).toHaveBeenCalledTimes(1);
       expect(loadRemote).toHaveBeenCalledTimes(3);
       expect(publishManagedPost).not.toHaveBeenCalled();

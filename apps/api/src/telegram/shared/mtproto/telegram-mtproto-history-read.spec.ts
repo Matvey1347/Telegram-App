@@ -1,6 +1,8 @@
 import { Api } from 'telegram';
 import { TelegramMtprotoClient } from './telegram-mtproto.client';
 import { readTelegramHistoryFromCutoff } from './telegram-history-cutoff';
+import { TelegramMtprotoSessionPool } from './telegram-mtproto-session-pool';
+import { telegramOperationSignal } from './telegram-operation-signal';
 
 const from = new Date('2026-11-01T00:00:00Z');
 const recent = (id: number) => ({
@@ -34,6 +36,60 @@ function transport() {
 }
 
 describe('Telegram history completeness transport', () => {
+  it('reads exact published IDs without loading recent or scheduled history', async () => {
+    const { client, remote } = transport();
+    remote.getMessages.mockResolvedValue([recent(4)]);
+    const result = await client.getManagedPostMessages({
+      ...credentials,
+      publishedMessageIds: ['4'],
+      scheduledMessageIds: [],
+      includeRecentPublished: false,
+    });
+    expect(result.published.map((message) => message.id)).toEqual(['4']);
+    expect(result.recentPublished).toEqual([]);
+    expect(remote.getMessages).toHaveBeenCalledTimes(1);
+    expect(remote.getMessages).toHaveBeenCalledWith(expect.anything(), { ids: [4] });
+    expect(remote.invoke).not.toHaveBeenCalled();
+  });
+
+  it('keeps a publication borrower alive when exact readback is cancelled', async () => {
+    const { client, remote } = transport();
+    const disconnect = jest.fn(async () => undefined);
+    const pool = new TelegramMtprotoSessionPool<typeof remote>(disconnect);
+    const open = async () => remote;
+    const publication = await pool.acquire('shared', 'identity', open);
+    jest.spyOn(client, 'createClient').mockImplementation(
+      ((_params: unknown, signal: AbortSignal) => pool.acquire('shared', 'identity', open, signal)) as never,
+    );
+    jest.spyOn(client, 'closeClient').mockImplementation((async (borrower: typeof remote) => {
+      await pool.close(borrower);
+    }) as never);
+    let started!: () => void;
+    const reading = new Promise<void>((resolve) => { started = resolve; });
+    remote.getMessages.mockImplementation(() => {
+      started();
+      return new Promise(() => undefined);
+    });
+    const controller = new AbortController();
+    const readback = telegramOperationSignal.run(controller.signal, () => client.getManagedPostMessages({
+      ...credentials,
+      publishedMessageIds: ['4'],
+      scheduledMessageIds: [],
+      includeRecentPublished: false,
+    }));
+    const result = expect(readback).rejects.toThrow('timed out');
+    await reading;
+    controller.abort();
+    try {
+      await result;
+      expect(disconnect).not.toHaveBeenCalled();
+      await expect(publication.getMe()).resolves.toEqual({ id: 42 });
+    } finally {
+      await pool.close(publication);
+    }
+    expect(disconnect).toHaveBeenCalledTimes(1);
+  });
+
   it('marks a history crossing the requested cutoff complete', async () => {
     const { client, remote } = transport();
     remote.getMessages.mockResolvedValue([recent(4), old]);

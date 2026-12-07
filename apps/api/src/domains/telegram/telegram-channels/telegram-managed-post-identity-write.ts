@@ -54,6 +54,9 @@ export async function updateManagedPostIdentityIfUnchanged(
       where: {
         id: post.id,
         nativeScheduleLineageRequired: false,
+        ...(data.status === 'PUBLISHED'
+          ? { sendOperations: { none: { status: { not: 'ACKED' } } } }
+          : {}),
         ...(recoveryClaim ? {
           status: 'PUBLISHING',
           deliveryClaimOwner: recoveryClaim.owner,

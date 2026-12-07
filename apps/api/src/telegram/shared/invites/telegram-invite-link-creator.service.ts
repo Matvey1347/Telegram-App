@@ -3,11 +3,16 @@ import { Api } from 'telegram';
 import { returnBigInt } from 'telegram/Helpers';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { normalizeTelegramUsername } from '@api/telegram/shared/imports/telegram-import.helpers';
+import { waitTelegramOperationWithTimeout } from '@api/telegram/shared/mtproto/telegram-publication-deadline';
+import { borrowTelegramMtprotoForRequest } from '@api/telegram/shared/mtproto/telegram-mtproto-request-once';
 import {
   TelegramMtprotoClient,
   type StoredTelegramChannelReference,
   type TelegramInviteLinksResult,
 } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+
+const INVITE_RESPONSE_WAIT_MS = 20_000;
+const INVITE_LATE_ACK_WAIT_MS = 60_000;
 
 export class InviteCreationAccessLost extends BadRequestException {
   constructor() {
@@ -38,8 +43,15 @@ export class TelegramInviteLinkCreatorService {
       onExported: (link: TelegramInviteLinksResult['links'][number]) => Promise<void>;
     };
   }): Promise<TelegramInviteLinksResult['links'][number]> {
-    const client = await this.mtproto.createClient(params, params.durable?.signal);
+    params.durable?.signal.throwIfAborted();
+    const client = params.durable
+      ? await borrowTelegramMtprotoForRequest((signal) =>
+          this.mtproto.createClient(params, signal),
+        )
+      : await this.mtproto.createClient(params);
+    let collectLateAck = false;
     try {
+      params.durable?.signal.throwIfAborted();
       const resolved = await this.mtproto.resolveStoredChannel(
         client,
         params.channel,
@@ -51,6 +63,7 @@ export class TelegramInviteLinkCreatorService {
         throw new InviteCreationAccessLost();
       }
       if (params.durable) {
+        params.durable.signal.throwIfAborted();
         const me = await client.getMe();
         if (
           normalizeTelegramChannelId(String(resolved.entity.id)) !==
@@ -141,14 +154,24 @@ export class TelegramInviteLinkCreatorService {
       try {
         return await this.mtproto.withTimeout(
           accepted,
-          20_000,
+          INVITE_RESPONSE_WAIT_MS,
           'Telegram invite-link creation',
         );
       } catch (error) {
+        if (params.durable) {
+          collectLateAck = true;
+          // Retain this borrower while Telegram can still return evidence for
+          // the already-started export. The worker can process other stages.
+          void waitTelegramOperationWithTimeout(
+            accepted,
+            INVITE_LATE_ACK_WAIT_MS,
+            'Telegram invite acknowledgement',
+          ).finally(() => this.mtproto.closeClient(client)).catch(() => undefined);
+        }
         throw this.inviteError(error);
       }
     } finally {
-      await this.mtproto.closeClient(client);
+      if (!collectLateAck) await this.mtproto.closeClient(client);
     }
   }
 

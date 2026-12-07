@@ -603,6 +603,13 @@ export class TelegramManagedPostIdentityService {
                 matchedMessage: exactMessages[0]!,
               }
             : null;
+        // A lost send acknowledgement can leave only an earlier fragment
+        // projected on the post. Its presence says nothing about the rest of
+        // the publication. Complete ACKs are projected by the send journal.
+        if (params.exactPublishedIds && exactMatch) {
+          result.skipped += 1;
+          continue;
+        }
         const match =
           exactMatch ??
           (params.exactPublishedIds ? null : this.findPublishedIdentity(

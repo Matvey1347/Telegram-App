@@ -54,17 +54,21 @@ integration('Durable invite link export on PostgreSQL', () => {
         resolve: async () => ({ connectedAccount: async () => account, accountCredentials: () => ({}) }),
       };
       let externalSends = 0;
+      let acknowledgeLate!: () => Promise<void>;
       const transport = jest.fn(async (request: CreateInput) => {
         await request.durable!.beforeExport();
         externalSends += 1;
-        if (request.title === 'Lost receipt') throw new Error('controlled lost response');
         const receipt = {
-          url: `https://t.me/+${marker.replace(/-/g, '')}`, title: request.title,
+          url: `https://t.me/+${marker.replace(/-/g, '')}${externalSends}`, title: request.title,
           telegramCreatorUserId: account.telegramUserId!, creatorUsername: null,
           creatorFirstName: null, creatorLastName: null, creatorPhotoUrl: null,
           createdAt: new Date(), startDate: null, expireDate: null, usageLimit: null,
           usage: 0, requested: 0, requestNeeded: false, permanent: false, revoked: false,
         };
+        if (request.title === 'Lost receipt') {
+          acknowledgeLate = () => request.durable!.onExported(receipt);
+          throw new Error('controlled lost response');
+        }
         await request.durable!.onExported(receipt);
         return receipt;
       });
@@ -120,6 +124,16 @@ integration('Durable invite link export on PostgreSQL', () => {
         status: 'PARTIAL', items: [{ status: 'SUCCESS' }, { status: 'UNKNOWN' }],
       });
       await expect(successor.processNext()).resolves.toBe(false);
+
+      await acknowledgeLate();
+      await expect(successor.processNext()).resolves.toBe(true);
+      await acknowledgeLate();
+      await expect(successor.processNext()).resolves.toBe(false);
+      await expect(second.detail(actor.id, id)).resolves.toMatchObject({
+        status: 'SUCCESS', items: [{ status: 'SUCCESS' }, { status: 'SUCCESS' }],
+      });
+      expect(await db.telegramInviteLink.count({ where: { workspaceId: workspace.id } })).toBe(2);
+      expect(externalSends).toBe(2);
 
       const retryableInput = {
         clientCommandId: `${Date.now()}:${randomUUID()}`,
