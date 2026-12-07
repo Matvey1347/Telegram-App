@@ -45,6 +45,7 @@ type PreviewScope = {
     status?: TelegramUnifiedImportPreviewItem['status'];
     conclusion?: string | null;
     icon?: { emoji?: string | null } | null;
+    posts?: Array<{ managedPostId: string }>;
   }>;
   existingSlots: Array<{
     id: string;
@@ -400,6 +401,11 @@ export function buildUnifiedImportPreviewSections(
                         field: 'conclusion',
                         before: existing?.conclusion,
                         after: row.value?.conclusion,
+                      },
+                      {
+                        field: 'postIds',
+                        before: existing?.posts?.map(post => post.managedPostId).sort(),
+                        after: Array.isArray(row.value?.postIds) ? [...new Set(row.value.postIds)].sort() : undefined,
                       },
                     ]),
                   }

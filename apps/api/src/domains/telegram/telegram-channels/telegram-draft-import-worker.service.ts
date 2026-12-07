@@ -182,7 +182,9 @@ export class TelegramDraftImportWorker
           !item.id ||
           item.imported ||
           !Number.isFinite(+expectedRevision) ||
-          item.value?.postIds !== undefined
+          (item.value?.postIds !== undefined &&
+            (!Array.isArray(item.value.postIds) ||
+              !Array.isArray(item.expectedPostIds)))
         )
           throw new BadRequestException('Invalid hypothesis update item');
         const archived =
@@ -222,6 +224,7 @@ export class TelegramDraftImportWorker
           },
           {
             expectedRevision,
+            expectedPostIds: item.expectedPostIds,
             resolveIcon: (tx) =>
               resolveUnifiedImportHypothesisIconId(
                 tx,

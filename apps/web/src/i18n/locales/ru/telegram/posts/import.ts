@@ -206,6 +206,7 @@ const messages = {
   "telegram.posts.import.changeField.conclusion": "Вывод",
   "telegram.posts.import.changeField.text": "Текст Telegram",
   "telegram.posts.import.changeField.imageUrls": "Ссылки на медиа",
+  "telegram.posts.import.changeField.postIds": "ID связанных публикаций",
   "telegram.posts.import.scheduleOperations": "Операции календаря",
   "telegram.posts.import.scheduleTab": "Запланировать ({count})",
   "telegram.posts.import.unscheduleTab": "Снять с планирования ({count})",

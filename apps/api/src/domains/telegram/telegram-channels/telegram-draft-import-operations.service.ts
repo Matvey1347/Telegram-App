@@ -226,6 +226,15 @@ export class TelegramDraftImportOperationsService {
         const hypothesisUpdateIds = (normalized.hypotheses ?? []).flatMap(
           (row) => (row.action !== 'CREATE' && row.id ? [row.id] : []),
         );
+        const postIdsByHypothesis = new Map<string, string[]>();
+        const assignmentUpdateIds = (normalized.hypotheses ?? []).flatMap(
+          (row) =>
+            row.action !== 'CREATE' &&
+            row.id &&
+            Array.isArray(row.value?.postIds)
+              ? [row.id]
+              : [],
+        );
         if (hypothesisUpdateIds.length) {
           const current = await tx.telegramContentHypothesis.findMany({
             where: {
@@ -249,12 +258,25 @@ export class TelegramDraftImportOperationsService {
               'An import hypothesis changed before admission',
             );
         }
+        if (assignmentUpdateIds.length) {
+          const links = await tx.telegramManagedPostContentHypothesis.findMany({
+            where: { hypothesisId: { in: assignmentUpdateIds } },
+            select: { hypothesisId: true, managedPostId: true },
+            orderBy: { managedPostId: 'asc' },
+          });
+          for (const link of links) {
+            const ids = postIdsByHypothesis.get(link.hypothesisId) ?? [];
+            ids.push(link.managedPostId);
+            postIdsByHypothesis.set(link.hypothesisId, ids);
+          }
+        }
         const stages = draftImportStages(
           normalized,
           revisions,
           hypothesisIdsByPost,
           groupRevisions,
           hypothesisRevisions,
+          postIdsByHypothesis,
         );
         const storedManifest =
           normalized.groups?.length ||

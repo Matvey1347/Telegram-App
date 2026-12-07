@@ -1008,6 +1008,35 @@ integration('Durable unified draft import in isolated PostgreSQL', () => {
     expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
   });
 
+  it('replaces existing hypothesis assignments under an exact membership snapshot', async () => {
+    const first = services(db);
+    const resumed = services(second);
+    const post1 = await first.commands.createManagedPost(actorId, channelId, { title: 'First draft' });
+    const post2 = await first.commands.createManagedPost(actorId, channelId, { title: 'Second draft' });
+    const [existing, stale] = await Promise.all(['Existing', 'Concurrent'].map(name =>
+      db.telegramContentHypothesis.create({ data: { workspaceId, telegramChannelId: channelId, name, posts: { create: { managedPostId: post1.id } } } })));
+    const manifest: TelegramUnifiedImportManifest = {
+      version: 1,
+      hypotheses: [
+        { ref: 'replace', action: 'UPDATE', id: existing.id, value: { name: existing.name, postIds: [post2.id] } },
+        { ref: 'stale', action: 'UPDATE', id: stale.id, value: { name: stale.name, postIds: [] } },
+      ],
+    };
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, manifestHash: unifiedImportHash(manifest), manifest };
+    const accepted = await first.ops.admit(actorId, channelId, input);
+    await db.telegramManagedPostContentHypothesis.create({ data: { managedPostId: post2.id, hypothesisId: stale.id } });
+    expect(await first.worker.processNext()).toBe(true);
+    expect(await resumed.worker.processNext()).toBe(true);
+    const result = await resumed.ops.detail(actorId, channelId, accepted.id);
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 2, items: [
+      { ref: 'replace', status: 'HYPOTHESIS_UPDATED', entityId: existing.id },
+      { ref: 'stale', status: 'FAILED' },
+    ] });
+    expect(await db.telegramManagedPostContentHypothesis.findMany({ where: { hypothesisId: existing.id } })).toMatchObject([{ managedPostId: post2.id }]);
+    expect(await db.telegramManagedPostContentHypothesis.count({ where: { hypothesisId: stale.id } })).toBe(2);
+    expect(await resumed.ops.admit(actorId, channelId, input)).toEqual(result);
+  });
+
   it('checkpoints mixed local draft replacement and refuses a draft scheduled after admission', async () => {
     const first = services(db);
     const resumed = services(second);

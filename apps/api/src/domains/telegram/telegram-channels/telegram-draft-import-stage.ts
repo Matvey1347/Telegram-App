@@ -15,6 +15,7 @@ export type DraftImportStage =
   | (NonNullable<TelegramUnifiedImportManifest['hypotheses']>[number] & {
       kind: 'HYPOTHESIS';
       expectedRevision?: string;
+      expectedPostIds?: string[];
     });
 
 export function draftImportStages(
@@ -23,6 +24,7 @@ export function draftImportStages(
   hypothesisIdsByPost: ReadonlyMap<string, string[]>,
   groupRevisions: ReadonlyMap<string, string>,
   hypothesisRevisions: ReadonlyMap<string, string>,
+  postIdsByHypothesis: ReadonlyMap<string, string[]>,
 ): DraftImportStage[] {
   return [
     ...(manifest.groups ?? []).map((row) => ({
@@ -37,6 +39,9 @@ export function draftImportStages(
       kind: 'HYPOTHESIS' as const,
       ...(row.action !== 'CREATE' && {
         expectedRevision: hypothesisRevisions.get(row.ref),
+        ...(Array.isArray(row.value?.postIds) && {
+          expectedPostIds: postIdsByHypothesis.get(row.id!) ?? [],
+        }),
       }),
     })),
     ...(manifest.posts ?? []).map((row) => ({

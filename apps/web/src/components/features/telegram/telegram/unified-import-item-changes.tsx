@@ -18,6 +18,7 @@ export function UnifiedImportItemChanges({
     conclusion: t("telegram.posts.import.changeField.conclusion"),
     text: t("telegram.posts.import.changeField.text"),
     imageUrls: t("telegram.posts.import.changeField.imageUrls"),
+    postIds: t("telegram.posts.import.changeField.postIds"),
   };
 
   return (

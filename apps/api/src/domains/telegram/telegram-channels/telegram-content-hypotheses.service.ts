@@ -313,6 +313,7 @@ export class TelegramContentHypothesesService {
     dto: TelegramContentHypothesisInputDto,
     checkpoint?: {
       expectedRevision: Date;
+      expectedPostIds?: string[];
       resolveIcon(
         tx: Prisma.TransactionClient,
       ): Promise<string | null | undefined>;
@@ -333,6 +334,23 @@ export class TelegramContentHypothesesService {
     );
     const status = dto.status ?? existing.status;
     const update = async (tx: Prisma.TransactionClient) => {
+      if (checkpoint?.expectedPostIds) {
+        await tx.$queryRaw`SELECT id FROM "TelegramContentHypothesis"
+          WHERE id = ${id} AND "workspaceId" = ${workspaceId} AND "telegramChannelId" = ${channelId} FOR UPDATE`;
+        const links = await tx.$queryRaw<Array<{ managedPostId: string }>>`
+          SELECT "managedPostId" FROM "TelegramManagedPostContentHypothesis"
+          WHERE "hypothesisId" = ${id} ORDER BY "managedPostId" FOR UPDATE`;
+        if (
+          links.length !== checkpoint.expectedPostIds.length ||
+          links.some(
+            (link, index) =>
+              link.managedPostId !== checkpoint.expectedPostIds![index],
+          )
+        )
+          throw new ConflictException(
+            'Hypothesis post assignments changed after admission',
+          );
+      }
       const iconId = checkpoint ? await checkpoint.resolveIcon(tx) : dto.iconId;
       const row = await tx.telegramContentHypothesis.update({
         where: {

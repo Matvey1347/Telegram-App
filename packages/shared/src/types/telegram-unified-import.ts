@@ -258,7 +258,8 @@ export function isDurableTelegramDraftImport(
           ((hypothesis.action === "UPDATE" ||
             hypothesis.action === "ARCHIVE") &&
             Boolean(hypothesis.id) &&
-            hypothesis.value?.postIds === undefined &&
+            (hypothesis.value?.postIds === undefined ||
+              Array.isArray(hypothesis.value.postIds)) &&
             (!preview ||
               (hypothesisPreviewItems.get(hypothesis.ref)?.entityId ===
                 hypothesis.id &&

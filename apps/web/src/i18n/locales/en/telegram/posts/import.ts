@@ -199,6 +199,7 @@ const messages = {
   "telegram.posts.import.changeField.conclusion": "Conclusion",
   "telegram.posts.import.changeField.text": "Telegram text",
   "telegram.posts.import.changeField.imageUrls": "Media URLs",
+  "telegram.posts.import.changeField.postIds": "Linked post IDs",
   "telegram.posts.import.scheduleOperations": "Calendar operations",
   "telegram.posts.import.scheduleTab": "Schedule ({count})",
   "telegram.posts.import.unscheduleTab": "Unschedule ({count})",

@@ -103,6 +103,7 @@ export class TelegramUnifiedImportService {
       ...(manifest.hypotheses ?? []).flatMap((row) => (row.id ? [row.id] : [])),
       ...deleteHypotheses.map((row) => row.id),
     ];
+    const hypothesisAssignmentUpdates = manifest.hypotheses?.some(row => row.action !== 'CREATE' && Array.isArray(row.value?.postIds));
     const slotIds = (manifest.schedule ?? []).flatMap((row) =>
       row.slotId ? [row.slotId] : [],
     );
@@ -167,6 +168,7 @@ export class TelegramUnifiedImportService {
               status: true,
               conclusion: true,
               updatedAt: true,
+              ...(hypothesisAssignmentUpdates && { posts: { select: { managedPostId: true }, orderBy: { managedPostId: 'asc' as const } } }),
               icon: { select: { emoji: true } },
             },
           })
