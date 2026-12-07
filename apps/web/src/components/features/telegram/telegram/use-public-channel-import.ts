@@ -8,9 +8,9 @@ import { useDurableImportOperation } from "./use-durable-import-operation";
 
 export function usePublicChannelImport(open: boolean) {
   const client = useQueryClient();
-  return useDurableImportOperation<
+  const operation = useDurableImportOperation<
     TelegramPublicChannelImportOperation,
-    string[]
+    { inputs: string[]; initialSync?: true }
   >({
     open,
     listKeyFor: telegramChannelKeys.publicImportOperations,
@@ -19,15 +19,15 @@ export function usePublicChannelImport(open: boolean) {
         telegramChannelsApi.listPublicChannelImports(scope, signal),
       detail: (scope, operationId, signal) =>
         telegramChannelsApi.getPublicChannelImport(scope, operationId, signal),
-      admit: (scope, inputs, clientCommandId) =>
+      admit: (scope, input, clientCommandId) =>
         telegramChannelsApi.admitPublicChannelImport(scope, {
-          inputs,
+          ...input,
           clientCommandId,
         }),
       cancel: (scope, operationId) =>
         telegramChannelsApi.cancelPublicChannelImport(scope, operationId),
-      commandKey: (workspaceId, actorId, inputs) =>
-        `telegram-public-channel-import:${JSON.stringify([workspaceId, actorId, inputs])}`,
+      commandKey: (workspaceId, actorId, input) =>
+        `telegram-public-channel-import:${JSON.stringify([workspaceId, actorId, input.inputs, ...(input.initialSync ? [true] : [])])}`,
       hasAppliedItems: ({ items }) =>
         items.some(({ status }) => status === "IMPORTED"),
       expiredCode: "TELEGRAM_PUBLIC_CHANNEL_IMPORT_COMMAND_EXPIRED",
@@ -40,4 +40,9 @@ export function usePublicChannelImport(open: boolean) {
       ]);
     },
   });
+  return {
+    ...operation,
+    admit: (inputs: string[], initialSync = false) =>
+      operation.admit({ inputs, ...(initialSync && { initialSync: true }) }),
+  };
 }

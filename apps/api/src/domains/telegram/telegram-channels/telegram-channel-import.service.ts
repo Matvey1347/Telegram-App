@@ -62,6 +62,7 @@ type PublicChannelImportHooks = {
   onImported: (
     tx: Prisma.TransactionClient,
     channelId: string,
+    source: { id: string; telegramUserId: string | null; telegramChatId: string },
   ) => Promise<void>;
 };
 type ChannelImportResult = { id: string; initialSync?: unknown } & Record<
@@ -386,7 +387,7 @@ export class TelegramChannelImportService {
       );
       if (publicImport || importInput.type === 'invite')
         await writeAccess(persisted.id, tx);
-      await durableImport?.onImported(tx, persisted.id);
+      await durableImport?.onImported(tx, persisted.id, { id: account.id, telegramUserId: account.telegramUserId ?? null, telegramChatId: persisted.telegramChatId ?? telegramChatId });
       return persisted;
     });
     const metadata = {

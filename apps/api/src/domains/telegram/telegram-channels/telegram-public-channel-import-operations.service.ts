@@ -9,7 +9,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { createHash } from 'node:crypto';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { TelegramPublicChannelImportAdmission } from '@telegram-system/shared';
 import { parseTelegramImportInput } from '@api/telegram/shared/imports/telegram-import.helpers';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -28,6 +28,7 @@ import {
   publicChannelImportStatus,
   publicChannelImportStatusSelect,
   prunePublicChannelImportHistory,
+  readPublicImportInitialSync,
 } from './telegram-public-channel-import-store';
 import { TelegramPublicChannelImportWorker } from './telegram-public-channel-import-worker.service';
 
@@ -81,9 +82,17 @@ export class TelegramPublicChannelImportOperationsService {
       );
     const scope = await this.scope(userId);
     const inputs = publicChannelInputs(input.inputs);
+    if (input.initialSync && inputs.length !== 1)
+      throw new BadRequestException(
+        'Initial synchronization requires a single channel',
+      );
     const { clientCommandId } = input;
     const inputHash = createHash('sha256')
-      .update(JSON.stringify(inputs))
+      .update(
+        JSON.stringify(
+          input.initialSync ? { inputs, initialSync: true } : inputs,
+        ),
+      )
       .digest('hex');
     const where = {
       workspaceId_actorUserId_clientCommandId: { ...scope, clientCommandId },
@@ -141,6 +150,7 @@ export class TelegramPublicChannelImportOperationsService {
               clientCommandId,
               inputHash,
               inputs,
+              ...(input.initialSync && { initialSync: { stage: 'IMPORT' } }),
               total: inputs.length,
               dueAt: now,
               createdAt: now,
@@ -195,6 +205,10 @@ export class TelegramPublicChannelImportOperationsService {
     const scope = await this.scope(userId);
     const result = await this.prisma.$transaction(async (tx) => {
       await lockPublicChannelImportScope(tx, scope);
+      await tx.$queryRaw`SELECT id FROM "TelegramPublicChannelImportOperation"
+        WHERE id = ${operationId} AND "workspaceId" = ${scope.workspaceId} AND "actorUserId" = ${scope.actorUserId} FOR UPDATE`;
+      const prior = await this.findOperation(tx, scope, operationId);
+      const initialSync = readPublicImportInitialSync(prior.initialSync);
       const now = await readTelegramImportClock(tx);
       const { count } =
         await tx.telegramPublicChannelImportOperation.updateMany({
@@ -208,6 +222,19 @@ export class TelegramPublicChannelImportOperationsService {
             claimToken: null,
             dueAt: null,
             inputs: [],
+            ...(initialSync && { initialSync: Prisma.DbNull }),
+            ...(initialSync &&
+              initialSync.stage !== 'IMPORT' && {
+                cursor: 1,
+                items: [
+                  {
+                    input: initialSync.input,
+                    status: 'IMPORTED',
+                    channelId: initialSync.channelId,
+                    initialSync: 'CANCELLED',
+                  },
+                ],
+              }),
             updatedAt: now,
           },
         });

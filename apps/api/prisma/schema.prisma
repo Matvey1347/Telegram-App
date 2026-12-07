@@ -4291,6 +4291,7 @@ model TelegramPublicChannelImportOperation {
   total           Int
   cursor          Int                               @default(0)
   items           Json                              @default("[]")
+  initialSync     Json?
   claimToken      String?
   dueAt           DateTime?
   attempts        Int                               @default(0)

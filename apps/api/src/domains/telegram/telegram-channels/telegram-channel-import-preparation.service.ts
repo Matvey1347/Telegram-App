@@ -23,6 +23,8 @@ import {
   type PrivateChannelImportHooks,
 } from './telegram-channels.internal';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
+import { initialImportBackfillStages, type InitialImportBackfillParams, type InitialImportStatsExecution } from './telegram-initial-import-backfill';
+import type { InitialImportSyncStage } from './telegram-public-channel-import-store';
 import {
   isRevokedTelegramSessionError,
   REVOKED_TELEGRAM_SESSION_MESSAGE,
@@ -53,10 +55,6 @@ export class TelegramChannelImportPreparationService {
   ) {}
 
   private readonly logger = new Logger('TelegramChannelsService');
-
-  private readonly initialPostBackfillLimit = 50;
-
-  private readonly olderPostBackfillMaxPages = 5;
 
   public importProgressSteps(inputType: TelegramImportInput['type']) {
     if (inputType === 'invite') {
@@ -255,53 +253,26 @@ export class TelegramChannelImportPreparationService {
     });
   }
 
-  public async runInitialImportBackfill(params: {
-    userId: string;
-    workspaceId: string;
-    channelId: string;
-    accountId: string;
-  }) {
+  private initialBackfillStages(params: InitialImportBackfillParams, statsExecution?: InitialImportStatsExecution, expectedChatId?: string) {
+    return initialImportBackfillStages(this.telegramChannelHistoricalSyncService, this.telegramPostMetricsService, this.telegramBroadcastStatsService, params, statsExecution, expectedChatId);
+  }
+
+  public runInitialImportBackfillStage(stage: InitialImportSyncStage, params: InitialImportBackfillParams, statsExecution?: InitialImportStatsExecution, expectedChatId?: string) {
+    return this.initialBackfillStages(params, statsExecution, expectedChatId)[stage]();
+  }
+
+  public async runInitialImportBackfill(params: InitialImportBackfillParams) {
     try {
       const cutoffs =
         await this.telegramChannelCatalogService.getChannelSyncCutoffs(
           params.workspaceId,
           params.channelId,
         );
-      const historical =
-        await this.telegramChannelHistoricalSyncService.syncHistorical(
-          params.userId,
-          params.channelId,
-          {
-            telegramUserAccountId: params.accountId,
-            syncInviteLinks: true,
-            syncPosts: true,
-            postLimit: this.initialPostBackfillLimit,
-          },
-        );
-      const postsMetricsSync =
-        await this.telegramPostMetricsService.syncPostsMetricsForWorkspace(
-          params.workspaceId,
-          params.channelId,
-          {
-            telegramUserAccountId: params.accountId,
-            postLimit: this.initialPostBackfillLimit,
-          },
-        );
-      const olderPostsBackfill =
-        await this.telegramPostMetricsService.syncOlderPostsMetricsBackfillForWorkspace(
-          params.workspaceId,
-          params.channelId,
-          {
-            telegramUserAccountId: params.accountId,
-            maxPages: this.olderPostBackfillMaxPages,
-          },
-        );
-      const channelStatsSync =
-        await this.telegramBroadcastStatsService.syncBroadcastStatsForWorkspace(
-          params.workspaceId,
-          params.channelId,
-          params.accountId,
-        );
+      const stages = this.initialBackfillStages(params);
+      const historical = await stages.HISTORY();
+      const postsMetricsSync = await stages.METRICS();
+      const olderPostsBackfill = await stages.OLDER_METRICS();
+      const channelStatsSync = await stages.BROADCAST_STATS();
       return {
         success: true,
         ...this.telegramChannelCatalogService.syncCutoffMetadata(cutoffs),

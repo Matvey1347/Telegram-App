@@ -763,11 +763,14 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     readEntity: () => Promise<ReturnType<typeof buildResolvedTelegramEntity>>,
   ) {
     const channelImporter = importer(client, readEntity);
+    const runInitialImportBackfillStage = jest.fn().mockResolvedValue({ success: true });
     const worker = new TelegramPublicChannelImportWorker(
       client as never,
       {
         registerRequestByContextId: jest.fn(),
         resolve: (target: unknown) => {
+          if (target === TelegramChannelImportPreparationService)
+            return Promise.resolve({ runInitialImportBackfillStage });
           if (target !== TelegramChannelImportService)
             throw new Error('Unexpected public import worker provider');
           return Promise.resolve(channelImporter);
@@ -787,8 +790,84 @@ integration('Channel import identity in isolated PostgreSQL', () => {
       workspace,
       worker,
     );
-    return { worker, operations, channelImporter };
+    return { worker, operations, channelImporter, runInitialImportBackfillStage };
   }
+
+  it('checkpoints the initial synchronization after channel admission and resumes each stage on another worker', async () => {
+    const resolve = jest.fn(async () => buildResolvedTelegramEntity({
+      telegramChatId: '184900008', username: 'durable_initial_sync', isCreator: true,
+    }));
+    const first = durable(db, resolve);
+    const resumed = durable(second, resolve);
+    resumed.runInitialImportBackfillStage.mockImplementation(async (stage, _params, execution) => {
+      if (stage !== 'BROADCAST_STATS') return { success: true };
+      await second.$transaction(async tx => {
+        await execution.assertLive(tx);
+        await execution.onCommitted(tx, { accepted: true, available: true, observedAt: new Date(), snapshot: null, pointsUpserted: 0 });
+      });
+      throw new Error('Synthetic loss after final observation commit');
+    });
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, inputs: ['@durable_initial_sync'], initialSync: true };
+    const accepted = await first.operations.admit(userId, input);
+    expect(await first.worker.processNext()).toBe(true);
+    const channel = await db.telegramChannel.findFirstOrThrow({ where: { workspaceId } });
+    expect(await resumed.operations.detail(userId, accepted.id)).toMatchObject({
+      status: 'PENDING', completed: 0, initialSync: { channelId: channel.id, stage: 'HISTORY' },
+    });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await first.operations.detail(userId, accepted.id)).toMatchObject({ initialSync: { stage: 'METRICS' } });
+    for (let i = 0; i < 3; i++) expect(await resumed.worker.processNext()).toBe(true);
+    const result = await resumed.operations.detail(userId, accepted.id);
+    expect(result).toMatchObject({ status: 'SUCCESS', completed: 1, items: [
+      { input: '@durable_initial_sync', status: 'IMPORTED', channelId: channel.id, initialSync: 'SUCCESS' },
+    ] });
+    expect(result.initialSync).toBeUndefined();
+    expect(resumed.runInitialImportBackfillStage.mock.calls.map(([stage]) => stage)).toEqual(['HISTORY', 'METRICS', 'OLDER_METRICS', 'BROADCAST_STATS']);
+    expect(await first.operations.admit(userId, input)).toEqual(result);
+    expect(resolve).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves an imported channel when initial synchronization is cancelled', async () => {
+    const first = durable(db, async () => buildResolvedTelegramEntity({
+      telegramChatId: '184900009', username: 'durable_cancel_initial_sync', isCreator: true,
+    }));
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, inputs: ['@durable_cancel_initial_sync'], initialSync: true };
+    const accepted = await first.operations.admit(userId, input);
+    expect(await first.worker.processNext()).toBe(true);
+    const channel = await db.telegramChannel.findFirstOrThrow({ where: { workspaceId } });
+    const result = await first.operations.cancel(userId, accepted.id);
+    expect(result).toMatchObject({ status: 'CANCELLED', completed: 1, items: [
+      { status: 'IMPORTED', channelId: channel.id, initialSync: 'CANCELLED' },
+    ] });
+    expect(await first.worker.processNext()).toBe(false);
+    expect(first.runInitialImportBackfillStage).not.toHaveBeenCalled();
+    expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(1);
+  });
+
+  it('retains the committed channel after bounded initial synchronization failure', async () => {
+    const resolve = jest.fn(async () => buildResolvedTelegramEntity({
+      telegramChatId: '184900010', username: 'durable_failed_initial_sync', isCreator: true,
+    }));
+    const first = durable(db, resolve);
+    const resumed = durable(second, resolve);
+    const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, inputs: ['@durable_failed_initial_sync'], initialSync: true };
+    const accepted = await first.operations.admit(userId, input);
+    expect(await first.worker.processNext()).toBe(true);
+    const channel = await db.telegramChannel.findFirstOrThrow({ where: { workspaceId } });
+    resumed.runInitialImportBackfillStage.mockRejectedValue(new Error('Synthetic unavailable history'));
+    for (let i = 0; i < 3; i++) {
+      await db.telegramPublicChannelImportOperation.update({ where: { id: accepted.id }, data: { dueAt: new Date(0) } });
+      expect(await resumed.worker.processNext()).toBe(true);
+    }
+    const result = await first.operations.detail(userId, accepted.id);
+    expect(result).toMatchObject({ status: 'PARTIAL', completed: 1, items: [
+      { status: 'IMPORTED', channelId: channel.id, initialSync: 'FAILED' },
+    ] });
+    expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(1);
+    expect(resolve).toHaveBeenCalledTimes(1);
+    expect(resumed.runInitialImportBackfillStage).toHaveBeenCalledTimes(3);
+    expect(await resumed.operations.admit(userId, input)).toEqual(result);
+  });
 
   it('admits a single exact title containing a leading plus as a public operation', async () => {
     const title = '+ Culture Weekly';
@@ -948,7 +1027,7 @@ integration('Channel import identity in isolated PostgreSQL', () => {
               where: { id: operation.id },
               data: { dueAt: new Date(Date.now() - 60_000) },
             });
-            await options.onImported(tx, channelId);
+            await options.onImported(tx, channelId, { id: sourceId, telegramUserId: null, telegramChatId: '184900006' });
           },
         }),
       );

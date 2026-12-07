@@ -107,7 +107,10 @@ describe("Public channel batch import in the catalog", () => {
     await waitFor(() =>
       expect(api.admitPublicChannelImport).toHaveBeenCalledWith(
         { workspaceId: "workspace-1", actorId: "actor-1" },
-        expect.objectContaining({ inputs: ["Local channel title"] }),
+        expect.objectContaining({
+          inputs: ["Local channel title"],
+          initialSync: true,
+        }),
       ),
     );
     expect(await screen.findByText("Queued")).toBeVisible();
@@ -193,6 +196,45 @@ describe("Public channel batch import in the catalog", () => {
     );
     expect(screen.getByText("Completed with errors")).toBeVisible();
     expect(reopened.invalidate).toHaveBeenCalledTimes(3);
+  });
+
+  it("restores an imported channel while initial sync is pending and preserves it after a partial result", async () => {
+    const syncing: TelegramPublicChannelImportOperation = {
+      ...accepted,
+      total: 1,
+      initialSync: { channelId: "single-channel", stage: "METRICS" },
+    };
+    api.listPublicChannelImports.mockResolvedValue([syncing]);
+    const view = renderImport();
+    expect(await screen.findByText("Loading post metrics")).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open imported channel" }),
+    ).toHaveAttribute("href", "/telegram/channels/single-channel");
+    view.unmount();
+    api.listPublicChannelImports.mockResolvedValue([
+      {
+        ...accepted,
+        total: 1,
+        completed: 1,
+        status: "PARTIAL",
+        items: [
+          {
+            input: "Single title",
+            status: "IMPORTED",
+            channelId: "single-channel",
+            initialSync: "FAILED",
+          },
+        ],
+      },
+    ]);
+    renderImport();
+    expect(
+      await screen.findByText("Initial synchronization incomplete"),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Open Single title" }),
+    ).toHaveAttribute("href", "/telegram/channels/single-channel");
+    expect(api.admitPublicChannelImport).not.toHaveBeenCalled();
   });
 
   it("retries uncertain admission after remount and handles explicit expiry without resubmitting", async () => {

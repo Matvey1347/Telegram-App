@@ -81,7 +81,7 @@ export function PublicChannelImportPanel({
     }
     if (!batch.ready || batch.busy || !count || fieldError) return;
     try {
-      await batch.admit(inputs);
+      await batch.admit(inputs, Boolean(single));
       setRaw("");
     } catch {
       // Keep the text available for an explicit retry of the same command.
@@ -135,6 +135,21 @@ export function PublicChannelImportPanel({
               {operation.completed}/{operation.total}
             </span>
           </div>
+          {operation.initialSync ? (
+            <div className="space-y-1 text-xs text-neutral-300">
+              <a
+                href={`/telegram/channels/${encodeURIComponent(operation.initialSync.channelId)}`}
+                className="text-blue-300 underline"
+              >
+                {t("telegram.channels.publicImport.initialSync.channel")}
+              </a>
+              <p>
+                {t(
+                  `telegram.channels.publicImport.initialSync.${operation.initialSync.stage}`,
+                )}
+              </p>
+            </div>
+          ) : null}
           {operation.items.length ? (
             <ul
               className="max-h-44 space-y-1 overflow-y-auto text-xs"
@@ -156,6 +171,15 @@ export function PublicChannelImportPanel({
                       {item.input}: {item.error}
                     </span>
                   )}
+                  {item.status === "IMPORTED" &&
+                  item.initialSync &&
+                  item.initialSync !== "SUCCESS" ? (
+                    <span className="ml-2 text-amber-300">
+                      {t(
+                        `telegram.channels.publicImport.initialSync.${item.initialSync}`,
+                      )}
+                    </span>
+                  ) : null}
                 </li>
               ))}
             </ul>

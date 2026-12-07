@@ -7,7 +7,7 @@ export type TelegramPublicChannelImportStatus =
   | "CANCELLED";
 
 export type TelegramPublicChannelImportItem =
-  | { input: string; status: "IMPORTED"; channelId: string }
+  | { input: string; status: "IMPORTED"; channelId: string; initialSync?: "SUCCESS" | "FAILED" | "CANCELLED" }
   | { input: string; status: "FAILED"; error: string };
 
 export type TelegramPublicChannelImportOperation = {
@@ -16,6 +16,7 @@ export type TelegramPublicChannelImportOperation = {
   total: number;
   completed: number;
   items: TelegramPublicChannelImportItem[];
+  initialSync?: { channelId: string; stage: "HISTORY" | "METRICS" | "OLDER_METRICS" | "BROADCAST_STATS" };
   createdAt: string;
   updatedAt: string;
 };
@@ -23,4 +24,5 @@ export type TelegramPublicChannelImportOperation = {
 export type TelegramPublicChannelImportAdmission = {
   clientCommandId: string;
   inputs: string[];
+  initialSync?: boolean;
 };

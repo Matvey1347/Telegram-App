@@ -20,6 +20,51 @@ export const PUBLIC_CHANNEL_IMPORT_ATTEMPTS = 3;
 const TERMINAL = ['SUCCESS', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
 const CLAIM_MS = 120_000;
 
+export const INITIAL_IMPORT_SYNC_STAGES = [
+  'HISTORY',
+  'METRICS',
+  'OLDER_METRICS',
+  'BROADCAST_STATS',
+] as const;
+export type InitialImportSyncStage =
+  (typeof INITIAL_IMPORT_SYNC_STAGES)[number];
+export type PublicImportInitialSync =
+  | { stage: 'IMPORT' }
+  | {
+      stage: InitialImportSyncStage;
+      input: string;
+      channelId: string;
+      accountId: string;
+      telegramUserId: string | null;
+      telegramChatId: string;
+    };
+
+export function readPublicImportInitialSync(
+  value: Prisma.JsonValue | undefined,
+): PublicImportInitialSync | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  if (value.stage === 'IMPORT') return { stage: 'IMPORT' };
+  if (
+    !INITIAL_IMPORT_SYNC_STAGES.includes(
+      value.stage as InitialImportSyncStage,
+    ) ||
+    typeof value.input !== 'string' ||
+    typeof value.channelId !== 'string' ||
+    typeof value.accountId !== 'string' ||
+    typeof value.telegramChatId !== 'string'
+  )
+    return null;
+  return {
+    stage: value.stage as InitialImportSyncStage,
+    input: value.input,
+    channelId: value.channelId,
+    accountId: value.accountId,
+    telegramChatId: value.telegramChatId,
+    telegramUserId:
+      typeof value.telegramUserId === 'string' ? value.telegramUserId : null,
+  };
+}
+
 export type PublicChannelImportScope = Pick<
   ImportRow,
   'workspaceId' | 'actorUserId'
@@ -27,7 +72,13 @@ export type PublicChannelImportScope = Pick<
 export type PublicChannelImportClaim = PublicChannelImportScope &
   Pick<
     ImportRow,
-    'id' | 'total' | 'cursor' | 'items' | 'claimToken' | 'attempts'
+    | 'id'
+    | 'total'
+    | 'cursor'
+    | 'items'
+    | 'claimToken'
+    | 'attempts'
+    | 'initialSync'
   > & {
     input: string;
   };
@@ -38,6 +89,7 @@ export const publicChannelImportStatusSelect = {
   total: true,
   cursor: true,
   items: true,
+  initialSync: true,
   createdAt: true,
   updatedAt: true,
 } as const satisfies Prisma.TelegramPublicChannelImportOperationSelect;
@@ -54,12 +106,20 @@ export function publicChannelImportStatus(
     select: typeof publicChannelImportStatusSelect;
   }>,
 ): TelegramPublicChannelImportOperation {
+  const initialSync = readPublicImportInitialSync(row.initialSync);
   return {
     id: row.id,
     status: row.status,
     total: row.total,
     completed: row.cursor,
     items: importItems(row.items),
+    ...(initialSync &&
+      initialSync.stage !== 'IMPORT' && {
+        initialSync: {
+          channelId: initialSync.channelId,
+          stage: initialSync.stage,
+        },
+      }),
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -166,7 +226,7 @@ export async function claimPublicChannelImport(
     WHERE operation."id" = candidate."id"
     RETURNING operation."id", operation."workspaceId", operation."actorUserId",
               operation."total", operation."cursor", operation."items",
-              operation."claimToken", operation."attempts",
+              operation."claimToken", operation."attempts", operation."initialSync",
               operation."inputs"[operation."cursor" + 1] AS input
   `);
   return row ?? null;
@@ -229,7 +289,9 @@ export async function checkpointPublicChannelImport(
   const now = await assertLivePublicChannelImport(
     tx,
     row,
-    'status' in outcome && outcome.status === 'IMPORTED',
+    'status' in outcome &&
+      outcome.status === 'IMPORTED' &&
+      outcome.initialSync !== 'FAILED',
   );
   const where = {
     ...scope,
@@ -260,13 +322,18 @@ export async function checkpointPublicChannelImport(
   }
   const items = [...importItems(row.items), outcome];
   const imported = items.filter((item) => item.status === 'IMPORTED').length;
+  const fullyImported = items.filter(
+    (item) =>
+      item.status === 'IMPORTED' &&
+      (!item.initialSync || item.initialSync === 'SUCCESS'),
+  ).length;
   const updated = await tx.telegramPublicChannelImportOperation.updateMany({
     where,
     data: {
       cursor: nextCursor,
       items,
       status: terminal
-        ? imported === row.total
+        ? fullyImported === row.total
           ? 'SUCCESS'
           : imported
             ? 'PARTIAL'
@@ -277,8 +344,58 @@ export async function checkpointPublicChannelImport(
       dueAt: terminal ? null : now,
       updatedAt: now,
       ...(terminal && { inputs: [] }),
+      ...(terminal && row.initialSync && { initialSync: Prisma.DbNull }),
     },
   });
   if (updated.count !== 1) throw new PublicChannelImportClaimLost();
   if (terminal) await prunePublicChannelImportHistory(tx, scope, now);
+}
+
+export async function advancePublicInitialSync(
+  tx: Prisma.TransactionClient,
+  row: PublicChannelImportClaim,
+  next: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
+) {
+  const now = await assertLivePublicChannelImport(tx, row, true);
+  const changed = await tx.telegramPublicChannelImportOperation.updateMany({
+    where: {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      actorUserId: row.actorUserId,
+      status: 'RUNNING',
+      cursor: row.cursor,
+      claimToken: row.claimToken,
+      dueAt: { gt: now },
+    },
+    data: {
+      initialSync: next,
+      status: 'PENDING',
+      attempts: 0,
+      claimToken: null,
+      dueAt: now,
+      updatedAt: now,
+    },
+  });
+  if (changed.count !== 1) throw new PublicChannelImportClaimLost();
+}
+
+export async function assertPublicInitialSyncSource(
+  tx: Prisma.TransactionClient,
+  scope: PublicChannelImportScope,
+  state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
+) {
+  const [source] = await tx.$queryRaw<Array<{ id: string }>>`
+    SELECT channel.id
+    FROM "TelegramChannel" channel
+    JOIN "TelegramChannelSourceAccess" access
+      ON access."channelId" = channel.id AND access."workspaceId" = channel."workspaceId"
+    JOIN "TelegramUserAccountIntegration" account
+      ON account.id = access."sourceId" AND account."workspaceId" = channel."workspaceId"
+    WHERE channel.id = ${state.channelId} AND channel."workspaceId" = ${scope.workspaceId}
+      AND channel."telegramChatId" = ${state.telegramChatId} AND channel."isActive" AND channel."archivedAt" IS NULL
+      AND access."sourceType" = 'MTPROTO' AND account.id = ${state.accountId}
+      AND account."isActive" AND account.status = 'connected'
+      AND account."telegramUserId" IS NOT DISTINCT FROM ${state.telegramUserId}
+    FOR SHARE OF channel, access, account`;
+  if (!source) throw new PublicChannelImportAccessRevoked();
 }

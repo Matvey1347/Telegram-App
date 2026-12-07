@@ -172,6 +172,7 @@ export class ImportTelegramChannelsBatchDto {
 }
 
 export class ImportPublicTelegramChannelsOperationDto extends ImportTelegramChannelsBatchDto {
+  @IsOptional() @IsBoolean() initialSync?: boolean;
   @IsString()
   @MaxLength(160)
   @Matches(/^\S+$/)

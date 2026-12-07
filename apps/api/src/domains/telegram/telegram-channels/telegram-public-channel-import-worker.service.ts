@@ -26,7 +26,13 @@ import {
   PublicChannelImportAccessRevoked,
   type PublicChannelImportClaim,
   PublicChannelImportClaimLost,
+  readPublicImportInitialSync,
+  advancePublicInitialSync,
+  assertPublicInitialSyncSource,
+  lockPublicChannelImportScope,
+  INITIAL_IMPORT_SYNC_STAGES,
 } from './telegram-public-channel-import-store';
+import { TelegramChannelImportPreparationService } from './telegram-channel-import-preparation.service';
 
 @Injectable()
 export class TelegramPublicChannelImportWorker
@@ -64,6 +70,8 @@ export class TelegramPublicChannelImportWorker
     if (!operation) return false;
     if (
       !operation.input ||
+      (operation.initialSync &&
+        !readPublicImportInitialSync(operation.initialSync)) ||
       operation.attempts > PUBLIC_CHANNEL_IMPORT_ATTEMPTS
     ) {
       await this.recordFailure(
@@ -88,6 +96,86 @@ export class TelegramPublicChannelImportWorker
         },
         contextId,
       );
+      const initialSync = readPublicImportInitialSync(operation.initialSync);
+      if (initialSync && initialSync.stage !== 'IMPORT') {
+        await assertPublicInitialSyncSource(
+          this.prisma,
+          operation,
+          initialSync,
+        );
+        const prep = await this.moduleRef.resolve(
+          TelegramChannelImportPreparationService,
+          contextId,
+          { strict: false },
+        );
+        await beforeLookup();
+        let statsCommitted = false;
+        const result = await prep.runInitialImportBackfillStage(
+          initialSync.stage,
+          {
+            userId: operation.actorUserId,
+            workspaceId: operation.workspaceId,
+            channelId: initialSync.channelId,
+            accountId: initialSync.accountId,
+          },
+          initialSync.stage === 'BROADCAST_STATS'
+            ? {
+                actorUserId: operation.actorUserId,
+                beforeRemote: async () => {
+                  await beforeLookup();
+                  await assertPublicInitialSyncSource(
+                    this.prisma,
+                    operation,
+                    initialSync,
+                  );
+                },
+                assertLive: async (tx) => {
+                  await lockPublicChannelImportScope(tx, operation);
+                  await assertLivePublicChannelImport(tx, operation, true);
+                  await assertPublicInitialSyncSource(
+                    tx,
+                    operation,
+                    initialSync,
+                  );
+                },
+                onCommitted: async (tx, observation) => {
+                  await checkpointPublicChannelImport(tx, operation, {
+                    input: initialSync.input,
+                    channelId: initialSync.channelId,
+                    status: 'IMPORTED',
+                    initialSync: observation.available ? 'SUCCESS' : 'FAILED',
+                  });
+                  statsCommitted = true;
+                },
+              }
+            : undefined,
+          initialSync.telegramChatId,
+        );
+        if (statsCommitted) return true;
+        if (result && 'success' in result && result.success === false)
+          throw new Error('Initial synchronization stage was unsuccessful');
+        const nextStage =
+          INITIAL_IMPORT_SYNC_STAGES[
+            INITIAL_IMPORT_SYNC_STAGES.indexOf(initialSync.stage) + 1
+          ];
+        await this.prisma.$transaction(async (tx) => {
+          await assertPublicInitialSyncSource(tx, operation, initialSync);
+          if (nextStage) {
+            await advancePublicInitialSync(tx, operation, {
+              ...initialSync,
+              stage: nextStage,
+            });
+          } else {
+            await checkpointPublicChannelImport(tx, operation, {
+              input: initialSync.input,
+              channelId: initialSync.channelId,
+              status: 'IMPORTED',
+              initialSync: 'SUCCESS',
+            });
+          }
+        });
+        return true;
+      }
       const importer = await this.moduleRef.resolve(
         TelegramChannelImportService,
         contextId,
@@ -98,12 +186,21 @@ export class TelegramPublicChannelImportWorker
         operation.input,
         {
           beforeLookup,
-          onImported: (tx, channelId) =>
-            checkpointPublicChannelImport(tx, operation, {
-              input: operation.input,
-              status: 'IMPORTED',
-              channelId,
-            }),
+          onImported: (tx, channelId, source) =>
+            initialSync?.stage === 'IMPORT'
+              ? advancePublicInitialSync(tx, operation, {
+                  stage: 'HISTORY',
+                  input: operation.input,
+                  channelId,
+                  accountId: source.id,
+                  telegramUserId: source.telegramUserId,
+                  telegramChatId: source.telegramChatId,
+                })
+              : checkpointPublicChannelImport(tx, operation, {
+                  input: operation.input,
+                  status: 'IMPORTED',
+                  channelId,
+                }),
         },
       );
     } catch (error) {
@@ -148,6 +245,7 @@ export class TelegramPublicChannelImportWorker
             ? 'Could not verify the public channel or its administrator access.'
             : 'Could not import the channel after retrying.';
     try {
+      const initialSync = readPublicImportInitialSync(operation.initialSync);
       await this.prisma.$transaction((tx) =>
         checkpointPublicChannelImport(
           tx,
@@ -163,11 +261,18 @@ export class TelegramPublicChannelImportWorker
                   refundAttempt: !cooldown.attempted,
                 }),
               }
-            : {
-                input: operation.input ?? '',
-                status: 'FAILED',
-                error: message,
-              },
+            : initialSync && initialSync.stage !== 'IMPORT'
+              ? {
+                  input: initialSync.input,
+                  status: 'IMPORTED',
+                  channelId: initialSync.channelId,
+                  initialSync: 'FAILED',
+                }
+              : {
+                  input: operation.input ?? '',
+                  status: 'FAILED',
+                  error: message,
+                },
         ),
       );
     } catch (checkpointError) {
