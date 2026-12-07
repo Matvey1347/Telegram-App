@@ -9,7 +9,7 @@ import { PageTabHead } from "@/components/layout/page-tab-head";
 import { ChannelPreview } from "@/components/features/telegram/telegram/channel-preview";
 import { ChannelAccessBadge } from "@/components/features/telegram/telegram/channel-access-badge";
 import {
-  ChannelSyncScopeModal,
+  DurableChannelSyncScopeModal,
   DEFAULT_CHANNEL_SYNC_SELECTION,
 } from "@/components/features/telegram/telegram/channel-sync-scope-modal";
 import { Button, PageHeader, Skeleton } from "@/components/ui/primitives";
@@ -307,7 +307,8 @@ export function TelegramChannelAnalyticsScreen({ id }: { id: string }) {
           onClose={() => setChannelSettingsOpen(false)}
         />
       ) : null}
-      <ChannelSyncScopeModal
+      <DurableChannelSyncScopeModal
+        channelId={id}
         open={syncScopeOpen}
         title="Sync sources and scope"
         description="Choose what to sync for this channel."

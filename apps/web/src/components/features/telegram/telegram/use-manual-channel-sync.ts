@@ -8,11 +8,12 @@ import { useDurableImportOperation } from "./use-durable-import-operation";
 
 type ManualSyncInput = Omit<TelegramManualSyncAdmission, "clientCommandId">;
 
-export function useManualChannelSync(open: boolean) {
+export function useManualChannelSync(open: boolean, channelId?: string) {
   const client = useQueryClient();
   return useDurableImportOperation<TelegramManualSyncOperation, ManualSyncInput>({
     open,
-    listKeyFor: telegramChannelKeys.manualSyncOperations,
+    listKeyFor: (workspaceId, actorId) => telegramChannelKeys.manualSyncOperations(workspaceId, actorId, channelId),
+    ...(channelId && { matchesOperation: (operation: TelegramManualSyncOperation) => operation.scope === "CHANNEL" && operation.channelId === channelId }),
     loadSelectedDetail: true,
     requirePersistedCommand: true,
     createCommandId: () => crypto.randomUUID(),
@@ -23,13 +24,15 @@ export function useManualChannelSync(open: boolean) {
       admit: (scope, input, clientCommandId) =>
         telegramChannelsApi.admitManualSyncOperation(scope, { ...input, clientCommandId }),
       cancel: (scope, id) => telegramChannelsApi.cancelManualSyncOperation(scope, id),
-      commandKey: (workspaceId, actorId, input) => `telegram-manual-sync:${JSON.stringify([workspaceId, actorId, input])}`,
-      hasAppliedItems: (operation) => operation.targets.some((target) => target.pointsUpserted != null) ||
+      commandKey: (workspaceId, actorId, input) => `telegram-manual-sync:${JSON.stringify([workspaceId, actorId, input.scope === "CHANNEL" ? {
+        scope: input.scope, channelId: input.channelId, section: input.section ?? "PUBLIC_INFO", saveSelection: Boolean(input.saveSelection), postLimit: input.postLimit ?? null,
+      } : input])}`,
+      hasAppliedItems: (operation) => Boolean(operation.saveSelection) || operation.targets.some((target) => target.pointsUpserted != null) ||
         (operation.section !== "BROADCAST_STATS" && operation.successful + operation.partial > 0),
       recoveredCommand: (receipt) => receipt.scope === "WORKSPACE" ? {
         input: receipt.section && receipt.section !== "PUBLIC_INFO" ? { scope: "WORKSPACE", section: receipt.section } : { scope: "WORKSPACE" },
         clientCommandId: receipt.clientCommandId,
-      } : undefined,
+      } : receipt.channelId ? { input: { scope: "CHANNEL", channelId: receipt.channelId, section: receipt.section, saveSelection: receipt.saveSelection, postLimit: receipt.postLimit }, clientCommandId: receipt.clientCommandId } : undefined,
       expiredCode: "TELEGRAM_MANUAL_SYNC_COMMAND_EXPIRED",
     },
     onApplied: async (operation) => {
@@ -42,9 +45,10 @@ export function useManualChannelSync(open: boolean) {
           predicate: ({ queryKey }) => ((queryKey[0] === analyticsKey || queryKey[0] === sourcesKey || queryKey[0] === historyKey) &&
             typeof queryKey[1] === "string" && affected.has(queryKey[1])) || (queryKey[0] === sourcesKey && queryKey.length === 1),
         }));
-        if (operation.section === "BROADCAST_STATS") return;
+        if (operation.section === "BROADCAST_STATS" && !operation.saveSelection) return;
       }
       const affected = new Set(operation.targets.filter(({ status }) => status === "SUCCESS" || status === "PARTIAL").map(({ channelId }) => channelId));
+      if (operation.saveSelection && operation.channelId) affected.add(operation.channelId);
       await withFreshApiReads(() => Promise.all([
         client.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
         client.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),

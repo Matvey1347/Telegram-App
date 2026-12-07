@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useState, type ReactNode, type ComponentProps } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
@@ -152,6 +152,7 @@ export function ChannelSyncScopeModal({
   onSubmit,
   onSyncAll,
   submitDisabled = false,
+  syncAllDisabled = false,
 }: {
   open: boolean;
   title: string;
@@ -168,6 +169,7 @@ export function ChannelSyncScopeModal({
   onSubmit: () => void;
   onSyncAll?: () => void;
   submitDisabled?: boolean;
+  syncAllDisabled?: boolean;
 }) {
   const selectedCount = SYNC_OPTIONS.filter(
     (option) => selection[option.key],
@@ -236,7 +238,7 @@ export function ChannelSyncScopeModal({
             <Button
               variant="secondary"
               onClick={onSyncAll}
-              disabled={isSyncing}
+              disabled={isSyncing || syncAllDisabled}
             >
               Sync all
             </Button>
@@ -252,6 +254,29 @@ export function ChannelSyncScopeModal({
       </div>
     </Modal>
   );
+}
+
+function backgroundSyncSection(selection: TelegramChannelSyncSelection) {
+  const count = Object.values(selection).filter(Boolean).length;
+  if (count === 1 && selection.syncIncludePublicInfo) return "PUBLIC_INFO";
+  if (count === 1 && selection.syncIncludeChannelStats) return "BROADCAST_STATS";
+  if (count === 2 && selection.syncIncludePublicInfo && selection.syncIncludeChannelStats) return "PUBLIC_INFO_AND_STATS";
+}
+
+/** The channel form persists the selected settings with its durable admission. */
+export function DurableChannelSyncScopeModal({channelId, ...props}: ComponentProps<typeof ChannelSyncScopeModal> & {channelId?: string}) {
+  const sync = useManualChannelSync(props.open && Boolean(channelId), channelId);
+  const section = backgroundSyncSection(props.selection);
+  return <ChannelSyncScopeModal {...props}
+    isSyncing={props.isSyncing || sync.busy}
+    submitDisabled={props.submitDisabled || sync.anyActive || Boolean(section && !sync.ready)}
+    syncAllDisabled={props.syncAllDisabled || sync.anyActive}
+    statusContent={<><ManualChannelSyncPanel sync={sync} backgroundSection={section} />{!section && !sync.anyActive && props.statusContent}</>}
+    onSubmit={() => {
+      if (!section || !channelId) { props.onSubmit(); return; }
+      void sync.admit({scope:"CHANNEL", channelId, section, saveSelection:true, postLimit:props.postLimit}).catch(() => undefined);
+    }}
+  />;
 }
 
 function requestErrorMessage(error: unknown, fallback: string) {
@@ -273,11 +298,10 @@ export function WorkspaceChannelSyncModal({
   const [selection, setSelection] = useState<TelegramChannelSyncSelection>(
     storedWorkspaceSyncSelection,
   );
-  const onlyOneSection = Object.values(selection).filter(Boolean).length === 1;
-  const publicOnly = onlyOneSection && selection.syncIncludePublicInfo;
-  const statsOnly = onlyOneSection && selection.syncIncludeChannelStats;
-  const mixed = Object.values(selection).filter(Boolean).length === 2 && selection.syncIncludePublicInfo && selection.syncIncludeChannelStats;
-  const backgroundSection = publicOnly ? "PUBLIC_INFO" : statsOnly ? "BROADCAST_STATS" : mixed ? "PUBLIC_INFO_AND_STATS" : undefined;
+  const backgroundSection = backgroundSyncSection(selection);
+  const publicOnly = backgroundSection === "PUBLIC_INFO";
+  const statsOnly = backgroundSection === "BROADCAST_STATS";
+  const mixed = backgroundSection === "PUBLIC_INFO_AND_STATS";
   const updateSelection = (next: TelegramChannelSyncSelection) => {
     setSelection(next);
     storeWorkspaceSyncSelection(next);

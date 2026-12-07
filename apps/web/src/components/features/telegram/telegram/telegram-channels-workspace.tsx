@@ -7,7 +7,7 @@ import { AppShell } from "@/components/layout/app-shell";
 import { sortChannelsByScale } from "@/components/features/telegram/telegram/channel-economics-summary";
 import { TelegramChannelCatalogCard } from "@/components/features/telegram/telegram/telegram-channel-catalog-card";
 import {
-  ChannelSyncScopeModal,
+  DurableChannelSyncScopeModal,
   DEFAULT_CHANNEL_SYNC_SELECTION,
   WorkspaceChannelSyncModal,
   syncSelectionFromChannel,
@@ -343,7 +343,8 @@ export function TelegramChannelsWorkspace() {
           onSubmit={handleExport}
         />
       ) : null}
-      <ChannelSyncScopeModal
+      <DurableChannelSyncScopeModal
+        channelId={syncTargetChannel?.id}
         open={!!syncTargetChannel}
         title={
           syncTargetChannel ? `Sync ${syncTargetChannel.title}` : "Sync channel"

@@ -6,6 +6,7 @@ import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
 import { accountKeys, telegramChannelKeys } from "@/lib/query-keys";
 import {
   ChannelSyncScopeModal,
+  DurableChannelSyncScopeModal,
   DEFAULT_CHANNEL_SYNC_SELECTION,
   WorkspaceChannelSyncModal,
   syncSelectionFromChannel,
@@ -364,6 +365,24 @@ describe("ChannelSyncScopeModal", () => {
     await screen.findByText("A synchronization is still running. Select its history item to view progress.");
     expect(screen.getByRole("button", { name: "Sync public info in background" })).toBeDisabled();
     expect(admitManual).not.toHaveBeenCalled();
+  });
+
+  it("admits a channel selection with its saved post limit before closing the form", async () => {
+    const user = userEvent.setup();
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(accountKeys.shell(), { id: "actor-1" });
+    const selection = Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map(key => [key, key === "syncIncludePublicInfo"])) as typeof DEFAULT_CHANNEL_SYNC_SELECTION;
+    const onSubmit = vi.fn();
+    const onClose = vi.fn();
+    admitManual.mockResolvedValue({ id: "channel-op", scope: "CHANNEL", channelId: "channel", section: "PUBLIC_INFO", saveSelection: true, postLimit: 61, clientCommandId: "command", acceptedAt: "2026-12-06T10:00:00Z", updatedAt: "2026-12-06T10:00:00Z", status: "PENDING", active: true, completed: 0, total: 1, successful: 0, partial: 0, failed: 0, cancelled: 0, targets: [] });
+    render(<AppShellWorkspaceContext.Provider value={{ workspaceId: "workspace-1", availableWorkspaces: [], onSwitchWorkspace: async () => undefined }}>
+      <QueryClientProvider client={client}><DurableChannelSyncScopeModal channelId="channel" open title="Sync channel" description="Select data" helperText="Save selection" selection={selection} postLimit={61} onSelectionChange={vi.fn()} isSyncing={false} submitLabel="Sync selected" onSubmit={onSubmit} onClose={onClose} /></QueryClientProvider>
+    </AppShellWorkspaceContext.Provider>);
+    await user.click(screen.getByRole("button", { name: "Sync selected" }));
+    await waitFor(() => expect(admitManual).toHaveBeenCalledWith({workspaceId:"workspace-1",actorId:"actor-1"},expect.objectContaining({scope:"CHANNEL",channelId:"channel",section:"PUBLIC_INFO",saveSelection:true,postLimit:61})));
+    expect(onSubmit).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Close", exact: true }));
+    expect(onClose).toHaveBeenCalledOnce();
   });
 
   it("admits public information and statistics as one durable operation", async () => {

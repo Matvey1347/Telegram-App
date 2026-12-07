@@ -26,7 +26,7 @@ import { TelegramManualSyncOperationsController } from './telegram-manual-sync-o
 import { WorkspaceService } from '../../../common/workspace.service';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { Test } from '@nestjs/testing';
-import { ValidationPipe, type ExecutionContext } from '@nestjs/common';
+import { ConflictException, ValidationPipe, type ExecutionContext } from '@nestjs/common';
 import request from 'supertest';
 import type { TelegramManualSyncOperation } from '@telegram-system/shared';
 
@@ -480,9 +480,14 @@ integration('Manual synchronization effects on PostgreSQL', () => {
   });
 
   it('recovers a single mixed receipt across workers with one checkpoint per section', async () => {
-    const input = { clientCommandId: randomUUID(), scope: 'CHANNEL' as const, channelId, section: 'PUBLIC_INFO_AND_STATS' as const };
+    const input = { clientCommandId: randomUUID(), scope: 'CHANNEL' as const, channelId, section: 'PUBLIC_INFO_AND_STATS' as const, saveSelection: true, postLimit: 61 };
     const [id, replay] = await Promise.all([admitManualSync(db as never, scope(), input), admitManualSync(other as never, scope(), input)]);
     expect(replay).toBe(id);
+    expect(await channel()).toMatchObject({ syncIncludePublicInfo: true, syncIncludeChannelStats: true, syncIncludeInviteLinks: false, syncIncludeManagedPosts: false, postSyncLimit: 61 });
+    await db.telegramChannel.update({ where: { id: channelId }, data: { postSyncLimit: 73 } });
+    expect(await admitManualSync(other as never, scope(), input)).toBe(id);
+    expect(await channel()).toMatchObject({ postSyncLimit: 73 });
+    await expect(admitManualSync(other as never, scope(), { ...input, postLimit: 74 })).rejects.toBeInstanceOf(ConflictException);
     const publicRemote = jest.fn().mockResolvedValue(info(500));
     const statsRemote = jest.fn().mockResolvedValue(statsFixture());
     const first = components(db, publicRemote, statsRemote);
@@ -492,7 +497,7 @@ integration('Manual synchronization effects on PostgreSQL', () => {
     expect(await second.worker.processNext()).toBe(true);
     expect(await second.worker.processNext()).toBe(false);
     const result = await service().detail(scope(), id);
-    expect(result).toMatchObject({ section: 'PUBLIC_INFO_AND_STATS', total: 2, completed: 2, active: false });
+    expect(result).toMatchObject({ section: 'PUBLIC_INFO_AND_STATS', total: 2, completed: 2, active: false, saveSelection: true, postLimit: 61 });
     expect(result.targets).toEqual(expect.arrayContaining([
       expect.objectContaining({ channelId, section: 'PUBLIC_INFO', subscribersCount: 500 }),
       expect.objectContaining({ channelId, section: 'BROADCAST_STATS', pointsUpserted: 2 }),

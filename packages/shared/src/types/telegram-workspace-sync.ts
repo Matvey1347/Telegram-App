@@ -57,6 +57,8 @@ export type TelegramManualSyncAdmission = {
   section?: TelegramManualSyncSection;
   channelId?: string;
   telegramUserAccountId?: string;
+  saveSelection?: boolean;
+  postLimit?: number;
 };
 
 export type TelegramManualSyncTargetStatus =
@@ -79,6 +81,8 @@ export type TelegramManualSyncOperationSummary = {
   scope: TelegramManualSyncAdmission["scope"];
   section: TelegramManualSyncSection;
   channelId: string | null;
+  saveSelection?: boolean;
+  postLimit?: number;
   acceptedAt: string;
   updatedAt: string;
   status: TelegramManualSyncTargetStatus;

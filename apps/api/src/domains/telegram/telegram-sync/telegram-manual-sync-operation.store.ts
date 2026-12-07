@@ -11,6 +11,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import type { TelegramManualSyncSection } from '@telegram-system/shared';
+import { MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT } from '@telegram-system/shared';
 
 export type ManualSyncSection = 'PUBLIC_INFO' | 'BROADCAST_STATS';
 export type ManualSyncScope = { workspaceId: string; actorUserId: string };
@@ -20,6 +21,8 @@ export type ManualSyncAdmission = {
   section?: TelegramManualSyncSection;
   channelId?: string | null;
   telegramUserAccountId?: string | null;
+  saveSelection?: boolean;
+  postLimit?: number;
 };
 
 type FrozenTarget = {
@@ -63,6 +66,8 @@ export const manualSyncOperationSelect = {
   scope: true,
   section: true,
   requestedChannelId: true,
+  saveSelection: true,
+  requestedPostLimit: true,
   acceptedAt: true,
   cancelledAt: true,
 } as const satisfies Prisma.TelegramManualSyncOperationSelect;
@@ -133,6 +138,7 @@ async function freezeTargets(
   workspaceId: string,
   requestedChannelId: string | null,
   requestedAccountId: string | null,
+  saveSelection = false,
 ): Promise<FrozenTarget[]> {
   const targets = await tx.$queryRaw<FrozenTarget[]>(Prisma.sql`
     SELECT channel."id" AS "channelId", channel."title" AS "channelTitle",
@@ -144,7 +150,7 @@ async function freezeTargets(
       AND EXISTS (SELECT 1 FROM "TelegramChannelAdminLink" link
         WHERE link."workspaceId" = ${workspaceId} AND link."telegramChannelId" = channel."id")
     ORDER BY channel."id"
-    LIMIT ${MAX_TARGETS + 1} FOR SHARE OF channel
+    LIMIT ${MAX_TARGETS + 1} ${saveSelection ? Prisma.sql`FOR NO KEY UPDATE OF channel` : Prisma.sql`FOR SHARE OF channel`}
   `);
   if (requestedChannelId && !targets.length)
     throw new NotFoundException(
@@ -206,6 +212,10 @@ export async function admitManualSync(
   const section = input.section ?? 'PUBLIC_INFO';
   if (!['PUBLIC_INFO', 'BROADCAST_STATS', 'PUBLIC_INFO_AND_STATS'].includes(section))
     throw new BadRequestException('Manual synchronization section is invalid');
+  const saveSelection = input.saveSelection === true;
+  if ((saveSelection && input.scope !== 'CHANNEL') || (input.postLimit !== undefined &&
+      (!saveSelection || !Number.isInteger(input.postLimit) || input.postLimit < 1 || input.postLimit > MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT)))
+    throw new BadRequestException('Saved synchronization settings are invalid');
   const requestHash = createHash('sha256')
     .update(
       JSON.stringify({
@@ -213,6 +223,7 @@ export async function admitManualSync(
         requestedChannelId,
         requestedAccountId,
         section: { PUBLIC_INFO: 'publicInfo', BROADCAST_STATS: 'broadcastStats', PUBLIC_INFO_AND_STATS: 'publicInfoAndStats' }[section],
+        ...(saveSelection && { saveSelection, postLimit: input.postLimit ?? null }),
       }),
     )
     .digest('hex');
@@ -274,6 +285,7 @@ export async function admitManualSync(
       scope.workspaceId,
       requestedChannelId,
       requestedAccountId,
+      saveSelection,
     );
     const now = await dbClock(tx);
     const op = await tx.telegramManualSyncOperation.create({
@@ -286,10 +298,21 @@ export async function admitManualSync(
         requestedChannelId,
         requestedAccountId,
         requestedAccountTelegramUserId,
+        saveSelection,
+        requestedPostLimit: input.postLimit,
         acceptedAt: now,
       },
       select: { id: true },
     });
+    if (saveSelection && requestedChannelId) {
+      await tx.telegramChannel.update({ where: { id: requestedChannelId, workspaceId: scope.workspaceId }, data: {
+        syncIncludePublicInfo: section !== 'BROADCAST_STATS',
+        syncIncludeChannelStats: section !== 'PUBLIC_INFO',
+        syncIncludeInviteLinks: false, syncIncludeHistoricalPosts: false, syncIncludePostMetrics: false,
+        syncIncludeOlderPosts: false, syncIncludeManagedPosts: false, syncIncludeAudienceSnapshot: false,
+        postSyncLimit: input.postLimit,
+      } });
+    }
     if (targets.length)
       await tx.telegramManualSyncTarget.createMany({
         data: targets.flatMap((target) => (section === 'PUBLIC_INFO_AND_STATS' ? ['PUBLIC_INFO', 'BROADCAST_STATS'] as const : [section]).map((stage) => ({

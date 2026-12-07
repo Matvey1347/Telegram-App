@@ -65,6 +65,7 @@ function summary(
     scope: row.scope,
     section: row.section,
     channelId: row.requestedChannelId,
+    ...(row.saveSelection && { saveSelection: true, ...(row.requestedPostLimit !== null && { postLimit: row.requestedPostLimit }) }),
     acceptedAt: row.acceptedAt.toISOString(),
     updatedAt: new Date(
       Math.max(

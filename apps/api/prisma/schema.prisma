@@ -7149,6 +7149,8 @@ model TelegramManualSyncOperation {
   requestedChannelId String?
   requestedAccountId String?
   requestedAccountTelegramUserId String?
+  saveSelection     Boolean @default(false)
+  requestedPostLimit Int?
   acceptedAt         DateTime                @default(now())
   cancelledAt        DateTime?
 

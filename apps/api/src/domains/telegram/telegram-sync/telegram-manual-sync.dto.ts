@@ -1,4 +1,5 @@
 import {
+  IsBoolean, IsInt, Min, Max,
   IsEnum,
   IsOptional,
   IsString,
@@ -7,6 +8,7 @@ import {
   MinLength,
 } from 'class-validator';
 import type { TelegramManualSyncAdmission } from '@telegram-system/shared';
+import { MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT } from '@telegram-system/shared';
 
 enum ManualSyncScope {
   WORKSPACE = 'WORKSPACE',
@@ -29,6 +31,9 @@ export class TelegramManualSyncAdmissionDto implements TelegramManualSyncAdmissi
   @IsOptional()
   @IsEnum(ManualSyncSection)
   section?: ManualSyncSection;
+
+  @IsOptional() @IsBoolean() saveSelection?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT) postLimit?: number;
 
   @IsOptional()
   @IsString()
