@@ -71,6 +71,8 @@ export class TelegramInviteLinkOperationsService {
     if (!input.items.length || input.items.length > MAX_ITEMS)
       throw new BadRequestException('Select between 1 and 100 invite links');
     const items = input.items.map(normalizeItem);
+    if (new Set(items.map(({ channelId, title }) => JSON.stringify([channelId, title]))).size !== items.length)
+      throw new BadRequestException('Each channel and link name must be unique within a batch');
     const requestHash = createHash('sha256').update(JSON.stringify(items)).digest('hex');
     const { clientCommandId } = input;
     const where = {
@@ -103,6 +105,12 @@ export class TelegramInviteLinkOperationsService {
       });
       if (active >= IMPORT_OPERATION_HISTORY_LIMIT)
         throw new ConflictException('Too many active invite link operations');
+      const unresolved = await tx.telegramInviteLinkStage.findFirst({
+        where: { operation: scope, phase: { in: [...INVITE_OPERATION_ACTIVE, 'UNKNOWN'] },
+          OR: items.map(({ channelId, title }) => ({ channelId, title })) },
+        select: { id: true },
+      });
+      if (unresolved) throw new ConflictException('An earlier invite link with this name still requires verification');
       const stages = await this.bindStages(tx, scope.workspaceId, items, now);
       await pruneInviteHistory(tx, scope, now);
       return tx.telegramInviteLinkOperation.create({
@@ -126,13 +134,18 @@ export class TelegramInviteLinkOperationsService {
       include: inviteOperationInclude,
     });
     const room = IMPORT_OPERATION_HISTORY_LIMIT - active.length;
-    const history = room ? await this.prisma.telegramInviteLinkOperation.findMany({
-      where: { ...scope, id: { notIn: active.map((row) => row.id) } },
+    const uncertain = room ? await this.prisma.telegramInviteLinkOperation.findMany({
+      where: { ...scope, id: { notIn: active.map(row => row.id) }, stages: { some: { phase: 'UNKNOWN' } } },
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: room, include: inviteOperationInclude,
+    }) : [];
+    const remaining = room - uncertain.length;
+    const history = remaining ? await this.prisma.telegramInviteLinkOperation.findMany({
+      where: { ...scope, id: { notIn: [...active, ...uncertain].map((row) => row.id) } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
-      take: room,
+      take: remaining,
       include: inviteOperationInclude,
     }) : [];
-    return [...active, ...history].map(inviteOperationView);
+    return [...active, ...uncertain, ...history].map(inviteOperationView);
   }
 
   async detail(userId: string, id: string) {
@@ -175,6 +188,10 @@ export class TelegramInviteLinkOperationsService {
             receipt: { equals: Prisma.DbNull },
           },
           data: { phase: 'PENDING', owner: null, dueAt: now, updatedAt: now, errorCode: null },
+        });
+        await tx.telegramInviteLinkStage.updateMany({
+          where: { operationId: id, operation: scope, phase: 'UNKNOWN', projectionAttempts: { lt: MAX_INVITE_EXPORT_ATTEMPTS }, receipt: { not: Prisma.DbNull } },
+          data: { phase: 'ACKED', owner: null, dueAt: now, updatedAt: now, errorCode: null },
         });
         return inviteOperationView(await findInviteOperation(tx, scope, id));
       }),

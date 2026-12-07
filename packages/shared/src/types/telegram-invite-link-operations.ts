@@ -20,6 +20,8 @@ export type TelegramInviteLinkOperationItem = {
   result?: { id: string; name: string; url: string };
   error?: string;
   canRetry?: boolean;
+  retryProjection?: boolean;
+  remoteConfirmed?: boolean;
 };
 
 export type TelegramInviteLinkOperation = {

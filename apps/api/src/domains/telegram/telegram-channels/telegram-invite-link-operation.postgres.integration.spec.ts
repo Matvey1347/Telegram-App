@@ -123,6 +123,7 @@ integration('Durable invite link export on PostgreSQL', () => {
       await expect(second.retry(actor.id, id)).resolves.toMatchObject({
         status: 'PARTIAL', items: [{ status: 'SUCCESS' }, { status: 'UNKNOWN' }],
       });
+      await expect(second.admit(actor.id, { clientCommandId: `${Date.now()}:${randomUUID()}`, items: [input.items[1]] })).rejects.toHaveProperty('status', 409);
       await expect(successor.processNext()).resolves.toBe(false);
 
       await acknowledgeLate();
@@ -168,6 +169,41 @@ integration('Durable invite link export on PostgreSQL', () => {
       await expect(second.cancel(actor.id, cancellation.id)).resolves.toMatchObject({ status: 'CANCELLED' });
       await expect(successor.processNext()).resolves.toBe(false);
       expect(externalSends).toBe(3);
+
+      const projection = await first.admit(actor.id, { clientCommandId: `${Date.now()}:${randomUUID()}`, items: [{ channelId: channel.id, title: 'Projection access recovers' }] });
+      await old.processNext();
+      await db.telegramChannel.update({ where: { id: channel.id }, data: { isActive: false } });
+      await successor.processNext();
+      expect(await second.detail(actor.id, projection.id)).toMatchObject({ status: 'FAILED', items: [{ status: 'UNKNOWN', retryProjection: true, canRetry: true }] });
+      await db.telegramChannel.update({ where: { id: channel.id }, data: { isActive: true } });
+      await second.retry(actor.id, projection.id);
+      await successor.processNext();
+      expect(await first.detail(actor.id, projection.id)).toMatchObject({ status: 'SUCCESS', items: [{ status: 'SUCCESS' }] });
+      expect(externalSends).toBe(4);
+
+      // A bounded history cleanup must preserve uncertain evidence and prevent
+      // a very old client command from silently admitting another export.
+      const past = new Date(Date.now() - 48 * 60 * 60_000);
+      const stale = Array.from({length: 25}, (_, index) => ({
+        id: randomUUID(), workspaceId: workspace.id, actorUserId: actor.id,
+        clientCommandId: `${+past}:${randomUUID()}`, requestHash: '0'.repeat(64), createdAt: new Date(+past + index),
+      }));
+      await db.telegramInviteLinkOperation.createMany({ data: stale });
+      await db.telegramInviteLinkStage.createMany({data: stale.map((operation, index) => ({
+        id: randomUUID(), operationId: operation.id, ordinal: 0,
+        channelId: channel.id, telegramChatId: channel.telegramChatId!, accountId: account.id, telegramUserId: account.telegramUserId!,
+        title: `Old fixture ${index}`, requestNeeded: true, phase: index === 0 ? 'UNKNOWN' : 'CANCELLED', updatedAt: past,
+        ...(index === 0 && { errorCode: 'REMOTE_OUTCOME_UNKNOWN', attempts: 1, owner: randomUUID() }),
+      }))});
+      const newOperation = await first.admit(actor.id, { clientCommandId: `${Date.now()}:${randomUUID()}`, items: [{channelId:channel.id,title:'Trigger history cleanup'}] });
+      await second.cancel(actor.id, newOperation.id);
+      expect(await db.telegramInviteLinkOperation.count({where:{id:{in:stale.map(row=>row.id)}}})).toBeLessThan(stale.length);
+      expect(await first.detail(actor.id, stale[0].id)).toMatchObject({items:[{status:'UNKNOWN'}]});
+      expect((await first.list(actor.id)).map(row=>row.id)).toContain(stale[0].id);
+      const pruned = stale[1];
+      expect(await db.telegramInviteLinkOperation.findUnique({where:{id:pruned.id}})).toBeNull();
+      await expect(first.admit(actor.id,{clientCommandId:pruned.clientCommandId,items:[{channelId:channel.id,title:'Old fixture 1'}]})).rejects.toHaveProperty('status',400);
+      expect(externalSends).toBe(4);
     } finally {
       await db.telegramInviteLink.deleteMany({ where: { workspaceId: workspace.id } });
       await db.telegramUserAccountIntegration.deleteMany({ where: { workspaceId: workspace.id } });

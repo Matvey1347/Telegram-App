@@ -72,7 +72,7 @@ export function InviteLinkOperationHistory({
             <div key={index} className="space-y-1 text-xs text-neutral-300">
               <p>{caption ? `${caption} · ` : ""}{item.title} · {item.status}</p>
               {item.status === "UNKNOWN" ? (
-                <FormError message="Telegram's outcome is uncertain. Verify the original link before creating a replacement." />
+                <FormError message={item.remoteConfirmed ? "Telegram confirmed the link. Its catalog record requires recovery." : "Telegram's outcome is uncertain. Verify the original link before creating a replacement."} />
               ) : item.error ? <FormError message={item.error} /> : null}
               {result && onSelectResult ? (
                 <Button type="button" variant="secondary" className="px-2 py-1 text-xs" onClick={() => onSelectResult(item)}>
@@ -89,7 +89,7 @@ export function InviteLinkOperationHistory({
       </div>
       {selected?.items.some((item) => item.canRetry) ? (
         <Button type="button" variant="secondary" className="px-2 py-1 text-xs" onClick={() => retry(selected.id)} disabled={busy}>
-          Retry links that were not sent
+          {selected.items.some((item) => item.retryProjection) ? "Retry safe link stages" : "Retry links that were not sent"}
         </Button>
       ) : null}
       {selected && (selected.status === "PENDING" || selected.status === "RUNNING") ? (

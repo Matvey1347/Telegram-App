@@ -36,6 +36,8 @@ export function inviteOperationView(
       ...(status === 'FAILED' && stage.attempts < MAX_INVITE_EXPORT_ATTEMPTS
         ? { canRetry: true }
         : {}),
+      ...(status === 'UNKNOWN' && receipt && stage.projectionAttempts < MAX_INVITE_EXPORT_ATTEMPTS ? { canRetry: true, retryProjection: true } : {}),
+      ...(status === 'UNKNOWN' && receipt ? { remoteConfirmed: true } : {}),
     };
   });
   const completed = items.filter((item) => item.status !== 'PENDING' && item.status !== 'RUNNING').length;
