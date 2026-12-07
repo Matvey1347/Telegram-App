@@ -271,6 +271,7 @@ describe('TelegramCrmMtprotoAdapter', () => {
     expect(createTelegramMtprotoSession).toHaveBeenCalledWith(
       { apiId: '1', apiHash: 'hash', session: 'session' },
       undefined,
+      false,
     );
     expect(closeTelegramMtprotoSession).toHaveBeenCalledTimes(1);
     expect(closeTelegramMtprotoSession).toHaveBeenCalledWith(client);

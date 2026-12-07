@@ -39,6 +39,7 @@ import {
   closeCrmTransport,
   CRM_RUNTIME_POLICY,
   sameCrmRuntimeSession,
+  trackCrmOpening,
   type TelegramCrmManagedAccount as ManagedAccount,
 } from './telegram-crm-runtime.policy';
 import { OperationsNotificationStoreService } from '../../operations/notifications/operations-notification-store.service';
@@ -52,10 +53,12 @@ export class TelegramCrmRuntimeManager
   private readonly logger = new Logger(TelegramCrmRuntimeManager.name);
   private readonly folderFences = new Map<string, Promise<void>>();
   private readonly accounts = new Map<string, ManagedAccount>();
+  private readonly closingTransports = new Map<string, Promise<void>>();
   private notifierSubscription?: Subscription;
   private runtimeHeldByAnotherInstance = false;
   private readonly runtimeEnabled = crmRuntimeEnabled();
   private reacquiring?: Promise<boolean>;
+  private leaseLossCleanup?: Promise<void>;
   private startupLeaseDenied = false;
   private startupLeaseRetry?: NodeJS.Timeout;
   private shuttingDown = false;
@@ -115,9 +118,8 @@ export class TelegramCrmRuntimeManager
     this.startupLeaseRetry = undefined;
     this.notifierSubscription?.unsubscribe();
     await this.reacquiring?.catch(() => false);
-    await Promise.all(
-      [...this.accounts.keys()].map((accountId) => this.stop(accountId)),
-    );
+    await this.leaseLossCleanup;
+    await this.stopRuntimeAccounts();
     await this.runtimeLease?.release();
   }
 
@@ -233,9 +235,11 @@ export class TelegramCrmRuntimeManager
   }
 
   private async acquireRuntimeLease() {
+    if (this.shuttingDown || this.leaseLossCleanup) return false;
     // Optional only for direct unit construction; Nest always provides it.
     if (!this.runtimeLease) return true;
     const acquired = await this.runtimeLease.acquire();
+    if (this.shuttingDown || this.leaseLossCleanup) return false;
     if (!acquired) {
       this.runtimeHeldByAnotherInstance = true;
       this.logger.warn(
@@ -265,9 +269,7 @@ export class TelegramCrmRuntimeManager
       return true;
     } catch (error) {
       this.runtimeHeldByAnotherInstance = true;
-      await Promise.all(
-        [...this.accounts.keys()].map((accountId) => this.stop(accountId)),
-      );
+      await this.stopRuntimeAccounts();
       await this.runtimeLease?.release();
       throw error;
     }
@@ -281,19 +283,33 @@ export class TelegramCrmRuntimeManager
   }
 
   private async handleRuntimeLeaseLost() {
-    if (this.shuttingDown) return;
+    if (this.shuttingDown || this.leaseLossCleanup) return;
     this.logger.error(
       'Telegram CRM runtime lease was lost; closing live MTProto connections.',
     );
     this.runtimeHeldByAnotherInstance = true;
     this.notifierSubscription?.unsubscribe();
-    await Promise.all(
-      [...this.accounts.keys()].map((accountId) => this.stop(accountId)),
-    );
+    const cleanup = this.stopRuntimeAccounts();
+    this.leaseLossCleanup = cleanup;
+    try {
+      await cleanup;
+      if (this.leaseLossCleanup === cleanup) this.leaseLossCleanup = undefined;
+    } catch {
+      // No reacquisition if we cannot confirm closure of the previous handles.
+      this.logger.error(
+        'Telegram CRM runtime transport closure failed after lease loss.',
+      );
+    }
   }
 
   private async start(account: CrmRuntimeAccount) {
-    if (this.shuttingDown || this.accounts.has(account.id)) return;
+    if (
+      this.shuttingDown ||
+      this.runtimeHeldByAnotherInstance ||
+      this.accounts.has(account.id) ||
+      this.closingTransports.has(account.id)
+    )
+      return;
     const managed: ManagedAccount = {
       account,
       generation: 1,
@@ -312,30 +328,26 @@ export class TelegramCrmRuntimeManager
   }
 
   private async connect(managed: ManagedAccount) {
+    if (this.shuttingDown || this.runtimeHeldByAnotherInstance) return;
     const generation = managed.generation;
     const connectionAbort = new AbortController();
     const abortConnection = () => connectionAbort.abort();
     managed.abort.signal.addEventListener('abort', abortConnection, {
       once: true,
     });
-    let connectionTimedOut = false;
     let timeout: NodeJS.Timeout | undefined;
     try {
-      const opening = this.adapter.open(
-        this.sessions.credentials(managed.account),
+      const opening = trackCrmOpening(
+        managed,
+        this.adapter.open(
+          this.sessions.credentials(managed.account),
+          connectionAbort.signal,
+          true,
+        ),
         connectionAbort.signal,
-      );
-      // If an adapter ignores AbortSignal, close a late handle rather than
-      // leaking it after this attempt has already moved to retry backoff.
-      void opening.then(
-        (handle) => {
-          if (connectionTimedOut) void handle.close();
-        },
-        () => undefined,
       );
       const timedOut = new Promise<never>((_, reject) => {
         timeout = setTimeout(() => {
-          connectionTimedOut = true;
           connectionAbort.abort();
           reject(new Error('Telegram MTProto connection timed out'));
         }, CRM_RUNTIME_POLICY.connectTimeoutMs);
@@ -344,10 +356,11 @@ export class TelegramCrmRuntimeManager
       const handle = await Promise.race([opening, timedOut]);
       if (
         this.shuttingDown ||
+        this.runtimeHeldByAnotherInstance ||
         managed.generation !== generation ||
         this.accounts.get(managed.account.id) !== managed
       ) {
-        await handle.close();
+        await this.closeTransport(managed);
         return;
       }
       const priorFolderFence = this.folderFences.get(managed.account.id);
@@ -356,10 +369,21 @@ export class TelegramCrmRuntimeManager
       } catch (error) {
         if (this.folderFences.get(managed.account.id) === priorFolderFence)
           this.folderFences.delete(managed.account.id);
-        await handle.close();
         throw error;
       }
       await this.folderRefresh?.waitForMarkers?.(managed.account.id);
+      if (
+        this.shuttingDown ||
+        this.runtimeHeldByAnotherInstance ||
+        managed.generation !== generation ||
+        this.accounts.get(managed.account.id) !== managed
+      ) {
+        // stop() may already have closed this pending handle.
+        if (managed.openingHandle === handle)
+          await this.closeTransport(managed);
+        return;
+      }
+      managed.openingHandle = undefined;
       managed.handle = handle;
       managed.folderFence = priorFolderFence;
       const detachPrivate = handle.onUpdate(
@@ -611,7 +635,7 @@ export class TelegramCrmRuntimeManager
         if (this.folderRefresh?.needsRetry(managed.account.id))
           this.refreshFolders(managed);
       } else {
-        await closeCrmTransport(managed);
+        await this.closeTransport(managed);
         if (result.outcome === 'RETRY') this.scheduleRetry(managed);
       }
     } catch (error) {
@@ -629,7 +653,7 @@ export class TelegramCrmRuntimeManager
 
   private async overflow(managed: ManagedAccount) {
     await this.recoveryService.setMarker(managed.account, 'QUEUE_OVERFLOW');
-    await closeCrmTransport(managed);
+    await this.closeTransport(managed);
     this.scheduleRetry(managed);
   }
 
@@ -668,7 +692,7 @@ export class TelegramCrmRuntimeManager
       });
       return;
     }
-    await closeCrmTransport(managed);
+    await this.closeTransport(managed);
     managed.retryAttempt += 1;
     if (managed.retryAttempt > 8) {
       await this.recoveryService.writeFailure(
@@ -699,13 +723,19 @@ export class TelegramCrmRuntimeManager
   }
 
   private scheduleRetry(managed: ManagedAccount) {
-    if (managed.retryTimer || this.shuttingDown || managed.retryAttempt > 8)
+    if (
+      managed.retryTimer ||
+      this.shuttingDown ||
+      this.runtimeHeldByAnotherInstance ||
+      this.accounts.get(managed.account.id) !== managed ||
+      managed.retryAttempt > 8
+    )
       return;
     const cap = Math.min(300_000, 1_000 * 2 ** managed.retryAttempt);
     const delay = Math.floor(Math.random() * cap);
     managed.retryTimer = setTimeout(() => {
       managed.retryTimer = undefined;
-      if (!this.accounts.has(managed.account.id)) return;
+      if (this.accounts.get(managed.account.id) !== managed) return;
       managed.abort = new AbortController();
       managed.generation += 1;
       managed.connecting = this.connect(managed).finally(() => {
@@ -715,9 +745,31 @@ export class TelegramCrmRuntimeManager
     managed.retryTimer.unref?.();
   }
 
+  private closeTransport(managed: ManagedAccount) {
+    const accountId = managed.account.id;
+    const pending = this.closingTransports.get(accountId);
+    if (pending) return pending;
+    // A stale, already closed instance must not shadow a replacement handle.
+    if (!managed.handle && !managed.openingHandle && !managed.opening)
+      return closeCrmTransport(managed);
+    // Retain a failed close as unproven ownership, not an invitation to reconnect.
+    const closing = closeCrmTransport(managed).then(() => {
+      this.closingTransports.delete(accountId);
+    });
+    this.closingTransports.set(accountId, closing);
+    return closing;
+  }
+
+  private async stopRuntimeAccounts() {
+    await Promise.all([
+      ...[...this.accounts.keys()].map((accountId) => this.stop(accountId)),
+      ...this.closingTransports.values(),
+    ]);
+  }
+
   private async stop(accountId: string) {
     const managed = this.accounts.get(accountId);
-    if (!managed) return;
+    if (!managed) return this.closingTransports.get(accountId);
     this.accounts.delete(accountId);
     managed.generation += 1;
     managed.abort.abort();
@@ -725,6 +777,6 @@ export class TelegramCrmRuntimeManager
     if (managed.retryTimer) clearTimeout(managed.retryTimer);
     this.totalQueued -= managed.queue.length;
     managed.queue.length = 0;
-    await closeCrmTransport(managed);
+    await this.closeTransport(managed);
   }
 }

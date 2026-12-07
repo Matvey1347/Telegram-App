@@ -5,6 +5,7 @@ import type {
 } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import type { CrmRuntimeAccount } from './telegram-crm-account-session.service';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
+import type { TelegramCrmManagedAccount } from './telegram-crm-runtime.policy';
 
 // Runtime behavior is tested as the owner, independent of a developer's relay environment.
 jest.mock('../../../config/deployment-config', () => ({
@@ -155,6 +156,7 @@ describe('TelegramCrmRuntimeManager', () => {
     expect(adapter.open).toHaveBeenLastCalledWith(
       expect.objectContaining({ apiHash: 'hash-rotated' }),
       expect.any(AbortSignal),
+      true,
     );
     await manager.onApplicationShutdown();
     expect(rotatedHandle.close).toHaveBeenCalledTimes(1);
@@ -485,7 +487,13 @@ describe('TelegramCrmRuntimeManager', () => {
     const adapter = {
       open: jest.fn((_credentials, receivedSignal: AbortSignal) => {
         signal = receivedSignal;
-        return new Promise<TelegramCrmMtprotoHandle>(() => undefined);
+        return new Promise<TelegramCrmMtprotoHandle>((_, reject) => {
+          receivedSignal.addEventListener(
+            'abort',
+            () => reject(new Error('connection cancelled')),
+            { once: true },
+          );
+        });
       }),
     };
     const manager = new TelegramCrmRuntimeManager(
@@ -904,4 +912,205 @@ it('abandons targeted scope when the originating handle disappears after its dur
   await Promise.resolve();
   expect(folderRefresh.abandonTargeted).toHaveBeenCalledWith(account.id);
   expect(folderRefresh.request).not.toHaveBeenCalled();
+});
+
+it.each(['shutdown', 'lease loss'] as const)(
+  'closes an opened transport waiting on markers during %s without attaching it later',
+  async (reason) => {
+    let markerEntered!: () => void;
+    const entered = new Promise<void>((resolve) => {
+      markerEntered = resolve;
+    });
+    let finishMarker!: () => void;
+    const marker = new Promise<void>((resolve) => {
+      finishMarker = resolve;
+    });
+    let finishClose!: () => void;
+    const closing = new Promise<void>((resolve) => {
+      finishClose = resolve;
+    });
+    let closeEntered!: () => void;
+    const closeStarted = new Promise<void>((resolve) => {
+      closeEntered = resolve;
+    });
+    let signalLost!: () => void;
+    const lease = {
+      acquire: jest.fn().mockResolvedValue(true),
+      release: jest.fn().mockResolvedValue(undefined),
+      startRenewing: jest.fn((onLost: () => void) => {
+        signalLost = onLost;
+      }),
+    };
+    const sessions = {
+      startupAccounts: jest.fn().mockResolvedValue([account]),
+      find: jest.fn().mockResolvedValue(account),
+      isLiveEligible: jest.fn().mockReturnValue(true),
+      credentials: jest.fn().mockReturnValue({}),
+    };
+    const handle = {
+      close: jest.fn(() => {
+        closeEntered();
+        return closing;
+      }),
+      onUpdate: jest.fn().mockReturnValue(jest.fn()),
+    };
+    const adapter = { open: jest.fn().mockResolvedValue(handle) };
+    const recovery = { recover: jest.fn() };
+    const folderRefresh = {
+      waitForMarkers: jest.fn(() => {
+        markerEntered();
+        return marker;
+      }),
+      resumePending: jest.fn(),
+    };
+    const manager = new TelegramCrmRuntimeManager(
+      { telegramUserAccountIntegration: { updateMany: jest.fn() } } as never,
+      sessions as never,
+      adapter,
+      {} as never,
+      new TelegramAccountRuntimeNotifier(),
+      recovery as never,
+      undefined,
+      undefined,
+      lease as never,
+      undefined,
+      folderRefresh as never,
+    );
+    const startup = manager.onApplicationBootstrap();
+    await entered;
+    let shutdown: Promise<void> | undefined;
+    if (reason === 'shutdown') shutdown = manager.onApplicationShutdown();
+    else {
+      signalLost();
+      await manager.wakeAccount(account.id, account.workspaceId);
+      expect(lease.acquire).toHaveBeenCalledTimes(1);
+      shutdown = manager.onApplicationShutdown();
+    }
+    await closeStarted;
+    expect(handle.close).toHaveBeenCalledTimes(1);
+    expect(lease.release).not.toHaveBeenCalled();
+    finishClose();
+    await shutdown;
+    expect(lease.release).toHaveBeenCalledTimes(1);
+    finishMarker();
+    await startup;
+    expect(adapter.open).toHaveBeenCalledTimes(1);
+    expect(handle.onUpdate).not.toHaveBeenCalled();
+    expect(recovery.recover).not.toHaveBeenCalled();
+    expect(folderRefresh.resumePending).not.toHaveBeenCalled();
+  },
+);
+
+it('waits for a transport already closing from reconciliation before releasing the runtime lease', async () => {
+  let finishClose!: () => void;
+  let closeEntered!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    closeEntered = resolve;
+  });
+  const close = new Promise<void>((resolve) => {
+    finishClose = resolve;
+  });
+  const lease = {
+    acquire: jest.fn().mockResolvedValue(true),
+    release: jest.fn().mockResolvedValue(undefined),
+    startRenewing: jest.fn(),
+  };
+  const sessions = {
+    startupAccounts: jest.fn().mockResolvedValue([account]),
+    find: jest.fn().mockResolvedValue(null),
+    credentials: jest.fn().mockReturnValue({}),
+  };
+  const handle = {
+    close: jest.fn(() => {
+      closeEntered();
+      return close;
+    }),
+    onUpdate: jest.fn().mockReturnValue(jest.fn()),
+  };
+  const manager = new TelegramCrmRuntimeManager(
+    { telegramUserAccountIntegration: { updateMany: jest.fn() } } as never,
+    sessions as never,
+    { open: jest.fn().mockResolvedValue(handle) },
+    {} as never,
+    new TelegramAccountRuntimeNotifier(),
+    {
+      recover: jest.fn().mockResolvedValue({
+        outcome: 'SUCCESS',
+        checkpoint: { pts: 1, qts: 0, date: 1, seq: 1 },
+      }),
+    } as never,
+    undefined,
+    undefined,
+    lease as never,
+  );
+  await manager.onApplicationBootstrap();
+  const reconcile = manager.wakeAccount(account.id, account.workspaceId);
+  await entered;
+  const shutdown = manager.onApplicationShutdown();
+  // Yield all immediate awaits in shutdown, while close remains unresolved.
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(lease.release).not.toHaveBeenCalled();
+  finishClose();
+  await Promise.all([reconcile, shutdown]);
+  expect(handle.close).toHaveBeenCalledTimes(1);
+  expect(lease.release).toHaveBeenCalledTimes(1);
+});
+
+it('does not let a late recovery of a closed account shadow closing its replacement transport', async () => {
+  let completeRecovery!: (value: { outcome: 'RETRY' }) => void;
+  let recoveryEntered!: () => void;
+  const entered = new Promise<void>((resolve) => {
+    recoveryEntered = resolve;
+  });
+  const recovery = {
+    recover: jest.fn(() => {
+      recoveryEntered();
+      return new Promise<{ outcome: 'RETRY' }>((resolve) => {
+        completeRecovery = resolve;
+      });
+    }),
+  };
+  const manager = new TelegramCrmRuntimeManager(
+    {} as never,
+    {} as never,
+    {} as never,
+    {} as never,
+    new TelegramAccountRuntimeNotifier(),
+    recovery as never,
+  );
+  const oldClose = jest.fn().mockResolvedValue(undefined);
+  const newClose = jest.fn().mockResolvedValue(undefined);
+  const managed = (close: jest.Mock): TelegramCrmManagedAccount => ({
+    account,
+    generation: 1,
+    abort: new AbortController(),
+    queue: [],
+    retryAttempt: 0,
+    flushing: false,
+    recovering: false,
+    recoveryRequested: false,
+    handle: { close } as never,
+  });
+  const internals = manager as unknown as {
+    accounts: Map<string, TelegramCrmManagedAccount>;
+    recover(value: TelegramCrmManagedAccount): Promise<void>;
+    stop(id: string): Promise<void>;
+  };
+  const previous = managed(oldClose);
+  internals.accounts.set(account.id, previous);
+  const recovering = internals.recover(previous);
+  await entered;
+  await internals.stop(account.id);
+  const replacement = managed(newClose);
+  internals.accounts.set(account.id, replacement);
+  completeRecovery({ outcome: 'RETRY' });
+  let stopping!: Promise<void>;
+  await Promise.resolve().then(() => {
+    stopping = internals.stop(account.id);
+  });
+  await Promise.all([recovering, stopping]);
+  if (previous.retryTimer) clearTimeout(previous.retryTimer);
+  expect(oldClose).toHaveBeenCalledTimes(1);
+  expect(newClose).toHaveBeenCalledTimes(1);
+  expect(replacement.handle).toBeUndefined();
 });
