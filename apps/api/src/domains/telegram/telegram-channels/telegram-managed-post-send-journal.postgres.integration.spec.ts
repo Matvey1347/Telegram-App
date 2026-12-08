@@ -468,7 +468,7 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     );
     await service.publishDueLocallyScheduledManagedPosts();
     expect(admitted).toHaveLength(26);
-    expect(admitted[0]).toBe(postId);
+    expect(admitted).toContain(postId);
     expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } }))
       .toMatchObject({ scheduledAt });
   });

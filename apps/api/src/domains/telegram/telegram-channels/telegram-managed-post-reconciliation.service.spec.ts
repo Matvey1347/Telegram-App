@@ -65,6 +65,31 @@ describe('TelegramManagedPostReconciliationService local delivery', () => {
     expect(prisma.telegramManagedPost.findMany.mock.calls[0][0].where).toEqual(expect.objectContaining({ status: 'SCHEDULED', mutualPromotionDelivery: { is: null } }));
   });
 
+  it('starts fresh admissions while the recovery selection is still pending', async () => {
+    const fresh = { id: 'fresh', workspaceId: 'w', telegramChannelId: 'channel' };
+    let release!: (posts: []) => void;
+    const recovery = new Promise<[]>((resolve) => { release = resolve; });
+    const prisma = {
+      telegramManagedPost: {
+        findMany: jest.fn().mockResolvedValueOnce([fresh]).mockReturnValueOnce(recovery),
+      },
+    };
+    const dispatch = jest.fn().mockResolvedValue(true);
+    const service = new TelegramManagedPostReconciliationService(
+      prisma as never, {} as never, {} as never, {} as never,
+      { isProductionDeliveryRuntime: () => true } as never,
+      {} as never, {} as never, {} as never, {} as never, { dispatch } as never,
+    );
+    const running = service.publishDueLocallyScheduledManagedPosts();
+    await Promise.resolve();
+    try {
+      expect(dispatch).toHaveBeenCalledWith(fresh);
+    } finally {
+      release([]);
+      await running;
+    }
+  });
+
   it('does not let a local runtime consume the production delivery queue', async () => {
     const prisma = { telegramManagedPost: { findMany: jest.fn() } };
     const access = {

@@ -194,8 +194,26 @@ export class TelegramManagedPostReconciliationService {
       scheduleMode: 'LOCAL',
       AND: [managedPostDeliveryEligibility(now)],
     } satisfies Prisma.TelegramManagedPostWhereInput;
-    // Keep an independent batch allowance for newly due publications. An
-    // overdue recovery backlog must not consume their admission capacity.
+    const dispatcher = this.dispatcher;
+    if (!dispatcher)
+      throw new Error('Durable publication dispatcher unavailable');
+    const admit = async (
+      posts: Array<{ id: string; workspaceId: string; telegramChannelId: string }>,
+    ) => {
+      const results = await Promise.allSettled(
+        posts.map((post) => dispatcher.dispatch(post)),
+      );
+      return {
+        considered: posts.length,
+        published: results.filter(
+          (result) => result.status === 'fulfilled' && result.value,
+        ).length,
+        failed: results.filter((result) => result.status === 'rejected').length,
+      };
+    };
+
+    // Each selection starts its admissions as soon as it returns, including
+    // when the unrelated history query is still waiting for the database.
     const [fresh, recovery] = await Promise.all([
       this.prisma.telegramManagedPost.findMany({
         ...batch,
@@ -205,7 +223,7 @@ export class TelegramManagedPostReconciliationService {
           mutualPromotionDelivery: { is: null },
           scheduledAt: { lte: now },
         },
-      }),
+      }).then(admit),
       this.prisma.telegramManagedPost.findMany({
         ...batch,
         where: {
@@ -222,21 +240,12 @@ export class TelegramManagedPostReconciliationService {
             },
           ],
         },
-      }),
+      }).then(admit),
     ]);
-    const dispatcher = this.dispatcher;
-    if (!dispatcher)
-      throw new Error('Durable publication dispatcher unavailable');
-    const duePosts = [...fresh, ...recovery];
-    const admitted = await Promise.allSettled(
-      duePosts.map((post) => dispatcher.dispatch(post)),
-    );
     return {
-      considered: duePosts.length,
-      published: admitted.filter(
-        (result) => result.status === 'fulfilled' && result.value,
-      ).length,
-      failed: admitted.filter((result) => result.status === 'rejected').length,
+      considered: fresh.considered + recovery.considered,
+      published: fresh.published + recovery.published,
+      failed: fresh.failed + recovery.failed,
     };
   }
 
