@@ -1168,6 +1168,7 @@ model Workspace {
   mutualPromotionActivationReceipts      MutualPromotionActivationReceipt[]
   crossPromotionPlans                    CrossPromotionPlan[]
   crossPromotionDirectOperations         CrossPromotionDirectOperation[]
+  crossPromotionLocalRescheduleReceipts  CrossPromotionLocalRescheduleReceipt[]
   mutualPromotionParticipants            MutualPromotionFolderParticipant[]
   mutualPromotionPosts                   MutualPromotionFolderPost[]
   mutualPromotionDeliveries              MutualPromotionPostDelivery[]
@@ -4680,6 +4681,26 @@ model CrossPromotionPlan {
   @@index([workspaceId, advertiserId, scheduledAt], map: "CrossPromotionPlan_workspace_advertiser_date_idx")
   @@index([publisherChannelIds], type: Gin, map: "CrossPromotionPlan_publisher_channel_ids_gin_idx")
   @@index([targets], type: Gin, map: "CrossPromotionPlan_targets_gin_idx")
+  @@index([placementPostIds], type: Gin, map: "CrossPromotionPlan_placement_ids_gin_idx")
+}
+
+model CrossPromotionLocalRescheduleReceipt {
+  id                   String   @id @default(uuid()) @db.Uuid
+  workspaceId          String
+  actorUserId          String
+  planId               String
+  clientCommandId      String
+  requestHash          String   @db.VarChar(64)
+  expectedPlanRevision DateTime
+  resultPlanRevision   DateTime
+  changes              Json
+  results              Json
+  acceptedAt           DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "CrossPromotionLocalReschedule_command_key")
+  @@index([workspaceId, actorUserId, planId, acceptedAt], map: "CrossPromotionLocalReschedule_history_idx")
 }
 
 enum CrossPromotionDirectStagePhase {

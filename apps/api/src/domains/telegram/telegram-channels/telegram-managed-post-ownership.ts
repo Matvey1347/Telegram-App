@@ -97,6 +97,25 @@ export async function findActivePlacementDraftSchedulePosts(
   );
 }
 
+/** Promotion plan manifests own their publication schedule and projection. */
+export async function requireUnrelatedPromotionPost(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  postId: string,
+) {
+  const parent = await tx.crossPromotionPlan.findFirst({
+    where: {
+      workspaceId,
+      placementPostIds: { array_contains: [{ managedPostId: postId }] },
+    },
+    select: { id: true },
+  });
+  if (parent)
+    throw new ConflictException(
+      'Change this publication schedule from its promotion plan.',
+    );
+}
+
 export function nonBatchPost(
   workspaceId: string,
   postId: string,

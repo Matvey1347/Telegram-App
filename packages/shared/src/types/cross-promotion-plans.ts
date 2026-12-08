@@ -97,6 +97,31 @@ export type CrossPromotionDirectOperation = CrossPromotionDirectOperationSummary
   }[];
 };
 
+export type CrossPromotionLocalRescheduleChange = {
+  publicationId: string | null;
+  channelId: string;
+  postId: string;
+  originalScheduledAt: string;
+  scheduledAt: string;
+  expectedRevision: string;
+};
+
+export type CrossPromotionLocalRescheduleCommand = {
+  clientCommandId: string;
+  expectedPlanRevision: string;
+  changes: CrossPromotionLocalRescheduleChange[];
+};
+
+export type CrossPromotionLocalRescheduleReceipt = CrossPromotionLocalRescheduleCommand & {
+  id: string;
+  planId: string;
+  status: 'SUCCESS';
+  acceptedAt: string;
+  updatedAt: string;
+  resultPlanRevision: string;
+  results: Array<CrossPromotionLocalRescheduleChange & { resultRevision: string; sourceId: string }>;
+};
+
 export type UpdateCrossPromotionPlanDetails = Pick<
   CreateCrossPromotionPlanPayload,
   "title" | "advertiserId" | "partnerTelegramUsername"
@@ -128,6 +153,7 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
     publicationId?: string | null;
     /** True only after Telegram confirmed a message for this delivery. */
     isPublishedInTelegram?: boolean;
+    schedule?: { mode: "LOCAL" | "TELEGRAM_NATIVE"; scheduledAt: string; updatedAt: string };
   }>;
   baselineTargetCounters: Array<{
     inviteLinkId: string;

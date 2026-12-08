@@ -13,6 +13,8 @@ import { CrossPromotionPublicationPostResolverService } from './cross-promotion-
 import { CrossPromotionDirectOperationsController } from './cross-promotion-direct-operations.controller';
 import { CrossPromotionDirectOperationsService } from './cross-promotion-direct-operations.service';
 import { CrossPromotionDirectStageRunner } from './cross-promotion-direct-stage-runner.service';
+import { CrossPromotionLocalRescheduleController } from './cross-promotion-local-reschedule.controller';
+import { CrossPromotionLocalRescheduleService } from './cross-promotion-local-reschedule.service';
 import { CrossPromotionDirectWorker } from './cross-promotion-direct-worker.service';
 
 @Module({
@@ -20,6 +22,7 @@ import { CrossPromotionDirectWorker } from './cross-promotion-direct-worker.serv
   controllers: [
     CrossPromotionPlansController,
     CrossPromotionDirectOperationsController,
+    CrossPromotionLocalRescheduleController,
   ],
   providers: [
     CrossPromotionPlansService,
@@ -27,6 +30,7 @@ import { CrossPromotionDirectWorker } from './cross-promotion-direct-worker.serv
     CrossPromotionPlanSchedulingService,
     CrossPromotionDirectDraftService,
     CrossPromotionDirectOperationsService,
+    CrossPromotionLocalRescheduleService,
     CrossPromotionDirectStageRunner,
     CrossPromotionDirectWorker,
     CrossPromotionPlanLifecycleService,

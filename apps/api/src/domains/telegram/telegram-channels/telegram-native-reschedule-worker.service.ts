@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
+import { requireUnrelatedPromotionPost } from './telegram-managed-post-ownership';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramImportDueWorker } from './telegram-import-due-worker';
@@ -327,6 +328,7 @@ export class TelegramNativeRescheduleWorker
       checkActive();
       await assertNativeRescheduleClaim(tx, row, true);
       await assertNativeRescheduleSource(tx, row);
+      await requireUnrelatedPromotionPost(tx, row.workspaceId, row.postId);
       await port?.assertBeforeMutation(tx, row);
       checkActive();
     };

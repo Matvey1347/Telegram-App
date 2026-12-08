@@ -19,6 +19,7 @@ import {
   telegramImportPruneBefore,
   validateTelegramImportCommand,
 } from './telegram-import-operation-time';
+import { requireUnrelatedPromotionPost } from './telegram-managed-post-ownership';
 import { parseRescheduleInstant } from './telegram-local-reschedule.service';
 import { validNativeObservationIds } from './telegram-managed-post-native-observation-lock';
 import {
@@ -164,6 +165,7 @@ export class TelegramNativeRescheduleService {
           throw new ConflictException(
             'An earlier reschedule still awaits confirmation.',
           );
+        await requireUnrelatedPromotionPost(tx, scope.workspaceId, postId);
         const post = await tx.telegramManagedPost.findFirst({
           where: {
             ...ordinaryNativeRescheduleWhere(

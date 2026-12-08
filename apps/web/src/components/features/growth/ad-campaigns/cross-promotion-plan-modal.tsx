@@ -39,6 +39,9 @@ import {
   isCurrentPromotionScope,
   useCrossPromotionDirectScope,
 } from "./use-cross-promotion-direct-scope";
+import { localPromotionScheduleInput } from "./cross-promotion-local-reschedule-input";
+import { useCrossPromotionLocalReschedule } from "./use-cross-promotion-local-reschedule";
+import { CrossPromotionLocalRescheduleRecovery } from "./cross-promotion-local-reschedule-recovery";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
@@ -159,6 +162,7 @@ export function CrossPromotionPlanModal({
   } = state;
   const i18n = useOptionalI18n();
   const directScope = useCrossPromotionDirectScope();
+  const localReschedule = useCrossPromotionLocalReschedule(directScope, initial?.id, open);
   const newDirect =
     !initial &&
     mode === "create" &&
@@ -546,7 +550,14 @@ export function CrossPromotionPlanModal({
             ).toISOString()
           : null,
       } satisfies CreateCrossPromotionPlanPayload;
-      if (publicationId && channelId && onReplacePublicationChannelSchedule) {
+      const scopeOnly = publicationId && channelId ? { publicationId, channelId } : undefined;
+      const pureLocal = initial && directScope && !outgoingChanged && !changedIds.length && (scopeOnly || (!replaceAndPublishNow && scheduleChanged && payload.title === initial.title && (payload.advertiserId ?? null) === (initial.advertiserId ?? null) && (payload.partnerTelegramUsername ?? null) === (initial.partnerTelegramUsername ?? null) && JSON.stringify(payload.targets) === JSON.stringify(initial.targets)))
+        ? localPromotionScheduleInput(initial, payload, scopeOnly) : null;
+      if (pureLocal) {
+        await localReschedule.submit(pureLocal);
+        return;
+      }
+      if (publicationId && channelId && replaceAndPublishNow && onReplacePublicationChannelSchedule) {
         await onReplacePublicationChannelSchedule(publicationId, channelId, payload);
       } else if (publicationId && channelId && onUpdatePublicationChannelSchedule) {
         await onUpdatePublicationChannelSchedule(publicationId, channelId, payload);
@@ -665,6 +676,7 @@ export function CrossPromotionPlanModal({
       setSavingDraft(false);
     }
   };
+  if (localReschedule.show) return <CrossPromotionLocalRescheduleRecovery job={localReschedule} timezone={timezone} onClose={onClose} />;
   return (
     <>
       <CrossPromotionPlanView

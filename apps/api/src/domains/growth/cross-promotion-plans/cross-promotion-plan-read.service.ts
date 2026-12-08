@@ -238,6 +238,10 @@ export class CrossPromotionPlanReadService {
           telegramMessageIds: true,
           telegramRemoteStatus: true,
           publishedAt: true,
+          status: true,
+          scheduleMode: true,
+          scheduledAt: true,
+          updatedAt: true,
         },
       }),
       advertiserIds.length
@@ -513,12 +517,25 @@ export class CrossPromotionPlanReadService {
         ),
         publicationPost,
         targets,
-        placementPostIds: placements.map((placement) => ({
-          ...placement,
-          isPublishedInTelegram: publishedManagedPostIds.has(
-            placement.managedPostId,
-          ),
-        })),
+        placementPostIds: placements.map((placement) => {
+          const managed = managedPostById.get(placement.managedPostId);
+          return {
+            ...placement,
+            isPublishedInTelegram: publishedManagedPostIds.has(
+              placement.managedPostId,
+            ),
+            ...(managed?.status === 'SCHEDULED' &&
+              managed.scheduleMode &&
+              managed.scheduledAt &&
+              managed.updatedAt && {
+                schedule: {
+                  mode: managed.scheduleMode,
+                  scheduledAt: managed.scheduledAt.toISOString(),
+                  updatedAt: managed.updatedAt.toISOString(),
+                },
+              }),
+          };
+        }),
         baselineTargetCounters: baselines,
         baselinePublisherSubscribers: publisherBaselines,
         targetResults: targets.map((target) => {

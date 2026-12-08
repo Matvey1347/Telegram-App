@@ -75,7 +75,7 @@ export function useDurableImportOperation<
       input: Input,
       clientCommandId: string,
     ) => Promise<Operation>;
-    cancel: ImportControl<Operation>;
+    cancel?: ImportControl<Operation>;
     commandKey: (workspaceId: string, actorId: string, input: Input) => string;
     hasAppliedItems: (operation: Operation) => boolean;
     recoveredCommand?: (operation: Operation) => { input: Input; clientCommandId: string } | undefined;
@@ -456,13 +456,14 @@ export function useDurableImportOperation<
         resetAdmission();
       return accepted;
     },
-    cancel: (operationId: string) =>
-      control.mutate({
+    cancel: (operationId: string) => {
+      if (operationApi.cancel) control.mutate({
         operationId,
         request,
         apply: operationApi.cancel,
         previousStatus: operation?.status,
-      }),
+      });
+    },
     control: (operationId: string, apply: ImportControl<Operation>) =>
       control.mutate({
         operationId,

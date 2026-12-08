@@ -23,7 +23,10 @@ import {
   telegramImportPruneBefore,
   validateTelegramImportCommand,
 } from './telegram-import-operation-time';
-import { requireNotActiveDirectManagedPosts } from './telegram-managed-post-ownership';
+import {
+  requireNotActiveDirectManagedPosts,
+  requireUnrelatedPromotionPost,
+} from './telegram-managed-post-ownership';
 import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
 import {
   localManagedPostScheduleError,
@@ -80,7 +83,9 @@ export class TelegramLocalRescheduleService {
     const target = { ...scope, channelId, postId };
     const clientCommandId = command.clientCommandId.toLowerCase();
     const scheduledAt = parseRescheduleInstant(command.scheduledAt);
-    const originalScheduledAt = parseRescheduleInstant(command.originalScheduledAt);
+    const originalScheduledAt = parseRescheduleInstant(
+      command.originalScheduledAt,
+    );
     const expectedRevision = parseRescheduleInstant(command.expectedRevision);
     if (+scheduledAt === +originalScheduledAt)
       throw new BadRequestException('Choose a different publication time.');
@@ -230,6 +235,7 @@ export class TelegramLocalRescheduleService {
     });
     if (!candidate?.sourceId)
       throw new ConflictException('The original LOCAL schedule has changed.');
+    await requireUnrelatedPromotionPost(tx, workspaceId, postId);
     await requireNotActiveDirectManagedPosts(tx, {
       workspaceId,
       channelId,
