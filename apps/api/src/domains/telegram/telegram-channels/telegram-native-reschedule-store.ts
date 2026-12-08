@@ -1,3 +1,4 @@
+import { ConflictException } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import {
   Prisma,
@@ -18,7 +19,8 @@ export const NATIVE_RESCHEDULE_UNRESOLVED = [
 ] as const;
 export const NATIVE_RESCHEDULE_ATTEMPTS = 3;
 export type NativeRescheduleClaim = NativeRow;
-export const NATIVE_RESCHEDULE_OWNER_PREFIX = 'reschedule:command:';
+import { NATIVE_RESCHEDULE_OWNER_PREFIX } from '../../operations/scheduled-tasks/due-work-predicates';
+export { NATIVE_RESCHEDULE_OWNER_PREFIX };
 export const nativeRescheduleOwner = (id: string) =>
   `${NATIVE_RESCHEDULE_OWNER_PREFIX}${id}`;
 export class NativeRescheduleClaimLost extends Error {}
@@ -47,6 +49,11 @@ export function nativeRescheduleOperation(
     canCancel: row.status === 'PENDING' && row.attempts === 0,
     originalMessageIds: row.oldMessageIds,
     resultMessageIds: row.newMessageIds,
+    ...(row.publishedAt &&
+      row.publishedMessageIds.length && {
+        publishedAt: row.publishedAt.toISOString(),
+        publishedMessageIds: row.publishedMessageIds,
+      }),
     status: row.status,
     ...(row.resultRevision && {
       resultRevision: row.resultRevision.toISOString(),
@@ -107,6 +114,52 @@ export function ordinaryNativeRescheduleWhere(
       },
     ],
   };
+}
+
+/** Scheduled IDs belong to the canonical destination, not a catalog row or sender alias. */
+type NativeIdentityScope = {
+  workspaceId: string;
+  channelId: string;
+  postId: string;
+  telegramChatId: string;
+};
+async function assertUniqueNativeIds(
+  tx: Prisma.TransactionClient,
+  input: NativeIdentityScope,
+  ids: string[],
+  namespace: 'scheduled' | 'published',
+) {
+  const field =
+    namespace === 'scheduled'
+      ? Prisma.sql`other."telegramScheduledMessageIds"`
+      : Prisma.sql`other."telegramMessageIds"`;
+  const [alias] = await tx.$queryRaw<{ id: string }[]>`
+    SELECT other.id FROM "TelegramManagedPost" other
+    JOIN "TelegramChannel" channel ON channel.id=other."telegramChannelId" AND channel."workspaceId"=other."workspaceId"
+    WHERE other."workspaceId"=${input.workspaceId} AND other.id<>${input.postId}
+      AND ${field} && ${ids}::text[]
+      AND (channel.id=${input.channelId}
+        OR regexp_replace(btrim(channel."telegramChatId"), '^(-100|-)', '')=regexp_replace(btrim(${input.telegramChatId}), '^(-100|-)', '')
+        OR regexp_replace(btrim(other."nativeTelegramChatId"), '^(-100|-)', '')=regexp_replace(btrim(${input.telegramChatId}), '^(-100|-)', ''))
+    LIMIT 1
+  `;
+  if (alias)
+    throw new ConflictException(
+      'Telegram message IDs are referenced by another managed publication.',
+    );
+}
+export function assertUniqueNativeScheduleIdentity(
+  tx: Prisma.TransactionClient,
+  input: NativeIdentityScope & { oldMessageIds: string[] },
+) {
+  return assertUniqueNativeIds(tx, input, input.oldMessageIds, 'scheduled');
+}
+export function assertUniqueNativePublishedIdentity(
+  tx: Prisma.TransactionClient,
+  input: NativeIdentityScope,
+  ids: string[],
+) {
+  return assertUniqueNativeIds(tx, input, ids, 'published');
 }
 
 export async function nextNativeRescheduleDue(

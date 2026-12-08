@@ -3,6 +3,7 @@ import type {
   TelegramManagedPost,
   TelegramManagedPostLinkSource,
 } from '@prisma/client';
+import { managedPostIdentityUnclaimedWhere } from '../../operations/scheduled-tasks/due-work-predicates';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { findProtectedNativePublicationAliases } from './telegram-managed-post-ownership';
 
@@ -102,6 +103,7 @@ export async function updateManagedPostIdentityIfUnchanged(
       where: {
         id: post.id,
         nativeScheduleLineageRequired: false,
+        AND: [managedPostIdentityUnclaimedWhere],
         ...(readSnapshot ? managedPostReadSnapshotWhere(readSnapshot) : {}),
         ...(data.status === 'PUBLISHED'
           ? { sendOperations: { none: { status: { not: 'ACKED' } } } }

@@ -39,6 +39,7 @@ type Result = {
   publicationId: string | null;
   scheduledAt: string;
   resultRevision: string;
+  publishedMessageIds?: string[];
 };
 export async function refreshPromotionScheduleProjection(
   client: QueryClient,
@@ -66,14 +67,37 @@ export async function refreshPromotionScheduleProjection(
           item.telegramChannelId === result.channelId &&
           (item.publicationId ?? null) === result.publicationId,
       );
+      const slots = result.publicationId
+        ? fresh.publicationPost.publisherPublications?.find(
+            (publication) => publication.id === result.publicationId,
+          )?.placements
+        : (fresh.publicationPost.publisherPlacements ??
+          fresh.publisherChannelIds.map((telegramChannelId) => ({
+            telegramChannelId,
+            scheduledAt: fresh.scheduledAt,
+          })));
+      const slot = slots?.find(
+        (item) => item.telegramChannelId === result.channelId,
+      );
+      const scheduled =
+        link?.schedule &&
+        Date.parse(link.schedule.scheduledAt) ===
+          Date.parse(result.scheduledAt) &&
+        Date.parse(link.schedule.updatedAt) >=
+          Date.parse(result.resultRevision);
+      const published =
+        link?.publication &&
+        Date.parse(link.publication.updatedAt) >=
+          Date.parse(result.resultRevision) &&
+        Date.parse(link.publication.publishedAt) >=
+          Math.floor(Date.parse(result.scheduledAt) / 1000) * 1000 &&
+        (!result.publishedMessageIds ||
+          JSON.stringify(link.publication.messageIds) ===
+            JSON.stringify(result.publishedMessageIds));
       if (
-        !link?.schedule ||
-        Date.parse(link.schedule.scheduledAt) !==
-          Date.parse(result.scheduledAt) ||
-        !(
-          Date.parse(link.schedule.updatedAt) >=
-          Date.parse(result.resultRevision)
-        )
+        !slot ||
+        Date.parse(slot.scheduledAt) !== Date.parse(result.scheduledAt) ||
+        (result.publishedMessageIds ? !published : !scheduled && !published)
       )
         throw new Error("Could not verify the saved promotion schedule.");
     }

@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
 import { CreateCrossPromotionPlanDto } from './dto';
@@ -15,6 +19,9 @@ import {
 } from './cross-promotion-placement-input';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 import { CrossPromotionDirectDraftService } from './cross-promotion-direct-draft.service';
+
+import { updatePublicationInTelegram } from './cross-promotion-publication-update';
+import { markLegacyPromotionEffect } from './cross-promotion-legacy-mutation-context';
 
 type DirectDraft = Awaited<
   ReturnType<CrossPromotionDirectDraftService['forPlan']>
@@ -41,10 +48,12 @@ export class CrossPromotionPlanSchedulingService {
   async remove(userId: string, id: string) {
     const context = await this.plans.removalContext(userId, id);
     if (context.remotePostIds.length) {
+      await markLegacyPromotionEffect();
       const result = await this.remoteDeletion.deletePublishedManagedPosts({
         workspaceId: context.workspaceId,
         managedPostIds: context.remotePostIds,
         exactNativeSchedules: true,
+        beforeRemoteMutation: () => markLegacyPromotionEffect(),
       });
       if (result.failed) {
         throw new ConflictException(
@@ -52,6 +61,7 @@ export class CrossPromotionPlanSchedulingService {
         );
       }
     }
+    await markLegacyPromotionEffect();
     return this.plans.remove(userId, id);
   }
 
@@ -82,6 +92,7 @@ export class CrossPromotionPlanSchedulingService {
       planId = plan.id;
       direct = await this.directDrafts.forPlan(userId, plan.id, dto);
       planningScopeReady = true;
+      await markLegacyPromotionEffect();
       await this.placementPublisher.schedulePosts(
         userId,
         dto,
@@ -157,6 +168,7 @@ export class CrossPromotionPlanSchedulingService {
       total,
     );
     try {
+      await markLegacyPromotionEffect();
       await this.placementPublisher.schedulePosts(
         userId,
         context.dto,
@@ -242,6 +254,7 @@ export class CrossPromotionPlanSchedulingService {
     );
     await this.plans.validateForScheduling(userId, dto);
     const previous = await this.plans.placementsForReschedule(userId, id);
+    await markLegacyPromotionEffect();
     await this.plans.claimRescheduling(userId, id);
     try {
       const context = await this.plans.removalContext(userId, id);
@@ -254,9 +267,12 @@ export class CrossPromotionPlanSchedulingService {
           1,
           total,
         );
+        await markLegacyPromotionEffect();
         const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
           workspaceId: context.workspaceId,
           managedPostIds: context.remotePostIds,
+          exactNativeSchedules: true,
+          beforeRemoteMutation: () => markLegacyPromotionEffect(),
         });
         if (deletion.failed) {
           throw new Error(
@@ -277,12 +293,14 @@ export class CrossPromotionPlanSchedulingService {
       for (const placement of previous) {
         if (context.remotePostIds.includes(placement.managedPostId)) continue;
         signal.throwIfAborted();
+        await markLegacyPromotionEffect();
         await this.telegramChannels.deleteManagedPost(
           userId,
           placement.telegramChannelId,
           placement.managedPostId,
         );
       }
+      await markLegacyPromotionEffect();
       await this.placementPublisher.schedulePosts(
         userId,
         dto,
@@ -357,9 +375,12 @@ export class CrossPromotionPlanSchedulingService {
           1,
           total,
         );
+        await markLegacyPromotionEffect();
         const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
           workspaceId: context.workspaceId,
           managedPostIds: context.remotePostIds,
+          exactNativeSchedules: true,
+          beforeRemoteMutation: () => markLegacyPromotionEffect(),
         });
         if (deletion.failed) {
           throw new Error(
@@ -385,12 +406,14 @@ export class CrossPromotionPlanSchedulingService {
       for (const placement of previous) {
         if (context.remotePostIds.includes(placement.managedPostId)) continue;
         signal.throwIfAborted();
+        await markLegacyPromotionEffect();
         await this.telegramChannels.deleteManagedPost(
           userId,
           placement.telegramChannelId,
           placement.managedPostId,
         );
       }
+      await markLegacyPromotionEffect();
       await this.placementPublisher.publishPostsNow(
         userId,
         immediate,
@@ -438,129 +461,16 @@ export class CrossPromotionPlanSchedulingService {
     onProgress: Progress = () => undefined,
     signal?: AbortSignal,
   ) {
-    const publication = publisherPublications(dto).find(
-      (item) => item.id === publicationId,
-    );
-    if (!publication) throw new BadRequestException('Partner post not found');
-    const placements = (
-      await this.plans.placementsForReschedule(userId, id)
-    ).filter((item) => item.publicationId === publicationId);
-    if (!placements.length)
-      throw new BadRequestException(
-        'Partner post has no Telegram publications',
-      );
-    const total = placements.length + 2;
-    onProgress(
-      { phase: 'VALIDATING', message: 'Validating partner post update' },
-      0,
-      total,
-    );
-    // This action edits an already-created Telegram message in place. It
-    // cannot move its local/native delivery clock. Do not persist a changed
-    // timestamp unless the replacement flow has recreated the delivery.
-    const existingSchedule = await this.plans.publicationScheduleForUpdate(
-      userId,
-      id,
-      publicationId,
-    );
-    const expectedTimes = new Map(
-      existingSchedule.map((item) => [
-        item.telegramChannelId,
-        Date.parse(item.scheduledAt),
-      ]),
-    );
-    if (
-      publication.placements.length !== existingSchedule.length ||
-      publication.placements.some(
-        (item) =>
-          !Number.isFinite(Date.parse(item.scheduledAt)) ||
-          expectedTimes.get(item.telegramChannelId) !==
-            Date.parse(item.scheduledAt),
-      )
-    ) {
-      throw new BadRequestException(
-        'A partner-post time cannot be changed in place. Replace the publication to create a new Telegram schedule.',
-      );
-    }
-    const nextPost = managedPostPayload(dto, publication.post);
-    const existingPosts = new Map(
-      (
-        await this.plans.managedPostsForPublicationUpdate(
-          userId,
-          id,
-          publicationId,
-        )
-      ).map((post) => [post.linkedManagedPostId ?? post.id, post]),
-    );
-    // Do this before the first remote edit.  Telegram cannot atomically edit
-    // messages in several channels; without this preflight a deleted/stale
-    // managed-post record makes the operation stop halfway through and leaves
-    // earlier channels with the new copy while later ones retain the old copy.
-    const unavailablePlacements = placements.filter((placement) => {
-      const post = existingPosts.get(placement.managedPostId);
-      return !post || post.telegramChannelId !== placement.telegramChannelId;
-    });
-    if (unavailablePlacements.length) {
-      throw new BadRequestException(
-        `Partner post cannot be updated because its managed post is missing for ${unavailablePlacements.map((placement) => placement.telegramChannelId).join(', ')}. Replace the publication to recreate the missing Telegram post, then try again.`,
-      );
-    }
-    const resolvedPlacements: ScheduledPost[] = [];
-    for (const [index, placement] of placements.entries()) {
-      signal?.throwIfAborted();
-      const current = existingPosts.get(placement.managedPostId)!;
-      const resolvedPlacement = { ...placement, managedPostId: current.id };
-      resolvedPlacements.push(resolvedPlacement);
-      // This is an explicit remote-repair action. Do not skip Telegram merely
-      // because the local snapshot already matches: a previous Bot API edit can
-      // have saved the new text locally while Telegram still has degraded
-      // premium custom-emoji entities. Reapplying every placement lets the
-      // MTProto repair stage restore those entities consistently.
-      onProgress(
-        {
-          phase: 'SCHEDULING',
-          message: `Updating post in ${placement.telegramChannelId}`,
-          telegramChannelId: placement.telegramChannelId,
-        },
-        index,
-        total,
-      );
-      await this.telegramChannels.updateManagedPost(
-        userId,
-        placement.telegramChannelId,
-        resolvedPlacement.managedPostId,
-        nextPost,
-      );
-      onProgress(
-        {
-          phase: 'SCHEDULING',
-          message: `Updated post in ${placement.telegramChannelId}`,
-          telegramChannelId: placement.telegramChannelId,
-          success: true,
-        },
-        index + 1,
-        total,
-      );
-    }
-    signal?.throwIfAborted();
-    onProgress(
-      { phase: 'SAVING', message: 'Saving partner post update' },
-      total - 1,
-      total,
-    );
-    const updated = await this.plans.replacePublicationPlacements(
+    return updatePublicationInTelegram(
+      this.plans,
+      this.telegramChannels,
       userId,
       id,
       publicationId,
       dto,
-      resolvedPlacements,
+      onProgress,
+      signal,
     );
-    onProgress(
-      { phase: 'SAVING', message: 'Partner post updated', success: true },
-      total,
-      total,
-    );
-    return updated;
   }
 
   async replacePublicationAndPublishNow(
@@ -606,15 +516,19 @@ export class CrossPromotionPlanSchedulingService {
           1,
           total,
         );
+        await markLegacyPromotionEffect();
         const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
           workspaceId: context.workspaceId,
           managedPostIds: remotePostIds,
+          exactNativeSchedules: true,
+          beforeRemoteMutation: () => markLegacyPromotionEffect(),
         });
         if (deletion.failed)
           throw new Error('Existing Telegram posts could not be deleted');
       }
       for (const placement of previous) {
         if (!remotePostIds.includes(placement.managedPostId)) {
+          await markLegacyPromotionEffect();
           await this.telegramChannels.deleteManagedPost(
             userId,
             placement.telegramChannelId,
@@ -622,6 +536,7 @@ export class CrossPromotionPlanSchedulingService {
           );
         }
       }
+      await markLegacyPromotionEffect();
       await this.placementPublisher.publishPostsNow(
         userId,
         immediate,
@@ -671,8 +586,10 @@ export class CrossPromotionPlanSchedulingService {
     );
     if (!publication || !nextPlacement || !previous)
       throw new BadRequestException('Partner-post channel placement not found');
+    await markLegacyPromotionEffect();
     await this.plans.claimRescheduling(userId, id);
     try {
+      await markLegacyPromotionEffect();
       await this.telegramChannels.scheduleManagedPost(
         userId,
         channelId,
@@ -722,27 +639,22 @@ export class CrossPromotionPlanSchedulingService {
     );
     if (!publication || !nextPlacement || !previous)
       throw new BadRequestException('Partner-post channel placement not found');
+    await markLegacyPromotionEffect();
     await this.plans.claimRescheduling(userId, id);
     try {
       const context = await this.plans.removalContext(userId, id);
+      await markLegacyPromotionEffect();
       const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
         workspaceId: context.workspaceId,
         managedPostIds: [previous.managedPostId],
+        exactNativeSchedules: true,
+        beforeRemoteMutation: () => markLegacyPromotionEffect(),
       });
-      // A user may already have deleted the published Telegram message manually.
-      // That is the desired end state for this replacement, so only fail for an
-      // operational deletion error rather than a missing remote message.
-      const onlyAlreadyMissing =
-        deletion.failed > 0 &&
-        deletion.results
-          .filter((result) => !result.success)
-          .every(
-            (result) =>
-              result.error?.includes('could not be identified') ||
-              result.error?.includes('no published Telegram message IDs'),
-          );
-      if (deletion.failed && !onlyAlreadyMissing)
-        throw new Error('Existing Telegram post could not be deleted');
+      if (deletion.failed)
+        throw new Error(
+          'Existing Telegram post could not be confirmed deleted',
+        );
+      await markLegacyPromotionEffect();
       await this.telegramChannels.deleteManagedPost(
         userId,
         channelId,
@@ -752,12 +664,14 @@ export class CrossPromotionPlanSchedulingService {
         userId,
         channelId,
       );
+      await markLegacyPromotionEffect();
       const post = await this.telegramChannels.createManagedPost(
         userId,
         channelId,
         managedPostPayload(dto, publication.post, nextPlacement),
         { groupId: group.id },
       );
+      await markLegacyPromotionEffect();
       await this.telegramChannels.scheduleManagedPost(
         userId,
         channelId,

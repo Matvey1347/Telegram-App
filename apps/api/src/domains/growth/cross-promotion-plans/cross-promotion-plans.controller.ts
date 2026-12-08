@@ -5,6 +5,7 @@ import {
   Patch,
   Get,
   Param,
+  ParseUUIDPipe,
   Post,
   Query,
   Res,
@@ -29,6 +30,8 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 
+import { CrossPromotionLegacyMutationService } from './cross-promotion-legacy-mutation.service';
+
 @UseGuards(JwtAuthGuard)
 @Controller('cross-promotion-plans')
 export class CrossPromotionPlansController {
@@ -38,11 +41,25 @@ export class CrossPromotionPlansController {
     private readonly streamResponse: StreamResponseService,
     private readonly botNotification: CrossPromotionPlanBotNotificationService,
     private readonly drafts: CrossPromotionPlanDraftService,
+    private readonly legacy: CrossPromotionLegacyMutationService,
   ) {}
 
   @Get()
   list(@CurrentUser() user: JwtUser, @Query('kind') kind?: string) {
     return this.service.list(user.sub, kind);
+  }
+
+  @Get(':id/legacy-mutations')
+  legacyMutationHistory(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.legacy.history(user.sub, id);
+  }
+  @Post(':id/legacy-mutations/:operationId/cancel')
+  cancelLegacyMutation(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('operationId', ParseUUIDPipe) operationId: string,
+  ) {
+    return this.legacy.cancel(user.sub, id, operationId);
   }
 
   @Post('schedule-stream')
@@ -79,7 +96,9 @@ export class CrossPromotionPlansController {
 
   @Delete(':id')
   remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.scheduling.remove(user.sub, id);
+    return this.legacy.run(user.sub, id, 'REMOVE', {}, () =>
+      this.scheduling.remove(user.sub, id),
+    );
   }
 
   @Patch(':id/title')
@@ -135,12 +154,14 @@ export class CrossPromotionPlansController {
       heartbeatIntervalMs: 15_000,
       persistLifecycleLogs: false,
       action: (onProgress, signal) =>
-        this.scheduling.replaceAndSchedule(
-          user.sub,
-          id,
-          dto,
-          onProgress,
-          signal,
+        this.legacy.run(user.sub, id, 'REPLACE_SCHEDULE', dto, () =>
+          this.scheduling.replaceAndSchedule(
+            user.sub,
+            id,
+            dto,
+            onProgress,
+            signal,
+          ),
         ),
     });
   }
@@ -156,12 +177,14 @@ export class CrossPromotionPlansController {
       eventPrefix: 'cross_promotion_plan.publish_now_stream',
       persistLifecycleLogs: false,
       action: (onProgress, signal) =>
-        this.scheduling.replaceAndPublishNow(
-          user.sub,
-          id,
-          dto,
-          onProgress,
-          signal,
+        this.legacy.run(user.sub, id, 'REPLACE_PUBLISH_NOW', dto, () =>
+          this.scheduling.replaceAndPublishNow(
+            user.sub,
+            id,
+            dto,
+            onProgress,
+            signal,
+          ),
         ),
     });
   }
@@ -178,13 +201,20 @@ export class CrossPromotionPlansController {
       eventPrefix: 'cross_promotion_plan.publication_update_stream',
       persistLifecycleLogs: false,
       action: (onProgress, signal) =>
-        this.scheduling.updatePublicationInTelegram(
+        this.legacy.run(
           user.sub,
           id,
-          publicationId,
-          dto,
-          onProgress,
-          signal,
+          'UPDATE_PUBLICATION',
+          { publicationId, dto },
+          () =>
+            this.scheduling.updatePublicationInTelegram(
+              user.sub,
+              id,
+              publicationId,
+              dto,
+              onProgress,
+              signal,
+            ),
         ),
     });
   }
@@ -197,12 +227,19 @@ export class CrossPromotionPlansController {
     @Param('channelId') channelId: string,
     @Body() dto: CreateCrossPromotionPlanDto,
   ) {
-    return this.scheduling.updatePublicationChannelSchedule(
+    return this.legacy.run(
       user.sub,
       id,
-      publicationId,
-      channelId,
-      dto,
+      'UPDATE_CHANNEL_SCHEDULE',
+      { publicationId, channelId, dto },
+      () =>
+        this.scheduling.updatePublicationChannelSchedule(
+          user.sub,
+          id,
+          publicationId,
+          channelId,
+          dto,
+        ),
     );
   }
 
@@ -214,12 +251,19 @@ export class CrossPromotionPlansController {
     @Param('channelId') channelId: string,
     @Body() dto: CreateCrossPromotionPlanDto,
   ) {
-    return this.scheduling.replacePublicationChannelSchedule(
+    return this.legacy.run(
       user.sub,
       id,
-      publicationId,
-      channelId,
-      dto,
+      'REPLACE_CHANNEL_SCHEDULE',
+      { publicationId, channelId, dto },
+      () =>
+        this.scheduling.replacePublicationChannelSchedule(
+          user.sub,
+          id,
+          publicationId,
+          channelId,
+          dto,
+        ),
     );
   }
 
@@ -235,13 +279,20 @@ export class CrossPromotionPlansController {
       eventPrefix: 'cross_promotion_plan.publication_publish_now_stream',
       persistLifecycleLogs: false,
       action: (onProgress, signal) =>
-        this.scheduling.replacePublicationAndPublishNow(
+        this.legacy.run(
           user.sub,
           id,
-          publicationId,
-          dto,
-          onProgress,
-          signal,
+          'REPLACE_PUBLICATION_NOW',
+          { publicationId, dto },
+          () =>
+            this.scheduling.replacePublicationAndPublishNow(
+              user.sub,
+              id,
+              publicationId,
+              dto,
+              onProgress,
+              signal,
+            ),
         ),
     });
   }
@@ -257,7 +308,9 @@ export class CrossPromotionPlansController {
       heartbeatIntervalMs: 15_000,
       persistLifecycleLogs: false,
       action: (onProgress, signal) =>
-        this.scheduling.resume(user.sub, id, onProgress, signal),
+        this.legacy.run(user.sub, id, 'RESUME', {}, () =>
+          this.scheduling.resume(user.sub, id, onProgress, signal),
+        ),
     });
   }
 

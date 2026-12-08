@@ -381,14 +381,14 @@ export async function withOrdinaryNativeReplacement<T>(input: {
   if (admitted.count !== 1) throw new Error('The native schedule changed or is already claimed');
   let projected = false;
   try {
-    if (isOverdue && await prisma.telegramManagedPost.findFirst({
+    if (await prisma.telegramManagedPost.findFirst({
       where: {
         workspaceId: post.workspaceId, telegramChannelId: post.telegramChannelId,
         id: { not: post.id }, telegramScheduledMessageIds: { hasSome: post.telegramScheduledMessageIds },
       },
       select: { id: true },
     }))
-      throw telegramPostsBadRequest('TELEGRAM_POST_NOT_SCHEDULED', 'Overdue Telegram scheduled IDs are referenced by another managed post');
+      throw telegramPostsBadRequest('TELEGRAM_POST_NOT_SCHEDULED', 'Telegram scheduled IDs are referenced by another managed post');
     const verifiedReplacementSourceId = isOverdue
       ? await verifyOverdueNativeReplacement(input, post, channelReference)
       : undefined;

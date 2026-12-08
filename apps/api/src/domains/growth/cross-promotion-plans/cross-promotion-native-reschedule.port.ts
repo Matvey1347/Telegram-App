@@ -146,6 +146,44 @@ export class CrossPromotionNativeReschedulePort implements NativePlacementResche
       !sameIds(recovery.newMessageIds, post.telegramScheduledMessageIds)
     )
       throw new NativeRescheduleScopeChanged();
+    return this.projectPlan(tx, row);
+  }
+
+  async projectPublishedAcknowledgement(
+    tx: Prisma.TransactionClient,
+    row: Stage,
+    post: TelegramManagedPost,
+  ) {
+    if (
+      post.id !== row.postId ||
+      post.workspaceId !== row.workspaceId ||
+      post.telegramChannelId !== row.channelId ||
+      post.sourceId !== row.sourceId ||
+      post.nativeTelegramChatId !== row.telegramChatId ||
+      post.nativeTelegramUserId !== row.telegramUserId ||
+      post.status !== 'PUBLISHED' ||
+      post.telegramRemoteStatus !== 'PUBLISHED' ||
+      !post.publishedAt ||
+      !post.telegramMessageIds.length ||
+      post.telegramScheduledMessageIds.length
+    )
+      throw new NativeRescheduleScopeChanged();
+    const recovery = await tx.telegramManagedPostNativeRecovery.findUnique({
+      where: { postId: post.id },
+    });
+    if (
+      !recovery ||
+      recovery.owner !== nativeRescheduleOwner(row.id) ||
+      recovery.status !== 'ACKED' ||
+      +recovery.scheduledAt !== +row.scheduledAt ||
+      recovery.sourceId !== row.sourceId ||
+      !recovery.newMessageIds.length
+    )
+      throw new NativeRescheduleScopeChanged();
+    return this.projectPlan(tx, row);
+  }
+
+  private async projectPlan(tx: Prisma.TransactionClient, row: Stage) {
     const saved =
       await tx.telegramManagedPostNativeRescheduleOperation.findFirst({
         where: {

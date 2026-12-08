@@ -33,6 +33,8 @@ export type TelegramNativeRescheduleOperation = TelegramNativeRescheduleCommand 
   canCancel: boolean;
   originalMessageIds: string[];
   resultMessageIds: string[];
+  publishedMessageIds?: string[];
+  publishedAt?: string;
   resultRevision?: string;
   adPlacement?: {
     saleId: string;

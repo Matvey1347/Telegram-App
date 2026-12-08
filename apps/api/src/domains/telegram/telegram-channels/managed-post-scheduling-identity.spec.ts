@@ -69,7 +69,7 @@ describe('Telegram managed post scheduled identity', () => {
       telegramManagedPost: {
         count: jest.fn().mockResolvedValue(1),
         findMany: jest.fn().mockResolvedValue([]),
-        findFirst: jest.fn().mockResolvedValue(post),
+        findFirst: jest.fn(async (query?: {where?: {id?: {not?: string}}}) => query?.where?.id?.not === post.id ? null : post),
         update,
         updateMany: jest.fn(({ data }: { data: Record<string, unknown> }) => {
           stored = { ...stored, ...data };

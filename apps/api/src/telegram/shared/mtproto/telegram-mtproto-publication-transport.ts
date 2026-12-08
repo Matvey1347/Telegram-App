@@ -383,6 +383,7 @@ export class TelegramMtprotoPublicationTransport {
     params: NativeSchedulePublicationRead,
   ): Promise<NativeSchedulePublicationMessages> {
     return withTelegramReadDeadline({
+      signal: params.signal,
       timeoutMs: 45_000,
       label: 'Telegram native schedule lineage lookup',
       create: (signal) => this.context.createClient(params, signal),

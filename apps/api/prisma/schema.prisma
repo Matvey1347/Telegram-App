@@ -1170,6 +1170,8 @@ model Workspace {
   crossPromotionDirectOperations         CrossPromotionDirectOperation[]
   crossPromotionLocalRescheduleReceipts  CrossPromotionLocalRescheduleReceipt[]
   crossPromotionNativeRescheduleOperations CrossPromotionNativeRescheduleOperation[]
+  crossPromotionLegacyMutations CrossPromotionLegacyMutation[]
+  crossPromotionLifecycleDeletions CrossPromotionLifecycleDeletion[]
   mutualPromotionParticipants            MutualPromotionFolderParticipant[]
   mutualPromotionPosts                   MutualPromotionFolderPost[]
   mutualPromotionDeliveries              MutualPromotionPostDelivery[]
@@ -4685,6 +4687,42 @@ model CrossPromotionPlan {
   @@index([placementPostIds], type: Gin, map: "CrossPromotionPlan_placement_ids_gin_idx")
 }
 
+enum CrossPromotionLegacyMutationStatus {
+  RUNNING
+  SUCCESS
+  FAILED
+  UNKNOWN
+  CANCELLED
+}
+
+model CrossPromotionLegacyMutation {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String
+  actorUserId String
+  planId String
+  kind String
+  requestHash String @db.VarChar(64)
+  payload Json
+  expectedPlanRevision DateTime
+  status CrossPromotionLegacyMutationStatus @default(RUNNING)
+  effectStartedAt DateTime?
+  createdAt DateTime @default(now())
+  finishedAt DateTime?
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "CrossPromotionLegacyMutation_workspace_fkey")
+  @@index([workspaceId, planId, status], map: "CrossPromotionLegacyMutation_plan_status_idx")
+  @@index([workspaceId, actorUserId, planId, createdAt], map: "CrossPromotionLegacyMutation_history_idx")
+}
+
+model CrossPromotionLifecycleDeletion {
+  workspaceId String
+  planId String
+  postId String
+  target Json
+  admittedAt DateTime @default(now())
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade, map: "CrossPromotionLifecycleDeletion_workspace_fkey")
+  @@id([workspaceId, planId, postId], map: "CrossPromotionLifecycleDeletion_pkey")
+}
+
 model CrossPromotionNativeRescheduleOperation {
   id                   String   @id @default(uuid()) @db.Uuid
   workspaceId          String
@@ -4694,6 +4732,8 @@ model CrossPromotionNativeRescheduleOperation {
   requestHash          String   @db.VarChar(64)
   expectedPlanRevision DateTime
   changes              Json
+  localResults         Json @default("[]")
+  localResultPlanRevision DateTime?
   acceptedAt           DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -6983,6 +7023,9 @@ model TelegramManagedPostNativeRescheduleOperation {
   telegramUserId String
   oldMessageIds String[]
   newMessageIds String[] @default([])
+  publishedMessageIds String[] @default([])
+  publishedAt DateTime?
+  publicationVerifiedAt DateTime?
   resultRevision DateTime?
   status TelegramNativeRescheduleStatus @default(PENDING)
   errorCode String?

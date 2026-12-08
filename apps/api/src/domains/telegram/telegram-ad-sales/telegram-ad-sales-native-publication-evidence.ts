@@ -7,7 +7,7 @@ import type {
 } from '@prisma/client';
 import type { TelegramAdSalePlacementNativePublicationProof } from '@telegram-system/shared';
 import type { TelegramScheduledMessage } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { validNativeScheduleCheckpoint } from '@api/telegram/shared/mtproto/telegram-native-schedule-lineage';
+import { parseNativeScheduleCheckpoint } from '@api/telegram/shared/mtproto/telegram-native-schedule-lineage';
 import { validNativeObservationIds } from '../telegram-channels/telegram-managed-post-initial-native-reconciliation.service';
 import { managedPostScheduleContentHash } from '../telegram-channels/telegram-managed-post-schedule-admission';
 
@@ -69,18 +69,8 @@ export function matchesAck(
 }
 
 export function readCheckpoint(value: Prisma.JsonValue | null) {
-  if (!value || typeof value !== 'object' || Array.isArray(value))
-    throw unavailable();
-  const { pts, qts, date, seq } = value;
-  if (
-    typeof pts !== 'number' ||
-    typeof qts !== 'number' ||
-    typeof date !== 'number' ||
-    typeof seq !== 'number'
-  )
-    throw unavailable();
-  const checkpoint = { pts, qts, date, seq };
-  if (!validNativeScheduleCheckpoint(checkpoint)) throw unavailable();
+  const checkpoint = parseNativeScheduleCheckpoint(value);
+  if (!checkpoint) throw unavailable();
   return checkpoint;
 }
 

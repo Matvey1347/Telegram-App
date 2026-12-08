@@ -79,7 +79,7 @@ function unchangedPartnerAndChannels(
 function promotionScheduleInput(
   plan: CrossPromotionPlan,
   next: CreateCrossPromotionPlanPayload,
-  mode: "LOCAL" | "TELEGRAM_NATIVE",
+  mode: "LOCAL" | "TELEGRAM_NATIVE" | "MIXED",
   only?: { publicationId: string; channelId: string },
 ): Input | null {
   if (
@@ -111,6 +111,7 @@ function promotionScheduleInput(
     ]),
   );
   const changes: Input["changes"] = [];
+  const modes = new Set<string>();
   for (const { publicationId, slot } of oldSlots) {
     if (
       only &&
@@ -140,11 +141,12 @@ function promotionScheduleInput(
     const link = links.get(key(publicationId, slot.telegramChannelId));
     if (
       !link?.schedule ||
-      link.schedule.mode !== mode ||
+      (mode !== "MIXED" && link.schedule.mode !== mode) ||
       Date.parse(link.schedule.scheduledAt) !== Date.parse(slot.scheduledAt) ||
       !Number.isFinite(Date.parse(nextSlot.scheduledAt))
     )
       return null;
+    modes.add(link.schedule.mode);
     changes.push({
       publicationId: publicationId === legacyId ? null : publicationId,
       channelId: slot.telegramChannelId,
@@ -154,6 +156,7 @@ function promotionScheduleInput(
       scheduledAt: new Date(nextSlot.scheduledAt).toISOString(),
     });
   }
+  if (mode === "MIXED" && modes.size !== 2) return null;
   return changes.length
     ? {
         expectedPlanRevision: new Date(plan.updatedAt).toISOString(),
@@ -177,4 +180,12 @@ export function nativePromotionScheduleInput(
   only?: { publicationId: string; channelId: string },
 ) {
   return promotionScheduleInput(plan, next, "TELEGRAM_NATIVE", only);
+}
+
+export function mixedPromotionScheduleInput(
+  plan: CrossPromotionPlan,
+  next: CreateCrossPromotionPlanPayload,
+  only?: { publicationId: string; channelId: string },
+) {
+  return promotionScheduleInput(plan, next, "MIXED", only);
 }

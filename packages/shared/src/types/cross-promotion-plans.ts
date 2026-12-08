@@ -132,6 +132,9 @@ export type CrossPromotionNativeRescheduleOperation = Pick<CrossPromotionResched
   total: number;
   succeeded: number;
   canCancel: boolean;
+  changes?: CrossPromotionRescheduleChange[];
+  localResults?: CrossPromotionLocalRescheduleReceipt['results'];
+  localResultPlanRevision?: string;
   items?: TelegramNativeRescheduleOperation[];
 };
 
@@ -167,6 +170,7 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
     /** True only after Telegram confirmed a message for this delivery. */
     isPublishedInTelegram?: boolean;
     schedule?: { mode: "LOCAL" | "TELEGRAM_NATIVE"; scheduledAt: string; updatedAt: string };
+    publication?: { publishedAt: string; updatedAt: string; messageIds: string[] };
   }>;
   baselineTargetCounters: Array<{
     inviteLinkId: string;

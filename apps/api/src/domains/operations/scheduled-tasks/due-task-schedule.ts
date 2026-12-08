@@ -11,6 +11,7 @@ import {
   adDeletionIdentityWhere,
   adPlacementLifecycleReadyWhere,
   managedPostIdentityCandidateWhere,
+  managedPostIdentityUnclaimedWhere,
   managedPostIdentityReadyWhere,
 } from './due-work-predicates';
 import { Prisma } from '@prisma/client';
@@ -251,6 +252,7 @@ export class DueTaskSchedule {
           telegramIdVerificationStatus: 'UNVERIFIED',
           scheduledAt: { gt: now },
           AND: [
+            managedPostIdentityUnclaimedWhere,
             {
               OR: [
                 { scheduleMode: null },

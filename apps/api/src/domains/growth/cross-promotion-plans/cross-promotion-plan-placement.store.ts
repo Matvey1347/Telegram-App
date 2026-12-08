@@ -342,14 +342,9 @@ export class CrossPromotionPlanPlacementStore {
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
-    if (row.kind === 'DIRECT_MUTUAL') {
-      await assertLegacyDirectSchedulingAllowed(
-        this.prisma,
-        workspaceId,
-        id,
-        'resume',
-      );
-    }
+    await assertLegacyDirectSchedulingAllowed(
+      this.prisma, workspaceId, id, 'resume',
+    );
     if (row.status !== 'DRAFT') {
       throw new BadRequestException('Only an incomplete promotion can resume');
     }

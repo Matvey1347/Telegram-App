@@ -19,6 +19,7 @@ import { recoverRelatedNativeAcknowledgement } from './telegram-native-reschedul
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import {
   assertNativeRescheduleClaim,
+  assertUniqueNativeScheduleIdentity,
   assertNativeRescheduleSource,
   checkpointNativeReschedule,
   claimNativeReschedule,
@@ -261,6 +262,7 @@ export class TelegramNativeRescheduleWorker
             this.moduleRef,
             row,
             signal,
+            port,
           );
           return true;
         }
@@ -334,6 +336,7 @@ export class TelegramNativeRescheduleWorker
       checkActive();
       await assertNativeRescheduleClaim(tx, row, true);
       await assertNativeRescheduleSource(tx, row);
+      await assertUniqueNativeScheduleIdentity(tx, row);
       if (!row.vpOperationId)
         await requireUnrelatedPromotionPost(tx, row.workspaceId, row.postId);
       await port?.assertBeforeMutation(tx, row);
@@ -379,6 +382,7 @@ export class TelegramNativeRescheduleWorker
               checkActive();
               await assertNativeRescheduleClaim(tx, row);
               await assertNativeRescheduleSource(tx, row);
+              await assertUniqueNativeScheduleIdentity(tx, row);
               await port?.assertBeforeMutation(tx, row);
               checkActive();
             }),
@@ -398,6 +402,7 @@ export class TelegramNativeRescheduleWorker
           checkActive();
           await assertNativeRescheduleClaim(tx, row);
           await assertNativeRescheduleSource(tx, row);
+          await assertUniqueNativeScheduleIdentity(tx, row);
           await port?.assertBeforeMutation(tx, row);
           checkActive();
         },

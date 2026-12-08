@@ -28,6 +28,7 @@ import {
   firstPartnerPublicationAt,
   nextPublisherDeletionAt,
 } from './cross-promotion-plan-input';
+import { commitPromotionMetadata, withPromotionMetadataLocks } from './cross-promotion-plan-metadata-fence';
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import {
@@ -284,23 +285,46 @@ export class CrossPromotionPlansService {
       if (!advertiser)
         throw new NotFoundException('Partner CRM client is unavailable');
     }
-    if (details.iconId && !(await this.prisma.icon.findFirst({
-      where: { id: details.iconId, OR: [{ workspaceId }, { workspaceId: null }] },
-      select: { id: true },
-    }))) throw new BadRequestException('Promotion icon is unavailable');
-    const updated = await this.prisma.crossPromotionPlan.update({
-      where: { id, workspaceId },
-      data: {
-        ...await crossPromotionTrackingPatch(this.prisma, existing, details.targets),
-        ...(details.iconId !== undefined ? {
-          publicationPost: { ...(existing.publicationPost as CrossPromotionPlacementPost), iconId: details.iconId },
-        } : {}),
+    if (
+      details.iconId &&
+      !(await this.prisma.icon.findFirst({
+        where: {
+          id: details.iconId,
+          OR: [{ workspaceId }, { workspaceId: null }],
+        },
+        select: { id: true },
+      }))
+    )
+      throw new BadRequestException('Promotion icon is unavailable');
+    const updated = await commitPromotionMetadata(
+      this.prisma,
+      {
+        workspaceId,
+        actorUserId: userId,
+        planId: id,
+        expectedRevision: existing.updatedAt,
+      },
+      {
+        ...(await crossPromotionTrackingPatch(
+          this.prisma,
+          existing,
+          details.targets,
+        )),
+        ...(details.iconId !== undefined
+          ? {
+              publicationPost: {
+                ...(existing.publicationPost as CrossPromotionPlacementPost),
+                iconId: details.iconId,
+              },
+            }
+          : {}),
         title: details.title.trim(),
         advertiserId: details.advertiserId || null,
         partnerTelegramUsername:
           details.partnerTelegramUsername?.trim() || null,
       },
-    });
+    );
+
     return this.readService.shape(workspaceId, updated);
   }
 
@@ -321,6 +345,7 @@ export class CrossPromotionPlansService {
         status: true,
         kind: true,
         scheduledAt: true,
+        updatedAt: true,
         baselineTargetCounters: true,
         placementPostIds: true,
         publicationPost: true,
@@ -347,9 +372,6 @@ export class CrossPromotionPlansService {
       throw new BadRequestException(
         'This promotion has no scheduled posts. Activate it to create the publications first',
       );
-    }
-    if (existing.kind === 'DIRECT_MUTUAL') {
-      await assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id);
     }
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
     const nextDeletionAt = nextPublisherDeletionAt(dto.publicationPost);
@@ -396,9 +418,15 @@ export class CrossPromotionPlansService {
         );
       },
     );
-    const updated = await this.prisma.crossPromotionPlan.update({
-      where: { id },
-      data: {
+    const updated = await commitPromotionMetadata(
+      this.prisma,
+      {
+        workspaceId,
+        actorUserId: userId,
+        planId: id,
+        expectedRevision: existing.updatedAt,
+      },
+      {
         advertiserId: dto.advertiserId || null,
         partnerTelegramUsername: dto.partnerTelegramUsername?.trim() || null,
         kind: dto.kind,
@@ -415,7 +443,8 @@ export class CrossPromotionPlansService {
         nextDueAt: nextDeletionAt,
         lastError: null,
       },
-    });
+    );
+
     return this.readService.shape(workspaceId, updated);
   }
 
@@ -567,9 +596,12 @@ export class CrossPromotionPlansService {
     const ends = [target.trackingEndsAt, source.trackingEndsAt].filter(
       (value): value is Date => Boolean(value),
     );
-    const merged = await this.prisma.$transaction(async (tx) => {
+    const merged = await withPromotionMetadataLocks(
+      this.prisma, { workspaceId, actorUserId: userId }, [target, source],
+      async (tx, now) => {
+      const revision = new Date(Math.max(+now, +target.updatedAt + 1));
       const row = await tx.crossPromotionPlan.update({
-        where: { id: target.id },
+        where: { id: target.id, workspaceId, updatedAt: target.updatedAt },
         data: {
           publisherChannelIds: normalizePlanIds([
             ...target.publisherChannelIds,
@@ -596,10 +628,13 @@ export class CrossPromotionPlansService {
           status: 'COMPLETED',
           nextDueAt: null,
           lastError: null,
+          updatedAt: revision,
         },
       });
       // No managed post is deleted: its id is now owned by the merged plan.
-      await tx.crossPromotionPlan.delete({ where: { id: source.id } });
+      await tx.crossPromotionPlan.delete({
+        where: { id: source.id, workspaceId, updatedAt: source.updatedAt },
+      });
       return row;
     });
     return this.readService.shape(workspaceId, merged);
@@ -695,7 +730,10 @@ export class CrossPromotionPlansService {
     const placements = json<
       Array<{ telegramChannelId: string; managedPostId: string }>
     >(row.placementPostIds, []);
-    const linkedPosts = { workspaceId, id: { in: placements.map(({ managedPostId }) => managedPostId) } };
+    const linkedPosts = {
+      workspaceId,
+      id: { in: placements.map(({ managedPostId }) => managedPostId) },
+    };
     await this.prisma.$transaction(async (tx) => {
       await tx.telegramManagedPost.deleteMany({
         where: {
@@ -703,12 +741,23 @@ export class CrossPromotionPlansService {
           NOT: unsettledPublication,
           OR: [
             { telegramRemoteStatus: 'AUTO_DELETED' },
-            { status: { not: 'PUBLISHED' }, telegramMessageIds: { isEmpty: true }, telegramScheduledMessageIds: { isEmpty: true } },
+            {
+              status: { not: 'PUBLISHED' },
+              telegramMessageIds: { isEmpty: true },
+              telegramScheduledMessageIds: { isEmpty: true },
+            },
           ],
         },
       });
-      if (await tx.telegramManagedPost.findFirst({ where: linkedPosts, select: { id: true } })) {
-        throw new ConflictException('A linked publication is still in progress or awaiting confirmation from Telegram.');
+      if (
+        await tx.telegramManagedPost.findFirst({
+          where: linkedPosts,
+          select: { id: true },
+        })
+      ) {
+        throw new ConflictException(
+          'A linked publication is still in progress or awaiting confirmation from Telegram.',
+        );
       }
       await tx.crossPromotionPlan.delete({ where: { id: row.id } });
     });
@@ -741,8 +790,10 @@ export class CrossPromotionPlansService {
   }
 }
 
-const unsettledPublication: Prisma.TelegramManagedPostWhereInput = { OR: [
-  { status: 'PUBLISHING' },
-  { sendOperations: { some: { status: { in: ['STARTED', 'UNKNOWN'] } } } },
-  { nativeRecovery: { is: { status: { in: ['STARTED', 'UNKNOWN'] } } } },
-] };
+const unsettledPublication: Prisma.TelegramManagedPostWhereInput = {
+  OR: [
+    { status: 'PUBLISHING' },
+    { sendOperations: { some: { status: { in: ['STARTED', 'UNKNOWN'] } } } },
+    { nativeRecovery: { is: { status: { in: ['STARTED', 'UNKNOWN'] } } } },
+  ],
+};

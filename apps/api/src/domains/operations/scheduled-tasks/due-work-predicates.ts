@@ -5,6 +5,14 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 
+export const NATIVE_RESCHEDULE_OWNER_PREFIX = 'reschedule:command:';
+export const managedPostIdentityUnclaimedWhere = {
+  OR: [
+    { deliveryClaimOwner: null },
+    { deliveryClaimOwner: { not: { startsWith: NATIVE_RESCHEDULE_OWNER_PREFIX } } },
+  ],
+} satisfies Prisma.TelegramManagedPostWhereInput;
+
 export const MANAGED_POST_IDENTITY_RETRY_MS = 45_000;
 // A published post whose Telegram identity is already confirmed only needs a
 // secondary local-link repair. Keep the fast identity retry for publication
@@ -23,6 +31,7 @@ export function managedPostIdentityCandidateWhere(
 ): Prisma.TelegramManagedPostWhereInput {
   return {
     nativeScheduleLineageRequired: false,
+    AND: [managedPostIdentityUnclaimedWhere],
     OR: [
       managedPostUnverifiedIdentityCandidateWhere(now),
       managedPostDependentRepairCandidateWhere(),
@@ -77,6 +86,7 @@ export function managedPostIdentityReadyWhere(
 ): Prisma.TelegramManagedPostWhereInput {
   return {
     nativeScheduleLineageRequired: false,
+    AND: [managedPostIdentityUnclaimedWhere],
     OR: [
       {
         ...managedPostUnverifiedIdentityCandidateWhere(now),

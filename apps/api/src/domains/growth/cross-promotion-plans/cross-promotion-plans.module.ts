@@ -19,6 +19,7 @@ import { CrossPromotionNativeRescheduleService } from './cross-promotion-native-
 import { CrossPromotionNativeRescheduleController } from './cross-promotion-native-reschedule.controller';
 import { CrossPromotionNativeReschedulePort } from './cross-promotion-native-reschedule.port';
 import { CROSS_PROMOTION_NATIVE_RESCHEDULE } from '../../telegram/telegram-channels/telegram-native-reschedule-owner';
+import { CrossPromotionLegacyMutationService } from './cross-promotion-legacy-mutation.service';
 import { CrossPromotionDirectWorker } from './cross-promotion-direct-worker.service';
 
 @Module({
@@ -37,8 +38,12 @@ import { CrossPromotionDirectWorker } from './cross-promotion-direct-worker.serv
     CrossPromotionDirectOperationsService,
     CrossPromotionLocalRescheduleService,
     CrossPromotionNativeRescheduleService,
+    CrossPromotionLegacyMutationService,
     CrossPromotionNativeReschedulePort,
-    { provide:CROSS_PROMOTION_NATIVE_RESCHEDULE,useExisting:CrossPromotionNativeReschedulePort },
+    {
+      provide: CROSS_PROMOTION_NATIVE_RESCHEDULE,
+      useExisting: CrossPromotionNativeReschedulePort,
+    },
     CrossPromotionDirectStageRunner,
     CrossPromotionDirectWorker,
     CrossPromotionPlanLifecycleService,

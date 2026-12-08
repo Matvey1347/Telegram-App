@@ -157,13 +157,29 @@ describe('CrossPromotionPlanSchedulingService', () => {
     const { service, plans, telegram } = setup();
     plans.resumeSchedulingContext.mockResolvedValueOnce({
       dto: payload,
-      placements: [{ telegramChannelId: 'channel-1', managedPostId: 'existing-draft', postGroupId: 'group-1' }],
+      placements: [
+        {
+          telegramChannelId: 'channel-1',
+          managedPostId: 'existing-draft',
+          postGroupId: 'group-1',
+        },
+      ],
       pendingPostIds: new Set(['existing-draft']),
     });
-    await service.resume('user', 'plan-1', jest.fn(), new AbortController().signal);
+    await service.resume(
+      'user',
+      'plan-1',
+      jest.fn(),
+      new AbortController().signal,
+    );
     expect(telegram.createManagedPost).toHaveBeenCalledTimes(1);
     expect(telegram.scheduleManagedPost).toHaveBeenCalledWith(
-      'user', 'channel-1', 'existing-draft', { scheduledAt: payload.publicationPost.publisherPlacements[0].scheduledAt },
+      'user',
+      'channel-1',
+      'existing-draft',
+      {
+        scheduledAt: payload.publicationPost.publisherPlacements[0].scheduledAt,
+      },
     );
   });
 
@@ -934,12 +950,20 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
   it('keeps the placement when Telegram cannot confirm exact cancellation', async () => {
     const { service, plans, remoteDeletion } = setup();
-    plans.removalContext.mockResolvedValue({ workspaceId: 'workspace-1', remotePostIds: ['post-1'] });
+    plans.removalContext.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      remotePostIds: ['post-1'],
+    });
     remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({ failed: 1 });
 
-    await expect(service.remove('user-1', 'plan-1')).rejects.toMatchObject({ status: 409 });
+    await expect(service.remove('user-1', 'plan-1')).rejects.toMatchObject({
+      status: 409,
+    });
     expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
-      workspaceId: 'workspace-1', managedPostIds: ['post-1'], exactNativeSchedules: true,
+      workspaceId: 'workspace-1',
+      managedPostIds: ['post-1'],
+      exactNativeSchedules: true,
+      beforeRemoteMutation: expect.any(Function),
     });
     expect(plans.remove).not.toHaveBeenCalled();
   });
@@ -969,6 +993,8 @@ describe('CrossPromotionPlanSchedulingService', () => {
     expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
       managedPostIds: ['old-post'],
+      exactNativeSchedules: true,
+      beforeRemoteMutation: expect.any(Function),
     });
     expect(telegram.deleteManagedPost).not.toHaveBeenCalledWith(
       'user-1',

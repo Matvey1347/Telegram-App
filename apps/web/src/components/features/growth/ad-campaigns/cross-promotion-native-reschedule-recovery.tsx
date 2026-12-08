@@ -24,6 +24,18 @@ export function CrossPromotionNativeRescheduleRecovery({
                 ? "Promotion schedule confirmed"
                 : `${receipt.succeeded} of ${receipt.total} confirmed · ${receipt.status}`}
             </p>
+            {receipt.localResults?.map((item) => (
+              <div
+                key={item.postId}
+                className="rounded-lg border border-neutral-700 p-2"
+              >
+                <p>
+                  {formatDateTime(item.originalScheduledAt, "en", timezone)} →{" "}
+                  {formatDateTime(item.scheduledAt, "en", timezone)}
+                </p>
+                <p>Local schedule confirmed</p>
+              </div>
+            ))}
             {receipt.items?.map((item) => (
               <div
                 key={item.id}
@@ -37,6 +49,9 @@ export function CrossPromotionNativeRescheduleRecovery({
                   {item.status}
                   {item.resultMessageIds.length
                     ? ` · Telegram messages: ${item.resultMessageIds.join(", ")}`
+                    : ""}
+                  {item.publishedMessageIds?.length
+                    ? ` · Published messages: ${item.publishedMessageIds.join(", ")}`
                     : ""}
                 </p>
               </div>

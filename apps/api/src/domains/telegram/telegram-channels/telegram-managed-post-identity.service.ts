@@ -1,7 +1,7 @@
-import type { ManagedPostIdentityRecoveryClaim } from './telegram-managed-post-identity-write';
 import {
   updateManagedPostIdentityIfUnchanged,
   type ManagedPostIdentitySnapshot,
+  type ManagedPostIdentityRecoveryClaim,
 } from './telegram-managed-post-identity-write';
 import {
   normalizeManagedPostMarkup,
@@ -30,35 +30,17 @@ import {
   MANAGED_POST_IDENTITY_RETRY_MS,
   MANAGED_POST_MISSING_IDENTITY_RETRY_MS,
   managedPostIdentityReadyWhere,
+  managedPostIdentityUnclaimedWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
-export type ManagedPostIdentityMessage = {
-  id: string;
-  text: string;
-  date: string | null;
-  hasMedia: boolean;
-  groupedId: string | null;
-  html?: string;
-};
-
-type IdentityCandidate = {
-  text: string | null;
-  imageCount: number;
-  publishMode: string | null;
-  scheduledAt: Date | null;
-  origin?: TelegramManagedPostOrigin;
-};
-
-type ManagedPostIdentityReconcileSummary = {
-  checked: number;
-  verified: number;
-  corrected: number;
-  manualMismatch: number;
-  missing: number;
-  skipped: number;
-};
+import type {
+  ManagedPostIdentityMessage,
+  IdentityCandidate,
+  ManagedPostIdentityReconcileSummary,
+} from './telegram-managed-post-identity-types';
+export type { ManagedPostIdentityMessage } from './telegram-managed-post-identity-types';
 
 @Injectable()
 export class TelegramManagedPostIdentityService {
@@ -501,6 +483,7 @@ export class TelegramManagedPostIdentityService {
       where: {
         workspaceId: params.workspaceId,
         nativeScheduleLineageRequired: false,
+        AND: [managedPostIdentityUnclaimedWhere],
         ...(params.channelId ? { telegramChannelId: params.channelId } : {}),
         ...(params.postId ? { id: params.postId } : {}),
         ...(params.explicit

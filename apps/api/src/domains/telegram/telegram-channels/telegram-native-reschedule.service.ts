@@ -24,6 +24,7 @@ import { parseRescheduleInstant } from './telegram-local-reschedule.service';
 import { validNativeObservationIds } from './telegram-managed-post-native-observation-lock';
 import {
   nativeRescheduleOperation,
+  assertUniqueNativeScheduleIdentity,
   NATIVE_RESCHEDULE_UNRESOLVED,
   ordinaryNativeRescheduleWhere,
 } from './telegram-native-reschedule-store';
@@ -267,6 +268,11 @@ export class TelegramNativeRescheduleService {
       throw new ConflictException(
         'The original Telegram sender and destination must be verified before rescheduling.',
       );
+    await assertUniqueNativeScheduleIdentity(tx, {
+      ...scope,
+      telegramChatId: channel.telegramChatId,
+      oldMessageIds: post.telegramScheduledMessageIds,
+    });
     const placement = adBinding
       ? {
           adSaleId: adBinding.adSaleId,

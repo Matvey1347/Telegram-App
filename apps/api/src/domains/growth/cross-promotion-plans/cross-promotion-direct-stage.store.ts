@@ -1,4 +1,5 @@
 import type { DbDueSample } from '../../../common/db-due-sample';
+import { legacyPromotionMutationContext } from './cross-promotion-legacy-mutation-context';
 import { randomUUID } from 'node:crypto';
 import { ConflictException } from '@nestjs/common';
 import type {
@@ -46,11 +47,34 @@ export async function assertLegacyDirectSchedulingAllowed(
   planId: string,
   intent: 'resume' | 'change' = 'change',
 ) {
-  const reschedule = await prisma.crossPromotionNativeRescheduleOperation?.findFirst({
-    where: { workspaceId, planId, stages: { some: { status: { in: ['PENDING','RUNNING','UNKNOWN'] } } } },
-    select: {id:true},
+  const mutation = await prisma.crossPromotionLegacyMutation?.findFirst({
+    where: { workspaceId, planId, status: { in: ['RUNNING', 'UNKNOWN'] } },
+    select: { id: true, status: true },
   });
-  if (reschedule) throw new ConflictException('Open the pending promotion reschedule before changing these placements.');
+  const context = legacyPromotionMutationContext.getStore();
+  if (
+    mutation &&
+    (mutation.status !== 'RUNNING' ||
+      context?.id !== mutation.id ||
+      context.workspaceId !== workspaceId ||
+      context.planId !== planId)
+  )
+    throw new ConflictException(
+      'A promotion mutation is awaiting confirmation.',
+    );
+  const reschedule =
+    await prisma.crossPromotionNativeRescheduleOperation?.findFirst({
+      where: {
+        workspaceId,
+        planId,
+        stages: { some: { status: { in: ['PENDING', 'RUNNING', 'UNKNOWN'] } } },
+      },
+      select: { id: true },
+    });
+  if (reschedule)
+    throw new ConflictException(
+      'Open the pending promotion reschedule before changing these placements.',
+    );
   const operation = await prisma.crossPromotionDirectOperation.findFirst({
     where: {
       workspaceId,

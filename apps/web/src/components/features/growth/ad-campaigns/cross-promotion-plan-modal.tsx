@@ -39,7 +39,7 @@ import {
   isCurrentPromotionScope,
   useCrossPromotionDirectScope,
 } from "./use-cross-promotion-direct-scope";
-import { localPromotionScheduleInput, nativePromotionScheduleInput } from "./cross-promotion-local-reschedule-input";
+import { localPromotionScheduleInput, nativePromotionScheduleInput, mixedPromotionScheduleInput } from "./cross-promotion-local-reschedule-input";
 import { useCrossPromotionLocalReschedule } from "./use-cross-promotion-local-reschedule";
 import { CrossPromotionLocalRescheduleRecovery } from "./cross-promotion-local-reschedule-recovery";
 import { useCrossPromotionNativeReschedule } from "./use-cross-promotion-native-reschedule";
@@ -558,7 +558,7 @@ export function CrossPromotionPlanModal({
       if (pureSchedule) {
         const pureLocal=localPromotionScheduleInput(initial,payload,scopeOnly);
         if (pureLocal) { await localReschedule.submit(pureLocal); return; }
-        const pureNative=nativePromotionScheduleInput(initial,payload,scopeOnly);
+        const pureNative=nativePromotionScheduleInput(initial,payload,scopeOnly) ?? mixedPromotionScheduleInput(initial,payload,scopeOnly);
         if (pureNative) { await nativeReschedule.submit(pureNative); return; }
       }
       if (publicationId && channelId && replaceAndPublishNow && onReplacePublicationChannelSchedule) {

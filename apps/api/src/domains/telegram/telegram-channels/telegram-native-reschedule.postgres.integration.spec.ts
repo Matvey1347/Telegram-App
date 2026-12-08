@@ -16,6 +16,7 @@ import { TelegramAdSaleNativeReschedulePort } from '../telegram-ad-sales/telegra
 import { TelegramAdSalesHttpAuthorizationService } from '../telegram-ad-sales/telegram-ad-sales-http-authorization.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
+import { updateManagedPostIdentityIfUnchanged } from './telegram-managed-post-identity-write';
 import { managedPostScheduleContentHash } from './telegram-managed-post-schedule-admission';
 import { TelegramNativeRescheduleService } from './telegram-native-reschedule.service';
 import { TelegramNativeRescheduleWorker } from './telegram-native-reschedule-worker.service';
@@ -321,10 +322,13 @@ integration('Durable native reschedule with PostgreSQL', () => {
     'protected advertising concurrent metrics',
     'promotion',
     'promotion recovered ACK',
+    'promotion mixed',
+    'promotion published ACK',
   ] as const)(
     'executes the canonical %s publication path with exact admission after a pre-effect retry',
     async (mode) => {
       const promotion = mode.startsWith('promotion');
+      const lateAck = mode === 'promotion published ACK';
       const related = mode !== 'ordinary' && !promotion;
       let cancellations = 0;
       let priorId: string | undefined;
@@ -449,6 +453,7 @@ integration('Durable native reschedule with PostgreSQL', () => {
       );
       let vpGroup: CrossPromotionNativeRescheduleOperation | undefined;
       let vpPlanId: string | undefined;
+      let vpLocalPost: TelegramManagedPost | undefined;
       if (promotion) {
         const tomorrow = new Date(Date.now() + 86400_000);
         tomorrow.setUTCHours(18, 10, 0, 0);
@@ -458,6 +463,27 @@ integration('Durable native reschedule with PostgreSQL', () => {
           where: { id: post.id },
           data: { scheduledAt: tomorrow },
         });
+        if (lateAck)
+          scheduledAt = new Date(
+            Math.floor((Date.now() + 15000) / 1000) * 1000,
+          );
+        if (mode === 'promotion mixed')
+          vpLocalPost = await db.telegramManagedPost.create({
+            data: {
+              workspaceId,
+              telegramChannelId: post.telegramChannelId,
+              assignedMemberId: post.assignedMemberId,
+              title: 'Local VP side',
+              text: 'Local synthetic post',
+              status: 'SCHEDULED',
+              scheduleMode: 'LOCAL',
+              telegramRemoteStatus: 'NONE',
+              scheduledAt: new Date(+tomorrow + 600000),
+              sourceType: 'BOT',
+              sourceId: 'fixture-bot',
+              origin: 'SYSTEM',
+            },
+          });
         const plan = await db.crossPromotionPlan.create({
           data: {
             workspaceId,
@@ -481,6 +507,23 @@ integration('Durable native reschedule with PostgreSQL', () => {
                     },
                   ],
                 },
+                ...(vpLocalPost
+                  ? [
+                      {
+                        id: 'local-publication',
+                        post: {
+                          title: vpLocalPost.title,
+                          text: vpLocalPost.text,
+                        },
+                        placements: [
+                          {
+                            telegramChannelId: vpLocalPost.telegramChannelId,
+                            scheduledAt: vpLocalPost.scheduledAt!.toISOString(),
+                          },
+                        ],
+                      },
+                    ]
+                  : []),
               ],
             },
             scheduledAt: tomorrow,
@@ -491,6 +534,15 @@ integration('Durable native reschedule with PostgreSQL', () => {
                 managedPostId: post.id,
                 publicationId: 'publication',
               },
+              ...(vpLocalPost
+                ? [
+                    {
+                      telegramChannelId: vpLocalPost.telegramChannelId,
+                      managedPostId: vpLocalPost.id,
+                      publicationId: 'local-publication',
+                    },
+                  ]
+                : []),
             ],
             createdByUserId: actorId,
           },
@@ -510,9 +562,41 @@ integration('Durable native reschedule with PostgreSQL', () => {
               scheduledAt: native.scheduledAt,
               expectedRevision: native.expectedRevision,
             },
+            ...(vpLocalPost
+              ? [
+                  {
+                    publicationId: 'local-publication',
+                    channelId: vpLocalPost.telegramChannelId,
+                    postId: vpLocalPost.id,
+                    originalScheduledAt: vpLocalPost.scheduledAt!.toISOString(),
+                    scheduledAt: new Date(+scheduledAt + 600000).toISOString(),
+                    expectedRevision: vpLocalPost.updatedAt.toISOString(),
+                  },
+                ]
+              : []),
           ],
         };
         vpGroup = await vpService.admit(actorId, plan.id, input);
+        if (vpLocalPost) {
+          expect(vpGroup).toMatchObject({
+            status: 'PENDING',
+            total: 2,
+            succeeded: 1,
+            localResults: [
+              {
+                postId: vpLocalPost.id,
+                scheduledAt: new Date(+scheduledAt + 600000).toISOString(),
+              },
+            ],
+          });
+          expect(
+            (
+              await db.telegramManagedPost.findUniqueOrThrow({
+                where: { id: vpLocalPost.id },
+              })
+            ).scheduledAt,
+          ).toEqual(new Date(+scheduledAt + 600000));
+        }
         expect(await vpService.admit(actorId, plan.id, input)).toEqual(vpGroup);
         expect(await vpService.list(otherId, plan.id)).toEqual([]);
         await expect(
@@ -566,7 +650,32 @@ integration('Durable native reschedule with PostgreSQL', () => {
         ).rejects.toMatchObject({ status: 404 });
       }
       let transportAvailable = false;
+      const publishedId = '901';
+      const publishedAt = new Date(+scheduledAt + 1000);
       const transport = {
+        getNativeSchedulePublishedMessages: jest.fn(
+          async (
+            request: Parameters<
+              TelegramMtprotoClient['getNativeSchedulePublishedMessages']
+            >[0],
+          ) => {
+            expect(request).toMatchObject({
+              expectedTelegramUserId: post.nativeTelegramUserId,
+              channel: { telegramChatId: chatId },
+              scheduledMessageIds: newMessageIds,
+              checkpoint: { pts: 31 },
+            });
+            return [
+              {
+                id: publishedId,
+                text: post.text!,
+                date: publishedAt.toISOString(),
+                hasMedia: false,
+                isScheduled: false,
+              },
+            ];
+          },
+        ),
         getScheduledHistory: jest.fn(
           async (
             request: Parameters<
@@ -713,7 +822,7 @@ integration('Durable native reschedule with PostgreSQL', () => {
         data: { dueAt: new Date(0) },
       });
       transportAvailable = true;
-      if (mode.endsWith('recovered ACK'))
+      if (mode.endsWith('recovered ACK') || lateAck)
         jest
           .spyOn(promotion ? vpPort : port, 'projectAcknowledgement')
           .mockRejectedValueOnce(new Error('Synthetic loss after remote ACK'));
@@ -741,6 +850,57 @@ integration('Durable native reschedule with PostgreSQL', () => {
         });
         await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
         await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
+        return;
+      }
+      if (lateAck) {
+        expect(await readDetail()).toMatchObject({ status: 'PENDING' });
+        expect(dispatches).toBe(1);
+        await new Promise((resolve) =>
+          setTimeout(resolve, Math.max(0, +publishedAt - Date.now() + 100)),
+        );
+        await db.telegramManagedPostNativeRescheduleOperation.update({
+          where: { id: accepted.id },
+          data: { dueAt: new Date(0) },
+        });
+        const waiting = await current();
+        expect(
+          await updateManagedPostIdentityIfUnchanged(db as never, waiting, {
+            status: 'PUBLISHED',
+            telegramMessageIds: ['902'],
+            telegramScheduledMessageIds: [],
+          }),
+        ).toBe(false);
+        await canonicalWorker.processNext();
+        expect(
+          transport.getNativeSchedulePublishedMessages,
+        ).toHaveBeenCalledTimes(1);
+        expect(transport.getScheduledHistory).not.toHaveBeenCalled();
+        expect(await readDetail()).toMatchObject({
+          status: 'SUCCESS',
+          resultMessageIds: newMessageIds,
+          publishedMessageIds: [publishedId],
+          publishedAt: publishedAt.toISOString(),
+        });
+        expect(await current()).toMatchObject({
+          status: 'PUBLISHED',
+          scheduledAt: null,
+          publishedAt,
+          telegramScheduledMessageIds: [],
+          telegramMessageIds: [publishedId],
+          deliveryClaimOwner: null,
+        });
+        expect(
+          await db.crossPromotionPlan.findUniqueOrThrow({
+            where: { id: vpPlanId },
+          }),
+        ).toMatchObject({ scheduledAt, nextDueAt: scheduledAt });
+        expect(
+          await db.telegramManagedPostScheduleAdmission.count({
+            where: { postId: post.id },
+          }),
+        ).toBe(0);
+        expect(dispatches).toBe(1);
+        expect(cancellations).toBe(1);
         return;
       }
       if (mode.endsWith('recovered ACK')) {
@@ -777,7 +937,7 @@ integration('Durable native reschedule with PostgreSQL', () => {
         const receipt = await vpService.detail(actorId, vpPlanId!, vpGroup.id);
         expect(receipt).toMatchObject({
           status: 'SUCCESS',
-          succeeded: 1,
+          succeeded: vpLocalPost ? 2 : 1,
           items: [
             {
               promotion: {
@@ -796,14 +956,22 @@ integration('Durable native reschedule with PostgreSQL', () => {
         ).toMatchObject({
           scheduledAt,
           nextDueAt: scheduledAt,
-          placementPostIds: [
+          placementPostIds: expect.arrayContaining([
             {
               telegramChannelId: post.telegramChannelId,
               managedPostId: post.id,
               publicationId: 'publication',
             },
-          ],
+          ]),
         });
+        if (vpLocalPost)
+          expect(
+            (
+              await db.telegramManagedPost.findUniqueOrThrow({
+                where: { id: vpLocalPost.id },
+              })
+            ).scheduledAt,
+          ).toEqual(new Date(+scheduledAt + 600000));
       }
       if (binding) {
         const receipt = await readDetail();
@@ -874,126 +1042,206 @@ integration('Durable native reschedule with PostgreSQL', () => {
         await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
       }
     },
+    30000,
   );
 
-  it('atomically admits all VP native stages and cancels only untouched stages', async () => {
-    const secondPost = await db.telegramManagedPost.create({
-      data: {
-        workspaceId,
-        telegramChannelId: post.telegramChannelId,
-        assignedMemberId: post.assignedMemberId,
-        title: 'Second VP post',
-        text: 'Second synthetic promotion',
-        status: 'SCHEDULED',
-        scheduleMode: 'TELEGRAM_NATIVE',
-        telegramRemoteStatus: 'SCHEDULED',
-        scheduledAt: new Date(+post.scheduledAt! + 600000),
-        telegramScheduledMessageIds: ['401'],
-        sourceType: 'MTPROTO',
-        sourceId,
-        nativeTelegramChatId: chatId,
-        nativeTelegramUserId: post.nativeTelegramUserId,
-        origin: 'SYSTEM',
-        telegramLinkSource: 'AUTO',
-      },
-    });
-    const posts = [post, secondPost];
-    const plan = await db.crossPromotionPlan.create({
-      data: {
-        workspaceId,
-        kind: 'DIRECT_MUTUAL',
-        status: 'SCHEDULED',
-        title: 'Synthetic native batch',
-        publisherChannelIds: [post.telegramChannelId],
-        partnerChannelIds: [],
-        targets: [],
-        publicationPost: {
-          title: 'Synthetic native batch',
-          text: '',
-          publisherPublications: posts.map((item, index) => ({
-            id: `publication-${index}`,
-            post: { title: item.title, text: item.text },
-            placements: [
-              {
-                telegramChannelId: item.telegramChannelId,
-                scheduledAt: item.scheduledAt!.toISOString(),
-              },
-            ],
-          })),
+  it.each(['native', 'mixed'] as const)(
+    'atomically admits %s VP stages and cancels only untouched stages',
+    async (mode) => {
+      const mixed = mode === 'mixed';
+      const secondPost = await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: post.telegramChannelId,
+          assignedMemberId: post.assignedMemberId,
+          title: 'Second VP post',
+          text: 'Second synthetic promotion',
+          status: 'SCHEDULED',
+          scheduleMode: mixed ? 'LOCAL' : 'TELEGRAM_NATIVE',
+          telegramRemoteStatus: mixed ? 'NONE' : 'SCHEDULED',
+          scheduledAt: new Date(+post.scheduledAt! + 600000),
+          telegramScheduledMessageIds: mixed ? [] : ['401'],
+          sourceType: mixed ? 'BOT' : 'MTPROTO',
+          sourceId: mixed ? 'fixture-bot' : sourceId,
+          nativeTelegramChatId: mixed ? null : chatId,
+          nativeTelegramUserId: mixed ? null : post.nativeTelegramUserId,
+          origin: 'SYSTEM',
+          telegramLinkSource: 'AUTO',
         },
-        scheduledAt: post.scheduledAt!,
-        nextDueAt: post.scheduledAt!,
-        placementPostIds: posts.map((item, index) => ({
-          telegramChannelId: item.telegramChannelId,
-          managedPostId: item.id,
+      });
+      const posts = [post, secondPost];
+      const plan = await db.crossPromotionPlan.create({
+        data: {
+          workspaceId,
+          kind: 'DIRECT_MUTUAL',
+          status: 'SCHEDULED',
+          title: 'Synthetic native batch',
+          publisherChannelIds: [post.telegramChannelId],
+          partnerChannelIds: [],
+          targets: [],
+          publicationPost: {
+            title: 'Synthetic native batch',
+            text: '',
+            publisherPublications: posts.map((item, index) => ({
+              id: `publication-${index}`,
+              post: { title: item.title, text: item.text },
+              placements: [
+                {
+                  telegramChannelId: item.telegramChannelId,
+                  scheduledAt: item.scheduledAt!.toISOString(),
+                },
+              ],
+            })),
+          },
+          scheduledAt: post.scheduledAt!,
+          nextDueAt: post.scheduledAt!,
+          placementPostIds: posts.map((item, index) => ({
+            telegramChannelId: item.telegramChannelId,
+            managedPostId: item.id,
+            publicationId: `publication-${index}`,
+          })),
+          createdByUserId: actorId,
+        },
+      });
+      const vpService = new CrossPromotionNativeRescheduleService(
+        db as never,
+        new WorkspaceService(db as never, new RequestContextService(), {
+          headers: { 'x-workspace-id': workspaceId },
+        } as never),
+        service,
+      );
+      const input = {
+        clientCommandId: `${Date.now()}:${randomUUID()}`,
+        expectedPlanRevision: plan.updatedAt.toISOString(),
+        changes: posts.map((item, index) => ({
           publicationId: `publication-${index}`,
+          channelId: item.telegramChannelId,
+          postId: item.id,
+          originalScheduledAt: item.scheduledAt!.toISOString(),
+          scheduledAt: new Date(+scheduledAt + index * 600000).toISOString(),
+          expectedRevision: item.updatedAt.toISOString(),
         })),
-        createdByUserId: actorId,
+      };
+      await expect(
+        vpService.admit(actorId, plan.id, {
+          ...input,
+          changes: [
+            input.changes[0],
+            {
+              ...input.changes[1],
+              expectedRevision: new Date(0).toISOString(),
+            },
+          ],
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(
+        await db.crossPromotionNativeRescheduleOperation.count({
+          where: { workspaceId },
+        }),
+      ).toBe(0);
+      expect(
+        await db.telegramManagedPostNativeRescheduleOperation.count({
+          where: { workspaceId },
+        }),
+      ).toBe(0);
+      const group = await vpService.admit(actorId, plan.id, input);
+      expect(group).toMatchObject({
+        status: 'PENDING',
+        total: 2,
+        succeeded: mixed ? 1 : 0,
+        canCancel: true,
+      });
+      expect(await vpService.admit(actorId, plan.id, input)).toEqual(group);
+      if (mixed) {
+        const cancelled = await vpService.cancel(actorId, plan.id, group.id);
+        expect(cancelled).toMatchObject({
+          status: 'PARTIAL',
+          total: 2,
+          succeeded: 1,
+          canCancel: false,
+        });
+        expect(cancelled.items!.map((item) => item.status)).toEqual([
+          'CANCELLED',
+        ]);
+        expect(
+          await db.telegramManagedPost.findUniqueOrThrow({
+            where: { id: secondPost.id },
+          }),
+        ).toMatchObject({
+          scheduledAt: new Date(input.changes[1].scheduledAt),
+        });
+        expect(await current()).toMatchObject({
+          scheduledAt: post.scheduledAt,
+          telegramScheduledMessageIds: post.telegramScheduledMessageIds,
+        });
+        return;
+      }
+      const claim = await claimNativeReschedule(db as never);
+      expect(claim?.vpOperationId).toBe(group.id);
+      const cancelled = await vpService.cancel(actorId, plan.id, group.id);
+      expect(cancelled).toMatchObject({
+        status: 'RUNNING',
+        canCancel: false,
+        total: 2,
+      });
+      expect(cancelled.items!.map((item) => item.status).sort()).toEqual([
+        'CANCELLED',
+        'RUNNING',
+      ]);
+      expect(
+        await db.telegramManagedPost.count({
+          where: { workspaceId, status: 'SCHEDULED' },
+        }),
+      ).toBe(2);
+    },
+  );
+
+  it('rejects scheduled ID aliases at admission and after admission without cancelling', async () => {
+    const aliasChannel = await db.telegramChannel.create({
+      data: {
+        workspaceId,
+        title: 'Canonical destination alias',
+        telegramChatId: `-100${chatId}`,
+        assignedMemberId: post.assignedMemberId,
+        autoSyncEnabled: false,
       },
     });
-    const vpService = new CrossPromotionNativeRescheduleService(
-      db as never,
-      new WorkspaceService(db as never, new RequestContextService(), {
-        headers: { 'x-workspace-id': workspaceId },
-      } as never),
-      service,
-    );
-    const input = {
-      clientCommandId: `${Date.now()}:${randomUUID()}`,
-      expectedPlanRevision: plan.updatedAt.toISOString(),
-      changes: posts.map((item, index) => ({
-        publicationId: `publication-${index}`,
-        channelId: item.telegramChannelId,
-        postId: item.id,
-        originalScheduledAt: item.scheduledAt!.toISOString(),
-        scheduledAt: new Date(+scheduledAt + index * 600000).toISOString(),
-        expectedRevision: item.updatedAt.toISOString(),
-      })),
-    };
-    await expect(
-      vpService.admit(actorId, plan.id, {
-        ...input,
-        changes: [
-          input.changes[0],
-          { ...input.changes[1], expectedRevision: new Date(0).toISOString() },
-        ],
-      }),
-    ).rejects.toMatchObject({ status: 409 });
-    expect(
-      await db.crossPromotionNativeRescheduleOperation.count({
-        where: { workspaceId },
-      }),
-    ).toBe(0);
+    const createAlias = () =>
+      db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: aliasChannel.id,
+          assignedMemberId: post.assignedMemberId,
+          title: 'Other linked record',
+          text: 'Same scheduled ID',
+          status: 'SCHEDULED',
+          scheduleMode: 'TELEGRAM_NATIVE',
+          telegramRemoteStatus: 'SCHEDULED',
+          scheduledAt: post.scheduledAt,
+          telegramScheduledMessageIds: post.telegramScheduledMessageIds,
+          sourceType: 'MTPROTO',
+          sourceId,
+          nativeTelegramChatId: `-100${chatId}`,
+          nativeTelegramUserId: post.nativeTelegramUserId,
+          origin: 'SYSTEM',
+        },
+      });
+    const alias = await createAlias();
+    await expect(admit()).rejects.toMatchObject({ status: 409 });
     expect(
       await db.telegramManagedPostNativeRescheduleOperation.count({
         where: { workspaceId },
       }),
     ).toBe(0);
-    const group = await vpService.admit(actorId, plan.id, input);
-    expect(group).toMatchObject({
-      status: 'PENDING',
-      total: 2,
-      succeeded: 0,
-      canCancel: true,
-    });
-    expect(await vpService.admit(actorId, plan.id, input)).toEqual(group);
-    const claim = await claimNativeReschedule(db as never);
-    expect(claim?.vpOperationId).toBe(group.id);
-    const cancelled = await vpService.cancel(actorId, plan.id, group.id);
-    expect(cancelled).toMatchObject({
-      status: 'RUNNING',
-      canCancel: false,
-      total: 2,
-    });
-    expect(cancelled.items!.map((item) => item.status).sort()).toEqual([
-      'CANCELLED',
-      'RUNNING',
-    ]);
-    expect(
-      await db.telegramManagedPost.count({
-        where: { workspaceId, status: 'SCHEDULED' },
-      }),
-    ).toBe(2);
+    await db.telegramManagedPost.delete({ where: { id: alias.id } });
+    const accepted = await admit();
+    await createAlias();
+    await worker.processNext();
+    expect(dispatches).toBe(0);
+    expect((await detail(accepted.clientCommandId)).status).not.toBe('SUCCESS');
+    expect((await current()).telegramScheduledMessageIds).toEqual(
+      post.telegramScheduledMessageIds,
+    );
   });
 
   it('refuses a changed original revision without dispatch', async () => {

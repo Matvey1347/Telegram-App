@@ -534,6 +534,14 @@ export class CrossPromotionPlanReadService {
                   updatedAt: managed.updatedAt.toISOString(),
                 },
               }),
+            ...(managed?.publishedAt && managed.updatedAt && managed.telegramMessageIds.length &&
+              ['PUBLISHED', 'AUTO_DELETED'].includes(managed.telegramRemoteStatus) && {
+                publication: {
+                  publishedAt: managed.publishedAt.toISOString(),
+                  updatedAt: managed.updatedAt.toISOString(),
+                  messageIds: managed.telegramMessageIds,
+                },
+              }),
           };
         }),
         baselineTargetCounters: baselines,

@@ -58,5 +58,10 @@ export interface NativePlacementReschedulePort {
     row: TelegramManagedPostNativeRescheduleOperation,
     post: TelegramManagedPost,
   ): Promise<Date>;
+  projectPublishedAcknowledgement?(
+    tx: Prisma.TransactionClient,
+    row: TelegramManagedPostNativeRescheduleOperation,
+    post: TelegramManagedPost,
+  ): Promise<Date>;
   publishWake(): void;
 }

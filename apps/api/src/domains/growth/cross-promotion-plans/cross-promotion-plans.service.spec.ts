@@ -118,7 +118,10 @@ function setup() {
                 ],
         ),
     },
-    telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
+    telegramInviteLinkSnapshot: {
+      findMany: jest.fn().mockResolvedValue([]),
+      groupBy: jest.fn().mockResolvedValue([]),
+    },
     telegramChannelAudienceSnapshot: {
       findMany: jest.fn().mockResolvedValue([]),
     },
@@ -154,6 +157,8 @@ function setup() {
       ]),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    $queryRaw: jest.fn().mockResolvedValue([{ id: 'plan-1', now: new Date() }]),
+    crossPromotionLifecycleDeletion: { findMany: jest.fn().mockResolvedValue([]), findFirst: jest.fn().mockResolvedValue(null) },
     crossPromotionDirectOperation: {
       findFirst: jest.fn().mockResolvedValue(null),
     },
@@ -169,7 +174,11 @@ function setup() {
           Promise.resolve(
             query.select?.status && !query.where.id
               ? null
-              : { id: 'plan-1', placementPostIds: [] },
+              : {
+                  id: 'plan-1',
+                  placementPostIds: [],
+                  updatedAt: row.updatedAt,
+                },
           ),
         ),
       create: jest
@@ -237,8 +246,13 @@ describe('CrossPromotionPlansService', () => {
     });
 
     expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith({
-      where: { id: 'plan-1', workspaceId: 'workspace-1' },
+      where: {
+        id: 'plan-1',
+        workspaceId: 'workspace-1',
+        updatedAt: expect.any(Date),
+      },
       data: {
+        updatedAt: expect.any(Date),
         title: 'Mentor ↔ @marina_ads1',
         advertiserId: null,
         partnerTelegramUsername: '@marina_ads1',
@@ -336,6 +350,7 @@ describe('CrossPromotionPlansService', () => {
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
       id: 'plan-1',
       status: 'COMPLETED',
+      updatedAt: new Date('2026-09-15T07:00:00.000Z'),
       scheduledAt: new Date('2026-09-15T08:00:00.000Z'),
     });
 
@@ -372,6 +387,7 @@ describe('CrossPromotionPlansService', () => {
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
       id: 'plan-1',
       status: 'ACTIVE',
+      updatedAt: new Date('2026-09-15T07:00:00.000Z'),
       scheduledAt: new Date('2026-09-15T08:00:00.000Z'),
       placementPostIds: [],
       baselineTargetCounters: [],
@@ -390,6 +406,7 @@ describe('CrossPromotionPlansService', () => {
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
       id: 'plan-1',
       status: 'COMPLETED',
+      updatedAt: new Date('2026-09-15T07:00:00.000Z'),
       scheduledAt: new Date('2026-09-15T08:00:00.000Z'),
       baselineTargetCounters: [],
       placementPostIds: [],
@@ -424,6 +441,7 @@ describe('CrossPromotionPlansService', () => {
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
       id: 'plan-1',
       status: 'COMPLETED',
+      updatedAt: new Date('2026-09-15T07:00:00.000Z'),
       scheduledAt: new Date('2026-09-15T08:00:00.000Z'),
       baselineTargetCounters: [
         { inviteLinkId: 'link-1', joinedCount: 10, requestedCount: 12 },
@@ -652,7 +670,9 @@ describe('CrossPromotionPlansService', () => {
       where: expect.objectContaining({
         workspaceId: 'workspace-1',
         id: { in: ['post-1'] },
-        NOT: expect.objectContaining({ OR: expect.arrayContaining([{ status: 'PUBLISHING' }]) }),
+        NOT: expect.objectContaining({
+          OR: expect.arrayContaining([{ status: 'PUBLISHING' }]),
+        }),
       }),
     });
   });
@@ -661,11 +681,17 @@ describe('CrossPromotionPlansService', () => {
     const { service, prisma } = setup();
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
       id: 'plan-1',
-      placementPostIds: [{ telegramChannelId: 'publisher-1', managedPostId: 'post-1' }],
+      placementPostIds: [
+        { telegramChannelId: 'publisher-1', managedPostId: 'post-1' },
+      ],
     });
-    prisma.telegramManagedPost.findFirst.mockResolvedValueOnce({ id: 'post-1' });
+    prisma.telegramManagedPost.findFirst.mockResolvedValueOnce({
+      id: 'post-1',
+    });
 
-    await expect(service.remove('user-1', 'plan-1')).rejects.toThrow('still in progress');
+    await expect(service.remove('user-1', 'plan-1')).rejects.toThrow(
+      'still in progress',
+    );
     expect(prisma.crossPromotionPlan.delete).not.toHaveBeenCalled();
   });
 
@@ -767,7 +793,7 @@ describe('CrossPromotionPlansService', () => {
 
     expect(prisma.telegramManagedPost.deleteMany).not.toHaveBeenCalled();
     expect(prisma.crossPromotionPlan.delete).toHaveBeenCalledWith({
-      where: { id: 'plan-2' },
+      where: { id: 'plan-2',workspaceId:'workspace-1',updatedAt:second.updatedAt },
     });
     expect(prisma.crossPromotionPlan.update).toHaveBeenCalledWith(
       expect.objectContaining({

@@ -14,6 +14,8 @@ import type {
 import type {
   CrossPromotionRescheduleCommand,
   CrossPromotionNativeRescheduleOperation,
+  CrossPromotionLocalRescheduleReceipt,
+  CrossPromotionRescheduleChange,
 } from '@telegram-system/shared';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { wakeAfterDurableAdmission } from '../../../common/wake-after-durable-admission';
@@ -37,6 +39,31 @@ import {
   prepareLocalPromotionSchedule,
 } from './cross-promotion-local-reschedule-input';
 
+import { applyPromotionLocalSchedule } from './cross-promotion-local-reschedule-effect';
+import { notifyManagedPostSchedulePersisted } from '../../telegram/telegram-channels/managed-post-publication-wake';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
+
+const groupTimeoutMs = 10000;
+function localResults(header: Header) {
+  return header.localResults as CrossPromotionLocalRescheduleReceipt['results'];
+}
+function groupReceipt(
+  header: Header,
+  stages: Stage[],
+): CrossPromotionNativeRescheduleOperation {
+  return {
+    ...summarize(header, stages),
+    changes: header.changes as CrossPromotionRescheduleChange[],
+    localResults: localResults(header),
+    ...(header.localResultPlanRevision && {
+      localResultPlanRevision: header.localResultPlanRevision.toISOString(),
+    }),
+    items: [...stages]
+      .sort((a, b) => a.postId.localeCompare(b.postId))
+      .map(nativeRescheduleOperation),
+  };
+}
+
 const summaryStageSelect = {
   status: true,
   updatedAt: true,
@@ -48,14 +75,17 @@ function summarize(
   header: Header,
   stages: SummaryStage[],
 ): CrossPromotionNativeRescheduleOperation {
-  const succeeded = stages.filter((stage) => stage.status === 'SUCCESS').length;
+  const localCount = localResults(header).length;
+  const total = stages.length + localCount;
+  const succeeded =
+    localCount + stages.filter((stage) => stage.status === 'SUCCESS').length;
   const status = stages.some((stage) => stage.status === 'RUNNING')
     ? 'RUNNING'
     : stages.some((stage) => stage.status === 'PENDING')
       ? 'PENDING'
       : stages.some((stage) => stage.status === 'UNKNOWN')
         ? 'UNKNOWN'
-        : stages.length && succeeded === stages.length
+        : total && succeeded === total
           ? 'SUCCESS'
           : succeeded
             ? 'PARTIAL'
@@ -71,9 +101,13 @@ function summarize(
     status,
     acceptedAt: header.acceptedAt.toISOString(),
     updatedAt: new Date(
-      Math.max(+header.acceptedAt, ...stages.map((stage) => +stage.updatedAt)),
+      Math.max(
+        +header.acceptedAt,
+        +(header.localResultPlanRevision ?? header.acceptedAt),
+        ...stages.map((stage) => +stage.updatedAt),
+      ),
     ).toISOString(),
-    total: stages.length,
+    total,
     succeeded,
     canCancel: stages.some(
       (stage) => stage.status === 'PENDING' && stage.attempts === 0,
@@ -124,6 +158,13 @@ export class CrossPromotionNativeRescheduleService {
         }),
       )
       .digest('hex');
+    let localWakeAt: Date | undefined;
+    const setLocalWake = (results: CrossPromotionRescheduleChange[]) => {
+      if (results.length)
+        localWakeAt = new Date(
+          Math.min(...results.map((result) => Date.parse(result.scheduledAt))),
+        );
+    };
     const accepted = await wakeAfterDurableAdmission(
       () =>
         this.prisma.$transaction(
@@ -154,6 +195,7 @@ export class CrossPromotionNativeRescheduleService {
                 throw new ConflictException(
                   'This command already belongs to a different promotion reschedule.',
                 );
+              setLocalWake(localResults(previous));
               return previous;
             }
             const now = await readTelegramImportClock(tx);
@@ -195,6 +237,29 @@ export class CrossPromotionNativeRescheduleService {
               throw new ConflictException(
                 'A publication is linked to another promotion.',
               );
+            const modes = await tx.telegramManagedPost.findMany({
+              where: {
+                workspaceId,
+                id: { in: changes.map((change) => change.postId) },
+              },
+              select: { id: true, scheduleMode: true },
+            });
+            const modeById = new Map(
+              modes.map((post) => [post.id, post.scheduleMode]),
+            );
+            const localChanges = changes.filter(
+              (change) => modeById.get(change.postId) === 'LOCAL',
+            );
+            const nativeChanges = changes.filter(
+              (change) => modeById.get(change.postId) === 'TELEGRAM_NATIVE',
+            );
+            if (
+              !nativeChanges.length ||
+              nativeChanges.length + localChanges.length !== changes.length
+            )
+              throw new ConflictException(
+                'The original publication scheduling modes changed.',
+              );
             const header =
               await tx.crossPromotionNativeRescheduleOperation.create({
                 data: {
@@ -209,7 +274,7 @@ export class CrossPromotionNativeRescheduleService {
                 },
               });
             const stages: Stage[] = [];
-            const ordered = [...changes].sort(
+            const ordered = [...nativeChanges].sort(
               (a, b) =>
                 Math.min(
                   Date.parse(a.originalScheduledAt),
@@ -262,18 +327,38 @@ export class CrossPromotionNativeRescheduleService {
               await tx.crossPromotionNativeRescheduleOperation.deleteMany({
                 where: { id: { in: expired.map((row) => row.id) } },
               });
+            if (localChanges.length) {
+              const local = await applyPromotionLocalSchedule(
+                tx,
+                plan,
+                localChanges,
+                await readTelegramImportClock(tx),
+                groupTimeoutMs,
+              );
+              const saved =
+                await tx.crossPromotionNativeRescheduleOperation.update({
+                  where: { id: header.id },
+                  data: {
+                    localResults: local.results,
+                    localResultPlanRevision: local.resultPlanRevision,
+                  },
+                });
+              setLocalWake(local.results);
+              return { ...saved, stages };
+            }
             return { ...header, stages };
           },
-          { timeout: 10000 },
+          { timeout: groupTimeoutMs },
         ),
-      () => this.native.wake(),
+      () => {
+        this.native.wake();
+        if (localWakeAt) {
+          notifyManagedPostSchedulePersisted(undefined, localWakeAt);
+          notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+        }
+      },
     );
-    return {
-      ...summarize(accepted, accepted.stages),
-      items: [...accepted.stages]
-        .sort((left, right) => left.postId.localeCompare(right.postId))
-        .map(nativeRescheduleOperation),
-    };
+    return groupReceipt(accepted, accepted.stages);
   }
 
   private async scope(actorUserId: string, planId: string) {
@@ -330,10 +415,7 @@ export class CrossPromotionNativeRescheduleService {
       await this.scope(actorUserId, planId),
       operationId,
     );
-    return {
-      ...summarize(header, header.stages),
-      items: header.stages.map(nativeRescheduleOperation),
-    };
+    return groupReceipt(header, header.stages);
   }
 
   async cancel(actorUserId: string, planId: string, operationId: string) {
@@ -359,9 +441,6 @@ export class CrossPromotionNativeRescheduleService {
       return this.load(tx, scope, operationId);
     });
     this.native.wake();
-    return {
-      ...summarize(header, header.stages),
-      items: header.stages.map(nativeRescheduleOperation),
-    };
+    return groupReceipt(header, header.stages);
   }
 }

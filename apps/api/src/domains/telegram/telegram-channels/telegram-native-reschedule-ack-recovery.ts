@@ -12,12 +12,16 @@ import {
   type NativeRescheduleClaim,
 } from './telegram-native-reschedule-store';
 
+import type { NativePlacementReschedulePort } from './telegram-native-reschedule-owner';
+import { recoverPublishedNativeAcknowledgement } from './telegram-native-reschedule-published-recovery';
+
 /** A positive saved ACK authorizes an exact readback, never another schedule or cancellation. */
 export async function recoverRelatedNativeAcknowledgement(
   prisma: PrismaService,
   moduleRef: ModuleRef,
   row: NativeRescheduleClaim,
   signal: AbortSignal,
+  port?: NativePlacementReschedulePort,
 ) {
   const owner = nativeRescheduleOwner(row.id);
   const context = ContextIdFactory.create();
@@ -39,7 +43,7 @@ export async function recoverRelatedNativeAcknowledgement(
   );
   if (account.telegramUserId !== row.telegramUserId)
     throw new NativeRescheduleScopeChanged();
-  const post = await prisma.$transaction(async (tx) => {
+  const { post, now } = await prisma.$transaction(async (tx) => {
     signal.throwIfAborted();
     await assertNativeRescheduleClaim(tx, row, false, false);
     await assertNativeRescheduleSource(tx, row);
@@ -79,11 +83,30 @@ export async function recoverRelatedNativeAcknowledgement(
     });
     if (claimed.count !== 1) throw new NativeRescheduleScopeChanged();
     return {
-      ...current,
-      deliveryClaimOwner: owner,
-      deliveryClaimExpiresAt: new Date(+now + 120_000),
+      post: {
+        ...current,
+        deliveryClaimOwner: owner,
+        deliveryClaimExpiresAt: new Date(+now + 120_000),
+      },
+      now,
     };
   });
+  const recoverPublished = () =>
+    recoverPublishedNativeAcknowledgement({
+      prisma,
+      access,
+      mtproto,
+      account,
+      row,
+      post,
+      port: port!,
+      signal,
+    });
+  if (port?.projectPublishedAcknowledgement && row.scheduledAt <= now) {
+    await recoverPublished();
+    return;
+  }
+
   const queue = await mtproto.getScheduledHistory({
     ...access.accountCredentials(account),
     channel: { telegramChatId: row.telegramChatId },
@@ -103,5 +126,13 @@ export async function recoverRelatedNativeAcknowledgement(
       await assertNativeRescheduleSource(tx, row);
     },
   });
+  if (
+    !recovered &&
+    port?.projectPublishedAcknowledgement &&
+    row.scheduledAt <= (await readTelegramImportClock(prisma))
+  ) {
+    await recoverPublished();
+    return;
+  }
   if (!recovered) throw new NativeRescheduleScopeChanged();
 }

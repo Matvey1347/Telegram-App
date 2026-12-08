@@ -19,6 +19,7 @@ export type NativeSchedulePublicationRead = {
   expectedTelegramUserId: string;
   scheduledMessageIds: string[];
   checkpoint: TelegramNativeScheduleCheckpoint;
+  signal?: AbortSignal;
 };
 export type NativeSchedulePublicationMessages = Array<
   TelegramScheduledMessage & { isScheduled: boolean }
@@ -33,6 +34,22 @@ type NativeScheduleRead = {
 const validMessageId = (value: number) =>
   Number.isInteger(value) && value > 0 && value <= 2_147_483_647;
 const maxDifferencePages = 4;
+
+export function parseNativeScheduleCheckpoint(
+  value: unknown,
+): TelegramNativeScheduleCheckpoint | null {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const { pts, qts, date, seq } = value as Record<string, unknown>;
+  if (
+    typeof pts !== 'number' ||
+    typeof qts !== 'number' ||
+    typeof date !== 'number' ||
+    typeof seq !== 'number'
+  )
+    return null;
+  const checkpoint = { pts, qts, date, seq };
+  return validNativeScheduleCheckpoint(checkpoint) ? checkpoint : null;
+}
 
 export function validNativeScheduleCheckpoint(
   value: TelegramNativeScheduleCheckpoint,

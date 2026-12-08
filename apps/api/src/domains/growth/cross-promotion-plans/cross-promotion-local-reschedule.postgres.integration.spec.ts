@@ -10,6 +10,15 @@ import { TelegramLocalRescheduleService } from '../../telegram/telegram-channels
 import { WorkspaceService } from '../../../common/workspace.service';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
 import { CrossPromotionLocalRescheduleService } from './cross-promotion-local-reschedule.service';
+import { CrossPromotionLegacyMutationService } from './cross-promotion-legacy-mutation.service';
+import { markLegacyPromotionEffect } from './cross-promotion-legacy-mutation-context';
+import { commitPromotionMetadata } from './cross-promotion-plan-metadata-fence';
+import {
+  persistLifecycleDeletion,
+  releaseConfirmedLifecycleDeletions,
+  assertLifecycleDeletionCurrent,
+} from './cross-promotion-lifecycle-deletion-fence';
+import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifecycle.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 
 const databaseUrl = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -372,6 +381,306 @@ integration('Cross-promotion LOCAL reschedule receipts in PostgreSQL', () => {
         })
       ).scheduledAt,
     ).toEqual(original);
+  });
+  it('fences a lifecycle snapshot that races a committed LOCAL reschedule', async () => {
+    await fixture();
+    let ready!: () => void;
+    let release!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const deletePublishedManagedPosts = jest.fn();
+    const lifecycle = new CrossPromotionPlanLifecycleService(
+      {
+        crossPromotionPlan: {
+          findMany: (args: never) => db.crossPromotionPlan.findMany(args),
+          updateMany: (args: never) => db.crossPromotionPlan.updateMany(args),
+        },
+        telegramManagedPost: {
+          findMany: async (args: never) => {
+            const rows = await db.telegramManagedPost.findMany(args);
+            ready();
+            await held;
+            return rows;
+          },
+        },
+      } as never,
+      { deletePublishedManagedPosts } as never,
+      { sendPublicationConfirmation: jest.fn() } as never,
+    );
+    const running = lifecycle.processDueActions(new Date(+original + 60000));
+    await reading;
+    try {
+      await service.admit(actorUserId, plan.id, command());
+    } finally {
+      release();
+      await running;
+    }
+    expect(deletePublishedManagedPosts).not.toHaveBeenCalled();
+    expect(
+      await db.crossPromotionPlan.findUniqueOrThrow({ where: { id: plan.id } }),
+    ).toMatchObject({
+      scheduledAt: target,
+      nextDueAt: target,
+      status: 'SCHEDULED',
+    });
+  });
+  it('does not cancel a still-scheduled publication when an old deletion deadline arrives', async () => {
+    await fixture();
+    const deletePublishedManagedPosts = jest.fn();
+    const lifecycle = new CrossPromotionPlanLifecycleService(
+      db as never,
+      { deletePublishedManagedPosts } as never,
+      { sendPublicationConfirmation: jest.fn() } as never,
+    );
+    await lifecycle.processDueActions(new Date(+original + 86400_000 + 1000));
+    expect(deletePublishedManagedPosts).not.toHaveBeenCalled();
+    expect(
+      await db.telegramManagedPost.count({
+        where: { workspaceId, status: 'SCHEDULED', scheduledAt: original },
+      }),
+    ).toBe(2);
+  });
+  function legacyService() {
+    return new CrossPromotionLegacyMutationService(
+      db as never,
+      new WorkspaceService(db as never, new RequestContextService(), {
+        headers: { 'x-workspace-id': workspaceId },
+      } as never),
+    );
+  }
+  it('excludes a local reschedule while an in-place Telegram edit has been admitted', async () => {
+    await fixture();
+    const legacy = legacyService();
+    let ready!: () => void;
+    let release!: () => void;
+    const admitted = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let remoteEdits = 0;
+    const editing = legacy.run(
+      actorUserId,
+      plan.id,
+      'UPDATE_PUBLICATION',
+      { publicationId: 'partner-publication' },
+      async () => {
+        ready();
+        await hold;
+        await markLegacyPromotionEffect();
+        remoteEdits++;
+        return { ok: true };
+      },
+    );
+    await admitted;
+    try {
+      expect((await legacy.history(actorUserId, plan.id))[0]).toMatchObject({
+        status: 'RUNNING',
+        effectStartedAt: null,
+      });
+      expect(await legacy.history(otherUserId, plan.id)).toEqual([]);
+      await expect(
+        service.admit(actorUserId, plan.id, command()),
+      ).rejects.toMatchObject({ status: 409 });
+      await expect(
+        legacy.run(actorUserId, plan.id, 'RESUME', {}, async () => {
+          remoteEdits++;
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(remoteEdits).toBe(0);
+    } finally {
+      release();
+      await editing;
+    }
+    expect(remoteEdits).toBe(1);
+    expect((await legacy.history(actorUserId, plan.id))[0].status).toBe(
+      'SUCCESS',
+    );
+    const receipt = await service.admit(actorUserId, plan.id, command());
+    expect(receipt.status).toBe('SUCCESS');
+  });
+  it('retains uncertain legacy effects and rejects blind replay or a competing reschedule', async () => {
+    await fixture();
+    const legacy = legacyService();
+    let effects = 0;
+    const action = async () => {
+      await markLegacyPromotionEffect();
+      effects++;
+      throw new Error('Synthetic lost remote response');
+    };
+    await expect(
+      legacy.run(actorUserId, plan.id, 'REMOVE', {}, action),
+    ).rejects.toThrow('Synthetic lost remote response');
+    const row = (await legacy.history(actorUserId, plan.id))[0];
+    expect(row).toMatchObject({
+      status: 'UNKNOWN',
+      effectStartedAt: expect.any(Date),
+    });
+    await expect(
+      legacy.run(actorUserId, plan.id, 'REMOVE', {}, action),
+    ).rejects.toMatchObject({ status: 409 });
+    await expect(
+      service.admit(actorUserId, plan.id, command()),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(effects).toBe(1);
+    expect(await legacy.cancel(actorUserId, plan.id, row.id)).toMatchObject({
+      status: 'UNKNOWN',
+    });
+  });
+  it('cancels only a legacy mutation before its first effect', async () => {
+    await fixture();
+    const legacy = legacyService();
+    let ready!: () => void;
+    let release!: () => void;
+    const admitted = new Promise<void>((resolve) => {
+      ready = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let remoteEdits = 0;
+    const editing = legacy.run(
+      actorUserId,
+      plan.id,
+      'UPDATE_PUBLICATION',
+      {},
+      async () => {
+        ready();
+        await hold;
+        await markLegacyPromotionEffect();
+        remoteEdits++;
+      },
+    );
+    await admitted;
+    const row = (await legacy.history(actorUserId, plan.id))[0];
+    expect(await legacy.cancel(actorUserId, plan.id, row.id)).toMatchObject({
+      status: 'CANCELLED',
+    });
+    release();
+    await expect(editing).rejects.toMatchObject({ status: 409 });
+    expect(remoteEdits).toBe(0);
+    expect((await service.admit(actorUserId, plan.id, command())).status).toBe(
+      'SUCCESS',
+    );
+  });
+  it('rechecks the exact current slot and published IDs before lifecycle deletion', async () => {
+    await fixture(1);
+    const managed = await db.telegramManagedPost.update({
+      where: { id: posts[0].id },
+      data: {
+        status: 'PUBLISHED',
+        telegramRemoteStatus: 'PUBLISHED',
+        publishedAt: original,
+        telegramMessageIds: ['301'],
+      },
+    });
+    const due = new Date(+original + 86400_000);
+    const targets = [
+      {
+        postId: managed.id,
+        channelId: managed.telegramChannelId,
+        publicationId: 'partner-publication',
+        scheduledAt: original.toISOString(),
+        deleteAt: due.toISOString(),
+        publishedAt: original.toISOString(),
+        messageIds: ['301'],
+      },
+    ];
+    const scope = { workspaceId, planId: plan.id };
+    await expect(
+      assertLifecycleDeletionCurrent(db, scope, targets, [managed.id], due),
+    ).resolves.toBeUndefined();
+    const changed = plan.publicationPost as unknown as {
+      publisherPublications: { placements: { deleteAt: string }[] }[];
+    };
+    changed.publisherPublications[0].placements[0].deleteAt = new Date(
+      +due + 86400_000,
+    ).toISOString();
+    await db.crossPromotionPlan.update({
+      where: { id: plan.id },
+      data: { publicationPost: changed },
+    });
+    await expect(
+      assertLifecycleDeletionCurrent(db, scope, targets, [managed.id], due),
+    ).rejects.toMatchObject({ status: 409 });
+  });
+  it('persists lifecycle deletion before dispatch and fences conflicting metadata and legacy effects until exact projection', async () => {
+    original = new Date(Date.now() - 2 * 86400_000);
+    await fixture(1);
+    const managed = await db.telegramManagedPost.update({
+      where: { id: posts[0].id },
+      data: {
+        status: 'PUBLISHED',
+        telegramRemoteStatus: 'PUBLISHED',
+        scheduledAt: null,
+        publishedAt: original,
+        telegramMessageIds: ['301'],
+      },
+    });
+    const scope = { workspaceId, planId: plan.id };
+    const targets = [
+      {
+        postId: managed.id,
+        channelId: managed.telegramChannelId,
+        publicationId: 'partner-publication',
+        scheduledAt: original.toISOString(),
+        deleteAt: new Date(+original + 86400_000).toISOString(),
+        publishedAt: original.toISOString(),
+        messageIds: ['301'],
+      },
+    ];
+    // Simulate the worker pausing after the committed guard and before Telegram RPC.
+    await persistLifecycleDeletion(db as never, undefined, scope, targets, [
+      managed.id,
+    ]);
+    expect(
+      await db.crossPromotionLifecycleDeletion.count({ where: scope }),
+    ).toBe(1);
+    const metadataScope = {
+      ...scope,
+      actorUserId,
+      expectedRevision: plan.updatedAt,
+    };
+    await expect(
+      commitPromotionMetadata(second as never, metadataScope, {
+        title: 'Conflicting edit',
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    let effects = 0;
+    await expect(
+      legacyService().run(actorUserId, plan.id, 'REMOVE', {}, async () => {
+        effects++;
+      }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(effects).toBe(0);
+    await persistLifecycleDeletion(db as never, undefined, scope, targets, [
+      managed.id,
+    ]);
+    expect(
+      await db.crossPromotionLifecycleDeletion.count({ where: scope }),
+    ).toBe(1);
+    await releaseConfirmedLifecycleDeletions(db, scope);
+    expect(
+      await db.crossPromotionLifecycleDeletion.count({ where: scope }),
+    ).toBe(1);
+    await db.telegramManagedPost.update({
+      where: { id: managed.id },
+      data: { telegramRemoteStatus: 'AUTO_DELETED' },
+    });
+    // A restart can release the fence from the exact committed deletion evidence.
+    await expect(
+      commitPromotionMetadata(second as never, metadataScope, {
+        title: 'Confirmed after deletion',
+      }),
+    ).resolves.toMatchObject({ title: 'Confirmed after deletion' });
+    expect(
+      await db.crossPromotionLifecycleDeletion.count({ where: scope }),
+    ).toBe(0);
   });
   it('processes 100 existing LOCAL channel placements with one bounded receipt', async () => {
     await fixture(100);

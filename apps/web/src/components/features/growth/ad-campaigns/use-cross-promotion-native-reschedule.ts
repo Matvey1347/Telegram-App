@@ -48,9 +48,10 @@ export function useCrossPromotionNativeReschedule(
     if (!scope || !planId || receipt.planId !== planId || !receipt.items)
       throw new Error("Could not read the complete promotion receipt.");
     const completed = receipt.items.filter((item) => item.status === "SUCCESS");
-    if (completed.length !== receipt.succeeded)
+    const locals = receipt.localResults ?? [];
+    if (completed.length + locals.length !== receipt.succeeded)
       throw new Error("Saved promotion result is incomplete.");
-    const results = completed.map((item) => {
+    const nativeResults = completed.map((item) => {
       if (!item.promotion?.resultPlanRevision || !item.resultRevision)
         throw new Error("Publication confirmation is incomplete.");
       return {
@@ -59,9 +60,19 @@ export function useCrossPromotionNativeReschedule(
         publicationId: publicationId(item.promotion.publicationId),
         scheduledAt: item.scheduledAt,
         resultRevision: item.resultRevision,
+        publishedMessageIds: item.publishedMessageIds,
         planRevision: item.promotion.resultPlanRevision,
       };
     });
+    if (locals.length && !receipt.localResultPlanRevision)
+      throw new Error("Local publication confirmation is incomplete.");
+    const results = [
+      ...nativeResults,
+      ...locals.map((item) => ({
+        ...item,
+        planRevision: receipt.localResultPlanRevision!,
+      })),
+    ];
     if (results.length)
       await refreshPromotionScheduleProjection(
         client,
@@ -103,21 +114,12 @@ export function useCrossPromotionNativeReschedule(
           promotionRescheduleCommandKey(input),
         ]),
       recoveredCommand: (receipt) =>
-        receipt.items
+        receipt.changes
           ? {
               clientCommandId: receipt.clientCommandId,
               input: {
                 expectedPlanRevision: receipt.expectedPlanRevision,
-                changes: receipt.items
-                  .map((item) => ({
-                    postId: item.postId,
-                    channelId: item.channelId,
-                    publicationId: publicationId(item.promotion!.publicationId),
-                    originalScheduledAt: item.originalScheduledAt,
-                    scheduledAt: item.scheduledAt,
-                    expectedRevision: item.expectedRevision,
-                  }))
-                  .sort((a, b) => a.postId.localeCompare(b.postId)),
+                changes: receipt.changes,
               },
             }
           : undefined,

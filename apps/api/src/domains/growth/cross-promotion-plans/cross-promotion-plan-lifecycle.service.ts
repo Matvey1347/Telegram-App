@@ -1,3 +1,9 @@
+import type { Prisma } from '@prisma/client';
+import {
+  persistLifecycleDeletion,
+  releaseConfirmedLifecycleDeletions,
+  type LifecycleDeletionTarget,
+} from './cross-promotion-lifecycle-deletion-fence';
 import { forwardRef, Inject, Injectable } from '@nestjs/common';
 import type {
   CrossPromotionChannelPlacementInput,
@@ -56,6 +62,25 @@ export class CrossPromotionPlanLifecycleService {
     let completed = 0;
     let retried = 0;
     for (const plan of plans) {
+      let observedRevision = plan.updatedAt;
+      const writeState = async (
+        data: Prisma.CrossPromotionPlanUpdateManyMutationInput,
+        extra: Prisma.CrossPromotionPlanWhereInput = {},
+      ) => {
+        const revision = new Date(Math.max(Date.now(), +observedRevision + 1));
+        const changed = await this.prisma.crossPromotionPlan.updateMany({
+          where: {
+            id: plan.id,
+            workspaceId: plan.workspaceId,
+            status: plan.status,
+            updatedAt: observedRevision,
+            ...extra,
+          },
+          data: { ...data, updatedAt: revision },
+        });
+        if (changed.count === 1) observedRevision = revision;
+        return changed.count === 1;
+      };
       const post = json<CrossPromotionPlacementPost>(plan.publicationPost, {
         title: '',
         text: '',
@@ -85,6 +110,8 @@ export class CrossPromotionPlanLifecycleService {
               telegramChannelId: true,
               publishedAt: true,
               telegramMessageUrls: true,
+              scheduledAt: true,
+              telegramMessageIds: true,
               telegramIdLastCheckedAt: true,
             },
           })
@@ -99,11 +126,12 @@ export class CrossPromotionPlanLifecycleService {
         managedPosts.length === stored.length &&
         managedPosts.every((managedPost) => managedPost.status === 'PUBLISHED');
       if (allPublished && !plan.botPublicationConfirmedAt) {
-        const claim = await this.prisma.crossPromotionPlan.updateMany({
-          where: { id: plan.id, botPublicationConfirmedAt: null },
-          data: { botPublicationConfirmedAt: now },
-        });
-        if (claim.count) {
+        const claimed = await writeState(
+          { botPublicationConfirmedAt: now },
+          { botPublicationConfirmedAt: null },
+        );
+        if (!claimed) continue;
+        if (claimed) {
           const usedConfiguredPlacements = new Set<number>();
           const publishedPosts = managedPosts.map((managedPost) => {
             const storedPlacement = stored.find(
@@ -155,20 +183,48 @@ export class CrossPromotionPlanLifecycleService {
         },
       );
       const isActive = hasPublishedPost || hasPartnerPublicationStarted;
-      const dueIds = stored
-        .filter((placement) => {
-          const config = configured.find(
-            (item) =>
-              item.telegramChannelId === placement.telegramChannelId &&
-              (!placement.publicationId ||
-                item.publicationId === placement.publicationId),
-          );
-          // A missing deleteAt is the persistent "no auto-delete" contract.
-          return Boolean(
-            config?.deleteAt && Date.parse(config.deleteAt) <= now.getTime(),
-          );
-        })
-        .map((placement) => placement.managedPostId);
+      const dueCandidates = stored.flatMap((placement) => {
+        const config = configured.find(
+          (item) =>
+            item.telegramChannelId === placement.telegramChannelId &&
+            (!placement.publicationId ||
+              item.publicationId === placement.publicationId),
+        );
+        const managed = managedPosts.find(
+          (item) => item.id === placement.managedPostId,
+        );
+        if (!config?.deleteAt || Date.parse(config.deleteAt) > +now) return [];
+        return [{ placement, config, managed }];
+      });
+      const dueTargets: LifecycleDeletionTarget[] = dueCandidates.flatMap(
+        ({ placement, config, managed }) => {
+          if (
+            !managed ||
+            managed.status !== 'PUBLISHED' ||
+            !['PUBLISHED', 'AUTO_DELETED'].includes(
+              managed.telegramRemoteStatus,
+            ) ||
+            (managed.scheduledAt &&
+              +managed.scheduledAt !== Date.parse(config.scheduledAt)) ||
+            (managed.telegramRemoteStatus === 'PUBLISHED' &&
+              (!managed.publishedAt || !managed.telegramMessageIds.length))
+          )
+            return [];
+          return [
+            {
+              postId: placement.managedPostId,
+              channelId: placement.telegramChannelId,
+              publicationId: placement.publicationId ?? null,
+              scheduledAt: config.scheduledAt,
+              deleteAt: config.deleteAt!,
+              publishedAt: managed.publishedAt?.toISOString() ?? null,
+              messageIds: managed.telegramMessageIds,
+            },
+          ];
+        },
+      );
+      const dueIds = dueTargets.map((target) => target.postId);
+      const pendingDeletion = dueCandidates.length > dueTargets.length;
       if (!dueIds.length) {
         const futurePublication = [...configured, ...partnerPlacements]
           .map((placement) => Date.parse(placement.scheduledAt))
@@ -193,64 +249,69 @@ export class CrossPromotionPlanLifecycleService {
             ? new Date(Math.min(...futureDeletion))
             : null
           : new Date(Math.min(...futurePublication, now.getTime() + 60_000));
-        await this.prisma.crossPromotionPlan.update({
-          where: { id: plan.id },
-          data: {
-            status: isActive ? 'ACTIVE' : 'SCHEDULED',
-            // Keep an unconfirmed native publication on the due-driven path
-            // until Telegram identity reconciliation has observed it. Without
-            // this, the next lifecycle wake can be its deletion hours later.
-            nextDueAt: earliestDate(
-              lifecycleDueAt,
-              pendingPublicationConfirmationAt,
-            ),
-            lastError: null,
-          },
+        await writeState({
+          status: isActive ? 'ACTIVE' : 'SCHEDULED',
+          // Keep an unconfirmed native publication on the due-driven path
+          // until Telegram identity reconciliation has observed it. Without
+          // this, the next lifecycle wake can be its deletion hours later.
+          nextDueAt: earliestDate(
+            lifecycleDueAt,
+            pendingPublicationConfirmationAt,
+            pendingDeletion ? new Date(+now + 60_000) : null,
+          ),
+          lastError: null,
         });
         continue;
       }
       const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
         workspaceId: plan.workspaceId,
         managedPostIds: dueIds,
+        exactNativeSchedules: true,
+        beforeRemoteMutation: (tx, ids) =>
+          persistLifecycleDeletion(
+            this.prisma,
+            tx,
+            { workspaceId: plan.workspaceId, planId: plan.id },
+            dueTargets,
+            ids ?? dueIds,
+          ),
+      });
+      await releaseConfirmedLifecycleDeletions(this.prisma, {
+        workspaceId: plan.workspaceId,
+        planId: plan.id,
       });
       if (deletion.failed) {
-        await this.prisma.crossPromotionPlan.update({
-          where: { id: plan.id },
-          data: {
-            status: 'ACTIVE',
-            nextDueAt: new Date(now.getTime() + 60_000),
-            lastError:
-              deletion.results.find((item) => !item.success)?.error ??
-              'Telegram deletion failed',
-          },
+        const changed = await writeState({
+          status: 'ACTIVE',
+          nextDueAt: new Date(now.getTime() + 60_000),
+          lastError:
+            deletion.results.find((item) => !item.success)?.error ??
+            'Telegram deletion failed',
         });
-        retried += 1;
+        if (changed) retried += 1;
         continue;
       }
-      const future = configured
-        .flatMap((placement) =>
-          placement.deleteAt ? [Date.parse(placement.deleteAt)] : [],
-        )
-        .filter(
-          (timestamp) =>
-            Number.isFinite(timestamp) && timestamp > now.getTime(),
-        );
-      await this.prisma.crossPromotionPlan.update({
-        where: { id: plan.id },
-        data: future.length
-          ? {
-              status: 'ACTIVE',
-              nextDueAt: new Date(Math.min(...future)),
-              lastError: null,
-            }
+      const future = [...configured, ...partnerPlacements]
+        .flatMap((placement) => [
+          Date.parse(placement.scheduledAt),
+          ...(placement.deleteAt ? [Date.parse(placement.deleteAt)] : []),
+        ])
+        .filter((timestamp) => Number.isFinite(timestamp) && timestamp > +now);
+      const nextDueAt = earliestDate(
+        future.length ? new Date(Math.min(...future)) : null,
+        pendingDeletion ? new Date(+now + 60_000) : null,
+      );
+      const changed = await writeState(
+        nextDueAt
+          ? { status: 'ACTIVE', nextDueAt, lastError: null }
           : {
               status: 'COMPLETED',
               nextDueAt: null,
               trackingEndsAt: plan.trackingEndsAt ?? now,
               lastError: null,
             },
-      });
-      if (!future.length) completed += 1;
+      );
+      if (changed && !nextDueAt) completed += 1;
     }
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return {
@@ -273,12 +334,12 @@ function nextPublicationConfirmationAt(
   if (!scheduled.length) return null;
   return new Date(
     Math.min(
-      ...scheduled.map((post) =>
-        post.telegramIdLastCheckedAt
-          ? post.telegramIdLastCheckedAt.getTime() +
-            MANAGED_POST_IDENTITY_RETRY_MS
-          : now.getTime(),
-      ),
+      ...scheduled.map((post) => {
+        const next = post.telegramIdLastCheckedAt
+          ? +post.telegramIdLastCheckedAt + MANAGED_POST_IDENTITY_RETRY_MS
+          : 0;
+        return next > +now ? next : +now + MANAGED_POST_IDENTITY_RETRY_MS;
+      }),
     ),
   );
 }
