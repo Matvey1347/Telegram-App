@@ -1,3 +1,11 @@
+# №04 — IMPLEMENTING
+
+Production остаётся **RELEASE_BLOCKED**. Код checkpoint `3a06c58cb5426c6dc858361ec5d54b8aa2fac694`.
+
+Следующий срез — R-04-016–027. Проверить каналовое перепланирование на смешанной партии с чужим scheduled ID и потерянным ACK, затем подтвердить scoped persisted receipt и отсутствие повторной отмены. Сквозная проверка LOCAL-дедлайна рекламы и VP с исторической UNKNOWN также открыта.
+
+[Отчёт №04](reports/04-PUBLICATION-RELIABILITY.md)
+
 # Контрольная точка №03N
 
 **READY_FOR_PHASE_04_WITH_DEFERRED_REQUIREMENTS**. №03 — **PARTIALLY_VERIFIED / DEFERRED**, production — **RELEASE_BLOCKED**. Checkpoint `1655ab90d0fbc6bf7a943b8966b782d5cbd8438f`.

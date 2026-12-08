@@ -2,7 +2,7 @@
   "date": "2026-12-08",
   "initialHead": "32d9fcbdaee72c4dda672668e9ba16b00ec28235",
   "observedRemoteMain": "b65973fa757a9ddbb6a8c5d2089144c293865828",
-  "activeStage": "03",
+  "activeStage": "04",
   "stages": {
     "01": {
       "title": "Ad Sales Financial Integrity",
@@ -725,9 +725,18 @@
     },
     "04": {
       "title": "NEXELOQ | Publication Reliability & Scheduling",
-      "status": "PENDING",
+      "status": "IMPLEMENTING",
       "entryReadiness": "READY_FOR_PHASE_04_WITH_DEFERRED_REQUIREMENTS",
-      "entryPoint": "R-04-004–015 and R-04-051–054: historical UNKNOWN budget vs fresh LOCAL publication deadline; R-04-047 depends on 03.1."
+      "entryPoint": "R-04-004–015 and R-04-051–054: historical UNKNOWN budget vs fresh LOCAL publication deadline; R-04-047 depends on 03.1.",
+      "releaseReadiness": "RELEASE_BLOCKED",
+      "report": "reports/04-PUBLICATION-RELIABILITY.md",
+      "checkpoint": "3a06c58cb5426c6dc858361ec5d54b8aa2fac694",
+      "checkpoints": [
+        "e8713153",
+        "c29e3108",
+        "3a06c58c"
+      ],
+      "nextAction": "R-04-016–027: verify scoped channel reschedule with unrelated remote ID and lost acknowledgement; add combined revenue-critical LOCAL/VP regression."
     },
     "04.1": {
       "title": "NEXELOQ | Autonomous AI Content Generation",
@@ -799,6 +808,5 @@
     }
   },
   "historicalStatusSource": "../../qa/reliability-audit/",
-  "executionMode": "STOPPED_BY_USER",
-  "nextStage": "04"
+  "executionMode": "STOPPED_BY_USER"
 }

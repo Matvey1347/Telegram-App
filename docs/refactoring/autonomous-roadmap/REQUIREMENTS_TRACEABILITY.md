@@ -554,31 +554,31 @@
 | R-04-003 | 04 | 779 | Полностью стабилизируй публикационный контур. | PENDING | | | |
 | R-04-004 | 04 | 781 | Исследуй существующие механизмы: | PENDING | | | |
 | R-04-005 | 04 | 783 | - Native scheduling. | PENDING | | | |
-| R-04-006 | 04 | 784 | - LOCAL scheduling. | PENDING | | | |
+| R-04-006 | 04 | 784 | - LOCAL scheduling. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-007 | 04 | 785 | - Batch scheduling. | PENDING | | | |
 | R-04-008 | 04 | 786 | - ManagedPost. | PENDING | | | |
-| R-04-009 | 04 | 787 | - Send journals. | PENDING | | | |
-| R-04-010 | 04 | 788 | - Identity reconciliation. | PENDING | | | |
+| R-04-009 | 04 | 787 | - Send journals. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
+| R-04-010 | 04 | 788 | - Identity reconciliation. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-011 | 04 | 789 | - Native replacement. | PENDING | | | |
-| R-04-012 | 04 | 790 | - Delivery claims. | PENDING | | | |
+| R-04-012 | 04 | 790 | - Delivery claims. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-013 | 04 | 791 | - Publication recovery. | PENDING | | | |
-| R-04-014 | 04 | 793 | Сохрани независимые publication-critical lanes. | PENDING | | | |
-| R-04-015 | 04 | 795 | Аналитика, синхронизация, AI-генерация, CRM, удаление и уведомления не должны блокировать отправку рекламы и ВП в установленный срок. | PENDING | | | |
-| R-04-016 | 04 | 799 | Исправь пользовательский workflow перепланирования канала. | PENDING | | | |
+| R-04-014 | 04 | 793 | Сохрани независимые publication-critical lanes. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
+| R-04-015 | 04 | 795 | Аналитика, синхронизация, AI-генерация, CRM, удаление и уведомления не должны блокировать отправку рекламы и ВП в установленный срок. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
+| R-04-016 | 04 | 799 | Исправь пользовательский workflow перепланирования канала. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-017 | 04 | 801 | Требуемое поведение: | PENDING | | | |
 | R-04-018 | 04 | 803 | - Найти запланированные публикации выбранного канала. | PENDING | | | |
-| R-04-019 | 04 | 804 | - Проверить их реальное состояние в Telegram. | PENDING | | | |
+| R-04-019 | 04 | 804 | - Проверить их реальное состояние в Telegram. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-020 | 04 | 805 | - Безопасно отменить соответствующие старые native schedules. | PENDING | | | |
-| R-04-021 | 04 | 806 | - Подтвердить отмену конкретных Telegram message IDs. | PENDING | | | |
+| R-04-021 | 04 | 806 | - Подтвердить отмену конкретных Telegram message IDs. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-022 | 04 | 807 | - Сформировать новое расписание. | PENDING | | | |
 | R-04-023 | 04 | 808 | - Запланировать публикации заново. | PENDING | | | |
-| R-04-024 | 04 | 809 | - Подтвердить принятие нового расписания. | PENDING | | | |
-| R-04-025 | 04 | 810 | - Сохранить результат каждой публикации. | PENDING | | | |
-| R-04-026 | 04 | 811 | - Показать общий persisted progress. | PENDING | | | |
-| R-04-027 | 04 | 813 | Не отменяй чужие публикации или не относящиеся к операции сообщения. | PENDING | | | |
+| R-04-024 | 04 | 809 | - Подтвердить принятие нового расписания. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
+| R-04-025 | 04 | 810 | - Сохранить результат каждой публикации. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
+| R-04-026 | 04 | 811 | - Показать общий persisted progress. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
+| R-04-027 | 04 | 813 | Не отменяй чужие публикации или не относящиеся к операции сообщения. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-028 | 04 | 815 | Если обычная публикация должна была выйти, но доказанно не вышла и больше не запланирована в Telegram, переводи её в черновики согласно безопасной политике восстановления. | PENDING | | | |
-| R-04-029 | 04 | 817 | Если состояние неопределённое, сначала выполняй reconciliation. | PENDING | | | |
-| R-04-030 | 04 | 819 | Не отправляй возможные дубликаты. | PENDING | | | |
+| R-04-029 | 04 | 817 | Если состояние неопределённое, сначала выполняй reconciliation. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
+| R-04-030 | 04 | 819 | Не отправляй возможные дубликаты. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-031 | 04 | 821 | Не применяй обычную draft recovery policy к revenue-critical рекламе и ВП без отдельной бизнес-логики. | PENDING | | | |
 | R-04-032 | 04 | 825 | Добавь ежедневный отчёт о фактическом выходе публикаций. | PENDING | | | |
 | R-04-033 | 04 | 827 | По умолчанию используй существующую настроенную Telegram-группу системных уведомлений. | PENDING | | | |
@@ -599,10 +599,10 @@
 | R-04-048 | 04 | 847 | Один агрегированный отчёт по workspace, а не отдельное уведомление на каждый канал. | PENDING | | | |
 | R-04-049 | 04 | 849 | Поддержи десятки и сотни каналов. | PENDING | | | |
 | R-04-050 | 04 | 851 | Не скрывай ошибки Telegram за формально успешным статусом. | PENDING | | | |
-| R-04-051 | 04 | 855 | Разберись с историческими MISSING и RUNNING. | PENDING | | | |
-| R-04-052 | 04 | 857 | Не удаляй их ради красивых метрик. | PENDING | | | |
+| R-04-051 | 04 | 855 | Разберись с историческими MISSING и RUNNING. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
+| R-04-052 | 04 | 857 | Не удаляй их ради красивых метрик. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 | R-04-053 | 04 | 859 | Определи безопасную lifecycle и retention policy. | PENDING | | | |
-| R-04-054 | 04 | 861 | Обеспечь справедливую обработку свежих и исторических записей без starvation и FloodWait storms. | PENDING | | | |
+| R-04-054 | 04 | 861 | Обеспечь справедливую обработку свежих и исторических записей без starvation и FloodWait storms. | IMPLEMENTING | | | Локальные срезы и открытые gates в [отчёте №04](reports/04-PUBLICATION-RELIABILITY.md). |
 
 ## 04.1
 
