@@ -37,6 +37,8 @@ export type PublicImportInitialSync =
       accountId: string;
       telegramUserId: string | null;
       telegramChatId: string;
+      metricsProcessed?: number;
+      metricsPartial?: boolean;
     };
 
 export function readPublicImportInitialSync(
@@ -60,6 +62,10 @@ export function readPublicImportInitialSync(
     channelId: value.channelId,
     accountId: value.accountId,
     telegramChatId: value.telegramChatId,
+    ...(typeof value.metricsProcessed === 'number' && {
+      metricsProcessed: value.metricsProcessed,
+    }),
+    ...(value.metricsPartial === true && { metricsPartial: true }),
     telegramUserId:
       typeof value.telegramUserId === 'string' ? value.telegramUserId : null,
   };
@@ -118,6 +124,9 @@ export function publicChannelImportStatus(
         initialSync: {
           channelId: initialSync.channelId,
           stage: initialSync.stage,
+          ...(initialSync.metricsProcessed !== undefined && {
+            metricsProcessed: initialSync.metricsProcessed,
+          }),
         },
       }),
     createdAt: row.createdAt.toISOString(),
@@ -152,7 +161,11 @@ export async function prunePublicChannelImportHistory(
   scope: PublicChannelImportScope,
   now: Date,
 ) {
-  const completed = { ...scope, mixedImportId: null, status: { in: [...TERMINAL] } };
+  const completed = {
+    ...scope,
+    mixedImportId: null,
+    status: { in: [...TERMINAL] },
+  };
   const old = {
     ...completed,
     updatedAt: { lt: telegramImportPruneBefore(now) },
@@ -349,6 +362,30 @@ export async function checkpointPublicChannelImport(
   });
   if (updated.count !== 1) throw new PublicChannelImportClaimLost();
   if (terminal) await prunePublicChannelImportHistory(tx, scope, now);
+}
+
+export async function checkpointPublicInitialMetricsProgress(
+  tx: Prisma.TransactionClient,
+  row: PublicChannelImportClaim,
+  state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
+  processed: number,
+) {
+  const now = await assertLivePublicChannelImport(tx, row, true);
+  const changed = await tx.telegramPublicChannelImportOperation.updateMany({
+    where: {
+      id: row.id,
+      workspaceId: row.workspaceId,
+      actorUserId: row.actorUserId,
+      status: 'RUNNING',
+      claimToken: row.claimToken,
+      dueAt: { gt: now },
+    },
+    data: {
+      initialSync: { ...state, metricsProcessed: processed },
+      updatedAt: now,
+    },
+  });
+  if (changed.count !== 1) throw new PublicChannelImportClaimLost();
 }
 
 export async function advancePublicInitialSync(

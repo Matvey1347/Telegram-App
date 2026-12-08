@@ -1802,6 +1802,7 @@ model TelegramChannel {
   sourceType                  String?   @default("telegram")
   lastPublicSyncedAt          DateTime?
   lastBroadcastStatsObservedAt DateTime?
+  lastPostMetricsObservedAt DateTime?
   syncIncludePublicInfo       Boolean   @default(true)
   syncIncludeInviteLinks      Boolean   @default(true)
   syncIncludeHistoricalPosts  Boolean   @default(true)
@@ -7258,6 +7259,9 @@ enum TelegramManualSyncSection {
   PUBLIC_INFO
   BROADCAST_STATS
   PUBLIC_INFO_AND_STATS
+  POST_METRICS
+  OLDER_METRICS
+  SELECTION
 }
 
 enum TelegramManualSyncTargetStatus {
@@ -7284,6 +7288,7 @@ model TelegramManualSyncOperation {
   requestedAccountTelegramUserId String?
   saveSelection     Boolean @default(false)
   requestedPostLimit Int?
+  selectedSections   String[] @default([])
   acceptedAt         DateTime                @default(now())
   cancelledAt        DateTime?
 
@@ -7304,9 +7309,11 @@ model TelegramManualSyncTarget {
   channelTitle     String
   expectedChatId   String?
   expectedUsername String?
+  postLimit        Int?
   status           TelegramManualSyncTargetStatus @default(PENDING)
   dueAt            DateTime?
   statsDueAt       DateTime?
+  metricsDueAt     DateTime?
   claimToken       String?                        @db.Uuid
   attempts         Int                            @default(0)
   result           Json?
@@ -7317,6 +7324,7 @@ model TelegramManualSyncTarget {
   @@unique([operationId, channelId, section], map: "TelegramManualSyncTarget_operation_channel_section_key")
   @@index([dueAt, id], map: "TelegramManualSyncTarget_due_idx")
   @@index([status, statsDueAt, id], map: "TelegramManualSyncTarget_stats_due_idx")
+  @@index([status, metricsDueAt, id], map: "TelegramManualSyncTarget_metrics_due_idx")
   @@index([operationId, status, id], map: "TelegramManualSyncTarget_operation_status_idx")
 }
 

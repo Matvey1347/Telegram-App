@@ -1,4 +1,3 @@
-import { TelegramChannelsService } from './telegram-channels.service';
 import {
   createTelegramChannelsTestHarness,
   type TelegramChannelsTestHarness,
@@ -6,6 +5,9 @@ import {
 
 describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
   const prisma = {
+    $transaction: jest.fn(),
+    $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
     telegramChannel: {
       findFirst: jest.fn(),
     },
@@ -28,6 +30,20 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    let observedAt: Date | null = null;
+    prisma.$transaction.mockImplementation(
+      (action: (tx: unknown) => Promise<unknown>) => action(prisma),
+    );
+    prisma.$queryRaw.mockImplementation((strings: TemplateStringsArray) => {
+      const sql = strings.join('');
+      if (sql.includes('UPDATE "TelegramChannel"')) {
+        observedAt = new Date();
+        return Promise.resolve([{ observedAt }]);
+      }
+      if (sql.includes('TelegramUserAccountIntegration'))
+        return Promise.resolve([{ id: 'account-1' }]);
+      return Promise.resolve([{ observedAt }]);
+    });
     service = createTelegramChannelsTestHarness(
       prisma as never,
       {} as never,
@@ -52,7 +68,12 @@ describe('TelegramChannelsService syncPostsMetricsForWorkspace', () => {
       } as never);
     jest
       .spyOn(service as never, 'connectedAccount' as never)
-      .mockResolvedValue({ id: 'account-1' } as never);
+      .mockResolvedValue({
+        id: 'account-1',
+        workspaceId: 'workspace-1',
+        updatedAt: new Date(),
+        telegramUserId: '12345',
+      } as never);
     jest
       .spyOn(service as never, 'accountCredentials' as never)
       .mockReturnValue({

@@ -60,6 +60,9 @@ export async function recomputeTelegramPostPerformanceBatch(
   priorityIds: string[],
   now = new Date(),
   batchLimit = BATCH_SIZE,
+  commit?: (
+    write: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) => Promise<void>,
 ) {
   if (!settings.length) return 0;
   priorityIds = [...new Set(priorityIds)].slice(0, batchLimit);
@@ -99,7 +102,8 @@ export async function recomputeTelegramPostPerformanceBatch(
   const settingsByChannel = new Map(
     settings.map((item) => [item.telegramChannelId, item]),
   );
-  const operations: Prisma.PrismaPromise<unknown>[] = [];
+  const projections: Array<ReturnType<typeof computeTelegramPostPerformance>> =
+    [];
   for (const channelId of [
     ...new Set(rows.map((row) => row.telegramChannelId)),
   ]) {
@@ -142,18 +146,32 @@ export async function recomputeTelegramPostPerformanceBatch(
         timezone,
         now,
       );
-      operations.push(
-        prisma.telegramPostPerformance.upsert({
-          where: { telegramPostId: row.id },
-          create: result,
-          update: result,
-          select: { telegramPostId: true },
-        }),
-      );
+      projections.push(result);
     }
   }
-  if (operations.length) await prisma.$transaction(operations);
-  return operations.length;
+  const project = (
+    db: Prisma.TransactionClient,
+    result: (typeof projections)[number],
+  ) =>
+    db.telegramPostPerformance.upsert({
+      where: { telegramPostId: result.telegramPostId },
+      create: result,
+      update: result,
+      select: { telegramPostId: true },
+    });
+  if (projections.length) {
+    if (commit) {
+      for (let index = 0; index < projections.length; index += 50)
+        await commit(async (tx) => {
+          for (const result of projections.slice(index, index + 50))
+            await project(tx, result);
+        });
+    } else
+      await prisma.$transaction(
+        projections.map((result) => project(prisma, result)),
+      );
+  }
+  return projections.length;
 }
 
 export async function recomputeTelegramPostPerformanceForChannel(
@@ -162,6 +180,9 @@ export async function recomputeTelegramPostPerformanceForChannel(
   channelId: string,
   postIds: string[],
   now = new Date(),
+  commit?: (
+    write: (tx: Prisma.TransactionClient) => Promise<void>,
+  ) => Promise<void>,
 ) {
   const setting = await prisma.telegramAiPostingSettings.findFirst({
     where: { workspaceId, telegramChannelId: channelId },
@@ -185,5 +206,7 @@ export async function recomputeTelegramPostPerformanceForChannel(
     ],
     postIds,
     now,
+    BATCH_SIZE,
+    commit,
   );
 }

@@ -150,6 +150,7 @@ export function PublicChannelImportPanel({
                   `telegram.channels.publicImport.initialSync.${operation.initialSync.stage}`,
                 )}
               </p>
+              {operation.initialSync.metricsProcessed !== undefined && <p>{t("telegram.channels.manualSync.postsProcessed")}: {operation.initialSync.metricsProcessed}</p>}
             </div>
           ) : null}
           {operation.items.length ? (

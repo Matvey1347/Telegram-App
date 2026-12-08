@@ -1,5 +1,12 @@
 import {
-  IsBoolean, IsInt, Min, Max,
+  IsArray,
+  ArrayMinSize,
+  ArrayMaxSize,
+  ArrayUnique,
+  IsBoolean,
+  IsInt,
+  Min,
+  Max,
   IsEnum,
   IsOptional,
   IsString,
@@ -19,6 +26,15 @@ enum ManualSyncSection {
   PUBLIC_INFO = 'PUBLIC_INFO',
   BROADCAST_STATS = 'BROADCAST_STATS',
   PUBLIC_INFO_AND_STATS = 'PUBLIC_INFO_AND_STATS',
+  POST_METRICS = 'POST_METRICS',
+  OLDER_METRICS = 'OLDER_METRICS',
+  SELECTION = 'SELECTION',
+}
+enum ManualSyncStage {
+  PUBLIC_INFO = 'PUBLIC_INFO',
+  BROADCAST_STATS = 'BROADCAST_STATS',
+  POST_METRICS = 'POST_METRICS',
+  OLDER_METRICS = 'OLDER_METRICS',
 }
 
 export class TelegramManualSyncAdmissionDto implements TelegramManualSyncAdmission {
@@ -32,8 +48,20 @@ export class TelegramManualSyncAdmissionDto implements TelegramManualSyncAdmissi
   @IsEnum(ManualSyncSection)
   section?: ManualSyncSection;
 
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(2)
+  @ArrayMaxSize(4)
+  @ArrayUnique()
+  @IsEnum(ManualSyncStage, { each: true })
+  sections?: ManualSyncStage[];
+
   @IsOptional() @IsBoolean() saveSelection?: boolean;
-  @IsOptional() @IsInt() @Min(1) @Max(MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT) postLimit?: number;
+  @IsOptional()
+  @IsInt()
+  @Min(1)
+  @Max(MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT)
+  postLimit?: number;
 
   @IsOptional()
   @IsString()

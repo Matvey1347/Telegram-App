@@ -16,6 +16,8 @@ import {
 } from './telegram-channel-import.service';
 import { TelegramImportDueWorker } from './telegram-import-due-worker';
 import { PublicChannelImportCooldown } from './telegram-public-channel-import-account';
+import { PublicInfoAccountRateLimit } from './telegram-public-info-observation';
+import { readTelegramImportClock } from './telegram-import-operation-time';
 import {
   assertLivePublicChannelImport,
   checkpointPublicChannelImport,
@@ -28,6 +30,7 @@ import {
   PublicChannelImportClaimLost,
   readPublicImportInitialSync,
   advancePublicInitialSync,
+  checkpointPublicInitialMetricsProgress,
   assertPublicInitialSyncSource,
   lockPublicChannelImportScope,
   INITIAL_IMPORT_SYNC_STAGES,
@@ -109,8 +112,9 @@ export class TelegramPublicChannelImportWorker
           { strict: false },
         );
         await beforeLookup();
-        let statsCommitted = false;
-        const result = await prep.runInitialImportBackfillStage(
+        let stageCommitted = false;
+        const metricsController = new AbortController();
+        const stagePromise = prep.runInitialImportBackfillStage(
           initialSync.stage,
           {
             userId: operation.actorUserId,
@@ -143,15 +147,89 @@ export class TelegramPublicChannelImportWorker
                     input: initialSync.input,
                     channelId: initialSync.channelId,
                     status: 'IMPORTED',
-                    initialSync: observation.available ? 'SUCCESS' : 'FAILED',
+                    initialSync:
+                      observation.available && !initialSync.metricsPartial
+                        ? 'SUCCESS'
+                        : 'FAILED',
                   });
-                  statsCommitted = true;
+                  stageCommitted = true;
                 },
               }
             : undefined,
           initialSync.telegramChatId,
+          initialSync.stage === 'METRICS'
+            ? {
+                signal: metricsController.signal,
+                expectedChatId: initialSync.telegramChatId,
+                beforeRemote: async (id) => {
+                  metricsController.signal.throwIfAborted();
+                  if (id !== initialSync.accountId)
+                    throw new PublicChannelImportAccessRevoked();
+                  await beforeLookup();
+                  await assertPublicInitialSyncSource(
+                    this.prisma,
+                    operation,
+                    initialSync,
+                  );
+                  const [account] = await this.prisma.$queryRaw<
+                    Array<{ retryAt: Date | null; now: Date }>
+                  >`SELECT GREATEST("manualSyncRetryAfter", "publicChannelImportRetryAfter") AS "retryAt", clock_timestamp() AT TIME ZONE 'UTC' AS now FROM "TelegramUserAccountIntegration" WHERE id=${id} AND "workspaceId"=${operation.workspaceId}`;
+                  if (account?.retryAt && account.retryAt > account.now)
+                    throw new PublicChannelImportCooldown(
+                      account.retryAt,
+                      false,
+                    );
+                },
+                assertLive: async (tx, id) => {
+                  metricsController.signal.throwIfAborted();
+                  if (id !== initialSync.accountId)
+                    throw new PublicChannelImportAccessRevoked();
+                  await lockPublicChannelImportScope(tx, operation);
+                  await assertLivePublicChannelImport(tx, operation, true);
+                  await assertPublicInitialSyncSource(
+                    tx,
+                    operation,
+                    initialSync,
+                  );
+                },
+                onChunkCommitted: (tx, progress) =>
+                  checkpointPublicInitialMetricsProgress(
+                    tx,
+                    operation,
+                    initialSync,
+                    progress.processedPosts,
+                  ),
+                onCommitted: async (tx, progress) => {
+                  await advancePublicInitialSync(tx, operation, {
+                    ...initialSync,
+                    stage: 'OLDER_METRICS',
+                    metricsProcessed: progress.processedPosts,
+                    ...(progress.imageUrlsFailed > 0 && {
+                      metricsPartial: true,
+                    }),
+                  });
+                  stageCommitted = true;
+                },
+              }
+            : undefined,
         );
-        if (statsCommitted) return true;
+        let timer: NodeJS.Timeout | undefined;
+        const result =
+          initialSync.stage === 'METRICS'
+            ? await Promise.race([
+                stagePromise,
+                new Promise<never>((_, reject) => {
+                  timer = setTimeout(() => {
+                    metricsController.abort();
+                    reject(new Error('Initial post metrics deadline reached'));
+                  }, 90_000);
+                  timer.unref?.();
+                }),
+              ]).finally(() => {
+                if (timer) clearTimeout(timer);
+              })
+            : await stagePromise;
+        if (stageCommitted) return true;
         if (result && 'success' in result && result.success === false)
           throw new Error('Initial synchronization stage was unsuccessful');
         const nextStage =
@@ -170,7 +248,7 @@ export class TelegramPublicChannelImportWorker
               input: initialSync.input,
               channelId: initialSync.channelId,
               status: 'IMPORTED',
-              initialSync: 'SUCCESS',
+              initialSync: initialSync.metricsPartial ? 'FAILED' : 'SUCCESS',
             });
           }
         });
@@ -221,7 +299,11 @@ export class TelegramPublicChannelImportWorker
       error instanceof PublicChannelImportAccessRevoked ||
       status === 401 ||
       status === 403;
-    const wait = getTelegramFloodWaitSeconds(error);
+    const metricWait =
+      error instanceof PublicInfoAccountRateLimit ? error : null;
+    const wait = metricWait
+      ? Math.ceil(metricWait.retryAfterMs / 1000)
+      : getTelegramFloodWaitSeconds(error);
     const cooldown =
       error instanceof PublicChannelImportCooldown ? error : null;
     const confirmedFailure =
@@ -246,8 +328,22 @@ export class TelegramPublicChannelImportWorker
             : 'Could not import the channel after retrying.';
     try {
       const initialSync = readPublicImportInitialSync(operation.initialSync);
-      await this.prisma.$transaction((tx) =>
-        checkpointPublicChannelImport(
+      await this.prisma.$transaction(async (tx) => {
+        if (
+          metricWait &&
+          initialSync &&
+          initialSync.stage === 'METRICS' &&
+          metricWait.accountId === initialSync.accountId &&
+          metricWait.telegramUserId === initialSync.telegramUserId
+        ) {
+          await lockPublicChannelImportScope(tx, operation);
+          await assertLivePublicChannelImport(tx, operation, true);
+          await assertPublicInitialSyncSource(tx, operation, initialSync);
+          const now = await readTelegramImportClock(tx);
+          const deadline = new Date(+now + metricWait.retryAfterMs);
+          await tx.$executeRaw`UPDATE "TelegramUserAccountIntegration" SET "manualSyncRetryAfter"=GREATEST("manualSyncRetryAfter", ${deadline}) WHERE id=${metricWait.accountId} AND "workspaceId"=${operation.workspaceId} AND "telegramUserId"=${metricWait.telegramUserId}`;
+        }
+        await checkpointPublicChannelImport(
           tx,
           operation,
           retry
@@ -273,8 +369,8 @@ export class TelegramPublicChannelImportWorker
                   status: 'FAILED',
                   error: message,
                 },
-        ),
-      );
+        );
+      });
     } catch (checkpointError) {
       // The import transaction may have committed even if its response was lost.
       if (!(checkpointError instanceof PublicChannelImportClaimLost))

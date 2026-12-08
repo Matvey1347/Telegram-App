@@ -64,8 +64,26 @@ function summary(
     clientCommandId: row.clientCommandId,
     scope: row.scope,
     section: row.section,
+    ...(row.section === 'SELECTION' && {
+      sections: row.selectedSections.filter(
+        (
+          value,
+        ): value is import('@telegram-system/shared').TelegramManualSyncStage =>
+          [
+            'PUBLIC_INFO',
+            'BROADCAST_STATS',
+            'POST_METRICS',
+            'OLDER_METRICS',
+          ].includes(value),
+      ),
+    }),
     channelId: row.requestedChannelId,
-    ...(row.saveSelection && { saveSelection: true, ...(row.requestedPostLimit !== null && { postLimit: row.requestedPostLimit }) }),
+    ...(row.saveSelection && {
+      saveSelection: true,
+      ...(row.requestedPostLimit !== null && {
+        postLimit: row.requestedPostLimit,
+      }),
+    }),
     acceptedAt: row.acceptedAt.toISOString(),
     updatedAt: new Date(
       Math.max(
@@ -94,7 +112,8 @@ function target(row: TargetRow): TelegramManualSyncTarget {
     id: row.id,
     channelId: row.channelId,
     channelTitle: row.channelTitle,
-    ...(row.section !== 'PUBLIC_INFO_AND_STATS' && { section: row.section }),
+    ...(row.section !== 'PUBLIC_INFO_AND_STATS' &&
+      row.section !== 'SELECTION' && { section: row.section }),
     status: row.status,
     subscribersCount:
       typeof result?.subscribersCount === 'number'
@@ -103,6 +122,26 @@ function target(row: TargetRow): TelegramManualSyncTarget {
     reason: typeof result?.reason === 'string' ? result.reason : null,
     pointsUpserted:
       typeof result?.pointsUpserted === 'number' ? result.pointsUpserted : null,
+    ...(row.section === 'POST_METRICS' || row.section === 'OLDER_METRICS'
+      ? {
+          processedPosts:
+            typeof result?.processedPosts === 'number'
+              ? result.processedPosts
+              : null,
+          changedPosts:
+            typeof result?.changedPosts === 'number'
+              ? result.changedPosts
+              : null,
+          snapshotsCreated:
+            typeof result?.snapshotsCreated === 'number'
+              ? result.snapshotsCreated
+              : null,
+          imageUrlsFailed:
+            typeof result?.imageUrlsFailed === 'number'
+              ? result.imageUrlsFailed
+              : null,
+        }
+      : {}),
   };
 }
 

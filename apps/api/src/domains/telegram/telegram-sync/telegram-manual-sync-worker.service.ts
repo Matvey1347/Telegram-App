@@ -10,14 +10,17 @@ import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { TelegramChannelDataType, type Prisma } from '@prisma/client';
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
 import { TelegramBroadcastStatsService } from '../telegram-channels/telegram-broadcast-stats.service';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { TelegramChannelHistoricalSyncService } from '../telegram-channels/telegram-channel-historical-sync.service';
 import { PublicInfoAccountRateLimit } from '../telegram-channels/telegram-public-info-observation';
+import { readTelegramImportClock } from '../telegram-channels/telegram-import-operation-time';
 import { TelegramImportDueWorker } from '../telegram-channels/telegram-import-due-worker';
 import {
   assertManualSyncLive,
   checkpointManualSyncTarget,
+  checkpointManualSyncProgress,
   claimManualSyncTarget,
   MANUAL_SYNC_MAX_ATTEMPTS,
   MANUAL_SYNC_MAX_RETRY_MS,
@@ -30,6 +33,16 @@ import {
 
 const EXECUTION_LIMIT_MS = 45_000;
 const STATS_EXECUTION_LIMIT_MS = 90_000;
+
+function accountRetryAfter(source: {
+  manualSyncRetryAfter?: Date | null;
+  publicChannelImportRetryAfter?: Date | null;
+}) {
+  return Math.max(
+    source.manualSyncRetryAfter?.getTime() ?? 0,
+    source.publicChannelImportRetryAfter?.getTime() ?? 0,
+  );
+}
 
 class ManualSyncReadDeferred extends Error {
   constructor(readonly retryAfterMs: number) {
@@ -85,7 +98,8 @@ export class TelegramManualSyncWorker
               controller.abort();
               reject(new Error('Manual sync observation deadline exceeded'));
             },
-            claim.section === 'BROADCAST_STATS'
+            claim.section === 'BROADCAST_STATS' ||
+              claim.section === 'POST_METRICS'
               ? STATS_EXECUTION_LIMIT_MS
               : EXECUTION_LIMIT_MS,
           );
@@ -125,13 +139,15 @@ export class TelegramManualSyncWorker
                 },
               },
             },
-            select: { manualSyncRetryAfter: true },
+            select: {
+              manualSyncRetryAfter: true,
+              publicChannelImportRetryAfter: true,
+            },
           });
           if (!source) throw new ManualSyncAccessRevoked();
-          if (source.manualSyncRetryAfter && source.manualSyncRetryAfter > now)
-            throw new ManualSyncReadDeferred(
-              source.manualSyncRetryAfter.getTime() - now.getTime(),
-            );
+          const retryAt = accountRetryAfter(source);
+          if (retryAt > now.getTime())
+            throw new ManualSyncReadDeferred(retryAt - now.getTime());
         }
         checkActive();
         return now;
@@ -160,7 +176,11 @@ export class TelegramManualSyncWorker
           select: {
             telegramUserAccountIntegrationId: true,
             telegramUserAccountIntegration: {
-              select: { telegramUserId: true, manualSyncRetryAfter: true },
+              select: {
+                telegramUserId: true,
+                manualSyncRetryAfter: true,
+                publicChannelImportRetryAfter: true,
+              },
             },
           },
           orderBy: { telegramUserAccountIntegrationId: 'asc' },
@@ -181,12 +201,12 @@ export class TelegramManualSyncWorker
     if (!applicable.length) throw new ManualSyncAccessRevoked();
     const eligible = applicable.filter(
       ({ telegramUserAccountIntegration: source }) =>
-        !source.manualSyncRetryAfter || source.manualSyncRetryAfter <= now,
+        accountRetryAfter(source) <= now.getTime(),
     );
     if (!eligible.length) {
       const earliest = Math.min(
         ...applicable.map(({ telegramUserAccountIntegration: source }) =>
-          source.manualSyncRetryAfter!.getTime(),
+          accountRetryAfter(source),
         ),
       );
       throw new ManualSyncReadDeferred(earliest - now.getTime());
@@ -230,9 +250,98 @@ export class TelegramManualSyncWorker
         ]),
       ].slice(0, 5);
       if (!candidateIds.length) throw new ManualSyncAccessRevoked();
-      await this.executeStats(claim, stats, candidateIds, async (id) => {
-        await beforeRemote(id);
-      }, checkActive);
+      await this.executeStats(
+        claim,
+        stats,
+        candidateIds,
+        async (id) => {
+          await beforeRemote(id);
+        },
+        checkActive,
+      );
+      return;
+    }
+    if (claim.section === 'POST_METRICS' || claim.section === 'OLDER_METRICS') {
+      const metrics = await this.moduleRef.resolve(
+        TelegramPostMetricsService,
+        contextId,
+        { strict: false },
+      );
+      if (claim.section === 'OLDER_METRICS') {
+        const result = await metrics.syncOlderPostsMetricsBackfillForWorkspace(
+          claim.workspaceId,
+          claim.channelId,
+          { telegramUserAccountId: claim.requestedAccountId ?? undefined },
+        );
+        await this.prisma.$transaction(async (tx) => {
+          checkActive();
+          await assertManualSyncLive(tx, claim);
+          await checkpointManualSyncTarget(tx, claim, {
+            status: 'SUCCESS',
+            result: {
+              processedPosts: result.syncedPosts,
+              reason: result.message,
+            },
+          });
+        });
+        return;
+      }
+      const preferred =
+        claim.requestedAccountId ??
+        (await access.bestMtprotoAccountId(
+          claim.workspaceId,
+          claim.channelId,
+          TelegramChannelDataType.POSTS,
+        ));
+      const sourceId =
+        preferred && allowedAccountIds.has(preferred)
+          ? preferred
+          : [...allowedAccountIds][0];
+      if (!sourceId || !claim.expectedChatId)
+        throw new ManualSyncAccessRevoked();
+      const assertSource = (id: string) => {
+        if (id !== sourceId) throw new ManualSyncAccessRevoked();
+      };
+      await metrics.syncPostsMetricsForWorkspace(
+        claim.workspaceId,
+        claim.channelId,
+        {
+          telegramUserAccountId: sourceId,
+          postLimit: claim.postLimit ?? undefined,
+        },
+        undefined,
+        undefined,
+        {
+          signal,
+          expectedChatId: claim.expectedChatId,
+          beforeRemote: async (id) => {
+            assertSource(id);
+            await beforeRemote(id);
+          },
+          assertLive: async (tx, id) => {
+            checkActive();
+            assertSource(id);
+            await assertManualSyncLive(tx, claim, true);
+            await this.assertSources(tx, claim, [id]);
+          },
+          onChunkCommitted: (tx, progress) => {
+            checkActive();
+            return checkpointManualSyncProgress(tx, claim, progress);
+          },
+          onCommitted: (tx, progress) => {
+            checkActive();
+            return checkpointManualSyncTarget(tx, claim, {
+              status: progress.imageUrlsFailed ? 'PARTIAL' : 'SUCCESS',
+              result: {
+                ...progress,
+                reason: progress.imageUrlsFailed
+                  ? 'Some post media could not be saved.'
+                  : null,
+              },
+            });
+          },
+        },
+      );
       return;
     }
     const historical = await this.moduleRef.resolve(
@@ -415,7 +524,7 @@ export class TelegramManualSyncWorker
           );
           retryAfterMs = Math.max(
             retryAfterMs,
-            effective.getTime() - Date.now(),
+            effective.getTime() - (await readTelegramImportClock(tx)).getTime(),
           );
         }
         const retry =

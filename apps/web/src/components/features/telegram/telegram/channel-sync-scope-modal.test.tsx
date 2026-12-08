@@ -406,6 +406,40 @@ describe("ChannelSyncScopeModal", () => {
     expect(screen.getByText("Channel information and stats · Completed")).toBeVisible();
   });
 
+  it("restores the saved mixed metrics receipt with counts after reconnecting", async () => {
+    const user = userEvent.setup();
+    const makeClient = () => {
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+      client.setQueryData(accountKeys.shell(), { id: "actor-1" });
+      return client;
+    };
+    localStorage.setItem("telegram:workspace-channel-sync-selection:v1", JSON.stringify(
+      Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map(key => [key, ["syncIncludePostMetrics", "syncIncludeOlderPosts"].includes(key)])),
+    ));
+    const completed = { id: "metrics-op", clientCommandId: "metrics-command", scope: "WORKSPACE", section: "SELECTION", sections: ["POST_METRICS", "OLDER_METRICS"], channelId: null, acceptedAt: "2026-12-06T10:00:00Z", updatedAt: "2026-12-06T10:01:00Z", status: "SUCCESS", total: 2, completed: 2, successful: 2, partial: 0, failed: 0, cancelled: 0, active: false, targets: [
+      { id: "metrics", channelId: "channel", channelTitle: "Metrics fixture", section: "POST_METRICS", status: "SUCCESS", processedPosts: 61, reason: null },
+      { id: "older", channelId: "channel", channelTitle: "Metrics fixture", section: "OLDER_METRICS", status: "SUCCESS", processedPosts: 0, reason: null },
+    ] };
+    const mount = () => render(<AppShellWorkspaceContext.Provider value={{ workspaceId: "workspace-1", availableWorkspaces: [], onSwitchWorkspace: async () => undefined }}>
+      <QueryClientProvider client={makeClient()}><WorkspaceChannelSyncModal open onClose={vi.fn()} /></QueryClientProvider>
+    </AppShellWorkspaceContext.Provider>);
+    admitManual.mockResolvedValue(completed);
+    const first = mount();
+    const submit = screen.getByRole("button", { name: "Sync all channels" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    await user.click(submit);
+    await screen.findByText(/Posts processed: 61/);
+    expect(admitManual).toHaveBeenCalledWith({ workspaceId: "workspace-1", actorId: "actor-1" }, expect.objectContaining({ scope: "WORKSPACE", section: "SELECTION", sections: ["POST_METRICS", "OLDER_METRICS"] }));
+    first.unmount();
+    listManual.mockResolvedValue([completed]);
+    getManual.mockResolvedValue(completed);
+    mount();
+    await screen.findByText(/Posts processed: 61/);
+    expect(screen.getByText("Selected sync sections · Completed")).toBeVisible();
+    expect(admitManual).toHaveBeenCalledTimes(1);
+    expect(syncWorkspaceChannels).not.toHaveBeenCalled();
+  });
+
   it("admits the statistics-only selection with its own receipt and point count", async () => {
     const user = userEvent.setup();
     const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });

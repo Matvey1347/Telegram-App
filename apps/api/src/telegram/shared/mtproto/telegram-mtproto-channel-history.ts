@@ -5,6 +5,8 @@ import {
 } from './telegram-history-cutoff';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
 import { BadRequestException } from '@nestjs/common';
+import { assertExpectedTelegramSender } from './telegram-mtproto-expected-identity';
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import { TelegramClient } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 import { HTMLParser } from 'telegram/extensions/html';
@@ -180,15 +182,39 @@ export class TelegramMtprotoChannelHistory {
     postLimit?: number;
     beforeMessageId?: string | number | null;
     postsFrom?: Date | null;
+    readOnly?: boolean;
+    expectedTelegramUserId?: string;
+    signal?: AbortSignal;
   }) {
+    if (
+      params.readOnly &&
+      (!params.channel?.telegramChatId || !params.expectedTelegramUserId)
+    )
+      throw new BadRequestException(
+        'Read-only metrics require an exact Telegram sender and channel',
+      );
     return withTelegramReadDeadline({
       timeoutMs: 60_000,
       label: 'Telegram post metrics read',
+      signal: params.signal,
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
+        if (params.expectedTelegramUserId)
+          await assertExpectedTelegramSender(
+            client,
+            params.expectedTelegramUserId,
+          );
         const resolved = params.channel
-          ? await this.context.resolveStoredChannel(client, params.channel)
+          ? params.readOnly
+            ? await this.context.resolveStoredChannel(
+                client,
+                params.channel,
+                true,
+                true,
+                false,
+              )
+            : await this.context.resolveStoredChannel(client, params.channel)
           : null;
         const entity = resolved
           ? resolved.entity
@@ -329,17 +355,39 @@ export class TelegramMtprotoChannelHistory {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     messageIds: string[];
+    readOnly?: boolean;
+    expectedTelegramUserId?: string;
+    signal?: AbortSignal;
   }) {
+    if (
+      params.readOnly &&
+      (!params.channel?.telegramChatId || !params.expectedTelegramUserId)
+    )
+      throw new BadRequestException(
+        'Read-only media lookup requires an exact Telegram sender and channel',
+      );
     const uniqueMessageIds = [...new Set(params.messageIds)];
     if (uniqueMessageIds.length > 100)
       throw new BadRequestException(
         'Telegram media batch limit is 100 messages.',
       );
     if (!uniqueMessageIds.length) return [];
-    const client = await this.context.createClient(params);
-    try {
+    const run = async (client: TelegramClient) => {
+      if (params.expectedTelegramUserId)
+        await assertExpectedTelegramSender(
+          client,
+          params.expectedTelegramUserId,
+        );
       const resolved = params.channel
-        ? await this.context.resolveStoredChannel(client, params.channel)
+        ? params.readOnly
+          ? await this.context.resolveStoredChannel(
+              client,
+              params.channel,
+              true,
+              true,
+              false,
+            )
+          : await this.context.resolveStoredChannel(client, params.channel)
         : null;
       const entity = resolved
         ? resolved.entity
@@ -357,6 +405,8 @@ export class TelegramMtprotoChannelHistory {
             ids: chunk.map(Number),
           })) as any[];
         } catch (error) {
+          if (params.readOnly && getTelegramFloodWaitSeconds(error) !== null)
+            throw error;
           this.context.logger.warn(
             `Telegram media message batch unavailable: count=${chunk.length} reason=${error instanceof Error ? error.message : 'unknown error'}`,
           );
@@ -374,6 +424,8 @@ export class TelegramMtprotoChannelHistory {
           try {
             downloaded = await client.downloadMedia(message, {});
           } catch (error) {
+            if (params.readOnly && getTelegramFloodWaitSeconds(error) !== null)
+              throw error;
             this.context.logger.warn(
               `Telegram media unavailable for message=${messageId}: ${error instanceof Error ? error.message : 'unknown error'}`,
             );
@@ -390,6 +442,19 @@ export class TelegramMtprotoChannelHistory {
         }
       }
       return media;
+    };
+    if (params.readOnly)
+      return withTelegramReadDeadline({
+        timeoutMs: 60_000,
+        label: 'Telegram media read',
+        signal: params.signal,
+        create: (signal) => this.context.createClient(params, signal),
+        close: (client) => this.context.closeClient(client),
+        run,
+      });
+    const client = await this.context.createClient(params);
+    try {
+      return await run(client);
     } finally {
       await this.context.closeClient(client);
     }

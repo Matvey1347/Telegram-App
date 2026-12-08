@@ -495,7 +495,9 @@ export class TelegramMtprotoClient {
   }
 
   async getPublicChannelInfo(
-    params: Parameters<TelegramMtprotoChannelResolution['getPublicChannelInfo']>[0],
+    params: Parameters<
+      TelegramMtprotoChannelResolution['getPublicChannelInfo']
+    >[0],
   ) {
     return this.channelResolution.getPublicChannelInfo(params);
   }
@@ -508,7 +510,8 @@ export class TelegramMtprotoClient {
       {
         createClient: (...args) => this.createClient(...args),
         closeClient: (...args) => this.closeClient(...args),
-        describeEntity: (...args) => this.channelMetadata.describeEntity(...args),
+        describeEntity: (...args) =>
+          this.channelMetadata.describeEntity(...args),
         withTimeout: this.withTimeout,
         telegramResolveTimeoutMs: this.telegramResolveTimeoutMs,
       },
@@ -621,7 +624,9 @@ export class TelegramMtprotoClient {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }
 
-  async getChannelInviteLink(params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteLink']>[0]) {
+  async getChannelInviteLink(
+    params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteLink']>[0],
+  ) {
     return this.inviteLinks.getChannelInviteLink(params);
   }
 
@@ -760,17 +765,11 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.getScheduledMessagesByIds(params);
   }
 
-  async getChannelPostsMetrics(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    messageIds?: Array<string | number>;
-    postLimit?: number;
-    beforeMessageId?: string | number | null;
-    postsFrom?: Date | null;
-  }) {
+  async getChannelPostsMetrics(
+    params: Parameters<
+      TelegramMtprotoChannelHistory['getChannelPostsMetrics']
+    >[0],
+  ) {
     return this.channelHistory.getChannelPostsMetrics(params);
   }
 
@@ -786,14 +785,11 @@ export class TelegramMtprotoClient {
     );
   }
 
-  async downloadChannelMessagesMedia(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    messageIds: string[];
-  }) {
+  async downloadChannelMessagesMedia(
+    params: Parameters<
+      TelegramMtprotoChannelHistory['downloadChannelMessagesMedia']
+    >[0],
+  ) {
     return this.channelHistory.downloadChannelMessagesMedia(params);
   }
 }

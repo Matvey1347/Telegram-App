@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import type {
   SyncStepResult,
@@ -116,11 +117,13 @@ export class TelegramChannelsSupportService {
   public async createAudienceSnapshotSafely(
     channelId: string,
     source = 'sync',
+    tx?: Prisma.TransactionClient,
   ) {
     try {
       return await this.analyticsService.createAudienceSnapshot(
         channelId,
         source,
+        ...(tx ? ([tx] as const) : []),
       );
     } catch (error) {
       this.logger.warn(

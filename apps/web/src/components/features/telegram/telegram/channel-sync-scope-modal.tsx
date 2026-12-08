@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import type { TelegramChannel, TelegramChannelSyncSelection } from "@/lib/api";
+import type { TelegramManualSyncStage, TelegramManualSyncSection } from "@telegram-system/shared";
 import { telegramChannelKeys } from "@/lib/query-keys";
 import { scheduleProgressDismiss } from "@/lib/progress";
 import { useAppToast } from "@/providers/toast-provider";
@@ -256,11 +257,17 @@ export function ChannelSyncScopeModal({
   );
 }
 
-function backgroundSyncSection(selection: TelegramChannelSyncSelection) {
-  const count = Object.values(selection).filter(Boolean).length;
-  if (count === 1 && selection.syncIncludePublicInfo) return "PUBLIC_INFO";
-  if (count === 1 && selection.syncIncludeChannelStats) return "BROADCAST_STATS";
-  if (count === 2 && selection.syncIncludePublicInfo && selection.syncIncludeChannelStats) return "PUBLIC_INFO_AND_STATS";
+function backgroundSyncStages(selection: TelegramChannelSyncSelection): TelegramManualSyncStage[] {
+  const supported: [keyof TelegramChannelSyncSelection, TelegramManualSyncStage][] = [["syncIncludePublicInfo", "PUBLIC_INFO"], ["syncIncludePostMetrics", "POST_METRICS"], ["syncIncludeOlderPosts", "OLDER_METRICS"], ["syncIncludeChannelStats", "BROADCAST_STATS"]];
+  const stages = supported.filter(([key]) => selection[key]).map(([, stage]) => stage);
+  return stages.length === Object.values(selection).filter(Boolean).length ? stages : [];
+}
+
+function backgroundSyncSection(selection: TelegramChannelSyncSelection): TelegramManualSyncSection | undefined {
+  const stages = backgroundSyncStages(selection);
+  if (stages.length === 1) return stages[0];
+  if (stages.length === 2 && stages.includes("PUBLIC_INFO") && stages.includes("BROADCAST_STATS")) return "PUBLIC_INFO_AND_STATS";
+  if (stages.length > 1) return "SELECTION";
 }
 
 /** The channel form persists the selected settings with its durable admission. */
@@ -274,7 +281,7 @@ export function DurableChannelSyncScopeModal({channelId, ...props}: ComponentPro
     statusContent={<><ManualChannelSyncPanel sync={sync} backgroundSection={section} />{!section && !sync.anyActive && props.statusContent}</>}
     onSubmit={() => {
       if (!section || !channelId) { props.onSubmit(); return; }
-      void sync.admit({scope:"CHANNEL", channelId, section, saveSelection:true, postLimit:props.postLimit}).catch(() => undefined);
+      void sync.admit({scope:"CHANNEL", channelId, section, ...(section === "SELECTION" && { sections: backgroundSyncStages(props.selection) }), saveSelection:true, postLimit:props.postLimit}).catch(() => undefined);
     }}
   />;
 }
@@ -392,6 +399,7 @@ export function WorkspaceChannelSyncModal({
         if (publicOnly) void manualSync.admit({ scope: "WORKSPACE" }).catch(() => undefined);
         else if (statsOnly) void manualSync.admit({ scope: "WORKSPACE", section: "BROADCAST_STATS" }).catch(() => undefined);
         else if (mixed) void manualSync.admit({ scope: "WORKSPACE", section: "PUBLIC_INFO_AND_STATS" }).catch(() => undefined);
+        else if (backgroundSection) void manualSync.admit({ scope: "WORKSPACE", section: backgroundSection, ...(backgroundSection === "SELECTION" && { sections: backgroundSyncStages(selection) }) }).catch(() => undefined);
         else mutation.mutate();
       }}
     />

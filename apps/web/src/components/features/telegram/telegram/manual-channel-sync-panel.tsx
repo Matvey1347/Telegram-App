@@ -35,14 +35,15 @@ export function ManualChannelSyncPanel({
   const { text, locale } = useManualSyncCopy();
   const status = (value: TelegramManualSyncTargetStatus) => text(`telegram.channels.manualSync.${statusKeys[value]}`);
   const operation = sync.operation;
-  const sectionLabel = (section?: TelegramManualSyncSection) => text(section === "BROADCAST_STATS" ? "telegram.channels.manualSync.statsSection" : section === "PUBLIC_INFO_AND_STATS" ? "telegram.channels.manualSync.mixedSection" : "telegram.channels.manualSync.publicSection");
+  const sectionLabels: Record<TelegramManualSyncSection, ManualSyncCopy> = { PUBLIC_INFO: "telegram.channels.manualSync.publicSection", BROADCAST_STATS: "telegram.channels.manualSync.statsSection", PUBLIC_INFO_AND_STATS: "telegram.channels.manualSync.mixedSection", POST_METRICS: "telegram.channels.manualSync.metricsSection", OLDER_METRICS: "telegram.channels.manualSync.olderSection", SELECTION: "telegram.channels.manualSync.selectionSection" };
+  const sectionLabel = (section?: TelegramManualSyncSection) => text(sectionLabels[section ?? "PUBLIC_INFO"]);
   if (!backgroundSection && !operation && !sync.readError && !sync.actionError) return null;
   return (
     <section className="space-y-2 rounded-lg border border-neutral-800 bg-neutral-950/55 p-3"
       aria-label={text("telegram.channels.manualSync.title")}>
       {backgroundSection ? (
         <p className="text-xs text-neutral-400">
-          {text(backgroundSection === "BROADCAST_STATS" ? "telegram.channels.manualSync.statsBackground" : backgroundSection === "PUBLIC_INFO_AND_STATS" ? "telegram.channels.manualSync.mixedBackground" : "telegram.channels.manualSync.background")}
+          {text(backgroundSection === "BROADCAST_STATS" ? "telegram.channels.manualSync.statsBackground" : backgroundSection === "PUBLIC_INFO_AND_STATS" ? "telegram.channels.manualSync.mixedBackground" : backgroundSection === "POST_METRICS" || backgroundSection === "OLDER_METRICS" || backgroundSection === "SELECTION" ? "telegram.channels.manualSync.selectionBackground" : "telegram.channels.manualSync.background")}
         </p>
       ) : null}
       {sync.loading && !operation ? <p role="status" className="text-xs text-neutral-400">{text("telegram.channels.manualSync.loading")}</p> : null}
@@ -81,8 +82,9 @@ export function ManualChannelSyncPanel({
               {operation.targets.map((item) => (
                 <li key={item.id} className="break-words">
                   <a className="text-blue-300 underline underline-offset-2" href={`/telegram/channels/${encodeURIComponent(item.channelId)}`}>{item.channelTitle}</a>
-                  {operation.section === "PUBLIC_INFO_AND_STATS" && item.section ? <span> · {sectionLabel(item.section)}</span> : null}
+                  {(operation.section === "PUBLIC_INFO_AND_STATS" || operation.section === "SELECTION") && item.section ? <span> · {sectionLabel(item.section)}</span> : null}
                   <span className="text-neutral-400"> · {status(item.status)}{item.subscribersCount != null ? ` · ${item.subscribersCount.toLocaleString(locale)}` : ""}{item.pointsUpserted != null ? ` · ${item.pointsUpserted.toLocaleString(locale)} ${text("telegram.channels.manualSync.chartPoints")}` : ""}</span>
+                  {item.processedPosts != null ? <span> · {text("telegram.channels.manualSync.postsProcessed")}: {item.processedPosts}</span> : null}
                   {item.reason ? <p className="text-neutral-400">{item.reason}</p> : null}
                 </li>
               ))}

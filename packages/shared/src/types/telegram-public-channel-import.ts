@@ -16,7 +16,7 @@ export type TelegramPublicChannelImportOperation = {
   total: number;
   completed: number;
   items: TelegramPublicChannelImportItem[];
-  initialSync?: { channelId: string; stage: "HISTORY" | "METRICS" | "OLDER_METRICS" | "BROADCAST_STATS" };
+  initialSync?: { channelId: string; stage: "HISTORY" | "METRICS" | "OLDER_METRICS" | "BROADCAST_STATS"; metricsProcessed?: number };
   createdAt: string;
   updatedAt: string;
 };

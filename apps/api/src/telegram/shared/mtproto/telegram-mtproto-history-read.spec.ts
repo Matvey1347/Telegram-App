@@ -36,6 +36,56 @@ function transport() {
 }
 
 describe('Telegram history completeness transport', () => {
+  it('checks the authenticated sender and uses access-only exact channel resolution for metrics', async () => {
+    const { client, remote } = transport();
+    const channel = { telegramChatId: '123' };
+    const entity = { id: 123 };
+    const resolve = jest
+      .spyOn(client, 'resolveStoredChannel')
+      .mockResolvedValue({ entity } as never);
+    const input = {
+      ...credentials,
+      channel,
+      readOnly: true,
+      expectedTelegramUserId: '42',
+      postLimit: 61,
+    };
+    await expect(client.getChannelPostsMetrics(input)).resolves.toEqual([]);
+    expect(resolve).toHaveBeenCalledWith(remote, channel, true, true, false);
+    expect(remote.getMessages).toHaveBeenCalledWith(entity, {
+      limit: 61,
+      offsetId: 0,
+    });
+    resolve.mockClear();
+    remote.getMessages.mockClear();
+    await expect(
+      client.getChannelPostsMetrics({ ...input, expectedTelegramUserId: '43' }),
+    ).rejects.toThrow('original sender');
+    expect(resolve).not.toHaveBeenCalled();
+    expect(remote.getMessages).not.toHaveBeenCalled();
+  });
+
+  it('preserves account FloodWait during fenced media reads', async () => {
+    const { client, remote } = transport();
+    const channel = { telegramChatId: '123' };
+    const resolve = jest
+      .spyOn(client, 'resolveStoredChannel')
+      .mockResolvedValue({ entity: { id: 123 } } as never);
+    const error = new Error('FLOOD_WAIT_60');
+    remote.getMessages.mockRejectedValue(error);
+    await expect(
+      client.downloadChannelMessagesMedia({
+        ...credentials,
+        channel,
+        expectedTelegramUserId: '42',
+        readOnly: true,
+        messageIds: ['1'],
+      }),
+    ).rejects.toThrow('FLOOD_WAIT_60');
+    expect(resolve).toHaveBeenCalledWith(remote, channel, true, true, false);
+    expect(remote.getMessages).toHaveBeenCalledTimes(1);
+  });
+
   it('reads exact published IDs without loading recent or scheduled history', async () => {
     const { client, remote } = transport();
     remote.getMessages.mockResolvedValue([recent(4)]);
@@ -48,7 +98,9 @@ describe('Telegram history completeness transport', () => {
     expect(result.published.map((message) => message.id)).toEqual(['4']);
     expect(result.recentPublished).toEqual([]);
     expect(remote.getMessages).toHaveBeenCalledTimes(1);
-    expect(remote.getMessages).toHaveBeenCalledWith(expect.anything(), { ids: [4] });
+    expect(remote.getMessages).toHaveBeenCalledWith(expect.anything(), {
+      ids: [4],
+    });
     expect(remote.invoke).not.toHaveBeenCalled();
   });
 
@@ -58,25 +110,32 @@ describe('Telegram history completeness transport', () => {
     const pool = new TelegramMtprotoSessionPool<typeof remote>(disconnect);
     const open = async () => remote;
     const publication = await pool.acquire('shared', 'identity', open);
-    jest.spyOn(client, 'createClient').mockImplementation(
-      ((_params: unknown, signal: AbortSignal) => pool.acquire('shared', 'identity', open, signal)) as never,
-    );
-    jest.spyOn(client, 'closeClient').mockImplementation((async (borrower: typeof remote) => {
+    jest
+      .spyOn(client, 'createClient')
+      .mockImplementation(((_params: unknown, signal: AbortSignal) =>
+        pool.acquire('shared', 'identity', open, signal)) as never);
+    jest.spyOn(client, 'closeClient').mockImplementation((async (
+      borrower: typeof remote,
+    ) => {
       await pool.close(borrower);
     }) as never);
     let started!: () => void;
-    const reading = new Promise<void>((resolve) => { started = resolve; });
+    const reading = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     remote.getMessages.mockImplementation(() => {
       started();
       return new Promise(() => undefined);
     });
     const controller = new AbortController();
-    const readback = telegramOperationSignal.run(controller.signal, () => client.getManagedPostMessages({
-      ...credentials,
-      publishedMessageIds: ['4'],
-      scheduledMessageIds: [],
-      includeRecentPublished: false,
-    }));
+    const readback = telegramOperationSignal.run(controller.signal, () =>
+      client.getManagedPostMessages({
+        ...credentials,
+        publishedMessageIds: ['4'],
+        scheduledMessageIds: [],
+        includeRecentPublished: false,
+      }),
+    );
     const result = expect(readback).rejects.toThrow('timed out');
     await reading;
     controller.abort();
@@ -175,8 +234,12 @@ describe('Telegram history completeness transport', () => {
 
   it('rejects a publishing queue read before retrieving the queue when posting is unavailable', async () => {
     const { client, remote } = transport();
-    await expect(client.getScheduledHistory({ ...credentials, requirePostingAccess: true }))
-      .rejects.toThrow('posting rights');
+    await expect(
+      client.getScheduledHistory({
+        ...credentials,
+        requirePostingAccess: true,
+      }),
+    ).rejects.toThrow('posting rights');
     expect(remote.invoke).not.toHaveBeenCalled();
   });
 

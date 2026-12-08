@@ -50,11 +50,13 @@ export type TelegramWorkspaceFullSyncResult = {
 };
 
 /** Each selected section is fenced and checkpointed independently. */
-export type TelegramManualSyncSection = "PUBLIC_INFO" | "BROADCAST_STATS" | "PUBLIC_INFO_AND_STATS";
+export type TelegramManualSyncStage = "PUBLIC_INFO" | "BROADCAST_STATS" | "POST_METRICS" | "OLDER_METRICS";
+export type TelegramManualSyncSection = TelegramManualSyncStage | "PUBLIC_INFO_AND_STATS" | "SELECTION";
 export type TelegramManualSyncAdmission = {
   clientCommandId: string;
   scope: "WORKSPACE" | "CHANNEL";
   section?: TelegramManualSyncSection;
+  sections?: TelegramManualSyncStage[];
   channelId?: string;
   telegramUserAccountId?: string;
   saveSelection?: boolean;
@@ -68,10 +70,14 @@ export type TelegramManualSyncTarget = {
   id: string;
   channelId: string;
   channelTitle: string;
-  section?: Exclude<TelegramManualSyncSection, "PUBLIC_INFO_AND_STATS">;
+  section?: TelegramManualSyncStage;
   status: TelegramManualSyncTargetStatus;
   subscribersCount: number | null;
   pointsUpserted?: number | null;
+  processedPosts?: number | null;
+  changedPosts?: number | null;
+  snapshotsCreated?: number | null;
+  imageUrlsFailed?: number | null;
   reason: string | null;
 };
 
@@ -80,6 +86,7 @@ export type TelegramManualSyncOperationSummary = {
   clientCommandId: string;
   scope: TelegramManualSyncAdmission["scope"];
   section: TelegramManualSyncSection;
+  sections?: TelegramManualSyncStage[];
   channelId: string | null;
   saveSelection?: boolean;
   postLimit?: number;

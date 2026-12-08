@@ -7,7 +7,6 @@ import {
 } from '@nestjs/common';
 import { recomputeTelegramPostPerformanceForChannel } from './telegram-post-performance-recompute';
 import { missingReachMessageIds } from './telegram-post-reach-due';
-import { isSnapshotAtPerformanceAgePoint } from './telegram-post-performance-math';
 import {
   Prisma,
   TelegramChannelDataType,
@@ -31,9 +30,14 @@ import { TelegramChannelCatalogService } from './telegram-channel-catalog.servic
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import {
-  collectibleAgeTargets,
-  selectMetricSnapshotAtWindow,
-} from './telegram-post-performance-math';
+  PostMetricsObservation,
+  type PostMetricsSyncExecution,
+} from './telegram-post-metrics-observation';
+import {
+  type MetricRow,
+  readMetricPosts,
+  writeMetricRows,
+} from './telegram-post-metrics-persistence';
 
 @Injectable()
 export class TelegramPostMetricsService {
@@ -91,15 +95,12 @@ export class TelegramPostMetricsService {
     },
     onProgress?: BulkProgressCallback,
     progressStep = { current: 3, total: 8 },
+    execution?: PostMetricsSyncExecution,
   ) {
     const startedAt = Date.now();
-    const channel = (await (this.prisma.telegramChannel as any).findFirst({
+    const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId, isActive: true },
-    })) as {
-      id: string;
-      username: string | null;
-      telegramChatId: string | null;
-    } | null;
+    });
     if (!channel) throw new NotFoundException('Telegram channel not found');
     const importPolicy =
       await this.telegramChannelCatalogService.getChannelSyncCutoffs(
@@ -115,10 +116,17 @@ export class TelegramPostMetricsService {
       this.telegramChannelAccessService.mtprotoChannelReference(channel);
     if (!channelReference.telegramChatId && !channelReference.username)
       throw new BadRequestException('Channel must have username or chatId');
+    const observation = await PostMetricsObservation.begin(
+      this.prisma,
+      { ...channel, workspaceId },
+      account,
+      execution,
+    );
     try {
       const metrics = await this.mtprotoClient.getChannelPostsMetrics({
         ...this.telegramChannelAccessService.accountCredentials(account),
         channel: channelReference,
+        ...observation.remoteOptions(),
         messageIds: dto.messageIds,
         postLimit: Math.min(
           MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT,
@@ -126,16 +134,32 @@ export class TelegramPostMetricsService {
         ),
       });
       if (dto.captureAgeSnapshots && !dto.messageIds?.length) {
-        const dueIds = await missingReachMessageIds(this.prisma, workspaceId, channelId, metrics.map((post) => String(post.telegramMessageId)), new Date());
+        const dueIds = await missingReachMessageIds(
+          this.prisma,
+          workspaceId,
+          channelId,
+          metrics.map((post) => String(post.telegramMessageId)),
+          new Date(),
+        );
         for (let offset = 0; offset < dueIds.length; offset += 100) {
+          await observation.beforeRemote();
           try {
-            metrics.push(...await this.mtprotoClient.getChannelPostsMetrics({
-              ...this.telegramChannelAccessService.accountCredentials(account),
-              channel: channelReference,
-              messageIds: dueIds.slice(offset, offset + 100),
-            }));
-          } catch {
-            this.logger.warn(`Reach age-point lookup failed for channel=${channelId}; ordinary metrics will still be saved`);
+            metrics.push(
+              ...(await this.mtprotoClient.getChannelPostsMetrics({
+                ...this.telegramChannelAccessService.accountCredentials(
+                  account,
+                ),
+                channel: channelReference,
+                ...observation.remoteOptions(),
+                messageIds: dueIds.slice(offset, offset + 100),
+              })),
+            );
+          } catch (error) {
+            observation.rethrowRateLimit(error);
+            if (execution?.signal?.aborted) throw error;
+            this.logger.warn(
+              `Reach age-point lookup failed for channel=${channelId}; ordinary metrics will still be saved`,
+            );
           }
         }
       }
@@ -159,48 +183,72 @@ export class TelegramPostMetricsService {
         },
         dto.captureAgeSnapshots === true,
         (postIds) => snapshotPostIds.push(...postIds),
+        observation,
       );
       await this.recomputeAiPostingPerformance(
         workspaceId,
         channel.id,
         snapshotPostIds,
+        observation,
       );
       const changed =
         persistence.changedPosts > 0 || persistence.snapshotsCreated > 0;
-      if (changed) {
-        for (const dataType of [
-          TelegramChannelDataType.POSTS,
-          TelegramChannelDataType.VIEWS,
-          TelegramChannelDataType.REACTIONS,
-        ]) {
-          await this.sourceAccessService.recordDataSource({
-            workspaceId,
-            channelId,
-            sourceId: account.id,
-            sourceType: TelegramSourceType.MTPROTO,
-            dataType,
-            status: TelegramDataSourceStatus.SUCCESS,
-            sourceDisplayName:
-              this.telegramChannelAccessService.sourceDisplayName(account),
-            metadata: { syncedPosts: metrics.length },
-          });
+      return await observation.run(async (tx) => {
+        if (changed) {
+          for (const dataType of [
+            TelegramChannelDataType.POSTS,
+            TelegramChannelDataType.VIEWS,
+            TelegramChannelDataType.REACTIONS,
+          ]) {
+            await this.sourceAccessService.recordDataSource(
+              {
+                workspaceId,
+                channelId,
+                sourceId: account.id,
+                sourceType: TelegramSourceType.MTPROTO,
+                dataType,
+                status: TelegramDataSourceStatus.SUCCESS,
+                sourceDisplayName:
+                  this.telegramChannelAccessService.sourceDisplayName(account),
+                metadata: { syncedPosts: metrics.length },
+              },
+              tx,
+              observation.observedAt,
+            );
+          }
         }
-      }
-      const audienceSnapshot = changed
-        ? await this.telegramChannelsSupportService.createAudienceSnapshotSafely(
-            channelId,
-            'sync',
-          )
-        : null;
-      const result = {
-        source: 'mtproto',
-        ...this.telegramChannelCatalogService.syncCutoffMetadata(importPolicy),
-        syncedPosts: metrics.length,
-        ...persistence,
-        audienceSnapshot,
-      };
-      return result;
+        const audienceSnapshot = changed
+          ? await this.telegramChannelsSupportService.createAudienceSnapshotSafely(
+              channelId,
+              'sync',
+              tx,
+            )
+          : null;
+        const result = {
+          source: 'mtproto',
+          ...this.telegramChannelCatalogService.syncCutoffMetadata(
+            importPolicy,
+          ),
+          syncedPosts: metrics.length,
+          ...persistence,
+          audienceSnapshot,
+        };
+        await observation.checkpoint(
+          tx,
+          {
+            processedPosts: metrics.length,
+            changedPosts: persistence.changedPosts,
+            snapshotsCreated: persistence.snapshotsCreated,
+            imageUrlsUpdated: persistence.imageUrlsUpdated,
+            imageUrlsFailed: persistence.imageUrlsFailed,
+          },
+          true,
+        );
+        return result;
+      });
     } catch (error) {
+      observation.rethrowRateLimit(error);
+      if (execution) throw error;
       this.logger.error(
         `MTProto post metrics sync failed for channel=${channelId}: ${error instanceof Error ? error.message : 'unknown error'}`,
       );
@@ -228,7 +276,7 @@ export class TelegramPostMetricsService {
   public async persistPostMetrics(
     workspaceId: string,
     channelId: string,
-    metrics: any[],
+    metrics: MetricRow[],
     onProgress?: BulkProgressCallback,
     progressStep = { current: 3, total: 8 },
     mediaContext?: {
@@ -239,7 +287,13 @@ export class TelegramPostMetricsService {
     },
     captureAgeSnapshots = false,
     onSnapshotsCreated?: (postIds: string[]) => void,
+    observation?: PostMetricsObservation,
   ) {
+    metrics = [
+      ...new Map(
+        metrics.map((post) => [String(post.telegramMessageId), post]),
+      ).values(),
+    ];
     const affectedDays = new Set<string>();
     const incomingMessageIds = metrics.map((post) =>
       String(post.telegramMessageId),
@@ -247,45 +301,13 @@ export class TelegramPostMetricsService {
     // Fetch only the window returned by Telegram. A missing item from this
     // window is not a deleted historical post, so it must not cause every old
     // day in a channel to be recalculated on each sync.
-    const persisted = incomingMessageIds.length
-      ? await this.prisma.telegramPost.findMany({
-          where: {
-            workspaceId,
-            telegramChannelId: channelId,
-            telegramMessageId: { in: incomingMessageIds },
-          },
-          select: {
-            id: true,
-            telegramMessageId: true,
-            postDate: true,
-            text: true,
-            formattedText: true,
-            hasMedia: true,
-            mediaKind: true,
-            imageUrls: true,
-            viewsCount: true,
-            forwardsCount: true,
-            reactionsCount: true,
-            commentsCount: true,
-            reactions: true,
-            rawMessage: true,
-            metricSnapshots: {
-              where: {
-                collectedAt: {
-                  gte: new Date(Date.now() - 8 * 24 * 60 * 60 * 1000),
-                },
-              },
-              select: {
-                collectedAt: true,
-                viewsCount: true,
-                reactionsCount: true,
-                forwardsCount: true,
-                commentsCount: true,
-              },
-            },
-          },
-        })
-      : [];
+    const persisted = await readMetricPosts(
+      this.prisma,
+      workspaceId,
+      channelId,
+      incomingMessageIds,
+      observation?.observedAt,
+    );
     const existingByMessageId = new Map(
       persisted.map((post) => [String(post.telegramMessageId), post]),
     );
@@ -302,13 +324,16 @@ export class TelegramPostMetricsService {
     if (mediaContext && mediaCandidates.length) {
       for (let offset = 0; offset < mediaCandidates.length; offset += 50) {
         const batch = mediaCandidates.slice(offset, offset + 50);
+        await observation?.beforeRemote();
         try {
           const downloaded =
             await this.mtprotoClient.downloadChannelMessagesMedia({
               ...mediaContext.credentials,
               channel: mediaContext.channel,
+              ...observation?.remoteOptions(),
               messageIds: batch.map((post) => String(post.telegramMessageId)),
             });
+          await observation?.beforeRemote();
           const supportedMedia = downloaded.filter((item) =>
             isSupportedImmutableMediaMimeType(item.mimeType),
           );
@@ -346,6 +371,8 @@ export class TelegramPostMetricsService {
           }
           imageUrlsFailed += batch.length - persisted;
         } catch (error) {
+          observation?.rethrowRateLimit(error);
+          if (observation?.execution?.signal?.aborted) throw error;
           imageUrlsFailed += batch.length;
           this.logger.warn(
             `Telegram post media persistence failed for channel=${channelId}: ${error instanceof Error ? error.message : 'unknown error'}`,
@@ -357,148 +384,108 @@ export class TelegramPostMetricsService {
     let imageUrlsUpdated = 0;
     let snapshotsCreated = 0;
     const snapshotPostIds = new Set<string>();
-    for (const [index, post] of metrics.entries()) {
-      if (index > 0 && index % 100 === 0) {
+    const writeRows = async (
+      db: Prisma.TransactionClient,
+      rows: typeof metrics,
+      currentRows: typeof persisted,
+      offset: number,
+    ) => {
+      const result = await writeMetricRows({
+        db,
+        workspaceId,
+        channelId,
+        rows,
+        currentRows,
+        imageUrlsByMessageId,
+        captureAgeSnapshots,
+        observedAt: observation?.observedAt,
+        rules: this,
+        ...(observation
+          ? {}
+          : {
+              onProgress: (index) =>
+                this.telegramChannelsSupportService.notifyDetailedTaskProgress(
+                  onProgress,
+                  progressStep.current,
+                  progressStep.total,
+                  `Saved ${index}/${metrics.length} post metrics`,
+                ),
+            }),
+      });
+      changedPosts += result.changedPosts;
+      imageUrlsUpdated += result.imageUrlsUpdated;
+      snapshotsCreated += result.snapshotsCreated;
+      for (const postId of result.snapshotPostIds) snapshotPostIds.add(postId);
+      const batchAffectedDays = result.batchAffectedDays;
+      for (const day of batchAffectedDays) affectedDays.add(day);
+      if (!observation)
         await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
           onProgress,
           progressStep.current,
           progressStep.total,
-          `Saved ${index}/${metrics.length} post metrics`,
+          `Recalculating daily stats for ${affectedDays.size} affected days`,
         );
+      if (batchAffectedDays.size) {
+        if (observation)
+          await this.recalculateDailyStatsFromPosts(
+            channelId,
+            [...batchAffectedDays],
+            db,
+          );
+        else
+          await this.recalculateDailyStatsFromPosts(channelId, [
+            ...batchAffectedDays,
+          ]);
       }
-      const existing = existingByMessageId.get(String(post.telegramMessageId));
-      const imageUrls =
-        (existing && this.hasPermanentImage(existing.imageUrls)
-          ? existing.imageUrls
-          : imageUrlsByMessageId.get(String(post.telegramMessageId))) ?? [];
-      const metricsChanged =
-        !existing || this.postMetricsChanged(existing, post);
-      const imageChanged =
-        Boolean(existing) &&
-        this.metricValue(existing?.imageUrls ?? []) !==
-          this.metricValue(imageUrls);
-      const ageSnapshotNeeded =
-        captureAgeSnapshots &&
-        collectibleAgeTargets(post.postDate, new Date()).some(
-          (target) =>
-            !selectMetricSnapshotAtWindow(
-              post.postDate,
-              (existing?.metricSnapshots ?? []).filter((snapshot) => snapshot.viewsCount != null),
-              target.hours,
-              target.toleranceHours,
-              new Date(),
-            ),
-        );
-      if (!metricsChanged && !imageChanged && !ageSnapshotNeeded) continue;
-      if (existing && !metricsChanged && imageChanged) {
-        await this.prisma.telegramPost.update({
-          where: { id: existing.id },
-          data: { imageUrls },
-        });
-        imageUrlsUpdated += 1;
-        if (ageSnapshotNeeded) {
-          await this.prisma.telegramPostMetricSnapshot.create({
-            data: {
-              telegramPostId: existing.id,
-              viewsCount: post.viewsCount,
-              forwardsCount: post.forwardsCount,
-              reactionsCount: post.reactionsCount,
-              commentsCount: post.commentsCount,
-              reactions: post.reactions,
-            },
-          });
-          snapshotsCreated += 1;
-          if (isSnapshotAtPerformanceAgePoint(post.postDate, new Date()))
-            snapshotPostIds.add(existing.id);
-        }
-        continue;
-      }
-      if (existing && !metricsChanged && ageSnapshotNeeded) {
-        await this.prisma.telegramPostMetricSnapshot.create({
-          data: {
-            telegramPostId: existing.id,
-            viewsCount: post.viewsCount,
-            forwardsCount: post.forwardsCount,
-            reactionsCount: post.reactionsCount,
-            commentsCount: post.commentsCount,
-            reactions: post.reactions,
-          },
-        });
-        snapshotsCreated += 1;
-        if (isSnapshotAtPerformanceAgePoint(post.postDate, new Date()))
-          snapshotPostIds.add(existing.id);
-        continue;
-      }
-      const data = {
-        postDate: post.postDate,
-        text: post.text,
-        formattedText: post.formattedText,
-        hasMedia: post.hasMedia,
-        mediaKind: post.mediaKind,
-        viewsCount: post.viewsCount,
-        forwardsCount: post.forwardsCount,
-        reactionsCount: post.reactionsCount,
-        commentsCount: post.commentsCount,
-        reactions: post.reactions,
-        rawMessage: post.rawMessage,
-        imageUrls,
-      };
-      const upserted = existing
-        ? await this.prisma.telegramPost.update({
-            where: { id: existing.id },
-            data,
-          })
-        : await this.prisma.telegramPost.create({
-            data: {
-              workspaceId,
-              telegramChannelId: channelId,
-              telegramMessageId: post.telegramMessageId,
-              ...data,
-            },
-          });
-      await this.prisma.telegramPostMetricSnapshot.create({
-        data: {
-          telegramPostId: upserted.id,
-          viewsCount: post.viewsCount,
-          forwardsCount: post.forwardsCount,
-          reactionsCount: post.reactionsCount,
-          commentsCount: post.commentsCount,
-          reactions: post.reactions,
-        },
-      });
-      changedPosts += 1;
-      snapshotsCreated += 1;
-      if (isSnapshotAtPerformanceAgePoint(post.postDate, new Date()))
-        snapshotPostIds.add(upserted.id);
-      if (existing)
-        affectedDays.add(existing.postDate.toISOString().slice(0, 10));
-      affectedDays.add(post.postDate.toISOString().slice(0, 10));
-    }
-    await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
-      onProgress,
-      progressStep.current,
-      progressStep.total,
-      `Recalculating daily stats for ${affectedDays.size} affected days`,
-    );
-    if (affectedDays.size) {
-      await this.recalculateDailyStatsFromPosts(channelId, [...affectedDays]);
-    }
-    if (
-      incomingMessageIds.length &&
-      typeof this.prisma.$executeRaw === 'function'
-    ) {
-      await this.prisma.$executeRaw(Prisma.sql`
+      const batchMessageIds = rows.map((post) =>
+        String(post.telegramMessageId),
+      );
+      if (batchMessageIds.length && typeof db.$executeRaw === 'function') {
+        await db.$executeRaw(Prisma.sql`
         UPDATE "TelegramManagedPost" managed
         SET "telegramPostId" = post."id"
         FROM "TelegramPost" post
         WHERE managed."telegramPostId" IS NULL
           AND managed."status" = 'PUBLISHED'
+          AND managed."workspaceId" = ${workspaceId}
           AND managed."telegramChannelId" = ${channelId}
           AND post."telegramChannelId" = managed."telegramChannelId"
           AND post."telegramMessageId" = managed."telegramMessageIds"[1]
-          AND post."telegramMessageId" IN (${Prisma.join(incomingMessageIds)})
+          AND post."telegramMessageId" IN (${Prisma.join(batchMessageIds)})
       `);
-    }
+      }
+      if (observation)
+        await observation.checkpoint(db, {
+          processedPosts: offset + rows.length,
+          changedPosts,
+          snapshotsCreated,
+          imageUrlsUpdated,
+          imageUrlsFailed,
+        });
+    };
+    if (observation) {
+      const chunkSize = 50;
+      for (let offset = 0; offset < metrics.length; offset += chunkSize) {
+        if (offset > 0 && offset % 100 === 0)
+          await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
+            onProgress,
+            progressStep.current,
+            progressStep.total,
+            `Saved ${offset}/${metrics.length} post metrics`,
+          );
+        const batch = metrics.slice(offset, offset + chunkSize);
+        await observation.run(async (tx) => {
+          const currentRows = await readMetricPosts(
+            tx,
+            workspaceId,
+            channelId,
+            batch.map((post) => String(post.telegramMessageId)),
+            observation.observedAt,
+          );
+          await writeRows(tx, batch, currentRows, offset);
+        });
+      }
+    } else await writeRows(this.prisma, metrics, persisted, 0);
     onSnapshotsCreated?.([...snapshotPostIds]);
     return {
       affectedDays: affectedDays.size,
@@ -513,6 +500,7 @@ export class TelegramPostMetricsService {
     workspaceId: string,
     channelId: string,
     postIds: string[],
+    observation?: PostMetricsObservation,
   ) {
     if (!postIds.length) return;
     try {
@@ -521,6 +509,14 @@ export class TelegramPostMetricsService {
         workspaceId,
         channelId,
         postIds,
+        undefined,
+        observation
+          ? (write) =>
+              observation.run(async (tx) => {
+                await write(tx);
+                await observation.assertLive(tx);
+              })
+          : undefined,
       );
     } catch (error) {
       this.logger.warn(
@@ -612,18 +608,19 @@ export class TelegramPostMetricsService {
   public async recalculateDailyStatsFromPosts(
     channelId: string,
     dates: string[],
+    db: Prisma.TransactionClient = this.prisma,
   ) {
     for (const value of dates) {
       const date = new Date(`${value}T00:00:00.000Z`);
       const nextDate = new Date(date.getTime() + 24 * 3600 * 1000);
-      const aggregate = await this.prisma.telegramPost.aggregate({
+      const aggregate = await db.telegramPost.aggregate({
         where: {
           telegramChannelId: channelId,
           postDate: { gte: date, lt: nextDate },
         },
         _sum: { viewsCount: true, reactionsCount: true, forwardsCount: true },
       });
-      await this.prisma.telegramChannelDailyStats.upsert({
+      await db.telegramChannelDailyStats.upsert({
         where: {
           telegramChannelId_date: { telegramChannelId: channelId, date },
         },

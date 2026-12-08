@@ -23,7 +23,12 @@ import {
   type PrivateChannelImportHooks,
 } from './telegram-channels.internal';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
-import { initialImportBackfillStages, type InitialImportBackfillParams, type InitialImportStatsExecution } from './telegram-initial-import-backfill';
+import type { PostMetricsSyncExecution } from './telegram-post-metrics-observation';
+import {
+  initialImportBackfillStages,
+  type InitialImportBackfillParams,
+  type InitialImportStatsExecution,
+} from './telegram-initial-import-backfill';
 import type { InitialImportSyncStage } from './telegram-public-channel-import-store';
 import {
   isRevokedTelegramSessionError,
@@ -253,12 +258,36 @@ export class TelegramChannelImportPreparationService {
     });
   }
 
-  private initialBackfillStages(params: InitialImportBackfillParams, statsExecution?: InitialImportStatsExecution, expectedChatId?: string) {
-    return initialImportBackfillStages(this.telegramChannelHistoricalSyncService, this.telegramPostMetricsService, this.telegramBroadcastStatsService, params, statsExecution, expectedChatId);
+  private initialBackfillStages(
+    params: InitialImportBackfillParams,
+    statsExecution?: InitialImportStatsExecution,
+    expectedChatId?: string,
+    metricsExecution?: PostMetricsSyncExecution,
+  ) {
+    return initialImportBackfillStages(
+      this.telegramChannelHistoricalSyncService,
+      this.telegramPostMetricsService,
+      this.telegramBroadcastStatsService,
+      params,
+      statsExecution,
+      expectedChatId,
+      metricsExecution,
+    );
   }
 
-  public runInitialImportBackfillStage(stage: InitialImportSyncStage, params: InitialImportBackfillParams, statsExecution?: InitialImportStatsExecution, expectedChatId?: string) {
-    return this.initialBackfillStages(params, statsExecution, expectedChatId)[stage]();
+  public runInitialImportBackfillStage(
+    stage: InitialImportSyncStage,
+    params: InitialImportBackfillParams,
+    statsExecution?: InitialImportStatsExecution,
+    expectedChatId?: string,
+    metricsExecution?: PostMetricsSyncExecution,
+  ) {
+    return this.initialBackfillStages(
+      params,
+      statsExecution,
+      expectedChatId,
+      metricsExecution,
+    )[stage]();
   }
 
   public async runInitialImportBackfill(params: InitialImportBackfillParams) {

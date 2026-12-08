@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
@@ -156,11 +157,15 @@ export class TelegramChannelAnalyticsService {
     };
   }
 
-  async createAudienceSnapshot(channelId: string, source = 'sync') {
+  async createAudienceSnapshot(
+    channelId: string,
+    source = 'sync',
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
     const channel = await this.findChannelById(channelId);
     if (!channel) throw new NotFoundException('Telegram channel not found');
     const analytics = await this.getActiveAudienceEstimate(channelId);
-    return this.prisma.telegramChannelAudienceSnapshot.create({
+    return db.telegramChannelAudienceSnapshot.create({
       data: {
         workspaceId: channel.workspaceId,
         telegramChannelId: channel.id,
