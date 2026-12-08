@@ -1,0 +1,97 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ComponentType } from "react";
+import { GroshlyApp } from "@finance-web/groshly/main";
+import { initial } from "@finance-web/groshly/data";
+import { groshlyCategoryInput } from "@finance-web/components/groshly-finance/ledger-actions";
+
+type Snapshot = ReturnType<typeof initial>;
+const TestApp = GroshlyApp as ComponentType<{
+  initialData: Snapshot;
+  previewScreen?: string;
+  onSaveCategory?: (input: {
+    id?: string;
+    values: Record<string, unknown>;
+  }) => Promise<Snapshot>;
+}>;
+
+function setup() {
+  vi.stubGlobal("matchMedia", () => ({
+    matches: false,
+    addEventListener: vi.fn(),
+    removeEventListener: vi.fn(),
+  }));
+  const data = initial();
+  data.onboarded = true;
+  data.lang = "en";
+  return data;
+}
+
+function openNewCategory(name: string) {
+  fireEvent.click(screen.getByRole("button", { name: "Create category" }));
+  fireEvent.change(screen.getByPlaceholderText("e.g. Travel"), {
+    target: { value: name },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+}
+
+beforeEach(() => {
+  localStorage.clear();
+  window.history.replaceState(null, "", "/");
+});
+afterEach(() => vi.unstubAllGlobals());
+
+describe("Groshly category creation", () => {
+  it("sends the category to the server and shows the server snapshot", async () => {
+    const data = setup();
+    const saved = {
+      ...data,
+      categories: [
+        ...data.categories,
+        { id: "server-id", name: "Pets", nameEn: "Pets", emoji: "🐶", type: "expense", necessity: "optional" },
+      ],
+    };
+    const onSaveCategory = vi.fn().mockResolvedValue(saved);
+    render(<TestApp initialData={data} previewScreen="categories" onSaveCategory={onSaveCategory} />);
+
+    openNewCategory("Pets");
+
+    await waitFor(() => expect(onSaveCategory).toHaveBeenCalledOnce());
+    expect(onSaveCategory.mock.calls[0][0].id).toBeUndefined();
+    expect(onSaveCategory.mock.calls[0][0].values).toMatchObject({ name: "Pets", type: "expense" });
+    await waitFor(() => expect(screen.getByText("Category created")).toBeInTheDocument());
+    expect(screen.getByText("Pets")).toBeInTheDocument();
+  });
+
+  it("shows the error and does not draw the category when the server fails", async () => {
+    const data = setup();
+    const onSaveCategory = vi.fn().mockRejectedValue(new Error("HTTP 500"));
+    render(<TestApp initialData={data} previewScreen="categories" onSaveCategory={onSaveCategory} />);
+
+    openNewCategory("Pets");
+
+    await waitFor(() => expect(onSaveCategory).toHaveBeenCalledOnce());
+    await waitFor(() =>
+      expect(screen.getAllByText("Could not save category. Please try again.").length).toBeGreaterThan(0),
+    );
+    expect(screen.queryByText("Category created")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    expect(screen.queryByText("Pets")).not.toBeInTheDocument();
+  });
+});
+
+describe("groshlyCategoryInput", () => {
+  it("maps form values to the API contract", () => {
+    expect(
+      groshlyCategoryInput({ name: " Pets ", emoji: "🐶", type: "expense", necessity: "essential", parentId: "p1" }),
+    ).toEqual({ name: "Pets", emoji: "🐶", type: "EXPENSE", parentId: "p1", necessity: "REQUIRED" });
+  });
+  it("drops necessity for income and empty parent", () => {
+    expect(groshlyCategoryInput({ name: "Salary", type: "income", necessity: "essential", parentId: "" })).toMatchObject({
+      type: "INCOME",
+      necessity: "UNSPECIFIED",
+      parentId: undefined,
+      emoji: null,
+    });
+  });
+});

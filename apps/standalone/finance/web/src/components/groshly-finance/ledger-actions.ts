@@ -10,6 +10,23 @@ import type {
 import { groshlySnapshot } from "./snapshot";
 import type { GroshlyReadModel } from "./use-read-model";
 
+export function groshlyCategoryInput(values: Record<string, unknown>) {
+  return {
+    name: String(values.name ?? "").trim(),
+    emoji: values.emoji == null ? null : String(values.emoji),
+    type: values.type === "income" ? ("INCOME" as const) : ("EXPENSE" as const),
+    parentId: values.parentId ? String(values.parentId) : undefined,
+    necessity:
+      values.type === "income"
+        ? ("UNSPECIFIED" as const)
+        : values.necessity === "essential"
+          ? ("REQUIRED" as const)
+          : values.necessity === "desired"
+            ? ("DISCRETIONARY" as const)
+            : ("UNSPECIFIED" as const),
+  };
+}
+
 export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
   const {
     financeData,
@@ -40,6 +57,21 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
     } else {
       await consumerFinanceLedgerApi.archiveCategory(botId, input.id);
     }
+    return refreshSnapshot();
+  };
+  const saveCategory = async ({
+    id,
+    values,
+  }: {
+    id?: string;
+    values: Record<string, unknown>;
+  }) => {
+    const input = groshlyCategoryInput(values);
+    if (id) await consumerFinanceLedgerApi.updateCategory(botId, id, {
+        ...input,
+        parentId: input.parentId ?? null,
+      });
+    else await consumerFinanceLedgerApi.createCategory(botId, input);
     return refreshSnapshot();
   };
   const saveLedgerEntry = async (input: {
@@ -335,5 +367,5 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
     });
   };
 
-  return { archiveEntity, saveLedgerEntry, deleteLedgerEntry };
+  return { archiveEntity, saveCategory, saveLedgerEntry, deleteLedgerEntry };
 }
