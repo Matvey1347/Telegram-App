@@ -9,6 +9,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 
+// Inside a T3 thread the CLI may be off PATH; T3 exports its location.
+const T3_BIN = process.env.T3CODE_CLI_PATH ?? "t3";
 const T3_HOME = process.env.T3CODE_HOME ?? join(homedir(), ".t3");
 const STATE_FILE =
   process.env.NEXELOQ_AGENT_LIMITS ??
@@ -114,7 +116,7 @@ function isExhausted(state, instance, now = Date.now()) {
 }
 
 function t3(args, input) {
-  return spawnSync("t3", args, {
+  return spawnSync(T3_BIN, args, {
     encoding: "utf8",
     input,
     maxBuffer: 64 * 1024 * 1024,
@@ -154,6 +156,20 @@ function probeStart(threadId) {
   return { status: "running", error: null };
 }
 
+// When the router runs inside a T3 thread, the executor is told to report
+// back to that thread, so the coordinator wakes up and hands out the next task.
+function withReportBack(message, opts) {
+  const coordinator = process.env.T3CODE_THREAD_ID;
+  if (!coordinator || opts.noReport) return message;
+  const label = opts.title ?? "задача";
+  return `${message}
+
+---
+Когда задача закончена (PR открыт и ревью пройдено) или ты упёрся в блокер,
+сообщи координатору одной командой:
+"\${T3CODE_CLI_PATH:-t3}" thread send ${coordinator} "${label}: <готово, ссылка на PR | блокер и что нужно>"`;
+}
+
 function attempt(candidate, instance, opts) {
   const args = [
     "thread",
@@ -170,7 +186,7 @@ function attempt(candidate, instance, opts) {
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const res = t3(args, opts.message);
+  const res = t3(args, withReportBack(opts.message, opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
   const error = out.error ?? (res.status !== 0 ? `${res.stderr}`.trim() : null);
@@ -201,6 +217,7 @@ function parseArgs(argv) {
     else if (a === "--task-file") opts.message = readFileSync(next(), "utf8");
     else if (a === "--wait") opts.wait = true;
     else if (a === "--dry-run") opts.dryRun = true;
+    else if (a === "--no-report") opts.noReport = true;
     else rest.push(a);
   }
   if (!opts.message) opts.message = rest.join(" ").trim();
@@ -290,7 +307,7 @@ if (
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
   try {
-    execFileSync("t3", ["--version"], { stdio: "ignore" });
+    execFileSync(T3_BIN, ["--version"], { stdio: "ignore" });
   } catch {
     console.error(
       "The t3 CLI is not on PATH. Open T3 Code and run `t3 install`.",
