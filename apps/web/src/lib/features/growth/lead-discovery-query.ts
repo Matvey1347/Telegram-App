@@ -11,6 +11,7 @@ import type {
   LeadPreparationView,
 } from "@telegram-system/shared";
 export const leadKeys = {
+  refreshOperations: (w:string,actor:string) => ["lead-discovery",w,"refresh-operations",actor] as const,
   queueRoot: (w: string) => ["lead-discovery", w, "review-queue"] as const,
   queue: (w: string, f: LeadPreparationQueueInput) =>
     [...leadKeys.queueRoot(w), f] as const,

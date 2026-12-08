@@ -1212,6 +1212,7 @@ model Workspace {
   leadSources TelegramLeadSource[]
   leadHistoryJobs TelegramLeadHistoryJob[]
   leadHistoryCommands TelegramLeadHistoryCommand[]
+  leadRefreshOperations TelegramLeadRefreshOperation[]
   leadCandidates TelegramLeadCandidate[]
   leadObservations TelegramLeadObservation[]
   aiBudgetPeriods AiBudgetPeriod[]
@@ -7942,6 +7943,51 @@ model TelegramLeadHistoryCommand {
   source            TelegramLeadSource @relation(fields: [sourceId, workspaceId], references: [id, workspaceId], onDelete: Cascade)
   @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramLeadHistoryCommand_scope_command_key")
   @@index([workspaceId, sourceId, actorUserId, createdAt, id], map: "TelegramLeadHistoryCommand_scope_createdAt_idx")
+}
+
+enum TelegramLeadRefreshStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  SKIPPED
+  CANCELLED
+}
+
+model TelegramLeadRefreshOperation {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String
+  actorUserId String
+  clientCommandId String
+  sourceId String?
+  acceptedAt DateTime @default(now())
+  workspace Workspace @relation(fields:[workspaceId], references:[id],onDelete:Cascade,map:"TelegramLeadRefreshOperation_workspace_fkey")
+  stages TelegramLeadRefreshStage[]
+  @@unique([workspaceId,actorUserId,clientCommandId],map:"TelegramLeadRefresh_scope_command_key")
+  @@index([workspaceId,actorUserId,acceptedAt],map:"TelegramLeadRefresh_history_idx")
+}
+
+model TelegramLeadRefreshStage {
+  id String @id @default(uuid()) @db.Uuid
+  operationId String @db.Uuid
+  sourceId String
+  sourceTitle String
+  bindingKey String? @db.VarChar(64)
+  accountId String?
+  status TelegramLeadRefreshStatus @default(PENDING)
+  beforeId Int?
+  pages Int @default(0)
+  received Int @default(0)
+  truncated Boolean @default(false)
+  attempts Int @default(0)
+  claimToken String? @db.Uuid
+  dueAt DateTime?
+  updatedAt DateTime @updatedAt
+  errorCode String? @db.VarChar(100)
+  operation TelegramLeadRefreshOperation @relation(fields:[operationId],references:[id],onDelete:Cascade,map:"TelegramLeadRefreshStage_operation_fkey")
+  @@unique([operationId,sourceId],map:"TelegramLeadRefreshStage_source_key")
+  @@index([status,dueAt,id],map:"TelegramLeadRefreshStage_due_idx")
+  @@index([sourceId,status],map:"TelegramLeadRefreshStage_source_status_idx")
 }
 
 model TelegramLeadCandidate {

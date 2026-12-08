@@ -1,14 +1,10 @@
 "use client";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { FileText, Megaphone, Users, Brain, Sparkles, Tag, Repeat2, Info } from "lucide-react";
 import type { LeadSourceView } from "@telegram-system/shared";
 import { Fragment } from "react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
-import { useAppToast } from "@/providers/toast-provider";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { Button } from "@/components/ui/primitives";
-import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
-import { invalidateLeadResults, leadKeys, patchLeadEntity } from "@/lib/features/growth/lead-discovery-query";
 import { leadSafeUrl } from "./lead-utils";
 import { LeadSourceStatus } from "./lead-source-status";
 
@@ -26,14 +22,15 @@ export function sourceState(source: LeadSourceView) {
   return { label: "На паузе", detail: "Автоматическое получение новых публикаций приостановлено." };
 }
 
-export function LeadSourceCard({ source, canManage, enabled, onOpenHistory }: {
+export function LeadSourceCard({ source, canManage, enabled, onOpenHistory, onRefresh, refreshDisabled, refreshing }: {
   source: LeadSourceView;
   canManage: boolean;
   enabled: boolean;
   onOpenHistory?: () => void;
+  onRefresh: () => void;
+  refreshDisabled: boolean;
+  refreshing: boolean;
 }) {
-  const client = useQueryClient();
-  const { setProgress } = useAppToast();
   const state = sourceState(source);
   const ru = useOptionalI18n()?.locale !== "en";
   const parts = source.title.split(" · ");
@@ -45,28 +42,6 @@ export function LeadSourceCard({ source, canManage, enabled, onOpenHistory }: {
     ? { type: "image" as const, id: source.username, url: `https://t.me/i/userpic/320/${source.username}.jpg` }
     : null;
   const connected = Boolean(source.accountId && source.channelId);
-  const mutation = useMutation({
-    mutationFn: async () => {
-        const id = `lead-refresh:${source.workspaceId}:${source.id}`;
-        setProgress({ id, title: "Обновление источника", message: source.title });
-        try {
-          const result = await leadDiscoveryApi.refreshSources((item, current, total) => {
-            void patchLeadEntity(client, leadKeys.sourcesRoot(source.workspaceId), item.source);
-            setProgress({ id, title: "Обновление источника", current, total, message: `${item.source.title}: проверено ${item.scanned} · реклама ${item.source.metrics.advertisements} · взаимопиар ${item.source.metrics.mutualPromotions ?? 0} · кандидаты ${item.source.metrics.uniqueCandidates}${item.truncated ? " (500+)" : ""}` });
-          }, source.id);
-          setProgress({ id, title: result.failed ? "Ошибка обновления" : "Обновление завершено", completed: true, successCount: result.updated, failedCount: result.failed, skippedCount: result.skipped });
-          if (result.failed || result.skipped) throw new Error("Source refresh failed");
-          return result;
-        } catch (error) {
-          setProgress({ id, title: "Ошибка обновления", completed: true, failedCount: 1 });
-          throw error;
-        }
-    },
-    onSuccess: async () => {
-      await invalidateLeadResults(client, source.workspaceId);
-    },
-    retry: false,
-  });
   const url = leadSafeUrl(source.url);
   return <Fragment><tr className="border-b border-neutral-800/80 last:border-0 hover:bg-neutral-900/60">
     <td className="px-4 py-3"><div className="flex min-w-0 items-center gap-3"><IconAvatar icon={avatar} label={channelName} size="sm" className="!rounded-full" decorative /><div className="min-w-0"><h3 className="max-w-72 truncate text-sm font-medium" title={channelName}>{url ? <a href={url} target="_blank" rel="noreferrer" className="hover:text-blue-300">{channelName}</a> : channelName}</h3>{source.username ? <span className="text-xs text-neutral-500">@{source.username}</span> : null}{source.coverageFrom ? <span className="block text-xs text-neutral-500">{ru ? "Покрытие с" : "Coverage from"} {new Date(source.coverageFrom).toLocaleDateString(ru ? "ru-RU" : "en-US")}</span> : null}</div></div></td>
@@ -80,10 +55,7 @@ export function LeadSourceCard({ source, canManage, enabled, onOpenHistory }: {
     <td className="px-4 py-3"><div className="flex flex-wrap items-center justify-end gap-1">
       {source.type === "TELEGRAM_CHANNEL" ? <Button type="button" variant="secondary" className="!min-h-8 !px-2 !py-1 !text-xs" aria-label={ru ? `История за 90 дней: ${source.title}` : `90-day history: ${source.title}`} aria-haspopup="dialog" disabled={!onOpenHistory} onClick={onOpenHistory}>{ru ? "История за 90 дней" : "90-day history"}</Button> : null}
       {canManage ? <>
-        <Button disabled={!enabled || !connected || mutation.isPending} onClick={() => mutation.mutate()} className="!min-h-8 !px-2 !py-1 !text-xs">{mutation.isPending ? (ru ? "Проверяем…" : "Checking…") : (ru ? "Обновить" : "Refresh")}</Button>
+        <Button disabled={!enabled || !connected || refreshDisabled} onClick={onRefresh} className="!min-h-8 !px-2 !py-1 !text-xs">{refreshing ? (ru ? "Проверяем…" : "Checking…") : (ru ? "Обновить" : "Refresh")}</Button>
       </> : null}</div></td></tr>
-    {mutation.isError ? <tr><td colSpan={9} className="px-4 py-3">
-    {mutation.isError ? <p role="alert" className="mt-2 text-xs text-amber-200">Не удалось обновить источник. Проверьте доступ аккаунта к каналу и повторите.</p> : null}
-    </td></tr> : null}
   </Fragment>;
 }

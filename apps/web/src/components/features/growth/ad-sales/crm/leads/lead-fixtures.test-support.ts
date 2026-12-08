@@ -118,3 +118,9 @@ export function candidateFixture(
     reviewHistory: [],
   };
 }
+
+export const leadRefreshFixture = {
+  id:"refresh-operation",clientCommandId:"refresh-command",sourceId:null,
+  acceptedAt:"2026-08-01T10:00:00.000Z",updatedAt:"2026-08-01T10:05:00.000Z",
+  status:"PARTIAL" as const,total:3,updated:1,failed:1,skipped:1,cancelled:0,canCancel:false,
+};

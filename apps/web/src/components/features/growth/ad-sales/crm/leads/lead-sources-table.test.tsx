@@ -1,19 +1,32 @@
+import { webcrypto } from "node:crypto";
+import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
+import { accountKeys } from "@/lib/query-keys";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { leadDiscoveryApi } from "@/lib/features/growth/lead-discovery-api";
+import { setAccessToken, clearAccessToken } from "@/lib/features/identity/auth";
 import { LeadSources } from "./lead-sources";
-import { leadConfig, sourceFixture } from "./lead-fixtures.test-support";
+import { leadConfig, leadRefreshFixture, sourceFixture } from "./lead-fixtures.test-support";
 
 vi.mock("@/providers/toast-provider", () => ({ useAppToast: () => ({ setProgress: vi.fn() }) }));
 
+beforeEach(()=>{
+  vi.stubGlobal("crypto",webcrypto);
+  localStorage.setItem("selected-workspace-id","workspace-one");
+  setAccessToken(`fixture.${btoa(JSON.stringify({sub:"actor-one"})).replace(/=+$/,"")}.unsigned`);
+  vi.spyOn(leadDiscoveryApi,"listRefresh").mockResolvedValue([]);
+  vi.spyOn(leadDiscoveryApi,"detailRefresh").mockResolvedValue(leadRefreshFixture);
+});
+afterEach(()=>{vi.unstubAllGlobals();clearAccessToken();localStorage.removeItem("selected-workspace-id");vi.restoreAllMocks();});
 describe("source table", () => {
   it("shows compact source details and filters the current cursor page by monitoring state", async () => {
     const active = { ...sourceFixture(1), username: "example_channel", title: "Тема · Канал", metrics: { ...sourceFixture().metrics, observedPosts: 12, uniqueCandidates: 3 } };
     const paused = { ...sourceFixture(2), username: "../invalid", monitoringState: "PAUSED" as const, metrics: { ...sourceFixture().metrics, observedPosts: 25, advertisements: 4, uniqueCandidates: 1 } };
     const query = vi.spyOn(leadDiscoveryApi, "sources").mockImplementation(async ({ cursor }) => cursor ? {items: [paused], hasMore: false, nextCursor: null} : {items: [active], hasMore: true, nextCursor: "next"});
     const client = new QueryClient({ defaultOptions: { queries: {retry:false} } });
-    render(<QueryClientProvider client={client}><LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} /></QueryClientProvider>);
+    client.setQueryData(accountKeys.shell(),{id:"actor-one"});
+    render(<QueryClientProvider client={client}><AppShellWorkspaceContext.Provider value={{workspaceId:"workspace-one",availableWorkspaces:[],onSwitchWorkspace:async()=>undefined}}><LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} /></AppShellWorkspaceContext.Provider></QueryClientProvider>);
     expect(await screen.findByRole("heading", {name:"Канал"})).toBeTruthy();
     expect(screen.getByText("Тема")).toBeTruthy();
     expect(screen.getByText("12")).toBeTruthy();
@@ -54,9 +67,10 @@ describe("source table", () => {
     const second = sourceFixture(2);
     const disabled = { ...sourceFixture(3), monitoringState: "DISABLED" as const };
     const query = vi.spyOn(leadDiscoveryApi, "sources").mockImplementation(async ({ cursor }) => cursor ? { items: [second, disabled], hasMore: false, nextCursor: null } : { items: [first], hasMore: true, nextCursor: "next" });
-    const scan = vi.spyOn(leadDiscoveryApi, "refreshSources").mockResolvedValue({ updated: 1, failed: 1, skipped: 1 });
+    const scan = vi.spyOn(leadDiscoveryApi, "admitRefresh").mockResolvedValue(leadRefreshFixture);
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    render(<QueryClientProvider client={client}><LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} /></QueryClientProvider>);
+    client.setQueryData(accountKeys.shell(),{id:"actor-one"});
+    render(<QueryClientProvider client={client}><AppShellWorkspaceContext.Provider value={{workspaceId:"workspace-one",availableWorkspaces:[],onSwitchWorkspace:async()=>undefined}}><LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} /></AppShellWorkspaceContext.Provider></QueryClientProvider>);
     await screen.findByRole("heading", { name: first.title });
     fireEvent.click(screen.getByRole("button", { name: "Обновить все каналы" }));
     expect(await screen.findByRole("status")).toHaveTextContent("Обновлено: 1 · Ошибок: 1 · Пропущено: 1");

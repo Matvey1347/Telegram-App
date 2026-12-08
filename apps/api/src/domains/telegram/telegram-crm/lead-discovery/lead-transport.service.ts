@@ -306,6 +306,12 @@ export class TelegramLeadTransportService {
       historyLeaseToken?: string;
       historyBindingKey?: string;
       historyCheckpoint?: LeadHistoryPageCommit;
+      refreshPage?: {
+        token: string;
+        bindingKey: string;
+        assertClaim: (tx: Prisma.TransactionClient) => Promise<void>;
+        checkpoint: LeadHistoryPageCommit;
+      };
     },
   ) {
     const source = await this.policy.source(userId, id, 'manage');
@@ -318,20 +324,17 @@ export class TelegramLeadTransportService {
       (!input.historyBindingKey || !input.historyLeaseToken)
     )
       throw new ConflictException('LEAD_HISTORY_LEGACY_BINDING_UNPROVEN');
-    if (input.historyBindingKey)
-      await assertLeadHistoryBinding(
-        this.prisma,
-        source,
-        input.historyBindingKey,
-      );
+    const bindingKey = input.historyBindingKey ?? input.refreshPage?.bindingKey;
+    if (bindingKey)
+      await assertLeadHistoryBinding(this.prisma, source, bindingKey);
     const rpcStartedAt = new Date();
     const page = await this.runtime.withLiveAccountHandle(
       source.workspaceId,
       source.accountId,
       async (handle, liveAccount) => {
         if (
-          input.historyBindingKey &&
-          leadHistoryBindingKey(source, liveAccount) !== input.historyBindingKey
+          bindingKey &&
+          leadHistoryBindingKey(source, liveAccount) !== bindingKey
         )
           throw new ConflictException('LEAD_HISTORY_SOURCE_CHANGED');
         if (!handle.leadDiscovery)
@@ -340,7 +343,7 @@ export class TelegramLeadTransportService {
           limit: leadLimit(input.limit),
           beforeId: input.beforeId,
           reference: source.username ?? undefined,
-          ...(input.historyBindingKey
+          ...(bindingKey
             ? {
                 expectedTelegramUserId: liveAccount.telegramUserId ?? undefined,
               }
@@ -390,10 +393,21 @@ export class TelegramLeadTransportService {
         ]),
     );
     const result =
-      items.length || input.historyCheckpoint
+      items.length || input.historyCheckpoint || input.refreshPage
         ? await this.ingest.ingest(userId, id, items, {
             expectedTransport: leadTransportSnapshot(source, true),
             rpcStartedAt,
+            ...(input.refreshPage && {
+              refreshPage: {
+                ...input.refreshPage,
+                checkpoint: (tx, result) =>
+                  input.refreshPage!.checkpoint(tx, result, {
+                    hasMore: page.hasMore,
+                    nextBeforeId: page.nextBeforeId,
+                    reachedCutoff,
+                  }),
+              },
+            }),
             historyLeaseToken: input.historyLeaseToken,
             historyBindingKey: input.historyBindingKey,
             ...(input.historyCheckpoint

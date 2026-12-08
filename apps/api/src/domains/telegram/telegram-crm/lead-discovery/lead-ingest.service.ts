@@ -94,6 +94,15 @@ export class TelegramLeadIngestService {
       postTextMetadataComplete?: Record<string, boolean>;
       postMediaPresent?: Record<string, boolean>;
       postTargetEvidence?: Record<string, LeadTargetEvidence[]>;
+      refreshPage?: {
+        token: string;
+        bindingKey: string;
+        assertClaim: (tx: Prisma.TransactionClient) => Promise<void>;
+        checkpoint: (
+          tx: Prisma.TransactionClient,
+          result: LeadIngestResult,
+        ) => Promise<void>;
+      };
       historyLeaseToken?: string;
       historyBindingKey?: string;
       historyCheckpoint?: (
@@ -106,7 +115,8 @@ export class TelegramLeadIngestService {
     if (
       (!items.length &&
         !options.recoveryCheckpoint &&
-        !options.historyCheckpoint) ||
+        !options.historyCheckpoint &&
+        !options.refreshPage) ||
       items.length > 50
     )
       throw new BadRequestException('LEAD_MATERIAL_BATCH_LIMIT');
@@ -144,15 +154,21 @@ export class TelegramLeadIngestService {
       })),
       !options.recovery,
       options.recoveryCheckpoint,
-      options.historyLeaseToken
+      options.refreshPage
         ? {
             sourceId,
-            token: options.historyLeaseToken,
-            bindingKey: options.historyBindingKey,
-            checkpoint: options.historyCheckpoint,
+            ...options.refreshPage,
             expectedTransport: options.expectedTransport,
           }
-        : undefined,
+        : options.historyLeaseToken
+          ? {
+              sourceId,
+              token: options.historyLeaseToken,
+              bindingKey: options.historyBindingKey,
+              checkpoint: options.historyCheckpoint,
+              expectedTransport: options.expectedTransport,
+            }
+          : undefined,
     );
   }
   async ingestBatch(
@@ -164,6 +180,7 @@ export class TelegramLeadIngestService {
     historyLease?: {
       sourceId: string;
       token: string;
+      assertClaim?: (tx: Prisma.TransactionClient) => Promise<void>;
       bindingKey?: string;
       checkpoint?: (
         tx: Prisma.TransactionClient,
@@ -193,7 +210,8 @@ export class TelegramLeadIngestService {
     return this.prisma.$transaction(async (tx) => {
       await acquirePostgresTransactionLock(tx, `lead-discovery:${workspaceId}`);
       const assertHistoryLease = async () => {
-        if (historyLease)
+        if (historyLease?.assertClaim) await historyLease.assertClaim(tx);
+        else if (historyLease)
           await assertLeadHistoryLease(tx, workspaceId, userId, historyLease);
       };
       await assertHistoryLease();

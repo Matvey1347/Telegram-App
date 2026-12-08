@@ -11,7 +11,6 @@ import {
   Patch,
   Post,
   Query,
-  Res,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -19,9 +18,8 @@ import {
   type JwtUser,
 } from '../../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../../common/jwt-auth.guard';
-import type { Response } from 'express';
-import { StreamResponseService } from '../../../../common/stream/stream-response.service';
-import { TelegramLeadRefreshService } from './lead-refresh.service';
+import { TelegramLeadRefreshOperations } from './lead-refresh-operation.service';
+import { LeadRefreshCommandDto } from './lead-refresh-operation.dto';
 import { TelegramLeadPolicy } from './lead-policy.service';
 import { TelegramLeadSourceService } from './lead-source.service';
 import { TelegramLeadReadService } from './lead-read.service';
@@ -61,8 +59,7 @@ import {
 export class TelegramLeadDiscoveryController {
   constructor(
     private readonly policy: TelegramLeadPolicy,
-    private readonly refreshService: TelegramLeadRefreshService,
-    private readonly streamResponse: StreamResponseService,
+    private readonly refreshOperations: TelegramLeadRefreshOperations,
     private readonly sources: TelegramLeadSourceService,
     private readonly read: TelegramLeadReadService,
     private readonly transport: TelegramLeadTransportService,
@@ -132,30 +129,39 @@ export class TelegramLeadDiscoveryController {
   ) {
     return this.transport.validate(user.sub, id);
   }
-  @Post('sources/refresh-stream') async refreshStream(
+  @Post('refresh-operations')
+  @HttpCode(202)
+  @Header('Cache-Control', 'no-store')
+  admitRefresh(
     @CurrentUser() user: JwtUser,
-    @Res() response: Response,
+    @Body() input: LeadRefreshCommandDto,
   ) {
-    await this.policy.access(user.sub, 'manage');
-    return this.streamResponse.stream(response, {
-      eventPrefix: 'lead_discovery.refresh',
-      persistLifecycleLogs: false,
-      action: (progress, signal) =>
-        this.refreshService.run(user.sub, progress, signal),
-    });
+    return this.refreshOperations.admit(user.sub, input);
   }
-  @Post('sources/:id/refresh-stream') async refreshSourceStream(
+  @Get('refresh-operations')
+  @Header('Cache-Control', 'no-store')
+  listRefresh(@CurrentUser() user: JwtUser) {
+    return this.refreshOperations.list(user.sub);
+  }
+  @Get('refresh-operations/:id')
+  @Header('Cache-Control', 'no-store')
+  readRefresh(
     @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Res() response: Response,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
   ) {
-    await this.policy.source(user.sub, id, 'manage');
-    return this.streamResponse.stream(response, {
-      eventPrefix: 'lead_discovery.refresh_source',
-      persistLifecycleLogs: false,
-      action: (progress, signal) =>
-        this.refreshService.run(user.sub, progress, signal, id),
-    });
+    return this.refreshOperations.detail(user.sub, id);
+  }
+  @Post('refresh-operations/:id/cancel')
+  @Header('Cache-Control', 'no-store')
+  cancelRefresh(
+    @CurrentUser() user: JwtUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+  ) {
+    return this.refreshOperations.cancel(user.sub, id);
+  }
+  @Post(['sources/refresh-stream', 'sources/:id/refresh-stream'])
+  legacyRefresh() {
+    throw new ConflictException('LEAD_REFRESH_COMMAND_REQUIRED');
   }
   @Post('sources/:id/scan') scan(
     @CurrentUser() user: JwtUser,

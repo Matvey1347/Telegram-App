@@ -26,3 +26,30 @@ export type LeadAnalysisResult = {
 export type LeadSourceImportResult = { created: number; existing: number; errors: Array<{ reference: string; error: string }> };
 export type LeadScanResult = LeadIngestResult & { hasMore: boolean; nextBeforeId: number | null };
 export type LeadExport = { fileName: string; mimeType: string; contentBase64: string; truncated: boolean };
+
+export type LeadRefreshCommand = { clientCommandId: string; sourceId?: string | null };
+export type LeadRefreshStage = {
+  sourceId: string;
+  sourceTitle: string;
+  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'FAILED' | 'SKIPPED' | 'CANCELLED';
+  pages: number;
+  received: number;
+  truncated: boolean;
+  errorCode: string | null;
+  updatedAt: string;
+};
+export type LeadRefreshOperation = {
+  id: string;
+  clientCommandId: string;
+  sourceId: string | null;
+  acceptedAt: string;
+  updatedAt: string;
+  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'CANCELLED';
+  total: number;
+  updated: number;
+  failed: number;
+  skipped: number;
+  cancelled: number;
+  canCancel: boolean;
+  stages?: LeadRefreshStage[];
+};

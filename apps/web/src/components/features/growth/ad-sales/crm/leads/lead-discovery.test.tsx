@@ -1,3 +1,4 @@
+import { webcrypto } from "node:crypto";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
@@ -14,6 +15,7 @@ import { LeadFeed } from "./lead-feed";
 import { LeadSourceImport } from "./lead-source-import";
 import {
   leadConfig,
+  leadRefreshFixture,
   observationFixture,
   sourceFixture,
 } from "./lead-fixtures.test-support";
@@ -38,16 +40,19 @@ function mount(node: ReactNode) {
   client.setQueryData(accountKeys.shell(), { id: "actor-one" });
   return {
     ...render(
-      <QueryClientProvider client={client}>{node}</QueryClientProvider>,
+      <QueryClientProvider client={client}><AppShellWorkspaceContext.Provider value={{workspaceId:"workspace-one",availableWorkspaces:[],onSwitchWorkspace:async()=>undefined}}>{node}</AppShellWorkspaceContext.Provider></QueryClientProvider>,
     ),
     client,
   };
 }
 beforeEach(() => {
   vi.restoreAllMocks();
+  vi.stubGlobal("crypto",webcrypto);
   localStorage.setItem("selected-workspace-id", "workspace-one");
   setAccessToken(`fixture.${btoa(JSON.stringify({ sub: "actor-one" })).replace(/=+$/, "")}.unsigned`);
 
+  vi.spyOn(leadDiscoveryApi, "listRefresh").mockResolvedValue([]);
+  vi.spyOn(leadDiscoveryApi, "detailRefresh").mockResolvedValue(leadRefreshFixture);
   vi.spyOn(leadDiscoveryApi, "configForScope").mockResolvedValue(leadConfig);
   vi.spyOn(leadDiscoveryApi, "sources").mockResolvedValue({
     items: [sourceFixture()],
@@ -76,6 +81,7 @@ beforeEach(() => {
   } as never);
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   clearAccessToken();
   localStorage.removeItem("selected-workspace-id");
 });
@@ -186,11 +192,11 @@ describe("Lead Discovery operational UI", () => {
     vi.mocked(leadDiscoveryApi.sources).mockImplementation(async (params) => params.cursor === "next"
       ? { items: [sourceFixture(2), { ...sourceFixture(3), channelId: null }], hasMore: false, nextCursor: null }
       : { items: [sourceFixture()], hasMore: true, nextCursor: "next" });
-    vi.spyOn(leadDiscoveryApi, "refreshSources").mockResolvedValue({ updated: 1, failed: 1, skipped: 1 });
+    vi.spyOn(leadDiscoveryApi, "admitRefresh").mockResolvedValue(leadRefreshFixture);
     mount(<LeadSources actorId="actor-one" workspace="workspace-one" config={leadConfig} />);
     fireEvent.click(await screen.findByRole("button", { name: "Обновить все каналы" }));
     expect(await screen.findByText(/Обновлено: 1 · Ошибок: 1 · Пропущено: 1/)).toBeTruthy();
-    expect(leadDiscoveryApi.refreshSources).toHaveBeenCalledTimes(1);
+    expect(leadDiscoveryApi.admitRefresh).toHaveBeenCalledTimes(1);
   });
   it("disables management controls for read-only users", async () => {
     mount(

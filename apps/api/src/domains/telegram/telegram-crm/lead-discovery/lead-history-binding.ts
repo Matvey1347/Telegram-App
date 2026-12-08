@@ -2,7 +2,7 @@ import { ConflictException } from '@nestjs/common';
 import { Prisma, type TelegramLeadSource } from '@prisma/client';
 import { createHash } from 'node:crypto';
 
-const accountSelect = {
+export const leadHistoryBindingAccountSelect = {
   id: true,
   workspaceId: true,
   telegramUserId: true,
@@ -19,7 +19,7 @@ const accountSelect = {
 } satisfies Prisma.TelegramUserAccountIntegrationSelect;
 
 type BindingAccount = Prisma.TelegramUserAccountIntegrationGetPayload<{
-  select: typeof accountSelect;
+  select: typeof leadHistoryBindingAccountSelect;
 }>;
 type BindingSource = Pick<
   TelegramLeadSource,
@@ -97,7 +97,7 @@ export async function loadLeadHistoryBinding(
     `);
   const account = await db.telegramUserAccountIntegration.findFirst({
     where: { id: source.accountId, workspaceId: source.workspaceId },
-    select: accountSelect,
+    select: leadHistoryBindingAccountSelect,
   });
   if (!account) throw new ConflictException('LEAD_HISTORY_SOURCE_CHANGED');
   return leadHistoryBindingKey(source, account);
