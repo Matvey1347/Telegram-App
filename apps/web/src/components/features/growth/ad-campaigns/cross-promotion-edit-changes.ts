@@ -47,3 +47,19 @@ export function planDetailsFromPayload(
       ? { targets: payload.targets } : {}),
   };
 }
+
+function partnerSideKey(post: CrossPromotionPlan["publicationPost"]) {
+  const placements = post.partnerPublications?.length
+    ? post.partnerPublications.flatMap((publication) => publication.placements)
+    : (post.partnerPlacements ?? []);
+  return JSON.stringify([
+    placements.map(({ telegramChannelId, scheduledAt }) => `${telegramChannelId}@${Date.parse(scheduledAt)}`).sort(),
+    post.partnerPostSource ?? "PROMO",
+    post.partnerPublicationPost?.text ?? null,
+  ]);
+}
+
+/** A time-only move must not silently drop partner-side edits. */
+export function partnerSideChanged(plan: CrossPromotionPlan, payload: CreateCrossPromotionPlanPayload) {
+  return partnerSideKey(plan.publicationPost) !== partnerSideKey(payload.publicationPost);
+}

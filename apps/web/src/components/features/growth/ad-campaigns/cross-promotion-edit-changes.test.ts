@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
+import type { CreateCrossPromotionPlanPayload } from "@telegram-system/shared";
 import {
   onlyPublicationTimesChanged,
+  partnerSideChanged,
   promotionScheduleChanged,
 } from "./cross-promotion-edit-changes";
 
@@ -43,5 +45,15 @@ describe("onlyPublicationTimesChanged", () => {
       { id: "publisher-2", placements: [slot("channel-1", second)] },
     ];
     expect(onlyPublicationTimesChanged(plan, desired)).toBe(false);
+  });
+});
+
+describe("partnerSideChanged", () => {
+  const payload = (partnerPlacements: { telegramChannelId: string; scheduledAt: string }[]) =>
+    ({ publicationPost: { ...plan.publicationPost, partnerPlacements } }) as unknown as CreateCrossPromotionPlanPayload;
+
+  it("keeps a move with partner-time edits on the full save path", () => {
+    expect(partnerSideChanged(plan, payload([]))).toBe(false);
+    expect(partnerSideChanged(plan, payload([slot("partner-1", second)]))).toBe(true);
   });
 });

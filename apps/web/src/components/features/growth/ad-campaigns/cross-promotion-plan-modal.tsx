@@ -29,7 +29,7 @@ import { ensureCrossPromotionPartnerClient } from "./cross-promotion-partner-cli
 import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
-import { onlyPublicationTimesChanged, promotionScheduleChanged } from "./cross-promotion-edit-changes";
+import { onlyPublicationTimesChanged, partnerSideChanged, promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { canSubmitCrossPromotion, hasCrossPromotionPostContent } from "./cross-promotion-submit-validation";
 
@@ -529,7 +529,7 @@ export function CrossPromotionPlanModal({
       } else if (replaceAndPublishNow && onReplaceAndPublishNow) {
         await onReplaceAndPublishNow(payload);
       } else if (unifiedEdit && scheduleChanged && !changedIds.length && !outgoingChanged && onMovePublicationTimes &&
-        onlyPublicationTimesChanged(initial, desiredPlacements)) {
+        onlyPublicationTimesChanged(initial, desiredPlacements) && !partnerSideChanged(initial, payload)) {
         await onMovePublicationTimes(payload);
       } else if (unifiedEdit && !scheduleChanged && !outgoingChanged && initial.status !== "COMPLETED" && onApplyPublicationEdits && initial.publicationPost.publisherPublications?.length) {
         await onApplyPublicationEdits(changedIds, payload);
