@@ -616,7 +616,7 @@ describe('TelegramManagedPostIdentityService', () => {
   });
 
   it.each([false, true])(
-    'keeps automatic missing imports and permits explicit repair (explicit=%s)',
+    'preserves missing imports after inconclusive readback (explicit=%s)',
     async (explicit) => {
       const due = new Date(Date.now() - 2 * 60 * 60_000);
       const claim = jest.fn().mockResolvedValue({ count: 1 });
@@ -679,28 +679,12 @@ describe('TelegramManagedPostIdentityService', () => {
         repairDependants: jest.fn(),
       });
 
-      if (!explicit) {
-        expect(deleteMany).not.toHaveBeenCalled();
-        expect(executeRaw).not.toHaveBeenCalled();
-        const claimCalls = claim.mock.calls as unknown[][];
-        expect(claimCalls.at(-1)?.[0]).toMatchObject({
-          data: { telegramIdVerificationStatus: 'MISSING' },
-        });
-        expect(result).toMatchObject({ checked: 1, missing: 1, skipped: 0 });
-        return;
-      }
-      expect(deleteMany).toHaveBeenCalledWith({
-        where: expect.objectContaining({
-          id: 'imported-missing',
-          workspaceId: 'workspace',
-          telegramChannelId: 'channel',
-          origin: 'TELEGRAM',
-          remoteImportKey: 'message:1147',
-          status: 'SCHEDULED',
-          telegramIdVerificationStatus: 'MISSING',
-        }),
+      expect(deleteMany).not.toHaveBeenCalled();
+      expect(executeRaw).not.toHaveBeenCalled();
+      const claimCalls = claim.mock.calls as unknown[][];
+      expect(claimCalls.at(-1)?.[0]).toMatchObject({
+        data: { telegramIdVerificationStatus: 'MISSING' },
       });
-      expect(executeRaw).toHaveBeenCalledTimes(1);
       expect(result).toMatchObject({ checked: 1, missing: 1, skipped: 0 });
     },
   );

@@ -32,7 +32,6 @@ import {
   managedPostIdentityReadyWhere,
   managedPostIdentityUnclaimedWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
-import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 import type {
@@ -640,28 +639,9 @@ export class TelegramManagedPostIdentityService {
           continue;
         }
         if (!match) {
-          if (
-            // An automatic bounded history check cannot prove absence of an
-            // imported schedule. Retain it for explicit evidence-based repair.
-            params.explicit && !params.exactPublishedIds &&
-            post.origin === TelegramManagedPostOrigin.TELEGRAM &&
-            post.remoteImportKey &&
-            post.status === TelegramManagedPostStatus.SCHEDULED &&
-            post.telegramIdVerificationStatus ===
-              TelegramManagedPostIdVerificationStatus.MISSING
-          ) {
-            const removed = await removeConfirmedMissingTelegramImport(
-              this.prisma,
-              {
-                ...post,
-                workspaceId: params.workspaceId,
-                remoteImportKey: post.remoteImportKey,
-              },
-            );
-            if (removed) result.missing += 1;
-            else result.skipped += 1;
-            continue;
-          }
+          // A bounded history lookup cannot establish that an imported
+          // schedule never published. Keep the row and its Telegram IDs for
+          // later positive reconciliation, including during explicit review.
           const graceExpired =
             params.explicit ||
             Boolean(
