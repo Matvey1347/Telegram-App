@@ -29,6 +29,7 @@ const MANUAL_SYNC_STAGES: TelegramManualSyncStage[] = [
   'POST_METRICS',
   'OLDER_METRICS',
   'BROADCAST_STATS',
+  'MANAGED_POSTS',
   'AUDIENCE_SNAPSHOT',
 ];
 export type ManualSyncScope = { workspaceId: string; actorUserId: string };
@@ -266,6 +267,7 @@ export async function admitManualSync(
           HISTORICAL_POSTS: 'historicalPosts',
           AUDIENCE_SNAPSHOT: 'audienceSnapshot',
           INVITE_LINKS: 'inviteLinks',
+          MANAGED_POSTS: 'managedPosts',
           OLDER_METRICS: 'olderMetrics',
           SELECTION: 'selection',
         }[section],
@@ -365,7 +367,7 @@ export async function admitManualSync(
           syncIncludeHistoricalPosts: stages.includes('HISTORICAL_POSTS'),
           syncIncludePostMetrics: stages.includes('POST_METRICS'),
           syncIncludeOlderPosts: stages.includes('OLDER_METRICS'),
-          syncIncludeManagedPosts: false,
+          syncIncludeManagedPosts: stages.includes('MANAGED_POSTS'),
           syncIncludeAudienceSnapshot: stages.includes('AUDIENCE_SNAPSHOT'),
           postSyncLimit: input.postLimit,
         },
@@ -548,7 +550,8 @@ export async function checkpointManualSyncTarget(
   if (
     (claim.section === 'POST_METRICS' ||
       claim.section === 'HISTORICAL_POSTS' ||
-      claim.section === 'INVITE_LINKS') &&
+      claim.section === 'INVITE_LINKS' ||
+      claim.section === 'MANAGED_POSTS') &&
     (status === 'FAILED' || status === 'PENDING')
   ) {
     const previous = await tx.telegramManualSyncTarget.findUnique({

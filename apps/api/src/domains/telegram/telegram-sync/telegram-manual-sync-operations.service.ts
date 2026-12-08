@@ -76,6 +76,7 @@ function summary(
             'HISTORICAL_POSTS',
             'AUDIENCE_SNAPSHOT',
             'INVITE_LINKS',
+            'MANAGED_POSTS',
             'OLDER_METRICS',
           ].includes(value),
       ),
@@ -139,7 +140,8 @@ function target(row: TargetRow): TelegramManualSyncTarget {
     }),
     ...(row.section === 'POST_METRICS' ||
     row.section === 'OLDER_METRICS' ||
-    row.section === 'AUDIENCE_SNAPSHOT'
+    row.section === 'AUDIENCE_SNAPSHOT' ||
+    row.section === 'MANAGED_POSTS'
       ? {
           processedPosts:
             typeof result?.processedPosts === 'number'

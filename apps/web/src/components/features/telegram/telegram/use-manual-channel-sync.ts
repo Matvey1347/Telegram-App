@@ -1,6 +1,7 @@
 "use client";
 
 import { useQueryClient } from "@tanstack/react-query";
+import { useCallback } from "react";
 import type { TelegramManualSyncAdmission, TelegramManualSyncOperation } from "@telegram-system/shared";
 import { telegramChannelsApi, withFreshApiReads } from "@/lib/api";
 import { telegramChannelKeys, telegramPostKeys } from "@/lib/query-keys";
@@ -10,9 +11,10 @@ type ManualSyncInput = Omit<TelegramManualSyncAdmission, "clientCommandId">;
 
 export function useManualChannelSync(open: boolean, channelId?: string) {
   const client = useQueryClient();
+  const listKeyFor = useCallback((workspaceId: string, actorId: string) => telegramChannelKeys.manualSyncOperations(workspaceId, actorId, channelId), [channelId]);
   return useDurableImportOperation<TelegramManualSyncOperation, ManualSyncInput>({
     open,
-    listKeyFor: (workspaceId, actorId) => telegramChannelKeys.manualSyncOperations(workspaceId, actorId, channelId),
+    listKeyFor,
     ...(channelId && { matchesOperation: (operation: TelegramManualSyncOperation) => operation.scope === "CHANNEL" && operation.channelId === channelId }),
     loadSelectedDetail: true,
     requirePersistedCommand: true,
@@ -49,10 +51,16 @@ export function useManualChannelSync(open: boolean, channelId?: string) {
       }
       const metricsChannels = new Set(operation.targets.filter(target => (target.section === "POST_METRICS" || target.section === "HISTORICAL_POSTS") && ((target.processedPosts ?? 0) > 0 || (target.pointsUpserted ?? 0) > 0 || target.status === "SUCCESS")).map(target => target.channelId));
       if (metricsChannels.size) await withFreshApiReads(() => client.invalidateQueries({ predicate: ({ queryKey }) => typeof queryKey[1] === "string" && metricsChannels.has(queryKey[1]) && ([telegramPostKeys.channelPosts("")[0], telegramChannelKeys.analytics("")[0], telegramChannelKeys.performanceHistory("", "30d")[0], telegramChannelKeys.analyticsSources()[0]].includes(queryKey[0] as never)) }));
+      const managedChannels = new Set(operation.targets.filter(target => target.section === "MANAGED_POSTS" && ((target.processedPosts ?? 0) > 0 || target.status === "SUCCESS" || target.status === "PARTIAL")).map(target => target.channelId));
+      if (managedChannels.size) await withFreshApiReads(() => client.invalidateQueries({ predicate: ({ queryKey }) => typeof queryKey[1] === "string" && managedChannels.has(queryKey[1]) && [telegramPostKeys.managedLists("")[0], telegramPostKeys.managedCalendar("")[0], telegramPostKeys.managedHistories("")[0], telegramPostKeys.postGroups("")[0], telegramPostKeys.linkTargets("")[0]].includes(queryKey[0] as never) }));
       const inviteChannels = new Set(operation.targets.filter(target => target.section === "INVITE_LINKS" && ((target.processedLinks ?? 0) > 0 || target.status === "SUCCESS" || target.status === "PARTIAL")).map(target => target.channelId));
-      if (inviteChannels.size) await withFreshApiReads(() => Promise.all([...inviteChannels].flatMap(id => [client.invalidateQueries({ queryKey: telegramChannelKeys.inviteLinks(id) }), client.invalidateQueries({ queryKey: telegramChannelKeys.analytics(id) }), client.invalidateQueries({ queryKey: telegramChannelKeys.audienceSnapshots(id) })])));
       const audienceChannels = new Set(operation.targets.filter(target => target.section === "AUDIENCE_SNAPSHOT" && (target.snapshotsCreated ?? 0) > 0).map(target => target.channelId));
-      if (audienceChannels.size) await withFreshApiReads(() => Promise.all([...audienceChannels].flatMap(id => [client.invalidateQueries({ queryKey: telegramChannelKeys.audienceSnapshots(id) }), client.invalidateQueries({ queryKey: telegramChannelKeys.analytics(id) })])));
+      if (inviteChannels.size || audienceChannels.size) await withFreshApiReads(() => client.invalidateQueries({ predicate: ({ queryKey }) => {
+        if (inviteChannels.size && queryKey[0] === telegramChannelKeys.trafficAttributions()[0]) return true;
+        const channelId = queryKey[1];
+        if (typeof channelId !== "string") return false;
+        return (inviteChannels.has(channelId) && queryKey[0] === telegramChannelKeys.inviteLinks("")[0]) || ((inviteChannels.has(channelId) || audienceChannels.has(channelId)) && [telegramChannelKeys.analytics("")[0], telegramChannelKeys.audienceSnapshots("")[0]].includes(queryKey[0] as never));
+      } }));
       const affected = new Set(operation.targets.filter(({ status, processedPosts }) => status === "SUCCESS" || status === "PARTIAL" || (processedPosts ?? 0) > 0).map(({ channelId }) => channelId));
       if (operation.saveSelection && operation.channelId) affected.add(operation.channelId);
       await withFreshApiReads(() => Promise.all([

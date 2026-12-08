@@ -35,7 +35,7 @@ export function ManualChannelSyncPanel({
   const { text, locale } = useManualSyncCopy();
   const status = (value: TelegramManualSyncTargetStatus) => text(`telegram.channels.manualSync.${statusKeys[value]}`);
   const operation = sync.operation;
-  const sectionLabels: Record<TelegramManualSyncSection, ManualSyncCopy> = { PUBLIC_INFO: "telegram.channels.manualSync.publicSection", BROADCAST_STATS: "telegram.channels.manualSync.statsSection", PUBLIC_INFO_AND_STATS: "telegram.channels.manualSync.mixedSection", POST_METRICS: "telegram.channels.manualSync.metricsSection", HISTORICAL_POSTS: "telegram.channels.manualSync.historySection", AUDIENCE_SNAPSHOT: "telegram.channels.manualSync.audienceSection", INVITE_LINKS: "telegram.channels.manualSync.invitesSection", OLDER_METRICS: "telegram.channels.manualSync.olderSection", SELECTION: "telegram.channels.manualSync.selectionSection" };
+  const sectionLabels: Record<TelegramManualSyncSection, ManualSyncCopy> = { PUBLIC_INFO: "telegram.channels.manualSync.publicSection", BROADCAST_STATS: "telegram.channels.manualSync.statsSection", PUBLIC_INFO_AND_STATS: "telegram.channels.manualSync.mixedSection", POST_METRICS: "telegram.channels.manualSync.metricsSection", HISTORICAL_POSTS: "telegram.channels.manualSync.historySection", AUDIENCE_SNAPSHOT: "telegram.channels.manualSync.audienceSection", INVITE_LINKS: "telegram.channels.manualSync.invitesSection", MANAGED_POSTS: "telegram.channels.manualSync.managedSection", OLDER_METRICS: "telegram.channels.manualSync.olderSection", SELECTION: "telegram.channels.manualSync.selectionSection" };
   const sectionLabel = (section?: TelegramManualSyncSection) => text(sectionLabels[section ?? "PUBLIC_INFO"]);
   if (!backgroundSection && !operation && !sync.readError && !sync.actionError) return null;
   return (
@@ -43,7 +43,7 @@ export function ManualChannelSyncPanel({
       aria-label={text("telegram.channels.manualSync.title")}>
       {backgroundSection ? (
         <p className="text-xs text-neutral-400">
-          {text(backgroundSection === "BROADCAST_STATS" ? "telegram.channels.manualSync.statsBackground" : backgroundSection === "PUBLIC_INFO_AND_STATS" ? "telegram.channels.manualSync.mixedBackground" : backgroundSection === "POST_METRICS" || backgroundSection === "HISTORICAL_POSTS" || backgroundSection === "AUDIENCE_SNAPSHOT" || backgroundSection === "INVITE_LINKS" || backgroundSection === "OLDER_METRICS" || backgroundSection === "SELECTION" ? "telegram.channels.manualSync.selectionBackground" : "telegram.channels.manualSync.background")}
+          {text(backgroundSection === "BROADCAST_STATS" ? "telegram.channels.manualSync.statsBackground" : backgroundSection === "PUBLIC_INFO_AND_STATS" ? "telegram.channels.manualSync.mixedBackground" : backgroundSection === "POST_METRICS" || backgroundSection === "HISTORICAL_POSTS" || backgroundSection === "AUDIENCE_SNAPSHOT" || backgroundSection === "INVITE_LINKS" || backgroundSection === "MANAGED_POSTS" || backgroundSection === "OLDER_METRICS" || backgroundSection === "SELECTION" ? "telegram.channels.manualSync.selectionBackground" : "telegram.channels.manualSync.background")}
         </p>
       ) : null}
       {sync.loading && !operation ? <p role="status" className="text-xs text-neutral-400">{text("telegram.channels.manualSync.loading")}</p> : null}

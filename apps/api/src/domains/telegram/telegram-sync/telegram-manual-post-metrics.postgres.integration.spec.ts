@@ -1,6 +1,11 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { TelegramManagedPostRemoteSyncService } from '../telegram-channels/telegram-managed-post-remote-sync.service';
+import { TelegramManagedPostRemoteLoaderService } from '../telegram-channels/telegram-managed-post-remote-loader.service';
+import { TelegramManagedPostIdentityService } from '../telegram-channels/telegram-managed-post-identity.service';
+import { TelegramManagedPostRevisionStore } from '../telegram-channels/telegram-managed-post-revision.store';
+import { TelegramRemoteScheduledPostImportService } from '../telegram-channels/telegram-remote-scheduled-post-import.service';
 import { TelegramInviteSyncService } from '../telegram-channels/telegram-invite-sync.service';
 import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
 import { TelegramInvitePersistenceService } from '../telegram-channels/telegram-invite-persistence.service';
@@ -39,6 +44,8 @@ integration('Durable post metrics observations on PostgreSQL', () => {
   let getHistory: jest.Mock;
   let getInvites: jest.Mock;
   let getTrackedInvite: jest.Mock;
+  let getManagedMessages: jest.Mock;
+  let getScheduledHistory: jest.Mock;
   let worker: TelegramManualSyncWorker;
   let restartedWorker: TelegramManualSyncWorker;
 
@@ -120,6 +127,10 @@ integration('Durable post metrics observations on PostgreSQL', () => {
     getHistory = jest.fn();
     getInvites = jest.fn();
     getTrackedInvite = jest.fn();
+    getManagedMessages = jest
+      .fn()
+      .mockResolvedValue({ published: [], scheduled: [], recentPublished: [] });
+    getScheduledHistory = jest.fn().mockResolvedValue([]);
     worker = makeWorker(db);
     restartedWorker = makeWorker(other);
   });
@@ -250,6 +261,58 @@ integration('Durable post metrics observations on PostgreSQL', () => {
     const metrics = makeMetrics(client);
     const historical = makeHistorical(client);
     const invites = makeInvites(client);
+    const identity = new TelegramManagedPostIdentityService(client as never);
+    const access = {
+      ...fixtureAccess(client),
+      normalizedPlainText: identity.normalizedPlainText.bind(identity),
+      appendFollowupTextMessageForImagesThenText:
+        TelegramChannelAccessService.prototype
+          .appendFollowupTextMessageForImagesThenText,
+    };
+    const support = {
+      workspace: async () => workspaceId,
+      invalidateTelegramChannelReadCache: jest.fn(),
+    };
+    const catalog = {
+      findOne: async () => ({
+        id: channelId,
+        telegramChatId: chatId,
+        username: null,
+      }),
+    };
+    const transport = {
+      getManagedPostMessages: getManagedMessages,
+      getScheduledHistory,
+    };
+    const logger = { info: jest.fn() };
+    const importer = new TelegramRemoteScheduledPostImportService(
+      client as never,
+      transport as never,
+      logger as never,
+      { ensurePostGroupSystemColumnsAvailable: async () => undefined } as never,
+      access as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+    const loader = new TelegramManagedPostRemoteLoaderService(
+      client as never,
+      transport as never,
+      support as never,
+      access as never,
+      catalog as never,
+      importer,
+    );
+    const managed = new TelegramManagedPostRemoteSyncService(
+      client as never,
+      logger as never,
+      identity,
+      support as never,
+      access as never,
+      new TelegramManagedPostRevisionStore(client as never),
+      {} as never,
+      loader,
+    );
     const analytics = new TelegramChannelAnalyticsService(
       client as never,
       {} as never,
@@ -268,7 +331,9 @@ integration('Durable post metrics observations on PostgreSQL', () => {
                   ? analytics
                   : token === TelegramInviteSyncService
                     ? invites
-                    : metrics,
+                    : token === TelegramManagedPostRemoteSyncService
+                      ? managed
+                      : metrics,
           ),
       } as never,
     );
@@ -300,13 +365,17 @@ integration('Durable post metrics observations on PostgreSQL', () => {
       | 'SELECTION'
       | 'HISTORICAL_POSTS'
       | 'AUDIENCE_SNAPSHOT'
-      | 'INVITE_LINKS',
+      | 'INVITE_LINKS'
+      | 'MANAGED_POSTS',
     sections?: Array<
       | 'POST_METRICS'
       | 'OLDER_METRICS'
       | 'HISTORICAL_POSTS'
       | 'AUDIENCE_SNAPSHOT'
       | 'INVITE_LINKS'
+      | 'MANAGED_POSTS'
+      | 'PUBLIC_INFO'
+      | 'BROADCAST_STATS'
     >,
   ) {
     return admitManualSync(db as never, scope(), {
@@ -319,6 +388,206 @@ integration('Durable post metrics observations on PostgreSQL', () => {
       postLimit: 61,
     });
   }
+
+  it('admits all eight ordered sections and persists the managed-post selection', async () => {
+    const id = await admit('SELECTION', [
+      'PUBLIC_INFO',
+      'INVITE_LINKS',
+      'HISTORICAL_POSTS',
+      'POST_METRICS',
+      'OLDER_METRICS',
+      'BROADCAST_STATS',
+      'MANAGED_POSTS',
+      'AUDIENCE_SNAPSHOT',
+    ]);
+    const receipt = await detail(id);
+    expect(receipt.sections).toEqual([
+      'PUBLIC_INFO',
+      'INVITE_LINKS',
+      'HISTORICAL_POSTS',
+      'POST_METRICS',
+      'OLDER_METRICS',
+      'BROADCAST_STATS',
+      'MANAGED_POSTS',
+      'AUDIENCE_SNAPSHOT',
+    ]);
+    expect(receipt.total).toBe(8);
+    const targets = await db.telegramManualSyncTarget.findMany({
+      where: { operationId: id },
+    });
+    expect(targets.find((t) => t.section === 'MANAGED_POSTS')).toMatchObject({
+      blockedBySection: 'BROADCAST_STATS',
+      metricsDueAt: null,
+    });
+    expect(
+      targets.find((t) => t.section === 'AUDIENCE_SNAPSHOT'),
+    ).toMatchObject({ blockedBySection: 'MANAGED_POSTS' });
+    expect(
+      await db.telegramChannel.findUniqueOrThrow({ where: { id: channelId } }),
+    ).toMatchObject({ syncIncludeManagedPosts: true });
+  });
+
+  it('admits 100 channels as 800 persisted stages with only the first stage due per channel', async () => {
+    const firstChatId = randomInt(10_000_000, 99_999_000);
+    const extra = Array.from({ length: 99 }, (_, index) => ({
+      id: randomUUID(),
+      workspaceId,
+      title: `Fixture ${index}`,
+      telegramChatId: String(firstChatId + index),
+      autoSyncEnabled: false,
+    }));
+    await db.telegramChannel.createMany({ data: extra });
+    await db.telegramChannelAdminLink.createMany({
+      data: extra.map(({ id }) => ({
+        workspaceId,
+        telegramChannelId: id,
+        telegramUserAccountIntegrationId: accountId,
+      })),
+    });
+    const id = await admitManualSync(db as never, scope(), {
+      clientCommandId: randomUUID(),
+      scope: 'WORKSPACE',
+      section: 'SELECTION',
+      sections: [
+        'PUBLIC_INFO',
+        'INVITE_LINKS',
+        'HISTORICAL_POSTS',
+        'POST_METRICS',
+        'OLDER_METRICS',
+        'BROADCAST_STATS',
+        'MANAGED_POSTS',
+        'AUDIENCE_SNAPSHOT',
+      ],
+    });
+    expect(await detail(id)).toMatchObject({ total: 800, completed: 0 });
+    const targets = await db.telegramManualSyncTarget.findMany({
+      where: { operationId: id },
+      select: {
+        section: true,
+        blockedBySection: true,
+        dueAt: true,
+        statsDueAt: true,
+        metricsDueAt: true,
+      },
+    });
+    expect(
+      targets.filter((t) => t.dueAt || t.statsDueAt || t.metricsDueAt),
+    ).toHaveLength(100);
+    expect(targets.filter((t) => t.blockedBySection)).toHaveLength(700);
+    expect(getManagedMessages).not.toHaveBeenCalled();
+    await cancelManualSync(db as never, scope(), id);
+    expect(await detail(id)).toMatchObject({
+      status: 'CANCELLED',
+      cancelled: 800,
+    });
+  });
+
+  it('persists a managed-post observation and receipt through the real service on a restarted worker', async () => {
+    const member = await db.workspaceMember.findFirstOrThrow({
+      where: { workspaceId },
+    });
+    const post = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: member.id,
+        title: 'Scheduled fixture',
+        status: 'SCHEDULED',
+        scheduledAt: new Date(Date.now() + 3600_000),
+        telegramScheduledMessageIds: ['17'],
+      },
+    });
+    const id = await admit('MANAGED_POSTS');
+    expect(await detail(id)).toMatchObject({ status: 'PENDING', total: 1 });
+    await restartedWorker.processNext();
+    expect(await detail(id)).toMatchObject({
+      status: 'SUCCESS',
+      targets: [
+        { section: 'MANAGED_POSTS', processedPosts: 1, changedPosts: 1 },
+      ],
+    });
+    expect(
+      await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: post.id },
+      }),
+    ).toMatchObject({
+      status: 'SCHEDULED',
+      telegramRemoteStatus: 'MISSING',
+      telegramScheduledMessageIds: ['17'],
+    });
+    expect(
+      await db.telegramManagedPostRevision.count({
+        where: { telegramManagedPostId: post.id },
+      }),
+    ).toBe(1);
+    expect(getManagedMessages).toHaveBeenCalledWith(
+      expect.objectContaining({
+        readOnly: true,
+        expectedTelegramUserId: telegramUserId,
+        channel: { telegramChatId: chatId },
+        scheduledMessageIds: ['17'],
+      }),
+    );
+    expect(await worker.processNext()).toBe(false);
+    expect(getManagedMessages).toHaveBeenCalledTimes(1);
+    await db.telegramManagedPost.delete({ where: { id: post.id } });
+  });
+
+  it('rolls back a late managed post read after cancellation and defers exact FloodWait', async () => {
+    const member = await db.workspaceMember.findFirstOrThrow({
+      where: { workspaceId },
+    });
+    const post = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: member.id,
+        title: 'Scheduled fixture',
+        status: 'SCHEDULED',
+        scheduledAt: new Date(Date.now() + 3600_000),
+        telegramScheduledMessageIds: ['17'],
+      },
+    });
+    const id = await admit('MANAGED_POSTS');
+    let entered!: () => void;
+    let release!: (value: unknown) => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    getManagedMessages.mockImplementationOnce(() => {
+      entered();
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const running = worker.processNext();
+    await started;
+    await cancelManualSync(other as never, scope(), id);
+    release({ published: [], scheduled: [], recentPublished: [] });
+    await running;
+    expect(await detail(id)).toMatchObject({ status: 'CANCELLED' });
+    expect(
+      await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: post.id },
+      }),
+    ).toMatchObject({ telegramRemoteStatus: 'NONE', status: 'SCHEDULED' });
+    expect(
+      await db.telegramManagedPostRevision.count({
+        where: { telegramManagedPostId: post.id },
+      }),
+    ).toBe(0);
+    const wait = await admit('MANAGED_POSTS');
+    getScheduledHistory.mockRejectedValueOnce(new Error('FLOOD_WAIT_60'));
+    await restartedWorker.processNext();
+    expect(await detail(wait)).toMatchObject({ status: 'PENDING' });
+    expect(
+      await db.telegramUserAccountIntegration.findUniqueOrThrow({
+        where: { id: accountId },
+      }),
+    ).toMatchObject({ manualSyncRetryAfter: expect.any(Date) });
+    expect(await worker.processNext()).toBe(false);
+    await db.telegramManagedPost.delete({ where: { id: post.id } });
+  });
 
   it('freezes the selected stages and window, persists exact metrics, and resumes the next stage on another worker', async () => {
     const id = await admit('SELECTION', ['OLDER_METRICS', 'POST_METRICS']);

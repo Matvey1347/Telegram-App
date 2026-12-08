@@ -1,9 +1,11 @@
 import { Injectable } from '@nestjs/common';
 import {
+  Prisma,
   TelegramAdPlacementStatus,
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
 } from '@prisma/client';
+import type { ManagedPostsSyncResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { parseTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
@@ -22,6 +24,14 @@ import {
 
 export type ManagedPostSyncExecution = ChannelReadObservationGuard & {
   sourceId: string;
+  onChunkCommitted(
+    tx: Prisma.TransactionClient,
+    progress: { processedPosts: number; changedPosts: number },
+  ): Promise<void>;
+  onCommitted(
+    tx: Prisma.TransactionClient,
+    result: ManagedPostsSyncResult,
+  ): Promise<void>;
 };
 
 @Injectable()
@@ -69,7 +79,12 @@ export class TelegramManagedPostRemoteLoaderService {
       this.prisma,
       channelRow,
       account,
-      execution,
+      execution && {
+        signal: execution.signal,
+        expectedChatId: execution.expectedChatId,
+        beforeRemote: execution.beforeRemote,
+        assertLive: execution.assertLive,
+      },
       'managed-posts',
     );
     const channelReference = this.access.mtprotoChannelReference(channel);
@@ -87,6 +102,7 @@ export class TelegramManagedPostRemoteLoaderService {
         assignedMemberId: channelRow.assignedMemberId,
         account,
         observation,
+        onChunkCommitted: execution?.onChunkCommitted,
       });
     const posts = await this.prisma.telegramManagedPost.findMany({
       where: {

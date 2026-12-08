@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { AppShellWorkspaceContext } from "@/providers/app-shell-workspace";
-import { accountKeys, telegramChannelKeys } from "@/lib/query-keys";
+import { accountKeys, telegramPostKeys } from "@/lib/query-keys";
 import {
   ChannelSyncScopeModal,
   DurableChannelSyncScopeModal,
@@ -166,91 +166,51 @@ describe("ChannelSyncScopeModal", () => {
     });
   });
 
-  it("runs one aggregate workspace request and invalidates channel lists once", async () => {
+  it("admits all eight default sections once and invalidates managed posts after recovery", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    syncWorkspaceChannels.mockImplementation(async (_selection, onProgress) => {
-      onProgress(
-        {
-          phase: "channel_progress",
-          channelId: "channel-2",
-          channelTitle: "Channel Two",
-          message: "Saving invite links…",
-          stageCurrent: 3,
-          stageTotal: 8,
-          successful: 1,
-          failed: 0,
-          skipped: 0,
-        },
-        2,
-        100,
-      );
-      return {
-        total: 100,
-        successful: 99,
-        failed: 1,
-        skipped: 0,
-        summary: "Synced 99/100 channels, 1 failed.",
-      };
-    });
-    const queryClient = new QueryClient({
-      defaultOptions: { mutations: { retry: false } },
-    });
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false }, mutations: { retry: false } } });
+    queryClient.setQueryData(accountKeys.shell(), { id: "actor-1" });
     const invalidateQueries = vi.spyOn(queryClient, "invalidateQueries");
+    const sections = ["PUBLIC_INFO", "INVITE_LINKS", "HISTORICAL_POSTS", "POST_METRICS", "OLDER_METRICS", "BROADCAST_STATS", "MANAGED_POSTS", "AUDIENCE_SNAPSHOT"];
+    const terminal = { id: "all-op", clientCommandId: "command", scope: "WORKSPACE", section: "SELECTION", sections, channelId: null, acceptedAt: "2026-12-06T10:00:00Z", updatedAt: "2026-12-06T10:01:00Z", status: "SUCCESS", total: 800, completed: 800, successful: 799, partial: 1, failed: 0, cancelled: 0, active: false, targets: [{id:"managed", channelId:"channel", channelTitle:"Managed fixture", section:"MANAGED_POSTS", status:"SUCCESS", processedPosts:3, reason:null}] };
+    admitManual.mockResolvedValue(terminal);
+    const modal = () => <AppShellWorkspaceContext.Provider value={{ workspaceId:"workspace-1", availableWorkspaces:[], onSwitchWorkspace:async () => undefined }}><QueryClientProvider client={queryClient}><WorkspaceChannelSyncModal open onClose={onClose} /></QueryClientProvider></AppShellWorkspaceContext.Provider>;
+    const first = render(modal());
+    await waitFor(() => expect(screen.getByRole("button", {name:"Sync all channels"})).toBeEnabled());
+    await user.click(screen.getByRole("button", {name:"Sync all channels"}));
+    await waitFor(() => expect(admitManual).toHaveBeenCalledWith({workspaceId:"workspace-1",actorId:"actor-1"},expect.objectContaining({scope:"WORKSPACE",section:"SELECTION",sections})));
+    await screen.findByText(/Managed fixture/);
+    await waitFor(() => expect(invalidateQueries.mock.calls.some(([filter]) => filter?.predicate?.({queryKey:telegramPostKeys.managedLists("channel")} as never))).toBe(true));
+    expect(onClose).not.toHaveBeenCalled();
+    first.unmount();
+    listManual.mockResolvedValue([terminal]); getManual.mockResolvedValue(terminal);
+    render(modal());
+    await screen.findByText(/Managed fixture/);
+    expect(screen.getByText(/Posts processed: 3/)).toBeInTheDocument();
+    expect(admitManual).toHaveBeenCalledOnce();
+    expect(syncWorkspaceChannels).not.toHaveBeenCalled();
+  });
 
-    render(
-      <QueryClientProvider client={queryClient}>
-        <WorkspaceChannelSyncModal open onClose={onClose} />
-      </QueryClientProvider>,
-    );
-
-    await user.click(screen.getByRole("button", { name: "Sync all channels" }));
-
-    await waitFor(() => expect(syncWorkspaceChannels).toHaveBeenCalledOnce());
-    expect(setProgress).toHaveBeenCalledWith({
-      id: "workspace-channel-sync",
-      title: "Sync all channels",
-      message: "Synchronizing active channels your workspace can administer…",
+  it("keeps a pending history request alive through modal rerenders", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(accountKeys.shell(), { id: "actor-1" });
+    let resolveHistory!: (value: unknown[]) => void;
+    let requestSignal!: AbortSignal;
+    listManual.mockImplementation((_scope, signal: AbortSignal) => {
+      requestSignal = signal;
+      return new Promise(resolve => { resolveHistory = resolve; });
     });
-    expect(syncWorkspaceChannels).toHaveBeenCalledWith(
-      DEFAULT_CHANNEL_SYNC_SELECTION,
-      expect.any(Function),
-    );
-    expect(setProgress).toHaveBeenCalledWith({
-      id: "workspace-channel-sync",
-      title: "Sync all channels",
-      current: 2,
-      total: 100,
-      message: "Channel Two: Saving invite links… (3/8)",
-      successCount: 1,
-      failedCount: 0,
-      skippedCount: 0,
-    });
-    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
-    expect(invalidateQueries).toHaveBeenCalledTimes(3);
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ["telegram-channels", "list"],
-    });
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: ["telegram-channel-traffic-attribution"],
-    });
-    expect(invalidateQueries).toHaveBeenCalledWith({
-      queryKey: telegramChannelKeys.cardLists(),
-    });
-    expect(pushToast).toHaveBeenCalledWith(
-      "Synced 99/100 channels, 1 failed.",
-      "info",
-      8000,
-    );
-    expect(setProgress).toHaveBeenLastCalledWith({
-      id: "workspace-channel-sync",
-      title: "Sync all channels",
-      message: "Synced 99/100 channels, 1 failed.",
-      completed: true,
-      successCount: 99,
-      failedCount: 1,
-      skippedCount: 0,
-    });
+    const modal = () => <AppShellWorkspaceContext.Provider value={{workspaceId:"workspace-1",availableWorkspaces:[],onSwitchWorkspace:async () => undefined}}><QueryClientProvider client={client}><WorkspaceChannelSyncModal open onClose={vi.fn()} /></QueryClientProvider></AppShellWorkspaceContext.Provider>;
+    const view = render(modal());
+    await waitFor(() => expect(listManual).toHaveBeenCalledOnce());
+    view.rerender(modal());
+    expect(requestSignal.aborted).toBe(false);
+    const summary = {id:"restored",clientCommandId:"command",scope:"WORKSPACE",section:"MANAGED_POSTS",channelId:null,acceptedAt:"2026-12-06T10:00:00Z",updatedAt:"2026-12-06T10:01:00Z",status:"SUCCESS",total:1,completed:1,successful:1,partial:0,failed:0,cancelled:0,active:false};
+    getManual.mockResolvedValue({...summary,targets:[{id:"target",channelId:"channel",channelTitle:"Recovered managed channel",section:"MANAGED_POSTS",status:"SUCCESS",processedPosts:1}]});
+    await act(async () => resolveHistory([summary]));
+    await screen.findByText("Recovered managed channel");
+    expect(getManual).toHaveBeenCalledWith({workspaceId:"workspace-1",actorId:"actor-1"},"restored",expect.any(AbortSignal));
   });
 
   it("recovers public-only admission with one persisted UUID, closes independently and reads terminal history", async () => {
@@ -501,31 +461,18 @@ describe("ChannelSyncScopeModal", () => {
     expect(screen.getByText("Selected: 7/8")).toBeInTheDocument();
   });
 
-  it("keeps the workspace modal open and surfaces a failed aggregate request", async () => {
+  it("keeps the workspace modal open when durable admission fails", async () => {
     const user = userEvent.setup();
     const onClose = vi.fn();
-    syncWorkspaceChannels.mockRejectedValue({
-      response: { data: { message: "No eligible channels" } },
-    });
-    const queryClient = new QueryClient({
-      defaultOptions: { mutations: { retry: false } },
-    });
-
-    render(
-      <QueryClientProvider client={queryClient}>
-        <WorkspaceChannelSyncModal open onClose={onClose} />
-      </QueryClientProvider>,
-    );
-
-    await user.click(screen.getByRole("button", { name: "Sync all channels" }));
-
-    await waitFor(() =>
-      expect(pushToast).toHaveBeenCalledWith("No eligible channels", "error"),
-    );
-    expect(clearProgress).toHaveBeenCalledWith("workspace-channel-sync");
+    admitManual.mockRejectedValue(new Error("No eligible channels"));
+    const queryClient = new QueryClient({defaultOptions:{queries:{retry:false},mutations:{retry:false}}});
+    queryClient.setQueryData(accountKeys.shell(), {id:"actor-1"});
+    render(<AppShellWorkspaceContext.Provider value={{workspaceId:"workspace-1",availableWorkspaces:[],onSwitchWorkspace:async () => undefined}}><QueryClientProvider client={queryClient}><WorkspaceChannelSyncModal open onClose={onClose} /></QueryClientProvider></AppShellWorkspaceContext.Provider>);
+    await waitFor(() => expect(screen.getByRole("button", {name:"Sync all channels"})).toBeEnabled());
+    await user.click(screen.getByRole("button", {name:"Sync all channels"}));
+    await screen.findByRole("alert");
     expect(onClose).not.toHaveBeenCalled();
-    expect(
-      screen.getByRole("dialog", { name: "Sync all channels" }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("dialog", {name:"Sync all channels"})).toBeInTheDocument();
+    expect(syncWorkspaceChannels).not.toHaveBeenCalled();
   });
 });

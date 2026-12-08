@@ -10,6 +10,7 @@ import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { TelegramChannelDataType, type Prisma } from '@prisma/client';
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramManagedPostRemoteSyncService } from '../telegram-channels/telegram-managed-post-remote-sync.service';
 import { TelegramInviteSyncService } from '../telegram-channels/telegram-invite-sync.service';
 import { TelegramChannelAnalyticsService } from '../telegram-channels/telegram-channel-analytics.service';
 import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
@@ -103,7 +104,8 @@ export class TelegramManualSyncWorker
             claim.section === 'BROADCAST_STATS' ||
               claim.section === 'POST_METRICS' ||
               claim.section === 'HISTORICAL_POSTS' ||
-              claim.section === 'INVITE_LINKS'
+              claim.section === 'INVITE_LINKS' ||
+              claim.section === 'MANAGED_POSTS'
               ? STATS_EXECUTION_LIMIT_MS
               : EXECUTION_LIMIT_MS,
           );
@@ -320,6 +322,7 @@ export class TelegramManualSyncWorker
     }
     if (
       claim.section === 'HISTORICAL_POSTS' ||
+      claim.section === 'MANAGED_POSTS' ||
       claim.section === 'INVITE_LINKS' ||
       claim.section === 'POST_METRICS'
     ) {
@@ -355,6 +358,38 @@ export class TelegramManualSyncWorker
           await this.assertSources(tx, claim, [id]);
         },
       };
+      if (claim.section === 'MANAGED_POSTS') {
+        const managed = await this.moduleRef.resolve(
+          TelegramManagedPostRemoteSyncService,
+          contextId,
+          { strict: false },
+        );
+        await managed.syncManagedPosts(
+          claim.actorUserId,
+          claim.channelId,
+          undefined,
+          {
+            ...guard,
+            sourceId,
+            onChunkCommitted: (tx, progress) => {
+              checkActive();
+              return checkpointManualSyncProgress(tx, claim, progress);
+            },
+            onCommitted: (tx, result) => {
+              checkActive();
+              return checkpointManualSyncTarget(tx, claim, {
+                status: 'SUCCESS',
+                result: {
+                  ...result,
+                  processedPosts: result.checked,
+                  changedPosts: result.updated + result.importedScheduled,
+                },
+              });
+            },
+          },
+        );
+        return;
+      }
       if (claim.section === 'INVITE_LINKS') {
         const invites = await this.moduleRef.resolve(
           TelegramInviteSyncService,

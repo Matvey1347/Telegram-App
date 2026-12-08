@@ -1,14 +1,9 @@
 "use client";
 
 import { useState, type ReactNode, type ComponentProps } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Button, Modal } from "@/components/ui/primitives";
-import { telegramChannelsApi } from "@/lib/api";
 import type { TelegramChannel, TelegramChannelSyncSelection } from "@/lib/api";
 import type { TelegramManualSyncStage, TelegramManualSyncSection } from "@telegram-system/shared";
-import { telegramChannelKeys } from "@/lib/query-keys";
-import { scheduleProgressDismiss } from "@/lib/progress";
-import { useAppToast } from "@/providers/toast-provider";
 import { ManualChannelSyncPanel, useManualSyncCopy } from "./manual-channel-sync-panel";
 import { useManualChannelSync } from "./use-manual-channel-sync";
 import { ChannelPostSyncLimitField } from "./channel-post-sync-limit-field";
@@ -258,7 +253,7 @@ export function ChannelSyncScopeModal({
 }
 
 function backgroundSyncStages(selection: TelegramChannelSyncSelection): TelegramManualSyncStage[] {
-  const supported: [keyof TelegramChannelSyncSelection, TelegramManualSyncStage][] = [["syncIncludePublicInfo", "PUBLIC_INFO"], ["syncIncludeInviteLinks", "INVITE_LINKS"], ["syncIncludeHistoricalPosts", "HISTORICAL_POSTS"], ["syncIncludePostMetrics", "POST_METRICS"], ["syncIncludeOlderPosts", "OLDER_METRICS"], ["syncIncludeChannelStats", "BROADCAST_STATS"], ["syncIncludeAudienceSnapshot", "AUDIENCE_SNAPSHOT"]];
+  const supported: [keyof TelegramChannelSyncSelection, TelegramManualSyncStage][] = [["syncIncludePublicInfo", "PUBLIC_INFO"], ["syncIncludeInviteLinks", "INVITE_LINKS"], ["syncIncludeHistoricalPosts", "HISTORICAL_POSTS"], ["syncIncludePostMetrics", "POST_METRICS"], ["syncIncludeOlderPosts", "OLDER_METRICS"], ["syncIncludeChannelStats", "BROADCAST_STATS"], ["syncIncludeManagedPosts", "MANAGED_POSTS"], ["syncIncludeAudienceSnapshot", "AUDIENCE_SNAPSHOT"]];
   const stages = supported.filter(([key]) => selection[key]).map(([, stage]) => stage);
   return stages.length === Object.values(selection).filter(Boolean).length ? stages : [];
 }
@@ -286,11 +281,6 @@ export function DurableChannelSyncScopeModal({channelId, ...props}: ComponentPro
   />;
 }
 
-function requestErrorMessage(error: unknown, fallback: string) {
-  const responseError = error as { response?: { data?: { message?: string } } };
-  return responseError.response?.data?.message || fallback;
-}
-
 export function WorkspaceChannelSyncModal({
   open,
   onClose,
@@ -298,10 +288,8 @@ export function WorkspaceChannelSyncModal({
   open: boolean;
   onClose: () => void;
 }) {
-  const queryClient = useQueryClient();
   const manualSync = useManualChannelSync(open);
   const { text: syncCopy } = useManualSyncCopy();
-  const { pushToast, setProgress, clearProgress } = useAppToast();
   const [selection, setSelection] = useState<TelegramChannelSyncSelection>(
     storedWorkspaceSyncSelection,
   );
@@ -313,74 +301,6 @@ export function WorkspaceChannelSyncModal({
     setSelection(next);
     storeWorkspaceSyncSelection(next);
   };
-  const mutation = useMutation({
-    mutationFn: () =>
-      telegramChannelsApi.syncWorkspaceChannelsWithProgress(
-        selection,
-        (item, current, total) => {
-          const stage =
-            item.stageTotal && item.stageCurrent != null
-              ? ` (${item.stageCurrent}/${item.stageTotal})`
-              : "";
-          setProgress({
-            id: "workspace-channel-sync",
-            title: "Sync all channels",
-            current,
-            total,
-            message: `${item.channelTitle}: ${item.message}${stage}`,
-            successCount: item.successful,
-            failedCount: item.failed,
-            skippedCount: item.skipped,
-          });
-        },
-      ),
-    onMutate: () => {
-      setProgress({
-        id: "workspace-channel-sync",
-        title: "Sync all channels",
-        message: "Synchronizing active channels your workspace can administer…",
-      });
-    },
-    onSuccess: async (result) => {
-      setProgress({
-        id: "workspace-channel-sync",
-        title: "Sync all channels",
-        message:
-          result.summary ||
-          `Synced ${result.successful}/${result.total} channels.`,
-        completed: true,
-        successCount: result.successful,
-        failedCount: result.failed,
-        skippedCount: result.skipped,
-      });
-      scheduleProgressDismiss(clearProgress, "workspace-channel-sync");
-      onClose();
-      // The aggregate run can update every channel card. Refetch the list
-      // family once instead of issuing a browser request per channel.
-      await queryClient.invalidateQueries({
-        queryKey: telegramChannelKeys.lists(),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: telegramChannelKeys.cardLists(),
-      });
-      await queryClient.invalidateQueries({
-        queryKey: telegramChannelKeys.trafficAttributions(),
-      });
-      pushToast(
-        result.summary ||
-          `Synced ${result.successful}/${result.total} channels.`,
-        result.failed > 0 ? "info" : "success",
-        8000,
-      );
-    },
-    onError: (error: unknown) => {
-      clearProgress("workspace-channel-sync");
-      pushToast(
-        requestErrorMessage(error, "Workspace channel sync failed."),
-        "error",
-      );
-    },
-  });
 
   return (
     <ChannelSyncScopeModal
@@ -389,7 +309,7 @@ export function WorkspaceChannelSyncModal({
       description="Choose what to synchronize across active channels your workspace can administer."
       helperText="This runs as one workspace operation. Channel-specific saved scopes are not changed."
       selection={selection}
-      isSyncing={mutation.isPending || manualSync.busy}
+      isSyncing={manualSync.busy}
       submitDisabled={manualSync.anyActive || (Boolean(backgroundSection) && !manualSync.ready)}
       statusContent={<ManualChannelSyncPanel sync={manualSync} backgroundSection={backgroundSection} />}
       submitLabel={publicOnly ? syncCopy("telegram.channels.manualSync.submit") : statsOnly ? syncCopy("telegram.channels.manualSync.statsSubmit") : mixed ? syncCopy("telegram.channels.manualSync.mixedSubmit") : "Sync all channels"}
@@ -400,7 +320,6 @@ export function WorkspaceChannelSyncModal({
         else if (statsOnly) void manualSync.admit({ scope: "WORKSPACE", section: "BROADCAST_STATS" }).catch(() => undefined);
         else if (mixed) void manualSync.admit({ scope: "WORKSPACE", section: "PUBLIC_INFO_AND_STATS" }).catch(() => undefined);
         else if (backgroundSection) void manualSync.admit({ scope: "WORKSPACE", section: backgroundSection, ...(backgroundSection === "SELECTION" && { sections: backgroundSyncStages(selection) }) }).catch(() => undefined);
-        else mutation.mutate();
       }}
     />
   );

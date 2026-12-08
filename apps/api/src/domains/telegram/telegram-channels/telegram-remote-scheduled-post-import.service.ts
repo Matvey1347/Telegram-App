@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  Prisma,
   TelegramManagedPostIdVerificationStatus,
   TelegramManagedPostLinkSource,
   TelegramManagedPostRemoteStatus,
@@ -49,6 +50,10 @@ export class TelegramRemoteScheduledPostImportService {
     >[0];
     assignedMemberId: string | null;
     observation: ChannelReadObservation;
+    onChunkCommitted?: (
+      tx: Prisma.TransactionClient,
+      progress: { processedPosts: number; changedPosts: number },
+    ) => Promise<void>;
     account: Parameters<TelegramChannelAccessService['accountCredentials']>[0];
   }) {
     await this.telegramChannelSchemaCompatibilityService.ensurePostGroupSystemColumnsAvailable();
@@ -257,6 +262,11 @@ export class TelegramRemoteScheduledPostImportService {
               );
             }
             await observation.assertLive(tx);
+            const changed = importedScheduled + revivedScheduled + 1;
+            await params.onChunkCommitted?.(tx, {
+              processedPosts: changed,
+              changedPosts: changed,
+            });
             return true;
           });
           if (!revived) continue;
@@ -283,6 +293,11 @@ export class TelegramRemoteScheduledPostImportService {
               );
             }
             await observation.assertLive(tx);
+            const changed = importedScheduled + revivedScheduled + 1;
+            await params.onChunkCommitted?.(tx, {
+              processedPosts: changed,
+              changedPosts: changed,
+            });
             return true;
           });
           if (!repaired) continue;
@@ -347,8 +362,14 @@ export class TelegramRemoteScheduledPostImportService {
           },
         });
         await observation.assertLive(tx);
+        const changed = importedScheduled + revivedScheduled + 1;
+        await params.onChunkCommitted?.(tx, {
+          processedPosts: changed,
+          changedPosts: changed,
+        });
         return created;
       });
+      if (!imported) continue;
       existingImportedPostsByRemoteImportKey.set(
         item.remoteImportKey,
         imported,
