@@ -5,7 +5,7 @@ import {
   type TelegramManagedPost,
 } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
-import type { CrossPromotionLocalRescheduleCommand } from '@telegram-system/shared';
+import type { CrossPromotionRescheduleCommand } from '@telegram-system/shared';
 import { TelegramLocalRescheduleService } from '../../telegram/telegram-channels/telegram-local-reschedule.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { RequestContextService } from '../../../common/request-context/request-context.service';
@@ -169,7 +169,7 @@ integration('Cross-promotion LOCAL reschedule receipts in PostgreSQL', () => {
       },
     });
   }
-  function command(): CrossPromotionLocalRescheduleCommand {
+  function command(): CrossPromotionRescheduleCommand {
     return {
       clientCommandId: `${Date.now()}:${randomUUID()}`,
       expectedPlanRevision: plan.updatedAt.toISOString(),

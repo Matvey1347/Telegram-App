@@ -12,6 +12,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramImportDueWorker } from './telegram-import-due-worker';
 import {
   AD_PLACEMENT_NATIVE_RESCHEDULE,
+  CROSS_PROMOTION_NATIVE_RESCHEDULE,
   type NativePlacementReschedulePort,
 } from './telegram-native-reschedule-owner';
 import { recoverRelatedNativeAcknowledgement } from './telegram-native-reschedule-ack-recovery';
@@ -153,7 +154,12 @@ export class TelegramNativeRescheduleWorker
   }
 
   private async placementPort(row: NativeRescheduleClaim) {
-    if (!nativeReschedulePlacementOwner(row)) return undefined;
+    const token = row.vpOperationId
+      ? CROSS_PROMOTION_NATIVE_RESCHEDULE
+      : nativeReschedulePlacementOwner(row)
+        ? AD_PLACEMENT_NATIVE_RESCHEDULE
+        : undefined;
+    if (!token) return undefined;
     const context = ContextIdFactory.create();
     this.moduleRef.registerRequestByContextId(
       {
@@ -163,7 +169,7 @@ export class TelegramNativeRescheduleWorker
       context,
     );
     return this.moduleRef.resolve<NativePlacementReschedulePort>(
-      AD_PLACEMENT_NATIVE_RESCHEDULE,
+      token,
       context,
       { strict: false },
     );
@@ -328,7 +334,8 @@ export class TelegramNativeRescheduleWorker
       checkActive();
       await assertNativeRescheduleClaim(tx, row, true);
       await assertNativeRescheduleSource(tx, row);
-      await requireUnrelatedPromotionPost(tx, row.workspaceId, row.postId);
+      if (!row.vpOperationId)
+        await requireUnrelatedPromotionPost(tx, row.workspaceId, row.postId);
       await port?.assertBeforeMutation(tx, row);
       checkActive();
     };

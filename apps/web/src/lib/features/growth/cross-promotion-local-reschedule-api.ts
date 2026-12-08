@@ -1,6 +1,7 @@
 import type {
-  CrossPromotionLocalRescheduleCommand,
+  CrossPromotionRescheduleCommand,
   CrossPromotionLocalRescheduleReceipt,
+  CrossPromotionNativeRescheduleOperation,
   CrossPromotionPlan,
 } from "@telegram-system/shared";
 import {
@@ -30,7 +31,7 @@ export const crossPromotionLocalRescheduleApi = {
   admit: async (
     scope: ApiRequestScope,
     planId: string,
-    command: CrossPromotionLocalRescheduleCommand,
+    command: CrossPromotionRescheduleCommand,
   ) =>
     (
       await api.post<CrossPromotionLocalRescheduleReceipt>(
@@ -63,6 +64,50 @@ export const crossPromotionLocalRescheduleApi = {
       await api.get<CrossPromotionPlan>(
         `${path(planId)}/current-plan`,
         read(scope),
+      )
+    ).data,
+};
+
+const nativePath = (planId: string) =>
+  `/cross-promotion-plans/${encodeURIComponent(planId)}/native-reschedules`;
+export const crossPromotionNativeRescheduleApi = {
+  admit: async (
+    scope: ApiRequestScope,
+    planId: string,
+    command: CrossPromotionRescheduleCommand,
+  ) =>
+    (
+      await api.post<CrossPromotionNativeRescheduleOperation>(
+        nativePath(planId),
+        command,
+        write(scope),
+      )
+    ).data,
+  list: async (scope: ApiRequestScope, planId: string, signal?: AbortSignal) =>
+    (
+      await api.get<CrossPromotionNativeRescheduleOperation[]>(
+        nativePath(planId),
+        read(scope, signal),
+      )
+    ).data,
+  detail: async (
+    scope: ApiRequestScope,
+    planId: string,
+    id: string,
+    signal?: AbortSignal,
+  ) =>
+    (
+      await api.get<CrossPromotionNativeRescheduleOperation>(
+        `${nativePath(planId)}/${encodeURIComponent(id)}`,
+        read(scope, signal),
+      )
+    ).data,
+  cancel: async (scope: ApiRequestScope, planId: string, id: string) =>
+    (
+      await api.post<CrossPromotionNativeRescheduleOperation>(
+        `${nativePath(planId)}/${encodeURIComponent(id)}/cancel`,
+        undefined,
+        write(scope),
       )
     ).data,
 };

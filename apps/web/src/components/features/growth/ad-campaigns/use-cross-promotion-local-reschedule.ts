@@ -2,66 +2,16 @@
 
 import { useCallback, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import type {
-  CrossPromotionLocalRescheduleCommand,
-  CrossPromotionLocalRescheduleReceipt,
-  CrossPromotionPlan,
-} from "@telegram-system/shared";
-import {
-  assertActiveRequestScope,
-  type ApiRequestScope,
-} from "@/lib/http/api-client";
+import type { CrossPromotionLocalRescheduleReceipt } from "@telegram-system/shared";
+import type { ApiRequestScope } from "@/lib/http/api-client";
 import { crossPromotionLocalRescheduleApi } from "@/lib/features/growth/cross-promotion-local-reschedule-api";
 import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
-import {
-  telegramChannelKeys,
-  telegramPublicationScheduleKeys,
-} from "@/lib/query-keys";
 import { useDurableImportOperation } from "@/components/features/telegram/telegram/use-durable-import-operation";
-
-type Input = Omit<CrossPromotionLocalRescheduleCommand, "clientCommandId">;
-const changeKey = (input: Input) =>
-  JSON.stringify([
-    input.expectedPlanRevision,
-    ...input.changes.map((change) => [
-      change.publicationId,
-      change.channelId,
-      change.postId,
-      change.originalScheduledAt,
-      change.scheduledAt,
-      change.expectedRevision,
-    ]),
-  ]);
-
-function verifyPlan(
-  plan: CrossPromotionPlan,
-  receipt: CrossPromotionLocalRescheduleReceipt,
-) {
-  if (
-    plan.id !== receipt.planId ||
-    !(Date.parse(plan.updatedAt) >= Date.parse(receipt.resultPlanRevision))
-  )
-    throw new Error("Could not verify the confirmed promotion revision.");
-  if (Date.parse(plan.updatedAt) > Date.parse(receipt.resultPlanRevision))
-    return;
-  for (const result of receipt.results) {
-    const link = plan.placementPostIds.find(
-      (item) =>
-        item.managedPostId === result.postId &&
-        item.telegramChannelId === result.channelId &&
-        (item.publicationId ?? null) === result.publicationId,
-    );
-    if (
-      !link?.schedule ||
-      Date.parse(link.schedule.scheduledAt) !==
-        Date.parse(result.scheduledAt) ||
-      !(
-        Date.parse(link.schedule.updatedAt) >= Date.parse(result.resultRevision)
-      )
-    )
-      throw new Error("Could not verify the saved promotion schedule.");
-  }
-}
+import {
+  promotionRescheduleCommandKey,
+  refreshPromotionScheduleProjection,
+  type PromotionRescheduleInput as Input,
+} from "./cross-promotion-reschedule-projection";
 
 export function useCrossPromotionLocalReschedule(
   scope: ApiRequestScope | null,
@@ -91,29 +41,13 @@ export function useCrossPromotionLocalReschedule(
   ) => {
     if (!scope || receipt.planId !== planId)
       throw new Error("The reschedule belongs to another promotion.");
-    assertActiveRequestScope(scope);
-    const fresh = await crossPromotionLocalRescheduleApi.currentPlan(
+    await refreshPromotionScheduleProjection(
+      client,
       scope,
       planId,
+      receipt.resultPlanRevision,
+      receipt.results,
     );
-    assertActiveRequestScope(scope);
-    verifyPlan(fresh, receipt);
-    client.setQueriesData<CrossPromotionPlan[]>(
-      { queryKey: crossPromotionPlanKeys.combined, exact: true },
-      (current) =>
-        current?.map((plan) => (plan.id === fresh.id ? fresh : plan)),
-    );
-    await Promise.all([
-      client.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
-      client.invalidateQueries({
-        queryKey: crossPromotionPlanKeys.list(fresh.kind),
-      }),
-      client.invalidateQueries({
-        queryKey: telegramPublicationScheduleKeys.calendarRoot(),
-      }),
-      client.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
-      client.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
-    ]);
     setConfirmed(receipt.id);
   };
   const job = useDurableImportOperation<
@@ -139,7 +73,7 @@ export function useCrossPromotionLocalReschedule(
           workspaceId,
           actorId,
           planId,
-          changeKey(input),
+          promotionRescheduleCommandKey(input),
         ]),
       recoveredCommand: (receipt) => ({
         clientCommandId: receipt.clientCommandId,

@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import type { CrossPromotionPlan } from '@prisma/client';
 import type {
-  CrossPromotionLocalRescheduleChange,
+  CrossPromotionRescheduleChange,
   CrossPromotionPlacementPost,
   CrossPromotionTargetInput,
 } from '@telegram-system/shared';
@@ -23,7 +23,7 @@ export function promotionPlacementKey(
 
 export function prepareLocalPromotionSchedule(
   row: CrossPromotionPlan,
-  changes: CrossPromotionLocalRescheduleChange[],
+  changes: CrossPromotionRescheduleChange[],
 ) {
   const post = row.publicationPost as CrossPromotionPlacementPost;
   const original: CreateCrossPromotionPlanDto = {

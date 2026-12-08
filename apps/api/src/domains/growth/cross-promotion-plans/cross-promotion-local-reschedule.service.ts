@@ -12,7 +12,7 @@ import {
   type CrossPromotionLocalRescheduleReceipt as ReceiptRow,
 } from '@prisma/client';
 import type {
-  CrossPromotionLocalRescheduleCommand,
+  CrossPromotionRescheduleCommand,
   CrossPromotionLocalRescheduleReceipt,
 } from '@telegram-system/shared';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
@@ -66,7 +66,7 @@ export class CrossPromotionLocalRescheduleService {
   async admit(
     actorUserId: string,
     planId: string,
-    command: CrossPromotionLocalRescheduleCommand,
+    command: CrossPromotionRescheduleCommand,
   ) {
     const workspaceId =
       await this.workspace.resolveWorkspaceIdForUser(actorUserId);

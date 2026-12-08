@@ -41,6 +41,7 @@ export type TelegramNativeRescheduleOperation = TelegramNativeRescheduleCommand 
     originalScheduledAt: string;
     resultRevision?: string;
   };
+  promotion?: { operationId: string; publicationId: string; resultPlanRevision?: string };
   errorCode?: string;
 };
 

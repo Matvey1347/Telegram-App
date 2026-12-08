@@ -46,6 +46,11 @@ export async function assertLegacyDirectSchedulingAllowed(
   planId: string,
   intent: 'resume' | 'change' = 'change',
 ) {
+  const reschedule = await prisma.crossPromotionNativeRescheduleOperation?.findFirst({
+    where: { workspaceId, planId, stages: { some: { status: { in: ['PENDING','RUNNING','UNKNOWN'] } } } },
+    select: {id:true},
+  });
+  if (reschedule) throw new ConflictException('Open the pending promotion reschedule before changing these placements.');
   const operation = await prisma.crossPromotionDirectOperation.findFirst({
     where: {
       workspaceId,

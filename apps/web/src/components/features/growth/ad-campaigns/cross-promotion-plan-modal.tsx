@@ -39,9 +39,11 @@ import {
   isCurrentPromotionScope,
   useCrossPromotionDirectScope,
 } from "./use-cross-promotion-direct-scope";
-import { localPromotionScheduleInput } from "./cross-promotion-local-reschedule-input";
+import { localPromotionScheduleInput, nativePromotionScheduleInput } from "./cross-promotion-local-reschedule-input";
 import { useCrossPromotionLocalReschedule } from "./use-cross-promotion-local-reschedule";
 import { CrossPromotionLocalRescheduleRecovery } from "./cross-promotion-local-reschedule-recovery";
+import { useCrossPromotionNativeReschedule } from "./use-cross-promotion-native-reschedule";
+import { CrossPromotionNativeRescheduleRecovery } from "./cross-promotion-native-reschedule-recovery";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 const isOwn = (channel: TelegramChannel) => Boolean(channel.adminLinks?.length);
@@ -163,6 +165,7 @@ export function CrossPromotionPlanModal({
   const i18n = useOptionalI18n();
   const directScope = useCrossPromotionDirectScope();
   const localReschedule = useCrossPromotionLocalReschedule(directScope, initial?.id, open);
+  const nativeReschedule = useCrossPromotionNativeReschedule(directScope, initial?.id, open);
   const newDirect =
     !initial &&
     mode === "create" &&
@@ -551,11 +554,12 @@ export function CrossPromotionPlanModal({
           : null,
       } satisfies CreateCrossPromotionPlanPayload;
       const scopeOnly = publicationId && channelId ? { publicationId, channelId } : undefined;
-      const pureLocal = initial && directScope && !outgoingChanged && !changedIds.length && (scopeOnly || (!replaceAndPublishNow && scheduleChanged && payload.title === initial.title && (payload.advertiserId ?? null) === (initial.advertiserId ?? null) && (payload.partnerTelegramUsername ?? null) === (initial.partnerTelegramUsername ?? null) && JSON.stringify(payload.targets) === JSON.stringify(initial.targets)))
-        ? localPromotionScheduleInput(initial, payload, scopeOnly) : null;
-      if (pureLocal) {
-        await localReschedule.submit(pureLocal);
-        return;
+      const pureSchedule = initial && directScope && !outgoingChanged && !changedIds.length && (scopeOnly || (!replaceAndPublishNow && scheduleChanged && payload.title === initial.title && (payload.advertiserId ?? null) === (initial.advertiserId ?? null) && (payload.partnerTelegramUsername ?? null) === (initial.partnerTelegramUsername ?? null) && JSON.stringify(payload.targets) === JSON.stringify(initial.targets)));
+      if (pureSchedule) {
+        const pureLocal=localPromotionScheduleInput(initial,payload,scopeOnly);
+        if (pureLocal) { await localReschedule.submit(pureLocal); return; }
+        const pureNative=nativePromotionScheduleInput(initial,payload,scopeOnly);
+        if (pureNative) { await nativeReschedule.submit(pureNative); return; }
       }
       if (publicationId && channelId && replaceAndPublishNow && onReplacePublicationChannelSchedule) {
         await onReplacePublicationChannelSchedule(publicationId, channelId, payload);
@@ -676,6 +680,7 @@ export function CrossPromotionPlanModal({
       setSavingDraft(false);
     }
   };
+  if (nativeReschedule.show && (nativeReschedule.pendingInput || nativeReschedule.anyActive || nativeReschedule.operation?.status === "UNKNOWN" || !localReschedule.show)) return <CrossPromotionNativeRescheduleRecovery job={nativeReschedule} timezone={timezone} onClose={onClose} />;
   if (localReschedule.show) return <CrossPromotionLocalRescheduleRecovery job={localReschedule} timezone={timezone} onClose={onClose} />;
   return (
     <>

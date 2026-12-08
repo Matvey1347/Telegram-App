@@ -3,7 +3,7 @@ import type {
   CreateCrossPromotionPlanPayload,
   CrossPromotionPlan,
 } from "@telegram-system/shared";
-import { localPromotionScheduleInput } from "./cross-promotion-local-reschedule-input";
+import { localPromotionScheduleInput, nativePromotionScheduleInput } from "./cross-promotion-local-reschedule-input";
 
 const original = "2027-01-04T17:10:00.000Z";
 const nextTime = "2027-01-04T09:10:00.000Z";
@@ -94,6 +94,12 @@ describe("LOCAL promotion schedule command", () => {
         channelId: "ch-b",
       })?.changes,
     ).toEqual([command!.changes[1]]);
+  });
+  it("captures the same exact manifest for native schedules",()=>{
+    const {plan,desired}=fixture();
+    plan.placementPostIds.forEach(link=>{link.schedule!.mode="TELEGRAM_NATIVE";});
+    expect(localPromotionScheduleInput(plan,desired)).toBeNull();
+    expect(nativePromotionScheduleInput(plan,desired)?.changes.map(change=>change.postId)).toEqual(["post-ch-a","post-ch-b"]);
   });
   it("does not misclassify native and duration or target changes as LOCAL-only", () => {
     const { plan, desired } = fixture();

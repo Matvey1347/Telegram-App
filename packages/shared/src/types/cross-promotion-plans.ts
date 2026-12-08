@@ -1,4 +1,5 @@
 import type { TelegramSystemBotPostDraft } from "./telegram-system-bot";
+import type { TelegramNativeRescheduleOperation } from "./telegram-managed-posts";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
 export type CrossPromotionPlanKind = "DIRECT_MUTUAL" | "OWN_CHANNELS";
@@ -97,7 +98,7 @@ export type CrossPromotionDirectOperation = CrossPromotionDirectOperationSummary
   }[];
 };
 
-export type CrossPromotionLocalRescheduleChange = {
+export type CrossPromotionRescheduleChange = {
   publicationId: string | null;
   channelId: string;
   postId: string;
@@ -106,20 +107,32 @@ export type CrossPromotionLocalRescheduleChange = {
   expectedRevision: string;
 };
 
-export type CrossPromotionLocalRescheduleCommand = {
+export type CrossPromotionRescheduleCommand = {
   clientCommandId: string;
   expectedPlanRevision: string;
-  changes: CrossPromotionLocalRescheduleChange[];
+  changes: CrossPromotionRescheduleChange[];
 };
 
-export type CrossPromotionLocalRescheduleReceipt = CrossPromotionLocalRescheduleCommand & {
+export type CrossPromotionLocalRescheduleReceipt = CrossPromotionRescheduleCommand & {
   id: string;
   planId: string;
   status: 'SUCCESS';
   acceptedAt: string;
   updatedAt: string;
   resultPlanRevision: string;
-  results: Array<CrossPromotionLocalRescheduleChange & { resultRevision: string; sourceId: string }>;
+  results: Array<CrossPromotionRescheduleChange & { resultRevision: string; sourceId: string }>;
+};
+
+export type CrossPromotionNativeRescheduleOperation = Pick<CrossPromotionRescheduleCommand, 'clientCommandId' | 'expectedPlanRevision'> & {
+  id: string;
+  planId: string;
+  status: 'PENDING' | 'RUNNING' | 'SUCCESS' | 'PARTIAL' | 'FAILED' | 'UNKNOWN' | 'CANCELLED';
+  acceptedAt: string;
+  updatedAt: string;
+  total: number;
+  succeeded: number;
+  canCancel: boolean;
+  items?: TelegramNativeRescheduleOperation[];
 };
 
 export type UpdateCrossPromotionPlanDetails = Pick<

@@ -9,6 +9,14 @@ import type { AdPlacementRescheduleOwner } from './telegram-managed-post-resched
 export const AD_PLACEMENT_NATIVE_RESCHEDULE = Symbol(
   'AD_PLACEMENT_NATIVE_RESCHEDULE',
 );
+export const CROSS_PROMOTION_NATIVE_RESCHEDULE = Symbol(
+  'CROSS_PROMOTION_NATIVE_RESCHEDULE',
+);
+export type NativePromotionAdmissionBinding = {
+  vpOperationId: string;
+  vpPublicationId: string;
+};
+
 export type NativePlacementRescheduleInput = AdPlacementRescheduleOwner & {
   expectedPlacementRevision: Date;
   originalPlacementScheduledAt: Date;

@@ -1,11 +1,11 @@
 import type {
   CreateCrossPromotionPlanPayload,
-  CrossPromotionLocalRescheduleCommand,
+  CrossPromotionRescheduleCommand,
   CrossPromotionPlan,
   CrossPromotionPublicationItem,
 } from "@telegram-system/shared";
 
-type Input = Omit<CrossPromotionLocalRescheduleCommand, "clientCommandId">;
+type Input = Omit<CrossPromotionRescheduleCommand, "clientCommandId">;
 const legacyId = "legacy-publisher-publication";
 const key = (id: string | null | undefined, channelId: string) =>
   JSON.stringify([id ?? legacyId, channelId]);
@@ -76,9 +76,10 @@ function unchangedPartnerAndChannels(
   );
 }
 
-export function localPromotionScheduleInput(
+function promotionScheduleInput(
   plan: CrossPromotionPlan,
   next: CreateCrossPromotionPlanPayload,
+  mode: "LOCAL" | "TELEGRAM_NATIVE",
   only?: { publicationId: string; channelId: string },
 ): Input | null {
   if (
@@ -139,7 +140,7 @@ export function localPromotionScheduleInput(
     const link = links.get(key(publicationId, slot.telegramChannelId));
     if (
       !link?.schedule ||
-      link.schedule.mode !== "LOCAL" ||
+      link.schedule.mode !== mode ||
       Date.parse(link.schedule.scheduledAt) !== Date.parse(slot.scheduledAt) ||
       !Number.isFinite(Date.parse(nextSlot.scheduledAt))
     )
@@ -161,4 +162,19 @@ export function localPromotionScheduleInput(
         ),
       }
     : null;
+}
+
+export function localPromotionScheduleInput(
+  plan: CrossPromotionPlan,
+  next: CreateCrossPromotionPlanPayload,
+  only?: { publicationId: string; channelId: string },
+) {
+  return promotionScheduleInput(plan, next, "LOCAL", only);
+}
+export function nativePromotionScheduleInput(
+  plan: CrossPromotionPlan,
+  next: CreateCrossPromotionPlanPayload,
+  only?: { publicationId: string; channelId: string },
+) {
+  return promotionScheduleInput(plan, next, "TELEGRAM_NATIVE", only);
 }

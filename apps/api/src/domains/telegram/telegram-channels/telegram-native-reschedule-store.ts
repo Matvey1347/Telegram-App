@@ -65,6 +65,16 @@ export function nativeRescheduleOperation(
           }),
         },
       }),
+    ...(row.vpOperationId &&
+      row.vpPublicationId && {
+        promotion: {
+          operationId: row.vpOperationId,
+          publicationId: row.vpPublicationId,
+          ...(row.resultPlanRevision && {
+            resultPlanRevision: row.resultPlanRevision.toISOString(),
+          }),
+        },
+      }),
     ...(row.errorCode && { errorCode: row.errorCode }),
   };
 }

@@ -1169,6 +1169,7 @@ model Workspace {
   crossPromotionPlans                    CrossPromotionPlan[]
   crossPromotionDirectOperations         CrossPromotionDirectOperation[]
   crossPromotionLocalRescheduleReceipts  CrossPromotionLocalRescheduleReceipt[]
+  crossPromotionNativeRescheduleOperations CrossPromotionNativeRescheduleOperation[]
   mutualPromotionParticipants            MutualPromotionFolderParticipant[]
   mutualPromotionPosts                   MutualPromotionFolderPost[]
   mutualPromotionDeliveries              MutualPromotionPostDelivery[]
@@ -4684,6 +4685,25 @@ model CrossPromotionPlan {
   @@index([placementPostIds], type: Gin, map: "CrossPromotionPlan_placement_ids_gin_idx")
 }
 
+model CrossPromotionNativeRescheduleOperation {
+  id                   String   @id @default(uuid()) @db.Uuid
+  workspaceId          String
+  actorUserId          String
+  planId               String
+  clientCommandId      String
+  requestHash          String   @db.VarChar(64)
+  expectedPlanRevision DateTime
+  changes              Json
+  acceptedAt           DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  stages TelegramManagedPostNativeRescheduleOperation[]
+
+  @@unique([workspaceId, actorUserId, clientCommandId], map: "CrossPromotionNativeReschedule_command_key")
+  @@index([workspaceId, actorUserId, planId, acceptedAt], map: "CrossPromotionNativeReschedule_history_idx")
+  @@index([workspaceId, planId], map: "CrossPromotionNativeReschedule_plan_idx")
+}
+
 model CrossPromotionLocalRescheduleReceipt {
   id                   String   @id @default(uuid()) @db.Uuid
   workspaceId          String
@@ -6955,6 +6975,9 @@ model TelegramManagedPostNativeRescheduleOperation {
   nativeUpdatesCheckpoint Json?
   nativeDispatchStartedAt DateTime?
   resultPlacementRevision DateTime?
+  vpOperationId String? @db.Uuid
+  vpPublicationId String?
+  resultPlanRevision DateTime?
   sourceId String
   telegramChatId String
   telegramUserId String
@@ -6969,6 +6992,9 @@ model TelegramManagedPostNativeRescheduleOperation {
   acceptedAt DateTime @default(now())
   updatedAt DateTime @updatedAt
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  vpOperation CrossPromotionNativeRescheduleOperation? @relation(fields: [vpOperationId], references: [id], onDelete: Cascade)
+  @@unique([vpOperationId, postId], map: "TelegramNativeReschedule_vp_post_key")
+  @@index([vpOperationId, status], map: "TelegramNativeReschedule_vp_stage_idx")
   @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramNativeReschedule_scope_command_key")
   @@index([workspaceId, adSalePlacementId, status], map: "TelegramNativeReschedule_placement_status_idx")
   @@index([workspaceId, postId, status], map: "TelegramNativeReschedule_post_status_idx")

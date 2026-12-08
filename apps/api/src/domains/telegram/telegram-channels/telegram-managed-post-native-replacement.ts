@@ -259,10 +259,10 @@ export async function recoverAcknowledgedNativeReplacement(input: {
         const projected = await tx.telegramManagedPost.findUniqueOrThrow({ where: { id: input.post.id }, select: { updatedAt: true } });
         const saved = await tx.telegramManagedPostNativeRescheduleOperation.updateMany({
           where: { id: command.id, status: command.status, updatedAt: command.updatedAt },
-          data: command.adSalePlacementId ? { status: 'PENDING', dueAt: await readTelegramImportClock(tx), claimToken: null, errorCode: null } : { status: 'SUCCESS', resultRevision: projected.updatedAt, newMessageIds: receipt.newMessageIds, dueAt: null, claimToken: null, errorCode: null },
+          data: (command.adSalePlacementId || command.vpOperationId) ? { status: 'PENDING', dueAt: await readTelegramImportClock(tx), claimToken: null, errorCode: null } : { status: 'SUCCESS', resultRevision: projected.updatedAt, newMessageIds: receipt.newMessageIds, dueAt: null, claimToken: null, errorCode: null },
         });
         if (saved.count !== 1) throw new Error('Native reschedule receipt changed before acknowledgement projection');
-        wakePlacement = Boolean(command.adSalePlacementId);
+        wakePlacement = Boolean(command.adSalePlacementId || command.vpOperationId);
       }
       if (batchItem) await finishBatchAckProjection(tx, batchItem, receipt);
       await input.afterProjection?.(tx);

@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import type {
   CrossPromotionPlacementPost,
@@ -130,24 +130,17 @@ export class CrossPromotionPlanPlacementStore {
   }
 
   async claimRescheduling(workspaceId: string, id: string) {
-    await assertLegacyDirectSchedulingAllowed(this.prisma, workspaceId, id);
-    const interruptedBefore = new Date(Date.now() - 5 * 60_000);
-    const claimed = await this.prisma.crossPromotionPlan.updateMany({
-      where: {
-        id,
-        workspaceId,
-        OR: [
-          { status: { in: ['DRAFT', 'SCHEDULED', 'ACTIVE'] } },
-          { status: 'RESCHEDULING', updatedAt: { lt: interruptedBefore } },
-        ],
-      },
-      data: { status: 'RESCHEDULING', lastError: null },
+    await this.prisma.$transaction(async tx => {
+      const locked=await tx.$queryRaw<{now:Date}[]>`SELECT clock_timestamp() AT TIME ZONE 'UTC' AS now FROM "CrossPromotionPlan" WHERE id=${id} AND "workspaceId"=${workspaceId} FOR UPDATE NOWAIT`;
+      if (!locked.length) throw new NotFoundException('Cross-promotion plan not found');
+      await assertLegacyDirectSchedulingAllowed(tx, workspaceId, id);
+      const interruptedBefore = new Date(+locked[0].now - 5 * 60_000);
+      const claimed=await tx.crossPromotionPlan.updateMany({where:{id,workspaceId,OR:[{status:{in:['DRAFT','SCHEDULED','ACTIVE']}},{status:'RESCHEDULING',updatedAt:{lt:interruptedBefore}}]},data:{status:'RESCHEDULING',lastError:null}});
+      if (!claimed.count) throw new BadRequestException('This promotion is already being changed or can no longer be rescheduled');
+    }).catch(error=>{
+      if(error instanceof Prisma.PrismaClientKnownRequestError){const adapter=error.meta?.driverAdapterError as {cause?:{originalCode?:string}}|undefined;if(error.code==='P2010'&&(error.meta?.code==='55P03'||adapter?.cause?.originalCode==='55P03'))throw new ConflictException('Another promotion change is being saved.');}
+      throw error;
     });
-    if (!claimed.count) {
-      throw new BadRequestException(
-        'This promotion is already being changed or can no longer be rescheduled',
-      );
-    }
   }
 
   async appendReschedulingPlacement(
