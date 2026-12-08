@@ -300,7 +300,7 @@ const url = process.env.CRM_SCHEDULE_SYNC_TEST_DATABASE_URL;
       ).toMatchObject({
         unreadCount: 2,
         readState: 'UNREAD',
-        readProjectionRevision: expect.any(Number),
+        readProjectionRevision: expect.any(Number) as number,
       });
     });
     it('projects a fresh peer-specific read snapshot for an existing conversation', async () => {
@@ -376,7 +376,9 @@ const url = process.env.CRM_SCHEDULE_SYNC_TEST_DATABASE_URL;
         initialImportCursor: 'cursor-2',
         initialImportStatus: 'IN_PROGRESS',
       });
-      while (await restarted.processNext()) {}
+      while (await restarted.processNext()) {
+        // Drain due stages before checking the persisted receipt.
+      }
       expect(listPrivateDialogs.mock.calls).toEqual([
         [{ cursor: null, limit: 20 }],
         [{ cursor: 'cursor-2', limit: 20 }],
@@ -412,19 +414,46 @@ const url = process.env.CRM_SCHEDULE_SYNC_TEST_DATABASE_URL;
       );
     });
 
-    it.each(['INITIAL_SYNC_FAILED','RUNTIME_RECOVERY_FAILED'])('preserves only independent CRM sync error %s',async code=>{
-      await db.telegramCrmAccountSyncState.create({data:{workspaceId,mtprotoAccountId:accountId,status:'FAILED',initialImportStatus:'FAILED',lastErrorCode:code,lastErrorMessage:'Synthetic failure'}});
-      const receipt=await service.admit(actor,{...command(),mode:'FULL'});
-      listPrivateDialogs.mockResolvedValueOnce(dialogPage('1000',null,true));
-      getHistory.mockResolvedValueOnce(historyPage('1000',71));
-      getScheduledMessageIds.mockResolvedValue([91]);
-      const worker=makeWorker(db);while(await worker.processNext()){}
-      expect(await service.detail(actor,receipt.id)).toMatchObject({status:'SUCCESS'});
-      expect(await db.telegramCrmAccountSyncState.findUnique({where:{mtprotoAccountId:accountId}})).toMatchObject({
-        initialImportStatus:'COMPLETED',status:code==='INITIAL_SYNC_FAILED'?'IDLE':'FAILED',
-        lastErrorCode:code==='INITIAL_SYNC_FAILED'?null:code,
-      });
-    });
+    it.each(['INITIAL_SYNC_FAILED', 'RUNTIME_RECOVERY_FAILED'])(
+      'preserves only independent CRM sync error %s',
+      async (code) => {
+        await db.telegramCrmAccountSyncState.create({
+          data: {
+            workspaceId,
+            mtprotoAccountId: accountId,
+            status: 'FAILED',
+            initialImportStatus: 'FAILED',
+            lastErrorCode: code,
+            lastErrorMessage: 'Synthetic failure',
+          },
+        });
+        const receipt = await service.admit(actor, {
+          ...command(),
+          mode: 'FULL',
+        });
+        listPrivateDialogs.mockResolvedValueOnce(
+          dialogPage('1000', null, true),
+        );
+        getHistory.mockResolvedValueOnce(historyPage('1000', 71));
+        getScheduledMessageIds.mockResolvedValue([91]);
+        const worker = makeWorker(db);
+        while (await worker.processNext()) {
+          // Drain due stages before checking the persisted receipt.
+        }
+        expect(await service.detail(actor, receipt.id)).toMatchObject({
+          status: 'SUCCESS',
+        });
+        expect(
+          await db.telegramCrmAccountSyncState.findUnique({
+            where: { mtprotoAccountId: accountId },
+          }),
+        ).toMatchObject({
+          initialImportStatus: 'COMPLETED',
+          status: code === 'INITIAL_SYNC_FAILED' ? 'IDLE' : 'FAILED',
+          lastErrorCode: code === 'INITIAL_SYNC_FAILED' ? null : code,
+        });
+      },
+    );
 
     it('persists per-conversation history failure and still reconciles the schedule', async () => {
       const receipt = await service.admit(actor, {
@@ -437,7 +466,9 @@ const url = process.env.CRM_SCHEDULE_SYNC_TEST_DATABASE_URL;
       );
       getScheduledMessageIds.mockResolvedValue([91]);
       const worker = makeWorker(db);
-      while (await worker.processNext()) {}
+      while (await worker.processNext()) {
+        // Drain due stages before checking the persisted receipt.
+      }
       expect(await service.detail(actor, receipt.id)).toMatchObject({
         status: 'PARTIAL',
         updatedDialogs: 1,

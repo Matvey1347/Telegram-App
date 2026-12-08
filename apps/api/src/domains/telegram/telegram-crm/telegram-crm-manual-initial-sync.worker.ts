@@ -1,15 +1,15 @@
 import { readInitialDialogEvidence } from './telegram-crm-initial-read-evidence';
 import { ConflictException, Injectable } from '@nestjs/common';
 import type { Prisma, TelegramCrmInitialSyncTarget } from '@prisma/client';
-import type { TelegramCrmMtprotoHandle } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
+import type {
+  TelegramCrmMtprotoHandle,
+  TelegramCrmMtprotoHistoryPage,
+} from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
-import {
-  type CrmScheduleSyncClaim,
-  CrmScheduleSyncClaimLost,
-} from './telegram-crm-schedule-sync-operation.store';
+import type { CrmScheduleSyncClaim } from './telegram-crm-schedule-sync-operation.store';
 
 type AssertClaim = (tx: Prisma.TransactionClient) => Promise<Date>;
 const pageSize = 20;
@@ -224,7 +224,7 @@ export class TelegramCrmManualInitialSyncWorker {
       );
       return;
     }
-    let history;
+    let history: TelegramCrmMtprotoHistoryPage;
     try {
       if (!row.telegramAccessHash)
         throw new Error('CRM_INITIAL_HISTORY_PEER_UNAVAILABLE');
