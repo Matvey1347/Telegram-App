@@ -99,7 +99,8 @@ export class TelegramManualSyncWorker
               reject(new Error('Manual sync observation deadline exceeded'));
             },
             claim.section === 'BROADCAST_STATS' ||
-              claim.section === 'POST_METRICS'
+              claim.section === 'POST_METRICS' ||
+              claim.section === 'HISTORICAL_POSTS'
               ? STATS_EXECUTION_LIMIT_MS
               : EXECUTION_LIMIT_MS,
           );
@@ -261,31 +262,34 @@ export class TelegramManualSyncWorker
       );
       return;
     }
-    if (claim.section === 'POST_METRICS' || claim.section === 'OLDER_METRICS') {
+    if (claim.section === 'OLDER_METRICS') {
       const metrics = await this.moduleRef.resolve(
         TelegramPostMetricsService,
         contextId,
         { strict: false },
       );
-      if (claim.section === 'OLDER_METRICS') {
-        const result = await metrics.syncOlderPostsMetricsBackfillForWorkspace(
-          claim.workspaceId,
-          claim.channelId,
-          { telegramUserAccountId: claim.requestedAccountId ?? undefined },
-        );
-        await this.prisma.$transaction(async (tx) => {
-          checkActive();
-          await assertManualSyncLive(tx, claim);
-          await checkpointManualSyncTarget(tx, claim, {
-            status: 'SUCCESS',
-            result: {
-              processedPosts: result.syncedPosts,
-              reason: result.message,
-            },
-          });
+      const result = await metrics.syncOlderPostsMetricsBackfillForWorkspace(
+        claim.workspaceId,
+        claim.channelId,
+        { telegramUserAccountId: claim.requestedAccountId ?? undefined },
+      );
+      await this.prisma.$transaction(async (tx) => {
+        checkActive();
+        await assertManualSyncLive(tx, claim);
+        await checkpointManualSyncTarget(tx, claim, {
+          status: 'SUCCESS',
+          result: {
+            processedPosts: result.syncedPosts,
+            reason: result.message,
+          },
         });
-        return;
-      }
+      });
+      return;
+    }
+    if (
+      claim.section === 'HISTORICAL_POSTS' ||
+      claim.section === 'POST_METRICS'
+    ) {
       const preferred =
         claim.requestedAccountId ??
         (await access.bestMtprotoAccountId(
@@ -302,6 +306,59 @@ export class TelegramManualSyncWorker
       const assertSource = (id: string) => {
         if (id !== sourceId) throw new ManualSyncAccessRevoked();
       };
+      const guard = {
+        signal,
+        expectedChatId: claim.expectedChatId,
+        beforeRemote: async (id: string) => {
+          assertSource(id);
+          await beforeRemote(id);
+        },
+        assertLive: async (tx: Prisma.TransactionClient, id: string) => {
+          checkActive();
+          assertSource(id);
+          await assertManualSyncLive(tx, claim, true);
+          await this.assertSources(tx, claim, [id]);
+        },
+      };
+      if (claim.section === 'HISTORICAL_POSTS') {
+        const historical = await this.moduleRef.resolve(
+          TelegramChannelHistoricalSyncService,
+          contextId,
+          { strict: false },
+        );
+        await historical.syncHistoricalPostsForWorkspace(
+          claim.workspaceId,
+          claim.channelId,
+          {
+            telegramUserAccountId: sourceId,
+            syncPosts: true,
+            syncInviteLinks: false,
+            postLimit: claim.postLimit ?? undefined,
+          },
+          {
+            ...guard,
+            onChunkCommitted: (tx, points) => {
+              checkActive();
+              return checkpointManualSyncProgress(tx, claim, {
+                pointsUpserted: points,
+              });
+            },
+            onCommitted: (tx, points) => {
+              checkActive();
+              return checkpointManualSyncTarget(tx, claim, {
+                status: 'SUCCESS',
+                result: { pointsUpserted: points },
+              });
+            },
+          },
+        );
+        return;
+      }
+      const metrics = await this.moduleRef.resolve(
+        TelegramPostMetricsService,
+        contextId,
+        { strict: false },
+      );
       await metrics.syncPostsMetricsForWorkspace(
         claim.workspaceId,
         claim.channelId,
@@ -312,18 +369,7 @@ export class TelegramManualSyncWorker
         undefined,
         undefined,
         {
-          signal,
-          expectedChatId: claim.expectedChatId,
-          beforeRemote: async (id) => {
-            assertSource(id);
-            await beforeRemote(id);
-          },
-          assertLive: async (tx, id) => {
-            checkActive();
-            assertSource(id);
-            await assertManualSyncLive(tx, claim, true);
-            await this.assertSources(tx, claim, [id]);
-          },
+          ...guard,
           onChunkCommitted: (tx, progress) => {
             checkActive();
             return checkpointManualSyncProgress(tx, claim, progress);

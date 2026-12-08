@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { TelegramChannelHistoricalSyncService } from '../telegram-channels/telegram-channel-historical-sync.service';
 import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
 import {
   PostMetricsObservation,
@@ -29,6 +30,7 @@ integration('Durable post metrics observations on PostgreSQL', () => {
   let telegramUserId: string;
   let postDate: Date;
   let getMetrics: jest.Mock;
+  let getHistory: jest.Mock;
   let worker: TelegramManualSyncWorker;
   let restartedWorker: TelegramManualSyncWorker;
 
@@ -107,6 +109,7 @@ integration('Durable post metrics observations on PostgreSQL', () => {
     });
     postDate = new Date(Date.now() - 3600_000);
     getMetrics = jest.fn();
+    getHistory = jest.fn();
     worker = makeWorker(db);
     restartedWorker = makeWorker(other);
   });
@@ -154,8 +157,25 @@ integration('Durable post metrics observations on PostgreSQL', () => {
       {} as never,
     );
   }
+  function makeHistorical(client: PrismaClient) {
+    return new TelegramChannelHistoricalSyncService(
+      client as never,
+      { getChannelHistorical: getHistory } as never,
+      { recordDataSource: jest.fn() } as never,
+      {
+        createAudienceSnapshotSafely: jest.fn().mockResolvedValue(null),
+      } as never,
+      fixtureAccess(client) as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      { getChannelSyncCutoffs: () => Promise.resolve({}) } as never,
+    );
+  }
   function makeWorker(client: PrismaClient) {
     const metrics = makeMetrics(client);
+    const historical = makeHistorical(client);
     return new TelegramManualSyncWorker(
       client as never,
       {
@@ -164,7 +184,9 @@ integration('Durable post metrics observations on PostgreSQL', () => {
           Promise.resolve(
             token === TelegramChannelAccessService
               ? fixtureAccess(client)
-              : metrics,
+              : token === TelegramChannelHistoricalSyncService
+                ? historical
+                : metrics,
           ),
       } as never,
     );
@@ -191,8 +213,8 @@ integration('Durable post metrics observations on PostgreSQL', () => {
       id,
     );
   function admit(
-    section: 'POST_METRICS' | 'SELECTION',
-    sections?: Array<'POST_METRICS' | 'OLDER_METRICS'>,
+    section: 'POST_METRICS' | 'SELECTION' | 'HISTORICAL_POSTS',
+    sections?: Array<'POST_METRICS' | 'OLDER_METRICS' | 'HISTORICAL_POSTS'>,
   ) {
     return admitManualSync(db as never, scope(), {
       clientCommandId: randomUUID(),
@@ -264,6 +286,75 @@ integration('Durable post metrics observations on PostgreSQL', () => {
         where: { telegramPost: { workspaceId } },
       }),
     ).toBe(2);
+  });
+
+  it('persists historical daily aggregates with a frozen limit and exact source', async () => {
+    const id = await admit('HISTORICAL_POSTS');
+    const date = postDate.toISOString().slice(0, 10);
+    getHistory.mockResolvedValue({
+      dailyStats: [
+        { date, viewsCount: 80, reactionsCount: 11, forwardsCount: 2 },
+      ],
+    });
+    await restartedWorker.processNext();
+    expect(await detail(id)).toMatchObject({
+      status: 'SUCCESS',
+      targets: [{ section: 'HISTORICAL_POSTS', pointsUpserted: 1 }],
+    });
+    expect(getHistory).toHaveBeenCalledWith(
+      expect.objectContaining({
+        syncPosts: true,
+        syncInviteLinks: false,
+        readOnly: true,
+        expectedTelegramUserId: telegramUserId,
+        postLimit: 61,
+      }),
+    );
+    expect(
+      await db.telegramChannelDailyStats.findMany({
+        where: { telegramChannelId: channelId },
+      }),
+    ).toMatchObject([{ viewsCount: 80, reactionsCount: 11, forwardsCount: 2 }]);
+  });
+
+  it('discards delayed historical aggregates when a newer metrics observation already committed', async () => {
+    const id = await admit('HISTORICAL_POSTS');
+    let entered!: () => void;
+    let release!: (value: unknown) => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    getHistory.mockImplementation(() => {
+      entered();
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const running = worker.processNext();
+    await started;
+    getMetrics.mockResolvedValue([entry('101', 150)]);
+    await makeMetrics(other).syncPostsMetricsForWorkspace(
+      workspaceId,
+      channelId,
+      { telegramUserAccountId: accountId },
+    );
+    release({
+      dailyStats: [
+        {
+          date: postDate.toISOString().slice(0, 10),
+          viewsCount: 10,
+          reactionsCount: 0,
+          forwardsCount: 0,
+        },
+      ],
+    });
+    await running;
+    expect(
+      await db.telegramChannelDailyStats.findMany({
+        where: { telegramChannelId: channelId },
+      }),
+    ).toMatchObject([{ viewsCount: 150 }]);
+    expect((await detail(id)).status).not.toBe('SUCCESS');
   });
 
   it('leaves the channel row available to publication claims while projecting metrics', async () => {

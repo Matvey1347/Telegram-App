@@ -52,15 +52,39 @@ export class TelegramMtprotoChannelHistory {
     inviteLinksCreatedFrom?: Date | null;
     onInviteLinksProgress?: InviteLinksProgressCallback;
     onInviteLinkLoaded?: InviteLinkLoadedCallback;
+    readOnly?: boolean;
+    expectedTelegramUserId?: string;
+    signal?: AbortSignal;
   }) {
+    if (
+      params.readOnly &&
+      (!params.channel?.telegramChatId || !params.expectedTelegramUserId)
+    )
+      throw new BadRequestException(
+        'Read-only history requires an exact Telegram sender and channel',
+      );
     return withTelegramReadDeadline({
       timeoutMs: 60_000,
       label: 'Telegram channel history sync',
+      signal: params.signal,
       create: (signal) => this.context.createClient(params, signal),
       close: (client) => this.context.closeClient(client),
       run: async (client) => {
+        if (params.expectedTelegramUserId)
+          await assertExpectedTelegramSender(
+            client,
+            params.expectedTelegramUserId,
+          );
         const resolved = params.channel
-          ? await this.context.resolveStoredChannel(client, params.channel)
+          ? params.readOnly
+            ? await this.context.resolveStoredChannel(
+                client,
+                params.channel,
+                true,
+                true,
+                false,
+              )
+            : await this.context.resolveStoredChannel(client, params.channel)
           : null;
         const entity = resolved
           ? resolved.entity

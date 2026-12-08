@@ -529,20 +529,11 @@ export class TelegramMtprotoClient {
     return this.channelResolution.findAccessibleChannelInfoByTitle(params);
   }
 
-  async getChannelHistorical(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    postLimit?: number;
-    postsFrom?: Date | null;
-    syncPosts?: boolean;
-    syncInviteLinks?: boolean;
-    inviteLinksCreatedFrom?: Date | null;
-    onInviteLinksProgress?: InviteLinksProgressCallback;
-    onInviteLinkLoaded?: InviteLinkLoadedCallback;
-  }) {
+  async getChannelHistorical(
+    params: Parameters<
+      TelegramMtprotoChannelHistory['getChannelHistorical']
+    >[0],
+  ) {
     return this.channelHistory.getChannelHistorical(params);
   }
 

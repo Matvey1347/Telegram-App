@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import {
+  type Prisma,
   TelegramChannelDataType,
   TelegramDataSourceStatus,
   TelegramSourceType,
@@ -30,6 +31,16 @@ import {
   type PublicInfoAccount,
   type PublicInfoSyncExecution,
 } from './telegram-public-info-observation';
+
+import {
+  PostMetricsObservation,
+  type PostMetricsObservationGuard,
+} from './telegram-post-metrics-observation';
+
+type HistoricalPostsExecution = PostMetricsObservationGuard & {
+  onChunkCommitted(tx: Prisma.TransactionClient, points: number): Promise<void>;
+  onCommitted(tx: Prisma.TransactionClient, points: number): Promise<void>;
+};
 
 @Injectable()
 export class TelegramChannelHistoricalSyncService {
@@ -273,6 +284,153 @@ export class TelegramChannelHistoricalSyncService {
     return result;
   }
 
+  /** Read historical daily aggregates with the same ordering fence as post metrics. */
+  async syncHistoricalPostsForWorkspace(
+    workspaceId: string,
+    channelId: string,
+    dto: HistoricalSyncDto,
+    execution: HistoricalPostsExecution,
+  ) {
+    const channel = await readPublicInfoObservationIdentity(
+      this.prisma,
+      workspaceId,
+      channelId,
+    );
+    if (!channel) throw new NotFoundException('Telegram channel not found');
+    const account = await this.telegramChannelAccessService.connectedAccount(
+      workspaceId,
+      channelId,
+      dto.telegramUserAccountId,
+    );
+    const cutoffs =
+      await this.telegramChannelCatalogService.getChannelSyncCutoffs(
+        workspaceId,
+        channelId,
+      );
+    const channelReference =
+      this.telegramChannelAccessService.mtprotoChannelReference(channel);
+    const observation = await PostMetricsObservation.begin(
+      this.prisma,
+      channel,
+      account,
+      {
+        signal: execution.signal,
+        expectedChatId: execution.expectedChatId,
+        beforeRemote: execution.beforeRemote,
+        assertLive: execution.assertLive,
+      },
+    );
+    try {
+      const historical = await this.mtprotoClient.getChannelHistorical({
+        ...this.telegramChannelAccessService.accountCredentials(account),
+        channel: channelReference,
+        ...observation.remoteOptions(),
+        syncPosts: true,
+        syncInviteLinks: false,
+        postLimit: dto.postLimit || this.defaultPostSyncLimit,
+        postsFrom: cutoffs.postsSyncFrom ?? null,
+      });
+      return await this.projectHistoricalPosts(
+        workspaceId,
+        channelId,
+        account,
+        observation,
+        historical.dailyStats,
+        execution,
+      );
+    } catch (error) {
+      observation.rethrowRateLimit(error);
+      throw error;
+    }
+  }
+
+  private async projectHistoricalPosts(
+    workspaceId: string,
+    channelId: string,
+    account: PublicInfoAccount,
+    observation: PostMetricsObservation,
+    dailyStats: Awaited<
+      ReturnType<TelegramMtprotoClient['getChannelHistorical']>
+    >['dailyStats'],
+    execution?: HistoricalPostsExecution,
+  ) {
+    let points = 0;
+    for (let offset = 0; offset < dailyStats.length; offset += 50) {
+      const group = dailyStats.slice(offset, offset + 50);
+      await observation.run(async (tx) => {
+        const existing = await tx.telegramChannelDailyStats.findMany({
+          where: {
+            telegramChannelId: channelId,
+            date: {
+              in: group.map((row) => new Date(`${row.date}T00:00:00.000Z`)),
+            },
+          },
+          select: {
+            date: true,
+            viewsCount: true,
+            reactionsCount: true,
+            forwardsCount: true,
+          },
+        });
+        const byDate = new Map(
+          existing.map((row) => [row.date.toISOString().slice(0, 10), row]),
+        );
+        for (const row of group) {
+          const prior = byDate.get(row.date);
+          if (
+            prior &&
+            prior.viewsCount === row.viewsCount &&
+            prior.reactionsCount === row.reactionsCount &&
+            prior.forwardsCount === row.forwardsCount
+          )
+            continue;
+          const date = new Date(`${row.date}T00:00:00.000Z`);
+          const counters = {
+            viewsCount: row.viewsCount,
+            reactionsCount: row.reactionsCount,
+            forwardsCount: row.forwardsCount,
+          };
+          await tx.telegramChannelDailyStats.upsert({
+            where: {
+              telegramChannelId_date: { telegramChannelId: channelId, date },
+            },
+            create: { telegramChannelId: channelId, date, ...counters },
+            update: counters,
+          });
+        }
+        await observation.assertLive(tx);
+        await execution?.onChunkCommitted(tx, offset + group.length);
+      });
+      points += group.length;
+    }
+    await observation.run(async (tx) => {
+      await this.sourceAccessService.recordDataSource(
+        {
+          workspaceId,
+          channelId,
+          sourceId: account.id,
+          sourceType: TelegramSourceType.MTPROTO,
+          dataType: TelegramChannelDataType.POSTS,
+          status: TelegramDataSourceStatus.SUCCESS,
+          sourceDisplayName:
+            this.telegramChannelAccessService.sourceDisplayName(account),
+          metadata: { postsUpdated: points },
+        },
+        tx,
+        observation.observedAt,
+      );
+      if (execution)
+        await this.telegramChannelsSupportService.createAudienceSnapshotSafely(
+          channelId,
+          'sync',
+          tx,
+        );
+      await observation.assertLive(tx);
+      await execution?.onCommitted(tx, points);
+    });
+    return points;
+  }
+
   async syncHistorical(
     userId: string,
     channelId: string,
@@ -302,7 +460,11 @@ export class TelegramChannelHistoricalSyncService {
     if (!channelReference.telegramChatId && !channelReference.username)
       throw new BadRequestException('Channel must have username or chatId');
     const trackedLinks = dto.syncInviteLinks
-      ? await this.telegramInviteSyncService.loadTrackedCampaignLinks(workspaceId, channelId) : [];
+      ? await this.telegramInviteSyncService.loadTrackedCampaignLinks(
+          workspaceId,
+          channelId,
+        )
+      : [];
     const trackedUrls = new Set(trackedLinks.map(({ url }) => url));
     const liveInviteLinkSync = dto.syncInviteLinks
       ? {
@@ -329,6 +491,9 @@ export class TelegramChannelHistoricalSyncService {
           >(),
         }
       : null;
+    const postObservation = dto.syncPosts
+      ? await PostMetricsObservation.begin(this.prisma, observation, account)
+      : null;
     const observedAt = await publicInfoObservationClock(this.prisma);
     const historical = await this.mtprotoClient.getChannelHistorical({
       ...this.telegramChannelAccessService.accountCredentials(account),
@@ -350,7 +515,10 @@ export class TelegramChannelHistoricalSyncService {
         ? async (link, loadedCount, expectedTotal, warnings) => {
             if (liveInviteLinkSync.processedUrls.has(link.url)) return;
             liveInviteLinkSync.processedUrls.add(link.url);
-            if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; return; }
+            if (trackedUrls.has(link.url)) {
+              liveInviteLinkSync.updatedCount += 1;
+              return;
+            }
             const persisted =
               await this.telegramInviteSyncService.persistInviteLinkFromRemote({
                 workspaceId,
@@ -383,14 +551,18 @@ export class TelegramChannelHistoricalSyncService {
                 persisted.upserted.adCampaignId,
               );
             }
-            if (persisted.joinedObservation != null || persisted.requestedObservation != null) liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
-              id: persisted.upserted.id,
-              telegramChannelId: persisted.upserted.telegramChannelId,
-              adCampaignId: persisted.upserted.adCampaignId ?? null,
-              joinedCount: persisted.joinedObservation,
-              requestedCount: persisted.requestedObservation,
-              isRevoked: Boolean(persisted.upserted.isRevoked),
-            });
+            if (
+              persisted.joinedObservation != null ||
+              persisted.requestedObservation != null
+            )
+              liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
+                id: persisted.upserted.id,
+                telegramChannelId: persisted.upserted.telegramChannelId,
+                adCampaignId: persisted.upserted.adCampaignId ?? null,
+                joinedCount: persisted.joinedObservation,
+                requestedCount: persisted.requestedObservation,
+                isRevoked: Boolean(persisted.upserted.isRevoked),
+              });
           }
         : undefined,
     });
@@ -412,7 +584,7 @@ export class TelegramChannelHistoricalSyncService {
           channelId,
           historical.channel,
           { identity: observation, observedAt, account },
-      );
+        );
       channelObservation = updated
         ? {
             updatedAt: updated.updatedAt,
@@ -447,7 +619,10 @@ export class TelegramChannelHistoricalSyncService {
         for (const [index, link] of remote.links.entries()) {
           if (liveInviteLinkSync.processedUrls.has(link.url)) continue;
           liveInviteLinkSync.processedUrls.add(link.url);
-          if (trackedUrls.has(link.url)) { liveInviteLinkSync.updatedCount += 1; continue; }
+          if (trackedUrls.has(link.url)) {
+            liveInviteLinkSync.updatedCount += 1;
+            continue;
+          }
           const persisted =
             await this.telegramInviteSyncService.persistInviteLinkFromRemote({
               workspaceId,
@@ -480,14 +655,18 @@ export class TelegramChannelHistoricalSyncService {
               persisted.upserted.adCampaignId,
             );
           }
-          if (persisted.joinedObservation != null || persisted.requestedObservation != null) liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
-            id: persisted.upserted.id,
-            telegramChannelId: persisted.upserted.telegramChannelId,
-            adCampaignId: persisted.upserted.adCampaignId ?? null,
-            joinedCount: persisted.joinedObservation,
-            requestedCount: persisted.requestedObservation,
-            isRevoked: Boolean(persisted.upserted.isRevoked),
-          });
+          if (
+            persisted.joinedObservation != null ||
+            persisted.requestedObservation != null
+          )
+            liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
+              id: persisted.upserted.id,
+              telegramChannelId: persisted.upserted.telegramChannelId,
+              adCampaignId: persisted.upserted.adCampaignId ?? null,
+              joinedCount: persisted.joinedObservation,
+              requestedCount: persisted.requestedObservation,
+              isRevoked: Boolean(persisted.upserted.isRevoked),
+            });
         }
         await this.telegramInviteSnapshotStore.persistInviteLinkSnapshots({
           workspaceId,
@@ -536,38 +715,14 @@ export class TelegramChannelHistoricalSyncService {
         progressStep.total,
         `Updating ${historical.dailyStats?.length ?? 0} historical daily stats`,
       );
-      for (const row of historical.dailyStats || []) {
-        const date = new Date(`${row.date}T00:00:00.000Z`);
-        await this.prisma.telegramChannelDailyStats.upsert({
-          where: {
-            telegramChannelId_date: { telegramChannelId: channelId, date },
-          },
-          create: {
-            telegramChannelId: channelId,
-            date,
-            viewsCount: row.viewsCount,
-            reactionsCount: row.reactionsCount,
-            forwardsCount: row.forwardsCount,
-          },
-          update: {
-            viewsCount: row.viewsCount,
-            reactionsCount: row.reactionsCount,
-            forwardsCount: row.forwardsCount,
-          },
-        });
-        postsUpdated += 1;
-      }
-      await this.sourceAccessService.recordDataSource({
-        workspaceId,
-        channelId,
-        sourceId: account.id,
-        sourceType: TelegramSourceType.MTPROTO,
-        dataType: TelegramChannelDataType.POSTS,
-        status: TelegramDataSourceStatus.SUCCESS,
-        sourceDisplayName:
-          this.telegramChannelAccessService.sourceDisplayName(account),
-        metadata: { postsUpdated },
-      });
+      if (postObservation)
+        postsUpdated = await this.projectHistoricalPosts(
+          workspaceId,
+          channelId,
+          account,
+          postObservation,
+          historical.dailyStats ?? [],
+        );
     }
     const audienceSnapshot =
       dto.syncPosts || dto.syncInviteLinks

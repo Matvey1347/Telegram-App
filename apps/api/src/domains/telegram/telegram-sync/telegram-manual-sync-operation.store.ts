@@ -24,6 +24,7 @@ import { MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT } from '@telegram-system/shared';
 export type ManualSyncSection = TelegramManualSyncStage;
 const MANUAL_SYNC_STAGES: TelegramManualSyncStage[] = [
   'PUBLIC_INFO',
+  'HISTORICAL_POSTS',
   'POST_METRICS',
   'OLDER_METRICS',
   'BROADCAST_STATS',
@@ -258,6 +259,7 @@ export async function admitManualSync(
           BROADCAST_STATS: 'broadcastStats',
           PUBLIC_INFO_AND_STATS: 'publicInfoAndStats',
           POST_METRICS: 'postMetrics',
+          HISTORICAL_POSTS: 'historicalPosts',
           OLDER_METRICS: 'olderMetrics',
           SELECTION: 'selection',
         }[section],
@@ -354,7 +356,7 @@ export async function admitManualSync(
           syncIncludePublicInfo: stages.includes('PUBLIC_INFO'),
           syncIncludeChannelStats: stages.includes('BROADCAST_STATS'),
           syncIncludeInviteLinks: false,
-          syncIncludeHistoricalPosts: false,
+          syncIncludeHistoricalPosts: stages.includes('HISTORICAL_POSTS'),
           syncIncludePostMetrics: stages.includes('POST_METRICS'),
           syncIncludeOlderPosts: stages.includes('OLDER_METRICS'),
           syncIncludeManagedPosts: false,
@@ -374,7 +376,9 @@ export async function admitManualSync(
             postLimit: input.postLimit ?? target.postLimit,
             dueAt: stage === 'PUBLIC_INFO' ? now : null,
             metricsDueAt:
-              stage === 'POST_METRICS' || stage === 'OLDER_METRICS'
+              stage === 'POST_METRICS' ||
+              stage === 'OLDER_METRICS' ||
+              stage === 'HISTORICAL_POSTS'
                 ? now
                 : null,
             statsDueAt: stage === 'BROADCAST_STATS' ? now : null,
@@ -522,7 +526,8 @@ export async function checkpointManualSyncTarget(
   let status = exhausted ? 'FAILED' : outcome.status;
   let preservedProgress: Record<string, unknown> | undefined;
   if (
-    claim.section === 'POST_METRICS' &&
+    (claim.section === 'POST_METRICS' ||
+      claim.section === 'HISTORICAL_POSTS') &&
     (status === 'FAILED' || status === 'PENDING')
   ) {
     const previous = await tx.telegramManualSyncTarget.findUnique({
@@ -536,8 +541,10 @@ export async function checkpointManualSyncTarget(
         ? previous.result
         : undefined;
     if (
-      typeof progress?.processedPosts === 'number' &&
-      progress.processedPosts > 0
+      (typeof progress?.processedPosts === 'number' &&
+        progress.processedPosts > 0) ||
+      (typeof progress?.pointsUpserted === 'number' &&
+        progress.pointsUpserted > 0)
     ) {
       preservedProgress = progress;
       if (status === 'FAILED') status = 'PARTIAL';

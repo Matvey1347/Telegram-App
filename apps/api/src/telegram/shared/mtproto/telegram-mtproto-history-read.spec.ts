@@ -65,6 +65,32 @@ describe('Telegram history completeness transport', () => {
     expect(remote.getMessages).not.toHaveBeenCalled();
   });
 
+  it('does not resolve historical posts using a substituted account or join fallback', async () => {
+    const { client, remote } = transport();
+    const channel = { telegramChatId: '123' };
+    const resolve = jest
+      .spyOn(client, 'resolveStoredChannel')
+      .mockResolvedValue({ entity: { id: 123 } } as never);
+    const input = {
+      ...credentials,
+      channel,
+      syncPosts: true,
+      syncInviteLinks: false,
+      readOnly: true,
+      expectedTelegramUserId: '42',
+      postLimit: 61,
+    };
+    await expect(client.getChannelHistorical(input)).resolves.toMatchObject({
+      dailyStats: [],
+    });
+    expect(resolve).toHaveBeenCalledWith(remote, channel, true, true, false);
+    resolve.mockClear();
+    await expect(
+      client.getChannelHistorical({ ...input, expectedTelegramUserId: '43' }),
+    ).rejects.toThrow('original sender');
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
   it('preserves account FloodWait during fenced media reads', async () => {
     const { client, remote } = transport();
     const channel = { telegramChatId: '123' };

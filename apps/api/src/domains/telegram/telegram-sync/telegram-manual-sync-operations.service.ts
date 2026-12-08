@@ -73,6 +73,7 @@ function summary(
             'PUBLIC_INFO',
             'BROADCAST_STATS',
             'POST_METRICS',
+            'HISTORICAL_POSTS',
             'OLDER_METRICS',
           ].includes(value),
       ),

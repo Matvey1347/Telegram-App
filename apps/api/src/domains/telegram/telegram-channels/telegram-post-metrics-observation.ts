@@ -12,11 +12,13 @@ export type PostMetricsProgress = {
   imageUrlsUpdated: number;
   imageUrlsFailed: number;
 };
-export type PostMetricsSyncExecution = {
+export type PostMetricsObservationGuard = {
   signal?: AbortSignal;
   expectedChatId: string;
   beforeRemote(sourceId: string): Promise<void>;
   assertLive(tx: Prisma.TransactionClient, sourceId: string): Promise<void>;
+};
+export type PostMetricsSyncExecution = PostMetricsObservationGuard & {
   onChunkCommitted?(
     tx: Prisma.TransactionClient,
     progress: PostMetricsProgress,
@@ -82,14 +84,15 @@ export class PostMetricsObservation {
     private readonly channel: ChannelIdentity,
     private readonly account: AccountIdentity,
     readonly observedAt: Date,
-    readonly execution?: PostMetricsSyncExecution,
+    readonly execution?: PostMetricsObservationGuard &
+      Partial<PostMetricsSyncExecution>,
   ) {}
 
   static async begin(
     prisma: PrismaService,
     channel: ChannelIdentity,
     account: AccountIdentity,
-    execution?: PostMetricsSyncExecution,
+    execution?: PostMetricsObservationGuard & Partial<PostMetricsSyncExecution>,
   ) {
     if (
       execution &&
@@ -197,7 +200,7 @@ export class PostMetricsObservation {
     final = false,
   ) {
     await this.assertLive(tx);
-    if (final) await this.execution?.onCommitted(tx, progress);
+    if (final) await this.execution?.onCommitted?.(tx, progress);
     else await this.execution?.onChunkCommitted?.(tx, progress);
   }
 }

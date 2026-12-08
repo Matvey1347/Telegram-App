@@ -28,6 +28,7 @@ enum ManualSyncSection {
   PUBLIC_INFO_AND_STATS = 'PUBLIC_INFO_AND_STATS',
   POST_METRICS = 'POST_METRICS',
   OLDER_METRICS = 'OLDER_METRICS',
+  HISTORICAL_POSTS = 'HISTORICAL_POSTS',
   SELECTION = 'SELECTION',
 }
 enum ManualSyncStage {
@@ -35,6 +36,7 @@ enum ManualSyncStage {
   BROADCAST_STATS = 'BROADCAST_STATS',
   POST_METRICS = 'POST_METRICS',
   OLDER_METRICS = 'OLDER_METRICS',
+  HISTORICAL_POSTS = 'HISTORICAL_POSTS',
 }
 
 export class TelegramManualSyncAdmissionDto implements TelegramManualSyncAdmission {
@@ -51,7 +53,7 @@ export class TelegramManualSyncAdmissionDto implements TelegramManualSyncAdmissi
   @IsOptional()
   @IsArray()
   @ArrayMinSize(2)
-  @ArrayMaxSize(4)
+  @ArrayMaxSize(5)
   @ArrayUnique()
   @IsEnum(ManualSyncStage, { each: true })
   sections?: ManualSyncStage[];
