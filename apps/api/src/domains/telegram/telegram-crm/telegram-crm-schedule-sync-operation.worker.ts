@@ -5,6 +5,7 @@ import {
   Logger,
   OnApplicationBootstrap,
   OnApplicationShutdown,
+  Optional,
 } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import type { Prisma, TelegramCrmScheduleSyncTarget } from '@prisma/client';
@@ -16,6 +17,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { TelegramImportDueWorker } from '../telegram-channels/telegram-import-due-worker';
+import { TelegramCrmManualInitialSyncWorker } from './telegram-crm-manual-initial-sync.worker';
 import { TelegramCrmRuntimeManager } from './telegram-crm-runtime-manager.service';
 import { crmRuntimeAccountSelect } from './telegram-crm-account-session.service';
 import { crmRuntimeSessionKey } from './telegram-crm-runtime.policy';
@@ -61,6 +63,7 @@ export class TelegramCrmScheduleSyncWorker
     private readonly runtime: TelegramCrmRuntimeManager,
     private readonly messages: TelegramCrmMessageBatchWriter,
     private readonly events: TelegramCrmEventHub,
+    @Optional() private readonly initial?: TelegramCrmManualInitialSyncWorker,
   ) {}
   canRun() {
     return !isLocalTelegramBotRuntime() && crmRuntimeEnabled();
@@ -126,12 +129,17 @@ export class TelegramCrmScheduleSyncWorker
     );
     const assert = async (tx: Prisma.TransactionClient) => {
       if (signal.aborted || this.stopped) throw new CrmScheduleSyncClaimLost();
-      await auth.requireInTransaction(
+      const access = await auth.requireInTransaction(
         tx,
         claim.actorUserId,
         claim.workspaceId,
         ['adSales.crm.editAny'],
       );
+      if (
+        claim.initialActorMemberId &&
+        claim.initialActorMemberId !== access.memberId
+      )
+        throw new ConflictException('CRM_INITIAL_SYNC_ACTOR_CHANGED');
       const now = await assertCrmScheduleSyncClaim(tx, claim);
       const locked = await tx.$queryRaw<
         { id: string }[]
@@ -147,6 +155,12 @@ export class TelegramCrmScheduleSyncWorker
       if (signal.aborted || this.stopped) throw new CrmScheduleSyncClaimLost();
       return now;
     };
+    if (claim.initialPhase && claim.initialPhase !== 'COMPLETE') {
+      if (!this.initial)
+        throw new ConflictException('CRM_INITIAL_SYNC_WORKER_UNAVAILABLE');
+      await this.initial.run(claim, assert);
+      return;
+    }
     const targets = await this.prisma.$transaction(async (tx) => {
       await assert(tx);
       return tx.telegramCrmScheduleSyncTarget.findMany({
@@ -341,6 +355,8 @@ export class TelegramCrmScheduleSyncWorker
         'CRM_SYNC_ACCOUNT_CHANGED',
         'CRM_SYNC_ACCOUNT_UNAVAILABLE',
         'CRM_SYNC_SENDER_UNVERIFIED',
+        'CRM_INITIAL_SYNC_ACTOR_CHANGED',
+        'CRM_INITIAL_SYNC_DIALOG_LIMIT',
       ].includes(message);
     const ownerUnavailable =
       message.includes('runtime is active in another application instance') ||
@@ -381,18 +397,40 @@ export class TelegramCrmScheduleSyncWorker
           : flood
             ? 'CRM_SCHEDULE_SYNC_FLOOD_WAIT'
             : 'CRM_SCHEDULE_SYNC_FAILED';
-        if (!retry)
+        let failedHistory = 0;
+        if (!retry) {
+          failedHistory = (
+            await tx.telegramCrmInitialSyncTarget.updateMany({
+              where: { accountStageId: claim.id, status: 'PENDING' },
+              data: { status: 'FAILED', errorCode, checkedAt: now },
+            })
+          ).count;
           await tx.telegramCrmScheduleSyncTarget.updateMany({
             where: { accountStageId: claim.id, status: 'PENDING' },
             data: { status: 'FAILED', errorCode, checkedAt: now },
           });
+        }
         const succeeded = await tx.telegramCrmScheduleSyncTarget.count({
           where: { accountStageId: claim.id, status: 'SUCCESS' },
         });
+        const current =
+          await tx.telegramCrmScheduleSyncAccount.findUniqueOrThrow({
+            where: { id: claim.id },
+            select: { importedConversations: true, importedMessages: true },
+          });
         await tx.telegramCrmScheduleSyncAccount.update({
           where: { id: claim.id },
           data: {
-            status: retry ? 'PENDING' : succeeded ? 'PARTIAL' : 'FAILED',
+            status: retry
+              ? 'PENDING'
+              : succeeded ||
+                  current.importedConversations ||
+                  current.importedMessages
+                ? 'PARTIAL'
+                : 'FAILED',
+            ...(failedHistory && {
+              historyFailures: { increment: failedHistory },
+            }),
             claimToken: null,
             dueAt: retry ? dueAt : null,
             updatedAt: now,

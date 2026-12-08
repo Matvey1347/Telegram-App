@@ -9,7 +9,6 @@ import { Button, MultiSelect } from "@/components/ui/primitives";
 import { scheduledTaskKeys, telegramAccountKeys } from "@/lib/query-keys";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
-import { useAppToast } from "@/providers/toast-provider";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import {
   assertActiveRequestScope,
@@ -54,7 +53,6 @@ function ScopedCrmAccountSyncPanel({
     canEdit ? scope : null,
     queryClient,
   );
-  const { startOperation } = useAppToast();
   const accounts = useQuery({
     queryKey: telegramAccountKeys.accounts(),
     queryFn: telegramUserAccountsApi.list,
@@ -137,66 +135,15 @@ function ScopedCrmAccountSyncPanel({
         await save.mutateAsync();
       }
       assertActiveRequestScope(scope);
-      // The schedule manifest is admitted once and survives closing this panel.
-      if (mode === "schedules") {
-        await schedule.admit({ accountIds: selected });
-        return "Обновление очереди принято.";
-      }
-      const results = [];
-      const operation = startOperation({
-        id: "telegram-crm-manual-sync",
-        title: "Telegram CRM sync",
-        message: "Preparing the selected Telegram accounts…",
-        icon: { emoji: "🔄" },
-        current: 0,
-        total: selected.length,
+      await schedule.admit({
+        accountIds: selected,
+        mode: mode === "all" ? "FULL" : "SCHEDULES",
       });
-      try {
-        for (const [index, accountId] of selected.entries()) {
-          operation.update({
-            message: `Синхронизация аккаунта ${index + 1} из ${selected.length}`,
-            current: index,
-            total: selected.length,
-          });
-          let exhausted: boolean;
-          do {
-            assertActiveRequestScope(scope);
-            const result = await telegramCrmApi.initialSync(accountId, scope);
-            results.push(result);
-            exhausted = result.exhausted;
-            if (!exhausted && !result.nextCursor)
-              throw new Error(
-                "Telegram остановил импорт до конца списка диалогов.",
-              );
-          } while (!exhausted);
-        }
-        assertActiveRequestScope(scope);
-        await schedule.admit({ accountIds: selected });
-        const importedConversations = results.reduce(
-          (sum, result) => sum + result.importedConversations,
-          0,
-        );
-        const importedMessages = results.reduce(
-          (sum, result) => sum + result.importedMessages,
-          0,
-        );
-        const summary = `Импортировано ${importedConversations} чатов и ${importedMessages} сообщений. Обновление очереди принято.`;
-        operation.succeed({
-          title: "Telegram CRM import complete",
-          message: summary,
-          progressSummary: { successful: selected.length, failed: 0 },
-          icon: { emoji: "✅" },
-        });
-        return summary;
-      } catch (error) {
-        operation.fail({
-          title: "Telegram CRM sync failed",
-          message: "Conversation sync failed. You can safely retry it.",
-          details: error instanceof Error ? error.message : undefined,
-          icon: { emoji: "⚠️" },
-        });
-        throw error;
-      }
+      return mode === "all"
+        ? (i18n?.t("crm.settings.accepted_full") ??
+            "Синхронизация CRM принята.")
+        : (i18n?.t("crm.settings.accepted_schedules") ??
+            "Обновление очереди принято.");
     },
     onSettled: async () => {
       if (!scope || !isCurrentApiRequestScope(scope)) return;
@@ -252,6 +199,7 @@ function ScopedCrmAccountSyncPanel({
             {i18n?.t("crm.settings.accounts") ?? "MTProto accounts"}
           </label>
           <MultiSelect
+            ariaLabel={i18n?.t("crm.settings.accounts") ?? "MTProto accounts"}
             value={selected}
             onChange={setSelectedDraft}
             disabled={
@@ -312,7 +260,7 @@ function ScopedCrmAccountSyncPanel({
           }
           onClick={() => sync.mutate("schedules")}
         >
-          Обновить запланированные
+          {i18n?.t("crm.settings.schedules") ?? "Обновить запланированные"}
         </Button>
         <CrmHistoryRepairButton
           accountIds={savedSelected}

@@ -537,6 +537,25 @@ const messages = {
   "crm.settings.save_error": "Не удалось сохранить источники CRM.",
   "crm.settings.sync_error":
     "Не удалось синхронизировать переписки. Можно безопасно повторить попытку.",
+  "crm.settings.schedules": "Обновить запланированные",
+  "crm.settings.accepted_full": "Синхронизация CRM принята.",
+  "crm.settings.accepted_schedules": "Обновление очереди принято.",
+  "crm.settings.operation_error": "Не удалось подтвердить операцию. Проверьте сохранённый статус.",
+  "crm.settings.operation_history": "История синхронизаций CRM",
+  "crm.settings.operation_progress": "Проверено {checked} из {total} чатов. С очередью {scheduled}. Обновлено {updated}. Ошибки {failed}. Устаревшие {stale}. Отменено {cancelled}.",
+  "crm.settings.initial_progress": "Диалоги: {scanned}. Импортировано чатов: {conversations}, сообщений: {messages}. Ошибки истории: {failed}.",
+  "crm.settings.check_status": "Проверить статус",
+  "crm.settings.cancel_operation": "Отменить",
+  "crm.settings.history_results": "Результаты импорта истории",
+  "crm.settings.schedule_results": "Результаты по чатам",
+  "crm.settings.loading_results": "Загрузка результатов…",
+  "crm.settings.results_error": "Не удалось загрузить результаты.",
+  "crm.settings.retry_results": "Повторить",
+  "crm.settings.no_results": "Нет чатов для проверки.",
+  "crm.settings.imported_messages": "Импортировано: {count}",
+  "crm.settings.scheduled_messages": "Запланировано: {count}",
+  "crm.settings.previous_results": "Назад",
+  "crm.settings.next_results": "Далее",
 } as const satisfies Record<keyof typeof en, string>;
 
 export default messages;

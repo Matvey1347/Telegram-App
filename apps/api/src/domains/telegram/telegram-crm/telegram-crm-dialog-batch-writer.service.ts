@@ -1,3 +1,4 @@
+import { type CrmInitialReadEvidence,lockInitialDialogReadEvidence,projectInitialDialogReadEvidence } from './telegram-crm-initial-read-evidence';
 import { syncCrmDialogFolders } from './telegram-crm-folder-sync';
 import { Injectable } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
@@ -24,6 +25,9 @@ export class TelegramCrmDialogBatchWriter {
     folders?: TelegramCrmMtprotoDialogFolder[];
     checkpoint?: TelegramCrmMtprotoCheckpoint;
     preserveUnread?: boolean;
+    initialReadEvidence?: CrmInitialReadEvidence;
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
+    afterStore?: (tx: Prisma.TransactionClient, counts:{importedPeers:number;importedConversations:number;importedMessages:number}) => Promise<void>;
     autoContact?: { ownerMemberId: string | null; createdByUserId: string };
     advanceCheckpoint: (
       tx: Prisma.TransactionClient,
@@ -32,6 +36,7 @@ export class TelegramCrmDialogBatchWriter {
   }) {
     const result = await this.prisma.$transaction(
       async (tx) => {
+        await context.guard?.(tx);
         let importedPeers = 0;
         const telegramUserIds = [
           ...new Set(context.dialogs.map((item) => item.peer.telegramUserId)),
@@ -306,27 +311,21 @@ export class TelegramCrmDialogBatchWriter {
         const peerByTelegramId = new Map(
           peers.map((peer) => [peer.telegramUserId, peer]),
         );
-        const importedConversations = (
-          await tx.telegramCrmConversation.createMany({
-            data: context.dialogs.map((dialog) => {
-              const peer = peerByTelegramId.get(dialog.peer.telegramUserId)!;
-              return {
-                workspaceId: context.workspaceId,
-                telegramCrmPeerId: peer.id,
-                contactId: peer.contactId,
-                mtprotoAccountId: context.accountId,
-                telegramDialogId: dialog.telegramDialogId,
-                telegramAccessHash: dialog.peer.telegramAccessHash,
-                unreadCount: context.preserveUnread ? 0 : dialog.unreadCount,
-                readState:
-                  !context.preserveUnread && dialog.unreadCount > 0
-                    ? TelegramCrmReadState.UNREAD
-                    : TelegramCrmReadState.READ,
-              };
-            }),
-            skipDuplicates: true,
-          })
-        ).count;
+        const newConversationData=context.dialogs.map((dialog)=>{
+          const peer=peerByTelegramId.get(dialog.peer.telegramUserId)!;
+          const unreadCount=context.preserveUnread?0:
+            context.initialReadEvidence?.snapshots.get(dialog.peer.telegramUserId)?.unreadCount??dialog.unreadCount;
+          return {workspaceId:context.workspaceId,telegramCrmPeerId:peer.id,contactId:peer.contactId,
+            mtprotoAccountId:context.accountId,telegramDialogId:dialog.telegramDialogId,telegramAccessHash:dialog.peer.telegramAccessHash,
+            unreadCount,readState:unreadCount>0?TelegramCrmReadState.UNREAD:TelegramCrmReadState.READ,
+          };
+        });
+        const newlyInserted = context.initialReadEvidence ? await tx.telegramCrmConversation.createManyAndReturn({
+          data:newConversationData,skipDuplicates:true,select:{id:true},
+        }) : null;
+        const importedConversations=newlyInserted ? newlyInserted.length : (await tx.telegramCrmConversation.createMany({
+          data:newConversationData,skipDuplicates:true,
+        })).count;
         const conversations = await tx.telegramCrmConversation.findMany({
           where: {
             workspaceId: context.workspaceId,
@@ -361,6 +360,9 @@ export class TelegramCrmDialogBatchWriter {
             ]),
           ),
         );
+        const eligibleReadEvidence=context.initialReadEvidence
+          ? await lockInitialDialogReadEvidence(tx,context,conversations.map(row=>row.id),context.initialReadEvidence,new Set(newlyInserted?.map(row=>row.id)))
+          :null;
         const changedConversations = context.dialogs.flatMap((dialog) => {
           const peer = peerByTelegramId.get(dialog.peer.telegramUserId)!;
           const conversation = conversationByPeerId.get(peer.id)!;
@@ -368,7 +370,7 @@ export class TelegramCrmDialogBatchWriter {
           const updateAccessHash =
             conversation.telegramAccessHash !== dialog.peer.telegramAccessHash;
           const updateUnread =
-            !context.preserveUnread &&
+            !context.preserveUnread && !context.initialReadEvidence &&
             conversation.unreadCount !== dialog.unreadCount;
           if (!updateContact && !updateAccessHash && !updateUnread) return [];
           if (updateContact) conversation.contactId = peer.contactId;
@@ -436,22 +438,27 @@ export class TelegramCrmDialogBatchWriter {
           }),
           'snapshot',
         );
+        const projectedUnread=context.initialReadEvidence && eligibleReadEvidence
+          ? await projectInitialDialogReadEvidence(tx,context,eligibleReadEvidence,context.initialReadEvidence,context.dialogs)
+          :null;
         const invalidatedNotificationMemberIds = context.preserveUnread
           ? []
           : await this.messages.reconcileIncomingNotificationGroups(
               tx,
               context.workspaceId,
-              context.dialogs.map((dialog) => {
+              context.dialogs.flatMap((dialog) => {
                 const peer = peerByTelegramId.get(dialog.peer.telegramUserId)!;
                 const conversation = conversationByPeerId.get(peer.id)!;
-                return {
+                if(projectedUnread && !projectedUnread.has(conversation.id))return [];
+                return [{
                   conversationId: conversation.id,
                   contactId: conversation.contactId,
-                  unreadCount: dialog.unreadCount,
-                };
+                  unreadCount: projectedUnread?.get(conversation.id)??dialog.unreadCount,
+                }];
               }),
             );
         await context.advanceCheckpoint(tx, context.checkpoint);
+        await context.afterStore?.(tx,{importedPeers,importedConversations,importedMessages:stored.created.length});
         return {
           importedPeers,
           importedConversations,

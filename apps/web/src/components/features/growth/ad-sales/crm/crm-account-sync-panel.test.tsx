@@ -12,11 +12,6 @@ const mocks = vi.hoisted(() => ({
   detailScheduleSync: vi.fn(),
   cancelScheduleSync: vi.fn(),
   updateAccountCapabilities: vi.fn(),
-  initialSync: vi.fn(),
-  startOperation: vi.fn(),
-  operationUpdate: vi.fn(),
-  operationSucceed: vi.fn(),
-  operationFail: vi.fn(),
 }));
 
 vi.mock("@/lib/api", () => ({
@@ -27,7 +22,6 @@ vi.mock("@/lib/api", () => ({
 vi.mock("@/lib/features/growth/telegram-crm-api", () => ({
   telegramCrmApi: {
     updateAccountCapabilities: mocks.updateAccountCapabilities,
-    initialSync: mocks.initialSync,
     admitScheduleSync: mocks.admitScheduleSync,
     listScheduleSync: mocks.listScheduleSync,
     detailScheduleSync: mocks.detailScheduleSync,
@@ -45,10 +39,11 @@ vi.mock("@/hooks/use-active-api-request-scope", async (importOriginal) => ({
   }),
 }));
 vi.mock("@/providers/toast-provider", () => ({
-  useAppToast: () => ({ startOperation: mocks.startOperation }),
+  useAppToast: () => ({ startOperation: vi.fn() }),
 }));
 
-const scheduleReceipt = (clientCommandId: string) => ({
+const scheduleReceipt = (clientCommandId: string, mode = "SCHEDULES") => ({
+  mode,
   id: "operation",
   clientCommandId,
   accountIds: ["account-1"],
@@ -67,6 +62,12 @@ const scheduleReceipt = (clientCommandId: string) => ({
     {
       accountId: "account-1",
       accountLabel: "CRM account",
+      initialPhase: mode === "FULL" ? "COMPLETE" : null,
+      scannedDialogs: mode === "FULL" ? 2 : 0,
+      importedPeers: mode === "FULL" ? 2 : 0,
+      importedConversations: mode === "FULL" ? 2 : 0,
+      importedMessages: mode === "FULL" ? 3 : 0,
+      historyFailures: 0,
       status: "SUCCESS",
       total: 2,
       checked: 2,
@@ -122,22 +123,8 @@ describe("CrmAccountSyncPanel", () => {
     mocks.admitScheduleSync
       .mockReset()
       .mockImplementation((_scope, input) =>
-        Promise.resolve(scheduleReceipt(input.clientCommandId)),
+        Promise.resolve(scheduleReceipt(input.clientCommandId, input.mode)),
       );
-    mocks.initialSync.mockReset().mockResolvedValue({
-      importedConversations: 2,
-      importedMessages: 3,
-      exhausted: true,
-      nextCursor: null,
-    });
-    mocks.operationUpdate.mockReset();
-    mocks.operationSucceed.mockReset();
-    mocks.operationFail.mockReset();
-    mocks.startOperation.mockReset().mockReturnValue({
-      update: mocks.operationUpdate,
-      succeed: mocks.operationSucceed,
-      fail: mocks.operationFail,
-    });
   });
 
   afterEach(() => {
@@ -158,82 +145,69 @@ describe("CrmAccountSyncPanel", () => {
     );
   });
 
-  it("runs manual sync only for the saved selected accounts", async () => {
+  it("admits one full command for the selected accounts and shows persisted import results", async () => {
     renderPanel();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
-
-    await waitFor(() =>
-      expect(mocks.initialSync).toHaveBeenCalledWith("account-1", {
-        workspaceId: "fixture-workspace",
-        actorId: "fixture-actor",
-      }),
-    );
-    expect(mocks.initialSync).toHaveBeenCalledTimes(1);
+    const button = await screen.findByRole("button", { name: "Sync now" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
     await waitFor(() =>
       expect(mocks.admitScheduleSync).toHaveBeenCalledExactlyOnceWith(
         { workspaceId: "fixture-workspace", actorId: "fixture-actor" },
-        expect.objectContaining({ accountIds: ["account-1"] }),
+        expect.objectContaining({ accountIds: ["account-1"], mode: "FULL" }),
       ),
     );
-    expect(mocks.startOperation).toHaveBeenCalledWith(
-      expect.objectContaining({
-        title: "Telegram CRM sync",
-        message: "Preparing the selected Telegram accounts…",
-      }),
-    );
-    expect(mocks.operationSucceed).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: expect.stringContaining("Обновление очереди принято"),
-      }),
-    );
     expect(
-      await screen.findByText(/Проверено 2 из 2 чатов/),
+      await screen.findByText(/Импортировано чатов: 2, сообщений: 3/),
     ).toBeInTheDocument();
   });
 
-  it("finishes dialog import before admitting one durable schedule manifest", async () => {
-    mocks.initialSync.mockResolvedValueOnce({
-      importedConversations: 1,
-      importedMessages: 1,
-      exhausted: false,
-      nextCursor: "next-dialog",
-    });
-    renderPanel();
-    const sync = await screen.findByRole("button", { name: "Sync now" });
-    await waitFor(() => expect(sync).toBeEnabled());
-    fireEvent.click(sync);
-    await waitFor(() =>
-      expect(mocks.admitScheduleSync).toHaveBeenCalledTimes(1),
-    );
-    expect(mocks.initialSync).toHaveBeenCalledTimes(2);
-  });
-
-  it("does not continue importing or admit a schedule after a workspace switch", async () => {
+  it("does not admit the full command if the workspace switches during a pending settings save", async () => {
     let complete!: (value: unknown) => void;
-    mocks.initialSync.mockImplementationOnce(
+    mocks.updateAccountCapabilities.mockImplementationOnce(
       () =>
         new Promise((resolve) => {
           complete = resolve;
         }),
     );
     renderPanel();
+    const trigger = await screen.findByRole("button", {
+      name: "MTProto accounts",
+    });
+    fireEvent.click(trigger);
+    fireEvent.click(await screen.findByText("@second_owner"));
+    const button = await screen.findByRole("button", { name: "Save and sync" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    await waitFor(() =>
+      expect(mocks.updateAccountCapabilities).toHaveBeenCalledTimes(1),
+    );
+    localStorage.setItem("selected-workspace-id", "next-workspace");
+    complete({});
+    await screen.findByRole("alert");
+    expect(mocks.admitScheduleSync).not.toHaveBeenCalled();
+  });
+
+  it("recovers a full operation after tab close and lost acknowledgement", async () => {
+    mocks.admitScheduleSync.mockImplementationOnce((_scope, input) => {
+      const accepted = scheduleReceipt(input.clientCommandId, "FULL");
+      mocks.listScheduleSync.mockResolvedValue([accepted]);
+      mocks.detailScheduleSync.mockResolvedValue(accepted);
+      return Promise.reject(new Error("Lost acknowledgement"));
+    });
+    const first = renderPanel();
     const button = await screen.findByRole("button", { name: "Sync now" });
     await waitFor(() => expect(button).toBeEnabled());
     fireEvent.click(button);
-    await waitFor(() => expect(mocks.initialSync).toHaveBeenCalledTimes(1));
-    localStorage.setItem("selected-workspace-id", "next-workspace");
-    complete({
-      importedConversations: 1,
-      importedMessages: 1,
-      exhausted: false,
-      nextCursor: "next",
-    });
-    await waitFor(() => expect(mocks.operationFail).toHaveBeenCalled());
-    expect(mocks.initialSync).toHaveBeenCalledTimes(1);
-    expect(mocks.admitScheduleSync).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(mocks.admitScheduleSync).toHaveBeenCalledTimes(1),
+    );
+    first.unmount();
+    sessionStorage.clear();
+    renderPanel();
+    expect(
+      await screen.findByText(/Импортировано чатов: 2, сообщений: 3/),
+    ).toBeInTheDocument();
+    expect(mocks.admitScheduleSync).toHaveBeenCalledTimes(1);
   });
 
   it("recovers a schedule-only receipt after lost acknowledgement and closing the panel", async () => {
@@ -260,7 +234,6 @@ describe("CrmAccountSyncPanel", () => {
       await screen.findByText(/Проверено 2 из 2 чатов/),
     ).toBeInTheDocument();
     expect(mocks.admitScheduleSync).toHaveBeenCalledTimes(1);
-    expect(mocks.initialSync).not.toHaveBeenCalled();
   });
 
   it("keeps CRM tags out of Telegram source settings", async () => {
@@ -270,22 +243,19 @@ describe("CrmAccountSyncPanel", () => {
     expect(screen.queryByText("Purchase tag")).not.toBeInTheDocument();
   });
 
-  it("keeps a visible retry-safe alert when synchronization fails", async () => {
-    mocks.initialSync.mockRejectedValueOnce(new Error("Telegram unavailable"));
+  it("keeps visible recovery status when admission is uncertain", async () => {
+    mocks.admitScheduleSync.mockRejectedValueOnce(
+      new Error("Telegram unavailable"),
+    );
     renderPanel();
-    await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled(),
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Sync now" }));
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Telegram unavailable",
-    );
-    expect(screen.getByRole("button", { name: "Sync now" })).toBeEnabled();
-    expect(mocks.operationFail).toHaveBeenCalledWith(
-      expect.objectContaining({
-        message: "Conversation sync failed. You can safely retry it.",
-      }),
-    );
+    const button = await screen.findByRole("button", { name: "Sync now" });
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(
+      await screen.findByText(/Не удалось подтвердить операцию/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("button", { name: "Проверить статус" }),
+    ).toBeInTheDocument();
   });
 });

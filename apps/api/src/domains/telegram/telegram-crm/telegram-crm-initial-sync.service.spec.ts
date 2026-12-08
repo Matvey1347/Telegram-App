@@ -205,6 +205,13 @@ describe('TelegramCrmInitialSyncService', () => {
         update: jest.fn(),
       },
     };
+    Object.assign(prisma, {
+      $transaction: jest.fn((action: Function) => action(prisma)),
+      $executeRaw: jest.fn(),
+      telegramCrmScheduleSyncAccount: {
+        findFirst: jest.fn().mockResolvedValue(null),
+      },
+    });
     const runtime = {
       withAccountHandle: jest.fn(
         (_workspaceId, accountId, _purpose, operation) => {

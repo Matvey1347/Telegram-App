@@ -20,7 +20,6 @@ import {
   UpdateCrmConversationNotificationsDto,
 } from './telegram-crm-inbox.dto';
 import { TelegramCrmUnansweredFollowUpService } from './telegram-crm-unanswered-follow-up.service';
-import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
 import { TelegramCrmReadService } from './telegram-crm-read.service';
 
@@ -28,7 +27,6 @@ import { TelegramCrmReadService } from './telegram-crm-read.service';
 @Controller('telegram-crm')
 export class TelegramCrmRuntimeController {
   constructor(
-    private readonly initialSync: TelegramCrmInitialSyncService,
     private readonly history: TelegramCrmHistoryService,
     private readonly sends: TelegramCrmManualSendService,
     private readonly reads: TelegramCrmReadService,
@@ -37,11 +35,8 @@ export class TelegramCrmRuntimeController {
   ) {}
 
   @Post('accounts/:accountId/initial-sync')
-  syncAccount(
-    @CurrentUser() user: JwtUser,
-    @Param('accountId') accountId: string,
-  ) {
-    return this.initialSync.run(user.sub, accountId);
+  legacyInitialSync() {
+    throw new ConflictException('CRM_SCHEDULE_SYNC_COMMAND_REQUIRED');
   }
 
   @Post('accounts/:accountId/scheduled-sync')

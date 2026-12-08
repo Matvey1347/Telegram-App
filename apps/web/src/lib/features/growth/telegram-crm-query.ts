@@ -26,6 +26,7 @@ export const telegramCrmKeys = {
     accountId: string,
     revision: string,
     cursor: string | null,
+    kind: "schedule" | "history" = "schedule",
   ) =>
     [
       "telegram-crm",
@@ -36,6 +37,7 @@ export const telegramCrmKeys = {
       accountId,
       revision,
       cursor,
+      kind,
     ] as const,
   scheduleSyncOperations: (workspaceId: string, actorId: string) =>
     ["telegram-crm", "schedule-sync-operations", workspaceId, actorId] as const,

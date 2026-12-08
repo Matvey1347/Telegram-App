@@ -15,6 +15,8 @@ import {
   ArrayMinSize,
   ArrayUnique,
   IsArray,
+  IsIn,
+  IsOptional,
   IsString,
   Length,
   Matches,
@@ -37,6 +39,9 @@ class CrmScheduleSyncCommandDto implements CrmScheduleSyncCommand {
   @IsString({ each: true })
   @Length(1, 100, { each: true })
   accountIds!: string[];
+  @IsOptional()
+  @IsIn(['SCHEDULES', 'FULL'])
+  mode?: CrmScheduleSyncCommand['mode'];
 }
 
 @UseGuards(JwtAuthGuard)
@@ -74,6 +79,16 @@ export class TelegramCrmScheduleSyncOperationsController {
     @Query('cursor') cursor?: string,
   ) {
     return this.operations.targets(user.sub, id, accountId, cursor);
+  }
+  @Get(':id/accounts/:accountId/history-targets')
+  @Header('Cache-Control', 'no-store')
+  historyTargets(
+    @CurrentUser() user: JwtUser,
+    @Param('id', new ParseUUIDPipe({ version: '4' })) id: string,
+    @Param('accountId') accountId: string,
+    @Query('cursor') cursor?: string,
+  ) {
+    return this.operations.historyTargets(user.sub, id, accountId, cursor);
   }
   @Post(':id/cancel')
   @Header('Cache-Control', 'no-store')

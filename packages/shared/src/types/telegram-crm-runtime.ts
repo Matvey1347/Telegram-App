@@ -142,10 +142,17 @@ export function crmMessageCustomEmojiIds(value: unknown) {
   return [...ids];
 }
 
-export type CrmScheduleSyncCommand = { clientCommandId: string; accountIds: string[] };
+export type CrmScheduleSyncMode = "SCHEDULES" | "FULL";
+export type CrmScheduleSyncCommand = { clientCommandId: string; accountIds: string[]; mode?: CrmScheduleSyncMode };
 export type CrmScheduleSyncAccountResult = {
   accountId: string;
   accountLabel: string;
+  initialPhase: 'DIALOGS' | 'HISTORY' | 'COMPLETE' | null;
+  scannedDialogs: number;
+  importedPeers: number;
+  importedConversations: number;
+  importedMessages: number;
+  historyFailures: number;
   status: 'PENDING'|'RUNNING'|'SUCCESS'|'FAILED'|'PARTIAL'|'CANCELLED'|'STALE';
   total: number;
   checked: number;
@@ -160,6 +167,7 @@ export type CrmScheduleSyncOperation = {
   id: string;
   clientCommandId: string;
   accountIds:string[];
+  mode:CrmScheduleSyncMode;
   acceptedAt:string;
   updatedAt:string;
   status: 'PENDING'|'RUNNING'|'SUCCESS'|'FAILED'|'PARTIAL'|'CANCELLED';
@@ -180,6 +188,17 @@ export type CrmScheduleSyncTargetPage = {
     status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'STALE' | 'CANCELLED';
     scheduledCount: number | null;
     updated: boolean;
+    errorCode: string | null;
+    checkedAt: string | null;
+  }[];
+  nextCursor: string | null;
+};
+
+export type CrmInitialSyncTargetPage = {
+  items: {
+    conversationId: string;
+    status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'STALE' | 'CANCELLED';
+    importedMessages: number;
     errorCode: string | null;
     checkedAt: string | null;
   }[];

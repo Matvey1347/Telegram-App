@@ -530,6 +530,25 @@ const messages = {
   "crm.settings.save_error": "CRM sources could not be saved.",
   "crm.settings.sync_error":
     "Conversation sync failed. You can safely retry it.",
+  "crm.settings.schedules": "Refresh scheduled messages",
+  "crm.settings.accepted_full": "CRM synchronization accepted.",
+  "crm.settings.accepted_schedules": "Scheduled queue refresh accepted.",
+  "crm.settings.operation_error": "Could not confirm the operation. Check its saved status.",
+  "crm.settings.operation_history": "CRM synchronization history",
+  "crm.settings.operation_progress": "Checked {checked} of {total} chats. With scheduled messages: {scheduled}. Updated: {updated}. Errors: {failed}. Stale: {stale}. Cancelled: {cancelled}.",
+  "crm.settings.initial_progress": "Dialogs: {scanned}. Imported chats: {conversations}, messages: {messages}. History errors: {failed}.",
+  "crm.settings.check_status": "Check status",
+  "crm.settings.cancel_operation": "Cancel",
+  "crm.settings.history_results": "History import results",
+  "crm.settings.schedule_results": "Chat results",
+  "crm.settings.loading_results": "Loading results…",
+  "crm.settings.results_error": "Could not load results.",
+  "crm.settings.retry_results": "Retry",
+  "crm.settings.no_results": "No chats to check.",
+  "crm.settings.imported_messages": "Imported: {count}",
+  "crm.settings.scheduled_messages": "Scheduled: {count}",
+  "crm.settings.previous_results": "Previous",
+  "crm.settings.next_results": "Next",
 } as const satisfies TranslationCatalog;
 
 export default messages;

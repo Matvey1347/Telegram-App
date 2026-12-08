@@ -1,3 +1,5 @@
+import { Prisma } from '@prisma/client';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { Injectable, Logger, Optional } from '@nestjs/common';
 import type { CrmInitialSyncResult } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -19,6 +21,31 @@ const RECENT_HISTORY_SIZE = 51;
 const HISTORY_FETCH_CONCURRENCY = 4;
 const HISTORY_STORE_CONVERSATIONS = 20;
 const DAILY_OLDER_HISTORY_CONVERSATIONS = 20;
+
+export class CrmInitialSyncDeferred extends Error {}
+
+export async function readManualCrmInitialSyncFence(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  accountId: string,
+  expected?: string | null,
+) {
+  // Serialize daily business commits with manual admission; no lock around Telegram.
+  await acquirePostgresTransactionLock(tx, `crm-schedule-sync:${workspaceId}`);
+  const latest = await tx.telegramCrmScheduleSyncAccount.findFirst({
+    where: { accountId, operation: { workspaceId, mode: 'FULL' } },
+    orderBy: [{ operation: { acceptedAt: 'desc' } }, { id: 'desc' }],
+    select: { id: true, status: true },
+  });
+  const identity = latest?.id ?? null;
+  if (
+    latest?.status === 'PENDING' ||
+    latest?.status === 'RUNNING' ||
+    (expected !== undefined && identity !== expected)
+  )
+    throw new CrmInitialSyncDeferred();
+  return identity;
+}
 
 @Injectable()
 export class TelegramCrmInitialSyncService {
@@ -90,10 +117,12 @@ export class TelegramCrmInitialSyncService {
             account.id,
             actor.userId,
             actor.id,
+            true,
           ),
         );
-      } catch {
-        failures.push(account.id);
+      } catch (error) {
+        if (!(error instanceof CrmInitialSyncDeferred))
+          failures.push(account.id);
       }
     }
     try {
@@ -130,6 +159,7 @@ export class TelegramCrmInitialSyncService {
     accountId: string,
     userId: string,
     memberId: string,
+    respectManual = false,
   ) {
     const key = `${workspaceId}:${accountId}`;
     const current = this.running.get(key);
@@ -139,6 +169,7 @@ export class TelegramCrmInitialSyncService {
       accountId,
       userId,
       memberId,
+      respectManual,
     ).finally(() => this.running.delete(key));
     this.running.set(key, operation);
     return operation;
@@ -149,7 +180,30 @@ export class TelegramCrmInitialSyncService {
     accountId: string,
     userId: string,
     memberId: string,
+    respectManual: boolean,
   ): Promise<CrmInitialSyncResult> {
+    const generation = respectManual
+      ? await this.prisma.$transaction((tx) =>
+          readManualCrmInitialSyncFence(tx, workspaceId, accountId),
+        )
+      : undefined;
+    const guard = respectManual
+      ? async (tx: Prisma.TransactionClient) => {
+          await readManualCrmInitialSyncFence(
+            tx,
+            workspaceId,
+            accountId,
+            generation,
+          );
+        }
+      : undefined;
+    const write = <T>(action: (tx: Prisma.TransactionClient) => Promise<T>) =>
+      guard
+        ? this.prisma.$transaction(async (tx) => {
+            await guard(tx);
+            return action(tx);
+          })
+        : action(this.prisma);
     const existing = await this.prisma.telegramCrmAccountSyncState.findFirst({
       where: { mtprotoAccountId: accountId, workspaceId },
       select: {
@@ -160,24 +214,26 @@ export class TelegramCrmInitialSyncService {
       },
     });
     const refresh = existing?.initialImportStatus === 'COMPLETED';
-    await this.prisma.telegramCrmAccountSyncState.upsert({
-      where: { mtprotoAccountId: accountId },
-      create: {
-        mtprotoAccountId: accountId,
-        workspaceId,
-        initialImportStatus: 'IN_PROGRESS',
-        initialImportCursor: refresh
-          ? null
-          : (existing?.initialImportCursor ?? null),
-        status: 'SYNCING',
-      },
-      update: {
-        initialImportStatus: 'IN_PROGRESS',
-        status: 'SYNCING',
-        lastErrorCode: null,
-        lastErrorMessage: null,
-      },
-    });
+    await write((tx) =>
+      tx.telegramCrmAccountSyncState.upsert({
+        where: { mtprotoAccountId: accountId },
+        create: {
+          mtprotoAccountId: accountId,
+          workspaceId,
+          initialImportStatus: 'IN_PROGRESS',
+          initialImportCursor: refresh
+            ? null
+            : (existing?.initialImportCursor ?? null),
+          status: 'SYNCING',
+        },
+        update: {
+          initialImportStatus: 'IN_PROGRESS',
+          status: 'SYNCING',
+          lastErrorCode: null,
+          lastErrorMessage: null,
+        },
+      }),
+    );
     let scannedDialogs = 0;
     let importedPeers = 0;
     let importedConversations = 0;
@@ -244,6 +300,7 @@ export class TelegramCrmInitialSyncService {
               accountId,
               dialogs,
               folders: page.folders,
+              ...(guard && { guard }),
               autoContact: { ownerMemberId: memberId, createdByUserId: userId },
             });
             importedPeers += stored.importedPeers;
@@ -256,17 +313,20 @@ export class TelegramCrmInitialSyncService {
               dialogs,
               handle,
               olderHistoryBudget,
+              guard,
             });
             cursor = page.nextCursor;
             exhausted = page.exhausted;
-            await this.prisma.telegramCrmAccountSyncState.updateMany({
-              where: {
-                mtprotoAccountId: accountId,
-                workspaceId,
-                NOT: { initialImportCursor: cursor },
-              },
-              data: { initialImportCursor: cursor },
-            });
+            await write((tx) =>
+              tx.telegramCrmAccountSyncState.updateMany({
+                where: {
+                  mtprotoAccountId: accountId,
+                  workspaceId,
+                  NOT: { initialImportCursor: cursor },
+                },
+                data: { initialImportCursor: cursor },
+              }),
+            );
             emitProgress('RUNNING');
             if (exhausted) break;
           }
@@ -292,17 +352,19 @@ export class TelegramCrmInitialSyncService {
           }
         },
       );
-      await this.prisma.telegramCrmAccountSyncState.update({
-        where: { mtprotoAccountId: accountId },
-        data: {
-          initialImportStatus: exhausted ? 'COMPLETED' : 'IN_PROGRESS',
-          initialImportCursor: cursor,
-          status: 'IDLE',
-          lastErrorCode: null,
-          lastErrorMessage: null,
-          lastMeaningfulSyncAt: new Date(),
-        },
-      });
+      await write((tx) =>
+        tx.telegramCrmAccountSyncState.update({
+          where: { mtprotoAccountId: accountId },
+          data: {
+            initialImportStatus: exhausted ? 'COMPLETED' : 'IN_PROGRESS',
+            initialImportCursor: cursor,
+            status: 'IDLE',
+            lastErrorCode: null,
+            lastErrorMessage: null,
+            lastMeaningfulSyncAt: new Date(),
+          },
+        }),
+      );
       if (exhausted) {
         await this.runtime.wakeAccount(accountId, workspaceId);
       }
@@ -317,20 +379,25 @@ export class TelegramCrmInitialSyncService {
         exhausted,
       };
     } catch (error) {
+      if (error instanceof CrmInitialSyncDeferred) throw error;
       try {
-        await this.prisma.telegramCrmAccountSyncState.updateMany({
-          where: { mtprotoAccountId: accountId, workspaceId },
-          data: {
-            initialImportStatus: 'FAILED',
-            status: 'FAILED',
-            lastErrorCode: 'INITIAL_SYNC_FAILED',
-            lastErrorMessage:
-              error instanceof Error
-                ? error.message.slice(0, 1_000)
-                : String(error),
-          },
-        });
+        await write((tx) =>
+          tx.telegramCrmAccountSyncState.updateMany({
+            where: { mtprotoAccountId: accountId, workspaceId },
+            data: {
+              initialImportStatus: 'FAILED',
+              status: 'FAILED',
+              lastErrorCode: 'INITIAL_SYNC_FAILED',
+              lastErrorMessage:
+                error instanceof Error
+                  ? error.message.slice(0, 1_000)
+                  : String(error),
+            },
+          }),
+        );
       } catch (persistenceError) {
+        if (persistenceError instanceof CrmInitialSyncDeferred)
+          throw persistenceError;
         this.logger.warn(
           `Could not persist failed CRM sync state for account ${accountId}: ${persistenceError instanceof Error ? persistenceError.message : String(persistenceError)}`,
         );
@@ -347,6 +414,7 @@ export class TelegramCrmInitialSyncService {
     dialogs: TelegramCrmMtprotoDialog[];
     handle: TelegramCrmMtprotoHandle;
     olderHistoryBudget: { remaining: number };
+    guard?: (tx: Prisma.TransactionClient) => Promise<void>;
   }) {
     if (!input.dialogs.length) return 0;
     const dialogByUserId = new Map(
@@ -428,6 +496,7 @@ export class TelegramCrmInitialSyncService {
       const stored = await this.batchStore.importHistoryBatch({
         workspaceId: input.workspaceId,
         accountId: input.accountId,
+        ...(input.guard && { guard: input.guard }),
         histories: histories.slice(
           offset,
           offset + HISTORY_STORE_CONVERSATIONS,

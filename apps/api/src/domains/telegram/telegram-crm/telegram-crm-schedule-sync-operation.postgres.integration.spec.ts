@@ -1,4 +1,17 @@
+import {
+  readManualCrmInitialSyncFence,
+  CrmInitialSyncDeferred,
+} from './telegram-crm-initial-sync.service';
 import { randomUUID } from 'node:crypto';
+import { TelegramCrmManualInitialSyncWorker } from './telegram-crm-manual-initial-sync.worker';
+import { TelegramCrmBatchStoreService } from './telegram-crm-batch-store.service';
+import { TelegramCrmDialogBatchWriter } from './telegram-crm-dialog-batch-writer.service';
+import { TelegramCrmMessageBatchWriter } from './telegram-crm-message-batch-writer.service';
+import { TelegramCrmEventHub } from './telegram-crm-event-hub.service';
+import type {
+  TelegramCrmMtprotoDialogPage,
+  TelegramCrmMtprotoHistoryPage,
+} from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import { TelegramExpectedIdentityMismatch } from '@api/telegram/shared/mtproto/telegram-mtproto-expected-identity';
 import { applyCrmTelegramScheduleUpdate } from './telegram-crm-telegram-schedule';
 import { PrismaClient } from '@prisma/client';
@@ -34,36 +47,67 @@ const url = process.env.CRM_SCHEDULE_SYNC_TEST_DATABASE_URL;
         new RequestContextService(),
         { headers: { 'x-workspace-id': workspaceId } } as never,
       );
-    const makeWorker = (client: PrismaClient) =>
-      new TelegramCrmScheduleSyncWorker(
+    const listPrivateDialogs = jest.fn<
+      Promise<TelegramCrmMtprotoDialogPage>,
+      [unknown]
+    >();
+    const getHistory = jest.fn<
+      Promise<TelegramCrmMtprotoHistoryPage>,
+      [{ telegramUserId: string; beforeTelegramMessageId: number | null }]
+    >();
+    const getReadStates = jest.fn();
+    const makeWorker = (client: PrismaClient) => {
+      const runtime = {
+        wakeAccount: jest.fn().mockResolvedValue(undefined),
+        withAccountHandle: async (
+          w: string,
+          id: string,
+          kind: string,
+          run: (handle: unknown) => Promise<unknown>,
+          binding: string,
+        ) => {
+          expect(w).toBe(workspaceId);
+          expect(id).toBe(accountId);
+          expect(['sync', 'folder-sync']).toContain(kind);
+          const account =
+            await client.telegramUserAccountIntegration.findUniqueOrThrow({
+              where: { id },
+            });
+          expect(binding).toBe(crmRuntimeSessionKey(account));
+          handles();
+          return run({
+            getScheduledMessageIds,
+            resolvePrivatePeer,
+            listPrivateDialogs,
+            getHistory,
+            chatActions: { getReadStates },
+          });
+        },
+      };
+      const events = new TelegramCrmEventHub();
+      const messages = new TelegramCrmMessageBatchWriter(events);
+      const batchStore = new TelegramCrmBatchStoreService(
+        client as never,
+        new TelegramCrmDialogBatchWriter(client as never, messages),
+        messages,
+      );
+      const initial = new TelegramCrmManualInitialSyncWorker(
+        client as never,
+        runtime as never,
+        batchStore,
+      );
+      return new TelegramCrmScheduleSyncWorker(
         client as never,
         {
           registerRequestByContextId: jest.fn(),
           resolve: () => Promise.resolve(auth(client)),
         } as never,
-        {
-          withAccountHandle: async (
-            w: string,
-            id: string,
-            kind: string,
-            run: (handle: unknown) => Promise<unknown>,
-            binding: string,
-          ) => {
-            expect(w).toBe(workspaceId);
-            expect(id).toBe(accountId);
-            expect(kind).toBe('sync');
-            const account =
-              await client.telegramUserAccountIntegration.findUniqueOrThrow({
-                where: { id },
-              });
-            expect(binding).toBe(crmRuntimeSessionKey(account));
-            handles();
-            return run({ getScheduledMessageIds, resolvePrivatePeer });
-          },
-        } as never,
-        { invalidateContactReadCache: jest.fn() } as never,
-        { emit: jest.fn() } as never,
+        runtime as never,
+        messages,
+        events,
+        initial,
       );
+    };
     beforeAll(() => {
       if (!['127.0.0.1', 'localhost', '[::1]'].includes(new URL(url!).hostname))
         throw new Error('Local database required');
@@ -118,6 +162,9 @@ const url = process.env.CRM_SCHEDULE_SYNC_TEST_DATABASE_URL;
         wake: jest.fn(),
       } as never);
       handles.mockReset();
+      listPrivateDialogs.mockReset();
+      getHistory.mockReset();
+      getReadStates.mockReset().mockResolvedValue(new Map());
       getScheduledMessageIds.mockReset();
       resolvePrivatePeer.mockClear();
     });
@@ -151,6 +198,296 @@ const url = process.env.CRM_SCHEDULE_SYNC_TEST_DATABASE_URL;
         })),
       });
     }
+    const dialogPage = (
+      telegramUserId: string,
+      nextCursor: string | null,
+      exhausted: boolean,
+    ): TelegramCrmMtprotoDialogPage => ({
+      dialogs: [
+        {
+          peer: {
+            telegramUserId,
+            telegramAccessHash: 'fixture',
+            username: null,
+            firstName: 'Fixture',
+            lastName: null,
+            photoUrl: null,
+          },
+          telegramDialogId: telegramUserId,
+          unreadCount: 0,
+          lastMessage: null,
+        },
+      ],
+      scanned: 1,
+      total: 2,
+      nextCursor,
+      exhausted,
+    });
+    const historyPage = (
+      telegramUserId: string,
+      messageId: number,
+    ): TelegramCrmMtprotoHistoryPage => ({
+      messages: [
+        {
+          telegramUserId,
+          telegramMessageId: messageId,
+          direction: 'INBOUND',
+          text: 'Synthetic history',
+          sentAt: new Date('2026-12-01T10:00:00Z'),
+          editedAt: null,
+          contentMetadata: null,
+        },
+      ],
+      nextBeforeTelegramMessageId: messageId,
+      exhausted: true,
+    });
+    it('fences an older daily scan even after a full manual operation terminates', async () => {
+      const generation = await db.$transaction((tx) =>
+        readManualCrmInitialSyncFence(tx, workspaceId, accountId),
+      );
+      expect(generation).toBeNull();
+      const receipt = await service.admit(actor, {
+        ...command(),
+        mode: 'FULL',
+      });
+      await expect(
+        second.$transaction((tx) =>
+          readManualCrmInitialSyncFence(tx, workspaceId, accountId, generation),
+        ),
+      ).rejects.toBeInstanceOf(CrmInitialSyncDeferred);
+      await service.cancel(actor, receipt.id);
+      await expect(
+        second.$transaction((tx) =>
+          readManualCrmInitialSyncFence(tx, workspaceId, accountId, generation),
+        ),
+      ).rejects.toBeInstanceOf(CrmInitialSyncDeferred);
+      expect(
+        await second.$transaction((tx) =>
+          readManualCrmInitialSyncFence(tx, workspaceId, accountId),
+        ),
+      ).not.toBeNull();
+    });
+
+    it('retains newer live unread state if a manual remote read snapshot returns late', async () => {
+      const [row] = await conversations();
+      const receipt = await service.admit(actor, {
+        ...command(),
+        mode: 'FULL',
+      });
+      listPrivateDialogs.mockResolvedValueOnce(
+        dialogPage(row.telegramDialogId, null, true),
+      );
+      getReadStates.mockImplementationOnce(async () => {
+        await second.telegramCrmConversation.update({
+          where: { id: row.id },
+          data: { unreadCount: 2, readState: 'UNREAD' },
+        });
+        return new Map([
+          [
+            row.telegramDialogId,
+            { pts: 1, topMessageId: 71, unreadCount: 0, readInboxMaxId: 71 },
+          ],
+        ]);
+      });
+      await makeWorker(db).processNext();
+      expect(await service.detail(actor, receipt.id)).toMatchObject({
+        accounts: [{ initialPhase: 'HISTORY' }],
+      });
+      expect(
+        await db.telegramCrmConversation.findUniqueOrThrow({
+          where: { id: row.id },
+        }),
+      ).toMatchObject({
+        unreadCount: 2,
+        readState: 'UNREAD',
+        readProjectionRevision: expect.any(Number),
+      });
+    });
+    it('projects a fresh peer-specific read snapshot for an existing conversation', async () => {
+      const [row] = await conversations();
+      await service.admit(actor, { ...command(), mode: 'FULL' });
+      listPrivateDialogs.mockResolvedValueOnce(
+        dialogPage(row.telegramDialogId, null, true),
+      );
+      getReadStates.mockResolvedValueOnce(
+        new Map([
+          [
+            row.telegramDialogId,
+            { pts: 1, topMessageId: 71, unreadCount: 2, readInboxMaxId: 31 },
+          ],
+        ]),
+      );
+      await makeWorker(db).processNext();
+      expect(
+        await db.telegramCrmConversation.findUniqueOrThrow({
+          where: { id: row.id },
+        }),
+      ).toMatchObject({
+        unreadCount: 2,
+        readState: 'UNREAD',
+        lastReadInboxTelegramMessageId: 31,
+        unreadSnapshotTopMessageId: 71,
+      });
+    });
+    it('recovers the full dialogs/history/schedules command across worker recreation with atomic counters', async () => {
+      const input = { ...command(), mode: 'FULL' as const };
+      const receipt = await service.admit(actor, input);
+      await expect(
+        service.admit(actor, { ...input, mode: 'SCHEDULES' }),
+      ).rejects.toMatchObject({ status: 409 });
+      listPrivateDialogs
+        .mockResolvedValueOnce(dialogPage('1000', 'cursor-2', false))
+        .mockResolvedValueOnce(dialogPage('1001', null, true));
+      getHistory.mockImplementation(({ telegramUserId }) =>
+        Promise.resolve(
+          historyPage(telegramUserId, telegramUserId === '1000' ? 71 : 72),
+        ),
+      );
+      getScheduledMessageIds.mockResolvedValue([91]);
+      expect(receipt).toMatchObject({ mode: 'FULL', status: 'PENDING' });
+      await makeWorker(db).processNext();
+      expect(await service.detail(actor, receipt.id)).toMatchObject({
+        accounts: [
+          {
+            initialPhase: 'HISTORY',
+            scannedDialogs: 1,
+            importedConversations: 1,
+          },
+        ],
+      });
+      expect(
+        await db.telegramCrmInitialSyncTarget.count({
+          where: { account: { operationId: receipt.id }, status: 'PENDING' },
+        }),
+      ).toBe(1);
+      expect(
+        await db.telegramCrmConversation.count({ where: { workspaceId } }),
+      ).toBe(1);
+      const restarted = makeWorker(second);
+      expect(await restarted.processNext()).toBe(true);
+      expect(await service.detail(actor, receipt.id)).toMatchObject({
+        accounts: [{ initialPhase: 'DIALOGS', importedMessages: 1 }],
+      });
+      expect(
+        await db.telegramCrmAccountSyncState.findUnique({
+          where: { mtprotoAccountId: accountId },
+        }),
+      ).toMatchObject({
+        initialImportCursor: 'cursor-2',
+        initialImportStatus: 'IN_PROGRESS',
+      });
+      while (await restarted.processNext()) {}
+      expect(listPrivateDialogs.mock.calls).toEqual([
+        [{ cursor: null, limit: 20 }],
+        [{ cursor: 'cursor-2', limit: 20 }],
+      ]);
+      expect(getHistory).toHaveBeenCalledTimes(2);
+      expect(getScheduledMessageIds).toHaveBeenCalledTimes(2);
+      expect(await service.detail(actor, receipt.id)).toMatchObject({
+        status: 'SUCCESS',
+        updatedDialogs: 2,
+        accounts: [
+          {
+            initialPhase: 'COMPLETE',
+            scannedDialogs: 2,
+            importedConversations: 2,
+            importedMessages: 2,
+            historyFailures: 0,
+          },
+        ],
+      });
+      expect(
+        await db.telegramCrmMessage.count({ where: { workspaceId } }),
+      ).toBe(2);
+      expect(
+        await db.telegramCrmAccountSyncState.findUnique({
+          where: { mtprotoAccountId: accountId },
+        }),
+      ).toMatchObject({
+        initialImportCursor: null,
+        initialImportStatus: 'COMPLETED',
+      });
+      expect(await service.admit(actor, input)).toEqual(
+        await service.detail(actor, receipt.id),
+      );
+    });
+
+    it.each(['INITIAL_SYNC_FAILED','RUNTIME_RECOVERY_FAILED'])('preserves only independent CRM sync error %s',async code=>{
+      await db.telegramCrmAccountSyncState.create({data:{workspaceId,mtprotoAccountId:accountId,status:'FAILED',initialImportStatus:'FAILED',lastErrorCode:code,lastErrorMessage:'Synthetic failure'}});
+      const receipt=await service.admit(actor,{...command(),mode:'FULL'});
+      listPrivateDialogs.mockResolvedValueOnce(dialogPage('1000',null,true));
+      getHistory.mockResolvedValueOnce(historyPage('1000',71));
+      getScheduledMessageIds.mockResolvedValue([91]);
+      const worker=makeWorker(db);while(await worker.processNext()){}
+      expect(await service.detail(actor,receipt.id)).toMatchObject({status:'SUCCESS'});
+      expect(await db.telegramCrmAccountSyncState.findUnique({where:{mtprotoAccountId:accountId}})).toMatchObject({
+        initialImportStatus:'COMPLETED',status:code==='INITIAL_SYNC_FAILED'?'IDLE':'FAILED',
+        lastErrorCode:code==='INITIAL_SYNC_FAILED'?null:code,
+      });
+    });
+
+    it('persists per-conversation history failure and still reconciles the schedule', async () => {
+      const receipt = await service.admit(actor, {
+        ...command(),
+        mode: 'FULL',
+      });
+      listPrivateDialogs.mockResolvedValueOnce(dialogPage('1000', null, true));
+      getHistory.mockRejectedValueOnce(
+        new Error('Synthetic inaccessible history'),
+      );
+      getScheduledMessageIds.mockResolvedValue([91]);
+      const worker = makeWorker(db);
+      while (await worker.processNext()) {}
+      expect(await service.detail(actor, receipt.id)).toMatchObject({
+        status: 'PARTIAL',
+        updatedDialogs: 1,
+        accounts: [
+          {
+            initialPhase: 'COMPLETE',
+            historyFailures: 1,
+            importedConversations: 1,
+          },
+        ],
+      });
+      expect(
+        await service.historyTargets(actor, receipt.id, accountId),
+      ).toMatchObject({
+        items: [
+          { status: 'FAILED', errorCode: 'CRM_INITIAL_HISTORY_READ_FAILED' },
+        ],
+      });
+      await expect(
+        service.historyTargets(peer, receipt.id, accountId),
+      ).rejects.toMatchObject({ status: 404 });
+    });
+
+    it('preserves committed dialogs, but rejects cancelled history and later schedule effects', async () => {
+      const receipt = await service.admit(actor, {
+        ...command(),
+        mode: 'FULL',
+      });
+      listPrivateDialogs.mockResolvedValueOnce(dialogPage('1000', null, true));
+      getHistory.mockImplementationOnce(async ({ telegramUserId }) => {
+        await service.cancel(actor, receipt.id);
+        return historyPage(telegramUserId, 71);
+      });
+      await makeWorker(db).processNext();
+      await makeWorker(second).processNext();
+      expect(await service.detail(actor, receipt.id)).toMatchObject({
+        status: 'PARTIAL',
+        accounts: [
+          {
+            status: 'CANCELLED',
+            importedConversations: 1,
+            importedMessages: 0,
+          },
+        ],
+      });
+      expect(
+        await db.telegramCrmMessage.count({ where: { workspaceId } }),
+      ).toBe(0);
+      expect(getScheduledMessageIds).not.toHaveBeenCalled();
+    });
     it('admits immutable actor-scoped targets and recovers the next batch after restart', async () => {
       const rows = await conversations(13);
       const input = command();

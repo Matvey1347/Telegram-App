@@ -69,14 +69,14 @@ export async function finishCrmScheduleSyncBatch(
     counts.find((row) => row.status === status)?._count._all ?? 0;
   const pending = count('PENDING'),
     success = count('SUCCESS'),
-    failed = count('FAILED') + count('STALE');
+    failed = count('FAILED') + count('STALE') + claim.historyFailures;
   await tx.telegramCrmScheduleSyncAccount.update({
     where: { id: claim.id },
     data: {
       status: pending
         ? 'PENDING'
         : failed
-          ? success
+          ? success || claim.importedConversations || claim.importedMessages
             ? 'PARTIAL'
             : 'FAILED'
           : 'SUCCESS',

@@ -1,3 +1,4 @@
+import type { CrmInitialReadEvidence } from './telegram-crm-initial-read-evidence';
 import { repairCrmUnreadAfterRecovery } from './telegram-crm-unread-recovery';
 import type { TelegramCrmChatActions } from '@api/telegram/shared/mtproto/telegram-crm-mtproto.types';
 import { publishCrmPeerActivity } from './telegram-crm-peer-activity';
@@ -49,6 +50,9 @@ export class TelegramCrmBatchStoreService {
       folders?: TelegramCrmMtprotoDialogFolder[];
       checkpoint?: TelegramCrmMtprotoCheckpoint;
       preserveUnread?: boolean;
+      initialReadEvidence?: CrmInitialReadEvidence;
+      guard?: (tx: Prisma.TransactionClient) => Promise<void>;
+      afterStore?: (tx: Prisma.TransactionClient, counts:{importedPeers:number;importedConversations:number;importedMessages:number}) => Promise<void>;
     },
   ) {
     return this.dialogs.store({
@@ -447,6 +451,8 @@ export class TelegramCrmBatchStoreService {
 
   async importHistoryBatch(
     input: BatchContext & {
+      guard?: (tx: Prisma.TransactionClient) => Promise<void>;
+      afterStore?: (tx: Prisma.TransactionClient, imported:number) => Promise<void>;
       histories: Array<{
         conversation: { id: string; contactId: string | null };
         messages: TelegramCrmMtprotoMessage[];
@@ -458,6 +464,7 @@ export class TelegramCrmBatchStoreService {
     if (!input.histories.length) return { imported: 0, edited: 0 };
     const stored = await this.prisma.$transaction(
       async (tx) => {
+        await input.guard?.(tx);
         const result = await this.messages.store(
           tx,
           input,
@@ -490,6 +497,7 @@ export class TelegramCrmBatchStoreService {
           AND conversation."workspaceId" = ${input.workspaceId}
           AND conversation."mtprotoAccountId" = ${input.accountId}
         `);
+        await input.afterStore?.(tx,result.created.length);
         return result;
       },
       { timeout: 30_000 },

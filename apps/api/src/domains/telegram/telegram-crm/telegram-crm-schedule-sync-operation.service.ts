@@ -77,6 +77,13 @@ async function receipts(
       .map((account) => ({
         accountId: account.accountId,
         accountLabel: account.accountLabel,
+        initialPhase:
+          account.initialPhase as CrmScheduleSyncAccountResult['initialPhase'],
+        scannedDialogs: account.scannedDialogs,
+        importedPeers: account.importedPeers,
+        importedConversations: account.importedConversations,
+        importedMessages: account.importedMessages,
+        historyFailures: account.historyFailures,
         status: account.status,
         errorCode: account.errorCode,
         ...(byStage.get(account.id) ?? emptyCounts),
@@ -96,11 +103,34 @@ async function receipts(
     const active = accounts.some(
       (account) => account.status === 'PENDING' || account.status === 'RUNNING',
     );
-    const failures = total.failed + total.stale + total.cancelled;
+    const failures =
+      total.failed +
+      total.stale +
+      accounts.reduce((sum, account) => sum + account.historyFailures, 0);
+    const hadSuccess =
+      total.checked > total.failed + total.stale ||
+      accounts.some(
+        (account) =>
+          account.importedConversations > 0 ||
+          account.importedMessages > 0 ||
+          account.status === 'SUCCESS',
+      );
+    const hadFailure =
+      failures > 0 ||
+      accounts.some(
+        (account) =>
+          account.status === 'FAILED' ||
+          account.status === 'PARTIAL' ||
+          account.status === 'STALE',
+      );
+    const hadCancellation = accounts.some(
+      (account) => account.status === 'CANCELLED',
+    );
     return {
       id: row.id,
       clientCommandId: row.clientCommandId,
       accountIds: row.accountIds,
+      mode: row.mode as CrmScheduleSyncOperation['mode'],
       acceptedAt: row.acceptedAt.toISOString(),
       updatedAt: new Date(
         Math.max(
@@ -112,10 +142,10 @@ async function receipts(
         ? accounts.some((account) => account.status === 'RUNNING')
           ? 'RUNNING'
           : 'PENDING'
-        : failures
-          ? total.checked > total.failed + total.stale
+        : hadFailure || hadCancellation
+          ? hadSuccess
             ? 'PARTIAL'
-            : total.failed || total.stale
+            : hadFailure
               ? 'FAILED'
               : 'CANCELLED'
           : 'SUCCESS',
@@ -143,6 +173,9 @@ export class TelegramCrmScheduleSyncOperations {
   async admit(actorUserId: string, input: CrmScheduleSyncCommand) {
     const scope = await this.scope(actorUserId);
     const accountIds = [...new Set(input.accountIds)].sort();
+    const mode = input.mode ?? 'SCHEDULES';
+    if (mode !== 'SCHEDULES' && mode !== 'FULL')
+      throw new BadRequestException('CRM_SYNC_MODE_INVALID');
     if (!accountIds.length || accountIds.length > maximumAccounts)
       throw new BadRequestException('CRM_SCHEDULE_SYNC_ACCOUNT_LIMIT');
     const key = {
@@ -158,7 +191,7 @@ export class TelegramCrmScheduleSyncOperations {
                 tx,
                 `crm-schedule-sync:${scope.workspaceId}`,
               );
-              await this.authorization.requireInTransaction(
+              const access = await this.authorization.requireInTransaction(
                 tx,
                 actorUserId,
                 scope.workspaceId,
@@ -172,7 +205,8 @@ export class TelegramCrmScheduleSyncOperations {
               if (existing) {
                 if (
                   JSON.stringify(existing.accountIds) !==
-                  JSON.stringify(accountIds)
+                    JSON.stringify(accountIds) ||
+                  existing.mode !== mode
                 )
                   throw new ConflictException(
                     'CRM_SCHEDULE_SYNC_COMMAND_CONFLICT',
@@ -216,19 +250,39 @@ export class TelegramCrmScheduleSyncOperations {
                 account,
                 bindingKey: crmRuntimeSessionKey(account),
               }));
-              const conversations = await tx.telegramCrmConversation.findMany({
-                where: {
-                  workspaceId: scope.workspaceId,
-                  mtprotoAccountId: { in: accountIds },
-                },
-                orderBy: [{ mtprotoAccountId: 'asc' }, { id: 'asc' }],
-                select: {
-                  id: true,
-                  mtprotoAccountId: true,
-                  peer: { select: { telegramUserId: true } },
-                },
-                take: maximumTargets + 1,
-              });
+              const syncStates =
+                mode === 'FULL'
+                  ? await tx.telegramCrmAccountSyncState.findMany({
+                      where: {
+                        workspaceId: scope.workspaceId,
+                        mtprotoAccountId: { in: accountIds },
+                      },
+                      select: {
+                        mtprotoAccountId: true,
+                        initialImportStatus: true,
+                        initialImportCursor: true,
+                      },
+                    })
+                  : [];
+              const stateByAccount = new Map(
+                syncStates.map((state) => [state.mtprotoAccountId, state]),
+              );
+              const conversations =
+                mode === 'FULL'
+                  ? []
+                  : await tx.telegramCrmConversation.findMany({
+                      where: {
+                        workspaceId: scope.workspaceId,
+                        mtprotoAccountId: { in: accountIds },
+                      },
+                      orderBy: [{ mtprotoAccountId: 'asc' }, { id: 'asc' }],
+                      select: {
+                        id: true,
+                        mtprotoAccountId: true,
+                        peer: { select: { telegramUserId: true } },
+                      },
+                      take: maximumTargets + 1,
+                    });
               if (conversations.length > maximumTargets)
                 throw new BadRequestException(
                   'CRM_SCHEDULE_SYNC_CONVERSATION_LIMIT',
@@ -257,13 +311,30 @@ export class TelegramCrmScheduleSyncOperations {
                 });
               const operation =
                 await tx.telegramCrmScheduleSyncOperation.create({
-                  data: { ...key, accountIds, acceptedAt: now },
+                  data: { ...key, accountIds, mode, acceptedAt: now },
                 });
               const stages =
                 await tx.telegramCrmScheduleSyncAccount.createManyAndReturn({
                   data: bindings.map(({ account, bindingKey }) => {
-                    const pending = Boolean(byAccount.get(account.id)?.length);
+                    const pending =
+                      mode === 'FULL' ||
+                      Boolean(byAccount.get(account.id)?.length);
+                    const state = stateByAccount.get(account.id);
                     return {
+                      ...(mode === 'FULL'
+                        ? {
+                            initialPhase: 'DIALOGS',
+                            initialActorMemberId: access.memberId,
+                            dialogCursor:
+                              state?.initialImportStatus === 'COMPLETED'
+                                ? null
+                                : (state?.initialImportCursor ?? null),
+                            olderHistoryBudget:
+                              state?.initialImportStatus === 'COMPLETED'
+                                ? 20
+                                : 0,
+                          }
+                        : {}),
                       operationId: operation.id,
                       accountId: account.id,
                       accountLabel: account.label,
@@ -353,11 +424,10 @@ export class TelegramCrmScheduleSyncOperations {
       throw new NotFoundException('CRM schedule sync receipt not found');
     return (await receipts(this.prisma, [operation]))[0];
   }
-  async targets(
+  private async targetAccount(
     actorUserId: string,
     id: string,
     accountId: string,
-    cursor?: string,
   ) {
     const scope = await this.scope(actorUserId);
     const account = await this.prisma.telegramCrmScheduleSyncAccount.findFirst({
@@ -366,6 +436,42 @@ export class TelegramCrmScheduleSyncOperations {
     });
     if (!account)
       throw new NotFoundException('CRM schedule sync receipt not found');
+    return account;
+  }
+  async historyTargets(
+    actorUserId: string,
+    id: string,
+    accountId: string,
+    cursor?: string,
+  ) {
+    const account = await this.targetAccount(actorUserId, id, accountId);
+    const rows = await this.prisma.telegramCrmInitialSyncTarget.findMany({
+      where: {
+        accountStageId: account.id,
+        ...(cursor && { conversationId: { gt: cursor } }),
+      },
+      select: {
+        conversationId: true,
+        status: true,
+        importedMessages: true,
+        errorCode: true,
+        checkedAt: true,
+      },
+      orderBy: { conversationId: 'asc' },
+      take: 101,
+    });
+    return {
+      items: rows.slice(0, 100),
+      nextCursor: rows.length > 100 ? rows[99].conversationId : null,
+    };
+  }
+  async targets(
+    actorUserId: string,
+    id: string,
+    accountId: string,
+    cursor?: string,
+  ) {
+    const account = await this.targetAccount(actorUserId, id, accountId);
     const rows = await this.prisma.telegramCrmScheduleSyncTarget.findMany({
       where: {
         accountStageId: account.id,
@@ -411,6 +517,13 @@ export class TelegramCrmScheduleSyncOperations {
           dueAt: null,
           updatedAt: now,
         },
+      });
+      await tx.telegramCrmInitialSyncTarget.updateMany({
+        where: {
+          accountStageId: { in: operation.accounts.map((row) => row.id) },
+          status: 'PENDING',
+        },
+        data: { status: 'CANCELLED', checkedAt: now },
       });
       await tx.telegramCrmScheduleSyncTarget.updateMany({
         where: {
