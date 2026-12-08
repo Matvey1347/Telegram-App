@@ -1,6 +1,7 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { TelegramChannelAnalyticsService } from '../telegram-channels/telegram-channel-analytics.service';
 import { TelegramChannelHistoricalSyncService } from '../telegram-channels/telegram-channel-historical-sync.service';
 import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
 import {
@@ -176,6 +177,10 @@ integration('Durable post metrics observations on PostgreSQL', () => {
   function makeWorker(client: PrismaClient) {
     const metrics = makeMetrics(client);
     const historical = makeHistorical(client);
+    const analytics = new TelegramChannelAnalyticsService(
+      client as never,
+      {} as never,
+    );
     return new TelegramManualSyncWorker(
       client as never,
       {
@@ -186,7 +191,9 @@ integration('Durable post metrics observations on PostgreSQL', () => {
               ? fixtureAccess(client)
               : token === TelegramChannelHistoricalSyncService
                 ? historical
-                : metrics,
+                : token === TelegramChannelAnalyticsService
+                  ? analytics
+                  : metrics,
           ),
       } as never,
     );
@@ -213,8 +220,17 @@ integration('Durable post metrics observations on PostgreSQL', () => {
       id,
     );
   function admit(
-    section: 'POST_METRICS' | 'SELECTION' | 'HISTORICAL_POSTS',
-    sections?: Array<'POST_METRICS' | 'OLDER_METRICS' | 'HISTORICAL_POSTS'>,
+    section:
+      | 'POST_METRICS'
+      | 'SELECTION'
+      | 'HISTORICAL_POSTS'
+      | 'AUDIENCE_SNAPSHOT',
+    sections?: Array<
+      | 'POST_METRICS'
+      | 'OLDER_METRICS'
+      | 'HISTORICAL_POSTS'
+      | 'AUDIENCE_SNAPSHOT'
+    >,
   ) {
     return admitManualSync(db as never, scope(), {
       clientCommandId: randomUUID(),
@@ -286,6 +302,142 @@ integration('Durable post metrics observations on PostgreSQL', () => {
         where: { telegramPost: { workspaceId } },
       }),
     ).toBe(2);
+  });
+
+  it('unblocks each selected stage only after the prior stage commits, including the audience snapshot', async () => {
+    const id = await admit('SELECTION', [
+      'AUDIENCE_SNAPSHOT',
+      'POST_METRICS',
+      'HISTORICAL_POSTS',
+    ]);
+    const targets = await db.telegramManualSyncTarget.findMany({
+      where: { operationId: id },
+    });
+    expect(targets).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          section: 'HISTORICAL_POSTS',
+          blockedBySection: null,
+          metricsDueAt: expect.any(Date),
+        }),
+        expect.objectContaining({
+          section: 'POST_METRICS',
+          blockedBySection: 'HISTORICAL_POSTS',
+          metricsDueAt: null,
+        }),
+        expect.objectContaining({
+          section: 'AUDIENCE_SNAPSHOT',
+          blockedBySection: 'POST_METRICS',
+          metricsDueAt: null,
+        }),
+      ]),
+    );
+    let entered!: () => void;
+    let release!: (value: unknown) => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    getHistory.mockImplementation(() => {
+      entered();
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const read = worker.processNext();
+    await started;
+    expect(await restartedWorker.processNext()).toBe(false);
+    release({
+      dailyStats: [
+        {
+          date: postDate.toISOString().slice(0, 10),
+          viewsCount: 10,
+          reactionsCount: 0,
+          forwardsCount: 0,
+        },
+      ],
+    });
+    await read;
+    expect((await detail(id)).completed).toBe(1);
+    getMetrics.mockResolvedValue([entry('101', 121)]);
+    await restartedWorker.processNext();
+    expect(
+      await db.telegramChannelAudienceSnapshot.count({
+        where: { telegramChannelId: channelId },
+      }),
+    ).toBe(0);
+    await worker.processNext();
+    expect(await detail(id)).toMatchObject({
+      status: 'SUCCESS',
+      completed: 3,
+      targets: expect.arrayContaining([
+        expect.objectContaining({
+          section: 'AUDIENCE_SNAPSHOT',
+          snapshotsCreated: 1,
+        }),
+      ]),
+    });
+    expect(
+      await db.telegramChannelAudienceSnapshot.findMany({
+        where: { telegramChannelId: channelId },
+      }),
+    ).toMatchObject([{ avgViewsRaw: 121 }]);
+    expect(await restartedWorker.processNext()).toBe(false);
+  });
+
+  it('unblocks the next stage after an expired final attempt and keeps its partial result', async () => {
+    const id = await admit('SELECTION', [
+      'HISTORICAL_POSTS',
+      'AUDIENCE_SNAPSHOT',
+    ]);
+    await db.telegramManualSyncTarget.updateMany({
+      where: { operationId: id, section: 'HISTORICAL_POSTS' },
+      data: {
+        attempts: 3,
+        metricsDueAt: new Date(Date.now() - 15000),
+        result: { pointsUpserted: 1 },
+      },
+    });
+    await worker.processNext();
+    expect(await detail(id)).toMatchObject({
+      status: 'PARTIAL',
+      completed: 2,
+      targets: expect.arrayContaining([
+        expect.objectContaining({
+          section: 'HISTORICAL_POSTS',
+          status: 'PARTIAL',
+          pointsUpserted: 1,
+        }),
+        expect.objectContaining({
+          section: 'AUDIENCE_SNAPSHOT',
+          status: 'SUCCESS',
+          snapshotsCreated: 1,
+        }),
+      ]),
+    });
+    expect(getHistory).not.toHaveBeenCalled();
+    expect(
+      await db.telegramChannelAudienceSnapshot.count({
+        where: { telegramChannelId: channelId },
+      }),
+    ).toBe(1);
+  });
+
+  it('cancels dormant stages without rearming them', async () => {
+    const id = await admit('SELECTION', [
+      'HISTORICAL_POSTS',
+      'AUDIENCE_SNAPSHOT',
+    ]);
+    await cancelManualSync(other as never, scope(), id);
+    expect(await detail(id)).toMatchObject({
+      status: 'CANCELLED',
+      cancelled: 2,
+    });
+    expect(await restartedWorker.processNext()).toBe(false);
+    expect(
+      await db.telegramChannelAudienceSnapshot.count({
+        where: { telegramChannelId: channelId },
+      }),
+    ).toBe(0);
   });
 
   it('persists historical daily aggregates with a frozen limit and exact source', async () => {

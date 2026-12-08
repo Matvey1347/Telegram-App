@@ -7262,6 +7262,7 @@ enum TelegramManualSyncSection {
   POST_METRICS
   OLDER_METRICS
   HISTORICAL_POSTS
+  AUDIENCE_SNAPSHOT
   SELECTION
 }
 
@@ -7315,6 +7316,7 @@ model TelegramManualSyncTarget {
   dueAt            DateTime?
   statsDueAt       DateTime?
   metricsDueAt     DateTime?
+  blockedBySection TelegramManualSyncSection?
   claimToken       String?                        @db.Uuid
   attempts         Int                            @default(0)
   result           Json?

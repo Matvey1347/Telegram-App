@@ -258,7 +258,7 @@ export function ChannelSyncScopeModal({
 }
 
 function backgroundSyncStages(selection: TelegramChannelSyncSelection): TelegramManualSyncStage[] {
-  const supported: [keyof TelegramChannelSyncSelection, TelegramManualSyncStage][] = [["syncIncludePublicInfo", "PUBLIC_INFO"], ["syncIncludeHistoricalPosts", "HISTORICAL_POSTS"], ["syncIncludePostMetrics", "POST_METRICS"], ["syncIncludeOlderPosts", "OLDER_METRICS"], ["syncIncludeChannelStats", "BROADCAST_STATS"]];
+  const supported: [keyof TelegramChannelSyncSelection, TelegramManualSyncStage][] = [["syncIncludePublicInfo", "PUBLIC_INFO"], ["syncIncludeHistoricalPosts", "HISTORICAL_POSTS"], ["syncIncludePostMetrics", "POST_METRICS"], ["syncIncludeOlderPosts", "OLDER_METRICS"], ["syncIncludeChannelStats", "BROADCAST_STATS"], ["syncIncludeAudienceSnapshot", "AUDIENCE_SNAPSHOT"]];
   const stages = supported.filter(([key]) => selection[key]).map(([, stage]) => stage);
   return stages.length === Object.values(selection).filter(Boolean).length ? stages : [];
 }

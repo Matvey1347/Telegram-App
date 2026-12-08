@@ -50,7 +50,7 @@ export type TelegramWorkspaceFullSyncResult = {
 };
 
 /** Each selected section is fenced and checkpointed independently. */
-export type TelegramManualSyncStage = "PUBLIC_INFO" | "BROADCAST_STATS" | "POST_METRICS" | "OLDER_METRICS" | "HISTORICAL_POSTS";
+export type TelegramManualSyncStage = "PUBLIC_INFO" | "BROADCAST_STATS" | "POST_METRICS" | "OLDER_METRICS" | "HISTORICAL_POSTS" | "AUDIENCE_SNAPSHOT";
 export type TelegramManualSyncSection = TelegramManualSyncStage | "PUBLIC_INFO_AND_STATS" | "SELECTION";
 export type TelegramManualSyncAdmission = {
   clientCommandId: string;

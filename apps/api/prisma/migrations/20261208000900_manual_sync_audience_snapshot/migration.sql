@@ -1,0 +1,1 @@
+ALTER TYPE "TelegramManualSyncSection" ADD VALUE 'AUDIENCE_SNAPSHOT';

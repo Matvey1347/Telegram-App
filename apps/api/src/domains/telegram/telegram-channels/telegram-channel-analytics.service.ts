@@ -31,16 +31,22 @@ export class TelegramChannelAnalyticsService {
     return Number.isFinite(parsed) ? parsed : null;
   }
 
-  private findChannelById(id: string) {
-    return this.prisma.telegramChannel.findUnique({ where: { id } });
+  private findChannelById(
+    id: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    return db.telegramChannel.findUnique({ where: { id } });
   }
 
-  async getActiveAudienceEstimate(channelId: string) {
-    const channel = await this.findChannelById(channelId);
+  async getActiveAudienceEstimate(
+    channelId: string,
+    db: Prisma.TransactionClient = this.prisma,
+  ) {
+    const channel = await this.findChannelById(channelId, db);
     if (!channel) throw new NotFoundException('Telegram channel not found');
 
     const postsWindow = this.rollingPostsWindow;
-    const posts = await this.prisma.telegramPost.findMany({
+    const posts = await db.telegramPost.findMany({
       where: {
         workspaceId: channel.workspaceId,
         telegramChannelId: channel.id,
@@ -162,9 +168,9 @@ export class TelegramChannelAnalyticsService {
     source = 'sync',
     db: Prisma.TransactionClient = this.prisma,
   ) {
-    const channel = await this.findChannelById(channelId);
+    const channel = await this.findChannelById(channelId, db);
     if (!channel) throw new NotFoundException('Telegram channel not found');
-    const analytics = await this.getActiveAudienceEstimate(channelId);
+    const analytics = await this.getActiveAudienceEstimate(channelId, db);
     return db.telegramChannelAudienceSnapshot.create({
       data: {
         workspaceId: channel.workspaceId,

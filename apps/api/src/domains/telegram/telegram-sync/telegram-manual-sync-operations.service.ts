@@ -74,6 +74,7 @@ function summary(
             'BROADCAST_STATS',
             'POST_METRICS',
             'HISTORICAL_POSTS',
+            'AUDIENCE_SNAPSHOT',
             'OLDER_METRICS',
           ].includes(value),
       ),
@@ -123,7 +124,9 @@ function target(row: TargetRow): TelegramManualSyncTarget {
     reason: typeof result?.reason === 'string' ? result.reason : null,
     pointsUpserted:
       typeof result?.pointsUpserted === 'number' ? result.pointsUpserted : null,
-    ...(row.section === 'POST_METRICS' || row.section === 'OLDER_METRICS'
+    ...(row.section === 'POST_METRICS' ||
+    row.section === 'OLDER_METRICS' ||
+    row.section === 'AUDIENCE_SNAPSHOT'
       ? {
           processedPosts:
             typeof result?.processedPosts === 'number'

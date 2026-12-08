@@ -10,6 +10,7 @@ import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { TelegramChannelDataType, type Prisma } from '@prisma/client';
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramChannelAnalyticsService } from '../telegram-channels/telegram-channel-analytics.service';
 import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
 import { TelegramBroadcastStatsService } from '../telegram-channels/telegram-broadcast-stats.service';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
@@ -120,6 +121,35 @@ export class TelegramManualSyncWorker
     const checkActive = () => {
       if (signal.aborted || this.stopped) throw new ManualSyncClaimLost();
     };
+    if (claim.section === 'AUDIENCE_SNAPSHOT') {
+      const contextId = ContextIdFactory.create();
+      this.moduleRef.registerRequestByContextId(
+        {
+          headers: { 'x-workspace-id': claim.workspaceId },
+          user: { sub: claim.actorUserId },
+        },
+        contextId,
+      );
+      const analytics = await this.moduleRef.resolve(
+        TelegramChannelAnalyticsService,
+        contextId,
+        { strict: false },
+      );
+      await this.prisma.$transaction(
+        async (tx) => {
+          checkActive();
+          await analytics.createAudienceSnapshot(claim.channelId, 'sync', tx);
+          checkActive();
+          await assertManualSyncLive(tx, claim, true);
+          await checkpointManualSyncTarget(tx, claim, {
+            status: 'SUCCESS',
+            result: { snapshotsCreated: 1 },
+          });
+        },
+        { isolationLevel: 'RepeatableRead' },
+      );
+      return;
+    }
     // The network read is outside the transaction. Its eventual response can
     // commit only through the exact live claim in the observation transaction.
     const beforeRemote = async (sourceId?: string) =>

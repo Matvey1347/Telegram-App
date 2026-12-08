@@ -28,6 +28,7 @@ const MANUAL_SYNC_STAGES: TelegramManualSyncStage[] = [
   'POST_METRICS',
   'OLDER_METRICS',
   'BROADCAST_STATS',
+  'AUDIENCE_SNAPSHOT',
 ];
 export type ManualSyncScope = { workspaceId: string; actorUserId: string };
 export type ManualSyncAdmission = {
@@ -260,6 +261,7 @@ export async function admitManualSync(
           PUBLIC_INFO_AND_STATS: 'publicInfoAndStats',
           POST_METRICS: 'postMetrics',
           HISTORICAL_POSTS: 'historicalPosts',
+          AUDIENCE_SNAPSHOT: 'audienceSnapshot',
           OLDER_METRICS: 'olderMetrics',
           SELECTION: 'selection',
         }[section],
@@ -360,7 +362,7 @@ export async function admitManualSync(
           syncIncludePostMetrics: stages.includes('POST_METRICS'),
           syncIncludeOlderPosts: stages.includes('OLDER_METRICS'),
           syncIncludeManagedPosts: false,
-          syncIncludeAudienceSnapshot: false,
+          syncIncludeAudienceSnapshot: stages.includes('AUDIENCE_SNAPSHOT'),
           postSyncLimit: input.postLimit,
         },
       });
@@ -368,22 +370,28 @@ export async function admitManualSync(
     if (targets.length)
       await tx.telegramManualSyncTarget.createMany({
         data: targets.flatMap((target) =>
-          stages.map((stage) => ({
-            ...target,
-            operationId: op.id,
-            section: stage,
-            operationSection: section,
-            postLimit: input.postLimit ?? target.postLimit,
-            dueAt: stage === 'PUBLIC_INFO' ? now : null,
-            metricsDueAt:
-              stage === 'POST_METRICS' ||
-              stage === 'OLDER_METRICS' ||
-              stage === 'HISTORICAL_POSTS'
-                ? now
-                : null,
-            statsDueAt: stage === 'BROADCAST_STATS' ? now : null,
-            updatedAt: now,
-          })),
+          stages.map((stage, index) => {
+            const blockedBySection =
+              section === 'SELECTION' && index > 0 ? stages[index - 1] : null;
+            return {
+              ...target,
+              operationId: op.id,
+              section: stage,
+              operationSection: section,
+              postLimit: input.postLimit ?? target.postLimit,
+              blockedBySection,
+              dueAt: !blockedBySection && stage === 'PUBLIC_INFO' ? now : null,
+              statsDueAt:
+                !blockedBySection && stage === 'BROADCAST_STATS' ? now : null,
+              metricsDueAt:
+                !blockedBySection &&
+                stage !== 'PUBLIC_INFO' &&
+                stage !== 'BROADCAST_STATS'
+                  ? now
+                  : null,
+              updatedAt: now,
+            };
+          }),
         ),
       });
     return op.id;
@@ -609,6 +617,15 @@ export async function checkpointManualSyncTarget(
     },
   });
   if (updated.count !== 1) throw new ManualSyncClaimLost();
+  if (status !== 'PENDING' && claim.operationSection === 'SELECTION')
+    await tx.$executeRaw`
+      UPDATE "TelegramManualSyncTarget" SET "blockedBySection"=NULL,
+        "dueAt"=CASE WHEN section='PUBLIC_INFO' THEN ${now}::timestamp ELSE NULL END,
+        "statsDueAt"=CASE WHEN section='BROADCAST_STATS' THEN ${now}::timestamp ELSE NULL END,
+        "metricsDueAt"=CASE WHEN section NOT IN ('PUBLIC_INFO','BROADCAST_STATS') THEN ${now}::timestamp ELSE NULL END,
+        "updatedAt"=${now}::timestamp
+      WHERE "operationId"=${claim.operationId} AND "channelId"=${claim.channelId}
+        AND "blockedBySection"=${claim.section}::"TelegramManualSyncSection" AND status='PENDING'`;
 }
 
 /** Persist an account-scoped read quota observation before releasing its claim.
@@ -708,6 +725,7 @@ export async function cancelManualSync(
         dueAt: null,
         statsDueAt: null,
         metricsDueAt: null,
+        blockedBySection: null,
         claimToken: null,
         updatedAt: now,
       },

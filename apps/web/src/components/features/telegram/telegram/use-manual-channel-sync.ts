@@ -49,6 +49,8 @@ export function useManualChannelSync(open: boolean, channelId?: string) {
       }
       const metricsChannels = new Set(operation.targets.filter(target => (target.section === "POST_METRICS" || target.section === "HISTORICAL_POSTS") && ((target.processedPosts ?? 0) > 0 || (target.pointsUpserted ?? 0) > 0 || target.status === "SUCCESS")).map(target => target.channelId));
       if (metricsChannels.size) await withFreshApiReads(() => client.invalidateQueries({ predicate: ({ queryKey }) => typeof queryKey[1] === "string" && metricsChannels.has(queryKey[1]) && ([telegramPostKeys.channelPosts("")[0], telegramChannelKeys.analytics("")[0], telegramChannelKeys.performanceHistory("", "30d")[0], telegramChannelKeys.analyticsSources()[0]].includes(queryKey[0] as never)) }));
+      const audienceChannels = new Set(operation.targets.filter(target => target.section === "AUDIENCE_SNAPSHOT" && (target.snapshotsCreated ?? 0) > 0).map(target => target.channelId));
+      if (audienceChannels.size) await withFreshApiReads(() => Promise.all([...audienceChannels].flatMap(id => [client.invalidateQueries({ queryKey: telegramChannelKeys.audienceSnapshots(id) }), client.invalidateQueries({ queryKey: telegramChannelKeys.analytics(id) })])));
       const affected = new Set(operation.targets.filter(({ status, processedPosts }) => status === "SUCCESS" || status === "PARTIAL" || (processedPosts ?? 0) > 0).map(({ channelId }) => channelId));
       if (operation.saveSelection && operation.channelId) affected.add(operation.channelId);
       await withFreshApiReads(() => Promise.all([

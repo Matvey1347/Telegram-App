@@ -79,11 +79,11 @@ export async function claimManualSyncTarget(
       ), clock AS MATERIALIZED (
         SELECT "id", (clock_timestamp() AT TIME ZONE 'UTC') AS now FROM candidate
       )
-      UPDATE "TelegramManualSyncTarget" target
+      , claimed AS (UPDATE "TelegramManualSyncTarget" target
       SET "status" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN CASE WHEN (target."section"='POST_METRICS' AND jsonb_typeof(target."result"->'processedPosts')='number' AND (target."result"->>'processedPosts')::numeric > 0 OR target."section"='HISTORICAL_POSTS' AND jsonb_typeof(target."result"->'pointsUpserted')='number' AND (target."result"->>'pointsUpserted')::numeric > 0) THEN 'PARTIAL'::"TelegramManualSyncTargetStatus" ELSE 'FAILED'::"TelegramManualSyncTargetStatus" END ELSE 'RUNNING'::"TelegramManualSyncTargetStatus" END,
         "dueAt" = CASE WHEN target."section" = 'PUBLIC_INFO' AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
         "statsDueAt" = CASE WHEN target."section" = 'BROADCAST_STATS' AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
-        "metricsDueAt" = CASE WHEN target."section" IN ('POST_METRICS','OLDER_METRICS','HISTORICAL_POSTS') AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
+        "metricsDueAt" = CASE WHEN target."section" NOT IN ('PUBLIC_INFO','BROADCAST_STATS') AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
         "claimToken" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN NULL ELSE ${claimToken}::uuid END,
         "attempts" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN target."attempts" ELSE target."attempts" + 1 END,
         "result" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN COALESCE(target."result", '{}'::jsonb) || jsonb_build_object('code','RETRY_EXHAUSTED','reason',CASE WHEN target."section"='BROADCAST_STATS' THEN 'Could not refresh broadcast statistics.' WHEN target."section" IN ('POST_METRICS','HISTORICAL_POSTS') THEN 'Could not complete the metrics observation.' ELSE 'Could not refresh channel information.' END) ELSE target."result" END,
@@ -95,6 +95,17 @@ export async function claimManualSyncTarget(
         COALESCE(target."dueAt", target."statsDueAt", target."metricsDueAt") AS "dueAt",
         target."claimToken", target."attempts", target."postLimit", operation."workspaceId", operation."actorUserId",
         operation."requestedAccountId", operation."requestedAccountTelegramUserId"
+      ), unblocked AS (
+        UPDATE "TelegramManualSyncTarget" successor SET "blockedBySection"=NULL,
+          "dueAt"=CASE WHEN successor.section='PUBLIC_INFO' THEN clock.now ELSE NULL END,
+          "statsDueAt"=CASE WHEN successor.section='BROADCAST_STATS' THEN clock.now ELSE NULL END,
+          "metricsDueAt"=CASE WHEN successor.section NOT IN ('PUBLIC_INFO','BROADCAST_STATS') THEN clock.now ELSE NULL END,
+          "updatedAt"=clock.now
+        FROM claimed, clock
+        WHERE claimed.status IN ('FAILED','PARTIAL') AND claimed."operationSection"='SELECTION'
+          AND successor."operationId"=claimed."operationId" AND successor."channelId"=claimed."channelId"
+          AND successor."blockedBySection"=claimed.section AND successor.status='PENDING'
+      ) SELECT * FROM claimed
     `;
     if (!row) return null;
     if (row.status === 'RUNNING') return row;
