@@ -210,7 +210,7 @@ describe('Owner transfer diagnosis — regression coverage', () => {
           .fn()
           .mockResolvedValue({ count: 4, importers: [], users: [] }),
       } as unknown as TelegramClient;
-      const count = await mtproto['inviteLinks']['countInviteLinkJoinsInPeriod']({
+      const count = await mtproto['inviteLinks']['singleLinkReader']['countInviteLinkJoinsInPeriod']({
         client,
         peer: new Api.InputPeerSelf(),
         inviteLink: 'https://t.me/+fixture_importers',
