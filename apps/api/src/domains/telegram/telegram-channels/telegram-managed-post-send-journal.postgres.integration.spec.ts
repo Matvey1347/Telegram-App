@@ -1,3 +1,4 @@
+import { TelegramManagedPostReconciliationService } from './telegram-managed-post-reconciliation.service';
 import { MANAGED_POST_MANUAL_ATTENTION } from './managed-post-uncertain-recovery';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { DueTaskSchedule } from '../../operations/scheduled-tasks/due-task-schedule';
@@ -371,6 +372,105 @@ integration('Publication durable ownership with real PostgreSQL', () => {
     } finally {
       await db.telegramManagedPost.delete({ where: { id: future.id } });
     }
+  });
+
+  it('recovers the original late ACK after exhausting the readback budget across workers', async () => {
+    let entered!: () => void;
+    let acknowledge!: (id: string) => void;
+    const started = new Promise<void>((resolve) => { entered = resolve; });
+    const send = jest.fn(() => {
+      entered();
+      return new Promise<string>((resolve) => { acknowledge = resolve; });
+    });
+    const operation = input();
+    const inFlight = journal.runOperation(operation, send, (id) => [id]);
+    await started;
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { status: 'FAILED', deliveryReconciliationAttempts: 2 },
+    });
+
+    const post = { id: postId, workspaceId, telegramChannelId: channelId };
+    const readback = jest.fn(async () => undefined);
+    const project = jest.fn(async () => {
+      const ids = await secondJournal.runOperation(operation, send, (id) => [id]);
+      await secondDb.telegramManagedPost.update({
+        where: { id: postId },
+        data: { status: 'PUBLISHED', telegramMessageIds: ids },
+      });
+    });
+    const worker = (client: PrismaClient, sendJournal: TelegramManagedPostSendJournalService) =>
+      new TelegramManagedPostDeliveryDispatcherService(
+        client as never, { publishManagedPost: project } as never, sendJournal,
+        { resolve: async () => ({ reconcileManagedPostIdentities: readback }) } as never,
+      );
+
+    const claims = await Promise.allSettled([
+      worker(db, journal).dispatch(post),
+      worker(secondDb, secondJournal).dispatch(post),
+    ]);
+    expect(claims.filter((result) => result.status === 'fulfilled' && result.value)).toHaveLength(1);
+    await eventually(async () => {
+      expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } })).toMatchObject({
+        status: 'FAILED', deliveryClaimOwner: null, deliveryNextAttemptAt: null,
+        deliveryReconciliationAttempts: 3, lastError: MANAGED_POST_MANUAL_ATTENTION,
+      });
+    });
+    expect(readback).toHaveBeenCalledTimes(1);
+    expect(project).not.toHaveBeenCalled();
+    const persisted = await db.telegramManagedPostSendOperation.findFirstOrThrow({ where: { postId } });
+    expect(persisted).toMatchObject({ status: 'STARTED', payloadHash: operation.payloadHash });
+
+    acknowledge('1023');
+    await expect(inFlight).resolves.toEqual(['1023']);
+    const restarted = worker(secondDb, secondJournal);
+    expect(await restarted.dispatch(post)).toBe(true);
+    await eventually(async () => {
+      expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } })).toMatchObject({
+        status: 'PUBLISHED', telegramMessageIds: ['1023'], deliveryClaimOwner: null,
+      });
+    });
+    expect(await db.telegramManagedPostSendOperation.findUniqueOrThrow({ where: { id: persisted.id } }))
+      .toMatchObject({ status: 'ACKED', messageIds: ['1023'], payloadHash: operation.payloadHash });
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('admits a fresh LOCAL deadline even when historical recovery fills a batch', async () => {
+    const target = await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+    const scheduledAt = new Date(Date.now() - 1_000);
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { status: 'SCHEDULED', scheduleMode: 'LOCAL', scheduledAt },
+    });
+    const historicalAt = new Date(+scheduledAt - 60_000);
+    await db.telegramManagedPost.createMany({
+      data: Array.from({ length: 25 }, (_, index) => ({
+        title: `Historical operation ${index}`,
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: target.assignedMemberId,
+        status: 'FAILED',
+        scheduleMode: 'LOCAL',
+        scheduledAt: historicalAt,
+        deliveryNextAttemptAt: historicalAt,
+        deliveryAttemptCount: 428,
+      })),
+    });
+    const admitted: string[] = [];
+    const service = new TelegramManagedPostReconciliationService(
+      secondDb as never, {} as never, {} as never, {} as never,
+      { isProductionDeliveryRuntime: () => true } as never,
+      {} as never, {} as never, {} as never, {} as never,
+      { dispatch: async ({ id }: { id: string }) => {
+        admitted.push(id);
+        return true;
+      } } as never,
+    );
+    await service.publishDueLocallyScheduledManagedPosts();
+    expect(admitted).toHaveLength(26);
+    expect(admitted[0]).toBe(postId);
+    expect(await db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } }))
+      .toMatchObject({ scheduledAt });
   });
 
   it('resumes a rate-limited follow-up without repeating its acknowledged prefix', async () => {

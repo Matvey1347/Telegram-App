@@ -53,7 +53,7 @@ describe('TelegramManagedPostReconciliationService local delivery', () => {
       { id: 'a', workspaceId: 'w', telegramChannelId: 'slow' },
       { id: 'b', workspaceId: 'w', telegramChannelId: 'fast' },
     ];
-    const prisma = { telegramManagedPost: { findMany: jest.fn().mockResolvedValue(posts) } };
+    const prisma = { telegramManagedPost: { findMany: jest.fn().mockResolvedValueOnce(posts).mockResolvedValueOnce([]) } };
     const dispatcher = { dispatch: jest.fn().mockResolvedValue(true) };
     const service = new TelegramManagedPostReconciliationService(
       prisma as never, {} as never, {} as never, {} as never,
@@ -62,7 +62,7 @@ describe('TelegramManagedPostReconciliationService local delivery', () => {
     );
     await expect(service.publishDueLocallyScheduledManagedPosts()).resolves.toEqual({ considered: 2, published: 2, failed: 0 });
     expect(dispatcher.dispatch.mock.calls.map(([post]) => post.id)).toEqual(['a', 'b']);
-    expect(prisma.telegramManagedPost.findMany.mock.calls[0][0].where.OR).toContainEqual(expect.objectContaining({ status: 'SCHEDULED', mutualPromotionDelivery: { is: null } }));
+    expect(prisma.telegramManagedPost.findMany.mock.calls[0][0].where).toEqual(expect.objectContaining({ status: 'SCHEDULED', mutualPromotionDelivery: { is: null } }));
   });
 
   it('does not let a local runtime consume the production delivery queue', async () => {

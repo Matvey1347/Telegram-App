@@ -3,7 +3,7 @@ import { telegramOperationSignal } from '@api/telegram/shared/mtproto/telegram-o
 import { managedPostDeliveryEligibility } from './managed-post-delivery-eligibility';
 import { TelegramManagedPostDeliveryDispatcherService } from './telegram-managed-post-delivery-dispatcher.service';
 import { Injectable, Optional } from '@nestjs/common';
-import { TelegramManagedPostStatus } from '@prisma/client';
+import { type Prisma, TelegramManagedPostStatus } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
@@ -13,7 +13,6 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
-import { MANAGED_POST_LOCAL_PUBLISHING_STALE_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { managedPostNotFound } from './telegram-posts.errors';
 
 const IDENTITY_RECONCILIATION_TIMEOUT_MS = 45_000;
@@ -186,43 +185,58 @@ export class TelegramManagedPostReconciliationService {
       return { considered: 0, published: 0, failed: 0 };
     }
     const now = new Date();
-    const stalePublishingCutoff = new Date(
-      now.getTime() - MANAGED_POST_LOCAL_PUBLISHING_STALE_MS,
-    );
-    const duePosts = await this.prisma.telegramManagedPost.findMany({
-      where: {
-        scheduleMode: 'LOCAL',
-        AND: [managedPostDeliveryEligibility(now)],
-        OR: [
-          {
-            status: TelegramManagedPostStatus.FAILED,
-            deliveryNextAttemptAt: { lte: now },
-            deliveryAttemptCount: { gt: 0 },
-          },
-          {
-            status: TelegramManagedPostStatus.SCHEDULED,
-            mutualPromotionDelivery: { is: null },
-            scheduledAt: { lte: now },
-          },
-          {
-            status: TelegramManagedPostStatus.PUBLISHING,
-            deliveryClaimExpiresAt: { lte: now },
-          },
-        ],
-      },
+    const batch = {
       select: { id: true, workspaceId: true, telegramChannelId: true },
-      orderBy: { scheduledAt: 'asc' },
+      orderBy: [{ scheduledAt: 'asc' }, { id: 'asc' }],
       take: 25,
-    });
-    if (!this.dispatcher)
+    } satisfies Prisma.TelegramManagedPostFindManyArgs;
+    const ownership = {
+      scheduleMode: 'LOCAL',
+      AND: [managedPostDeliveryEligibility(now)],
+    } satisfies Prisma.TelegramManagedPostWhereInput;
+    // Keep an independent batch allowance for newly due publications. An
+    // overdue recovery backlog must not consume their admission capacity.
+    const [fresh, recovery] = await Promise.all([
+      this.prisma.telegramManagedPost.findMany({
+        ...batch,
+        where: {
+          ...ownership,
+          status: 'SCHEDULED',
+          mutualPromotionDelivery: { is: null },
+          scheduledAt: { lte: now },
+        },
+      }),
+      this.prisma.telegramManagedPost.findMany({
+        ...batch,
+        where: {
+          ...ownership,
+          OR: [
+            {
+              status: 'FAILED',
+              deliveryNextAttemptAt: { lte: now },
+              deliveryAttemptCount: { gt: 0 },
+            },
+            {
+              status: 'PUBLISHING',
+              deliveryClaimExpiresAt: { lte: now },
+            },
+          ],
+        },
+      }),
+    ]);
+    const dispatcher = this.dispatcher;
+    if (!dispatcher)
       throw new Error('Durable publication dispatcher unavailable');
-    const admitted = await Promise.all(
-      duePosts.map((post) => this.dispatcher!.dispatch(post)),
+    const duePosts = [...fresh, ...recovery];
+    const admitted = await Promise.allSettled(
+      duePosts.map((post) => dispatcher.dispatch(post)),
     );
     return {
       considered: duePosts.length,
-      published: admitted.filter(Boolean).length,
-      failed: 0,
+      published: admitted.filter(
+        (result) => result.status === 'fulfilled' && result.value,
+      ).length,
+      failed: admitted.filter((result) => result.status === 'rejected').length,
     };
   }
 
