@@ -72,6 +72,10 @@ rules: `docs/agents/MULTI_AGENT.md`.
 - A handed-off task is self-contained: goal, files, acceptance scenario, tests.
   One task = one branch = one PR. Review comes from the other provider than the
   author.
+- When the owner writes «приступай» (start), act as coordinator: pick ready
+  `todo` tasks from `docs/ROADMAP.md` (max 3 independent ones), hand each to
+  an executor through `delegate.mjs`, report what started, and stop. Steps:
+  `docs/agents/MULTI_AGENT.md`, section «Команда «приступай»».
 - `tools/agents/*` is development-only tooling and must never be wired into
   application runtime.
 
