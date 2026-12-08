@@ -3,7 +3,11 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { TelegramChannelDataType, TelegramSourceType, TelegramUserAccountStatus } from '@prisma/client';
+import {
+  TelegramChannelDataType,
+  TelegramSourceType,
+  TelegramUserAccountStatus,
+} from '@prisma/client';
 import type { TelegramInviteLinkAccount } from '@telegram-system/shared';
 import { runBounded } from '../../../common/run-bounded';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
@@ -12,9 +16,13 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramInviteAttributionService } from './telegram-invite-attribution.service';
+import { publicInfoObservationClock } from './telegram-public-info-observation';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
-import { InviteCreationAccessLost, TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
+import {
+  InviteCreationAccessLost,
+  TelegramInviteLinkCreatorService,
+} from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 
 @Injectable()
 export class TelegramInviteLinkRegistrationService {
@@ -50,76 +58,165 @@ export class TelegramInviteLinkRegistrationService {
     if (!channel) throw new NotFoundException('Telegram channel not found');
 
     const stored = await this.prisma.telegramInviteLink.findUnique({
-      where: { workspaceId_telegramChannelId_url: { workspaceId, telegramChannelId: channelId, url: inviteLink } },
+      where: {
+        workspaceId_telegramChannelId_url: {
+          workspaceId,
+          telegramChannelId: channelId,
+          url: inviteLink,
+        },
+      },
       select: {
-        url: true, name: true, creatorTelegramUserId: true, creatorFirstName: true,
-        creatorLastName: true, creatorPhotoUrl: true, creatorUsername: true,
-        telegramCreatedAt: true, expireDate: true, memberLimit: true,
-        createsJoinRequest: true, isRevoked: true,
+        url: true,
+        name: true,
+        creatorTelegramUserId: true,
+        creatorFirstName: true,
+        creatorLastName: true,
+        creatorPhotoUrl: true,
+        creatorUsername: true,
+        telegramCreatedAt: true,
+        expireDate: true,
+        memberLimit: true,
+        createsJoinRequest: true,
+        isRevoked: true,
       },
     });
-    const knownInvite = stored?.creatorTelegramUserId ? {
-      url: stored.url, title: stored.name, telegramCreatorUserId: stored.creatorTelegramUserId,
-      creatorFirstName: stored.creatorFirstName, creatorLastName: stored.creatorLastName,
-      creatorPhotoUrl: stored.creatorPhotoUrl, creatorUsername: stored.creatorUsername,
-      createdAt: stored.telegramCreatedAt, startDate: null, expireDate: stored.expireDate,
-      usageLimit: stored.memberLimit, requestNeeded: stored.createsJoinRequest !== false,
-      permanent: false, revoked: stored.isRevoked,
-    } : undefined;
+    const knownInvite = stored?.creatorTelegramUserId
+      ? {
+          url: stored.url,
+          title: stored.name,
+          telegramCreatorUserId: stored.creatorTelegramUserId,
+          creatorFirstName: stored.creatorFirstName,
+          creatorLastName: stored.creatorLastName,
+          creatorPhotoUrl: stored.creatorPhotoUrl,
+          creatorUsername: stored.creatorUsername,
+          createdAt: stored.telegramCreatedAt,
+          startDate: null,
+          expireDate: stored.expireDate,
+          usageLimit: stored.memberLimit,
+          requestNeeded: stored.createsJoinRequest !== false,
+          permanent: false,
+          revoked: stored.isRevoked,
+        }
+      : undefined;
     const sources = await this.accessSources(workspaceId, channelId);
-    const candidates = [...sources].sort((left, right) =>
-      this.sourceAccess.scoreSource(right, TelegramChannelDataType.INVITE_LINKS) -
-      this.sourceAccess.scoreSource(left, TelegramChannelDataType.INVITE_LINKS),
-    ).map((candidate) => candidate.sourceId);
-    let remote: Awaited<ReturnType<TelegramMtprotoClient['getChannelInviteLink']>> | undefined;
+    const candidates = [...sources]
+      .sort(
+        (left, right) =>
+          this.sourceAccess.scoreSource(
+            right,
+            TelegramChannelDataType.INVITE_LINKS,
+          ) -
+          this.sourceAccess.scoreSource(
+            left,
+            TelegramChannelDataType.INVITE_LINKS,
+          ),
+      )
+      .map((candidate) => candidate.sourceId);
+    const observedAt = await publicInfoObservationClock(this.prisma);
+    let remote:
+      | Awaited<ReturnType<TelegramMtprotoClient['getChannelInviteLink']>>
+      | undefined;
     const tryAccount = async (accountId: string) => {
       try {
-        const account = await this.access.connectedAccount(workspaceId, channelId, accountId);
+        const account = await this.access.connectedAccount(
+          workspaceId,
+          channelId,
+          accountId,
+        );
         const result = await this.mtproto.getChannelInviteLink({
-          ...this.access.accountCredentials(account), channel, inviteLink,
-          joinedFrom: period?.from, joinedUntil: period?.until,
+          ...this.access.accountCredentials(account),
+          channel,
+          inviteLink,
+          joinedFrom: period?.from,
+          joinedUntil: period?.until,
           includePendingSince: period?.includePending,
           ...(knownInvite ? { knownInvite } : {}),
           preferLivePending: true,
         });
         remote = {
           ...result,
-          ...(result.usageObserved === false && remote && remote.usageObserved !== false
-            ? { usage: remote.usage, usageObserved: true } : {}),
-          ...(result.requestedObserved === false && remote && remote.requestedObserved !== false
-            ? { requested: remote.requested, requestedObserved: true } : {}),
-          ...(period ? {
-            joinedWithinPeriod: result.joinedWithinPeriod ?? remote?.joinedWithinPeriod ?? null,
-            pendingWithinPeriod: result.pendingWithinPeriod ?? remote?.pendingWithinPeriod ?? null,
-          } : {}),
+          ...(result.usageObserved === false &&
+          remote &&
+          remote.usageObserved !== false
+            ? { usage: remote.usage, usageObserved: true }
+            : {}),
+          ...(result.requestedObserved === false &&
+          remote &&
+          remote.requestedObserved !== false
+            ? { requested: remote.requested, requestedObserved: true }
+            : {}),
+          ...(period
+            ? {
+                joinedWithinPeriod:
+                  result.joinedWithinPeriod ??
+                  remote?.joinedWithinPeriod ??
+                  null,
+                pendingWithinPeriod:
+                  result.pendingWithinPeriod ??
+                  remote?.pendingWithinPeriod ??
+                  null,
+              }
+            : {}),
         };
-        return Boolean(result.revoked || (result.expireDate && result.expireDate <= new Date()) ||
-          (period ? remote.joinedWithinPeriod != null && remote.requestedObserved !== false &&
-            (!period.includePending || remote.pendingWithinPeriod != null)
-            : remote.usageObserved !== false && remote.requestedObserved !== false));
+        return Boolean(
+          result.revoked ||
+          (result.expireDate && result.expireDate <= new Date()) ||
+          (period
+            ? remote.joinedWithinPeriod != null &&
+              remote.requestedObserved !== false &&
+              (!period.includePending || remote.pendingWithinPeriod != null)
+            : remote.usageObserved !== false &&
+              remote.requestedObserved !== false),
+        );
       } catch {
         return false;
       }
     };
     let complete = false;
     for (const candidate of candidates) {
-      if (await tryAccount(candidate)) { complete = true; break; }
+      if (await tryAccount(candidate)) {
+        complete = true;
+        break;
+      }
     }
     if (knownInvite && !complete) {
       const verified = await this.accounts(userId, channelId);
-      const alternates = verified.filter((account) => !candidates.includes(account.sourceId));
+      const alternates = verified.filter(
+        (account) => !candidates.includes(account.sourceId),
+      );
       for (const alternate of alternates) {
         if (await tryAccount(alternate.sourceId)) break;
       }
     }
-    const observation = remote as Awaited<ReturnType<TelegramMtprotoClient['getChannelInviteLink']>> | undefined;
+    const observation = remote as
+      | Awaited<ReturnType<TelegramMtprotoClient['getChannelInviteLink']>>
+      | undefined;
     if (!observation) {
       await this.prisma.telegramInviteLink.updateMany({
         where: {
-          workspaceId, telegramChannelId: channelId, url: inviteLink,
-          OR: [{ joinedObserved: true }, { joinedObserved: null }, { requestedObserved: true }, { requestedObserved: null }],
+          workspaceId,
+          telegramChannelId: channelId,
+          url: inviteLink,
+          OR: [
+            { joinedObserved: true },
+            { joinedObserved: null },
+            { requestedObserved: true },
+            { requestedObserved: null },
+          ],
+          AND: [
+            {
+              OR: [
+                { remoteObservedAt: null },
+                { remoteObservedAt: { lte: observedAt } },
+              ],
+            },
+          ],
         },
-        data: { joinedObserved: false, requestedObserved: false },
+        data: {
+          joinedObserved: false,
+          requestedObserved: false,
+          remoteObservedAt: observedAt,
+        },
       });
       throw new BadRequestException(
         'The connected accounts could not read this invite link. Refresh channel access or create a new link.',
@@ -139,13 +236,19 @@ export class TelegramInviteLinkRegistrationService {
       workspaceId,
       channelId,
       link: observation,
+      observedAt,
       maps,
       processedCount: 1,
       totalLinks: 1,
       warnings: [],
       progressStep: { current: 1, total: 1 },
     });
-    if (!period) await this.inviteSync.recordSingleInviteObservation(workspaceId, channelId, persisted);
+    if (!period)
+      await this.inviteSync.recordSingleInviteObservation(
+        workspaceId,
+        channelId,
+        persisted,
+      );
     return {
       id: persisted.upserted.id,
       // The selector that initiated registration needs the Telegram title
@@ -153,15 +256,27 @@ export class TelegramInviteLinkRegistrationService {
       name: observation.title || 'Imported MTProto link',
       url: observation.url,
       workspaceId,
-      currentJoinedCount: observation.usageObserved === false ? null : persisted.upserted.joinedCount,
-      currentRequestedCount: observation.requestedObserved === false ? null : persisted.upserted.requestedCount,
+      currentJoinedCount:
+        observation.usageObserved === false
+          ? null
+          : persisted.upserted.joinedCount,
+      currentRequestedCount:
+        observation.requestedObserved === false
+          ? null
+          : persisted.upserted.requestedCount,
       joinedWithinPeriod: observation.joinedWithinPeriod ?? null,
-      ...(period?.includePending ? { pendingWithinPeriod: observation.pendingWithinPeriod ?? null } : {}),
+      ...(period?.includePending
+        ? { pendingWithinPeriod: observation.pendingWithinPeriod ?? null }
+        : {}),
     };
   }
 
-  async accounts(userId: string, channelId: string): Promise<TelegramInviteLinkAccount[]> {
-    const workspaceId = await this.workspaceService.resolveWorkspaceIdForUser(userId);
+  async accounts(
+    userId: string,
+    channelId: string,
+  ): Promise<TelegramInviteLinkAccount[]> {
+    const workspaceId =
+      await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
       where: { id: channelId, workspaceId, isActive: true },
       select: { username: true, telegramChatId: true, inviteLink: true },
@@ -169,43 +284,73 @@ export class TelegramInviteLinkRegistrationService {
     if (!channel) throw new NotFoundException('Telegram channel not found');
     const accounts = await this.prisma.telegramUserAccountIntegration.findMany({
       where: {
-        workspaceId, isActive: true, status: TelegramUserAccountStatus.connected,
+        workspaceId,
+        isActive: true,
+        status: TelegramUserAccountStatus.connected,
         sessionEncrypted: { not: null },
       },
       select: {
-        id: true, username: true, label: true, firstName: true, photoUrl: true,
+        id: true,
+        username: true,
+        label: true,
+        firstName: true,
+        photoUrl: true,
         isPreferredInviteLinkAccount: true,
-        apiId: true, apiHashEncrypted: true, apiHashIv: true, apiHashAuthTag: true,
-        sessionEncrypted: true, sessionIv: true, sessionAuthTag: true,
+        apiId: true,
+        apiHashEncrypted: true,
+        apiHashIv: true,
+        apiHashAuthTag: true,
+        sessionEncrypted: true,
+        sessionIv: true,
+        sessionAuthTag: true,
       },
     });
     const expectedId = normalizeTelegramChannelId(channel.telegramChatId);
-    const verified = await runBounded(accounts, 3, async (account): Promise<TelegramInviteLinkAccount | null> => {
-      try {
-        const observed = await this.mtproto.getPublicChannelInfo({
-          ...this.access.accountCredentials(account), channel, accessOnly: true,
-        });
-        if (observed.kind !== 'channel' ||
-            (expectedId && normalizeTelegramChannelId(observed.telegramChatId) !== expectedId)) return null;
-        const role = observed.isCreator ? 'OWNER' : observed.adminRights?.inviteUsers ? 'ADMIN' : null;
-        if (!role) return null;
-        return {
-          sourceId: account.id,
-          displayName: this.access.sourceDisplayName(account),
-          avatarUrl: account.photoUrl,
-          role,
-          isPreferredInviteLinkAccount: account.isPreferredInviteLinkAccount,
-        };
-      } catch {
-        return null;
-      }
-    });
+    const verified = await runBounded(
+      accounts,
+      3,
+      async (account): Promise<TelegramInviteLinkAccount | null> => {
+        try {
+          const observed = await this.mtproto.getPublicChannelInfo({
+            ...this.access.accountCredentials(account),
+            channel,
+            accessOnly: true,
+          });
+          if (
+            observed.kind !== 'channel' ||
+            (expectedId &&
+              normalizeTelegramChannelId(observed.telegramChatId) !==
+                expectedId)
+          )
+            return null;
+          const role = observed.isCreator
+            ? 'OWNER'
+            : observed.adminRights?.inviteUsers
+              ? 'ADMIN'
+              : null;
+          if (!role) return null;
+          return {
+            sourceId: account.id,
+            displayName: this.access.sourceDisplayName(account),
+            avatarUrl: account.photoUrl,
+            role,
+            isPreferredInviteLinkAccount: account.isPreferredInviteLinkAccount,
+          };
+        } catch {
+          return null;
+        }
+      },
+    );
     return verified
-      .filter((account): account is TelegramInviteLinkAccount => account != null)
-      .sort((left, right) =>
-        Number(right.isPreferredInviteLinkAccount) - Number(left.isPreferredInviteLinkAccount) ||
-        Number(right.role === 'OWNER') - Number(left.role === 'OWNER') ||
-        left.displayName.localeCompare(right.displayName),
+      .filter(
+        (account): account is TelegramInviteLinkAccount => account != null,
+      )
+      .sort(
+        (left, right) =>
+          Number(right.isPreferredInviteLinkAccount) -
+            Number(left.isPreferredInviteLinkAccount) ||
+          Number(right.role === 'OWNER') - Number(left.role === 'OWNER') ||
+          left.displayName.localeCompare(right.displayName),
       );
   }
 
@@ -237,9 +382,16 @@ export class TelegramInviteLinkRegistrationService {
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
 
-    const sources = (await this.accessSources(workspaceId, channelId)).sort((left, right) =>
-      this.sourceAccess.scoreSource(right, TelegramChannelDataType.INVITE_LINKS) -
-      this.sourceAccess.scoreSource(left, TelegramChannelDataType.INVITE_LINKS),
+    const sources = (await this.accessSources(workspaceId, channelId)).sort(
+      (left, right) =>
+        this.sourceAccess.scoreSource(
+          right,
+          TelegramChannelDataType.INVITE_LINKS,
+        ) -
+        this.sourceAccess.scoreSource(
+          left,
+          TelegramChannelDataType.INVITE_LINKS,
+        ),
     );
     const requestedAccountId = input.mtprotoAccountId?.trim();
     const candidates = requestedAccountId
@@ -256,23 +408,32 @@ export class TelegramInviteLinkRegistrationService {
         'The invite link expiry must be in the future.',
       );
     }
-    let remote: Awaited<ReturnType<TelegramInviteLinkCreatorService['create']>> | undefined;
+    let remote:
+      | Awaited<ReturnType<TelegramInviteLinkCreatorService['create']>>
+      | undefined;
     for (const sourceId of candidates) {
-      const account = await this.access.connectedAccount(workspaceId, channelId, sourceId).catch((error: unknown) => {
-        if (requestedAccountId) throw error;
-        return null;
-      });
+      const account = await this.access
+        .connectedAccount(workspaceId, channelId, sourceId)
+        .catch((error: unknown) => {
+          if (requestedAccountId) throw error;
+          return null;
+        });
       if (!account) continue;
       try {
         remote = await this.inviteCreator.create({
-          ...this.access.accountCredentials(account), channel, title,
+          ...this.access.accountCredentials(account),
+          channel,
+          title,
           requestNeeded: input.requestNeeded !== false,
-          expiresAt, usageLimit: input.usageLimit, monthlyFeeStars: input.monthlyFeeStars,
+          expiresAt,
+          usageLimit: input.usageLimit,
+          monthlyFeeStars: input.monthlyFeeStars,
         });
         break;
       } catch (error) {
         // This exception occurs before ExportChatInvite. Ambiguous RPC results stop here.
-        if (!(error instanceof InviteCreationAccessLost) || requestedAccountId) throw error;
+        if (!(error instanceof InviteCreationAccessLost) || requestedAccountId)
+          throw error;
       }
     }
     if (!remote) throw new InviteCreationAccessLost();
@@ -309,8 +470,7 @@ export class TelegramInviteLinkRegistrationService {
       channelId,
     );
     return sources.filter(
-      (source) =>
-        source.sourceType === TelegramSourceType.MTPROTO,
+      (source) => source.sourceType === TelegramSourceType.MTPROTO,
     );
   }
 }

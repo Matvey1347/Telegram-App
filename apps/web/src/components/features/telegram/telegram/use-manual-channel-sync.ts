@@ -27,7 +27,7 @@ export function useManualChannelSync(open: boolean, channelId?: string) {
       commandKey: (workspaceId, actorId, input) => `telegram-manual-sync:${JSON.stringify([workspaceId, actorId, input.scope === "CHANNEL" ? {
         scope: input.scope, channelId: input.channelId, section: input.section ?? "PUBLIC_INFO", ...(input.sections && { sections: [...input.sections].sort() }), saveSelection: Boolean(input.saveSelection), postLimit: input.postLimit ?? null,
       } : { ...input, ...(input.sections && { sections: [...input.sections].sort() }) }])}`,
-      hasAppliedItems: (operation) => Boolean(operation.saveSelection) || operation.targets.some((target) => target.pointsUpserted != null || (target.processedPosts ?? 0) > 0) ||
+      hasAppliedItems: (operation) => Boolean(operation.saveSelection) || operation.targets.some((target) => target.pointsUpserted != null || (target.processedPosts ?? 0) > 0 || (target.processedLinks ?? 0) > 0) ||
         (operation.section !== "BROADCAST_STATS" && operation.successful + operation.partial > 0),
       recoveredCommand: (receipt) => receipt.scope === "WORKSPACE" ? {
         input: receipt.section && receipt.section !== "PUBLIC_INFO" ? { scope: "WORKSPACE", section: receipt.section, ...(receipt.sections && { sections: receipt.sections }) } : { scope: "WORKSPACE" },
@@ -49,6 +49,8 @@ export function useManualChannelSync(open: boolean, channelId?: string) {
       }
       const metricsChannels = new Set(operation.targets.filter(target => (target.section === "POST_METRICS" || target.section === "HISTORICAL_POSTS") && ((target.processedPosts ?? 0) > 0 || (target.pointsUpserted ?? 0) > 0 || target.status === "SUCCESS")).map(target => target.channelId));
       if (metricsChannels.size) await withFreshApiReads(() => client.invalidateQueries({ predicate: ({ queryKey }) => typeof queryKey[1] === "string" && metricsChannels.has(queryKey[1]) && ([telegramPostKeys.channelPosts("")[0], telegramChannelKeys.analytics("")[0], telegramChannelKeys.performanceHistory("", "30d")[0], telegramChannelKeys.analyticsSources()[0]].includes(queryKey[0] as never)) }));
+      const inviteChannels = new Set(operation.targets.filter(target => target.section === "INVITE_LINKS" && ((target.processedLinks ?? 0) > 0 || target.status === "SUCCESS" || target.status === "PARTIAL")).map(target => target.channelId));
+      if (inviteChannels.size) await withFreshApiReads(() => Promise.all([...inviteChannels].flatMap(id => [client.invalidateQueries({ queryKey: telegramChannelKeys.inviteLinks(id) }), client.invalidateQueries({ queryKey: telegramChannelKeys.analytics(id) }), client.invalidateQueries({ queryKey: telegramChannelKeys.audienceSnapshots(id) })])));
       const audienceChannels = new Set(operation.targets.filter(target => target.section === "AUDIENCE_SNAPSHOT" && (target.snapshotsCreated ?? 0) > 0).map(target => target.channelId));
       if (audienceChannels.size) await withFreshApiReads(() => Promise.all([...audienceChannels].flatMap(id => [client.invalidateQueries({ queryKey: telegramChannelKeys.audienceSnapshots(id) }), client.invalidateQueries({ queryKey: telegramChannelKeys.analytics(id) })])));
       const affected = new Set(operation.targets.filter(({ status, processedPosts }) => status === "SUCCESS" || status === "PARTIAL" || (processedPosts ?? 0) > 0).map(({ channelId }) => channelId));

@@ -414,9 +414,10 @@ describe("ChannelSyncScopeModal", () => {
       return client;
     };
     localStorage.setItem("telegram:workspace-channel-sync-selection:v1", JSON.stringify(
-      Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map(key => [key, ["syncIncludeHistoricalPosts", "syncIncludePostMetrics", "syncIncludeOlderPosts", "syncIncludeAudienceSnapshot"].includes(key)])),
+      Object.fromEntries(Object.keys(DEFAULT_CHANNEL_SYNC_SELECTION).map(key => [key, ["syncIncludeInviteLinks", "syncIncludeHistoricalPosts", "syncIncludePostMetrics", "syncIncludeOlderPosts", "syncIncludeAudienceSnapshot"].includes(key)])),
     ));
-    const completed = { id: "metrics-op", clientCommandId: "metrics-command", scope: "WORKSPACE", section: "SELECTION", sections: ["HISTORICAL_POSTS", "POST_METRICS", "OLDER_METRICS", "AUDIENCE_SNAPSHOT"], channelId: null, acceptedAt: "2026-12-06T10:00:00Z", updatedAt: "2026-12-06T10:01:00Z", status: "SUCCESS", total: 4, completed: 4, successful: 4, partial: 0, failed: 0, cancelled: 0, active: false, targets: [
+    const completed = { id: "metrics-op", clientCommandId: "metrics-command", scope: "WORKSPACE", section: "SELECTION", sections: ["INVITE_LINKS", "HISTORICAL_POSTS", "POST_METRICS", "OLDER_METRICS", "AUDIENCE_SNAPSHOT"], channelId: null, acceptedAt: "2026-12-06T10:00:00Z", updatedAt: "2026-12-06T10:01:00Z", status: "SUCCESS", total: 5, completed: 5, successful: 5, partial: 0, failed: 0, cancelled: 0, active: false, targets: [
+      { id: "invite", channelId: "channel", channelTitle: "Metrics fixture", section: "INVITE_LINKS", status: "SUCCESS", processedLinks: 7, reason: null },
       { id: "history", channelId: "channel", channelTitle: "Metrics fixture", section: "HISTORICAL_POSTS", status: "SUCCESS", pointsUpserted: 5, reason: null },
       { id: "metrics", channelId: "channel", channelTitle: "Metrics fixture", section: "POST_METRICS", status: "SUCCESS", processedPosts: 61, reason: null },
       { id: "older", channelId: "channel", channelTitle: "Metrics fixture", section: "OLDER_METRICS", status: "SUCCESS", processedPosts: 0, reason: null },
@@ -431,7 +432,7 @@ describe("ChannelSyncScopeModal", () => {
     await waitFor(() => expect(submit).toBeEnabled());
     await user.click(submit);
     await screen.findByText(/Posts processed: 61/);
-    expect(admitManual).toHaveBeenCalledWith({ workspaceId: "workspace-1", actorId: "actor-1" }, expect.objectContaining({ scope: "WORKSPACE", section: "SELECTION", sections: ["HISTORICAL_POSTS", "POST_METRICS", "OLDER_METRICS", "AUDIENCE_SNAPSHOT"] }));
+    expect(admitManual).toHaveBeenCalledWith({ workspaceId: "workspace-1", actorId: "actor-1" }, expect.objectContaining({ scope: "WORKSPACE", section: "SELECTION", sections: ["INVITE_LINKS", "HISTORICAL_POSTS", "POST_METRICS", "OLDER_METRICS", "AUDIENCE_SNAPSHOT"] }));
     first.unmount();
     listManual.mockResolvedValue([completed]);
     getManual.mockResolvedValue(completed);
@@ -439,6 +440,7 @@ describe("ChannelSyncScopeModal", () => {
     await screen.findByText(/Posts processed: 61/);
     expect(screen.getByText(/5 chart points/)).toBeVisible();
     expect(screen.getByText(/Snapshots created: 1/)).toBeVisible();
+    expect(screen.getByText(/Links processed: 7/)).toBeVisible();
     expect(screen.getByText("Selected sync sections · Completed")).toBeVisible();
     expect(admitManual).toHaveBeenCalledTimes(1);
     expect(syncWorkspaceChannels).not.toHaveBeenCalled();

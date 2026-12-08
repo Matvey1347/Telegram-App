@@ -23,7 +23,7 @@ import {
   type PrivateChannelImportHooks,
 } from './telegram-channels.internal';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
-import type { PostMetricsSyncExecution } from './telegram-post-metrics-observation';
+import type { PostMetricsSyncExecution } from './telegram-channel-read-observation';
 import {
   initialImportBackfillStages,
   type InitialImportBackfillParams,

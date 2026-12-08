@@ -12,13 +12,13 @@ export type PostMetricsProgress = {
   imageUrlsUpdated: number;
   imageUrlsFailed: number;
 };
-export type PostMetricsObservationGuard = {
+export type ChannelReadObservationGuard = {
   signal?: AbortSignal;
   expectedChatId: string;
   beforeRemote(sourceId: string): Promise<void>;
   assertLive(tx: Prisma.TransactionClient, sourceId: string): Promise<void>;
 };
-export type PostMetricsSyncExecution = PostMetricsObservationGuard & {
+export type PostMetricsSyncExecution = ChannelReadObservationGuard & {
   onChunkCommitted?(
     tx: Prisma.TransactionClient,
     progress: PostMetricsProgress,
@@ -28,7 +28,13 @@ export type PostMetricsSyncExecution = PostMetricsObservationGuard & {
     progress: PostMetricsProgress,
   ): Promise<void>;
 };
-export class StalePostMetricsObservation extends Error {}
+export class StaleChannelReadObservation extends Error {}
+
+type ObservationLane = 'post-metrics' | 'invite-links';
+const observationColumns = {
+  'post-metrics': Prisma.sql`"lastPostMetricsObservedAt"`,
+  'invite-links': Prisma.sql`"lastInviteLinksObservedAt"`,
+} as const;
 
 type ChannelIdentity = {
   id: string;
@@ -46,6 +52,7 @@ async function lockIdentity(
   channel: ChannelIdentity,
   account: AccountIdentity,
   mode: 'none' | 'share' | 'update',
+  lane: ObservationLane,
 ) {
   const channelLock =
     mode === 'update'
@@ -56,21 +63,21 @@ async function lockIdentity(
   const sourceLock =
     mode === 'none' ? Prisma.empty : Prisma.sql`FOR SHARE NOWAIT`;
   const [current] = await tx.$queryRaw<Array<{ observedAt: Date | null }>>`
-    SELECT "lastPostMetricsObservedAt" AS "observedAt" FROM "TelegramChannel"
+    SELECT ${observationColumns[lane]} AS "observedAt" FROM "TelegramChannel"
     WHERE id=${channel.id} AND "workspaceId"=${channel.workspaceId} AND "isActive" AND "archivedAt" IS NULL
-      AND "telegramChatId" IS NOT DISTINCT FROM ${channel.telegramChatId} AND "username" IS NOT DISTINCT FROM ${channel.username}
+      AND "telegramChatId" IS NOT DISTINCT FROM ${channel.telegramChatId} AND ("telegramChatId" IS NOT NULL OR "username" IS NOT DISTINCT FROM ${channel.username})
     ${channelLock}`;
   if (!current)
-    throw new StalePostMetricsObservation(
-      'Channel identity changed while post metrics were fetched',
+    throw new StaleChannelReadObservation(
+      'Channel identity changed while remote data was fetched',
     );
   const [source] = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT id FROM "TelegramUserAccountIntegration" WHERE id=${account.id} AND "workspaceId"=${channel.workspaceId}
       AND "isActive" AND status='connected' AND "updatedAt"=${account.updatedAt}
       AND "telegramUserId" IS NOT DISTINCT FROM ${account.telegramUserId} ${sourceLock}`;
   if (!source || account.workspaceId !== channel.workspaceId)
-    throw new StalePostMetricsObservation(
-      'Post metrics source changed while the data was fetched',
+    throw new StaleChannelReadObservation(
+      'Telegram source changed while remote data was fetched',
     );
   return current.observedAt;
 }
@@ -78,13 +85,14 @@ async function lockIdentity(
 /** Allocate an observation at the database clock before the network read; even
  * two reads in the same millisecond are ordered. A newer read supersedes late
  * replies, including an observation whose metrics happen to be unchanged. */
-export class PostMetricsObservation {
+export class ChannelReadObservation {
   private constructor(
     private readonly prisma: PrismaService,
     private readonly channel: ChannelIdentity,
     private readonly account: AccountIdentity,
     readonly observedAt: Date,
-    readonly execution?: PostMetricsObservationGuard &
+    private readonly lane: ObservationLane,
+    readonly execution?: ChannelReadObservationGuard &
       Partial<PostMetricsSyncExecution>,
   ) {}
 
@@ -92,7 +100,8 @@ export class PostMetricsObservation {
     prisma: PrismaService,
     channel: ChannelIdentity,
     account: AccountIdentity,
-    execution?: PostMetricsObservationGuard & Partial<PostMetricsSyncExecution>,
+    execution?: ChannelReadObservationGuard & Partial<PostMetricsSyncExecution>,
+    lane: ObservationLane = 'post-metrics',
   ) {
     if (
       execution &&
@@ -101,28 +110,29 @@ export class PostMetricsObservation {
         channel.telegramChatId !== execution.expectedChatId ||
         !account.telegramUserId)
     )
-      throw new StalePostMetricsObservation(
-        'Post metrics source or channel identity changed',
+      throw new StaleChannelReadObservation(
+        'Telegram source or channel identity changed',
       );
     await execution?.beforeRemote(account.id);
     const observedAt = await prisma.$transaction(async (tx) => {
       await acquirePostgresTransactionLock(
         tx,
-        `telegram-post-metrics:${JSON.stringify([channel.workspaceId, channel.id])}`,
+        `telegram-${lane}:${JSON.stringify([channel.workspaceId, channel.id])}`,
       );
       await execution?.assertLive(tx, account.id);
-      await lockIdentity(tx, channel, account, 'update');
+      await lockIdentity(tx, channel, account, 'update', lane);
       const [row] = await tx.$queryRaw<Array<{ observedAt: Date }>>`
-        UPDATE "TelegramChannel" SET "lastPostMetricsObservedAt"=GREATEST(
-          date_trunc('milliseconds',clock_timestamp() AT TIME ZONE 'UTC'), "lastPostMetricsObservedAt" + INTERVAL '1 millisecond')
-        WHERE id=${channel.id} AND "workspaceId"=${channel.workspaceId} RETURNING "lastPostMetricsObservedAt" AS "observedAt"`;
+        UPDATE "TelegramChannel" SET ${observationColumns[lane]}=GREATEST(
+          date_trunc('milliseconds',clock_timestamp() AT TIME ZONE 'UTC'), ${observationColumns[lane]} + INTERVAL '1 millisecond')
+        WHERE id=${channel.id} AND "workspaceId"=${channel.workspaceId} RETURNING ${observationColumns[lane]} AS "observedAt"`;
       return row.observedAt;
     });
-    return new PostMetricsObservation(
+    return new ChannelReadObservation(
       prisma,
       channel,
       account,
       observedAt,
+      lane,
       execution,
     );
   }
@@ -159,17 +169,18 @@ export class PostMetricsObservation {
         this.execution?.signal?.throwIfAborted();
         await acquirePostgresTransactionLock(
           tx,
-          `telegram-post-metrics:${JSON.stringify([this.channel.workspaceId, this.channel.id])}`,
+          `telegram-${this.lane}:${JSON.stringify([this.channel.workspaceId, this.channel.id])}`,
         );
         const current = await lockIdentity(
           tx,
           this.channel,
           this.account,
           'none',
+          this.lane,
         );
         if (!current || +current !== +this.observedAt)
-          throw new StalePostMetricsObservation(
-            'A newer post metrics observation already exists',
+          throw new StaleChannelReadObservation(
+            'A newer channel observation already exists',
           );
         const result = await action(tx);
         this.execution?.signal?.throwIfAborted();
@@ -181,9 +192,10 @@ export class PostMetricsObservation {
           this.channel,
           this.account,
           'share',
+          this.lane,
         );
         if (!final || +final !== +this.observedAt)
-          throw new StalePostMetricsObservation();
+          throw new StaleChannelReadObservation();
         return result;
       },
       { timeout: 20_000 },

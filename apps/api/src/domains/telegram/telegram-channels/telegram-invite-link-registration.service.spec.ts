@@ -39,6 +39,7 @@ describe('TelegramInviteLinkRegistrationService', () => {
         ? overrides.foundChannel
         : channel;
     const prisma = {
+      $queryRaw: jest.fn().mockResolvedValue([{ observedAt: new Date() }]),
       telegramInviteLink: { findUnique: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       telegramUserAccountIntegration: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: {

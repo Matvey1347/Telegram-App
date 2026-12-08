@@ -24,6 +24,7 @@ import { MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT } from '@telegram-system/shared';
 export type ManualSyncSection = TelegramManualSyncStage;
 const MANUAL_SYNC_STAGES: TelegramManualSyncStage[] = [
   'PUBLIC_INFO',
+  'INVITE_LINKS',
   'HISTORICAL_POSTS',
   'POST_METRICS',
   'OLDER_METRICS',
@@ -48,6 +49,8 @@ type FrozenTarget = {
   expectedChatId: string | null;
   expectedUsername: string | null;
   postLimit?: number | null;
+  postsFrom?: Date | null;
+  inviteLinksCreatedFrom?: Date | null;
 };
 
 export type ManualSyncClaim = FrozenTarget &
@@ -158,7 +161,7 @@ async function freezeTargets(
 ): Promise<FrozenTarget[]> {
   const targets = await tx.$queryRaw<FrozenTarget[]>(Prisma.sql`
     SELECT channel."id" AS "channelId", channel."title" AS "channelTitle",
-      channel."telegramChatId" AS "expectedChatId", channel."username" AS "expectedUsername", GREATEST(1, LEAST(${MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT}, channel."postSyncLimit")) AS "postLimit"
+      channel."telegramChatId" AS "expectedChatId", channel."username" AS "expectedUsername", GREATEST(1, LEAST(${MAX_TELEGRAM_CHANNEL_POST_SYNC_LIMIT}, channel."postSyncLimit")) AS "postLimit", channel."postsSyncFrom" AS "postsFrom", channel."inviteLinksSyncFrom" AS "inviteLinksCreatedFrom"
     FROM "TelegramChannel" channel
     WHERE channel."workspaceId" = ${workspaceId}
       AND channel."isActive" = TRUE AND channel."archivedAt" IS NULL
@@ -262,6 +265,7 @@ export async function admitManualSync(
           POST_METRICS: 'postMetrics',
           HISTORICAL_POSTS: 'historicalPosts',
           AUDIENCE_SNAPSHOT: 'audienceSnapshot',
+          INVITE_LINKS: 'inviteLinks',
           OLDER_METRICS: 'olderMetrics',
           SELECTION: 'selection',
         }[section],
@@ -357,7 +361,7 @@ export async function admitManualSync(
         data: {
           syncIncludePublicInfo: stages.includes('PUBLIC_INFO'),
           syncIncludeChannelStats: stages.includes('BROADCAST_STATS'),
-          syncIncludeInviteLinks: false,
+          syncIncludeInviteLinks: stages.includes('INVITE_LINKS'),
           syncIncludeHistoricalPosts: stages.includes('HISTORICAL_POSTS'),
           syncIncludePostMetrics: stages.includes('POST_METRICS'),
           syncIncludeOlderPosts: stages.includes('OLDER_METRICS'),
@@ -424,9 +428,11 @@ async function lockCurrentClaim(
       expectedUsername: string | null;
       attempts: number;
       postLimit: number | null;
+      postsFrom: Date | null;
+      inviteLinksCreatedFrom: Date | null;
     }[]
   >`
-    SELECT COALESCE("dueAt", "statsDueAt", "metricsDueAt") AS "dueAt", "expectedChatId", "expectedUsername", "attempts", "postLimit" FROM "TelegramManualSyncTarget"
+    SELECT COALESCE("dueAt", "statsDueAt", "metricsDueAt") AS "dueAt", "expectedChatId", "expectedUsername", "attempts", "postLimit", "postsFrom", "inviteLinksCreatedFrom" FROM "TelegramManualSyncTarget"
     WHERE "id" = ${claim.id} AND "operationId" = ${claim.operationId}
       AND "channelId" = ${claim.channelId} AND "status" = 'RUNNING' AND "claimToken" = ${claim.claimToken}::uuid
       AND "section" = ${claim.section}::"TelegramManualSyncSection"
@@ -438,7 +444,13 @@ async function lockCurrentClaim(
     target.expectedChatId !== claim.expectedChatId ||
     target.expectedUsername !== claim.expectedUsername ||
     target.attempts !== claim.attempts ||
-    (claim.postLimit !== undefined && target.postLimit !== claim.postLimit)
+    (claim.postLimit !== undefined && target.postLimit !== claim.postLimit) ||
+    (claim.postsFrom !== undefined &&
+      (claim.postsFrom?.getTime() ?? null) !==
+        (target.postsFrom?.getTime() ?? null)) ||
+    (claim.inviteLinksCreatedFrom !== undefined &&
+      (claim.inviteLinksCreatedFrom?.getTime() ?? null) !==
+        (target.inviteLinksCreatedFrom?.getTime() ?? null))
   )
     throw new ManualSyncClaimLost();
   return target.dueAt;
@@ -535,7 +547,8 @@ export async function checkpointManualSyncTarget(
   let preservedProgress: Record<string, unknown> | undefined;
   if (
     (claim.section === 'POST_METRICS' ||
-      claim.section === 'HISTORICAL_POSTS') &&
+      claim.section === 'HISTORICAL_POSTS' ||
+      claim.section === 'INVITE_LINKS') &&
     (status === 'FAILED' || status === 'PENDING')
   ) {
     const previous = await tx.telegramManualSyncTarget.findUnique({
@@ -552,7 +565,9 @@ export async function checkpointManualSyncTarget(
       (typeof progress?.processedPosts === 'number' &&
         progress.processedPosts > 0) ||
       (typeof progress?.pointsUpserted === 'number' &&
-        progress.pointsUpserted > 0)
+        progress.pointsUpserted > 0) ||
+      (typeof progress?.processedLinks === 'number' &&
+        progress.processedLinks > 0)
     ) {
       preservedProgress = progress;
       if (status === 'FAILED') status = 'PARTIAL';

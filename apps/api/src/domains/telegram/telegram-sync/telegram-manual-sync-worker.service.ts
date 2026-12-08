@@ -10,6 +10,7 @@ import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { TelegramChannelDataType, type Prisma } from '@prisma/client';
 import { getTelegramFloodWaitSeconds } from '@api/telegram/shared/mtproto/telegram-session-errors';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramInviteSyncService } from '../telegram-channels/telegram-invite-sync.service';
 import { TelegramChannelAnalyticsService } from '../telegram-channels/telegram-channel-analytics.service';
 import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
 import { TelegramBroadcastStatsService } from '../telegram-channels/telegram-broadcast-stats.service';
@@ -101,7 +102,8 @@ export class TelegramManualSyncWorker
             },
             claim.section === 'BROADCAST_STATS' ||
               claim.section === 'POST_METRICS' ||
-              claim.section === 'HISTORICAL_POSTS'
+              claim.section === 'HISTORICAL_POSTS' ||
+              claim.section === 'INVITE_LINKS'
               ? STATS_EXECUTION_LIMIT_MS
               : EXECUTION_LIMIT_MS,
           );
@@ -318,6 +320,7 @@ export class TelegramManualSyncWorker
     }
     if (
       claim.section === 'HISTORICAL_POSTS' ||
+      claim.section === 'INVITE_LINKS' ||
       claim.section === 'POST_METRICS'
     ) {
       const preferred =
@@ -325,7 +328,9 @@ export class TelegramManualSyncWorker
         (await access.bestMtprotoAccountId(
           claim.workspaceId,
           claim.channelId,
-          TelegramChannelDataType.POSTS,
+          claim.section === 'INVITE_LINKS'
+            ? TelegramChannelDataType.INVITE_LINKS
+            : TelegramChannelDataType.POSTS,
         ));
       const sourceId =
         preferred && allowedAccountIds.has(preferred)
@@ -350,6 +355,39 @@ export class TelegramManualSyncWorker
           await this.assertSources(tx, claim, [id]);
         },
       };
+      if (claim.section === 'INVITE_LINKS') {
+        const invites = await this.moduleRef.resolve(
+          TelegramInviteSyncService,
+          contextId,
+          { strict: false },
+        );
+        await invites.syncInviteLinksForWorkspace(
+          claim.workspaceId,
+          claim.channelId,
+          sourceId,
+          {
+            ...guard,
+            createdFrom: claim.inviteLinksCreatedFrom,
+            onChunkCommitted: (tx, progress) => {
+              checkActive();
+              return checkpointManualSyncProgress(tx, claim, progress);
+            },
+            onCommitted: (tx, progress, partial) => {
+              checkActive();
+              return checkpointManualSyncTarget(tx, claim, {
+                status: partial ? 'PARTIAL' : 'SUCCESS',
+                result: {
+                  ...progress,
+                  reason: partial
+                    ? 'Some invite counters or administrators could not be verified.'
+                    : null,
+                },
+              });
+            },
+          },
+        );
+        return;
+      }
       if (claim.section === 'HISTORICAL_POSTS') {
         const historical = await this.moduleRef.resolve(
           TelegramChannelHistoricalSyncService,
@@ -367,6 +405,7 @@ export class TelegramManualSyncWorker
           },
           {
             ...guard,
+            postsFrom: claim.postsFrom,
             onChunkCommitted: (tx, points) => {
               checkActive();
               return checkpointManualSyncProgress(tx, claim, {

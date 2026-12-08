@@ -1,14 +1,19 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { TelegramInviteSyncService } from '../telegram-channels/telegram-invite-sync.service';
+import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
+import { TelegramInvitePersistenceService } from '../telegram-channels/telegram-invite-persistence.service';
+import { TelegramInviteCampaignService } from '../telegram-channels/telegram-invite-campaign.service';
+import { TelegramInviteSnapshotStore } from '../telegram-channels/telegram-invite-snapshot.store';
 import { TelegramChannelAnalyticsService } from '../telegram-channels/telegram-channel-analytics.service';
 import { TelegramChannelHistoricalSyncService } from '../telegram-channels/telegram-channel-historical-sync.service';
 import { TelegramPostMetricsService } from '../telegram-channels/telegram-post-metrics.service';
 import {
-  PostMetricsObservation,
-  StalePostMetricsObservation,
+  ChannelReadObservation,
+  StaleChannelReadObservation,
   type PostMetricsSyncExecution,
-} from '../telegram-channels/telegram-post-metrics-observation';
+} from '../telegram-channels/telegram-channel-read-observation';
 import { TelegramManualSyncWorker } from './telegram-manual-sync-worker.service';
 import { TelegramManualSyncOperationsService } from './telegram-manual-sync-operations.service';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
@@ -32,6 +37,8 @@ integration('Durable post metrics observations on PostgreSQL', () => {
   let postDate: Date;
   let getMetrics: jest.Mock;
   let getHistory: jest.Mock;
+  let getInvites: jest.Mock;
+  let getTrackedInvite: jest.Mock;
   let worker: TelegramManualSyncWorker;
   let restartedWorker: TelegramManualSyncWorker;
 
@@ -111,6 +118,8 @@ integration('Durable post metrics observations on PostgreSQL', () => {
     postDate = new Date(Date.now() - 3600_000);
     getMetrics = jest.fn();
     getHistory = jest.fn();
+    getInvites = jest.fn();
+    getTrackedInvite = jest.fn();
     worker = makeWorker(db);
     restartedWorker = makeWorker(other);
   });
@@ -174,9 +183,73 @@ integration('Durable post metrics observations on PostgreSQL', () => {
       { getChannelSyncCutoffs: () => Promise.resolve({}) } as never,
     );
   }
+  function makeInvites(client: PrismaClient) {
+    const support = {
+      notifyInviteLinksProgress: jest.fn(),
+      notifyDetailedTaskProgress: jest.fn(),
+      createAudienceSnapshotSafely: jest.fn().mockResolvedValue(null),
+    };
+    const persistence = new TelegramInvitePersistenceService(
+      client as never,
+      {} as never,
+    );
+    return new TelegramInviteSyncService(
+      client as never,
+      {
+        getAllChannelInviteLinks: getInvites,
+        getChannelInviteLink: getTrackedInvite,
+      } as never,
+      { recordDataSource: jest.fn() } as never,
+      new TelegramInviteAttributionService(client as never),
+      support as never,
+      fixtureAccess(client) as never,
+      {} as never,
+      persistence,
+      new TelegramInviteCampaignService(
+        client as never,
+        support as never,
+        persistence,
+      ),
+      new TelegramInviteSnapshotStore(client as never),
+    );
+  }
+  const invite = (
+    url: string,
+    usage: number,
+    requested: number,
+    requestedObserved = true,
+  ) => ({
+    url,
+    title: 'Fixture link',
+    telegramCreatorUserId: telegramUserId,
+    creatorUsername: null,
+    creatorFirstName: null,
+    creatorLastName: null,
+    creatorPhotoUrl: null,
+    createdAt: postDate,
+    startDate: null,
+    expireDate: null,
+    usageLimit: null,
+    usage,
+    requested,
+    usageObserved: true,
+    requestedObserved,
+    requestNeeded: true,
+    permanent: false,
+    revoked: false,
+  });
+  const inviteResult = (...links: ReturnType<typeof invite>[]) => ({
+    scope: 'ALL_ADMINS',
+    expectedTotalLinks: links.length,
+    pendingJoinRequestsCount: 0,
+    admins: [],
+    links,
+    warnings: [],
+  });
   function makeWorker(client: PrismaClient) {
     const metrics = makeMetrics(client);
     const historical = makeHistorical(client);
+    const invites = makeInvites(client);
     const analytics = new TelegramChannelAnalyticsService(
       client as never,
       {} as never,
@@ -193,7 +266,9 @@ integration('Durable post metrics observations on PostgreSQL', () => {
                 ? historical
                 : token === TelegramChannelAnalyticsService
                   ? analytics
-                  : metrics,
+                  : token === TelegramInviteSyncService
+                    ? invites
+                    : metrics,
           ),
       } as never,
     );
@@ -224,12 +299,14 @@ integration('Durable post metrics observations on PostgreSQL', () => {
       | 'POST_METRICS'
       | 'SELECTION'
       | 'HISTORICAL_POSTS'
-      | 'AUDIENCE_SNAPSHOT',
+      | 'AUDIENCE_SNAPSHOT'
+      | 'INVITE_LINKS',
     sections?: Array<
       | 'POST_METRICS'
       | 'OLDER_METRICS'
       | 'HISTORICAL_POSTS'
       | 'AUDIENCE_SNAPSHOT'
+      | 'INVITE_LINKS'
     >,
   ) {
     return admitManualSync(db as never, scope(), {
@@ -302,6 +379,207 @@ integration('Durable post metrics observations on PostgreSQL', () => {
         where: { telegramPost: { workspaceId } },
       }),
     ).toBe(2);
+  });
+
+  it('stores invite counters and receipts exactly, then skips an unchanged snapshot on a new read', async () => {
+    const url = `https://t.me/+${randomUUID()}`;
+    const cutoff = new Date(Date.now() - 24 * 3600_000);
+    await db.telegramChannel.update({
+      where: { id: channelId },
+      data: { inviteLinksSyncFrom: cutoff },
+    });
+    const id = await admit('INVITE_LINKS');
+    await db.telegramChannel.update({
+      where: { id: channelId },
+      data: { inviteLinksSyncFrom: new Date() },
+    });
+    getInvites.mockResolvedValue(inviteResult(invite(url, 22, 4)));
+    await worker.processNext();
+    expect(await detail(id)).toMatchObject({
+      status: 'SUCCESS',
+      targets: [{ processedLinks: 1, importedLinks: 1, updatedLinks: 0 }],
+    });
+    expect(getInvites).toHaveBeenCalledWith(
+      expect.objectContaining({
+        readOnly: true,
+        expectedTelegramUserId: telegramUserId,
+        createdFrom: cutoff,
+      }),
+    );
+    const stored = await db.telegramInviteLink.findUniqueOrThrow({
+      where: {
+        workspaceId_telegramChannelId_url: {
+          workspaceId,
+          telegramChannelId: channelId,
+          url,
+        },
+      },
+    });
+    expect(stored).toMatchObject({
+      joinedCount: 22,
+      requestedCount: 4,
+      remoteObservedAt: expect.any(Date),
+    });
+    const next = await admit('INVITE_LINKS');
+    await restartedWorker.processNext();
+    expect(await detail(next)).toMatchObject({
+      status: 'SUCCESS',
+      targets: [{ processedLinks: 1, importedLinks: 0, updatedLinks: 1 }],
+    });
+    expect(
+      await db.telegramInviteLinkSnapshot.count({
+        where: { inviteLinkId: stored.id },
+      }),
+    ).toBe(1);
+    const partial = await admit('INVITE_LINKS');
+    getInvites.mockResolvedValue(inviteResult(invite(url, 25, 0, false)));
+    await worker.processNext();
+    expect(await detail(partial)).toMatchObject({
+      status: 'PARTIAL',
+      targets: [{ processedLinks: 1 }],
+    });
+    expect(
+      await db.telegramInviteLink.findUniqueOrThrow({
+        where: { id: stored.id },
+      }),
+    ).toMatchObject({
+      joinedCount: 25,
+      requestedCount: 4,
+      requestedObserved: false,
+    });
+  });
+
+  it('projects verified tracked invite counters and campaign aggregate in the same durable stage', async () => {
+    const url = `https://t.me/+${randomUUID()}`;
+    const campaign = await db.adCampaign.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        title: 'Fixture campaign',
+        currency: 'USD',
+        price: 100,
+        priceInPrimaryCurrency: 100,
+        exchangeRateToPrimary: 1,
+      },
+    });
+    const tracked = await db.telegramInviteLink.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        adCampaignId: campaign.id,
+        name: 'Tracked fixture',
+        url,
+        creatorTelegramUserId: telegramUserId,
+        joinedCount: 10,
+        requestedCount: 4,
+        createsJoinRequest: true,
+      },
+    });
+    const id = await admit('INVITE_LINKS');
+    getInvites.mockResolvedValue(inviteResult(invite(url, 1, 0, false)));
+    getTrackedInvite.mockResolvedValue(invite(url, 22, 5));
+    await worker.processNext();
+    expect(await detail(id)).toMatchObject({
+      status: 'SUCCESS',
+      targets: [{ processedLinks: 1, updatedLinks: 1 }],
+    });
+    expect(getTrackedInvite).toHaveBeenCalledTimes(1);
+    expect(getTrackedInvite).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inviteLink: url,
+        preferLivePending: true,
+        readOnly: true,
+        expectedTelegramUserId: telegramUserId,
+      }),
+    );
+    expect(
+      await db.telegramInviteLink.findUniqueOrThrow({
+        where: { id: tracked.id },
+      }),
+    ).toMatchObject({
+      adCampaignId: campaign.id,
+      joinedCount: 22,
+      requestedCount: 5,
+    });
+    const updated = await db.adCampaign.findUniqueOrThrow({
+      where: { id: campaign.id },
+    });
+    expect(updated.joinedCount).toBe(22);
+    expect(Number(updated.cpa)).toBeCloseTo(100 / 22);
+  });
+
+  it('cannot overwrite invite counters from a newer observation after a delayed response', async () => {
+    const url = `https://t.me/+${randomUUID()}`;
+    const old = await admit('INVITE_LINKS');
+    let entered!: () => void;
+    let release!: (value: unknown) => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    getInvites.mockImplementationOnce(() => {
+      entered();
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const running = worker.processNext();
+    await started;
+    const fresh = await admit('INVITE_LINKS');
+    getInvites.mockResolvedValueOnce(inviteResult(invite(url, 77, 5)));
+    await restartedWorker.processNext();
+    expect((await detail(fresh)).status).toBe('SUCCESS');
+    release(inviteResult(invite(url, 1, 1)));
+    await running;
+    expect((await detail(old)).status).not.toBe('SUCCESS');
+    expect(
+      await db.telegramInviteLink.findUniqueOrThrow({
+        where: {
+          workspaceId_telegramChannelId_url: {
+            workspaceId,
+            telegramChannelId: channelId,
+            url,
+          },
+        },
+      }),
+    ).toMatchObject({ joinedCount: 77, requestedCount: 5 });
+  });
+
+  it('aborts late invite projection after cancellation and preserves exact FloodWait cooldown', async () => {
+    const id = await admit('INVITE_LINKS');
+    let entered!: () => void;
+    let release!: (value: unknown) => void;
+    const started = new Promise<void>((resolve) => {
+      entered = resolve;
+    });
+    getInvites.mockImplementationOnce(() => {
+      entered();
+      return new Promise((resolve) => {
+        release = resolve;
+      });
+    });
+    const running = worker.processNext();
+    await started;
+    await cancelManualSync(other as never, scope(), id);
+    release(inviteResult(invite(`https://t.me/+${randomUUID()}`, 1, 1)));
+    await running;
+    expect((await detail(id)).status).toBe('CANCELLED');
+    expect(await db.telegramInviteLink.count({ where: { workspaceId } })).toBe(
+      0,
+    );
+    const wait = await admit('INVITE_LINKS');
+    getInvites.mockRejectedValue(new Error('FLOOD_WAIT_60'));
+    await restartedWorker.processNext();
+    const account = await db.telegramUserAccountIntegration.findUniqueOrThrow({
+      where: { id: accountId },
+    });
+    const target = await db.telegramManualSyncTarget.findFirstOrThrow({
+      where: { operationId: wait },
+    });
+    expect(account.manualSyncRetryAfter!.getTime()).toBeGreaterThan(
+      Date.now() + 50000,
+    );
+    expect(target.metricsDueAt!.getTime()).toBeGreaterThan(Date.now() + 50000);
+    expect(target.status).toBe('PENDING');
   });
 
   it('unblocks each selected stage only after the prior stage commits, including the audience snapshot', async () => {
@@ -441,7 +719,16 @@ integration('Durable post metrics observations on PostgreSQL', () => {
   });
 
   it('persists historical daily aggregates with a frozen limit and exact source', async () => {
+    const cutoff = new Date(Date.now() - 24 * 3600_000);
+    await db.telegramChannel.update({
+      where: { id: channelId },
+      data: { postsSyncFrom: cutoff },
+    });
     const id = await admit('HISTORICAL_POSTS');
+    await db.telegramChannel.update({
+      where: { id: channelId },
+      data: { postsSyncFrom: new Date() },
+    });
     const date = postDate.toISOString().slice(0, 10);
     getHistory.mockResolvedValue({
       dailyStats: [
@@ -460,6 +747,7 @@ integration('Durable post metrics observations on PostgreSQL', () => {
         readOnly: true,
         expectedTelegramUserId: telegramUserId,
         postLimit: 61,
+        postsFrom: cutoff,
       }),
     );
     expect(
@@ -516,7 +804,7 @@ integration('Durable post metrics observations on PostgreSQL', () => {
     const account = await db.telegramUserAccountIntegration.findUniqueOrThrow({
       where: { id: accountId },
     });
-    const observation = await PostMetricsObservation.begin(
+    const observation = await ChannelReadObservation.begin(
       db as never,
       channel,
       account,
@@ -607,7 +895,7 @@ integration('Durable post metrics observations on PostgreSQL', () => {
     getMetrics.mockResolvedValueOnce([entry('101', 100)]);
     await run(newer);
     release([entry('101', 50)]);
-    await expect(old).rejects.toBeInstanceOf(StalePostMetricsObservation);
+    await expect(old).rejects.toBeInstanceOf(StaleChannelReadObservation);
     const current = await db.telegramPost.findFirstOrThrow({
       where: { workspaceId },
     });

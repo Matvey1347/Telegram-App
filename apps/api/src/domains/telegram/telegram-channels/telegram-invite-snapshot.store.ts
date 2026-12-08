@@ -109,23 +109,27 @@ export class TelegramInviteSnapshotStore {
     }
   }
 
-  public async persistInviteLinkSnapshots(params: {
-    workspaceId: string;
-    channelId: string;
-    syncedAt: Date;
-    links: Array<{
-      id: string;
-      telegramChannelId: string;
-      adCampaignId: string | null;
-      joinedCount: number | null;
-      requestedCount: number | null;
-      isRevoked: boolean;
-    }>;
-  }) {
+  public async persistInviteLinkSnapshots(
+    params: {
+      workspaceId: string;
+      channelId: string;
+      syncedAt: Date;
+      links: Array<{
+        id: string;
+        telegramChannelId: string;
+        adCampaignId: string | null;
+        joinedCount: number | null;
+        requestedCount: number | null;
+        isRevoked: boolean;
+      }>;
+    },
+    tx?: Prisma.TransactionClient,
+  ) {
     if (!params.links.length) return;
-    if (this.telegramInviteLinkSnapshotStorageState === 'missing') return;
+    if (!tx && this.telegramInviteLinkSnapshotStorageState === 'missing')
+      return;
     try {
-      await this.prisma.telegramInviteLinkSnapshot.createMany({
+      await (tx ?? this.prisma).telegramInviteLinkSnapshot.createMany({
         data: params.links.map((link) => ({
           workspaceId: params.workspaceId,
           telegramChannelId: params.channelId,
@@ -140,7 +144,7 @@ export class TelegramInviteSnapshotStore {
       });
       this.telegramInviteLinkSnapshotStorageState = 'available';
     } catch (error) {
-      if (!this.isInviteLinkSnapshotStorageMissing(error)) throw error;
+      if (tx || !this.isInviteLinkSnapshotStorageMissing(error)) throw error;
       this.telegramInviteLinkSnapshotStorageState = 'missing';
       this.logger.warn(
         'TelegramInviteLinkSnapshot is unavailable. Apply the migration before syncing invite history.',

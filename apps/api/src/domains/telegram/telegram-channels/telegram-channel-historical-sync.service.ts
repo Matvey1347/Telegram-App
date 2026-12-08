@@ -33,11 +33,12 @@ import {
 } from './telegram-public-info-observation';
 
 import {
-  PostMetricsObservation,
-  type PostMetricsObservationGuard,
-} from './telegram-post-metrics-observation';
+  ChannelReadObservation,
+  type ChannelReadObservationGuard,
+} from './telegram-channel-read-observation';
 
-type HistoricalPostsExecution = PostMetricsObservationGuard & {
+type HistoricalPostsExecution = ChannelReadObservationGuard & {
+  postsFrom?: Date | null;
   onChunkCommitted(tx: Prisma.TransactionClient, points: number): Promise<void>;
   onCommitted(tx: Prisma.TransactionClient, points: number): Promise<void>;
 };
@@ -302,14 +303,18 @@ export class TelegramChannelHistoricalSyncService {
       channelId,
       dto.telegramUserAccountId,
     );
-    const cutoffs =
-      await this.telegramChannelCatalogService.getChannelSyncCutoffs(
-        workspaceId,
-        channelId,
-      );
+    const postsFrom =
+      execution.postsFrom !== undefined
+        ? execution.postsFrom
+        : (
+            await this.telegramChannelCatalogService.getChannelSyncCutoffs(
+              workspaceId,
+              channelId,
+            )
+          ).postsSyncFrom;
     const channelReference =
       this.telegramChannelAccessService.mtprotoChannelReference(channel);
-    const observation = await PostMetricsObservation.begin(
+    const observation = await ChannelReadObservation.begin(
       this.prisma,
       channel,
       account,
@@ -328,7 +333,7 @@ export class TelegramChannelHistoricalSyncService {
         syncPosts: true,
         syncInviteLinks: false,
         postLimit: dto.postLimit || this.defaultPostSyncLimit,
-        postsFrom: cutoffs.postsSyncFrom ?? null,
+        postsFrom: postsFrom ?? null,
       });
       return await this.projectHistoricalPosts(
         workspaceId,
@@ -348,7 +353,7 @@ export class TelegramChannelHistoricalSyncService {
     workspaceId: string,
     channelId: string,
     account: PublicInfoAccount,
-    observation: PostMetricsObservation,
+    observation: ChannelReadObservation,
     dailyStats: Awaited<
       ReturnType<TelegramMtprotoClient['getChannelHistorical']>
     >['dailyStats'],
@@ -466,6 +471,15 @@ export class TelegramChannelHistoricalSyncService {
         )
       : [];
     const trackedUrls = new Set(trackedLinks.map(({ url }) => url));
+    const inviteObservation = dto.syncInviteLinks
+      ? await ChannelReadObservation.begin(
+          this.prisma,
+          observation,
+          account,
+          undefined,
+          'invite-links',
+        )
+      : null;
     const liveInviteLinkSync = dto.syncInviteLinks
       ? {
           maps: await this.telegramInviteAttributionService.buildInviteAttributionMaps(
@@ -477,7 +491,7 @@ export class TelegramChannelHistoricalSyncService {
           unresolvedCreatorsCount: 0,
           affectedCampaignIds: new Set<string>(),
           processedUrls: new Set<string>(),
-          syncedAt: new Date(),
+          syncedAt: inviteObservation?.observedAt ?? new Date(),
           persistedLinksById: new Map<
             string,
             {
@@ -492,9 +506,69 @@ export class TelegramChannelHistoricalSyncService {
         }
       : null;
     const postObservation = dto.syncPosts
-      ? await PostMetricsObservation.begin(this.prisma, observation, account)
+      ? await ChannelReadObservation.begin(this.prisma, observation, account)
       : null;
     const observedAt = await publicInfoObservationClock(this.prisma);
+    const persistLoadedInvite = async (
+      link: import('@api/telegram/shared/mtproto/telegram-mtproto.client').TelegramInviteLinksResult['links'][number],
+      loadedCount: number,
+      expectedTotal: number,
+      warnings: string[],
+    ) => {
+      if (!liveInviteLinkSync || !inviteObservation) return;
+      if (liveInviteLinkSync.processedUrls.has(link.url)) return;
+      liveInviteLinkSync.processedUrls.add(link.url);
+      if (trackedUrls.has(link.url)) {
+        liveInviteLinkSync.updatedCount += 1;
+        return;
+      }
+      const persisted = await inviteObservation.run((tx) =>
+        this.telegramInviteSyncService.persistInviteLinkFromRemote({
+          tx,
+          observedAt: inviteObservation.observedAt,
+          workspaceId,
+          channelId,
+          link,
+          maps: liveInviteLinkSync.maps,
+          processedCount: loadedCount,
+          totalLinks: Math.max(expectedTotal, loadedCount),
+          warnings,
+          onProgress,
+          progressStep,
+        }),
+      );
+      if (persisted.matchedMember) liveInviteLinkSync.matchedMembersCount += 1;
+      if (persisted.unresolved) {
+        liveInviteLinkSync.unresolvedCreatorsCount += 1;
+      }
+      if (persisted.existing) {
+        liveInviteLinkSync.updatedCount += 1;
+        if (persisted.existing.adCampaignId) {
+          liveInviteLinkSync.affectedCampaignIds.add(
+            persisted.existing.adCampaignId,
+          );
+        }
+      } else {
+        liveInviteLinkSync.importedCount += 1;
+      }
+      if (persisted.upserted.adCampaignId) {
+        liveInviteLinkSync.affectedCampaignIds.add(
+          persisted.upserted.adCampaignId,
+        );
+      }
+      if (
+        persisted.joinedObservation != null ||
+        persisted.requestedObservation != null
+      )
+        liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
+          id: persisted.upserted.id,
+          telegramChannelId: persisted.upserted.telegramChannelId,
+          adCampaignId: persisted.upserted.adCampaignId ?? null,
+          joinedCount: persisted.joinedObservation,
+          requestedCount: persisted.requestedObservation,
+          isRevoked: Boolean(persisted.upserted.isRevoked),
+        });
+    };
     const historical = await this.mtprotoClient.getChannelHistorical({
       ...this.telegramChannelAccessService.accountCredentials(account),
       channel: channelReference,
@@ -511,60 +585,7 @@ export class TelegramChannelHistoricalSyncService {
           item,
         );
       },
-      onInviteLinkLoaded: liveInviteLinkSync
-        ? async (link, loadedCount, expectedTotal, warnings) => {
-            if (liveInviteLinkSync.processedUrls.has(link.url)) return;
-            liveInviteLinkSync.processedUrls.add(link.url);
-            if (trackedUrls.has(link.url)) {
-              liveInviteLinkSync.updatedCount += 1;
-              return;
-            }
-            const persisted =
-              await this.telegramInviteSyncService.persistInviteLinkFromRemote({
-                workspaceId,
-                channelId,
-                link,
-                maps: liveInviteLinkSync.maps,
-                processedCount: loadedCount,
-                totalLinks: Math.max(expectedTotal, loadedCount),
-                warnings,
-                onProgress,
-                progressStep,
-              });
-            if (persisted.matchedMember)
-              liveInviteLinkSync.matchedMembersCount += 1;
-            if (persisted.unresolved) {
-              liveInviteLinkSync.unresolvedCreatorsCount += 1;
-            }
-            if (persisted.existing) {
-              liveInviteLinkSync.updatedCount += 1;
-              if (persisted.existing.adCampaignId) {
-                liveInviteLinkSync.affectedCampaignIds.add(
-                  persisted.existing.adCampaignId,
-                );
-              }
-            } else {
-              liveInviteLinkSync.importedCount += 1;
-            }
-            if (persisted.upserted.adCampaignId) {
-              liveInviteLinkSync.affectedCampaignIds.add(
-                persisted.upserted.adCampaignId,
-              );
-            }
-            if (
-              persisted.joinedObservation != null ||
-              persisted.requestedObservation != null
-            )
-              liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
-                id: persisted.upserted.id,
-                telegramChannelId: persisted.upserted.telegramChannelId,
-                adCampaignId: persisted.upserted.adCampaignId ?? null,
-                joinedCount: persisted.joinedObservation,
-                requestedCount: persisted.requestedObservation,
-                isRevoked: Boolean(persisted.upserted.isRevoked),
-              });
-          }
-        : undefined,
+      onInviteLinkLoaded: liveInviteLinkSync ? persistLoadedInvite : undefined,
     });
     await this.telegramChannelsSupportService.notifyDetailedTaskProgress(
       onProgress,
@@ -616,64 +637,27 @@ export class TelegramChannelHistoricalSyncService {
           }
         : null;
       if (remote && liveInviteLinkSync) {
-        for (const [index, link] of remote.links.entries()) {
-          if (liveInviteLinkSync.processedUrls.has(link.url)) continue;
-          liveInviteLinkSync.processedUrls.add(link.url);
-          if (trackedUrls.has(link.url)) {
-            liveInviteLinkSync.updatedCount += 1;
-            continue;
-          }
-          const persisted =
-            await this.telegramInviteSyncService.persistInviteLinkFromRemote({
-              workspaceId,
-              channelId,
-              link,
-              maps: liveInviteLinkSync.maps,
-              processedCount: index + 1,
-              totalLinks: remote.links.length,
-              warnings: remote.warnings,
-              onProgress,
-              progressStep,
-            });
-          if (persisted.matchedMember)
-            liveInviteLinkSync.matchedMembersCount += 1;
-          if (persisted.unresolved) {
-            liveInviteLinkSync.unresolvedCreatorsCount += 1;
-          }
-          if (persisted.existing) {
-            liveInviteLinkSync.updatedCount += 1;
-            if (persisted.existing.adCampaignId) {
-              liveInviteLinkSync.affectedCampaignIds.add(
-                persisted.existing.adCampaignId,
-              );
-            }
-          } else {
-            liveInviteLinkSync.importedCount += 1;
-          }
-          if (persisted.upserted.adCampaignId) {
-            liveInviteLinkSync.affectedCampaignIds.add(
-              persisted.upserted.adCampaignId,
-            );
-          }
-          if (
-            persisted.joinedObservation != null ||
-            persisted.requestedObservation != null
-          )
-            liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
-              id: persisted.upserted.id,
-              telegramChannelId: persisted.upserted.telegramChannelId,
-              adCampaignId: persisted.upserted.adCampaignId ?? null,
-              joinedCount: persisted.joinedObservation,
-              requestedCount: persisted.requestedObservation,
-              isRevoked: Boolean(persisted.upserted.isRevoked),
-            });
-        }
-        await this.telegramInviteSnapshotStore.persistInviteLinkSnapshots({
-          workspaceId,
-          channelId,
-          syncedAt: liveInviteLinkSync.syncedAt,
-          links: Array.from(liveInviteLinkSync.persistedLinksById.values()),
-        });
+        for (const [index, link] of remote.links.entries())
+          await persistLoadedInvite(
+            link,
+            index + 1,
+            remote.links.length,
+            remote.warnings,
+          );
+        if (inviteObservation)
+          await inviteObservation.run((tx) =>
+            this.telegramInviteSnapshotStore.persistInviteLinkSnapshots(
+              {
+                workspaceId,
+                channelId,
+                syncedAt: liveInviteLinkSync.syncedAt,
+                links: Array.from(
+                  liveInviteLinkSync.persistedLinksById.values(),
+                ),
+              },
+              tx,
+            ),
+          );
         inviteResult =
           await this.telegramInviteSyncService.finalizeInviteLinkSync({
             workspaceId,
@@ -682,6 +666,7 @@ export class TelegramChannelHistoricalSyncService {
             channelReference,
             trackedLinks,
             channelObservation,
+            observation: inviteObservation ?? undefined,
             remote,
             importedCount: liveInviteLinkSync.importedCount,
             updatedCount: liveInviteLinkSync.updatedCount,
@@ -700,6 +685,7 @@ export class TelegramChannelHistoricalSyncService {
             channelReference,
             prefetchedRemote: remote,
             channelObservation,
+            observation: inviteObservation ?? undefined,
             onProgress,
             progressStep,
           });

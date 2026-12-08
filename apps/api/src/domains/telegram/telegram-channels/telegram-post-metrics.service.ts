@@ -30,9 +30,9 @@ import { TelegramChannelCatalogService } from './telegram-channel-catalog.servic
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { BulkProgressCallback } from './telegram-channels.internal';
 import {
-  PostMetricsObservation,
+  ChannelReadObservation,
   type PostMetricsSyncExecution,
-} from './telegram-post-metrics-observation';
+} from './telegram-channel-read-observation';
 import {
   type MetricRow,
   readMetricPosts,
@@ -116,7 +116,7 @@ export class TelegramPostMetricsService {
       this.telegramChannelAccessService.mtprotoChannelReference(channel);
     if (!channelReference.telegramChatId && !channelReference.username)
       throw new BadRequestException('Channel must have username or chatId');
-    const observation = await PostMetricsObservation.begin(
+    const observation = await ChannelReadObservation.begin(
       this.prisma,
       { ...channel, workspaceId },
       account,
@@ -287,7 +287,7 @@ export class TelegramPostMetricsService {
     },
     captureAgeSnapshots = false,
     onSnapshotsCreated?: (postIds: string[]) => void,
-    observation?: PostMetricsObservation,
+    observation?: ChannelReadObservation,
   ) {
     metrics = [
       ...new Map(
@@ -500,7 +500,7 @@ export class TelegramPostMetricsService {
     workspaceId: string,
     channelId: string,
     postIds: string[],
-    observation?: PostMetricsObservation,
+    observation?: ChannelReadObservation,
   ) {
     if (!postIds.length) return;
     try {

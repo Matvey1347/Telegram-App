@@ -81,6 +81,8 @@ const common = {
   "telegram.channels.manualSync.cancel": "Отменить остаток",
   "telegram.channels.manualSync.statsSubmit": "Обновить статистику в фоне",
   "telegram.channels.manualSync.statsBackground": "Статистика каналов обновляется в фоне. Можно закрыть окно и вернуться к прогрессу.",
+  "telegram.channels.manualSync.invitesSection": "Пригласительные ссылки",
+  "telegram.channels.manualSync.linksProcessed": "Обработано ссылок",
   "telegram.channels.manualSync.audienceSection": "Снимок аудитории",
   "telegram.channels.manualSync.snapshotsCreated": "Создано снимков",
   "telegram.channels.manualSync.historySection": "История публикаций",

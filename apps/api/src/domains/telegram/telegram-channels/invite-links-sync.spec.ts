@@ -14,6 +14,7 @@ describe('TelegramChannelsService invite link sync', () => {
   };
   const prisma = {
     $queryRaw: jest.fn().mockResolvedValue([{ observedAt: observed }]),
+    $transaction: jest.fn(),
     crossPromotionPlan: { findMany: jest.fn() },
     telegramChannel: {
       updateMany: jest.fn(),
@@ -75,6 +76,7 @@ describe('TelegramChannelsService invite link sync', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    prisma.$transaction.mockImplementation((action: (tx: unknown) => Promise<unknown>) => action({...prisma, $executeRaw: jest.fn().mockResolvedValue(1)}));
     service = createTelegramChannelsTestHarness(
       prisma as never,
       workspaceService as never,
@@ -566,7 +568,7 @@ describe('TelegramChannelsService invite link sync', () => {
           requestedCount: 35,
         }),
         update: expect.objectContaining({
-          adCampaignId: null,
+          adCampaignId: undefined,
           requestedCount: 35,
         }),
       }),
@@ -1087,7 +1089,7 @@ describe('TelegramChannelsService invite link sync', () => {
     jest
       .spyOn(service as never, 'connectedAccount' as never)
       .mockResolvedValue({
-        id: 'tg-account-1',
+        id: 'tg-account-1', workspaceId: 'ws-1', telegramUserId: '100', updatedAt: observed,
         label: 'Owner',
         username: 'owner_admin',
         firstName: 'Owner',
@@ -1228,6 +1230,7 @@ describe('TelegramChannelsService invite link sync', () => {
           }),
         ]),
       }),
+      expect.objectContaining({ $executeRaw: expect.any(Function) }),
     );
     expect(finalizeInviteLinkSyncSpy).toHaveBeenCalledTimes(1);
   });

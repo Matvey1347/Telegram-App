@@ -1803,6 +1803,7 @@ model TelegramChannel {
   lastPublicSyncedAt          DateTime?
   lastBroadcastStatsObservedAt DateTime?
   lastPostMetricsObservedAt DateTime?
+  lastInviteLinksObservedAt DateTime?
   syncIncludePublicInfo       Boolean   @default(true)
   syncIncludeInviteLinks      Boolean   @default(true)
   syncIncludeHistoricalPosts  Boolean   @default(true)
@@ -4547,6 +4548,7 @@ model TelegramInviteLink {
   peakAttributedCount   Int                                   @default(0)
   isRevoked             Boolean                               @default(false)
   lastSyncedAt          DateTime?
+  remoteObservedAt      DateTime?
   creatorTelegramUserId String?
   creatorUsername       String?
   creatorFirstName      String?
@@ -7263,6 +7265,7 @@ enum TelegramManualSyncSection {
   OLDER_METRICS
   HISTORICAL_POSTS
   AUDIENCE_SNAPSHOT
+  INVITE_LINKS
   SELECTION
 }
 
@@ -7312,6 +7315,8 @@ model TelegramManualSyncTarget {
   expectedChatId   String?
   expectedUsername String?
   postLimit        Int?
+  postsFrom        DateTime?
+  inviteLinksCreatedFrom DateTime?
   status           TelegramManualSyncTargetStatus @default(PENDING)
   dueAt            DateTime?
   statsDueAt       DateTime?

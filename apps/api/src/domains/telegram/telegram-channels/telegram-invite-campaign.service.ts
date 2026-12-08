@@ -4,6 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { sumInviteLinkJoinedSubscribers } from '../../../common/analytics/invite-link-metrics';
+import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { AttachCampaignDto } from './dto';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
@@ -78,17 +79,23 @@ export class TelegramInviteCampaignService {
     return updated;
   }
 
-  async recalculateCampaignMetricsById(campaignId: string) {
-    const campaign = await this.prisma.adCampaign.findUnique({
+  async recalculateCampaignMetricsById(
+    campaignId: string,
+    tx?: Prisma.TransactionClient,
+  ) {
+    const db = tx ?? this.prisma;
+    if (tx)
+      await tx.$queryRaw`SELECT id FROM "AdCampaign" WHERE id=${campaignId} FOR NO KEY UPDATE NOWAIT`;
+    const campaign = await db.adCampaign.findUnique({
       where: { id: campaignId },
     });
     if (!campaign) return null;
-    const links = await this.prisma.telegramInviteLink.findMany({
+    const links = await db.telegramInviteLink.findMany({
       where: { adCampaignId: campaignId },
       select: { joinedCount: true, requestedCount: true },
     });
     const joinedCount = sumInviteLinkJoinedSubscribers(links);
-    return this.prisma.adCampaign.update({
+    return db.adCampaign.update({
       where: { id: campaignId },
       data: {
         joinedCount,

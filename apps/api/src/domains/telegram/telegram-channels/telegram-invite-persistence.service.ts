@@ -88,7 +88,6 @@ export class TelegramInvitePersistenceService {
   private telegramInviteLinkRequestedCountColumnAvailable: boolean | null =
     null;
 
-
   public isRequestedCountUnsupportedPrismaError(error: unknown) {
     const message =
       error instanceof Error
@@ -410,20 +409,19 @@ export class TelegramInvitePersistenceService {
     });
   }
 
-  public async upsertInviteLinkWithRequestedCountFallback(params: {
-    workspaceId: string;
-    channelId: string;
-    url: string;
-    create: Record<string, unknown>;
-    update: Record<string, unknown>;
-    existingId?: string;
-  }) {
-    if (!this.canWriteTelegramInviteLinkRequestedCount()) {
-      return this.persistInviteLinkWithoutRequestedCount(params);
-    }
-
-    try {
-      return await this.prisma.telegramInviteLink.upsert({
+  public async upsertInviteLinkWithRequestedCountFallback(
+    params: {
+      workspaceId: string;
+      channelId: string;
+      url: string;
+      create: Record<string, unknown>;
+      update: Record<string, unknown>;
+      existingId?: string;
+    },
+    tx?: Prisma.TransactionClient,
+  ) {
+    const upsert = (db: Prisma.TransactionClient) =>
+      db.telegramInviteLink.upsert({
         where: {
           workspaceId_telegramChannelId_url: {
             workspaceId: params.workspaceId,
@@ -435,6 +433,17 @@ export class TelegramInvitePersistenceService {
         update: params.update as never,
         select: this.inviteLinkSyncUpsertSelect,
       });
+    if (tx)
+      return params.existingId
+        ? upsert(tx)
+        : tx.telegramInviteLink.create({
+            data: params.create as never,
+            select: this.inviteLinkSyncUpsertSelect,
+          });
+    if (!this.canWriteTelegramInviteLinkRequestedCount())
+      return this.persistInviteLinkWithoutRequestedCount(params);
+    try {
+      return await upsert(this.prisma);
     } catch (error) {
       if (!this.isRequestedCountUnsupportedPrismaError(error)) {
         throw error;

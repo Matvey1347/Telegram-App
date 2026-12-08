@@ -1,6 +1,6 @@
 import type { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
 import type { TelegramChannelHistoricalSyncService } from './telegram-channel-historical-sync.service';
-import type { PostMetricsSyncExecution } from './telegram-post-metrics-observation';
+import type { PostMetricsSyncExecution } from './telegram-channel-read-observation';
 import type { TelegramPostMetricsService } from './telegram-post-metrics.service';
 
 export type InitialImportBackfillParams = {

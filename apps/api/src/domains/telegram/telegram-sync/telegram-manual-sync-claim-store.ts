@@ -80,7 +80,7 @@ export async function claimManualSyncTarget(
         SELECT "id", (clock_timestamp() AT TIME ZONE 'UTC') AS now FROM candidate
       )
       , claimed AS (UPDATE "TelegramManualSyncTarget" target
-      SET "status" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN CASE WHEN (target."section"='POST_METRICS' AND jsonb_typeof(target."result"->'processedPosts')='number' AND (target."result"->>'processedPosts')::numeric > 0 OR target."section"='HISTORICAL_POSTS' AND jsonb_typeof(target."result"->'pointsUpserted')='number' AND (target."result"->>'pointsUpserted')::numeric > 0) THEN 'PARTIAL'::"TelegramManualSyncTargetStatus" ELSE 'FAILED'::"TelegramManualSyncTargetStatus" END ELSE 'RUNNING'::"TelegramManualSyncTargetStatus" END,
+      SET "status" = CASE WHEN target."attempts" >= ${MANUAL_SYNC_MAX_ATTEMPTS} THEN CASE WHEN (target."section"='POST_METRICS' AND jsonb_typeof(target."result"->'processedPosts')='number' AND (target."result"->>'processedPosts')::numeric > 0 OR target."section"='HISTORICAL_POSTS' AND jsonb_typeof(target."result"->'pointsUpserted')='number' AND (target."result"->>'pointsUpserted')::numeric > 0 OR target."section"='INVITE_LINKS' AND jsonb_typeof(target."result"->'processedLinks')='number' AND (target."result"->>'processedLinks')::numeric > 0) THEN 'PARTIAL'::"TelegramManualSyncTargetStatus" ELSE 'FAILED'::"TelegramManualSyncTargetStatus" END ELSE 'RUNNING'::"TelegramManualSyncTargetStatus" END,
         "dueAt" = CASE WHEN target."section" = 'PUBLIC_INFO' AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
         "statsDueAt" = CASE WHEN target."section" = 'BROADCAST_STATS' AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
         "metricsDueAt" = CASE WHEN target."section" NOT IN ('PUBLIC_INFO','BROADCAST_STATS') AND target."attempts" < ${MANUAL_SYNC_MAX_ATTEMPTS} THEN clock.now + (${CLAIM_MS}::double precision * INTERVAL '1 millisecond') ELSE NULL END,
@@ -93,7 +93,7 @@ export async function claimManualSyncTarget(
       RETURNING target."id", target."operationId", target."channelId", target."channelTitle",
         target."expectedChatId", target."expectedUsername", target."status", target."section", target."operationSection",
         COALESCE(target."dueAt", target."statsDueAt", target."metricsDueAt") AS "dueAt",
-        target."claimToken", target."attempts", target."postLimit", operation."workspaceId", operation."actorUserId",
+        target."claimToken", target."attempts", target."postLimit", target."postsFrom", target."inviteLinksCreatedFrom", operation."workspaceId", operation."actorUserId",
         operation."requestedAccountId", operation."requestedAccountTelegramUserId"
       ), unblocked AS (
         UPDATE "TelegramManualSyncTarget" successor SET "blockedBySection"=NULL,
