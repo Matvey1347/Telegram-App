@@ -29,7 +29,7 @@ import { ensureCrossPromotionPartnerClient } from "./cross-promotion-partner-cli
 import type { CrossPromotionModalMode } from "./cross-promotion-modal-title";
 import { useCrossPromotionDraftState } from "./use-cross-promotion-draft-state";
 import { CrossPromotionPlanView } from "./cross-promotion-plan-view";
-import { promotionScheduleChanged } from "./cross-promotion-edit-changes";
+import { onlyPublicationTimesChanged, promotionScheduleChanged } from "./cross-promotion-edit-changes";
 import { CrossPromotionPublishConfirmation } from "./cross-promotion-publish-confirmation";
 import { canSubmitCrossPromotion, hasCrossPromotionPostContent } from "./cross-promotion-submit-validation";
 
@@ -72,6 +72,7 @@ export function CrossPromotionPlanModal({
   onSaveDraft,
   onUpdateDetails,
   onApplyPublicationEdits,
+  onMovePublicationTimes,
 }: {
   open: boolean;
   kind: CrossPromotionPlanKind;
@@ -111,6 +112,8 @@ export function CrossPromotionPlanModal({
     id?: string,
   ) => Promise<unknown>;
   onApplyPublicationEdits?: (ids: string[], payload: CreateCrossPromotionPlanPayload) => Promise<unknown>;
+  /** Moves scheduled Telegram posts when an edit changes only their times. */
+  onMovePublicationTimes?: (payload: CreateCrossPromotionPlanPayload) => Promise<unknown>;
   onUpdateDetails?: (details: UpdateCrossPromotionPlanDetails) => Promise<unknown>;
 }) {
   const state = useCrossPromotionDraftState({
@@ -525,6 +528,9 @@ export function CrossPromotionPlanModal({
         await onUpdatePublicationInTelegram(publicationId, payload);
       } else if (replaceAndPublishNow && onReplaceAndPublishNow) {
         await onReplaceAndPublishNow(payload);
+      } else if (unifiedEdit && scheduleChanged && !changedIds.length && !outgoingChanged && onMovePublicationTimes &&
+        onlyPublicationTimesChanged(initial, desiredPlacements)) {
+        await onMovePublicationTimes(payload);
       } else if (unifiedEdit && !scheduleChanged && !outgoingChanged && initial.status !== "COMPLETED" && onApplyPublicationEdits && initial.publicationPost.publisherPublications?.length) {
         await onApplyPublicationEdits(changedIds, payload);
       } else {

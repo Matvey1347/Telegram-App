@@ -9,6 +9,7 @@ import { TelegramSystemBotModule } from '../../telegram/telegram-system-bot/tele
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
+import { CrossPromotionPublicationTimeService } from './cross-promotion-publication-time.service';
 
 @Module({
   imports: [TelegramChannelsModule, forwardRef(() => TelegramSystemBotModule)],
@@ -21,6 +22,7 @@ import { CrossPromotionPublicationPostResolverService } from './cross-promotion-
     CrossPromotionPlanBotNotificationService,
     CrossPromotionPlanDraftService,
     CrossPromotionPublicationPostResolverService,
+    CrossPromotionPublicationTimeService,
   ],
   exports: [CrossPromotionPlanLifecycleService],
 })

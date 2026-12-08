@@ -9,6 +9,7 @@ import type {
 import { AdSalesSaleDetailsDialog } from "@/components/features/growth/ad-sales/ad-sales-sale-details-dialog";
 import { AdSalesPostLinkDialogs } from "@/components/features/growth/ad-sales/ad-sales-post-link-dialogs";
 import { CrossPromotionPlanModal } from "@/components/features/growth/ad-campaigns/cross-promotion-plan-modal";
+import { planDetailsFromPayload } from "@/components/features/growth/ad-campaigns/cross-promotion-edit-changes";
 import {
   accountsApi,
   currenciesApi,
@@ -159,6 +160,18 @@ export function PublicationCalendarEventEditor({
       onClose();
     },
   });
+  const movePlanTimesMutation = useMutation({
+    mutationFn: async (payload: CreateCrossPromotionPlanPayload) => {
+      if (!plan) throw new Error("Direct exchange is no longer available.");
+      await crossPromotionPlansApi.movePublicationTimes(plan.id, payload);
+      return crossPromotionPlansApi.updateDetails(plan.id, planDetailsFromPayload(plan, payload));
+    },
+    onSuccess: async () => {
+      await refreshPlan();
+      onClose();
+    },
+    onError: refreshPlan,
+  });
   const publishPlanMutation = useMutation({
     mutationFn: (payload: CreateCrossPromotionPlanPayload) => {
       if (!plan) throw new Error("Direct exchange is no longer available.");
@@ -255,6 +268,7 @@ export function PublicationCalendarEventEditor({
         }
         saving={
           savePlanMutation.isPending ||
+          movePlanTimesMutation.isPending ||
           publishPlanMutation.isPending ||
           updatePublicationMutation.isPending ||
           replacePublicationMutation.isPending ||
@@ -262,6 +276,7 @@ export function PublicationCalendarEventEditor({
         }
         onClose={onClose}
         onSubmit={(payload) => savePlanMutation.mutateAsync(payload)}
+        onMovePublicationTimes={(payload) => movePlanTimesMutation.mutateAsync(payload)}
         onReplaceAndPublishNow={(payload) =>
           publishPlanMutation.mutateAsync(payload)
         }

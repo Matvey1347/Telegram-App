@@ -1,0 +1,47 @@
+import { describe, expect, it } from "vitest";
+import type { CrossPromotionPlan } from "@telegram-system/shared";
+import {
+  onlyPublicationTimesChanged,
+  promotionScheduleChanged,
+} from "./cross-promotion-edit-changes";
+
+const first = "2026-12-08T10:00:00.000Z";
+const second = "2026-12-08T15:00:00.000Z";
+const slot = (telegramChannelId: string, scheduledAt: string) => ({ telegramChannelId, scheduledAt });
+const plan = {
+  publisherChannelIds: ["channel-1"],
+  scheduledAt: first,
+  publicationPost: {
+    publisherPublications: [
+      { id: "publisher-1", placements: [slot("channel-1", first)] },
+      { id: "publisher-2", placements: [slot("channel-1", second)] },
+    ],
+  },
+} as unknown as CrossPromotionPlan;
+
+describe("onlyPublicationTimesChanged", () => {
+  it("routes a moved publication to the Telegram reschedule path", () => {
+    const desired = [
+      { id: "publisher-1", placements: [slot("channel-1", "2026-12-08T10:30:00.000Z")] },
+      { id: "publisher-2", placements: [slot("channel-1", second)] },
+    ];
+    expect(onlyPublicationTimesChanged(plan, desired)).toBe(true);
+  });
+
+  it("does not treat an unchanged schedule as a move", () => {
+    const desired = [
+      { id: "publisher-1", placements: [slot("channel-1", first)] },
+      { id: "publisher-2", placements: [slot("channel-1", second)] },
+    ];
+    expect(promotionScheduleChanged(plan, desired)).toBe(false);
+    expect(onlyPublicationTimesChanged(plan, desired)).toBe(false);
+  });
+
+  it("leaves channel changes to the full replacement flow", () => {
+    const desired = [
+      { id: "publisher-1", placements: [slot("channel-2", "2026-12-08T10:30:00.000Z")] },
+      { id: "publisher-2", placements: [slot("channel-1", second)] },
+    ];
+    expect(onlyPublicationTimesChanged(plan, desired)).toBe(false);
+  });
+});

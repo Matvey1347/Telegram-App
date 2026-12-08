@@ -148,6 +148,17 @@ export const crossPromotionPlansApi = {
     (await api.post<PublicationConfirmationDelivery>(
       `${basePath}/${id}/send-to-bot`, undefined, silentFeedbackConfig,
     )).data,
+  /** Moves already scheduled publications in Telegram; only times may change. */
+  movePublicationTimes: async (
+    id: string,
+    payload: CreateCrossPromotionPlanPayload,
+  ) =>
+    (
+      await api.patch<CrossPromotionPlan>(
+        `${basePath}/${id}/publication-times`,
+        payload,
+      )
+    ).data,
   updateCompleted: async (
     id: string,
     payload: CreateCrossPromotionPlanPayload,

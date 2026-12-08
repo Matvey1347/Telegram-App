@@ -36,6 +36,7 @@ import { PromoFormModal } from "./promo-form-modal";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
 import { shouldUpdateHistoricalPromotion } from "./cross-promotion-plan-save-mode";
+import { planDetailsFromPayload } from "./cross-promotion-edit-changes";
 import { useAppToast } from "@/providers/toast-provider";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 import {
@@ -672,14 +673,16 @@ export function CrossPromotionPlansPage({
             for (const publicationId of ids) {
               await crossPromotionPlansApi.updatePublicationInTelegram(editingPlan.id, publicationId, payload, () => undefined);
             }
-            await updateDetailsMutation.mutateAsync({
-              title: payload.title,
-              ...(payload.publicationPost.iconId !== editingPlan.publicationPost.iconId ? { iconId: payload.publicationPost.iconId } : {}),
-              advertiserId: payload.advertiserId,
-              partnerTelegramUsername: payload.partnerTelegramUsername,
-              ...(payload.kind === "DIRECT_MUTUAL" && JSON.stringify(editingPlan.targets) !== JSON.stringify(payload.targets)
-                ? { targets: payload.targets } : {}),
-            });
+            await updateDetailsMutation.mutateAsync(planDetailsFromPayload(editingPlan, payload));
+          } finally {
+            await Promise.all([qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }), refreshCalendar()]);
+          }
+        }}
+        onMovePublicationTimes={async (payload) => {
+          if (!editingPlan) throw new Error("Promotion is not available");
+          try {
+            await crossPromotionPlansApi.movePublicationTimes(editingPlan.id, payload);
+            await updateDetailsMutation.mutateAsync(planDetailsFromPayload(editingPlan, payload));
           } finally {
             await Promise.all([qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }), refreshCalendar()]);
           }

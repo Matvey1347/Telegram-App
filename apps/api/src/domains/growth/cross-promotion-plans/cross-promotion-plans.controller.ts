@@ -28,6 +28,7 @@ import { StreamResponseService } from '../../../common/stream/stream-response.se
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
+import { CrossPromotionPublicationTimeService } from './cross-promotion-publication-time.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('cross-promotion-plans')
@@ -38,6 +39,7 @@ export class CrossPromotionPlansController {
     private readonly streamResponse: StreamResponseService,
     private readonly botNotification: CrossPromotionPlanBotNotificationService,
     private readonly drafts: CrossPromotionPlanDraftService,
+    private readonly publicationTimes: CrossPromotionPublicationTimeService,
   ) {}
 
   @Get()
@@ -106,12 +108,22 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id')
-  updateCompleted(
+  async updateCompleted(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: CreateCrossPromotionPlanDto,
   ) {
+    await this.publicationTimes.assertNoUnsentTimeChange(user.sub, id, dto);
     return this.service.updateCompleted(user.sub, id, dto);
+  }
+
+  @Patch(':id/publication-times')
+  movePublicationTimes(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.publicationTimes.move(user.sub, id, dto);
   }
 
   @Patch(':id/details')
