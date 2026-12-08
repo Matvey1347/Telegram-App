@@ -30,10 +30,12 @@ import {
   PublicChannelImportClaimLost,
   readPublicImportInitialSync,
   advancePublicInitialSync,
-  checkpointPublicInitialMetricsProgress,
+  checkpointPublicInitialSyncProgress,
   assertPublicInitialSyncSource,
   lockPublicChannelImportScope,
-  INITIAL_IMPORT_SYNC_STAGES,
+  currentPublicInitialStage,
+  nextPublicInitialStage,
+  hasPartialInitialSync,
 } from './telegram-public-channel-import-store';
 import { TelegramChannelImportPreparationService } from './telegram-channel-import-preparation.service';
 
@@ -112,43 +114,87 @@ export class TelegramPublicChannelImportWorker
           { strict: false },
         );
         await beforeLookup();
+        const stage = currentPublicInitialStage(initialSync);
+        const controller = new AbortController();
         let stageCommitted = false;
-        const metricsController = new AbortController();
+        const checkActive = () => {
+          controller.signal.throwIfAborted();
+          if (this.stopped) throw new PublicChannelImportClaimLost();
+        };
+        const beforeRemote = async (id: string) => {
+          checkActive();
+          if (id !== initialSync.accountId)
+            throw new PublicChannelImportAccessRevoked();
+          await beforeLookup();
+          await assertPublicInitialSyncSource(
+            this.prisma,
+            operation,
+            initialSync,
+          );
+          const [account] = await this.prisma.$queryRaw<
+            Array<{ retryAt: Date | null; now: Date }>
+          >`SELECT GREATEST("manualSyncRetryAfter", "publicChannelImportRetryAfter") AS "retryAt", clock_timestamp() AT TIME ZONE 'UTC' AS now FROM "TelegramUserAccountIntegration" WHERE id=${id} AND "workspaceId"=${operation.workspaceId}`;
+          if (account?.retryAt && account.retryAt > account.now)
+            throw new PublicChannelImportCooldown(account.retryAt, false);
+          checkActive();
+        };
+        const assertLive = async (tx: Prisma.TransactionClient, id: string) => {
+          checkActive();
+          if (id !== initialSync.accountId)
+            throw new PublicChannelImportAccessRevoked();
+          await lockPublicChannelImportScope(tx, operation);
+          await assertLivePublicChannelImport(tx, operation, true);
+          await assertPublicInitialSyncSource(tx, operation, initialSync, true);
+          checkActive();
+        };
+        const guard = {
+          expectedChatId: initialSync.telegramChatId,
+          signal: controller.signal,
+          beforeRemote,
+          assertLive,
+        };
+        const advance = async (
+          tx: Prisma.TransactionClient,
+          patch: Partial<typeof initialSync> = {},
+        ) => {
+          checkActive();
+          const nextStage = nextPublicInitialStage(stage);
+          if (!nextStage) throw new PublicChannelImportClaimLost();
+          await advancePublicInitialSync(tx, operation, {
+            ...initialSync,
+            ...patch,
+            stage: nextStage,
+          });
+          stageCommitted = true;
+        };
+        const frozenDate = (value: string | null | undefined) =>
+          value === undefined
+            ? undefined
+            : value === null
+              ? null
+              : new Date(value);
         const stagePromise = prep.runInitialImportBackfillStage(
-          initialSync.stage,
+          stage,
           {
             userId: operation.actorUserId,
             workspaceId: operation.workspaceId,
             channelId: initialSync.channelId,
             accountId: initialSync.accountId,
           },
-          initialSync.stage === 'BROADCAST_STATS'
+          stage === 'BROADCAST_STATS'
             ? {
                 actorUserId: operation.actorUserId,
-                beforeRemote: async () => {
-                  await beforeLookup();
-                  await assertPublicInitialSyncSource(
-                    this.prisma,
-                    operation,
-                    initialSync,
-                  );
-                },
-                assertLive: async (tx) => {
-                  await lockPublicChannelImportScope(tx, operation);
-                  await assertLivePublicChannelImport(tx, operation, true);
-                  await assertPublicInitialSyncSource(
-                    tx,
-                    operation,
-                    initialSync,
-                  );
-                },
+                beforeRemote: () => beforeRemote(initialSync.accountId),
+                assertLive: (tx) => assertLive(tx, initialSync.accountId),
                 onCommitted: async (tx, observation) => {
+                  checkActive();
                   await checkpointPublicChannelImport(tx, operation, {
                     input: initialSync.input,
                     channelId: initialSync.channelId,
                     status: 'IMPORTED',
                     initialSync:
-                      observation.available && !initialSync.metricsPartial
+                      observation.available &&
+                      !hasPartialInitialSync(initialSync)
                         ? 'SUCCESS'
                         : 'FAILED',
                   });
@@ -157,100 +203,88 @@ export class TelegramPublicChannelImportWorker
               }
             : undefined,
           initialSync.telegramChatId,
-          initialSync.stage === 'METRICS'
+          stage === 'METRICS'
             ? {
-                signal: metricsController.signal,
-                expectedChatId: initialSync.telegramChatId,
-                beforeRemote: async (id) => {
-                  metricsController.signal.throwIfAborted();
-                  if (id !== initialSync.accountId)
-                    throw new PublicChannelImportAccessRevoked();
-                  await beforeLookup();
-                  await assertPublicInitialSyncSource(
-                    this.prisma,
-                    operation,
-                    initialSync,
-                  );
-                  const [account] = await this.prisma.$queryRaw<
-                    Array<{ retryAt: Date | null; now: Date }>
-                  >`SELECT GREATEST("manualSyncRetryAfter", "publicChannelImportRetryAfter") AS "retryAt", clock_timestamp() AT TIME ZONE 'UTC' AS now FROM "TelegramUserAccountIntegration" WHERE id=${id} AND "workspaceId"=${operation.workspaceId}`;
-                  if (account?.retryAt && account.retryAt > account.now)
-                    throw new PublicChannelImportCooldown(
-                      account.retryAt,
-                      false,
-                    );
-                },
-                assertLive: async (tx, id) => {
-                  metricsController.signal.throwIfAborted();
-                  if (id !== initialSync.accountId)
-                    throw new PublicChannelImportAccessRevoked();
-                  await lockPublicChannelImportScope(tx, operation);
-                  await assertLivePublicChannelImport(tx, operation, true);
-                  await assertPublicInitialSyncSource(
-                    tx,
-                    operation,
-                    initialSync,
-                  );
-                },
+                ...guard,
                 onChunkCommitted: (tx, progress) =>
-                  checkpointPublicInitialMetricsProgress(
+                  checkpointPublicInitialSyncProgress(
                     tx,
                     operation,
                     initialSync,
-                    progress.processedPosts,
+                    { metricsProcessed: progress.processedPosts },
                   ),
-                onCommitted: async (tx, progress) => {
-                  await advancePublicInitialSync(tx, operation, {
-                    ...initialSync,
-                    stage: 'OLDER_METRICS',
+                onCommitted: (tx, progress) =>
+                  advance(tx, {
                     metricsProcessed: progress.processedPosts,
                     ...(progress.imageUrlsFailed > 0 && {
                       metricsPartial: true,
                     }),
-                  });
-                  stageCommitted = true;
-                },
+                  }),
+              }
+            : undefined,
+          stage === 'HISTORY'
+            ? {
+                ...guard,
+                postsFrom: frozenDate(initialSync.postsFrom),
+                onChunkCommitted: (tx, points) =>
+                  checkpointPublicInitialSyncProgress(
+                    tx,
+                    operation,
+                    initialSync,
+                    { historyProcessed: points },
+                  ),
+                onCommitted: (tx, points) =>
+                  advance(tx, { historyProcessed: points }),
+              }
+            : undefined,
+          stage === 'INVITES'
+            ? {
+                ...guard,
+                createdFrom: frozenDate(initialSync.inviteLinksCreatedFrom),
+                onChunkCommitted: (tx, progress) =>
+                  checkpointPublicInitialSyncProgress(
+                    tx,
+                    operation,
+                    initialSync,
+                    { invitesProcessed: progress.processedLinks },
+                  ),
+                onCommitted: (tx, progress, partial) =>
+                  advance(tx, {
+                    invitesProcessed: progress.processedLinks,
+                    invitesCompleted: true,
+                    ...(partial && { invitesPartial: true }),
+                  }),
               }
             : undefined,
         );
         let timer: NodeJS.Timeout | undefined;
-        const result =
-          initialSync.stage === 'METRICS'
-            ? await Promise.race([
-                stagePromise,
-                new Promise<never>((_, reject) => {
-                  timer = setTimeout(() => {
-                    metricsController.abort();
-                    reject(new Error('Initial post metrics deadline reached'));
-                  }, 90_000);
-                  timer.unref?.();
-                }),
-              ]).finally(() => {
-                if (timer) clearTimeout(timer);
-              })
-            : await stagePromise;
+        const result = await Promise.race([
+          stagePromise,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(() => {
+              controller.abort();
+              reject(new Error('Initial synchronization deadline reached'));
+            }, 90_000);
+            timer.unref?.();
+          }),
+        ]).finally(() => {
+          if (timer) clearTimeout(timer);
+        });
         if (stageCommitted) return true;
-        if (result && 'success' in result && result.success === false)
+        if (
+          result &&
+          typeof result === 'object' &&
+          'success' in result &&
+          result.success === false
+        )
           throw new Error('Initial synchronization stage was unsuccessful');
-        const nextStage =
-          INITIAL_IMPORT_SYNC_STAGES[
-            INITIAL_IMPORT_SYNC_STAGES.indexOf(initialSync.stage) + 1
-          ];
+        if (stage !== 'OLDER_METRICS')
+          throw new Error(
+            'Initial synchronization stage returned without a committed receipt',
+          );
         await this.prisma.$transaction(async (tx) => {
-          await assertPublicInitialSyncSource(tx, operation, initialSync);
-          if (nextStage) {
-            await advancePublicInitialSync(tx, operation, {
-              ...initialSync,
-              stage: nextStage,
-            });
-          } else {
-            await checkpointPublicChannelImport(tx, operation, {
-              input: initialSync.input,
-              channelId: initialSync.channelId,
-              status: 'IMPORTED',
-              initialSync: initialSync.metricsPartial ? 'FAILED' : 'SUCCESS',
-            });
-          }
+          await assertLive(tx, initialSync.accountId);
+          await advance(tx);
         });
         return true;
       }
@@ -264,21 +298,29 @@ export class TelegramPublicChannelImportWorker
         operation.input,
         {
           beforeLookup,
-          onImported: (tx, channelId, source) =>
-            initialSync?.stage === 'IMPORT'
-              ? advancePublicInitialSync(tx, operation, {
-                  stage: 'HISTORY',
-                  input: operation.input,
-                  channelId,
-                  accountId: source.id,
-                  telegramUserId: source.telegramUserId,
-                  telegramChatId: source.telegramChatId,
-                })
-              : checkpointPublicChannelImport(tx, operation, {
-                  input: operation.input,
-                  status: 'IMPORTED',
-                  channelId,
-                }),
+          onImported: async (tx, channelId, source) => {
+            if (initialSync?.stage !== 'IMPORT')
+              return checkpointPublicChannelImport(tx, operation, {
+                input: operation.input,
+                status: 'IMPORTED',
+                channelId,
+              });
+            const cutoffs = await tx.telegramChannel.findUniqueOrThrow({
+              where: { id: channelId },
+              select: { postsSyncFrom: true, inviteLinksSyncFrom: true },
+            });
+            return advancePublicInitialSync(tx, operation, {
+              stage: 'INVITES',
+              input: operation.input,
+              channelId,
+              accountId: source.id,
+              telegramUserId: source.telegramUserId,
+              telegramChatId: source.telegramChatId,
+              postsFrom: cutoffs.postsSyncFrom?.toISOString() ?? null,
+              inviteLinksCreatedFrom:
+                cutoffs.inviteLinksSyncFrom?.toISOString() ?? null,
+            });
+          },
         },
       );
     } catch (error) {
@@ -299,10 +341,10 @@ export class TelegramPublicChannelImportWorker
       error instanceof PublicChannelImportAccessRevoked ||
       status === 401 ||
       status === 403;
-    const metricWait =
+    const accountWait =
       error instanceof PublicInfoAccountRateLimit ? error : null;
-    const wait = metricWait
-      ? Math.ceil(metricWait.retryAfterMs / 1000)
+    const wait = accountWait
+      ? Math.ceil(accountWait.retryAfterMs / 1000)
       : getTelegramFloodWaitSeconds(error);
     const cooldown =
       error instanceof PublicChannelImportCooldown ? error : null;
@@ -326,22 +368,53 @@ export class TelegramPublicChannelImportWorker
           : confirmedFailure
             ? 'Could not verify the public channel or its administrator access.'
             : 'Could not import the channel after retrying.';
+    const initialSync = readPublicImportInitialSync(operation.initialSync);
     try {
-      const initialSync = readPublicImportInitialSync(operation.initialSync);
       await this.prisma.$transaction(async (tx) => {
         if (
-          metricWait &&
+          accountWait &&
           initialSync &&
-          initialSync.stage === 'METRICS' &&
-          metricWait.accountId === initialSync.accountId &&
-          metricWait.telegramUserId === initialSync.telegramUserId
+          initialSync.stage !== 'IMPORT' &&
+          accountWait.accountId === initialSync.accountId &&
+          accountWait.telegramUserId === initialSync.telegramUserId
         ) {
           await lockPublicChannelImportScope(tx, operation);
           await assertLivePublicChannelImport(tx, operation, true);
           await assertPublicInitialSyncSource(tx, operation, initialSync);
           const now = await readTelegramImportClock(tx);
-          const deadline = new Date(+now + metricWait.retryAfterMs);
-          await tx.$executeRaw`UPDATE "TelegramUserAccountIntegration" SET "manualSyncRetryAfter"=GREATEST("manualSyncRetryAfter", ${deadline}) WHERE id=${metricWait.accountId} AND "workspaceId"=${operation.workspaceId} AND "telegramUserId"=${metricWait.telegramUserId}`;
+          const deadline = new Date(+now + accountWait.retryAfterMs);
+          await tx.$executeRaw`UPDATE "TelegramUserAccountIntegration" SET "manualSyncRetryAfter"=GREATEST("manualSyncRetryAfter", ${deadline}::timestamp) WHERE id=${accountWait.accountId} AND "workspaceId"=${operation.workspaceId} AND "telegramUserId"=${accountWait.telegramUserId}`;
+        }
+        if (
+          !retry &&
+          !denied &&
+          initialSync &&
+          initialSync.stage !== 'IMPORT'
+        ) {
+          const stage = currentPublicInitialStage(initialSync);
+          const next = nextPublicInitialStage(stage);
+          if (next) {
+            await lockPublicChannelImportScope(tx, operation);
+            await assertLivePublicChannelImport(tx, operation, true);
+            await assertPublicInitialSyncSource(
+              tx,
+              operation,
+              initialSync,
+              true,
+            );
+            await advancePublicInitialSync(tx, operation, {
+              ...initialSync,
+              stage: next,
+              failedStages: [
+                ...new Set([...(initialSync.failedStages ?? []), stage]),
+              ],
+              ...(stage === 'INVITES' && {
+                invitesCompleted: true,
+                invitesPartial: true,
+              }),
+            });
+            return;
+          }
         }
         await checkpointPublicChannelImport(
           tx,
@@ -373,8 +446,28 @@ export class TelegramPublicChannelImportWorker
       });
     } catch (checkpointError) {
       // The import transaction may have committed even if its response was lost.
-      if (!(checkpointError instanceof PublicChannelImportClaimLost))
-        throw checkpointError;
+      if (checkpointError instanceof PublicChannelImportClaimLost) return;
+      if (
+        checkpointError instanceof PublicChannelImportAccessRevoked &&
+        initialSync &&
+        initialSync.stage !== 'IMPORT'
+      ) {
+        try {
+          await this.prisma.$transaction((tx) =>
+            checkpointPublicChannelImport(tx, operation, {
+              input: initialSync.input,
+              status: 'IMPORTED',
+              channelId: initialSync.channelId,
+              initialSync: 'FAILED',
+            }),
+          );
+        } catch (finalError) {
+          if (!(finalError instanceof PublicChannelImportClaimLost))
+            throw finalError;
+        }
+        return;
+      }
+      throw checkpointError;
     }
   }
 }

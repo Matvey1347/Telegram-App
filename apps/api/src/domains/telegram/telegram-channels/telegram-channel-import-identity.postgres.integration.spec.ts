@@ -21,6 +21,7 @@ import { TelegramChannelsSupportService } from './telegram-channels-support.serv
 import { TelegramManagedPostGroupPresentationService } from './telegram-managed-post-group-presentation.service';
 import { TelegramPostGroupStore } from './telegram-post-group.store';
 import { TelegramPublicChannelImportOperationsService } from './telegram-public-channel-import-operations.service';
+import { PublicInfoAccountRateLimit } from './telegram-public-info-observation';
 import { TelegramPublicChannelImportWorker } from './telegram-public-channel-import-worker.service';
 import { TelegramPrivateChannelJoinJournalService } from './telegram-private-channel-join-journal.service';
 import { TelegramPrivateChannelImportOperationsService } from './telegram-private-channel-import-operations.service';
@@ -794,6 +795,29 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     return { worker, operations, channelImporter, runInitialImportBackfillStage };
   }
 
+  async function completeInitialStage(client: PrismaClient, ...args: Parameters<TelegramChannelImportPreparationService['runInitialImportBackfillStage']>) {
+    const [stage, params, stats, _chatId, metrics, history, invites] = args;
+    if (stage === 'OLDER_METRICS') return {success:true};
+    await client.$transaction(async tx => {
+      if (stage === 'INVITES') {
+        await invites!.assertLive(tx, params.accountId);
+        await invites!.onChunkCommitted(tx, {processedLinks:7,importedLinks:7,updatedLinks:0});
+        await invites!.onCommitted(tx, {processedLinks:7,importedLinks:7,updatedLinks:0}, false);
+      } else if (stage === 'HISTORY') {
+        await history!.assertLive(tx, params.accountId);
+        await history!.onChunkCommitted(tx, 5);
+        await history!.onCommitted(tx, 5);
+      } else if (stage === 'METRICS') {
+        await metrics!.assertLive(tx, params.accountId);
+        await metrics!.onCommitted(tx, {processedPosts:1,changedPosts:1,snapshotsCreated:1,imageUrlsUpdated:0,imageUrlsFailed:0});
+      } else {
+        await stats!.assertLive(tx);
+        await stats!.onCommitted(tx, {accepted:true,available:true,observedAt:new Date(),snapshot:null,pointsUpserted:0} as never);
+      }
+    });
+    return {success:true};
+  }
+
   function mixed(client: PrismaClient, publicWorker: TelegramPublicChannelImportWorker, privateWorker: TelegramPrivateChannelImportWorker) {
     const workspace = new WorkspaceService(client as never, new RequestContextService(), { headers: { 'x-workspace-id': workspaceId } } as never);
     return new TelegramMixedChannelImportService(client as never, workspace, encryption, publicWorker, privateWorker);
@@ -901,30 +925,29 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     }));
     const first = durable(db, resolve);
     const resumed = durable(second, resolve);
-    resumed.runInitialImportBackfillStage.mockImplementation(async (stage, _params, execution) => {
-      if (stage !== 'BROADCAST_STATS') return { success: true };
-      await second.$transaction(async tx => {
-        await execution.assertLive(tx);
-        await execution.onCommitted(tx, { accepted: true, available: true, observedAt: new Date(), snapshot: null, pointsUpserted: 0 });
-      });
-      throw new Error('Synthetic loss after final observation commit');
+    resumed.runInitialImportBackfillStage.mockImplementation(async (...args: Parameters<TelegramChannelImportPreparationService['runInitialImportBackfillStage']>) => {
+      const result = await completeInitialStage(second, ...args);
+      if (args[0] === 'BROADCAST_STATS') throw new Error('Synthetic loss after final observation commit');
+      return result;
     });
     const input = { clientCommandId: `${Date.now()}:${randomUUID()}`, inputs: ['@durable_initial_sync'], initialSync: true };
     const accepted = await first.operations.admit(userId, input);
     expect(await first.worker.processNext()).toBe(true);
     const channel = await db.telegramChannel.findFirstOrThrow({ where: { workspaceId } });
     expect(await resumed.operations.detail(userId, accepted.id)).toMatchObject({
-      status: 'PENDING', completed: 0, initialSync: { channelId: channel.id, stage: 'HISTORY' },
+      status: 'PENDING', completed: 0, initialSync: { channelId: channel.id, stage: 'INVITES' },
     });
     expect(await resumed.worker.processNext()).toBe(true);
-    expect(await first.operations.detail(userId, accepted.id)).toMatchObject({ initialSync: { stage: 'METRICS' } });
+    expect(await first.operations.detail(userId, accepted.id)).toMatchObject({ initialSync: { stage: 'HISTORY', invitesProcessed:7 } });
+    expect(await resumed.worker.processNext()).toBe(true);
+    expect(await first.operations.detail(userId, accepted.id)).toMatchObject({ initialSync: { stage: 'METRICS', historyProcessed:5, invitesProcessed:7 } });
     for (let i = 0; i < 3; i++) expect(await resumed.worker.processNext()).toBe(true);
     const result = await resumed.operations.detail(userId, accepted.id);
     expect(result).toMatchObject({ status: 'SUCCESS', completed: 1, items: [
       { input: '@durable_initial_sync', status: 'IMPORTED', channelId: channel.id, initialSync: 'SUCCESS' },
     ] });
     expect(result.initialSync).toBeUndefined();
-    expect(resumed.runInitialImportBackfillStage.mock.calls.map(([stage]) => stage)).toEqual(['HISTORY', 'METRICS', 'OLDER_METRICS', 'BROADCAST_STATS']);
+    expect(resumed.runInitialImportBackfillStage.mock.calls.map(([stage]) => stage)).toEqual(['INVITES', 'HISTORY', 'METRICS', 'OLDER_METRICS', 'BROADCAST_STATS']);
     expect(await first.operations.admit(userId, input)).toEqual(result);
     expect(resolve).toHaveBeenCalledTimes(1);
   });
@@ -946,6 +969,60 @@ integration('Channel import identity in isolated PostgreSQL', () => {
     expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(1);
   });
 
+  it('rolls back a late initial invite projection after cancellation and retains the admitted channel', async () => {
+    const fixture = durable(db, async () => buildResolvedTelegramEntity({ telegramChatId:'184900011',username:'durable_late_initial_sync',isCreator:true }));
+    const accepted = await fixture.operations.admit(userId,{clientCommandId:`${Date.now()}:${randomUUID()}`,inputs:['@durable_late_initial_sync'],initialSync:true});
+    await fixture.worker.processNext();
+    const channel = await db.telegramChannel.findFirstOrThrow({where:{workspaceId}});
+    let entered!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>(resolve=>{entered=resolve;});
+    const hold = new Promise<void>(resolve=>{release=resolve;});
+    fixture.runInitialImportBackfillStage.mockImplementation(async (...args: Parameters<TelegramChannelImportPreparationService['runInitialImportBackfillStage']>) => {
+      const [stage, params,,,,,execution] = args;
+      expect(stage).toBe('INVITES');
+      await execution!.beforeRemote(params.accountId);
+      entered(); await hold;
+      await db.$transaction(async tx => {
+        await execution!.assertLive(tx,params.accountId);
+        await tx.telegramInviteLink.create({data:{workspaceId,telegramChannelId:channel.id,name:'Synthetic late invite',url:`https://t.me/+${randomUUID()}`}});
+        await execution!.onCommitted(tx,{processedLinks:1,importedLinks:1,updatedLinks:0},false);
+      });
+      return {success:true};
+    });
+    const pending = fixture.worker.processNext();
+    await started;
+    const result = await fixture.operations.cancel(userId,accepted.id);
+    expect(result).toMatchObject({status:'CANCELLED',items:[{channelId:channel.id,initialSync:'CANCELLED'}]});
+    release(); await pending;
+    expect(await db.telegramInviteLink.count({where:{workspaceId}})).toBe(0);
+    expect(await db.telegramChannel.count({where:{workspaceId}})).toBe(1);
+  });
+
+  it('persists the exact account cooldown for initial invite FloodWait and refunds a pre-read defer', async () => {
+    const identity = String(randomInt(100000,999999));
+    await db.telegramUserAccountIntegration.update({where:{id:sourceId},data:{telegramUserId:identity}});
+    const fixture = durable(db,async()=>buildResolvedTelegramEntity({telegramChatId:'184900012',username:'durable_initial_flood',isCreator:true}));
+    const accepted = await fixture.operations.admit(userId,{clientCommandId:`${Date.now()}:${randomUUID()}`,inputs:['@durable_initial_flood'],initialSync:true});
+    await fixture.worker.processNext();
+    fixture.runInitialImportBackfillStage.mockImplementation(async (...args: Parameters<TelegramChannelImportPreparationService['runInitialImportBackfillStage']>)=>{
+      const [_stage,params,,,,,execution] = args;
+      await execution!.beforeRemote(params.accountId);
+      throw new PublicInfoAccountRateLimit(sourceId,identity,60_000);
+    });
+    await fixture.worker.processNext();
+    const account = await db.telegramUserAccountIntegration.findUniqueOrThrow({where:{id:sourceId}});
+    const first = await db.telegramPublicChannelImportOperation.findUniqueOrThrow({where:{id:accepted.id}});
+    expect(account.manualSyncRetryAfter!.getTime()).toBeGreaterThan(Date.now()+50_000);
+    expect(first.dueAt!.getTime()).toBeGreaterThan(Date.now()+50_000);
+    expect(first.attempts).toBe(1);
+    await db.telegramPublicChannelImportOperation.update({where:{id:accepted.id},data:{dueAt:new Date(0)}});
+    await fixture.worker.processNext();
+    const deferred = await db.telegramPublicChannelImportOperation.findUniqueOrThrow({where:{id:accepted.id}});
+    expect(deferred).toMatchObject({status:'PENDING',attempts:1,initialSync:expect.objectContaining({stage:'INVITES'})});
+    expect(deferred.dueAt!.getTime()).toBeGreaterThanOrEqual(account.manualSyncRetryAfter!.getTime());
+  });
+
   it('retains the committed channel after bounded initial synchronization failure', async () => {
     const resolve = jest.fn(async () => buildResolvedTelegramEntity({
       telegramChatId: '184900010', username: 'durable_failed_initial_sync', isCreator: true,
@@ -961,13 +1038,16 @@ integration('Channel import identity in isolated PostgreSQL', () => {
       await db.telegramPublicChannelImportOperation.update({ where: { id: accepted.id }, data: { dueAt: new Date(0) } });
       expect(await resumed.worker.processNext()).toBe(true);
     }
+    expect(await first.operations.detail(userId, accepted.id)).toMatchObject({initialSync:{stage:'HISTORY'}});
+    resumed.runInitialImportBackfillStage.mockImplementation((...args: Parameters<TelegramChannelImportPreparationService['runInitialImportBackfillStage']>) => completeInitialStage(second,...args));
+    for (let i=0;i<4;i++) expect(await resumed.worker.processNext()).toBe(true);
     const result = await first.operations.detail(userId, accepted.id);
     expect(result).toMatchObject({ status: 'PARTIAL', completed: 1, items: [
       { status: 'IMPORTED', channelId: channel.id, initialSync: 'FAILED' },
     ] });
     expect(await db.telegramChannel.count({ where: { workspaceId } })).toBe(1);
     expect(resolve).toHaveBeenCalledTimes(1);
-    expect(resumed.runInitialImportBackfillStage).toHaveBeenCalledTimes(3);
+    expect(resumed.runInitialImportBackfillStage).toHaveBeenCalledTimes(7);
     expect(await resumed.operations.admit(userId, input)).toEqual(result);
   });
 

@@ -21,6 +21,7 @@ const TERMINAL = ['SUCCESS', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
 const CLAIM_MS = 120_000;
 
 export const INITIAL_IMPORT_SYNC_STAGES = [
+  'INVITES',
   'HISTORY',
   'METRICS',
   'OLDER_METRICS',
@@ -38,7 +39,14 @@ export type PublicImportInitialSync =
       telegramUserId: string | null;
       telegramChatId: string;
       metricsProcessed?: number;
+      historyProcessed?: number;
+      invitesProcessed?: number;
       metricsPartial?: boolean;
+      invitesPartial?: boolean;
+      invitesCompleted?: boolean;
+      postsFrom?: string | null;
+      inviteLinksCreatedFrom?: string | null;
+      failedStages?: InitialImportSyncStage[];
     };
 
 export function readPublicImportInitialSync(
@@ -66,9 +74,52 @@ export function readPublicImportInitialSync(
       metricsProcessed: value.metricsProcessed,
     }),
     ...(value.metricsPartial === true && { metricsPartial: true }),
+    ...(value.invitesPartial === true && { invitesPartial: true }),
+    ...(value.invitesCompleted === true && { invitesCompleted: true }),
+    ...(typeof value.historyProcessed === 'number' && {
+      historyProcessed: value.historyProcessed,
+    }),
+    ...(typeof value.invitesProcessed === 'number' && {
+      invitesProcessed: value.invitesProcessed,
+    }),
+    ...((value.postsFrom === null ||
+      (typeof value.postsFrom === 'string' &&
+        Number.isFinite(Date.parse(value.postsFrom)))) && {
+      postsFrom: value.postsFrom,
+    }),
+    ...((value.inviteLinksCreatedFrom === null ||
+      (typeof value.inviteLinksCreatedFrom === 'string' &&
+        Number.isFinite(Date.parse(value.inviteLinksCreatedFrom)))) && {
+      inviteLinksCreatedFrom: value.inviteLinksCreatedFrom,
+    }),
+    ...(Array.isArray(value.failedStages) && {
+      failedStages: INITIAL_IMPORT_SYNC_STAGES.filter((stage) =>
+        (value.failedStages as Prisma.JsonArray).includes(stage),
+      ),
+    }),
     telegramUserId:
       typeof value.telegramUserId === 'string' ? value.telegramUserId : null,
   };
+}
+
+export function currentPublicInitialStage(
+  state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
+): InitialImportSyncStage {
+  return state.stage === 'HISTORY' && !state.invitesCompleted
+    ? 'INVITES'
+    : state.stage;
+}
+export function nextPublicInitialStage(stage: InitialImportSyncStage) {
+  return INITIAL_IMPORT_SYNC_STAGES[
+    INITIAL_IMPORT_SYNC_STAGES.indexOf(stage) + 1
+  ];
+}
+export function hasPartialInitialSync(
+  state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
+) {
+  return Boolean(
+    state.metricsPartial || state.invitesPartial || state.failedStages?.length,
+  );
 }
 
 export type PublicChannelImportScope = Pick<
@@ -123,9 +174,15 @@ export function publicChannelImportStatus(
       initialSync.stage !== 'IMPORT' && {
         initialSync: {
           channelId: initialSync.channelId,
-          stage: initialSync.stage,
+          stage: currentPublicInitialStage(initialSync),
           ...(initialSync.metricsProcessed !== undefined && {
             metricsProcessed: initialSync.metricsProcessed,
+          }),
+          ...(initialSync.historyProcessed !== undefined && {
+            historyProcessed: initialSync.historyProcessed,
+          }),
+          ...(initialSync.invitesProcessed !== undefined && {
+            invitesProcessed: initialSync.invitesProcessed,
           }),
         },
       }),
@@ -364,11 +421,14 @@ export async function checkpointPublicChannelImport(
   if (terminal) await prunePublicChannelImportHistory(tx, scope, now);
 }
 
-export async function checkpointPublicInitialMetricsProgress(
+export async function checkpointPublicInitialSyncProgress(
   tx: Prisma.TransactionClient,
   row: PublicChannelImportClaim,
   state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
-  processed: number,
+  progress: Pick<
+    Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
+    'metricsProcessed' | 'historyProcessed' | 'invitesProcessed'
+  >,
 ) {
   const now = await assertLivePublicChannelImport(tx, row, true);
   const changed = await tx.telegramPublicChannelImportOperation.updateMany({
@@ -381,7 +441,7 @@ export async function checkpointPublicInitialMetricsProgress(
       dueAt: { gt: now },
     },
     data: {
-      initialSync: { ...state, metricsProcessed: processed },
+      initialSync: { ...state, ...progress },
       updatedAt: now,
     },
   });
@@ -420,6 +480,7 @@ export async function assertPublicInitialSyncSource(
   tx: Prisma.TransactionClient,
   scope: PublicChannelImportScope,
   state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
+  nowait = false,
 ) {
   const [source] = await tx.$queryRaw<Array<{ id: string }>>`
     SELECT channel.id
@@ -433,6 +494,6 @@ export async function assertPublicInitialSyncSource(
       AND access."sourceType" = 'MTPROTO' AND account.id = ${state.accountId}
       AND account."isActive" AND account.status = 'connected'
       AND account."telegramUserId" IS NOT DISTINCT FROM ${state.telegramUserId}
-    FOR SHARE OF channel, access, account`;
+    FOR SHARE OF channel, access, account ${nowait ? Prisma.sql`NOWAIT` : Prisma.empty}`;
   if (!source) throw new PublicChannelImportAccessRevoked();
 }

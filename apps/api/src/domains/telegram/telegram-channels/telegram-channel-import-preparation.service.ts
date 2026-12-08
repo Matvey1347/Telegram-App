@@ -16,13 +16,17 @@ import { PrivateInvitePreDispatchSessionRevoked } from '@api/telegram/shared/mtp
 import { TelegramBroadcastStatsService } from './telegram-broadcast-stats.service';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
-import { TelegramChannelHistoricalSyncService } from './telegram-channel-historical-sync.service';
+import {
+  TelegramChannelHistoricalSyncService,
+  type HistoricalPostsExecution,
+} from './telegram-channel-historical-sync.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import {
   type BulkProgressCallback,
   type PrivateChannelImportHooks,
 } from './telegram-channels.internal';
 import { TelegramPostMetricsService } from './telegram-post-metrics.service';
+import type { InviteSyncExecution } from './telegram-invite-sync.service';
 import type { PostMetricsSyncExecution } from './telegram-channel-read-observation';
 import {
   initialImportBackfillStages,
@@ -263,6 +267,8 @@ export class TelegramChannelImportPreparationService {
     statsExecution?: InitialImportStatsExecution,
     expectedChatId?: string,
     metricsExecution?: PostMetricsSyncExecution,
+    historyExecution?: HistoricalPostsExecution,
+    inviteExecution?: InviteSyncExecution,
   ) {
     return initialImportBackfillStages(
       this.telegramChannelHistoricalSyncService,
@@ -272,6 +278,8 @@ export class TelegramChannelImportPreparationService {
       statsExecution,
       expectedChatId,
       metricsExecution,
+      historyExecution,
+      inviteExecution,
     );
   }
 
@@ -281,12 +289,16 @@ export class TelegramChannelImportPreparationService {
     statsExecution?: InitialImportStatsExecution,
     expectedChatId?: string,
     metricsExecution?: PostMetricsSyncExecution,
+    historyExecution?: HistoricalPostsExecution,
+    inviteExecution?: InviteSyncExecution,
   ) {
     return this.initialBackfillStages(
       params,
       statsExecution,
       expectedChatId,
       metricsExecution,
+      historyExecution,
+      inviteExecution,
     )[stage]();
   }
 

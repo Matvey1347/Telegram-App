@@ -21,7 +21,10 @@ import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramInviteAttributionService } from './telegram-invite-attribution.service';
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
-import { TelegramInviteSyncService } from './telegram-invite-sync.service';
+import {
+  TelegramInviteSyncService,
+  type InviteSyncExecution,
+} from './telegram-invite-sync.service';
 import {
   lockFreshPublicInfoObservation,
   publicInfoObservationClock,
@@ -37,7 +40,7 @@ import {
   type ChannelReadObservationGuard,
 } from './telegram-channel-read-observation';
 
-type HistoricalPostsExecution = ChannelReadObservationGuard & {
+export type HistoricalPostsExecution = ChannelReadObservationGuard & {
   postsFrom?: Date | null;
   onChunkCommitted(tx: Prisma.TransactionClient, points: number): Promise<void>;
   onCommitted(tx: Prisma.TransactionClient, points: number): Promise<void>;
@@ -283,6 +286,20 @@ export class TelegramChannelHistoricalSyncService {
         workspaceId,
       );
     return result;
+  }
+
+  syncInviteLinksForWorkspace(
+    workspaceId: string,
+    channelId: string,
+    accountId: string,
+    execution: InviteSyncExecution,
+  ) {
+    return this.telegramInviteSyncService.syncInviteLinksForWorkspace(
+      workspaceId,
+      channelId,
+      accountId,
+      execution,
+    );
   }
 
   /** Read historical daily aggregates with the same ordering fence as post metrics. */

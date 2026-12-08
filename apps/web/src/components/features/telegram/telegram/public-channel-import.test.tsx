@@ -202,11 +202,12 @@ describe("Public channel batch import in the catalog", () => {
     const syncing: TelegramPublicChannelImportOperation = {
       ...accepted,
       total: 1,
-      initialSync: { channelId: "single-channel", stage: "METRICS" },
+      initialSync: { channelId: "single-channel", stage: "INVITES", invitesProcessed: 7 },
     };
     api.listPublicChannelImports.mockResolvedValue([syncing]);
     const view = renderImport();
-    expect(await screen.findByText("Loading post metrics")).toBeVisible();
+    expect(await screen.findByText("Loading invite links")).toBeVisible();
+    expect(screen.getByText("Links processed: 7")).toBeVisible();
     expect(
       screen.getByRole("link", { name: "Open imported channel" }),
     ).toHaveAttribute("href", "/telegram/channels/single-channel");
