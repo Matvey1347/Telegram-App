@@ -37,7 +37,8 @@
 Цель: виден прогресс, один и тот же баг не чинится дважды.
 
 Состав: этот файл, правила в `AGENTS.md` и `CLAUDE.md`, шаблоны issue и PR в
-`.github/`, issues для задач 1–6.
+`.github/`, issues для задач 1–6, мультиагентная работа Claude + Codex в T3 Code
+(`docs/agents/MULTI_AGENT.md`, `tools/agents/delegate.mjs`).
 
 Приёмка: в репозитории есть `docs/ROADMAP.md`; при создании issue и PR на GitHub
 подставляются шаблоны с полями «Сценарий приёмки» и «Как проверено»; у задач 1–6

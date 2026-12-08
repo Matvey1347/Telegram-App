@@ -56,6 +56,25 @@ apply to every agent (Claude, Codex, others) and to humans.
 - Rollback: redeploy the previous successful deployment in Railway, then revert
   the PR on `main`. Record the incident in the task's issue.
 
+## Model routing and delegation
+
+Development runs in T3 Code with Claude and Codex threads side by side. Full
+rules: `docs/agents/MULTI_AGENT.md`.
+
+- Default model is Claude Sonnet 5.5. Use Claude Opus 5.5 only for planning,
+  architecture, hard bugs, and review of publication/finance changes; Claude
+  Haiku 5.5 for search, summaries and text. Codex goes first for bulk backend,
+  test, refactor and migration work.
+- Hand work to another agent with `node tools/agents/delegate.mjs run`, not by
+  doing it all in one thread. It picks the model, starts a T3 thread in its own
+  worktree from `origin/main`, and falls back to the other provider when one is
+  out of usage.
+- A handed-off task is self-contained: goal, files, acceptance scenario, tests.
+  One task = one branch = one PR. Review comes from the other provider than the
+  author.
+- `tools/agents/*` is development-only tooling and must never be wired into
+  application runtime.
+
 ## Architecture workflow
 
 - For features touching frontend and backend, the main Codex agent acts as tech lead/integrator.

@@ -1,0 +1,301 @@
+#!/usr/bin/env node
+// Development-only router: starts a T3 Code thread on the best available
+// model for a task and moves on to the next model when a provider is out of
+// usage. It never runs in production and adds no runtime work to the app.
+// Rules and examples: docs/agents/MULTI_AGENT.md.
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+const T3_HOME = process.env.T3CODE_HOME ?? join(homedir(), ".t3");
+const STATE_FILE =
+  process.env.NEXELOQ_AGENT_LIMITS ??
+  join(homedir(), ".config", "nexeloq-agents", "limits.json");
+const LIMIT_PATTERN =
+  /usage limit|rate limit|limit (was )?reached|out of usage|quota|overloaded|too many requests|429/i;
+// How long a provider is skipped after a limit error before it is tried again.
+// A failed attempt costs no tokens, so a short re-check is cheap.
+const COOLDOWN_MS = { claude: 60 * 60 * 1000, codex: 6 * 60 * 60 * 1000 };
+const START_PROBE_MS = 150 * 1000;
+
+const CLAUDE = (model, effort) => ({
+  family: "claude",
+  model,
+  option: `effort=${effort}`,
+});
+const CODEX = (effort) => ({
+  family: "codex",
+  model: "gpt-6.2-sol",
+  option: `reasoningEffort=${effort}`,
+});
+
+// Candidate order per tier. Codex-first kinds are bulk mechanical work where
+// Codex is strong; everything else starts on Claude Sonnet.
+const CODEX_FIRST_KINDS = new Set([
+  "backend",
+  "tests",
+  "refactor",
+  "migration",
+]);
+export function routeCandidates({ tier, kind, author, prefer }) {
+  let list;
+  if (tier === "quick")
+    list = [
+      CLAUDE("claude-haiku-5-5", "low"),
+      CODEX("low"),
+      CLAUDE("claude-sonnet-5-5", "low"),
+    ];
+  else if (tier === "complex")
+    list = [
+      CLAUDE("claude-opus-5-5", "high"),
+      CODEX("high"),
+      CLAUDE("claude-sonnet-5-5", "high"),
+    ];
+  else if (tier === "review") {
+    // Cross-review: the reviewer comes from the other provider than the author.
+    const claudeReviewer = CLAUDE("claude-opus-5-5", "high");
+    list =
+      author === "claude"
+        ? [CODEX("high"), claudeReviewer]
+        : [claudeReviewer, CODEX("high")];
+  } else {
+    const sonnet = CLAUDE("claude-sonnet-5-5", "medium");
+    list = CODEX_FIRST_KINDS.has(kind)
+      ? [CODEX("medium"), sonnet]
+      : [sonnet, CODEX("medium")];
+  }
+  if (prefer)
+    list = [
+      ...list.filter((c) => c.family === prefer),
+      ...list.filter((c) => c.family !== prefer),
+    ];
+  return list;
+}
+
+function readJson(path, fallback) {
+  try {
+    return JSON.parse(readFileSync(path, "utf8"));
+  } catch {
+    return fallback;
+  }
+}
+
+function loadState() {
+  return readJson(STATE_FILE, { exhausted: {} });
+}
+
+function saveState(state) {
+  mkdirSync(dirname(STATE_FILE), { recursive: true });
+  writeFileSync(STATE_FILE, `${JSON.stringify(state, null, 2)}\n`, {
+    mode: 0o600,
+  });
+}
+
+// Provider instances come from the local T3 settings, so a second Codex
+// account is used automatically when the first one is out of usage.
+function providerInstances() {
+  const settings = readJson(join(T3_HOME, "userdata", "settings.json"), {});
+  const out = { claude: [], codex: [] };
+  for (const [id, inst] of Object.entries(settings.providerInstances ?? {})) {
+    if (inst.enabled === false) continue;
+    if (inst.driver === "claudeAgent") out.claude.push(id);
+    if (inst.driver === "codex") out.codex.push(id);
+  }
+  if (out.claude.length === 0) out.claude.push("claudeAgent");
+  if (out.codex.length === 0) out.codex.push("codex");
+  return out;
+}
+
+function isExhausted(state, instance, now = Date.now()) {
+  const until = state.exhausted[instance];
+  return typeof until === "number" && until > now;
+}
+
+function t3(args, input) {
+  return spawnSync("t3", args, {
+    encoding: "utf8",
+    input,
+    maxBuffer: 64 * 1024 * 1024,
+  });
+}
+
+function parseJson(text) {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
+function sleep(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+// Without --wait the router still watches the start of the run until the
+// provider answers: a usage-limit failure arrives within about a minute.
+function probeStart(threadId) {
+  const deadline = Date.now() + START_PROBE_MS;
+  while (Date.now() < deadline) {
+    sleep(3000);
+    const shown = parseJson(
+      t3(["thread", "show", threadId, "--json", "--messages", "3"]).stdout,
+    );
+    const thread = shown?.thread;
+    if (!thread) continue;
+    if (thread.status === "failed")
+      return { status: "failed", error: shown.error ?? "" };
+    // The provider has answered once the first assistant message exists.
+    const answered = (shown.messages ?? []).some((m) => m.role !== "user");
+    if (thread.status === "completed" || answered)
+      return { status: thread.status, error: null };
+  }
+  return { status: "running", error: null };
+}
+
+function attempt(candidate, instance, opts) {
+  const args = [
+    "thread",
+    "start",
+    opts.project,
+    "-",
+    "--provider",
+    instance,
+    "--model",
+    candidate.model,
+  ];
+  args.push("--option", candidate.option, "--json");
+  if (opts.title) args.push("--title", opts.title);
+  if (opts.worktree) args.push("--worktree", opts.worktree);
+  if (opts.branch) args.push("--branch", opts.branch);
+  if (opts.wait) args.push("--wait");
+  const res = t3(args, opts.message);
+  const out = parseJson(res.stdout) ?? {};
+  if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
+  const error = out.error ?? (res.status !== 0 ? `${res.stderr}`.trim() : null);
+  return { ...out, error, exitCode: res.status };
+}
+
+function parseArgs(argv) {
+  const opts = {
+    tier: "standard",
+    kind: "",
+    project: ".",
+    worktree: "origin/main",
+    wait: false,
+  };
+  const rest = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    const a = argv[i];
+    const next = () => argv[++i];
+    if (a === "--tier") opts.tier = next();
+    else if (a === "--kind") opts.kind = next();
+    else if (a === "--author") opts.author = next();
+    else if (a === "--prefer") opts.prefer = next();
+    else if (a === "--title") opts.title = next();
+    else if (a === "--branch") opts.branch = next();
+    else if (a === "--worktree") opts.worktree = next();
+    else if (a === "--here") opts.worktree = null;
+    else if (a === "--project") opts.project = next();
+    else if (a === "--task-file") opts.message = readFileSync(next(), "utf8");
+    else if (a === "--wait") opts.wait = true;
+    else if (a === "--dry-run") opts.dryRun = true;
+    else rest.push(a);
+  }
+  if (!opts.message) opts.message = rest.join(" ").trim();
+  return opts;
+}
+
+function status() {
+  const state = loadState();
+  const instances = providerInstances();
+  for (const [family, ids] of Object.entries(instances)) {
+    for (const id of ids) {
+      const until = state.exhausted[id];
+      const label = isExhausted(state, id)
+        ? `skipped until ${new Date(until).toLocaleString()}`
+        : "available";
+      console.log(`${family.padEnd(6)} ${id}: ${label}`);
+    }
+  }
+}
+
+function main() {
+  const [command, ...argv] = process.argv.slice(2);
+  if (command === "status") return status();
+  if (command === "reset") {
+    const state = loadState();
+    state.exhausted = argv[0]
+      ? Object.fromEntries(
+          Object.entries(state.exhausted).filter(
+            ([k]) => !k.startsWith(argv[0]),
+          ),
+        )
+      : {};
+    saveState(state);
+    return status();
+  }
+  if (command !== "run") {
+    console.error(
+      "Usage: delegate.mjs run|status|reset — see docs/agents/MULTI_AGENT.md",
+    );
+    process.exit(64);
+  }
+  const opts = parseArgs(argv);
+  if (!opts.message) {
+    console.error("Task text is required (argument or --task-file).");
+    process.exit(64);
+  }
+  if (!existsSync(join(T3_HOME, "userdata"))) {
+    console.error(`T3 Code data not found in ${T3_HOME}. Open T3 Code once.`);
+    process.exit(69);
+  }
+  const state = loadState();
+  const instances = providerInstances();
+  for (const candidate of routeCandidates(opts)) {
+    for (const instance of instances[candidate.family]) {
+      if (isExhausted(state, instance)) continue;
+      const label = `${instance} ${candidate.model} (${candidate.option})`;
+      if (opts.dryRun) {
+        console.log(`would start: ${label}`);
+        return;
+      }
+      console.error(`starting on ${label}`);
+      const result = attempt(candidate, instance, opts);
+      if (result.error && LIMIT_PATTERN.test(result.error)) {
+        state.exhausted[instance] = Date.now() + COOLDOWN_MS[candidate.family];
+        saveState(state);
+        console.error(`  ${instance} is out of usage, trying the next model`);
+        continue;
+      }
+      console.log(
+        JSON.stringify(
+          { provider: instance, model: candidate.model, ...result },
+          null,
+          2,
+        ),
+      );
+      process.exit(result.error ? 1 : 0);
+    }
+  }
+  console.error(
+    "Every provider is out of usage. Run `delegate.mjs status` for when they come back.",
+  );
+  process.exit(75);
+}
+
+if (
+  process.argv[1] &&
+  import.meta.url === pathToFileURL(resolve(process.argv[1])).href
+) {
+  try {
+    execFileSync("t3", ["--version"], { stdio: "ignore" });
+  } catch {
+    console.error(
+      "The t3 CLI is not on PATH. Open T3 Code and run `t3 install`.",
+    );
+    process.exit(69);
+  }
+  main();
+}
