@@ -23,7 +23,7 @@ export type PrivateChannelImportHooks = {
   checkOnly: boolean;
   beforeLookup: () => Promise<void>;
   assertOwner: (tx: Prisma.TransactionClient) => Promise<void>;
-  onImported: (tx: Prisma.TransactionClient, channelId: string) => Promise<void>;
+  onImported: (tx: Prisma.TransactionClient, channelId: string, source: { id: string; telegramUserId: string | null; telegramChatId: string }) => Promise<void>;
 };
 
 export const TELEGRAM_IMPORTED_SYSTEM_GROUP_KEY = 'TELEGRAM_IMPORTED';

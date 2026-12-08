@@ -35,7 +35,7 @@ export function PrivateChannelImportPanel({
   const canCheck =
     operation?.status === "AWAITING_APPROVAL" ||
     operation?.status === "CHECK_REQUIRED";
-  const canCancel = operation?.status === "PENDING" && operation.canCancel;
+  const canCancel = Boolean(operation?.canCancel);
 
   const submit = async () => {
     if (!input || !retryKey || !job.ready || job.busy) return;
@@ -110,7 +110,7 @@ export function PrivateChannelImportPanel({
               )}
             </p>
           ) : null}
-          {operation.status === "SUCCESS" && operation.channelId ? (
+          {operation.channelId ? (
             <a
               href={`/telegram/channels/${encodeURIComponent(operation.channelId)}`}
               className="inline-block text-sm text-blue-300 underline underline-offset-2"
@@ -118,6 +118,15 @@ export function PrivateChannelImportPanel({
               {t("telegram.channels.privateImport.channelLink")}
             </a>
           ) : null}
+          {operation.initialSync && (
+            <div className="text-xs text-neutral-400 space-y-1">
+              <p>{t(`telegram.channels.publicImport.initialSync.${operation.initialSync.stage}`)}</p>
+              {operation.initialSync.invitesProcessed !== undefined && <p>{t("telegram.channels.manualSync.linksProcessed")}: {operation.initialSync.invitesProcessed}</p>}
+              {operation.initialSync.historyProcessed !== undefined && <p>{operation.initialSync.historyProcessed} {t("telegram.channels.manualSync.chartPoints")}</p>}
+              {operation.initialSync.metricsProcessed !== undefined && <p>{t("telegram.channels.manualSync.postsProcessed")}: {operation.initialSync.metricsProcessed}</p>}
+            </div>
+          )}
+          {operation.initialSyncResult === "FAILED" || operation.initialSyncResult === "CANCELLED" ? <p className="text-xs text-neutral-400">{t(`telegram.channels.publicImport.initialSync.${operation.initialSyncResult}`)}</p> : null}
           {job.active ? (
             <p className="text-xs text-neutral-400">
               {t("telegram.channels.privateImport.background")}

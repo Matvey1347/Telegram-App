@@ -187,6 +187,7 @@ export class ImportMixedTelegramChannelsOperationDto extends ImportTelegramChann
 }
 
 export class ImportPrivateTelegramChannelOperationDto {
+  @IsOptional() @IsBoolean() initialSync?: boolean;
   @IsString()
   @MaxLength(300)
   input!: string;

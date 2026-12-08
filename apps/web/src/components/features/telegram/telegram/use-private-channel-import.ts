@@ -36,14 +36,14 @@ export function usePrivateChannelImport(open: boolean) {
         return telegramChannelsApi.admitPrivateChannelImport(scope, {
           input,
           clientCommandId,
+          initialSync: true,
         });
       },
       cancel: (scope, id) =>
         telegramChannelsApi.cancelPrivateChannelImport(scope, id),
       commandKey: (workspaceId, actorId, { retryKey }) =>
         JSON.stringify([workspaceId, actorId, retryKey]),
-      hasAppliedItems: ({ status, channelId }) =>
-        status === "SUCCESS" && Boolean(channelId),
+      hasAppliedItems: ({ channelId }) => Boolean(channelId),
       expiredCode: PRIVATE_IMPORT_COMMAND_EXPIRED,
       errorDetails: (error) =>
         error instanceof PrivateChannelImportRequestError ? error : {},

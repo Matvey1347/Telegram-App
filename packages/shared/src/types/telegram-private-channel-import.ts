@@ -15,9 +15,12 @@ export type TelegramPrivateChannelImportOperation = {
   updatedAt: string;
   channelId?: string;
   errorCode?: string;
+  initialSync?: import("./telegram-public-channel-import").TelegramPublicChannelImportOperation["initialSync"];
+  initialSyncResult?: "SUCCESS" | "FAILED" | "CANCELLED";
 };
 
 export type TelegramPrivateChannelImportAdmission = {
   clientCommandId: string;
   input: string;
+  initialSync?: boolean;
 };

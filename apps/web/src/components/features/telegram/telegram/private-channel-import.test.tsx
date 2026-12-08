@@ -118,12 +118,30 @@ describe("Private channel import in the catalog", () => {
       {
         clientCommandId: expect.stringMatching(/^\d{13}:[\da-f-]{36}$/u),
         input: "https://t.me/+FIxture_1",
+        initialSync: true,
       },
     );
     expect(sessionStorage.length).toBe(0);
     expect(
       screen.queryByRole("link", { name: "Open channel" }),
     ).not.toBeInTheDocument();
+  });
+
+  it("keeps the admitted channel and its background result visible during and after initial sync", async () => {
+    const operation:TelegramPrivateChannelImportOperation={...queued,status:"RUNNING",canCancel:true,channelId:"admitted-channel",initialSync:{channelId:"admitted-channel",stage:"INVITES",invitesProcessed:4}};
+    api.listPrivateChannelImports.mockResolvedValue([operation]);
+    api.getPrivateChannelImport.mockResolvedValue(operation);
+    const view=renderImport();choosePrivate();
+    expect(await screen.findByText("Loading invite links")).toBeVisible();
+    expect(screen.getByText("Links processed: 4")).toBeVisible();
+    expect(screen.getByRole("link",{name:"Open channel"})).toHaveAttribute("href","/telegram/channels/admitted-channel");
+    view.unmount();
+    const partial={...queued,status:"SUCCESS" as const,canCancel:false,channelId:"admitted-channel",initialSyncResult:"FAILED" as const};
+    api.listPrivateChannelImports.mockResolvedValue([partial]);api.getPrivateChannelImport.mockResolvedValue(partial);
+    renderImport();choosePrivate();
+    expect(await screen.findByText("Initial synchronization incomplete")).toBeVisible();
+    expect(screen.getByRole("link",{name:"Open channel"})).toHaveAttribute("href","/telegram/channels/admitted-channel");
+    expect(api.admitPrivateChannelImport).not.toHaveBeenCalled();
   });
 
   it("routes a typed private invite away from legacy admission and rejects a second link", async () => {

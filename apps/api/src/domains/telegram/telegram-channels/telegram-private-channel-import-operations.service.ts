@@ -8,7 +8,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import type { TelegramPrivateChannelImportAdmission } from '@telegram-system/shared';
 import { parseExactTelegramPrivateInvite } from '@telegram-system/shared/telegram-private-invite';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
@@ -62,12 +62,14 @@ export function privateChannelImportCreateData(
   inputDigest: string,
   now: Date,
   mixed?: { id: string; index: number },
+  initialSync = false,
 ): Prisma.TelegramPrivateChannelImportOperationUncheckedCreateInput {
   const encrypted = encryption.encrypt(inviteHash);
   return {
     ...scope,
     clientCommandId,
     inputDigest,
+    requestedInitialSync: initialSync,
     inviteEncrypted: encrypted.encrypted,
     inviteIv: encrypted.iv,
     inviteAuthTag: encrypted.authTag,
@@ -112,7 +114,10 @@ export class TelegramPrivateChannelImportOperationsService {
             select: { ...privateChannelImportStatusSelect, inputDigest: true },
           });
         if (existing) {
-          if (existing.inputDigest !== inputDigest)
+          if (
+            existing.inputDigest !== inputDigest ||
+            existing.requestedInitialSync !== Boolean(input.initialSync)
+          )
             throw new ConflictException(
               'Import command already identifies a different invite',
             );
@@ -137,6 +142,8 @@ export class TelegramPrivateChannelImportOperationsService {
             inviteHash,
             inputDigest,
             now,
+            undefined,
+            Boolean(input.initialSync),
           ),
           select: privateChannelImportStatusSelect,
         });
@@ -196,6 +203,27 @@ export class TelegramPrivateChannelImportOperationsService {
         await lockPrivateChannelImportScope(tx, scope);
         await this.assertMembership(tx, scope);
         const now = await readTelegramImportClock(tx);
+        const initial =
+          await tx.telegramPrivateChannelImportOperation.updateMany({
+            where: {
+              ...scope,
+              id: operationId,
+              status: { in: ['PENDING', 'RUNNING'] },
+              initialSync: { not: Prisma.DbNull },
+            },
+            data: {
+              status: 'CANCELLED',
+              initialSync: Prisma.DbNull,
+              initialSyncResult: 'CANCELLED',
+              claimToken: null,
+              dueAt: null,
+              updatedAt: now,
+            },
+          });
+        if (initial.count) {
+          await prunePrivateChannelImportHistory(tx, scope, now);
+          return this.findOperation(tx, scope, operationId);
+        }
         const result =
           await tx.telegramPrivateChannelImportOperation.updateMany({
             where: {
@@ -203,6 +231,7 @@ export class TelegramPrivateChannelImportOperationsService {
               id: operationId,
               status: 'PENDING',
               checkOnly: false,
+              initialSync: { equals: Prisma.DbNull },
             },
             data: {
               status: 'CANCELLED',

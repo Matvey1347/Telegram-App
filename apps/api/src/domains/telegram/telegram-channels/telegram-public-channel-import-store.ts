@@ -20,106 +20,31 @@ export const PUBLIC_CHANNEL_IMPORT_ATTEMPTS = 3;
 const TERMINAL = ['SUCCESS', 'PARTIAL', 'FAILED', 'CANCELLED'] as const;
 const CLAIM_MS = 120_000;
 
-export const INITIAL_IMPORT_SYNC_STAGES = [
-  'INVITES',
-  'HISTORY',
-  'METRICS',
-  'OLDER_METRICS',
-  'BROADCAST_STATS',
-] as const;
-export type InitialImportSyncStage =
-  (typeof INITIAL_IMPORT_SYNC_STAGES)[number];
+import {
+  readInitialChannelImportState,
+  hasInitialImportSource,
+  currentInitialImportStage,
+  type InitialChannelImportState,
+} from './telegram-initial-import-state';
+export {
+  INITIAL_IMPORT_SYNC_STAGES,
+  currentInitialImportStage,
+  nextInitialImportStage,
+  hasPartialInitialSync,
+  type InitialImportSyncStage,
+} from './telegram-initial-import-state';
 export type PublicImportInitialSync =
   | { stage: 'IMPORT' }
-  | {
-      stage: InitialImportSyncStage;
-      input: string;
-      channelId: string;
-      accountId: string;
-      telegramUserId: string | null;
-      telegramChatId: string;
-      metricsProcessed?: number;
-      historyProcessed?: number;
-      invitesProcessed?: number;
-      metricsPartial?: boolean;
-      invitesPartial?: boolean;
-      invitesCompleted?: boolean;
-      postsFrom?: string | null;
-      inviteLinksCreatedFrom?: string | null;
-      failedStages?: InitialImportSyncStage[];
-    };
-
+  | (InitialChannelImportState & { input: string });
 export function readPublicImportInitialSync(
   value: Prisma.JsonValue | undefined,
 ): PublicImportInitialSync | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
   if (value.stage === 'IMPORT') return { stage: 'IMPORT' };
-  if (
-    !INITIAL_IMPORT_SYNC_STAGES.includes(
-      value.stage as InitialImportSyncStage,
-    ) ||
-    typeof value.input !== 'string' ||
-    typeof value.channelId !== 'string' ||
-    typeof value.accountId !== 'string' ||
-    typeof value.telegramChatId !== 'string'
-  )
-    return null;
-  return {
-    stage: value.stage as InitialImportSyncStage,
-    input: value.input,
-    channelId: value.channelId,
-    accountId: value.accountId,
-    telegramChatId: value.telegramChatId,
-    ...(typeof value.metricsProcessed === 'number' && {
-      metricsProcessed: value.metricsProcessed,
-    }),
-    ...(value.metricsPartial === true && { metricsPartial: true }),
-    ...(value.invitesPartial === true && { invitesPartial: true }),
-    ...(value.invitesCompleted === true && { invitesCompleted: true }),
-    ...(typeof value.historyProcessed === 'number' && {
-      historyProcessed: value.historyProcessed,
-    }),
-    ...(typeof value.invitesProcessed === 'number' && {
-      invitesProcessed: value.invitesProcessed,
-    }),
-    ...((value.postsFrom === null ||
-      (typeof value.postsFrom === 'string' &&
-        Number.isFinite(Date.parse(value.postsFrom)))) && {
-      postsFrom: value.postsFrom,
-    }),
-    ...((value.inviteLinksCreatedFrom === null ||
-      (typeof value.inviteLinksCreatedFrom === 'string' &&
-        Number.isFinite(Date.parse(value.inviteLinksCreatedFrom)))) && {
-      inviteLinksCreatedFrom: value.inviteLinksCreatedFrom,
-    }),
-    ...(Array.isArray(value.failedStages) && {
-      failedStages: INITIAL_IMPORT_SYNC_STAGES.filter((stage) =>
-        (value.failedStages as Prisma.JsonArray).includes(stage),
-      ),
-    }),
-    telegramUserId:
-      typeof value.telegramUserId === 'string' ? value.telegramUserId : null,
-  };
-}
-
-export function currentPublicInitialStage(
-  state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
-): InitialImportSyncStage {
-  return state.stage === 'HISTORY' && !state.invitesCompleted
-    ? 'INVITES'
-    : state.stage;
-}
-export function nextPublicInitialStage(stage: InitialImportSyncStage) {
-  return INITIAL_IMPORT_SYNC_STAGES[
-    INITIAL_IMPORT_SYNC_STAGES.indexOf(stage) + 1
-  ];
-}
-export function hasPartialInitialSync(
-  state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
-) {
-  return Boolean(
-    state.metricsPartial || state.invitesPartial || state.failedStages?.length,
-  );
+  const state = readInitialChannelImportState(value);
+  return state && typeof value.input === 'string'
+    ? { ...state, input: value.input }
+    : null;
 }
 
 export type PublicChannelImportScope = Pick<
@@ -174,7 +99,7 @@ export function publicChannelImportStatus(
       initialSync.stage !== 'IMPORT' && {
         initialSync: {
           channelId: initialSync.channelId,
-          stage: currentPublicInitialStage(initialSync),
+          stage: currentInitialImportStage(initialSync),
           ...(initialSync.metricsProcessed !== undefined && {
             metricsProcessed: initialSync.metricsProcessed,
           }),
@@ -482,18 +407,6 @@ export async function assertPublicInitialSyncSource(
   state: Exclude<PublicImportInitialSync, { stage: 'IMPORT' }>,
   nowait = false,
 ) {
-  const [source] = await tx.$queryRaw<Array<{ id: string }>>`
-    SELECT channel.id
-    FROM "TelegramChannel" channel
-    JOIN "TelegramChannelSourceAccess" access
-      ON access."channelId" = channel.id AND access."workspaceId" = channel."workspaceId"
-    JOIN "TelegramUserAccountIntegration" account
-      ON account.id = access."sourceId" AND account."workspaceId" = channel."workspaceId"
-    WHERE channel.id = ${state.channelId} AND channel."workspaceId" = ${scope.workspaceId}
-      AND channel."telegramChatId" = ${state.telegramChatId} AND channel."isActive" AND channel."archivedAt" IS NULL
-      AND access."sourceType" = 'MTPROTO' AND account.id = ${state.accountId}
-      AND account."isActive" AND account.status = 'connected'
-      AND account."telegramUserId" IS NOT DISTINCT FROM ${state.telegramUserId}
-    FOR SHARE OF channel, access, account ${nowait ? Prisma.sql`NOWAIT` : Prisma.empty}`;
-  if (!source) throw new PublicChannelImportAccessRevoked();
+  if (!(await hasInitialImportSource(tx, scope.workspaceId, state, nowait)))
+    throw new PublicChannelImportAccessRevoked();
 }

@@ -33,10 +33,11 @@ import {
   checkpointPublicInitialSyncProgress,
   assertPublicInitialSyncSource,
   lockPublicChannelImportScope,
-  currentPublicInitialStage,
-  nextPublicInitialStage,
+  currentInitialImportStage,
+  nextInitialImportStage,
   hasPartialInitialSync,
 } from './telegram-public-channel-import-store';
+import { runInitialImportStage } from './telegram-initial-import-stage-runner';
 import { TelegramChannelImportPreparationService } from './telegram-channel-import-preparation.service';
 
 @Injectable()
@@ -114,11 +115,8 @@ export class TelegramPublicChannelImportWorker
           { strict: false },
         );
         await beforeLookup();
-        const stage = currentPublicInitialStage(initialSync);
-        const controller = new AbortController();
-        let stageCommitted = false;
+        const stage = currentInitialImportStage(initialSync);
         const checkActive = () => {
-          controller.signal.throwIfAborted();
           if (this.stopped) throw new PublicChannelImportClaimLost();
         };
         const beforeRemote = async (id: string) => {
@@ -147,144 +145,41 @@ export class TelegramPublicChannelImportWorker
           await assertPublicInitialSyncSource(tx, operation, initialSync, true);
           checkActive();
         };
-        const guard = {
-          expectedChatId: initialSync.telegramChatId,
-          signal: controller.signal,
+        await runInitialImportStage({
+          prisma: this.prisma,
+          prep,
+          state: initialSync,
+          workspaceId: operation.workspaceId,
+          actorUserId: operation.actorUserId,
+          checkActive,
           beforeRemote,
           assertLive,
-        };
-        const advance = async (
-          tx: Prisma.TransactionClient,
-          patch: Partial<typeof initialSync> = {},
-        ) => {
-          checkActive();
-          const nextStage = nextPublicInitialStage(stage);
-          if (!nextStage) throw new PublicChannelImportClaimLost();
-          await advancePublicInitialSync(tx, operation, {
-            ...initialSync,
-            ...patch,
-            stage: nextStage,
-          });
-          stageCommitted = true;
-        };
-        const frozenDate = (value: string | null | undefined) =>
-          value === undefined
-            ? undefined
-            : value === null
-              ? null
-              : new Date(value);
-        const stagePromise = prep.runInitialImportBackfillStage(
-          stage,
-          {
-            userId: operation.actorUserId,
-            workspaceId: operation.workspaceId,
-            channelId: initialSync.channelId,
-            accountId: initialSync.accountId,
+          progress: (tx, patch) =>
+            checkpointPublicInitialSyncProgress(
+              tx,
+              operation,
+              initialSync,
+              patch,
+            ),
+          advance: async (tx, patch) => {
+            const nextStage = nextInitialImportStage(stage);
+            if (!nextStage) throw new PublicChannelImportClaimLost();
+            await advancePublicInitialSync(tx, operation, {
+              ...initialSync,
+              ...patch,
+              stage: nextStage,
+            });
           },
-          stage === 'BROADCAST_STATS'
-            ? {
-                actorUserId: operation.actorUserId,
-                beforeRemote: () => beforeRemote(initialSync.accountId),
-                assertLive: (tx) => assertLive(tx, initialSync.accountId),
-                onCommitted: async (tx, observation) => {
-                  checkActive();
-                  await checkpointPublicChannelImport(tx, operation, {
-                    input: initialSync.input,
-                    channelId: initialSync.channelId,
-                    status: 'IMPORTED',
-                    initialSync:
-                      observation.available &&
-                      !hasPartialInitialSync(initialSync)
-                        ? 'SUCCESS'
-                        : 'FAILED',
-                  });
-                  stageCommitted = true;
-                },
-              }
-            : undefined,
-          initialSync.telegramChatId,
-          stage === 'METRICS'
-            ? {
-                ...guard,
-                onChunkCommitted: (tx, progress) =>
-                  checkpointPublicInitialSyncProgress(
-                    tx,
-                    operation,
-                    initialSync,
-                    { metricsProcessed: progress.processedPosts },
-                  ),
-                onCommitted: (tx, progress) =>
-                  advance(tx, {
-                    metricsProcessed: progress.processedPosts,
-                    ...(progress.imageUrlsFailed > 0 && {
-                      metricsPartial: true,
-                    }),
-                  }),
-              }
-            : undefined,
-          stage === 'HISTORY'
-            ? {
-                ...guard,
-                postsFrom: frozenDate(initialSync.postsFrom),
-                onChunkCommitted: (tx, points) =>
-                  checkpointPublicInitialSyncProgress(
-                    tx,
-                    operation,
-                    initialSync,
-                    { historyProcessed: points },
-                  ),
-                onCommitted: (tx, points) =>
-                  advance(tx, { historyProcessed: points }),
-              }
-            : undefined,
-          stage === 'INVITES'
-            ? {
-                ...guard,
-                createdFrom: frozenDate(initialSync.inviteLinksCreatedFrom),
-                onChunkCommitted: (tx, progress) =>
-                  checkpointPublicInitialSyncProgress(
-                    tx,
-                    operation,
-                    initialSync,
-                    { invitesProcessed: progress.processedLinks },
-                  ),
-                onCommitted: (tx, progress, partial) =>
-                  advance(tx, {
-                    invitesProcessed: progress.processedLinks,
-                    invitesCompleted: true,
-                    ...(partial && { invitesPartial: true }),
-                  }),
-              }
-            : undefined,
-        );
-        let timer: NodeJS.Timeout | undefined;
-        const result = await Promise.race([
-          stagePromise,
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-              controller.abort();
-              reject(new Error('Initial synchronization deadline reached'));
-            }, 90_000);
-            timer.unref?.();
-          }),
-        ]).finally(() => {
-          if (timer) clearTimeout(timer);
-        });
-        if (stageCommitted) return true;
-        if (
-          result &&
-          typeof result === 'object' &&
-          'success' in result &&
-          result.success === false
-        )
-          throw new Error('Initial synchronization stage was unsuccessful');
-        if (stage !== 'OLDER_METRICS')
-          throw new Error(
-            'Initial synchronization stage returned without a committed receipt',
-          );
-        await this.prisma.$transaction(async (tx) => {
-          await assertLive(tx, initialSync.accountId);
-          await advance(tx);
+          finish: (tx, available) =>
+            checkpointPublicChannelImport(tx, operation, {
+              input: initialSync.input,
+              channelId: initialSync.channelId,
+              status: 'IMPORTED',
+              initialSync:
+                available && !hasPartialInitialSync(initialSync)
+                  ? 'SUCCESS'
+                  : 'FAILED',
+            }),
         });
         return true;
       }
@@ -391,8 +286,8 @@ export class TelegramPublicChannelImportWorker
           initialSync &&
           initialSync.stage !== 'IMPORT'
         ) {
-          const stage = currentPublicInitialStage(initialSync);
-          const next = nextPublicInitialStage(stage);
+          const stage = currentInitialImportStage(initialSync);
+          const next = nextInitialImportStage(stage);
           if (next) {
             await lockPublicChannelImportScope(tx, operation);
             await assertLivePublicChannelImport(tx, operation, true);

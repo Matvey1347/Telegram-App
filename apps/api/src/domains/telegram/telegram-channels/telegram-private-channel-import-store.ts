@@ -12,6 +12,11 @@ import {
   telegramImportPruneBefore,
 } from './telegram-import-operation-time';
 
+import {
+  readInitialChannelImportState,
+  currentInitialImportStage,
+} from './telegram-initial-import-state';
+
 export const PRIVATE_CHANNEL_IMPORT_ACTIVE = ['PENDING', 'RUNNING'] as const;
 export const PRIVATE_CHANNEL_IMPORT_OPEN = [
   ...PRIVATE_CHANNEL_IMPORT_ACTIVE,
@@ -28,11 +33,21 @@ export type PrivateChannelImportScope = Pick<
   'workspaceId' | 'actorUserId'
 >;
 export type PrivateChannelImportClaim = PrivateChannelImportScope &
-  Pick<ImportRow, 'id' | 'checkOnly' | 'errorCode' | 'expiresAt'> & {
+  Pick<
+    ImportRow,
+    | 'id'
+    | 'checkOnly'
+    | 'errorCode'
+    | 'expiresAt'
+    | 'requestedInitialSync'
+    | 'initialSync'
+    | 'stageAttempts'
+    | 'channelId'
+  > & {
     claimToken: string;
-    inviteEncrypted: string;
-    inviteIv: string;
-    inviteAuthTag: string;
+    inviteEncrypted: string | null;
+    inviteIv: string | null;
+    inviteAuthTag: string | null;
   };
 type CheckpointOutcome =
   | { status: 'SUCCESS'; channelId: string; errorCode?: never }
@@ -50,6 +65,9 @@ export const privateChannelImportStatusSelect = {
   inputDigest: true,
   status: true,
   checkOnly: true,
+  requestedInitialSync: true,
+  initialSync: true,
+  initialSyncResult: true,
   channelId: true,
   errorCode: true,
   createdAt: true,
@@ -61,14 +79,37 @@ export function privateChannelImportStatus(
     select: typeof privateChannelImportStatusSelect;
   }>,
 ): TelegramPrivateChannelImportOperation {
+  const state = readInitialChannelImportState(row.initialSync);
   return {
     id: row.id,
     status: row.status,
-    canCancel: row.status === 'PENDING' && !row.checkOnly,
+    canCancel: state
+      ? row.status === 'PENDING' || row.status === 'RUNNING'
+      : row.status === 'PENDING' && !row.checkOnly,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
     ...(row.channelId && { channelId: row.channelId }),
     ...(row.errorCode && { errorCode: row.errorCode }),
+    ...(state && {
+      initialSync: {
+        channelId: state.channelId,
+        stage: currentInitialImportStage(state),
+        ...(state.metricsProcessed !== undefined && {
+          metricsProcessed: state.metricsProcessed,
+        }),
+        ...(state.historyProcessed !== undefined && {
+          historyProcessed: state.historyProcessed,
+        }),
+        ...(state.invitesProcessed !== undefined && {
+          invitesProcessed: state.invitesProcessed,
+        }),
+      },
+    }),
+    ...((row.initialSyncResult === 'SUCCESS' ||
+      row.initialSyncResult === 'FAILED' ||
+      row.initialSyncResult === 'CANCELLED') && {
+      initialSyncResult: row.initialSyncResult,
+    }),
   };
 }
 
@@ -99,7 +140,11 @@ export async function prunePrivateChannelImportHistory(
   scope: PrivateChannelImportScope,
   now: Date,
 ) {
-  const completed = { ...scope, mixedImportId: null, status: { in: [...TERMINAL] } };
+  const completed = {
+    ...scope,
+    mixedImportId: null,
+    status: { in: [...TERMINAL] },
+  };
   const old = {
     ...completed,
     updatedAt: { lt: telegramImportPruneBefore(now) },
@@ -182,20 +227,23 @@ export async function claimPrivateChannelImport(
       SELECT *, "expiresAt" <= now AS expired FROM clock
     )
     UPDATE "TelegramPrivateChannelImportOperation" AS operation
-    SET "status" = CASE WHEN decision.expired THEN 'FAILED' ELSE 'RUNNING' END::"TelegramPrivateChannelImportStatus",
+    SET "status" = CASE WHEN decision.expired THEN CASE WHEN operation."initialSync" IS NOT NULL THEN 'SUCCESS' ELSE 'FAILED' END ELSE 'RUNNING' END::"TelegramPrivateChannelImportStatus",
         "claimToken" = CASE WHEN decision.expired THEN NULL ELSE ${randomUUID()} END,
         "dueAt" = CASE WHEN decision.expired THEN NULL ELSE
           LEAST(decision."expiresAt", decision.now + ${CLAIM_MS}::double precision * INTERVAL '1 millisecond') END,
         "inviteEncrypted" = CASE WHEN decision.expired THEN NULL ELSE operation."inviteEncrypted" END,
         "inviteIv" = CASE WHEN decision.expired THEN NULL ELSE operation."inviteIv" END,
         "inviteAuthTag" = CASE WHEN decision.expired THEN NULL ELSE operation."inviteAuthTag" END,
-        "errorCode" = CASE WHEN decision.expired THEN 'EXPIRED' ELSE operation."errorCode" END,
+        "errorCode" = CASE WHEN decision.expired AND operation."initialSync" IS NULL THEN 'EXPIRED' ELSE operation."errorCode" END,
+        "initialSyncResult" = CASE WHEN decision.expired AND operation."initialSync" IS NOT NULL THEN 'FAILED' ELSE operation."initialSyncResult" END,
+        "initialSync" = CASE WHEN decision.expired THEN NULL ELSE operation."initialSync" END,
+        "stageAttempts" = CASE WHEN NOT decision.expired AND operation."initialSync" IS NOT NULL THEN operation."stageAttempts"+1 ELSE operation."stageAttempts" END,
         "updatedAt" = decision.now
     FROM decision
     WHERE operation."id" = decision."id"
     RETURNING decision.expired, operation."id", operation."workspaceId", operation."actorUserId",
               operation."claimToken", operation."inviteEncrypted", operation."inviteIv",
-              operation."inviteAuthTag", operation."checkOnly", operation."errorCode", operation."expiresAt"
+              operation."inviteAuthTag", operation."checkOnly", operation."errorCode", operation."expiresAt", operation."channelId", operation."requestedInitialSync", operation."initialSync", operation."stageAttempts"
   `;
   if (!result) return null;
   if (result.expired) return { expired: true };
@@ -210,6 +258,10 @@ export async function claimPrivateChannelImport(
     checkOnly: result.checkOnly,
     errorCode: result.errorCode,
     expiresAt: result.expiresAt,
+    channelId: result.channelId,
+    requestedInitialSync: result.requestedInitialSync,
+    initialSync: result.initialSync,
+    stageAttempts: result.stageAttempts,
   };
 }
 

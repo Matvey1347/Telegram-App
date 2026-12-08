@@ -4444,6 +4444,10 @@ model TelegramPrivateChannelImportOperation {
   inviteAuthTag   String?
   status          TelegramPrivateChannelImportStatus @default(PENDING)
   checkOnly       Boolean                            @default(false)
+  requestedInitialSync Boolean @default(false)
+  initialSync Json?
+  initialSyncResult String?
+  stageAttempts Int @default(0)
   errorCode       String?
   channelId       String?
   claimToken      String?

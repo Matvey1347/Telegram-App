@@ -23,6 +23,17 @@ import {
   PrivateChannelImportClaimLost,
 } from './telegram-private-channel-import-store';
 
+import { TelegramChannelImportPreparationService } from './telegram-channel-import-preparation.service';
+import { readInitialChannelImportState } from './telegram-initial-import-state';
+import {
+  beginPrivateInitialSync,
+  finishPrivateInitialSync,
+} from './telegram-private-channel-initial-sync-store';
+import {
+  runPrivateInitialSync,
+  recordPrivateInitialFailure,
+} from './telegram-private-channel-initial-sync';
+
 function failureOutcome(claim: PrivateChannelImportClaim, failure: unknown) {
   const response =
     failure instanceof HttpException ? failure.getResponse() : null;
@@ -97,6 +108,41 @@ export class TelegramPrivateChannelImportWorker
     const operation = await claimPrivateChannelImport(this.prisma);
     if (!operation) return false;
     if ('expired' in operation) return true;
+    if (operation.initialSync != null) {
+      const state = readInitialChannelImportState(operation.initialSync);
+      if (!state) {
+        try {
+          await this.prisma.$transaction((tx) =>
+            finishPrivateInitialSync(tx, operation, 'FAILED'),
+          );
+        } catch (error) {
+          if (!(error instanceof PrivateChannelImportClaimLost)) throw error;
+        }
+        return true;
+      }
+      try {
+        const contextId = ContextIdFactory.create();
+        this.moduleRef.registerRequestByContextId(
+          {
+            headers: { 'x-workspace-id': operation.workspaceId },
+            user: { sub: operation.actorUserId },
+          },
+          contextId,
+        );
+        const prep = await this.moduleRef.resolve(
+          TelegramChannelImportPreparationService,
+          contextId,
+          { strict: false },
+        );
+        await runPrivateInitialSync(this.prisma, prep, operation, state, () => {
+          if (this.stopped) throw new PrivateChannelImportClaimLost();
+        });
+      } catch (error) {
+        await recordPrivateInitialFailure(this.prisma, operation, state, error);
+      }
+      return true;
+    }
+
     try {
       await checkPrivateChannelImportClaim(this.prisma, operation);
       const { inviteEncrypted, inviteIv, inviteAuthTag } = operation;
@@ -135,11 +181,27 @@ export class TelegramPrivateChannelImportWorker
           assertOwner: async (tx) => {
             await assertLivePrivateChannelImport(tx, operation, true);
           },
-          onImported: (tx, channelId) =>
-            checkpointPrivateChannelImport(tx, operation, {
-              status: 'SUCCESS',
+          onImported: async (tx, channelId, source) => {
+            if (!operation.requestedInitialSync)
+              return checkpointPrivateChannelImport(tx, operation, {
+                status: 'SUCCESS',
+                channelId,
+              });
+            const cutoffs = await tx.telegramChannel.findUniqueOrThrow({
+              where: { id: channelId },
+              select: { postsSyncFrom: true, inviteLinksSyncFrom: true },
+            });
+            return beginPrivateInitialSync(tx, operation, {
+              stage: 'INVITES',
               channelId,
-            }),
+              accountId: source.id,
+              telegramUserId: source.telegramUserId,
+              telegramChatId: source.telegramChatId,
+              postsFrom: cutoffs.postsSyncFrom?.toISOString() ?? null,
+              inviteLinksCreatedFrom:
+                cutoffs.inviteLinksSyncFrom?.toISOString() ?? null,
+            });
+          },
         },
       );
     } catch (error) {
