@@ -29,6 +29,33 @@
   `packages/shared/AGENTS.md` describe their technical hosts only; they do not
   define product agents or override this global policy.
 
+## Development workflow
+
+`docs/ROADMAP.md` is the single list of planned work and its status. These rules
+apply to every agent (Claude, Codex, others) and to humans.
+
+- Before starting, open `docs/ROADMAP.md` and find the task. If it is missing,
+  add a row first. If it is already `in progress` or `done`, do not start a
+  parallel fix; continue the existing issue/PR or reopen it with new evidence.
+- One bug = one GitHub issue = one branch from the latest `main` = one PR.
+  Do not bundle unrelated fixes. Do not branch from long-lived feature branches.
+- Keep a PR at roughly 300 changed lines of handwritten code or less (generated
+  files, lockfiles and migrations excluded). Split larger work into sequential
+  PRs listed in the same roadmap row.
+- Every bug fix includes a regression test that fails before the fix and passes
+  after it.
+- Every issue and PR states an acceptance scenario: concrete steps on the test
+  database and an authorized test channel, and the expected result. The PR
+  states how it was verified (commands run, scenario result). Use the templates
+  in `.github/`.
+- After the PR is merged and the scenario passes, update the task status and
+  links in `docs/ROADMAP.md` (in the PR itself, or in the next PR if the status
+  can only change after merge).
+- Merge and deploy outside publication windows: check scheduled ad and VP
+  publications and do not merge to `main` within 30 minutes before or after one.
+- Rollback: redeploy the previous successful deployment in Railway, then revert
+  the PR on `main`. Record the incident in the task's issue.
+
 ## Architecture workflow
 
 - For features touching frontend and backend, the main Codex agent acts as tech lead/integrator.
