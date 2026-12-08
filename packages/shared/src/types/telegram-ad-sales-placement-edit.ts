@@ -4,6 +4,9 @@ export type TelegramAdSalePlacementEditReceiptRequest = {
   clientCommandId: string;
   edit: {
     expectedUpdatedAt: string;
+    expectedManagedPostId?: string;
+    expectedManagedPostUpdatedAt?: string;
+    originalManagedScheduledAt?: string;
     telegramAdProductId?: string | null;
     scheduledAt?: string;
     timezone?: string;
@@ -18,6 +21,16 @@ export type TelegramAdSalePlacementEditReceiptRequest = {
   };
 };
 
+export type TelegramAdSalePlacementLocalRescheduleEvidence = {
+  managedPostId: string;
+  sourceId: string;
+  originalScheduledAt: string;
+  scheduledAt: string;
+  originalPlacementScheduledAt: string;
+  expectedRevision: string;
+  resultRevision: string;
+};
+
 /** Immutable receipt for an atomic, local-only placement edit. */
 export type TelegramAdSalePlacementEditReceipt = {
   id: string;
@@ -28,4 +41,5 @@ export type TelegramAdSalePlacementEditReceipt = {
   acceptedAt: string;
   expectedUpdatedAt: string;
   resultUpdatedAt: string;
+  publicationReschedule?: TelegramAdSalePlacementLocalRescheduleEvidence;
 };

@@ -47,6 +47,16 @@ function assertReceipt(
     !Number.isFinite(Date.parse(receipt.acceptedAt))) {
     throw new Error("Placement edit receipt does not match the command.");
   }
+  const edit = pending.payload.edit;
+  if (edit.scheduledAt !== undefined) {
+    const evidence = receipt.publicationReschedule;
+    if (!evidence || evidence.managedPostId !== edit.expectedManagedPostId ||
+      Date.parse(evidence.expectedRevision) !== Date.parse(edit.expectedManagedPostUpdatedAt) ||
+      Date.parse(evidence.originalScheduledAt) !== Date.parse(edit.originalManagedScheduledAt) ||
+      Date.parse(evidence.scheduledAt) !== Date.parse(edit.scheduledAt) ||
+      !Number.isFinite(Date.parse(evidence.resultRevision)) || Date.parse(evidence.resultRevision) <= Date.parse(evidence.expectedRevision))
+      throw new Error("Placement schedule receipt does not match the command.");
+  }
 }
 
 /** One persisted command per scoped deal. No polling and no automatic POST retry. */
@@ -100,6 +110,12 @@ export function useAdSalesPlacementEditCommand(scope: ApiRequestScope, saleId: s
       if (!current || !Number.isFinite(Date.parse(current.updatedAt)) ||
         Date.parse(current.updatedAt) < Date.parse(receipt.resultUpdatedAt))
         throw new Error("Could not load the accepted placement version.");
+      const evidence = receipt.publicationReschedule;
+      if (evidence && Date.parse(current.updatedAt) === Date.parse(receipt.resultUpdatedAt) &&
+        (Date.parse(current.scheduledAt) !== Date.parse(evidence.scheduledAt) ||
+          current.managedPostId !== evidence.managedPostId ||
+          Date.parse(current.managedPost?.scheduledAt ?? '') !== Date.parse(evidence.scheduledAt)))
+        throw new Error("Could not load the accepted publication schedule.");
       reconcileScopedAdSale(client, { actorId, workspaceId }, sale);
       await invalidateTelegramAdSalesDerivedQueries(client, {
         analytics: true, recognition: true, channelSummaries: true,

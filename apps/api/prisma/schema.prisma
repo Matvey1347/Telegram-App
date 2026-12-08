@@ -2900,6 +2900,7 @@ model TelegramAdSalePlacementEditReceipt {
   requestHash               String   @db.VarChar(64)
   expectedUpdatedAt         DateTime
   resultUpdatedAt           DateTime
+  publicationReschedule     Json?
   createdAt                 DateTime @default(now())
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

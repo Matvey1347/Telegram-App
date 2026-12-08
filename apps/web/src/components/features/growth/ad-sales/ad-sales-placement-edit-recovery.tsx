@@ -17,13 +17,13 @@ export function AdSalesPlacementEditRecovery({
     catch { setError("Could not clear the pending command. Check the receipt again."); }
   };
   return (
-    <Modal open onClose={onClose} title="Placement price edit" size="md">
+    <Modal open onClose={onClose} title={pending?.payload.edit.scheduledAt ? "Placement schedule edit" : "Placement price edit"} size="md">
       <div className="space-y-3">
         {storageUnavailable ? (
           <p role="alert">Pending command storage cannot be read. Editing is unavailable until storage is restored.</p>
         ) : (
           <>
-            {pending && <p className="text-sm text-slate-400">Requested price: {pending.payload.edit.agreedPrice}</p>}
+            {pending && <p className="text-sm text-slate-400">{pending.payload.edit.scheduledAt ? `Requested publication time: ${pending.payload.edit.scheduledAt}` : `Requested price: ${pending.payload.edit.agreedPrice}`}</p>}
             <div role="status" className="text-sm">
               {verification.kind === "checking" && "Checking the exact placement edit receipt…"}
               {verification.kind === "unknown" && "The edit outcome is unverified. Check the receipt before making more changes."}
@@ -31,7 +31,7 @@ export function AdSalesPlacementEditRecovery({
               {verification.kind === "obsolete" && "The placement version changed and no receipt was found. The old edit cannot be applied to the newer version."}
               {verification.kind === "accepted" && (
                 <>
-                  <p>The price edit was accepted.</p>
+                  <p>{pending?.payload.edit.scheduledAt ? "The publication schedule was accepted." : "The price edit was accepted."}</p>
                   <p className="break-all text-slate-400">Receipt: {verification.receipt.id}</p>
                   <p>{verification.refreshed ? "The latest deal is loaded." : "The latest deal could not be loaded. Refresh before editing again."}</p>
                 </>

@@ -21,7 +21,7 @@ import { useAppToast } from "@/providers/toast-provider";
 import { ErrorState, Modal } from "@/components/ui/primitives";
 import { useActiveApiRequestScope, apiRequestScopeKey } from "@/hooks/use-active-api-request-scope";
 import type { ApiRequestScope } from "@/lib/http/api-client";
-import { adSaleChanges, priceOnlyPlacementEdit, priceOnlyPlacementBatch } from "./ad-sales-placement-edit-command";
+import { adSaleChanges, priceOnlyPlacementEdit, priceOnlyPlacementBatch, localSchedulePlacementEdit } from "./ad-sales-placement-edit-command";
 import { useAdSalesPlacementEditCommand } from "./use-ad-sales-placement-edit-command";
 import { useScopedAdSaleDetail } from "./use-scoped-ad-sale-detail";
 import { draftScheduleInput } from "./ad-sales-placement-draft-schedule-command";
@@ -182,7 +182,7 @@ function BoundAdSalesSaleDetailsDialog({
         if (batch && await priceBatch.submitIfEnabled(batch)) return false;
         const notes = localEditInput(sale,draft,saleChanges);
         if (notes && await notesEdit.submitIfEnabled(notes)) return false;
-        const localEdit = priceOnlyPlacementEdit(sale, draft, hasSaleChanges);
+        const localEdit = localSchedulePlacementEdit(sale, draft, hasSaleChanges) ?? priceOnlyPlacementEdit(sale, draft, hasSaleChanges);
         if (localEdit) {
           await command.submit(localEdit);
           return false;

@@ -7,10 +7,25 @@ import { readPlacementDraftSchedule } from "./ad-sales-placement-draft-schedule-
 import type { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 type SaveDraft = Parameters<ComponentProps<typeof SaleDetailsModal>["onSave"]>[1];
-type PriceEdit = { expectedUpdatedAt: string; agreedPrice: number };
+type PriceEdit = {
+  expectedUpdatedAt: string;
+  agreedPrice: number;
+  scheduledAt?: never;
+  expectedManagedPostId?: never;
+  expectedManagedPostUpdatedAt?: never;
+  originalManagedScheduledAt?: never;
+};
+type LocalScheduleEdit = {
+  expectedUpdatedAt: string;
+  scheduledAt: string;
+  expectedManagedPostId: string;
+  expectedManagedPostUpdatedAt: string;
+  originalManagedScheduledAt: string;
+  agreedPrice?: never;
+};
 export type PendingPlacementEdit = {
   placementId: string;
-  payload: { clientCommandId: string; edit: PriceEdit };
+  payload: { clientCommandId: string; edit: PriceEdit | LocalScheduleEdit };
 };
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 // Same-tab reload/reopen protection; sessionStorage is not a cross-tab lock.
@@ -40,11 +55,20 @@ export function parsePlacementEdit(raw: string | null | undefined): PendingPlace
   const input = JSON.parse(raw) as PendingPlacementEdit | null;
   const payload = input?.payload;
   const edit = payload?.edit;
+  const validPrice = typeof edit?.agreedPrice === "number" &&
+    Number.isFinite(edit.agreedPrice) && edit.agreedPrice >= 0 &&
+    Object.keys(edit).length === 2;
+  const validSchedule = typeof edit?.scheduledAt === "string" &&
+    Number.isFinite(Date.parse(edit.scheduledAt)) &&
+    typeof edit.expectedManagedPostId === "string" && Boolean(edit.expectedManagedPostId) &&
+    typeof edit.expectedManagedPostUpdatedAt === "string" && Number.isFinite(Date.parse(edit.expectedManagedPostUpdatedAt)) &&
+    typeof edit.originalManagedScheduledAt === "string" && Number.isFinite(Date.parse(edit.originalManagedScheduledAt)) &&
+    Date.parse(edit.scheduledAt) !== Date.parse(edit.originalManagedScheduledAt) && Object.keys(edit).length === 5;
   if (!input?.placementId || typeof input.placementId !== "string" ||
     !payload || typeof payload.clientCommandId !== "string" || !uuidV4.test(payload.clientCommandId) ||
     !edit || typeof edit.expectedUpdatedAt !== "string" || !Number.isFinite(Date.parse(edit.expectedUpdatedAt)) ||
-    typeof edit.agreedPrice !== "number" || !Number.isFinite(edit.agreedPrice) || edit.agreedPrice < 0 ||
-    Object.keys(input).length !== 2 || Object.keys(payload).length !== 2 || Object.keys(edit).length !== 2) {
+    (!validPrice && !validSchedule) ||
+    Object.keys(input).length !== 2 || Object.keys(payload).length !== 2) {
     throw new Error("Invalid pending placement edit command.");
   }
   return input;
@@ -69,7 +93,11 @@ export function samePendingPlacementEdit(a: PendingPlacementEdit | null, b: Pend
   return Boolean(a && a.placementId === b.placementId &&
     a.payload.clientCommandId === b.payload.clientCommandId &&
     a.payload.edit.expectedUpdatedAt === b.payload.edit.expectedUpdatedAt &&
-    a.payload.edit.agreedPrice === b.payload.edit.agreedPrice);
+    a.payload.edit.agreedPrice === b.payload.edit.agreedPrice &&
+    a.payload.edit.scheduledAt === b.payload.edit.scheduledAt &&
+    a.payload.edit.expectedManagedPostId === b.payload.edit.expectedManagedPostId &&
+    a.payload.edit.expectedManagedPostUpdatedAt === b.payload.edit.expectedManagedPostUpdatedAt &&
+    a.payload.edit.originalManagedScheduledAt === b.payload.edit.originalManagedScheduledAt);
 }
 export function persistPlacementEdit(scope: ApiRequestScope, saleId: string, pending: PendingPlacementEdit) {
   assertSalePlacementEditReady(scope, saleId);
@@ -123,6 +151,40 @@ export function priceOnlyPlacementEdit(sale: TelegramAdSale, draft: SaveDraft, h
   if (!original) throw new Error("Reload the latest deal before editing the placement price.");
   if (!isPriceOnlyChange(p, original)) return null;
   return { placementId: p.id, edit: strictPriceEdit(p, original) };
+}
+
+export function localSchedulePlacementEdit(
+  sale: TelegramAdSale,
+  draft: SaveDraft,
+  hasSaleChanges: boolean,
+): { placementId: string; edit: LocalScheduleEdit } | null {
+  if (hasSaleChanges || draft.payments.length || draft.placements.length !== 1) return null;
+  const [edit] = draft.placements;
+  const current = sale.placements.find(p => p.id === edit.id);
+  const post = current?.managedPost;
+  if (!current || !post || current.publishedAt || post.status !== "SCHEDULED" ||
+    post.scheduleMode !== "LOCAL" || post.sourceType !== "BOT" || post.telegramRemoteStatus !== "NONE" ||
+    edit.managedPostDraft || edit.postAttachment || edit.telegramAdProductId !== undefined ||
+    Date.parse(edit.scheduledAt) === Date.parse(current.scheduledAt) ||
+    edit.agreedPrice !== Number(current.agreedPrice) || edit.currency !== current.currency ||
+    edit.timezone !== current.timezone || edit.recommendedPrice !== Number(current.recommendedPrice) ||
+    edit.minimumPrice !== Number(current.minimumPrice) || edit.manualPriceReason !== (current.manualPriceReason?.trim() || null)) return null;
+  if (!edit.expectedUpdatedAt || edit.expectedUpdatedAt !== current.updatedAt ||
+    !Number.isFinite(Date.parse(edit.expectedUpdatedAt)) || !post.updatedAt ||
+    !Number.isFinite(Date.parse(post.updatedAt)) || !post.scheduledAt ||
+    !Number.isFinite(Date.parse(post.scheduledAt)) || !Number.isFinite(Date.parse(edit.scheduledAt)) ||
+    Date.parse(edit.scheduledAt) === Date.parse(post.scheduledAt))
+    throw new Error("Reload the latest deal before rescheduling the placement.");
+  return {
+    placementId: edit.id,
+    edit: {
+      expectedUpdatedAt: edit.expectedUpdatedAt,
+      scheduledAt: edit.scheduledAt,
+      expectedManagedPostId: post.id,
+      expectedManagedPostUpdatedAt: post.updatedAt,
+      originalManagedScheduledAt: post.scheduledAt,
+    },
+  };
 }
 
 /** Mirrors the server's decimal admission bounds without rounding operator input. */

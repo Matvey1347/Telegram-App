@@ -113,7 +113,16 @@ integration('Atomic Ad Sales placement edit receipt in PostgreSQL', () => {
                   id: placementId,
                 },
                 include: {
-                  managedPost: { select: { status: true, scheduledAt: true } },
+                  managedPost: {
+                    select: {
+                      status: true,
+                      scheduledAt: true,
+                      scheduleMode: true,
+                      sourceType: true,
+                      sourceId: true,
+                      updatedAt: true,
+                    },
+                  },
                 },
               },
             );
@@ -402,6 +411,94 @@ integration('Atomic Ad Sales placement edit receipt in PostgreSQL', () => {
       ).rejects.toMatchObject({ status: 404 });
       expect(remote).not.toHaveBeenCalled();
       expect(await read()).toEqual(bound);
+
+      const bot = await db.telegramBotIntegration.create({
+        data: { workspaceId: workspace.id, label: 'Synthetic local publisher' },
+      });
+      const originalAt = new Date('2030-07-01T18:10:00Z');
+      const targetAt = new Date('2030-07-01T10:10:00Z');
+      const local = await db.telegramManagedPost.update({
+        where: { id: managed.id },
+        data: {
+          scheduleMode: 'LOCAL',
+          sourceType: 'BOT',
+          sourceId: bot.id,
+          scheduledAt: originalAt,
+          telegramRemoteStatus: 'NONE',
+        },
+      });
+      const localPlacement = await db.telegramAdSalePlacement.update({
+        where: { id: placement.id },
+        data: { scheduledAt: originalAt, scheduledManagedAt: originalAt },
+      });
+      const localCommand = randomUUID();
+      const localEdit = {
+        expectedUpdatedAt: localPlacement.updatedAt.toISOString(),
+        expectedManagedPostId: managed.id,
+        expectedManagedPostUpdatedAt: local.updatedAt.toISOString(),
+        originalManagedScheduledAt: originalAt.toISOString(),
+        scheduledAt: targetAt.toISOString(),
+      };
+      const localReceipt = await service(db, undefined, true).edit(
+        actor.id,
+        sale.id,
+        placement.id,
+        localCommand,
+        localEdit,
+      );
+      expect(localReceipt.publicationReschedule).toMatchObject({
+        managedPostId: managed.id,
+        sourceId: bot.id,
+        originalScheduledAt: originalAt.toISOString(),
+        scheduledAt: targetAt.toISOString(),
+        expectedRevision: local.updatedAt.toISOString(),
+        originalPlacementScheduledAt: originalAt.toISOString(),
+      });
+      expect(
+        await service(second).edit(
+          actor.id,
+          sale.id,
+          placement.id,
+          localCommand,
+          localEdit,
+        ),
+      ).toEqual(localReceipt);
+      expect(
+        await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id: managed.id },
+        }),
+      ).toMatchObject({
+        scheduledAt: targetAt,
+        status: 'SCHEDULED',
+        sourceId: bot.id,
+      });
+      expect(await read()).toMatchObject({
+        scheduledAt: targetAt,
+        scheduledManagedAt: targetAt,
+      });
+      expect(remote).not.toHaveBeenCalled();
+      const current = await read();
+      const claimed = await db.telegramManagedPost.update({
+        where: { id: managed.id },
+        data: {
+          deliveryClaimOwner: randomUUID(),
+          deliveryClaimExpiresAt: new Date(Date.now() + 60_000),
+        },
+      });
+      await expect(
+        service(second).edit(actor.id, sale.id, placement.id, randomUUID(), {
+          expectedUpdatedAt: current.updatedAt.toISOString(),
+          expectedManagedPostId: managed.id,
+          expectedManagedPostUpdatedAt: claimed.updatedAt.toISOString(),
+          originalManagedScheduledAt: targetAt.toISOString(),
+          scheduledAt: new Date(+targetAt + 60_000).toISOString(),
+        }),
+      ).rejects.toMatchObject({ status: 409 });
+      expect(await read()).toEqual(current);
+      await db.telegramManagedPost.update({
+        where: { id: managed.id },
+        data: { deliveryClaimOwner: null, deliveryClaimExpiresAt: null },
+      });
 
       const beforeRevoke = await read();
       const revoke = async () => {

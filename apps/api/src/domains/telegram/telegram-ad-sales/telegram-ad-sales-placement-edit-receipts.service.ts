@@ -6,7 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { type TelegramAdSalePlacementEditReceipt as ReceiptRow } from '@prisma/client';
-import { type TelegramAdSalePlacementEditReceipt } from '@telegram-system/shared';
+import {
+  type TelegramAdSalePlacementEditReceipt,
+  type TelegramAdSalePlacementLocalRescheduleEvidence,
+} from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import { managedPostSendPayloadHash } from '../telegram-channels/telegram-managed-post-send-journal.service';
@@ -24,6 +27,10 @@ function view(row: ReceiptRow): TelegramAdSalePlacementEditReceipt {
     acceptedAt: row.createdAt.toISOString(),
     expectedUpdatedAt: row.expectedUpdatedAt.toISOString(),
     resultUpdatedAt: row.resultUpdatedAt.toISOString(),
+    ...(row.publicationReschedule && {
+      publicationReschedule:
+        row.publicationReschedule as TelegramAdSalePlacementLocalRescheduleEvidence,
+    }),
   };
 }
 
@@ -155,7 +162,7 @@ export class TelegramAdSalesPlacementEditReceiptsService {
             placementId,
           )(tx, workspaceId);
         },
-        afterWrite: async (tx, placement) => {
+        afterWrite: async (tx, placement, publicationReschedule) => {
           await tx.telegramAdSalePlacementEditReceipt.create({
             data: {
               ...key,
@@ -164,6 +171,7 @@ export class TelegramAdSalesPlacementEditReceiptsService {
               requestHash,
               expectedUpdatedAt: new Date(edit.expectedUpdatedAt!),
               resultUpdatedAt: placement.updatedAt,
+              ...(publicationReschedule && { publicationReschedule }),
             },
           });
         },

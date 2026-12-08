@@ -2,7 +2,11 @@ import {
   assertPlacementDraftScheduleIdle,
   lockIdlePlacementDraftSchedule,
 } from './telegram-ad-sale-placement-draft-schedule-guard';
-import { BadRequestException, ConflictException, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import {
   Prisma,
   type TelegramAdSalePlacement,
@@ -10,7 +14,12 @@ import {
   TelegramAdPricingMode,
   TelegramManagedPostStatus,
 } from '@prisma/client';
-import type { TelegramAdSalePlacement as PlacementView } from '@telegram-system/shared';
+import type { TelegramAdSalePlacement as PlacementView, TelegramAdSalePlacementLocalRescheduleEvidence } from '@telegram-system/shared';
+import {
+  localManagedPostScheduleError,
+} from '../telegram-channels/telegram-managed-post-schedule-admission';
+import { rescheduleLocalAdPlacement } from './telegram-ad-sale-placement-local-reschedule';
+import { notifyManagedPostSchedulePersisted } from '../telegram-channels/managed-post-publication-wake';
 import {
   CreateTelegramAdSalePlacementDto,
   CreatePlacementManagedPostDto,
@@ -146,6 +155,7 @@ export type LocalPlacementEditCheckpoint = {
   afterWrite(
     tx: Prisma.TransactionClient,
     placement: TelegramAdSalePlacement,
+    publicationReschedule?: TelegramAdSalePlacementLocalRescheduleEvidence,
   ): Promise<void>;
 };
 
@@ -230,34 +240,71 @@ export async function updatePlacement(
     throw new NotFoundException('Telegram ad product not found');
   }
   const freshMissed =
-    dto.status === TelegramAdPlacementStatus.MISSED && placement.status !== TelegramAdPlacementStatus.MISSED;
+    dto.status === TelegramAdPlacementStatus.MISSED &&
+    placement.status !== TelegramAdPlacementStatus.MISSED;
   if (freshMissed) {
-    operations.assertPlacementTransition(placement.status, TelegramAdPlacementStatus.MISSED);
+    operations.assertPlacementTransition(
+      placement.status,
+      TelegramAdPlacementStatus.MISSED,
+    );
   }
-  const nextScheduledAt = dto.scheduledAt ? new Date(dto.scheduledAt) : placement.scheduledAt;
+  const nextScheduledAt = dto.scheduledAt
+    ? new Date(dto.scheduledAt)
+    : placement.scheduledAt;
   const nextDeleteAfterHours =
     dto.telegramAdProductId === undefined
       ? placement.deleteAfterHoursSnapshot
       : (product?.deleteAfterHours ?? null);
   const nextIsPermanent =
-    dto.telegramAdProductId === undefined ? placement.isPermanentSnapshot : (product?.isPermanent ?? false);
+    dto.telegramAdProductId === undefined
+      ? placement.isPermanentSnapshot
+      : (product?.isPermanent ?? false);
   const formatChanged =
     dto.telegramAdProductId !== undefined &&
     (product?.id ?? null) !== placement.telegramAdProductId;
-  const scheduleChanged = nextScheduledAt.getTime() !== placement.scheduledAt.getTime();
+  const scheduleChanged =
+    nextScheduledAt.getTime() !== placement.scheduledAt.getTime();
   const managedPostScheduleIsOutOfSync =
     placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED &&
     placement.managedPost.scheduledAt?.getTime() !== nextScheduledAt.getTime();
   const reschedulesManagedPost =
     !placement.publishedAt &&
     placement.managedPost?.status !== TelegramManagedPostStatus.PUBLISHED &&
-    (formatChanged || (dto.scheduledAt !== undefined && (scheduleChanged || managedPostScheduleIsOutOfSync))) &&
+    (formatChanged ||
+      (dto.scheduledAt !== undefined &&
+        (scheduleChanged || managedPostScheduleIsOutOfSync))) &&
     (placement.status === TelegramAdPlacementStatus.SCHEDULED ||
       placement.managedPost?.status === TelegramManagedPostStatus.SCHEDULED) &&
     Boolean(placement.managedPostId);
+  // An existing LOCAL booking has no Telegram scheduled-message side effect.
+  // Project both records under the same exact placement/post fence.
+  const localReschedule = Boolean(
+    reschedulesManagedPost &&
+    dto.status === undefined &&
+    !formatChanged &&
+    placement.managedPost?.scheduleMode === 'LOCAL' &&
+    placement.managedPost.sourceType === 'BOT' &&
+    placement.managedPost.sourceId &&
+    placement.managedPost.scheduledAt &&
+    placement.managedPost.updatedAt,
+  );
+  const suppliedManagedBaseline =
+    dto.expectedManagedPostId !== undefined ||
+    dto.expectedManagedPostUpdatedAt !== undefined ||
+    dto.originalManagedScheduledAt !== undefined;
+  if ((localReschedule && checkpoint) || suppliedManagedBaseline) {
+    if (
+      !localReschedule ||
+      dto.expectedManagedPostId !== placement.managedPostId ||
+      Date.parse(dto.expectedManagedPostUpdatedAt ?? '') !== placement.managedPost?.updatedAt?.getTime() ||
+      Date.parse(dto.originalManagedScheduledAt ?? '') !== placement.managedPost?.scheduledAt?.getTime()
+    ) {
+      throw new ConflictException('The original LOCAL placement schedule changed. Reload the deal.');
+    }
+  }
   if (
     checkpoint &&
-    (reschedulesManagedPost ||
+    ((reschedulesManagedPost && !localReschedule) ||
       dto.status !== undefined ||
       dto.managedPostId !== undefined ||
       dto.telegramPostId !== undefined)
@@ -271,7 +318,7 @@ export async function updatePlacement(
       'Save placement price or currency separately before rescheduling a managed post',
     );
   }
-  if (reschedulesManagedPost) {
+  if (reschedulesManagedPost && !localReschedule) {
     await assertPlacementDraftScheduleIdle(operations.prisma, {
       id: placementId,
       workspaceId,
@@ -300,7 +347,9 @@ export async function updatePlacement(
           deleteAfterHoursSnapshot: nextDeleteAfterHours,
           isPermanentSnapshot: nextIsPermanent,
         }),
-    ...((scheduleChanged || formatChanged) && placement.publishedAt && !placement.deletedAt
+    ...((scheduleChanged || formatChanged) &&
+    placement.publishedAt &&
+    !placement.deletedAt
       ? {
           plannedDeleteAt: calculateAdPlacementDeleteAt({
             scheduledAt: nextScheduledAt,
@@ -312,8 +361,12 @@ export async function updatePlacement(
       : {}),
     ...(dto.timezone === undefined ? {} : { timezone: dto.timezone }),
     ...(dto.pricingMode === undefined ? {} : { pricingMode: dto.pricingMode }),
-    ...(dto.expectedViews === undefined ? {} : { expectedViews: dto.expectedViews }),
-    ...(dto.recommendedPrice === undefined ? {} : { recommendedPrice: decimal(dto.recommendedPrice) }),
+    ...(dto.expectedViews === undefined
+      ? {}
+      : { expectedViews: dto.expectedViews }),
+    ...(dto.recommendedPrice === undefined
+      ? {}
+      : { recommendedPrice: decimal(dto.recommendedPrice) }),
     ...(dto.minimumPrice === undefined
       ? {}
       : { minimumPrice: decimal(dto.minimumPrice) }),
@@ -328,7 +381,7 @@ export async function updatePlacement(
   };
   const { localVersion, localVersionWhere, guardLocalPost } =
     prepareLocalPlacementEditFence(placement, data, {
-      reschedulesManagedPost,
+      reschedulesManagedPost: reschedulesManagedPost && !localReschedule,
       freshMissed,
       financialChanged,
       expectedUpdatedAt: dto.expectedUpdatedAt,
@@ -338,7 +391,7 @@ export async function updatePlacement(
       throw new ConflictException(
         'Ad sale placement changed concurrently. Reload the deal and retry.',
       );
-    throw error;
+    throw localReschedule ? localManagedPostScheduleError(error, true) : error;
   };
   let notificationIds: string[] = [];
   const updated = freshMissed
@@ -398,12 +451,11 @@ export async function updatePlacement(
             : undefined,
         )
         .catch(conflict)
-    : financialChanged ||
-        checkpoint ||
-        localVersion
+    : financialChanged || checkpoint || localVersion
       ? await operations.prisma
           .$transaction(
             async (tx) => {
+              if (localReschedule) await tx.$executeRaw`SET LOCAL lock_timeout = '100ms'`;
               await checkpoint?.beforeWrite(tx, workspaceId);
               await lockIdlePlacementDraftSchedule(
                 tx,
@@ -413,6 +465,9 @@ export async function updatePlacement(
               );
               await guardLocalPost(tx);
               await guardFinance(tx);
+              const publicationReschedule = localReschedule
+                ? await rescheduleLocalAdPlacement(tx, placement, nextScheduledAt)
+                : undefined;
               const changed = await tx.telegramAdSalePlacement.update({
                 where: {
                   id: placementId,
@@ -428,7 +483,7 @@ export async function updatePlacement(
                 },
                 data,
               });
-              await checkpoint?.afterWrite(tx, changed);
+              await checkpoint?.afterWrite(tx, changed, publicationReschedule);
               return changed;
             },
             financialChanged
@@ -449,8 +504,11 @@ export async function updatePlacement(
             data,
           })
           .catch(conflict);
+  if (localReschedule)
+    notifyManagedPostSchedulePersisted(undefined, nextScheduledAt, true);
   await operations.notificationProjector?.publish(notificationIds);
-  if (data.plannedDeleteAt !== undefined) operations.notifyAdDeletionDueWorkChanged();
+  if (data.plannedDeleteAt !== undefined)
+    operations.notifyAdDeletionDueWorkChanged();
   operations.invalidateAvailabilityCache(workspaceId);
   return {
     ...operations.mapPlacement(updated),

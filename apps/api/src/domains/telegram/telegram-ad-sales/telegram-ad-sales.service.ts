@@ -282,7 +282,7 @@ export class TelegramAdSalesService {
         telegramAdSaleId: saleId,
       },
       include: {
-        managedPost: { select: { status: true, scheduledAt: true } },
+        managedPost: { select: { status: true, scheduledAt: true, scheduleMode: true, sourceType: true, sourceId: true, updatedAt: true } },
       },
     });
     if (!placement)

@@ -420,6 +420,8 @@ export type TelegramAdSalePlacement = {
     mediaItems?: TelegramPostMediaItem[];
     buttonRows: TelegramPostButtonRows;
     sourceType?: "MTPROTO" | "BOT" | null;
+    scheduleMode?: string | null;
+    updatedAt?: string;
     status: string;
     telegramRemoteStatus: string;
     nativeScheduleLineageRequired?: boolean;

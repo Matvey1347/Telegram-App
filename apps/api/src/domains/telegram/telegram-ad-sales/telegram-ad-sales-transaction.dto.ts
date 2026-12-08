@@ -152,6 +152,9 @@ export class CreateTelegramAdSalePlacementDto {
 
 export class UpdateTelegramAdSalePlacementDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
+  @IsOptional() @IsString() expectedManagedPostId?: string;
+  @IsOptional() @IsDateString() expectedManagedPostUpdatedAt?: string;
+  @IsOptional() @IsDateString() originalManagedScheduledAt?: string;
   @IsOptional()
   @IsIn([TelegramAdPlacementStatus.MISSED])
   status?: TelegramAdPlacementStatus;

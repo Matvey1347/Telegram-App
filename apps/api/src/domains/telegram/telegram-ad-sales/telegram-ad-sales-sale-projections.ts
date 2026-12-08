@@ -201,6 +201,8 @@ export function includeSaleRelations(_operations: unknown) {
             buttonRows: true,
             telegramChannelId: true,
             sourceType: true,
+            scheduleMode: true,
+            updatedAt: true,
             sourceId: true,
             status: true,
             telegramRemoteStatus: true,

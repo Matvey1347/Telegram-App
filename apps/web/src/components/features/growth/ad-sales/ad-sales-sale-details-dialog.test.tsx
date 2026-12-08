@@ -299,6 +299,32 @@ describe("AdSalesSaleDetailsDialog bounded price edit", () => {
     expect(state.receipt).not.toHaveBeenCalled();
   });
 
+  it("recovers a committed LOCAL publication schedule receipt without retrying the edit", async () => {
+    const sale = fixture();
+    const original = sale.placements[0];
+    original.managedPost = { ...original.managedPost!, sourceType:"BOT", scheduleMode:"LOCAL", telegramRemoteStatus:"NONE", updatedAt:expectedUpdatedAt, scheduledAt:original.scheduledAt };
+    let receipt: ReturnType<typeof result> & { publicationReschedule: NonNullable<import("@telegram-system/shared").TelegramAdSalePlacementEditReceipt["publicationReschedule"]> };
+    state.submit.mockImplementation(async (scope, saleId, placementId, payload: TelegramAdSalePlacementEditReceiptRequest) => {
+      expect(readPlacementEdit(scope, saleId)).toEqual({placementId,payload});
+      expect(payload.edit).toEqual({expectedUpdatedAt,scheduledAt:"2026-12-13T16:00:00.000Z",expectedManagedPostId:original.managedPostId,expectedManagedPostUpdatedAt:expectedUpdatedAt,originalManagedScheduledAt:original.scheduledAt});
+      receipt={...result(payload),publicationReschedule:{managedPostId:original.managedPostId!,sourceId:"fixture-bot",originalScheduledAt:original.scheduledAt,originalPlacementScheduledAt:original.scheduledAt,scheduledAt:payload.edit.scheduledAt!,expectedRevision:expectedUpdatedAt,resultRevision:resultUpdatedAt}};
+      throw httpError(503);
+    });
+    state.receipt.mockImplementation(async()=>receipt);
+    state.getSale.mockResolvedValue({...sale,placements:[{...original,updatedAt:resultUpdatedAt,scheduledAt:"2026-12-13T16:00:00.000Z",scheduledManagedAt:"2026-12-13T16:00:00.000Z",managedPost:{...original.managedPost,scheduledAt:"2026-12-13T16:00:00.000Z",updatedAt:resultUpdatedAt}}]});
+    setup(sale);
+    const user=userEvent.setup();
+    await user.click(await screen.findByRole("button", {name:"Edit placement Synthetic channel"}));
+    await user.click(screen.getByRole("button", {name:"Select Publication date"}));
+    await user.click(screen.getAllByRole("button", {name:/^13$/})[0]);
+    await user.click(screen.getByRole("button", {name:"Save changes"}));
+    await screen.findByText("The latest deal is loaded.");
+    expect(screen.getByText("The publication schedule was accepted.")).toBeInTheDocument();
+    expect(state.submit).toHaveBeenCalledTimes(1);
+    expect(state.workflow).not.toHaveBeenCalled();
+    expect(state.receipt).toHaveBeenCalledTimes(1);
+  });
+
   it("keeps an explicit publication date change on the existing workflow without a receipt command", async () => {
     const sale = fixture();
     const next = { ...sale, placements: sale.placements.map((p) => ({ ...p, scheduledAt: "2026-12-13T16:00:00.000Z" })) };
