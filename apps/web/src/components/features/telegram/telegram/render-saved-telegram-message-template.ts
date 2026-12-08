@@ -10,10 +10,23 @@ export const savedTelegramMessageTemplateSource = (templateId: string) => queryO
   retry: false,
 });
 
+/** Sending must use the saved version on the server, never a list snapshot held by the UI. */
+export async function currentSavedTelegramMessageTemplate(client: QueryClient, templateId: string) {
+  const templates = await client.fetchQuery({
+    queryKey: telegramMessageTemplateKeys.list(),
+    queryFn: telegramChannelMessageTemplatesApi.list,
+    staleTime: 0,
+  });
+  const current = templates.find(({ id }) => id === templateId);
+  if (!current) throw new Error("Message template no longer exists");
+  return current;
+}
+
 export async function renderSavedTelegramMessageTemplate(client: QueryClient, template: TelegramChannelMessageTemplate) {
-  const { channels } = await client.fetchQuery(savedTelegramMessageTemplateSource(template.id));
-  return renderTelegramChannelMessageTemplate(template.bodyTemplate, channels, {
-    ...template,
+  const current = await currentSavedTelegramMessageTemplate(client, template.id);
+  const { channels } = await client.fetchQuery(savedTelegramMessageTemplateSource(current.id));
+  return renderTelegramChannelMessageTemplate(current.bodyTemplate, channels, {
+    ...current,
     channelOrder: channels.map(({ id }) => id),
   });
 }
