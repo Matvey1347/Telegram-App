@@ -16,6 +16,15 @@ import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { InviteCreationAccessLost, TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 
+const INVITE_URL_PATTERN =
+  /^(?:https?:\/\/)?(?:t|telegram)\.me\/(\+|joinchat\/)([A-Za-z0-9_-]+)(?:[/?#].*)?$/i;
+
+/** Canonical `https://t.me/...` form, or null when the text is not an invite link. */
+export function normalizeTelegramInviteUrl(value: string) {
+  const match = INVITE_URL_PATTERN.exec(value.trim());
+  return match ? `https://t.me/${match[1].toLowerCase()}${match[2]}` : null;
+}
+
 @Injectable()
 export class TelegramInviteLinkRegistrationService {
   constructor(
@@ -32,9 +41,15 @@ export class TelegramInviteLinkRegistrationService {
   async register(
     userId: string,
     channelId: string,
-    inviteLink: string,
+    rawInviteLink: string,
     period?: { from: Date; until: Date; includePending?: boolean },
   ) {
+    const inviteLink = normalizeTelegramInviteUrl(rawInviteLink);
+    if (!inviteLink) {
+      throw new BadRequestException(
+        'Enter a Telegram invite link in the form https://t.me/+…',
+      );
+    }
     const workspaceId =
       await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
@@ -135,16 +150,38 @@ export class TelegramInviteLinkRegistrationService {
     }
 
     const maps = await this.attribution.buildInviteAttributionMaps(workspaceId);
-    const persisted = await this.inviteSync.persistInviteLinkFromRemote({
-      workspaceId,
-      channelId,
-      link: observation,
-      maps,
-      processedCount: 1,
-      totalLinks: 1,
-      warnings: [],
-      progressStep: { current: 1, total: 1 },
-    });
+    let persisted: Awaited<
+      ReturnType<TelegramInviteSyncService['persistInviteLinkFromRemote']>
+    >;
+    try {
+      persisted = await this.inviteSync.persistInviteLinkFromRemote({
+        workspaceId,
+        channelId,
+        link: observation,
+        maps,
+        processedCount: 1,
+        totalLinks: 1,
+        warnings: [],
+        progressStep: { current: 1, total: 1 },
+      });
+    } catch (error) {
+      // The same link added twice at once: the other request already stored it.
+      if ((error as { code?: string })?.code !== 'P2002') throw error;
+      const existing = await this.prisma.telegramInviteLink.findUnique({
+        where: { workspaceId_telegramChannelId_url: { workspaceId, telegramChannelId: channelId, url: observation.url } },
+        select: { id: true, name: true, url: true, joinedCount: true, requestedCount: true },
+      });
+      if (!existing) throw error;
+      return {
+        id: existing.id,
+        name: existing.name || observation.title || 'Imported MTProto link',
+        url: existing.url,
+        workspaceId,
+        currentJoinedCount: existing.joinedCount,
+        currentRequestedCount: existing.requestedCount,
+        joinedWithinPeriod: null,
+      };
+    }
     if (!period) await this.inviteSync.recordSingleInviteObservation(workspaceId, channelId, persisted);
     return {
       id: persisted.upserted.id,

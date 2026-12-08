@@ -3,6 +3,7 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { requestErrorMessage } from "@/components/features/telegram/telegram/telegram-channels-workspace-utils";
 import { useAppToast } from "@/providers/toast-provider";
 
 export function useRegisterTelegramInviteLink({
@@ -37,7 +38,10 @@ export function useRegisterTelegramInviteLink({
         return result;
       } catch (error) {
         operation.fail({
-          message: "The invite link could not be verified with Telegram.",
+          message: requestErrorMessage(
+            error,
+            "The invite link could not be verified with Telegram.",
+          ),
         });
         throw error;
       }

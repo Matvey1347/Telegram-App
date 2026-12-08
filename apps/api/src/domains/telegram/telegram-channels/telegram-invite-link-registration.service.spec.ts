@@ -161,6 +161,56 @@ describe('TelegramInviteLinkRegistrationService', () => {
     );
   });
 
+  it('normalizes a pasted link before lookup and Telegram verification', async () => {
+    const { service, prisma, mtproto } = createService();
+
+    await service.register('user-1', 'channel-1', '  t.me/+valid?utm=1  ');
+
+    expect(prisma.telegramInviteLink.findUnique).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId_telegramChannelId_url: {
+            workspaceId: 'workspace-1',
+            telegramChannelId: 'channel-1',
+            url: 'https://t.me/+valid',
+          },
+        },
+      }),
+    );
+    expect(mtproto.getChannelInviteLink).toHaveBeenCalledWith(
+      expect.objectContaining({ inviteLink: 'https://t.me/+valid' }),
+    );
+  });
+
+  it('rejects text that is not a Telegram invite link with a clear message', async () => {
+    const { service, mtproto } = createService();
+
+    await expect(
+      service.register('user-1', 'channel-1', 'https://example.com/+valid'),
+    ).rejects.toThrow(/Telegram invite link/);
+    expect(mtproto.getChannelInviteLink).not.toHaveBeenCalled();
+  });
+
+  it('returns the stored link when the same link is added concurrently', async () => {
+    const { service, prisma, inviteSync } = createService();
+    inviteSync.persistInviteLinkFromRemote.mockRejectedValueOnce(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+    );
+    prisma.telegramInviteLink.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'stored-link',
+        name: 'Legacy link',
+        url: 'https://t.me/+valid',
+        joinedCount: 3,
+        requestedCount: 0,
+      });
+
+    await expect(
+      service.register('user-1', 'channel-1', 'https://t.me/+valid'),
+    ).resolves.toMatchObject({ id: 'stored-link', url: 'https://t.me/+valid' });
+  });
+
   it('does not expose channels from another workspace', async () => {
     const { service, mtproto } = createService({ foundChannel: null });
 
