@@ -445,8 +445,18 @@ export class TelegramMtprotoPublicationTransport {
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
     expectedTelegramUserId?: string;
+    readOnly?: boolean;
+    signal?: AbortSignal;
   }): Promise<TelegramManagedPostHistory> {
+    if (
+      params.readOnly &&
+      (!params.channel?.telegramChatId || !params.expectedTelegramUserId)
+    )
+      throw new BadRequestException(
+        'Read-only managed-post history requires an exact Telegram sender and channel',
+      );
     return withTelegramReadDeadline({
+      signal: params.signal,
       timeoutMs: 60_000,
       label: 'Telegram managed-post reconciliation read',
       create: (signal) => params.includeRecentPublished === false
@@ -460,7 +470,15 @@ export class TelegramMtprotoPublicationTransport {
             params.expectedTelegramUserId,
           );
         const resolved = params.channel
-          ? await this.context.resolveStoredChannel(client, params.channel)
+          ? params.readOnly
+            ? await this.context.resolveStoredChannel(
+                client,
+                params.channel,
+                true,
+                true,
+                false,
+              )
+            : await this.context.resolveStoredChannel(client, params.channel)
           : null;
         const entity = resolved
           ? resolved.entity
@@ -547,8 +565,18 @@ export class TelegramMtprotoPublicationTransport {
     requireDeletionAccess?: boolean;
     requirePostingAccess?: boolean;
     expectedTelegramUserId?: string;
+    readOnly?: boolean;
+    signal?: AbortSignal;
   }): Promise<TelegramScheduledMessage[]> {
+    if (
+      params.readOnly &&
+      (!params.channel?.telegramChatId || !params.expectedTelegramUserId)
+    )
+      throw new BadRequestException(
+        'Read-only scheduled history requires an exact Telegram sender and channel',
+      );
     return withTelegramReadDeadline({
+      signal: params.signal,
       timeoutMs: this.context.telegramMetadataTimeoutMs,
       label: 'Telegram scheduled-history lookup',
       create: (signal) => this.context.createClient(params, signal),
@@ -560,7 +588,15 @@ export class TelegramMtprotoPublicationTransport {
             params.expectedTelegramUserId,
           );
         const resolved = params.channel
-          ? await this.context.resolveStoredChannel(client, params.channel)
+          ? params.readOnly
+            ? await this.context.resolveStoredChannel(
+                client,
+                params.channel,
+                true,
+                true,
+                false,
+              )
+            : await this.context.resolveStoredChannel(client, params.channel)
           : null;
         if (
           params.requirePostingAccess &&

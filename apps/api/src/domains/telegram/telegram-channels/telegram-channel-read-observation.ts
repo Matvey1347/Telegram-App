@@ -30,10 +30,11 @@ export type PostMetricsSyncExecution = ChannelReadObservationGuard & {
 };
 export class StaleChannelReadObservation extends Error {}
 
-type ObservationLane = 'post-metrics' | 'invite-links';
+type ObservationLane = 'post-metrics' | 'invite-links' | 'managed-posts';
 const observationColumns = {
   'post-metrics': Prisma.sql`"lastPostMetricsObservedAt"`,
   'invite-links': Prisma.sql`"lastInviteLinksObservedAt"`,
+  'managed-posts': Prisma.sql`"lastManagedPostsObservedAt"`,
 } as const;
 
 type ChannelIdentity = {

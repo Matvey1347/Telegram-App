@@ -1,8 +1,15 @@
-import type { TelegramManagedPostLinkSource } from '@prisma/client';
+import type {
+  Prisma,
+  TelegramManagedPost,
+  TelegramManagedPostLinkSource,
+} from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { findProtectedNativePublicationAliases } from './telegram-managed-post-ownership';
 
-export type ManagedPostIdentityRecoveryClaim = { owner: string; signal: AbortSignal };
+export type ManagedPostIdentityRecoveryClaim = {
+  owner: string;
+  signal: AbortSignal;
+};
 
 export type ManagedPostIdentitySnapshot = {
   id: string;
@@ -13,12 +20,53 @@ export type ManagedPostIdentitySnapshot = {
   telegramScheduledMessageIds: string[];
 };
 
+// Explicit remote reads must never overwrite a newer local change or a live
+// publication claim, even when Telegram message IDs have remained unchanged.
+export function managedPostReadSnapshotWhere(
+  post: Pick<
+    TelegramManagedPost,
+    | 'id'
+    | 'workspaceId'
+    | 'telegramChannelId'
+    | 'status'
+    | 'updatedAt'
+    | 'scheduledAt'
+    | 'publishedAt'
+    | 'telegramMessageIds'
+    | 'telegramScheduledMessageIds'
+    | 'telegramMessageUrls'
+    | 'telegramLinkSource'
+    | 'sourceId'
+    | 'sourceType'
+  >,
+): Prisma.TelegramManagedPostWhereInput {
+  return {
+    id: post.id,
+    workspaceId: post.workspaceId,
+    telegramChannelId: post.telegramChannelId,
+    status: { equals: post.status, not: 'PUBLISHING' },
+    updatedAt: post.updatedAt,
+    scheduledAt: post.scheduledAt,
+    publishedAt: post.publishedAt,
+    telegramLinkSource: post.telegramLinkSource,
+    telegramMessageIds: { equals: post.telegramMessageIds },
+    telegramScheduledMessageIds: { equals: post.telegramScheduledMessageIds },
+    telegramMessageUrls: { equals: post.telegramMessageUrls },
+    sourceId: post.sourceId,
+    sourceType: post.sourceType,
+    nativeScheduleLineageRequired: false,
+    deliveryClaimOwner: null,
+    sendOperations: { none: { status: { not: 'ACKED' } } },
+  };
+}
+
 export async function updateManagedPostIdentityIfUnchanged(
   prisma: PrismaService | undefined,
   post: ManagedPostIdentitySnapshot,
   data: Record<string, unknown>,
   targetDelegate?: unknown,
   recoveryClaim?: ManagedPostIdentityRecoveryClaim,
+  readSnapshot?: Parameters<typeof managedPostReadSnapshotWhere>[0],
 ) {
   if (!prisma) return false;
   const nextIds = data.telegramMessageIds;
@@ -54,14 +102,17 @@ export async function updateManagedPostIdentityIfUnchanged(
       where: {
         id: post.id,
         nativeScheduleLineageRequired: false,
+        ...(readSnapshot ? managedPostReadSnapshotWhere(readSnapshot) : {}),
         ...(data.status === 'PUBLISHED'
           ? { sendOperations: { none: { status: { not: 'ACKED' } } } }
           : {}),
-        ...(recoveryClaim ? {
-          status: 'PUBLISHING',
-          deliveryClaimOwner: recoveryClaim.owner,
-          deliveryClaimExpiresAt: { gt: new Date() },
-        } : {}),
+        ...(recoveryClaim
+          ? {
+              status: 'PUBLISHING',
+              deliveryClaimOwner: recoveryClaim.owner,
+              deliveryClaimExpiresAt: { gt: new Date() },
+            }
+          : {}),
         telegramLinkSource: post.telegramLinkSource,
         telegramMessageIds: { equals: post.telegramMessageIds },
         telegramScheduledMessageIds: {
@@ -72,7 +123,7 @@ export async function updateManagedPostIdentityIfUnchanged(
     });
     return result.count === 1;
   }
-  if (recoveryClaim) return false;
+  if (recoveryClaim || readSnapshot) return false;
   await delegate.update({ where: { id: post.id }, data });
   return true;
 }

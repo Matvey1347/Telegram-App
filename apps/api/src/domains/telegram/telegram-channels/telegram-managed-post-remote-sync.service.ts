@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import {
+  Prisma,
   TelegramManagedPostIdVerificationStatus,
   TelegramManagedPostLinkSource,
   TelegramManagedPostRemoteStatus,
@@ -19,8 +20,17 @@ import { BulkProgressCallback } from './telegram-channels.internal';
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
-import { TelegramManagedPostRemoteLoaderService } from './telegram-managed-post-remote-loader.service';
+import {
+  TelegramManagedPostRemoteLoaderService,
+  type ManagedPostSyncExecution,
+} from './telegram-managed-post-remote-loader.service';
 import { missingPublishedPostUpdate } from './completed-advertising-managed-post';
+import { updateManagedPostIdentityIfUnchanged } from './telegram-managed-post-identity-write';
+import type { ChannelReadObservation } from './telegram-channel-read-observation';
+
+type SyncedPost = Awaited<
+  ReturnType<TelegramManagedPostRemoteLoaderService['load']>
+>['posts'][number];
 
 @Injectable()
 export class TelegramManagedPostRemoteSyncService {
@@ -40,11 +50,13 @@ export class TelegramManagedPostRemoteSyncService {
     userId: string,
     channelId: string,
     onProgress?: BulkProgressCallback,
+    execution?: ManagedPostSyncExecution,
   ): Promise<ManagedPostsSyncResult> {
     const {
       workspaceId,
       channel,
       account,
+      observation,
       posts,
       scheduledSync,
       remote,
@@ -53,6 +65,7 @@ export class TelegramManagedPostRemoteSyncService {
     } = await this.telegramManagedPostRemoteLoaderService.load(
       userId,
       channelId,
+      execution,
     );
     const emptyResult: ManagedPostsSyncResult = {
       checked: 0,
@@ -149,12 +162,13 @@ export class TelegramManagedPostRemoteSyncService {
           : confidentPublishedMatch
             ? TelegramManagedPostIdVerificationStatus.MISMATCH
             : TelegramManagedPostIdVerificationStatus.MISSING;
-        await this.identityService.updateIdentityIfUnchanged(post, {
+        const updated = await this.persistRead(observation, post, {
           telegramIdVerificationStatus: verification,
           telegramIdVerifiedAt: manualCurrentIdsMatch ? new Date() : null,
           telegramIdLastCheckedAt: new Date(),
           lastTelegramSyncedAt: new Date(),
         });
+        if (!updated) continue;
         result.updated += 1;
         if (verification === TelegramManagedPostIdVerificationStatus.MISSING) {
           result.missing += 1;
@@ -238,41 +252,31 @@ export class TelegramManagedPostRemoteSyncService {
         : publishedMessages;
       if (!messages.length) {
         if (post.status === 'SCHEDULED') {
+          const updated = await this.persistRead(
+            observation,
+            post,
+            {
+              status: TelegramManagedPostStatus.SCHEDULED,
+              telegramRemoteStatus: TelegramManagedPostRemoteStatus.MISSING,
+              publishedAt: null,
+              scheduledAt: post.scheduledAt,
+              telegramScheduledMessageIds:
+                post.telegramScheduledMessageIds ?? [],
+              telegramMessageIds: [],
+              telegramMessageUrls: [],
+              telegramIdVerificationStatus:
+                TelegramManagedPostIdVerificationStatus.MISSING,
+              telegramIdLastCheckedAt: new Date(),
+              lastError: null,
+              lastTelegramSyncedAt: new Date(),
+              lastTelegramSyncNote:
+                'Scheduled Telegram message was not found during explicit sync; kept pending for identity reconciliation.',
+            },
+            'before_sync_missing',
+          );
+          if (!updated) continue;
           result.updated += 1;
           result.missing += 1;
-          await this.prisma.$transaction(async (tx) => {
-            await this.telegramManagedPostRevisionStore.createManagedPostRevision(
-              tx,
-              post,
-              'before_sync_missing',
-            );
-            await tx.telegramManagedPost.update({
-              where: { id: post.id },
-              data: {
-                status: TelegramManagedPostStatus.SCHEDULED,
-                telegramRemoteStatus: TelegramManagedPostRemoteStatus.MISSING,
-                publishedAt: null,
-                scheduledAt: post.scheduledAt,
-                telegramScheduledMessageIds:
-                  post.telegramScheduledMessageIds ?? [],
-                telegramMessageIds: [],
-                telegramMessageUrls: [],
-                telegramIdVerificationStatus:
-                  TelegramManagedPostIdVerificationStatus.MISSING,
-                telegramIdLastCheckedAt: new Date(),
-                lastError: null,
-                lastTelegramSyncedAt: new Date(),
-                lastTelegramSyncNote:
-                  'Scheduled Telegram message was not found during explicit sync; kept pending for identity reconciliation.',
-              },
-            });
-            if (post.groupId) {
-              await this.telegramPostGroupsService.normalizePostGroupNumbering(
-                tx,
-                post.groupId,
-              );
-            }
-          });
           await onProgress?.(
             {
               id: post.id,
@@ -300,25 +304,15 @@ export class TelegramManagedPostRemoteSyncService {
           const automaticallyDeleted =
             update.telegramRemoteStatus ===
             TelegramManagedPostRemoteStatus.AUTO_DELETED;
+          const updated = await this.persistRead(
+            observation,
+            post,
+            update,
+            'before_sync_broken',
+          );
+          if (!updated) continue;
           result.updated += 1;
           if (!automaticallyDeleted) result.broken += 1;
-          await this.prisma.$transaction(async (tx) => {
-            await this.telegramManagedPostRevisionStore.createManagedPostRevision(
-              tx,
-              post,
-              'before_sync_broken',
-            );
-            await tx.telegramManagedPost.update({
-              where: { id: post.id },
-              data: update,
-            });
-            if (post.groupId) {
-              await this.telegramPostGroupsService.normalizePostGroupNumbering(
-                tx,
-                post.groupId,
-              );
-            }
-          });
           await onProgress?.(
             {
               id: post.id,
@@ -382,50 +376,39 @@ export class TelegramManagedPostRemoteSyncService {
               );
             })()
           : post.publishedAt;
-      await this.prisma.$transaction(async (tx) => {
-        await this.telegramManagedPostRevisionStore.createManagedPostRevision(
-          tx,
-          post,
-          becamePublished
-            ? 'before_sync_publish_transition'
-            : 'before_sync_update',
-        );
-        await this.identityService.updateIdentityIfUnchanged(
-          post,
-          {
-            status: becamePublished ? 'PUBLISHED' : post.status,
-            telegramRemoteStatus: isScheduledRemote
-              ? TelegramManagedPostRemoteStatus.SCHEDULED
-              : TelegramManagedPostRemoteStatus.PUBLISHED,
-            publishedAt: nextPublishedAt,
-            scheduledAt: isScheduledRemote
-              ? new Date(messages[0].date || post.scheduledAt || Date.now())
-              : null,
-            telegramScheduledMessageIds: isScheduledRemote
-              ? actualMessageIds
-              : [],
-            telegramMessageIds: isScheduledRemote ? [] : actualMessageIds,
-            telegramMessageUrls: remoteUrls,
-            telegramIdVerificationStatus: isScheduledRemote
-              ? TelegramManagedPostIdVerificationStatus.UNVERIFIED
-              : TelegramManagedPostIdVerificationStatus.VERIFIED,
-            telegramIdVerifiedAt: isScheduledRemote ? null : new Date(),
-            telegramIdLastCheckedAt: new Date(),
-            lastError: null,
-            lastTelegramSyncedAt: new Date(),
-            lastTelegramSyncNote: becamePublished
-              ? 'Post was published in Telegram before the scheduled time.'
-              : mediaNote,
-          },
-          tx.telegramManagedPost,
-        );
-        if (post.groupId) {
-          await this.telegramPostGroupsService.normalizePostGroupNumbering(
-            tx,
-            post.groupId,
-          );
-        }
-      });
+      const updated = await this.persistRead(
+        observation,
+        post,
+        {
+          status: becamePublished ? 'PUBLISHED' : post.status,
+          telegramRemoteStatus: isScheduledRemote
+            ? TelegramManagedPostRemoteStatus.SCHEDULED
+            : TelegramManagedPostRemoteStatus.PUBLISHED,
+          publishedAt: nextPublishedAt,
+          scheduledAt: isScheduledRemote
+            ? new Date(messages[0].date || post.scheduledAt || Date.now())
+            : null,
+          telegramScheduledMessageIds: isScheduledRemote
+            ? actualMessageIds
+            : [],
+          telegramMessageIds: isScheduledRemote ? [] : actualMessageIds,
+          telegramMessageUrls: remoteUrls,
+          telegramIdVerificationStatus: isScheduledRemote
+            ? TelegramManagedPostIdVerificationStatus.UNVERIFIED
+            : TelegramManagedPostIdVerificationStatus.VERIFIED,
+          telegramIdVerifiedAt: isScheduledRemote ? null : new Date(),
+          telegramIdLastCheckedAt: new Date(),
+          lastError: null,
+          lastTelegramSyncedAt: new Date(),
+          lastTelegramSyncNote: becamePublished
+            ? 'Post was published in Telegram before the scheduled time.'
+            : mediaNote,
+        },
+        becamePublished
+          ? 'before_sync_publish_transition'
+          : 'before_sync_update',
+      );
+      if (!updated) continue;
       result.updated += 1;
       if (becamePublished) result.publishedEarly += 1;
       await onProgress?.(
@@ -467,5 +450,39 @@ export class TelegramManagedPostRemoteSyncService {
       },
     });
     return result;
+  }
+
+  private async persistRead(
+    observation: ChannelReadObservation,
+    post: SyncedPost,
+    data: Prisma.TelegramManagedPostUpdateManyMutationInput,
+    revisionReason?: string,
+  ) {
+    return observation.run(async (tx) => {
+      const updated = await updateManagedPostIdentityIfUnchanged(
+        this.prisma,
+        post,
+        data,
+        tx.telegramManagedPost,
+        undefined,
+        post,
+      );
+      if (!updated) return false;
+      if (revisionReason) {
+        await this.telegramManagedPostRevisionStore.createManagedPostRevision(
+          tx,
+          post,
+          revisionReason,
+        );
+        if (post.groupId) {
+          await this.telegramPostGroupsService.normalizePostGroupNumbering(
+            tx,
+            post.groupId,
+          );
+        }
+      }
+      await observation.assertLive(tx);
+      return true;
+    });
   }
 }

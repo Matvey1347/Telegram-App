@@ -703,6 +703,8 @@ export class TelegramMtprotoClient {
     recentPublishedFrom?: Date;
     recentPublishedUntil?: Date;
     expectedTelegramUserId?: string;
+    readOnly?: boolean;
+    signal?: AbortSignal;
   }): Promise<TelegramManagedPostHistory> {
     return this.publicationTransport.getManagedPostMessages(params);
   }
@@ -716,6 +718,8 @@ export class TelegramMtprotoClient {
     requireDeletionAccess?: boolean;
     requirePostingAccess?: boolean;
     expectedTelegramUserId?: string;
+    readOnly?: boolean;
+    signal?: AbortSignal;
   }): Promise<TelegramScheduledMessage[]> {
     return this.publicationTransport.getScheduledHistory(params);
   }

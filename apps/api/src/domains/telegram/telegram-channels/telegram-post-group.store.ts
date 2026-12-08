@@ -357,6 +357,7 @@ export class TelegramPostGroupStore {
     workspaceId: string,
     channelId: string,
     preferredMemberId?: string | null,
+    client: Prisma.TransactionClient = this.prisma,
   ) {
     await this.telegramChannelSchemaCompatibilityService.ensurePostGroupSystemColumnsAvailable();
     const createdByMemberId = await this.resolvePostGroupCreatorMemberId(
@@ -369,7 +370,7 @@ export class TelegramPostGroupStore {
         'Assigned member is required to create system post groups',
       );
     }
-    const existing = await this.prisma.postGroup.findFirst({
+    const existing = await client.postGroup.findFirst({
       where: {
         workspaceId,
         telegramChannelId: channelId,
@@ -399,7 +400,7 @@ export class TelegramPostGroupStore {
           hasExpectedSystemGroupIcon
         )
           return existing;
-        return this.prisma.postGroup.update({
+        return client.postGroup.update({
           where: { id: existing.id },
           data: {
             isSystem: true,
@@ -409,7 +410,7 @@ export class TelegramPostGroupStore {
           },
         });
       }
-      return this.prisma.postGroup.update({
+      return client.postGroup.update({
         where: { id: existing.id },
         data: {
           isSystem: true,
@@ -419,7 +420,7 @@ export class TelegramPostGroupStore {
         },
       });
     }
-    return this.prisma.postGroup.create({
+    return client.postGroup.create({
       data: {
         workspaceId,
         telegramChannelId: channelId,

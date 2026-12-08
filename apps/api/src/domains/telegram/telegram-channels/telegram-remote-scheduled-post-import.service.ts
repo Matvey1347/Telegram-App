@@ -22,6 +22,8 @@ import { TelegramChannelSchemaCompatibilityService } from './telegram-channel-sc
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
+import type { ChannelReadObservation } from './telegram-channel-read-observation';
+import { managedPostReadSnapshotWhere } from './telegram-managed-post-identity-write';
 
 @Injectable()
 export class TelegramRemoteScheduledPostImportService {
@@ -46,6 +48,7 @@ export class TelegramRemoteScheduledPostImportService {
       TelegramChannelAccessService['mtprotoChannelReference']
     >[0];
     assignedMemberId: string | null;
+    observation: ChannelReadObservation;
     account: Parameters<TelegramChannelAccessService['accountCredentials']>[0];
   }) {
     await this.telegramChannelSchemaCompatibilityService.ensurePostGroupSystemColumnsAvailable();
@@ -58,12 +61,29 @@ export class TelegramRemoteScheduledPostImportService {
       );
     }
 
-    const remoteScheduledHistory = await this.mtprotoClient.getScheduledHistory(
-      {
-        ...this.telegramChannelAccessService.accountCredentials(params.account),
-        channel: channelReference,
+    const existingPosts = await this.prisma.telegramManagedPost.findMany({
+      where: {
+        workspaceId: params.workspaceId,
+        telegramChannelId: params.channelId,
+        OR: [
+          { remoteImportKey: { not: null } },
+          { status: TelegramManagedPostStatus.SCHEDULED },
+        ],
       },
-    );
+    });
+
+    const observation = params.observation;
+    await observation.beforeRemote();
+    const remoteScheduledHistory = await this.mtprotoClient
+      .getScheduledHistory({
+        ...this.telegramChannelAccessService.accountCredentials(params.account),
+        ...observation.remoteOptions(),
+        channel: channelReference,
+      })
+      .catch((error: unknown) => {
+        observation.rethrowRateLimit(error);
+        throw error;
+      });
     const groupedRemoteScheduled = this.groupRemoteScheduledMessages(
       remoteScheduledHistory,
     );
@@ -104,28 +124,23 @@ export class TelegramRemoteScheduledPostImportService {
         'Assigned member is required to import Telegram posts',
       );
     }
-    const importedSystemGroup =
-      await this.telegramPostGroupsService.ensureTelegramImportedSystemGroup(
-        params.workspaceId,
-        params.channelId,
-        fallbackAssignedMemberId,
-      );
+    const importedSystemGroup = await observation.run(async (tx) => {
+      const group =
+        await this.telegramPostGroupsService.ensureTelegramImportedSystemGroup(
+          params.workspaceId,
+          params.channelId,
+          fallbackAssignedMemberId,
+          tx,
+        );
+      await observation.assertLive(tx);
+      return group;
+    });
     let nextImportedGroupPosition = await this.prisma.telegramManagedPost.count(
       {
         where: { groupId: importedSystemGroup.id },
       },
     );
 
-    const existingPosts = await this.prisma.telegramManagedPost.findMany({
-      where: {
-        workspaceId: params.workspaceId,
-        telegramChannelId: params.channelId,
-        OR: [
-          { remoteImportKey: { not: null } },
-          { status: TelegramManagedPostStatus.SCHEDULED },
-        ],
-      },
-    });
     const existingImportedPostsByRemoteImportKey = new Map(
       existingPosts.flatMap((post) =>
         post.remoteImportKey ? [[post.remoteImportKey, post] as const] : [],
@@ -165,6 +180,7 @@ export class TelegramRemoteScheduledPostImportService {
               params.account,
               params.channel,
               item.messageIds,
+              observation,
             )
           : [];
       if (existingImported) {
@@ -203,9 +219,9 @@ export class TelegramRemoteScheduledPostImportService {
             ).some((messageId, index) => messageId !== item.messageIds[index]));
         if (shouldReviveImportedPost) {
           const previousGroupId = existingImported.groupId;
-          const revived = await this.prisma.$transaction(async (tx) => {
-            const updated = await tx.telegramManagedPost.update({
-              where: { id: existingImported.id },
+          const revived = await observation.run(async (tx) => {
+            const updated = await tx.telegramManagedPost.updateMany({
+              where: managedPostReadSnapshotWhere(existingImported),
               data: {
                 title: nextTitle,
                 text: nextText,
@@ -233,45 +249,43 @@ export class TelegramRemoteScheduledPostImportService {
                 lastTelegramSyncNote: 'Synced from Telegram scheduled history.',
               },
             });
+            if (!updated.count) return false;
             if (previousGroupId && previousGroupId !== importedSystemGroup.id) {
               await this.telegramPostGroupsService.normalizePostGroupNumbering(
                 tx,
                 previousGroupId,
               );
             }
-            return updated;
+            await observation.assertLive(tx);
+            return true;
           });
+          if (!revived) continue;
           if (previousGroupId !== importedSystemGroup.id) {
             nextImportedGroupPosition += 1;
           }
           importedSystemGroupTouched = true;
-          existingImportedPostsByRemoteImportKey.set(
-            item.remoteImportKey,
-            revived,
-          );
           revivedScheduled += 1;
         } else if (shouldAttachImportedGroup) {
           const previousGroupId = existingImported.groupId;
-          const repaired = await this.prisma.$transaction(async (tx) => {
-            const updated = await tx.telegramManagedPost.update({
-              where: { id: existingImported.id },
+          const repaired = await observation.run(async (tx) => {
+            const updated = await tx.telegramManagedPost.updateMany({
+              where: managedPostReadSnapshotWhere(existingImported),
               data: {
                 groupId: importedSystemGroup.id,
                 groupPosition: nextImportedGroupPosition,
               },
             });
+            if (!updated.count) return false;
             if (previousGroupId && previousGroupId !== importedSystemGroup.id) {
               await this.telegramPostGroupsService.normalizePostGroupNumbering(
                 tx,
                 previousGroupId,
               );
             }
-            return updated;
+            await observation.assertLive(tx);
+            return true;
           });
-          existingImportedPostsByRemoteImportKey.set(
-            item.remoteImportKey,
-            repaired,
-          );
+          if (!repaired) continue;
           nextImportedGroupPosition += 1;
           importedSystemGroupTouched = true;
         }
@@ -287,34 +301,53 @@ export class TelegramRemoteScheduledPostImportService {
       ) {
         continue;
       }
-      const imported = await this.prisma.telegramManagedPost.create({
-        data: {
-          workspaceId: params.workspaceId,
-          telegramChannelId: params.channelId,
-          groupId: importedSystemGroup.id,
-          groupPosition: nextImportedGroupPosition,
-          title: this.importedManagedPostTitle(canonicalText),
-          text: canonicalText || null,
-          imageUrls: importedImageUrls,
-          origin: 'TELEGRAM',
-          remoteImportKey: item.remoteImportKey,
-          status: TelegramManagedPostStatus.SCHEDULED,
-          scheduledAt: item.scheduledAt ? new Date(item.scheduledAt) : null,
-          telegramScheduledMessageIds: item.messageIds,
-          telegramMessageIds: [],
-          telegramMessageUrls: [],
-          telegramIdVerificationStatus:
-            TelegramManagedPostIdVerificationStatus.UNVERIFIED,
-          telegramLinkSource: TelegramManagedPostLinkSource.AUTO,
-          telegramIdVerifiedAt: null,
-          telegramIdLastCheckedAt: null,
-          telegramRemoteStatus: TelegramManagedPostRemoteStatus.SCHEDULED,
-          sourceType: TelegramSourceType.MTPROTO,
-          sourceId: (params.account as { id?: string | null }).id ?? null,
-          assignedMemberId: fallbackAssignedMemberId,
-          lastTelegramSyncedAt: new Date(),
-          lastTelegramSyncNote: 'Imported from Telegram scheduled history.',
-        },
+      const imported = await observation.run(async (tx) => {
+        const existing = await tx.telegramManagedPost.findFirst({
+          where: {
+            workspaceId: params.workspaceId,
+            telegramChannelId: params.channelId,
+            OR: [
+              { remoteImportKey: item.remoteImportKey },
+              {
+                status: 'SCHEDULED',
+                telegramScheduledMessageIds: { hasSome: item.messageIds },
+              },
+            ],
+          },
+          select: { id: true },
+        });
+        if (existing) return null;
+        const created = await tx.telegramManagedPost.create({
+          data: {
+            workspaceId: params.workspaceId,
+            telegramChannelId: params.channelId,
+            groupId: importedSystemGroup.id,
+            groupPosition: nextImportedGroupPosition,
+            title: this.importedManagedPostTitle(canonicalText),
+            text: canonicalText || null,
+            imageUrls: importedImageUrls,
+            origin: 'TELEGRAM',
+            remoteImportKey: item.remoteImportKey,
+            status: TelegramManagedPostStatus.SCHEDULED,
+            scheduledAt: item.scheduledAt ? new Date(item.scheduledAt) : null,
+            telegramScheduledMessageIds: item.messageIds,
+            telegramMessageIds: [],
+            telegramMessageUrls: [],
+            telegramIdVerificationStatus:
+              TelegramManagedPostIdVerificationStatus.UNVERIFIED,
+            telegramLinkSource: TelegramManagedPostLinkSource.AUTO,
+            telegramIdVerifiedAt: null,
+            telegramIdLastCheckedAt: null,
+            telegramRemoteStatus: TelegramManagedPostRemoteStatus.SCHEDULED,
+            sourceType: TelegramSourceType.MTPROTO,
+            sourceId: (params.account as { id?: string | null }).id ?? null,
+            assignedMemberId: fallbackAssignedMemberId,
+            lastTelegramSyncedAt: new Date(),
+            lastTelegramSyncNote: 'Imported from Telegram scheduled history.',
+          },
+        });
+        await observation.assertLive(tx);
+        return created;
       });
       existingImportedPostsByRemoteImportKey.set(
         item.remoteImportKey,
@@ -329,12 +362,13 @@ export class TelegramRemoteScheduledPostImportService {
     }
 
     if (importedSystemGroupTouched) {
-      await this.prisma.$transaction((tx) =>
-        this.telegramPostGroupsService.normalizePostGroupNumbering(
+      await observation.run(async (tx) => {
+        await this.telegramPostGroupsService.normalizePostGroupNumbering(
           tx,
           importedSystemGroup.id,
-        ),
-      );
+        );
+        await observation.assertLive(tx);
+      });
     }
 
     return {
@@ -398,6 +432,7 @@ export class TelegramRemoteScheduledPostImportService {
       telegramChatId: string | null;
     },
     messageIds: string[],
+    observation?: ChannelReadObservation,
   ) {
     const channelReference =
       this.telegramChannelAccessService.mtprotoChannelReference(channel);
@@ -405,7 +440,9 @@ export class TelegramRemoteScheduledPostImportService {
       return [];
     }
     try {
+      await observation?.beforeRemote();
       const media = await this.mtprotoClient.downloadChannelMessagesMedia({
+        ...observation?.remoteOptions(),
         ...this.telegramChannelAccessService.accountCredentials(account),
         channel: channelReference,
         messageIds,
@@ -431,6 +468,8 @@ export class TelegramRemoteScheduledPostImportService {
       );
       return stored.urls;
     } catch (error) {
+      observation?.rethrowRateLimit(error);
+      observation?.execution?.signal?.throwIfAborted();
       this.logger.warn(
         `Scheduled Telegram image persistence failed: ${error instanceof Error ? error.message : 'unknown error'}`,
       );

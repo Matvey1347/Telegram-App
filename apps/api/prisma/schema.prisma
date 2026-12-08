@@ -1804,6 +1804,7 @@ model TelegramChannel {
   lastBroadcastStatsObservedAt DateTime?
   lastPostMetricsObservedAt DateTime?
   lastInviteLinksObservedAt DateTime?
+  lastManagedPostsObservedAt DateTime?
   syncIncludePublicInfo       Boolean   @default(true)
   syncIncludeInviteLinks      Boolean   @default(true)
   syncIncludeHistoricalPosts  Boolean   @default(true)

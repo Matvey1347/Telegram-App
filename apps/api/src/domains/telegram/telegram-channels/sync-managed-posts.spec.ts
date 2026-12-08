@@ -4,12 +4,14 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import { TelegramChannelsService } from './telegram-channels.service';
+import { ChannelReadObservation } from './telegram-channel-read-observation';
 import {
   createTelegramChannelsTestHarness,
   type TelegramChannelsTestHarness,
 } from './__fixtures__/telegram-channels.test-harness';
 
 describe('TelegramChannelsService syncManagedPosts', () => {
+  afterEach(() => jest.restoreAllMocks());
   const setup = (
     post: Record<string, unknown>,
     remote?: {
@@ -24,6 +26,12 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       telegramChatId?: string | null;
     },
   ) => {
+    post = {
+      workspaceId: 'workspace',
+      telegramChannelId: 'channel',
+      updatedAt: new Date('2026-07-01T00:00:00Z'),
+      ...post,
+    };
     const update = jest.fn().mockImplementation(async ({ where, data }) => ({
       ...post,
       id: where.id ?? post.id,
@@ -101,14 +109,23 @@ describe('TelegramChannelsService syncManagedPosts', () => {
     const prisma = {
       telegramManagedPost: {
         findMany,
+        findFirst: jest.fn().mockResolvedValue(null),
         update,
+        updateMany: jest.fn().mockImplementation(async (args) => {
+          await update(args);
+          return { count: 1 };
+        }),
         create,
         count: jest.fn().mockResolvedValue(0),
       },
       telegramChannel: {
-        findFirst: jest
-          .fn()
-          .mockResolvedValue({ assignedMemberId: 'member-1' }),
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'channel',
+          workspaceId: 'workspace',
+          assignedMemberId: 'member-1',
+          username: channel?.username ?? 'example',
+          telegramChatId: channel?.telegramChatId ?? null,
+        }),
       },
       workspaceMember: {
         findFirst: jest.fn().mockResolvedValue({ id: 'member-1' }),
@@ -132,12 +149,23 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       },
       $queryRaw: jest
         .fn()
-        .mockResolvedValue([{ exists: '"TelegramManagedPostRevision"' }]),
+        .mockImplementation(async (query) =>
+          query?.sql?.includes('WITH requested')
+            ? []
+            : [{ exists: '"TelegramManagedPostRevision"' }],
+        ),
       $executeRaw: jest.fn().mockResolvedValue(0),
       $transaction: jest
         .fn()
         .mockImplementation(async (callback) => callback(prisma)),
     };
+    jest.spyOn(ChannelReadObservation, 'begin').mockResolvedValue({
+      run: (action: (tx: typeof prisma) => Promise<unknown>) => action(prisma),
+      beforeRemote: async () => undefined,
+      remoteOptions: () => ({}),
+      assertLive: async () => undefined,
+      rethrowRateLimit: () => undefined,
+    } as unknown as ChannelReadObservation);
     const mtprotoClient = {
       getManagedPostMessages: jest.fn().mockResolvedValue({
         published: remote?.published ?? [],
@@ -171,7 +199,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       apiHash: 'hash',
       session: 'session',
     });
-    return { service, update, create, createRevision };
+    return { service, update, create, createRevision, prisma };
   };
 
   it('keeps a missing scheduled post pending instead of clock-promoting or drafting it', async () => {
@@ -209,6 +237,42 @@ describe('TelegramChannelsService syncManagedPosts', () => {
       }),
     );
   });
+
+  it.each(['SCHEDULED', 'PUBLISHED'] as const)(
+    'leaves a concurrently changed %s post and its revisions untouched',
+    async (status) => {
+      const updatedAt = new Date('2026-07-02T00:00:00Z');
+      const { service, prisma, update, createRevision } = setup({
+        id: 'changed-post',
+        title: 'Concurrent publication',
+        status,
+        text: 'Original text',
+        telegramMessageIds: ['10'],
+        telegramScheduledMessageIds: [],
+        telegramMessageUrls: [],
+        updatedAt,
+      });
+      prisma.telegramManagedPost.updateMany.mockResolvedValueOnce({ count: 0 });
+      const result = await service.syncManagedPosts('user', 'channel');
+      expect(prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({
+            id: 'changed-post',
+            workspaceId: 'workspace',
+            telegramChannelId: 'channel',
+            updatedAt,
+            status: { equals: status, not: 'PUBLISHING' },
+            nativeScheduleLineageRequired: false,
+            deliveryClaimOwner: null,
+            sendOperations: { none: { status: { not: 'ACKED' } } },
+          }),
+        }),
+      );
+      expect(result).toMatchObject({ updated: 0, missing: 0, broken: 0 });
+      expect(createRevision).not.toHaveBeenCalled();
+      expect(update).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps a missing published post published but marks its link broken', async () => {
     const { service, update } = setup({
@@ -532,7 +596,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
     expect(create).not.toHaveBeenCalled();
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'imported-scheduled' },
+        where: expect.objectContaining({ id: 'imported-scheduled' }),
         data: expect.objectContaining({
           title: 'цвуакпецуак',
           status: TelegramManagedPostStatus.SCHEDULED,
@@ -586,7 +650,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
     expect(result.missing).toBe(0);
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'imported-failed' },
+        where: expect.objectContaining({ id: 'imported-failed' }),
         data: expect.objectContaining({
           status: TelegramManagedPostStatus.PUBLISHED,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
@@ -849,7 +913,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
 
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'published' },
+        where: expect.objectContaining({ id: 'published' }),
         data: expect.objectContaining({
           status: TelegramManagedPostStatus.PUBLISHED,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
@@ -910,7 +974,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
 
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'scheduled' },
+        where: expect.objectContaining({ id: 'scheduled' }),
         data: expect.objectContaining({
           status: TelegramManagedPostStatus.PUBLISHED,
           telegramRemoteStatus: TelegramManagedPostRemoteStatus.PUBLISHED,
@@ -957,7 +1021,7 @@ describe('TelegramChannelsService syncManagedPosts', () => {
 
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'manual' },
+        where: expect.objectContaining({ id: 'manual' }),
         data: expect.objectContaining({
           telegramIdVerificationStatus: 'MISMATCH',
         }),

@@ -11,7 +11,18 @@ import { TelegramChannelAccessService } from './telegram-channel-access.service'
 import { TelegramChannelCatalogService } from './telegram-channel-catalog.service';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import { TelegramRemoteScheduledPostImportService } from './telegram-remote-scheduled-post-import.service';
-import { telegramPostsBadRequest } from './telegram-posts.errors';
+import {
+  telegramChannelNotFound,
+  telegramPostsBadRequest,
+} from './telegram-posts.errors';
+import {
+  ChannelReadObservation,
+  type ChannelReadObservationGuard,
+} from './telegram-channel-read-observation';
+
+export type ManagedPostSyncExecution = ChannelReadObservationGuard & {
+  sourceId: string;
+};
 
 @Injectable()
 export class TelegramManagedPostRemoteLoaderService {
@@ -24,16 +35,43 @@ export class TelegramManagedPostRemoteLoaderService {
     private readonly scheduledImport: TelegramRemoteScheduledPostImportService,
   ) {}
 
-  async load(userId: string, channelId: string) {
+  async load(
+    userId: string,
+    channelId: string,
+    execution?: ManagedPostSyncExecution,
+  ) {
     const workspaceId = await this.support.workspace(userId);
-    const [channel, channelRow] = await Promise.all([
+    const [channelView, channelRow] = await Promise.all([
       this.catalog.findOne(userId, channelId),
       this.prisma.telegramChannel.findFirst({
         where: { id: channelId, workspaceId },
-        select: { assignedMemberId: true },
+        select: {
+          id: true,
+          workspaceId: true,
+          telegramChatId: true,
+          username: true,
+          assignedMemberId: true,
+        },
       }),
     ]);
-    const account = await this.access.connectedAccount(workspaceId, channelId);
+    if (!channelRow) throw telegramChannelNotFound();
+    const channel = {
+      ...channelView,
+      username: channelRow.username,
+      telegramChatId: channelRow.telegramChatId,
+    };
+    const account = await this.access.connectedAccount(
+      workspaceId,
+      channelId,
+      execution?.sourceId,
+    );
+    const observation = await ChannelReadObservation.begin(
+      this.prisma,
+      channelRow,
+      account,
+      execution,
+      'managed-posts',
+    );
     const channelReference = this.access.mtprotoChannelReference(channel);
     if (!channelReference.telegramChatId && !channelReference.username) {
       throw telegramPostsBadRequest(
@@ -46,8 +84,9 @@ export class TelegramManagedPostRemoteLoaderService {
         workspaceId,
         channelId,
         channel,
-        assignedMemberId: channelRow?.assignedMemberId ?? null,
+        assignedMemberId: channelRow.assignedMemberId,
         account,
+        observation,
       });
     const posts = await this.prisma.telegramManagedPost.findMany({
       where: {
@@ -103,16 +142,24 @@ export class TelegramManagedPostRemoteLoaderService {
           .flatMap((post) => post.telegramScheduledMessageIds),
       ),
     ];
-    const remote = await this.mtprotoClient.getManagedPostMessages({
-      ...this.access.accountCredentials(account),
-      channel: channelReference,
-      publishedMessageIds,
-      scheduledMessageIds,
-    });
+    await observation.beforeRemote();
+    const remote = await this.mtprotoClient
+      .getManagedPostMessages({
+        ...observation.remoteOptions(),
+        ...this.access.accountCredentials(account),
+        channel: channelReference,
+        publishedMessageIds,
+        scheduledMessageIds,
+      })
+      .catch((error: unknown) => {
+        observation.rethrowRateLimit(error);
+        throw error;
+      });
     return {
       workspaceId,
       channel,
       account,
+      observation,
       posts,
       scheduledSync,
       remote,
@@ -120,9 +167,7 @@ export class TelegramManagedPostRemoteLoaderService {
         remote.published.map((message) => [message.id, message]),
       ),
       scheduledById: new Map(
-        [...scheduledSync.remoteScheduledHistory, ...remote.scheduled].map(
-          (message) => [message.id, message],
-        ),
+        remote.scheduled.map((message) => [message.id, message]),
       ),
     };
   }

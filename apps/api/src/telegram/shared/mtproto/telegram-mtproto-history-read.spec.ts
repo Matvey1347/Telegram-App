@@ -36,6 +36,40 @@ function transport() {
 }
 
 describe('Telegram history completeness transport', () => {
+  it('pins managed-post and scheduled-history reads to the authenticated sender and exact channel', async () => {
+    const { client, remote } = transport();
+    const channel = { telegramChatId: '123' };
+    const resolve = jest
+      .spyOn(client, 'resolveStoredChannel')
+      .mockResolvedValue({ entity: { id: 123 }, peer: { id: 123 } } as never);
+    const input = {
+      ...credentials,
+      channel,
+      readOnly: true,
+      expectedTelegramUserId: '42',
+    };
+    const history = {
+      ...input,
+      publishedMessageIds: [],
+      scheduledMessageIds: [],
+    };
+    await client.getManagedPostMessages(history);
+    await client.getScheduledHistory(input);
+    expect(resolve).toHaveBeenCalledTimes(2);
+    expect(resolve).toHaveBeenCalledWith(remote, channel, true, true, false);
+    resolve.mockClear();
+    await expect(
+      client.getManagedPostMessages({
+        ...history,
+        expectedTelegramUserId: '43',
+      }),
+    ).rejects.toThrow('original sender');
+    await expect(
+      client.getScheduledHistory({ ...input, expectedTelegramUserId: '43' }),
+    ).rejects.toThrow('original sender');
+    expect(resolve).not.toHaveBeenCalled();
+  });
+
   it('checks the authenticated sender and uses access-only exact channel resolution for metrics', async () => {
     const { client, remote } = transport();
     const channel = { telegramChatId: '123' };
