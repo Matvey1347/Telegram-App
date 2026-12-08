@@ -128,8 +128,11 @@ export class TelegramCrmRuntimeManager
     accountId: string,
     purpose: 'sync' | 'send' | 'folder-sync',
     operation: (handle: TelegramCrmMtprotoHandle) => Promise<T>,
+    expectedAccountBinding?: string,
   ) {
     await this.ensureRuntimeOwnership();
+    if (expectedAccountBinding && !this.accounts.has(accountId) && !this.leaseLossCleanup)
+      await this.reconcile(accountId, workspaceId);
     return withCrmAccountHandle({
       workspaceId,
       accountId,
@@ -147,6 +150,8 @@ export class TelegramCrmRuntimeManager
             )
           : operation(handle);
       },
+      expectedAccountBinding,
+      isBlocked: () => this.runtimeHeldByAnotherInstance || this.shuttingDown,
       blocked: this.runtimeHeldByAnotherInstance || this.shuttingDown,
       sessions: this.sessions,
       adapter: this.adapter,

@@ -23,7 +23,9 @@ import type {
   CrmInboxPromotionStage,
   CrmInboxStateResult,
   CrmInitialSyncResult,
-  CrmScheduleSyncPage,
+  CrmScheduleSyncCommand,
+  CrmScheduleSyncOperation,
+  CrmScheduleSyncTargetPage,
   CrmManualMessageResult,
   CrmMessagesCursorPage,
   CrmPeer,
@@ -34,8 +36,27 @@ import type {
   CrmUnansweredRecipientsPage,
   CrmWorkspaceSettings,
 } from "@telegram-system/shared";
-import { silentFeedbackConfig } from "@/lib/http/api-client";
+import {
+  silentFeedbackConfig,
+  type ApiRequestScope,
+  type ScopeBoundRequestConfig,
+} from "@/lib/http/api-client";
 import { api } from "@/lib/api";
+
+const scheduleSyncRead = (
+  scope: ApiRequestScope,
+  signal?: AbortSignal,
+): ScopeBoundRequestConfig => ({
+  expectedScope: scope,
+  signal,
+  headers: { "X-Bypass-Response-Cache": "1" },
+});
+const scheduleSyncWrite = (
+  scope: ApiRequestScope,
+): ScopeBoundRequestConfig => ({
+  ...silentFeedbackConfig,
+  expectedScope: scope,
+});
 
 export type CrmContactsParams = {
   page?: number;
@@ -329,11 +350,13 @@ export const telegramCrmApi = {
   updateAccountCapabilities: async (
     accountId: string,
     payload: Partial<Omit<CrmAccountCapabilities, "accountId">>,
+    scope?: ApiRequestScope,
   ) =>
     (
       await api.patch<CrmAccountCapabilities>(
         `/telegram-crm/accounts/${accountId}/capabilities`,
         payload,
+        scope ? scheduleSyncWrite(scope) : undefined,
       )
     ).data,
   getAccountSyncState: async (accountId: string, signal?: AbortSignal) =>
@@ -343,18 +366,65 @@ export const telegramCrmApi = {
         { signal },
       )
     ).data,
-  syncTelegramSchedules: async (accountId: string, cursor?: string) =>
-    (await api.post<CrmScheduleSyncPage>(
-      `/telegram-crm/accounts/${encodeURIComponent(accountId)}/scheduled-sync`,
-      null,
-      { params: { cursor }, feedback: { mode: "managed" } } as Parameters<typeof api.post>[2],
-    )).data,
-  initialSync: async (accountId: string) =>
+  admitScheduleSync: async (
+    scope: ApiRequestScope,
+    input: CrmScheduleSyncCommand,
+  ) =>
+    (
+      await api.post<CrmScheduleSyncOperation>(
+        "/telegram-crm/schedule-sync-operations",
+        input,
+        scheduleSyncWrite(scope),
+      )
+    ).data,
+  listScheduleSync: async (scope: ApiRequestScope, signal?: AbortSignal) =>
+    (
+      await api.get<CrmScheduleSyncOperation[]>(
+        "/telegram-crm/schedule-sync-operations",
+        scheduleSyncRead(scope, signal),
+      )
+    ).data,
+  detailScheduleSync: async (
+    scope: ApiRequestScope,
+    id: string,
+    signal?: AbortSignal,
+  ) =>
+    (
+      await api.get<CrmScheduleSyncOperation>(
+        `/telegram-crm/schedule-sync-operations/${encodeURIComponent(id)}`,
+        scheduleSyncRead(scope, signal),
+      )
+    ).data,
+  scheduleSyncTargets: async (
+    scope: ApiRequestScope,
+    id: string,
+    accountId: string,
+    cursor: string | null,
+    signal?: AbortSignal,
+  ) =>
+    (
+      await api.get<CrmScheduleSyncTargetPage>(
+        `/telegram-crm/schedule-sync-operations/${encodeURIComponent(id)}/accounts/${encodeURIComponent(accountId)}/targets`,
+        { ...scheduleSyncRead(scope, signal), params: { cursor } },
+      )
+    ).data,
+  cancelScheduleSync: async (scope: ApiRequestScope, id: string) =>
+    (
+      await api.post<CrmScheduleSyncOperation>(
+        `/telegram-crm/schedule-sync-operations/${encodeURIComponent(id)}/cancel`,
+        {},
+        scheduleSyncWrite(scope),
+      )
+    ).data,
+  initialSync: async (accountId: string, scope?: ApiRequestScope) =>
     (
       await api.post<CrmInitialSyncResult>(
         `/telegram-crm/accounts/${accountId}/initial-sync`,
         undefined,
-        { feedback: { mode: "managed" } } as Parameters<typeof api.post>[2],
+        {
+          feedback: { mode: "managed" },
+          ...(scope ? { expectedScope: scope } : {}),
+        } as Parameters<typeof api.post>[2],
       )
     ).data,
 };

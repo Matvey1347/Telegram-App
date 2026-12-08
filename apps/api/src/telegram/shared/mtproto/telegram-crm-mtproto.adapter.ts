@@ -1,3 +1,4 @@
+import { assertExpectedTelegramSender } from './telegram-mtproto-expected-identity';
 import type { CrmChatPresenceSnapshot } from '@telegram-system/shared';
 import { TelegramCrmForwardAvatars } from './telegram-crm-forward-avatars';
 import { TelegramCrmProfilePhotos } from './telegram-crm-profile-photos';
@@ -62,6 +63,10 @@ class GramJsTelegramCrmHandle implements TelegramCrmMtprotoHandle {
     this.reactionAssets = new CrmReactionAssets(client);
     this.dialogFolders = new TelegramCrmDialogFolders(client);
     this.leadDiscovery = new TelegramLeadChannelReader(client);
+  }
+
+  assertExpectedSender(telegramUserId: string) {
+    return assertExpectedTelegramSender(this.client, telegramUserId);
   }
 
   getReactionAssets(ids: string[], signal?: AbortSignal) {

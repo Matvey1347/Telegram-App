@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { ConflictException } from '@nestjs/common';
 import type {
   TelegramCrmMtprotoCheckpoint,
   TelegramCrmMtprotoHandle,
@@ -58,6 +60,39 @@ export function sameCrmRuntimeSession(
     left.sessionIv === right.sessionIv &&
     left.sessionAuthTag === right.sessionAuthTag
   );
+}
+
+/** Persist a non-secret digest of the exact authorized sender/session. */
+export function crmRuntimeSessionKey(row: CrmRuntimeAccount) {
+  if (
+    !row.telegramUserId ||
+    !row.isActive ||
+    !row.crmSyncEnabled ||
+    row.status !== 'connected' ||
+    !row.sessionEncrypted ||
+    !row.sessionIv ||
+    !row.sessionAuthTag
+  )
+    throw new ConflictException('CRM_SYNC_ACCOUNT_UNAVAILABLE');
+  return createHash('sha256')
+    .update(
+      JSON.stringify([
+        row.workspaceId,
+        row.id,
+        row.telegramUserId,
+        row.status,
+        row.isActive,
+        row.crmSyncEnabled,
+        row.apiId,
+        row.apiHashEncrypted,
+        row.apiHashIv,
+        row.apiHashAuthTag,
+        row.sessionEncrypted,
+        row.sessionIv,
+        row.sessionAuthTag,
+      ]),
+    )
+    .digest('hex');
 }
 
 // Track transport settlement separately from connection/recovery work, which

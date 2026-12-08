@@ -14,14 +14,6 @@ export type CrmTelegramCheckpoint = {
   seq: number;
 };
 
-export type CrmScheduleSyncPage = {
-  nextCursor: string | null;
-  checked: number;
-  failed: number;
-  scheduledDialogs: number;
-  updatedDialogs: number;
-};
-
 export type CrmInitialSyncResult = {
   accountId: string;
   scannedDialogs: number;
@@ -149,3 +141,47 @@ export function crmMessageCustomEmojiIds(value: unknown) {
   }
   return [...ids];
 }
+
+export type CrmScheduleSyncCommand = { clientCommandId: string; accountIds: string[] };
+export type CrmScheduleSyncAccountResult = {
+  accountId: string;
+  accountLabel: string;
+  status: 'PENDING'|'RUNNING'|'SUCCESS'|'FAILED'|'PARTIAL'|'CANCELLED'|'STALE';
+  total: number;
+  checked: number;
+  failed: number;
+  stale: number;
+  cancelled: number;
+  scheduledDialogs: number;
+  updatedDialogs: number;
+  errorCode: string|null;
+};
+export type CrmScheduleSyncOperation = {
+  id: string;
+  clientCommandId: string;
+  accountIds:string[];
+  acceptedAt:string;
+  updatedAt:string;
+  status: 'PENDING'|'RUNNING'|'SUCCESS'|'FAILED'|'PARTIAL'|'CANCELLED';
+  total:number;
+  checked:number;
+  failed:number;
+  stale:number;
+  cancelled:number;
+  scheduledDialogs:number;
+  updatedDialogs:number;
+  canCancel:boolean;
+  accounts:CrmScheduleSyncAccountResult[];
+};
+
+export type CrmScheduleSyncTargetPage = {
+  items: {
+    conversationId: string;
+    status: 'PENDING' | 'SUCCESS' | 'FAILED' | 'STALE' | 'CANCELLED';
+    scheduledCount: number | null;
+    updated: boolean;
+    errorCode: string | null;
+    checkedAt: string | null;
+  }[];
+  nextCursor: string | null;
+};

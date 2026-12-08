@@ -53,7 +53,7 @@ describe('CRM client status', () => {
 
   it.each([[false, 0], [true, 1]])('distinguishes cancellation from confirmed delivery (%s)', async (sent, count) => {
     const tx = {
-      $queryRaw: jest.fn().mockResolvedValue([{ sent }]),
+      $queryRaw: jest.fn().mockResolvedValue([{ sent, changed: true }]),
       telegramAdvertiser: { updateMany: jest.fn().mockResolvedValue({ count }) },
     };
     await expect(applyCrmTelegramScheduleUpdate(tx as never, { workspaceId: 'workspace', accountId: 'account' },

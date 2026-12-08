@@ -1,6 +1,7 @@
 import { TelegramCrmManualSendIntentService } from './telegram-crm-manual-send-intent.service';
 import {
   Body,
+  ConflictException,
   Controller,
   Get,
   Param,
@@ -19,7 +20,6 @@ import {
   UpdateCrmConversationNotificationsDto,
 } from './telegram-crm-inbox.dto';
 import { TelegramCrmUnansweredFollowUpService } from './telegram-crm-unanswered-follow-up.service';
-import { TelegramCrmScheduleSyncService } from './telegram-crm-schedule-sync.service';
 import { TelegramCrmInitialSyncService } from './telegram-crm-initial-sync.service';
 import { TelegramCrmManualSendService } from './telegram-crm-manual-send.service';
 import { TelegramCrmReadService } from './telegram-crm-read.service';
@@ -33,7 +33,6 @@ export class TelegramCrmRuntimeController {
     private readonly sends: TelegramCrmManualSendService,
     private readonly reads: TelegramCrmReadService,
     private readonly intents: TelegramCrmManualSendIntentService,
-    private readonly scheduleSync: TelegramCrmScheduleSyncService,
     private readonly unansweredFollowUp: TelegramCrmUnansweredFollowUpService,
   ) {}
 
@@ -46,12 +45,8 @@ export class TelegramCrmRuntimeController {
   }
 
   @Post('accounts/:accountId/scheduled-sync')
-  syncScheduled(
-    @CurrentUser() user: JwtUser,
-    @Param('accountId') accountId: string,
-    @Query('cursor') cursor?: string,
-  ) {
-    return this.scheduleSync.sync(user.sub, accountId, cursor);
+  legacyScheduledSync() {
+    throw new ConflictException('CRM_SCHEDULE_SYNC_COMMAND_REQUIRED');
   }
 
   @Get('follow-up/unanswered')

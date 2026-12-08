@@ -24,7 +24,8 @@ export function validateTelegramImportCommand(
     | 'TELEGRAM_LOCAL_RESCHEDULE'
     | 'TELEGRAM_NATIVE_RESCHEDULE'
     | 'TELEGRAM_RESCHEDULE_BATCH'
-    | 'LEAD_REFRESH',
+    | 'LEAD_REFRESH'
+    | 'CRM_SCHEDULE_SYNC',
 ) {
   const label = {
     TELEGRAM_DRAFT_IMPORT: 'Draft import',
@@ -36,6 +37,7 @@ export function validateTelegramImportCommand(
     TELEGRAM_NATIVE_RESCHEDULE: 'Reschedule',
     TELEGRAM_RESCHEDULE_BATCH: 'Reschedule batch',
     LEAD_REFRESH: 'Lead source refresh',
+    CRM_SCHEDULE_SYNC: 'CRM schedule synchronization',
   }[prefix];
   const timestamp = /^(\d{13}):[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.exec(
     clientCommandId,

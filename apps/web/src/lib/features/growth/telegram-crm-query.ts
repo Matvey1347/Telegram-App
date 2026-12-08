@@ -19,6 +19,26 @@ import type {
 import type { CrmInboxConversationParams } from "./crm-inbox-api";
 
 export const telegramCrmKeys = {
+  scheduleSyncTargets: (
+    workspaceId: string,
+    actorId: string,
+    operationId: string,
+    accountId: string,
+    revision: string,
+    cursor: string | null,
+  ) =>
+    [
+      "telegram-crm",
+      "schedule-sync-targets",
+      workspaceId,
+      actorId,
+      operationId,
+      accountId,
+      revision,
+      cursor,
+    ] as const,
+  scheduleSyncOperations: (workspaceId: string, actorId: string) =>
+    ["telegram-crm", "schedule-sync-operations", workspaceId, actorId] as const,
   root: ["telegram-crm"] as const,
   salesWorkflows: () => ["telegram-crm", "sales-workflow"] as const,
   salesWorkflow: (conversationId: string) => ["telegram-crm", "sales-workflow", conversationId] as const,

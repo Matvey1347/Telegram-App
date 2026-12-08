@@ -1213,6 +1213,7 @@ model Workspace {
   leadHistoryJobs TelegramLeadHistoryJob[]
   leadHistoryCommands TelegramLeadHistoryCommand[]
   leadRefreshOperations TelegramLeadRefreshOperation[]
+  crmScheduleSyncOperations TelegramCrmScheduleSyncOperation[]
   leadCandidates TelegramLeadCandidate[]
   leadObservations TelegramLeadObservation[]
   aiBudgetPeriods AiBudgetPeriod[]
@@ -8150,6 +8151,62 @@ model TelegramLeadCandidateDraft {
   @@index([workspaceId,candidateId,authorUserId,createdAt,id])
   @@index([workspaceId,candidateId,requestFingerprint])
   @@index([expiresAt,id])
+}
+
+enum TelegramCrmScheduleSyncStatus {
+  PENDING
+  RUNNING
+  SUCCESS
+  FAILED
+  CANCELLED
+  PARTIAL
+  STALE
+}
+
+model TelegramCrmScheduleSyncOperation {
+  id String @id @default(uuid()) @db.Uuid
+  workspaceId String
+  actorUserId String
+  clientCommandId String
+  accountIds String[]
+  acceptedAt DateTime @default(now())
+  workspace Workspace @relation(fields:[workspaceId],references:[id],onDelete:Cascade,map:"TelegramCrmScheduleSyncOp_workspace_fkey")
+  accounts TelegramCrmScheduleSyncAccount[]
+  @@unique([workspaceId,actorUserId,clientCommandId],map:"TelegramCrmScheduleSyncOp_command_key")
+  @@index([workspaceId,actorUserId,acceptedAt],map:"TelegramCrmScheduleSyncOp_history_idx")
+}
+
+model TelegramCrmScheduleSyncAccount {
+  id String @id @default(uuid()) @db.Uuid
+  operationId String @db.Uuid
+  accountId String
+  accountLabel String
+  bindingKey String @db.VarChar(64)
+  status TelegramCrmScheduleSyncStatus @default(PENDING)
+  claimToken String? @db.Uuid
+  dueAt DateTime?
+  attempts Int @default(0)
+  errorCode String?
+  updatedAt DateTime @updatedAt
+  operation TelegramCrmScheduleSyncOperation @relation(fields:[operationId],references:[id],onDelete:Cascade,map:"TelegramCrmScheduleSyncAccount_operation_fkey")
+  targets TelegramCrmScheduleSyncTarget[]
+  @@unique([operationId,accountId],map:"TelegramCrmScheduleSyncAccount_key")
+  @@index([status,dueAt,id],map:"TelegramCrmScheduleSyncAccount_due_idx")
+}
+
+model TelegramCrmScheduleSyncTarget {
+  id String @id @default(uuid()) @db.Uuid
+  accountStageId String @db.Uuid
+  conversationId String
+  telegramUserId String
+  status TelegramCrmScheduleSyncStatus @default(PENDING)
+  scheduledCount Int?
+  updated Boolean @default(false)
+  errorCode String?
+  checkedAt DateTime?
+  account TelegramCrmScheduleSyncAccount @relation(fields:[accountStageId],references:[id],onDelete:Cascade,map:"TelegramCrmScheduleSyncTarget_account_fkey")
+  @@unique([accountStageId,conversationId],map:"TelegramCrmScheduleSyncTarget_key")
+  @@index([accountStageId,status,conversationId],map:"TelegramCrmScheduleSyncTarget_due_idx")
 }
 
 // Resolved non-TEXT receipts retained 30 days; UNKNOWN/TEXT follow account policy.

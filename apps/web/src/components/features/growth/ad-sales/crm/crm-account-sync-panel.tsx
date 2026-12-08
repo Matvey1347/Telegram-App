@@ -11,13 +11,49 @@ import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useAppToast } from "@/providers/toast-provider";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import {
+  assertActiveRequestScope,
+  type ApiRequestScope,
+} from "@/lib/http/api-client";
+import {
+  useActiveApiRequestScope,
+  isCurrentApiRequestScope,
+  apiRequestScopeKey,
+} from "@/hooks/use-active-api-request-scope";
+import {
+  useCrmScheduleSyncOperations,
+  CrmScheduleSyncHistory,
+} from "./crm-schedule-sync-history";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 import { CrmHistoryRepairButton } from "./crm-history-repair-button";
 
 export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
+  const scope = useActiveApiRequestScope();
+  return (
+    <ScopedCrmAccountSyncPanel
+      key={
+        scope ? apiRequestScopeKey(scope.workspaceId, scope.actorId) : "pending"
+      }
+      canEdit={canEdit && Boolean(scope)}
+      scope={scope}
+    />
+  );
+}
+
+function ScopedCrmAccountSyncPanel({
+  canEdit,
+  scope,
+}: {
+  canEdit: boolean;
+  scope: ApiRequestScope | null;
+}) {
   const queryClient = useQueryClient();
   const i18n = useOptionalI18n();
+  const schedule = useCrmScheduleSyncOperations(
+    canEdit ? scope : null,
+    queryClient,
+  );
   const { startOperation } = useAppToast();
   const accounts = useQuery({
     queryKey: telegramAccountKeys.accounts(),
@@ -31,21 +67,31 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
     .filter((item) => item.crmSyncEnabled)
     .map((item) => item.id);
   const [selectedDraft, setSelectedDraft] = useState<string[] | null>(null);
-  const selected = selectedDraft ?? savedSelected;
+  const selected = (selectedDraft ?? savedSelected).filter((id) =>
+    connected.some((account) => account.id === id),
+  );
   const save = useMutation({
     mutationFn: async () => {
+      if (!scope) throw new Error("Wait for the active workspace and account.");
+      assertActiveRequestScope(scope);
       const selectedSet = new Set(selected);
       const changed = connected.filter(
         (account) => account.crmSyncEnabled !== selectedSet.has(account.id),
       );
       for (const account of changed) {
-        await telegramCrmApi.updateAccountCapabilities(account.id, {
-          crmSyncEnabled: selectedSet.has(account.id),
-        });
+        assertActiveRequestScope(scope);
+        await telegramCrmApi.updateAccountCapabilities(
+          account.id,
+          {
+            crmSyncEnabled: selectedSet.has(account.id),
+          },
+          scope,
+        );
       }
       return { changed };
     },
     onSuccess: async () => {
+      if (!scope || !isCurrentApiRequestScope(scope)) return;
       setSelectedDraft(null);
       queryClient.setQueryData<TelegramUserAccount[]>(
         telegramAccountKeys.accounts(),
@@ -68,6 +114,7 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       ]);
     },
     onSettled: async () => {
+      if (!scope || !isCurrentApiRequestScope(scope)) return;
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: telegramAccountKeys.accounts(),
@@ -84,11 +131,18 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
   });
   const sync = useMutation({
     mutationFn: async (mode: "all" | "schedules") => {
+      if (!scope) throw new Error("Wait for the active workspace and account.");
+      assertActiveRequestScope(scope);
       if (hasUnsavedChanges) {
         await save.mutateAsync();
       }
+      assertActiveRequestScope(scope);
+      // The schedule manifest is admitted once and survives closing this panel.
+      if (mode === "schedules") {
+        await schedule.admit({ accountIds: selected });
+        return "Обновление очереди принято.";
+      }
       const results = [];
-      const schedules = { checked: 0, found: 0, updated: 0, failed: 0 };
       const operation = startOperation({
         id: "telegram-crm-manual-sync",
         title: "Telegram CRM sync",
@@ -104,46 +158,31 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             current: index,
             total: selected.length,
           });
-          if (mode === "all") {
-            let exhausted: boolean;
-            do {
-              const result = await telegramCrmApi.initialSync(accountId);
-              results.push(result);
-              exhausted = result.exhausted;
-              if (!exhausted && !result.nextCursor) {
-                throw new Error("Telegram остановил импорт до конца списка диалогов.");
-              }
-            } while (!exhausted);
-          }
-          let cursor: string | undefined;
+          let exhausted: boolean;
           do {
-            const page = await telegramCrmApi.syncTelegramSchedules(accountId, cursor);
-            schedules.checked += page.checked;
-            schedules.failed += page.failed;
-            schedules.found += page.scheduledDialogs ?? 0;
-            schedules.updated += page.updatedDialogs ?? 0;
-            operation.update({
-              message: `Проверено чатов ${schedules.checked}. С запланированными сообщениями ${schedules.found}.`,
-              current: index,
-              total: selected.length,
-            });
-            cursor = page.nextCursor ?? undefined;
-          } while (cursor);
+            assertActiveRequestScope(scope);
+            const result = await telegramCrmApi.initialSync(accountId, scope);
+            results.push(result);
+            exhausted = result.exhausted;
+            if (!exhausted && !result.nextCursor)
+              throw new Error(
+                "Telegram остановил импорт до конца списка диалогов.",
+              );
+          } while (!exhausted);
         }
-        if (schedules.failed) throw new Error(`Не удалось проверить ${schedules.failed} из ${schedules.checked} чатов.`);
-        const scheduleSummary = `Проверено ${schedules.checked} чатов. С очередью ${schedules.found}. Обновлено ${schedules.updated}.`;
+        assertActiveRequestScope(scope);
+        await schedule.admit({ accountIds: selected });
         const importedConversations = results.reduce(
-          (total, result) => total + result.importedConversations,
+          (sum, result) => sum + result.importedConversations,
           0,
         );
         const importedMessages = results.reduce(
-          (total, result) => total + result.importedMessages,
+          (sum, result) => sum + result.importedMessages,
           0,
         );
-        const summary = mode === "schedules" ? scheduleSummary
-          : `Импортировано ${importedConversations} чатов и ${importedMessages} сообщений. ${scheduleSummary}`;
+        const summary = `Импортировано ${importedConversations} чатов и ${importedMessages} сообщений. Обновление очереди принято.`;
         operation.succeed({
-          title: mode === "schedules" ? "Очередь Telegram обновлена" : "Telegram CRM sync complete",
+          title: "Telegram CRM import complete",
           message: summary,
           progressSummary: { successful: selected.length, failed: 0 },
           icon: { emoji: "✅" },
@@ -160,9 +199,14 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       }
     },
     onSettled: async () => {
+      if (!scope || !isCurrentApiRequestScope(scope)) return;
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() }),
-        queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() }),
+        queryClient.invalidateQueries({
+          queryKey: telegramCrmKeys.inboxFacets(),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: telegramCrmKeys.inboxConversations(),
+        }),
         queryClient.invalidateQueries({
           queryKey: telegramCrmKeys.contactLists(),
         }),
@@ -173,10 +217,9 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
       ]);
     },
   });
-  const hasUnsavedChanges =
-    connected.some(
-      (account) => account.crmSyncEnabled !== selected.includes(account.id),
-    );
+  const hasUnsavedChanges = connected.some(
+    (account) => account.crmSyncEnabled !== selected.includes(account.id),
+  );
 
   return (
     <section className="rounded-2xl border border-neutral-800 bg-neutral-950/60 p-5">
@@ -254,9 +297,29 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
         </p>
       ) : null}
       <div className="mt-6 flex flex-wrap justify-end gap-2 border-t border-neutral-800 pt-4">
-        <Button type="button" variant="secondary" disabled={!canEdit || save.isPending || sync.isPending || accounts.isLoading || !selected.length}
-          onClick={() => sync.mutate("schedules")}>Обновить запланированные</Button>
-        <CrmHistoryRepairButton accountIds={savedSelected} disabled={!canEdit || save.isPending || sync.isPending || accounts.isLoading} />
+        <Button
+          type="button"
+          variant="secondary"
+          disabled={
+            !canEdit ||
+            !scope ||
+            schedule.busy ||
+            schedule.anyActive ||
+            save.isPending ||
+            sync.isPending ||
+            accounts.isLoading ||
+            !selected.length
+          }
+          onClick={() => sync.mutate("schedules")}
+        >
+          Обновить запланированные
+        </Button>
+        <CrmHistoryRepairButton
+          accountIds={savedSelected}
+          disabled={
+            !canEdit || save.isPending || sync.isPending || accounts.isLoading
+          }
+        />
         <Button
           type="button"
           variant="secondary"
@@ -278,6 +341,9 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
           type="button"
           disabled={
             !canEdit ||
+            !scope ||
+            schedule.busy ||
+            schedule.anyActive ||
             save.isPending ||
             sync.isPending ||
             accounts.isLoading ||
@@ -302,10 +368,18 @@ export function CrmAccountSyncPanel({ canEdit }: { canEdit: boolean }) {
             "CRM sources could not be saved."}
         </p>
       ) : null}
-      {sync.data ? <p role="status" className="mt-3 text-sm text-neutral-300">{sync.data}</p> : null}
+      {canEdit && scope ? (
+        <CrmScheduleSyncHistory job={schedule} scope={scope} />
+      ) : null}
+      {sync.data ? (
+        <p role="status" className="mt-3 text-sm text-neutral-300">
+          {sync.data}
+        </p>
+      ) : null}
       {sync.error ? (
         <p role="alert" className="mt-3 text-sm text-rose-300">
-          {(sync.error instanceof Error && sync.error.message) || i18n?.t("crm.settings.sync_error") ||
+          {(sync.error instanceof Error && sync.error.message) ||
+            i18n?.t("crm.settings.sync_error") ||
             "Conversation sync failed. You can safely retry it."}
         </p>
       ) : null}

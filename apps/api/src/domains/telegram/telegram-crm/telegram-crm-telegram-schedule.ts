@@ -11,12 +11,21 @@ export async function applyCrmTelegramScheduleUpdate(
     AND "mtprotoAccountId" = ${scope.accountId} AND "id" = ${conversation.id}`;
 
   if (update.type === 'schedule.added') {
-    return tx.$executeRaw(Prisma.sql`
-      UPDATE "TelegramCrmConversation"
-      SET "scheduledTelegramMessageIds" = array_append("scheduledTelegramMessageIds", ${update.scheduledId}::int),
-          "scheduledTelegramRevision" = "scheduledTelegramRevision" + 1
-      WHERE ${where} AND NOT ${update.scheduledId}::int = ANY("scheduledTelegramMessageIds")
+    const [result] = await tx.$queryRaw<Array<{ changed: boolean }>>(Prisma.sql`
+      WITH previous AS (
+        SELECT "id", "scheduledTelegramMessageIds" FROM "TelegramCrmConversation"
+        WHERE ${where} FOR UPDATE
+      )
+      UPDATE "TelegramCrmConversation" c
+      SET "scheduledTelegramMessageIds" = CASE
+        WHEN ${update.scheduledId}::int = ANY(previous."scheduledTelegramMessageIds")
+        THEN previous."scheduledTelegramMessageIds"
+        ELSE array_append(previous."scheduledTelegramMessageIds", ${update.scheduledId}::int) END,
+          "scheduledTelegramRevision" = c."scheduledTelegramRevision" + 1
+      FROM previous WHERE c."id" = previous."id"
+      RETURNING NOT ${update.scheduledId}::int = ANY(previous."scheduledTelegramMessageIds") AS changed
     `);
+    return result?.changed ? 1 : 0;
   }
 
   if (!update.scheduledIds.length) return 0;
@@ -24,10 +33,12 @@ export async function applyCrmTelegramScheduleUpdate(
   const sent = update.sentIds.length
     ? Prisma.sql`ARRAY[${Prisma.join(update.sentIds)}]::int[]`
     : Prisma.sql`ARRAY[]::int[]`;
-  const [result] = await tx.$queryRaw<Array<{ sent: boolean }>>(Prisma.sql`
+  const [result] = await tx.$queryRaw<
+    Array<{ sent: boolean; changed: boolean }>
+  >(Prisma.sql`
     WITH previous AS (
       SELECT "id", "scheduledTelegramMessageIds" FROM "TelegramCrmConversation"
-      WHERE ${where} AND "scheduledTelegramMessageIds" && ${scheduled}
+      WHERE ${where}
       FOR UPDATE
     )
     UPDATE "TelegramCrmConversation" c
@@ -36,7 +47,8 @@ export async function applyCrmTelegramScheduleUpdate(
       WHERE NOT scheduled_id = ANY(${scheduled})
     )
     FROM previous WHERE c."id" = previous."id"
-    RETURNING previous."scheduledTelegramMessageIds" && ${sent} AS sent
+    RETURNING previous."scheduledTelegramMessageIds" && ${sent} AS sent,
+      previous."scheduledTelegramMessageIds" && ${scheduled} AS changed
   `);
   if (result?.sent && conversation.contactId) {
     await tx.telegramAdvertiser.updateMany({
@@ -45,11 +57,18 @@ export async function applyCrmTelegramScheduleUpdate(
         workspaceId: scope.workspaceId,
         OR: [
           { manualSalesStatus: null },
-          { manualSalesStatus: { notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'] } },
+          {
+            manualSalesStatus: {
+              notIn: ['CLOSED', 'DO_NOT_CONTACT', 'VIP', 'VP'],
+            },
+          },
         ],
       },
-      data: { manualSalesStatus: 'INTERESTED', salesStatusChangedAt: new Date() },
+      data: {
+        manualSalesStatus: 'INTERESTED',
+        salesStatusChangedAt: new Date(),
+      },
     });
   }
-  return result ? 1 : 0;
+  return result?.changed ? 1 : 0;
 }

@@ -209,6 +209,7 @@ export type TelegramCrmMtprotoDifference = {
 export interface TelegramCrmMtprotoHandle {
   readonly leadDiscovery?: TelegramLeadChannelHandle;
   readonly chatActions?: TelegramCrmChatActions;
+  assertExpectedSender?(telegramUserId: string): Promise<void>;
   getReactionAssets?(ids: string[], signal?: AbortSignal): Promise<Record<string, ResolvedEmoji>>;
   listPrivateDialogs(input: {
     cursor?: string | null;
