@@ -50,6 +50,7 @@ export function useDurableImportOperation<
   Input,
 >({
   open,
+  requestScope,
   listKeyFor,
   operationApi,
   onApplied,
@@ -60,6 +61,7 @@ export function useDurableImportOperation<
   createCommandId = () => `${Date.now()}:${crypto.randomUUID()}`,
 }: {
   open: boolean;
+  requestScope?: ApiRequestScope;
   listKeyFor: (workspaceId: string, actorId: string) => QueryKey;
   operationApi: {
     list: (scope: ApiRequestScope, signal: AbortSignal) => Promise<Operation[]>;
@@ -89,13 +91,14 @@ export function useDurableImportOperation<
 }) {
   const errorDetails = operationApi.errorDetails ?? axiosErrorDetails;
   const client = useQueryClient();
-  const workspaceId = useAppShellWorkspace()?.workspaceId ?? "";
+  const shellWorkspace = useAppShellWorkspace();
+  const workspaceId = requestScope?.workspaceId ?? shellWorkspace?.workspaceId ?? "";
   const { data: account } = useQuery({
     queryKey: accountKeys.shell(),
     queryFn: accountApi.shell,
     enabled: false,
   });
-  const actorId = account?.id ?? "";
+  const actorId = requestScope?.actorId ?? account?.id ?? "";
   const ready = Boolean(actorId && workspaceId);
   const listKey = useMemo(
     () => listKeyFor(workspaceId, actorId),

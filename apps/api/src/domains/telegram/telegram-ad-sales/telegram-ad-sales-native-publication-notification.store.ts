@@ -61,7 +61,7 @@ const publishedReadySale = Prisma.sql`
             JOIN "TelegramAdSalePlacementNativeScheduleAck" ack ON ack."operationId"=op.id
               AND ack."workspaceId"=op."workspaceId" AND ack."managedPostId"=op."managedPostId"
               AND ack."bookedAt"=op."bookedAt"
-            WHERE op.phase='SCHEDULED' AND op."workspaceId"=sale."workspaceId"
+            WHERE op.phase='SCHEDULED' AND op."supersededByOperationId" IS NULL AND op."workspaceId"=sale."workspaceId"
               AND op."telegramAdSaleId"=sale.id AND op."telegramAdSalePlacementId"=placement.id
               AND op."telegramChannelId"=placement."telegramChannelId" AND op."managedPostId"=post.id
               AND op."bookedAt"=placement."scheduledAt"
@@ -407,7 +407,7 @@ export async function recoverProtectedConfirmationDue(
       FROM "TelegramAdSale" sale
       WHERE EXISTS (
         SELECT 1 FROM "TelegramAdSalePlacementDraftScheduleOperation" operation
-        WHERE operation."workspaceId"=sale."workspaceId" AND operation."telegramAdSaleId"=sale.id AND operation.phase='SCHEDULED'
+        WHERE operation."workspaceId"=sale."workspaceId" AND operation."telegramAdSaleId"=sale.id AND operation.phase='SCHEDULED' AND operation."supersededByOperationId" IS NULL
       )
       AND ${eligibleSale(kind)}
       AND NOT EXISTS (

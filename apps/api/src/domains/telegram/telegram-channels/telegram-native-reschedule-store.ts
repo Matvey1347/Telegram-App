@@ -6,7 +6,10 @@ import {
 import type { TelegramNativeRescheduleOperation } from '@telegram-system/shared';
 import type { DbDueSample } from '../../../common/db-due-sample';
 import { readTelegramImportClock } from './telegram-import-operation-time';
-import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
+import {
+  scheduledPostRescheduleWhere,
+  type AdPlacementRescheduleOwner,
+} from './telegram-managed-post-rescheduler-repair';
 
 export const NATIVE_RESCHEDULE_UNRESOLVED = [
   'PENDING',
@@ -20,6 +23,13 @@ export const nativeRescheduleOwner = (id: string) =>
   `${NATIVE_RESCHEDULE_OWNER_PREFIX}${id}`;
 export class NativeRescheduleClaimLost extends Error {}
 export class NativeRescheduleScopeChanged extends Error {}
+
+export function nativeReschedulePlacementOwner(
+  row: NativeRow,
+): AdPlacementRescheduleOwner | undefined {
+  if (row.adSaleId && row.adSalePlacementId)
+    return { adSaleId: row.adSaleId, adSalePlacementId: row.adSalePlacementId };
+}
 
 export function nativeRescheduleOperation(
   row: NativeRow,
@@ -41,6 +51,20 @@ export function nativeRescheduleOperation(
     ...(row.resultRevision && {
       resultRevision: row.resultRevision.toISOString(),
     }),
+    ...(row.adSaleId &&
+      row.adSalePlacementId &&
+      row.expectedPlacementRevision &&
+      row.originalPlacementScheduledAt && {
+        adPlacement: {
+          saleId: row.adSaleId,
+          placementId: row.adSalePlacementId,
+          expectedRevision: row.expectedPlacementRevision.toISOString(),
+          originalScheduledAt: row.originalPlacementScheduledAt.toISOString(),
+          ...(row.resultPlacementRevision && {
+            resultRevision: row.resultPlacementRevision.toISOString(),
+          }),
+        },
+      }),
     ...(row.errorCode && { errorCode: row.errorCode }),
   };
 }
@@ -49,9 +73,10 @@ export function ordinaryNativeRescheduleWhere(
   workspaceId: string,
   channelId: string,
   postId: string,
+  owner?: AdPlacementRescheduleOwner,
 ): Prisma.TelegramManagedPostWhereInput {
   return {
-    ...ordinaryScheduledPostWhere(workspaceId, channelId, [postId]),
+    ...scheduledPostRescheduleWhere(workspaceId, channelId, [postId], owner),
     id: postId,
     scheduleMode: 'TELEGRAM_NATIVE',
     sourceType: 'MTPROTO',

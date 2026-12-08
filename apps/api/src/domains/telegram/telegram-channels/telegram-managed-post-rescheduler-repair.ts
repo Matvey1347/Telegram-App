@@ -202,6 +202,22 @@ export function ordinaryScheduledPostWhere(
   };
 }
 
+export type AdPlacementRescheduleOwner = { adSaleId: string; adSalePlacementId: string };
+
+/** Related placements require an explicit, scoped owner. Ordinary callers keep
+ * the existing exclusion of advertising and mutual-promotion deliveries. */
+export function scheduledPostRescheduleWhere(
+  workspaceId: string,
+  telegramChannelId: string,
+  postIds: string[],
+  owner?: AdPlacementRescheduleOwner,
+): Prisma.TelegramManagedPostWhereInput {
+  const ordinary = ordinaryScheduledPostWhere(workspaceId, telegramChannelId, postIds);
+  if (!owner) return ordinary;
+  const placement = { id: owner.adSalePlacementId, workspaceId, telegramAdSaleId: owner.adSaleId };
+  return { ...ordinary, adSalePlacements: { some: placement, every: placement } };
+}
+
 /** Preserve confirmed schedules without claims, media preparation or remote writes. */
 export function preservedScheduleStage(
   post: TelegramManagedPost,

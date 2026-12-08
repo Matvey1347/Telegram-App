@@ -91,6 +91,7 @@ export class TelegramAdSalesPlacementNativePublicationService {
           await tx.telegramAdSalePlacementDraftScheduleOperation.findMany({
             where: {
               workspaceId,
+              supersededByOperationId: null,
               ...(clientCommandId
                 ? { actorUserId: userId, clientCommandId }
                 : {

@@ -1,3 +1,6 @@
+import { TelegramAdSaleNativeReschedulePort } from './telegram-ad-sale-native-reschedule.port';
+import { TelegramAdSaleNativeRescheduleController } from './telegram-ad-sale-native-reschedule.controller';
+import { AD_PLACEMENT_NATIVE_RESCHEDULE } from '../telegram-channels/telegram-native-reschedule-owner';
 import { TelegramAdSalesLocalEditReceiptController } from './telegram-ad-sales-local-edit-receipt.controller';
 import { TelegramAdSalesLocalEditReceiptService } from './telegram-ad-sales-local-edit-receipt.service';
 import { TelegramAdSalesPriceBatchAdmissionService } from './telegram-ad-sales-price-batch-admission.service';
@@ -66,6 +69,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     forwardRef(() => TelegramSystemBotModule),
   ],
   controllers: [
+    TelegramAdSaleNativeRescheduleController,
     TelegramAdSalesCheckoutOperationsController,
     TelegramAdSalesReadController,
     TelegramAdSalesPaymentsController,
@@ -82,6 +86,8 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesController,
   ],
   providers: [
+    TelegramAdSaleNativeReschedulePort,
+    { provide: AD_PLACEMENT_NATIVE_RESCHEDULE, useExisting: TelegramAdSaleNativeReschedulePort },
     TelegramAdSalesHttpAuthorizationService,
     TelegramAdSalesPlacementEditReceiptsService,
     TelegramAdSalesPriceBatchAdmissionService,

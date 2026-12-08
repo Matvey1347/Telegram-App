@@ -1,12 +1,13 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
+import { scheduledPostRescheduleWhere, type AdPlacementRescheduleOwner } from './telegram-managed-post-rescheduler-repair';
 
 export type NativeRecoveryIdentity = {
   workspaceId: string;
   channelId: string;
   postId: string;
   owner: string;
+  adPlacementOwner?: AdPlacementRescheduleOwner;
 };
 export type NativeRecoveryPrepareInput = NativeRecoveryIdentity & {
   sourceId: string;
@@ -262,7 +263,7 @@ export class TelegramManagedPostNativeRecoveryStore {
   }
   private livePost(input: NativeRecoveryIdentity, now: Date) {
     return {
-      ...ordinaryScheduledPostWhere(input.workspaceId, input.channelId),
+      ...scheduledPostRescheduleWhere(input.workspaceId, input.channelId, [input.postId], input.adPlacementOwner),
       id: input.postId,
       deliveryClaimOwner: input.owner,
       deliveryClaimExpiresAt: { gt: now },

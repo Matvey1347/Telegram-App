@@ -34,6 +34,13 @@ export type TelegramNativeRescheduleOperation = TelegramNativeRescheduleCommand 
   originalMessageIds: string[];
   resultMessageIds: string[];
   resultRevision?: string;
+  adPlacement?: {
+    saleId: string;
+    placementId: string;
+    expectedRevision: string;
+    originalScheduledAt: string;
+    resultRevision?: string;
+  };
   errorCode?: string;
 };
 

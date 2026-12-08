@@ -47,7 +47,7 @@ export async function claimNativePublicationDue(
         ON operation.id=ack."operationId" AND operation."workspaceId"=ack."workspaceId"
         AND operation."managedPostId"=ack."managedPostId"
         AND operation."bookedAt"=ack."bookedAt"
-        AND operation.phase='SCHEDULED'
+        AND operation.phase='SCHEDULED' AND operation."supersededByOperationId" IS NULL
       WHERE ack."publicationVerifiedAt" IS NULL
         AND ack."publicationCheckDueAt" IS NOT NULL
         AND GREATEST(ack."publicationCheckDueAt", ack."manualPublicationCheckUntil") <= (statement_timestamp() AT TIME ZONE 'UTC')
@@ -91,7 +91,7 @@ export async function assertLiveNativePublicationDue(
         ON operation.id=ack."operationId" AND operation."workspaceId"=ack."workspaceId"
         AND operation."managedPostId"=ack."managedPostId"
         AND operation."bookedAt"=ack."bookedAt"
-        AND operation.phase='SCHEDULED'
+        AND operation.phase='SCHEDULED' AND operation."supersededByOperationId" IS NULL
       WHERE ack."operationId"=${claim.operationId}::uuid
         AND ack."workspaceId"=${claim.workspaceId} AND ack."managedPostId"=${claim.managedPostId}
         AND ack."bookedAt"=(${claim.bookedAt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
@@ -149,7 +149,7 @@ export async function findNextNativePublicationWakeAt(
       ON operation.id=ack."operationId" AND operation."workspaceId"=ack."workspaceId"
       AND operation."managedPostId"=ack."managedPostId"
       AND operation."bookedAt"=ack."bookedAt"
-      AND operation.phase='SCHEDULED'
+      AND operation.phase='SCHEDULED' AND operation."supersededByOperationId" IS NULL
     WHERE ack."publicationVerifiedAt" IS NULL
       AND ack."publicationCheckDueAt" IS NOT NULL
     ORDER BY GREATEST(ack."publicationCheckDueAt", ack."manualPublicationCheckUntil"), ack."operationId" LIMIT 1
@@ -173,7 +173,7 @@ export async function recoverUnarmedNativePublicationDue(
       FROM "TelegramAdSalePlacementNativeScheduleAck" ack
       JOIN "TelegramAdSalePlacementDraftScheduleOperation" op ON op.id=ack."operationId"
         AND op."workspaceId"=ack."workspaceId" AND op."managedPostId"=ack."managedPostId"
-        AND op."bookedAt"=ack."bookedAt" AND op.phase='SCHEDULED'
+        AND op."bookedAt"=ack."bookedAt" AND op.phase='SCHEDULED' AND op."supersededByOperationId" IS NULL
       JOIN "TelegramManagedPost" post ON post.id=ack."managedPostId"
         AND post."workspaceId"=ack."workspaceId" AND post."telegramChannelId"=op."telegramChannelId"
       JOIN "TelegramAdSalePlacement" placement ON placement.id=op."telegramAdSalePlacementId"

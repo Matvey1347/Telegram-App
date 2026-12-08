@@ -153,38 +153,39 @@ export function priceOnlyPlacementEdit(sale: TelegramAdSale, draft: SaveDraft, h
   return { placementId: p.id, edit: strictPriceEdit(p, original) };
 }
 
-export function localSchedulePlacementEdit(
-  sale: TelegramAdSale,
-  draft: SaveDraft,
-  hasSaleChanges: boolean,
-): { placementId: string; edit: LocalScheduleEdit } | null {
+function scheduleOnlyPlacementChange(sale: TelegramAdSale, draft: SaveDraft, hasSaleChanges: boolean) {
   if (hasSaleChanges || draft.payments.length || draft.placements.length !== 1) return null;
   const [edit] = draft.placements;
   const current = sale.placements.find(p => p.id === edit.id);
   const post = current?.managedPost;
-  if (!current || !post || current.publishedAt || post.status !== "SCHEDULED" ||
-    post.scheduleMode !== "LOCAL" || post.sourceType !== "BOT" || post.telegramRemoteStatus !== "NONE" ||
+  if (!current || !post || current.publishedAt || current.status !== "SCHEDULED" || post.status !== "SCHEDULED" ||
     edit.managedPostDraft || edit.postAttachment || edit.telegramAdProductId !== undefined ||
-    Date.parse(edit.scheduledAt) === Date.parse(current.scheduledAt) ||
-    edit.agreedPrice !== Number(current.agreedPrice) || edit.currency !== current.currency ||
-    edit.timezone !== current.timezone || edit.recommendedPrice !== Number(current.recommendedPrice) ||
+    Date.parse(edit.scheduledAt) === Date.parse(current.scheduledAt) || edit.agreedPrice !== Number(current.agreedPrice) ||
+    edit.currency !== current.currency || edit.timezone !== current.timezone || edit.recommendedPrice !== Number(current.recommendedPrice) ||
     edit.minimumPrice !== Number(current.minimumPrice) || edit.manualPriceReason !== (current.manualPriceReason?.trim() || null)) return null;
+  return { edit, current, post };
+}
+
+function scheduleEditBaseline({edit,current,post}: NonNullable<ReturnType<typeof scheduleOnlyPlacementChange>>) {
   if (!edit.expectedUpdatedAt || edit.expectedUpdatedAt !== current.updatedAt ||
-    !Number.isFinite(Date.parse(edit.expectedUpdatedAt)) || !post.updatedAt ||
-    !Number.isFinite(Date.parse(post.updatedAt)) || !post.scheduledAt ||
-    !Number.isFinite(Date.parse(post.scheduledAt)) || !Number.isFinite(Date.parse(edit.scheduledAt)) ||
+    !Number.isFinite(Date.parse(edit.expectedUpdatedAt)) || !post.updatedAt || !Number.isFinite(Date.parse(post.updatedAt)) ||
+    !post.scheduledAt || !Number.isFinite(Date.parse(post.scheduledAt)) || !Number.isFinite(Date.parse(edit.scheduledAt)) ||
     Date.parse(edit.scheduledAt) === Date.parse(post.scheduledAt))
     throw new Error("Reload the latest deal before rescheduling the placement.");
-  return {
-    placementId: edit.id,
-    edit: {
-      expectedUpdatedAt: edit.expectedUpdatedAt,
-      scheduledAt: edit.scheduledAt,
-      expectedManagedPostId: post.id,
-      expectedManagedPostUpdatedAt: post.updatedAt,
-      originalManagedScheduledAt: post.scheduledAt,
-    },
-  };
+  return { expectedUpdatedAt:edit.expectedUpdatedAt, scheduledAt:edit.scheduledAt, expectedManagedPostId:post.id, expectedManagedPostUpdatedAt:post.updatedAt, originalManagedScheduledAt:post.scheduledAt };
+}
+
+export function localSchedulePlacementEdit(sale: TelegramAdSale,draft: SaveDraft,hasSaleChanges: boolean): {placementId:string;edit:LocalScheduleEdit} | null {
+  const change=scheduleOnlyPlacementChange(sale,draft,hasSaleChanges);
+  if (!change || change.post.scheduleMode!=="LOCAL" || change.post.sourceType!=="BOT" || change.post.telegramRemoteStatus!=="NONE") return null;
+  return {placementId:change.edit.id,edit:scheduleEditBaseline(change)};
+}
+
+export function nativeSchedulePlacementEdit(sale:TelegramAdSale,draft:SaveDraft,hasSaleChanges:boolean) {
+  const change=scheduleOnlyPlacementChange(sale,draft,hasSaleChanges);
+  if (!change || change.post.scheduleMode!=="TELEGRAM_NATIVE" || change.post.sourceType!=="MTPROTO" || change.post.telegramRemoteStatus!=="SCHEDULED") return null;
+  const baseline=scheduleEditBaseline(change);
+  return {placementId:change.current.id,channelId:change.current.telegramChannelId,postId:change.post.id,scheduledAt:baseline.scheduledAt,originalScheduledAt:baseline.originalManagedScheduledAt,expectedRevision:baseline.expectedManagedPostUpdatedAt,expectedPlacementRevision:baseline.expectedUpdatedAt,originalPlacementScheduledAt:change.current.scheduledAt};
 }
 
 /** Mirrors the server's decimal admission bounds without rounding operator input. */

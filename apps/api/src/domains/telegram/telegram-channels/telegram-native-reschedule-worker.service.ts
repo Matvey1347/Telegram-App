@@ -6,8 +6,14 @@ import {
 } from '@nestjs/common';
 import { ContextIdFactory, ModuleRef } from '@nestjs/core';
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramImportDueWorker } from './telegram-import-due-worker';
+import {
+  AD_PLACEMENT_NATIVE_RESCHEDULE,
+  type NativePlacementReschedulePort,
+} from './telegram-native-reschedule-owner';
+import { recoverRelatedNativeAcknowledgement } from './telegram-native-reschedule-ack-recovery';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import {
   assertNativeRescheduleClaim,
@@ -18,6 +24,7 @@ import {
   NativeRescheduleClaimLost,
   NativeRescheduleScopeChanged,
   nativeRescheduleOwner,
+  nativeReschedulePlacementOwner,
   nextNativeRescheduleDue,
   ordinaryNativeRescheduleWhere,
   type NativeRescheduleClaim,
@@ -34,6 +41,7 @@ export class TelegramNativeRescheduleWorker
 {
   private readonly logger = new Logger(TelegramNativeRescheduleWorker.name);
   private stopped = false;
+  private readonly onReconciled = () => this.wake();
   private readonly due = new TelegramImportDueWorker(
     () => this.processNext(),
     () => nextNativeRescheduleDue(this.prisma),
@@ -44,10 +52,20 @@ export class TelegramNativeRescheduleWorker
     private readonly moduleRef: ModuleRef,
   ) {}
   onApplicationBootstrap() {
-    if (!isLocalTelegramBotRuntime()) this.due.start();
+    if (!isLocalTelegramBotRuntime()) {
+      scheduledTaskWakeNotifier.on(
+        'telegram-native-reschedule',
+        this.onReconciled,
+      );
+      this.due.start();
+    }
   }
   onApplicationShutdown() {
     this.stopped = true;
+    scheduledTaskWakeNotifier.off(
+      'telegram-native-reschedule',
+      this.onReconciled,
+    );
     this.due.stop();
   }
   wake() {
@@ -133,9 +151,40 @@ export class TelegramNativeRescheduleWorker
     );
   }
 
+  private async placementPort(row: NativeRescheduleClaim) {
+    if (!nativeReschedulePlacementOwner(row)) return undefined;
+    const context = ContextIdFactory.create();
+    this.moduleRef.registerRequestByContextId(
+      {
+        headers: { 'x-workspace-id': row.workspaceId },
+        user: { sub: row.actorUserId },
+      },
+      context,
+    );
+    return this.moduleRef.resolve<NativePlacementReschedulePort>(
+      AD_PLACEMENT_NATIVE_RESCHEDULE,
+      context,
+      { strict: false },
+    );
+  }
+
+  private deferAcknowledgementProjection(row: NativeRescheduleClaim) {
+    return this.prisma.$transaction((tx) =>
+      checkpointNativeReschedule(
+        tx,
+        row,
+        row.attempts < NATIVE_RESCHEDULE_ATTEMPTS
+          ? { status: 'PENDING', retryAfterMs: 1_000 * 2 ** (row.attempts - 1) }
+          : { status: 'UNKNOWN', errorCode: 'RECONCILIATION_REQUIRED' },
+      ),
+    );
+  }
+
   private async reconcileSavedEvidence(
     row: NativeRescheduleClaim,
     post: Awaited<ReturnType<TelegramNativeRescheduleWorker['current']>>,
+    port?: NativePlacementReschedulePort,
+    signal?: AbortSignal,
   ) {
     const receipt = post?.nativeRecovery;
     if (receipt?.owner !== nativeRescheduleOwner(row.id)) return false;
@@ -152,13 +201,66 @@ export class TelegramNativeRescheduleWorker
       sameIds(post.telegramScheduledMessageIds, receipt.newMessageIds) &&
       post.telegramRemoteStatus === 'SCHEDULED'
     ) {
-      await this.prisma.$transaction((tx) =>
-        checkpointNativeReschedule(tx, row, {
-          status: 'SUCCESS',
-          resultRevision: post.updatedAt,
-          newMessageIds: receipt.newMessageIds,
-        }),
-      );
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          if (port) {
+            const confirmed = await tx.telegramManagedPost.findFirst({
+              where: {
+                id: row.postId,
+                workspaceId: row.workspaceId,
+                telegramChannelId: row.channelId,
+                updatedAt: post.updatedAt,
+                scheduledAt: row.scheduledAt,
+                telegramScheduledMessageIds: { equals: receipt.newMessageIds },
+              },
+            });
+            if (!confirmed) throw new NativeRescheduleScopeChanged();
+            await port.projectAcknowledgement(tx, row, confirmed);
+            await tx.telegramManagedPost.updateMany({
+              where: {
+                id: row.postId,
+                workspaceId: row.workspaceId,
+                telegramChannelId: row.channelId,
+                deliveryClaimOwner: nativeRescheduleOwner(row.id),
+                scheduledAt: row.scheduledAt,
+                telegramScheduledMessageIds: { equals: receipt.newMessageIds },
+              },
+              data: {
+                deliveryClaimOwner: null,
+                deliveryClaimExpiresAt: null,
+                updatedAt: post.updatedAt,
+              },
+            });
+          }
+          await checkpointNativeReschedule(tx, row, {
+            status: 'SUCCESS',
+            resultRevision: post.updatedAt,
+            newMessageIds: receipt.newMessageIds,
+          });
+        });
+      } catch (error) {
+        if (!port || error instanceof NativeRescheduleClaimLost) throw error;
+        await this.deferAcknowledgementProjection(row);
+        return true;
+      }
+      port?.publishWake();
+      return true;
+    }
+    if (port && receipt.status === 'ACKED') {
+      try {
+        if (signal) {
+          await recoverRelatedNativeAcknowledgement(
+            this.prisma,
+            this.moduleRef,
+            row,
+            signal,
+          );
+          return true;
+        }
+      } catch (error) {
+        if (error instanceof NativeRescheduleClaimLost) throw error;
+      }
+      await this.deferAcknowledgementProjection(row);
       return true;
     }
     if (
@@ -181,8 +283,9 @@ export class TelegramNativeRescheduleWorker
       if (this.stopped || signal.aborted) throw new NativeRescheduleClaimLost();
     };
     const owner = nativeRescheduleOwner(row.id);
+    const port = await this.placementPort(row);
     let post = await this.current(row);
-    if (await this.reconcileSavedEvidence(row, post)) return;
+    if (await this.reconcileSavedEvidence(row, post, port, signal)) return;
     if (row.attempts > NATIVE_RESCHEDULE_ATTEMPTS || !this.original(row, post))
       throw new NativeRescheduleScopeChanged();
     if (post?.deliveryClaimOwner === owner && !post.scheduleAdmission) {
@@ -194,6 +297,7 @@ export class TelegramNativeRescheduleWorker
               row.workspaceId,
               row.channelId,
               row.postId,
+              nativeReschedulePlacementOwner(row),
             ),
             updatedAt: row.expectedRevision,
             scheduledAt: row.originalScheduledAt,
@@ -223,6 +327,7 @@ export class TelegramNativeRescheduleWorker
       checkActive();
       await assertNativeRescheduleClaim(tx, row, true);
       await assertNativeRescheduleSource(tx, row);
+      await port?.assertBeforeMutation(tx, row);
       checkActive();
     };
     await this.prisma.$transaction(beforeClaim);
@@ -254,6 +359,7 @@ export class TelegramNativeRescheduleWorker
       {
         ordinaryNativeReschedule: {
           owner,
+          adPlacementOwner: nativeReschedulePlacementOwner(row),
           expectedRevision: row.expectedRevision,
           originalScheduledAt: row.originalScheduledAt,
           sourceId: row.sourceId,
@@ -264,22 +370,33 @@ export class TelegramNativeRescheduleWorker
               checkActive();
               await assertNativeRescheduleClaim(tx, row);
               await assertNativeRescheduleSource(tx, row);
+              await port?.assertBeforeMutation(tx, row);
               checkActive();
             }),
           signal,
         },
-        beforeNativeDispatch: beforeClaim,
+        ...(port && { captureNativeScheduleCheckpoint: true }),
+        beforeNativeDispatch: async (tx, checkpoint) => {
+          await beforeClaim(tx);
+          await port?.captureDispatch(tx, row, checkpoint);
+        },
+        ...(port && {
+          beforeNativeAckRelease: async (tx, confirmed) => {
+            await port.projectAcknowledgement(tx, row, confirmed);
+          },
+        }),
         beforeNativePublicationMutation: async (tx) => {
           checkActive();
           await assertNativeRescheduleClaim(tx, row);
           await assertNativeRescheduleSource(tx, row);
+          await port?.assertBeforeMutation(tx, row);
           checkActive();
         },
         beforePreparationPersist: beforeClaim,
         afterSchedulePersisted: async (tx) => {
           checkActive();
-          await assertNativeRescheduleClaim(tx, row);
-          await assertNativeRescheduleSource(tx, row);
+          await assertNativeRescheduleClaim(tx, row, false, !port);
+          if (!port) await assertNativeRescheduleSource(tx, row);
           const confirmed = await tx.telegramManagedPost.findFirst({
             where: {
               id: row.postId,
@@ -328,12 +445,20 @@ export class TelegramNativeRescheduleWorker
       );
     if (saved?.status !== 'SUCCESS')
       throw new Error('Native reschedule acknowledgement was not projected');
+    port?.publishWake();
   }
 
   private async recordFailure(row: NativeRescheduleClaim, error: unknown) {
     try {
       const post = await this.current(row);
-      if (await this.reconcileSavedEvidence(row, post)) return;
+      if (
+        await this.reconcileSavedEvidence(
+          row,
+          post,
+          await this.placementPort(row),
+        )
+      )
+        return;
       const unknown =
         post?.telegramRemoteStatus === 'UNKNOWN' ||
         Boolean(post?.scheduleAdmission);

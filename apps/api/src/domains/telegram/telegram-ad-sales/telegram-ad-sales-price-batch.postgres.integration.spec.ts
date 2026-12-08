@@ -151,7 +151,7 @@ integration('Atomic ordered advertising price batch in PostgreSQL', () => {
           client.telegramAdSalePlacement.findFirstOrThrow({
             where: { workspaceId, telegramAdSaleId: saleId, id: placementId },
             include: {
-              managedPost: { select: { status: true, scheduledAt: true } },
+              managedPost: { select: { status: true, scheduledAt: true, scheduleMode: true, sourceType: true, sourceId: true, updatedAt: true } },
             },
           }),
         mapPlacement: (row: unknown) => row,

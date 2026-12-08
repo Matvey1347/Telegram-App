@@ -79,7 +79,7 @@ export class TelegramManagedPostPublicationService {
       channelId,
       postIds: [postId],
       permitDirectWorker: Boolean(
-        (scheduleAt && checkpoints?.initialScheduleOnly) ||
+        (scheduleAt && (checkpoints?.initialScheduleOnly || checkpoints?.ordinaryNativeReschedule?.adPlacementOwner)) ||
         managedPostDeliveryContext.getStore()?.postId === postId,
       ),
     });

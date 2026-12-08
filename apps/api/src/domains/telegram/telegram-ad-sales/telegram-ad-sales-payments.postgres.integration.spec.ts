@@ -821,7 +821,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
             {
               where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
               include: {
-                managedPost: { select: { status: true, scheduledAt: true } },
+                managedPost: { select: { status: true, scheduledAt: true, scheduleMode: true, sourceType: true, sourceId: true, updatedAt: true } },
               },
             },
           );
@@ -908,7 +908,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
                 telegramAdSaleId: currentSaleId,
               },
               include: {
-                managedPost: { select: { status: true, scheduledAt: true } },
+                managedPost: { select: { status: true, scheduledAt: true, scheduleMode: true, sourceType: true, sourceId: true, updatedAt: true } },
               },
             },
           );
@@ -976,7 +976,7 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
               telegramAdSaleId: currentSaleId,
             },
             include: {
-              managedPost: { select: { status: true, scheduledAt: true } },
+              managedPost: { select: { status: true, scheduledAt: true, scheduleMode: true, sourceType: true, sourceId: true, updatedAt: true } },
             },
           });
           await change();

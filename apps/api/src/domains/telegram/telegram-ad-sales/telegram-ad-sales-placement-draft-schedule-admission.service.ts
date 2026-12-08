@@ -422,8 +422,8 @@ export class TelegramAdSalesPlacementDraftScheduleAdmissionService {
       clientCommandId: string;
     },
   ) {
-    return tx.telegramAdSalePlacementDraftScheduleOperation.findUnique({
-      where: { workspaceId_actorUserId_clientCommandId: scope },
+    return tx.telegramAdSalePlacementDraftScheduleOperation.findFirst({
+      where: { ...scope, replacementForNativeRescheduleId: null },
       select: receiptSelect,
     });
   }

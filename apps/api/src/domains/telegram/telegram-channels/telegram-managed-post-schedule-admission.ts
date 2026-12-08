@@ -86,6 +86,7 @@ export class ManagedPostNativeScheduleWindowElapsed extends ManagedPostScheduleC
 export type ManagedPostScheduleCheckpoints = {
   ordinaryNativeReschedule?: {
     owner: string;
+    adPlacementOwner?: import("./telegram-managed-post-rescheduler-repair").AdPlacementRescheduleOwner;
     expectedRevision: Date;
     originalScheduledAt: Date;
     sourceId: string;

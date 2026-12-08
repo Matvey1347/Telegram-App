@@ -26,6 +26,8 @@ import {
   NATIVE_RESCHEDULE_UNRESOLVED,
   ordinaryNativeRescheduleWhere,
 } from './telegram-native-reschedule-store';
+import type { NativePlacementAdmissionBinding } from './telegram-native-reschedule-owner';
+import type { AdPlacementRescheduleOwner } from './telegram-managed-post-rescheduler-repair';
 import { TelegramNativeRescheduleWorker } from './telegram-native-reschedule-worker.service';
 
 type Scope = {
@@ -70,6 +72,7 @@ export class TelegramNativeRescheduleService {
     channelId: string,
     postId: string,
     command: TelegramNativeRescheduleCommand,
+    binding?: NativePlacementAdmissionBinding,
   ) {
     if (isLocalTelegramBotRuntime())
       throw new ServiceUnavailableException(
@@ -107,7 +110,14 @@ export class TelegramNativeRescheduleService {
             prior.channelId !== channelId ||
             +prior.originalScheduledAt !== +originalScheduledAt ||
             +prior.scheduledAt !== +scheduledAt ||
-            +prior.expectedRevision !== +expectedRevision
+            +prior.expectedRevision !== +expectedRevision ||
+            prior.adSaleId !== (binding?.adSaleId ?? null) ||
+            prior.adSalePlacementId !== (binding?.adSalePlacementId ?? null) ||
+            (binding &&
+              (+prior.expectedPlacementRevision! !==
+                +binding.expectedPlacementRevision ||
+                +prior.originalPlacementScheduledAt! !==
+                  +binding.originalPlacementScheduledAt))
           )
             throw new ConflictException(
               'This command already identifies a different reschedule.',
@@ -141,14 +151,26 @@ export class TelegramNativeRescheduleService {
           throw new ConflictException(
             'A reschedule already awaits confirmation.',
           );
-        const uncertainBatch = await tx.telegramManagedPostRescheduleBatchItem.findFirst({ where: { postId, status: 'UNKNOWN', operation: { workspaceId: scope.workspaceId, channelId } }, select: { id: true } });
-        if (uncertainBatch) throw new ConflictException('An earlier reschedule still awaits confirmation.');
+        const uncertainBatch =
+          await tx.telegramManagedPostRescheduleBatchItem.findFirst({
+            where: {
+              postId,
+              status: 'UNKNOWN',
+              operation: { workspaceId: scope.workspaceId, channelId },
+            },
+            select: { id: true },
+          });
+        if (uncertainBatch)
+          throw new ConflictException(
+            'An earlier reschedule still awaits confirmation.',
+          );
         const post = await tx.telegramManagedPost.findFirst({
           where: {
             ...ordinaryNativeRescheduleWhere(
               scope.workspaceId,
               channelId,
               postId,
+              binding,
             ),
             scheduledAt: originalScheduledAt,
             updatedAt: expectedRevision,
@@ -200,10 +222,30 @@ export class TelegramNativeRescheduleService {
           throw new ConflictException(
             'The original Telegram sender and destination must be verified before rescheduling.',
           );
+        const placement = binding
+          ? {
+              adSaleId: binding.adSaleId,
+              adSalePlacementId: binding.adSalePlacementId,
+              expectedPlacementRevision: binding.expectedPlacementRevision,
+              originalPlacementScheduledAt:
+                binding.originalPlacementScheduledAt,
+              ...(await binding.prepare(tx, {
+                ...scope,
+                originalScheduledAt,
+                scheduledAt,
+                expectedRevision,
+                sourceId: post.sourceId,
+                telegramChatId: channel.telegramChatId,
+                telegramUserId: source.telegramUserId,
+                oldMessageIds: post.telegramScheduledMessageIds,
+              })),
+            }
+          : {};
         const accepted =
           await tx.telegramManagedPostNativeRescheduleOperation.create({
             data: {
               ...scope,
+              ...placement,
               clientCommandId,
               originalScheduledAt,
               scheduledAt,
@@ -247,11 +289,14 @@ export class TelegramNativeRescheduleService {
     db: Prisma.TransactionClient,
     scope: Scope,
     clientCommandId: string,
+    owner?: AdPlacementRescheduleOwner,
   ) {
     const row = await db.telegramManagedPostNativeRescheduleOperation.findFirst(
       {
         where: {
           ...scope,
+          adSaleId: owner?.adSaleId ?? null,
+          adSalePlacementId: owner?.adSalePlacementId ?? null,
           OR: [
             { id: clientCommandId },
             { clientCommandId: clientCommandId.toLowerCase() },
@@ -268,21 +313,40 @@ export class TelegramNativeRescheduleService {
     channelId: string,
     postId: string,
     clientCommandId: string,
+    owner?: AdPlacementRescheduleOwner,
   ) {
     return nativeRescheduleOperation(
       await this.find(
         this.prisma,
         await this.scope(userId, channelId, postId),
         clientCommandId,
+        owner,
       ),
     );
   }
 
-  async list(userId: string, channelId: string, postId: string) {
+  async list(
+    userId: string,
+    channelId: string,
+    postId: string,
+    owner?: AdPlacementRescheduleOwner,
+  ) {
     const scope = await this.scope(userId, channelId, postId);
+    const ownerScope = {
+      ...scope,
+      adSaleId: owner?.adSaleId ?? null,
+      adSalePlacementId: owner?.adSalePlacementId ?? null,
+    };
+    return this.listOperations(ownerScope);
+  }
+
+  private async listOperations(ownerScope: Prisma.TelegramManagedPostNativeRescheduleOperationWhereInput) {
     const active =
       await this.prisma.telegramManagedPostNativeRescheduleOperation.findMany({
-        where: { ...scope, status: { in: [...NATIVE_RESCHEDULE_UNRESOLVED] } },
+        where: {
+          ...ownerScope,
+          status: { in: [...NATIVE_RESCHEDULE_UNRESOLVED] },
+        },
         take: 20,
         orderBy: { acceptedAt: 'desc' },
       });
@@ -290,7 +354,10 @@ export class TelegramNativeRescheduleService {
       active.length < 20
         ? await this.prisma.telegramManagedPostNativeRescheduleOperation.findMany(
             {
-              where: { ...scope, id: { notIn: active.map((row) => row.id) } },
+              where: {
+                ...ownerScope,
+                id: { notIn: active.map((row) => row.id) },
+              },
               orderBy: { acceptedAt: 'desc' },
               take: 20 - active.length,
             },
@@ -299,16 +366,47 @@ export class TelegramNativeRescheduleService {
     return [...active, ...history].map(nativeRescheduleOperation);
   }
 
+  private async adSaleScope(userId: string, saleId: string) {
+    return {workspaceId:await this.support.workspace(userId),actorUserId:userId,adSaleId:saleId};
+  }
+
+  async listAdSale(userId: string, saleId: string) {
+    return this.listOperations(await this.adSaleScope(userId,saleId));
+  }
+
+  private async findAdSale(tx: Prisma.TransactionClient, scope: Awaited<ReturnType<TelegramNativeRescheduleService['adSaleScope']>>, commandId: string) {
+    const row=await tx.telegramManagedPostNativeRescheduleOperation.findFirst({where:{...scope,OR:[{id:commandId},{clientCommandId:commandId.toLowerCase()}]}});
+    if (!row) throw new NotFoundException('Reschedule operation not found');
+    return row;
+  }
+
+  async detailAdSale(userId: string, saleId: string, commandId: string) {
+    return nativeRescheduleOperation(await this.findAdSale(this.prisma,await this.adSaleScope(userId,saleId),commandId));
+  }
+
+  async cancelAdSale(userId: string, saleId: string, commandId: string) {
+    const scope=await this.adSaleScope(userId,saleId);
+    const row=await this.prisma.$transaction(async tx=>{
+      const current=await this.findAdSale(tx,scope,commandId);
+      await this.membership(tx,{...scope,channelId:current.channelId,postId:current.postId});
+      await tx.telegramManagedPostNativeRescheduleOperation.updateMany({where:{...scope,id:current.id,status:'PENDING',attempts:0},data:{status:'CANCELLED',dueAt:null,claimToken:null,updatedAt:await readTelegramImportClock(tx)}});
+      return this.findAdSale(tx,scope,commandId);
+    });
+    this.worker.wake();
+    return nativeRescheduleOperation(row);
+  }
+
   async cancel(
     userId: string,
     channelId: string,
     postId: string,
     clientCommandId: string,
+    owner?: AdPlacementRescheduleOwner,
   ) {
     const scope = await this.scope(userId, channelId, postId);
     const result = await this.prisma.$transaction(async (tx) => {
       await this.membership(tx, scope);
-      const row = await this.find(tx, scope, clientCommandId);
+      const row = await this.find(tx, scope, clientCommandId, owner);
       const now = await readTelegramImportClock(tx);
       await tx.telegramManagedPostNativeRescheduleOperation.updateMany({
         where: { ...scope, id: row.id, status: 'PENDING', attempts: 0 },
@@ -319,7 +417,7 @@ export class TelegramNativeRescheduleService {
           updatedAt: now,
         },
       });
-      return this.find(tx, scope, clientCommandId);
+      return this.find(tx, scope, clientCommandId, owner);
     });
     this.worker.wake();
     return nativeRescheduleOperation(result);

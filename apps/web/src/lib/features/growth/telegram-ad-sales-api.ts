@@ -33,6 +33,8 @@ import type {
   TelegramAdSaleEditWorkflowRequest,
   TelegramAdSalePlacementEditReceipt,
   TelegramAdSalePlacementEditReceiptRequest,
+  TelegramAdSaleNativeRescheduleCommand,
+  TelegramNativeRescheduleOperation,
   TelegramAdSalePlacementDraftScheduleRequest,
   TelegramAdSalePlacementDraftScheduleOperation,
   TelegramAdSalePriceBatchOperation,
@@ -230,6 +232,18 @@ export function createTelegramAdSalesApi({
           operationWriteConfig(scope),
         )
       ).data,
+    admitPlacementNativeReschedule: async (scope: ApiRequestScope,saleId:string,placementId:string,channelId:string,postId:string,payload:TelegramAdSaleNativeRescheduleCommand) => (
+      await api.post<TelegramNativeRescheduleOperation>(`/telegram-ad-sales/${encodeURIComponent(saleId)}/placements/${encodeURIComponent(placementId)}/native-reschedule/${encodeURIComponent(channelId)}/${encodeURIComponent(postId)}`,payload,operationWriteConfig(scope))
+    ).data,
+    listPlacementNativeReschedules: async (scope:ApiRequestScope,saleId:string,signal?:AbortSignal) => (
+      await api.get<TelegramNativeRescheduleOperation[]>(`/telegram-ad-sales/${encodeURIComponent(saleId)}/native-reschedule`,operationReadConfig(scope,signal))
+    ).data,
+    getPlacementNativeReschedule: async (scope:ApiRequestScope,saleId:string,id:string,signal?:AbortSignal) => (
+      await api.get<TelegramNativeRescheduleOperation>(`/telegram-ad-sales/${encodeURIComponent(saleId)}/native-reschedule/${encodeURIComponent(id)}`,operationReadConfig(scope,signal))
+    ).data,
+    cancelPlacementNativeReschedule: async (scope:ApiRequestScope,saleId:string,id:string) => (
+      await api.post<TelegramNativeRescheduleOperation>(`/telegram-ad-sales/${encodeURIComponent(saleId)}/native-reschedule/${encodeURIComponent(id)}/cancel`,{},operationWriteConfig(scope))
+    ).data,
     editPlacementWithReceipt: async (
       scope: ApiRequestScope,
       saleId: string,

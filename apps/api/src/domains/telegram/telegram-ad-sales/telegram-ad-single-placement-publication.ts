@@ -355,7 +355,7 @@ export async function reconcileAdPlacement(
   `;
   if (!locked)
     throw new ConflictException('Placement changed during reconciliation.');
-  await assertPlacementDraftScheduleIdle(prisma, placement);
+  await assertPlacementDraftScheduleIdle(prisma, placement, false);
   const result = await prisma.telegramAdSalePlacement.updateMany({
     where: {
       id: placement.id,

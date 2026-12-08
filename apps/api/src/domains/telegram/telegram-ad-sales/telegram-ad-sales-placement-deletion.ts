@@ -64,7 +64,7 @@ export async function deletePublishedPlacement(
     },
   });
   if (!placement) throw new NotFoundException('Telegram ad sale placement not found');
-  await assertPlacementDraftScheduleIdle(operations.prisma, placement);
+  await assertPlacementDraftScheduleIdle(operations.prisma, placement, placement.status !== TelegramAdPlacementStatus.PUBLISHED);
   const nativeProof = placement.managedPost
     ? await readNativePlacementDeletionProof(
         operations.prisma,

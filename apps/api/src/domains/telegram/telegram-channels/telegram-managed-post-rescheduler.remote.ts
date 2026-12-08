@@ -365,6 +365,7 @@ export async function verifyOverdueNativeReplacement(
 /** Reuses the post delivery claim; expired reschedule preparation cannot send. */
 export const rescheduleContext = new AsyncLocalStorage<{
   owner: string;
+  adPlacementOwner?: import("./telegram-managed-post-rescheduler-repair").AdPlacementRescheduleOwner;
   signal: AbortSignal;
   scheduledAt?: Date;
   confirmedMissingScheduleFor?: string;

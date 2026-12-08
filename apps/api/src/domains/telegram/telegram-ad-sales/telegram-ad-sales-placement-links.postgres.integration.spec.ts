@@ -285,7 +285,7 @@ integration('Ad Sales placement link fences in PostgreSQL', () => {
             client.telegramAdSalePlacement.findFirstOrThrow({
               where: { id, workspaceId, telegramAdSaleId: saleId },
               include: {
-                managedPost: { select: { status: true, scheduledAt: true } },
+                managedPost: { select: { status: true, scheduledAt: true, scheduleMode: true, sourceType: true, sourceId: true, updatedAt: true } },
               },
             }),
           appendPlacementFinancials: (row: unknown) => row,

@@ -1,6 +1,12 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { PrismaClient, type TelegramManagedPost } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { AD_PLACEMENT_NATIVE_RESCHEDULE } from './telegram-native-reschedule-owner';
+import { TelegramAdSaleNativeReschedulePort } from '../telegram-ad-sales/telegram-ad-sale-native-reschedule.port';
+import { TelegramAdSalesHttpAuthorizationService } from '../telegram-ad-sales/telegram-ad-sales-http-authorization.service';
+import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
+import { RequestContextService } from '../../../common/request-context/request-context.service';
+import { managedPostScheduleContentHash } from './telegram-managed-post-schedule-admission';
 import { TelegramNativeRescheduleService } from './telegram-native-reschedule.service';
 import { TelegramNativeRescheduleWorker } from './telegram-native-reschedule-worker.service';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
@@ -15,7 +21,8 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramManagedPostPresentationService } from './telegram-managed-post-presentation.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramManagedPostSendJournalService } from './telegram-managed-post-send-journal.service';
-import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { TelegramChannelAccessService } from './telegram-channel-access.service';
+import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -227,6 +234,7 @@ integration('Durable native reschedule with PostgreSQL', () => {
   });
 
   afterEach(async () => {
+    await db.telegramManagedPostScheduleAdmission.deleteMany({where:{workspaceId}});
     await db.workspace.delete({ where: { id: workspaceId } });
     await db.user.deleteMany({ where: { id: { in: [actorId, otherId] } } });
   });
@@ -289,132 +297,435 @@ integration('Durable native reschedule with PostgreSQL', () => {
     expect(dispatches).toBe(1);
   });
 
-  it('executes the canonical publication path with the native admission and per-send fence after a pre-effect retry', async () => {
-    const accepted = await admit();
-    let transportAvailable = false;
-    const transport = {
-      publishPost: async (
-        params: Parameters<TelegramMtprotoClient['publishPost']>[0],
-      ) => {
-        if (!transportAvailable)
-          throw new Error('Controlled pre-effect read failure');
-        expect(params.scheduleAt).toEqual(scheduledAt);
-        expect(params.replacement?.messageIds).toEqual(
-          post.telegramScheduledMessageIds,
+  it.each([
+    'ordinary',
+    'protected advertising',
+    'legacy advertising',
+    'protected advertising recovered ACK',
+    'protected advertising uncertain cancellation',
+    'protected advertising concurrent metrics',
+  ] as const)(
+    'executes the canonical %s publication path with exact admission after a pre-effect retry',
+    async (mode) => {
+      const related = mode !== 'ordinary';
+      let cancellations = 0;
+      let priorId: string | undefined;
+      const auth = new WorkspaceAuthorizationService(
+        db as never,
+        new RequestContextService(),
+        { resolveWorkspaceIdForUser: async () => workspaceId } as never,
+      );
+      const port = new TelegramAdSaleNativeReschedulePort(
+        new TelegramAdSalesHttpAuthorizationService(db as never, auth),
+      );
+      let binding:
+        | {
+            adSaleId: string;
+            adSalePlacementId: string;
+            expectedPlacementRevision: Date;
+            originalPlacementScheduledAt: Date;
+          }
+        | undefined;
+      if (related) {
+        const tomorrow = new Date(Date.now() + 86400_000);
+        tomorrow.setUTCHours(18, 10, 0, 0);
+        scheduledAt = new Date(tomorrow);
+        scheduledAt.setUTCHours(10, 10, 0, 0);
+        post = await db.telegramManagedPost.update({
+          where: { id: post.id },
+          data: {
+            scheduledAt: tomorrow,
+            nativeScheduleLineageRequired: mode.startsWith(
+              'protected advertising',
+            ),
+          },
+        });
+        const sale = await db.telegramAdSale.create({
+          data: {
+            workspaceId,
+            advertiserName: 'Synthetic reschedule',
+            settlementCurrency: 'USD',
+            status: 'IN_PROGRESS',
+          },
+        });
+        const placement = await db.telegramAdSalePlacement.create({
+          data: {
+            workspaceId,
+            telegramAdSaleId: sale.id,
+            telegramChannelId: post.telegramChannelId,
+            managedPostId: post.id,
+            status: 'SCHEDULED',
+            scheduledAt: tomorrow,
+            scheduledManagedAt: tomorrow,
+            timezone: 'UTC',
+            pricingMode: 'MANUAL',
+            expectedViews: 100,
+            recommendedPrice: 100,
+            minimumPrice: 80,
+            agreedPrice: 100,
+            currency: 'USD',
+          },
+        });
+        binding = {
+          adSaleId: sale.id,
+          adSalePlacementId: placement.id,
+          expectedPlacementRevision: placement.updatedAt,
+          originalPlacementScheduledAt: tomorrow,
+        };
+        if (mode.startsWith('protected advertising')) {
+          priorId = randomUUID();
+          await db.telegramAdSalePlacementDraftScheduleOperation.create({
+            data: {
+              id: priorId,
+              workspaceId,
+              actorUserId: actorId,
+              clientCommandId: randomUUID(),
+              requestHash: 'a'.repeat(64),
+              telegramAdSaleId: sale.id,
+              telegramAdSalePlacementId: placement.id,
+              telegramChannelId: post.telegramChannelId,
+              bookedAt: tomorrow,
+              expectedUpdatedAt: placement.updatedAt,
+              timezone: 'UTC',
+              isPermanentSnapshot: false,
+              managedPostId: post.id,
+              attachedPlacementUpdatedAt: placement.updatedAt,
+              attachedPostUpdatedAt: post.updatedAt,
+              attachedPostContentHash: managedPostScheduleContentHash(post),
+              resultPlacementUpdatedAt: placement.updatedAt,
+              resultPostUpdatedAt: post.updatedAt,
+              phase: 'SCHEDULED',
+              nativeDispatchStartedAt: new Date(),
+              nativeUpdatesCheckpoint: {
+                pts: 10,
+                qts: 0,
+                date: Math.floor(Date.now() / 1000),
+                seq: 1,
+              },
+            },
+          });
+          await db.telegramAdSalePlacementNativeScheduleAck.create({
+            data: {
+              operationId: priorId,
+              workspaceId,
+              managedPostId: post.id,
+              bookedAt: tomorrow,
+              postUpdatedAt: post.updatedAt,
+              sourceId,
+              telegramChatId: chatId,
+              telegramUserId: post.nativeTelegramUserId!,
+              scheduledMessageIds: post.telegramScheduledMessageIds,
+              publicationCheckDueAt: new Date(+tomorrow + 5000),
+            },
+          });
+        }
+        await expect(admit()).rejects.toMatchObject({ status: 409 });
+      }
+      const accepted = binding
+        ? await service.admit(
+            actorId,
+            post.telegramChannelId,
+            post.id,
+            command(),
+            {
+              ...binding,
+              prepare: (tx, context) =>
+                port.prepareAdmission(tx, { ...context, ...binding! }),
+            },
+          )
+        : await admit();
+      const readDetail = () =>
+        service.detail(
+          actorId,
+          post.telegramChannelId,
+          post.id,
+          accepted.clientCommandId,
+          binding,
         );
-        params.replacement!.validate([
-          {
-            id: post.telegramScheduledMessageIds[0],
-            text: post.text!,
-            date: post.scheduledAt!.toISOString(),
-            hasMedia: false,
+      if (binding) {
+        await expect(detail(accepted.clientCommandId)).rejects.toMatchObject({
+          status: 404,
+        });
+        expect(await service.listAdSale(actorId, binding.adSaleId)).toMatchObject([{id: accepted.id}]);
+        expect(await service.detailAdSale(actorId, binding.adSaleId, accepted.id)).toMatchObject({id: accepted.id});
+        expect(await service.listAdSale(otherId, binding.adSaleId)).toEqual([]);
+        await expect(service.detailAdSale(otherId, binding.adSaleId, accepted.id)).rejects.toMatchObject({status: 404});
+        await expect(service.cancelAdSale(otherId, binding.adSaleId, accepted.id)).rejects.toMatchObject({status: 404});
+      }
+      let transportAvailable = false;
+      const transport = {
+        getScheduledHistory: jest.fn(
+          async (
+            request: Parameters<
+              TelegramMtprotoClient['getScheduledHistory']
+            >[0],
+          ) => {
+            expect(request).toMatchObject({
+              readOnly: true,
+              expectedTelegramUserId: post.nativeTelegramUserId,
+              channel: { telegramChatId: chatId },
+            });
+            return newMessageIds.map((id) => ({
+              id,
+              text: post.text!,
+              date: scheduledAt.toISOString(),
+              hasMedia: false,
+            }));
           },
-        ] as never);
-        await params.beforeSend?.();
-        expect(
-          await db.telegramManagedPostScheduleAdmission.count({
-            where: { postId: post.id },
+        ),
+        publishPost: async (
+          params: Parameters<TelegramMtprotoClient['publishPost']>[0],
+        ) => {
+          if (!transportAvailable)
+            throw new Error('Controlled pre-effect read failure');
+          expect(params.scheduleAt).toEqual(scheduledAt);
+          expect(params.replacement?.messageIds).toEqual(
+            post.telegramScheduledMessageIds,
+          );
+          params.replacement!.validate([
+            {
+              id: post.telegramScheduledMessageIds[0],
+              text: post.text!,
+              date: post.scheduledAt!.toISOString(),
+              hasMedia: false,
+            },
+          ] as never);
+          await params.beforeSend?.(
+            related
+              ? { pts: 31, qts: 0, date: Math.floor(Date.now() / 1000), seq: 2 }
+              : undefined,
+          );
+          expect(
+            await db.telegramManagedPostScheduleAdmission.count({
+              where: { postId: post.id },
+            }),
+          ).toBe(1);
+          await params.replacement!.beforeChange();
+          cancellations++;
+          expect((await current()).scheduledAt).toEqual(post.scheduledAt);
+          if (mode === 'protected advertising uncertain cancellation')
+            throw new Error('Synthetic unknown cancellation acknowledgement');
+          await params.replacement!.afterCancel?.();
+          expect(params.beforeEachSend).toBeDefined();
+          await params.beforeEachSend?.();
+          if (mode === 'protected advertising concurrent metrics')
+            await db.telegramAdSalePlacement.update({
+              where: { id: binding!.adSalePlacementId },
+              data: { actualViews24h: 100 },
+            });
+          dispatches++;
+          return newMessageIds;
+        },
+      };
+      const sources = {
+        sourcesForChannel: () =>
+          Promise.resolve([
+            {
+              sourceId,
+              sourceType: 'MTPROTO',
+              permissions: { canPostMessages: true, canDeleteMessages: true },
+            },
+          ]),
+      };
+      const access = {
+        mtprotoChannelReference: () => ({ telegramChatId: chatId }),
+        connectedAccount: () =>
+          db.telegramUserAccountIntegration.findUniqueOrThrow({
+            where: { id: sourceId },
           }),
-        ).toBe(1);
-        await params.replacement!.beforeChange();
-        expect((await current()).scheduledAt).toEqual(post.scheduledAt);
-        await params.replacement!.afterCancel?.();
-        expect(params.beforeEachSend).toBeDefined();
-        await params.beforeEachSend?.();
-        dispatches++;
-        return newMessageIds;
-      },
-    };
-    const sources = {
-      sourcesForChannel: () =>
-        Promise.resolve([
-          {
-            sourceId,
-            sourceType: 'MTPROTO',
-            permissions: { canPostMessages: true, canDeleteMessages: true },
-          },
-        ]),
-    };
-    const access = {
-      mtprotoChannelReference: () => ({ telegramChatId: chatId }),
-      connectedAccount: () =>
-        db.telegramUserAccountIntegration.findUniqueOrThrow({
-          where: { id: sourceId },
+        accountCredentials: () => ({}),
+      };
+      const presentation = new TelegramManagedPostPresentationService({
+        resolveInternalLinks: ({ text }: { text: string }) =>
+          Promise.resolve(text),
+      } as never);
+      const revisions = new TelegramManagedPostRevisionStore(db as never);
+      const journal = new TelegramManagedPostNativeRecoveryStore(db as never);
+      const publisher = new TelegramManagedPostPublisherService(
+        db as never,
+        new TelegramManagedPostSendJournalService(db as never),
+        transport as never,
+        sources as never,
+        {} as never,
+        access as never,
+        presentation,
+        revisions,
+        {} as never,
+        {
+          persistMediaUrls: (mediaItems: unknown[], imageUrls: string[]) => ({
+            mediaItems,
+            imageUrls,
+          }),
+        } as never,
+        {} as never,
+        journal,
+      );
+      const publication = new TelegramManagedPostPublicationService(
+        db as never,
+        transport as never,
+        sources as never,
+        {} as never,
+        access as never,
+        {} as never,
+        presentation,
+        revisions,
+        {} as never,
+        {} as never,
+        publisher,
+      );
+      const canonicalWorker = new TelegramNativeRescheduleWorker(
+        db as never,
+        {
+          registerRequestByContextId: jest.fn(),
+          resolve: (token: unknown) =>
+            Promise.resolve(
+              token === AD_PLACEMENT_NATIVE_RESCHEDULE
+                ? port
+                : token === TelegramChannelAccessService
+                  ? access
+                  : token === TelegramMtprotoClient
+                    ? transport
+                    : publication,
+            ),
+        } as never,
+      );
+      await canonicalWorker.processNext();
+      expect((await readDetail()).status).toBe('PENDING');
+      expect((await current()).updatedAt).toEqual(post.updatedAt);
+      expect(dispatches).toBe(0);
+      await db.telegramManagedPostNativeRescheduleOperation.update({
+        where: { id: accepted.id },
+        data: { dueAt: new Date(0) },
+      });
+      transportAvailable = true;
+      if (mode === 'protected advertising recovered ACK')
+        jest
+          .spyOn(port, 'projectAcknowledgement')
+          .mockRejectedValueOnce(new Error('Synthetic loss after remote ACK'));
+      await canonicalWorker.processNext();
+      if (mode === 'protected advertising uncertain cancellation') {
+        expect(await readDetail()).toMatchObject({ status: 'UNKNOWN' });
+        expect(cancellations).toBe(1);
+        expect(dispatches).toBe(0);
+        expect(await canonicalWorker.processNext()).toBe(false);
+        expect(
+          await db.telegramAdSalePlacement.findUniqueOrThrow({
+            where: { id: binding!.adSalePlacementId },
+          }),
+        ).toMatchObject({ scheduledAt: post.scheduledAt, status: 'SCHEDULED' });
+        expect(
+          await db.telegramAdSalePlacementNativeScheduleAck.findUniqueOrThrow({
+            where: { operationId: priorId! },
+          }),
+        ).toMatchObject({
+          scheduledMessageIds: post.telegramScheduledMessageIds,
+          publicationCheckDueAt: new Date(+post.scheduledAt! + 5000),
+        });
+        await db.telegramManagedPostScheduleAdmission.deleteMany({where:{workspaceId}});
+        await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
+        await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
+        return;
+      }
+      if (mode === 'protected advertising recovered ACK') {
+        expect(await readDetail()).toMatchObject({ status: 'PENDING' });
+        expect(dispatches).toBe(1);
+        await db.telegramManagedPostNativeRescheduleOperation.update({
+          where: { id: accepted.id },
+          data: { dueAt: new Date(0) },
+        });
+        await canonicalWorker.processNext();
+        expect((await current()).scheduledAt).toEqual(scheduledAt);
+        expect(await readDetail()).toMatchObject({ status: 'PENDING' });
+        await canonicalWorker.processNext();
+        expect(transport.getScheduledHistory).toHaveBeenCalledTimes(1);
+      }
+      expect(await readDetail()).toMatchObject({
+        status: 'SUCCESS',
+        resultMessageIds: newMessageIds,
+      });
+      expect(await current()).toMatchObject({
+        scheduledAt,
+        telegramScheduledMessageIds: newMessageIds,
+        deliveryClaimOwner: null,
+        nativeTelegramChatId: chatId,
+      });
+      expect(
+        await db.telegramManagedPostScheduleAdmission.count({
+          where: { postId: post.id },
         }),
-      accountCredentials: () => ({}),
-    };
-    const presentation = new TelegramManagedPostPresentationService({
-      resolveInternalLinks: ({ text }: { text: string }) =>
-        Promise.resolve(text),
-    } as never);
-    const revisions = new TelegramManagedPostRevisionStore(db as never);
-    const journal = new TelegramManagedPostNativeRecoveryStore(db as never);
-    const publisher = new TelegramManagedPostPublisherService(
-      db as never,
-      new TelegramManagedPostSendJournalService(db as never),
-      transport as never,
-      sources as never,
-      {} as never,
-      access as never,
-      presentation,
-      revisions,
-      {} as never,
-      {
-        persistMediaUrls: (mediaItems: unknown[], imageUrls: string[]) => ({
-          mediaItems,
-          imageUrls,
-        }),
-      } as never,
-      {} as never,
-      journal,
-    );
-    const publication = new TelegramManagedPostPublicationService(
-      db as never,
-      transport as never,
-      sources as never,
-      {} as never,
-      access as never,
-      {} as never,
-      presentation,
-      revisions,
-      {} as never,
-      {} as never,
-      publisher,
-    );
-    const canonicalWorker = new TelegramNativeRescheduleWorker(
-      db as never,
-      {
-        registerRequestByContextId: jest.fn(),
-        resolve: () => Promise.resolve(publication),
-      } as never,
-    );
-    await canonicalWorker.processNext();
-    expect((await detail(accepted.clientCommandId)).status).toBe('PENDING');
-    expect((await current()).updatedAt).toEqual(post.updatedAt);
-    expect(dispatches).toBe(0);
-    await db.telegramManagedPostNativeRescheduleOperation.update({
-      where: { id: accepted.id },
-      data: { dueAt: new Date(0) },
-    });
-    transportAvailable = true;
-    await canonicalWorker.processNext();
-    expect(await detail(accepted.clientCommandId)).toMatchObject({
-      status: 'SUCCESS',
-      resultMessageIds: newMessageIds,
-    });
-    expect(await current()).toMatchObject({
-      scheduledAt,
-      telegramScheduledMessageIds: newMessageIds,
-      deliveryClaimOwner: null,
-      nativeTelegramChatId: chatId,
-    });
-    expect(
-      await db.telegramManagedPostScheduleAdmission.count({
-        where: { postId: post.id },
-      }),
-    ).toBe(0);
-    expect(dispatches).toBe(1);
-  });
+      ).toBe(0);
+      expect(dispatches).toBe(1);
+      expect(cancellations).toBe(1);
+      if (binding) {
+        const receipt = await readDetail();
+        expect(receipt.adPlacement).toMatchObject({
+          saleId: binding.adSaleId,
+          placementId: binding.adSalePlacementId,
+          resultRevision: expect.any(String),
+        });
+        expect(
+          await db.telegramAdSalePlacement.findUniqueOrThrow({
+            where: { id: binding.adSalePlacementId },
+          }),
+        ).toMatchObject({
+          scheduledAt,
+          scheduledManagedAt: scheduledAt,
+          status: 'SCHEDULED',
+        });
+        const replacement =
+          await db.telegramAdSalePlacementDraftScheduleOperation.findFirstOrThrow(
+            { where: { replacementForNativeRescheduleId: accepted.id } },
+          );
+        if (mode === 'protected advertising concurrent metrics')
+          expect(
+            await db.telegramAdSalePlacement.findUniqueOrThrow({
+              where: { id: binding.adSalePlacementId },
+            }),
+          ).toMatchObject({ actualViews24h: 100 });
+        expect(replacement).toMatchObject({
+          phase: 'SCHEDULED',
+          bookedAt: scheduledAt,
+          managedPostId: post.id,
+          nativeUpdatesCheckpoint: { pts: 31 },
+        });
+        expect(
+          await db.telegramAdSalePlacementNativeScheduleAck.findUniqueOrThrow({
+            where: { operationId: replacement.id },
+          }),
+        ).toMatchObject({
+          bookedAt: scheduledAt,
+          scheduledMessageIds: newMessageIds,
+          publicationCheckDueAt: new Date(+scheduledAt + 5000),
+        });
+        expect(await current()).toMatchObject({
+          nativeScheduleLineageRequired: true,
+          nativeSchedulePublicationVerifiedAt: null,
+        });
+        if (priorId) {
+          expect(
+            await db.telegramAdSalePlacementDraftScheduleOperation.findUniqueOrThrow(
+              { where: { id: priorId } },
+            ),
+          ).toMatchObject({
+            bookedAt: post.scheduledAt,
+            phase: 'SCHEDULED',
+            supersededByOperationId: replacement.id,
+          });
+          expect(
+            await db.telegramAdSalePlacementNativeScheduleAck.findUniqueOrThrow(
+              { where: { operationId: priorId } },
+            ),
+          ).toMatchObject({
+            bookedAt: post.scheduledAt,
+            scheduledMessageIds: post.telegramScheduledMessageIds,
+            publicationCheckDueAt: null,
+          });
+        }
+        await db.telegramAdSalePlacement.deleteMany({ where: { workspaceId } });
+        await db.telegramManagedPost.deleteMany({ where: { workspaceId } });
+      }
+    },
+  );
 
   it('refuses a changed original revision without dispatch', async () => {
     const accepted = await admit();

@@ -2997,6 +2997,8 @@ model TelegramAdSalePlacementDraftScheduleOperation {
   telegramAdSalePlacementId   String
   telegramChannelId          String
   nativeDispatchStartedAt     DateTime?
+  supersededByOperationId     String? @db.Uuid
+  replacementForNativeRescheduleId String? @unique(map: "TelegramAdSalePlacementDraftScheduleOperation_replacementForNat")
   nativeUpdatesCheckpoint     Json?
   bookedAt                   DateTime
   expectedUpdatedAt          DateTime
@@ -6923,6 +6925,15 @@ model TelegramManagedPostNativeRescheduleOperation {
   originalScheduledAt DateTime
   scheduledAt DateTime
   expectedRevision DateTime
+  adSaleId String?
+  adSalePlacementId String?
+  expectedPlacementRevision DateTime?
+  originalPlacementScheduledAt DateTime?
+  priorNativeScheduleOperationId String? @db.Uuid
+  replacementNativeScheduleOperationId String? @db.Uuid
+  nativeUpdatesCheckpoint Json?
+  nativeDispatchStartedAt DateTime?
+  resultPlacementRevision DateTime?
   sourceId String
   telegramChatId String
   telegramUserId String
@@ -6938,6 +6949,7 @@ model TelegramManagedPostNativeRescheduleOperation {
   updatedAt DateTime @updatedAt
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   @@unique([workspaceId, actorUserId, clientCommandId], map: "TelegramNativeReschedule_scope_command_key")
+  @@index([workspaceId, adSalePlacementId, status], map: "TelegramNativeReschedule_placement_status_idx")
   @@index([workspaceId, postId, status], map: "TelegramNativeReschedule_post_status_idx")
   @@index([workspaceId, actorUserId, acceptedAt], map: "TelegramNativeReschedule_scope_history_idx")
   @@index([status, dueAt, id], map: "TelegramNativeReschedule_due_idx")

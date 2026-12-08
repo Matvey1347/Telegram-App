@@ -375,6 +375,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchPublicationRunnerService,
   ],
   exports: [
+    TelegramNativeRescheduleService,
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,
     TelegramChannelsService,

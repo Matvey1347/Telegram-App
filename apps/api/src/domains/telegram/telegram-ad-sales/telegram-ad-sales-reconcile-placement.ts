@@ -233,7 +233,7 @@ export async function reconcileAdSalePlacementProjection(
         }))
       )
         return false;
-      await assertPlacementDraftScheduleIdle(tx, placement);
+      await assertPlacementDraftScheduleIdle(tx, placement, false);
       if (lifecycleChange) {
         const sales = await tx.$queryRaw<Array<{ id: string }>>`
           SELECT id FROM "TelegramAdSale" WHERE id=${telegramAdSaleId}

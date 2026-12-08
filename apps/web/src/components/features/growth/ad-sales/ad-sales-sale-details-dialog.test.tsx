@@ -19,7 +19,7 @@ const state = vi.hoisted(() => ({
   scope: { actorId: "actor-a", workspaceId: "workspace-a" },
   submit: vi.fn(), receipt: vi.fn(), getSale: vi.fn(), proof: vi.fn(), workflow: vi.fn(),
   startOperation: vi.fn(), pushToast: vi.fn(), attach: vi.fn(), reconcile: vi.fn(),
-  settings: vi.fn(), admitDraft: vi.fn(), readDraft: vi.fn(), checkDraft: vi.fn(), nativeCheck:vi.fn(), publish:vi.fn(), reconcilePublished:vi.fn(), batchAdmit:vi.fn(), batchGet:vi.fn(), batchCancel:vi.fn(),
+  settings: vi.fn(), admitDraft: vi.fn(), readDraft: vi.fn(), checkDraft: vi.fn(), nativeCheck:vi.fn(), publish:vi.fn(), reconcilePublished:vi.fn(), batchAdmit:vi.fn(), batchGet:vi.fn(), batchCancel:vi.fn(), nativeRescheduleAdmit:vi.fn(), nativeRescheduleList:vi.fn(), nativeRescheduleDetail:vi.fn(), nativeRescheduleCancel:vi.fn(),
 }));
 vi.mock("@/hooks/use-active-api-request-scope", () => ({
   useActiveApiRequestScope: () => state.scope,
@@ -32,6 +32,7 @@ vi.mock("@/lib/api", async (importOriginal) => {
     telegramAdSalesApi: {
       ...api.telegramAdSalesApi,
       editPlacementWithReceipt: state.submit,
+      admitPlacementNativeReschedule:state.nativeRescheduleAdmit, listPlacementNativeReschedules:state.nativeRescheduleList, getPlacementNativeReschedule:state.nativeRescheduleDetail,cancelPlacementNativeReschedule:state.nativeRescheduleCancel,
       getPlacementEditReceipt: state.receipt,
       getSale: (...args: Parameters<typeof api.telegramAdSalesApi.getSale>) => args[2] ? state.proof(...args) : state.getSale(...args),
       saveSaleWorkflow: state.workflow,
@@ -167,6 +168,7 @@ beforeEach(() => {
   state.getSale.mockReset();
   state.proof.mockReset();
   state.nativeCheck.mockReset();
+  state.nativeRescheduleAdmit.mockReset();state.nativeRescheduleList.mockReset().mockResolvedValue([]);state.nativeRescheduleDetail.mockReset();state.nativeRescheduleCancel.mockReset();
   state.batchAdmit.mockReset();state.batchGet.mockReset();state.batchCancel.mockReset();
   state.workflow.mockReset();
   state.attach.mockReset();
@@ -323,6 +325,34 @@ describe("AdSalesSaleDetailsDialog bounded price edit", () => {
     expect(state.submit).toHaveBeenCalledTimes(1);
     expect(state.workflow).not.toHaveBeenCalled();
     expect(state.receipt).toHaveBeenCalledTimes(1);
+  });
+
+  it("recovers a confirmed NATIVE placement operation after a lost admission response", async () => {
+    const sale=fixture();const placement=sale.placements[0];
+    placement.managedPost={...placement.managedPost!,sourceType:"MTPROTO",scheduleMode:"TELEGRAM_NATIVE",telegramRemoteStatus:"SCHEDULED",scheduledAt:placement.scheduledAt,updatedAt:expectedUpdatedAt};
+    state.nativeRescheduleAdmit.mockImplementation(async(_scope,saleId,placementId,channelId,postId,command)=>{
+      expect([saleId,placementId,channelId,postId]).toEqual([sale.id,placement.id,placement.telegramChannelId,placement.managedPostId]);
+      expect(command).toMatchObject({originalScheduledAt:placement.scheduledAt,scheduledAt:"2026-12-13T16:00:00.000Z",expectedRevision:expectedUpdatedAt,expectedPlacementRevision:expectedUpdatedAt,originalPlacementScheduledAt:placement.scheduledAt});
+      const receipt={...command,id:"native-op",postId,channelId,status:"SUCCESS",acceptedAt:resultUpdatedAt,updatedAt:resultUpdatedAt,canCancel:false,originalMessageIds:["101"],resultMessageIds:["202"],resultRevision:resultUpdatedAt,adPlacement:{saleId,placementId,expectedRevision:expectedUpdatedAt,originalScheduledAt:placement.scheduledAt,resultRevision:resultUpdatedAt}};
+      state.nativeRescheduleList.mockResolvedValue([receipt]);state.nativeRescheduleDetail.mockResolvedValue(receipt);
+      state.getSale.mockResolvedValue({...sale,placements:[{...placement,updatedAt:resultUpdatedAt,scheduledAt:command.scheduledAt,scheduledManagedAt:command.scheduledAt,managedPost:{...placement.managedPost,updatedAt:resultUpdatedAt,scheduledAt:command.scheduledAt}}]});
+      throw httpError(503);
+    });
+    setup(sale);
+    const user=userEvent.setup();
+    await user.click(await screen.findByRole("button",{name:"Edit placement Synthetic channel"}));
+    await user.click(screen.getByRole("button",{name:"Select Publication date"}));
+    await user.click(screen.getAllByRole("button",{name:/^13$/})[0]);
+    await user.click(screen.getByRole("button",{name:"Save changes"}));
+    await waitFor(()=>expect(state.nativeRescheduleAdmit).toHaveBeenCalledTimes(1));
+    await user.click(await screen.findByRole("button",{name:"Check receipt"}));
+    await screen.findByText("Publication schedule confirmed");
+    await waitFor(()=>expect(screen.getByRole("button",{name:"Return to deal"})).toBeEnabled());
+    expect(screen.getByText(/Confirmed Telegram messages: 202/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:"Return to deal"}));
+    expect(state.nativeRescheduleAdmit).toHaveBeenCalledTimes(1);
+    expect(state.workflow).not.toHaveBeenCalled();
+    expect(state.submit).not.toHaveBeenCalled();
   });
 
   it("keeps an explicit publication date change on the existing workflow without a receipt command", async () => {

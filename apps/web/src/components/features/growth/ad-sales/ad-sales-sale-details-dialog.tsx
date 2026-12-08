@@ -1,6 +1,6 @@
 "use client";
 
-import type { ComponentProps, Dispatch, SetStateAction } from "react";
+import { useState, type ComponentProps, type Dispatch, type SetStateAction } from "react";
 import type { QueryClient } from "@tanstack/react-query";
 import type {
   TelegramAdProduct,
@@ -21,7 +21,9 @@ import { useAppToast } from "@/providers/toast-provider";
 import { ErrorState, Modal } from "@/components/ui/primitives";
 import { useActiveApiRequestScope, apiRequestScopeKey } from "@/hooks/use-active-api-request-scope";
 import type { ApiRequestScope } from "@/lib/http/api-client";
-import { adSaleChanges, priceOnlyPlacementEdit, priceOnlyPlacementBatch, localSchedulePlacementEdit } from "./ad-sales-placement-edit-command";
+import { adSaleChanges, priceOnlyPlacementEdit, priceOnlyPlacementBatch, localSchedulePlacementEdit, nativeSchedulePlacementEdit } from "./ad-sales-placement-edit-command";
+import { useAdSalesNativeReschedule } from "./use-ad-sales-native-reschedule";
+import { AdSalesNativeRescheduleRecovery } from "./ad-sales-native-reschedule-recovery";
 import { useAdSalesPlacementEditCommand } from "./use-ad-sales-placement-edit-command";
 import { useScopedAdSaleDetail } from "./use-scoped-ad-sale-detail";
 import { draftScheduleInput } from "./ad-sales-placement-draft-schedule-command";
@@ -105,6 +107,10 @@ function BoundAdSalesSaleDetailsDialog({
   const earlierReady = !command.pending && !command.storageUnavailable && !draftSchedule.pending && !draftSchedule.storageUnavailable && !priceBatch.pending && !priceBatch.storageUnavailable;
   const notesEdit = useAdSalesLocalEdit(scope,saleId,queryClient,earlierReady);
   const detail = useScopedAdSaleDetail(scope, saleId, earlierReady && !notesEdit.pending && !notesEdit.storageUnavailable);
+  const selectedSale = detail.isFetchedAfterMount && detail.isSuccess ? detail.data : null;
+  const native = useAdSalesNativeReschedule(scope,saleId,queryClient,selectedSale,earlierReady && !notesEdit.pending && !notesEdit.storageUnavailable);
+  const [nativeInput,setNativeInput] = useState<ReturnType<typeof nativeSchedulePlacementEdit>>(null);
+  const [dismissedNative,setDismissedNative] = useState<string|null>(null);
   if (command.pending || command.storageUnavailable) {
     return <AdSalesPlacementEditRecovery command={command} onClose={() => setSelectedSaleId(null)} />;
   }
@@ -117,6 +123,9 @@ function BoundAdSalesSaleDetailsDialog({
   if (notesEdit.pending || notesEdit.storageUnavailable) {
     return <AdSalesLocalEditRecovery command={notesEdit} onClose={() => setSelectedSaleId(null)} />;
   }
+  if (native.blocked || nativeInput || (native.operation && native.operation.id!==dismissedNative)) {
+    return <AdSalesNativeRescheduleRecovery job={native} timezone={workspaceTimezone ?? "UTC"} onClose={()=>setSelectedSaleId(null)} onReturn={()=>{setNativeInput(null);setDismissedNative(native.operation?.id??null);}} onRetry={nativeInput ? ()=>{void native.admit(nativeInput).catch(()=>undefined);} : undefined} />;
+  }
   if (detail.isError) {
     return (
       <Modal open title="Deal" size="xl" onClose={() => setSelectedSaleId(null)}>
@@ -125,7 +134,6 @@ function BoundAdSalesSaleDetailsDialog({
     );
   }
   // The caller's unscoped sale prop may still belong to the previous actor.
-  const selectedSale = detail.isFetchedAfterMount && detail.isSuccess ? detail.data : null;
   return (
     <SaleDetailsModal
       sale={selectedSale}
@@ -182,6 +190,13 @@ function BoundAdSalesSaleDetailsDialog({
         if (batch && await priceBatch.submitIfEnabled(batch)) return false;
         const notes = localEditInput(sale,draft,saleChanges);
         if (notes && await notesEdit.submitIfEnabled(notes)) return false;
+        const nativeEdit = nativeSchedulePlacementEdit(sale,draft,hasSaleChanges);
+        if (nativeEdit) {
+          if (!native.ready || native.loading || native.readError || native.blocked) throw new Error("Check the saved publication schedule before rescheduling.");
+          setNativeInput(nativeEdit);
+          await native.admit(nativeEdit);
+          return false;
+        }
         const localEdit = localSchedulePlacementEdit(sale, draft, hasSaleChanges) ?? priceOnlyPlacementEdit(sale, draft, hasSaleChanges);
         if (localEdit) {
           await command.submit(localEdit);

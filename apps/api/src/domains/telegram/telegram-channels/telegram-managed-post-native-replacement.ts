@@ -6,7 +6,9 @@ import type { Prisma, TelegramManagedPost } from '@prisma/client';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import type { TelegramChannelAccessService } from './telegram-channel-access.service';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { nativeScheduleContentMatches, ordinaryScheduledPostWhere } from './telegram-managed-post-rescheduler-repair';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+import { readTelegramImportClock } from './telegram-import-operation-time';
+import { nativeScheduleContentMatches, scheduledPostRescheduleWhere } from './telegram-managed-post-rescheduler-repair';
 import {
   assertRescheduleActive,
   rescheduleContext,
@@ -41,6 +43,7 @@ export async function publishNativeReplacement(input: {
     workspaceId: input.post.workspaceId,
     channelId: input.post.telegramChannelId,
     owner: context.owner,
+    adPlacementOwner: context.adPlacementOwner,
   };
   await input.store.prepare({
     ...identity,
@@ -55,8 +58,8 @@ export async function publishNativeReplacement(input: {
   });
   const ids = await input.mtproto.publishPost({
     ...input.params,
-    beforeSend: async () => {
-      await input.params.beforeSend?.();
+    beforeSend: async (checkpoint) => {
+      await input.params.beforeSend?.(checkpoint);
       if (context.replacementFor !== input.post.id)
         await input.store.start(identity);
     },
@@ -149,6 +152,7 @@ export async function recoverAcknowledgedNativeReplacement(input: {
   post: TelegramManagedPost;
   owner: string;
   queuesBySource: ReadonlyMap<string, NonNullable<Parameters<typeof nativeScheduleContentMatches>[1]>>;
+  beforeProjection?: (tx: Prisma.TransactionClient) => Promise<void>;
   afterProjection?: (tx: Prisma.TransactionClient) => Promise<void>;
 }) {
   const receipt =
@@ -190,7 +194,9 @@ export async function recoverAcknowledgedNativeReplacement(input: {
     throw new Error(
       'Saved native acknowledgement is not confirmed in Telegram; no replacement sent',
     );
+  let wakePlacement = false;
   const result = await input.prisma.$transaction(async (tx) => {
+    await input.beforeProjection?.(tx);
     const commandId = receipt.owner.startsWith(NATIVE_RESCHEDULE_OWNER_PREFIX)
       ? receipt.owner.slice(NATIVE_RESCHEDULE_OWNER_PREFIX.length) : undefined;
     const command = commandId ? await tx.telegramManagedPostNativeRescheduleOperation.findFirst({
@@ -253,16 +259,17 @@ export async function recoverAcknowledgedNativeReplacement(input: {
         const projected = await tx.telegramManagedPost.findUniqueOrThrow({ where: { id: input.post.id }, select: { updatedAt: true } });
         const saved = await tx.telegramManagedPostNativeRescheduleOperation.updateMany({
           where: { id: command.id, status: command.status, updatedAt: command.updatedAt },
-          data: { status: 'SUCCESS', resultRevision: projected.updatedAt, newMessageIds: receipt.newMessageIds,
-            dueAt: null, claimToken: null, errorCode: null },
+          data: command.adSalePlacementId ? { status: 'PENDING', dueAt: await readTelegramImportClock(tx), claimToken: null, errorCode: null } : { status: 'SUCCESS', resultRevision: projected.updatedAt, newMessageIds: receipt.newMessageIds, dueAt: null, claimToken: null, errorCode: null },
         });
         if (saved.count !== 1) throw new Error('Native reschedule receipt changed before acknowledgement projection');
+        wakePlacement = Boolean(command.adSalePlacementId);
       }
       if (batchItem) await finishBatchAckProjection(tx, batchItem, receipt);
       await input.afterProjection?.(tx);
     }
     return updated;
   });
+  if (wakePlacement) scheduledTaskWakeNotifier.emit('telegram-native-reschedule');
   if (result.count !== 1)
     throw new Error(
       'Recovery claim changed before native acknowledgement projection',
@@ -359,7 +366,7 @@ export async function withOrdinaryNativeReplacement<T>(input: {
   const scope = { id: post.id, workspaceId: post.workspaceId, telegramChannelId: post.telegramChannelId };
   const claim = (tx: Prisma.TransactionClient) => tx.telegramManagedPost.updateMany({
     where: {
-      ...ordinaryScheduledPostWhere(post.workspaceId, post.telegramChannelId),
+      ...scheduledPostRescheduleWhere(post.workspaceId, post.telegramChannelId, [post.id], command?.adPlacementOwner),
       ...scope, updatedAt: post.updatedAt,
       deliveryClaimOwner: null, sendOperations: { none: {} },
       OR: [
@@ -386,7 +393,7 @@ export async function withOrdinaryNativeReplacement<T>(input: {
       ? await verifyOverdueNativeReplacement(input, post, channelReference)
       : undefined;
     const result = await rescheduleContext.run(
-      { owner, scheduledAt: scheduleAt, replacementFor: post.id,
+      { owner, adPlacementOwner: command?.adPlacementOwner, scheduledAt: scheduleAt, replacementFor: post.id,
         ordinaryReplacement: true, verifiedOverdueReplacement: isOverdue, verifiedReplacementSourceId,
         signal: command ? AbortSignal.any([AbortSignal.timeout(60_000), command.signal]) : AbortSignal.timeout(60_000),
         assertOperationActive: command?.assertActive },

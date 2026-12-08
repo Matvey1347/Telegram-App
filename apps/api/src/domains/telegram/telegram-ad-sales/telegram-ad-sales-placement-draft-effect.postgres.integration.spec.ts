@@ -1555,7 +1555,7 @@ integration('Ad Sales draft creation effect in PostgreSQL', () => {
         ensurePlacementBelongsToSale: () =>
           Promise.resolve({
             ...placed,
-            managedPost: { status: 'PUBLISHED' as const, scheduledAt: null },
+            managedPost: { status: 'PUBLISHED' as const, scheduledAt: null, scheduleMode: null, sourceType: null, sourceId: null, updatedAt: new Date() },
           }),
         notifyAdDeletionDueWorkChanged,
         deletePublishedPlacement: (scope: string, placementId: string) =>

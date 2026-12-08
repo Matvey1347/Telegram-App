@@ -12,11 +12,12 @@ export class PlacementDraftScheduleInProgress extends ConflictException {
 export async function assertPlacementDraftScheduleIdle(
   tx: Prisma.TransactionClient,
   placement: { id: string; workspaceId: string },
+  includeNativeReschedule = true,
 ) {
   await assertNoActiveDraftSchedule(tx, {
     workspaceId: placement.workspaceId,
     telegramAdSalePlacementId: placement.id,
-  });
+  }, includeNativeReschedule);
 }
 
 export async function lockIdlePlacementDraftSchedule(
@@ -70,6 +71,7 @@ async function assertNoActiveDraftSchedule(
   scope:
     | { workspaceId: string; telegramAdSalePlacementId: string }
     | { workspaceId: string; telegramAdSaleId: string },
+  includeNativeReschedule = true,
 ) {
   const operation =
     await tx.telegramAdSalePlacementDraftScheduleOperation.findFirst({
@@ -80,6 +82,12 @@ async function assertNoActiveDraftSchedule(
       select: { id: true },
     });
   if (operation) throw new PlacementDraftScheduleInProgress();
+  if (!includeNativeReschedule) return;
+  const native = await tx.telegramManagedPostNativeRescheduleOperation?.findFirst?.({
+    where: { workspaceId: scope.workspaceId, ...("telegramAdSalePlacementId" in scope ? { adSalePlacementId: scope.telegramAdSalePlacementId } : { adSaleId: scope.telegramAdSaleId }), status: { in: ['PENDING','RUNNING','UNKNOWN'] } },
+    select: { id: true },
+  });
+  if (native) throw new PlacementDraftScheduleInProgress();
 }
 
 /** Sale destruction uses a frozen sale version across remote work. Advance it

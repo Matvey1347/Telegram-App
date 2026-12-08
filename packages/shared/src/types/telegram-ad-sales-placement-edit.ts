@@ -1,3 +1,4 @@
+import type { TelegramNativeRescheduleCommand } from "./telegram-managed-posts";
 import type { TelegramAdPricingMode } from "./telegram-ad-sales";
 
 export type TelegramAdSalePlacementEditReceiptRequest = {
@@ -42,4 +43,9 @@ export type TelegramAdSalePlacementEditReceipt = {
   expectedUpdatedAt: string;
   resultUpdatedAt: string;
   publicationReschedule?: TelegramAdSalePlacementLocalRescheduleEvidence;
+};
+
+export type TelegramAdSaleNativeRescheduleCommand = TelegramNativeRescheduleCommand & {
+  expectedPlacementRevision: string;
+  originalPlacementScheduledAt: string;
 };
