@@ -1,3 +1,4 @@
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import { telegramPublicPhotoUrl } from './telegram-mtproto-account-profile';
 import { withTelegramReadDeadline } from './telegram-publication-deadline';
 import { Api, TelegramClient } from 'telegram';
@@ -154,7 +155,11 @@ export class TelegramMtprotoAccounts {
     };
   }
 
-  async getSelfUserWithDetails(client: TelegramClient, fallback?: Api.User) {
+  async getSelfUserWithDetails(
+    client: TelegramClient,
+    fallback?: Api.User,
+    respectFloodWait = false,
+  ) {
     try {
       const full = await client.invoke(
         new Api.users.GetFullUser({ id: new Api.InputUserSelf() }),
@@ -164,7 +169,9 @@ export class TelegramMtprotoAccounts {
       const exact = meId ? users.find((u) => String(u?.id) === meId) : null;
       const candidate = (exact || users[0] || fallback) as Api.User | undefined;
       return candidate || fallback || null;
-    } catch {
+    } catch (error) {
+      if (respectFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+        throw error;
       return fallback || null;
     }
   }

@@ -862,6 +862,46 @@ describe('TelegramMtprotoClient import resolution', () => {
     );
   });
 
+  it('stops an exact read-only invite scan on a later-page FloodWait', async () => {
+    const channel = new Api.Channel({ id: returnBigInt('7001'), title: 'Fixture channel', accessHash: returnBigInt('9001'), broadcast: true, date: 0, photo: new Api.ChatPhotoEmpty() });
+    const self = new Api.User({ id: returnBigInt('100'), accessHash: returnBigInt('1000'), firstName: 'Fixture owner' });
+    fakeClient.getMe.mockResolvedValue(self);
+    const resolve = jest.spyOn(client, 'resolveStoredChannel').mockResolvedValue({ entity: channel } as never);
+    const wait = new Error('FLOOD_WAIT_42');
+    fakeClient.invoke.mockImplementation((request: unknown) => {
+      if (request instanceof Api.users.GetFullUser) return { users: [self] };
+      if (request instanceof Api.channels.GetParticipants) return { users: [], participants: [] };
+      if (request instanceof Api.messages.GetAdminsWithInvites) return { admins: [{ adminId: '100', invitesCount: 2, revokedInvitesCount: 0 }], users: [self] };
+      if (request instanceof Api.messages.GetExportedChatInvites) {
+        if (request.revoked) return { count: 0, invites: [], users: [] };
+        if (request.offsetLink) throw wait;
+        return { count: 2, invites: [{ link: 'https://t.me/+fixture', date: 1, adminId: '100', usage: 1, requested: 0, revoked: false }], users: [self] };
+      }
+      throw new Error('Unexpected read');
+    });
+    const input = { apiId: '1', apiHash: 'fixture', session: 'fixture', channel: { telegramChatId: '7001' }, expectedTelegramUserId: '100', readOnly: true };
+    await expect(client.getAllChannelInviteLinks(input)).rejects.toBe(wait);
+    expect(resolve).toHaveBeenCalledWith(fakeClient, input.channel, true, true, false);
+    const pages = fakeClient.invoke.mock.calls.filter(([request]) => request instanceof Api.messages.GetExportedChatInvites);
+    expect(pages).toHaveLength(3);
+    resolve.mockClear();
+    fakeClient.invoke.mockClear();
+    await expect(client.getAllChannelInviteLinks({ ...input, expectedTelegramUserId: '101' })).rejects.toThrow('original sender');
+    expect(resolve).not.toHaveBeenCalled();
+    expect(fakeClient.invoke).not.toHaveBeenCalled();
+  });
+
+  it('does not fall back to importer queries after FloodWait on a read-only exact invite lookup', async () => {
+    fakeClient.getMe.mockResolvedValue({ id: '100' });
+    const resolve = jest.spyOn(client, 'resolveStoredChannel').mockResolvedValue({ peer: new Api.InputPeerChannel({ channelId: returnBigInt('7001'), accessHash: returnBigInt('9001') }), entity: {} } as never);
+    const wait = new Error('FLOOD_WAIT_42');
+    fakeClient.invoke.mockRejectedValue(wait);
+    const channel = { telegramChatId: '7001' };
+    await expect(client.getChannelInviteLink({ apiId: '1', apiHash: 'fixture', session: 'fixture', channel, inviteLink: 'https://t.me/+fixture', readOnly: true, expectedTelegramUserId: '100' })).rejects.toBe(wait);
+    expect(resolve).toHaveBeenCalledWith(fakeClient, channel, true, true, false);
+    expect(fakeClient.invoke).toHaveBeenCalledTimes(1);
+  });
+
   it('loads invite links for self and another admin via GetAdminsWithInvites', async () => {
     const channel = new Api.Channel({
       id: '7001' as any,

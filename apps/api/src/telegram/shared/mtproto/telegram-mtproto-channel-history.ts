@@ -161,9 +161,15 @@ export class TelegramMtprotoChannelHistory {
                   params.onInviteLinksProgress,
                   params.onInviteLinkLoaded,
                   params.inviteLinksCreatedFrom ?? null,
+                  ...(params.readOnly ? ([true] as const) : []),
                 )
-                .catch(
-                  (error: unknown): TelegramInviteLinksResult => ({
+                .catch((error: unknown): TelegramInviteLinksResult => {
+                  if (
+                    params.readOnly &&
+                    getTelegramFloodWaitSeconds(error) !== null
+                  )
+                    throw error;
+                  return {
                     scope: 'PARTIAL_ADMINS',
                     expectedTotalLinks: null,
                     admins: [],
@@ -171,8 +177,8 @@ export class TelegramMtprotoChannelHistory {
                     warnings: [
                       `Invite-link visibility could not be verified: ${this.context.getTelegramErrorCode(error).match(/^[A-Z][A-Z0-9_]{1,79}$/u)?.[0] ?? 'UNAVAILABLE'}`,
                     ],
-                  }),
-                );
+                  };
+                });
         const inviteLinks = (inviteLinksResult?.links ?? []).map((inv) => ({
           url: inv.url,
           name: inv.title,

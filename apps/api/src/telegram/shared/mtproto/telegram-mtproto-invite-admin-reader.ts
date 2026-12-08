@@ -1,3 +1,4 @@
+import { getTelegramFloodWaitSeconds } from './telegram-session-errors';
 import { BadRequestException } from '@nestjs/common';
 import { Api, TelegramClient } from 'telegram';
 import type { TelegramInviteLinksResult } from './telegram-invite-links.types';
@@ -100,12 +101,18 @@ export class TelegramMtprotoInviteAdminReader {
     );
   }
 
-  public async getInviteAdminPhotoUrl(client: TelegramClient, user: Api.User) {
+  public async getInviteAdminPhotoUrl(
+    client: TelegramClient,
+    user: Api.User,
+    respectFloodWait = false,
+  ) {
     // Invite creators can have a Telegram-generated initials/emoji avatar but no
     // downloadable profile photo. Do not persist a guessed public URL: Telegram
     // commonly returns a 404 for those profiles and the UI must render the
     // creator name fallback instead.
-    return this.context.profilePhotoDataUrl(client, user);
+    return respectFloodWait
+      ? this.context.profilePhotoDataUrl(client, user, true, true)
+      : this.context.profilePhotoDataUrl(client, user);
   }
 
   inviteAdminUserId(row: unknown) {
@@ -141,6 +148,7 @@ export class TelegramMtprotoInviteAdminReader {
     client: TelegramClient,
     entity: ImportableTelegramEntity,
     warnings: string[],
+    respectFloodWait = false,
   ) {
     const usersById = new Map<string, Api.User>();
     let offset = 0;
@@ -175,6 +183,8 @@ export class TelegramMtprotoInviteAdminReader {
         }
         offset += participants.length;
       } catch (error) {
+        if (respectFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+          throw error;
         warnings.push(
           `Telegram admin directory lookup failed: ${this.context.getTelegramErrorCode(error)}`,
         );
@@ -191,6 +201,7 @@ export class TelegramMtprotoInviteAdminReader {
     selfUserId: string | null;
     channelTelegramId?: string | null;
     connectedTelegramUserId?: string | null;
+    respectFloodWait?: boolean;
   }) {
     if (params.selfUserId && String(params.user.id) === params.selfUserId) {
       return new Api.InputUserSelf();
@@ -257,6 +268,11 @@ export class TelegramMtprotoInviteAdminReader {
           return resolved;
         }
       } catch (error) {
+        if (
+          params.respectFloodWait &&
+          getTelegramFloodWaitSeconds(error) !== null
+        )
+          throw error;
         attemptErrors.push({
           strategy,
           errorCode: this.context.getTelegramErrorCode(error),
@@ -311,6 +327,7 @@ export class TelegramMtprotoInviteAdminReader {
     expectedCount?: number;
     createdFrom?: Date | null;
     warnings: string[];
+    respectFloodWait?: boolean;
     onInviteLinkLoaded?: (
       link: TelegramInviteLinksResult['links'][number],
     ) => void | Promise<void>;
@@ -337,7 +354,12 @@ export class TelegramMtprotoInviteAdminReader {
         offsetDate,
         offsetLink,
       }).catch((error: unknown) => {
-        if (!pagesLoaded) throw error;
+        if (
+          !pagesLoaded ||
+          (params.respectFloodWait &&
+            getTelegramFloodWaitSeconds(error) !== null)
+        )
+          throw error;
         params.warnings.push(
           'An invite-link page could not be read; earlier pages were preserved.',
         );
@@ -396,7 +418,11 @@ export class TelegramMtprotoInviteAdminReader {
         if (creator && !photoUrlCache.has(creatorId)) {
           photoUrlCache.set(
             creatorId,
-            await this.getInviteAdminPhotoUrl(params.client, creator),
+            await this.getInviteAdminPhotoUrl(
+              params.client,
+              creator,
+              Boolean(params.respectFloodWait),
+            ),
           );
         }
         const createdAt = this.context.toTelegramDate(resolvedInvite?.date);
@@ -480,12 +506,14 @@ export class TelegramMtprotoInviteAdminReader {
   async getInviteCreatorWithDetails(
     client: TelegramClient,
     fallback: Api.User,
+    respectFloodWait = false,
   ) {
     try {
       const inputUser = await this.resolveInviteAdminInputUser({
         client,
         user: fallback,
         selfUserId: fallback.self ? String(fallback.id) : null,
+        respectFloodWait,
       });
       const response = (await this.context.withTimeout(
         client.invoke(new Api.users.GetFullUser({ id: inputUser })),
@@ -498,7 +526,9 @@ export class TelegramMtprotoInviteAdminReader {
             user instanceof Api.User && String(user.id) === String(fallback.id),
         ) ?? fallback
       );
-    } catch {
+    } catch (error) {
+      if (respectFloodWait && getTelegramFloodWaitSeconds(error) !== null)
+        throw error;
       return fallback;
     }
   }

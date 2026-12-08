@@ -26,8 +26,6 @@ import {
   type TelegramManagedPostHistory,
   type ResolvedTelegramCustomEmojiPack,
   type ExportedInvitePayload,
-  type InviteLinksProgressCallback,
-  type InviteLinkLoadedCallback,
   type TelegramLongLike,
 } from './telegram-mtproto-client-types';
 import { TelegramMtprotoAccounts } from './telegram-mtproto-account';
@@ -545,73 +543,51 @@ export class TelegramMtprotoClient {
     return this.broadcastStatistics.getBroadcastStats(params);
   }
 
-  public async getInviteAdminPhotoUrl(client: TelegramClient, user: Api.User) {
-    return this.inviteAdminReader.getInviteAdminPhotoUrl(client, user);
+  public async getInviteAdminPhotoUrl(
+    ...params: Parameters<
+      TelegramMtprotoInviteAdminReader['getInviteAdminPhotoUrl']
+    >
+  ) {
+    return this.inviteAdminReader.getInviteAdminPhotoUrl(...params);
   }
 
   private async loadChannelInviteAdminsDirectory(
-    client: TelegramClient,
-    entity: ImportableTelegramEntity,
-    warnings: string[],
+    ...params: Parameters<
+      TelegramMtprotoInviteAdminReader['loadChannelInviteAdminsDirectory']
+    >
   ) {
-    return this.inviteAdminReader.loadChannelInviteAdminsDirectory(
-      client,
-      entity,
-      warnings,
-    );
+    return this.inviteAdminReader.loadChannelInviteAdminsDirectory(...params);
   }
 
-  private async resolveInviteAdminInputUser(params: {
-    client: TelegramClient;
-    user: Api.User;
-    selfUserId: string | null;
-    channelTelegramId?: string | null;
-    connectedTelegramUserId?: string | null;
-  }) {
+  private async resolveInviteAdminInputUser(
+    params: Parameters<
+      TelegramMtprotoInviteAdminReader['resolveInviteAdminInputUser']
+    >[0],
+  ) {
     return this.inviteAdminReader.resolveInviteAdminInputUser(params);
   }
 
-  private async collectInviteLinksForAdmin(params: {
-    client: TelegramClient;
-    peer: ImportableTelegramEntity;
-    adminId: Api.TypeInputUser;
-    adminUser: Api.User;
-    knownUsers: Map<string, Api.User>;
-    revoked: boolean;
-    expectedCount?: number;
-    createdFrom?: Date | null;
-    warnings: string[];
-    onInviteLinkLoaded?: (
-      link: TelegramInviteLinksResult['links'][number],
-    ) => void | Promise<void>;
-  }) {
+  private async collectInviteLinksForAdmin(
+    params: Parameters<
+      TelegramMtprotoInviteAdminReader['collectInviteLinksForAdmin']
+    >[0],
+  ) {
     return this.inviteAdminReader.collectInviteLinksForAdmin(params);
   }
 
   private async getAllChannelInviteLinksInternal(
-    client: TelegramClient,
-    entity: ImportableTelegramEntity,
-    onProgress?: InviteLinksProgressCallback,
-    onInviteLinkLoaded?: InviteLinkLoadedCallback,
-    createdFrom?: Date | null,
+    ...params: Parameters<
+      TelegramMtprotoInviteLinks['getAllChannelInviteLinksInternal']
+    >
   ): Promise<TelegramInviteLinksResult> {
-    return this.inviteLinks.getAllChannelInviteLinksInternal(
-      client,
-      entity,
-      onProgress,
-      onInviteLinkLoaded,
-      createdFrom,
-    );
+    return this.inviteLinks.getAllChannelInviteLinksInternal(...params);
   }
 
-  async getAllChannelInviteLinks(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channelRef?: string;
-    channel?: StoredTelegramChannelReference;
-    onProgress?: InviteLinksProgressCallback;
-  }) {
+  async getAllChannelInviteLinks(
+    params: Parameters<
+      TelegramMtprotoInviteLinks['getAllChannelInviteLinks']
+    >[0],
+  ) {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }
 
@@ -622,10 +598,11 @@ export class TelegramMtprotoClient {
   }
 
   private async getInviteCreatorWithDetails(
-    client: TelegramClient,
-    fallback: Api.User,
+    ...params: Parameters<
+      TelegramMtprotoInviteAdminReader['getInviteCreatorWithDetails']
+    >
   ) {
-    return this.inviteAdminReader.getInviteCreatorWithDetails(client, fallback);
+    return this.inviteAdminReader.getInviteCreatorWithDetails(...params);
   }
 
   async getCustomEmojiPack(params: {
