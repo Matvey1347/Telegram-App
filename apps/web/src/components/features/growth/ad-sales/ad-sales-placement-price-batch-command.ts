@@ -1,3 +1,4 @@
+import { readDurableCommandSnapshot, compareAndStoreDurableCommandSnapshot } from "@/lib/durable-command-pointer";
 import type { TelegramAdSalePriceBatchRequest } from "@telegram-system/shared";
 import {
   assertActiveRequestScope,
@@ -28,11 +29,7 @@ export function placementPriceBatchSnapshot(
   scope: ApiRequestScope,
   saleId: string,
 ) {
-  try {
-    return window.sessionStorage.getItem(storageKey(scope, saleId));
-  } catch {
-    return undefined;
-  }
+  return readDurableCommandSnapshot(storageKey(scope, saleId));
 }
 export function parsePlacementPriceBatch(
   raw: string | null | undefined,
@@ -89,12 +86,8 @@ export function compareAndStorePlacementPriceBatch(
     throw new Error("Pending price batch identity changed.");
   const raw = next && JSON.stringify(next);
   try {
-    if (raw) {
-      parsePlacementPriceBatch(raw);
-      window.sessionStorage.setItem(storageKey(scope, saleId), raw);
-    } else window.sessionStorage.removeItem(storageKey(scope, saleId));
-    if (placementPriceBatchSnapshot(scope, saleId) !== raw)
-      throw new Error("Could not persist the price batch command.");
+    if (raw) parsePlacementPriceBatch(raw);
+    compareAndStoreDurableCommandSnapshot(storageKey(scope, saleId), previous && JSON.stringify(previous), raw);
   } finally {
     window.dispatchEvent(new Event(event));
   }

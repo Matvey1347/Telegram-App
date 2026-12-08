@@ -218,6 +218,7 @@ describe("AdSalesSaleDetailsDialog bounded price edit", () => {
     const pending = readPlacementEdit(state.scope, sale.id)!;
     expect(screen.queryByRole("button", { name: "Edit placement Synthetic channel" })).toBeNull();
     view.unmount();
+    sessionStorage.clear();
     state.receipt.mockResolvedValue(result(pending.payload));
     state.getSale.mockResolvedValue(updated(sale));
     setup(sale, undefined, false);

@@ -4,7 +4,7 @@ import {
   folderActivationCommandId,
 } from "./folder-activation-command";
 
-afterEach(() => sessionStorage.clear());
+afterEach(() => {sessionStorage.clear();localStorage.clear();});
 describe("Folder activation retry identity", () => {
   it("reuses the unconfirmed command across a reload and isolates workspace, account and folder", async () => {
     const scope = {
@@ -14,6 +14,7 @@ describe("Folder activation retry identity", () => {
     const folder = crypto.randomUUID();
     const command = folderActivationCommandId(scope, folder);
     expect(folderActivationCommandId(scope, folder)).toBe(command);
+    sessionStorage.clear();
     vi.resetModules();
     const afterReload = await import("./folder-activation-command");
     expect(afterReload.folderActivationCommandId(scope, folder)).toBe(command);

@@ -1,3 +1,4 @@
+import { readDurableCommandSnapshot, compareAndStoreDurableCommandSnapshot } from "@/lib/durable-command-pointer";
 import { z } from "zod";
 import type { TelegramAdSaleLocalEditReceiptRequest } from "@telegram-system/shared";
 import { TELEGRAM_AD_SALE_LOCAL_NOTE_LIMIT } from "@telegram-system/shared";
@@ -87,11 +88,7 @@ export function subscribeLocalEdit(listener: () => void) {
   };
 }
 export function localEditSnapshot(scope: ApiRequestScope, saleId: string) {
-  try {
-    return window.sessionStorage.getItem(storageKey(scope, saleId));
-  } catch {
-    return undefined;
-  }
+  return readDurableCommandSnapshot(storageKey(scope, saleId));
 }
 export function parseLocalEdit(
   raw: string | null | undefined,
@@ -116,12 +113,8 @@ export function compareAndStoreLocalEdit(
     throw new Error("Pending deal note identity changed.");
   const raw = next && JSON.stringify(next);
   try {
-    if (raw) {
-      parseLocalEdit(raw);
-      window.sessionStorage.setItem(storageKey(scope, saleId), raw);
-    } else window.sessionStorage.removeItem(storageKey(scope, saleId));
-    if (localEditSnapshot(scope, saleId) !== raw)
-      throw new Error("Could not persist the pending deal note command.");
+    if (raw) parseLocalEdit(raw);
+    compareAndStoreDurableCommandSnapshot(storageKey(scope, saleId), previous && JSON.stringify(previous), raw);
   } finally {
     window.dispatchEvent(new Event(event));
   }

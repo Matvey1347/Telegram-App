@@ -97,6 +97,7 @@ function open() {
   fireEvent.click(screen.getByRole("button", { name: "История за 90 дней" }));
 }
 beforeEach(() => {
+  localStorage.clear();
   sessionStorage.clear();
   localStorage.setItem("selected-workspace-id", scope.workspaceId);
   setAccessToken(
@@ -114,7 +115,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   sessionStorage.clear();
-  localStorage.removeItem("selected-workspace-id");
+  localStorage.clear();
   clearAccessToken();
 });
 describe("source pipeline controls", () => {

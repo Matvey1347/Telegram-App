@@ -128,7 +128,9 @@ function httpFailure(status: number) {
 const pendingNotice = "Команда ожидает подтверждения";
 const startLabel = "Проанализировать 90 дней";
 beforeEach(() => {
+  localStorage.clear();
   sessionStorage.clear();
+  vi.spyOn(leadDiscoveryApi, "listRefresh").mockResolvedValue([]);
   vi.spyOn(leadDiscoveryApi, "historyCommands").mockResolvedValue([]);
   vi.spyOn(leadDiscoveryApi, "historyCommandReceipt");
   localStorage.setItem("selected-workspace-id", scope.workspaceId);
@@ -143,7 +145,7 @@ beforeEach(() => {
 afterEach(() => {
   sessionStorage.clear();
   vi.restoreAllMocks();
-  localStorage.removeItem("selected-workspace-id");
+  localStorage.clear();
   clearAccessToken();
 });
 
@@ -616,6 +618,7 @@ describe("source table history", () => {
     expect(readLeadHistoryCommand(scope, source.id)).toEqual(original);
     const oldSignal = verify.mock.calls[0][3];
     first.unmount();
+    sessionStorage.clear();
     expect(oldSignal?.aborted).toBe(true);
     progress.mockResolvedValue(
       historyProgress({

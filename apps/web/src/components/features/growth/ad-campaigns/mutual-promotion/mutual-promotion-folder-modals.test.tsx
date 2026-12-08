@@ -159,7 +159,7 @@ describe("MutualPromotionFolderModals", () => {
     await userEvent.click(await screen.findByRole("button", { name: "Activate folder" }));
     await waitFor(() => expect(second.onActivationAccepted).toHaveBeenCalledWith({ scope, operationId: receipt.id }));
     expect(api.activate).toHaveBeenNthCalledWith(2, scope, folderId, commandId);
-    expect(sessionStorage.getItem(`folder-activation-command:${JSON.stringify([scope.workspaceId, scope.actorId, folderId])}`)).toBeNull();
+    expect(localStorage.getItem(`folder-activation-command:${JSON.stringify([scope.workspaceId, scope.actorId, folderId])}`)).toBeNull();
   });
   it("does not navigate away from a new dialog when the closed activation is accepted later", async () => {
     const folderId = crypto.randomUUID();

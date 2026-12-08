@@ -44,3 +44,32 @@ export async function fingerprintCommandKey(logicalKey: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(logicalKey));
   return `durable-operation-command:v1:${Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("")}`;
 }
+
+
+// Scoped command records may include a bounded, explicitly retryable business
+// payload. Never put credentials or unrestricted form drafts in these records.
+export function readDurableCommandSnapshot(key: string): string | null | undefined {
+  try { return readPair(key); } catch { return undefined; }
+}
+
+/** Compare a serialized command before replacing or clearing it. The server
+ * remains authoritative when browser tabs access storage concurrently. */
+export function compareAndStoreDurableCommandSnapshot(
+  key: string,
+  expected: string | null,
+  next: string | null,
+) {
+  if (readDurableCommandSnapshot(key) !== expected)
+    throw new Error("Pending command identity changed.");
+  if (next !== null) {
+    window.localStorage.setItem(key, next);
+    if (window.localStorage.getItem(key) !== next)
+      throw new Error("Could not persist the pending command.");
+  } else if (window.localStorage.getItem(key) === expected) {
+    window.localStorage.removeItem(key);
+  }
+  if (window.sessionStorage.getItem(key) === expected)
+    window.sessionStorage.removeItem(key);
+  if (readDurableCommandSnapshot(key) !== next)
+    throw new Error("Could not verify pending command storage.");
+}

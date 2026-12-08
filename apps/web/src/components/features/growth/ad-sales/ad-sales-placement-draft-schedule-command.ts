@@ -1,9 +1,10 @@
+import { readDurableCommandSnapshot, compareAndStoreDurableCommandSnapshot } from "@/lib/durable-command-pointer";
 import type { ComponentProps } from "react";
 import type {
   TelegramAdSale,
   TelegramAdSalePlacementDraftScheduleRequest,
 } from "@telegram-system/shared";
-import type { ApiRequestScope } from "@/lib/http/api-client";
+import { assertActiveRequestScope, type ApiRequestScope } from "@/lib/http/api-client";
 import type { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 type SaveDraft = Parameters<
@@ -50,11 +51,7 @@ export function placementDraftScheduleSnapshot(
   scope: ApiRequestScope,
   saleId: string,
 ) {
-  try {
-    return window.sessionStorage.getItem(storageKey(scope, saleId));
-  } catch {
-    return undefined;
-  }
+  return readDurableCommandSnapshot(storageKey(scope, saleId));
 }
 
 export function parsePlacementDraftSchedule(
@@ -105,20 +102,14 @@ export function compareAndStoreDraftSchedule(
   previous: PlacementDraftSchedulePointer | null,
   next: PlacementDraftSchedulePointer | null,
 ) {
+  assertActiveRequestScope(scope);
   const snapshot = placementDraftScheduleSnapshot(scope, saleId);
   if (snapshot !== (previous && JSON.stringify(previous)))
     throw new Error("Pending placement draft command identity changed.");
-  const key = storageKey(scope, saleId);
   const raw = next && JSON.stringify(next);
   try {
-    if (raw) {
-      parsePlacementDraftSchedule(raw);
-      window.sessionStorage.setItem(key, raw);
-    } else {
-      window.sessionStorage.removeItem(key);
-    }
-    if (placementDraftScheduleSnapshot(scope, saleId) !== raw)
-      throw new Error("Could not save the placement draft command.");
+    if (raw) parsePlacementDraftSchedule(raw);
+    compareAndStoreDurableCommandSnapshot(storageKey(scope, saleId), previous && JSON.stringify(previous), raw);
   } finally {
     window.dispatchEvent(new Event(event));
   }

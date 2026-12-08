@@ -21,7 +21,7 @@ import { persistPlacementEdit } from "./ad-sales-placement-edit-command";
 const scope = { actorId: "fixture-actor", workspaceId: "fixture-workspace" };
 afterEach(() => {
   clearAccessToken();
-  localStorage.removeItem("selected-workspace-id");
+  localStorage.clear();
   sessionStorage.clear();
 });
 

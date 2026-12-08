@@ -1,5 +1,6 @@
+import { readDurableCommandSnapshot, compareAndStoreDurableCommandSnapshot } from "@/lib/durable-command-pointer";
 import type { LeadHistoryCommandInput } from "@telegram-system/shared";
-import type { ApiRequestScope } from "@/lib/http/api-client";
+import { assertActiveRequestScope, type ApiRequestScope } from "@/lib/http/api-client";
 
 const commandKey = (scope: ApiRequestScope, sourceId: string) =>
   `lead-history-command-v1:${JSON.stringify([scope.workspaceId, scope.actorId, sourceId])}`;
@@ -20,11 +21,7 @@ export function leadHistoryCommandSnapshot(
   scope: ApiRequestScope,
   sourceId: string,
 ): string | null | undefined {
-  try {
-    return window.sessionStorage.getItem(commandKey(scope, sourceId));
-  } catch {
-    return undefined;
-  }
+  return readDurableCommandSnapshot(commandKey(scope, sourceId));
 }
 
 const uuidV4 =
@@ -68,14 +65,13 @@ export function persistLeadHistoryCommand(
   sourceId: string,
   input: LeadHistoryCommandInput,
 ) {
+  assertActiveRequestScope(scope);
   if (readLeadHistoryCommand(scope, sourceId))
     throw new Error("A Lead History command still awaits verification.");
   const key = commandKey(scope, sourceId);
   const raw = JSON.stringify(input);
   try {
-    window.sessionStorage.setItem(key, raw);
-    if (window.sessionStorage.getItem(key) !== raw)
-      throw new Error("Could not persist Lead History command identity.");
+    compareAndStoreDurableCommandSnapshot(key, null, raw);
   } finally {
     notifyCommandChanged();
   }
@@ -86,12 +82,15 @@ export function clearLeadHistoryCommand(
   sourceId: string,
   input: LeadHistoryCommandInput,
 ) {
+  assertActiveRequestScope(scope);
   const persisted = readLeadHistoryCommand(scope, sourceId);
   if (!persisted || persisted.clientCommandId !== input.clientCommandId) return;
   if (JSON.stringify(persisted) !== JSON.stringify(input))
     throw new Error("Pending Lead History command payload changed.");
   try {
-    window.sessionStorage.removeItem(commandKey(scope, sourceId));
+    const raw = leadHistoryCommandSnapshot(scope, sourceId);
+    if (typeof raw !== "string" || JSON.stringify(parseLeadHistoryCommand(raw)) !== JSON.stringify(input)) throw new Error("Pending Lead History command changed.");
+    compareAndStoreDurableCommandSnapshot(commandKey(scope, sourceId), raw, null);
     if (
       readLeadHistoryCommand(scope, sourceId)?.clientCommandId ===
       input.clientCommandId

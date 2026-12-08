@@ -1,3 +1,4 @@
+import { readDurableCommandSnapshot, compareAndStoreDurableCommandSnapshot } from "@/lib/durable-command-pointer";
 import type { ComponentProps } from "react";
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { assertActiveRequestScope, type ApiRequestScope } from "@/lib/http/api-client";
@@ -28,8 +29,8 @@ export type PendingPlacementEdit = {
   payload: { clientCommandId: string; edit: PriceEdit | LocalScheduleEdit };
 };
 const uuidV4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-// Same-tab reload/reopen protection; sessionStorage is not a cross-tab lock.
-// The backend version CAS and immutable receipt remain authoritative.
+// Each pending, scoped command survives closing the tab. Legacy session pointers
+// remain readable until their exact receipt is resolved. The database CAS is authoritative.
 const storageKey = (scope: ApiRequestScope, saleId: string) =>
   `ad-sale-placement-edit-v1:${JSON.stringify([scope.workspaceId, scope.actorId, saleId])}`;
 const event = "ad-sale-placement-edit-command-changed";
@@ -43,11 +44,7 @@ export function subscribePlacementEdit(listener: () => void) {
   };
 }
 export function placementEditSnapshot(scope: ApiRequestScope, saleId: string) {
-  try {
-    return window.sessionStorage.getItem(storageKey(scope, saleId));
-  } catch {
-    return undefined;
-  }
+  return readDurableCommandSnapshot(storageKey(scope, saleId));
 }
 export function parsePlacementEdit(raw: string | null | undefined): PendingPlacementEdit | null {
   if (raw === undefined) throw new Error("Placement edit command storage unavailable.");
@@ -104,8 +101,7 @@ export function persistPlacementEdit(scope: ApiRequestScope, saleId: string, pen
   const raw = JSON.stringify(pending);
   parsePlacementEdit(raw);
   try {
-    window.sessionStorage.setItem(storageKey(scope, saleId), raw);
-    if (placementEditSnapshot(scope, saleId) !== raw) throw new Error("Could not persist placement edit command.");
+    compareAndStoreDurableCommandSnapshot(storageKey(scope, saleId), null, raw);
   } finally {
     window.dispatchEvent(new Event(event));
   }
@@ -114,8 +110,10 @@ export function clearPlacementEdit(scope: ApiRequestScope, saleId: string, pendi
   if (!samePendingPlacementEdit(readPlacementEdit(scope, saleId), pending))
     throw new Error("Pending placement edit identity changed.");
   try {
-    window.sessionStorage.removeItem(storageKey(scope, saleId));
-    if (readPlacementEdit(scope, saleId)) throw new Error("Could not clear placement edit command.");
+    const raw = placementEditSnapshot(scope, saleId);
+    if (typeof raw !== "string" || !samePendingPlacementEdit(parsePlacementEdit(raw), pending))
+      throw new Error("Pending placement edit identity changed.");
+    compareAndStoreDurableCommandSnapshot(storageKey(scope, saleId), raw, null);
   } finally {
     window.dispatchEvent(new Event(event));
   }
