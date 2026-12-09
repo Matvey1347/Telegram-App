@@ -25,7 +25,11 @@ export const telegramChannelMessageTemplatesApi = {
   list: async () =>
     (await api.get<TelegramChannelMessageTemplate[]>(basePath)).data,
   get: async (id: string) =>
-    (await api.get<TelegramChannelMessageTemplate>(`${basePath}/${id}`)).data,
+    (
+      await api.get<TelegramChannelMessageTemplate>(`${basePath}/${id}`, {
+        headers: { "X-Bypass-Response-Cache": "1" },
+      })
+    ).data,
   create: async (payload: TelegramChannelMessageTemplatePayload) =>
     (await api.post<TelegramChannelMessageTemplate>(basePath, payload)).data,
   update: async (id: string, payload: TelegramChannelMessageTemplatePayload) =>

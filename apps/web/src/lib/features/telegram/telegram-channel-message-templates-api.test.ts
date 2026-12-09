@@ -30,4 +30,15 @@ describe("telegramChannelMessageTemplatesApi", () => {
       { feedback: { mode: "silent" } },
     );
   });
+
+  it("bypasses the response cache only for the by-id read used by sending", async () => {
+    await telegramChannelMessageTemplatesApi.get("template-1");
+    expect(get).toHaveBeenCalledWith(
+      "/telegram-channel-message-templates/template-1",
+      { headers: { "X-Bypass-Response-Cache": "1" } },
+    );
+    get.mockClear();
+    await telegramChannelMessageTemplatesApi.list();
+    expect(get).toHaveBeenCalledWith("/telegram-channel-message-templates");
+  });
 });

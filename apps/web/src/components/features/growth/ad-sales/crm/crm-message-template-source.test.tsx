@@ -7,7 +7,7 @@ import { CrmMessageTemplatePicker } from "./crm-message-template-picker";
 
 afterEach(() => vi.restoreAllMocks());
 
-it("shares an in-flight prefetch for the first insert and refetches the source for the next one", async () => {
+it("never inserts from a prefetch that was in flight: every insert reads the source afresh", async () => {
   const template = {
     id: "saved",
     title: "Saved reply",
@@ -17,6 +17,7 @@ it("shares an in-flight prefetch for the first insert and refetches the source f
   vi.spyOn(telegramChannelMessageTemplatesApi, "list").mockResolvedValue([template]);
   vi.spyOn(telegramChannelMessageTemplatesApi, "get").mockResolvedValue(template);
   let resolveSource!: (value: TelegramMessageTemplateSourceResponse) => void;
+  // the hover prefetch hangs (and would carry the old invite link); inserts must not wait for it
   const source = vi.spyOn(telegramChannelMessageTemplatesApi, "source").mockImplementationOnce(
     () => new Promise((resolve) => { resolveSource = resolve; }),
   ).mockResolvedValue({ channels: [] });
@@ -31,10 +32,10 @@ it("shares an in-flight prefetch for the first insert and refetches the source f
   expect(choice.querySelector('[aria-hidden] span')).toHaveClass("!bg-transparent");
   fireEvent.click(choice);
   rerender(view("Changed /"));
-  resolveSource({ channels: [] });
   await waitFor(() => expect(insert).toHaveBeenCalledExactlyOnceWith("First /", "First Welcome!"));
   fireEvent.click(choice);
   await waitFor(() => expect(insert).toHaveBeenLastCalledWith("Changed /", "Changed Welcome!"));
-  // Each insert re-reads the source, so a changed invite link is never served from the prefetch cache.
-  expect(source).toHaveBeenCalledTimes(2);
+  resolveSource({ channels: [] }); // stale prefetch settling late changes nothing
+  // prefetch + one fresh read per insert
+  expect(source).toHaveBeenCalledTimes(3);
 });

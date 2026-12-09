@@ -49,4 +49,22 @@ describe("renderSavedTelegramMessageTemplate", () => {
     vi.spyOn(telegramChannelMessageTemplatesApi, "source").mockResolvedValue({ channels: [] });
     await expect(renderSavedTelegramMessageTemplate(client, template("snap", "t101"))).resolves.toContain("Old 101st");
   });
+
+  it("does not share a pending prefetch that started before the link changed", async () => {
+    const client = new QueryClient();
+    const t = template("{channels}");
+    let releaseOld!: () => void;
+    const source = vi.spyOn(telegramChannelMessageTemplatesApi, "source")
+      .mockImplementationOnce(() => new Promise((resolve) => {
+        releaseOld = () => resolve({ channels: [channel("https://old.link")] } as never);
+      }))
+      .mockResolvedValue({ channels: [channel("https://new.link")] } as never);
+    vi.spyOn(telegramChannelMessageTemplatesApi, "get").mockResolvedValue(t);
+    void client.prefetchQuery(savedTelegramMessageTemplateSource("t1")); // hover prefetch, still in flight
+    await renderSavedTelegramMessageTemplate(client, t);
+    releaseOld(); // the stale prefetch settles after the send was prepared
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(source).toHaveBeenCalledTimes(2);
+    expect(client.getQueryData(savedTelegramMessageTemplateSource("t1").queryKey)).toMatchObject({ channels: [{ inviteLinks: [{ url: "https://new.link" }] }] });
+  });
 });
