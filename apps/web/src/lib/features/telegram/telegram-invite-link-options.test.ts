@@ -15,6 +15,8 @@ const INVITE_CONTRACT: Array<[string, string | null]> = [
   ["tg://join?invite=Abc_12", "https://t.me/+Abc_12"],
   ["+Abc_12", "https://t.me/+Abc_12"],
   [`http://t.me/+${"a".repeat(129)}`, null],
+  [`https://t.me/+Abc_12?utm_content=${"u".repeat(512 - "https://t.me/+Abc_12?utm_content=".length)}`, "https://t.me/+Abc_12"],
+  [`https://t.me/+Abc_12?utm_content=${"u".repeat(538 - "https://t.me/+Abc_12?utm_content=".length)}`, null],
   ["https://t.me/channel", null],
   ["https://example.com/+Abc_12", null],
 ];

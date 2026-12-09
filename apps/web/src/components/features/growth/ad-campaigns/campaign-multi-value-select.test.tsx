@@ -2,7 +2,7 @@ import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { normalizeTelegramInviteLink } from "@telegram-system/shared";
+import { normalizeTelegramInviteLink } from "@telegram-system/shared/telegram-invite-link";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 
 describe("CampaignMultiValueSelect", () => {

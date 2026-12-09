@@ -113,7 +113,7 @@ export function CampaignInviteLinksSelect({
       normalizeSearch={(input) => normalizeTelegramInviteLink(input) ?? input}
       canCreateOption={(input) =>
         isTelegramInviteLink(input) &&
-        !query.links.some(
+        ![...optionsById.values()].some(
           (link) => normalizeTelegramInviteLink(link.url) === normalizeTelegramInviteLink(input),
         )
       }

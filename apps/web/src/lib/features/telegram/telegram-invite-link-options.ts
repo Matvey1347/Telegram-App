@@ -1,4 +1,4 @@
-import { normalizeTelegramInviteLink } from "@telegram-system/shared";
+import { normalizeTelegramInviteLink } from "@telegram-system/shared/telegram-invite-link";
 import type { TelegramInviteLink } from "@/lib/api-types";
 
 export function telegramInviteLinkOptionLabel(
@@ -26,7 +26,7 @@ export function telegramInviteLinkOptionLabel(
   return uses.length ? `${link.name} · ${uses.join(" · ")}` : link.name;
 }
 
-export { normalizeTelegramInviteLink } from "@telegram-system/shared";
+export { normalizeTelegramInviteLink } from "@telegram-system/shared/telegram-invite-link";
 
 export function isTelegramInviteLink(value: string) {
   return normalizeTelegramInviteLink(value) !== null;

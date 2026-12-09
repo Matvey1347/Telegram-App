@@ -4,10 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { TelegramChannelDataType, TelegramSourceType, TelegramUserAccountStatus } from '@prisma/client';
-import {
-  normalizeTelegramInviteLink,
-  type TelegramInviteLinkAccount,
-} from '@telegram-system/shared';
+import type { TelegramInviteLinkAccount } from '@telegram-system/shared';
+import { normalizeTelegramInviteLink } from '@telegram-system/shared/telegram-invite-link';
 import { runBounded } from '../../../common/run-bounded';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -138,7 +136,7 @@ export class TelegramInviteLinkRegistrationService {
     if (!observation) {
       await this.prisma.telegramInviteLink.updateMany({
         where: {
-          workspaceId, telegramChannelId: channelId, url: { in: urlVariants },
+          workspaceId, telegramChannelId: channelId, url: stored?.url ?? inviteLink,
           OR: [{ joinedObserved: true }, { joinedObserved: null }, { requestedObserved: true }, { requestedObserved: null }],
         },
         data: { joinedObserved: false, requestedObserved: false },

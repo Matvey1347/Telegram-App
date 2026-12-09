@@ -286,6 +286,30 @@ describe('TelegramInviteLinkRegistrationService', () => {
     },
   );
 
+  it('resets observation flags only on the refreshed row when Telegram cannot be read', async () => {
+    const { service, prisma, mtproto } = createService();
+    const row = (url: string) => ({
+      url, name: 'x', creatorTelegramUserId: null, creatorFirstName: null,
+      creatorLastName: null, creatorPhotoUrl: null, creatorUsername: null,
+      telegramCreatedAt: null, expireDate: null, memberLimit: null,
+      createsJoinRequest: true, isRevoked: false,
+    });
+    prisma.telegramInviteLink.findMany.mockResolvedValueOnce([
+      row('https://t.me/+valid'), row('https://t.me/joinchat/valid'),
+    ]);
+    mtproto.getChannelInviteLink.mockRejectedValue(new Error('read failed'));
+
+    await expect(
+      service.register('user-1', 'channel-1', 'https://t.me/joinchat/valid'),
+    ).rejects.toBeInstanceOf(BadRequestException);
+
+    expect(prisma.telegramInviteLink.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({ url: 'https://t.me/joinchat/valid' }),
+      }),
+    );
+  });
+
   it('rethrows persistence errors that are not a duplicate', async () => {
     const { service, inviteSync } = createService();
     inviteSync.persistInviteLinkFromRemote.mockRejectedValueOnce(new Error('db down'));
