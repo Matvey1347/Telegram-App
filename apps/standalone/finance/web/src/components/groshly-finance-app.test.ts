@@ -45,6 +45,17 @@ const base = {
 };
 
 describe("groshlySnapshot", () => {
+  it("keeps the parent of a subcategory so editing does not detach it", () => {
+    const snapshot = groshlySnapshot({
+      ...base,
+      categories: [
+        ...base.categories,
+        { id: "child", name: "Cafe", type: "EXPENSE" as const, parentId: "category-1", iconPresentation: { type: "unicode", value: "☕" } },
+      ],
+    }) as { categories: Array<{ id: string; parentId?: string }> };
+    expect(snapshot.categories.find((c) => c.id === "child")?.parentId).toBe("category-1");
+    expect(snapshot.categories.find((c) => c.id === "category-1")?.parentId).toBeUndefined();
+  });
   it("omits cancelled schedules while retaining active and paused payments", () => {
     const payment = { id: "one", name: "Plan", amount: "10", accountId: "account-1", recurrence: "MONTHLY", nextOccurrenceAt: "2026-11-13T12:00:00.000Z", version: 1 };
     const obligations = {
