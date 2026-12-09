@@ -211,6 +211,27 @@ describe('TelegramInviteLinkRegistrationService', () => {
     ).resolves.toMatchObject({ id: 'stored-link', url: 'https://t.me/+valid' });
   });
 
+  it.each([
+    ['https://t.me/joinchat/AbC_d-E', 'https://t.me/+AbC_d-E'],
+    ['https://www.t.me/+AbC_d-E', 'https://t.me/+AbC_d-E'],
+    ['tg://join?invite=AbC_d-E', 'https://t.me/+AbC_d-E'],
+    ['+AbC_d-E', 'https://t.me/+AbC_d-E'],
+  ])('canonicalizes %s keeping hash case', async (input, expected) => {
+    const { service, mtproto } = createService();
+    await service.register('user-1', 'channel-1', input);
+    expect(mtproto.getChannelInviteLink).toHaveBeenCalledWith(
+      expect.objectContaining({ inviteLink: expected }),
+    );
+  });
+
+  it('rethrows persistence errors that are not a duplicate', async () => {
+    const { service, inviteSync } = createService();
+    inviteSync.persistInviteLinkFromRemote.mockRejectedValueOnce(new Error('db down'));
+    await expect(
+      service.register('user-1', 'channel-1', 'https://t.me/+valid'),
+    ).rejects.toThrow('db down');
+  });
+
   it('does not expose channels from another workspace', async () => {
     const { service, mtproto } = createService({ foundChannel: null });
 

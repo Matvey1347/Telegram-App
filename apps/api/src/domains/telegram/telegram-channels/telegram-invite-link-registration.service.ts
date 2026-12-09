@@ -6,6 +6,10 @@ import {
 import { TelegramChannelDataType, TelegramSourceType, TelegramUserAccountStatus } from '@prisma/client';
 import type { TelegramInviteLinkAccount } from '@telegram-system/shared';
 import { runBounded } from '../../../common/run-bounded';
+import {
+  canonicalTelegramInviteLink,
+  parseTelegramInviteReference,
+} from '@api/telegram/shared/imports/telegram-import.helpers';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
@@ -16,13 +20,16 @@ import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { InviteCreationAccessLost, TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 
-const INVITE_URL_PATTERN =
-  /^(?:https?:\/\/)?(?:t|telegram)\.me\/(\+|joinchat\/)([A-Za-z0-9_-]+)(?:[/?#].*)?$/i;
-
-/** Canonical `https://t.me/...` form, or null when the text is not an invite link. */
+/** Canonical `https://t.me/+hash` form, or null when the text is not an invite link. */
 export function normalizeTelegramInviteUrl(value: string) {
-  const match = INVITE_URL_PATTERN.exec(value.trim());
-  return match ? `https://t.me/${match[1].toLowerCase()}${match[2]}` : null;
+  const text = value.trim();
+  const tgJoin = /^tg:\/\/join\?invite=([A-Za-z0-9_-]+)$/i.exec(text);
+  if (tgJoin) return canonicalTelegramInviteLink(tgJoin[1]);
+  const bare = /^\+([A-Za-z0-9_-]+)$/.exec(text);
+  if (bare) return canonicalTelegramInviteLink(bare[1]);
+  const withScheme = /^(?:https?:)?\/\//i.test(text) ? text : `https://${text}`;
+  const withoutQuery = withScheme.replace(/[?#].*$/, '');
+  return parseTelegramInviteReference(withoutQuery)?.inviteLink ?? null;
 }
 
 @Injectable()
@@ -179,7 +186,8 @@ export class TelegramInviteLinkRegistrationService {
         workspaceId,
         currentJoinedCount: existing.joinedCount,
         currentRequestedCount: existing.requestedCount,
-        joinedWithinPeriod: null,
+        joinedWithinPeriod: observation.joinedWithinPeriod ?? null,
+        ...(period?.includePending ? { pendingWithinPeriod: observation.pendingWithinPeriod ?? null } : {}),
       };
     }
     if (!period) await this.inviteSync.recordSingleInviteObservation(workspaceId, channelId, persisted);

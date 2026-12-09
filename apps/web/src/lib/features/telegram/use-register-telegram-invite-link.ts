@@ -1,10 +1,20 @@
 "use client";
 
+import axios from "axios";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
-import { requestErrorMessage } from "@/components/features/telegram/telegram/telegram-channels-workspace-utils";
 import { useAppToast } from "@/providers/toast-provider";
+
+/** Server reasons for 4xx only; a 500 keeps the generic text. */
+function clientErrorMessage(error: unknown) {
+  if (!axios.isAxiosError(error)) return null;
+  const status = error.response?.status ?? 0;
+  if (status < 400 || status >= 500) return null;
+  const raw = error.response?.data?.message;
+  const text = Array.isArray(raw) ? raw.join("\n") : raw;
+  return typeof text === "string" && text.trim() ? text : null;
+}
 
 export function useRegisterTelegramInviteLink({
   channelId,
@@ -38,10 +48,8 @@ export function useRegisterTelegramInviteLink({
         return result;
       } catch (error) {
         operation.fail({
-          message: requestErrorMessage(
-            error,
+          message: clientErrorMessage(error) ??
             "The invite link could not be verified with Telegram.",
-          ),
         });
         throw error;
       }
