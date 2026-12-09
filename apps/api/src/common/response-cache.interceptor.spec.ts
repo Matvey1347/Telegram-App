@@ -97,7 +97,6 @@ describe('ResponseCacheInterceptor', () => {
     '/telegram-crm/lead-discovery/sources',
     '/api/telegram-crm/lead-discovery/candidates?reviewStatus=PENDING',
     '/telegram-crm/lead-discovery/config',
-    '/telegram-channel-message-templates',
     '/api/telegram-channel-message-templates/template-1',
     '/operations/ai/config',
     '/api/operations/ai/usage?scope=SALES',
@@ -153,5 +152,56 @@ describe('ResponseCacheInterceptor', () => {
     expect(result).toEqual({ status: 'success' });
     expect(clearByPrefix).toHaveBeenNthCalledWith(1, 'api:user-1:ws-1');
     expect(clearByPrefix).toHaveBeenNthCalledWith(2, 'api:user-1:no-workspace');
+  });
+
+  describe('message templates', () => {
+    const run = async (method: string, originalUrl: string) => {
+      const getOrSet = jest.fn(
+        (_k: string, _t: number, load: () => Promise<unknown>) => load(),
+      );
+      const clearByPrefix = jest.fn();
+      const interceptor = new ResponseCacheInterceptor({
+        getOrSet,
+        clearByPrefix,
+      } as unknown as ResponseCacheService);
+      await lastValueFrom(
+        interceptor.intercept(
+          httpContext({
+            method,
+            originalUrl,
+            headers: { 'x-workspace-id': 'ws-1' },
+            user: { sub: 'user-1' },
+          }),
+          { handle: () => of({ ok: true }) } as CallHandler,
+        ),
+      );
+      return { getOrSet, clearByPrefix };
+    };
+
+    it('keeps the template list cacheable', async () => {
+      const { getOrSet } = await run('GET', '/telegram-channel-message-templates');
+      expect(getOrSet).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not drop cached reads on the read-only source POST', async () => {
+      for (const url of [
+        '/telegram-channel-message-templates/source',
+        '/api/telegram-channel-message-templates/source',
+      ]) {
+        const { clearByPrefix } = await run('POST', url);
+        expect(clearByPrefix).not.toHaveBeenCalled();
+      }
+    });
+
+    it('still invalidates on real template writes', async () => {
+      for (const [method, url] of [
+        ['POST', '/telegram-channel-message-templates'],
+        ['PATCH', '/telegram-channel-message-templates/template-1'],
+        ['DELETE', '/telegram-channel-message-templates/template-1'],
+      ]) {
+        const { clearByPrefix } = await run(method, url);
+        expect(clearByPrefix).toHaveBeenCalled();
+      }
+    });
   });
 });

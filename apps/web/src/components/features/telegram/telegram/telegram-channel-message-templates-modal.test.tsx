@@ -13,7 +13,6 @@ import { renderWithI18n } from "@/test/render-with-i18n";
 
 const mocks = vi.hoisted(() => ({
   list: vi.fn(),
-  get: vi.fn(),
   source: vi.fn(),
   remove: vi.fn(),
   sendPostPreview: vi.fn(),
@@ -31,7 +30,6 @@ vi.mock(
     },
     telegramChannelMessageTemplatesApi: {
       list: mocks.list,
-      get: mocks.get,
       source: mocks.source,
       remove: mocks.remove,
     },
@@ -102,8 +100,8 @@ beforeEach(() => {
   localStorage.setItem("selected-workspace-id", "workspace-1");
   Object.values(mocks).forEach((mock) => mock.mockReset());
   mocks.list.mockResolvedValue([savedTemplate]);
-  mocks.get.mockResolvedValue(savedTemplate);
   mocks.source.mockResolvedValue({
+    template: savedTemplate,
     channels: [
       {
         id: "channel-1",

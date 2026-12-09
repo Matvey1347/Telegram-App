@@ -16,28 +16,26 @@ const saved = {
 
 function setup() {
   vi.spyOn(telegramChannelMessageTemplatesApi, "list").mockResolvedValue([saved]);
-  const get = vi.spyOn(telegramChannelMessageTemplatesApi, "get").mockResolvedValue({ ...saved, bodyTemplate: "Fresh link" });
-  const source = vi.spyOn(telegramChannelMessageTemplatesApi, "source").mockResolvedValue({ channels: [] });
+  const source = vi.spyOn(telegramChannelMessageTemplatesApi, "source")
+    .mockResolvedValue({ template: { ...saved, bodyTemplate: "Fresh link" }, channels: [] });
   const insert = vi.fn();
   render(<QueryClientProvider client={new QueryClient()}>
     <CrmMessageTemplatePicker text="First /" token="" onInsert={insert} />
   </QueryClientProvider>);
-  return { get, source, insert };
+  return { source, insert };
 }
 
 it("reads nothing but the list while the picker is shown, hovered or focused", async () => {
-  const { get, source } = setup();
+  const { source } = setup();
   const choice = await screen.findByRole("button", { name: "Saved reply" });
   fireEvent.pointerEnter(choice);
   fireEvent.focus(choice);
   expect(source).not.toHaveBeenCalled();
-  expect(get).not.toHaveBeenCalled();
 });
 
 it("inserts the freshly read template when selected", async () => {
-  const { get, source, insert } = setup();
+  const { source, insert } = setup();
   fireEvent.click(await screen.findByRole("button", { name: "Saved reply" }));
   await waitFor(() => expect(insert).toHaveBeenCalledExactlyOnceWith("First /", "First Fresh link"));
-  expect(get).toHaveBeenCalledExactlyOnceWith("saved");
   expect(source).toHaveBeenCalledExactlyOnceWith({ templateId: "saved" });
 });
