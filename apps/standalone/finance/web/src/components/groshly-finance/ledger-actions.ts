@@ -8,6 +8,7 @@ import type {
   ConsumerFinanceTransferPage,
   ConsumerFinanceStartup,
 } from "@telegram-system/shared";
+import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { groshlySnapshot } from "./snapshot";
 import type { GroshlyReadModel } from "./use-read-model";
 
@@ -98,6 +99,22 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         : [...live.categories, saved],
     };
     queryClient.setQueryData(groshlyReadKey, nextFinance);
+    // A necessity change makes the server reclassify the category's past
+    // operations. Reconcile that history separately from the write result: a
+    // failed refresh must neither fail the save nor invite a duplicate Save.
+    if (id && values.necessity !== previous?.necessity) {
+      void Promise.allSettled([
+        queryClient.invalidateQueries({
+          queryKey: consumerFinanceKeys.transactionLists(botId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: consumerFinanceKeys.dashboardRoot(botId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: consumerFinanceKeys.analyticsRoot(botId),
+        }),
+      ]);
+    }
     // No re-read: the response is the server truth for this row, and a failed
     // refetch would flip the whole app into its startup-error screen.
     return groshlySnapshot({

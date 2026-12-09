@@ -152,9 +152,9 @@ describe("saveCategory edit payload", () => {
     obligationsKey: ["o"],
     obligations: { data: undefined },
     refreshSnapshot: vi.fn(),
-  } as never;
+  };
   it("keeps the parent and omits unchanged emoji/necessity", async () => {
-    const { saveCategory } = groshlyLedgerActions("bot", model);
+    const { saveCategory } = groshlyLedgerActions("bot", model as never);
     const values = { name: "Cafe", emoji: "✨", type: "expense", necessity: "optional", parentId: "p1" };
     await saveCategory({ id: "c1", values, previous: { emoji: "✨", necessity: "optional" } });
     const sent = api.updateCategory.mock.calls[0][2];
@@ -162,9 +162,37 @@ describe("saveCategory edit payload", () => {
     expect(sent).not.toHaveProperty("emoji");
     expect(sent).not.toHaveProperty("necessity");
   });
+  it("reconciles reclassified history on a necessity change without failing the save", async () => {
+    const { saveCategory } = groshlyLedgerActions("bot", model as never);
+    api.updateCategory.mockClear();
+    const invalidate = vi
+      .spyOn(model.queryClient, "invalidateQueries")
+      .mockRejectedValue(new Error("history refresh failed"));
+    await expect(
+      saveCategory({
+        id: "c1",
+        values: { name: "Old", emoji: "✨", type: "expense", necessity: "essential" },
+        previous: { emoji: "✨", necessity: "optional" },
+      }),
+    ).resolves.toBeDefined();
+    expect(api.updateCategory).toHaveBeenCalledOnce();
+    const keys = invalidate.mock.calls.map((call) => (call[0] as { queryKey: readonly unknown[] }).queryKey);
+    expect(keys).toContainEqual(["consumer-finance", "bot", "transactions"]);
+    expect(keys).toContainEqual(["consumer-finance", "bot", "dashboard"]);
+  });
+  it("leaves history alone when necessity is unchanged", async () => {
+    const { saveCategory } = groshlyLedgerActions("bot", model as never);
+    const invalidate = vi.spyOn(model.queryClient, "invalidateQueries").mockResolvedValue(undefined);
+    await saveCategory({
+      id: "c1",
+      values: { name: "Renamed", emoji: "✨", type: "expense", necessity: "optional" },
+      previous: { emoji: "✨", necessity: "optional" },
+    });
+    expect(invalidate).not.toHaveBeenCalled();
+  });
   it("sends changed fields and clears the parent with null", async () => {
     api.updateCategory.mockClear();
-    const { saveCategory } = groshlyLedgerActions("bot", model);
+    const { saveCategory } = groshlyLedgerActions("bot", model as never);
     await saveCategory({
       id: "c1",
       values: { name: "Cafe", emoji: "☕", type: "expense", necessity: "essential" },
