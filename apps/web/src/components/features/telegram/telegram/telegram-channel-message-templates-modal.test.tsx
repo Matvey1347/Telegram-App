@@ -26,7 +26,6 @@ vi.mock(
     telegramMessageTemplateKeys: {
       all: ["templates"],
       list: () => ["templates", "list"],
-      byId: (id: string) => ["templates", "item", id],
       source: (ids: string[]) => ["templates", "source", ...ids],
       savedSource: (id: string) => ["templates", "source", "saved", id],
     },

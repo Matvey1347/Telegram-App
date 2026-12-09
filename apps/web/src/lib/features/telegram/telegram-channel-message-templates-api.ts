@@ -12,11 +12,7 @@ const silentFeedback = { feedback: { mode: "silent" } } as never;
 export const telegramMessageTemplateKeys = {
   all: ["telegram-channel-message-templates"] as const,
   list: () => ["telegram-channel-message-templates", "list"] as const,
-  byId: (templateId: string) =>
-    ["telegram-channel-message-templates", "item", templateId] as const,
   sources: () => ["telegram-channel-message-templates", "source"] as const,
-  savedSource: (templateId: string) =>
-    ["telegram-channel-message-templates", "source", "saved", templateId] as const,
   source: (channelIds: string[]) =>
     ["telegram-channel-message-templates", "source", ...channelIds] as const,
 };

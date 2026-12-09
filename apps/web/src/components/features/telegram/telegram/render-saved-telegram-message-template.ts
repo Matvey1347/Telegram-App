@@ -1,31 +1,16 @@
-import { queryOptions, type QueryClient } from "@tanstack/react-query";
 import type { TelegramChannelMessageTemplate } from "@telegram-system/shared";
-import { telegramChannelMessageTemplatesApi, telegramMessageTemplateKeys } from "@/lib/features/telegram/telegram-channel-message-templates-api";
+import { telegramChannelMessageTemplatesApi } from "@/lib/features/telegram/telegram-channel-message-templates-api";
 import { renderTelegramChannelMessageTemplate } from "./telegram-channel-message-template-format";
 
-export const savedTelegramMessageTemplateSource = (templateId: string) => queryOptions({
-  queryKey: telegramMessageTemplateKeys.savedSource(templateId),
-  queryFn: () => telegramChannelMessageTemplatesApi.source({ templateId }),
-  staleTime: 60_000,
-  retry: false,
-});
-
 /**
- * Sending must use the saved server version. It reads the template by id (not the capped,
- * shared list query) and the channel/invite-link source from a request of its own: a prefetch
- * that started before the link changed is cancelled instead of being shared.
+ * Sending always reads the saved template fresh with one direct GET /:id (response cache bypassed
+ * for that call only) plus the channel source. Nothing is shared through the query cache, so
+ * concurrent preparations never cancel each other and hovering reads nothing.
  */
-export async function renderSavedTelegramMessageTemplate(client: QueryClient, template: TelegramChannelMessageTemplate) {
-  const source = savedTelegramMessageTemplateSource(template.id);
-  await client.cancelQueries({ queryKey: source.queryKey });
+export async function renderSavedTelegramMessageTemplate(template: Pick<TelegramChannelMessageTemplate, "id">) {
   const [current, { channels }] = await Promise.all([
-    client.fetchQuery({
-      queryKey: telegramMessageTemplateKeys.byId(template.id),
-      queryFn: () => telegramChannelMessageTemplatesApi.get(template.id),
-      staleTime: 0,
-      retry: false,
-    }),
-    client.fetchQuery({ ...source, staleTime: 0 }),
+    telegramChannelMessageTemplatesApi.get(template.id),
+    telegramChannelMessageTemplatesApi.source({ templateId: template.id }),
   ]);
   return renderTelegramChannelMessageTemplate(current.bodyTemplate, channels, {
     ...current,
