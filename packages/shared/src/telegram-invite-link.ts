@@ -5,12 +5,15 @@
  */
 const INVITE_PATH = /^\/(?:\+|joinchat\/)([A-Za-z0-9_-]{1,128})\/?$/i;
 
-/** Same bound as the register DTO (`@MaxLength(512)`). */
+/**
+ * Same bound and unit as the register DTO: class-validator `@MaxLength(512)`
+ * counts Unicode code points, not UTF-16 code units.
+ */
 export const TELEGRAM_INVITE_LINK_MAX_LENGTH = 512;
 
 export function normalizeTelegramInviteLink(value: string): string | null {
   const text = String(value ?? '').trim();
-  if (!text || text.length > TELEGRAM_INVITE_LINK_MAX_LENGTH) return null;
+  if (!text || [...text].length > TELEGRAM_INVITE_LINK_MAX_LENGTH) return null;
   const tgJoin = /^tg:\/\/join\?invite=([A-Za-z0-9_-]{1,128})$/i.exec(text);
   if (tgJoin) return `https://t.me/+${tgJoin[1]}`;
   const bare = /^\+([A-Za-z0-9_-]{1,128})$/.exec(text);

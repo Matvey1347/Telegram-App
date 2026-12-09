@@ -1,3 +1,4 @@
+import { maxLength } from 'class-validator';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { InviteCreationAccessLost } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 import { TelegramInviteLinkRegistrationService } from './telegram-invite-link-registration.service';
@@ -308,6 +309,19 @@ describe('TelegramInviteLinkRegistrationService', () => {
         where: expect.objectContaining({ url: 'https://t.me/joinchat/valid' }),
       }),
     );
+  });
+
+  it.each(['я', '😀'])('measures link length like the DTO (code points, %s)', async (char) => {
+    const base = 'https://t.me/+valid?utm_content=';
+    const at = (count: number) => base + char.repeat(count - [...base].length);
+    const { service } = createService();
+    for (const [count, accepted] of [[512, true], [513, false]] as const) {
+      const url = at(count);
+      expect(maxLength(url, 512)).toBe(accepted);
+      const call = service.register('user-1', 'channel-1', url);
+      if (accepted) await expect(call).resolves.toMatchObject({ url: 'https://t.me/+valid' });
+      else await expect(call).rejects.toBeInstanceOf(BadRequestException);
+    }
   });
 
   it('rethrows persistence errors that are not a duplicate', async () => {
