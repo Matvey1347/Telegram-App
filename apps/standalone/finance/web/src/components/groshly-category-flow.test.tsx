@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentType } from "react";
 import { GroshlyApp } from "@finance-web/groshly/main";
@@ -91,6 +92,30 @@ describe("Groshly category creation", () => {
   });
 });
 
+describe("late category response", () => {
+  it("does not close or clear a newer draft the user opened meanwhile", async () => {
+    const data = setup();
+    let finish!: (value: Snapshot) => void;
+    const onSaveCategory = vi.fn(
+      () => new Promise<Snapshot>((resolve) => { finish = resolve; }),
+    );
+    render(<TestApp initialData={data} previewScreen="categories" onSaveCategory={onSaveCategory} />);
+
+    openNewCategory("First");
+    await waitFor(() => expect(onSaveCategory).toHaveBeenCalledOnce());
+    fireEvent.click(screen.getByRole("button", { name: /back/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Create category" }));
+    fireEvent.change(screen.getByPlaceholderText("e.g. Travel"), { target: { value: "Second" } });
+
+    finish({
+      ...data,
+      categories: [...data.categories, { id: "s1", name: "First", nameEn: "First", emoji: "✨", type: "expense", necessity: "optional" }] as never,
+    });
+    await waitFor(() => expect(screen.getByText("Category created")).toBeInTheDocument());
+    expect(screen.getByPlaceholderText("e.g. Travel")).toHaveValue("Second");
+  });
+});
+
 describe("groshlyCategoryInput", () => {
   it("maps form values to the API contract", () => {
     expect(
@@ -108,7 +133,26 @@ describe("groshlyCategoryInput", () => {
 });
 
 describe("saveCategory edit payload", () => {
-  const model = { refreshSnapshot: vi.fn().mockResolvedValue("snap") } as never;
+  const queryClient = new QueryClient();
+  const groshlyReadKey = ["read"] as const;
+  const live = {
+    authenticated: true,
+    profile: { defaultCurrency: "UAH", classifyExpenses: false, splitExpenses: false, defaultExpenseCategoryId: null, defaultIncomeCategoryId: null, timezone: "UTC", locale: "en", telegramUser: { displayName: "T", username: null, avatarUrl: null } },
+    accounts: [],
+    categories: [{ id: "c1", name: "Old", type: "EXPENSE", iconPresentation: { type: "unicode", value: "✨" } }],
+  };
+  queryClient.setQueryData(groshlyReadKey, live);
+  api.updateCategory.mockImplementation(async (_b: string, id: string, p: { name: string }) => ({ ...live.categories[0], id, name: p.name }));
+  const model = {
+    financeData: { data: live },
+    queryClient,
+    groshlyReadKey,
+    historyKey: ["h"],
+    transferHistoryKey: ["t"],
+    obligationsKey: ["o"],
+    obligations: { data: undefined },
+    refreshSnapshot: vi.fn(),
+  } as never;
   it("keeps the parent and omits unchanged emoji/necessity", async () => {
     const { saveCategory } = groshlyLedgerActions("bot", model);
     const values = { name: "Cafe", emoji: "✨", type: "expense", necessity: "optional", parentId: "p1" };

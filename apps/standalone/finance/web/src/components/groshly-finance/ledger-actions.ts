@@ -1,6 +1,7 @@
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import type {
+  ConsumerFinanceCategory,
   ConsumerFinanceHistoryPage,
   ConsumerFinanceTransaction,
   ConsumerFinanceTransfer,
@@ -68,20 +69,51 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
     values: Record<string, unknown>;
     previous?: Record<string, unknown> | null;
   }) => {
+    if (!financeData.data?.authenticated)
+      throw new Error("Finance data is unavailable");
     const input = groshlyCategoryInput(values);
+    let saved: ConsumerFinanceCategory;
     if (id) {
       // Unchanged emoji/necessity stay out of the payload: the snapshot can
       // only show a placeholder for image icons, and the server rewrites
       // operation necessity whenever necessity is sent.
       const { emoji, necessity, ...rest } = input;
-      await consumerFinanceLedgerApi.updateCategory(botId, id, {
+      saved = await consumerFinanceLedgerApi.updateCategory(botId, id, {
         ...rest,
         parentId: input.parentId ?? null,
         ...(values.emoji === previous?.emoji ? {} : { emoji }),
         ...(values.necessity === previous?.necessity ? {} : { necessity }),
       });
-    } else await consumerFinanceLedgerApi.createCategory(botId, input);
-    return refreshSnapshot();
+    } else saved = await consumerFinanceLedgerApi.createCategory(botId, input);
+    // The write is committed: make the cache authoritative with the response
+    // so a retry cannot create a duplicate.
+    await queryClient.cancelQueries({ queryKey: groshlyReadKey });
+    const live =
+      queryClient.getQueryData<ConsumerFinanceStartup>(groshlyReadKey);
+    if (!live?.authenticated) return refreshSnapshot();
+    const nextFinance = {
+      ...live,
+      categories: live.categories.some((row) => row.id === saved.id)
+        ? live.categories.map((row) => (row.id === saved.id ? saved : row))
+        : [...live.categories, saved],
+    };
+    queryClient.setQueryData(groshlyReadKey, nextFinance);
+    // No re-read: the response is the server truth for this row, and a failed
+    // refetch would flip the whole app into its startup-error screen.
+    return groshlySnapshot({
+      ...nextFinance,
+      transactions: queryClient.getQueryData<ConsumerFinanceHistoryPage>(
+        historyKey,
+      ) ?? { items: [], nextCursor: null },
+      transfers:
+        queryClient.getQueryData<ConsumerFinanceTransferPage>(
+          transferHistoryKey,
+        ),
+      obligations:
+        queryClient.getQueryData<NonNullable<typeof obligations.data>>(
+          obligationsKey,
+        ) ?? obligations.data,
+    });
   };
   const saveLedgerEntry = async (input: {
     draft: {
