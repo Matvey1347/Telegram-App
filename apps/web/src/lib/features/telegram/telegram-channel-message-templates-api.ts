@@ -12,6 +12,8 @@ const silentFeedback = { feedback: { mode: "silent" } } as never;
 export const telegramMessageTemplateKeys = {
   all: ["telegram-channel-message-templates"] as const,
   list: () => ["telegram-channel-message-templates", "list"] as const,
+  byId: (templateId: string) =>
+    ["telegram-channel-message-templates", "item", templateId] as const,
   sources: () => ["telegram-channel-message-templates", "source"] as const,
   savedSource: (templateId: string) =>
     ["telegram-channel-message-templates", "source", "saved", templateId] as const,
@@ -22,6 +24,8 @@ export const telegramMessageTemplateKeys = {
 export const telegramChannelMessageTemplatesApi = {
   list: async () =>
     (await api.get<TelegramChannelMessageTemplate[]>(basePath)).data,
+  get: async (id: string) =>
+    (await api.get<TelegramChannelMessageTemplate>(`${basePath}/${id}`)).data,
   create: async (payload: TelegramChannelMessageTemplatePayload) =>
     (await api.post<TelegramChannelMessageTemplate>(basePath, payload)).data,
   update: async (id: string, payload: TelegramChannelMessageTemplatePayload) =>

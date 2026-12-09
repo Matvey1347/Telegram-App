@@ -111,7 +111,7 @@ export class ResponseCacheInterceptor implements NestInterceptor {
     if (this.isAuthMutation(url)) return true;
     if (/\/operator-publication-evidence(?:\/|$)/u.test(url)) return true;
     if (
-      /^\/(?:api\/)?(?:telegram-crm|telegram-ad-sales)(?:\?|\/|$)/.test(url) ||
+      /^\/(?:api\/)?(?:telegram-crm|telegram-ad-sales|telegram-channel-message-templates)(?:\?|\/|$)/.test(url) ||
       /^\/(?:api\/)?telegram-channels\/[^/]+\/ai-posting\/test-runs(?:[/?]|$)/.test(url) ||
       /^\/(?:api\/)?operations\/ai(?:\?|\/|$)/.test(url) ||
       /^\/(?:api\/)?operations\/notifications(?:\?|\/|$)/.test(url)

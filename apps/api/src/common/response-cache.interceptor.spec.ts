@@ -97,6 +97,8 @@ describe('ResponseCacheInterceptor', () => {
     '/telegram-crm/lead-discovery/sources',
     '/api/telegram-crm/lead-discovery/candidates?reviewStatus=PENDING',
     '/telegram-crm/lead-discovery/config',
+    '/telegram-channel-message-templates',
+    '/api/telegram-channel-message-templates/template-1',
     '/operations/ai/config',
     '/api/operations/ai/usage?scope=SALES',
     '/operations/ai/operations?limit=25',
