@@ -1,16 +1,21 @@
 import { BadRequestException } from '@nestjs/common';
+import { CROSS_PROMOTION_MOVE_NEEDS_REPLACEMENT } from '@telegram-system/shared';
 import { CrossPromotionPublicationTimeService } from './cross-promotion-publication-time.service';
 
 const minute = 60_000;
 const hour = 60 * minute;
-const iso = (offset: number) => new Date(Date.now() + offset).toISOString();
+// One base instant keeps every fixture duration exact.
+const base = Date.now();
+const iso = (offset: number) => new Date(base + offset).toISOString();
 
 type Post = { status: string; scheduledAt: Date; telegramRemoteStatus: string };
+type Run = (tx: unknown) => Promise<unknown>;
 type Placement = {
   telegramChannelId: string;
   scheduledAt: string;
   deleteAt?: string | null;
 };
+type Dto = ReturnType<ReturnType<typeof setup>['withFirstAt']>;
 
 const publication = (id: string, placement: Placement) => ({
   id,
@@ -45,6 +50,7 @@ function setup(
     id: 'plan-1',
     workspaceId: 'workspace-1',
     status: statuses.plan ?? 'SCHEDULED',
+    publisherChannelIds: ['channel-1'],
     scheduledAt: new Date(first.scheduledAt),
     nextDueAt: new Date(first.scheduledAt),
     trackingEndsAt: new Date(first.deleteAt),
@@ -78,16 +84,24 @@ function setup(
   const ids = (where: { id: { in: string[] } }) =>
     where.id.in.filter((id) => posts[id]);
   const prisma = {
-    $executeRaw: jest.fn(() => Promise.resolve(1)),
-    $transaction: jest.fn((run: (tx: unknown) => Promise<unknown>) =>
-      run(prisma),
-    ),
+    $queryRaw: jest.fn(() => Promise.resolve([])),
+    $transaction: jest.fn<Promise<unknown>, [Run]>(),
     crossPromotionPlan: {
       findFirst: jest.fn(() => Promise.resolve({ ...row })),
-      update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
-        Object.assign(row, data);
-        return Promise.resolve(row);
-      }),
+      updateMany: jest.fn(
+        ({
+          where,
+          data,
+        }: {
+          where: { status: { notIn: string[] } };
+          data: Record<string, unknown>;
+        }) => {
+          if (where.status.notIn.includes(row.status as string))
+            return Promise.resolve({ count: 0 });
+          Object.assign(row, data);
+          return Promise.resolve({ count: 1 });
+        },
+      ),
     },
     telegramManagedPost: {
       findFirst: jest.fn(({ where }: { where: { id: string } }) =>
@@ -97,8 +111,8 @@ function setup(
         Promise.resolve(
           ids(where).map((id) => ({
             id,
-            status: posts[id].status,
             telegramChannelId: 'channel-1',
+            ...posts[id],
           })),
         ),
       ),
@@ -109,6 +123,7 @@ function setup(
       ),
     },
   };
+  prisma.$transaction.mockImplementation((run) => run(prisma));
   // Telegram accepts the move: the managed post now carries the new instant.
   const telegram = {
     scheduleManagedPost: jest.fn(
@@ -135,7 +150,11 @@ function setup(
     } as never,
     telegram as never,
   );
-  const withFirstAt = (offset: number, partner?: Placement[]) => ({
+  const withFirstAt = (
+    offset: number,
+    partner?: Placement[],
+    secondOffset?: number,
+  ) => ({
     kind: 'DIRECT_MUTUAL' as const,
     title: 'VP',
     publisherChannelIds: ['channel-1'],
@@ -152,11 +171,16 @@ function setup(
           scheduledAt: iso(offset),
           deleteAt: iso(offset - hour),
         }),
-        publication('publisher-2', second),
+        publication(
+          'publisher-2',
+          secondOffset === undefined
+            ? second
+            : { ...second, scheduledAt: iso(secondOffset) },
+        ),
       ],
     },
   });
-  return { service, row, posts, telegram, withFirstAt, first, second };
+  return { service, prisma, row, posts, telegram, withFirstAt, first, second };
 }
 
 const stored = (row: Record<string, unknown>, index: number) =>
@@ -165,15 +189,15 @@ const stored = (row: Record<string, unknown>, index: number) =>
       publisherPublications: { placements: Placement[] }[];
     }
   ).publisherPublications[index].placements[0];
-const firstTime = (dto: {
-  publicationPost: { publisherPublications: { placements: Placement[] }[] };
-}) => dto.publicationPost.publisherPublications[0].placements[0].scheduledAt;
+const timeOf = (dto: Dto, index = 0) =>
+  dto.publicationPost.publisherPublications[index].placements[0].scheduledAt;
+const plusDay = (value: string) =>
+  new Date(Date.parse(value) + 24 * hour).toISOString();
 
 describe('CrossPromotionPublicationTimeService', () => {
   it('reschedules only the moved publication in Telegram, then records its new time', async () => {
     const { service, row, telegram, withFirstAt, second } = setup();
     const dto = withFirstAt(40 * minute);
-    const newAt = firstTime(dto);
 
     await service.move('user-1', 'plan-1', dto);
 
@@ -182,15 +206,15 @@ describe('CrossPromotionPublicationTimeService', () => {
       'user-1',
       'channel-1',
       'post-1',
-      { scheduledAt: newAt },
+      { scheduledAt: timeOf(dto) },
     );
     expect(stored(row, 0)).toMatchObject({
-      scheduledAt: newAt,
-      deleteAt: new Date(Date.parse(newAt) + 24 * hour).toISOString(),
+      scheduledAt: timeOf(dto),
+      deleteAt: plusDay(timeOf(dto)),
     });
     expect(stored(row, 1)).toEqual(second);
     expect(row).toMatchObject({ status: 'SCHEDULED', lastError: null });
-    expect((row.scheduledAt as Date).toISOString()).toBe(newAt);
+    expect((row.scheduledAt as Date).toISOString()).toBe(timeOf(dto));
   });
 
   it('returns a definite Telegram error and keeps the old time', async () => {
@@ -214,7 +238,7 @@ describe('CrossPromotionPublicationTimeService', () => {
     const { service, row, posts, telegram, withFirstAt } = setup();
     const dto = withFirstAt(40 * minute);
     telegram.scheduleManagedPost.mockImplementationOnce(() => {
-      posts['post-1'].scheduledAt = new Date(firstTime(dto));
+      posts['post-1'].scheduledAt = new Date(timeOf(dto));
       return Promise.reject(new Error('acknowledgement not persisted'));
     });
 
@@ -222,7 +246,7 @@ describe('CrossPromotionPublicationTimeService', () => {
       'acknowledgement not persisted',
     );
 
-    expect(stored(row, 0).scheduledAt).toBe(firstTime(dto));
+    expect(stored(row, 0).scheduledAt).toBe(timeOf(dto));
   });
 
   it('never auto-deletes before a possibly moved post when the outcome is uncertain', async () => {
@@ -238,14 +262,47 @@ describe('CrossPromotionPublicationTimeService', () => {
     );
 
     expect(stored(row, 0).scheduledAt).toBe(first.scheduledAt);
-    expect(Date.parse(stored(row, 0).deleteAt!)).toBe(
-      Date.parse(firstTime(dto)) + 24 * hour,
-    );
+    expect(stored(row, 0).deleteAt).toBe(plusDay(timeOf(dto)));
     expect(row.lastError).toBe('response lost');
   });
 
+  it('widens auto-delete before Telegram, so a crash after the move cannot delete early', async () => {
+    const { service, prisma, row, withFirstAt, first } = setup();
+    const dto = withFirstAt(8 * hour);
+    prisma.$transaction
+      .mockImplementationOnce((run) => run(prisma))
+      .mockImplementationOnce(() =>
+        Promise.reject(new Error('database connection lost')),
+      );
+
+    await expect(service.move('user-1', 'plan-1', dto)).rejects.toThrow(
+      'database connection lost',
+    );
+
+    expect(stored(row, 0).scheduledAt).toBe(first.scheduledAt);
+    expect(stored(row, 0).deleteAt).toBe(plusDay(timeOf(dto)));
+  });
+
+  it('records the first slot and reports the second when only the second move fails', async () => {
+    const { service, row, telegram, withFirstAt, second } = setup();
+    const dto = withFirstAt(40 * minute, undefined, 6 * hour);
+    telegram.scheduleManagedPost
+      .mockImplementationOnce(
+        telegram.scheduleManagedPost.getMockImplementation()!,
+      )
+      .mockRejectedValueOnce(new Error('FLOOD_WAIT'));
+
+    await expect(service.move('user-1', 'plan-1', dto)).rejects.toThrow(
+      'FLOOD_WAIT',
+    );
+
+    expect(stored(row, 0).scheduledAt).toBe(timeOf(dto));
+    expect(stored(row, 1).scheduledAt).toBe(second.scheduledAt);
+    expect(row.lastError).toBe('FLOOD_WAIT');
+  });
+
   it('only corrects the recorded time of an already sent publication', async () => {
-    const { service, row, telegram, withFirstAt } = setup({
+    const { service, row, telegram, withFirstAt, first } = setup({
       first: 'PUBLISHED',
       plan: 'COMPLETED',
     });
@@ -254,13 +311,17 @@ describe('CrossPromotionPublicationTimeService', () => {
     await service.move('user-1', 'plan-1', dto);
 
     expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
-    expect(stored(row, 0).scheduledAt).toBe(firstTime(dto));
+    expect(stored(row, 0)).toMatchObject({
+      scheduledAt: timeOf(dto),
+      deleteAt: first.deleteAt,
+    });
   });
 
   it('rejects unsafe moves before any Telegram call', async () => {
     const cases = [
-      { state: setup(), offset: -minute },
+      { state: setup(), offset: 30_000 },
       { state: setup({ first: 'PUBLISHING' }), offset: 40 * minute },
+      { state: setup({ first: 'PUBLISHED' }), offset: 40 * minute },
       {
         state: setup(),
         offset: 40 * minute,
@@ -277,6 +338,18 @@ describe('CrossPromotionPublicationTimeService', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
       expect(state.telegram.scheduleManagedPost).not.toHaveBeenCalled();
     }
+  });
+
+  it('asks the editor to schedule a failed publication again', async () => {
+    const { service, telegram, withFirstAt } = setup({ first: 'FAILED' });
+    await expect(
+      service.move('user-1', 'plan-1', withFirstAt(40 * minute)),
+    ).rejects.toMatchObject({
+      response: expect.objectContaining({
+        code: CROSS_PROMOTION_MOVE_NEEDS_REPLACEMENT,
+      }) as unknown,
+    });
+    expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
   });
 
   it('does nothing when no publication time changed', async () => {
@@ -307,28 +380,54 @@ describe('CrossPromotionPublicationTimeService', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('moves a legacy plan whose single publication has no stored id', async () => {
-    const { service, row, telegram, withFirstAt, first } = setup();
-    row.publicationPost = {
-      title: 'VP',
-      text: '',
-      imageUrls: [],
-      buttonRows: [],
-      publisherPlacements: [first],
-    };
+  it('finds the post of a placement saved without a publication id', async () => {
+    const { service, row, telegram, withFirstAt } = setup();
     row.placementPostIds = [
       { telegramChannelId: 'channel-1', managedPostId: 'post-1' },
+      {
+        telegramChannelId: 'channel-1',
+        managedPostId: 'post-2',
+        publicationId: 'publisher-2',
+      },
     ];
     const dto = withFirstAt(40 * minute);
-    dto.publicationPost.publisherPublications =
-      dto.publicationPost.publisherPublications.slice(0, 1);
 
     await service.move('user-1', 'plan-1', dto);
 
-    expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
-    expect(
-      (row.publicationPost as { publisherPlacements: Placement[] })
-        .publisherPlacements[0].scheduledAt,
-    ).toBe(firstTime(dto));
+    expect(telegram.scheduleManagedPost).toHaveBeenCalledWith(
+      'user-1',
+      'channel-1',
+      'post-1',
+      { scheduledAt: timeOf(dto) },
+    );
+  });
+
+  it('moves a legacy plan without a publication list', async () => {
+    const { service, row, telegram, withFirstAt, first } = setup();
+    row.placementPostIds = [
+      { telegramChannelId: 'channel-1', managedPostId: 'post-1' },
+    ];
+    for (const legacy of [{ publisherPlacements: [first] }, {}]) {
+      row.publicationPost = {
+        title: 'VP',
+        text: '',
+        imageUrls: [],
+        buttonRows: [],
+        ...legacy,
+      };
+      const dto = withFirstAt(40 * minute);
+      dto.publicationPost.publisherPublications =
+        dto.publicationPost.publisherPublications.slice(0, 1);
+      telegram.scheduleManagedPost.mockClear();
+
+      await service.move('user-1', 'plan-1', dto);
+
+      expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(1);
+      expect(
+        (row.publicationPost as { publisherPlacements: Placement[] })
+          .publisherPlacements[0].scheduledAt,
+      ).toBe(timeOf(dto));
+      row.scheduledAt = new Date(first.scheduledAt);
+    }
   });
 });

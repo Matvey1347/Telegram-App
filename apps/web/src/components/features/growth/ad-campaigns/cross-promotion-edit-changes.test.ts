@@ -57,3 +57,21 @@ describe("partnerSideChanged", () => {
     expect(partnerSideChanged(plan, payload([slot("partner-1", second)]))).toBe(true);
   });
 });
+
+describe("time-only routing guards", () => {
+  it("sends a new auto-delete duration through the full save", () => {
+    const withDuration = { ...slot("channel-1", "2026-12-08T10:30:00.000Z"), deleteAt: "2026-12-10T10:30:00.000Z" };
+    const desired = [
+      { id: "publisher-1", placements: [withDuration] },
+      { id: "publisher-2", placements: [slot("channel-1", second)] },
+    ];
+    expect(onlyPublicationTimesChanged(plan, desired)).toBe(false);
+  });
+
+  it("treats an edited partner post as a partner-side change", () => {
+    const edited = {
+      publicationPost: { ...plan.publicationPost, partnerPublicationPost: { title: "", text: "", imageUrls: ["new.jpg"], buttonRows: [] } },
+    } as unknown as CreateCrossPromotionPlanPayload;
+    expect(partnerSideChanged(plan, edited)).toBe(true);
+  });
+});

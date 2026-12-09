@@ -2,6 +2,10 @@ import type { TelegramSystemBotPostDraft } from "./telegram-system-bot";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
 export type CrossPromotionPlanKind = "DIRECT_MUTUAL" | "OWN_CHANNELS";
+
+/** Error code: a publication time move needs the full reschedule flow. */
+export const CROSS_PROMOTION_MOVE_NEEDS_REPLACEMENT =
+  "CROSS_PROMOTION_MOVE_NEEDS_REPLACEMENT";
 export type CrossPromotionPlanStatus =
   | "DRAFT"
   | "SCHEDULED"

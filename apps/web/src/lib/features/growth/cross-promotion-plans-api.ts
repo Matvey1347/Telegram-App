@@ -1,10 +1,12 @@
-import type {
-  CreateCrossPromotionPlanPayload,
-  UpdateCrossPromotionPlanDetails,
-  CrossPromotionPlan,
-  CrossPromotionPlanKind,
-  CrossPromotionSchedulingProgress,
-  PublicationConfirmationDelivery,
+import axios from "axios";
+import {
+  CROSS_PROMOTION_MOVE_NEEDS_REPLACEMENT,
+  type CreateCrossPromotionPlanPayload,
+  type UpdateCrossPromotionPlanDetails,
+  type CrossPromotionPlan,
+  type CrossPromotionPlanKind,
+  type CrossPromotionSchedulingProgress,
+  type PublicationConfirmationDelivery,
 } from "@telegram-system/shared";
 import { api, streamProgressAction } from "@/lib/api";
 import { silentFeedbackConfig } from "@/lib/http/api-client";
@@ -17,6 +19,12 @@ export const crossPromotionPlanKeys = {
   list: (kind: CrossPromotionPlanKind) =>
     [...crossPromotionPlanKeys.all, kind] as const,
 };
+
+/** The server asks for the full reschedule flow instead of a time move. */
+export const isMoveNeedsReplacement = (error: unknown) =>
+  axios.isAxiosError(error) &&
+  (error.response?.data as { code?: unknown } | undefined)?.code ===
+    CROSS_PROMOTION_MOVE_NEEDS_REPLACEMENT;
 
 export const crossPromotionPlansApi = {
   listAll: async () => (await api.get<CrossPromotionPlan[]>(basePath)).data,
@@ -154,9 +162,11 @@ export const crossPromotionPlansApi = {
     payload: CreateCrossPromotionPlanPayload,
   ) =>
     (
+      // The editor shows the error itself and may fall back to a full save.
       await api.patch<CrossPromotionPlan>(
         `${basePath}/${id}/publication-times`,
         payload,
+        silentFeedbackConfig,
       )
     ).data,
   updateCompleted: async (

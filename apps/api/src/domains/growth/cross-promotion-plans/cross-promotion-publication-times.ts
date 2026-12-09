@@ -3,6 +3,7 @@ import type {
   CrossPromotionPlacementPost,
 } from '@telegram-system/shared';
 import type { ScheduledPost } from './cross-promotion-placement-input';
+import { publisherPlacements } from './cross-promotion-plan-input';
 
 const LEGACY_PUBLICATION_ID = 'legacy-publisher-publication';
 
@@ -19,6 +20,27 @@ type SlotSource = {
   id: string;
   placements: CrossPromotionChannelPlacementInput[];
 };
+
+/**
+ * The oldest plans keep only publisherChannelIds and one plan time. Make
+ * their implicit slots explicit so they can be compared and moved.
+ */
+export function withExplicitPublisherSlots(
+  post: CrossPromotionPlacementPost,
+  publisherChannelIds: string[],
+  scheduledAt: string,
+): CrossPromotionPlacementPost {
+  if (post.publisherPublications?.length || post.publisherPlacements?.length)
+    return post;
+  return {
+    ...post,
+    publisherPlacements: publisherPlacements(
+      post,
+      publisherChannelIds,
+      scheduledAt,
+    ),
+  };
+}
 
 function publisherSlots(post: CrossPromotionPlacementPost): PublisherSlot[] {
   const publications: SlotSource[] = post.publisherPublications?.length
@@ -121,16 +143,32 @@ export function movedPlacement(
   };
 }
 
+/**
+ * The stored Telegram delivery of a slot. Placements written before
+ * publication ids existed match by channel when that match is unique;
+ * 'ambiguous' means a delivery exists but cannot be identified safely.
+ */
 export function slotPlacement(
   placements: ScheduledPost[],
   slot: PublisherSlot,
-) {
-  return placements.find(
+): ScheduledPost | 'ambiguous' | undefined {
+  const channelId = slot.placement.telegramChannelId;
+  const exact = placements.find(
     (placement) =>
       (placement.publicationId ?? LEGACY_PUBLICATION_ID) ===
-        slot.publicationId &&
-      placement.telegramChannelId === slot.placement.telegramChannelId,
+        slot.publicationId && placement.telegramChannelId === channelId,
   );
+  if (exact) return exact;
+  const unlabelled = placements.filter(
+    (placement) =>
+      !placement.publicationId && placement.telegramChannelId === channelId,
+  );
+  if (unlabelled.length === 1) return unlabelled[0];
+  return placements.some(
+    (placement) => placement.telegramChannelId === channelId,
+  )
+    ? 'ambiguous'
+    : undefined;
 }
 
 /** Returns the stored post with one slot replaced by its moved placement. */
@@ -160,8 +198,8 @@ export function withPublisherSlot(
 }
 
 export function earliestPublisherAt(post: CrossPromotionPlacementPost) {
-  const times = publisherSlots(post)
-    .map((slot) => Date.parse(slot.placement.scheduledAt))
+  const times = publisherPlacements(post)
+    .map((placement) => Date.parse(placement.scheduledAt))
     .filter(Number.isFinite);
   return times.length ? new Date(Math.min(...times)) : null;
 }

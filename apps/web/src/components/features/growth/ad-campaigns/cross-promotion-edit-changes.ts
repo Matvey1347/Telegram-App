@@ -4,14 +4,21 @@ import type {
   UpdateCrossPromotionPlanDetails,
 } from "@telegram-system/shared";
 
-type Slot = { telegramChannelId: string; scheduledAt: string; telegramAdProductId?: string | null };
+type Slot = { telegramChannelId: string; scheduledAt: string; deleteAt?: string | null; telegramAdProductId?: string | null };
+
+const duration = ({ scheduledAt, deleteAt }: Slot) => deleteAt ? Date.parse(deleteAt) - Date.parse(scheduledAt) : null;
 type PublicationSlots = { id: string; placements: Slot[] };
 
 function scheduleKey(publications: PublicationSlots[], withTime = true) {
   return JSON.stringify(publications.map(({ id, placements }) => [
     id,
-    placements.map(({ telegramChannelId, scheduledAt, telegramAdProductId }) =>
-      JSON.stringify([telegramChannelId, withTime ? Date.parse(scheduledAt) : null, telegramAdProductId || null]),
+    placements.map((slot) =>
+      JSON.stringify([
+        slot.telegramChannelId,
+        // A move keeps the auto-delete duration; a new duration needs a full save.
+        withTime ? Date.parse(slot.scheduledAt) : duration(slot),
+        slot.telegramAdProductId || null,
+      ]),
     ).sort(),
   ]));
 }
@@ -53,9 +60,10 @@ function partnerSideKey(post: CrossPromotionPlan["publicationPost"]) {
     ? post.partnerPublications.flatMap((publication) => publication.placements)
     : (post.partnerPlacements ?? []);
   return JSON.stringify([
-    placements.map(({ telegramChannelId, scheduledAt }) => `${telegramChannelId}@${Date.parse(scheduledAt)}`).sort(),
+    placements.map((slot) => `${slot.telegramChannelId}@${Date.parse(slot.scheduledAt)}/${duration(slot)}`).sort(),
     post.partnerPostSource ?? "PROMO",
-    post.partnerPublicationPost?.text ?? null,
+    post.partnerPublicationPost ?? null,
+    post.partnerPublications?.map((publication) => publication.post) ?? [],
   ]);
 }
 
