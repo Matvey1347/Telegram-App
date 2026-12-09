@@ -39,7 +39,7 @@ describe('TelegramInviteLinkRegistrationService', () => {
         ? overrides.foundChannel
         : channel;
     const prisma = {
-      telegramInviteLink: { findUnique: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      telegramInviteLink: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       telegramUserAccountIntegration: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: {
         findFirst: jest.fn().mockResolvedValue(foundChannel),
@@ -166,14 +166,12 @@ describe('TelegramInviteLinkRegistrationService', () => {
 
     await service.register('user-1', 'channel-1', '  t.me/+valid?utm=1  ');
 
-    expect(prisma.telegramInviteLink.findUnique).toHaveBeenCalledWith(
+    expect(prisma.telegramInviteLink.findFirst).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
-          workspaceId_telegramChannelId_url: {
-            workspaceId: 'workspace-1',
-            telegramChannelId: 'channel-1',
-            url: 'https://t.me/+valid',
-          },
+          workspaceId: 'workspace-1',
+          telegramChannelId: 'channel-1',
+          url: { in: ['https://t.me/+valid', 'https://t.me/joinchat/valid'] },
         },
       }),
     );
@@ -196,15 +194,15 @@ describe('TelegramInviteLinkRegistrationService', () => {
     inviteSync.persistInviteLinkFromRemote.mockRejectedValueOnce(
       Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
     );
-    prisma.telegramInviteLink.findUnique
-      .mockResolvedValueOnce(null)
-      .mockResolvedValueOnce({
-        id: 'stored-link',
-        name: 'Legacy link',
-        url: 'https://t.me/+valid',
-        joinedCount: 3,
-        requestedCount: 0,
-      });
+    prisma.telegramInviteLink.findUnique.mockResolvedValueOnce({
+      id: 'stored-link',
+      name: 'Legacy link',
+      url: 'https://t.me/+valid',
+      joinedCount: 3,
+      requestedCount: 0,
+      joinedObserved: true,
+      requestedObserved: true,
+    });
 
     await expect(
       service.register('user-1', 'channel-1', 'https://t.me/+valid'),
@@ -221,6 +219,43 @@ describe('TelegramInviteLinkRegistrationService', () => {
     await service.register('user-1', 'channel-1', input);
     expect(mtproto.getChannelInviteLink).toHaveBeenCalledWith(
       expect.objectContaining({ inviteLink: expected }),
+    );
+  });
+
+  it('does not present unconfirmed counters as known after a duplicate', async () => {
+    const { service, prisma, inviteSync } = createService();
+    inviteSync.persistInviteLinkFromRemote.mockRejectedValueOnce(
+      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+    );
+    prisma.telegramInviteLink.findUnique.mockResolvedValueOnce({
+      id: 'stored-link', name: 'Legacy link', url: 'https://t.me/+valid',
+      joinedCount: 7, requestedCount: 2, joinedObserved: false, requestedObserved: false,
+    });
+
+    await expect(
+      service.register('user-1', 'channel-1', 'https://t.me/+valid'),
+    ).resolves.toMatchObject({ currentJoinedCount: null, currentRequestedCount: null });
+  });
+
+  it('keeps refreshing a stored joinchat link of a previous owner', async () => {
+    const { service, prisma, mtproto } = createService();
+    prisma.telegramInviteLink.findFirst.mockResolvedValueOnce({
+      url: 'https://t.me/joinchat/valid', name: 'Old', creatorTelegramUserId: '7',
+      creatorFirstName: 'Old', creatorLastName: null, creatorPhotoUrl: null,
+      creatorUsername: 'old', telegramCreatedAt: null, expireDate: null,
+      memberLimit: null, createsJoinRequest: true, isRevoked: false,
+    });
+
+    await service.register('user-1', 'channel-1', 'https://t.me/+valid');
+
+    expect(mtproto.getChannelInviteLink).toHaveBeenCalledWith(
+      expect.objectContaining({
+        inviteLink: 'https://t.me/joinchat/valid',
+        knownInvite: expect.objectContaining({
+          url: 'https://t.me/joinchat/valid',
+          telegramCreatorUserId: '7',
+        }),
+      }),
     );
   });
 

@@ -71,8 +71,13 @@ export class TelegramInviteLinkRegistrationService {
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
 
-    const stored = await this.prisma.telegramInviteLink.findUnique({
-      where: { workspaceId_telegramChannelId_url: { workspaceId, telegramChannelId: channelId, url: inviteLink } },
+    // Legacy rows may still hold the joinchat form of the same invite.
+    const urlVariants = [
+      inviteLink,
+      inviteLink.replace('https://t.me/+', 'https://t.me/joinchat/'),
+    ];
+    const stored = await this.prisma.telegramInviteLink.findFirst({
+      where: { workspaceId, telegramChannelId: channelId, url: { in: urlVariants } },
       select: {
         url: true, name: true, creatorTelegramUserId: true, creatorFirstName: true,
         creatorLastName: true, creatorPhotoUrl: true, creatorUsername: true,
@@ -98,7 +103,7 @@ export class TelegramInviteLinkRegistrationService {
       try {
         const account = await this.access.connectedAccount(workspaceId, channelId, accountId);
         const result = await this.mtproto.getChannelInviteLink({
-          ...this.access.accountCredentials(account), channel, inviteLink,
+          ...this.access.accountCredentials(account), channel, inviteLink: stored?.url ?? inviteLink,
           joinedFrom: period?.from, joinedUntil: period?.until,
           includePendingSince: period?.includePending,
           ...(knownInvite ? { knownInvite } : {}),
@@ -138,7 +143,7 @@ export class TelegramInviteLinkRegistrationService {
     if (!observation) {
       await this.prisma.telegramInviteLink.updateMany({
         where: {
-          workspaceId, telegramChannelId: channelId, url: inviteLink,
+          workspaceId, telegramChannelId: channelId, url: { in: urlVariants },
           OR: [{ joinedObserved: true }, { joinedObserved: null }, { requestedObserved: true }, { requestedObserved: null }],
         },
         data: { joinedObserved: false, requestedObserved: false },
@@ -176,7 +181,7 @@ export class TelegramInviteLinkRegistrationService {
       if ((error as { code?: string })?.code !== 'P2002') throw error;
       const existing = await this.prisma.telegramInviteLink.findUnique({
         where: { workspaceId_telegramChannelId_url: { workspaceId, telegramChannelId: channelId, url: observation.url } },
-        select: { id: true, name: true, url: true, joinedCount: true, requestedCount: true },
+        select: { id: true, name: true, url: true, joinedCount: true, requestedCount: true, joinedObserved: true, requestedObserved: true },
       });
       if (!existing) throw error;
       return {
@@ -184,8 +189,8 @@ export class TelegramInviteLinkRegistrationService {
         name: existing.name || observation.title || 'Imported MTProto link',
         url: existing.url,
         workspaceId,
-        currentJoinedCount: existing.joinedCount,
-        currentRequestedCount: existing.requestedCount,
+        currentJoinedCount: existing.joinedObserved === false ? null : existing.joinedCount,
+        currentRequestedCount: existing.requestedObserved === false ? null : existing.requestedCount,
         joinedWithinPeriod: observation.joinedWithinPeriod ?? null,
         ...(period?.includePending ? { pendingWithinPeriod: observation.pendingWithinPeriod ?? null } : {}),
       };
