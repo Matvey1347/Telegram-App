@@ -62,16 +62,25 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
   const saveCategory = async ({
     id,
     values,
+    previous,
   }: {
     id?: string;
     values: Record<string, unknown>;
+    previous?: Record<string, unknown> | null;
   }) => {
     const input = groshlyCategoryInput(values);
-    if (id) await consumerFinanceLedgerApi.updateCategory(botId, id, {
-        ...input,
+    if (id) {
+      // Unchanged emoji/necessity stay out of the payload: the snapshot can
+      // only show a placeholder for image icons, and the server rewrites
+      // operation necessity whenever necessity is sent.
+      const { emoji, necessity, ...rest } = input;
+      await consumerFinanceLedgerApi.updateCategory(botId, id, {
+        ...rest,
         parentId: input.parentId ?? null,
+        ...(values.emoji === previous?.emoji ? {} : { emoji }),
+        ...(values.necessity === previous?.necessity ? {} : { necessity }),
       });
-    else await consumerFinanceLedgerApi.createCategory(botId, input);
+    } else await consumerFinanceLedgerApi.createCategory(botId, input);
     return refreshSnapshot();
   };
   const saveLedgerEntry = async (input: {

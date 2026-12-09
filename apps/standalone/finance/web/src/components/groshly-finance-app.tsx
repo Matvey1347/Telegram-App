@@ -60,6 +60,7 @@ const GroshlyRoot = GroshlyApp as ComponentType<{
   onSaveCategory: (input: {
     id?: string;
     values: Record<string, unknown>;
+    previous?: Record<string, unknown> | null;
   }) => Promise<GroshlySnapshot>;
   onSaveLedgerEntry: ReturnType<typeof groshlyLedgerActions>["saveLedgerEntry"];
   onDeleteLedgerEntry: (input: {

@@ -3,7 +3,18 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ComponentType } from "react";
 import { GroshlyApp } from "@finance-web/groshly/main";
 import { initial } from "@finance-web/groshly/data";
-import { groshlyCategoryInput } from "@finance-web/components/groshly-finance/ledger-actions";
+import {
+  groshlyCategoryInput,
+  groshlyLedgerActions,
+} from "@finance-web/components/groshly-finance/ledger-actions";
+
+const api = vi.hoisted(() => ({
+  createCategory: vi.fn(),
+  updateCategory: vi.fn(),
+}));
+vi.mock("@consumer-finance/web/lib/api/consumer-finance-ledger-api", () => ({
+  consumerFinanceLedgerApi: api,
+}));
 
 type Snapshot = ReturnType<typeof initial>;
 const TestApp = GroshlyApp as ComponentType<{
@@ -93,5 +104,37 @@ describe("groshlyCategoryInput", () => {
       parentId: undefined,
       emoji: null,
     });
+  });
+});
+
+describe("saveCategory edit payload", () => {
+  const model = { refreshSnapshot: vi.fn().mockResolvedValue("snap") } as never;
+  it("keeps the parent and omits unchanged emoji/necessity", async () => {
+    const { saveCategory } = groshlyLedgerActions("bot", model);
+    const values = { name: "Cafe", emoji: "✨", type: "expense", necessity: "optional", parentId: "p1" };
+    await saveCategory({ id: "c1", values, previous: { emoji: "✨", necessity: "optional" } });
+    const sent = api.updateCategory.mock.calls[0][2];
+    expect(sent).toMatchObject({ name: "Cafe", type: "EXPENSE", parentId: "p1" });
+    expect(sent).not.toHaveProperty("emoji");
+    expect(sent).not.toHaveProperty("necessity");
+  });
+  it("sends changed fields and clears the parent with null", async () => {
+    api.updateCategory.mockClear();
+    const { saveCategory } = groshlyLedgerActions("bot", model);
+    await saveCategory({
+      id: "c1",
+      values: { name: "Cafe", emoji: "☕", type: "expense", necessity: "essential" },
+      previous: { emoji: "✨", necessity: "optional" },
+    });
+    expect(api.updateCategory.mock.calls[0][2]).toMatchObject({ emoji: "☕", necessity: "REQUIRED", parentId: null });
+  });
+});
+
+describe("Groshly category preview without server", () => {
+  it("still saves locally when onSaveCategory is absent", () => {
+    const data = setup();
+    render(<TestApp initialData={data} previewScreen="categories" />);
+    openNewCategory("Local");
+    expect(screen.getByText("Local")).toBeInTheDocument();
   });
 });
