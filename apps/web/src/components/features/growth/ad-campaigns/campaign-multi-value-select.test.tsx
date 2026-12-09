@@ -2,6 +2,7 @@ import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
+import { normalizeTelegramInviteLink } from "@telegram-system/shared";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 
 describe("CampaignMultiValueSelect", () => {
@@ -55,5 +56,22 @@ describe("CampaignMultiValueSelect", () => {
     );
     expect(onCreateOption).toHaveBeenCalledWith("https://t.me/+Verified_1");
     expect(screen.queryByPlaceholderText("Search...")).not.toBeInTheDocument();
+  });
+
+  it("keeps the stored option selectable when an equivalent URL is pasted", async () => {
+    render(
+      <CampaignMultiValueSelect
+        value={[]}
+        onChange={vi.fn()}
+        options={[{ value: "stored", label: "Stored", searchText: "https://t.me/+ReviewExample" }]}
+        placeholder="Select invite links"
+        normalizeSearch={(input) => normalizeTelegramInviteLink(input) ?? input}
+        canCreateOption={() => false}
+        onCreateOption={vi.fn()}
+      />,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "Select invite links" }));
+    await userEvent.type(screen.getByPlaceholderText("Search..."), "t.me/+ReviewExample?utm=1");
+    expect(screen.getByRole("button", { name: /Stored/ })).toBeInTheDocument();
   });
 });

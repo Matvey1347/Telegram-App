@@ -101,7 +101,7 @@ export function CampaignInviteLinksSelect({
         label: telegramInviteLinkOptionLabel(link),
         labelContent: <TelegramInviteLinkOptionLabel link={link} />,
         description: link.url,
-        searchText: link.url,
+        searchText: `${link.url} ${normalizeTelegramInviteLink(link.url) ?? ""}`,
         iconFallback: inviteLinkCreatorFallback(link),
         icon: (
           <TelegramInviteLinkCreatorAvatar
@@ -110,6 +110,7 @@ export function CampaignInviteLinksSelect({
           />
         ),
       }))}
+      normalizeSearch={(input) => normalizeTelegramInviteLink(input) ?? input}
       canCreateOption={(input) =>
         isTelegramInviteLink(input) &&
         !query.links.some(

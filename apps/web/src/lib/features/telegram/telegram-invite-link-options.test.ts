@@ -5,6 +5,20 @@ import {
   telegramInviteLinkOptionLabel,
 } from "./telegram-invite-link-options";
 
+const INVITE_CONTRACT: Array<[string, string | null]> = [
+  [" t.me/+Abc_12 ", "https://t.me/+Abc_12"],
+  ["https://www.t.me/+Abc_12?utm=1", "https://t.me/+Abc_12"],
+  ["https://telegram.me/joinchat/Abc_12/", "https://t.me/+Abc_12"],
+  ["t.me/JOINCHAT/Abc_12", "https://t.me/+Abc_12"],
+  ["https://t.me:443/+Abc_12", "https://t.me/+Abc_12"],
+  ["http://t.me:8080/+Abc_12", null],
+  ["tg://join?invite=Abc_12", "https://t.me/+Abc_12"],
+  ["+Abc_12", "https://t.me/+Abc_12"],
+  [`http://t.me/+${"a".repeat(129)}`, null],
+  ["https://t.me/channel", null],
+  ["https://example.com/+Abc_12", null],
+];
+
 describe("Telegram invite-link option presentation", () => {
   it("retains purpose names for option search and accessible text", () => {
     const link = {
@@ -20,17 +34,8 @@ describe("Telegram invite-link option presentation", () => {
     expect(isTelegramInviteLink("https://example.com/+Abc_12")).toBe(false);
   });
 
-  it("accepts pasted forms the API normalizes and canonicalizes them", () => {
-    for (const input of [
-      " t.me/+Abc_12 ",
-      "https://www.t.me/+Abc_12?utm=1",
-      "https://telegram.me/joinchat/Abc_12/",
-      "tg://join?invite=Abc_12",
-      "+Abc_12",
-    ]) {
-      expect(isTelegramInviteLink(input)).toBe(true);
-      expect(normalizeTelegramInviteLink(input)).toBe("https://t.me/+Abc_12");
-    }
-    expect(isTelegramInviteLink("https://t.me/channel")).toBe(false);
+  it.each(INVITE_CONTRACT)("shared contract: %s", (input, expected) => {
+    expect(normalizeTelegramInviteLink(input)).toBe(expected);
+    expect(isTelegramInviteLink(input)).toBe(expected !== null);
   });
 });

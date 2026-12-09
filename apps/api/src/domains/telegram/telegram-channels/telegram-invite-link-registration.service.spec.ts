@@ -39,7 +39,7 @@ describe('TelegramInviteLinkRegistrationService', () => {
         ? overrides.foundChannel
         : channel;
     const prisma = {
-      telegramInviteLink: { findFirst: jest.fn().mockResolvedValue(null), findUnique: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]), findUnique: jest.fn().mockResolvedValue(null), updateMany: jest.fn().mockResolvedValue({ count: 1 }) },
       telegramUserAccountIntegration: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: {
         findFirst: jest.fn().mockResolvedValue(foundChannel),
@@ -166,12 +166,12 @@ describe('TelegramInviteLinkRegistrationService', () => {
 
     await service.register('user-1', 'channel-1', '  t.me/+valid?utm=1  ');
 
-    expect(prisma.telegramInviteLink.findFirst).toHaveBeenCalledWith(
+    expect(prisma.telegramInviteLink.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
           workspaceId: 'workspace-1',
           telegramChannelId: 'channel-1',
-          url: { in: ['https://t.me/+valid', 'https://t.me/joinchat/valid'] },
+          url: { in: ['t.me/+valid?utm=1', 'https://t.me/+valid', 'https://t.me/joinchat/valid'] },
         },
       }),
     );
@@ -222,29 +222,14 @@ describe('TelegramInviteLinkRegistrationService', () => {
     );
   });
 
-  it('does not present unconfirmed counters as known after a duplicate', async () => {
-    const { service, prisma, inviteSync } = createService();
-    inviteSync.persistInviteLinkFromRemote.mockRejectedValueOnce(
-      Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
-    );
-    prisma.telegramInviteLink.findUnique.mockResolvedValueOnce({
-      id: 'stored-link', name: 'Legacy link', url: 'https://t.me/+valid',
-      joinedCount: 7, requestedCount: 2, joinedObserved: false, requestedObserved: false,
-    });
-
-    await expect(
-      service.register('user-1', 'channel-1', 'https://t.me/+valid'),
-    ).resolves.toMatchObject({ currentJoinedCount: null, currentRequestedCount: null });
-  });
-
   it('keeps refreshing a stored joinchat link of a previous owner', async () => {
     const { service, prisma, mtproto } = createService();
-    prisma.telegramInviteLink.findFirst.mockResolvedValueOnce({
+    prisma.telegramInviteLink.findMany.mockResolvedValueOnce([{
       url: 'https://t.me/joinchat/valid', name: 'Old', creatorTelegramUserId: '7',
       creatorFirstName: 'Old', creatorLastName: null, creatorPhotoUrl: null,
       creatorUsername: 'old', telegramCreatedAt: null, expireDate: null,
       memberLimit: null, createsJoinRequest: true, isRevoked: false,
-    });
+    }]);
 
     await service.register('user-1', 'channel-1', 'https://t.me/+valid');
 
@@ -258,6 +243,48 @@ describe('TelegramInviteLinkRegistrationService', () => {
       }),
     );
   });
+
+  it('refreshes the exact pasted row when both URL forms are stored', async () => {
+    const { service, prisma, inviteSync } = createService();
+    const row = (url: string) => ({
+      url, name: 'x', creatorTelegramUserId: null, creatorFirstName: null,
+      creatorLastName: null, creatorPhotoUrl: null, creatorUsername: null,
+      telegramCreatedAt: null, expireDate: null, memberLimit: null,
+      createsJoinRequest: true, isRevoked: false,
+    });
+    prisma.telegramInviteLink.findMany.mockResolvedValueOnce([
+      row('https://t.me/+valid'), row('https://t.me/joinchat/valid'),
+    ]);
+
+    await service.register('user-1', 'channel-1', 'https://t.me/joinchat/valid');
+
+    expect(inviteSync.persistInviteLinkFromRemote).toHaveBeenCalledWith(
+      expect.objectContaining({
+        link: expect.objectContaining({ url: 'https://t.me/joinchat/valid' }),
+      }),
+    );
+  });
+
+  it.each([true, null])(
+    'reports counters unknown after a duplicate when Telegram did not confirm them (stored flag %s)',
+    async (flag) => {
+      const { service, prisma, inviteSync, mtproto } = createService();
+      mtproto.getChannelInviteLink.mockResolvedValue({
+        ...remote, requestedObserved: false, requested: 0,
+      });
+      inviteSync.persistInviteLinkFromRemote.mockRejectedValueOnce(
+        Object.assign(new Error('Unique constraint failed'), { code: 'P2002' }),
+      );
+      prisma.telegramInviteLink.findUnique.mockResolvedValueOnce({
+        id: 'stored-link', name: 'Legacy link', url: 'https://t.me/+valid',
+        joinedCount: 3, requestedCount: 9, joinedObserved: true, requestedObserved: flag,
+      });
+
+      await expect(
+        service.register('user-1', 'channel-1', 'https://t.me/+valid'),
+      ).resolves.toMatchObject({ currentJoinedCount: 3, currentRequestedCount: null });
+    },
+  );
 
   it('rethrows persistence errors that are not a duplicate', async () => {
     const { service, inviteSync } = createService();
