@@ -78,6 +78,28 @@ export class ScheduledTaskRegistryService {
         execute: this.executor.executors['telegram.channels.full_sync'],
       },
       {
+        key: 'telegram.invite_links.sync',
+        group: {
+          key: 'TELEGRAM',
+          name: 'Telegram sync',
+          description:
+            'Independent Telegram synchronization tasks and notifications.',
+        },
+        name: 'Telegram invite links sync',
+        description:
+          'Imports every channel invite link from Telegram as is and refreshes its joins and requests.',
+        scope: 'WORKSPACE_OPERATION',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 360,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: true,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: true,
+        execute: this.executor.executors['telegram.invite_links.sync'],
+      },
+      {
         key: 'telegram.post_metrics.sync',
         group: {
           key: 'TELEGRAM',

@@ -494,6 +494,8 @@ export class TelegramMtprotoInviteLinks {
     channelRef?: string;
     channel?: StoredTelegramChannelReference;
     onProgress?: InviteLinksProgressCallback;
+    /** Skip links created before the channel's configured sync cutoff. */
+    createdFrom?: Date | null;
   }) {
     const client = await this.context.createClient(params);
     try {
@@ -508,7 +510,7 @@ export class TelegramMtprotoInviteLinks {
         this.context.asImportableTelegramEntity(entity, 'channel'),
         params.onProgress,
         undefined,
-        null,
+        params.createdFrom ?? null,
       );
     } finally {
       await this.context.closeClient(client);

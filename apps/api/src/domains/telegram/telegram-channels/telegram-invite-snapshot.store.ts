@@ -120,6 +120,7 @@ export class TelegramInviteSnapshotStore {
       joinedCount: number | null;
       requestedCount: number | null;
       isRevoked: boolean;
+      syncedAt?: Date;
     }>;
   }) {
     if (!params.links.length) return;
@@ -131,7 +132,7 @@ export class TelegramInviteSnapshotStore {
           telegramChannelId: params.channelId,
           inviteLinkId: link.id,
           adCampaignId: link.adCampaignId ?? null,
-          syncedAt: params.syncedAt,
+          syncedAt: link.syncedAt ?? params.syncedAt,
           joinedCount: link.joinedCount,
           requestedCount: link.requestedCount,
           isRevoked: Boolean(link.isRevoked),

@@ -4,6 +4,7 @@ import { computeNextRunAt } from './schedule-utils';
 
 const CHANNEL_AUTO_SYNC_KEYS = [
   'telegram.channels.full_sync',
+  'telegram.invite_links.sync',
   'telegram.post_metrics.sync',
   'telegram.broadcast_stats.sync',
   'telegram.daily_analytics.sync',

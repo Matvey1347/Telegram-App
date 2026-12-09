@@ -400,6 +400,106 @@ describe('TelegramChannelsService invite link sync', () => {
     expect(prisma.adCampaign.updateMany).not.toHaveBeenCalled();
   });
 
+  it('writes invite history only for links whose Telegram counters changed', async () => {
+    const lastSync = new Date('2026-12-09T06:00:00.000Z');
+    const stored = (id: string, joinedCount: number) => ({
+      id,
+      name: id,
+      createdBy: null,
+      adCampaignId: null,
+      peakAttributedCount: joinedCount,
+      joinedCount,
+      requestedCount: 0,
+      creatorTelegramUserId: null,
+      joinedObservedAt: lastSync,
+      requestedObservedAt: lastSync,
+      isRevoked: false,
+    });
+    type UrlLookup = {
+      where: { workspaceId_telegramChannelId_url: { url: string } };
+    };
+    prisma.telegramInviteLink.findUnique.mockImplementation(
+      ({ where }: UrlLookup) => {
+        const url = where.workspaceId_telegramChannelId_url.url;
+        if (url.endsWith('same')) return Promise.resolve(stored('same', 4));
+        if (url.endsWith('grew')) return Promise.resolve(stored('grew', 4));
+        return Promise.resolve(null);
+      },
+    );
+    prisma.telegramInviteLink.upsert.mockImplementation(
+      ({ create }: { create: { url: string } }) =>
+        Promise.resolve({
+          id: create.url.split('+')[1],
+          telegramChannelId: 'channel-1',
+          adCampaignId: null,
+          isRevoked: false,
+        }),
+    );
+    const remoteLink = (code: string, usage: number) => ({
+      url: `https://t.me/+${code}`,
+      title: code,
+      telegramCreatorUserId: null,
+      creatorUsername: null,
+      creatorFirstName: null,
+      creatorLastName: null,
+      creatorPhotoUrl: null,
+      createdAt: null,
+      startDate: null,
+      expireDate: null,
+      usageLimit: null,
+      usage,
+      requested: 0,
+      requestNeeded: code === 'fresh',
+      permanent: false,
+      revoked: false,
+    });
+    const sync = service as unknown as {
+      syncChannelInviteLinks: (params: unknown) => Promise<unknown>;
+    };
+
+    await sync.syncChannelInviteLinks({
+      workspaceId: 'ws-1',
+      channelId: 'channel-1',
+      account: { id: 'tg-account-1', label: 'Owner', username: null },
+      channelReference: { telegramChatId: '7001' },
+      prefetchedRemote: {
+        scope: 'ALL_ADMINS',
+        expectedTotalLinks: 3,
+        admins: [],
+        warnings: [],
+        links: [
+          remoteLink('same', 4),
+          remoteLink('grew', 6),
+          remoteLink('fresh', 0),
+        ],
+      },
+    });
+
+    type SnapshotRow = {
+      inviteLinkId: string;
+      joinedCount: number | null;
+      syncedAt: Date;
+    };
+    const [[{ data: rows }]] = prisma.telegramInviteLinkSnapshot.createMany.mock
+      .calls as [[{ data: SnapshotRow[] }]];
+    expect(prisma.telegramInviteLink.upsert).toHaveBeenCalledTimes(3);
+    expect(rows.map((row) => [row.inviteLinkId, row.joinedCount])).toEqual([
+      ['grew', 4],
+      ['grew', 6],
+      ['fresh', 0],
+    ]);
+    const [previous, current] = rows;
+    expect(previous.syncedAt).toEqual(lastSync);
+    expect(current.syncedAt.getTime()).toBeGreaterThan(lastSync.getTime());
+    expect(prisma.telegramInviteLink.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        update: expect.objectContaining({
+          joinedObservedAt: current.syncedAt,
+        }) as unknown,
+      }),
+    );
+  });
+
   it('preserves the materialized peak when a later invite sync counter drops', async () => {
     prisma.telegramInviteLink.findUnique.mockResolvedValueOnce({
       id: 'link-peak',

@@ -15,6 +15,7 @@ import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots
 import { DailyAnalyticsSyncService } from '../../telegram/telegram-sync/daily-analytics-sync.service';
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
 import { TelegramWorkspaceSyncTasksService } from '../../telegram/telegram-sync/telegram-workspace-sync-tasks.service';
+import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { TelegramManagedPostReconciliationService } from '../../telegram/telegram-channels/telegram-managed-post-reconciliation.service';
 import type {
   ScheduledTaskExecutionContext,
@@ -96,6 +97,14 @@ export class ScheduledTaskExecutorService {
         });
         return { summary: result.summary, details: result };
       }),
+    'telegram.invite_links.sync': (context: ScheduledTaskExecutionContext) =>
+      this.moduleRef
+        .resolve(TelegramInviteLinksAutoSyncService, undefined, {
+          strict: false,
+        })
+        .then((service) =>
+          service.syncWorkspace(this.requireWorkspace(context)),
+        ),
     'telegram.post_metrics.sync': (context: ScheduledTaskExecutionContext) =>
       this.telegramWorkspaceSyncTasks().then((service) =>
         service.syncPostMetricsForWorkspace(this.requireWorkspace(context)),

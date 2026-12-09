@@ -129,6 +129,26 @@ identical SUCCESS metadata is suppressed while failures remain auditable.
 Scheduled batch success is represented by its task run summary, not a
 per-channel PostgreSQL INFO log.
 
+### Telegram invite-link catalog sync
+
+`telegram.invite_links.sync` runs every 6 hours (editable) so links created
+outside Nexeloq reach the link catalog the same day. It covers only active
+channels with automatic sync and invite-link sync enabled and a connected
+admin account. It runs the invite-link section alone: no posts, stats or
+audience snapshot. It respects the channel's `inviteLinksSyncFrom` cutoff and
+is armed and disarmed with the other automatic channel tasks. With no
+eligible channel it makes one channel query and no Telegram call.
+
+Invite-link history rows are written only when Telegram reports changed
+joins, requests or revocation. On a change the previous observation is
+written as well, so analytics keep the same change interval as before. A
+link row still records its observation time on every run (one update per
+link), which is what preserves that interval. For 100 channels with 25 links
+each, the task makes 400 channel runs a day, about 2,400 Telegram calls and
+about 20,000 link reads and updates, and no history rows for unchanged links.
+The daily full sync, which previously added a history row for every link
+every day, follows the same rule. Retention is unchanged.
+
 ### AI Posting post performance
 
 The AI Posting performance task runs hourly because 24/72/168-hour age points

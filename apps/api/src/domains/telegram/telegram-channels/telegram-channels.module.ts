@@ -354,6 +354,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramBroadcastStatsService,
     TelegramInviteLinkRegistrationService,
     TelegramInviteLinkMaintenanceService,
+    TelegramInviteSyncService,
     TelegramPostBatchLifecycleService,
   ],
 })

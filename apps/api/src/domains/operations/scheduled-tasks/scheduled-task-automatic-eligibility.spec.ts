@@ -75,4 +75,32 @@ describe('ScheduledTaskAutomaticEligibility', () => {
       }),
     });
   });
+
+  it('disarms invite-link sync with the other channel tasks when no channel has auto sync', async () => {
+    const prisma = {
+      telegramChannel: { count: jest.fn().mockResolvedValue(0) },
+      telegramUserAccountIntegration: { count: jest.fn().mockResolvedValue(1) },
+      scheduledTaskConfig: {
+        findMany: jest.fn().mockResolvedValue([]),
+        update: jest.fn(),
+        updateMany: jest.fn(),
+      },
+    };
+
+    await new ScheduledTaskAutomaticEligibility(
+      prisma as never,
+    ).refreshWorkspace('workspace-1');
+
+    expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          taskKey: {
+            in: expect.arrayContaining([
+              'telegram.invite_links.sync',
+            ]) as unknown,
+          },
+        }) as unknown,
+      }),
+    );
+  });
 });

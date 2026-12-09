@@ -20,6 +20,10 @@ import { TelegramInviteAttributionService } from './telegram-invite-attribution.
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
+import {
+  inviteSnapshotPoints,
+  type InviteSnapshotPoint,
+} from './telegram-invite-snapshot-points';
 
 @Injectable()
 export class TelegramChannelHistoricalSyncService {
@@ -189,17 +193,7 @@ export class TelegramChannelHistoricalSyncService {
           affectedCampaignIds: new Set<string>(),
           processedUrls: new Set<string>(),
           syncedAt: new Date(),
-          persistedLinksById: new Map<
-            string,
-            {
-              id: string;
-              telegramChannelId: string;
-              adCampaignId: string | null;
-              joinedCount: number | null;
-              requestedCount: number | null;
-              isRevoked: boolean;
-            }
-          >(),
+          persistedLinksById: new Map<string, InviteSnapshotPoint[]>(),
         }
       : null;
     const historical = await this.mtprotoClient.getChannelHistorical({
@@ -234,6 +228,7 @@ export class TelegramChannelHistoricalSyncService {
                 warnings,
                 onProgress,
                 progressStep,
+                observedAt: liveInviteLinkSync.syncedAt,
               });
             if (persisted.matchedMember)
               liveInviteLinkSync.matchedMembersCount += 1;
@@ -255,14 +250,10 @@ export class TelegramChannelHistoricalSyncService {
                 persisted.upserted.adCampaignId,
               );
             }
-            if (persisted.joinedObservation != null || persisted.requestedObservation != null) liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
-              id: persisted.upserted.id,
-              telegramChannelId: persisted.upserted.telegramChannelId,
-              adCampaignId: persisted.upserted.adCampaignId ?? null,
-              joinedCount: persisted.joinedObservation,
-              requestedCount: persisted.requestedObservation,
-              isRevoked: Boolean(persisted.upserted.isRevoked),
-            });
+            liveInviteLinkSync.persistedLinksById.set(
+              persisted.upserted.id,
+              inviteSnapshotPoints(persisted, liveInviteLinkSync.syncedAt),
+            );
           }
         : undefined,
     });
@@ -318,6 +309,7 @@ export class TelegramChannelHistoricalSyncService {
               warnings: remote.warnings,
               onProgress,
               progressStep,
+              observedAt: liveInviteLinkSync.syncedAt,
             });
           if (persisted.matchedMember)
             liveInviteLinkSync.matchedMembersCount += 1;
@@ -339,20 +331,16 @@ export class TelegramChannelHistoricalSyncService {
               persisted.upserted.adCampaignId,
             );
           }
-          if (persisted.joinedObservation != null || persisted.requestedObservation != null) liveInviteLinkSync.persistedLinksById.set(persisted.upserted.id, {
-            id: persisted.upserted.id,
-            telegramChannelId: persisted.upserted.telegramChannelId,
-            adCampaignId: persisted.upserted.adCampaignId ?? null,
-            joinedCount: persisted.joinedObservation,
-            requestedCount: persisted.requestedObservation,
-            isRevoked: Boolean(persisted.upserted.isRevoked),
-          });
+          liveInviteLinkSync.persistedLinksById.set(
+            persisted.upserted.id,
+            inviteSnapshotPoints(persisted, liveInviteLinkSync.syncedAt),
+          );
         }
         await this.telegramInviteSnapshotStore.persistInviteLinkSnapshots({
           workspaceId,
           channelId,
           syncedAt: liveInviteLinkSync.syncedAt,
-          links: Array.from(liveInviteLinkSync.persistedLinksById.values()),
+          links: Array.from(liveInviteLinkSync.persistedLinksById.values()).flat(),
         });
         inviteResult =
           await this.telegramInviteSyncService.finalizeInviteLinkSync({
