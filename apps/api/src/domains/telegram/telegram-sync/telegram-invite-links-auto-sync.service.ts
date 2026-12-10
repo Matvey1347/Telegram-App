@@ -1,33 +1,58 @@
 import { Injectable, Logger } from '@nestjs/common';
-import { TelegramChannelDataType } from '@prisma/client';
+import {
+  TelegramChannelDataType,
+  TelegramSourceType,
+  TelegramUserAccountStatus,
+} from '@prisma/client';
 import { normalizeTelegramInviteLink } from '@telegram-system/shared/telegram-invite-link';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
-import { TelegramInviteSyncService } from '../telegram-channels/telegram-invite-sync.service';
+import { remoteInviteLinkPayload } from '../telegram-channels/telegram-invite-remote-payload';
 
-/** Channels the frequent invite-link discovery covers. */
-export const inviteLinkAutoSyncChannelWhere = (workspaceId: string) => ({
-  workspaceId,
-  isActive: true,
-  archivedAt: null,
-  autoSyncEnabled: true,
-  syncIncludeInviteLinks: true,
-  adminLinks: {
-    some: {
-      telegramUserAccountIntegration: {
-        isActive: true,
-        status: 'connected' as const,
+/**
+ * Channels the frequent invite-link discovery covers: the same stored criteria
+ * the run uses to pick an account (an MTProto source with invite-link rights
+ * whose account is connected with a session), so arming and execution agree.
+ */
+export async function inviteLinkAutoSyncChannelWhere(
+  prisma: Pick<PrismaService, 'telegramUserAccountIntegration'>,
+  workspaceId: string,
+) {
+  const accounts = await prisma.telegramUserAccountIntegration.findMany({
+    where: {
+      workspaceId,
+      isActive: true,
+      status: TelegramUserAccountStatus.connected,
+      sessionEncrypted: { not: null },
+      sessionIv: { not: null },
+      sessionAuthTag: { not: null },
+    },
+    select: { id: true },
+  });
+  return {
+    workspaceId,
+    isActive: true,
+    archivedAt: null,
+    autoSyncEnabled: true,
+    syncIncludeInviteLinks: true,
+    sourceAccesses: {
+      some: {
+        sourceType: TelegramSourceType.MTPROTO,
+        canManageInviteLinks: true,
+        sourceId: { in: accounts.map(({ id }) => id) },
       },
     },
-  },
-});
+  };
+}
 
 /**
  * Adds invite links created outside Nexeloq to the link catalog as Telegram
- * reports them. It only inserts links the catalog does not have yet: counters,
+ * reports them. It only inserts links the catalog does not have yet, with an
+ * insert that leaves a concurrently created row untouched: counters,
  * revocation and history of known links stay with the daily full sync and the
  * campaign/VP flows, so this frequent run writes nothing when nothing is new.
  * The account is chosen from stored access records, without a live access
@@ -42,12 +67,11 @@ export class TelegramInviteLinksAutoSyncService {
     private readonly access: TelegramChannelAccessService,
     private readonly mtprotoClient: TelegramMtprotoClient,
     private readonly attribution: TelegramInviteAttributionService,
-    private readonly inviteSync: TelegramInviteSyncService,
   ) {}
 
   async syncWorkspace(workspaceId: string) {
     const channels = await this.prisma.telegramChannel.findMany({
-      where: inviteLinkAutoSyncChannelWhere(workspaceId),
+      where: await inviteLinkAutoSyncChannelWhere(this.prisma, workspaceId),
       orderBy: { id: 'asc' },
       select: {
         id: true,
@@ -58,24 +82,30 @@ export class TelegramInviteLinksAutoSyncService {
         inviteLinksSyncFrom: true,
       },
     });
+    // Armed state can lag an archive or lost access; an empty selection asks
+    // the scheduler to re-evaluate eligibility, which disarms the task.
+    if (!channels.length) {
+      notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
+    }
     let maps:
       | ReturnType<
           TelegramInviteAttributionService['buildInviteAttributionMaps']
         >
       | undefined;
-    let synced = 0;
-    let failed = 0;
-    let imported = 0;
+    const counts = { complete: 0, partial: 0, failed: 0, imported: 0 };
     for (const channel of channels) {
       try {
+        const accountId = await this.access.bestMtprotoAccountId(
+          workspaceId,
+          channel.id,
+          TelegramChannelDataType.INVITE_LINKS,
+        );
+        // Never fall back to a posting account the invite selector rejected.
+        if (!accountId) throw new Error('No invite-capable account.');
         const account = await this.access.connectedAccount(
           workspaceId,
           channel.id,
-          await this.access.bestMtprotoAccountId(
-            workspaceId,
-            channel.id,
-            TelegramChannelDataType.INVITE_LINKS,
-          ),
+          accountId,
         );
         const remote = await this.mtprotoClient.getAllChannelInviteLinks({
           ...this.access.accountCredentials(account),
@@ -87,41 +117,58 @@ export class TelegramInviteLinksAutoSyncService {
           channel.id,
           remote.links,
         );
-        for (const link of newLinks) {
-          await this.inviteSync.persistInviteLinkFromRemote({
-            workspaceId,
-            channelId: channel.id,
-            link,
-            maps: await (maps ??=
-              this.attribution.buildInviteAttributionMaps(workspaceId)),
-            processedCount: 1,
-            totalLinks: 1,
-            warnings: [],
-            progressStep: { current: 1, total: 1 },
+        if (newLinks.length) {
+          const resolvedMaps = await (maps ??=
+            this.attribution.buildInviteAttributionMaps(workspaceId));
+          const observedAt = new Date();
+          const { count } = await this.prisma.telegramInviteLink.createMany({
+            data: newLinks.map((link) => {
+              const { payload } = remoteInviteLinkPayload({
+                link,
+                maps: resolvedMaps,
+                existing: null,
+                observedAt,
+              });
+              // With no existing row an unobserved counter is left unset.
+              return {
+                workspaceId,
+                telegramChannelId: channel.id,
+                url: link.url,
+                ...payload,
+                joinedCount: payload.joinedCount ?? undefined,
+                requestedCount: payload.requestedCount ?? undefined,
+              };
+            }),
+            skipDuplicates: true,
           });
-          imported += 1;
+          counts.imported += count;
         }
-        synced += 1;
+        if (remote.scope === 'ALL_ADMINS') {
+          counts.complete += 1;
+        } else {
+          // Links found are kept, but the channel's coverage was incomplete.
+          counts.partial += 1;
+          this.logger.warn(
+            `Invite-link discovery read only part of channel=${channel.id}: ${remote.warnings.length} warnings`,
+          );
+        }
       } catch (error) {
-        failed += 1;
+        counts.failed += 1;
         this.logger.warn(
           `Invite-link discovery failed for channel=${channel.id}: ${sanitizeOperationalError(error, 'unknown error')}`,
         );
       }
     }
-    // Isolated channel failures keep the run going, but a run in which no
-    // channel could be read must surface as a failed task.
-    if (channels.length && !synced) {
-      throw new Error(
-        `Invite-link discovery failed for all ${channels.length} channels.`,
-      );
+    const { complete, partial, failed, imported } = counts;
+    const summary = `Checked invite links of ${complete}/${channels.length} channels; ${imported} new links${
+      partial ? `, ${partial} partial` : ''
+    }${failed ? `, ${failed} failed` : ''}.`;
+    // Isolated channel problems keep the run going, but a run in which no
+    // channel could be read completely must surface as a failed task.
+    if (channels.length && !complete) {
+      throw new Error(`Invite-link discovery incomplete. ${summary}`);
     }
-    return {
-      summary: `Checked invite links of ${synced}/${channels.length} channels; ${imported} new links${
-        failed ? `, ${failed} failed` : ''
-      }.`,
-      details: { channels: channels.length, synced, failed, imported },
-    };
+    return { summary, details: { channels: channels.length, ...counts } };
   }
 
   /** One bounded lookup per channel; legacy joinchat rows match `+hash`. */

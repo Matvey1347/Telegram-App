@@ -69,6 +69,7 @@ describe('ScheduledTasksService', () => {
       telegramChannel: { count: jest.fn().mockResolvedValue(1) },
       telegramUserAccountIntegration: {
         count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       telegramManagedPost: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramAdSalePlacement: { findFirst: jest.fn().mockResolvedValue(null) },

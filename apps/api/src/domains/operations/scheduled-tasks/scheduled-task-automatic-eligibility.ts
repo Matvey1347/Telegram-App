@@ -40,9 +40,9 @@ export class ScheduledTaskAutomaticEligibility {
         this.prisma.telegramChannel.count({
           where: { workspaceId, isActive: true, autoSyncEnabled: true },
         }),
-        this.prisma.telegramChannel.count({
-          where: inviteLinkAutoSyncChannelWhere(workspaceId),
-        }),
+        inviteLinkAutoSyncChannelWhere(this.prisma, workspaceId).then((where) =>
+          this.prisma.telegramChannel.count({ where }),
+        ),
         this.prisma.telegramUserAccountIntegration.count({
           where: {
             workspaceId,

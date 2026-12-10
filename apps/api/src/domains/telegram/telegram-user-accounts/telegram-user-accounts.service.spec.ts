@@ -2,6 +2,7 @@ import { reconcileWorkspaceAccountDialogs } from './telegram-user-account-dialog
 import { ConflictException, HttpException, HttpStatus } from '@nestjs/common';
 import { TelegramUserAccountStatus } from '@prisma/client';
 import { TelegramUserAccountsService } from './telegram-user-accounts.service';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { REVOKED_TELEGRAM_SESSION_MESSAGE } from '@api/telegram/shared/mtproto/telegram-session-errors';
 
 describe('TelegramUserAccountsService account checks', () => {
@@ -625,7 +626,14 @@ describe('OT-06 — dialog refresh for a former owner', () => {
       {} as never, {} as never, {} as never, {} as never,
     );
 
+      const emit = jest.spyOn(scheduledTaskWakeNotifier, 'emit');
     await expect(service.syncDialogs('user', account.id)).resolves.toMatchObject({ matchedChannels: 0 });
+      // Changed admin links and access re-evaluate automatic sync arming.
+      expect(emit).toHaveBeenCalledWith(
+        'changed',
+        'workspace-auto-sync:workspace',
+      );
+      emit.mockRestore();
     expect(adminLinks.size).toBe(complete ? 0 : 1);
     expect(sourceRows.has('channel')).toBe(!complete);
   });

@@ -1,8 +1,21 @@
-import { TelegramChannelDataType } from '@prisma/client';
+import {
+  TelegramChannelDataType,
+  TelegramInviteLinkCreatorMatchSource,
+} from '@prisma/client';
 import {
   inviteLinkAutoSyncChannelWhere,
   TelegramInviteLinksAutoSyncService,
 } from './telegram-invite-links-auto-sync.service';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+
+type CatalogRow = {
+  url: string;
+  telegramChannelId: string;
+  joinedCount?: number;
+  requestedCount?: number;
+  adCampaignId?: string | null;
+  [field: string]: unknown;
+};
 
 describe('TelegramInviteLinksAutoSyncService', () => {
   const cutoff = new Date('2026-11-01T00:00:00.000Z');
@@ -17,21 +30,84 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   const remoteLink = (code: string, requestNeeded = false) => ({
     url: `https://t.me/+${code}`,
     title: `External ${code}`,
-    requestNeeded,
+    telegramCreatorUserId: '501',
+    creatorUsername: null,
+    creatorFirstName: 'Admin',
+    creatorLastName: null,
+    creatorPhotoUrl: null,
+    createdAt: new Date('2026-12-01T00:00:00.000Z'),
+    startDate: null,
+    expireDate: null,
+    usageLimit: null,
     usage: 3,
     requested: requestNeeded ? 2 : 0,
+    requestNeeded,
+    permanent: false,
+    revoked: false,
   });
+  const remote = (codes: Array<[string, boolean?]>, scope = 'ALL_ADMINS') => ({
+    scope,
+    links: codes.map(([code, request]) => remoteLink(code, request)),
+    warnings: scope === 'ALL_ADMINS' ? [] : ['active links timed out'],
+  });
+  const emptyMaps = {
+    memberByTelegramUserId: new Map(),
+    memberByMtprotoUsername: new Map(),
+    memberByUsername: new Map(),
+  };
 
+  /** In-memory catalog that behaves like the unique key and `url IN`. */
   function setup(
     channels: ReturnType<typeof channel>[],
-    catalogUrls: string[] = [],
+    catalog: CatalogRow[],
   ) {
     const prisma = {
+      telegramUserAccountIntegration: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'account-1' }]),
+      },
       telegramChannel: { findMany: jest.fn().mockResolvedValue(channels) },
       telegramInviteLink: {
-        findMany: jest
-          .fn()
-          .mockResolvedValue(catalogUrls.map((url) => ({ url }))),
+        findMany: jest.fn(
+          ({
+            where,
+          }: {
+            where: { telegramChannelId: string; url: { in: string[] } };
+          }) =>
+            Promise.resolve(
+              catalog
+                .filter(
+                  (row) =>
+                    row.telegramChannelId === where.telegramChannelId &&
+                    where.url.in.includes(row.url),
+                )
+                .map(({ url }) => ({ url })),
+            ),
+        ),
+        createMany: jest.fn(
+          ({
+            data,
+            skipDuplicates,
+          }: {
+            data: CatalogRow[];
+            skipDuplicates: boolean;
+          }) => {
+            let count = 0;
+            for (const row of data) {
+              const conflict = catalog.some(
+                (existing) =>
+                  existing.telegramChannelId === row.telegramChannelId &&
+                  existing.url === row.url,
+              );
+              if (conflict && skipDuplicates) continue;
+              if (conflict) {
+                return Promise.reject(new Error('Unique constraint failed'));
+              }
+              catalog.push(row);
+              count += 1;
+            }
+            return Promise.resolve({ count });
+          },
+        ),
       },
     };
     const access = {
@@ -44,65 +120,63 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       verifiedSyncAccount: jest.fn(),
     };
     const mtproto = {
-      getAllChannelInviteLinks: jest.fn().mockResolvedValue({
-        scope: 'ALL_ADMINS',
-        links: [
-          remoteLink('known'),
-          remoteLink('legacy'),
-          remoteLink('fresh', true),
-        ],
-      }),
+      getAllChannelInviteLinks: jest
+        .fn()
+        .mockResolvedValue(remote([['known'], ['legacy'], ['fresh', true]])),
       getPublicChannelInfo: jest.fn(),
     };
     const attribution = {
-      buildInviteAttributionMaps: jest.fn().mockResolvedValue({ maps: true }),
-    };
-    const inviteSync = {
-      persistInviteLinkFromRemote: jest.fn().mockResolvedValue({}),
+      buildInviteAttributionMaps: jest.fn().mockResolvedValue(emptyMaps),
     };
     const service = new TelegramInviteLinksAutoSyncService(
       prisma as never,
       access as never,
       mtproto as never,
       attribution as never,
-      inviteSync as never,
     );
-    return { prisma, access, mtproto, attribution, inviteSync, service };
+    return { prisma, access, mtproto, attribution, service, catalog };
   }
-  const insertedUrls = (inviteSync: {
-    persistInviteLinkFromRemote: jest.Mock;
-  }) =>
-    (
-      inviteSync.persistInviteLinkFromRemote.mock.calls as [
-        { link: { url: string } },
-      ][]
-    ).map(([params]) => params.link.url);
+  const row = (url: string, telegramChannelId = 'channel-a'): CatalogRow => ({
+    url,
+    telegramChannelId,
+  });
 
   it('adds only links the catalog does not have, as Telegram reports them', async () => {
-    const { prisma, access, mtproto, attribution, inviteSync, service } = setup(
+    const { prisma, access, mtproto, attribution, service, catalog } = setup(
       [channel('channel-a', cutoff)],
-      ['https://t.me/+known', 'https://t.me/joinchat/legacy'],
+      [row('https://t.me/+known'), row('https://t.me/joinchat/legacy')],
     );
 
     const result = await service.syncWorkspace('workspace-1');
 
     expect(prisma.telegramChannel.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: inviteLinkAutoSyncChannelWhere('workspace-1'),
+        where: await inviteLinkAutoSyncChannelWhere(
+          prisma as never,
+          'workspace-1',
+        ),
       }),
     );
     expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledWith(
       expect.objectContaining({ createdFrom: cutoff }),
     );
-    expect(insertedUrls(inviteSync)).toEqual(['https://t.me/+fresh']);
-    expect(inviteSync.persistInviteLinkFromRemote).toHaveBeenCalledWith(
-      expect.objectContaining({
-        workspaceId: 'workspace-1',
-        channelId: 'channel-a',
-        link: expect.objectContaining({ requestNeeded: true }) as unknown,
-        maps: { maps: true },
-      }),
-    );
+    // The legacy joinchat row is the same link and is not duplicated.
+    expect(catalog.map(({ url }) => url)).toEqual([
+      'https://t.me/+known',
+      'https://t.me/joinchat/legacy',
+      'https://t.me/+fresh',
+    ]);
+    expect(catalog[2]).toMatchObject({
+      workspaceId: 'workspace-1',
+      telegramChannelId: 'channel-a',
+      name: 'External fresh',
+      createsJoinRequest: true,
+      joinedCount: 3,
+      requestedCount: 2,
+      adCampaignId: null,
+      creatorTelegramUserId: '501',
+      creatorMatchSource: TelegramInviteLinkCreatorMatchSource.UNRESOLVED,
+    });
     expect(attribution.buildInviteAttributionMaps).toHaveBeenCalledTimes(1);
     // Stored access records choose the account; no live access check shares
     // a deadline with a publishing transport.
@@ -111,67 +185,179 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       'channel-a',
       TelegramChannelDataType.INVITE_LINKS,
     );
+    expect(access.connectedAccount).toHaveBeenCalledWith(
+      'workspace-1',
+      'channel-a',
+      'account-1',
+    );
     expect(access.verifiedSyncAccount).not.toHaveBeenCalled();
     expect(mtproto.getPublicChannelInfo).not.toHaveBeenCalled();
     expect(result.details).toEqual({
       channels: 1,
-      synced: 1,
+      complete: 1,
+      partial: 0,
       failed: 0,
       imported: 1,
     });
   });
 
   it('writes nothing and builds no attribution when every link is already known', async () => {
-    const { attribution, inviteSync, service } = setup(
+    const { prisma, attribution, service } = setup(
       [channel('channel-a')],
-      ['https://t.me/+known', 'https://t.me/+legacy', 'https://t.me/+fresh'],
+      [
+        row('https://t.me/+known'),
+        row('https://t.me/+legacy'),
+        row('https://t.me/+fresh'),
+      ],
     );
 
     const result = await service.syncWorkspace('workspace-1');
 
-    expect(inviteSync.persistInviteLinkFromRemote).not.toHaveBeenCalled();
+    expect(prisma.telegramInviteLink.createMany).not.toHaveBeenCalled();
     expect(attribution.buildInviteAttributionMaps).not.toHaveBeenCalled();
     expect(result.summary).toBe(
       'Checked invite links of 1/1 channels; 0 new links.',
     );
   });
 
-  it('continues with the next channel when one channel cannot be read', async () => {
-    const { mtproto, inviteSync, service } = setup([
-      channel('expired-session'),
-      channel('ok'),
+  it('leaves a row created concurrently after the catalog check untouched', async () => {
+    const { prisma, service, catalog } = setup(
+      [channel('channel-a')],
+      [row('https://t.me/+known'), row('https://t.me/+legacy')],
+    );
+    const live: CatalogRow = {
+      ...row('https://t.me/+fresh'),
+      joinedCount: 1,
+      requestedCount: 0,
+      adCampaignId: 'campaign-1',
+    };
+    // Registration saves the link between the lookup and the insert.
+    const lookup = prisma.telegramInviteLink.findMany.getMockImplementation()!;
+    prisma.telegramInviteLink.findMany.mockImplementationOnce(async (args) => {
+      const known = await lookup(args);
+      catalog.push(live);
+      return known;
+    });
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(catalog.filter(({ url }) => url === live.url)).toEqual([
+      {
+        ...row('https://t.me/+fresh'),
+        joinedCount: 1,
+        requestedCount: 0,
+        adCampaignId: 'campaign-1',
+      },
     ]);
+    expect(result.details.imported).toBe(0);
+  });
+
+  it('skips a channel without an invite-capable account instead of using a posting account', async () => {
+    const { access, mtproto, service } = setup([channel('channel-a')], []);
+    access.bestMtprotoAccountId.mockResolvedValueOnce(undefined);
+
+    await expect(service.syncWorkspace('workspace-1')).rejects.toThrow(
+      'Invite-link discovery incomplete. Checked invite links of 0/1 channels; 0 new links, 1 failed.',
+    );
+    expect(access.connectedAccount).not.toHaveBeenCalled();
+    expect(mtproto.getAllChannelInviteLinks).not.toHaveBeenCalled();
+  });
+
+  it('keeps links from a partial read and reports the degraded coverage', async () => {
+    const { mtproto, service, catalog } = setup(
+      [channel('partial'), channel('complete')],
+      [],
+    );
+    mtproto.getAllChannelInviteLinks
+      .mockResolvedValueOnce(remote([['seen']], 'PARTIAL_ADMINS'))
+      .mockResolvedValueOnce(remote([], 'ALL_ADMINS'));
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(catalog.map(({ url }) => url)).toEqual(['https://t.me/+seen']);
+    expect(result.summary).toBe(
+      'Checked invite links of 1/2 channels; 1 new links, 1 partial.',
+    );
+  });
+
+  it('fails the run when no channel could be read completely', async () => {
+    const { mtproto, service, catalog } = setup([channel('partial')], []);
+    mtproto.getAllChannelInviteLinks.mockResolvedValueOnce(
+      remote([], 'PARTIAL_ADMINS'),
+    );
+
+    await expect(service.syncWorkspace('workspace-1')).rejects.toThrow(
+      'Checked invite links of 0/1 channels; 0 new links, 1 partial.',
+    );
+    expect(catalog).toEqual([]);
+  });
+
+  it('continues with the next channel when one channel cannot be read', async () => {
+    const { mtproto, service, catalog } = setup(
+      [channel('expired-session'), channel('ok')],
+      [],
+    );
     mtproto.getAllChannelInviteLinks.mockRejectedValueOnce(
       new Error('AUTH_KEY_UNREGISTERED'),
     );
 
     const result = await service.syncWorkspace('workspace-1');
 
-    expect(insertedUrls(inviteSync)).toHaveLength(3);
+    expect(catalog).toHaveLength(3);
     expect(result.summary).toBe(
       'Checked invite links of 1/2 channels; 3 new links, 1 failed.',
     );
   });
 
-  it('fails the run when no eligible channel could be read', async () => {
-    const { access, service } = setup([channel('expired-session')]);
-    access.connectedAccount.mockRejectedValueOnce(
-      new Error('Telegram user account is not connected'),
-    );
-
-    await expect(service.syncWorkspace('workspace-1')).rejects.toThrow(
-      'Invite-link discovery failed for all 1 channels.',
-    );
-  });
-
   it('makes no Telegram calls when no channel is eligible', async () => {
-    const { mtproto, service } = setup([]);
+    const { mtproto, service } = setup([], []);
+    const wakeKeys: string[] = [];
+    const onWake = (key: string) => wakeKeys.push(key);
+    scheduledTaskWakeNotifier.on('changed', onWake);
 
-    const result = await service.syncWorkspace('workspace-1');
+    const result = await service
+      .syncWorkspace('workspace-1')
+      .finally(() => scheduledTaskWakeNotifier.off('changed', onWake));
 
     expect(mtproto.getAllChannelInviteLinks).not.toHaveBeenCalled();
+    // A stale armed config asks the scheduler to re-evaluate (and disarm).
+    expect(wakeKeys).toEqual(['workspace-auto-sync:workspace-1']);
     expect(result.summary).toBe(
       'Checked invite links of 0/0 channels; 0 new links.',
     );
+  });
+
+  it('selects channels by an invite-capable source on a connected account', async () => {
+    const prisma = {
+      telegramUserAccountIntegration: {
+        findMany: jest.fn().mockResolvedValue([{ id: 'a1' }, { id: 'a2' }]),
+      },
+    };
+
+    const where = await inviteLinkAutoSyncChannelWhere(
+      prisma as never,
+      'workspace-1',
+    );
+
+    expect(prisma.telegramUserAccountIntegration.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'workspace-1',
+          status: 'connected',
+        }) as unknown,
+      }),
+    );
+    expect(where).toMatchObject({
+      archivedAt: null,
+      autoSyncEnabled: true,
+      syncIncludeInviteLinks: true,
+      sourceAccesses: {
+        some: {
+          sourceType: 'MTPROTO',
+          canManageInviteLinks: true,
+          sourceId: { in: ['a1', 'a2'] },
+        },
+      },
+    });
   });
 });

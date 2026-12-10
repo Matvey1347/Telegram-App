@@ -1,3 +1,4 @@
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramChannelsService } from './telegram-channels.service';
 import {
   createTelegramChannelsTestHarness,
@@ -75,6 +76,29 @@ describe('TelegramChannelsService channel lifecycle', () => {
 
     expect(prisma.telegramChannel.updateMany).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    ['archive', 1, ['workspace-auto-sync:workspace-1']],
+    ['restore', 1, ['workspace-auto-sync:workspace-1']],
+    ['archive', 0, []],
+    ['restore', 0, []],
+  ] as const)(
+    'refreshes automatic sync eligibility after %s (count %i)',
+    async (action, count, expected) => {
+      prisma.telegramChannel.updateMany.mockResolvedValue({ count });
+      const keys: string[] = [];
+      const listener = (key: string) => keys.push(key);
+      scheduledTaskWakeNotifier.on('changed', listener);
+      try {
+        await service[action]('user-1', 'channel-1');
+      } finally {
+        scheduledTaskWakeNotifier.off('changed', listener);
+      }
+      expect(
+        keys.filter((key) => key.startsWith('workspace-auto-sync:')),
+      ).toEqual(expected);
+    },
+  );
 
   it('moves a non-archived channel to the separate test lifecycle', async () => {
     prisma.telegramChannel.updateMany.mockResolvedValue({ count: 1 });

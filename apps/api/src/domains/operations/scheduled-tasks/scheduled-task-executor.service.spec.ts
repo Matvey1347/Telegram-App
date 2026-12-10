@@ -9,6 +9,7 @@ import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
 import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { ScheduledTaskRegistryService } from './scheduled-task-registry.service';
 import { TelegramManagedPostReconciliationService } from '../../telegram/telegram-channels/telegram-managed-post-reconciliation.service';
 import { TelegramAdPlacementLifecycleService } from '../../telegram/telegram-ad-sales/telegram-ad-placement-lifecycle.service';
@@ -136,11 +137,16 @@ describe('scheduled task registry executors', () => {
 
   it('runs canonical workspace full sync with a scheduled actor', async () => {
     const { executor, fullSync } = setup();
+    const wakeKeys: string[] = [];
+    const onWake = (key: string) => wakeKeys.push(key);
+    scheduledTaskWakeNotifier.on('changed', onWake);
     const result = await executor.executors['telegram.channels.full_sync']({
       taskKey: 'telegram.channels.full_sync',
       workspaceId: 'workspace-1',
       trigger: 'SCHEDULE',
-    });
+    }).finally(() => scheduledTaskWakeNotifier.off('changed', onWake));
+    // Refreshed channel access re-evaluates tasks armed by it once a day.
+    expect(wakeKeys).toEqual(['workspace-auto-sync:workspace-1']);
     expect(fullSync.syncWorkspace).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
       actor: { type: 'SCHEDULED_TASK' },

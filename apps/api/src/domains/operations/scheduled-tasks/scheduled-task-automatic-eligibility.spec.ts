@@ -5,7 +5,10 @@ describe('ScheduledTaskAutomaticEligibility', () => {
   it('arms daily CRM sync only when a selected connected account exists', async () => {
     const prisma = {
       telegramChannel: { count: jest.fn().mockResolvedValue(0) },
-      telegramUserAccountIntegration: { count: jest.fn().mockResolvedValue(1) },
+      telegramUserAccountIntegration: {
+        count: jest.fn().mockResolvedValue(1),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       scheduledTaskConfig: {
         findMany: jest.fn().mockImplementation(({ where }) =>
           Promise.resolve(
@@ -51,7 +54,10 @@ describe('ScheduledTaskAutomaticEligibility', () => {
   it('auto-disarms CRM sync after the last selected account is removed', async () => {
     const prisma = {
       telegramChannel: { count: jest.fn().mockResolvedValue(0) },
-      telegramUserAccountIntegration: { count: jest.fn().mockResolvedValue(0) },
+      telegramUserAccountIntegration: {
+        count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
+      },
       scheduledTaskConfig: {
         findMany: jest.fn().mockResolvedValue([]),
         update: jest.fn(),
@@ -77,36 +83,72 @@ describe('ScheduledTaskAutomaticEligibility', () => {
     });
   });
 
-  it('disarms invite-link sync when auto-sync channels have invite sync switched off', async () => {
-    const prisma = {
-      telegramChannel: {
-        // Channels with auto sync exist, none matches the invite selection.
-        count: jest
-          .fn()
-          .mockImplementation(({ where }: { where: object }) =>
-            Promise.resolve('syncIncludeInviteLinks' in where ? 0 : 2),
+  it.each([
+    [0, 'disarms'],
+    [1, 'arms'],
+  ] as const)(
+    'with %i invite-eligible channels it %s only invite-link sync',
+    async (inviteChannels, verb) => {
+      const prisma = {
+        telegramChannel: {
+          // Channels with auto sync exist either way.
+          count: jest
+            .fn()
+            .mockImplementation(({ where }: { where: object }) =>
+              Promise.resolve('sourceAccesses' in where ? inviteChannels : 2),
+            ),
+        },
+        telegramUserAccountIntegration: {
+          count: jest.fn().mockResolvedValue(1),
+          findMany: jest.fn().mockResolvedValue([{ id: 'account-1' }]),
+        },
+        scheduledTaskConfig: {
+          // The invite config was auto-disarmed earlier.
+          findMany: jest.fn(
+            ({ where }: { where: { taskKey: { in: string[] } } }) =>
+              Promise.resolve(
+                where.taskKey.in.includes('telegram.invite_links.sync')
+                  ? [
+                      {
+                        id: 'invite-config',
+                        schedule: {
+                          frequency: 'INTERVAL',
+                          intervalMinutes: 360,
+                          timezone: 'Europe/Warsaw',
+                        },
+                      },
+                    ]
+                  : [],
+              ),
           ),
-      },
-      telegramUserAccountIntegration: { count: jest.fn().mockResolvedValue(1) },
-      scheduledTaskConfig: {
-        findMany: jest.fn().mockResolvedValue([]),
-        update: jest.fn(),
-        updateMany: jest.fn(),
-      },
-    };
+          update: jest.fn(),
+          updateMany: jest.fn(),
+        },
+      };
 
-    await new ScheduledTaskAutomaticEligibility(
-      prisma as never,
-    ).refreshWorkspace('workspace-1');
+      await new ScheduledTaskAutomaticEligibility(
+        prisma as never,
+      ).refreshWorkspace('workspace-1');
 
-    expect(prisma.telegramChannel.count).toHaveBeenCalledWith({
-      where: inviteLinkAutoSyncChannelWhere('workspace-1'),
-    });
-    const disarmed = (
-      prisma.scheduledTaskConfig.updateMany.mock.calls as [
-        { where: { taskKey: { in: string[] } } },
-      ][]
-    ).flatMap(([args]) => args.where.taskKey.in);
-    expect(disarmed).toEqual(['telegram.invite_links.sync']);
-  });
+      expect(prisma.telegramChannel.count).toHaveBeenCalledWith({
+        where: await inviteLinkAutoSyncChannelWhere(
+          prisma as never,
+          'workspace-1',
+        ),
+      });
+      const disarmed = (
+        prisma.scheduledTaskConfig.updateMany.mock.calls as [
+          { where: { taskKey: { in: string[] } } },
+        ][]
+      ).flatMap(([args]) => args.where.taskKey.in);
+      expect(disarmed.includes('telegram.invite_links.sync')).toBe(
+        verb === 'disarms',
+      );
+      const rearmed = prisma.scheduledTaskConfig.update.mock.calls.some(
+        ([args]: [{ where: { id: string }; data: { enabled: boolean } }]) =>
+          args.where.id === 'invite-config' && args.data.enabled,
+      );
+      expect(rearmed).toBe(verb === 'arms');
+    },
+  );
 });
