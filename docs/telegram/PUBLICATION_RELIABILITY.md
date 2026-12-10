@@ -160,3 +160,26 @@ adds an admission insert, a version read, a bounded channel/time lookup and a
 release. At 100 new schedules that is about 400 database statements with the existing Telegram
 request count. Idle compute and the due publication lane do no additional work.
 Only unresolved admissions remain stored until reconciliation.
+
+## Moving a scheduled post in place
+
+`TelegramManagedPostTimeMoveService` changes the time of one scheduled post
+without cancelling it. A Telegram-native schedule is moved with
+`messages.editMessage(schedule_date)` on the same message IDs, so at every step
+Telegram holds exactly one scheduled copy: a failure can leave the old or the
+new time, never no post and never two. A concurrent replacement or deletion
+still targets the right messages because the IDs do not change.
+
+The move runs under a per-post claim (`move:<uuid>`) admitted by one
+conditional write: status `SCHEDULED`, the caller's expected time, at least one
+minute ahead, no other claim, no uncertain send or native replacement. The same
+write sets `telegramRemoteStatus = UNKNOWN` as a durable fence. After the edit
+the scheduled queue is read back, and the time Telegram really has is projected
+under the claim. If the outcome cannot be observed (lost read, process stop,
+part of an album moved), the fence stays and no further move is admitted. Once
+the claim has expired, `verify()` only reads the queue and stores the observed
+time; it never re-sends or re-edits. A LOCAL schedule moves in one conditional
+write and never touches a post that is already `PUBLISHING`.
+
+The move adds no timers or polling: one claim write, one edit per message, one
+scheduled-queue read and one projection write per moved post.

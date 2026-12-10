@@ -674,6 +674,14 @@ export class TelegramMtprotoClient {
     return this.publicationTransport.downloadPublishImage(url, index);
   }
 
+  moveScheduledMessages(
+    params: Parameters<
+      TelegramMtprotoPublicationTransport['moveScheduledMessages']
+    >[0],
+  ) {
+    return this.publicationTransport.moveScheduledMessages(params);
+  }
+
   async deleteScheduledPost(params: {
     apiId: string;
     apiHash: string;
