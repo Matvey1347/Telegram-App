@@ -400,104 +400,146 @@ describe('TelegramChannelsService invite link sync', () => {
     expect(prisma.adCampaign.updateMany).not.toHaveBeenCalled();
   });
 
-  it('writes invite history only for links whose Telegram counters changed', async () => {
+  describe('history rows per sync mode', () => {
     const lastSync = new Date('2026-12-09T06:00:00.000Z');
-    const stored = (id: string, joinedCount: number) => ({
-      id,
-      name: id,
-      createdBy: null,
-      adCampaignId: null,
-      peakAttributedCount: joinedCount,
-      joinedCount,
-      requestedCount: 0,
-      creatorTelegramUserId: null,
-      joinedObservedAt: lastSync,
-      requestedObservedAt: lastSync,
-      isRevoked: false,
-    });
-    type UrlLookup = {
-      where: { workspaceId_telegramChannelId_url: { url: string } };
-    };
-    prisma.telegramInviteLink.findUnique.mockImplementation(
-      ({ where }: UrlLookup) => {
-        const url = where.workspaceId_telegramChannelId_url.url;
-        if (url.endsWith('same')) return Promise.resolve(stored('same', 4));
-        if (url.endsWith('grew')) return Promise.resolve(stored('grew', 4));
-        return Promise.resolve(null);
-      },
-    );
-    prisma.telegramInviteLink.upsert.mockImplementation(
-      ({ create }: { create: { url: string } }) =>
-        Promise.resolve({
-          id: create.url.split('+')[1],
-          telegramChannelId: 'channel-1',
-          adCampaignId: null,
-          isRevoked: false,
-        }),
-    );
-    const remoteLink = (code: string, usage: number) => ({
-      url: `https://t.me/+${code}`,
-      title: code,
-      telegramCreatorUserId: null,
-      creatorUsername: null,
-      creatorFirstName: null,
-      creatorLastName: null,
-      creatorPhotoUrl: null,
-      createdAt: null,
-      startDate: null,
-      expireDate: null,
-      usageLimit: null,
-      usage,
-      requested: 0,
-      requestNeeded: code === 'fresh',
-      permanent: false,
-      revoked: false,
-    });
-    const sync = service as unknown as {
-      syncChannelInviteLinks: (params: unknown) => Promise<unknown>;
-    };
-
-    await sync.syncChannelInviteLinks({
-      workspaceId: 'ws-1',
-      channelId: 'channel-1',
-      account: { id: 'tg-account-1', label: 'Owner', username: null },
-      channelReference: { telegramChatId: '7001' },
-      prefetchedRemote: {
-        scope: 'ALL_ADMINS',
-        expectedTotalLinks: 3,
-        admins: [],
-        warnings: [],
-        links: [
-          remoteLink('same', 4),
-          remoteLink('grew', 6),
-          remoteLink('fresh', 0),
-        ],
-      },
-    });
-
     type SnapshotRow = {
       inviteLinkId: string;
       joinedCount: number | null;
+      isRevoked: boolean;
       syncedAt: Date;
     };
-    const [[{ data: rows }]] = prisma.telegramInviteLinkSnapshot.createMany.mock
-      .calls as [[{ data: SnapshotRow[] }]];
-    expect(prisma.telegramInviteLink.upsert).toHaveBeenCalledTimes(3);
-    expect(rows.map((row) => [row.inviteLinkId, row.joinedCount])).toEqual([
-      ['grew', 4],
-      ['grew', 6],
-      ['fresh', 0],
-    ]);
-    const [previous, current] = rows;
-    expect(previous.syncedAt).toEqual(lastSync);
-    expect(current.syncedAt.getTime()).toBeGreaterThan(lastSync.getTime());
-    expect(prisma.telegramInviteLink.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        update: expect.objectContaining({
-          joinedObservedAt: current.syncedAt,
-        }) as unknown,
-      }),
-    );
+    // Stored: "same" and "grew" (4 joins, campaigns), "gone" (4 joins, now
+    // revoked in Telegram). Telegram also reports a new join-request link.
+    async function syncKnownLinks(lightweight: boolean) {
+      const stored = (id: string) => ({
+        id,
+        name: id,
+        createdBy: null,
+        adCampaignId: id === 'gone' ? null : `campaign-${id}`,
+        peakAttributedCount: 4,
+        joinedCount: 4,
+        requestedCount: 0,
+        creatorTelegramUserId: null,
+        joinedObservedAt: lastSync,
+        requestedObservedAt: lastSync,
+        isRevoked: false,
+      });
+      type UrlLookup = {
+        where: { workspaceId_telegramChannelId_url: { url: string } };
+      };
+      prisma.telegramInviteLink.findUnique.mockImplementation(
+        ({ where }: UrlLookup) => {
+          const code =
+            where.workspaceId_telegramChannelId_url.url.split('+')[1];
+          return Promise.resolve(code === 'fresh' ? null : stored(code));
+        },
+      );
+      type Upsert = { create: { url: string; isRevoked: boolean } };
+      prisma.telegramInviteLink.upsert.mockImplementation(
+        ({ create }: Upsert) => {
+          const id = create.url.split('+')[1];
+          return Promise.resolve({
+            id,
+            telegramChannelId: 'channel-1',
+            adCampaignId:
+              id === 'same' || id === 'grew' ? `campaign-${id}` : null,
+            isRevoked: create.isRevoked,
+          });
+        },
+      );
+      const remoteLink = (code: string, usage: number, revoked = false) => ({
+        url: `https://t.me/+${code}`,
+        title: code,
+        telegramCreatorUserId: null,
+        creatorUsername: null,
+        creatorFirstName: null,
+        creatorLastName: null,
+        creatorPhotoUrl: null,
+        createdAt: null,
+        startDate: null,
+        expireDate: null,
+        usageLimit: null,
+        usage,
+        requested: 0,
+        requestNeeded: code === 'fresh',
+        permanent: false,
+        revoked,
+      });
+      const sync = service as unknown as {
+        syncChannelInviteLinks: (params: unknown) => Promise<unknown>;
+      };
+      await sync.syncChannelInviteLinks({
+        workspaceId: 'ws-1',
+        channelId: 'channel-1',
+        account: { id: 'tg-account-1', label: 'Owner', username: null },
+        channelReference: { telegramChatId: '7001' },
+        lightweight,
+        prefetchedRemote: {
+          scope: 'ALL_ADMINS',
+          expectedTotalLinks: 4,
+          admins: [],
+          warnings: [],
+          links: [
+            remoteLink('same', 4),
+            remoteLink('grew', 6),
+            remoteLink('gone', 4, true),
+            remoteLink('fresh', 0),
+          ],
+        },
+      });
+      const [[{ data: rows }]] = prisma.telegramInviteLinkSnapshot.createMany
+        .mock.calls as [[{ data: SnapshotRow[] }]];
+      return rows;
+    }
+    const recalculated = () =>
+      (
+        jest.mocked(
+          (service as unknown as { recalculateCampaignMetricsById: jest.Mock })
+            .recalculateCampaignMetricsById,
+        ).mock.calls as string[][]
+      ).map(([id]) => id);
+
+    it('automatic sync writes history and recalculates campaigns only for changed links', async () => {
+      const rows = await syncKnownLinks(true);
+
+      expect(prisma.telegramInviteLink.upsert).toHaveBeenCalledTimes(4);
+      expect(
+        rows.map((row) => [row.inviteLinkId, row.joinedCount, row.isRevoked]),
+      ).toEqual([
+        ['grew', 4, false],
+        ['grew', 6, false],
+        ['gone', 4, false],
+        ['gone', 4, true],
+        ['fresh', 0, false],
+      ]);
+      const [previous, current] = rows;
+      expect(previous.syncedAt).toEqual(lastSync);
+      expect(current.syncedAt.getTime()).toBeGreaterThan(lastSync.getTime());
+      expect(prisma.telegramInviteLink.upsert).toHaveBeenCalledWith(
+        expect.objectContaining({
+          update: expect.objectContaining({
+            joinedObservedAt: current.syncedAt,
+          }) as unknown,
+        }),
+      );
+      // Tracked links are not refreshed one by one on the frequent run.
+      expect(prisma.telegramInviteLink.findMany).not.toHaveBeenCalled();
+      expect(mtprotoClient.getChannelInviteLink).not.toHaveBeenCalled();
+      expect(recalculated()).toEqual(['campaign-grew']);
+    });
+
+    it('full sync keeps a history row for every observed link', async () => {
+      const rows = await syncKnownLinks(false);
+
+      expect(rows.map((row) => [row.inviteLinkId, row.joinedCount])).toEqual([
+        ['same', 4],
+        ['grew', 6],
+        ['gone', 4],
+        ['fresh', 0],
+      ]);
+      expect(prisma.telegramInviteLink.findMany).toHaveBeenCalled();
+      expect(recalculated().sort()).toEqual(['campaign-grew', 'campaign-same']);
+    });
   });
 
   it('preserves the materialized peak when a later invite sync counter drops', async () => {

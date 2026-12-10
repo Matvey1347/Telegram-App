@@ -51,6 +51,14 @@ describe('TelegramInviteLinksAutoSyncService', () => {
           archivedAt: null,
           autoSyncEnabled: true,
           syncIncludeInviteLinks: true,
+          adminLinks: {
+            some: {
+              telegramUserAccountIntegration: {
+                isActive: true,
+                status: 'connected',
+              },
+            },
+          },
         }) as unknown,
       }),
     );
@@ -65,6 +73,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         channelId: 'private-channel',
         account: { id: 'account-1' },
         createdFrom: cutoff,
+        lightweight: true,
       }),
     );
     expect(inviteSync.syncChannelInviteLinks).toHaveBeenCalledWith(

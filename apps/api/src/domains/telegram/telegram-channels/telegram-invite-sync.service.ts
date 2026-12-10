@@ -23,6 +23,7 @@ import { TelegramInvitePersistenceService } from './telegram-invite-persistence.
 import { loadTrackedPromotionLinks } from './telegram-invite-tracked-promotions';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 import {
+  everySyncInviteSnapshotPoint,
   inviteSnapshotPoints,
   type InviteSnapshotPoint,
 } from './telegram-invite-snapshot-points';
@@ -456,6 +457,10 @@ export class TelegramInviteSyncService {
     };
     prefetchedRemote?: TelegramInviteLinksResult | null;
     createdFrom?: Date | null;
+    /** Frequent automatic run: no per-link live refresh of tracked links (the
+     * full sync keeps them dense); history and campaign recalculation only for
+     * links whose counters changed. */
+    lightweight?: boolean;
     onProgress?: BulkProgressCallback;
     progressStep?: { current: number; total: number };
   }) {
@@ -479,11 +484,10 @@ export class TelegramInviteSyncService {
     const persistedLinks: InviteSnapshotPoint[] = [];
     const syncedAt = new Date();
     const totalLinks = remote.links.length;
-    const refreshedUrls = await this.refreshTrackedCampaignLinks({
+    const refreshedUrls = params.lightweight ? new Set<string>() : await this.refreshTrackedCampaignLinks({
       ...params, remote, importedCount, updatedCount, matchedMembersCount, unresolvedCreatorsCount,
       affectedCampaignIds, progressStep,
     });
-
 
     await this.telegramChannelsSupportService.notifyInviteLinksProgress(
       params.onProgress,
@@ -513,22 +517,21 @@ export class TelegramInviteSyncService {
         warnings: remote.warnings,
         onProgress: params.onProgress,
         progressStep,
-        observedAt: syncedAt,
+        observedAt: params.lightweight ? syncedAt : undefined,
       });
       if (persisted.matchedMember) matchedMembersCount += 1;
       if (persisted.unresolved) unresolvedCreatorsCount += 1;
-      if (persisted.existing) {
-        updatedCount += 1;
-        if (persisted.existing.adCampaignId) {
-          affectedCampaignIds.add(persisted.existing.adCampaignId);
+      if (persisted.existing) updatedCount += 1;
+      else importedCount += 1;
+      const points = params.lightweight
+        ? inviteSnapshotPoints(persisted, syncedAt)
+        : everySyncInviteSnapshotPoint(persisted);
+      persistedLinks.push(...points);
+      if (!params.lightweight || points.length) {
+        for (const id of [persisted.existing?.adCampaignId, persisted.upserted.adCampaignId]) {
+          if (id) affectedCampaignIds.add(id);
         }
-      } else {
-        importedCount += 1;
       }
-      if (persisted.upserted.adCampaignId) {
-        affectedCampaignIds.add(persisted.upserted.adCampaignId);
-      }
-      persistedLinks.push(...inviteSnapshotPoints(persisted, syncedAt));
     }
 
     await this.telegramInviteSnapshotStore.persistInviteLinkSnapshots({

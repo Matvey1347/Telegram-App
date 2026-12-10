@@ -135,19 +135,27 @@ per-channel PostgreSQL INFO log.
 outside Nexeloq reach the link catalog the same day. It covers only active
 channels with automatic sync and invite-link sync enabled and a connected
 admin account. It runs the invite-link section alone: no posts, stats or
-audience snapshot. It respects the channel's `inviteLinksSyncFrom` cutoff and
-is armed and disarmed with the other automatic channel tasks. With no
-eligible channel it makes one channel query and no Telegram call.
+audience snapshot, and no per-link live refresh of tracked campaign/VP links
+(one MTProto connection per link), which stays with the daily full sync and
+the campaign flows. It respects the channel's `inviteLinksSyncFrom` cutoff and
+is armed and disarmed with the other automatic channel tasks. First runs are
+spread over the interval per workspace. With no eligible channel it makes one
+channel query and no Telegram call.
 
-Invite-link history rows are written only when Telegram reports changed
-joins, requests or revocation. On a change the previous observation is
-written as well, so analytics keep the same change interval as before. A
-link row still records its observation time on every run (one update per
-link), which is what preserves that interval. For 100 channels with 25 links
-each, the task makes 400 channel runs a day, about 2,400 Telegram calls and
-about 20,000 link reads and updates, and no history rows for unchanged links.
-The daily full sync, which previously added a history row for every link
-every day, follows the same rule. Retention is unchanged.
+On this frequent run, invite-link history rows are written and campaign
+metrics recalculated only for links whose joins, requests or revocation
+changed. On a change the previous observation is written as well, so
+analytics keep the same change interval. A link row still records its
+observation time on every run (one update per link), which is what preserves
+that interval. The daily full sync is unchanged: it still writes one history
+row per observed link, which keeps a complete daily baseline for per-sync sums
+and lookbacks.
+
+For 100 channels with 25 links each: 400 channel runs a day, each one verified
+account lookup plus one invite-link fetch (one MTProto connection, about 6
+calls), so about 2,400 Telegram calls; about 20,000 link reads and updates;
+history rows only for changed links. Known debt: the per-link read and upsert
+(N+1) in `persistInviteLinkFromRemote`.
 
 ### AI Posting post performance
 

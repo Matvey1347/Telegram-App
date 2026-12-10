@@ -64,6 +64,7 @@ export class TelegramInviteLinksAutoSyncService {
           account,
           channelReference: this.access.mtprotoChannelReference(channel),
           createdFrom: channel.inviteLinksSyncFrom,
+          lightweight: true,
         });
         synced += 1;
         imported += result.imported;

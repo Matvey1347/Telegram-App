@@ -1,4 +1,7 @@
-import { inviteSnapshotPoints } from './telegram-invite-snapshot-points';
+import {
+  everySyncInviteSnapshotPoint,
+  inviteSnapshotPoints,
+} from './telegram-invite-snapshot-points';
 
 describe('inviteSnapshotPoints', () => {
   const before = new Date('2026-12-09T00:00:00.000Z');
@@ -89,5 +92,66 @@ describe('inviteSnapshotPoints', () => {
         2,
       ),
     ).toEqual([expect.objectContaining({ joinedCount: 11, syncedAt: now })]);
+  });
+
+  it('keeps a counter unknown in the previous point when it was observed earlier than the other', () => {
+    const requestsSeenEarlier = new Date('2026-12-08T18:00:00.000Z');
+    expect(
+      points(stored({ requestedObservedAt: requestsSeenEarlier }), 12, 2),
+    ).toEqual([
+      expect.objectContaining({
+        joinedCount: 10,
+        requestedCount: null,
+        syncedAt: before,
+      }),
+      expect.objectContaining({ joinedCount: 12, requestedCount: 2 }),
+    ]);
+  });
+
+  it('places the previous point at the latest observation of either counter', () => {
+    const requestsSeenLater = new Date('2026-12-09T03:00:00.000Z');
+    expect(
+      points(stored({ requestedObservedAt: requestsSeenLater }), 10, 4)[0],
+    ).toEqual(
+      expect.objectContaining({
+        joinedCount: null,
+        requestedCount: 2,
+        syncedAt: requestsSeenLater,
+      }),
+    );
+  });
+});
+
+describe('everySyncInviteSnapshotPoint', () => {
+  it('keeps one row per observed link for full syncs, changed or not', () => {
+    const persisted = {
+      existing: {
+        joinedCount: 3,
+        requestedCount: 0,
+        joinedObservedAt: new Date('2026-12-09T00:00:00.000Z'),
+        requestedObservedAt: new Date('2026-12-09T00:00:00.000Z'),
+        isRevoked: false,
+      },
+      upserted: { id: 'link-1', telegramChannelId: 'channel-1' },
+      joinedObservation: 3,
+      requestedObservation: 0,
+    };
+    expect(everySyncInviteSnapshotPoint(persisted)).toEqual([
+      {
+        id: 'link-1',
+        telegramChannelId: 'channel-1',
+        adCampaignId: null,
+        joinedCount: 3,
+        requestedCount: 0,
+        isRevoked: false,
+      },
+    ]);
+    expect(
+      everySyncInviteSnapshotPoint({
+        ...persisted,
+        joinedObservation: null,
+        requestedObservation: null,
+      }),
+    ).toEqual([]);
   });
 });

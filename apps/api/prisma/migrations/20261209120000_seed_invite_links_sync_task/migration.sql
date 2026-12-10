@@ -23,7 +23,11 @@ SELECT
     'SYSTEM_TELEGRAM_BOT',
     false,
     false,
-    CASE WHEN c."enabled" THEN CURRENT_TIMESTAMP + INTERVAL '10 minutes' ELSE NULL END,
+    -- Spread first runs over the 6-hour interval so workspaces stay out of phase.
+    CASE WHEN c."enabled"
+        THEN CURRENT_TIMESTAMP + INTERVAL '10 minutes'
+            + (abs(hashtext(c."workspaceId")) % 360) * INTERVAL '1 minute'
+        ELSE NULL END,
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 FROM "ScheduledTaskConfig" c
