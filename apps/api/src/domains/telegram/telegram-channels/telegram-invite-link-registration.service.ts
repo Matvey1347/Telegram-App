@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { TelegramChannelDataType, TelegramSourceType, TelegramUserAccountStatus } from '@prisma/client';
 import type { TelegramInviteLinkAccount } from '@telegram-system/shared';
+import { normalizeTelegramInviteLink } from '@telegram-system/shared/telegram-invite-link';
 import { runBounded } from '../../../common/run-bounded';
 import { normalizeTelegramChannelId } from '@api/telegram/shared/imports/telegram-post-url';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -32,9 +33,15 @@ export class TelegramInviteLinkRegistrationService {
   async register(
     userId: string,
     channelId: string,
-    inviteLink: string,
+    rawInviteLink: string,
     period?: { from: Date; until: Date; includePending?: boolean },
   ) {
+    const inviteLink = normalizeTelegramInviteLink(rawInviteLink);
+    if (!inviteLink) {
+      throw new BadRequestException(
+        'Enter a Telegram invite link in the form https://t.me/+…',
+      );
+    }
     const workspaceId =
       await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const channel = await this.prisma.telegramChannel.findFirst({
@@ -49,8 +56,18 @@ export class TelegramInviteLinkRegistrationService {
     });
     if (!channel) throw new NotFoundException('Telegram channel not found');
 
-    const stored = await this.prisma.telegramInviteLink.findUnique({
-      where: { workspaceId_telegramChannelId_url: { workspaceId, telegramChannelId: channelId, url: inviteLink } },
+    // Legacy rows may still hold the joinchat form of the same invite. The
+    // row the caller pasted wins over an equivalent row of the other form.
+    const pasted = rawInviteLink.trim();
+    const urlVariants = [
+      ...new Set([
+        pasted,
+        inviteLink,
+        inviteLink.replace('https://t.me/+', 'https://t.me/joinchat/'),
+      ]),
+    ];
+    const storedRows = await this.prisma.telegramInviteLink.findMany({
+      where: { workspaceId, telegramChannelId: channelId, url: { in: urlVariants } },
       select: {
         url: true, name: true, creatorTelegramUserId: true, creatorFirstName: true,
         creatorLastName: true, creatorPhotoUrl: true, creatorUsername: true,
@@ -58,6 +75,9 @@ export class TelegramInviteLinkRegistrationService {
         createsJoinRequest: true, isRevoked: true,
       },
     });
+    const stored = urlVariants
+      .map((url) => storedRows.find((row) => row.url === url))
+      .find(Boolean);
     const knownInvite = stored?.creatorTelegramUserId ? {
       url: stored.url, title: stored.name, telegramCreatorUserId: stored.creatorTelegramUserId,
       creatorFirstName: stored.creatorFirstName, creatorLastName: stored.creatorLastName,
@@ -76,7 +96,7 @@ export class TelegramInviteLinkRegistrationService {
       try {
         const account = await this.access.connectedAccount(workspaceId, channelId, accountId);
         const result = await this.mtproto.getChannelInviteLink({
-          ...this.access.accountCredentials(account), channel, inviteLink,
+          ...this.access.accountCredentials(account), channel, inviteLink: stored?.url ?? inviteLink,
           joinedFrom: period?.from, joinedUntil: period?.until,
           includePendingSince: period?.includePending,
           ...(knownInvite ? { knownInvite } : {}),
@@ -116,7 +136,7 @@ export class TelegramInviteLinkRegistrationService {
     if (!observation) {
       await this.prisma.telegramInviteLink.updateMany({
         where: {
-          workspaceId, telegramChannelId: channelId, url: inviteLink,
+          workspaceId, telegramChannelId: channelId, url: stored?.url ?? inviteLink,
           OR: [{ joinedObserved: true }, { joinedObserved: null }, { requestedObserved: true }, { requestedObserved: null }],
         },
         data: { joinedObserved: false, requestedObserved: false },
@@ -135,23 +155,52 @@ export class TelegramInviteLinkRegistrationService {
     }
 
     const maps = await this.attribution.buildInviteAttributionMaps(workspaceId);
-    const persisted = await this.inviteSync.persistInviteLinkFromRemote({
-      workspaceId,
-      channelId,
-      link: observation,
-      maps,
-      processedCount: 1,
-      totalLinks: 1,
-      warnings: [],
-      progressStep: { current: 1, total: 1 },
-    });
+    // Update the row the caller referred to, not an equivalent row of the
+    // other URL form that Telegram happened to report.
+    const persistedLink = stored && observation.url !== stored.url
+      ? { ...observation, url: stored.url }
+      : observation;
+    let persisted: Awaited<
+      ReturnType<TelegramInviteSyncService['persistInviteLinkFromRemote']>
+    >;
+    try {
+      persisted = await this.inviteSync.persistInviteLinkFromRemote({
+        workspaceId,
+        channelId,
+        link: persistedLink,
+        maps,
+        processedCount: 1,
+        totalLinks: 1,
+        warnings: [],
+        progressStep: { current: 1, total: 1 },
+      });
+    } catch (error) {
+      // The same link added twice at once: the other request already stored it.
+      if ((error as { code?: string })?.code !== 'P2002') throw error;
+      const existing = await this.prisma.telegramInviteLink.findUnique({
+        where: { workspaceId_telegramChannelId_url: { workspaceId, telegramChannelId: channelId, url: persistedLink.url } },
+        select: { id: true, name: true, url: true },
+      });
+      if (!existing) throw error;
+      return {
+        id: existing.id,
+        name: existing.name || observation.title || 'Imported MTProto link',
+        url: existing.url,
+        workspaceId,
+        // Counters follow this reading of Telegram, never the stored row.
+        currentJoinedCount: observation.usageObserved === false ? null : observation.usage,
+        currentRequestedCount: observation.requestedObserved === false ? null : observation.requested,
+        joinedWithinPeriod: observation.joinedWithinPeriod ?? null,
+        ...(period?.includePending ? { pendingWithinPeriod: observation.pendingWithinPeriod ?? null } : {}),
+      };
+    }
     if (!period) await this.inviteSync.recordSingleInviteObservation(workspaceId, channelId, persisted);
     return {
       id: persisted.upserted.id,
       // The selector that initiated registration needs the Telegram title
       // immediately, before its invite-links query is refetched.
       name: observation.title || 'Imported MTProto link',
-      url: observation.url,
+      url: persistedLink.url,
       workspaceId,
       currentJoinedCount: observation.usageObserved === false ? null : persisted.upserted.joinedCount,
       currentRequestedCount: observation.requestedObserved === false ? null : persisted.upserted.requestedCount,

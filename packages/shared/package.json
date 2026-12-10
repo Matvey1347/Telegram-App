@@ -9,6 +9,10 @@
       "types": "./src/index.ts",
       "default": "./dist/index.js"
     },
+    "./telegram-invite-link": {
+      "types": "./src/telegram-invite-link.ts",
+      "default": "./dist/telegram-invite-link.js"
+    },
     "./telegram-spoilers": {
       "types": "./src/telegram-spoilers.ts",
       "default": "./dist/telegram-spoilers.js"
