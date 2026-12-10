@@ -9,6 +9,7 @@ import { useRegisterTelegramInviteLink } from "@/lib/features/telegram/use-regis
 import { inviteLinkCreatorFallback } from "@/lib/features/telegram/telegram-invite-link-creator";
 import {
   isTelegramInviteLink,
+  normalizeTelegramInviteLink,
   telegramInviteLinkOptionLabel,
 } from "@/lib/features/telegram/telegram-invite-link-options";
 import { TelegramInviteLinkOptionLabel } from "@/components/features/telegram/telegram/telegram-invite-link-option-label";
@@ -100,7 +101,7 @@ export function CampaignInviteLinksSelect({
         label: telegramInviteLinkOptionLabel(link),
         labelContent: <TelegramInviteLinkOptionLabel link={link} />,
         description: link.url,
-        searchText: link.url,
+        searchText: `${link.url} ${normalizeTelegramInviteLink(link.url) ?? ""}`,
         iconFallback: inviteLinkCreatorFallback(link),
         icon: (
           <TelegramInviteLinkCreatorAvatar
@@ -109,9 +110,12 @@ export function CampaignInviteLinksSelect({
           />
         ),
       }))}
+      normalizeSearch={(input) => normalizeTelegramInviteLink(input) ?? input}
       canCreateOption={(input) =>
         isTelegramInviteLink(input) &&
-        !query.links.some((link) => link.url === input.trim())
+        ![...optionsById.values()].some(
+          (link) => normalizeTelegramInviteLink(link.url) === normalizeTelegramInviteLink(input),
+        )
       }
       onCreateOption={async (url) => {
         await registerLink.mutateAsync(url);

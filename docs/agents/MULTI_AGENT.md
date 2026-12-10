@@ -50,8 +50,13 @@ node tools/agents/delegate.mjs run --tier standard --kind ui \
 
 Если провайдер отвечает, что лимит исчерпан, маршрутизатор пробует второй
 аккаунт Codex, затем модель другого провайдера, и запоминает исчерпанный
-провайдер (Claude на 1 час, Codex на 6 часов) в
+провайдер (Claude на 1 час, Codex на 5 часов) в
 `~/.config/nexeloq-agents/limits.json`. Неудачная попытка токены не тратит.
+
+Порядок аккаунтов Codex задаётся локально в `~/.config/nexeloq-agents/config.json`
+(`{"codexFirst": ["<id экземпляра>"]}`) или переменной `NEXELOQ_CODEX_FIRST`:
+перечисленные аккаунты пробуются первыми, например Plus с 5-часовым окном, и только
+потом остальные (Pro). Идентификаторы видны в `delegate.mjs status`.
 
 ```bash
 node tools/agents/delegate.mjs status   # кто доступен

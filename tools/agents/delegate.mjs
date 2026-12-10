@@ -19,7 +19,11 @@ const LIMIT_PATTERN =
   /usage limit|rate limit|limit (was )?reached|out of usage|quota|overloaded|too many requests|429/i;
 // How long a provider is skipped after a limit error before it is tried again.
 // A failed attempt costs no tokens, so a short re-check is cheap.
-const COOLDOWN_MS = { claude: 60 * 60 * 1000, codex: 6 * 60 * 60 * 1000 };
+const COOLDOWN_MS = { claude: 60 * 60 * 1000, codex: 5 * 60 * 60 * 1000 };
+// Machine-local order of Codex accounts: the ones listed in
+// NEXELOQ_CODEX_FIRST (comma separated) or in config.json "codexFirst" are
+// tried before the rest, so the account with a 5-hour window is spent first.
+const CONFIG_FILE = join(dirname(STATE_FILE), "config.json");
 const START_PROBE_MS = 150 * 1000;
 
 const CLAUDE = (model, effort) => ({
@@ -105,6 +109,13 @@ function providerInstances() {
     if (inst.driver === "claudeAgent") out.claude.push(id);
     if (inst.driver === "codex") out.codex.push(id);
   }
+  const first = (
+    process.env.NEXELOQ_CODEX_FIRST?.split(",") ??
+    readJson(CONFIG_FILE, {}).codexFirst ??
+    []
+  ).map((id) => id.trim());
+  const rank = (id) => (first.includes(id) ? first.indexOf(id) : first.length);
+  out.codex.sort((a, b) => rank(a) - rank(b));
   if (out.claude.length === 0) out.claude.push("claudeAgent");
   if (out.codex.length === 0) out.codex.push("codex");
   return out;
