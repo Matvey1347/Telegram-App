@@ -22,11 +22,11 @@ export class ScheduledTaskAutomaticEligibility {
       select: { workspaceId: true },
       distinct: ['workspaceId'],
     });
-    await Promise.all(
-      configs.flatMap((config) =>
-        config.workspaceId ? [this.refreshWorkspace(config.workspaceId)] : [],
-      ),
-    );
+    // One workspace at a time: startup recovery must never take more than a
+    // couple of pool connections from publication.
+    for (const { workspaceId } of configs) {
+      if (workspaceId) await this.refreshWorkspace(workspaceId);
+    }
   }
 
   async refreshWorkspace(workspaceId: string) {

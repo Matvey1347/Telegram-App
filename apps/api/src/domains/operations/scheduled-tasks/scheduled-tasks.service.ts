@@ -34,8 +34,9 @@ import { ScheduledTaskDomainDueResolverService } from './scheduled-task-domain-d
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
-/** Background automatic-task recovery must finish or give up within this. */
-const AUTOMATIC_RECOVERY_DEADLINE_MS = 60_000;
+
+const publicationFirst = (key: string) =>
+  key.endsWith('.publish_due') ? 0 : 1;
 
 @Injectable()
 export class ScheduledTasksService
@@ -81,36 +82,74 @@ export class ScheduledTasksService
       );
       return;
     }
-    await this.materializeSystemDefaults();
-    await this.refreshDueDrivenTasks();
-    // Publication deadlines are armed before any automatic-task recovery:
-    // analytics arming must never gate the publication lane.
-    await this.scheduleNextWake();
+    // Arm from the persisted deadlines before any other startup work, so
+    // nothing at startup can delay the first publication wake.
+    await this.rearmWake();
     scheduledTaskWakeNotifier.on('changed', this.onDueWorkChanged);
-    void this.recoverAutomaticTasks();
+    void this.runStartupMaintenance();
   }
 
-  /** Background, time-limited; a failure is logged and never reaches publication. */
-  private async recoverAutomaticTasks() {
-    let timer: NodeJS.Timeout | undefined;
-    try {
-      await Promise.race([
-        this.automaticEligibility.recover(),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error('timed out')),
-            AUTOMATIC_RECOVERY_DEADLINE_MS,
-          );
-          timer.unref?.();
-        }),
-      ]);
-    } catch (error) {
-      this.logger.warn(
-        `Automatic task recovery did not complete: ${sanitizeOperationalError(error)}`,
-      );
-    } finally {
-      if (timer) clearTimeout(timer);
+  /** A step slower than this no longer holds back the next startup step. */
+  startupStepLimitMs = 60_000;
+
+  /**
+   * Startup maintenance runs in the background, one step at a time, so it
+   * holds at most a few pool connections and never the publication wake.
+   * Publication deadlines are refreshed first; analytics recovery runs last.
+   */
+  private async runStartupMaintenance() {
+    const dueKeys = this.registry
+      .definitions()
+      .filter((definition) => definition.dueDriven)
+      .map((definition) => definition.key)
+      .sort((left, right) => publicationFirst(left) - publicationFirst(right));
+    const steps: Array<[string, () => Promise<unknown>]> = [
+      ['system task defaults', () => this.materializeSystemDefaults()],
+      ...dueKeys.map((key): [string, () => Promise<unknown>] => [
+        `due deadline ${key}`,
+        () => this.refreshDueDrivenTask(key),
+      ]),
+      ['automatic task recovery', () => this.automaticEligibility.recover()],
+    ];
+    for (const [name, run] of steps) {
+      if (this.shuttingDown) return;
+      await this.startupStep(name, run());
     }
+  }
+
+  /**
+   * Waits for a step up to the limit. However late it settles, its outcome
+   * is logged once and the wake is re-armed; the step is never restarted.
+   */
+  private async startupStep(name: string, work: Promise<unknown>) {
+    let late = false;
+    let timer: NodeJS.Timeout | undefined;
+    const settled = work
+      .then(
+        () => {
+          if (late) this.logger.log(`Startup ${name} finished late.`);
+        },
+        (error) =>
+          this.logger.warn(
+            `Startup ${name} failed${late ? ' after its time limit' : ''}: ${sanitizeOperationalError(error)}`,
+          ),
+      )
+      .then(() => this.rearmWake());
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        late = true;
+        this.logger.warn(
+          `Startup ${name} is still running after ${this.startupStepLimitMs} ms; continuing without it.`,
+        );
+        resolve();
+      }, this.startupStepLimitMs);
+      timer.unref?.();
+    });
+    await Promise.race([settled, limit]);
+    clearTimeout(timer);
+  }
+
+  private async rearmWake() {
     if (this.shuttingDown) return;
     try {
       await this.scheduleNextWake();
@@ -384,18 +423,6 @@ export class ScheduledTasksService
       }
     }
     await this.automaticEligibility.refreshWorkspace(workspace.id);
-  }
-
-  private async refreshDueDrivenTasks(attempted?: Set<string>) {
-    const keys = attempted
-      ? [...attempted]
-      : this.registry
-          .definitions()
-          .filter((definition) => definition.dueDriven)
-          .map((definition) => definition.key);
-    await Promise.all(
-      keys.map((key) => this.refreshDueDrivenTask(key, attempted?.has(key))),
-    );
   }
 
   private async refreshDueDrivenTask(taskKey: string, attempted = false) {

@@ -105,13 +105,14 @@ describe('ScheduledTasksService', () => {
       executeScheduledOccurrence: jest.fn().mockResolvedValue(null),
       executeManual: jest.fn().mockResolvedValue({ id: 'run-1' }),
     };
+    const resolver = { nextDueAt: jest.fn().mockResolvedValue(undefined) };
     const service = new ScheduledTasksService(
       prisma as never,
       registry as never,
       runner as never,
-      { nextDueAt: jest.fn().mockResolvedValue(undefined) } as never,
+      resolver as never,
     );
-    return { service, prisma, registry, runner, definition, config };
+    return { service, prisma, registry, runner, definition, config, resolver };
   }
 
   it('delegates only persisted due candidates to the fenced runner', async () => {
@@ -217,27 +218,36 @@ describe('ScheduledTasksService', () => {
     service.onApplicationShutdown();
   });
 
-  it('dispatches a publication due at restart while automatic-task recovery is stalled', async () => {
-    const { service, runner, config, prisma, registry, definition } = setup();
+  it('dispatches a publication due at restart while VP maintenance and recovery are stalled', async () => {
+    const { service, runner, config, prisma, registry, definition, resolver } =
+      setup();
     const publication = {
       ...definition,
       key: 'telegram.managed_posts.publish_due',
     };
-    registry.definitions.mockReturnValue([definition, publication]);
+    const maintenance = {
+      ...definition,
+      key: 'mutual_promotion.lifecycle',
+      dueDriven: true,
+    };
+    registry.definitions.mockReturnValue([maintenance, publication]);
     registry.get.mockImplementation((key: string) =>
       key === publication.key ? publication : definition,
     );
+    // VP maintenance resolution never returns.
+    resolver.nextDueAt.mockReturnValue(new Promise(() => {}));
     const publicationConfig = {
       ...config,
       id: 'due-publication',
       taskKey: publication.key,
       nextScheduledRunAt: new Date(now.getTime() - 1_000),
     };
-    // Automatic-task recovery (analytics arming) hangs on its first query.
+    // Analytics recovery hangs on its first query, then fails late.
+    let failRecovery: (error: Error) => void = () => undefined;
     prisma.scheduledTaskConfig.findMany.mockImplementation(
       (args: { distinct?: unknown }) =>
         args.distinct
-          ? new Promise(() => {})
+          ? new Promise((_, reject) => (failRecovery = reject))
           : Promise.resolve([publicationConfig]),
     );
     prisma.scheduledTaskConfig.findFirst.mockImplementation(
@@ -249,21 +259,32 @@ describe('ScheduledTasksService', () => {
             : null,
         ),
     );
-    let started = false;
-    void service.onModuleInit().then(() => {
-      started = true;
-    });
+    const warn = jest
+      .spyOn(
+        (service as unknown as { logger: { warn: (m: string) => void } })
+          .logger,
+        'warn',
+      )
+      .mockImplementation(() => undefined);
 
+    await service.onModuleInit();
     await jest.advanceTimersByTimeAsync(0);
-
-    expect(started).toBe(true);
     expect(runner.executeScheduledOccurrence).toHaveBeenCalledWith(
       publication,
       publicationConfig,
     );
-    // The stalled recovery gives up and the wake is re-evaluated.
+
+    // Both stalled steps pass their limits; recovery then fails late.
+    await jest.advanceTimersByTimeAsync(2 * service.startupStepLimitMs);
     const wakeQueries = prisma.scheduledTaskConfig.findFirst.mock.calls.length;
-    await jest.advanceTimersByTimeAsync(60_000);
+    failRecovery(new Error('connection lost'));
+    await jest.advanceTimersByTimeAsync(0);
+    const failures = warn.mock.calls.filter(([message]) =>
+      String(message).startsWith(
+        'Startup automatic task recovery failed after its time limit',
+      ),
+    );
+    expect(failures).toHaveLength(1);
     expect(
       prisma.scheduledTaskConfig.findFirst.mock.calls.length,
     ).toBeGreaterThan(wakeQueries);
