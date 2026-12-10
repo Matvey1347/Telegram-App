@@ -285,13 +285,15 @@ export class TelegramChannelMessageTemplatesService {
   ): Promise<TelegramMessageTemplateSourceResponse> {
     const workspaceId = await this.workspace(userId);
     let channelIds = uniqueIds(dto.channelIds ?? []);
+    let savedTemplate: TelegramChannelMessageTemplate | undefined;
     if (dto.templateId?.trim()) {
       const template =
         await this.prisma.telegramChannelMessageTemplate.findFirst({
           where: { id: dto.templateId.trim(), workspaceId },
-          select: { scopeMode: true, networkId: true, channelIds: true },
+          include: templateInclude,
         });
       if (!template) throw new NotFoundException('Message template not found');
+      savedTemplate = this.shape(template);
       if (template.scopeMode === 'NETWORK') {
         const scopedChannels = await this.prisma.telegramChannel.findMany({
           where: {
@@ -386,6 +388,7 @@ export class TelegramChannelMessageTemplatesService {
     }
     const byId = new Map(channels.map((channel) => [channel.id, channel]));
     return {
+      ...(savedTemplate ? { template: savedTemplate } : {}),
       channels: channelIds.map((id) => {
         const channel = byId.get(id)!;
         const pricingSource = pricingSources.get(channel.id);

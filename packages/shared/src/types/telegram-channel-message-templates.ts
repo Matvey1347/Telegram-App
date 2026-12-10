@@ -101,4 +101,6 @@ export type TelegramMessageTemplateChannelSource = {
 
 export type TelegramMessageTemplateSourceResponse = {
   channels: TelegramMessageTemplateChannelSource[];
+  /** Present when requested by `templateId`: the saved template read in the same query as `channels`. */
+  template?: TelegramChannelMessageTemplate;
 };

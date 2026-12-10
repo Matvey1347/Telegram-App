@@ -293,9 +293,14 @@ describe('TelegramChannelMessageTemplatesService', () => {
   it('resolves the current network membership when a saved template is sent', async () => {
     const { prisma, service } = setup();
     prisma.telegramChannelMessageTemplate.findFirst.mockResolvedValue({
+      id: 'template-1',
       scopeMode: 'NETWORK',
       networkId: 'network-1',
       channelIds: ['old-channel'],
+      bodyTemplate: 'x',
+      icon: null,
+      createdAt: new Date('2026-09-14T00:00:00.000Z'),
+      updatedAt: new Date('2026-09-14T00:00:00.000Z'),
     });
     prisma.telegramChannel.findMany
       .mockResolvedValueOnce([{ id: 'new-channel' }])
@@ -318,5 +323,54 @@ describe('TelegramChannelMessageTemplatesService', () => {
     expect(detailQuery).toMatchObject({
       where: { id: { in: ['new-channel'] } },
     });
+  });
+
+  it('returns the saved template from the same single read as the channel source', async () => {
+    const { prisma, service } = setup();
+    const row = (bodyTemplate: string) => ({
+      id: 'template-1',
+      scopeMode: 'CHANNELS',
+      networkId: null,
+      channelIds: ['channel-1'],
+      bodyTemplate,
+      icon: null,
+      createdAt: new Date('2026-09-14T00:00:00.000Z'),
+      updatedAt: new Date('2026-09-14T00:00:00.000Z'),
+    });
+    const channel = {
+      id: 'channel-1',
+      title: 'First',
+      shortDescription: null,
+      username: null,
+      photoUrl: null,
+      tgStatUrl: null,
+      currentSubscribersCount: 1_000,
+      ownViewsPerPost: 0,
+      adBaseCpm: 300,
+      internalCpm: null,
+      adBaseCurrency: 'UAH',
+      updatedAt: new Date('2026-09-14T00:00:00.000Z'),
+      defaultInviteLinkId: null,
+      presentationIcon: null,
+      networkMembers: [],
+      inviteLinks: [],
+    };
+    prisma.telegramChannel.findMany.mockResolvedValue([channel]);
+    prisma.telegramAdProduct.findMany.mockResolvedValue([]);
+    prisma.telegramAdProduct.createMany.mockResolvedValue({ count: 0 });
+    // The template is edited between two sends: each answer carries the version it was built from.
+    prisma.telegramChannelMessageTemplate.findFirst
+      .mockResolvedValueOnce(row('Join https://old.example'))
+      .mockResolvedValueOnce(row('Join https://new.example'));
+
+    const first = await service.source('user-1', { templateId: 'template-1' });
+    const second = await service.source('user-1', { templateId: 'template-1' });
+
+    expect(first.template?.bodyTemplate).toBe('Join https://old.example');
+    expect(second.template?.bodyTemplate).toBe('Join https://new.example');
+    expect(prisma.telegramChannelMessageTemplate.findFirst).toHaveBeenCalledTimes(2);
+    // Sources requested only by channel ids carry no template.
+    const plain = await service.source('user-1', { channelIds: ['channel-1'] });
+    expect(plain.template).toBeUndefined();
   });
 });

@@ -37,6 +37,7 @@ export class ResponseCacheInterceptor implements NestInterceptor {
       return next.handle();
 
     if (method !== 'GET') {
+      if (this.isReadOnlyPost(method, url)) return next.handle();
       return next.handle().pipe(
         tap({
           next: () => this.invalidateScope(userId, workspaceId),
@@ -112,6 +113,7 @@ export class ResponseCacheInterceptor implements NestInterceptor {
     if (/\/operator-publication-evidence(?:\/|$)/u.test(url)) return true;
     if (
       /^\/(?:api\/)?(?:telegram-crm|telegram-ad-sales)(?:\?|\/|$)/.test(url) ||
+      /^\/(?:api\/)?telegram-channel-message-templates\/[^/?]+(?:\?|$)/.test(url) ||
       /^\/(?:api\/)?telegram-channels\/[^/]+\/ai-posting\/test-runs(?:[/?]|$)/.test(url) ||
       /^\/(?:api\/)?operations\/ai(?:\?|\/|$)/.test(url) ||
       /^\/(?:api\/)?operations\/notifications(?:\?|\/|$)/.test(url)
@@ -123,6 +125,14 @@ export class ResponseCacheInterceptor implements NestInterceptor {
     if (/\/sync(?:[/-]|\?|$)/.test(url)) return true;
     if (/(?:^|[-/])stream(?:\?|\/|$)/.test(url)) return true;
     return false;
+  }
+
+  /** POST endpoints that only read: they must not drop cached reads. */
+  private isReadOnlyPost(method: string, url: string) {
+    return (
+      method === 'POST' &&
+      /^\/(?:api\/)?telegram-channel-message-templates\/source(?:\?|$)/.test(url)
+    );
   }
 
   private isAuthMutation(url: string) {

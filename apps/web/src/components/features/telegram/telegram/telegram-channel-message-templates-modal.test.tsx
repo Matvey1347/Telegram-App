@@ -101,6 +101,7 @@ beforeEach(() => {
   Object.values(mocks).forEach((mock) => mock.mockReset());
   mocks.list.mockResolvedValue([savedTemplate]);
   mocks.source.mockResolvedValue({
+    template: savedTemplate,
     channels: [
       {
         id: "channel-1",
