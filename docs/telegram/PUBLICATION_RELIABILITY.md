@@ -27,10 +27,14 @@ remote operation was not identified. Restart restored service, not the defect.
 - Scheduled and stale-recovery deadlines are queried separately; an old
   PUBLISHING record must not hide a newer SCHEDULED deadline.
 - At startup the first wake is armed from the persisted deadlines before any
-  other work. System defaults, due-deadline resolution (publication first, then
-  VP and other maintenance) and automatic-task recovery then run in the
-  background one step at a time; recovery walks workspaces one at a time, so it
-  holds at most two pool connections. A step slower than 60 seconds no longer
+  other work. Publication deadlines are then resolved from the due posts
+  themselves, before and independently of the other system defaults: a
+  missing publication config is recreated on its own (also on a due-work
+  signal), and a failure is retried by the recovery wake. System defaults,
+  other due deadlines (VP and maintenance) and automatic-task recovery follow
+  in the background one step at a time; recovery refreshes workspaces and
+  re-enables configs one row at a time, so it holds at most two pool
+  connections. A step slower than 60 seconds no longer
   holds back the next one; whenever a step settles, even late, its outcome is
   logged once and the wake is re-armed. A step is never restarted.
 - Only task keys known to the running build are wake deadlines. A config with

@@ -35,8 +35,7 @@ import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
 
-const publicationFirst = (key: string) =>
-  key.endsWith('.publish_due') ? 0 : 1;
+const isPublicationKey = (key: string) => key.endsWith('.publish_due');
 
 @Injectable()
 export class ScheduledTasksService
@@ -101,14 +100,19 @@ export class ScheduledTasksService
     const dueKeys = this.registry
       .definitions()
       .filter((definition) => definition.dueDriven)
-      .map((definition) => definition.key)
-      .sort((left, right) => publicationFirst(left) - publicationFirst(right));
+      .map((definition) => definition.key);
+    const dueStep = (key: string): [string, () => Promise<unknown>] => [
+      `due deadline ${key}`,
+      () => this.refreshDueDrivenTask(key),
+    ];
+    // Publication deadlines first and on their own: each creates its config
+    // if missing, so neither a system-defaults failure nor a missing config
+    // can leave a due publication without a wake. A failure is retried by
+    // the recovery wake.
     const steps: Array<[string, () => Promise<unknown>]> = [
+      ...dueKeys.filter(isPublicationKey).map(dueStep),
       ['system task defaults', () => this.materializeSystemDefaults()],
-      ...dueKeys.map((key): [string, () => Promise<unknown>] => [
-        `due deadline ${key}`,
-        () => this.refreshDueDrivenTask(key),
-      ]),
+      ...dueKeys.filter((key) => !isPublicationKey(key)).map(dueStep),
       ['automatic task recovery', () => this.automaticEligibility.recover()],
     ];
     for (const [name, run] of steps) {
@@ -427,6 +431,12 @@ export class ScheduledTasksService
 
   private async refreshDueDrivenTask(taskKey: string, attempted = false) {
     try {
+      if (await this.dueSchedule.refresh(taskKey, attempted)) return;
+      // No enabled config: a due deadline must not depend on the other system
+      // defaults, so create just this task's config and schedule it.
+      const definition = this.registry.get(taskKey);
+      if (definition?.scope !== 'SYSTEM_MAINTENANCE') return;
+      await this.upsertDefault(definition, null, 'Europe/Warsaw');
       await this.dueSchedule.refresh(taskKey, attempted);
     } catch (error) {
       this.failedDueRefreshes.set(

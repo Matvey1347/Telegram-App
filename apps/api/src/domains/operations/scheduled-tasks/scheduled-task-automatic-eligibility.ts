@@ -70,21 +70,20 @@ export class ScheduledTaskAutomaticEligibility {
         },
         select: { id: true, schedule: true },
       });
-      await Promise.all(
-        configs.map((config) =>
-          this.prisma.scheduledTaskConfig.update({
-            where: { id: config.id },
-            data: {
-              enabled: true,
-              autoDisarmed: false,
-              nextScheduledRunAt: computeNextRunAt(
-                config.schedule as ScheduledTaskSchedule,
-                new Date(),
-              ),
-            },
-          }),
-        ),
-      );
+      // One update at a time: recovery must not fan out over the pool.
+      for (const config of configs) {
+        await this.prisma.scheduledTaskConfig.update({
+          where: { id: config.id },
+          data: {
+            enabled: true,
+            autoDisarmed: false,
+            nextScheduledRunAt: computeNextRunAt(
+              config.schedule as ScheduledTaskSchedule,
+              new Date(),
+            ),
+          },
+        });
+      }
       return;
     }
     await this.prisma.scheduledTaskConfig.updateMany({

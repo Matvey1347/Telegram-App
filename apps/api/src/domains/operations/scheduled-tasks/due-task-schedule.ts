@@ -30,11 +30,15 @@ export class DueTaskSchedule {
     },
   ) {}
 
+  /** Returns false when the task has no enabled system config to schedule. */
   async refresh(taskKey: string, attempted = false) {
     // A competing notification or occurrence may change the snapshot after
     // the domain read. Re-resolve rather than treating a lost CAS as success.
-    if (await this.tryRefresh(taskKey, attempted)) return;
-    if (await this.tryRefresh(taskKey, false)) return;
+    for (const retryAttempted of [attempted, false]) {
+      const result = await this.tryRefresh(taskKey, retryAttempted);
+      if (result === 'missing') return false;
+      if (result) return true;
+    }
     throw new Error('Due task schedule changed during refresh');
   }
 
@@ -49,6 +53,7 @@ export class DueTaskSchedule {
         scheduledClaimExpiresAt: true,
       },
     });
+    if (!configs.length) return 'missing' as const;
     const now = new Date();
     const hasUnclaimedConfig = configs.some(
       (config) =>
