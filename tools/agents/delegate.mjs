@@ -281,6 +281,7 @@ function main() {
   }
   const state = loadState();
   const instances = providerInstances();
+  let attempts = 0;
   for (const candidate of routeCandidates(opts)) {
     for (const instance of instances[candidate.family]) {
       if (isExhausted(state, instance)) continue;
@@ -290,7 +291,12 @@ function main() {
         return;
       }
       console.error(`starting on ${label}`);
-      const result = attempt(candidate, instance, opts);
+      // A failed attempt may already have claimed the branch name, so every
+      // later attempt gets its own suffix instead of failing on a duplicate.
+      attempts += 1;
+      const branch =
+        opts.branch && attempts > 1 ? `${opts.branch}-${attempts}` : opts.branch;
+      const result = attempt(candidate, instance, { ...opts, branch });
       if (result.error && LIMIT_PATTERN.test(result.error)) {
         state.exhausted[instance] = Date.now() + COOLDOWN_MS[candidate.family];
         saveState(state);
