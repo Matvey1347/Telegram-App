@@ -82,6 +82,22 @@ the failure stays visible and is not resent speculatively. Server dispatch time
 and Telegram acceptance time are recorded separately; network latency and
 Telegram rate limits cannot be represented as exact zero-latency acceptance.
 
+## VP deadlines follow the real post time
+
+A VP plan stores its slot times in `publicationPost`, but a write can be lost
+after Telegram accepted a change. For every post that is not yet published, the
+managed post's own `scheduledAt` is the truth: the plan read model shows that
+time, and the lifecycle measures the auto-delete window from it (the stored
+duration is kept). A post that is being moved, sent, or whose Telegram time is
+unproven (`UNKNOWN` or any live claim) is never deleted on a stored deadline;
+the lifecycle checks it again five minutes later. Published posts keep their
+configured window. A link that could belong to more than one slot (old links
+without a publication id) is never used to shift a time.
+
+This adds no writes and no polling: the read model and lifecycle already load
+these managed posts, and the five-minute recheck exists only while a due post
+is uncertain.
+
 ## Migration and verification
 
 The additive migration creates operation journals and per-post claim/retry

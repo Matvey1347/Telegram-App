@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { withObservedPublisherTimes } from './cross-promotion-observed-times';
 import type {
   CrossPromotionPlacementPost,
   CrossPromotionTargetInput,
@@ -238,6 +239,9 @@ export class CrossPromotionPlanReadService {
           telegramMessageIds: true,
           telegramRemoteStatus: true,
           publishedAt: true,
+          status: true,
+          scheduledAt: true,
+          deliveryClaimOwner: true,
         },
       }),
       advertiserIds.length
@@ -344,6 +348,16 @@ export class CrossPromotionPlanReadService {
       channels.map((channel) => [channel.id, channel]),
     );
     const managedPostById = new Map(managedPosts.map((post) => [post.id, post]));
+    // Show every unpublished slot at the time its Telegram post really has.
+    for (const row of rows)
+      publicationPostsByPlan.set(
+        row.id,
+        withObservedPublisherTimes(
+          publicationPostsByPlan.get(row.id)!,
+          placementsByPlan.get(row.id) ?? [],
+          managedPostById,
+        ),
+      );
     const publishedManagedPostIds = new Set(
       managedPosts
         .filter(
