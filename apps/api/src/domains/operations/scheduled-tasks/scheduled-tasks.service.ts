@@ -34,6 +34,8 @@ import { ScheduledTaskDomainDueResolverService } from './scheduled-task-domain-d
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
+/** Background automatic-task recovery must finish or give up within this. */
+const AUTOMATIC_RECOVERY_DEADLINE_MS = 60_000;
 
 @Injectable()
 export class ScheduledTasksService
@@ -45,6 +47,7 @@ export class ScheduledTasksService
   private readonly wakeTimer: ScheduledTaskWakeTimer;
   private readonly inFlight = new Set<string>();
   private readonly failedDueRefreshes = new Map<string, boolean>();
+  private readonly reportedUnknownKeys = new Set<string>();
   private shuttingDown = false;
 
   constructor(
@@ -63,6 +66,7 @@ export class ScheduledTasksService
           `Scheduled task wake failed: ${sanitizeOperationalError(error)}`,
         ),
       () => [...this.inFlight],
+      () => this.registry.definitions().map((definition) => definition.key),
     );
   }
 
@@ -79,9 +83,40 @@ export class ScheduledTasksService
     }
     await this.materializeSystemDefaults();
     await this.refreshDueDrivenTasks();
-    await this.automaticEligibility.recover();
+    // Publication deadlines are armed before any automatic-task recovery:
+    // analytics arming must never gate the publication lane.
     await this.scheduleNextWake();
     scheduledTaskWakeNotifier.on('changed', this.onDueWorkChanged);
+    void this.recoverAutomaticTasks();
+  }
+
+  /** Background, time-limited; a failure is logged and never reaches publication. */
+  private async recoverAutomaticTasks() {
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await Promise.race([
+        this.automaticEligibility.recover(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('timed out')),
+            AUTOMATIC_RECOVERY_DEADLINE_MS,
+          );
+          timer.unref?.();
+        }),
+      ]);
+    } catch (error) {
+      this.logger.warn(
+        `Automatic task recovery did not complete: ${sanitizeOperationalError(error)}`,
+      );
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
+    if (this.shuttingDown) return;
+    try {
+      await this.scheduleNextWake();
+    } catch {
+      this.armRecoveryWake();
+    }
   }
 
   onApplicationShutdown() {
@@ -110,11 +145,11 @@ export class ScheduledTasksService
       if (this.shuttingDown) return;
       for (const config of configs) {
         const definition = this.registry.get(config.taskKey);
-        if (
-          !definition ||
-          !config.nextScheduledRunAt ||
-          this.inFlight.has(config.id)
-        )
+        if (!definition) {
+          this.reportUnknownTaskKey(config.taskKey);
+          continue;
+        }
+        if (!config.nextScheduledRunAt || this.inFlight.has(config.id))
           continue;
         // Keep the durable runner/lease until real completion. An unrelated
         // blocked task must never hold the timer for the next publication.
@@ -375,6 +410,14 @@ export class ScheduledTasksService
       throw error;
     }
   }
+  private reportUnknownTaskKey(taskKey: string) {
+    if (this.reportedUnknownKeys.has(taskKey)) return;
+    this.reportedUnknownKeys.add(taskKey);
+    this.logger.warn(
+      `Skipping scheduled task configs with unknown key ${taskKey}: this build does not run them or wake for them.`,
+    );
+  }
+
   private async scheduleNextWake() {
     if (this.shuttingDown || isLocalTelegramBotRuntime()) return;
     await this.wakeTimer.scheduleNext();

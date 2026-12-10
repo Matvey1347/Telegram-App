@@ -26,6 +26,13 @@ remote operation was not identified. Restart restored service, not the defect.
   observed Telegram confirmation instead of being blindly sent a second time.
 - Scheduled and stale-recovery deadlines are queried separately; an old
   PUBLISHING record must not hide a newer SCHEDULED deadline.
+- At startup the first wake is armed right after system defaults and
+  due-driven publication resolution. Automatic-task arming (analytics) recovers
+  afterwards in the background with a 60-second limit; its failure is logged
+  and cannot hold the publication lane.
+- Only task keys known to the running build are wake deadlines. A config with
+  an unknown key (rolled-back build, manual SQL) is skipped and logged once per
+  key instead of re-arming the timer at 0 ms.
 
 ## Required regression gates
 

@@ -217,6 +217,87 @@ describe('ScheduledTasksService', () => {
     service.onApplicationShutdown();
   });
 
+  it('dispatches a publication due at restart while automatic-task recovery is stalled', async () => {
+    const { service, runner, config, prisma, registry, definition } = setup();
+    const publication = {
+      ...definition,
+      key: 'telegram.managed_posts.publish_due',
+    };
+    registry.definitions.mockReturnValue([definition, publication]);
+    registry.get.mockImplementation((key: string) =>
+      key === publication.key ? publication : definition,
+    );
+    const publicationConfig = {
+      ...config,
+      id: 'due-publication',
+      taskKey: publication.key,
+      nextScheduledRunAt: new Date(now.getTime() - 1_000),
+    };
+    // Automatic-task recovery (analytics arming) hangs on its first query.
+    prisma.scheduledTaskConfig.findMany.mockImplementation(
+      (args: { distinct?: unknown }) =>
+        args.distinct
+          ? new Promise(() => {})
+          : Promise.resolve([publicationConfig]),
+    );
+    prisma.scheduledTaskConfig.findFirst.mockImplementation(
+      ({ where }: { where: { scheduledClaimOwner?: unknown } }) =>
+        Promise.resolve(
+          !where.scheduledClaimOwner &&
+            !runner.executeScheduledOccurrence.mock.calls.length
+            ? { nextScheduledRunAt: publicationConfig.nextScheduledRunAt }
+            : null,
+        ),
+    );
+    let started = false;
+    void service.onModuleInit().then(() => {
+      started = true;
+    });
+
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(started).toBe(true);
+    expect(runner.executeScheduledOccurrence).toHaveBeenCalledWith(
+      publication,
+      publicationConfig,
+    );
+    // The stalled recovery gives up and the wake is re-evaluated.
+    const wakeQueries = prisma.scheduledTaskConfig.findFirst.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(60_000);
+    expect(
+      prisma.scheduledTaskConfig.findFirst.mock.calls.length,
+    ).toBeGreaterThan(wakeQueries);
+    service.onApplicationShutdown();
+  });
+
+  it('skips a config with a task key unknown to this build and reports it once', async () => {
+    const { service, runner, config, prisma } = setup();
+    const retired = { ...config, id: 'retired', taskKey: 'retired.task' };
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([retired]);
+    const warn = jest
+      .spyOn(
+        (service as unknown as { logger: { warn: () => void } }).logger,
+        'warn',
+      )
+      .mockImplementation(() => undefined);
+
+    await service.tick();
+    await service.tick();
+
+    expect(runner.executeScheduledOccurrence).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('retired.task'));
+    // Only keys this build can run are wake deadlines.
+    expect(prisma.scheduledTaskConfig.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          taskKey: { in: ['workspace.task', 'system.task'] },
+        }),
+      }),
+    );
+    service.onApplicationShutdown();
+  });
+
   it('treats a null runner result as an attempted due-driven occurrence', async () => {
     const { service, runner, definition, config } = setup();
     definition.key = 'mutual_promotion.lifecycle';
