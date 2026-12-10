@@ -1,6 +1,11 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
 import {
+  MTPROTO_LATE_APPLY_MS,
+  TelegramScheduledMoveRefused,
+} from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
+import {
   MANAGED_POST_MOVE_UNCERTAIN,
+  MANAGED_POST_MOVE_UNRESOLVED,
   TelegramManagedPostTimeMoveService,
 } from './telegram-managed-post-time-move.service';
 
@@ -26,7 +31,10 @@ function matches(row: Row, where: Where): boolean {
     if (condition instanceof Date) return +value === +condition;
     if (typeof condition !== 'object') return value === condition;
     return Object.entries(condition).every(([op, arg]) => {
-      if (op === 'equals') return value !== null && +value === +(arg as Date);
+      if (op === 'equals')
+        return arg instanceof Date
+          ? value !== null && +value === +arg
+          : value === arg;
       if (op === 'gt') return value !== null && value > (arg as never);
       if (op === 'lte') return value !== null && value <= (arg as never);
       if (op === 'startsWith')
@@ -37,7 +45,9 @@ function matches(row: Row, where: Where): boolean {
 }
 
 const minute = 60_000;
-const at = (offset: number) => new Date(Date.now() + offset);
+// Whole seconds, as Telegram schedules them.
+const at = (offset: number) =>
+  new Date(Math.floor((Date.now() + offset) / 1000) * 1000);
 
 function setup(overrides: Row = {}) {
   const from = at(60 * minute);
@@ -73,7 +83,9 @@ function setup(overrides: Row = {}) {
       (post.scheduledAt as Date).toISOString(),
     ]),
   );
-  const prisma = {
+  // A kept native-replacement acknowledgement, when the post has one.
+  const recovery: Row = { scheduledAt: post.scheduledAt };
+  const tx = {
     telegramManagedPost: {
       findFirst: jest.fn(() => Promise.resolve({ ...post })),
       updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
@@ -82,6 +94,20 @@ function setup(overrides: Row = {}) {
         return Promise.resolve({ count: 1 });
       }),
     },
+    telegramManagedPostNativeRecovery: {
+      updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
+        if (post.nativeRecoveryStatus !== where.status)
+          return Promise.resolve({ count: 0 });
+        Object.assign(recovery, data);
+        return Promise.resolve({ count: 1 });
+      }),
+    },
+  };
+  const prisma = {
+    ...tx,
+    $transaction: jest.fn((run: (client: typeof tx) => Promise<unknown>) =>
+      run(tx),
+    ),
   };
   const mtproto = {
     moveScheduledMessages: jest.fn(
@@ -117,7 +143,7 @@ function setup(overrides: Row = {}) {
       from,
       to: target,
     });
-  return { service, post, queue, prisma, mtproto, move, from, to };
+  return { service, post, queue, prisma, mtproto, move, from, to, recovery };
 }
 
 describe('TelegramManagedPostTimeMoveService', () => {
@@ -155,7 +181,7 @@ describe('TelegramManagedPostTimeMoveService', () => {
   it('keeps the original time and reports a definite Telegram rejection', async () => {
     const { post, mtproto, move, from } = setup();
     mtproto.moveScheduledMessages.mockRejectedValueOnce(
-      new Error('CHAT_ADMIN_REQUIRED'),
+      new TelegramScheduledMoveRefused('CHAT_ADMIN_REQUIRED'),
     );
 
     await expect(move()).rejects.toThrow('CHAT_ADMIN_REQUIRED');
@@ -278,7 +304,11 @@ describe('TelegramManagedPostTimeMoveService', () => {
       'has an uncertain native replacement',
       { nativeRecoveryStatus: 'STARTED' },
     ],
-    ['is due within a minute', { scheduledAt: at(30_000) }],
+    ['is due within eight minutes', { scheduledAt: at(7 * minute) }],
+    [
+      'has a native replacement in preparation',
+      { nativeRecoveryStatus: 'PREPARED' },
+    ],
     ['has an unverified Telegram state', { telegramRemoteStatus: 'UNKNOWN' }],
   ])(
     'refuses to move a post that %s and touches nothing',
@@ -314,10 +344,10 @@ describe('TelegramManagedPostTimeMoveService', () => {
     expect(mtproto.moveScheduledMessages).not.toHaveBeenCalled();
   });
 
-  it('refuses a target within a minute', async () => {
+  it('refuses a target within eight minutes', async () => {
     const { move, mtproto } = setup();
 
-    await expect(move(at(30_000))).rejects.toThrow(BadRequestException);
+    await expect(move(at(7 * minute))).rejects.toThrow(BadRequestException);
     expect(mtproto.moveScheduledMessages).not.toHaveBeenCalled();
   });
 
@@ -342,5 +372,285 @@ describe('TelegramManagedPostTimeMoveService', () => {
       scheduledAt: sending.from,
     });
     expect(sending.mtproto.moveScheduledMessages).not.toHaveBeenCalled();
+  });
+
+  it('keeps the fence after an unknown failure while the old time still shows', async () => {
+    const { service, post, mtproto, move, from } = setup();
+    // The request may still land after a reconnect.
+    mtproto.moveScheduledMessages.mockRejectedValueOnce(new Error('timeout'));
+
+    await expect(move()).rejects.toThrow(MANAGED_POST_MOVE_UNCERTAIN);
+    expect(post).toMatchObject({
+      scheduledAt: from,
+      telegramRemoteStatus: 'UNKNOWN',
+    });
+    expect(post.deliveryClaimOwner).toMatch(/^move:/);
+
+    // After the claim expires, the queue proves the request never landed.
+    post.deliveryClaimExpiresAt = at(-minute);
+    await expect(service.verify('workspace-1', 'post-1')).resolves.toEqual(
+      from,
+    );
+    expect(post).toMatchObject({
+      telegramRemoteStatus: 'SCHEDULED',
+      deliveryClaimOwner: null,
+    });
+  });
+
+  it('moves to whole seconds, as Telegram schedules them', async () => {
+    const { post, mtproto, move, to } = setup();
+    const precise = new Date(to.getTime() + 456);
+
+    await expect(move(precise)).resolves.toEqual(to);
+    expect(mtproto.moveScheduledMessages).toHaveBeenCalledWith(
+      expect.objectContaining({ scheduleAt: to }),
+    );
+    expect(post.scheduledAt).toEqual(to);
+  });
+
+  it('refuses a native schedule without Telegram IDs and changes nothing', async () => {
+    const { post, mtproto, move } = setup({ telegramScheduledMessageIds: [] });
+    const before = { ...post };
+
+    await expect(move()).rejects.toThrow(ConflictException);
+    expect(post).toEqual(before);
+    expect(mtproto.moveScheduledMessages).not.toHaveBeenCalled();
+  });
+
+  it('never projects onto a post that left the scheduled state meanwhile', async () => {
+    const { post, mtproto, move, from } = setup();
+    mtproto.moveScheduledMessages.mockImplementationOnce(() => {
+      post.status = 'PUBLISHED';
+      return Promise.resolve();
+    });
+
+    await expect(move()).rejects.toThrow(MANAGED_POST_MOVE_UNCERTAIN);
+    expect(post.scheduledAt).toEqual(from);
+  });
+
+  it('ends every edit early enough that its latest effect precedes the claim expiry', async () => {
+    const { post, mtproto, move } = setup();
+    let bound = 0;
+    const apply = mtproto.moveScheduledMessages.getMockImplementation()!;
+    mtproto.moveScheduledMessages.mockImplementationOnce((request) => {
+      const { timeoutMs } = request as unknown as { timeoutMs: number };
+      bound = Date.now() + timeoutMs + MTPROTO_LATE_APPLY_MS;
+      expect(bound).toBeLessThan(+(post.deliveryClaimExpiresAt as Date));
+      return apply(request);
+    });
+
+    await move();
+    expect(bound).toBeGreaterThan(0);
+  });
+
+  it('serializes two operators: no one acts until a late edit can no longer land', async () => {
+    const { service, post, queue, mtproto, move, from, to } = setup();
+    const later = at(180 * minute);
+    let cut: ((error: Error) => void) | undefined;
+    mtproto.moveScheduledMessages.mockImplementationOnce(
+      () => new Promise<void>((_, reject) => (cut = reject)),
+    );
+    const operatorA = move();
+    operatorA.catch(() => undefined);
+    for (let turn = 0; !cut && turn < 100; turn++) await Promise.resolve();
+    // A's edit was really sent under its claim.
+    expect(cut).toBeDefined();
+
+    // While A's edit is in flight, B's move and a verify are both refused.
+    await expect(
+      service.move({
+        workspaceId: 'workspace-1',
+        postId: 'post-1',
+        from,
+        to: later,
+      }),
+    ).rejects.toThrow(ConflictException);
+    await expect(service.verify('workspace-1', 'post-1')).rejects.toThrow(
+      ConflictException,
+    );
+
+    // A's deadline cuts the edit: its outcome is unknown, the old time shows.
+    cut!(new Error('Telegram publication deadline reached'));
+    await expect(operatorA).rejects.toThrow(MANAGED_POST_MOVE_UNCERTAIN);
+    expect(post).toMatchObject({
+      scheduledAt: from,
+      telegramRemoteStatus: 'UNKNOWN',
+    });
+
+    // A's lost edit lands after A's read: that stale snapshot proved nothing.
+    queue.set('11', to.toISOString()).set('12', to.toISOString());
+    // Only after A's claim expired is the queue read again, and that is final.
+    post.deliveryClaimExpiresAt = at(-minute);
+    await expect(service.verify('workspace-1', 'post-1')).resolves.toEqual(to);
+
+    // B then moves from the real time, and both sides agree.
+    await expect(
+      service.move({
+        workspaceId: 'workspace-1',
+        postId: 'post-1',
+        from: to,
+        to: later,
+      }),
+    ).resolves.toEqual(later);
+    expect(post.scheduledAt).toEqual(later);
+    expect([...queue.values()]).toEqual([
+      later.toISOString(),
+      later.toISOString(),
+    ]);
+  });
+
+  it('moves a kept native-replacement acknowledgement with the post', async () => {
+    const acked = setup({ nativeRecoveryStatus: 'ACKED' });
+    await acked.move();
+    expect(acked.recovery.scheduledAt).toEqual(acked.to);
+
+    const none = setup();
+    await none.move();
+    expect(none.recovery.scheduledAt).toEqual(none.from);
+  });
+
+  describe('verify()', () => {
+    /** A move fence whose claim expired with the target still recorded. */
+    function fenced(overrides: Row = {}) {
+      const context = setup();
+      Object.assign(context.post, {
+        telegramRemoteStatus: 'UNKNOWN',
+        lastError: MANAGED_POST_MOVE_UNCERTAIN,
+        deliveryClaimOwner: `move:lost@${context.to.getTime()}`,
+        deliveryClaimExpiresAt: at(-minute),
+        ...overrides,
+      });
+      const verify = () => context.service.verify('workspace-1', 'post-1');
+      return { ...context, verify };
+    }
+
+    it('moves a split album again as a whole, then stores the target', async () => {
+      const { post, queue, mtproto, verify, to } = fenced();
+      queue.set('11', to.toISOString());
+
+      await expect(verify()).resolves.toEqual(to);
+      expect(mtproto.moveScheduledMessages).toHaveBeenCalledWith(
+        expect.objectContaining({ messageIds: ['11', '12'], scheduleAt: to }),
+      );
+      expect([...queue.values()]).toEqual([to.toISOString(), to.toISOString()]);
+      expect(post).toMatchObject({
+        scheduledAt: to,
+        telegramRemoteStatus: 'SCHEDULED',
+        deliveryClaimOwner: null,
+      });
+    });
+
+    it.each([
+      [
+        'is split and its target is too close to repair',
+        (queue: Map<string, string>) =>
+          queue.set('11', at(2 * minute).toISOString()),
+        { deliveryClaimOwner: `move:lost@${at(2 * minute).getTime()}` },
+      ],
+      [
+        'is split with one part too close to its time',
+        (queue: Map<string, string>) =>
+          queue.set('11', at(2 * minute).toISOString()),
+        {},
+      ],
+      [
+        'lost part of its messages from the queue',
+        (queue: Map<string, string>) => queue.delete('12'),
+        {},
+      ],
+    ])(
+      'releases a post that %s, so it can be deleted',
+      async (_, change, overrides) => {
+        const { post, queue, mtproto, verify, from } = fenced(overrides);
+        change(queue);
+
+        await expect(verify()).rejects.toThrow(MANAGED_POST_MOVE_UNRESOLVED);
+        expect(post).toMatchObject({
+          scheduledAt: from,
+          telegramRemoteStatus: 'UNKNOWN',
+          deliveryClaimOwner: null,
+          lastError: MANAGED_POST_MOVE_UNRESOLVED,
+        });
+        expect(mtproto.moveScheduledMessages).not.toHaveBeenCalled();
+      },
+    );
+
+    it('never finishes toward a target another move replaced meanwhile', async () => {
+      const { post, prisma, mtproto, verify } = fenced({
+        deliveryClaimOwner: 'move:newer@1',
+      });
+      prisma.telegramManagedPost.findFirst.mockResolvedValueOnce({
+        ...post,
+        deliveryClaimOwner: 'move:lost@2',
+      });
+
+      await expect(verify()).rejects.toThrow(ConflictException);
+      expect(post.deliveryClaimOwner).toBe('move:newer@1');
+      expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+    });
+
+    it('sends no repair under a claim too old to outlive the edit', async () => {
+      const { post, queue, mtproto, verify, to } = fenced();
+      queue.set('11', to.toISOString());
+      const clock = jest.spyOn(Date, 'now');
+      const start = Date.now();
+      // The read is slow: the claim no longer covers an edit's late effect.
+      mtproto.getScheduledHistory.mockImplementationOnce(() => {
+        clock.mockReturnValue(start + 3 * minute);
+        return Promise.resolve([...queue].map(([id, date]) => ({ id, date })));
+      });
+
+      await expect(verify()).rejects.toThrow(MANAGED_POST_MOVE_UNRESOLVED);
+      clock.mockRestore();
+      expect(mtproto.moveScheduledMessages).not.toHaveBeenCalled();
+      expect(post.deliveryClaimOwner).toBeNull();
+    });
+
+    it('keeps the fence and retries later when the queue cannot be read', async () => {
+      const { post, mtproto, verify } = fenced();
+      mtproto.getScheduledHistory.mockRejectedValueOnce(new Error('timeout'));
+
+      await expect(verify()).rejects.toThrow(MANAGED_POST_MOVE_UNCERTAIN);
+      expect(post.deliveryClaimOwner).toMatch(/^move:/);
+      expect(post.telegramRemoteStatus).toBe('UNKNOWN');
+      expect(+(post.deliveryClaimExpiresAt as Date)).toBeGreaterThan(
+        Date.now() + 9 * minute,
+      );
+    });
+
+    it.each([
+      ['a live move claim', { deliveryClaimExpiresAt: at(minute) }],
+      ['an expired foreign claim', { deliveryClaimOwner: 'reschedule:x' }],
+      [
+        'an expired native cancellation',
+        { deliveryClaimOwner: 'native-cancel:x' },
+      ],
+      [
+        'no move claim and a foreign error',
+        {
+          deliveryClaimOwner: null,
+          deliveryClaimExpiresAt: null,
+          lastError: 'other',
+        },
+      ],
+      ['a post being sent', { status: 'PUBLISHING' }],
+      ['an uncertain send', { uncertainSend: true }],
+      ['an uncertain native replacement', { nativeRecoveryStatus: 'STARTED' }],
+      ['a resolved Telegram state', { telegramRemoteStatus: 'SCHEDULED' }],
+    ])('never takes over %s', async (_, overrides) => {
+      const { post, mtproto, prisma, verify } = fenced(overrides);
+      // A stale read still shows the fence; only the conditional claim decides.
+      prisma.telegramManagedPost.findFirst.mockResolvedValueOnce({
+        ...post,
+        telegramRemoteStatus: 'UNKNOWN',
+        deliveryClaimOwner: post.deliveryClaimOwner ?? 'move:stale@0',
+      });
+      const before = { ...post };
+
+      await expect(verify()).rejects.toThrow(ConflictException);
+      expect(post).toEqual(before);
+      expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+      expect(mtproto.moveScheduledMessages).not.toHaveBeenCalled();
+    });
   });
 });

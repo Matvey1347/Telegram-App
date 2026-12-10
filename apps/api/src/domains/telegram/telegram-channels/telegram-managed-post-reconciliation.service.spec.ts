@@ -91,6 +91,70 @@ describe('TelegramManagedPostReconciliationService local delivery', () => {
   });
 });
 
+describe('TelegramManagedPostReconciliationService time moves', () => {
+  it('verifies expired move claims in the due wake before identity checks', async () => {
+    const order: string[] = [];
+    const prisma = {
+      telegramManagedPost: {
+        findMany: jest.fn<
+          Promise<{ id: string; workspaceId: string }[]>,
+          [{ where: unknown; take: number }]
+        >(() =>
+          Promise.resolve([
+            { id: 'a', workspaceId: 'w' },
+            { id: 'b', workspaceId: 'w' },
+          ]),
+        ),
+      },
+    };
+    const timeMove = {
+      verify: jest.fn((_: string, id: string) => {
+        order.push(`verify:${id}`);
+        // One failed verification never stops the next.
+        return id === 'a'
+          ? Promise.reject(new Error('Telegram unavailable'))
+          : Promise.resolve(new Date());
+      }),
+    };
+    const identity = {
+      reconcilePendingWorkspaces: jest.fn(() => {
+        order.push('identity');
+        return Promise.resolve({ checked: 0, verified: 0, missing: 0 });
+      }),
+    };
+    const service = new TelegramManagedPostReconciliationService(
+      prisma as never,
+      {} as never,
+      identity as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      undefined,
+      timeMove as never,
+    );
+    jest
+      .spyOn(service as never, 'deleteDueManagedPosts')
+      .mockResolvedValue({ considered: 0, deleted: 0, failed: 0 } as never);
+
+    await expect(service.reconcileAllDueManagedPosts()).resolves.toEqual(
+      expect.objectContaining({ moves: 1 }),
+    );
+    expect(order).toEqual(['verify:a', 'verify:b', 'identity']);
+    const query = prisma.telegramManagedPost.findMany.mock.calls[0][0];
+    expect(query.where).toEqual(
+      expect.objectContaining({
+        status: 'SCHEDULED',
+        deliveryClaimOwner: { startsWith: 'move:' },
+        deliveryClaimExpiresAt: { lte: expect.any(Date) as Date },
+      }),
+    );
+    expect(query.take).toBe(5);
+  });
+});
+
 describe('TelegramManagedPostReconciliationService remote identity window', () => {
   it('loads published history from the earliest scheduled post and checks scheduled ids as published ids', async () => {
     const scheduledAt = new Date('2026-09-14T19:15:00.000Z');

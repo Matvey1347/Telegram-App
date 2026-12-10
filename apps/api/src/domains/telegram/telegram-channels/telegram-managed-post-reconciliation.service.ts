@@ -11,10 +11,16 @@ import { TelegramManagedPostGroupPresentationService } from './telegram-managed-
 import { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import { TelegramManagedPostPublicationService } from './telegram-managed-post-publication.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
-import { MANAGED_POST_LOCAL_PUBLISHING_STALE_MS } from '../../operations/scheduled-tasks/due-work-predicates';
+import {
+  MANAGED_POST_LOCAL_PUBLISHING_STALE_MS,
+  managedPostMoveFenceWhere,
+} from '../../operations/scheduled-tasks/due-work-predicates';
+import { TelegramManagedPostTimeMoveService } from './telegram-managed-post-time-move.service';
 import { managedPostNotFound } from './telegram-posts.errors';
 
 const IDENTITY_RECONCILIATION_TIMEOUT_MS = 45_000;
+/** Bounds one wake; each verification is one queue read and at most one edit. */
+const MOVE_VERIFICATIONS_PER_WAKE = 5;
 
 @Injectable()
 export class TelegramManagedPostReconciliationService {
@@ -30,6 +36,8 @@ export class TelegramManagedPostReconciliationService {
     private readonly telegramManagedPostRemoteDeletionService: TelegramManagedPostRemoteDeletionService,
     @Optional()
     private readonly dispatcher?: TelegramManagedPostDeliveryDispatcherService,
+    @Optional()
+    private readonly timeMove?: TelegramManagedPostTimeMoveService,
   ) {}
 
   private readonly iconSelect = {
@@ -73,11 +81,34 @@ export class TelegramManagedPostReconciliationService {
   async reconcileAllDueManagedPosts(options?: { identityTimeoutMs?: number }) {
     // Delivery has its own task/lease: maintenance must never hold deadlines.
     const localDelivery = { considered: 0, published: 0, failed: 0 };
+    // Before identity checks, which window by the stored scheduledAt.
+    const moves = await this.verifyExpiredMoves();
     const identity = await this.reconcilePendingIdentitiesWithin(
       options?.identityTimeoutMs ?? IDENTITY_RECONCILIATION_TIMEOUT_MS,
     );
     const autoDeletion = await this.deleteDueManagedPosts();
-    return { ...identity, localDelivery, autoDeletion };
+    return { ...identity, localDelivery, autoDeletion, moves };
+  }
+
+  /** Finishes or releases time moves whose outcome was not observed. */
+  private async verifyExpiredMoves() {
+    if (!this.timeMove) return 0;
+    const fenced = await this.prisma.telegramManagedPost.findMany({
+      where: {
+        ...managedPostMoveFenceWhere,
+        deliveryClaimExpiresAt: { lte: new Date() },
+      },
+      orderBy: { deliveryClaimExpiresAt: 'asc' },
+      select: { id: true, workspaceId: true },
+      take: MOVE_VERIFICATIONS_PER_WAKE,
+    });
+    let verified = 0;
+    for (const post of fenced)
+      await this.timeMove.verify(post.workspaceId, post.id).then(
+        () => verified++,
+        () => undefined,
+      );
+    return verified;
   }
 
   /**

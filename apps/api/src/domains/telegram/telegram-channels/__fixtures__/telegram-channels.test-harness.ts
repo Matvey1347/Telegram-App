@@ -71,6 +71,7 @@ import { TelegramManagedPostPremiumEmojiRepairService } from '../telegram-manage
 import { TelegramManagedPostQueryService } from '../telegram-managed-post-query.service';
 import { TelegramManagedPostSyntheticReadService } from '../telegram-managed-post-synthetic-read.service';
 import { TelegramManagedPostReconciliationService } from '../telegram-managed-post-reconciliation.service';
+import { TelegramManagedPostTimeMoveService } from '../telegram-managed-post-time-move.service';
 import { TelegramManagedPostRemoteDeleteExecutor } from '../telegram-managed-post-remote-delete-executor.service';
 import { TelegramManagedPostRemoteDeletionService } from '../telegram-managed-post-remote-deletion.service';
 import { TelegramManagedPostRemoteSyncService } from '../telegram-managed-post-remote-sync.service';
@@ -115,6 +116,7 @@ const narrowProviders: ProviderType[] = [
   TelegramManagedPostPublisherService,
   TelegramManagedPostRemoteDeleteExecutor,
   TelegramManagedPostRemoteDeletionService,
+  TelegramManagedPostTimeMoveService,
   TelegramManagedPostReconciliationService,
   TelegramRemoteScheduledPostImportService,
   TelegramManagedPostRemoteSyncService,

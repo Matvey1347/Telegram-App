@@ -18,6 +18,7 @@ import {
 } from './telegram-managed-post-remote-delete-executor.service';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
+import { managedPostMoveClaimed } from '../../operations/scheduled-tasks/due-work-predicates';
 
 const CHANNEL_DELETE_CONCURRENCY = 5;
 
@@ -74,7 +75,7 @@ export class TelegramManagedPostRemoteDeletionService {
     exactNativeSchedules?: boolean;
   }): Promise<ManagedPostRemoteDeletionResult> {
     const ids = [...new Set(input.managedPostIds.filter(Boolean))];
-    const posts = await this.prisma.telegramManagedPost.findMany({
+    const loaded = await this.prisma.telegramManagedPost.findMany({
       where: { id: { in: ids }, workspaceId: input.workspaceId },
       select: {
         id: true,
@@ -93,6 +94,7 @@ export class TelegramManagedPostRemoteDeletionService {
         sourceId: true,
         sourceType: true,
         telegramChannelId: true,
+        deliveryClaimOwner: true,
         telegramChannel: {
           select: {
             username: true,
@@ -103,14 +105,23 @@ export class TelegramManagedPostRemoteDeletionService {
         },
       },
     });
-    const found = new Map(posts.map((post) => [post.id, post]));
-    const results: ManagedPostRemoteDeletionResult['results'] = ids
-      .filter((id) => !found.has(id))
-      .map((postId) => ({
-        postId,
+    const found = new Map(loaded.map((post) => [post.id, post]));
+    // A deadline taken from the old time must not delete a moving post.
+    const posts = loaded.filter((post) => !managedPostMoveClaimed(post));
+    const results: ManagedPostRemoteDeletionResult['results'] = [
+      ...ids
+        .filter((id) => !found.has(id))
+        .map((postId) => ({
+          postId,
+          success: false,
+          error: 'Managed post not found in workspace',
+        })),
+      ...loaded.filter(managedPostMoveClaimed).map(({ id }) => ({
+        postId: id,
         success: false,
-        error: 'Managed post not found in workspace',
-      }));
+        error: 'A Telegram time move is in progress; deletion waits for it.',
+      })),
+    ];
     const deletedPostIds: string[] = [];
     const nativeScheduleIds = new Set<string>();
     const nativeSchedules = posts.filter(

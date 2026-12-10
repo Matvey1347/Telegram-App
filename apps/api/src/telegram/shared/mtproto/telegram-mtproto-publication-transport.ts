@@ -200,52 +200,6 @@ export class TelegramMtprotoPublicationTransport {
     }
   }
 
-  /**
-   * Moves scheduled messages to another instant in place: only schedule_date
-   * changes, so the post is never absent from the queue and keeps its IDs.
-   */
-  async moveScheduledMessages(params: {
-    apiId: string;
-    apiHash: string;
-    session: string;
-    channel: StoredTelegramChannelReference;
-    messageIds: string[];
-    scheduleAt: Date;
-    signal?: AbortSignal;
-  }) {
-    const client = await this.context.createClient(params, params.signal);
-    try {
-      const resolved = await this.context.resolveStoredChannel(
-        client,
-        params.channel,
-      );
-      if (
-        !resolved.channel.isCreator &&
-        !resolved.channel.adminRights?.editMessages
-      )
-        throw new BadRequestException(
-          'The selected Telegram account no longer has edit rights.',
-        );
-      for (const id of params.messageIds) {
-        params.signal?.throwIfAborted();
-        try {
-          await client.invoke(
-            new Api.messages.EditMessage({
-              peer: resolved.peer,
-              id: Number(id),
-              scheduleDate: Math.floor(params.scheduleAt.getTime() / 1000),
-            }),
-          );
-        } catch (error) {
-          // Already at this instant; the caller verifies the queue.
-          if (!this.isMessageNotModifiedError(error)) throw error;
-        }
-      }
-    } finally {
-      await this.context.closeClient(client);
-    }
-  }
-
   async editPostPhotos(params: {
     apiId: string;
     apiHash: string;

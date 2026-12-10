@@ -9,6 +9,7 @@ import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegra
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { TelegramManagedPostIdentityService } from './telegram-managed-post-identity.service';
 import type { ReschedulerAccountContext } from './telegram-managed-post-rescheduler.remote';
+import { MANAGED_POST_MOVE_CLAIM_PREFIX } from '../../operations/scheduled-tasks/due-work-predicates';
 
 /** A missing future queue entry is repairable only with affirmative sender evidence. */
 export async function assertMissingNativeScheduleRepairable(input: {
@@ -199,6 +200,23 @@ export function ordinaryScheduledPostWhere(
     adSalePlacements: { none: {} },
     mutualPromotionDelivery: { is: null },
     ...(postIds ? { id: { in: postIds } } : {}),
+  };
+}
+
+/** A free or expired claim; an expired time move is finished only by its own verify(). */
+export function reschedulerClaimableWhere(
+  now: Date,
+): Prisma.TelegramManagedPostWhereInput {
+  return {
+    OR: [
+      { deliveryClaimOwner: null },
+      {
+        deliveryClaimExpiresAt: { lte: now },
+        NOT: {
+          deliveryClaimOwner: { startsWith: MANAGED_POST_MOVE_CLAIM_PREFIX },
+        },
+      },
+    ],
   };
 }
 

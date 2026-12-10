@@ -11,6 +11,7 @@ import {
   adPlacementLifecycleReadyWhere,
   managedPostIdentityCandidateWhere,
   managedPostIdentityReadyWhere,
+  managedPostMoveFenceWhere,
 } from './due-work-predicates';
 import { Prisma } from '@prisma/client';
 
@@ -221,6 +222,7 @@ export class DueTaskSchedule {
       futureIdentity,
       unverifiedBackoff,
       missingBackoff,
+      moveFence,
     ] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
         where: managedPostIdentityReadyWhere(now),
@@ -292,6 +294,12 @@ export class DueTaskSchedule {
           telegramIdVerificationStatus: true,
         },
       }),
+      // An unobserved time move is verified when its claim expires.
+      this.prisma.telegramManagedPost.findFirst({
+        where: managedPostMoveFenceWhere,
+        orderBy: { deliveryClaimExpiresAt: 'asc' },
+        select: { deliveryClaimExpiresAt: true },
+      }),
     ]);
     const readyAt = ready
       ? ready.telegramIdLastCheckedAt
@@ -325,6 +333,7 @@ export class DueTaskSchedule {
       unverifiedBackoffAt,
       missingBackoffAt,
       autoDelete?.deleteAt ?? null,
+      moveFence?.deliveryClaimExpiresAt ?? null,
     ]);
   }
 
