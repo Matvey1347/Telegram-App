@@ -178,7 +178,11 @@ function withReportBack(message, opts) {
 ---
 Когда задача закончена (PR открыт и ревью пройдено) или ты упёрся в блокер,
 сообщи координатору одной командой:
-"\${T3CODE_CLI_PATH:-t3}" thread send ${coordinator} "${label}: <готово, ссылка на PR | блокер и что нужно>"`;
+"\${T3CODE_CLI_PATH:-t3}" thread send ${coordinator} "${label}: <готово, ссылка на PR | блокер и что нужно>"
+
+После отправки отчёта пометь свой тред завершённым, чтобы он не висел в списке
+владельца: вызови инструмент t3_thread_organize с action "settle" без threadId
+(settle применяется в конце хода). Если инструмента нет, пропусти этот шаг.`;
 }
 
 function attempt(candidate, instance, opts) {
