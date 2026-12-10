@@ -1,14 +1,33 @@
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import type {
+  ConsumerFinanceCategory,
   ConsumerFinanceHistoryPage,
   ConsumerFinanceTransaction,
   ConsumerFinanceTransfer,
   ConsumerFinanceTransferPage,
   ConsumerFinanceStartup,
 } from "@telegram-system/shared";
+import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { groshlySnapshot } from "./snapshot";
 import type { GroshlyReadModel } from "./use-read-model";
+
+export function groshlyCategoryInput(values: Record<string, unknown>) {
+  return {
+    name: String(values.name ?? "").trim(),
+    emoji: values.emoji == null ? null : String(values.emoji),
+    type: values.type === "income" ? ("INCOME" as const) : ("EXPENSE" as const),
+    parentId: values.parentId ? String(values.parentId) : undefined,
+    necessity:
+      values.type === "income"
+        ? ("UNSPECIFIED" as const)
+        : values.necessity === "essential"
+          ? ("REQUIRED" as const)
+          : values.necessity === "desired"
+            ? ("DISCRETIONARY" as const)
+            : ("UNSPECIFIED" as const),
+  };
+}
 
 export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
   const {
@@ -41,6 +60,77 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       await consumerFinanceLedgerApi.archiveCategory(botId, input.id);
     }
     return refreshSnapshot();
+  };
+  const saveCategory = async ({
+    id,
+    values,
+    previous,
+  }: {
+    id?: string;
+    values: Record<string, unknown>;
+    previous?: Record<string, unknown> | null;
+  }) => {
+    if (!financeData.data?.authenticated)
+      throw new Error("Finance data is unavailable");
+    const input = groshlyCategoryInput(values);
+    let saved: ConsumerFinanceCategory;
+    if (id) {
+      // Unchanged emoji/necessity stay out of the payload: the snapshot can
+      // only show a placeholder for image icons, and the server rewrites
+      // operation necessity whenever necessity is sent.
+      const { emoji, necessity, ...rest } = input;
+      saved = await consumerFinanceLedgerApi.updateCategory(botId, id, {
+        ...rest,
+        parentId: input.parentId ?? null,
+        ...(values.emoji === previous?.emoji ? {} : { emoji }),
+        ...(values.necessity === previous?.necessity ? {} : { necessity }),
+      });
+    } else saved = await consumerFinanceLedgerApi.createCategory(botId, input);
+    // The write is committed: make the cache authoritative with the response
+    // so a retry cannot create a duplicate.
+    await queryClient.cancelQueries({ queryKey: groshlyReadKey });
+    const live =
+      queryClient.getQueryData<ConsumerFinanceStartup>(groshlyReadKey);
+    if (!live?.authenticated) return refreshSnapshot();
+    const nextFinance = {
+      ...live,
+      categories: live.categories.some((row) => row.id === saved.id)
+        ? live.categories.map((row) => (row.id === saved.id ? saved : row))
+        : [...live.categories, saved],
+    };
+    queryClient.setQueryData(groshlyReadKey, nextFinance);
+    // A necessity change makes the server reclassify the category's past
+    // operations. Reconcile that history separately from the write result: a
+    // failed refresh must neither fail the save nor invite a duplicate Save.
+    if (id && values.necessity !== previous?.necessity) {
+      void Promise.allSettled([
+        queryClient.invalidateQueries({
+          queryKey: consumerFinanceKeys.transactionLists(botId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: consumerFinanceKeys.dashboardRoot(botId),
+        }),
+        queryClient.invalidateQueries({
+          queryKey: consumerFinanceKeys.analyticsRoot(botId),
+        }),
+      ]);
+    }
+    // No re-read: the response is the server truth for this row, and a failed
+    // refetch would flip the whole app into its startup-error screen.
+    return groshlySnapshot({
+      ...nextFinance,
+      transactions: queryClient.getQueryData<ConsumerFinanceHistoryPage>(
+        historyKey,
+      ) ?? { items: [], nextCursor: null },
+      transfers:
+        queryClient.getQueryData<ConsumerFinanceTransferPage>(
+          transferHistoryKey,
+        ),
+      obligations:
+        queryClient.getQueryData<NonNullable<typeof obligations.data>>(
+          obligationsKey,
+        ) ?? obligations.data,
+    });
   };
   const saveLedgerEntry = async (input: {
     draft: {
@@ -335,5 +425,5 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
     });
   };
 
-  return { archiveEntity, saveLedgerEntry, deleteLedgerEntry };
+  return { archiveEntity, saveCategory, saveLedgerEntry, deleteLedgerEntry };
 }
