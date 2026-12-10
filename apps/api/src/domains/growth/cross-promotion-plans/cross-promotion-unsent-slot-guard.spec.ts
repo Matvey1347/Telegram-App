@@ -16,10 +16,15 @@ const past = '2026-01-15T08:00:00.000Z';
 const future = new Date(Date.now() + day).toISOString();
 const later = new Date(Date.now() + 2 * day).toISOString();
 const content = { title: 'Partner post', text: 'Partner content' };
-const publication = (id: string, channelId: string, scheduledAt: string) => ({
+const publication = (
+  id: string,
+  channelId: string,
+  scheduledAt: string,
+  deleteAt?: string,
+) => ({
   id,
   post: content,
-  placements: [{ telegramChannelId: channelId, scheduledAt }],
+  placements: [{ telegramChannelId: channelId, scheduledAt, deleteAt }],
 });
 const link = (managedPostId: string, publicationId?: string) => ({
   telegramChannelId: 'publisher-1',
@@ -48,6 +53,7 @@ function historicalPlan(
     status: 'SCHEDULED',
     scheduledAt: new Date(past),
     updatedAt: new Date(1),
+    revision: 1,
     baselineTargetCounters: [],
     publisherChannelIds: ['publisher-1'],
     publicationPost: {
@@ -64,13 +70,23 @@ function historicalPlan(
     ...stored,
   };
   // The row as the database holds it now; tests may change it concurrently.
-  const current = { updatedAt: plan.updatedAt };
+  const current = { updatedAt: plan.updatedAt, revision: plan.revision };
   const prisma = {
     crossPromotionPlan: {
       findFirst: jest.fn().mockResolvedValue(plan),
+      // Like the database: every condition in `where` must hold.
       update: jest.fn(
-        ({ where }: { where: { id: string; updatedAt?: Date } }) => {
-          if (where.updatedAt && where.updatedAt !== current.updatedAt)
+        ({
+          where,
+        }: {
+          where: { id: string; updatedAt?: Date; revision?: number };
+        }) => {
+          if (
+            (where.updatedAt &&
+              where.updatedAt.getTime() !== current.updatedAt.getTime()) ||
+            (where.revision !== undefined &&
+              where.revision !== current.revision)
+          )
             return Promise.reject(
               new Prisma.PrismaClientKnownRequestError('Record not found', {
                 code: 'P2025',
@@ -207,6 +223,7 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     // and this write.
     prisma.telegramManagedPost.findMany.mockImplementationOnce(() => {
       current.updatedAt = new Date(2);
+      current.revision += 1;
       return Promise.resolve([]);
     });
 
@@ -216,5 +233,142 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
         publication('second', 'publisher-1', future),
       ]),
     ).rejects.toThrow(ConflictException);
+  });
+  it('refuses a save that raced a write in the same millisecond', async () => {
+    const { save, prisma, current } = historicalPlan('SCHEDULED');
+    // Two Prisma writes in one millisecond share updatedAt; only the
+    // trigger-maintained revision tells them apart.
+    prisma.telegramManagedPost.findMany.mockImplementationOnce(() => {
+      current.revision += 1;
+      return Promise.resolve([]);
+    });
+
+    await expect(
+      save([
+        publication('first', 'publisher-1', '2026-01-15T09:30:00.000Z'),
+        publication('second', 'publisher-1', future),
+      ]),
+    ).rejects.toThrow(ConflictException);
+  });
+
+  it('never overwrites a plan whose Telegram change is running', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      status: 'RESCHEDULING',
+    });
+
+    await expect(
+      save([first, publication('second', 'publisher-1', future)]),
+    ).rejects.toThrow(ConflictException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [
+      'before its own publication',
+      future,
+      new Date(Date.parse(future) - 1).toISOString(),
+    ],
+    ['in the past for an unsent post', future, '2026-01-20T08:00:00.000Z'],
+  ])('refuses an auto-delete %s', async (_, at, deleteAt) => {
+    const { save, prisma } = historicalPlan('SCHEDULED');
+
+    await expect(
+      save([first, publication('second', 'publisher-1', at, deleteAt)]),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses an earlier deadline that is already past for an unsent post', async () => {
+    // The second post failed at its time and can still be retried.
+    const overdue = '2026-01-16T08:00:00.000Z';
+    const { save, prisma } = historicalPlan('FAILED', {
+      publicationPost: {
+        ...content,
+        publisherPublications: [
+          first,
+          publication('second', 'publisher-1', overdue),
+        ],
+      },
+    });
+
+    await expect(
+      save([
+        first,
+        publication(
+          'second',
+          'publisher-1',
+          overdue,
+          '2026-01-20T08:00:00.000Z',
+        ),
+      ]),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a save where one key names two slots', async () => {
+    const { save, prisma } = historicalPlan('SCHEDULED');
+
+    await expect(
+      save([
+        first,
+        publication('second', 'publisher-1', later),
+        // The stored copy last: a key map would keep only this one.
+        publication('second', 'publisher-1', future),
+      ]),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses a move when two exact links could hide an unsent post', async () => {
+    // A stale link to a sent post precedes the link to the scheduled one.
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      placementPostIds: [
+        link('post-first', 'first'),
+        link('post-first', 'second'),
+        link('post-second', 'second'),
+      ],
+    });
+
+    await expect(
+      save([first, publication('second', 'publisher-1', later)]),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it('keeps the exact stored time when the editor rounds it to minutes', async () => {
+    const stored = new Date(
+      Date.parse(future) - (Date.parse(future) % 60_000) + 17_000,
+    );
+    const rounded = new Date(stored.getTime() - 17_000).toISOString();
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      publicationPost: {
+        ...content,
+        publisherPublications: [
+          publication('first', 'publisher-1', past),
+          publication('second', 'publisher-1', stored.toISOString()),
+        ],
+      },
+    });
+
+    await save([
+      publication('first', 'publisher-1', '2026-01-15T09:30:00.000Z'),
+      publication('second', 'publisher-1', rounded),
+    ]);
+
+    const [{ data }] = prisma.crossPromotionPlan.update.mock
+      .calls[0] as unknown as [
+      {
+        data: {
+          publicationPost: {
+            publisherPublications: Array<{
+              placements: Array<{ scheduledAt: string }>;
+            }>;
+          };
+        };
+      },
+    ];
+    expect(
+      data.publicationPost.publisherPublications[1].placements[0].scheduledAt,
+    ).toBe(stored.toISOString());
   });
 });

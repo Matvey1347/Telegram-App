@@ -33,7 +33,7 @@ import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import {
-  assertUnsentPublicationsKept,
+  checkHistoricalSave,
   rethrowStaleWrite,
 } from './cross-promotion-unsent-slot-guard';
 
@@ -384,7 +384,7 @@ export class CrossPromotionPlansService {
         placementPostIds: true,
         publicationPost: true,
         publisherChannelIds: true,
-        updatedAt: true,
+        revision: true,
       },
     });
     if (!existing)
@@ -409,7 +409,7 @@ export class CrossPromotionPlansService {
         'This promotion has no scheduled posts. Activate it to create the publications first',
       );
     }
-    await assertUnsentPublicationsKept(this.prisma, workspaceId, existing, dto);
+    dto = await checkHistoricalSave(this.prisma, workspaceId, existing, dto);
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
     const nextDeletionAt = nextPublisherDeletionAt(dto.publicationPost);
     const managedPosts = storedPlacements.length
@@ -456,7 +456,7 @@ export class CrossPromotionPlansService {
       },
     );
     const write = this.prisma.crossPromotionPlan.update({
-      where: { id, updatedAt: existing.updatedAt },
+      where: { id, revision: existing.revision },
       data: {
         advertiserId: dto.advertiserId || null,
         partnerTelegramUsername: dto.partnerTelegramUsername?.trim() || null,

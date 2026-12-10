@@ -17,6 +17,7 @@ type Slot = {
 };
 
 type StoredPlan = {
+  status?: string;
   publicationPost?: unknown;
   placementPostIds?: unknown;
   publisherChannelIds?: string[];
@@ -47,19 +48,26 @@ function publisherSlots(
 const slotKey = (publicationId: string, channelId: string) =>
   `${publicationId}:${channelId}`;
 
+/** The editor keeps minutes; a stored time may also carry seconds. */
+const minute = (value: string | null | undefined) =>
+  value ? Math.floor(Date.parse(value) / 60_000) : null;
+
+const refuse = (reason: string) => new BadRequestException(reason);
+
 /**
  * The stored Telegram post of a slot. Links written before publication ids
  * existed match by channel; 'ambiguous' means a post may exist but cannot be
- * identified safely.
+ * identified safely, including two links for one slot.
  */
 function slotLink(links: ScheduledPost[], slot: Slot) {
   const channelId = slot.placement.telegramChannelId;
-  const exact = links.find(
+  const exact = links.filter(
     (link) =>
       (link.publicationId ?? LEGACY_PUBLICATION_ID) === slot.publicationId &&
       link.telegramChannelId === channelId,
   );
-  if (exact) return exact;
+  if (exact.length > 1) return 'ambiguous';
+  if (exact.length) return exact[0];
   const unlabelled = links.filter(
     (link) => !link.publicationId && link.telegramChannelId === channelId,
   );
@@ -67,67 +75,95 @@ function slotLink(links: ScheduledPost[], slot: Slot) {
   return unlabelled[0];
 }
 
+/** Keys must identify one slot each, or a change could hide behind another. */
+function uniqueSlots(slots: Slot[], publicationId?: string) {
+  const byKey = new Map<string, Slot>();
+  for (const slot of slots) {
+    const key = slotKey(
+      publicationId ?? slot.publicationId,
+      slot.placement.telegramChannelId,
+    );
+    if (byKey.has(key))
+      throw refuse('Each publication may use a channel only once.');
+    byKey.set(key, slot);
+  }
+  return byKey;
+}
+
 /**
  * A metadata-only save writes the plan, never Telegram. It must not move,
  * remove or replace a publication whose post has not been sent, nor promise a
  * new future publication: Telegram would keep publishing the old schedule
- * while the plan shows another one.
+ * while the plan shows another one. Returns the save with untouched slots at
+ * their exact stored times.
  */
-export async function assertUnsentPublicationsKept(
+export async function checkHistoricalSave(
   prisma: PrismaService,
   workspaceId: string,
   existing: StoredPlan,
   dto: CreateCrossPromotionPlanDto,
   now = Date.now(),
-) {
+): Promise<CreateCrossPromotionPlanDto> {
+  // Never release or overwrite a claim held by a running Telegram change.
+  if (existing.status === 'RESCHEDULING')
+    throw new ConflictException(
+      'This promotion is being changed in Telegram right now. Try again when it finishes.',
+    );
   const storedPost = json<CrossPromotionPlacementPost>(
     existing.publicationPost,
     {} as CrossPromotionPlacementPost,
   );
-  const stored = publisherSlots(
-    storedPost,
-    existing.publisherChannelIds ?? [],
-    existing.scheduledAt.toISOString(),
+  const stored = uniqueSlots(
+    publisherSlots(
+      storedPost,
+      existing.publisherChannelIds ?? [],
+      existing.scheduledAt.toISOString(),
+    ),
   );
   // A legacy plan stores one implicit publication; the editor sends it with
   // its own id.
   const legacy =
     !storedPost.publisherPublications?.length &&
     dto.publicationPost.publisherPublications?.length === 1;
-  const next = new Map(
+  const next = uniqueSlots(
     publisherSlots(
       dto.publicationPost,
       dto.publisherChannelIds,
       dto.scheduledAt,
-    ).map((slot) => [
-      slotKey(
-        legacy ? LEGACY_PUBLICATION_ID : slot.publicationId,
-        slot.placement.telegramChannelId,
-      ),
-      slot.placement,
-    ]),
-  );
-  const storedKeys = new Set(
-    stored.map((slot) =>
-      slotKey(slot.publicationId, slot.placement.telegramChannelId),
     ),
+    legacy ? LEGACY_PUBLICATION_ID : undefined,
   );
+  for (const [key, { placement }] of next) {
+    const before = stored.get(key)?.placement;
+    const changed =
+      !before ||
+      minute(before.scheduledAt) !== minute(placement.scheduledAt) ||
+      minute(before.deleteAt) !== minute(placement.deleteAt);
+    if (
+      changed &&
+      placement.deleteAt &&
+      Date.parse(placement.deleteAt) <= Date.parse(placement.scheduledAt)
+    )
+      throw refuse('A publication must be deleted after it is published.');
+  }
   const added = [...next].some(
-    ([key, placement]) =>
-      !storedKeys.has(key) && Date.parse(placement.scheduledAt) > now,
+    ([key, { placement }]) =>
+      !stored.has(key) && Date.parse(placement.scheduledAt) > now,
   );
   const links = json<ScheduledPost[]>(existing.placementPostIds, []);
-  const touched = stored
-    .filter((slot) => {
-      const after = next.get(
-        slotKey(slot.publicationId, slot.placement.telegramChannelId),
-      );
+  const touched = [...stored]
+    .filter(([key, slot]) => {
+      const after = next.get(key)?.placement;
       return (
         !after ||
-        Date.parse(after.scheduledAt) !== Date.parse(slot.placement.scheduledAt)
+        minute(after.scheduledAt) !== minute(slot.placement.scheduledAt) ||
+        // An earlier deadline could delete a post before it goes out.
+        (minute(after.deleteAt) !== minute(slot.placement.deleteAt) &&
+          Boolean(after.deleteAt) &&
+          Date.parse(after.deleteAt!) <= now)
       );
     })
-    .map((slot) => slotLink(links, slot));
+    .map(([, slot]) => slotLink(links, slot));
   const postIds = touched.flatMap((link) =>
     link && link !== 'ambiguous' ? [link.managedPostId] : [],
   );
@@ -142,9 +178,54 @@ export async function assertUnsentPublicationsKept(
       })
     : [];
   if (added || unsent.length || touched.includes('ambiguous'))
-    throw new BadRequestException(
+    throw refuse(
       'A publication that has not been sent yet cannot be moved, removed or added here. Change it from its own publication schedule so Telegram is updated too.',
     );
+  return { ...dto, publicationPost: keepStoredTimes(dto, stored, legacy) };
+}
+
+/** Untouched slots keep their exact stored instants instead of the editor's. */
+function keepStoredTimes(
+  dto: CreateCrossPromotionPlanDto,
+  stored: Map<string, Slot>,
+  legacy: boolean,
+): CrossPromotionPlacementPost {
+  const keep = (
+    publicationId: string,
+    placement: CrossPromotionChannelPlacementInput,
+  ) => {
+    const before = stored.get(
+      slotKey(publicationId, placement.telegramChannelId),
+    )?.placement;
+    if (!before || minute(before.scheduledAt) !== minute(placement.scheduledAt))
+      return placement;
+    return {
+      ...placement,
+      scheduledAt: before.scheduledAt,
+      deleteAt:
+        minute(before.deleteAt) === minute(placement.deleteAt)
+          ? before.deleteAt
+          : placement.deleteAt,
+    };
+  };
+  const post = dto.publicationPost;
+  if (post.publisherPublications?.length)
+    return {
+      ...post,
+      publisherPublications: post.publisherPublications.map((publication) => ({
+        ...publication,
+        placements: publication.placements.map((placement) =>
+          keep(legacy ? LEGACY_PUBLICATION_ID : publication.id, placement),
+        ),
+      })),
+    };
+  if (!post.publisherPlacements?.length) return post;
+  return {
+    ...post,
+    publisherPlacements: post.publisherPlacements.map((placement) =>
+      keep(LEGACY_PUBLICATION_ID, placement),
+    ),
+  };
 }
 
 /** A conditional plan write found the row changed since it was checked. */
