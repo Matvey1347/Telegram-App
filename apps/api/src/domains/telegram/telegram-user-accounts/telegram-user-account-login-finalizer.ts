@@ -3,6 +3,7 @@ import { Prisma, TelegramUserAccountStatus } from '@prisma/client';
 import type { TelegramAccountProfile } from '@api/telegram/shared/mtproto/telegram-mtproto-account-profile';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { OperationsNotificationPublisherService } from '../../operations/notifications/operations-notification-publisher.service';
 import { OperationsNotificationStoreService } from '../../operations/notifications/operations-notification-store.service';
@@ -86,6 +87,9 @@ export class TelegramUserAccountLoginFinalizer {
         'A newer Telegram login attempt replaced this authorization.',
       );
     }
+    notifyScheduledTaskDueWorkChanged(
+      `workspace-auto-sync:${account.workspaceId}`,
+    );
     if (this.notifications && this.notificationPublisher) {
       const recipientMemberIds = await this.prisma.$transaction((tx) =>
         this.notifications!.dismissBySourceKey(tx, {

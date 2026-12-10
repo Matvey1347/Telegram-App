@@ -7,7 +7,9 @@ import { CurrenciesService } from '../../finance/currencies/currencies.service';
 import { TelegramAdSalesService } from '../../telegram/telegram-ad-sales/telegram-ad-sales.service';
 import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots/core/operational-history-retention.service';
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
+import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { ScheduledTaskRegistryService } from './scheduled-task-registry.service';
 import { TelegramManagedPostReconciliationService } from '../../telegram/telegram-channels/telegram-managed-post-reconciliation.service';
 import { TelegramAdPlacementLifecycleService } from '../../telegram/telegram-ad-sales/telegram-ad-placement-lifecycle.service';
@@ -88,8 +90,14 @@ describe('scheduled task registry executors', () => {
         retried: 1,
       }),
     };
+    const inviteLinks = {
+      syncWorkspace: jest.fn().mockResolvedValue({
+        summary: 'Synced invite links for 2/2 channels; 1 new links.',
+      }),
+    };
     const services = new Map<unknown, unknown>([
       [TelegramWorkspaceFullSyncService, fullSync],
+      [TelegramInviteLinksAutoSyncService, inviteLinks],
       [OperationalHistoryRetentionService, retention],
       [AiUsageRetentionService, aiRetention],
       [TelegramCrmAiDraftRetentionService, draftRetention],
@@ -114,6 +122,7 @@ describe('scheduled task registry executors', () => {
     return {
       executor,
       fullSync,
+      inviteLinks,
       retention,
       aiRetention,
       draftRetention,
@@ -128,17 +137,36 @@ describe('scheduled task registry executors', () => {
 
   it('runs canonical workspace full sync with a scheduled actor', async () => {
     const { executor, fullSync } = setup();
+    const wakeKeys: string[] = [];
+    const onWake = (key: string) => wakeKeys.push(key);
+    scheduledTaskWakeNotifier.on('changed', onWake);
     const result = await executor.executors['telegram.channels.full_sync']({
       taskKey: 'telegram.channels.full_sync',
       workspaceId: 'workspace-1',
       trigger: 'SCHEDULE',
-    });
+    }).finally(() => scheduledTaskWakeNotifier.off('changed', onWake));
+    // Refreshed channel access re-evaluates tasks armed by it once a day.
+    expect(wakeKeys).toEqual(['workspace-auto-sync:workspace-1']);
     expect(fullSync.syncWorkspace).toHaveBeenCalledWith({
       workspaceId: 'workspace-1',
       actor: { type: 'SCHEDULED_TASK' },
     });
     expect(result).toMatchObject({
       summary: expect.stringContaining('2 successful') as unknown,
+    });
+  });
+
+  it('runs the invite-link-only sync for the scheduled workspace', async () => {
+    const { executor, inviteLinks, fullSync } = setup();
+    const result = await executor.executors['telegram.invite_links.sync']({
+      taskKey: 'telegram.invite_links.sync',
+      workspaceId: 'workspace-1',
+      trigger: 'SCHEDULE',
+    });
+    expect(inviteLinks.syncWorkspace).toHaveBeenCalledWith('workspace-1');
+    expect(fullSync.syncWorkspace).not.toHaveBeenCalled();
+    expect(result).toMatchObject({
+      summary: expect.stringContaining('1 new links') as unknown,
     });
   });
 
@@ -273,6 +301,15 @@ describe('scheduled task registry executors', () => {
     ).toMatchObject({
       group: { key: 'TELEGRAM' },
       defaultSchedule: { frequency: 'INTERVAL', intervalMinutes: 120 },
+    });
+    expect(
+      definitions.find((item) => item.key === 'telegram.invite_links.sync'),
+    ).toMatchObject({
+      scope: 'WORKSPACE_OPERATION',
+      group: { key: 'TELEGRAM' },
+      defaultSchedule: { frequency: 'INTERVAL', intervalMinutes: 360 },
+      scheduleEditable: true,
+      supportedFrequencies: ['INTERVAL'],
     });
     expect(
       definitions.find((item) => item.key === 'telegram.crm.sync'),

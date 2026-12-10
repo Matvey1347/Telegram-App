@@ -29,6 +29,11 @@ export type ScheduledTaskDefinition = {
   group?: ScheduledTaskGroup;
   /** A one-shot task whose next occurrence is derived from persisted domain work. */
   dueDriven?: boolean;
+  /**
+   * Rollout gate. While it returns false the task's configs are created
+   * disabled, stay disarmed, and cannot be enabled or run by hand.
+   */
+  isAvailable?: () => boolean;
   execute: (
     context: ScheduledTaskExecutionContext,
   ) => Promise<ScheduledTaskExecutionResult | void>;

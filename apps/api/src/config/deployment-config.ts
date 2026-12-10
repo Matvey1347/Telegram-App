@@ -104,6 +104,7 @@ export function deploymentFlag(
   key:
     | 'APP_LOG_HTTP_ENABLED'
     | 'APP_LOG_HTTP_SUCCESS_ENABLED'
+    | 'INVITE_LINKS_DISCOVERY_ENABLED'
     | 'MEMORY_MONITOR_DETAILED_TELEMETRY'
     | 'MEMORY_MONITOR_ENABLED',
   environment: DeploymentEnvironment = process.env,

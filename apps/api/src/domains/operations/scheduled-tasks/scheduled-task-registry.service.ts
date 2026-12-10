@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { inviteLinkDiscoveryEnabled } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
 import type { ScheduledTaskDefinition } from './scheduled-task.types';
 
@@ -76,6 +77,29 @@ export class ScheduledTaskRegistryService {
         supportedFrequencies: ['DAILY'],
         notificationSupported: true,
         execute: this.executor.executors['telegram.channels.full_sync'],
+      },
+      {
+        key: 'telegram.invite_links.sync',
+        group: {
+          key: 'TELEGRAM',
+          name: 'Telegram sync',
+          description:
+            'Independent Telegram synchronization tasks and notifications.',
+        },
+        name: 'Telegram invite links sync',
+        description:
+          'Adds channel invite links created outside the system to the link catalog as is.',
+        scope: 'WORKSPACE_OPERATION',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 360,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: true,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: true,
+        isAvailable: inviteLinkDiscoveryEnabled,
+        execute: this.executor.executors['telegram.invite_links.sync'],
       },
       {
         key: 'telegram.post_metrics.sync',

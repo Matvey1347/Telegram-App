@@ -6,6 +6,7 @@ import { DailyAnalyticsSyncRunReadService } from './daily-analytics-sync-run-rea
 import { TelegramSyncController } from './telegram-sync.controller';
 import { TelegramWorkspaceSyncTasksService } from './telegram-workspace-sync-tasks.service';
 import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync.service';
+import { TelegramInviteLinksAutoSyncService } from './telegram-invite-links-auto-sync.service';
 
 @Module({
   imports: [TelegramChannelsModule, AdCampaignsModule],
@@ -15,11 +16,13 @@ import { TelegramWorkspaceFullSyncService } from './telegram-workspace-full-sync
     DailyAnalyticsSyncService,
     TelegramWorkspaceSyncTasksService,
     TelegramWorkspaceFullSyncService,
+    TelegramInviteLinksAutoSyncService,
   ],
   exports: [
     DailyAnalyticsSyncService,
     TelegramWorkspaceSyncTasksService,
     TelegramWorkspaceFullSyncService,
+    TelegramInviteLinksAutoSyncService,
   ],
 })
 export class TelegramSyncModule {}

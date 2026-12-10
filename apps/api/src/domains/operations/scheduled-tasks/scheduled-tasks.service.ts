@@ -199,6 +199,11 @@ export class ScheduledTasksService
     if (!definition.scheduleEditable && payload.schedule) {
       throw new ForbiddenException('This task schedule is read-only');
     }
+    if (payload.enabled && definition.isAvailable?.() === false) {
+      throw new ForbiddenException(
+        'This task is switched off for this deployment',
+      );
+    }
     const config = await this.configFor(definition, membership.workspaceId);
     const changesCadence =
       payload.schedule !== undefined ||
@@ -278,6 +283,11 @@ export class ScheduledTasksService
     if (definition.scope !== 'WORKSPACE_OPERATION') {
       throw new ForbiddenException(
         'System maintenance tasks cannot be run from workspace settings',
+      );
+    }
+    if (definition.isAvailable?.() === false) {
+      throw new ForbiddenException(
+        'This task is switched off for this deployment',
       );
     }
     const config = await this.configFor(definition, membership.workspaceId);
@@ -409,6 +419,8 @@ export class ScheduledTasksService
     const lockKey = lockKeyFor(definition.key, workspaceId);
     const schedule = scheduleWithTimezone(definition.defaultSchedule, timezone);
     const now = new Date();
+    // A gated task is created disarmed; eligibility arms it once available.
+    const available = definition.isAvailable?.() ?? true;
     await this.prisma.scheduledTaskConfig.upsert({
       where: { lockKey },
       create: {
@@ -416,14 +428,16 @@ export class ScheduledTasksService
         taskKey: definition.key,
         scope: definition.scope,
         lockKey,
-        enabled: true,
+        enabled: available,
+        autoDisarmed: !available,
         schedule,
         notificationChannel: 'SYSTEM_TELEGRAM_BOT',
         notifyOnSuccess: false,
         notifyOnFailure: false,
-        nextScheduledRunAt: definition.dueDriven
-          ? null
-          : computeNextRunAt(schedule, now),
+        nextScheduledRunAt:
+          definition.dueDriven || !available
+            ? null
+            : computeNextRunAt(schedule, now),
       },
       update: {},
     });

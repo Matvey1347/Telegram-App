@@ -392,13 +392,6 @@ export class TelegramMtprotoInviteAdminReader {
         }
         observedUrls.add(url);
         if (seenUrls.has(url)) continue;
-        const creator = params.knownUsers.get(creatorId);
-        if (creator && !photoUrlCache.has(creatorId)) {
-          photoUrlCache.set(
-            creatorId,
-            await this.getInviteAdminPhotoUrl(params.client, creator),
-          );
-        }
         const createdAt = this.context.toTelegramDate(resolvedInvite?.date);
         if (params.createdFrom) {
           if (!createdAt) {
@@ -417,6 +410,14 @@ export class TelegramMtprotoInviteAdminReader {
           }
         }
         seenUrls.add(url);
+        // Download the creator photo only for links kept after the cutoff.
+        const creator = params.knownUsers.get(creatorId);
+        if (creator && !photoUrlCache.has(creatorId)) {
+          photoUrlCache.set(
+            creatorId,
+            await this.getInviteAdminPhotoUrl(params.client, creator),
+          );
+        }
         links.push({
           url,
           title:

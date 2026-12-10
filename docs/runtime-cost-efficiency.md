@@ -129,6 +129,59 @@ identical SUCCESS metadata is suppressed while failures remain auditable.
 Scheduled batch success is represented by its task run summary, not a
 per-channel PostgreSQL INFO log.
 
+### Telegram invite-link catalog sync
+
+`telegram.invite_links.sync` runs every 6 hours (editable) so links created
+outside Nexeloq reach the link catalog the same day. It is discovery only: it
+inserts links missing from the catalog with `createMany(skipDuplicates)`, so a
+row created concurrently by registration or the daily sync is left untouched,
+and it never updates known links. Counters, revocation and history of known
+links stay with the daily full sync and the campaign/VP flows, so this task
+adds no history rows and no catalog writes when nothing is new.
+
+It covers active, non-archived channels with automatic sync and invite-link
+sync enabled that have an MTProto source with invite-link rights on a
+connected account. Arming uses exactly that selection. It is re-evaluated when
+the invite switch changes, on archive/restore, account login, removal and
+dialog sync, after each daily full sync, and when a run finds no channel (which
+disarms a stale config). The account comes from stored access records only (no
+network access check, so no deadline-cancelled read on a shared session), and a
+channel without an invite-capable account is skipped, never served by a
+posting account.
+
+The task is behind `INVITE_LINKS_DISCOVERY_ENABLED` (off by default). While it
+is off, configs are created disabled and stay disarmed, and the task cannot be
+enabled or run by hand, so the idle cost is zero.
+
+MTProto budget per workspace run: at most 60 channel reads (one
+`getAllChannelInviteLinks` connection each); larger workspaces rotate through
+their channels across 6-hour windows, so every channel is read within
+`ceil(n/60)` runs. Reads are at least 3 seconds apart. A FLOOD_WAIT, thrown or
+reported in a partial read, defers every channel of that account until the
+wait is over, across runs, without further calls (in-process state; one API
+replica). Deferred channels are not failures.
+
+Per run: one connected-account query and one channel query. Per channel read:
+about four small reads to pick the account (source access, bots, accounts, the
+chosen account), one bounded URL lookup against the catalog, and Telegram
+requests for channel resolution, the admin directory, one page of active and
+one of revoked links per creator admin (more pages only above 100 links per
+admin), and a creator profile-photo download per creator admin for each list
+(links older than the `inviteLinksSyncFrom` cutoff download no photo).
+Attribution maps are built at most once per run and only when a new link
+exists. A partial read keeps found links and is reported; a run where no
+channel was read completely (and none was only deferred) fails. Scheduler
+bookkeeping (claim, run row, next occurrence) writes on every run, like any
+task. With no eligible channel the task is disarmed and does not wake.
+
+Peak for one workspace with 100 channels, 2 creator admins each: a run reads
+60 channels over at least 3 minutes, about 10 requests per read (1 resolution,
+1 directory, 4 list pages, up to 4 small photos), so at most about 10 requests
+in a burst and about 3.3 requests per second on average while it runs. All 100
+channels are read within 2 runs (12 hours). Per day: at most 240 channel reads,
+about 1,440 list/resolution requests plus up to 960 photo downloads, about
+1,200 small database reads, and catalog writes only for new links.
+
 ### AI Posting post performance
 
 The AI Posting performance task runs hourly because 24/72/168-hour age points
