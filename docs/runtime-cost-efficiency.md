@@ -132,30 +132,27 @@ per-channel PostgreSQL INFO log.
 ### Telegram invite-link catalog sync
 
 `telegram.invite_links.sync` runs every 6 hours (editable) so links created
-outside Nexeloq reach the link catalog the same day. It covers only active
-channels with automatic sync and invite-link sync enabled and a connected
-admin account. It runs the invite-link section alone: no posts, stats or
-audience snapshot, and no per-link live refresh of tracked campaign/VP links
-(one MTProto connection per link), which stays with the daily full sync and
-the campaign flows. It respects the channel's `inviteLinksSyncFrom` cutoff and
-is armed and disarmed with the other automatic channel tasks. First runs are
-spread over the interval per workspace. With no eligible channel it makes one
-channel query and no Telegram call.
+outside Nexeloq reach the link catalog the same day. It is discovery only: it
+adds links missing from the catalog and never updates known links. Counters,
+revocation and history of known links stay with the daily full sync and the
+campaign/VP flows, so this task adds no history rows and no unchanged-state
+writes.
 
-On this frequent run, invite-link history rows are written and campaign
-metrics recalculated only for links whose joins, requests or revocation
-changed. On a change the previous observation is written as well, so
-analytics keep the same change interval. A link row still records its
-observation time on every run (one update per link), which is what preserves
-that interval. The daily full sync is unchanged: it still writes one history
-row per observed link, which keeps a complete daily baseline for per-sync sums
-and lookbacks.
+It covers only active, non-archived channels with automatic sync and
+invite-link sync enabled and a connected admin account; it is armed and
+disarmed by exactly that selection. Per channel and run: one account lookup in
+the database (no network access check, so no deadline-cancelled MTProto read
+on a shared session), one `getAllChannelInviteLinks` fetch respecting the
+channel's `inviteLinksSyncFrom` cutoff (one MTProto connection, about 6
+calls), and one bounded URL lookup against the catalog. Attribution maps are
+built at most once per run and only when a new link exists. A channel failure
+is logged and skipped; a run where every channel fails is recorded as failed.
+First runs are spread over the interval per workspace. With no eligible
+channel it makes one channel query and no Telegram call.
 
-For 100 channels with 25 links each: 400 channel runs a day, each one verified
-account lookup plus one invite-link fetch (one MTProto connection, about 6
-calls), so about 2,400 Telegram calls; about 20,000 link reads and updates;
-history rows only for changed links. Known debt: the per-link read and upsert
-(N+1) in `persistInviteLinkFromRemote`.
+For 100 channels with 25 links each: 400 channel runs a day, about 2,400
+Telegram calls and 800 small database reads, and writes only for links that
+are new since the previous run.
 
 ### AI Posting post performance
 

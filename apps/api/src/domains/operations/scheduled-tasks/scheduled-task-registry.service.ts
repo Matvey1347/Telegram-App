@@ -87,7 +87,7 @@ export class ScheduledTaskRegistryService {
         },
         name: 'Telegram invite links sync',
         description:
-          'Imports every channel invite link from Telegram as is and refreshes its joins and requests.',
+          'Adds channel invite links created outside the system to the link catalog as is.',
         scope: 'WORKSPACE_OPERATION',
         defaultSchedule: {
           frequency: 'INTERVAL',
