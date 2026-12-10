@@ -16,7 +16,7 @@
 | # | Задача | Статус | Issue / PR | Зависит от |
 |---|--------|--------|------------|------------|
 | 0 | Настройка процесса: roadmap, правила, шаблоны, мультиагентная работа | done | в `main` | — |
-| 1 | Перенос времени публикации ВП действительно переносит пост в Telegram | in progress — по частям: R1a guard [#27](https://github.com/Matvey1347/Telegram-App/pull/27) → R1b1 перенос под claim плана → R1b2 эндпоинт `:id/publication-times` → R1c фронт; [#16](https://github.com/Matvey1347/Telegram-App/pull/16) закрыт, заменён частями | issue: нет (без `gh`); R1a: [#27](https://github.com/Matvey1347/Telegram-App/pull/27); R1b1, R1b2, R1c: ещё не открыты | 0 |
+| 1 | Перенос времени публикации ВП действительно переносит пост в Telegram | in progress — по частям: R1a guard [#27](https://github.com/Matvey1347/Telegram-App/pull/27) → R1b1 перенос на месте [#29](https://github.com/Matvey1347/Telegram-App/pull/29) → R1b2 эндпоинт `:id/publication-times` → R1c фронт; [#16](https://github.com/Matvey1347/Telegram-App/pull/16) закрыт, заменён частями | issue: нет (без `gh`); R1a: [#27](https://github.com/Matvey1347/Telegram-App/pull/27); R1b1: [#29](https://github.com/Matvey1347/Telegram-App/pull/29); R1b2, R1c: ещё не открыты | 0 |
 | 2 | Сделка на несколько каналов редактируется без «выберите канал» | in progress — в сделке не воспроизводится, причина в финансовой записи → закрыть как баг R3 | PR: этот | 0 |
 | 3 | Финансы сделки сохраняются и редактируются | todo | issue: создать | 0, 2 |
 | 4 | Ссылка для отслеживания добавляется в кампанию | todo | issue: создать | 0 |
