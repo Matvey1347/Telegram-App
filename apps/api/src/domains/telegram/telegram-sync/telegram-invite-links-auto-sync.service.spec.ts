@@ -7,6 +7,10 @@ import {
   TelegramInviteLinksAutoSyncService,
 } from './telegram-invite-links-auto-sync.service';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
+import {
+  INVITE_DISCOVERY_LIMITS,
+  InviteLinkDiscoveryBudget,
+} from './invite-link-discovery-budget';
 
 type CatalogRow = {
   url: string;
@@ -18,6 +22,14 @@ type CatalogRow = {
 };
 
 describe('TelegramInviteLinksAutoSyncService', () => {
+  const flag = process.env.INVITE_LINKS_DISCOVERY_ENABLED;
+  beforeEach(() => {
+    process.env.INVITE_LINKS_DISCOVERY_ENABLED = 'true';
+  });
+  afterEach(() => {
+    process.env.INVITE_LINKS_DISCOVERY_ENABLED = flag;
+    if (flag === undefined) delete process.env.INVITE_LINKS_DISCOVERY_ENABLED;
+  });
   const cutoff = new Date('2026-11-01T00:00:00.000Z');
   const channel = (id: string, inviteLinksSyncFrom: Date | null = null) => ({
     id,
@@ -60,6 +72,11 @@ describe('TelegramInviteLinksAutoSyncService', () => {
   function setup(
     channels: ReturnType<typeof channel>[],
     catalog: CatalogRow[],
+    budget = new InviteLinkDiscoveryBudget(
+      { ...INVITE_DISCOVERY_LIMITS, minCallGapMs: 0 },
+      Date.now,
+      () => Promise.resolve(),
+    ),
   ) {
     const prisma = {
       telegramUserAccountIntegration: {
@@ -134,6 +151,7 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       mtproto as never,
       attribution as never,
     );
+    Object.assign(service, { budget });
     return { prisma, access, mtproto, attribution, service, catalog };
   }
   const row = (url: string, telegramChannelId = 'channel-a'): CatalogRow => ({
@@ -194,8 +212,10 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     expect(mtproto.getPublicChannelInfo).not.toHaveBeenCalled();
     expect(result.details).toEqual({
       channels: 1,
+      selected: 1,
       complete: 1,
       partial: 0,
+      deferred: 0,
       failed: 0,
       imported: 1,
     });
@@ -249,7 +269,9 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         adCampaignId: 'campaign-1',
       },
     ]);
-    expect(result.details.imported).toBe(0);
+    expect(result.summary).toBe(
+      'Checked invite links of 1/1 channels; 0 new links.',
+    );
   });
 
   it('skips a channel without an invite-capable account instead of using a posting account', async () => {
@@ -325,6 +347,86 @@ describe('TelegramInviteLinksAutoSyncService', () => {
     expect(result.summary).toBe(
       'Checked invite links of 0/0 channels; 0 new links.',
     );
+  });
+
+  it('does nothing while the rollout flag is off', async () => {
+    delete process.env.INVITE_LINKS_DISCOVERY_ENABLED;
+    const { prisma, mtproto, service } = setup([channel('channel-a')], []);
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(prisma.telegramChannel.findMany).not.toHaveBeenCalled();
+    expect(mtproto.getAllChannelInviteLinks).not.toHaveBeenCalled();
+    expect(result.summary).toBe('Invite-link discovery is switched off.');
+  });
+
+  it('defers an account after FLOOD_WAIT until the wait is over', async () => {
+    let now = Date.parse('2026-12-10T10:00:00.000Z');
+    const budget = new InviteLinkDiscoveryBudget(
+      { ...INVITE_DISCOVERY_LIMITS, minCallGapMs: 0 },
+      () => now,
+      () => Promise.resolve(),
+    );
+    const { mtproto, service } = setup(
+      [channel('first'), channel('second'), channel('third')],
+      [],
+      budget,
+    );
+    mtproto.getAllChannelInviteLinks.mockRejectedValueOnce(
+      Object.assign(new Error('FLOOD_WAIT_120'), { seconds: 120 }),
+    );
+
+    const first = await service.syncWorkspace('workspace-1');
+    // The rate limit is not a failure, and the account is not called again.
+    expect(first.summary).toBe(
+      'Checked invite links of 0/3 channels; 0 new links, 3 deferred by rate limit.',
+    );
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+
+    now += 119_000;
+    await service.syncWorkspace('workspace-1');
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+
+    now += 2_000;
+    const resumed = await service.syncWorkspace('workspace-1');
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(4);
+    expect(resumed.summary).toBe(
+      'Checked invite links of 3/3 channels; 9 new links.',
+    );
+  });
+
+  it('defers an account whose partial read reports FLOOD_WAIT', async () => {
+    const { mtproto, service } = setup([channel('a'), channel('b')], []);
+    mtproto.getAllChannelInviteLinks.mockResolvedValueOnce({
+      ...remote([['seen']], 'PARTIAL_ADMINS'),
+      warnings: ['Revoked links: FLOOD_WAIT_30'],
+    });
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(1);
+    expect(result.summary).toBe(
+      'Checked invite links of 0/2 channels; 1 new links, 2 deferred by rate limit.',
+    );
+  });
+
+  it('reads at most the per-run channel budget', async () => {
+    const budget = new InviteLinkDiscoveryBudget(
+      { ...INVITE_DISCOVERY_LIMITS, maxChannelsPerRun: 2, minCallGapMs: 0 },
+      Date.now,
+      () => Promise.resolve(),
+    );
+    const { mtproto, service } = setup(
+      [channel('a'), channel('b'), channel('c')],
+      [],
+      budget,
+    );
+    mtproto.getAllChannelInviteLinks.mockResolvedValue(remote([]));
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(mtproto.getAllChannelInviteLinks).toHaveBeenCalledTimes(2);
+    expect(result.details).toMatchObject({ channels: 3, selected: 2 });
   });
 
   it('selects channels by an invite-capable source on a connected account', async () => {

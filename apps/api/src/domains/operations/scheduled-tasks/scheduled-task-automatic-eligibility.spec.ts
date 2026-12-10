@@ -84,11 +84,16 @@ describe('ScheduledTaskAutomaticEligibility', () => {
   });
 
   it.each([
-    [0, 'disarms'],
-    [1, 'arms'],
+    ['on', 0, 'disarms'],
+    ['on', 1, 'arms'],
+    // The rollout gate wins over eligible channels.
+    ['off', 1, 'disarms'],
   ] as const)(
-    'with %i invite-eligible channels it %s only invite-link sync',
-    async (inviteChannels, verb) => {
+    'with the rollout flag %s and %i invite-eligible channels it %s only invite-link sync',
+    async (flag, inviteChannels, verb) => {
+      const previous = process.env.INVITE_LINKS_DISCOVERY_ENABLED;
+      process.env.INVITE_LINKS_DISCOVERY_ENABLED =
+        flag === 'on' ? 'true' : 'false';
       const prisma = {
         telegramChannel: {
           // Channels with auto sync exist either way.
@@ -126,16 +131,22 @@ describe('ScheduledTaskAutomaticEligibility', () => {
         },
       };
 
-      await new ScheduledTaskAutomaticEligibility(
-        prisma as never,
-      ).refreshWorkspace('workspace-1');
+      await new ScheduledTaskAutomaticEligibility(prisma as never)
+        .refreshWorkspace('workspace-1')
+        .finally(() => {
+          process.env.INVITE_LINKS_DISCOVERY_ENABLED = previous;
+          if (previous === undefined)
+            delete process.env.INVITE_LINKS_DISCOVERY_ENABLED;
+        });
 
-      expect(prisma.telegramChannel.count).toHaveBeenCalledWith({
-        where: await inviteLinkAutoSyncChannelWhere(
-          prisma as never,
-          'workspace-1',
-        ),
-      });
+      if (flag === 'on') {
+        expect(prisma.telegramChannel.count).toHaveBeenCalledWith({
+          where: await inviteLinkAutoSyncChannelWhere(
+            prisma as never,
+            'workspace-1',
+          ),
+        });
+      }
       const disarmed = (
         prisma.scheduledTaskConfig.updateMany.mock.calls as [
           { where: { taskKey: { in: string[] } } },

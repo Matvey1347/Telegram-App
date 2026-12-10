@@ -8,10 +8,25 @@ import { normalizeTelegramInviteLink } from '@telegram-system/shared/telegram-in
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { deploymentFlag } from '../../../config/deployment-config';
+import type { TelegramInviteLinksResult } from '@api/telegram/shared/mtproto/telegram-invite-links.types';
+import { InviteLinkDiscoveryBudget } from './invite-link-discovery-budget';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from '../telegram-channels/telegram-channel-access.service';
 import { TelegramInviteAttributionService } from '../telegram-channels/telegram-invite-attribution.service';
 import { remoteInviteLinkPayload } from '../telegram-channels/telegram-invite-remote-payload';
+
+type InviteAttributionMaps = ReturnType<
+  TelegramInviteAttributionService['buildInviteAttributionMaps']
+>;
+
+/**
+ * Rollout gate, off by default. While off, configs stay disarmed, cannot be
+ * enabled or run by hand, and new configs are created disabled, so a rollback
+ * to a build without this task never meets an enabled config.
+ */
+export const inviteLinkDiscoveryEnabled = () =>
+  deploymentFlag('INVITE_LINKS_DISCOVERY_ENABLED') === 'true';
 
 /**
  * Channels the frequent invite-link discovery covers: the same stored criteria
@@ -69,8 +84,19 @@ export class TelegramInviteLinksAutoSyncService {
     private readonly attribution: TelegramInviteAttributionService,
   ) {}
 
+  /** One per process: pacing and FLOOD_WAIT backoff span workspace runs. */
+  readonly budget = new InviteLinkDiscoveryBudget();
+
   async syncWorkspace(workspaceId: string) {
-    const channels = await this.prisma.telegramChannel.findMany({
+    if (!inviteLinkDiscoveryEnabled()) {
+      // Configs stay disarmed while the flag is off; a stray run does nothing.
+      notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
+      return {
+        summary: 'Invite-link discovery is switched off.',
+        details: { enabled: false },
+      };
+    }
+    const eligible = await this.prisma.telegramChannel.findMany({
       where: await inviteLinkAutoSyncChannelWhere(this.prisma, workspaceId),
       orderBy: { id: 'asc' },
       select: {
@@ -84,67 +110,55 @@ export class TelegramInviteLinksAutoSyncService {
     });
     // Armed state can lag an archive or lost access; an empty selection asks
     // the scheduler to re-evaluate eligibility, which disarms the task.
-    if (!channels.length) {
+    if (!eligible.length) {
       notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
     }
-    let maps:
-      | ReturnType<
-          TelegramInviteAttributionService['buildInviteAttributionMaps']
-        >
-      | undefined;
-    const counts = { complete: 0, partial: 0, failed: 0, imported: 0 };
+    const channels = this.budget.select(eligible);
+    let maps: InviteAttributionMaps | undefined;
+    const counts = {
+      complete: 0,
+      partial: 0,
+      deferred: 0,
+      failed: 0,
+      imported: 0,
+    };
     for (const channel of channels) {
+      let accountId: string | undefined;
       try {
-        const accountId = await this.access.bestMtprotoAccountId(
+        accountId = await this.access.bestMtprotoAccountId(
           workspaceId,
           channel.id,
           TelegramChannelDataType.INVITE_LINKS,
         );
         // Never fall back to a posting account the invite selector rejected.
         if (!accountId) throw new Error('No invite-capable account.');
+        if (this.budget.deferred(accountId)) {
+          counts.deferred += 1;
+          continue;
+        }
         const account = await this.access.connectedAccount(
           workspaceId,
           channel.id,
           accountId,
         );
+        await this.budget.pace();
         const remote = await this.mtprotoClient.getAllChannelInviteLinks({
           ...this.access.accountCredentials(account),
           channel: this.access.mtprotoChannelReference(channel),
           createdFrom: channel.inviteLinksSyncFrom,
         });
-        const newLinks = await this.linksMissingFromCatalog(
+        counts.imported += await this.insertMissing(
           workspaceId,
           channel.id,
           remote.links,
+          () =>
+            (maps ??= this.attribution.buildInviteAttributionMaps(workspaceId)),
         );
-        if (newLinks.length) {
-          const resolvedMaps = await (maps ??=
-            this.attribution.buildInviteAttributionMaps(workspaceId));
-          const observedAt = new Date();
-          const { count } = await this.prisma.telegramInviteLink.createMany({
-            data: newLinks.map((link) => {
-              const { payload } = remoteInviteLinkPayload({
-                link,
-                maps: resolvedMaps,
-                existing: null,
-                observedAt,
-              });
-              // With no existing row an unobserved counter is left unset.
-              return {
-                workspaceId,
-                telegramChannelId: channel.id,
-                url: link.url,
-                ...payload,
-                joinedCount: payload.joinedCount ?? undefined,
-                requestedCount: payload.requestedCount ?? undefined,
-              };
-            }),
-            skipDuplicates: true,
-          });
-          counts.imported += count;
-        }
         if (remote.scope === 'ALL_ADMINS') {
           counts.complete += 1;
+        } else if (this.budget.recordFloodWait(accountId, ...remote.warnings)) {
+          // Cut short by a rate limit: links found are kept, the rest waits.
+          counts.deferred += 1;
         } else {
           // Links found are kept, but the channel's coverage was incomplete.
           counts.partial += 1;
@@ -153,22 +167,73 @@ export class TelegramInviteLinksAutoSyncService {
           );
         }
       } catch (error) {
-        counts.failed += 1;
+        // A FLOOD_WAIT defers the account's channels until the wait is over.
+        const limited =
+          accountId !== undefined &&
+          this.budget.recordFloodWait(accountId, error);
+        counts[limited ? 'deferred' : 'failed'] += 1;
         this.logger.warn(
-          `Invite-link discovery failed for channel=${channel.id}: ${sanitizeOperationalError(error, 'unknown error')}`,
+          `Invite-link discovery ${limited ? 'rate-limited' : 'failed'} for channel=${channel.id}: ${sanitizeOperationalError(error, 'unknown error')}`,
         );
       }
     }
-    const { complete, partial, failed, imported } = counts;
-    const summary = `Checked invite links of ${complete}/${channels.length} channels; ${imported} new links${
+    const { complete, partial, deferred, failed, imported } = counts;
+    const summary = `Checked invite links of ${complete}/${eligible.length} channels; ${imported} new links${
       partial ? `, ${partial} partial` : ''
-    }${failed ? `, ${failed} failed` : ''}.`;
+    }${deferred ? `, ${deferred} deferred by rate limit` : ''}${
+      failed ? `, ${failed} failed` : ''
+    }.`;
     // Isolated channel problems keep the run going, but a run in which no
     // channel could be read completely must surface as a failed task.
-    if (channels.length && !complete) {
+    if (!complete && (partial || failed)) {
       throw new Error(`Invite-link discovery incomplete. ${summary}`);
     }
-    return { summary, details: { channels: channels.length, ...counts } };
+    return {
+      summary,
+      details: {
+        channels: eligible.length,
+        selected: channels.length,
+        ...counts,
+      },
+    };
+  }
+
+  /** Create-only insert: a row created concurrently is left untouched. */
+  private async insertMissing(
+    workspaceId: string,
+    channelId: string,
+    links: TelegramInviteLinksResult['links'],
+    maps: () => Promise<Awaited<InviteAttributionMaps>>,
+  ) {
+    const newLinks = await this.linksMissingFromCatalog(
+      workspaceId,
+      channelId,
+      links,
+    );
+    if (!newLinks.length) return 0;
+    const resolvedMaps = await maps();
+    const observedAt = new Date();
+    const { count } = await this.prisma.telegramInviteLink.createMany({
+      data: newLinks.map((link) => {
+        const { payload } = remoteInviteLinkPayload({
+          link,
+          maps: resolvedMaps,
+          existing: null,
+          observedAt,
+        });
+        // With no existing row an unobserved counter is left unset.
+        return {
+          workspaceId,
+          telegramChannelId: channelId,
+          url: link.url,
+          ...payload,
+          joinedCount: payload.joinedCount ?? undefined,
+          requestedCount: payload.requestedCount ?? undefined,
+        };
+      }),
+      skipDuplicates: true,
+    });
+    return count;
   }
 
   /** One bounded lookup per channel; legacy joinchat rows match `+hash`. */

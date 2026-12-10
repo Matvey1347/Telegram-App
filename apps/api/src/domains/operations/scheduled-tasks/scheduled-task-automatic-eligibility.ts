@@ -1,6 +1,9 @@
 import type { ScheduledTaskSchedule } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { inviteLinkAutoSyncChannelWhere } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
+import {
+  inviteLinkAutoSyncChannelWhere,
+  inviteLinkDiscoveryEnabled,
+} from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { computeNextRunAt } from './schedule-utils';
 
 const CHANNEL_AUTO_SYNC_KEYS = [
@@ -40,9 +43,12 @@ export class ScheduledTaskAutomaticEligibility {
         this.prisma.telegramChannel.count({
           where: { workspaceId, isActive: true, autoSyncEnabled: true },
         }),
-        inviteLinkAutoSyncChannelWhere(this.prisma, workspaceId).then((where) =>
-          this.prisma.telegramChannel.count({ where }),
-        ),
+        // While the rollout flag is off the task is always disarmed.
+        inviteLinkDiscoveryEnabled()
+          ? inviteLinkAutoSyncChannelWhere(this.prisma, workspaceId).then(
+              (where) => this.prisma.telegramChannel.count({ where }),
+            )
+          : 0,
         this.prisma.telegramUserAccountIntegration.count({
           where: {
             workspaceId,

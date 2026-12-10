@@ -1,7 +1,10 @@
 -- R10: add the invite-link sync task to every workspace that already has the
--- automatic channel sync configured. It inherits that task's enabled state, so
--- a workspace with automatic sync switched off stays switched off. New
--- workspaces get the task from the scheduler's normal default materialization.
+-- automatic channel sync configured. Every row is created DISABLED with no
+-- next run, so a build that does not know this task key never sees an enabled
+-- row (its wake timer would loop on an overdue unknown key). The task is armed
+-- only by the API once INVITE_LINKS_DISCOVERY_ENABLED=true and the workspace
+-- has an eligible channel. autoDisarmed marks rows the API may arm: rows of a
+-- workspace whose automatic sync was switched off by hand stay off.
 INSERT INTO "ScheduledTaskConfig" (
     "id", "workspaceId", "taskKey", "scope", "lockKey", "enabled", "autoDisarmed",
     "schedule", "notificationChannel", "notifyOnSuccess", "notifyOnFailure",
@@ -13,8 +16,8 @@ SELECT
     'telegram.invite_links.sync',
     'WORKSPACE_OPERATION',
     'telegram.invite_links.sync:workspace:' || c."workspaceId",
-    c."enabled",
-    c."autoDisarmed",
+    false,
+    c."enabled" OR c."autoDisarmed",
     jsonb_build_object(
         'frequency', 'INTERVAL',
         'intervalMinutes', 360,
@@ -23,11 +26,7 @@ SELECT
     'SYSTEM_TELEGRAM_BOT',
     false,
     false,
-    -- Spread first runs over the 6-hour interval so workspaces stay out of phase.
-    CASE WHEN c."enabled"
-        THEN CURRENT_TIMESTAMP + INTERVAL '10 minutes'
-            + (abs(hashtext(c."workspaceId")::bigint) % 360) * INTERVAL '1 minute'
-        ELSE NULL END,
+    NULL,
     CURRENT_TIMESTAMP,
     CURRENT_TIMESTAMP
 FROM "ScheduledTaskConfig" c

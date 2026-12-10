@@ -6,7 +6,6 @@ import type { TelegramSourceAccessService } from '@api/telegram/shared/imports/t
 import { decryptTelegramMtprotoCredentials } from '@api/telegram/shared/mtproto/telegram-mtproto-credentials';
 import type { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import type { PrismaService } from '../../../prisma/prisma.service';
-import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import type { TokenEncryptionService } from '../../../common/security/token-encryption.service';
 import type { ChannelAvatarEmojiProcessorService } from '../telegram-channels/channel-avatar-emoji-processor.service';
 import { telegramAccountCapabilityUpdate } from './telegram-user-account-login-finalizer';
@@ -248,8 +247,6 @@ export async function syncTelegramUserAccountDialogs(
     if (channel.isCreator)
       await dependencies.avatarEmojis?.enqueueInitial(workspaceId, channelId);
   }
-  // Admin links and source access changed: re-evaluate automatic sync tasks.
-  notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
 
   return {
     success: true,

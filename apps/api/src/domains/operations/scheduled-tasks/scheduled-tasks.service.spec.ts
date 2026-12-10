@@ -612,6 +612,43 @@ describe('ScheduledTasksService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('keeps a task behind a switched-off rollout gate disarmed and unrunnable', async () => {
+    const { service, prisma, runner, definition } = setup({ enabled: false });
+    Object.assign(definition, { isAvailable: () => false });
+    const admin = { workspaceId: 'workspace-1', role: WorkspaceRole.admin };
+
+    await service.listForMembership(admin);
+    // New configs are created disabled, so a build without the task never
+    // meets an enabled row for it.
+    expect(prisma.scheduledTaskConfig.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { lockKey: 'workspace.task:workspace:workspace-1' },
+        create: expect.objectContaining({
+          enabled: false,
+          autoDisarmed: true,
+          nextScheduledRunAt: null,
+        }),
+      }),
+    );
+    await expect(
+      service.updateForMembership(admin, definition.key, { enabled: true }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.runNowForMembership(admin, definition.key),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const enabledWrites = (
+      prisma.scheduledTaskConfig.updateMany.mock.calls as [
+        { data: { enabled?: boolean } },
+      ][]
+    ).filter(([args]) => args.data.enabled === true);
+    expect(enabledWrites).toEqual([]);
+    expect(runner.executeManual).not.toHaveBeenCalled();
+    // Switching it off stays possible.
+    await service.updateForMembership(admin, definition.key, {
+      enabled: false,
+    });
+  });
+
   it('does not expose system maintenance tasks through workspace settings', async () => {
     const { service } = setup();
     await expect(

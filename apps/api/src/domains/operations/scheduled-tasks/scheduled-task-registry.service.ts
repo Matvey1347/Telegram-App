@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { inviteLinkDiscoveryEnabled } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { ScheduledTaskExecutorService } from './scheduled-task-executor.service';
 import type { ScheduledTaskDefinition } from './scheduled-task.types';
 
@@ -97,6 +98,7 @@ export class ScheduledTaskRegistryService {
         scheduleEditable: true,
         supportedFrequencies: ['INTERVAL'],
         notificationSupported: true,
+        isAvailable: inviteLinkDiscoveryEnabled,
         execute: this.executor.executors['telegram.invite_links.sync'],
       },
       {
