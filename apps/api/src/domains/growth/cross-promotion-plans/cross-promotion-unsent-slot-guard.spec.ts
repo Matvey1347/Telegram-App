@@ -43,10 +43,12 @@ type ManagedPostQuery = {
 function historicalPlan(
   secondStatus: string,
   stored: Record<string, unknown> = {},
+  otherStatuses: Record<string, string> = {},
 ) {
   const statuses: Record<string, string> = {
     'post-first': 'PUBLISHED',
     'post-second': secondStatus,
+    ...otherStatuses,
   };
   const plan = {
     id: 'plan-1',
@@ -166,14 +168,122 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
   });
 
-  it('refuses a move when the Telegram post of the slot cannot be identified', async () => {
-    const { save, prisma } = historicalPlan('PUBLISHED', {
+  it('checks every post that may belong to the slot when links carry no id', async () => {
+    const unlabelled = {
       placementPostIds: [link('post-first'), link('post-second')],
+    };
+    const moved = [first, publication('second', 'publisher-1', later)];
+
+    const unsent = historicalPlan('SCHEDULED', unlabelled);
+    await expect(unsent.save(moved)).rejects.toThrow(BadRequestException);
+    expect(unsent.prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+
+    // Every post that could be the slot's was sent: a history correction.
+    const sent = historicalPlan('PUBLISHED', unlabelled);
+    await expect(sent.save(moved)).resolves.toBeDefined();
+  });
+
+  it('checks the exact instants that will be written, seconds included', async () => {
+    // The unsent post goes out at :30; the editor shows the minute only.
+    const exact = new Date(
+      Date.parse(future) - (Date.parse(future) % 60_000) + 30_000,
+    );
+    const shown = new Date(exact.getTime() - 30_000).toISOString();
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      publicationPost: {
+        ...content,
+        publisherPublications: [
+          first,
+          publication('second', 'publisher-1', exact.toISOString()),
+        ],
+      },
     });
 
+    // A deadline after the shown minute, but before the real publication.
+    const beforeRelease = new Date(exact.getTime() - 15_000).toISOString();
     await expect(
-      save([first, publication('second', 'publisher-1', later)]),
+      save([first, publication('second', 'publisher-1', shown, beforeRelease)]),
     ).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
+
+  it('refuses to move a scheduled publication of a combined history plan', async () => {
+    // Two historical plans with the same partner; the second one still has a
+    // scheduled publication. Combining renames publication ids with a plan
+    // prefix while the stored Telegram links keep the original ids.
+    const plan = (id: string, publications: unknown[], links: unknown[]) => ({
+      id,
+      kind: 'DIRECT_MUTUAL',
+      status: 'COMPLETED',
+      advertiserId: 'partner-1',
+      scheduledAt: new Date(past),
+      trackingEndsAt: null,
+      publisherChannelIds: ['publisher-1'],
+      partnerChannelIds: [],
+      targets: [],
+      baselineTargetCounters: [],
+      baselinePublisherSubscribers: [],
+      publicationPost: { ...content, publisherPublications: publications },
+      placementPostIds: links,
+    });
+    const plans = [
+      plan('plan-1', [first], [link('post-first', 'first')]),
+      plan(
+        'plan-2',
+        [
+          publication('early', 'publisher-1', past),
+          publication('second', 'publisher-1', future),
+        ],
+        [link('post-early', 'early'), link('post-second', 'second')],
+      ),
+    ];
+    let combined: Record<string, unknown> = {};
+    const tx = {
+      crossPromotionPlan: {
+        update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+          combined = { ...plans[0], ...data };
+          return Promise.resolve(combined);
+        }),
+        delete: jest.fn(() => Promise.resolve()),
+      },
+    };
+    const merging = new CrossPromotionPlansService(
+      {
+        crossPromotionPlan: {
+          findFirst: jest.fn(({ where }: { where: { id: string } }) =>
+            Promise.resolve(plans.find((item) => item.id === where.id)),
+          ),
+        },
+        $transaction: (run: (client: typeof tx) => unknown) => run(tx),
+      } as never,
+      {
+        resolveWorkspaceIdForUser: () => Promise.resolve('workspace-1'),
+      } as never,
+      { shape: (_: string, row: unknown) => Promise.resolve(row) } as never,
+      {} as never,
+      {} as never,
+    );
+    await merging.mergeHistorical('user-1', 'plan-1', 'plan-2');
+    const mergedPost = combined.publicationPost as {
+      publisherPublications: ReturnType<typeof publication>[];
+    };
+
+    const { save, prisma } = historicalPlan(
+      'SCHEDULED',
+      {
+        publicationPost: combined.publicationPost,
+        placementPostIds: combined.placementPostIds,
+      },
+      { 'post-early': 'PUBLISHED' },
+    );
+    // The editor sends the combined plan back with one time moved.
+    const moved = mergedPost.publisherPublications.map((item) =>
+      item.id === 'plan-2:second'
+        ? publication(item.id, 'publisher-1', later)
+        : item,
+    );
+
+    await expect(save(moved)).rejects.toThrow(BadRequestException);
     expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
   });
 
@@ -319,21 +429,24 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
   });
 
-  it('refuses a move when two exact links could hide an unsent post', async () => {
-    // A stale link to a sent post precedes the link to the scheduled one.
-    const { save, prisma } = historicalPlan('SCHEDULED', {
-      placementPostIds: [
-        link('post-first', 'first'),
-        link('post-first', 'second'),
-        link('post-second', 'second'),
-      ],
-    });
+  it.each(['SCHEDULED', 'PUBLISHED'])(
+    'refuses a move when two exact links name one slot (second post %s)',
+    async (status) => {
+      // A stale link to a sent post precedes the link to the second one.
+      const { save, prisma } = historicalPlan(status, {
+        placementPostIds: [
+          link('post-first', 'first'),
+          link('post-first', 'second'),
+          link('post-second', 'second'),
+        ],
+      });
 
-    await expect(
-      save([first, publication('second', 'publisher-1', later)]),
-    ).rejects.toThrow(BadRequestException);
-    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
-  });
+      await expect(
+        save([first, publication('second', 'publisher-1', later)]),
+      ).rejects.toThrow(BadRequestException);
+      expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps the exact stored time when the editor rounds it to minutes', async () => {
     const stored = new Date(

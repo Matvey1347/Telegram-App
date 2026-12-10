@@ -51,28 +51,37 @@ const slotKey = (publicationId: string, channelId: string) =>
 /** The editor keeps minutes; a stored time may also carry seconds. */
 const minute = (value: string | null | undefined) =>
   value ? Math.floor(Date.parse(value) / 60_000) : null;
+const instant = (value: string | null | undefined) =>
+  value ? Date.parse(value) : null;
 
 const refuse = (reason: string) => new BadRequestException(reason);
 
 /**
- * The stored Telegram post of a slot. Links written before publication ids
- * existed match by channel; 'ambiguous' means a post may exist but cannot be
- * identified safely, including two links for one slot.
+ * The stored Telegram posts a slot may own. A link names its slot by
+ * publication id. A link that names no stored slot (written before ids
+ * existed, or renamed away when history plans were combined) may belong to
+ * any slot of its channel, so it counts for each of them. 'ambiguous': two
+ * links name the slot itself.
  */
-function slotLink(links: ScheduledPost[], slot: Slot) {
-  const channelId = slot.placement.telegramChannelId;
-  const exact = links.filter(
-    (link) =>
-      (link.publicationId ?? LEGACY_PUBLICATION_ID) === slot.publicationId &&
-      link.telegramChannelId === channelId,
+function slotLinks(
+  links: ScheduledPost[],
+  slot: Slot,
+  stored: Map<string, Slot>,
+): ScheduledPost[] | 'ambiguous' {
+  const own = slotKey(slot.publicationId, slot.placement.telegramChannelId);
+  const named = (link: ScheduledPost) =>
+    slotKey(
+      link.publicationId ?? LEGACY_PUBLICATION_ID,
+      link.telegramChannelId,
+    );
+  const sameChannel = links.filter(
+    (link) => link.telegramChannelId === slot.placement.telegramChannelId,
   );
-  if (exact.length > 1) return 'ambiguous';
-  if (exact.length) return exact[0];
-  const unlabelled = links.filter(
-    (link) => !link.publicationId && link.telegramChannelId === channelId,
+  if (sameChannel.filter((link) => named(link) === own).length > 1)
+    return 'ambiguous';
+  return sameChannel.filter(
+    (link) => named(link) === own || !stored.has(named(link)),
   );
-  if (unlabelled.length > 1) return 'ambiguous';
-  return unlabelled[0];
 }
 
 /** Keys must identify one slot each, or a change could hide behind another. */
@@ -125,20 +134,19 @@ export async function checkHistoricalSave(
   const legacy =
     !storedPost.publisherPublications?.length &&
     dto.publicationPost.publisherPublications?.length === 1;
+  // Every check below sees the instants that will be written: untouched
+  // slots keep their exact stored times, seconds included.
+  const publicationPost = keepStoredTimes(dto, stored, legacy);
   const next = uniqueSlots(
-    publisherSlots(
-      dto.publicationPost,
-      dto.publisherChannelIds,
-      dto.scheduledAt,
-    ),
+    publisherSlots(publicationPost, dto.publisherChannelIds, dto.scheduledAt),
     legacy ? LEGACY_PUBLICATION_ID : undefined,
   );
   for (const [key, { placement }] of next) {
     const before = stored.get(key)?.placement;
     const changed =
       !before ||
-      minute(before.scheduledAt) !== minute(placement.scheduledAt) ||
-      minute(before.deleteAt) !== minute(placement.deleteAt);
+      instant(before.scheduledAt) !== instant(placement.scheduledAt) ||
+      instant(before.deleteAt) !== instant(placement.deleteAt);
     if (
       changed &&
       placement.deleteAt &&
@@ -156,16 +164,16 @@ export async function checkHistoricalSave(
       const after = next.get(key)?.placement;
       return (
         !after ||
-        minute(after.scheduledAt) !== minute(slot.placement.scheduledAt) ||
+        instant(after.scheduledAt) !== instant(slot.placement.scheduledAt) ||
         // An earlier deadline could delete a post before it goes out.
-        (minute(after.deleteAt) !== minute(slot.placement.deleteAt) &&
+        (instant(after.deleteAt) !== instant(slot.placement.deleteAt) &&
           Boolean(after.deleteAt) &&
           Date.parse(after.deleteAt!) <= now)
       );
     })
-    .map(([, slot]) => slotLink(links, slot));
-  const postIds = touched.flatMap((link) =>
-    link && link !== 'ambiguous' ? [link.managedPostId] : [],
+    .map(([, slot]) => slotLinks(links, slot, stored));
+  const postIds = touched.flatMap((owned) =>
+    owned === 'ambiguous' ? [] : owned.map((link) => link.managedPostId),
   );
   const unsent = postIds.length
     ? await prisma.telegramManagedPost.findMany({
@@ -181,7 +189,7 @@ export async function checkHistoricalSave(
     throw refuse(
       'A publication that has not been sent yet cannot be moved, removed or added here. Change it from its own publication schedule so Telegram is updated too.',
     );
-  return { ...dto, publicationPost: keepStoredTimes(dto, stored, legacy) };
+  return { ...dto, publicationPost };
 }
 
 /** Untouched slots keep their exact stored instants instead of the editor's. */
