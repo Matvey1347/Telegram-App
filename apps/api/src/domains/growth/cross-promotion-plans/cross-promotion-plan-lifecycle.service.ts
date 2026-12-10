@@ -8,6 +8,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { MANAGED_POST_IDENTITY_RETRY_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
+import { placementSlot } from './cross-promotion-placement-binding';
 
 type Placement = {
   telegramChannelId: string;
@@ -84,6 +85,7 @@ export class CrossPromotionPlanLifecycleService {
               telegramRemoteStatus: true,
               telegramChannelId: true,
               publishedAt: true,
+              scheduledAt: true,
               telegramMessageUrls: true,
               telegramIdLastCheckedAt: true,
             },
@@ -157,11 +159,13 @@ export class CrossPromotionPlanLifecycleService {
       const isActive = hasPublishedPost || hasPartnerPublicationStarted;
       const dueIds = stored
         .filter((placement) => {
-          const config = configured.find(
-            (item) =>
-              item.telegramChannelId === placement.telegramChannelId &&
-              (!placement.publicationId ||
-                item.publicationId === placement.publicationId),
+          // Bound independently of slot order: a reordered or combined plan
+          // never gives a post a neighbouring slot's deadline.
+          const config = placementSlot(
+            configured,
+            placement,
+            managedPosts.find((item) => item.id === placement.managedPostId)
+              ?.scheduledAt,
           );
           // A missing deleteAt is the persistent "no auto-delete" contract.
           return Boolean(

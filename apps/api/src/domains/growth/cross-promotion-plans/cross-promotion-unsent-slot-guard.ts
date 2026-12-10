@@ -48,11 +48,20 @@ function publisherSlots(
 const slotKey = (publicationId: string, channelId: string) =>
   `${publicationId}:${channelId}`;
 
-/** The editor keeps minutes; a stored time may also carry seconds. */
-const minute = (value: string | null | undefined) =>
-  value ? Math.floor(Date.parse(value) / 60_000) : null;
 const instant = (value: string | null | undefined) =>
   value ? Date.parse(value) : null;
+/**
+ * The editor shows minutes: it sends a stored time with its seconds cut off.
+ * Only that exact value means "unchanged"; any other value, seconds included,
+ * is a change the caller asked for.
+ */
+const editorKept = (
+  stored: string | null | undefined,
+  sent: string | null | undefined,
+) =>
+  instant(sent) === instant(stored) ||
+  (stored != null &&
+    instant(sent) === Math.floor(Date.parse(stored) / 60_000) * 60_000);
 
 const refuse = (reason: string) => new BadRequestException(reason);
 
@@ -205,15 +214,14 @@ function keepStoredTimes(
     const before = stored.get(
       slotKey(publicationId, placement.telegramChannelId),
     )?.placement;
-    if (!before || minute(before.scheduledAt) !== minute(placement.scheduledAt))
+    if (!before || !editorKept(before.scheduledAt, placement.scheduledAt))
       return placement;
     return {
       ...placement,
       scheduledAt: before.scheduledAt,
-      deleteAt:
-        minute(before.deleteAt) === minute(placement.deleteAt)
-          ? before.deleteAt
-          : placement.deleteAt,
+      deleteAt: editorKept(before.deleteAt, placement.deleteAt)
+        ? before.deleteAt
+        : placement.deleteAt,
     };
   };
   const post = dto.publicationPost;

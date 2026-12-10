@@ -484,4 +484,67 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
       data.publicationPost.publisherPublications[1].placements[0].scheduledAt,
     ).toBe(stored.toISOString());
   });
+
+  it('saves a precise correction of a sent publication, seconds included', async () => {
+    // Sent at 08:00:30; the caller corrects it to 08:00:45, not a rounding.
+    const sentAt = '2026-01-15T08:00:30.000Z';
+    const corrected = '2026-01-15T08:00:45.000Z';
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      publicationPost: {
+        ...content,
+        publisherPublications: [
+          publication('first', 'publisher-1', sentAt),
+          publication('second', 'publisher-1', future),
+        ],
+      },
+    });
+
+    await save([
+      publication('first', 'publisher-1', corrected),
+      publication('second', 'publisher-1', future),
+    ]);
+
+    const [{ data }] = prisma.crossPromotionPlan.update.mock
+      .calls[0] as unknown as [
+      {
+        data: {
+          publicationPost: {
+            publisherPublications: Array<{
+              placements: Array<{ scheduledAt: string }>;
+            }>;
+          };
+        };
+      },
+    ];
+    expect(
+      data.publicationPost.publisherPublications[0].placements[0].scheduledAt,
+    ).toBe(corrected);
+  });
+
+  it('refuses a precise seconds change of an unsent publication', async () => {
+    const exact = new Date(
+      Date.parse(future) - (Date.parse(future) % 60_000) + 30_000,
+    );
+    const { save, prisma } = historicalPlan('SCHEDULED', {
+      publicationPost: {
+        ...content,
+        publisherPublications: [
+          first,
+          publication('second', 'publisher-1', exact.toISOString()),
+        ],
+      },
+    });
+
+    await expect(
+      save([
+        first,
+        publication(
+          'second',
+          'publisher-1',
+          new Date(exact.getTime() + 15_000).toISOString(),
+        ),
+      ]),
+    ).rejects.toThrow(BadRequestException);
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
 });
