@@ -226,6 +226,25 @@ describe('TelegramManagedPostTimeMoveService', () => {
     });
   });
 
+  // Assumption checked at acceptance on a test channel: editing schedule_date
+  // keeps message IDs. If Telegram re-created the messages instead, nothing is
+  // projected from unproven IDs and the fence stays.
+  it('does not trust a move after which the stored message IDs are gone', async () => {
+    const { post, queue, mtproto, move, from, to } = setup();
+    mtproto.moveScheduledMessages.mockImplementationOnce(() => {
+      queue.clear();
+      queue.set('21', to.toISOString()).set('22', to.toISOString());
+      return Promise.resolve();
+    });
+
+    await expect(move()).rejects.toThrow(MANAGED_POST_MOVE_UNCERTAIN);
+    expect(post).toMatchObject({
+      scheduledAt: from,
+      telegramScheduledMessageIds: ['11', '12'],
+      telegramRemoteStatus: 'UNKNOWN',
+    });
+  });
+
   it('survives a stop between the Telegram move and the stored projection', async () => {
     const { service, post, prisma, move, from, to } = setup();
     const write =
