@@ -4,7 +4,12 @@ import {
   TelegramAdSalePaymentStatus,
   TransactionType,
 } from '@prisma/client';
-import { decimal, exactSum } from './domain/decimal';
+import {
+  MONEY_FRACTION_DIGITS,
+  decimal,
+  exactSum,
+  fitsMoneyColumn,
+} from './domain/decimal';
 
 export function assertConsistentCashPayment(
   payment: Prisma.TelegramAdSalePaymentGetPayload<{
@@ -264,6 +269,16 @@ type PaymentPlacement = PlacementSummary & {
   }[];
 };
 
+/** Rejects amounts the money columns would round (see fitsMoneyColumn). */
+export function assertFitsMoneyColumns(values: Iterable<Prisma.Decimal.Value>) {
+  for (const value of values) {
+    if (!fitsMoneyColumn(value))
+      throw new BadRequestException(
+        `Amounts can have at most ${MONEY_FRACTION_DIGITS} digits after the decimal point`,
+      );
+  }
+}
+
 export function validatePaymentAllocations(
   amount: number | Prisma.Decimal,
   allocations: AllocationInput[],
@@ -316,6 +331,11 @@ export function validatePaymentAllocations(
       throw new BadRequestException('Allocation exceeds placement agreedPrice');
     }
   }
+  // Limits hold for what is stored only if nothing is rounded on the way in.
+  assertFitsMoneyColumns([
+    amount,
+    ...allocations.map((allocation) => allocation.amount),
+  ]);
   if (exactSum(allocations.map((allocation) => allocation.amount)).gt(amount)) {
     throw new BadRequestException(
       'Allocation total cannot exceed payment amount',
