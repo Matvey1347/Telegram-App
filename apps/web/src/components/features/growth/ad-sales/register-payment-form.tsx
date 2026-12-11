@@ -97,10 +97,10 @@ export function RegisterPaymentForm({
           </span>
         ) : null}
       </div>
-      {allocation.unallocatedAmount > 0 ? (
+      {allocation.unallocatedAmount !== "0" ? (
         <p className="text-sm text-sky-300">
           {allocation.unallocatedAmount} {payment.currency} will be recorded as
-          an unallocated payment amount above the current deal value.
+          an unallocated payment amount, not attributed to a placement.
         </p>
       ) : null}
       {error ? <p className="text-sm text-rose-300">{error}</p> : null}

@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 // The API's real allocation validator (Prisma Decimal arithmetic), for the form → JSON → server contract.
 // The API's real allocation validator and Decimal (Prisma, 20 significant digits, half up).
-import { decimal, validatePaymentAllocations } from "./payment-server.test-support";
+import { decimal, keptByServer, validatePaymentAllocations } from "./payment-server.test-support";
 
 vi.mock("@/components/icons/icon-avatar", () => ({
   IconAvatar: ({ label, icon }: { label?: string; icon?: { value?: string } }) => <span aria-label={label}>{icon?.value}</span>,
@@ -1268,7 +1268,8 @@ describe("SaleDetailsModal", () => {
         .filter((allocation) => allocation.telegramAdSalePlacementId === placement.id)
         .map((allocation) => ({ telegramAdSalePaymentId: stored.id, amount: decimal(allocation.amount), currency: "UAH", payment: { status: "ACTIVE" } }))),
     }));
-    validatePaymentAllocations(payment.amount, payment.allocations, placements, false, "UAH", "payment-1");
+    const kept = keptByServer(deal.payments!.find((stored) => stored.id === "payment-1"), payment.amount, payment.allocations);
+    validatePaymentAllocations(kept.amount, kept.allocations, placements, false, "UAH", "payment-1");
     return payment;
   };
   const typeAmount = async (user: ReturnType<typeof userEvent.setup>, value: string) => {
@@ -1315,9 +1316,9 @@ describe("SaleDetailsModal", () => {
     await user.click(screen.getByRole("button", { name: "Save changes" }));
     await waitFor(() => expect(onSave).toHaveBeenCalled());
     const payment = serverAccepts(deal, onSave);
-    // Stored shares are sent as they are; the changed share leaves room for the server's 20-digit rounding.
+    // Stored shares are sent as they are; the changed share takes the whole change, as the server sums exactly.
     expect(payment.allocations).toEqual([
-      { placementId: "placement-1", amount: 99.99999999999999 },
+      { placementId: "placement-1", amount: 100 },
       { placementId: "placement-2", amount: 0.010000000000000005 },
       { placementId: "placement-3", amount: 0.010000000000000005 },
       { placementId: "placement-4", amount: 0.00999999999999999 },
@@ -1327,7 +1328,8 @@ describe("SaleDetailsModal", () => {
   it("never blocks a time edit on historical shares with noise digits", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);
-    const deal = uahDeal(["100", "1"], "100", ["100", "0.000000000000000001"]);
+    // Stored exactly; the amount and shares are resent as JSON numbers (100 and 1e-18), which the server reads as the stored Decimals.
+    const deal = uahDeal(["100", "1"], "100.000000000000000001", ["100", "0.000000000000000001"]);
     renderUah(deal, onSave);
     await user.click(screen.getByRole("button", { name: "Edit transaction" }));
     const time = within(screen.getByText("Paid time").closest("div")!).getByRole("textbox");

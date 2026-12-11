@@ -196,13 +196,13 @@ describe("followPaymentAmount", () => {
       { placementId: "p3", amount: "0.5" },
     ]);
     expect(exact(shares)).toBe(true);
-    // Stored float noise is kept; the changed share leaves room for the server's rounding of the total.
+    // Stored float noise is kept; the changed share takes the whole change, as the server sums exactly.
     const noisy = deal(["100", "1", "1", "1"], [{ id: "pay", amount: "99.03", allocations: [
       { placement: "p1", amount: "99" }, { placement: "p2", amount: "0.010000000000000005" },
       { placement: "p3", amount: "0.010000000000000005" }, { placement: "p4", amount: "0.00999999999999999" },
     ] }], { currency: "UAH" });
     expect(followPaymentAmount(noisy, "pay", "100.03")).toEqual([
-      { placementId: "p1", amount: "99.99999999999999" },
+      { placementId: "p1", amount: "100" },
       { placementId: "p2", amount: "0.010000000000000005" },
       { placementId: "p3", amount: "0.010000000000000005" },
       { placementId: "p4", amount: "0.00999999999999999" },

@@ -3,7 +3,7 @@ import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
 import { formatDate } from "@/lib/date-format";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
-import { sent, serverSum, text } from "./payment-money";
+import { kept, sum, text } from "@/lib/features/growth/payment-money";
 
 export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange }: {
   payment: PaymentDraft;
@@ -12,12 +12,14 @@ export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange
   onChange: (allocations: NonNullable<PaymentDraft["allocations"]>) => void;
 }) {
   const allocations = payment.allocations ?? [];
-  const amount = toNumber(payment.amount);
-  // Exact, as the server sums it: a remainder of any size is shown, never rounded to 0.00.
-  const allocated = serverSum(allocations.map((allocation) => sent(allocation.amount)));
-  const exceeds = allocated > sent(amount);
-  const gap = `${text(exceeds ? allocated - sent(amount) : sent(amount) - allocated)} ${payment.currency}`;
-  const stored = new Map((sale.payments?.find((item) => item.id === payment.id)?.allocations ?? [])
+  const original = sale.payments?.find((item) => item.id === payment.id);
+  // Exact, as the server keeps and sums it: a remainder of any size is shown, never rounded to 0.00.
+  const storedShares = new Map((original?.allocations ?? []).map((allocation) => [allocation.telegramAdSalePlacementId, allocation.amount]));
+  const amount = kept(original?.amount, payment.amount);
+  const allocated = sum(allocations.map((allocation) => kept(storedShares.get(allocation.placementId), allocation.amount)));
+  const exceeds = allocated > amount;
+  const gap = `${text(exceeds ? allocated - amount : amount - allocated)} ${payment.currency}`;
+  const stored = new Map((original?.allocations ?? [])
     .map((allocation) => [allocation.telegramAdSalePlacementId, toNumber(allocation.amount)]));
   const draft = new Map(allocations.map((allocation) => [allocation.placementId, toNumber(allocation.amount)]));
   // Exact values: the money format can hide fractional changes (e.g. fractions of JPY).

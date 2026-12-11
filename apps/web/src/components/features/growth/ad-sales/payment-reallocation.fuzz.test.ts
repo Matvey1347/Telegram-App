@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { TelegramAdSale } from "@telegram-system/shared";
-// The API's real allocation validator and Decimal (Prisma, 20 significant digits, half up).
-import { decimal, validatePaymentAllocations } from "./payment-server.test-support";
+// The API's real allocation validator, Decimal and exact sum.
+import { decimal, exactSum, keptByServer, validatePaymentAllocations } from "./payment-server.test-support";
+import { autoAllocatePayment } from "@/lib/features/growth/telegram-ad-sales";
 import { allocationsExceedAmount, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
 
 // Deterministic seeds. CI runs 2,000 deals per property; FUZZ_FULL=1 runs 10,000.
@@ -37,15 +38,16 @@ function generator(seed: number) {
   return { next, int, amount, odd };
 }
 
-/** The server on save: placements (prices) first, then the payment, in Prisma Decimal. */
+/** The server on save: placements (prices) first, then the payment (a stored one with echoes resolved), exactly summed. */
 function server(sale: TelegramAdSale, drafted: Map<string, string>, paymentId: string, amount: number, allocations: Allocation[]) {
   const stored = (placementId: string) => (sale.payments ?? []).flatMap((payment) => (payment.allocations ?? [])
     .filter((allocation) => allocation.telegramAdSalePlacementId === placementId)
     .map((allocation) => ({ telegramAdSalePaymentId: payment.id, amount: decimal(allocation.amount), currency: allocation.currency, payment: { status: payment.status } })));
   for (const [placementId, price] of drafted) {
     const funded = stored(placementId).filter((allocation) => allocation.amount.gt(0));
-    if (funded.length && funded.reduce((sum, allocation) => sum.plus(allocation.amount), decimal(0)).gt(price)) return "price rejected";
+    if (funded.length && exactSum(funded.map((allocation) => allocation.amount)).gt(price)) return "price rejected";
   }
+  const kept = keptByServer(sale.payments?.find((item) => item.id === paymentId), amount, allocations);
   const placements = sale.placements.map((placement) => ({
     id: placement.id, telegramChannelId: placement.id, status: placement.status, publishedAt: null,
     agreedPrice: decimal(drafted.get(placement.id) ?? placement.agreedPrice), currency: placement.currency,
@@ -54,7 +56,7 @@ function server(sale: TelegramAdSale, drafted: Map<string, string>, paymentId: s
   // A paid deal with every price zero is the legacy free deal the server exempts (financeSkipped).
   const legacyFree = placements.every((placement) => placement.agreedPrice.lte(0));
   try {
-    validatePaymentAllocations(amount, allocations, placements, legacyFree, sale.settlementCurrency, paymentId);
+    validatePaymentAllocations(kept.amount, kept.allocations, placements, legacyFree, sale.settlementCurrency, paymentId);
     return "accepted";
   } catch (error) {
     return (error as Error).message;
@@ -135,7 +137,7 @@ describe("payment allocations against the real server validator", () => {
     expect(firstOverbookedPlacement(sale, [{ id: "pay", allocations: overfilled }], new Map())).toBe("b");
   });
 
-  it("regression: a price change is judged as the server sums [100, 1e-18]", () => {
+  it("regression: a price change is judged on the exact sum of [100, 1e-18]", () => {
     const sale = {
       settlementCurrency: "UAH", financeSkipped: false,
       placements: [{ id: "a", agreedPrice: "101", currency: "UAH", status: "RESERVED", publishedAt: null }],
@@ -144,9 +146,10 @@ describe("payment allocations against the real server validator", () => {
         { id: "two", amount: "1e-18", status: "ACTIVE", allocations: [{ telegramAdSalePlacementId: "a", amount: "0.000000000000000001", currency: "UAH" }] },
       ],
     } as unknown as TelegramAdSale;
-    expect(server(sale, new Map([["a", "100"]]), "two", 1e-18, [{ placementId: "a", amount: 1e-18 }])).toBe("accepted");
-    expect(priceBelowAllocations(sale, "a", "100")).toBe(false);
-    expect(priceBelowAllocations(sale, "a", "99.99")).toBe(true);
+    expect(server(sale, new Map([["a", "100"]]), "two", 1e-18, [{ placementId: "a", amount: 1e-18 }])).toBe("price rejected");
+    expect(priceBelowAllocations(sale, "a", "100")).toBe(true);
+    expect(server(sale, new Map([["a", "100.000000000000000001"]]), "two", 1e-18, [{ placementId: "a", amount: 1e-18 }])).toBe("accepted");
+    expect(priceBelowAllocations(sale, "a", "100.000000000000000001")).toBe(false);
   });
 
   it(`never sends what the server rejects across repeated edits: ${CASES} deals`, () => {
@@ -173,7 +176,7 @@ describe("payment allocations against the real server validator", () => {
         const allocations = toPayload(followPaymentAmount(sale, "pay", amount, { agreedPrices: drafted })!);
         const context = JSON.stringify({ index, round, sale, drafted: [...drafted], amount, allocations });
         expect(server(sale, drafted, "pay", amount, allocations), context).toBe("accepted");
-        expect(allocationsExceedAmount(amount, allocations), context).toBe(false);
+        expect(allocationsExceedAmount(payment, amount, allocations), context).toBe(false);
         expect(firstOverbookedPlacement(sale, [{ id: "pay", allocations }], drafted), context).toBeNull();
         edits++;
         sale = {
@@ -226,7 +229,7 @@ describe("payment allocations against the real server validator", () => {
     }
   }, FUZZ_TIMEOUT);
 
-  it(`lets nothing through that the server rejects when shares are typed by hand: ${CASES} deals`, () => {
+  it(`accepts exactly what the server accepts when shares are typed by hand: ${CASES} deals`, () => {
     const random = generator(42);
     let checked = 0;
     for (let index = 0; index < CASES; index++) {
@@ -237,12 +240,61 @@ describe("payment allocations against the real server validator", () => {
       const allocations = viaJson(sale.placements
         .map((placement) => ({ placementId: placement.id, amount: random.next() < 0.4 ? 0 : random.odd(Math.min(Number(placement.agreedPrice), random.amount())) }))
         .filter((share) => share.amount > 0));
-      const clientAccepts = !allocationsExceedAmount(amount, allocations) && firstOverbookedPlacement(sale, [{ id: "pay", allocations }], new Map()) === null;
-      if (clientAccepts) {
-        checked++;
-        expect(server(sale, new Map(), "pay", amount, allocations), JSON.stringify({ index, sale, amount, allocations })).toBe("accepted");
-      }
+      const stored = sale.payments!.find((payment) => payment.id === "pay");
+      const clientAccepts = !allocationsExceedAmount(stored, amount, allocations) && firstOverbookedPlacement(sale, [{ id: "pay", allocations }], new Map()) === null;
+      const serverAccepts = server(sale, new Map(), "pay", amount, allocations) === "accepted";
+      // Nothing through that the server rejects, and nothing blocked that it accepts.
+      expect(clientAccepts, JSON.stringify({ index, sale, amount, allocations })).toBe(serverAccepts);
+      if (clientAccepts) checked++;
     }
     expect(checked).toBeGreaterThan(CASES / 10);
   }, FUZZ_TIMEOUT);
+});
+
+describe("a deal priced [4e-19, 100] paid 100, against the real server validator", () => {
+  const prices = ["0.0000000000000000004", "100"];
+  const deal = (payments: unknown[] = []) => ({
+    settlementCurrency: "USD", financeSkipped: false,
+    placements: prices.map((agreedPrice, index) => ({ id: `p${index}`, agreedPrice, currency: "USD", status: "RESERVED", publishedAt: null })),
+    payments,
+  }) as unknown as TelegramAdSale;
+  // What the checkout (#37) stores for this deal: the exact split of 100.
+  const checkout = { id: "checkout", amount: "100", status: "ACTIVE", allocations: [
+    { telegramAdSalePlacementId: "p0", amount: "0.0000000000000000004", currency: "USD" },
+    { telegramAdSalePlacementId: "p1", amount: "99.9999999999999999996", currency: "USD" },
+  ] };
+
+  it("Register Payment sends shares the server accepts, and the client does not block them", () => {
+    const split = autoAllocatePayment({ amount: 100, placements: prices.map((agreedPrice, index) => ({ id: `p${index}`, agreedPrice, paidAllocatedAmount: "0" })) });
+    const allocations = viaJson(split.allocations);
+    expect(allocations).toEqual([{ placementId: "p0", amount: 4e-19 }, { placementId: "p1", amount: 99.99999999999999 }]);
+    expect(split.unallocatedAmount).toBe("0.0000000000000099996");
+    expect(server(deal(), new Map(), "new", 100, allocations)).toBe("accepted");
+    expect(allocationsExceedAmount(undefined, 100, allocations)).toBe(false);
+    expect(firstOverbookedPlacement(deal(), [{ id: "new", allocations }], new Map())).toBeNull();
+    // The reverse order fills the 100 placement first and is accepted too.
+    const reversed = viaJson(autoAllocatePayment({ amount: 100, placements: [...prices].reverse().map((agreedPrice, index) => ({ id: `p${1 - index}`, agreedPrice, paidAllocatedAmount: "0" })) }).allocations);
+    expect(reversed).toEqual([{ placementId: "p1", amount: 100 }]);
+    expect(server(deal(), new Map(), "new", 100, reversed)).toBe("accepted");
+  });
+
+  it("blocks only what the server rejects: [4e-19, 100] typed for a new payment of 100", () => {
+    const typed = [{ placementId: "p0", amount: 4e-19 }, { placementId: "p1", amount: 100 }];
+    expect(server(deal(), new Map(), "new", 100, typed)).toBe("Allocation total cannot exceed payment amount");
+    expect(allocationsExceedAmount(undefined, 100, typed)).toBe(true);
+  });
+
+  it("an edit of the checkout payment resends [4e-19, 100], which the server reads as its stored split", () => {
+    const sale = deal([checkout]);
+    const unchanged = toPayload(followPaymentAmount(sale, "checkout", 100)!);
+    expect(unchanged).toEqual([{ placementId: "p0", amount: 4e-19 }, { placementId: "p1", amount: 100 }]);
+    expect(server(sale, new Map(), "checkout", 100, unchanged)).toBe("accepted");
+    expect(allocationsExceedAmount(checkout as never, 100, unchanged)).toBe(false);
+    expect(firstOverbookedPlacement(sale, [{ id: "checkout", allocations: unchanged }], new Map())).toBeNull();
+    // A lower amount trims the last share to a JSON-safe value the server accepts.
+    const lowered = toPayload(followPaymentAmount(sale, "checkout", 60)!);
+    expect(server(sale, new Map(), "checkout", 60, lowered)).toBe("accepted");
+    expect(allocationsExceedAmount(checkout as never, 60, lowered)).toBe(false);
+    expect(firstOverbookedPlacement(sale, [{ id: "checkout", allocations: lowered }], new Map())).toBeNull();
+  });
 });

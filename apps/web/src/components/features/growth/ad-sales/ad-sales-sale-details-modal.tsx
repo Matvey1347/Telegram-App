@@ -319,7 +319,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         const original = sale.payments?.find((stored) => stored.id === item.id);
         return !original || toNumber(item.amount) !== toNumber(original.amount) || !equalPaymentAllocations(item, original);
       };
-      if (paymentsToSave.some((item) => (financiallyChanged(item) && allocationsExceedAmount(toNumber(item.amount), normalizedPaymentAllocations(item))) || (item.allocations ?? []).some((allocation) => Number(allocation.amount) < 0 || !Number.isFinite(Number(allocation.amount))))) {
+      if (paymentsToSave.some((item) => (financiallyChanged(item) && allocationsExceedAmount(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedPaymentAllocations(item))) || (item.allocations ?? []).some((allocation) => Number(allocation.amount) < 0 || !Number.isFinite(Number(allocation.amount))))) {
         throw new Error("Allocation amounts must be nonnegative and cannot exceed the received payment.");
       }
       if (paymentsToSave.some((item) => item.currency !== sale.settlementCurrency)) {

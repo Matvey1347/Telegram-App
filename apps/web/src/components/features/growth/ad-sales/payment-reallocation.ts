@@ -1,6 +1,12 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
+import { ZERO, dec, jsonSafeBelow, kept, max, min, sent, sum, text } from "@/lib/features/growth/payment-money";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
-import { ZERO, dec, jsonSafeBelow, max, min, sent, serverSum, serverSumUpperBound, text } from "./payment-money";
+
+const ONE = BigInt(1);
+
+type StoredPayment = NonNullable<TelegramAdSale["payments"]>[number];
+type DraftAllocations = NonNullable<PaymentDraft["allocations"]>;
+type SentAllocations = Array<{ placementId: string; amount: number }>;
 
 /**
  * The price the server holds after the API saves placements: a changed draft is
@@ -12,22 +18,25 @@ function priceAfterSave(stored: string | number, drafted: string | undefined): b
   return sent(drafted) === sent(stored) ? min(dec(stored), sent(stored)) : sent(drafted);
 }
 
-type DraftAllocations = NonNullable<PaymentDraft["allocations"]>;
-
-/** Mirrors the server: the allocations, summed in the order sent, exceed the payment amount. */
-export function allocationsExceedAmount(amount: number, allocations: Array<{ amount: number }>): boolean {
-  return serverSum(allocations.map((allocation) => dec(allocation.amount))) > dec(amount);
+/** What the server keeps of a payment's sent shares: one that echoes the stored share stays the stored Decimal. */
+function keptShares(stored: StoredPayment | undefined, allocations: SentAllocations): Map<string, bigint> {
+  const prior = new Map((stored?.allocations ?? []).map((allocation) => [allocation.telegramAdSalePlacementId, allocation.amount]));
+  return new Map(allocations.map((allocation) => [allocation.placementId, kept(prior.get(allocation.placementId), allocation.amount)]));
 }
 
-/** Mirrors the server's check when a funded placement's price changes: active allocations, summed as the server sums them, exceed the new price. */
+/** Mirrors the server: the shares it keeps, summed exactly, exceed the amount it keeps. */
+export function allocationsExceedAmount(stored: StoredPayment | undefined, amount: number, allocations: SentAllocations): boolean {
+  return sum([...keptShares(stored, allocations).values()]) > kept(stored?.amount, amount);
+}
+
+/** Mirrors the server's check when a funded placement's price changes: active allocations, summed exactly, exceed the new price. */
 export function priceBelowAllocations(sale: TelegramAdSale, placementId: string, price: string | number): boolean {
   const funded = (sale.payments ?? [])
     .filter((payment) => payment.status === "ACTIVE")
     .flatMap((payment) => payment.allocations ?? [])
     .filter((allocation) => allocation.telegramAdSalePlacementId === placementId)
-    .map((allocation) => dec(allocation.amount))
-    .filter((value) => value > ZERO);
-  return serverSum(funded) > dec(price);
+    .map((allocation) => dec(allocation.amount));
+  return sum(funded) > dec(price);
 }
 
 /**
@@ -40,11 +49,12 @@ export function priceBelowAllocations(sale: TelegramAdSale, placementId: string,
  * - a higher amount fills free capacity of placements that can still recognize
  *   revenue, in placement order (the same order used when a payment is
  *   registered); what does not fit stays unallocated.
- * A changed share is cut to the digits a JSON number carries, and the total is
- * kept within the amount as the server sums it (Prisma Decimal); what is cut
- * stays unallocated. The API saves placements first, so drafted prices apply.
- * Other payments are saved one by one, so each holds the larger of its stored
- * and drafted share. Returns null when the payment is not stored yet.
+ * Totals are exact, as the server compares them. A changed share is cut to the
+ * digits a JSON number carries (what is cut stays unallocated); a share the
+ * server would read as an echo of its stored value keeps that stored value. The
+ * API saves placements first, so drafted prices apply. Other payments are saved
+ * one by one, so each holds the larger of its stored and drafted share.
+ * Returns null when the payment is not stored yet.
  */
 export function followPaymentAmount(
   sale: TelegramAdSale,
@@ -62,13 +72,13 @@ export function followPaymentAmount(
   }
 
   const order = new Map(sale.placements.map((placement, index) => [placement.id, index]));
+  const byOrder = (a: { placementId: string }, b: { placementId: string }) => (order.get(a.placementId) ?? 0) - (order.get(b.placementId) ?? 0);
   const next = stored
-    // This payment's shares are all resent, so they count as the server will read them.
-    .map((allocation) => ({ placementId: allocation.placementId, value: sent(allocation.amount), before: sent(allocation.amount) }))
+    .map((allocation) => ({ placementId: allocation.placementId, value: dec(allocation.amount), before: dec(allocation.amount) }))
     .filter((allocation) => allocation.value > ZERO)
-    .sort((a, b) => (order.get(a.placementId) ?? 0) - (order.get(b.placementId) ?? 0));
-  const allocated = next.reduce((sum, allocation) => sum + allocation.value, ZERO);
-  const unallocated = max(ZERO, dec(original.amount) - stored.reduce((sum, allocation) => sum + dec(allocation.amount), ZERO));
+    .sort(byOrder);
+  const allocated = sum(next.map((allocation) => allocation.value));
+  const unallocated = max(ZERO, dec(original.amount) - sum(stored.map((allocation) => dec(allocation.amount))));
   const target = max(ZERO, requested - unallocated);
 
   const others = new Map<string, bigint[]>();
@@ -82,18 +92,17 @@ export function followPaymentAmount(
       if (allocation.currency !== sale.settlementCurrency) mismatched.add(allocation.telegramAdSalePlacementId);
       held.set(allocation.telegramAdSalePlacementId, dec(allocation.amount));
     }
-    for (const allocation of draft?.allocations ?? []) {
-      held.set(allocation.placementId, max(held.get(allocation.placementId) ?? ZERO, sent(allocation.amount)));
-    }
+    const drafted = keptShares(payment, (draft?.allocations ?? []).map((allocation) => ({ placementId: allocation.placementId, amount: Number(allocation.amount) })));
+    for (const [placementId, value] of drafted) held.set(placementId, max(held.get(placementId) ?? ZERO, value));
     for (const [placementId, value] of held) others.set(placementId, [...(others.get(placementId) ?? []), value]);
   }
-  /** Free capacity the server accepts on this placement next to the other payments, in any order it sums them. */
+  /** Free capacity the server accepts on this placement next to the other payments. */
   const room = (placementId: string, own: bigint) => {
     const placement = sale.placements.find((item) => item.id === placementId);
     if (!placement || placement.currency !== sale.settlementCurrency || mismatched.has(placementId)) return ZERO;
     if (!placement.publishedAt && ["CANCELLED", "MISSED"].includes(placement.status)) return ZERO;
     const price = priceAfterSave(placement.agreedPrice, drafts.agreedPrices?.get(placement.id));
-    return max(ZERO, price - serverSumUpperBound(others.get(placementId) ?? []) - own);
+    return max(ZERO, price - sum(others.get(placementId) ?? []) - own);
   };
 
   if (target < allocated) {
@@ -115,16 +124,20 @@ export function followPaymentAmount(
       remaining -= fill;
     }
   }
-  next.sort((a, b) => (order.get(a.placementId) ?? 0) - (order.get(b.placementId) ?? 0));
-  const changed = next.filter((allocation) => allocation.value !== allocation.before);
-  for (const allocation of changed) allocation.value = jsonSafeBelow(allocation.value);
-  // The server rounds its running total to 20 significant digits: lower the last changed share until it fits.
-  for (let index = changed.length - 1; index >= 0; index--) {
-    const over = serverSum(next.map((allocation) => allocation.value)) - requested;
-    if (over <= ZERO) break;
-    changed[index].value = jsonSafeBelow(max(ZERO, changed[index].value - over));
+  // Each share the server keeps ends at or below its exact value above, so totals stay within the amount and prices.
+  for (const allocation of next) {
+    if (allocation.value === allocation.before) continue;
+    let value = jsonSafeBelow(allocation.value);
+    // A raised share cut below its stored value keeps the stored one.
+    if (allocation.value > allocation.before && value < allocation.before) value = allocation.before;
+    // The server reads a share sent as its stored value's number as the stored Decimal.
+    if (allocation.before > ZERO && value === sent(text(allocation.before))) {
+      value = allocation.before <= value ? allocation.before : jsonSafeBelow(value - ONE);
+    }
+    allocation.value = value;
   }
   return next
+    .sort(byOrder)
     .filter((allocation) => allocation.value > ZERO)
     .map((allocation) => ({ placementId: allocation.placementId, amount: text(allocation.value) }));
 }
@@ -133,14 +146,14 @@ export function followPaymentAmount(
  * Mirrors the API's save order (placements first, then payments one by one) and
  * returns the first placement whose agreed price a payment would exceed while
  * the deal's other payments still hold their stored or already saved amounts,
- * summed as the server sums them (Prisma Decimal). Only allocations this edit touches are
- * checked (a changed share, a changed price, or another payment changing its
- * share there): stored records are left to the server, so a time or text edit
- * is never blocked here, even on historical noise such as 1e-18.
+ * summed exactly as the server sums them. Only allocations this edit touches
+ * are checked (a changed share, a changed price, or another payment changing
+ * its share there): stored records are left to the server, so a time or text
+ * edit is never blocked here, even on historical noise such as 1e-18.
  */
 export function firstOverbookedPlacement(
   sale: TelegramAdSale,
-  paymentsToSave: Array<{ id: string; allocations: Array<{ placementId: string; amount: number }> }>,
+  paymentsToSave: Array<{ id: string; allocations: SentAllocations }>,
   agreedPrices: Map<string, string>,
 ): string | null {
   const storedPrice = (placementId: string) => sale.placements.find((placement) => placement.id === placementId)?.agreedPrice ?? 0;
@@ -153,25 +166,25 @@ export function firstOverbookedPlacement(
     if (payment.status !== "ACTIVE") continue;
     held.set(payment.id, new Map((payment.allocations ?? []).map((allocation) => [allocation.telegramAdSalePlacementId, dec(allocation.amount)])));
   }
+  const saved = new Map(paymentsToSave.map((payment) => [payment.id, keptShares(sale.payments?.find((item) => item.id === payment.id), payment.allocations)]));
   const touched = new Set(sale.placements.filter((placement) => {
     const drafted = agreedPrices.get(placement.id);
     return drafted !== undefined && sent(drafted) !== sent(placement.agreedPrice);
   }).map((placement) => placement.id));
-  for (const payment of paymentsToSave) {
-    const before = held.get(payment.id) ?? new Map<string, bigint>();
-    const after = new Map(payment.allocations.map((allocation) => [allocation.placementId, dec(allocation.amount)]));
+  for (const [paymentId, after] of saved) {
+    const before = held.get(paymentId) ?? new Map<string, bigint>();
     for (const placementId of new Set([...before.keys(), ...after.keys()])) {
       if ((before.get(placementId) ?? ZERO) !== (after.get(placementId) ?? ZERO)) touched.add(placementId);
     }
   }
-  for (const payment of paymentsToSave) {
-    for (const allocation of payment.allocations) {
-      if (!touched.has(allocation.placementId)) continue;
+  for (const [paymentId, after] of saved) {
+    for (const [placementId, value] of after) {
+      if (!touched.has(placementId)) continue;
       const others: bigint[] = [];
-      for (const [id, allocations] of held) if (id !== payment.id) others.push(allocations.get(allocation.placementId) ?? ZERO);
-      if (serverSum([...others, dec(allocation.amount)]) > price(allocation.placementId)) return allocation.placementId;
+      for (const [id, allocations] of held) if (id !== paymentId) others.push(allocations.get(placementId) ?? ZERO);
+      if (sum([...others, value]) > price(placementId)) return placementId;
     }
-    held.set(payment.id, new Map(payment.allocations.map((allocation) => [allocation.placementId, dec(allocation.amount)])));
+    held.set(paymentId, after);
   }
   return null;
 }
