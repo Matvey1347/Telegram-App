@@ -17,6 +17,7 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
 export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
@@ -153,8 +154,10 @@ export function codexSessions(sessionDir, sinceMs) {
     let total = null;
     let first = null;
     let last = null;
+    let model = null;
     for (const { value: j } of jsonLines(file)) {
       const p = j.payload ?? {};
+      if (j.type === "turn_context" && p.model) model = p.model;
       if (j.type === "session_meta") {
         account = p.creator_account_id ?? null;
         cwd = p.cwd ?? null;
@@ -183,6 +186,8 @@ export function codexSessions(sessionDir, sinceMs) {
         provider: "codex",
         account,
         cwd,
+        model: normalizeModel(model),
+        usd: priceUsd(model, { input, cacheRead: cached, output: total.output_tokens ?? 0 }),
         at: last ?? first,
         tokens: input + cached + (total.output_tokens ?? 0),
         weighted: input * w.input + cached * w.cacheRead + (total.output_tokens ?? 0) * w.output,
@@ -194,13 +199,11 @@ export function codexSessions(sessionDir, sinceMs) {
 
 export function claudeSessions(projectsDir, sinceMs) {
   const spend = [];
+  const w = WEIGHTS.claude;
   for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && recent(sinceMs)(p))) {
     const seen = new Set();
     let cwd = null;
-    let at = null;
-    let tokens = 0;
-    let weighted = 0;
-    const w = WEIGHTS.claude;
+    const byModel = new Map();
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
       const u = j.message?.usage;
@@ -209,17 +212,23 @@ export function claudeSessions(projectsDir, sinceMs) {
       if (seen.has(id)) continue;
       seen.add(id);
       if (j.timestamp && Date.parse(j.timestamp) < sinceMs) continue;
-      at = j.timestamp ?? at;
+      const model = normalizeModel(j.message.model);
+      if (model === "<synthetic>") continue;
       const parts = {
         input: u.input_tokens ?? 0,
         cacheWrite: u.cache_creation_input_tokens ?? 0,
         cacheRead: u.cache_read_input_tokens ?? 0,
         output: u.output_tokens ?? 0,
       };
-      tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
-      weighted += Object.entries(parts).reduce((s, [k, v]) => s + v * w[k], 0);
+      const row = byModel.get(model) ?? { at: null, tokens: 0, weighted: 0, usd: 0 };
+      row.at = j.timestamp ?? row.at;
+      row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
+      row.weighted += Object.entries(parts).reduce((sum, [k, v]) => sum + v * w[k], 0);
+      row.usd += priceUsd(model, parts);
+      byModel.set(model, row);
     }
-    if (tokens) spend.push({ provider: "claude", account: "claude", cwd, at, tokens, weighted });
+    for (const [model, r] of byModel)
+      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, model, ...r });
   }
   return spend;
 }
@@ -249,8 +258,9 @@ export function prMap(tasks) {
   return map;
 }
 
-// Converts weighted tokens to weekly-percent per account: the account's
-// weekly percent divided by all weighted tokens seen in that weekly window.
+// Per task: API-equivalent dollars over all collected history, and percent
+// of each account's weekly limit for spend inside the current weekly window
+// (weekly percent divided by all weighted tokens seen in that window).
 export function attribute({ accounts, spend, tasks }) {
   const prToTask = prMap(tasks);
   const taskIds = tasks.length ? new Set(tasks.map((t) => t.id)) : null;
@@ -262,27 +272,36 @@ export function attribute({ accounts, spend, tasks }) {
     const total = used.reduce((sum, s) => sum + s.weighted, 0);
     if (total > 0) rate[a.id] = { pctPerWeighted: a.weeklyPct / total, start };
   }
+  const blank = () => ({ claude: 0, codex: 0, review: 0, tokens: 0, usd: 0, usdClaude: 0, usdCodex: 0, usdReview: 0, models: {}, sessions: 0, firstAt: null, lastAt: null });
   const perTask = {};
-  const other = { claude: 0, codex: 0 };
-  const otherProjects = { claude: 0, codex: 0 };
+  const coordination = blank();
+  const otherProjects = blank();
   for (const s of spend) {
-    const r = rate[s.account];
-    if (!r || Date.parse(s.at) < r.start) continue;
-    const share = s.weighted * r.pctPerWeighted;
     const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds });
-    if (task === null) {
-      (role === "other" ? otherProjects : other)[s.provider] += share;
-      continue;
-    }
-    const row = (perTask[task] ??= { claude: 0, codex: 0, review: 0, tokens: 0 });
-    row[s.provider] += share;
+    const row = task === null ? (role === "other" ? otherProjects : coordination) : (perTask[task] ??= blank());
+    const r = rate[s.account];
+    const pct = r && Date.parse(s.at) >= r.start ? s.weighted * r.pctPerWeighted : 0;
+    const usd = s.usd ?? 0;
+    row[s.provider] += pct;
     row.tokens += s.tokens;
-    if (role === "review") row.review += share;
+    row.usd += usd;
+    row[s.provider === "claude" ? "usdClaude" : "usdCodex"] += usd;
+    row.models[s.model ?? "unknown"] = (row.models[s.model ?? "unknown"] ?? 0) + usd;
+    row.sessions += 1;
+    if (role === "review") {
+      row.review += pct;
+      row.usdReview += usd;
+    }
+    if (s.at && (!row.firstAt || s.at < row.firstAt)) row.firstAt = s.at;
+    if (s.at && (!row.lastAt || s.at > row.lastAt)) row.lastAt = s.at;
   }
-  const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "number" ? Math.round(v * 10) / 10 : v]));
+  const round = (o) =>
+    Object.fromEntries(
+      Object.entries(o).map(([k, v]) => [k, typeof v === "number" ? Math.round(v * 100) / 100 : k === "models" ? round(v) : v]),
+    );
   return {
     perTask: Object.fromEntries(Object.entries(perTask).map(([k, v]) => [k, round(v)])),
-    coordination: round(other),
+    coordination: round(coordination),
     otherProjects: round(otherProjects),
   };
 }
@@ -312,7 +331,8 @@ export function buildAccounts({ t3, codex, config }) {
 }
 
 export function collect({ tasks = [], now = Date.now(), home = HOME, config = readConfig() } = {}) {
-  const since = now - 8 * 24 * 3600 * 1000;
+  // Dollars are kept for the whole history the agents left on disk.
+  const since = now - 120 * 24 * 3600 * 1000;
   const t3 = limitsFromT3Logs(join(home, ".t3", "userdata", "logs", "provider"));
   const codex = codexSessions(join(home, ".codex", "sessions"), since);
   const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];

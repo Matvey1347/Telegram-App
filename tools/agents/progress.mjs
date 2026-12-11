@@ -7,6 +7,7 @@ import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { renderOwnerDigest } from "./digest-html.mjs";
+import { SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -152,6 +153,17 @@ function writeRecord(rec) {
   console.log(`tasks/usage/${name}`);
 }
 
+function publish(deploy = true) {
+  const { out, snapshots } = buildSite();
+  console.error(`site: ${snapshots} snapshots in ${out}`);
+  if (!deploy) return;
+  try {
+    console.error(`site deployed: ${deploySite(out)} (${SITE_URL})`);
+  } catch (e) {
+    console.error(`site deploy failed: ${String(e.stderr ?? e.message).split("\n").slice(-3).join(" ")}`);
+  }
+}
+
 function main([cmd, ...rest]) {
   const o = args(rest);
   const at = new Date().toISOString();
@@ -163,9 +175,15 @@ function main([cmd, ...rest]) {
     if (state && !o["no-collect"]) saveUsageState(state);
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
-    const { subject, html } = renderDigest({ tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes });
+    const { subject, html, plan } = renderDigest({ tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes });
     if (o.out) writeFileSync(o.out, html);
+    // Every digest run adds one snapshot to the history site; --publish deploys it.
+    if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan }));
+    if (o.publish) publish();
     console.log(o.out ? subject : html);
+  } else if (cmd === "site") {
+    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadTasks(), state: readUsageState() }));
+    publish(!o["no-deploy"]);
   } else if (cmd === "collect") {
     const state = collect({ tasks: loadTasks(), config: readConfig() });
     saveUsageState(state);
@@ -189,7 +207,7 @@ function main([cmd, ...rest]) {
     const s = summarizeUsage(loadTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage");
   }
 }
 

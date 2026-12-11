@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Nexeloq · Groshly — прогресс</title>
+<link rel="icon" href="brand/nexeloq.png">
+<style>
+:root{--page:#0f0f10;--card:#212121;--border:#3a3a3a;--text:#f2f2f2;--soft:#d8d8d8;--muted:#9a9a9a;--track:#2e2e2e;--green:#4caf5a;--blue:#5b9bd5;--amber:#d4a056;--gray:#a4a9b8;--red:#e05a4f}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:15px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Arial,sans-serif}
+.wrap{max-width:980px;margin:0 auto;padding:24px 16px 64px}
+header{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+header img{width:40px;height:40px;border-radius:10px}
+h1{font-size:24px;margin:0}
+.muted{color:var(--muted)}.small{font-size:13px}
+select{background:var(--card);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 10px;font:inherit}
+.spacer{flex:1}
+nav{display:flex;gap:6px;margin:20px 0 16px;flex-wrap:wrap}
+nav a{color:var(--soft);text-decoration:none;padding:8px 14px;border-radius:999px;border:1px solid var(--border);display:flex;gap:8px;align-items:center}
+nav a img{width:18px;height:18px;border-radius:5px}
+nav a.on{background:var(--text);color:#111;border-color:var(--text)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:16px;padding:22px;margin-bottom:16px}
+.card h2{font-size:20px;margin:0 0 14px;display:flex;align-items:center;gap:10px}
+.card h2 img{width:26px;height:26px;border-radius:7px}
+.card h2 .r{margin-left:auto;color:var(--green)}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;background:var(--track);margin:6px 0 12px}
+.bar i{display:block;height:100%}
+.row{display:flex;align-items:center;gap:10px;padding:6px 0}
+.dot{width:12px;height:12px;border-radius:6px;flex:none}
+.row b{margin-left:auto}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+@media(max-width:640px){.grid{grid-template-columns:1fr}}
+.stage{border:1px solid var(--border);border-radius:12px;padding:12px 14px}
+.stage.on{border-color:var(--green)}
+.stage .k{font-size:12px;font-weight:700;letter-spacing:.5px;text-transform:uppercase;color:var(--muted)}
+.stage.on .k{color:var(--green)}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--border);vertical-align:top}
+th{font-size:12px;color:var(--muted);font-weight:600}
+td.n,th.n{text-align:right;white-space:nowrap}
+tr.click{cursor:pointer}tr.click:hover td{background:#2a2a2a}
+.task{display:flex;gap:10px;padding:10px 8px;border-radius:10px;cursor:pointer}
+.task:hover{background:#2a2a2a}
+.task .dot{margin-top:5px;width:9px;height:9px}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;border:1px solid var(--border);color:var(--soft);margin:2px 4px 2px 0}
+.big{font-size:28px;font-weight:700}
+.kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}
+@media(max-width:640px){.kpis{grid-template-columns:1fr 1fr}}
+.kpi{background:#1a1a1a;border:1px solid var(--border);border-radius:12px;padding:12px}
+.kpi .muted{font-size:12px}
+.spark{display:flex;align-items:flex-end;gap:2px;height:60px;margin-top:8px}
+.spark i{flex:1;background:var(--blue);border-radius:2px 2px 0 0;min-height:2px}
+a{color:var(--blue)}
+.hist{display:flex;gap:3px;flex-wrap:wrap;margin-top:6px}
+.hist span{width:14px;height:14px;border-radius:3px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <img src="brand/nexeloq.png" alt="Nexeloq"><img src="brand/groshly.png" alt="Groshly">
+  <div><h1>Nexeloq · Groshly</h1><div class="muted small" id="stamp"></div></div>
+  <div class="spacer"></div>
+  <label class="muted small">Снимок&nbsp;<select id="snap"></select></label>
+</header>
+<nav id="tabs"></nav>
+<main id="view"></main>
+</div>
+<script>
+const ST={done:["Готово, принято","var(--green)"],accepting:["На проде, ждёт приёмки","var(--blue)"],in_progress:["В работе","var(--amber)"],queued:["Ожидают реализации","var(--gray)"]};
+const ORDER=["done","accepting","in_progress","queued"];
+const STAGE={1:["Этап 1","Довести базовый функционал"],2:["Этап 2","AI-автоматизация"]};
+const PROJ={nexeloq:["Nexeloq","brand/nexeloq.png"],groshly:["Groshly","brand/groshly.png"]};
+const TABS=[["overview","Обзор"],["nexeloq","Nexeloq"],["groshly","Groshly"],["spend","Расходы"],["history","История"],["limits","Лимиты"]];
+let INDEX=[],SNAP=null,CACHE={};
+const $=s=>document.querySelector(s);
+const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
+const usd=n=>"$"+(n||0).toLocaleString("ru-RU",{maximumFractionDigits:n<10?2:0});
+const pp=n=>(Math.round((n||0)*10)/10)+" п.п.";
+const fmt=iso=>iso?new Date(iso).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—";
+const count=l=>Object.fromEntries(ORDER.map(s=>[s,l.filter(t=>t.status===s).length]));
+const bar=l=>{const c=count(l),n=l.length||1;return `<div class="bar">${ORDER.map(s=>c[s]?`<i style="width:${c[s]/n*100}%;background:${ST[s][1]}"></i>`:"").join("")}</div>`};
+const rows=l=>{const c=count(l);return ORDER.map(s=>`<div class="row"><span class="dot" style="background:${ST[s][1]}"></span>${ST[s][0]}<b>${c[s]}</b></div>`).join("")};
+const sp=id=>SNAP.spend.perTask[id]||null;
+async function load(file){if(!CACHE[file])CACHE[file]=await (await fetch("data/"+file)).json();return CACHE[file]}
+function tabs(active){$("#tabs").innerHTML=TABS.map(([k,v])=>`<a href="#${k}" class="${k===active?"on":""}">${PROJ[k]?`<img src="${PROJ[k][1]}" alt="">`:""}${v}</a>`).join("")}
+function taskRow(t){const s=sp(t.id);return `<div class="task" onclick="location.hash='task-${t.id}'"><span class="dot" style="background:${ST[t.status][1]}"></span><div><div>#${t.id} ${esc(t.title)}</div><div class="muted small">${STAGE[t.stage][0]} · ${ST[t.status][0].toLowerCase()}${t.links?" · "+esc(t.links):""}${s&&s.usd?" · "+usd(s.usd):""}</div></div></div>`}
+function overview(){
+  const cur=SNAP.tasks.some(t=>t.stage===1&&t.status!=="done")?1:2,list=SNAP.tasks.filter(t=>t.stage===cur),c=count(list);
+  const total=Object.values(SNAP.spend.perTask).reduce((a,r)=>a+r.usd,0)+(SNAP.spend.coordination?.usd||0);
+  return `<div class="card"><h2>Путь</h2><div class="grid">${[1,2].map(s=>{const l=SNAP.tasks.filter(t=>t.stage===s);return `<div class="stage ${s===cur?"on":""}"><div class="k">${STAGE[s][0]}${s===cur?" · сейчас":""}</div><div style="font-weight:600;margin-top:4px">${STAGE[s][1]}</div><div class="muted small">готово ${count(l).done} из ${l.length}</div>${bar(l)}</div>`}).join("")}</div></div>
+  <div class="card"><h2>Текущее состояние · ${STAGE[cur][0]}</h2>${bar(list)}${rows(list)}<hr style="border:0;border-top:1px solid var(--border);margin:14px 0"><h2 style="font-size:17px;margin:0">Цель этапа<span class="r">${list.length}/${list.length}</span></h2><div class="muted small" style="margin-top:6px">${STAGE[cur][1]}: каждая задача на проде и принята владельцем (сейчас ${c.done}/${list.length}).</div></div>
+  <div class="card"><h2>Расходы на разработку</h2><div class="kpis"><div class="kpi"><div class="muted">Всего, эквивалент API</div><div class="big">${usd(total)}</div></div><div class="kpi"><div class="muted">На задачи</div><div class="big">${usd(total-(SNAP.spend.coordination?.usd||0))}</div></div><div class="kpi"><div class="muted">Координация</div><div class="big">${usd(SNAP.spend.coordination?.usd)}</div></div><div class="kpi"><div class="muted">Снимков в истории</div><div class="big">${INDEX.length}</div></div></div><p class="muted small">Подписки фиксированные; доллары показывают, сколько стоили бы те же токены по ценам API. Подробно во вкладке «Расходы».</p></div>
+  ${SNAP.plan?.length?`<div class="card"><h2>План оптимизации</h2>${SNAP.plan.map(p=>`<div class="row" style="align-items:flex-start"><span style="color:var(--amber)">•</span><span>${esc(p)}</span></div>`).join("")}</div>`:""}`;
+}
+function project(p){const l=SNAP.tasks.filter(t=>t.project===p),c=count(l);const u=l.reduce((a,t)=>a+(sp(t.id)?.usd||0),0);
+  return `<div class="card"><h2><img src="${PROJ[p][1]}" alt="">${PROJ[p][0]}<span class="r">${c.done}/${l.length}</span></h2>${bar(l)}${rows(l)}<div class="muted small" style="margin-top:6px">Потрачено на задачи проекта: ${usd(u)}</div></div>
+  ${[1,2].map(s=>{const ls=l.filter(t=>t.stage===s);return ls.length?`<div class="card"><h2>${STAGE[s][0]} · ${STAGE[s][1]}</h2>${ls.map(taskRow).join("")}</div>`:""}).join("")}`}
+function spend(){const ts=SNAP.tasks.map(t=>({t,s:sp(t.id)})).filter(x=>x.s).sort((a,b)=>b.s.usd-a.s.usd);
+  const tr=ts.map(({t,s})=>`<tr class="click" onclick="location.hash='task-${t.id}'"><td><img src="${PROJ[t.project][1]}" style="width:16px;height:16px;border-radius:4px;vertical-align:-3px"> #${t.id} ${esc(t.title)}<div class="muted small">${Object.entries(s.models).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`${esc(m)} ${usd(v)}`).join(" · ")}</div></td><td class="n">${usd(s.usd)}</td><td class="n">${usd(s.usdClaude)}</td><td class="n">${usd(s.usdCodex)}</td><td class="n">${s.usd?Math.round(s.usdReview/s.usd*100):0}%</td><td class="n">${pp(s.claude+s.codex)}</td></tr>`).join("");
+  const extra=[["Координация и служебные треды",SNAP.spend.coordination],["Другие проекты на этом Mac",SNAP.spend.otherProjects]].filter(x=>x[1]).map(([n,s])=>`<tr><td class="muted">${n}</td><td class="n">${usd(s.usd)}</td><td class="n">${usd(s.usdClaude)}</td><td class="n">${usd(s.usdCodex)}</td><td class="n">—</td><td class="n">${pp(s.claude+s.codex)}</td></tr>`).join("");
+  return `<div class="card"><h2>Расходы по задачам</h2><table><tr><th>Задача и модели</th><th class="n">Всего</th><th class="n">Claude</th><th class="n">Codex</th><th class="n">Ревью</th><th class="n">Лимит недели</th></tr>${tr}${extra}</table><p class="muted small">Доллары: эквивалент цен API за все токены по задаче с начала логов. «Лимит недели» — сколько процентных пунктов недельного лимита своего аккаунта задача заняла в текущем недельном окне. Задача определяется по ветке worktree.</p></div>`}
+function limits(){return `<div class="card"><h2>Лимиты подписок</h2>${SNAP.accounts.map(a=>{const used=a.weeklyPct??0,free=a.minFreeWeeklyPct??10;return `<div style="margin:12px 0"><div class="row" style="padding:0"><b style="margin:0">${esc(a.label)}</b><span style="margin-left:auto" class="muted">${a.blocked?"не используем":a.skippedUntil?"ждём сброса "+fmt(a.skippedUntil):"неделя "+used+"%"+(a.fiveHourPct!=null?" · 5 ч "+a.fiveHourPct+"%":"")}</span></div><div class="bar" style="height:10px"><i style="width:${Math.min(used,100-free)}%;background:${a.blocked?"var(--gray)":used>=100-free?"var(--red)":"var(--green)"}"></i><i style="width:${Math.max(0,100-free-used)}%"></i><i style="width:${free}%;background:#5a3a3a"></i></div><div class="muted small">${a.blocked?"Резерв владельца аккаунта: "+free+"% недели"+(a.evening?", вечером "+a.evening.from+"–"+a.evening.to+" "+a.evening.minFreeFiveHourPct+"% 5-часового окна":""):"Резерв "+free+"%"} · сброс недели ${fmt(a.weeklyResetsAt)} · данные от ${fmt(a.observedAt)}</div></div>`}).join("")}</div>`}
+async function history(){const pts=INDEX;const max=Math.max(1,...pts.map(p=>p.usd));
+  return `<div class="card"><h2>История</h2><div class="muted small">Расход на задачи по снимкам (эквивалент API)</div><div class="spark">${pts.map(p=>`<i title="${fmt(p.at)}: ${usd(p.usd)}" style="height:${p.usd/max*100}%"></i>`).join("")}</div>
+  <table style="margin-top:14px"><tr><th>Снимок</th><th class="n">Готово</th><th class="n">Приёмка</th><th class="n">В работе</th><th class="n">Очередь</th><th class="n">Расход</th></tr>${[...pts].reverse().map(p=>`<tr class="click" onclick="pick('${p.file}','overview')"><td>${fmt(p.at)}</td><td class="n">${p.done}</td><td class="n">${p.accepting}</td><td class="n">${p.in_progress}</td><td class="n">${p.queued}</td><td class="n">${usd(p.usd)}</td></tr>`).join("")}</table></div>`}
+async function task(id){const t=SNAP.tasks.find(x=>x.id===id);if(!t)return `<div class="card">Задача #${id} не найдена в этом снимке.</div>`;const s=sp(id);
+  const hist=[];for(const p of INDEX.slice(-60)){const d=await load(p.file);const x=d.tasks.find(y=>y.id===id);hist.push({at:p.at,st:x?.status,usd:d.spend.perTask[id]?.usd||0})}
+  return `<div class="card"><h2><img src="${PROJ[t.project][1]}" alt="">#${t.id} ${esc(t.title)}</h2><div><span class="pill" style="border-color:${ST[t.status][1]};color:${ST[t.status][1]}">${ST[t.status][0]}</span><span class="pill">${STAGE[t.stage][0]} · ${STAGE[t.stage][1]}</span>${t.links?`<span class="pill">${esc(t.links)}</span>`:""}${t.estimate?`<span class="pill">оценка ${t.estimate} п.п.</span>`:""}${t.depends?.length?`<span class="pill">зависит от ${t.depends.map(d=>"#"+d).join(", ")}</span>`:""}</div><p class="muted">${esc(t.body)}</p></div>
+  <div class="card"><h2>Расход</h2>${s?`<div class="kpis"><div class="kpi"><div class="muted">Всего, эквивалент API</div><div class="big">${usd(s.usd)}</div></div><div class="kpi"><div class="muted">Claude</div><div class="big">${usd(s.usdClaude)}</div></div><div class="kpi"><div class="muted">Codex</div><div class="big">${usd(s.usdCodex)}</div></div><div class="kpi"><div class="muted">Ревью и переделки</div><div class="big">${s.usd?Math.round(s.usdReview/s.usd*100):0}%</div></div></div>
+  <table style="margin-top:12px"><tr><th>Кто работал (модель)</th><th class="n">Расход</th></tr>${Object.entries(s.models).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`<tr><td>${esc(m)}</td><td class="n">${usd(v)}</td></tr>`).join("")}</table><p class="muted small">Сессий агентов: ${s.sessions} · лимит недели: ${pp(s.claude+s.codex)} · активность ${fmt(s.firstAt)} — ${fmt(s.lastAt)}</p>`:`<p class="muted">Расходов по задаче пока нет.</p>`}</div>
+  <div class="card"><h2>Как менялось</h2><div class="hist">${hist.map(h=>`<span title="${fmt(h.at)}: ${h.st?ST[h.st][0]:"—"} · ${usd(h.usd)}" style="background:${h.st?ST[h.st][1]:"var(--track)"}"></span>`).join("")}</div><div class="spark">${hist.map(h=>`<i title="${fmt(h.at)}: ${usd(h.usd)}" style="height:${h.usd/Math.max(1,...hist.map(x=>x.usd))*100}%"></i>`).join("")}</div></div>`}
+async function render(){const h=(location.hash||"#overview").slice(1);const m=/^task-(\d+)$/.exec(h);
+  tabs(m?(SNAP.tasks.find(t=>t.id===+m[1])?.project||""):h);
+  $("#view").innerHTML=m?await task(+m[1]):h==="nexeloq"||h==="groshly"?project(h):h==="spend"?spend():h==="limits"?limits():h==="history"?await history():overview();window.scrollTo(0,0)}
+async function pick(file,hash){SNAP=await load(file);$("#snap").value=file;$("#stamp").textContent="Снимок от "+fmt(SNAP.at);if(hash)location.hash=hash;render()}
+(async()=>{INDEX=await (await fetch("data/index.json")).json();if(!INDEX.length){$("#view").innerHTML='<div class="card">Снимков пока нет.</div>';return}
+  $("#snap").innerHTML=[...INDEX].reverse().map(p=>`<option value="${p.file}">${fmt(p.at)}</option>`).join("");$("#snap").onchange=e=>pick(e.target.value);
+  window.onhashchange=render;await pick(INDEX[INDEX.length-1].file)})();
+</script>
+</body>
+</html>

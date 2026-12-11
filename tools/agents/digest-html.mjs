@@ -17,6 +17,8 @@ const C = {
   gray: "#a4a9b8",
   red: "#e05a4f",
 };
+import { LOGOS, SITE_URL } from "./snapshot.mjs";
+
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif";
 
 export const STATUS_VIEW = {
@@ -31,6 +33,11 @@ const STAGE_VIEW = {
   2: { name: "Этап 2", goal: "AI-автоматизация" },
 };
 const PROJECT_VIEW = { nexeloq: "Nexeloq", groshly: "Groshly" };
+const logo = (p, size = 22) =>
+  `<img src="${LOGOS[p]}" width="${size}" height="${size}" alt="" style="border-radius:${Math.round(size / 4)}px;vertical-align:middle;margin-right:8px">`;
+const usd = (n) => `$${(n ?? 0) < 10 ? (Math.round((n ?? 0) * 100) / 100).toFixed(2) : Math.round(n).toLocaleString("en-US")}`;
+const link = (hash, text, color = C.blue) => `<a href="${SITE_URL}#${hash}" style="color:${color};text-decoration:none">${text}</a>`;
+const shortModel = (m) => m.replace(/^claude-/, "").replace(/-(\d)-(\d)$/, " $1.$2");
 
 export const esc = (s) =>
   String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
@@ -112,11 +119,11 @@ function projectCard(project, tasks, spendByTask) {
   const items = list
     .map((t) => {
       const sp = spendByTask?.[t.id];
-      const spend = sp && sp.claude + sp.codex >= 0.1 ? ` · лимиты ${r1(sp.claude + sp.codex)} п.п.` : "";
-      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">#${t.id} ${esc(t.title)}<div style="${txt(12, C.muted)}">${STAGE_VIEW[t.stage].name} · ${STATUS_VIEW[t.status].label.toLowerCase()}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
+      const spend = sp?.usd >= 0.01 ? ` · ${usd(sp.usd)}` : "";
+      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.soft)}<div style="${txt(12, C.muted)}">${STAGE_VIEW[t.stage].name} · ${STATUS_VIEW[t.status].label.toLowerCase()}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
     })
     .join("");
-  return card(`${title(PROJECT_VIEW[project], `${c.done}/${list.length}`)}
+  return card(`${title(`${logo(project, 26)}${PROJECT_VIEW[project]}`, `${c.done}/${list.length}`)}
 ${bar(statusParts(list))}${rows(summary)}${divider}${rows(items)}`);
 }
 
@@ -164,24 +171,36 @@ function limitsCard(tasks, state, history, now) {
   if (!state) return card(`${title("Лимиты")}<div style="${txt(14, C.muted)};margin-top:10px">Данных о лимитах нет: запусти progress.mjs collect.</div>`);
   const deltas = dayDeltas(history, state.accounts, now);
   const limits = state.accounts.map((a) => limitRow(a, deltas[a.id])).join("");
-  const top = Object.entries(state.perTask ?? {})
-    .map(([id, r]) => ({ id: Number(id), r, t: tasks.find((x) => x.id === Number(id)) }))
-    .filter((x) => x.r.claude + x.r.codex >= 0.1)
-    .sort((a, b) => b.r.claude + b.r.codex - (a.r.claude + a.r.codex))
-    .slice(0, 6)
-    .map(({ id, r, t }) => {
-      const parts = [r.claude ? `Claude ${r1(r.claude)}` : "", r.codex ? `Codex ${r1(r.codex)}` : ""].filter(Boolean).join(" · ");
-      const review = r.review ? ` · из них ревью ${r1(r.review)}` : "";
-      return `<tr><td style="padding:5px 0;${txt(14, C.soft)}">#${id} ${esc(t?.title ?? "")}<div style="${txt(12, C.muted)}">${parts} п.п.${review}${t?.estimate ? ` · оценка ${t.estimate}` : ""}</div></td></tr>`;
+  return card(`<div style="${txt(16, C.text, 700)}">Лимиты подписок</div>
+<div style="${txt(12, C.muted)};margin-top:4px">Подписки фиксированные; тёмно-красный хвост — резерв, туда агенты не заходят.</div>
+${rows(limits)}`);
+}
+
+// Main block: what each task cost, in API-equivalent dollars, and who did it.
+function spendCard(tasks, state) {
+  if (!state?.perTask) return "";
+  const list = Object.entries(state.perTask)
+    .map(([id, r]) => ({ r, t: tasks.find((x) => x.id === Number(id)) }))
+    .filter((x) => x.t && x.r.usd >= 0.01)
+    .sort((a, b) => b.r.usd - a.r.usd);
+  const onTasks = list.reduce((s, x) => s + x.r.usd, 0);
+  const coord = state.coordination?.usd ?? 0;
+  const items = list
+    .map(({ r, t }) => {
+      const who = Object.entries(r.models ?? {})
+        .filter(([, v]) => v >= 0.01)
+        .sort((a, b) => b[1] - a[1])
+        .map(([m, v]) => `${esc(shortModel(m))} ${usd(v)}`)
+        .join(" · ");
+      const review = r.usd ? Math.round((r.usdReview / r.usd) * 100) : 0;
+      const limit = r.claude + r.codex >= 0.1 ? ` · лимит недели ${r1(r.claude + r.codex)} п.п.` : "";
+      return `<tr><td width="30" valign="top" style="padding:8px 0">${logo(t.project, 20)}</td><td style="padding:8px 0;${txt(15, C.soft)}">${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.text)}<div style="${txt(12, C.muted)};margin-top:2px">${who || "—"}</div><div style="${txt(12, C.muted)}">${STATUS_VIEW[t.status].label.toLowerCase()} · сессий ${r.sessions} · ревью ${review}%${limit}</div></td><td align="right" valign="top" style="padding:8px 0;${txt(17, C.text, 700)};white-space:nowrap">${usd(r.usd)}</td></tr>`;
     })
     .join("");
-  const coord = state.coordination ?? {};
-  const coordLine = coord.claude + coord.codex >= 0.1 ? `<div style="${txt(12, C.muted)};margin-top:6px">Координация и служебные треды: ${r1(coord.claude + coord.codex)} п.п.</div>` : "";
-  return card(`${title("Лимиты подписок")}
-<div style="${txt(13, C.muted)};margin-top:6px">Тёмно-красный хвост полосы — резерв, туда агенты не заходят. Расход в п.п. недельного лимита своего аккаунта.</div>
-${rows(limits)}${divider}
-<div style="${txt(15, C.text, 600)}">Куда ушло за неделю</div>
-${top ? rows(top) : `<div style="${txt(14, C.muted)};margin-top:6px">Расходов по задачам за текущую неделю пока нет.</div>`}${coordLine}`);
+  return card(`${title("Расходы по задачам", usd(onTasks + coord))}
+<div style="${txt(13, C.muted)};margin-top:6px">Эквивалент цен API за все токены агентов: сколько стоила бы работа без подписки. На задачи ${usd(onTasks)}, координация ${usd(coord)}.</div>
+${rows(items || `<tr><td style="${txt(14, C.muted)};padding-top:8px">Расходов по задачам пока нет.</td></tr>`)}
+<div style="${txt(13, C.muted)};margin-top:10px">${link("spend", "Вся таблица и история на сайте →")}</div>`);
 }
 
 // Rule-based suggestions; the optimizer thread can add its own notes.
@@ -237,18 +256,23 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
   const stamp = now.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
   const subject = `Nexeloq · Groshly — ${STAGE_VIEW[current].name}: готово ${c.done}/${stageList.length}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
   const plan = optimizationPlan({ tasks, state, now });
+  // Gmail strips interactive CSS, so the tabs open the same view on the history site.
+  const pill = (hash, inner) => `<td style="padding:0 6px 6px 0"><a href="${SITE_URL}#${hash}" style="display:inline-block;padding:7px 12px;border:1px solid ${C.border};border-radius:999px;${txt(13, C.soft)};text-decoration:none;white-space:nowrap">${inner}</a></td>`;
+  const tabs = `<table cellspacing="0" cellpadding="0"><tr>${pill("overview", "Обзор")}${pill("nexeloq", `${logo("nexeloq", 14)}Nexeloq`)}${pill("groshly", `${logo("groshly", 14)}Groshly`)}${pill("spend", "Расходы")}${pill("history", "История")}</tr></table>`;
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"></head>
 <body style="margin:0;padding:0;background:${C.page}" bgcolor="${C.page}">
 <table width="100%" cellspacing="0" cellpadding="0" bgcolor="${C.page}" style="background:${C.page}"><tr><td align="center" style="padding:20px 12px;font-family:${FONT};line-height:1.35">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%">
-<tr><td style="padding:0 4px 14px 4px"><div style="${txt(24, C.text, 700)}">Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:2px">Прогресс разработки · ${esc(stamp)}</div></td></tr>
+<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:4px">Прогресс разработки · ${esc(stamp)}</div></td></tr>
+<tr><td style="padding:0 0 16px 0">${tabs}</td></tr>
 ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
 ${stateCard(tasks, current)}
+${spendCard(tasks, state)}
 ${projectCard("nexeloq", tasks, state?.perTask)}
 ${projectCard("groshly", tasks, state?.perTask)}
-${limitsCard(tasks, state, history, now)}
 ${planCard(plan, optimizerNotes)}
 ${deploysCard(deploys)}
+${limitsCard(tasks, state, history, now)}
 <tr><td style="padding:4px 4px 0 4px;${txt(12, C.muted)}">Письмо собрано из tasks/*.md и локальных логов агентов (tools/agents/progress.mjs). Статус «готово» ставится только после приёмки владельцем.</td></tr>
 </table></td></tr></table></body></html>`;
   return { subject, html, plan };
