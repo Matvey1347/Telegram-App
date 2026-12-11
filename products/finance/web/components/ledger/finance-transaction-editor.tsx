@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { splitConsumerFinanceSharedExpense } from "@telegram-system/shared";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceCategory,
@@ -95,7 +96,7 @@ export function FinanceTransactionEditor({
       : financeToday(timezone),
   );
   const [participants, setParticipants] = useState([
-    { name: "", amount: "", dueDate: financeToday(timezone) },
+    { debtId: "", name: "", amount: "", dueDate: financeToday(timezone) },
   ]);
   const activeAccounts = accounts.filter(
     (item) =>
@@ -117,15 +118,34 @@ export function FinanceTransactionEditor({
     (sum, participant) => sum + moneyValue(participant.amount),
     0,
   );
+  // Loaded only while the shared-expense form is open; no polling.
+  const openDebts = useQuery({
+    queryKey: consumerFinanceKeys.debts(botId, { status: "OPEN", limit: 100 }),
+    queryFn: () =>
+      consumerFinanceObligationsApi.debts(botId, { status: "OPEN", limit: 100 }),
+    enabled: meaning === "SHARED_EXPENSE",
+  });
+  // A share may be added to an open debt owed to the user in the same currency.
+  const growableDebts = (openDebts.data?.items ?? []).filter(
+    (debt) =>
+      debt.direction === "OWED_TO_ME" &&
+      debt.currency === account?.currency &&
+      !debt.hasSettlementHistory,
+  );
+  // Exact split shared with the API; floats here would reject valid shares.
+  const split = splitConsumerFinanceSharedExpense(
+    amount,
+    participants.map((participant) => participant.amount),
+  );
   const sharedValid =
     meaning !== "SHARED_EXPENSE" ||
-    (participants.every(
-        (participant) =>
-          !!participant.name.trim() &&
-          moneyValue(participant.amount) > 0 &&
-          /^\d{4}-\d{2}-\d{2}$/.test(participant.dueDate),
-      ) &&
-      participantTotal <= moneyValue(amount));
+    (!!split &&
+      participants.every((participant) =>
+        participant.debtId
+          ? growableDebts.some((debt) => debt.id === participant.debtId)
+          : !!participant.name.trim() &&
+            /^\d{4}-\d{2}-\d{2}$/.test(participant.dueDate),
+      ));
   const valid =
     !!account &&
     moneyValue(amount) > 0 &&
@@ -161,11 +181,19 @@ export function FinanceTransactionEditor({
             accountId: payload.accountId,
             categoryId: payload.categoryId,
             amount,
-            ownShare: (moneyValue(amount) - participantTotal).toString(),
+            ownShare: split?.ownShare,
             description: payload.description,
             occurredAt: payload.occurredAt,
             necessity: payload.necessity,
-            participants,
+            participants: participants.map((participant) =>
+              participant.debtId
+                ? { debtId: participant.debtId, amount: participant.amount }
+                : {
+                    name: participant.name.trim(),
+                    amount: participant.amount,
+                    dueDate: participant.dueDate,
+                  },
+            ),
           })
           .then((result) => result.transaction);
       }
@@ -193,6 +221,9 @@ export function FinanceTransactionEditor({
         setDescription("");
         setCategoryId("");
         setOccurredAt(financeToday(timezone));
+        setParticipants([
+          { debtId: "", name: "", amount: "", dueDate: financeToday(timezone) },
+        ]);
       }
     },
   });
@@ -320,7 +351,38 @@ export function FinanceTransactionEditor({
                 className="grid grid-cols-2 gap-2"
                 key={index}
               >
-                <Input
+                {growableDebts.length ? (
+                  <div className={participant.debtId ? undefined : "col-span-2"}>
+                    <Select
+                      uiLocale={locale}
+                      triggerAriaLabel={t.participantDebtor}
+                      value={participant.debtId}
+                      onChange={(event) =>
+                        setParticipants((current) =>
+                          current.map((item, itemIndex) =>
+                            itemIndex === index
+                              ? { ...item, debtId: event.target.value }
+                              : item,
+                          ),
+                        )
+                      }
+                    >
+                      <option value="">{t.newDebtor}</option>
+                      {growableDebts
+                        .filter(
+                          (debt) =>
+                            debt.id === participant.debtId ||
+                            !participants.some((item) => item.debtId === debt.id),
+                        )
+                        .map((debt) => (
+                          <option key={debt.id} value={debt.id}>
+                            {t.addToDebt}: {debt.name} · {debt.amount} {debt.currency}
+                          </option>
+                        ))}
+                    </Select>
+                  </div>
+                ) : null}
+                {participant.debtId ? null : <Input
                   aria-label={t.participantName}
                   placeholder={t.participantName}
                   value={participant.name}
@@ -333,7 +395,7 @@ export function FinanceTransactionEditor({
                       ),
                     )
                   }
-                />
+                />}
                 <Input
                   aria-label={t.participantDebt}
                   inputMode="decimal"
@@ -353,7 +415,7 @@ export function FinanceTransactionEditor({
                     )
                   }
                 />
-                <DateInput
+                {participant.debtId ? null : <DateInput
                   className="col-span-2"
                   aria-label={t.returnBy}
                   lang={locale}
@@ -367,7 +429,7 @@ export function FinanceTransactionEditor({
                       ),
                     )
                   }
-                />
+                />}
                 {participants.length > 1 && index > 0 ? (
                   <Button
                     className="col-span-2 w-full"
@@ -388,7 +450,7 @@ export function FinanceTransactionEditor({
               onClick={() =>
                 setParticipants((current) => [
                   ...current,
-                  { name: "", amount: "", dueDate: occurredAt },
+                  { debtId: "", name: "", amount: "", dueDate: occurredAt },
                 ])
               }
             >

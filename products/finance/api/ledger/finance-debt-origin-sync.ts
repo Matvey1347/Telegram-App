@@ -43,6 +43,11 @@ export async function prepareFinanceDebtOriginReplacement(
     (origin.purpose !== FinanceTransactionPurpose.PASS_THROUGH && origin.purpose !== FinanceTransactionPurpose.DEBT_REPAYMENT) ||
     origin.originatedDebts.length !== 1
   ) throw new ConflictException('Debt transaction linkage is inconsistent');
+  // A shared expense may have grown the debt past this cash movement, so an
+  // edit moves it by the difference instead of overwriting it with the balance.
+  const amount = origin.amount.plus(input.amount.minus(input.previousAmount));
+  if (amount.lte(0))
+    throw new ConflictException('Debt cannot drop below the shares added by shared expenses');
   const purpose = input.direction === 'I_OWE'
     ? FinanceTransactionPurpose.PASS_THROUGH
     : FinanceTransactionPurpose.DEBT_REPAYMENT;
@@ -50,7 +55,7 @@ export async function prepareFinanceDebtOriginReplacement(
     accountId: input.accountId,
     type: input.direction === 'I_OWE' ? 'INCOME' : 'EXPENSE',
     categoryId: undefined,
-    amount: input.amount.toString(),
+    amount: amount.toString(),
     economicAmount: '0',
     description: input.name,
     occurredAt: origin.occurredAt.toISOString(),

@@ -15,6 +15,7 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
   ValidateNested,
 } from "class-validator";
 
@@ -50,16 +51,21 @@ export class FinanceDebtSettlementDto {
 }
 
 export class FinanceSharedExpenseParticipantDto {
-  @IsString() @MinLength(1) @MaxLength(120) @Matches(/\S/u) name!: string;
+  /** Open debt owed to the user that grows by `amount`; replaces name and due date. */
+  @IsOptional() @IsString() @Matches(/\S/u) @MaxLength(64) debtId?: string;
+  @ValidateIf((participant: FinanceSharedExpenseParticipantDto) => !participant.debtId)
+  @IsString() @MinLength(1) @MaxLength(120) @Matches(/\S/u) name?: string;
   @IsNumberString() amount!: string;
-  @IsString() @Matches(DATE_ONLY) dueDate!: string;
+  @ValidateIf((participant: FinanceSharedExpenseParticipantDto) => !participant.debtId)
+  @IsString() @Matches(DATE_ONLY) dueDate?: string;
 }
 
 export class FinanceSharedExpenseInputDto {
   @IsString() accountId!: string;
   @IsOptional() @IsString() categoryId?: string;
   @IsNumberString() amount!: string;
-  @IsNumberString() ownShare!: string;
+  /** Optional cross-check; the service derives the own share itself. */
+  @IsOptional() @IsNumberString() ownShare?: string;
   @IsOptional() @IsString() @MaxLength(240) description?: string;
   @IsDateString() occurredAt!: string;
   @IsOptional()

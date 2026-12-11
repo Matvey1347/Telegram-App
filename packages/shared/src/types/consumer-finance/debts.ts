@@ -37,20 +37,33 @@ export type ConsumerFinanceSharedExpenseInput = {
   accountId: string;
   categoryId?: string;
   amount: string;
-  ownShare: string;
+  /**
+   * Optional cross-check. The server derives the own share as the paid amount
+   * minus the participant shares and rejects a different value.
+   */
+  ownShare?: string;
   description?: string;
   occurredAt: string;
   necessity?: "UNSPECIFIED" | "REQUIRED" | "DISCRETIONARY";
-  participants: Array<{
-    name: string;
-    amount: string;
-    /** Profile-local calendar date in YYYY-MM-DD format. */
-    dueDate: string;
-  }>;
+  participants: ConsumerFinanceSharedExpenseParticipant[];
 };
+
+export type ConsumerFinanceSharedExpenseParticipant =
+  | {
+      name: string;
+      amount: string;
+      /** Profile-local calendar date in YYYY-MM-DD format. */
+      dueDate: string;
+    }
+  | {
+      /** Open debt owed to the user whose balance grows by `amount`. */
+      debtId: string;
+      amount: string;
+    };
 
 export type ConsumerFinanceSharedExpense = {
   transaction: ConsumerFinanceTransaction;
+  /** One debt per participant, in request order: created or grown. */
   debts: ConsumerFinanceDebt[];
 };
 

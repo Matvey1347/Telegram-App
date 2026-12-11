@@ -1,13 +1,12 @@
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { PrismaService } from '@api/prisma/prisma.service';
 import type { FinanceSavingsGoalInputDto } from '@consumer-finance/api/savings/finance-savings.dto';
 import { FinanceSavingsReadService } from '@consumer-finance/api/savings/finance-savings-read.service';
+import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
 
 @Injectable()
 export class FinanceSavingsGoalService {
@@ -129,9 +128,6 @@ export class FinanceSavingsGoalService {
   }
 
   private positive(value: string) {
-    const amount = new Prisma.Decimal(value);
-    if (!amount.isFinite() || !amount.isPositive())
-      throw new BadRequestException('Target amount must be positive');
-    return amount;
+    return financePositiveAmount(value, 'Target amount must be positive');
   }
 }

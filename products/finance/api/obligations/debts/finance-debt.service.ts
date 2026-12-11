@@ -6,6 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { splitConsumerFinanceSharedExpense } from '@telegram-system/shared';
 import { PrismaService } from '@api/prisma/prisma.service';
 import {
   TELEGRAM_BOT_DELIVERY_WRITER,
@@ -27,11 +28,13 @@ import {
   financeObligationProfile,
 } from '@consumer-finance/api/obligations/finance-obligation-context';
 import { financeObligationDate } from '@consumer-finance/api/obligations/finance-obligation-date';
+import { growFinanceReceivable } from './finance-debt-growth';
 import { settleFinanceDebt } from './finance-debt-settlement';
 import {
   financeDebtSelect,
   financeDebtView,
 } from '@consumer-finance/api/obligations/finance-obligation-view';
+import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
 
 @Injectable()
 export class FinanceDebtService {
@@ -173,21 +176,31 @@ export class FinanceDebtService {
     profileId: string,
     input: FinanceSharedExpenseInputDto,
   ) {
-    const total = this.amount(input.amount);
-    const ownShare = this.nonNegativeAmount(input.ownShare, 'Own share');
-    const participants = input.participants.map((participant) => ({
-      ...participant,
-      name: this.name(participant.name),
-      amountValue: this.amount(participant.amount),
-    }));
-    const allocated = participants.reduce(
-      (sum, participant) => sum.plus(participant.amountValue),
-      ownShare,
+    // The own share is derived, never trusted: a client-side float difference
+    // must not decide whether the payment is recorded.
+    const split = splitConsumerFinanceSharedExpense(
+      input.amount,
+      input.participants.map((participant) => participant.amount),
     );
-    if (!allocated.equals(total))
+    if (
+      !split ||
+      (input.ownShare != null &&
+        !new Prisma.Decimal(input.ownShare).equals(split.ownShare))
+    )
       throw new BadRequestException(
         'Own share and participant debts must equal the paid amount',
       );
+    const debtIds = input.participants.flatMap(({ debtId }) => debtId ?? []);
+    if (new Set(debtIds).size !== debtIds.length)
+      throw new BadRequestException(
+        'An existing debt can be listed only once per shared expense',
+      );
+    const participants = input.participants.map((participant) => ({
+      debtId: participant.debtId,
+      name: participant.debtId ? '' : this.name(participant.name ?? ''),
+      dueDate: participant.dueDate ?? '',
+      amountValue: new Prisma.Decimal(participant.amount),
+    }));
 
     const [profile, account] = await Promise.all([
       this.ledger.profileContext(profileId),
@@ -206,8 +219,8 @@ export class FinanceDebtService {
         accountId: input.accountId,
         categoryId: input.categoryId,
         type: 'EXPENSE' as const,
-        amount: total.toString(),
-        economicAmount: ownShare.toString(),
+        amount: input.amount.trim(),
+        economicAmount: split.ownShare,
         necessity: input.necessity,
         description: input.description,
         occurredAt: input.occurredAt,
@@ -229,25 +242,42 @@ export class FinanceDebtService {
       const debts: Array<ReturnType<typeof financeDebtView>> = [];
       const scheduledAt: Date[] = [];
       for (const participant of participants) {
-        const debt = await tx.financeDebt.create({
-          data: {
-            profileId,
-            accountId: account.id,
-            direction: 'OWED_TO_ME',
-            name: participant.name,
-            amount: participant.amountValue,
-            currency: account.currency,
-            dueAt: financeObligationDate(
-              participant.dueDate,
-              obligationProfile.timezone,
-            ),
-            scheduleTimezone: obligationProfile.timezone,
-            note: input.description?.trim() || null,
-            originTransactionId: transaction.id,
-          },
-          select: financeDebtSelect,
-        });
-        const schedule = await this.schedule(tx, obligationProfile, debt);
+        const debt = participant.debtId
+          ? await growFinanceReceivable(
+              tx,
+              profileId,
+              participant.debtId,
+              participant.amountValue,
+              account.currency,
+            )
+          : await tx.financeDebt.create({
+              data: {
+                profileId,
+                accountId: account.id,
+                direction: 'OWED_TO_ME',
+                name: participant.name,
+                amount: participant.amountValue,
+                currency: account.currency,
+                dueAt: financeObligationDate(
+                  participant.dueDate,
+                  obligationProfile.timezone,
+                ),
+                scheduleTimezone: obligationProfile.timezone,
+                note: input.description?.trim() || null,
+                originTransactionId: transaction.id,
+              },
+              select: financeDebtSelect,
+            });
+        // A pending reminder quotes the old balance and is replaced; one that
+        // was already sent for a grown debt is not sent again.
+        const remind =
+          !participant.debtId ||
+          (await this.delivery.cancelPendingInTransaction(tx, {
+            financeDebtId: debt.id,
+          })) > 0;
+        const schedule = remind
+          ? await this.schedule(tx, obligationProfile, debt)
+          : null;
         if (schedule) scheduledAt.push(schedule);
         debts.push(financeDebtView(debt, obligationProfile.timezone));
       }
@@ -444,20 +474,7 @@ export class FinanceDebtService {
   }
 
   private amount(value: string) {
-    const amount = new Prisma.Decimal(value);
-    if (!amount.isFinite() || !amount.isPositive())
-      throw new BadRequestException('Debt amount must be positive');
-    return amount;
-  }
-
-  private nonNegativeAmount(value: string, label: string) {
-    try {
-      const amount = new Prisma.Decimal(value);
-      if (!amount.isFinite() || amount.isNegative()) throw new Error();
-      return amount;
-    } catch {
-      throw new BadRequestException(`${label} must be zero or positive`);
-    }
+    return financePositiveAmount(value, 'Debt amount must be positive');
   }
 
   private name(value: string) {

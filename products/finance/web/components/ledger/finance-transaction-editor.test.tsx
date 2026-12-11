@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerFinanceAccount,
+  ConsumerFinanceDebt,
   ConsumerFinanceTransaction,
 } from "@telegram-system/shared";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
@@ -16,10 +17,16 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
   },
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-obligations-api", () => ({
-  consumerFinanceObligationsApi: { createSharedExpense: vi.fn() },
+  consumerFinanceObligationsApi: { createSharedExpense: vi.fn(), debts: vi.fn() },
 }));
 
-beforeEach(() => vi.clearAllMocks());
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(consumerFinanceObligationsApi.debts).mockResolvedValue({
+    items: [],
+    nextCursor: null,
+  });
+});
 
 describe("FinanceTransactionEditor", () => {
   it("opens the transaction type requested by the global launcher", () => {
@@ -396,6 +403,102 @@ describe("FinanceTransactionEditor", () => {
         { status: "OPEN" },
       ])?.isInvalidated,
     ).toBe(true);
+  });
+
+  it("splits one payment between a new person and an existing debt with an exact own share", async () => {
+    const debt = (id: string, name: string, extra: Partial<ConsumerFinanceDebt> = {}) =>
+      ({
+        id,
+        name,
+        direction: "OWED_TO_ME",
+        status: "OPEN",
+        amount: "500",
+        currency: "PLN",
+        hasSettlementHistory: false,
+        ...extra,
+      }) as ConsumerFinanceDebt;
+    vi.mocked(consumerFinanceObligationsApi.debts).mockResolvedValue({
+      items: [
+        debt("debt-bob", "Bob"),
+        debt("debt-usd", "Dollar debt", { currency: "USD" }),
+        debt("debt-paid", "Partly repaid", { hasSettlementHistory: true }),
+        debt("debt-mine", "I owe", { direction: "I_OWE" }),
+      ],
+      nextCursor: null,
+    });
+    vi.mocked(consumerFinanceObligationsApi.createSharedExpense).mockResolvedValue({
+      transaction: { id: "shared" } as ConsumerFinanceTransaction,
+      debts: [],
+    });
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FinanceTransactionEditor
+          botId="bot"
+          accounts={[
+            {
+              id: "a",
+              name: "Card",
+              iconPresentation: { type: "unicode", value: "💳" },
+              type: "CARD",
+              currency: "PLN",
+              openingBalance: "0",
+              balance: "0",
+              defaultCurrency: "PLN",
+            },
+          ]}
+          categories={[]}
+          editing={null}
+          locale="en"
+          timezone="UTC"
+          initiallyOpenType="EXPENSE"
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
+    fireEvent.click(
+      screen.getByRole("option", { name: /Shared expense with repayments/ }),
+    );
+    const save = screen.getByRole("button", { name: "Save transaction" });
+    fireEvent.change(
+      view.container.querySelectorAll('input[inputmode="decimal"]')[0]!,
+      { target: { value: "1000" } },
+    );
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: " Ana " } });
+    fireEvent.change(screen.getByLabelText("Owes"), { target: { value: "333,33" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add person" }));
+    // Only an open debt owed to the user, in the account currency and without
+    // repayments, can receive a share.
+    const pickers = await screen.findAllByRole("button", { name: "Who owes this share" });
+    fireEvent.click(pickers[1]!);
+    expect(
+      screen.getAllByRole("option").map((option) => option.textContent),
+    ).toEqual(["New person", "Add to debt: Bob · 500 PLN"]);
+    fireEvent.click(screen.getByRole("option", { name: /Add to debt: Bob/ }));
+    expect(screen.getAllByLabelText("Person")).toHaveLength(1);
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "666.68" } });
+    // 333.33 + 666.68 is one cent more than the payment.
+    expect(save).toBeDisabled();
+    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "333.33" } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(consumerFinanceObligationsApi.createSharedExpense).toHaveBeenCalledWith(
+        "bot",
+        expect.objectContaining({
+          amount: "1000",
+          // 1000 - (333.33 + 333.33) is 333.34000000000003 in binary floats.
+          ownShare: "333.34",
+          participants: [
+            { name: "Ana", amount: "333.33", dueDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
+            { debtId: "debt-bob", amount: "333.33" },
+          ],
+        }),
+      ),
+    );
   });
 
   it("keeps the editor open and shows an API mutation failure", async () => {
