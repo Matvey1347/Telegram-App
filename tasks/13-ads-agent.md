@@ -1,10 +1,10 @@
 ---
-id: 12
+id: 13
 title: Агент рекламы и трафика: воронка и узкое горлышко
 project: nexeloq
 stage: 2
 status: queued
-order: 120
+order: 130
 depends: [9, 8]
 links:
 estimate: 12
