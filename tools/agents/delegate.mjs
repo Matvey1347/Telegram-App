@@ -171,6 +171,19 @@ function probeStart(threadId) {
   return { status: "running", error: null };
 }
 
+// Same working order for every executor: plan first, small verified steps.
+export const WORKFLOW = `Порядок работы (обязателен):
+1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md
+   и сценарием приёмки; если задача больше ~300 строк, раздели на PR и делай первый.
+2. Реализуй маленькими шагами, после каждого шага запускай тесты затронутой части.
+3. Перед PR: регрессионный тест на баг, lint/typecheck/тесты, ручная проверка сценария приёмки
+   на тестовой базе. Для AI-функций: прогон evals, если они есть. Результаты проверок — в описании PR.
+4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.`;
+const withWorkflow = (message) => `${message}
+
+---
+${WORKFLOW}`;
+
 // When the router runs inside a T3 thread, the executor is told to report
 // back to that thread, so the coordinator wakes up and hands out the next task.
 function withReportBack(message, opts) {
@@ -205,7 +218,7 @@ function attempt(candidate, instance, opts) {
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const res = t3(args, withReportBack(opts.message, opts));
+  const res = t3(args, withReportBack(opts.kind === "review" || opts.tier === "review" ? opts.message : withWorkflow(opts.message), opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
   const error = out.error ?? (res.status !== 0 ? `${res.stderr}`.trim() : null);
