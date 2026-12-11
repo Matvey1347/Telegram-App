@@ -6,7 +6,7 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { renderOwnerDigest } from "./digest-html.mjs";
+import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -118,10 +118,10 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date() }) {
+export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos }) {
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const notes = [optimizerNotes, ...flags].filter(Boolean).join("\n");
-  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now });
+  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos });
 }
 
 const MARK_START = "<!-- tasks:table:start -->";
@@ -175,8 +175,15 @@ function main([cmd, ...rest]) {
     if (state && !o["no-collect"]) saveUsageState(state);
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
-    const { subject, html, plan } = renderDigest({ tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes });
-    if (o.out) writeFileSync(o.out, html);
+    const logos = o.out ? INLINE_LOGOS : undefined;
+    const { subject, html, plan } = renderDigest({ tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes, logos });
+    if (o.out) {
+      writeFileSync(o.out, html);
+      // Inline logo attachments for Gmail send_message, in cid order (att0, att1).
+      const png = (f) => readFileSync(join(ROOT, "tools", "agents", "progress-site", "brand", f)).toString("base64");
+      const attachments = [["nexeloq-64.png", "Nexeloq.png"], ["groshly-64.png", "Groshly.png"]].map(([f, filename]) => ({ filename, mimeType: "image/png", inline: true, content: png(f) }));
+      writeFileSync(o.out.replace(/\.html?$/, "") + ".attachments.json", JSON.stringify(attachments));
+    }
     // Every digest run adds one snapshot to the history site; --publish deploys it.
     if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan }));
     if (o.publish) publish();

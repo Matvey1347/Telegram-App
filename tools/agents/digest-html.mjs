@@ -33,8 +33,12 @@ const STAGE_VIEW = {
   2: { name: "Этап 2", goal: "AI-автоматизация" },
 };
 const PROJECT_VIEW = { nexeloq: "Nexeloq", groshly: "Groshly" };
+// Gmail send tools drop remote images, so the digest command switches logos to
+// inline attachments (cid:att0 / cid:att1, see INLINE_LOGOS).
+export const INLINE_LOGOS = { nexeloq: "cid:att0", groshly: "cid:att1" };
+let logoSrc = LOGOS;
 const logo = (p, size = 22) =>
-  `<img src="${LOGOS[p]}" width="${size}" height="${size}" alt="" style="border-radius:${Math.round(size / 4)}px;vertical-align:middle;margin-right:8px">`;
+  `<img src="${logoSrc[p]}" width="${size}" height="${size}" alt="" style="border-radius:${Math.round(size / 4)}px;vertical-align:middle;margin-right:8px">`;
 const usd = (n) => `$${(n ?? 0) < 10 ? (Math.round((n ?? 0) * 100) / 100).toFixed(2) : Math.round(n).toLocaleString("en-US")}`;
 const link = (hash, text, color = C.blue) => `<a href="${SITE_URL}#${hash}" style="color:${color};text-decoration:none">${text}</a>`;
 const shortModel = (m) => m.replace(/^claude-/, "").replace(/-(\d)-(\d)$/, " $1.$2");
@@ -248,7 +252,8 @@ function deploysCard(deploys) {
   return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
 }
 
-export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date() }) {
+export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS }) {
+  logoSrc = logos;
   const current = tasks.some((t) => t.stage === 1 && t.status !== "done") ? 1 : 2;
   const stageList = tasks.filter((t) => t.stage === current);
   const c = countBy(stageList);
