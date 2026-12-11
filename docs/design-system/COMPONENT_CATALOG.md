@@ -65,6 +65,7 @@ input preserves focus, keyboard interaction, disabled state and form behavior.
 - Import: `@/components/ui/primitives`
 - Use for task modals and destructive confirmation.
 - Do not hand-roll overlay/focus behavior in feature pages.
+- The dialog is capped at 80% of the viewport height (`max-h-[80dvh]`); the body scrolls inside. Put save/cancel actions in the `footer` prop so they stay visible. Never add per-feature height limits or a custom full-screen overlay (`modal-height.test.tsx` enforces this).
 
 ### `PageHeader`
 

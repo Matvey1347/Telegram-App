@@ -310,6 +310,38 @@ export function MutualPromotionFolderFormModal({
         onBack && !saving ? <ModalBackButton label="Back to promotion types" onClick={onBack} /> : null
       }
       size="xl"
+      footer={
+        modalDrafts.pendingDrafts.length ? undefined : (
+          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => {
+                if (!folder) modalDrafts.showDraftPicker();
+                onClose();
+              }}
+              disabled={saving || Boolean(!folder && (!modalDrafts.currentDraft || !isMeaningfulDraft(draft)))}
+              className="w-full sm:w-auto"
+            >
+              {folder ? "Cancel" : "Save draft"}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void submit()}
+              disabled={saving || resourcesLoading || resourcesError}
+              className="w-full sm:w-auto"
+            >
+              {saving
+                ? "Saving…"
+                : folder
+                  ? "Save changes"
+                  : allPaid
+                    ? "Create folder"
+                    : "Create folder & add posts"}
+            </Button>
+          </div>
+        )
+      }
     >
       {modalDrafts.pendingDrafts.length ? (
         <ModalDraftPicker
@@ -376,34 +408,6 @@ export function MutualPromotionFolderFormModal({
             <FormError message="Could not load available invite links." />
           ) : null}
           <FormError message={error ?? undefined} />
-          <div className="mt-5 flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                if (!folder) modalDrafts.showDraftPicker();
-                onClose();
-              }}
-              disabled={saving || Boolean(!folder && (!modalDrafts.currentDraft || !isMeaningfulDraft(draft)))}
-              className="w-full sm:w-auto"
-            >
-              {folder ? "Cancel" : "Save draft"}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void submit()}
-              disabled={saving || resourcesLoading || resourcesError}
-              className="w-full sm:w-auto"
-            >
-              {saving
-                ? "Saving…"
-                : folder
-                  ? "Save changes"
-                  : allPaid
-                    ? "Create folder"
-                    : "Create folder & add posts"}
-            </Button>
-          </div>
         </>
       )}
     </Modal>
