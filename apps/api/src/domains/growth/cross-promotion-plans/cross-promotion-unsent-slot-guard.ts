@@ -7,6 +7,7 @@ import type {
 import type { PrismaService } from '../../../prisma/prisma.service';
 import type { ScheduledPost } from './cross-promotion-placement-input';
 import { publisherPlacements } from './cross-promotion-plan-input';
+import { recordBindings } from './cross-promotion-placement-binding';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
 const LEGACY_PUBLICATION_ID = 'legacy-publisher-publication';
@@ -151,6 +152,12 @@ export async function checkHistoricalSave(
     legacy ? LEGACY_PUBLICATION_ID : undefined,
   );
   for (const [key, { placement }] of next) {
+    // An unparsable time would silently drop a publication or its deadline.
+    if (
+      Number.isNaN(Date.parse(placement.scheduledAt)) ||
+      (placement.deleteAt && Number.isNaN(Date.parse(placement.deleteAt)))
+    )
+      throw refuse('Publication times must be valid dates.');
     const before = stored.get(key)?.placement;
     const changed =
       !before ||
@@ -198,7 +205,35 @@ export async function checkHistoricalSave(
     throw refuse(
       'A publication that has not been sent yet cannot be moved, removed or added here. Change it from its own publication schedule so Telegram is updated too.',
     );
-  return { ...dto, publicationPost };
+  // Each stored post keeps the slot it was bound to before this save, by
+  // name; a post whose binding was not proven, or whose slot is removed,
+  // stays unbound for good. A save never creates a new guess.
+  const publicationId = (slot: Slot) =>
+    legacy
+      ? dto.publicationPost.publisherPublications![0].id
+      : slot.publicationId;
+  const placementPostIds = dto.publicationPost.publisherPublications?.length
+    ? recordBindings(
+        [...stored.values()].map((slot) => ({
+          ...slot,
+          telegramChannelId: slot.placement.telegramChannelId,
+          publicationId:
+            slot.publicationId === LEGACY_PUBLICATION_ID
+              ? undefined
+              : slot.publicationId,
+        })),
+        links,
+        (slot) => {
+          const key = slotKey(
+            slot.publicationId ?? LEGACY_PUBLICATION_ID,
+            slot.telegramChannelId,
+          );
+          return next.has(key) ? publicationId(stored.get(key)!) : undefined;
+        },
+      )
+    : links;
+  const checked = { ...dto, publicationPost, placementPostIds };
+  return checked;
 }
 
 /** Untouched slots keep their exact stored instants instead of the editor's. */
@@ -243,6 +278,10 @@ function keepStoredTimes(
     ),
   };
 }
+
+/** The stored links of a checked save, each with its recorded binding. */
+export const recordedLinks = (dto: CreateCrossPromotionPlanDto) =>
+  (dto as { placementPostIds?: ScheduledPost[] }).placementPostIds;
 
 /** A conditional plan write found the row changed since it was checked. */
 export function rethrowStaleWrite(error: unknown): never {

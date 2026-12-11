@@ -34,9 +34,10 @@ import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-plac
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import {
   checkHistoricalSave,
+  recordedLinks,
   rethrowStaleWrite,
 } from './cross-promotion-unsent-slot-guard';
-import { renameMergedLinks } from './cross-promotion-placement-binding';
+import { renamePlansLinks } from './cross-promotion-placement-binding';
 
 type CounterBaseline = {
   inviteLinkId: string;
@@ -367,8 +368,7 @@ export class CrossPromotionPlansService {
     return this.readService.shape(workspaceId, updated);
   }
 
-  // Corrects a historical plan in the database only. Sent publications are
-  // records; unsent ones keep their Telegram schedule (see the guard below).
+  // Corrects history in the database only; unsent publications keep Telegram's schedule (guard).
   async updateCompleted(
     userId: string,
     id: string,
@@ -467,6 +467,7 @@ export class CrossPromotionPlansService {
         partnerChannelIds: normalized.partnerChannelIds,
         targets: dto.targets as unknown as Prisma.InputJsonValue,
         publicationPost: dto.publicationPost,
+        placementPostIds: recordedLinks(dto),
         baselineTargetCounters,
         trackingEndsAt: dto.trackingEndsAt
           ? new Date(dto.trackingEndsAt)
@@ -569,14 +570,10 @@ export class CrossPromotionPlansService {
       'partnerPublications',
       'partnerPlacements',
     );
-    // Links follow their publications' new names: bindings are kept, not guessed.
-    const [targetPlacements, sourcePlacements] = [target, source].map((plan) =>
-      renameMergedLinks(
-        plan.id,
-        plan.publicationPost as CrossPromotionPlacementPost,
-        json<ScheduledPlacement[]>(plan.placementPostIds, []),
-      ),
-    );
+    const [targetPlacements, sourcePlacements] = renamePlansLinks([
+      target,
+      source,
+    ]);
     const uniqueBy = <T>(items: T[], key: (item: T) => string) => [
       ...new Map(items.map((item) => [key(item), item])).values(),
     ];

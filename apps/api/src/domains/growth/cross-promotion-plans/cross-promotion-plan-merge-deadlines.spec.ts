@@ -140,6 +140,9 @@ const managedPosts = [
   telegramIdLastCheckedAt: null,
 }));
 
+/** What the last lifecycle wake wrote to the plan row (status, next wake). */
+let planWrite: Record<string, unknown> = {};
+
 /** The lifecycle wake for one plan row: which posts it deletes. */
 async function deletedBy(
   plan: Record<string, unknown>,
@@ -165,7 +168,10 @@ async function deletedBy(
             botPublicationConfirmedAt: now,
           },
         ]),
-        update: jest.fn().mockResolvedValue({}),
+        update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+          planWrite = data;
+          return Promise.resolve({});
+        }),
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       telegramManagedPost: {
@@ -357,4 +363,220 @@ describe('combined history plans keep each post on its own deadline', () => {
 
     await expect(deletedBy(unnamed)).resolves.toEqual([]);
   });
+
+  it('records no binding a save could later mistake for proof', async () => {
+    // Combined before names were kept: an album without a deadline and a
+    // neighbour whose deadline has passed share a channel, both already out.
+    const plan = await combinedPlan([
+      legacyPlan(
+        'plan-1',
+        [{ telegramChannelId: 'publisher-1', scheduledAt: at(-120 * minute) }],
+        [{ telegramChannelId: 'publisher-1', managedPostId: 'post-album' }],
+      ),
+      legacyPlan(
+        'plan-2',
+        [
+          {
+            telegramChannelId: 'publisher-1',
+            scheduledAt: at(-90 * minute),
+            deleteAt: at(-minute),
+          },
+        ],
+        [{ telegramChannelId: 'publisher-1', managedPostId: 'post-neighbour' }],
+      ),
+    ]);
+    const unnamed = {
+      ...plan,
+      placementPostIds: (
+        plan.placementPostIds as Array<Record<string, unknown>>
+      ).map((link) => ({ ...link, publicationId: undefined })),
+    };
+    const posts = ['post-album', 'post-neighbour'].map((id) => ({
+      ...managedPosts[0],
+      id,
+    }));
+
+    // A save removes the album's publication, leaving one slot on the channel.
+    const written = await saved(
+      unnamed,
+      publicationsOf(unnamed).filter(
+        (item) => item.id !== 'plan-1:publisherPublications:1',
+      ),
+      posts,
+    );
+
+    // Neither post inherits the remaining slot's deadline, now or later.
+    expect(
+      (written.placementPostIds as Array<{ publicationId?: string }>).map(
+        (link) => link.publicationId,
+      ),
+    ).toEqual(['unbound', 'unbound']);
+    await expect(deletedBy(written, posts)).resolves.toEqual([]);
+  });
+
+  it('never gives an oldest-format plan another plan’s deadline when combined', async () => {
+    // The second plan predates placements: only channel ids and a time.
+    const oldest = {
+      ...legacyPlan(
+        'plan-2',
+        [{ telegramChannelId: 'publisher-1', scheduledAt: at(-90 * minute) }],
+        [{ telegramChannelId: 'publisher-1', managedPostId: 'post-other' }],
+      ),
+      publicationPost: { ...content },
+    };
+    const plan = await combinedPlan([
+      legacyPlan(
+        'plan-1',
+        [
+          {
+            telegramChannelId: 'publisher-1',
+            scheduledAt: at(-120 * minute),
+            deleteAt: at(-minute),
+          },
+        ],
+        [{ telegramChannelId: 'publisher-1', managedPostId: 'post-sent' }],
+      ),
+      oldest,
+    ]);
+
+    await expect(deletedBy(plan)).resolves.toEqual(['post-sent']);
+  });
+
+  it('deletes a second post that shares the deadline once it has gone out', async () => {
+    const shared = at(-minute);
+    const plan = {
+      ...legacyPlan(
+        'plan-1',
+        [{ telegramChannelId: 'publisher-1', scheduledAt: at(-30 * minute) }],
+        [],
+      ),
+      publicationPost: {
+        ...content,
+        publisherPublications: ['a', 'b'].map((id) => ({
+          id,
+          post: content,
+          placements: [
+            {
+              telegramChannelId: `publisher-${id}`,
+              scheduledAt: at(-30 * minute),
+              deleteAt: shared,
+            },
+          ],
+        })),
+      },
+      placementPostIds: ['a', 'b'].map((id) => ({
+        telegramChannelId: `publisher-${id}`,
+        managedPostId: `post-${id}`,
+        publicationId: id,
+      })),
+    };
+    const first = {
+      ...managedPosts[0],
+      id: 'post-a',
+      telegramChannelId: 'publisher-a',
+    };
+    // Telegram holds the second one 25 seconds later.
+    const second = {
+      ...managedPosts[2],
+      id: 'post-b',
+      telegramChannelId: 'publisher-b',
+      scheduledAt: new Date(now.getTime() + 25_000),
+    };
+
+    await expect(deletedBy(plan, [first, second])).resolves.toEqual(['post-a']);
+    // Not completed: the plan wakes for the second post.
+    expect(planWrite).toMatchObject({
+      status: 'ACTIVE',
+      nextDueAt: new Date(now.getTime() + 60_000),
+    });
+
+    await expect(
+      deletedBy(plan, [
+        { ...first, telegramRemoteStatus: 'AUTO_DELETED' },
+        { ...second, status: 'PUBLISHED' },
+      ]),
+    ).resolves.toEqual(['post-a', 'post-b']);
+  });
+
+  const inAMinute = new Date(now.getTime() + 60_000);
+  const later = new Date(now.getTime() + 10 * minute);
+  it.each([
+    ['being sent', { status: 'PUBLISHING' }, inAMinute],
+    [
+      'failed with a retry planned',
+      { status: 'FAILED', deliveryNextAttemptAt: new Date(now) },
+      inAMinute,
+    ],
+    // Telegram holds it later than the deadline: wake at its own time.
+    ['scheduled later', { status: 'SCHEDULED', scheduledAt: later }, later],
+    [
+      'failed for good',
+      { status: 'FAILED', deliveryNextAttemptAt: null },
+      null,
+    ],
+  ])(
+    'keeps waking for a due post %s only while it may still go out',
+    async (_, state, wakes) => {
+      const plan = {
+        ...legacyPlan(
+          'plan-1',
+          [{ telegramChannelId: 'publisher-1', scheduledAt: at(-30 * minute) }],
+          [],
+        ),
+        publicationPost: {
+          ...content,
+          publisherPublications: [
+            {
+              id: 'a',
+              post: content,
+              placements: [
+                {
+                  telegramChannelId: 'publisher-1',
+                  scheduledAt: at(-30 * minute),
+                  deleteAt: at(-minute),
+                },
+              ],
+            },
+            // A post already out without a deadline: the plan is active.
+            {
+              id: 'z',
+              post: content,
+              placements: [
+                {
+                  telegramChannelId: 'publisher-2',
+                  scheduledAt: at(-30 * minute),
+                },
+              ],
+            },
+          ],
+        },
+        placementPostIds: [
+          {
+            telegramChannelId: 'publisher-1',
+            managedPostId: 'post-a',
+            publicationId: 'a',
+          },
+          {
+            telegramChannelId: 'publisher-2',
+            managedPostId: 'post-z',
+            publicationId: 'z',
+          },
+        ],
+      };
+      const post = {
+        ...managedPosts[0],
+        id: 'post-a',
+        scheduledAt: new Date(at(-30 * minute)),
+        ...state,
+      };
+      const sibling = {
+        ...managedPosts[0],
+        id: 'post-z',
+        telegramChannelId: 'publisher-2',
+      };
+
+      await expect(deletedBy(plan, [post, sibling])).resolves.toEqual([]);
+      expect(planWrite.nextDueAt).toEqual(wakes);
+    },
+  );
 });

@@ -85,6 +85,8 @@ export class CrossPromotionPlanLifecycleService {
               telegramRemoteStatus: true,
               telegramChannelId: true,
               publishedAt: true,
+              scheduledAt: true,
+              deliveryNextAttemptAt: true,
               telegramMessageUrls: true,
               telegramIdLastCheckedAt: true,
             },
@@ -156,22 +158,39 @@ export class CrossPromotionPlanLifecycleService {
         },
       );
       const isActive = hasPublishedPost || hasPartnerPublicationStarted;
+      // Wake for a due post that has not gone out yet but still will: at
+      // its own time, then every minute until it is out and deleted.
+      const awaiting: number[] = [];
       const dueIds = stored
         .filter((placement) => {
-          // A post that has not gone out is never handed to deletion: a
-          // deadline must not cancel it before its release.
+          // Bound by name, never guessed; unbound posts are kept.
+          const config = placementSlot(configured, placement, stored);
+          // A missing deleteAt is the persistent "no auto-delete" contract.
+          if (!config?.deleteAt || Date.parse(config.deleteAt) > now.getTime())
+            return false;
           const managedPost = managedPosts.find(
             (item) => item.id === placement.managedPostId,
           );
-          if (managedPost && managedPost.status !== 'PUBLISHED') return false;
-          // Bound by name, not by slot order or time; unbound posts are kept.
-          const config = placementSlot(configured, placement);
-          // A missing deleteAt is the persistent "no auto-delete" contract.
-          return Boolean(
-            config?.deleteAt && Date.parse(config.deleteAt) <= now.getTime(),
-          );
+          // Never handed to deletion before it is out: a deadline must not
+          // cancel a post before its release.
+          if (!managedPost || managedPost.status === 'PUBLISHED') return true;
+          if (
+            ['SCHEDULED', 'PUBLISHING'].includes(managedPost.status) ||
+            (managedPost.status === 'FAILED' &&
+              managedPost.deliveryNextAttemptAt)
+          )
+            awaiting.push(
+              Math.max(
+                now.getTime() + 60_000,
+                managedPost.scheduledAt?.getTime() ?? 0,
+              ),
+            );
+          return false;
         })
         .map((placement) => placement.managedPostId);
+      const awaitingAt = awaiting.length
+        ? new Date(Math.min(...awaiting))
+        : null;
       if (!dueIds.length) {
         const futurePublication = [...configured, ...partnerPlacements]
           .map((placement) => Date.parse(placement.scheduledAt))
@@ -206,6 +225,7 @@ export class CrossPromotionPlanLifecycleService {
             nextDueAt: earliestDate(
               lifecycleDueAt,
               pendingPublicationConfirmationAt,
+              awaitingAt,
             ),
             lastError: null,
           },
@@ -238,6 +258,8 @@ export class CrossPromotionPlanLifecycleService {
           (timestamp) =>
             Number.isFinite(timestamp) && timestamp > now.getTime(),
         );
+      // Not completed while a due post still waits to go out.
+      if (awaitingAt) future.push(awaitingAt.getTime());
       await this.prisma.crossPromotionPlan.update({
         where: { id: plan.id },
         data: future.length

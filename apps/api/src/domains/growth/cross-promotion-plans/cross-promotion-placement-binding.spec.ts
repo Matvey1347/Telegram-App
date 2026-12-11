@@ -1,9 +1,14 @@
 import {
   placementSlot,
+  recordBindings,
   renameMergedLinks,
+  UNBOUND_PUBLICATION_ID,
 } from './cross-promotion-placement-binding';
 
-const slot = (publicationId: string, telegramChannelId: string) => ({
+const slot = (
+  publicationId: string | undefined,
+  telegramChannelId: string,
+) => ({
   publicationId,
   telegramChannelId,
 });
@@ -15,44 +20,78 @@ const placement = (telegramChannelId: string) => ({
   telegramChannelId,
   scheduledAt: '2026-12-10T10:00:00.000Z',
 });
+const unnamed = (telegramChannelId: string) => ({ telegramChannelId });
 
 describe('placementSlot', () => {
   it.each([
     ['in the stored order', [first, second]],
     ['in reverse order', [second, first]],
   ])('keeps a link on the slot it names, %s', (_, slots) => {
-    expect(
-      placementSlot(slots, {
-        telegramChannelId: 'channel-1',
-        publicationId: 'plan-2:b',
-      }),
-    ).toBe(second);
+    const link = { telegramChannelId: 'channel-1', publicationId: 'plan-2:b' };
+    expect(placementSlot(slots, link, [link])).toBe(second);
   });
 
-  it('binds a link without a name to the only slot of its channel', () => {
-    expect(
-      placementSlot([first, elsewhere], { telegramChannelId: 'channel-1' }),
-    ).toBe(first);
+  it('binds an unnamed link in a one-publication plan to its channel’s slot', () => {
+    const legacy = [slot(undefined, 'channel-1'), slot(undefined, 'channel-2')];
+    const link = unnamed('channel-1');
+    expect(placementSlot(legacy, link, [link, unnamed('channel-2')])).toBe(
+      legacy[0],
+    );
   });
 
   it.each([
     [
-      'a link without a name on a channel with two slots',
-      { telegramChannelId: 'channel-1' },
-      [first, second],
+      'an unnamed link in a plan with two publications',
+      [first, elsewhere],
+      [unnamed('channel-1')],
+    ],
+    [
+      'one of two unnamed links of one channel',
+      [slot(undefined, 'channel-1')],
+      [unnamed('channel-1'), unnamed('channel-1')],
     ],
     [
       'a name no slot carries, even beside a single slot',
-      { telegramChannelId: 'channel-1', publicationId: 'a' },
       [first],
+      [{ telegramChannelId: 'channel-1', publicationId: 'a' }],
     ],
     [
       'a name two slots carry',
-      { telegramChannelId: 'channel-1', publicationId: 'plan-1:a' },
       [first, { ...first }],
+      [{ telegramChannelId: 'channel-1', publicationId: 'plan-1:a' }],
     ],
-  ])('never guesses: leaves %s unbound', (_, link, slots) => {
-    expect(placementSlot(slots, link)).toBeUndefined();
+  ])('never guesses: leaves %s unbound', (_, slots, links) => {
+    expect(placementSlot(slots, links[0], links)).toBeUndefined();
+  });
+});
+
+describe('recordBindings', () => {
+  it('names bound links and marks every other one unbound for good', () => {
+    const legacy = [slot(undefined, 'channel-1'), slot(undefined, 'channel-2')];
+    const links = [
+      unnamed('channel-1'),
+      unnamed('channel-2'),
+      unnamed('channel-2'),
+    ];
+
+    expect(
+      recordBindings(
+        legacy,
+        links,
+        (bound) => `next:${bound.telegramChannelId}`,
+      ).map((link) => link.publicationId),
+    ).toEqual([
+      'next:channel-1',
+      UNBOUND_PUBLICATION_ID,
+      UNBOUND_PUBLICATION_ID,
+    ]);
+  });
+
+  it('marks a link unbound when its slot has no name after the change', () => {
+    const link = { telegramChannelId: 'channel-1', publicationId: 'plan-1:a' };
+    expect(
+      recordBindings([first], [link], () => undefined)[0].publicationId,
+    ).toBe(UNBOUND_PUBLICATION_ID);
   });
 });
 
@@ -91,26 +130,27 @@ describe('renameMergedLinks', () => {
     expect(
       renameMergedLinks('plan-2', post, [
         { telegramChannelId: 'channel-2', managedPostId: 'post-c' },
-      ]),
-    ).toEqual([
-      {
-        telegramChannelId: 'channel-2',
-        managedPostId: 'post-c',
-        publicationId: 'plan-2:publisherPublications:1',
-      },
-    ]);
+      ])[0].publicationId,
+    ).toBe('plan-2:publisherPublications:1');
   });
 
-  it('keeps an unnamed link it cannot place safely as it was', () => {
-    const post = {
-      ...content,
-      publisherPublications: [
-        { id: 'a', post: content, placements: [placement('channel-1')] },
-        { id: 'b', post: content, placements: [placement('channel-1')] },
-      ],
-    };
-    const link = { telegramChannelId: 'channel-1', managedPostId: 'post-x' };
-
-    expect(renameMergedLinks('plan-1', post, [link])).toEqual([link]);
+  it.each([
+    [
+      'an unnamed link of a plan with two publications',
+      {
+        ...content,
+        publisherPublications: [
+          { id: 'a', post: content, placements: [placement('channel-1')] },
+          { id: 'b', post: content, placements: [placement('channel-1')] },
+        ],
+      },
+    ],
+    ['a link of the oldest format, which has no placements', { ...content }],
+  ])('marks %s unbound', (_, post) => {
+    expect(
+      renameMergedLinks('plan-1', post, [
+        { telegramChannelId: 'channel-1', managedPostId: 'post-x' },
+      ])[0].publicationId,
+    ).toBe(UNBOUND_PUBLICATION_ID);
   });
 });

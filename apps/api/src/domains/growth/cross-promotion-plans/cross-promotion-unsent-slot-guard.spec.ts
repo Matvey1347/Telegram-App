@@ -547,4 +547,22 @@ describe('updateCompleted keeps unsent publications in Telegram', () => {
     ).rejects.toThrow(BadRequestException);
     expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
   });
+
+  it.each([
+    [
+      'a deadline',
+      (value: string) => publication('second', 'publisher-1', future, value),
+    ],
+    [
+      'a publication time',
+      (value: string) => publication('second', 'publisher-1', value),
+    ],
+  ])('refuses %s that is not a valid date', async (_, slot) => {
+    const { save, prisma } = historicalPlan('PUBLISHED');
+
+    await expect(save([first, slot('next Tuesday')])).rejects.toThrow(
+      BadRequestException,
+    );
+    expect(prisma.crossPromotionPlan.update).not.toHaveBeenCalled();
+  });
 });
