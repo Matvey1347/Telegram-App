@@ -11,7 +11,13 @@ function setup() {
       findMany: jest.fn().mockResolvedValue([]),
       updateMany: jest.fn().mockResolvedValue({ count: 1 }),
     },
+    $executeRawUnsafe: jest.fn().mockResolvedValue(0),
+    $transaction: jest.fn(),
   };
+  // Maintenance deadlines resolve inside one bounded transaction.
+  prisma.$transaction.mockImplementation((work: (tx: unknown) => unknown) =>
+    work(prisma),
+  );
   return { schedule: new DueTaskSchedule(prisma as never), prisma };
 }
 

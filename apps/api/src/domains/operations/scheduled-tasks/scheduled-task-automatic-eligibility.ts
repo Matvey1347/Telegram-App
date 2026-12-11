@@ -22,11 +22,11 @@ export class ScheduledTaskAutomaticEligibility {
       select: { workspaceId: true },
       distinct: ['workspaceId'],
     });
-    await Promise.all(
-      configs.flatMap((config) =>
-        config.workspaceId ? [this.refreshWorkspace(config.workspaceId)] : [],
-      ),
-    );
+    // One workspace at a time: startup recovery must never take more than a
+    // couple of pool connections from publication.
+    for (const { workspaceId } of configs) {
+      if (workspaceId) await this.refreshWorkspace(workspaceId);
+    }
   }
 
   async refreshWorkspace(workspaceId: string) {
@@ -68,23 +68,30 @@ export class ScheduledTaskAutomaticEligibility {
           enabled: false,
           autoDisarmed: true,
         },
-        select: { id: true, schedule: true },
+        select: { id: true, schedule: true, updatedAt: true },
+        orderBy: { taskKey: 'asc' },
       });
-      await Promise.all(
-        configs.map((config) =>
-          this.prisma.scheduledTaskConfig.update({
-            where: { id: config.id },
-            data: {
-              enabled: true,
-              autoDisarmed: false,
-              nextScheduledRunAt: computeNextRunAt(
-                config.schedule as ScheduledTaskSchedule,
-                new Date(),
-              ),
-            },
-          }),
-        ),
-      );
+      // One update at a time: recovery must not fan out over the pool. The
+      // update is conditional on the snapshot, so a manual disable made in
+      // the meantime is kept.
+      for (const config of configs) {
+        await this.prisma.scheduledTaskConfig.updateMany({
+          where: {
+            id: config.id,
+            enabled: false,
+            autoDisarmed: true,
+            updatedAt: config.updatedAt,
+          },
+          data: {
+            enabled: true,
+            autoDisarmed: false,
+            nextScheduledRunAt: computeNextRunAt(
+              config.schedule as ScheduledTaskSchedule,
+              new Date(),
+            ),
+          },
+        });
+      }
       return;
     }
     await this.prisma.scheduledTaskConfig.updateMany({

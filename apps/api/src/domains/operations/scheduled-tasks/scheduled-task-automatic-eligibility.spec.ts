@@ -12,6 +12,7 @@ describe('ScheduledTaskAutomaticEligibility', () => {
               ? [
                   {
                     id: 'crm-config',
+                    updatedAt: new Date('2026-12-01T00:00:00.000Z'),
                     schedule: {
                       frequency: 'DAILY',
                       time: '06:00',
@@ -39,9 +40,15 @@ describe('ScheduledTaskAutomaticEligibility', () => {
         crmSyncEnabled: true,
       },
     });
-    expect(prisma.scheduledTaskConfig.update).toHaveBeenCalledWith(
+    // Re-enabled only if still auto-disarmed as in the snapshot.
+    expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'crm-config' },
+        where: {
+          id: 'crm-config',
+          enabled: false,
+          autoDisarmed: true,
+          updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+        },
         data: expect.objectContaining({ enabled: true, autoDisarmed: false }),
       }),
     );

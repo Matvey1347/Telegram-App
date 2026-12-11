@@ -26,7 +26,7 @@ import {
   toRunSummary,
 } from './scheduled-task-runner.service';
 import type { ScheduledTaskDefinition } from './scheduled-task.types';
-import { DueTaskSchedule } from './due-task-schedule';
+import { DueTaskSchedule, isPublicationDueKey } from './due-task-schedule';
 import { ScheduledTaskAutomaticEligibility } from './scheduled-task-automatic-eligibility';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { ScheduledTaskWakeTimer } from './scheduled-task-wake-timer';
@@ -45,6 +45,10 @@ export class ScheduledTasksService
   private readonly wakeTimer: ScheduledTaskWakeTimer;
   private readonly inFlight = new Set<string>();
   private readonly failedDueRefreshes = new Map<string, boolean>();
+  private readonly reportedUnknownKeys = new Set<string>();
+  private readonly maintenanceQueue: Array<() => void> = [];
+  private maintenanceBusy = false;
+  private maintenanceHandoff?: () => void;
   private shuttingDown = false;
 
   constructor(
@@ -63,6 +67,7 @@ export class ScheduledTasksService
           `Scheduled task wake failed: ${sanitizeOperationalError(error)}`,
         ),
       () => [...this.inFlight],
+      () => this.registry.definitions().map((definition) => definition.key),
     );
   }
 
@@ -77,11 +82,127 @@ export class ScheduledTasksService
       );
       return;
     }
-    await this.materializeSystemDefaults();
-    await this.refreshDueDrivenTasks();
-    await this.automaticEligibility.recover();
-    await this.scheduleNextWake();
+    // Arm from the persisted deadlines before any other startup work, so
+    // nothing at startup can delay the first publication wake.
+    await this.rearmWake();
     scheduledTaskWakeNotifier.on('changed', this.onDueWorkChanged);
+    void this.runStartupMaintenance();
+  }
+
+  /** A step slower than this no longer holds back the next startup step. */
+  startupStepLimitMs = 60_000;
+
+  /**
+   * Startup maintenance runs in the background, one step at a time, so it
+   * holds at most a few pool connections and never the publication wake.
+   * Publication deadlines are refreshed first; analytics recovery runs last.
+   */
+  private runStartupMaintenance() {
+    const dueKeys = this.registry
+      .definitions()
+      .filter((definition) => definition.dueDriven)
+      .map((definition) => definition.key);
+    // Every deadline lane starts on its own: a stalled lane never delays
+    // another. Publication lanes start at once and create their config if
+    // it is missing; maintenance lanes, system defaults and recovery share
+    // the bounded maintenance slot. A failure is retried by the recovery wake.
+    for (const key of dueKeys) {
+      void this.startupStep(
+        `due deadline ${key}`,
+        this.refreshDueDrivenTask(key),
+      );
+    }
+    void this.startupStep(
+      'system task defaults',
+      this.withMaintenanceSlot(() => this.materializeSystemDefaults()),
+    );
+    void this.startupStep(
+      'automatic task recovery',
+      this.withMaintenanceSlot(() => this.automaticEligibility.recover()),
+    );
+  }
+
+  /**
+   * Maintenance database work runs one at a time so it can never take the
+   * pool from publication. A holder slower than the step limit hands the
+   * slot on (and keeps running), so one stalled lane cannot block the rest.
+   */
+  private async withMaintenanceSlot<T>(work: () => Promise<T>) {
+    if (this.maintenanceBusy) {
+      const turn = new Promise<void>((resolve) =>
+        this.maintenanceQueue.push(resolve),
+      );
+      this.maintenanceHandoff?.();
+      await turn;
+    }
+    this.maintenanceBusy = true;
+    let released = false;
+    let timer: NodeJS.Timeout | undefined;
+    const release = () => {
+      if (released) return;
+      released = true;
+      if (timer) clearTimeout(timer);
+      if (this.maintenanceHandoff === armHandoff) {
+        this.maintenanceHandoff = undefined;
+      }
+      const next = this.maintenanceQueue.shift();
+      if (next) next();
+      else this.maintenanceBusy = false;
+    };
+    // Only a holder that keeps others waiting gets a hand-off deadline.
+    const armHandoff = () => {
+      if (released || timer) return;
+      timer = setTimeout(release, this.startupStepLimitMs);
+      timer.unref?.();
+    };
+    this.maintenanceHandoff = armHandoff;
+    if (this.maintenanceQueue.length) armHandoff();
+    try {
+      return await work();
+    } finally {
+      release();
+    }
+  }
+
+  /**
+   * Waits for a step up to the limit. However late it settles, its outcome
+   * is logged once and the wake is re-armed; the step is never restarted.
+   */
+  private async startupStep(name: string, work: Promise<unknown>) {
+    let late = false;
+    let timer: NodeJS.Timeout | undefined;
+    const settled = work
+      .then(
+        () => {
+          if (late) this.logger.log(`Startup ${name} finished late.`);
+        },
+        (error) =>
+          this.logger.warn(
+            `Startup ${name} failed${late ? ' after its time limit' : ''}: ${sanitizeOperationalError(error)}`,
+          ),
+      )
+      .then(() => this.rearmWake());
+    const limit = new Promise<void>((resolve) => {
+      timer = setTimeout(() => {
+        late = true;
+        this.logger.warn(
+          `Startup ${name} is still running after ${this.startupStepLimitMs} ms; continuing without it.`,
+        );
+        resolve();
+      }, this.startupStepLimitMs);
+      timer.unref?.();
+    });
+    await Promise.race([settled, limit]);
+    clearTimeout(timer);
+  }
+
+  private async rearmWake() {
+    if (this.shuttingDown) return;
+    try {
+      await this.scheduleNextWake();
+    } catch {
+      this.armRecoveryWake();
+    }
   }
 
   onApplicationShutdown() {
@@ -110,11 +231,11 @@ export class ScheduledTasksService
       if (this.shuttingDown) return;
       for (const config of configs) {
         const definition = this.registry.get(config.taskKey);
-        if (
-          !definition ||
-          !config.nextScheduledRunAt ||
-          this.inFlight.has(config.id)
-        )
+        if (!definition) {
+          this.reportUnknownTaskKey(config.taskKey);
+          continue;
+        }
+        if (!config.nextScheduledRunAt || this.inFlight.has(config.id))
           continue;
         // Keep the durable runner/lease until real completion. An unrelated
         // blocked task must never hold the timer for the next publication.
@@ -351,20 +472,23 @@ export class ScheduledTasksService
     await this.automaticEligibility.refreshWorkspace(workspace.id);
   }
 
-  private async refreshDueDrivenTasks(attempted?: Set<string>) {
-    const keys = attempted
-      ? [...attempted]
-      : this.registry
-          .definitions()
-          .filter((definition) => definition.dueDriven)
-          .map((definition) => definition.key);
-    await Promise.all(
-      keys.map((key) => this.refreshDueDrivenTask(key, attempted?.has(key))),
-    );
+  private async refreshDueDrivenTask(taskKey: string, attempted = false) {
+    if (!isPublicationDueKey(taskKey)) {
+      return this.withMaintenanceSlot(() =>
+        this.refreshDueDeadline(taskKey, attempted),
+      );
+    }
+    return this.refreshDueDeadline(taskKey, attempted);
   }
 
-  private async refreshDueDrivenTask(taskKey: string, attempted = false) {
+  private async refreshDueDeadline(taskKey: string, attempted: boolean) {
     try {
+      if (await this.dueSchedule.refresh(taskKey, attempted)) return;
+      // No enabled config: a due deadline must not depend on the other system
+      // defaults, so create just this task's config and schedule it.
+      const definition = this.registry.get(taskKey);
+      if (definition?.scope !== 'SYSTEM_MAINTENANCE') return;
+      await this.upsertDefault(definition, null, 'Europe/Warsaw');
       await this.dueSchedule.refresh(taskKey, attempted);
     } catch (error) {
       this.failedDueRefreshes.set(
@@ -375,6 +499,14 @@ export class ScheduledTasksService
       throw error;
     }
   }
+  private reportUnknownTaskKey(taskKey: string) {
+    if (this.reportedUnknownKeys.has(taskKey)) return;
+    this.reportedUnknownKeys.add(taskKey);
+    this.logger.warn(
+      `Skipping scheduled task configs with unknown key ${taskKey}: this build does not run them or wake for them.`,
+    );
+  }
+
   private async scheduleNextWake() {
     if (this.shuttingDown || isLocalTelegramBotRuntime()) return;
     await this.wakeTimer.scheduleNext();

@@ -14,6 +14,12 @@ export class ScheduledTaskWakeTimer {
     private readonly onWake: () => Promise<void>,
     private readonly onError: (error: unknown) => void,
     private readonly excludedConfigIds: () => string[] = () => [],
+    /**
+     * Task keys this build can run. A config with any other key (left by a
+     * rolled-back build or manual SQL) is never a wake deadline: the tick
+     * would skip it, so choosing it would re-arm the timer at 0 ms forever.
+     */
+    private readonly knownTaskKeys?: () => string[],
   ) {}
 
   destroy() {
@@ -32,10 +38,14 @@ export class ScheduledTaskWakeTimer {
     // or a concurrent refresh is still resolving a newer schedule.
     const scheduleGeneration = ++this.scheduleGeneration;
     const now = new Date();
+    const known = this.knownTaskKeys
+      ? { taskKey: { in: this.knownTaskKeys() } }
+      : {};
     const [ready, claimed] = await Promise.all([
       this.prisma.scheduledTaskConfig.findFirst({
         where: {
           id: { notIn: this.excludedConfigIds() },
+          ...known,
           enabled: true,
           nextScheduledRunAt: { not: null },
           OR: [
@@ -50,6 +60,7 @@ export class ScheduledTaskWakeTimer {
       this.prisma.scheduledTaskConfig.findFirst({
         where: {
           id: { notIn: this.excludedConfigIds() },
+          ...known,
           enabled: true,
           nextScheduledRunAt: { not: null },
           scheduledClaimOwner: { not: null },
