@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { Api, errors } from 'telegram';
 import type { StoredTelegramChannelReference } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
-import { waitTelegramOperationWithTimeout } from './telegram-publication-deadline';
+import * as utils from 'telegram/Utils';
 
 /** Telegram refused the edit: it and every later edit were not applied. */
 export class TelegramScheduledMoveRefused extends Error {}
@@ -72,8 +72,13 @@ export function editTelegramScheduledMessagesDate(
     ...params.instants.map((instant) => instant.getTime()),
   );
   const scheduleDate = Math.floor(params.scheduleAt.getTime() / 1000);
-  // Checked right before each request: nothing is sent late.
+  // Set once the caller stopped waiting or the move was released: from then
+  // on nothing is sent, whatever the clocks say.
+  let stopped = false;
+  // Checked right before every actual request: nothing is sent late.
   const mayStillSend = () => {
+    if (stopped)
+      throw new Error('Telegram scheduled move stopped; nothing more sent');
     if (performance.now() >= deadline)
       throw new Error(
         'Telegram scheduled move budget spent; nothing more sent',
@@ -84,11 +89,10 @@ export function editTelegramScheduledMessagesDate(
       );
   };
   let client: Awaited<ReturnType<Context['createClient']>> | undefined;
-  let released = false;
   let returned = false;
   // Frees the account (only for this move) and returns this borrow, once.
   const finish = async () => {
-    released = true;
+    stopped = true;
     if (movesInFlight.get(account) === move) movesInFlight.delete(account);
     if (client && !returned) {
       returned = true;
@@ -100,14 +104,37 @@ export function editTelegramScheduledMessagesDate(
     params.releaseAfterMs ?? TELEGRAM_SCHEDULED_MOVE_RELEASE_MS,
   );
   release.unref?.();
-  const stopIfReleased = () => {
-    if (released)
-      throw new Error('Telegram scheduled move released; nothing more sent');
+  // One actual request, sent once: invoke() would re-send the same edit on
+  // its own after a server error or a short flood wait, past every check.
+  const sendOnce = async (request: Api.messages.EditMessage) => {
+    mayStillSend();
+    await request.resolve(client, utils);
+    const sender = (
+      client as unknown as {
+        _sender?: { send(request: unknown): Promise<unknown> };
+      }
+    )._sender;
+    if (!sender)
+      throw new Error('Telegram transport is not connected; nothing sent');
+    mayStillSend();
+    return sender.send(request);
   };
+  // The connect wait is bounded; the signal can only fire before the borrow is
+  // granted. After that it never fires: the pool would close the shared
+  // transport for every sibling on an abort.
+  const connecting = new AbortController();
+  const giveUpConnect = setTimeout(
+    () => connecting.abort(new Error('Telegram connect budget spent')),
+    params.timeoutMs,
+  );
+  giveUpConnect.unref?.();
   const work = (async () => {
     try {
-      client = await context.createClient(params);
-      stopIfReleased();
+      try {
+        client = await context.createClient(params, connecting.signal);
+      } finally {
+        clearTimeout(giveUpConnect);
+      }
       mayStillSend();
       const resolved = await context.resolveStoredChannel(
         client,
@@ -121,10 +148,8 @@ export function editTelegramScheduledMessagesDate(
           'The selected Telegram account no longer has edit rights.',
         );
       for (const id of params.messageIds) {
-        stopIfReleased();
-        mayStillSend();
         try {
-          await client.invoke(
+          await sendOnce(
             new Api.messages.EditMessage({
               peer: resolved.peer,
               id: Number(id),
@@ -146,9 +171,25 @@ export function editTelegramScheduledMessagesDate(
       await finish();
     }
   })();
-  return waitTelegramOperationWithTimeout(
-    work,
-    params.timeoutMs,
-    'Telegram scheduled move',
-  );
+  return new Promise<void>((resolve, reject) => {
+    const wait = setTimeout(() => {
+      stopped = true;
+      reject(
+        new Error(
+          `Telegram scheduled move timed out after ${params.timeoutMs}ms`,
+        ),
+      );
+    }, params.timeoutMs);
+    wait.unref?.();
+    work.then(
+      () => {
+        clearTimeout(wait);
+        resolve();
+      },
+      (error: unknown) => {
+        clearTimeout(wait);
+        reject(error instanceof Error ? error : new Error(String(error)));
+      },
+    );
+  });
 }

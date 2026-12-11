@@ -29,13 +29,17 @@ const rights =
   (isCreator = true, editMessages = false) =>
   () =>
     Promise.resolve({
-      peer: 'peer',
+      peer: new Api.InputPeerSelf(),
       channel: { isCreator, adminRights: { editMessages } },
     });
 
 function transport(resolve = rights()) {
+  // One actual request each: the sender, never invoke() with its retries.
   const invoke = jest.fn((request: unknown) => Promise.resolve(request));
-  const client = { invoke };
+  const client = {
+    _sender: { send: invoke },
+    getInputEntity: (peer: unknown) => Promise.resolve(peer),
+  };
   const close = jest.fn<Promise<void>, [unknown]>(() => Promise.resolve());
   const context = {
     createClient: jest.fn(() => Promise.resolve(client)),
@@ -69,14 +73,16 @@ describe('editTelegramScheduledMessagesDate', () => {
     expect(close).toHaveBeenCalledWith(client);
   });
 
-  it('borrows the transport without a signal that could cancel it', async () => {
+  it('never fires its connect signal once the borrow is granted', async () => {
     const { context, edit } = transport();
 
-    await edit();
-    expect(context.createClient).toHaveBeenCalledWith(
-      expect.objectContaining({ session: 's' }),
-    );
-    expect((context.createClient.mock.calls[0] as unknown[]).length).toBe(1);
+    await edit({ session: 'granted', timeoutMs: 20 });
+    await new Promise((resolve) => setTimeout(resolve, 40));
+    const [, signal] = context.createClient.mock.calls[0] as unknown as [
+      unknown,
+      AbortSignal,
+    ];
+    expect(signal.aborted).toBe(false);
   });
 
   it('treats an unchanged message as already moved', async () => {
@@ -170,6 +176,67 @@ describe('editTelegramScheduledMessagesDate', () => {
   });
 });
 
+describe('editTelegramScheduledMessagesDate sends each edit exactly once', () => {
+  it.each([
+    [
+      'a flood wait, as a refusal',
+      new errors.FloodWaitError({} as never),
+      true,
+    ],
+    [
+      'a server error, as an unknown outcome',
+      new errors.RPCError('INTERNAL', {} as never, 500),
+      false,
+    ],
+  ])('never re-sends after %s', async (_, failure, refused) => {
+    const { invoke, edit } = transport();
+    invoke.mockRejectedValueOnce(failure);
+
+    const error = await edit({ session: `once-${String(refused)}` }).catch(
+      (caught: unknown) => caught,
+    );
+    expect(error instanceof TelegramScheduledMoveRefused).toBe(refused);
+    // One actual request; nothing more for this or the next message.
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+
+  it('checks again right before the send, after the request is resolved', async () => {
+    const { client, invoke, edit } = transport();
+    const clock = jest.spyOn(performance, 'now');
+    const start = performance.now();
+    clock.mockReturnValue(start);
+    (
+      client as { getInputEntity: (peer: unknown) => Promise<unknown> }
+    ).getInputEntity = (peer) => {
+      // Resolving stalls past the budget.
+      clock.mockReturnValue(start + 30_000);
+      return Promise.resolve(peer);
+    };
+
+    await expect(edit({ session: 'resolve-stall' })).rejects.toThrow(/budget/);
+    clock.mockRestore();
+    expect(invoke).not.toHaveBeenCalled();
+  });
+
+  it('sends nothing once the caller stopped waiting, whatever the clocks say', async () => {
+    const { invoke, edit } = transport();
+    // The monotonic budget never runs out here: only the stop counts.
+    const clock = jest.spyOn(performance, 'now').mockReturnValue(0);
+    let settle!: () => void;
+    invoke.mockImplementationOnce(
+      () => new Promise<void>((resolve) => (settle = resolve)),
+    );
+
+    await expect(edit({ session: 'stopped', timeoutMs: 20 })).rejects.toThrow(
+      /timed out/,
+    );
+    settle();
+    await new Promise((resolve) => setImmediate(resolve));
+    clock.mockRestore();
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('editTelegramScheduledMessagesDate per account', () => {
   it('runs one move per account at a time; another account is not held up', async () => {
     const { invoke, edit } = transport();
@@ -258,7 +325,7 @@ describe('editTelegramScheduledMessagesDate per account', () => {
     await new Promise((resolve) => setTimeout(resolve, 40));
 
     settle();
-    await expect(moving).rejects.toThrow(/released/);
+    await expect(moving).rejects.toThrow(/stopped/);
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
@@ -281,11 +348,10 @@ describe('editTelegramScheduledMessagesDate on the shared session pool', () => {
     );
     let sent = false;
     const physical = {
-      invoke: jest.fn((request: unknown) =>
-        request instanceof Api.messages.EditMessage
-          ? new Promise(() => undefined) // The move's edit hangs.
-          : Promise.resolve((sent = true)),
-      ),
+      // The move's edit hangs on the shared transport.
+      _sender: { send: jest.fn(() => new Promise(() => undefined)) },
+      getInputEntity: (peer: unknown) => Promise.resolve(peer),
+      invoke: jest.fn(() => Promise.resolve((sent = true))),
     };
     const open = () => Promise.resolve(physical);
     const publishing = new AbortController();
@@ -312,6 +378,50 @@ describe('editTelegramScheduledMessagesDate on the shared session pool', () => {
     await expect(publication.invoke('send')).resolves.toBe(true);
     expect(sent).toBe(true);
     expect(closePhysical).not.toHaveBeenCalled();
+    await pool.close(publication);
+  });
+
+  it('gives up a hung connect at its budget without holding the next publication', async () => {
+    const closePhysical = jest.fn(() => Promise.resolve());
+    const pool = new TelegramMtprotoSessionPool<object>(closePhysical);
+    const physical = {
+      _sender: { send: jest.fn(() => Promise.resolve()) },
+      getInputEntity: (peer: unknown) => Promise.resolve(peer),
+      invoke: jest.fn(() => Promise.resolve('sent')),
+    };
+    let opened = 0;
+    // The first connect hangs until it is abandoned; the next one succeeds.
+    const open = (signal: AbortSignal) =>
+      ++opened === 1
+        ? new Promise<typeof physical>((_, reject) =>
+            signal.addEventListener('abort', () =>
+              reject(new Error('aborted')),
+            ),
+          )
+        : Promise.resolve(physical);
+    const context = {
+      createClient: (_: unknown, signal?: AbortSignal) =>
+        pool.acquire('session', 'app', open, signal),
+      closeClient: (client: object) => pool.close(client),
+      resolveStoredChannel: rights(),
+    };
+
+    await expect(
+      editTelegramScheduledMessagesDate(
+        context as never,
+        params({ session: 'hung-connect', timeoutMs: 20 }),
+      ),
+    ).rejects.toThrow();
+
+    const publishing = new AbortController();
+    const publication = (await pool.acquire(
+      'session',
+      'app',
+      open,
+      publishing.signal,
+    )) as typeof physical;
+    await expect(publication.invoke()).resolves.toBe('sent');
+    expect(opened).toBe(2);
     await pool.close(publication);
   });
 });
