@@ -27,16 +27,20 @@ remote operation was not identified. Restart restored service, not the defect.
 - Scheduled and stale-recovery deadlines are queried separately; an old
   PUBLISHING record must not hide a newer SCHEDULED deadline.
 - At startup the first wake is armed from the persisted deadlines before any
-  other work. Publication deadlines are then resolved from the due posts
-  themselves, before and independently of the other system defaults: a
-  missing publication config is recreated on its own (also on a due-work
-  signal), and a failure is retried by the recovery wake. System defaults,
-  other due deadlines (VP and maintenance) and automatic-task recovery follow
-  in the background one step at a time; recovery refreshes workspaces and
-  re-enables configs one row at a time, so it holds at most two pool
-  connections. A step slower than 60 seconds no longer
-  holds back the next one; whenever a step settles, even late, its outcome is
-  logged once and the wake is re-armed. A step is never restarted.
+  other work. Every due-deadline lane then starts on its own, so a stalled lane
+  never delays another. Publication lanes (`*.publish_due`) run outside any
+  queue and resolve from the due posts themselves; a missing publication config
+  is recreated on its own (also on a due-work signal), independent of the other
+  system defaults. A failure is retried by the recovery wake.
+- Maintenance database work (other due deadlines, system defaults, automatic
+  task recovery) shares one slot, so it cannot take the pool from publication.
+  A maintenance deadline is read in one short transaction on one connection
+  with `lock_timeout` 5 s and `statement_timeout` 15 s. A holder that keeps
+  others waiting longer than 60 seconds hands the slot on. Recovery refreshes
+  workspaces and re-enables configs one row at a time, each re-enable
+  conditional on the auto-disarmed snapshot, so a manual disable is kept.
+- Whenever a startup step settles, even late, its outcome is logged once and
+  the wake is re-armed. A step is never restarted.
 - Only task keys known to the running build are wake deadlines. A config with
   an unknown key (rolled-back build, manual SQL) is skipped and logged once per
   key instead of re-arming the timer at 0 ms.

@@ -26,7 +26,7 @@ import {
   toRunSummary,
 } from './scheduled-task-runner.service';
 import type { ScheduledTaskDefinition } from './scheduled-task.types';
-import { DueTaskSchedule } from './due-task-schedule';
+import { DueTaskSchedule, isPublicationDueKey } from './due-task-schedule';
 import { ScheduledTaskAutomaticEligibility } from './scheduled-task-automatic-eligibility';
 import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { ScheduledTaskWakeTimer } from './scheduled-task-wake-timer';
@@ -34,8 +34,6 @@ import { ScheduledTaskDomainDueResolverService } from './scheduled-task-domain-d
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
-
-const isPublicationKey = (key: string) => key.endsWith('.publish_due');
 
 @Injectable()
 export class ScheduledTasksService
@@ -48,6 +46,9 @@ export class ScheduledTasksService
   private readonly inFlight = new Set<string>();
   private readonly failedDueRefreshes = new Map<string, boolean>();
   private readonly reportedUnknownKeys = new Set<string>();
+  private readonly maintenanceQueue: Array<() => void> = [];
+  private maintenanceBusy = false;
+  private maintenanceHandoff?: () => void;
   private shuttingDown = false;
 
   constructor(
@@ -96,28 +97,70 @@ export class ScheduledTasksService
    * holds at most a few pool connections and never the publication wake.
    * Publication deadlines are refreshed first; analytics recovery runs last.
    */
-  private async runStartupMaintenance() {
+  private runStartupMaintenance() {
     const dueKeys = this.registry
       .definitions()
       .filter((definition) => definition.dueDriven)
       .map((definition) => definition.key);
-    const dueStep = (key: string): [string, () => Promise<unknown>] => [
-      `due deadline ${key}`,
-      () => this.refreshDueDrivenTask(key),
-    ];
-    // Publication deadlines first and on their own: each creates its config
-    // if missing, so neither a system-defaults failure nor a missing config
-    // can leave a due publication without a wake. A failure is retried by
-    // the recovery wake.
-    const steps: Array<[string, () => Promise<unknown>]> = [
-      ...dueKeys.filter(isPublicationKey).map(dueStep),
-      ['system task defaults', () => this.materializeSystemDefaults()],
-      ...dueKeys.filter((key) => !isPublicationKey(key)).map(dueStep),
-      ['automatic task recovery', () => this.automaticEligibility.recover()],
-    ];
-    for (const [name, run] of steps) {
-      if (this.shuttingDown) return;
-      await this.startupStep(name, run());
+    // Every deadline lane starts on its own: a stalled lane never delays
+    // another. Publication lanes start at once and create their config if
+    // it is missing; maintenance lanes, system defaults and recovery share
+    // the bounded maintenance slot. A failure is retried by the recovery wake.
+    for (const key of dueKeys) {
+      void this.startupStep(
+        `due deadline ${key}`,
+        this.refreshDueDrivenTask(key),
+      );
+    }
+    void this.startupStep(
+      'system task defaults',
+      this.withMaintenanceSlot(() => this.materializeSystemDefaults()),
+    );
+    void this.startupStep(
+      'automatic task recovery',
+      this.withMaintenanceSlot(() => this.automaticEligibility.recover()),
+    );
+  }
+
+  /**
+   * Maintenance database work runs one at a time so it can never take the
+   * pool from publication. A holder slower than the step limit hands the
+   * slot on (and keeps running), so one stalled lane cannot block the rest.
+   */
+  private async withMaintenanceSlot<T>(work: () => Promise<T>) {
+    if (this.maintenanceBusy) {
+      const turn = new Promise<void>((resolve) =>
+        this.maintenanceQueue.push(resolve),
+      );
+      this.maintenanceHandoff?.();
+      await turn;
+    }
+    this.maintenanceBusy = true;
+    let released = false;
+    let timer: NodeJS.Timeout | undefined;
+    const release = () => {
+      if (released) return;
+      released = true;
+      if (timer) clearTimeout(timer);
+      if (this.maintenanceHandoff === armHandoff) {
+        this.maintenanceHandoff = undefined;
+      }
+      const next = this.maintenanceQueue.shift();
+      if (next) next();
+      else this.maintenanceBusy = false;
+    };
+    // Only a holder that keeps others waiting gets a hand-off deadline.
+    const armHandoff = () => {
+      if (released || timer) return;
+      timer = setTimeout(release, this.startupStepLimitMs);
+      timer.unref?.();
+    };
+    this.maintenanceHandoff = armHandoff;
+    if (this.maintenanceQueue.length) armHandoff();
+    try {
+      return await work();
+    } finally {
+      release();
     }
   }
 
@@ -430,6 +473,15 @@ export class ScheduledTasksService
   }
 
   private async refreshDueDrivenTask(taskKey: string, attempted = false) {
+    if (!isPublicationDueKey(taskKey)) {
+      return this.withMaintenanceSlot(() =>
+        this.refreshDueDeadline(taskKey, attempted),
+      );
+    }
+    return this.refreshDueDeadline(taskKey, attempted);
+  }
+
+  private async refreshDueDeadline(taskKey: string, attempted: boolean) {
     try {
       if (await this.dueSchedule.refresh(taskKey, attempted)) return;
       // No enabled config: a due deadline must not depend on the other system

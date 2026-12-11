@@ -86,11 +86,16 @@ describe('ScheduledTasksService', () => {
         }),
         findUnique: jest.fn().mockResolvedValue(config),
       },
+      $executeRawUnsafe: jest.fn().mockResolvedValue(0),
+      $transaction: jest.fn(),
       scheduledTaskRun: {
         findFirst: jest.fn().mockResolvedValue(null),
         findMany: jest.fn().mockResolvedValue([]),
       },
     };
+    prisma.$transaction.mockImplementation((work: (tx: unknown) => unknown) =>
+      work(prisma),
+    );
     const registry = {
       definitions: jest.fn().mockReturnValue([definition, systemDefinition]),
       get: jest.fn((key: string) =>

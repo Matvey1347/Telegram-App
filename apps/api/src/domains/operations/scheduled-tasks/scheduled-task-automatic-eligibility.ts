@@ -68,12 +68,20 @@ export class ScheduledTaskAutomaticEligibility {
           enabled: false,
           autoDisarmed: true,
         },
-        select: { id: true, schedule: true },
+        select: { id: true, schedule: true, updatedAt: true },
+        orderBy: { taskKey: 'asc' },
       });
-      // One update at a time: recovery must not fan out over the pool.
+      // One update at a time: recovery must not fan out over the pool. The
+      // update is conditional on the snapshot, so a manual disable made in
+      // the meantime is kept.
       for (const config of configs) {
-        await this.prisma.scheduledTaskConfig.update({
-          where: { id: config.id },
+        await this.prisma.scheduledTaskConfig.updateMany({
+          where: {
+            id: config.id,
+            enabled: false,
+            autoDisarmed: true,
+            updatedAt: config.updatedAt,
+          },
           data: {
             enabled: true,
             autoDisarmed: false,

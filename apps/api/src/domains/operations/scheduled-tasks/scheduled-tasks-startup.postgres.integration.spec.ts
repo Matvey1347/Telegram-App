@@ -8,9 +8,12 @@ import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-tas
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
 
-const waitFor = async (condition: () => boolean, timeoutMs = 5_000) => {
+const waitFor = async (
+  condition: () => boolean | Promise<boolean>,
+  timeoutMs = 5_000,
+) => {
   const deadline = Date.now() + timeoutMs;
-  while (!condition()) {
+  while (!(await condition())) {
     if (Date.now() > deadline) throw new Error('condition not reached');
     await new Promise((resolve) => setTimeout(resolve, 20));
   }
@@ -123,12 +126,14 @@ integration('Scheduler startup with real PostgreSQL', () => {
       key?: string;
       defaults?: 'fail' | 'hang';
       stepLimitMs?: number;
+      /** More due-driven system tasks, with their domain due time if any. */
+      extra?: Record<string, Date | undefined>;
     } = {},
   ) {
     const key = options.key ?? publicationKey;
-    const publication = {
-      key,
-      dueDriven: options.dueDriven ?? false,
+    const definition = (taskKey: string, dueDriven: boolean) => ({
+      key: taskKey,
+      dueDriven,
       name: 'Publication',
       description: 'Due publication',
       scope: 'SYSTEM_MAINTENANCE' as const,
@@ -141,9 +146,15 @@ integration('Scheduler startup with real PostgreSQL', () => {
       supportedFrequencies: ['INTERVAL' as const],
       notificationSupported: false,
       execute: jest.fn(),
-    };
+    });
+    const definitions = [
+      definition(key, options.dueDriven ?? false),
+      ...Object.keys(options.extra ?? {}).map((taskKey) =>
+        definition(taskKey, true),
+      ),
+    ];
     const runner = {
-      executeScheduledOccurrence: jest.fn(async () => {
+      executeScheduledOccurrence: jest.fn(async (task: { key: string }) => {
         if (postId) {
           await admin.telegramManagedPost.updateMany({
             where: { id: postId },
@@ -151,7 +162,7 @@ integration('Scheduler startup with real PostgreSQL', () => {
           });
         }
         await admin.scheduledTaskConfig.updateMany({
-          where: { lockKey: `${key}:system` },
+          where: { lockKey: `${task.key}:system` },
           data: { nextScheduledRunAt: new Date(Date.now() + 3_600_000) },
         });
         return null;
@@ -160,11 +171,15 @@ integration('Scheduler startup with real PostgreSQL', () => {
     const service = new ScheduledTasksService(
       db as never,
       {
-        definitions: () => [publication],
-        get: (taskKey: string) => (taskKey === key ? publication : null),
+        definitions: () => definitions,
+        get: (taskKey: string) =>
+          definitions.find((item) => item.key === taskKey) ?? null,
       } as never,
       runner as never,
-      { nextDueAt: () => Promise.resolve(undefined) } as never,
+      {
+        nextDueAt: (taskKey: string) =>
+          Promise.resolve(options.extra?.[taskKey]),
+      } as never,
     );
     service.startupStepLimitMs = options.stepLimitMs ?? 200;
     const internals = service as unknown as {
@@ -202,6 +217,111 @@ integration('Scheduler startup with real PostgreSQL', () => {
           WHERE datname = current_database() AND wait_event_type = 'Lock'`
       )[0].count,
     );
+
+  /** Replaces a system task's config for one test and restores it after. */
+  async function swapSystemConfig(taskKey: string) {
+    const lockKey = `${taskKey}:system`;
+    const saved = await admin.scheduledTaskConfig.findUnique({
+      where: { lockKey },
+    });
+    await admin.scheduledTaskConfig.deleteMany({ where: { lockKey } });
+    await admin.scheduledTaskConfig.create({
+      data: {
+        taskKey,
+        scope: 'SYSTEM_MAINTENANCE',
+        lockKey,
+        schedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 60,
+          timezone: 'UTC',
+        },
+        nextScheduledRunAt: null,
+      },
+    });
+    return async () => {
+      await admin.scheduledTaskConfig.deleteMany({ where: { lockKey } });
+      if (saved)
+        await admin.scheduledTaskConfig.create({ data: saved as never });
+    };
+  }
+
+  it('keeps publication on its own connections while a maintenance resolver is blocked', async () => {
+    const deletions = 'telegram_ad_sales.due_deletions';
+    const restore = await swapSystemConfig(deletions);
+    // The deletion resolver's four reads all wait on this lock.
+    const release = await hold(
+      'LOCK TABLE "TelegramAdSalePlacement" IN ACCESS EXCLUSIVE MODE',
+    );
+    const { service, runner } = await start({
+      extra: { [deletions]: undefined },
+    });
+    try {
+      await waitFor(
+        () => runner.executeScheduledOccurrence.mock.calls.length > 0,
+      );
+      expect(await blockedRecoveryQueries()).toBeLessThanOrEqual(1);
+    } finally {
+      service.onApplicationShutdown();
+      await release();
+      await restore();
+    }
+  });
+
+  it('keeps a manual disable made while recovery re-enables other rows', async () => {
+    const workspaceId = workspaceIds[0];
+    await admin.telegramChannel.create({
+      data: { workspaceId, title: 'Eligible startup channel' },
+    });
+    const keys = [
+      'telegram.broadcast_stats.sync',
+      'telegram.daily_analytics.sync',
+      'telegram.post_metrics.sync',
+    ];
+    for (const taskKey of keys) {
+      await admin.scheduledTaskConfig.create({
+        data: {
+          workspaceId,
+          taskKey,
+          scope: 'WORKSPACE_OPERATION',
+          lockKey: `${taskKey}:workspace:${workspaceId}`,
+          enabled: false,
+          schedule: { frequency: 'DAILY', time: '00:00', timezone: 'UTC' },
+        },
+      });
+    }
+    await admin.scheduledTaskConfig.updateMany({
+      where: { workspaceId },
+      data: { autoDisarmed: true },
+    });
+    // Recovery re-enables in key order; the first row is held elsewhere.
+    const release = await hold(
+      `SELECT id FROM "ScheduledTaskConfig" WHERE "lockKey" = 'telegram.broadcast_stats.sync:workspace:${workspaceId}' FOR UPDATE`,
+    );
+    const { service, rearm } = await start();
+    const manual = `telegram.post_metrics.sync:workspace:${workspaceId}`;
+    try {
+      await waitFor(async () => (await blockedRecoveryQueries()) === 1);
+      // An admin switches one of the later rows off meanwhile.
+      await admin.scheduledTaskConfig.update({
+        where: { lockKey: manual },
+        data: { enabled: false, autoDisarmed: false },
+      });
+      const rearms = rearm.mock.calls.length;
+      await release();
+      await waitFor(() => rearm.mock.calls.length > rearms);
+      await waitFor(async () => (await blockedRecoveryQueries()) === 0);
+      expect(
+        await admin.scheduledTaskConfig.findUnique({
+          where: { lockKey: manual },
+          select: { enabled: true },
+        }),
+      ).toEqual({ enabled: false });
+    } finally {
+      service.onApplicationShutdown();
+      await release();
+      await admin.telegramChannel.deleteMany({ where: { workspaceId } });
+    }
+  });
 
   it('dispatches publication while recovery is blocked and re-arms after a late failure', async () => {
     const release = await lockChannels();
@@ -423,6 +543,33 @@ integration('Scheduler startup with real PostgreSQL', () => {
         );
       } finally {
         service.onApplicationShutdown();
+      }
+    });
+
+    it('keeps the VP publication lane independent of a blocked LOCAL lane', async () => {
+      await createConfig();
+      const vp = 'mutual_promotion.publish_due';
+      const restore = await swapSystemConfig(vp);
+      // The LOCAL lane waits on its locked config row.
+      const release = await hold(
+        `SELECT id FROM "ScheduledTaskConfig" WHERE "lockKey" = '${lockKey}' FOR UPDATE`,
+      );
+      const { service, runner } = await start({
+        key,
+        dueDriven: true,
+        stepLimitMs: 60_000,
+        extra: { [vp]: new Date(Date.now() - 1_000) },
+      });
+      try {
+        await waitFor(() =>
+          runner.executeScheduledOccurrence.mock.calls.some(
+            ([task]) => task.key === vp,
+          ),
+        );
+      } finally {
+        service.onApplicationShutdown();
+        await release();
+        await restore();
       }
     });
 
