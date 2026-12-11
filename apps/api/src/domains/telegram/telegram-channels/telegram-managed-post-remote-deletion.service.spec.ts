@@ -94,6 +94,39 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
     expect(mtproto.deletePublishedMessages).not.toHaveBeenCalled();
   });
 
+  it('never deletes a post while a time move owns it', async () => {
+    const moving = {
+      ...nativeScheduledPost('moving'),
+      scheduledAt: new Date(Date.now() + 86_400_000),
+      telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
+      deliveryClaimOwner: 'move:operation@1',
+    };
+    const published = {
+      ...post('published', ['11']),
+      deliveryClaimOwner: null,
+    };
+    prisma.telegramManagedPost.findMany.mockResolvedValue([moving, published]);
+    sourceAccess.sourcesForChannel.mockResolvedValue([
+      source('bot-1', TelegramSourceType.BOT),
+    ]);
+
+    const result = await service.deletePublishedManagedPosts({
+      workspaceId: 'workspace-1',
+      managedPostIds: ['moving', 'published'],
+    });
+
+    expect(result.results).toContainEqual(
+      expect.objectContaining({ postId: 'moving', success: false }),
+    );
+    expect(result).toMatchObject({ deleted: 1, failed: 1 });
+    expect(result.results).toContainEqual({
+      postId: 'published',
+      success: true,
+    });
+    expect(mtproto.getManagedPostMessages).not.toHaveBeenCalled();
+    expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
+  });
+
   it('batches posts through their original capable bot and retains their rows', async () => {
     prisma.telegramManagedPost.findMany.mockResolvedValue([
       post('post-1', ['11', '12']),

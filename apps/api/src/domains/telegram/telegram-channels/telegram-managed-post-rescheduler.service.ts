@@ -10,6 +10,7 @@ import {
   overlappingNativeSchedules,
   requestedRescheduleOutcomes,
   ordinaryScheduledPostWhere,
+  reschedulerClaimableWhere,
   preservedScheduleStage,
 } from './telegram-managed-post-rescheduler-repair';
 import { Injectable } from '@nestjs/common';
@@ -266,10 +267,7 @@ export class TelegramManagedPostReschedulerService {
               { nativeRecovery: { is: null } },
               { nativeRecovery: { is: { status: { notIn: ['STARTED', 'UNKNOWN'] } } } },
             ] }],
-            OR: [
-              { deliveryClaimOwner: null },
-              { deliveryClaimExpiresAt: { lte: new Date() } },
-            ],
+            ...reschedulerClaimableWhere(new Date()),
           },
           data: {
             deliveryClaimOwner: owner,

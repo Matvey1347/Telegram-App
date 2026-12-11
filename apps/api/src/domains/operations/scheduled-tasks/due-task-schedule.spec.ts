@@ -238,6 +238,23 @@ describe('DueTaskSchedule', () => {
     ).toEqual(new Date(now.getTime() + 60_000));
   });
 
+  it('wakes reconciliation when an unobserved time move claim expires', async () => {
+    const { schedule, prisma } = setup();
+    const expires = new Date(now.getTime() + 90_000);
+    prisma.telegramManagedPost.findFirst.mockImplementation(
+      (query: { where: { deliveryClaimOwner?: unknown } }) =>
+        Promise.resolve(
+          query.where.deliveryClaimOwner
+            ? { deliveryClaimExpiresAt: expires }
+            : null,
+        ),
+    );
+
+    await expect(
+      schedule.nextDueAt('telegram.managed_posts.reconcile_due'),
+    ).resolves.toEqual(expires);
+  });
+
   it('changes managed-post due time after the eligible row makes progress', async () => {
     const { schedule, prisma } = setup();
     const rawDue = new Date(now.getTime() - 60_000);

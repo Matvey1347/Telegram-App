@@ -4,6 +4,7 @@ import {
   assertMissingNativeScheduleRepairable,
   historyCandidatesForReschedule,
   preservedScheduleStage,
+  reschedulerClaimableWhere,
 } from './telegram-managed-post-rescheduler-repair';
 import type { ReschedulerAccountContext } from './telegram-managed-post-rescheduler.remote';
 
@@ -211,5 +212,32 @@ describe('existing native identity before mutation', () => {
     ).not.toThrow();
     expect(context.scheduledIds.size).toBe(0);
     expect(context.error).toBeDefined();
+  });
+});
+
+describe('rescheduler claim admission', () => {
+  /** Evaluates the claim filter the way PostgreSQL does, NULL included. */
+  function claimable(owner: string | null, expiresAt: Date | null) {
+    const now = new Date('2026-12-10T10:00:00.000Z');
+    const [free, expired] = reschedulerClaimableWhere(now).OR as [
+      unknown,
+      { NOT: { deliveryClaimOwner: { startsWith: string } } },
+    ];
+    expect(free).toEqual({ deliveryClaimOwner: null });
+    const prefix = expired.NOT.deliveryClaimOwner.startsWith;
+    return (
+      owner === null ||
+      (expiresAt !== null && expiresAt <= now && !owner.startsWith(prefix))
+    );
+  }
+  const past = new Date('2026-12-10T09:00:00.000Z');
+
+  it('admits a free post or another operation whose claim expired', () => {
+    expect(claimable(null, null)).toBe(true);
+    expect(claimable('reschedule:old', past)).toBe(true);
+  });
+
+  it('never takes over an expired time move', () => {
+    expect(claimable('move:operation@1', past)).toBe(false);
   });
 });

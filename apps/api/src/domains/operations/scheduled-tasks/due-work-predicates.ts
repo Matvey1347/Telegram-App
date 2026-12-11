@@ -15,6 +15,20 @@ export const MANAGED_POST_MISSING_IDENTITY_RETRY_MS = 30 * 60_000;
 export const MANAGED_POST_LOCAL_PUBLISHING_STALE_MS = 10 * 60_000;
 export const AD_DELETION_RETRY_MS = 5 * 60_000;
 
+/**
+ * A Telegram time move owns the post under this claim prefix. Once the claim
+ * expires, reconcile_due reads the queue and finishes or releases the move.
+ */
+export const MANAGED_POST_MOVE_CLAIM_PREFIX = 'move:';
+export const managedPostMoveFenceWhere = {
+  status: TelegramManagedPostStatus.SCHEDULED,
+  deliveryClaimOwner: { startsWith: MANAGED_POST_MOVE_CLAIM_PREFIX },
+} satisfies Prisma.TelegramManagedPostWhereInput;
+export const managedPostMoveClaimed = (post: {
+  deliveryClaimOwner: string | null;
+}) =>
+  post.deliveryClaimOwner?.startsWith(MANAGED_POST_MOVE_CLAIM_PREFIX) ?? false;
+
 export const MANAGED_POST_DEPENDENT_REPAIR_PENDING_NOTE =
   'Published Telegram identity verified; dependent scheduled-link repair pending.';
 

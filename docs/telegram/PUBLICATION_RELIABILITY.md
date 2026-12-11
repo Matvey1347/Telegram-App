@@ -160,3 +160,87 @@ adds an admission insert, a version read, a bounded channel/time lookup and a
 release. At 100 new schedules that is about 400 database statements with the existing Telegram
 request count. Idle compute and the due publication lane do no additional work.
 Only unresolved admissions remain stored until reconciliation.
+
+## Moving a scheduled post in place
+
+`TelegramManagedPostTimeMoveService` changes the time of one scheduled post
+without cancelling it. A Telegram-native schedule is moved with
+`messages.editMessage(schedule_date)` on the same message IDs, so at every step
+Telegram holds exactly one scheduled copy: a failure can leave the old or the
+new time, never no post and never two. A concurrent replacement or deletion
+still targets the right messages because the IDs do not change.
+
+The move runs under a per-post claim (`move:<uuid>@<target>`) admitted by one
+conditional write: status `SCHEDULED`, the caller's expected time, no other
+claim, no uncertain send and no native replacement in preparation, start or
+unknown state. Both the old and the new time must be at least eight minutes
+ahead. The target is rounded down to whole seconds, as Telegram schedules
+them. The same write sets `telegramRemoteStatus = UNKNOWN` as a durable fence.
+
+**Why a late edit cannot race another operation.** The claim lease is fixed
+(eight minutes) and outlives every edit sent under it:
+
+- The edits run inside `withTelegramPublicationDeadline`. Their deadline is
+  derived from the claim, at most one minute. At the deadline the transport is
+  destroyed, so nothing is sent or re-sent afterwards.
+- An MTProto request already handed over can take effect only while its
+  `msg_id` is valid. Telegram refuses a message more than 300 s older than
+  server time. `MTPROTO_LATE_APPLY_MS` (six minutes) covers this, clock skew
+  and a slow transport destroy.
+- Every takeover (`verify()`, another move, replacement, cancellation) needs
+  the claim expired or absent. So nobody reads or writes the post before all of
+  its edits have either taken effect or become impossible. A queue read after
+  expiry is final.
+- Before each edit, both instants must still be more than
+  `MTPROTO_LATE_APPLY_MS` ahead. No late edit can meet the post's own
+  publication.
+
+This relies on Telegram's documented `msg_id` window and on synchronized
+clocks between API instances (NTP; the margin absorbs small skew).
+
+**What releases the fence.** After the edits the scheduled queue is read back.
+The fence is released, and the observed time projected, only on proof:
+
+- every edit was answered;
+- or a definite refusal (a 4xx RPC answer, missing edit rights, or a stop
+  before sending: `TelegramScheduledMoveRefused`), after which nothing later
+  was sent;
+- or every message already shows the target, so a late duplicate changes
+  nothing.
+
+After an unknown outcome (network error, deadline, 5xx) with the old time still
+visible, the fence stays: that snapshot may predate a late edit. The projection
+and a kept `ACKED` native-replacement acknowledgement move to the observed time
+in one transaction, so recovery and the ordinary cancellation still match the
+post.
+
+**Resolving a fenced post.** `verify()` runs once the claim has expired. The
+existing `telegram.managed_posts.reconcile_due` wake runs it (at most five posts
+per wake, before identity checks), and its due time includes the earliest move
+claim expiry, so no new timer or polling is added. `verify()` takes over only an
+expired `move:` claim, exactly as it read it, on a post that is still
+`SCHEDULED` with no uncertain send or native replacement. It then:
+
+- projects the time when every message shows the same one;
+- moves a split album again as a whole to the recorded target, under a fresh
+  claim and the same deadline rules, while both instants are far enough ahead.
+  Only `schedule_date` changes, so the repeat never sends anything;
+- releases the claim when the album is split beyond repair or messages left the
+  queue. The fence (`UNKNOWN`) and a `lastError` explaining the state remain, no
+  time is projected, and the post can be deleted through the normal flow;
+- keeps the claim for another full lease when the queue cannot be read or a
+  repair's outcome is unknown.
+
+**Deletion.** `deletePublishedManagedPosts`, the remote deletion shared by every
+lifecycle, refuses a post under a `move:` claim. A deadline computed from the
+old time can therefore not remove the moved publication. The VP plan's own
+deadlines follow the managed post's observed time and skip posts whose time is
+uncertain (R1b2).
+
+A LOCAL schedule moves in one conditional write and never touches a post that
+is already `PUBLISHING`.
+
+A move costs one claim write, one edit per message, one scheduled-queue read
+and one projection transaction. Idle cost: one `findFirst` ordered by the
+existing `deliveryClaimExpiresAt` index, inside the due-time computation that
+already runs.

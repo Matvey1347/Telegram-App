@@ -4,6 +4,7 @@ import { TelegramAiPostingAutopilotChannelService } from './telegram-ai-posting-
 import { TelegramAiPostingAutopilotService } from './telegram-ai-posting-autopilot.service';
 import { TelegramAiPostingAutopilotController } from './telegram-ai-posting-autopilot.controller';
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
+import { TelegramManagedPostTimeMoveService } from './telegram-managed-post-time-move.service';
 import { TelegramManagedPostNativeRecoveryStore } from './telegram-managed-post-native-recovery.store';
 import { TelegramOperatorSendService } from './telegram-operator-send.service';
 import { TelegramOperatorContractController, TelegramProductionRecoveryTransportController } from './telegram-production-recovery-transport.controller';
@@ -186,6 +187,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
   ],
   providers: [
     TelegramManagedPostNativeRecoveryStore,
+    TelegramManagedPostTimeMoveService,
     TelegramProductionRecoveryTransportService,
     TelegramOperatorSendService,
     ChannelAvatarEmojiService,
@@ -322,6 +324,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostBatchPublicationRunnerService,
   ],
   exports: [
+    TelegramManagedPostTimeMoveService,
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,
     TelegramChannelsService,
