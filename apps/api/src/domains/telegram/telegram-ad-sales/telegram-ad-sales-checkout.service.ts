@@ -1,4 +1,5 @@
 import {
+  assertFitsMoneyColumns,
   fullyAllocatedChannel,
   rethrowPaymentWriteConflict,
   splitPaymentAcrossPlacements,
@@ -490,6 +491,7 @@ export class TelegramAdSalesCheckoutService {
     }
 
     const agreedPrices = checkoutAgreedPrices(dto);
+    if (payment) assertFitsMoneyColumns([payment.amount]);
 
     const rate = payment
       ? await this.currencyConversionService.getRate(

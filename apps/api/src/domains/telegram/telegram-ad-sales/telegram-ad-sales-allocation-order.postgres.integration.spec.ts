@@ -143,6 +143,44 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
         })),
         idempotencyKey: randomUUID(),
       });
+    const placementOperations: Parameters<typeof updatePlacement>[0] = {
+      prisma: db as PrismaService,
+      workspace: () => Promise.resolve(workspaceId),
+      ensurePlacementBelongsToSale: (scope, saleId, placementId) =>
+        db.telegramAdSalePlacement.findFirstOrThrow({
+          where: {
+            id: placementId,
+            workspaceId: scope,
+            telegramAdSaleId: saleId,
+          },
+          include: {
+            managedPost: { select: { status: true, scheduledAt: true } },
+          },
+        }),
+      mapPlacement: (value: unknown) =>
+        mapPlacement(undefined, value) as unknown,
+      assertPlacementTransition: () => undefined,
+      invalidateAvailabilityCache: () => undefined,
+      notifyAdDeletionDueWorkChanged: () => undefined,
+      notificationProjector: undefined,
+      telegramManagedPostPublicationService: {} as never,
+    };
+    const editPrice = async (placementId: string, agreedPrice: number) => {
+      const current = await db.telegramAdSalePlacement.findUniqueOrThrow({
+        where: { id: placementId },
+      });
+      await updatePlacement(
+        placementOperations,
+        user.id,
+        sale.id,
+        placementId,
+        {
+          agreedPrice,
+          currency: 'UAH',
+          expectedUpdatedAt: current.updatedAt.toISOString(),
+        },
+      );
+    };
     const cleanup = async () => {
       await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
       await db.transaction.deleteMany({ where: { workspaceId } });
@@ -155,6 +193,7 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
       placements,
       operations,
       pay,
+      editPrice,
       cleanup,
       workspaceId,
       account,
@@ -177,41 +216,8 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
             select: { amount: true },
           })
         ).map((allocation) => allocation.amount.toFixed());
-      const placementOperations: Parameters<typeof updatePlacement>[0] = {
-        prisma: db as PrismaService,
-        workspace: () => Promise.resolve(deal.workspaceId),
-        ensurePlacementBelongsToSale: (workspaceId, saleId, placementId) =>
-          db.telegramAdSalePlacement.findFirstOrThrow({
-            where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
-            include: {
-              managedPost: { select: { status: true, scheduledAt: true } },
-            },
-          }),
-        mapPlacement: (value: unknown) =>
-          mapPlacement(undefined, value) as unknown,
-        assertPlacementTransition: () => undefined,
-        invalidateAvailabilityCache: () => undefined,
-        notifyAdDeletionDueWorkChanged: () => undefined,
-        notificationProjector: undefined,
-        telegramManagedPostPublicationService: {} as never,
-      };
       const expectSameVerdicts = async () => {
-        const current = await db.telegramAdSalePlacement.findUniqueOrThrow({
-          where: { id: placement.id },
-        });
-        await expect(
-          updatePlacement(
-            placementOperations,
-            deal.user.id,
-            deal.sale.id,
-            placement.id,
-            {
-              agreedPrice: 100,
-              currency: 'UAH',
-              expectedUpdatedAt: current.updatedAt.toISOString(),
-            },
-          ),
-        ).rejects.toThrow(
+        await expect(deal.editPrice(placement.id, 100)).rejects.toThrow(
           'Agreed placement price cannot be lower than active payment allocations',
         );
         const payment = await db.telegramAdSalePayment.findUniqueOrThrow({
@@ -450,6 +456,91 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
     } finally {
       await thinFirst.cleanup();
       await thinLast.cleanup();
+    }
+  }, 30_000);
+  it('rejects values DECIMAL(65,30) would round (5e-31): create and update in both orders, amounts and prices', async () => {
+    // Exactly 100, but PostgreSQL stores each 5e-31 as 1e-30: 100 + 1e-30 over the amount.
+    const finer = [
+      99, 0.99999999999999, 9.9999999999999e-15, 9e-29, 9e-30, 5e-31, 5e-31,
+    ];
+    const orders = (shares: number[]) => {
+      const indexed = shares.map((share, index): [number, number] => [
+        index,
+        share,
+      ]);
+      return [indexed, [...indexed].reverse()];
+    };
+    const deal = await fixture(finer.map(() => 100));
+    const digits = 'Amounts can have at most 30 digits after the decimal point';
+    const recognized = async (paymentId: string) => {
+      const { transactionId } =
+        await db.telegramAdSalePayment.findUniqueOrThrow({
+          where: { id: paymentId },
+        });
+      const receipt = await db.transaction.findUniqueOrThrow({
+        where: { id: transactionId! },
+        select: adSaleRecognitionReceiptSelect,
+      });
+      const recognition = splitAdSaleReceipt(receipt, deal.workspaceId);
+      expect(recognition.ambiguousCash).toBe(0);
+      expect(recognition.unallocatedCash).toBe(0);
+      return receipt
+        .telegramAdSalePayment!.allocations.map((allocation) =>
+          allocation.amount.toFixed(),
+        )
+        .sort();
+    };
+    try {
+      for (const shares of orders(finer))
+        await expect(deal.pay(100, shares)).rejects.toThrow(digits);
+      await expect(deal.pay(5e-31, [])).rejects.toThrow(digits);
+      expect(
+        await db.telegramAdSalePayment.count({
+          where: { workspaceId: deal.workspaceId },
+        }),
+      ).toBe(0);
+
+      // A stored split of exactly 100 (one 1e-30 instead of two 5e-31) keeps its shares.
+      const fitting = [...finer.slice(0, 5), 1e-30];
+      const payment = (await deal.pay(100, orders(fitting)[0])) as {
+        id: string;
+      };
+      const stored = await recognized(payment.id);
+      for (const shares of orders(finer)) {
+        const current = await db.telegramAdSalePayment.findUniqueOrThrow({
+          where: { id: payment.id },
+        });
+        await expect(
+          updatePayment(
+            deal.operations,
+            deal.user.id,
+            deal.sale.id,
+            payment.id,
+            {
+              amount: 100,
+              allocations: shares.map(([index, share]) => ({
+                placementId: deal.placements[index].id,
+                amount: share,
+              })),
+              expectedUpdatedAt: current.updatedAt.toISOString(),
+            },
+          ),
+        ).rejects.toThrow(digits);
+        await clusterByAmount();
+        expect(await recognized(payment.id)).toEqual(stored);
+      }
+      await expect(
+        deal.editPrice(deal.placements[6].id, 5e-31),
+      ).rejects.toThrow(digits);
+      expect(
+        (
+          await db.telegramAdSalePlacement.findUniqueOrThrow({
+            where: { id: deal.placements[6].id },
+          })
+        ).agreedPrice.toFixed(),
+      ).toBe('100');
+    } finally {
+      await deal.cleanup();
     }
   }, 30_000);
 });
