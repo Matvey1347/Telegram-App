@@ -38,6 +38,9 @@ pre-deploy step (`pnpm db:deploy:safe`); local commands must not target
 The Finance admin overview and AI Usage read terminal OpenAI receipts from
 `FinanceAiUsage`. The admin overview totals both bot runtimes for the current
 UTC month. Billing and user views continue to use their selected runtime.
+The workspace AI Usage page reads the same receipts into its totals, timeline,
+model and product views. It keeps no copy of them, so this command is the only
+Finance receipt synchronization and a repeated run cannot double a total.
 
 Run `pnpm ai:sync:finance` to compare the configured local and production
 databases, and `pnpm ai:sync:finance --execute` to synchronize their receipts.

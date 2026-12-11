@@ -147,7 +147,7 @@ export class AiUsageReadService {
       byFeature: rows
         .filter((row) => row.kind === 'feature')
         .map((row) => ({
-          category: row.key as AiCategory,
+          category: row.key as AiCategory | 'FINANCE_BOT',
           ...usageTotals(row),
         }))
         .sort((a, b) => a.category.localeCompare(b.category)),
