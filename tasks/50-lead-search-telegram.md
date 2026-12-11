@@ -5,7 +5,7 @@ project: nexeloq
 stage: 2
 status: queued
 order: 135
-depends: [9, 13]
+depends: [9, 55]
 links: 
 estimate: 15
 ---

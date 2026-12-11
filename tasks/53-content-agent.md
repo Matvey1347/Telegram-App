@@ -1,10 +1,10 @@
 ---
-id: 11
+id: 53
 title: Агент контента с обратной связью по результатам постов
 project: nexeloq
 stage: 2
 status: queued
-order: 110
+order: 120
 depends: [9]
 links:
 estimate: 12
