@@ -460,9 +460,10 @@ export class FinanceCoreService {
           "Category type cannot change while it is referenced",
         );
     }
-    const parentId = Object.prototype.hasOwnProperty.call(dto, "parentId")
-      ? dto.parentId
-      : existing.parentId;
+    // ValidationPipe(transform) instantiates the DTO, so omitted fields exist
+    // as own `undefined` properties: only `undefined` means "leave unchanged".
+    const parentId =
+      dto.parentId !== undefined ? dto.parentId : existing.parentId;
     if (parentId) {
       const categories = await this.prisma.financeCategory.findMany({
         where: { profileId },
@@ -490,13 +491,11 @@ export class FinanceCoreService {
       data: {
         name: dto.name.trim(),
         type: dto.type,
-        ...(Object.prototype.hasOwnProperty.call(dto, "emoji")
-          ? { emoji: dto.emoji || null }
-          : {}),
+        ...(dto.emoji !== undefined ? { emoji: dto.emoji || null } : {}),
         ...(existing.key && dto.name.trim() !== existing.name
           ? { key: null }
           : {}),
-        ...(Object.prototype.hasOwnProperty.call(dto, "parentId")
+        ...(dto.parentId !== undefined
           ? { parentId: dto.parentId ?? null }
           : {}),
         ...(dto.necessity ? { necessity: dto.necessity } : {}),

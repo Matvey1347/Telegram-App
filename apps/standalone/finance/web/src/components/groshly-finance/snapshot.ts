@@ -66,6 +66,7 @@ export function groshlySnapshot({
     id: string;
     name: string;
     type: "INCOME" | "EXPENSE";
+    parentId?: string | null;
     iconPresentation: unknown;
     archivedAt?: string | null;
     necessity?: "UNSPECIFIED" | "REQUIRED" | "DISCRETIONARY";
@@ -143,6 +144,7 @@ export function groshlySnapshot({
       nameEn: category.name,
       emoji: emoji(category.iconPresentation, "✨"),
       type: category.type.toLowerCase(),
+      parentId: category.parentId ?? undefined,
       archivedAt: category.archivedAt ?? null,
       necessity:
         category.necessity === "REQUIRED"

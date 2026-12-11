@@ -19,13 +19,14 @@
 | 1 | Перенос времени публикации ВП действительно переносит пост в Telegram | in progress — по частям: R1a guard [#27](https://github.com/Matvey1347/Telegram-App/pull/27) → R1b1 перенос на месте [#29](https://github.com/Matvey1347/Telegram-App/pull/29) → R1b2 дедлайны по реальному времени поста [#30](https://github.com/Matvey1347/Telegram-App/pull/30) → R1b3 перенос плана и эндпоинт `:id/publication-times` → R1c фронт; [#16](https://github.com/Matvey1347/Telegram-App/pull/16) закрыт, заменён частями | issue: нет (без `gh`); R1a: [#27](https://github.com/Matvey1347/Telegram-App/pull/27); R1b1: [#29](https://github.com/Matvey1347/Telegram-App/pull/29); R1b2: [#30](https://github.com/Matvey1347/Telegram-App/pull/30); R1b3, R1c: ещё не открыты | 0 |
 | 2 | Сделка на несколько каналов редактируется без «выберите канал» | in progress — в сделке не воспроизводится, причина в финансовой записи → закрыть как баг R3 | PR: этот | 0 |
 | 3 | Финансы сделки сохраняются и редактируются | todo | issue: создать | 0, 2 |
-| 4 | Ссылка для отслеживания добавляется в кампанию | todo | issue: создать | 0 |
-| 5 | Изменённый шаблон CRM отправляется с новой ссылкой | todo | issue: создать | 0 |
-| 6 | Новая категория Groshly сохраняется на сервере | todo | issue: создать | 0 |
+| 4 | Ссылка для отслеживания добавляется в кампанию | in progress | issue #18, PR #14 | 0 |
+| 5 | Изменённый шаблон CRM отправляется с новой ссылкой | in progress | issue #20, [PR #13](https://github.com/Matvey1347/Telegram-App/pull/13) | 0 |
+| 6 | Новая категория Groshly сохраняется на сервере | in progress | issue: [#22](https://github.com/Matvey1347/Telegram-App/issues/22), PR: [#15](https://github.com/Matvey1347/Telegram-App/pull/15) | 0 |
 | 7 | Публикация через бота с резервным ботом и MTProto как запасной путь | todo | — | 1, 2 |
 | 8 | Воронка метрик: инвайт-ссылки, креативы, удержание | todo | — | 4, 7 |
 | 9 | AI-агенты для постов, поиска клиентов и переговоров | todo | — | 1–8, 10 |
 | 10 | Автосбор всех инвайт-ссылок канала и статистика по каждой | todo | — | 0 |
+| 11 | CI web-checks не зависит от текущей даты (тест ad-sale-modal) | in progress | issue [#38](https://github.com/Matvey1347/Telegram-App/issues/38), PR: этот | 0 |
 
 Когда задача переходит в `in progress`, в колонку «Issue / PR» вписываются
 ссылки на issue и PR. Одна строка таблицы может разбиваться на несколько PR,
