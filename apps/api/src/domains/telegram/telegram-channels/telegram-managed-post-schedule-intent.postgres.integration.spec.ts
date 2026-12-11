@@ -1,0 +1,303 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaClient } from '@prisma/client';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
+import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
+
+// Explicit opt-in only. This suite never reads deployment configuration or starts Nest workers.
+const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
+const integration = connectionString ? describe : describe.skip;
+
+integration('Schedule intent convergence with real PostgreSQL', () => {
+  let db: PrismaClient;
+  let otherDb: PrismaClient;
+  let workspaceId: string;
+  let userId: string;
+  let channelId: string;
+  let postId: string;
+  const hour = 3_600_000;
+  const from = new Date(Math.floor(Date.now() / 1000) * 1000 + hour);
+  const to = new Date(from.getTime() + hour);
+  let queue: Map<string, string>;
+
+  const mtproto = {
+    getScheduledHistory: jest.fn(() =>
+      Promise.resolve([...queue].map(([id, date]) => ({ id, date }))),
+    ),
+    editScheduledMessagesDate: jest.fn(
+      ({
+        messageIds,
+        scheduleAt,
+      }: {
+        messageIds: string[];
+        scheduleAt: Date;
+      }) => {
+        messageIds.forEach((id) => queue.set(id, scheduleAt.toISOString()));
+        return Promise.resolve();
+      },
+    ),
+  };
+  const access = {
+    connectedAccount: () => Promise.resolve({ id: 'account' }),
+    accountCredentials: () => ({ apiId: '1', apiHash: 'h', session: 's' }),
+    mtprotoChannelReference: () => ({ username: 'test' }),
+  };
+  const service = () =>
+    new TelegramManagedPostScheduleIntentService(
+      db as never,
+      access as never,
+      mtproto as never,
+    );
+  const read = () =>
+    db.telegramManagedPost.findUniqueOrThrow({ where: { id: postId } });
+
+  beforeAll(async () => {
+    const target = new URL(connectionString!);
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(target.hostname) ||
+      !['postgresql:', 'postgres:'].includes(target.protocol)
+    )
+      throw new Error(
+        'Publication PostgreSQL tests require an explicitly configured localhost database',
+      );
+    db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: connectionString! }),
+    });
+    otherDb = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: connectionString! }),
+    });
+    await Promise.all([db.$connect(), otherDb.$connect()]);
+  });
+
+  beforeEach(async () => {
+    jest.clearAllMocks();
+    const fixtureId = randomUUID();
+    const user = await db.user.create({
+      data: {
+        email: `schedule-intent-${fixtureId}@example.invalid`,
+        name: 'Schedule intent fixture',
+        passwordHash: 'unusable-test-fixture',
+      },
+    });
+    userId = user.id;
+    workspaceId = (
+      await db.workspace.create({ data: { name: `Intent ${fixtureId}` } })
+    ).id;
+    const member = await db.workspaceMember.create({
+      data: { workspaceId, userId, role: 'admin' },
+    });
+    channelId = (
+      await db.telegramChannel.create({
+        data: {
+          workspaceId,
+          title: 'Isolated test channel',
+          autoSyncEnabled: false,
+          assignedMemberId: member.id,
+        },
+      })
+    ).id;
+    postId = (
+      await db.telegramManagedPost.create({
+        data: {
+          workspaceId,
+          telegramChannelId: channelId,
+          assignedMemberId: member.id,
+          title: 'Scheduled test publication',
+          text: 'Integration fixture only',
+          status: 'SCHEDULED',
+          scheduleMode: 'TELEGRAM_NATIVE',
+          sourceType: 'MTPROTO',
+          sourceId: 'account-fixture',
+          telegramRemoteStatus: 'SCHEDULED',
+          telegramScheduledMessageIds: ['11', '12'],
+          scheduledAt: from,
+          scheduleTargetAt: to,
+          scheduleCheckAt: new Date(),
+          scheduleIntentRevision: 1,
+          scheduleIntentTimes: [from, to],
+        },
+      })
+    ).id;
+    queue = new Map([
+      ['11', from.toISOString()],
+      ['12', from.toISOString()],
+    ]);
+  });
+
+  afterEach(async () => {
+    if (postId) {
+      await db.telegramManagedPostNativeRecovery.deleteMany({
+        where: { postId },
+      });
+      await db.telegramManagedPost.deleteMany({
+        where: { id: postId, workspaceId },
+      });
+    }
+    if (workspaceId)
+      await db.workspace.deleteMany({ where: { id: workspaceId } });
+    if (userId) await db.user.deleteMany({ where: { id: userId } });
+  });
+  afterAll(async () => {
+    await Promise.all([db?.$disconnect(), otherDb?.$disconnect()]);
+  });
+
+  it('records the observed time and moves an ACKED acknowledgement in one transaction', async () => {
+    await db.telegramManagedPostNativeRecovery.create({
+      data: {
+        postId,
+        workspaceId,
+        channelId,
+        sourceId: 'account-fixture',
+        owner: 'native-replace:done',
+        scheduledAt: from,
+        oldMessageIds: ['1'],
+        newMessageIds: ['11', '12'],
+        status: 'ACKED',
+      },
+    });
+
+    await expect(
+      service().converge(workspaceId, postId),
+    ).resolves.toMatchObject({
+      state: 'MOVED',
+    });
+
+    const post = await read();
+    expect(post.scheduledAt).toEqual(to);
+    expect(post.scheduleTargetAt).toEqual(to);
+    expect(post.scheduleCheckAt).not.toBeNull();
+    const recovery =
+      await db.telegramManagedPostNativeRecovery.findUniqueOrThrow({
+        where: { postId },
+      });
+    expect(recovery.scheduledAt).toEqual(to);
+  });
+
+  it('leaves a newer intent written by another process untouched', async () => {
+    const newer = new Date(to.getTime() + hour);
+    const newerCheck = new Date(Date.now() + 5_000);
+    mtproto.getScheduledHistory.mockImplementationOnce(async () => {
+      await otherDb.telegramManagedPost.update({
+        where: { id: postId },
+        data: {
+          scheduleTargetAt: newer,
+          scheduleCheckAt: newerCheck,
+          scheduleIntentRevision: { increment: 1 },
+        },
+      });
+      return [...queue].map(([id, date]) => ({ id, date }));
+    });
+
+    await service().converge(workspaceId, postId);
+
+    const post = await read();
+    expect(post.scheduleTargetAt).toEqual(newer);
+    expect(post.scheduleCheckAt).toEqual(newerCheck);
+    expect(post.scheduledAt).toEqual(from);
+  });
+
+  it('ignores a stale pass after requests back to the same time (ABA)', async () => {
+    const check = new Date(Date.now() + 5_000);
+    mtproto.getScheduledHistory.mockImplementationOnce(async () => {
+      const snapshot = [...queue].map(([id, date]) => ({ id, date }));
+      // Another process: a request elsewhere, then one back to the same target.
+      await otherDb.telegramManagedPost.update({
+        where: { id: postId },
+        data: {
+          scheduleTargetAt: new Date(to.getTime() + hour),
+          scheduleIntentRevision: { increment: 1 },
+        },
+      });
+      await otherDb.telegramManagedPost.update({
+        where: { id: postId },
+        data: {
+          scheduleTargetAt: to,
+          scheduleCheckAt: check,
+          scheduleIntentRevision: { increment: 1 },
+        },
+      });
+      queue.set('11', from.toISOString()).set('12', from.toISOString());
+      return snapshot;
+    });
+    mtproto.getScheduledHistory.mockImplementationOnce(() =>
+      Promise.resolve([
+        { id: '11', date: to.toISOString() },
+        { id: '12', date: to.toISOString() },
+      ]),
+    );
+
+    await service().converge(workspaceId, postId);
+
+    const post = await read();
+    expect(post.scheduleIntentRevision).toBe(3);
+    expect(post.scheduleCheckAt).toEqual(check);
+    expect(post.scheduledAt).toEqual(from);
+  });
+
+  it('never records over an operation that claimed the post meanwhile', async () => {
+    mtproto.editScheduledMessagesDate.mockImplementationOnce(
+      async ({ messageIds, scheduleAt }) => {
+        messageIds.forEach((id) => queue.set(id, scheduleAt.toISOString()));
+        await otherDb.telegramManagedPost.update({
+          where: { id: postId },
+          data: { deliveryClaimOwner: 'native-cancel:other' },
+        });
+      },
+    );
+
+    await service().converge(workspaceId, postId);
+
+    const post = await read();
+    expect(post.deliveryClaimOwner).toBe('native-cancel:other');
+    expect(post.scheduledAt).toEqual(from);
+  });
+
+  it('corrects a late edit to the old time on the next pass', async () => {
+    await service().converge(workspaceId, postId);
+    queue.set('11', from.toISOString()).set('12', from.toISOString());
+
+    await expect(
+      service().converge(workspaceId, postId),
+    ).resolves.toMatchObject({
+      state: 'MOVED',
+    });
+    expect([...queue.values()]).toEqual([to.toISOString(), to.toISOString()]);
+    expect((await read()).scheduledAt).toEqual(to);
+  });
+
+  it('ends the intent and clears its chain once the post is published', async () => {
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: { status: 'PUBLISHED', scheduleIntentError: 'CHAT_ADMIN_REQUIRED' },
+    });
+
+    await expect(service().converge(workspaceId, postId)).resolves.toBeNull();
+
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+    expect(await read()).toMatchObject({
+      scheduleTargetAt: null,
+      scheduleCheckAt: null,
+      scheduleIntentError: null,
+      scheduleIntentTimes: [],
+    });
+  });
+
+  it('records a refusal and keeps the intent and its chain', async () => {
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
+      new TelegramScheduledMoveRefused('CHAT_ADMIN_REQUIRED'),
+    );
+
+    await service().converge(workspaceId, postId);
+
+    const post = await read();
+    expect(post).toMatchObject({
+      scheduledAt: from,
+      scheduleTargetAt: to,
+      scheduleIntentError: 'CHAT_ADMIN_REQUIRED',
+      scheduleIntentTimes: [from, to],
+    });
+    expect(post.scheduleCheckAt!.getTime()).toBeGreaterThan(
+      Date.now() + 14 * 60_000,
+    );
+  });
+});

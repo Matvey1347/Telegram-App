@@ -137,6 +137,7 @@ import { TelegramChannelBoundedReadsController } from './telegram-channel-bounde
 import { TelegramManagedPostLookupService } from './telegram-managed-post-lookup.service';
 import { TelegramPostGroupSummaryReadService } from './telegram-post-group-summary-read.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
+import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
 import { TelegramManagedPostRemoteDeleteExecutor } from './telegram-managed-post-remote-delete-executor.service';
 import { TelegramManagedPostMediaController } from './telegram-managed-post-media.controller';
 import { TelegramChannelInviteLinkRegistrationController } from './telegram-channel-invite-link-registration.controller';
@@ -309,6 +310,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostLookupService,
     TelegramPostGroupSummaryReadService,
     TelegramManagedPostRemoteDeletionService,
+    TelegramManagedPostScheduleIntentService,
     TelegramManagedPostRemoteDeleteExecutor,
     TelegramPostBatchReadService,
     TelegramPostBatchSummaryService,
@@ -351,6 +353,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostMediaBackfillService,
     TelegramManagedPostMediaStorageService,
     TelegramManagedPostRemoteDeletionService,
+    TelegramManagedPostScheduleIntentService,
     TelegramBroadcastStatsService,
     TelegramInviteLinkRegistrationService,
     TelegramInviteLinkMaintenanceService,
