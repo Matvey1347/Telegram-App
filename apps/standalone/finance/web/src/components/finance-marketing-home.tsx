@@ -3,6 +3,8 @@ import { financeBrandIcon } from "@finance-web/lib/finance-brand-icon";
 
 import { useEffect, useState } from "react";
 import { ConsumerFinanceLanding } from "@consumer-finance/web/components/app/consumer-finance-landing";
+import { consumerFinanceAuthApi } from "@consumer-finance/web/lib/api/consumer-finance-auth-api";
+import { writeSessionHint } from "@finance-web/lib/session-hint";
 import { publicFinanceWebEnvironment } from "@finance-web/config/public-env";
 import { applyFinanceDocumentMetadata } from "@consumer-finance/web/components/hooks/use-finance-bot-branding";
 
@@ -27,6 +29,25 @@ export function FinanceMarketingHome({ initialLocale, initialTheme }: { initialL
       publicFinanceWebEnvironment.isDevelopment,
     );
   }, [locale, theme]);
+  // Fallback for signed-in browsers without a hint cookie (pre-deploy sessions).
+  useEffect(() => {
+    let active = true;
+    async function redirectIfSignedIn() {
+      try {
+        const response = await fetch("/api/finance/context", { credentials: "include", cache: "no-store" });
+        const botId = response.ok ? ((await response.json()) as { financeBotId?: unknown }).financeBotId : null;
+        if (typeof botId !== "string" || !botId.trim()) return;
+        const session = await consumerFinanceAuthApi.session(botId);
+        if (!active || !session.authenticated) return;
+        writeSessionHint(true);
+        window.location.replace("/app");
+      } catch {
+        // Session check failed: keep showing the landing.
+      }
+    }
+    void redirectIfSignedIn();
+    return () => { active = false; };
+  }, []);
   return <ConsumerFinanceLanding
     locale={locale}
     theme={theme}
