@@ -109,3 +109,11 @@ test("optimization plan pushes Claude when Codex is out", () => {
   assert.ok(plan.some((p) => /Codex сейчас недоступен/.test(p)));
   assert.ok(plan.some((p) => /#1 VP: потрачено 12 п.п. при оценке 4, 75% ушло на ревью/.test(p)));
 });
+
+test("Fable stops at its own weekly cap while other Claude models continue", () => {
+  const usage = { accounts: [{ id: "claude", weeklyPct: 30, fableWeeklyPct: 46, fableWeeklyResetsAt: "2099-01-01T00:00:00Z" }] };
+  assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", model: "claude-fable-5-2", usage }), /Fable 46%/);
+  assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", model: "claude-opus-5-5", usage }), null);
+  const reset = { accounts: [{ ...usage.accounts[0], fableWeeklyResetsAt: "2000-01-01T00:00:00Z" }] };
+  assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", model: "claude-fable-5-2", usage: reset }), null);
+});

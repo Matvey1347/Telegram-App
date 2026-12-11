@@ -102,6 +102,13 @@ export function limitsFromT3Logs(logDir) {
             weeklyResetsAt: secToIso(w.seven_day?.resetsAt),
             status: info.status,
           });
+          // Max shows Fable as its own weekly bar (capped share of the weekly limit).
+          const fableKey = Object.keys(w).find((k) => /fable/i.test(k));
+          if (fableKey)
+            Object.assign(claude, {
+              fableWeeklyPct: pct((w[fableKey].utilization ?? 0) * 100),
+              fableWeeklyResetsAt: secToIso(w[fableKey].resetsAt),
+            });
         }
       } else if (text.includes("rateLimits")) {
         const rl = findKey(value, "rateLimits");

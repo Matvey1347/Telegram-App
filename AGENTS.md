@@ -158,7 +158,9 @@ Telegram outages or claim a fix is live until its deployed version is verified.
 Use an authorized test channel and a unique fixture marker. Record the IDs of
 every test ad, VP, placement, Telegram message and invite link as they are
 created. Remove the test records and remote artifacts through the normal
-application flows, then verify that they are gone before handing off. If remote
+application flows, then verify that they are gone before handing off. This is mandatory after every
+test on production: an agent never leaves a test VP, ad or placement it
+created behind. If remote
 cleanup fails, retain the exact IDs for retry and report the outstanding items.
 
 ## Runtime cost efficiency

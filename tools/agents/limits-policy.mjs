@@ -5,6 +5,8 @@
 
 // Every account keeps at least this share of its weekly limit free.
 export const DEFAULT_MIN_FREE_WEEKLY_PCT = 10;
+// Fable may use at most half of the Max weekly limit; we stop a little earlier.
+export const DEFAULT_FABLE_MAX_WEEKLY_PCT = 45;
 
 export function accountForInstance(instance, family, config = {}) {
   if (family === "claude") return "claude";
@@ -28,7 +30,7 @@ export function inEveningGuard(evening, now = new Date()) {
 }
 
 // Returns why an instance must not get new work, or null when it may.
-export function checkPolicy({ instance, family, config = {}, usage = {}, now = new Date() }) {
+export function checkPolicy({ instance, family, model = "", config = {}, usage = {}, now = new Date() }) {
   const accountId = accountForInstance(instance, family, config);
   const policy = (accountId && config.accounts?.[accountId]) || {};
   const name = policy.label ?? accountId ?? instance;
@@ -39,6 +41,11 @@ export function checkPolicy({ instance, family, config = {}, usage = {}, now = n
   if (reading.weeklyPct !== undefined && reading.weeklyPct >= 100 - minFree) {
     const resets = reading.weeklyResetsAt && Date.parse(reading.weeklyResetsAt) <= now.getTime();
     if (!resets) return `${name}: неделя ${reading.weeklyPct}%, резерв ${minFree}%`;
+  }
+  if (/fable/i.test(model) && reading.fableWeeklyPct !== undefined) {
+    const cap = policy.fableMaxWeeklyPct ?? DEFAULT_FABLE_MAX_WEEKLY_PCT;
+    const resets = reading.fableWeeklyResetsAt && Date.parse(reading.fableWeeklyResetsAt) <= now.getTime();
+    if (!resets && reading.fableWeeklyPct >= cap) return `${name}: Fable ${reading.fableWeeklyPct}% недели, потолок ${cap}%`;
   }
   const ev = policy.evening;
   if (ev && reading.fiveHourPct !== undefined && inEveningGuard(ev, now)) {

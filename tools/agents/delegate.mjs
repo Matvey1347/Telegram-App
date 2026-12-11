@@ -56,7 +56,9 @@ export function routeCandidates({ tier, kind, author, prefer }) {
       CLAUDE("claude-sonnet-5-5", "low"),
     ];
   else if (tier === "complex")
+    // Fable has its own capped weekly share on Max; Opus takes over when it is spent.
     list = [
+      CLAUDE("claude-fable-5-2", "high"),
       CLAUDE("claude-opus-5-5", "high"),
       CODEX("high"),
       CLAUDE("claude-sonnet-5-5", "high"),
@@ -311,7 +313,7 @@ function main() {
   for (const candidate of routeCandidates(opts)) {
     for (const instance of instances[candidate.family]) {
       if (isExhausted(state, instance)) continue;
-      const blocked = checkPolicy({ instance, family: candidate.family, config, usage });
+      const blocked = checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage });
       if (blocked) {
         console.error(`  ${instance} not used: ${blocked}`);
         continue;
