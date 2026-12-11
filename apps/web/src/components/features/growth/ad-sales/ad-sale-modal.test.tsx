@@ -2,7 +2,7 @@ import type { ComponentProps } from "react";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramAdSalesApi } from "@/lib/api";
 import { AdSaleModal, defaultAdSaleAccountId } from "./ad-sale-modal";
 import { resolveAdSaleCurrency } from "./ad-sale-placement-draft";
@@ -120,6 +120,17 @@ async function revealPlacements() {
 }
 
 describe("AdSaleModal", () => {
+  // The date picker labels today's cell "<day> (Today)", so tests that pick a
+  // day by its plain number depend on the wall clock. Pin "now" to keep them
+  // independent of when CI runs. Only Date is faked; timers stay real.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-06-15T12:00:00.000Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("records the client, owner and received amount for external channels without scheduling", async () => {
     const onSubmit = vi.fn().mockResolvedValue({});
     renderModal({ onSubmit, workspaceTimezone: "UTC" });
