@@ -1,0 +1,354 @@
+#!/usr/bin/env node
+// Development-only: reads subscription-limit percentages and per-task token
+// spend from the local agent logs on the owner's Mac. Nothing here runs in
+// production or calls a network API; it only reads files the agents already
+// write. Rules: docs/agents/PROGRESS_AND_USAGE.md, section 3.
+//
+// Sources (read-only):
+// - T3 provider logs (~/.t3/userdata/logs/provider/events*.log): Claude
+//   `rate_limit_event` (5-hour and 7-day utilisation) and Codex
+//   `account/rateLimits/updated` per T3 provider instance.
+// - Codex sessions (~/.codex/sessions/**.jsonl): `rate_limits` and token
+//   counts per ChatGPT account (creator_account_id) and working directory.
+// - Claude Code transcripts (~/.claude/projects/*/*.jsonl): token usage per
+//   working directory.
+// A working directory under ~/.t3/worktrees/<repo>/<branch>-<hash> names the
+// branch, and the branch names the task (r<id>-..., review-r<id>..., rv-o<PR>).
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { basename, dirname, join } from "node:path";
+
+const HOME = homedir();
+export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
+export const USAGE_FILE = join(STATE_DIR, "usage-state.json");
+const HISTORY_FILE = join(STATE_DIR, "usage-history.jsonl");
+const WEEK_MS = 7 * 24 * 3600 * 1000;
+
+// Relative cost of a token kind, close to list-price ratios. Only the ratio
+// matters: spend is converted to percent of the observed weekly window.
+const WEIGHTS = {
+  claude: { input: 1, cacheWrite: 1.25, cacheRead: 0.1, output: 5 },
+  codex: { input: 1, cacheRead: 0.1, output: 8 },
+};
+
+export function readConfig(dir = STATE_DIR) {
+  try {
+    return JSON.parse(readFileSync(join(dir, "config.json"), "utf8"));
+  } catch {
+    return {};
+  }
+}
+
+function* jsonLines(file) {
+  let text;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return;
+  }
+  for (const line of text.split("\n")) {
+    const i = line.indexOf("{");
+    if (i < 0) continue;
+    try {
+      yield { prefix: line.slice(0, i), value: JSON.parse(line.slice(i)) };
+    } catch {}
+  }
+}
+
+function walk(dir, test, out = [], depth = 0) {
+  let entries = [];
+  try {
+    entries = readdirSync(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    const p = join(dir, e.name);
+    if (e.isDirectory() && depth < 6) walk(p, test, out, depth + 1);
+    else if (e.isFile() && test(p)) out.push(p);
+  }
+  return out;
+}
+
+const recent = (sinceMs) => (p) => {
+  try {
+    return statSync(p).mtimeMs >= sinceMs;
+  } catch {
+    return false;
+  }
+};
+
+const pct = (x) => (x === undefined || x === null ? undefined : Math.round(x * 10) / 10);
+const secToIso = (s) => (s ? new Date(s * 1000).toISOString() : undefined);
+
+// Latest limit reading per Claude account and per Codex T3 instance.
+export function limitsFromT3Logs(logDir) {
+  const claude = {};
+  const codexByInstance = {};
+  for (const file of walk(logDir, (p) => /events.*\.log(\.\d+)?$/.test(p))) {
+    for (const { prefix, value } of jsonLines(file)) {
+      const at = /\[([^\]]+)\]/.exec(prefix)?.[1] ?? "";
+      const text = JSON.stringify(value);
+      if (text.includes('"rate_limit_event"')) {
+        const info = findKey(value, "rate_limit_info");
+        const w = info?.unifiedWindows;
+        if (w && at > (claude.observedAt ?? "")) {
+          Object.assign(claude, {
+            observedAt: at,
+            fiveHourPct: pct((w.five_hour?.utilization ?? 0) * 100),
+            fiveHourResetsAt: secToIso(w.five_hour?.resetsAt),
+            weeklyPct: pct((w.seven_day?.utilization ?? 0) * 100),
+            weeklyResetsAt: secToIso(w.seven_day?.resetsAt),
+            status: info.status,
+          });
+        }
+      } else if (text.includes("rateLimits")) {
+        const rl = findKey(value, "rateLimits");
+        const inst = /provider-instance:([^:"]+)/.exec(text)?.[1];
+        if (!rl?.primary || !inst) continue;
+        if (at <= (codexByInstance[inst]?.observedAt ?? "")) continue;
+        codexByInstance[inst] = {
+          observedAt: at,
+          plan: rl.planType ?? undefined,
+          ...codexWindows(rl.primary, rl.secondary, "usedPercent", "windowDurationMins", "resetsAt"),
+        };
+      }
+    }
+  }
+  return { claude, codexByInstance };
+}
+
+function findKey(obj, key, depth = 0) {
+  if (!obj || typeof obj !== "object" || depth > 8) return undefined;
+  if (key in obj) return obj[key];
+  for (const v of Object.values(obj)) {
+    const hit = findKey(v, key, depth + 1);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
+// Codex reports two windows; the 300-minute one is the 5-hour limit and the
+// 10080-minute one is the week. A plan without a 5-hour window reports only
+// the weekly one as `primary`.
+function codexWindows(primary, secondary, usedKey, minsKey, resetKey) {
+  const out = {};
+  for (const w of [primary, secondary]) {
+    if (!w) continue;
+    const mins = w[minsKey];
+    const target = mins && mins <= 600 ? "fiveHour" : "weekly";
+    out[`${target}Pct`] = pct(w[usedKey]);
+    out[`${target}ResetsAt`] = secToIso(w[resetKey]);
+  }
+  return out;
+}
+
+// Per ChatGPT account: latest limits and token spend per working directory.
+export function codexSessions(sessionDir, sinceMs) {
+  const accounts = {};
+  const spend = [];
+  for (const file of walk(sessionDir, (p) => p.endsWith(".jsonl") && recent(sinceMs)(p))) {
+    let account = null;
+    let cwd = null;
+    let total = null;
+    let first = null;
+    let last = null;
+    for (const { value: j } of jsonLines(file)) {
+      const p = j.payload ?? {};
+      if (j.type === "session_meta") {
+        account = p.creator_account_id ?? null;
+        cwd = p.cwd ?? null;
+        first = p.timestamp ?? j.timestamp ?? null;
+      }
+      if (j.timestamp) last = j.timestamp;
+      const usage = p.info?.total_token_usage;
+      if (usage) total = usage;
+      const rl = p.rate_limits;
+      if (rl?.primary && account) {
+        const a = (accounts[account] ??= { id: account });
+        if ((j.timestamp ?? "") > (a.observedAt ?? "")) {
+          Object.assign(a, {
+            observedAt: j.timestamp,
+            plan: rl.plan_type ?? a.plan,
+            ...codexWindows(rl.primary, rl.secondary, "used_percent", "window_minutes", "resets_at"),
+          });
+        }
+      }
+    }
+    if (total && account) {
+      const cached = total.cached_input_tokens ?? 0;
+      const input = Math.max(0, (total.input_tokens ?? 0) - cached);
+      const w = WEIGHTS.codex;
+      spend.push({
+        provider: "codex",
+        account,
+        cwd,
+        at: last ?? first,
+        tokens: input + cached + (total.output_tokens ?? 0),
+        weighted: input * w.input + cached * w.cacheRead + (total.output_tokens ?? 0) * w.output,
+      });
+    }
+  }
+  return { accounts, spend };
+}
+
+export function claudeSessions(projectsDir, sinceMs) {
+  const spend = [];
+  for (const file of walk(projectsDir, (p) => p.endsWith(".jsonl") && recent(sinceMs)(p))) {
+    const seen = new Set();
+    let cwd = null;
+    let at = null;
+    let tokens = 0;
+    let weighted = 0;
+    const w = WEIGHTS.claude;
+    for (const { value: j } of jsonLines(file)) {
+      if (j.cwd) cwd = j.cwd;
+      const u = j.message?.usage;
+      if (j.type !== "assistant" || !u) continue;
+      const id = j.message.id ?? j.uuid;
+      if (seen.has(id)) continue;
+      seen.add(id);
+      if (j.timestamp && Date.parse(j.timestamp) < sinceMs) continue;
+      at = j.timestamp ?? at;
+      const parts = {
+        input: u.input_tokens ?? 0,
+        cacheWrite: u.cache_creation_input_tokens ?? 0,
+        cacheRead: u.cache_read_input_tokens ?? 0,
+        output: u.output_tokens ?? 0,
+      };
+      tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
+      weighted += Object.entries(parts).reduce((s, [k, v]) => s + v * w[k], 0);
+    }
+    if (tokens) spend.push({ provider: "claude", account: "claude", cwd, at, tokens, weighted });
+  }
+  return spend;
+}
+
+// Task attribution from the branch encoded in the worktree folder name.
+// Sub-task branches such as rv-r100o (review of R10.0) carry extra digits, so
+// the longest prefix that is a known task id wins.
+export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegram-App" } = {}) {
+  if (!cwd) return { task: null, role: "other" };
+  const inRepo = cwd.includes(`/${repo}`);
+  const folder = cwd.includes("/.t3/worktrees/") ? basename(cwd).replace(/-[0-9a-f]{16}$/, "") : "";
+  if (!folder) return { task: null, role: inRepo ? "coordination" : "other" };
+  const role = /review|^rv-|^ci-/.test(folder) ? "review" : "impl";
+  const pr = /(?:^|-)o(\d+)/.exec(folder);
+  if (pr && prToTask[pr[1]] !== undefined) return { task: prToTask[pr[1]], role };
+  const r = /(?:^|-)r(\d+)/.exec(folder);
+  if (!r) return { task: null, role: inRepo ? "coordination" : "other" };
+  let digits = r[1];
+  if (taskIds) while (digits.length > 1 && !taskIds.has(Number(digits))) digits = digits.slice(0, -1);
+  return { task: Number(digits), role };
+}
+
+export function prMap(tasks) {
+  const map = {};
+  for (const t of tasks)
+    for (const m of String(t.links ?? "").matchAll(/#(\d+)/g)) map[m[1]] = t.id;
+  return map;
+}
+
+// Converts weighted tokens to weekly-percent per account: the account's
+// weekly percent divided by all weighted tokens seen in that weekly window.
+export function attribute({ accounts, spend, tasks }) {
+  const prToTask = prMap(tasks);
+  const taskIds = tasks.length ? new Set(tasks.map((t) => t.id)) : null;
+  const rate = {};
+  for (const a of accounts) {
+    if (a.weeklyPct === undefined || !a.weeklyResetsAt) continue;
+    const start = Date.parse(a.weeklyResetsAt) - WEEK_MS;
+    const used = spend.filter((s) => s.account === a.id && Date.parse(s.at) >= start);
+    const total = used.reduce((sum, s) => sum + s.weighted, 0);
+    if (total > 0) rate[a.id] = { pctPerWeighted: a.weeklyPct / total, start };
+  }
+  const perTask = {};
+  const other = { claude: 0, codex: 0 };
+  const otherProjects = { claude: 0, codex: 0 };
+  for (const s of spend) {
+    const r = rate[s.account];
+    if (!r || Date.parse(s.at) < r.start) continue;
+    const share = s.weighted * r.pctPerWeighted;
+    const { task, role } = classifyCwd(s.cwd, { prToTask, taskIds });
+    if (task === null) {
+      (role === "other" ? otherProjects : other)[s.provider] += share;
+      continue;
+    }
+    const row = (perTask[task] ??= { claude: 0, codex: 0, review: 0, tokens: 0 });
+    row[s.provider] += share;
+    row.tokens += s.tokens;
+    if (role === "review") row.review += share;
+  }
+  const round = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, typeof v === "number" ? Math.round(v * 10) / 10 : v]));
+  return {
+    perTask: Object.fromEntries(Object.entries(perTask).map(([k, v]) => [k, round(v)])),
+    coordination: round(other),
+    otherProjects: round(otherProjects),
+  };
+}
+
+// Account list with the owner's policy attached (config.json "accounts").
+export function buildAccounts({ t3, codex, config }) {
+  const policy = config.accounts ?? {};
+  const out = [];
+  const claudePolicy = policy.claude ?? {};
+  out.push({ id: "claude", provider: "claude", label: claudePolicy.label ?? "Claude Max", ...claudePolicy, ...t3.claude, instances: ["claudeAgent"] });
+  const instanceAccount = config.codexInstanceAccounts ?? {};
+  const ids = new Set([...Object.keys(codex.accounts), ...Object.values(instanceAccount)]);
+  for (const id of ids) {
+    const fromSessions = codex.accounts[id] ?? {};
+    const instances = Object.entries(instanceAccount).filter(([, a]) => a === id).map(([i]) => i);
+    // T3's live event wins when it is newer than the last session line.
+    let live = {};
+    for (const i of instances) {
+      const r = t3.codexByInstance[i];
+      if (r && r.observedAt > (live.observedAt ?? "")) live = r;
+    }
+    const latest = (live.observedAt ?? "") > (fromSessions.observedAt ?? "") ? { ...fromSessions, ...live } : fromSessions;
+    const p = policy[id] ?? {};
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...latest, id, instances });
+  }
+  return out;
+}
+
+export function collect({ tasks = [], now = Date.now(), home = HOME, config = readConfig() } = {}) {
+  const since = now - 8 * 24 * 3600 * 1000;
+  const t3 = limitsFromT3Logs(join(home, ".t3", "userdata", "logs", "provider"));
+  const codex = codexSessions(join(home, ".codex", "sessions"), since);
+  const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
+  const accounts = buildAccounts({ t3, codex, config });
+  return { at: new Date(now).toISOString(), accounts, ...attribute({ accounts, spend, tasks }) };
+}
+
+export function readUsageState(file = USAGE_FILE) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch {
+    return null;
+  }
+}
+
+// Writes the current state and appends one line per run to the history used
+// for day-over-day deltas; the history keeps the last 500 runs.
+export function saveUsageState(state, dir = STATE_DIR) {
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, basename(USAGE_FILE)), `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
+  const line = JSON.stringify({
+    at: state.at,
+    accounts: state.accounts.map(({ id, weeklyPct, fiveHourPct, weeklyResetsAt }) => ({ id, weeklyPct, fiveHourPct, weeklyResetsAt })),
+  });
+  const file = join(dir, basename(HISTORY_FILE));
+  const lines = existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean) : [];
+  lines.push(line);
+  writeFileSync(file, `${lines.slice(-500).join("\n")}\n`, { mode: 0o600 });
+}
+
+export function readHistory(dir = STATE_DIR) {
+  try {
+    return readFileSync(join(dir, basename(HISTORY_FILE)), "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l));
+  } catch {
+    return [];
+  }
+}
+
+export { dirname };

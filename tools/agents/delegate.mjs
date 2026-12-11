@@ -8,6 +8,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { checkPolicy } from "./limits-policy.mjs";
+import { collect, readConfig, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
 const T3_BIN = process.env.T3CODE_CLI_PATH ?? "t3";
@@ -239,13 +241,31 @@ function parseArgs(argv) {
   return opts;
 }
 
+// Fresh limit percentages from the local agent logs; a read failure only
+// means the percent reserves cannot be checked, never that routing stops.
+function currentUsage() {
+  try {
+    const usage = collect({ config: readConfig(dirname(STATE_FILE)) });
+    saveUsageState(usage, dirname(STATE_FILE));
+    return usage;
+  } catch (error) {
+    console.error(`usage not read (${error.message}); percent reserves not checked`);
+    return { accounts: [] };
+  }
+}
+
 function status() {
   const state = loadState();
   const instances = providerInstances();
+  const config = readConfig(dirname(STATE_FILE));
+  const usage = currentUsage();
   for (const [family, ids] of Object.entries(instances)) {
     for (const id of ids) {
       const until = state.exhausted[id];
-      const label = isExhausted(state, id)
+      const blocked = checkPolicy({ instance: id, family, config, usage });
+      const label = blocked
+        ? `not used: ${blocked}`
+        : isExhausted(state, id)
         ? `skipped until ${new Date(until).toLocaleString()}`
         : "available";
       console.log(`${family.padEnd(6)} ${id}: ${label}`);
@@ -285,10 +305,17 @@ function main() {
   }
   const state = loadState();
   const instances = providerInstances();
+  const config = readConfig(dirname(STATE_FILE));
+  const usage = currentUsage();
   let attempts = 0;
   for (const candidate of routeCandidates(opts)) {
     for (const instance of instances[candidate.family]) {
       if (isExhausted(state, instance)) continue;
+      const blocked = checkPolicy({ instance, family: candidate.family, config, usage });
+      if (blocked) {
+        console.error(`  ${instance} not used: ${blocked}`);
+        continue;
+      }
       const label = `${instance} ${candidate.model} (${candidate.option})`;
       if (opts.dryRun) {
         console.log(`would start: ${label}`);

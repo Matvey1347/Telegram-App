@@ -36,11 +36,11 @@ test("digest counts per project and per stage", () => {
     parseTask(task({ id: 4, stage: 2 })),
   ];
   const { subject, html } = renderDigest({ tasks, usage: [], now: new Date("2026-12-11T18:00:00Z") });
-  assert.match(subject, /готово 1 из 4/);
-  assert.match(html, /Nexeloq <span style="color:#3fa34d">1\/3<\/span>/);
-  assert.match(html, /Groshly <span style="color:#3fa34d">0\/1<\/span>/);
-  assert.match(html, /1\/3 готово · 33%/);
-  assert.match(html, /нет данных/);
+  assert.match(subject, /Этап 1: готово 1\/3, в работе 1/);
+  assert.match(html, /Nexeloq<\/td><td align="right"[^>]*>1\/3</);
+  assert.match(html, /Groshly<\/td><td align="right"[^>]*>0\/1</);
+  assert.match(html, /готово 1 из 3/);
+  assert.match(html, /Данных о лимитах нет/);
 });
 
 test("usage flags reserve, overruns, rework and Codex planning", () => {

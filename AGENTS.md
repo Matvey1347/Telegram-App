@@ -41,9 +41,11 @@ apply to every agent (Claude, Codex, others) and to humans.
   first and place it in the queue by the rules of `PROGRESS_AND_USAGE.md`. If
   it is already `in_progress`, `accepting` or `done`, do not start a parallel
   fix; continue the existing issue/PR or reopen it with new evidence.
-- After each agent session on a task, record its limit spend with
-  `node tools/agents/progress.mjs log`. Never start work on a provider whose
-  weekly usage is at or above 90%: the last 10% is the owner's reserve.
+- Limit spend per task is collected automatically from local agent logs
+  (`progress.mjs collect`); `progress.mjs log` only corrects it. Start agents
+  through `delegate.mjs`: it skips blocked accounts and any account at or above
+  its weekly reserve (default 90% used; rules in
+  `~/.config/nexeloq-agents/config.json`, see `PROGRESS_AND_USAGE.md`).
 - One bug = one GitHub issue = one branch from the latest `main` = one PR.
   Do not bundle unrelated fixes. Do not branch from long-lived feature branches.
 - Keep a PR at roughly 300 changed lines of handwritten code or less (generated

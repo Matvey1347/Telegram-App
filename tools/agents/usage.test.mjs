@@ -1,0 +1,111 @@
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { optimizationPlan } from "./digest-html.mjs";
+import { checkPolicy, inEveningGuard } from "./limits-policy.mjs";
+import { attribute, classifyCwd, collect } from "./usage-collect.mjs";
+
+const DIMA = "acc-dima";
+const OWNER = "acc-owner";
+const config = {
+  accounts: {
+    claude: { minFreeWeeklyPct: 10 },
+    [OWNER]: { label: "Pro", minFreeWeeklyPct: 10 },
+    [DIMA]: { label: "Plus · Дмитрий", blocked: true, minFreeWeeklyPct: 20, evening: { from: "20:00", to: "22:00", minFreeFiveHourPct: 30 } },
+  },
+  codexInstanceAccounts: { codex_2: DIMA, codex_pro: OWNER },
+};
+const future = "2099-01-01T00:00:00Z";
+
+test("a blocked account is never used, whatever its percentages", () => {
+  const usage = { accounts: [{ id: DIMA, weeklyPct: 0, weeklyResetsAt: future }] };
+  assert.match(checkPolicy({ instance: "codex_2", family: "codex", config, usage }), /не используется/);
+});
+
+test("weekly reserve stops new work at 90% and frees it after the reset", () => {
+  const at = (pct, resets) => ({ accounts: [{ id: OWNER, weeklyPct: pct, weeklyResetsAt: resets }] });
+  assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(89, future) }), null);
+  assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(90, future) }), /резерв 10%/);
+  assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(95, "2000-01-01T00:00:00Z") }), null);
+  assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", config, usage: { accounts: [{ id: "claude", weeklyPct: 92, weeklyResetsAt: future }] } }), /резерв/);
+});
+
+test("evening reserve covers the 5-hour window that runs into 20:00-22:00", () => {
+  const ev = config.accounts[DIMA].evening;
+  const local = (h, m = 0) => new Date(2026, 11, 11, h, m);
+  assert.equal(inEveningGuard(ev, local(14, 59)), false);
+  assert.equal(inEveningGuard(ev, local(15, 0)), true);
+  assert.equal(inEveningGuard(ev, local(21, 59)), true);
+  assert.equal(inEveningGuard(ev, local(22, 0)), false);
+  const unblocked = { ...config, accounts: { ...config.accounts, [DIMA]: { ...config.accounts[DIMA], blocked: false } } };
+  const usage = { accounts: [{ id: DIMA, weeklyPct: 50, weeklyResetsAt: future, fiveHourPct: 75, fiveHourResetsAt: future }] };
+  assert.match(checkPolicy({ instance: "codex_2", family: "codex", config: unblocked, usage, now: local(20, 30) }), /вечерний резерв 30%/);
+  assert.equal(checkPolicy({ instance: "codex_2", family: "codex", config: unblocked, usage, now: local(10, 0) }), null);
+  assert.match(checkPolicy({ instance: "codex_2", family: "codex", config: unblocked, usage: { accounts: [{ id: DIMA, weeklyPct: 80, weeklyResetsAt: future }] } }), /резерв 20%/);
+});
+
+test("worktree folders map to tasks, reviews and PR numbers", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([1, 3, 10]);
+  assert.deepEqual(classifyCwd(wt("r1-vp-time-move"), { taskIds: ids }), { task: 1, role: "impl" });
+  assert.deepEqual(classifyCwd(wt("claude-review-r3e"), { taskIds: ids }), { task: 3, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-r100o-1796905056"), { taskIds: ids }), { task: 10, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-o27-1796957509"), { prToTask: { 27: 1 }, taskIds: ids }), { task: 1, role: "review" });
+  assert.equal(classifyCwd("/Users/x/Documents/Telegram-App").role, "coordination");
+  assert.equal(classifyCwd("/Users/x/Documents/Other").role, "other");
+});
+
+test("token spend is converted to weekly percent of its own account", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const accounts = [{ id: OWNER, weeklyPct: 40, weeklyResetsAt: "2026-12-15T00:00:00Z" }];
+  const spend = [
+    { provider: "codex", account: OWNER, cwd: wt("r1-a"), at: "2026-12-10T00:00:00Z", tokens: 10, weighted: 300 },
+    { provider: "codex", account: OWNER, cwd: wt("rv-r1b"), at: "2026-12-10T00:00:00Z", tokens: 10, weighted: 100 },
+    { provider: "codex", account: OWNER, cwd: "/Users/x/Documents/Telegram-App", at: "2026-12-10T00:00:00Z", tokens: 10, weighted: 400 },
+    { provider: "codex", account: OWNER, cwd: wt("r1-a"), at: "2026-12-01T00:00:00Z", tokens: 10, weighted: 999 },
+  ];
+  const { perTask, coordination } = attribute({ accounts, spend, tasks: [{ id: 1, links: "" }] });
+  assert.equal(perTask[1].codex, 20);
+  assert.equal(perTask[1].review, 5);
+  assert.equal(coordination.codex, 20);
+});
+
+test("collect reads Claude and Codex limits from local logs", () => {
+  const home = mkdtempSync(join(tmpdir(), "usage-"));
+  const logs = join(home, ".t3", "userdata", "logs", "provider");
+  mkdirSync(logs, { recursive: true });
+  const ev = (at, util) => `[${at}] NTIVE: ${JSON.stringify({ event: { payload: { type: "rate_limit_event", rate_limit_info: { status: "allowed", unifiedWindows: { five_hour: { utilization: 0.2, resetsAt: 4102444800 }, seven_day: { utilization: util, resetsAt: 4102444800 } } } } } })}`;
+  writeFileSync(join(logs, "events.thread-a.log"), [ev("2026-12-11T10:00:00Z", 0.5), ev("2026-12-11T12:00:00Z", 0.42)].join("\n"));
+  const day = join(home, ".codex", "sessions", "2026", "12", "11");
+  mkdirSync(day, { recursive: true });
+  const lines = [
+    { type: "session_meta", timestamp: "2026-12-11T09:00:00Z", payload: { creator_account_id: OWNER, cwd: "/w/.t3/worktrees/Telegram-App/r1-x-0123456789abcdef", timestamp: "2026-12-11T09:00:00Z" } },
+    { type: "event_msg", timestamp: "2026-12-11T09:05:00Z", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 0 } }, rate_limits: { plan_type: "pro", primary: { used_percent: 12, window_minutes: 10080, resets_at: 4102444800 } } } },
+  ];
+  writeFileSync(join(day, "rollout-a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+  const state = collect({ home, config, now: Date.parse("2026-12-11T13:00:00Z") });
+  const claude = state.accounts.find((a) => a.id === "claude");
+  assert.equal(claude.weeklyPct, 42);
+  assert.equal(claude.fiveHourPct, 20);
+  const pro = state.accounts.find((a) => a.id === OWNER);
+  assert.equal(pro.weeklyPct, 12);
+  assert.equal(pro.plan, "pro");
+  assert.equal(state.accounts.find((a) => a.id === DIMA).blocked, true);
+});
+
+test("optimization plan pushes Claude when Codex is out", () => {
+  const now = new Date("2026-12-13T00:00:00Z");
+  const state = {
+    accounts: [
+      { id: "claude", provider: "claude", weeklyPct: 5, weeklyResetsAt: "2026-12-15T00:00:00Z" },
+      { id: OWNER, provider: "codex", weeklyPct: 100, weeklyResetsAt: "2026-12-14T00:00:00Z", skippedUntil: "2026-12-14T00:00:00Z" },
+    ],
+    perTask: { 1: { claude: 0, codex: 12, review: 9 } },
+  };
+  const plan = optimizationPlan({ tasks: [{ id: 1, title: "VP", estimate: 4 }], state, now });
+  assert.ok(plan.some((p) => /Claude Max недоиспользован/.test(p)));
+  assert.ok(plan.some((p) => /Codex сейчас недоступен/.test(p)));
+  assert.ok(plan.some((p) => /#1 VP: потрачено 12 п.п. при оценке 4, 75% ушло на ревью/.test(p)));
+});

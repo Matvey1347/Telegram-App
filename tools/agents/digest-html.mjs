@@ -1,0 +1,255 @@
+// Development-only: the owner's progress email. Dark cards built from tables
+// and inline styles only, so Gmail (web and phone) renders it as designed.
+// Data: tasks/*.md, the collected limit state and optional deploy notes.
+
+const C = {
+  page: "#0f0f10",
+  card: "#212121",
+  border: "#3a3a3a",
+  text: "#f2f2f2",
+  soft: "#d8d8d8",
+  muted: "#9a9a9a",
+  line: "#3a3a3a",
+  track: "#2e2e2e",
+  green: "#4caf5a",
+  blue: "#5b9bd5",
+  amber: "#d4a056",
+  gray: "#a4a9b8",
+  red: "#e05a4f",
+};
+const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif";
+
+export const STATUS_VIEW = {
+  done: { label: "Готово, принято", color: C.green },
+  accepting: { label: "На проде, ждёт приёмки", color: C.blue },
+  in_progress: { label: "В работе", color: C.amber },
+  queued: { label: "Ожидают реализации", color: C.gray },
+};
+const ORDER = ["done", "accepting", "in_progress", "queued"];
+const STAGE_VIEW = {
+  1: { name: "Этап 1", goal: "Довести базовый функционал" },
+  2: { name: "Этап 2", goal: "AI-автоматизация" },
+};
+const PROJECT_VIEW = { nexeloq: "Nexeloq", groshly: "Groshly" };
+
+export const esc = (s) =>
+  String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+const r1 = (n) => Math.round(n * 10) / 10;
+const countBy = (list) => Object.fromEntries(ORDER.map((s) => [s, list.filter((t) => t.status === s).length]));
+
+// Font family and line height are set once on the outer cell and inherited,
+// which keeps the email small enough for Gmail not to clip it.
+const txt = (size, color, weight = 400, extra = "") =>
+  `font-size:${size}px;color:${color}${weight !== 400 ? `;font-weight:${weight}` : ""}${extra ? `;${extra}` : ""}`;
+
+function card(inner, extra = "") {
+  return `<tr><td style="padding:0 0 16px 0"><table width="100%" cellspacing="0" cellpadding="0" bgcolor="${C.card}" style="background:${C.card};border:1px solid ${C.border};border-radius:16px;${extra}"><tr><td style="padding:22px 22px 20px 22px">${inner}</td></tr></table></td></tr>`;
+}
+
+const title = (text, right = "") =>
+  `<table width="100%" cellspacing="0" cellpadding="0"><tr><td style="${txt(20, C.text, 700)}">${text}</td>${right ? `<td align="right" style="${txt(20, C.green, 700)};white-space:nowrap">${right}</td>` : ""}</tr></table>`;
+
+// Segmented bar: one cell per non-empty part, rounded at both ends.
+export function bar(parts, height = 14) {
+  const total = parts.reduce((s, p) => s + p.value, 0);
+  const shown = parts.filter((p) => p.value > 0);
+  if (!total || !shown.length)
+    return `<table width="100%" cellspacing="0" cellpadding="0" style="margin:16px 0 10px"><tr><td bgcolor="${C.track}" style="background:${C.track};height:${height}px;border-radius:${height / 2}px;font-size:0;line-height:0">&nbsp;</td></tr></table>`;
+  const cells = shown
+    .map((p, i) => {
+      const radius = [
+        i === 0 ? height / 2 : 0,
+        i === shown.length - 1 ? height / 2 : 0,
+      ];
+      return `<td width="${((p.value / total) * 100).toFixed(2)}%" bgcolor="${p.color}" style="height:${height}px;font-size:0;border-radius:${radius[0]}px ${radius[1]}px ${radius[1]}px ${radius[0]}px">&nbsp;</td>`;
+    })
+    .join("");
+  return `<table width="100%" cellspacing="0" cellpadding="0" style="margin:16px 0 10px;border-collapse:separate"><tr>${cells}</tr></table>`;
+}
+
+const dotRow = (color, label, value, note = "") =>
+  `<tr><td width="24" valign="top" style="padding:5px 0;font-size:16px;color:${color}">●</td><td style="padding:6px 0;${txt(16, C.soft)}">${label}${note ? `<div style="${txt(13, C.muted)}">${note}</div>` : ""}</td><td align="right" valign="top" style="padding:6px 0;${txt(16, C.text, 700)};white-space:nowrap">${value}</td></tr>`;
+
+const rows = (inner) => `<table width="100%" cellspacing="0" cellpadding="0">${inner}</table>`;
+const divider = `<div style="height:1px;background:${C.line};margin:14px 0 16px;font-size:0;line-height:0">&nbsp;</div>`;
+
+function statusParts(list) {
+  const c = countBy(list);
+  return ORDER.map((s) => ({ value: c[s], color: STATUS_VIEW[s].color }));
+}
+
+function stagePath(tasks, current) {
+  const cell = (s) => {
+    const list = tasks.filter((t) => String(t.stage) === String(s));
+    const done = list.filter((t) => t.status === "done").length;
+    const active = String(s) === String(current);
+    const border = active ? C.green : C.border;
+    return `<td width="46%" valign="top" style="border:1px solid ${border};border-radius:12px;padding:12px 14px">
+<div style="${txt(12, active ? C.green : C.muted, 700, "text-transform:uppercase;letter-spacing:.5px")}">${STAGE_VIEW[s].name}${active ? " · сейчас" : ""}</div>
+<div style="${txt(15, active ? C.text : C.soft, 600)};margin-top:4px">${STAGE_VIEW[s].goal}</div>
+<div style="${txt(13, C.muted)};margin-top:4px">готово ${done} из ${list.length}</div>
+${bar(statusParts(list), 8)}</td>`;
+  };
+  return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${cell(1)}<td width="8%" align="center" style="${txt(22, C.muted)}">→</td>${cell(2)}</tr></table>`;
+}
+
+function stateCard(tasks, stage) {
+  const list = tasks.filter((t) => String(t.stage) === String(stage));
+  const c = countBy(list);
+  const body = ORDER.map((s) => dotRow(STATUS_VIEW[s].color, STATUS_VIEW[s].label, c[s])).join("");
+  const next = STAGE_VIEW[Number(stage) + 1];
+  return card(`${title(`Текущее состояние · ${STAGE_VIEW[stage].name}`)}
+${bar(statusParts(list))}${rows(body)}${divider}
+${title(`<span style="font-size:17px">Цель этапа</span>`, `${list.length}/${list.length}`)}
+<div style="${txt(14, C.muted)};margin-top:8px">${STAGE_VIEW[stage].goal}: каждая задача на проде и принята владельцем (сейчас ${c.done}/${list.length}).${next ? ` Затем ${next.name}: ${next.goal}.` : ""}</div>`);
+}
+
+function projectCard(project, tasks, spendByTask) {
+  const list = tasks.filter((t) => t.project === project);
+  if (!list.length) return "";
+  const c = countBy(list);
+  const summary = ORDER.filter((s) => c[s]).map((s) => dotRow(STATUS_VIEW[s].color, STATUS_VIEW[s].label, c[s])).join("");
+  const items = list
+    .map((t) => {
+      const sp = spendByTask?.[t.id];
+      const spend = sp && sp.claude + sp.codex >= 0.1 ? ` · лимиты ${r1(sp.claude + sp.codex)} п.п.` : "";
+      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">#${t.id} ${esc(t.title)}<div style="${txt(12, C.muted)}">${STAGE_VIEW[t.stage].name} · ${STATUS_VIEW[t.status].label.toLowerCase()}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
+    })
+    .join("");
+  return card(`${title(PROJECT_VIEW[project], `${c.done}/${list.length}`)}
+${bar(statusParts(list))}${rows(summary)}${divider}${rows(items)}`);
+}
+
+const fmtDate = (iso) =>
+  iso ? new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+
+function limitRow(a, dayDelta) {
+  const minFree = a.minFreeWeeklyPct ?? 10;
+  const used = a.weeklyPct;
+  const stale = a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) < Date.now();
+  const color = a.blocked ? C.gray : a.skippedUntil ? C.red : used === undefined ? C.gray : used >= 100 - minFree ? C.red : used >= 70 ? C.amber : C.green;
+  const fill = stale || used === undefined ? 0 : Math.min(100, used);
+  const parts = [
+    { value: fill, color },
+    { value: Math.max(0, 100 - minFree - fill), color: C.track },
+    { value: minFree, color: "#5a3a3a" },
+  ];
+  const seen = a.observedAt ? ` · данные от ${fmtDate(a.observedAt)}` : "";
+  const numbers = `неделя ${used ?? "?"}%${a.fiveHourPct !== undefined ? ` · 5 ч ${a.fiveHourPct}%` : ""}`;
+  const note = a.blocked
+    ? `Не используем: ${numbers}${seen}. Владельцу аккаунта оставляем ≥${minFree}% недели${a.evening ? ` и вечером ${a.evening.from}–${a.evening.to} ≥${a.evening.minFreeFiveHourPct}% 5-часового окна` : ""}.`
+    : a.skippedUntil && !stale
+    ? `Лимит исчерпан, ждём сброса ${fmtDate(a.skippedUntil)}. Последние данные: ${numbers}${seen}.`
+    : stale
+    ? `Неделя сброшена ${fmtDate(a.weeklyResetsAt)}, свежих данных ещё нет.`
+    : `Неделя ${used ?? "?"}%${a.fiveHourPct !== undefined ? ` · 5 ч ${a.fiveHourPct}%` : ""}${dayDelta !== undefined ? ` · за сутки +${r1(dayDelta)} п.п.` : ""} · сброс ${fmtDate(a.weeklyResetsAt)}`;
+  return `<tr><td style="padding:10px 0 0 0;${txt(15, C.text, 600)}">${esc(a.label)}</td><td align="right" style="padding:10px 0 0 0;${txt(15, color, 700)};white-space:nowrap">${a.blocked ? "не трогаем" : stale ? "обновился" : a.skippedUntil ? "ждём сброса" : `${used ?? "?"}%`}</td></tr>
+<tr><td colspan="2">${bar(parts, 10).replace("margin:16px 0 10px", "margin:6px 0 4px")}<div style="${txt(12, C.muted)}">${note}</div></td></tr>`;
+}
+
+function dayDeltas(history, accounts, now) {
+  const dayAgo = now.getTime() - 24 * 3600 * 1000;
+  const old = [...history].reverse().find((h) => Date.parse(h.at) <= dayAgo);
+  const out = {};
+  for (const a of accounts) {
+    const prev = old?.accounts?.find((x) => x.id === a.id);
+    if (prev?.weeklyPct === undefined || a.weeklyPct === undefined) continue;
+    if (prev.weeklyResetsAt !== a.weeklyResetsAt) continue;
+    out[a.id] = Math.max(0, a.weeklyPct - prev.weeklyPct);
+  }
+  return out;
+}
+
+function limitsCard(tasks, state, history, now) {
+  if (!state) return card(`${title("Лимиты")}<div style="${txt(14, C.muted)};margin-top:10px">Данных о лимитах нет: запусти progress.mjs collect.</div>`);
+  const deltas = dayDeltas(history, state.accounts, now);
+  const limits = state.accounts.map((a) => limitRow(a, deltas[a.id])).join("");
+  const top = Object.entries(state.perTask ?? {})
+    .map(([id, r]) => ({ id: Number(id), r, t: tasks.find((x) => x.id === Number(id)) }))
+    .filter((x) => x.r.claude + x.r.codex >= 0.1)
+    .sort((a, b) => b.r.claude + b.r.codex - (a.r.claude + a.r.codex))
+    .slice(0, 6)
+    .map(({ id, r, t }) => {
+      const parts = [r.claude ? `Claude ${r1(r.claude)}` : "", r.codex ? `Codex ${r1(r.codex)}` : ""].filter(Boolean).join(" · ");
+      const review = r.review ? ` · из них ревью ${r1(r.review)}` : "";
+      return `<tr><td style="padding:5px 0;${txt(14, C.soft)}">#${id} ${esc(t?.title ?? "")}<div style="${txt(12, C.muted)}">${parts} п.п.${review}${t?.estimate ? ` · оценка ${t.estimate}` : ""}</div></td></tr>`;
+    })
+    .join("");
+  const coord = state.coordination ?? {};
+  const coordLine = coord.claude + coord.codex >= 0.1 ? `<div style="${txt(12, C.muted)};margin-top:6px">Координация и служебные треды: ${r1(coord.claude + coord.codex)} п.п.</div>` : "";
+  return card(`${title("Лимиты подписок")}
+<div style="${txt(13, C.muted)};margin-top:6px">Тёмно-красный хвост полосы — резерв, туда агенты не заходят. Расход в п.п. недельного лимита своего аккаунта.</div>
+${rows(limits)}${divider}
+<div style="${txt(15, C.text, 600)}">Куда ушло за неделю</div>
+${top ? rows(top) : `<div style="${txt(14, C.muted)};margin-top:6px">Расходов по задачам за текущую неделю пока нет.</div>`}${coordLine}`);
+}
+
+// Rule-based suggestions; the optimizer thread can add its own notes.
+export function optimizationPlan({ tasks, state, now = new Date() }) {
+  const out = [];
+  const claude = state?.accounts?.find((a) => a.id === "claude");
+  const codex = (state?.accounts ?? []).filter((a) => a.provider === "codex" && !a.blocked);
+  const codexReady = codex.some(
+    (a) => !a.skippedUntil && a.weeklyPct !== undefined && (a.weeklyPct < 100 - (a.minFreeWeeklyPct ?? 10) || Date.parse(a.weeklyResetsAt) < now.getTime()),
+  );
+  if (claude?.weeklyPct !== undefined && claude.weeklyResetsAt) {
+    const left = (Date.parse(claude.weeklyResetsAt) - now.getTime()) / (24 * 3600 * 1000);
+    const pace = Math.round(((7 - Math.max(0, left)) / 7) * 90);
+    if (claude.weeklyPct + 10 < pace)
+      out.push(`Claude Max недоиспользован: ${claude.weeklyPct}% при графике ${pace}%. Планы, ревью, мелкие и средние задачи запускаем на Claude, параллельно до 6 исполнителей.`);
+  }
+  if (!codexReady) {
+    const next = codex.map((a) => a.skippedUntil ?? a.weeklyResetsAt).filter(Boolean).sort()[0];
+    out.push(`Codex сейчас недоступен${next ? ` (основной аккаунт обновится ${fmtDate(next)})` : ""}: всё идёт на Claude, тяжёлую реализацию вернём на Codex после сброса.`);
+  } else out.push("Codex доступен: объёмная реализация, тесты и миграции на Codex, план и ревью на Claude.");
+  for (const [id, r] of Object.entries(state?.perTask ?? {})) {
+    const total = r.claude + r.codex;
+    const t = tasks.find((x) => x.id === Number(id));
+    const issues = [];
+    if (t?.estimate && total > t.estimate * 1.5) issues.push(`потрачено ${r1(total)} п.п. при оценке ${t.estimate}`);
+    if (total >= 3 && r.review / total > 0.5) issues.push(`${Math.round((r.review / total) * 100)}% ушло на ревью и переделки`);
+    if (issues.length)
+      out.push(`#${id}${t ? ` ${t.title}` : ""}: ${issues.join(", ")}. Перед следующим кругом уточнить ТЗ и сценарий приёмки (Claude Opus, коротко), а не запускать ещё одно ревью.`);
+  }
+  return out;
+}
+
+function planCard(items, notes) {
+  const list = items.map((i) => `<tr><td width="18" valign="top" style="padding:9px 0 0 0;${txt(14, C.amber)}">•</td><td style="padding:5px 0;${txt(14, C.soft)}">${esc(i)}</td></tr>`).join("");
+  return card(`${title("План оптимизации")}${rows(list)}${notes ? `${divider}<div style="${txt(14, C.soft)};white-space:pre-line">${esc(notes)}</div>` : ""}`);
+}
+
+// deploys: { nexeloq: { railway, vercel, neon }, groshly: {...}, notes: [] }
+function deploysCard(deploys) {
+  if (!deploys) return "";
+  const ok = (v) => (/fail|crash|error/i.test(v ?? "") ? C.red : /build|deploy|queued|progress/i.test(v ?? "") ? C.amber : C.green);
+  const row = (name, d = {}) =>
+    `<tr><td style="padding:8px 0;${txt(15, C.text, 600)}">${name}</td>${["railway", "vercel", "neon"].map((k) => `<td style="padding:8px 0 8px 8px;${txt(13, ok(d[k]))}"><span style="${txt(11, C.muted)}">${k[0].toUpperCase() + k.slice(1)}</span><br>${esc(d[k] ?? "—")}</td>`).join("")}</tr>`;
+  const notes = (deploys.notes ?? []).map((n) => `<div style="${txt(13, C.muted)};margin-top:6px">${esc(n)}</div>`).join("");
+  return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
+}
+
+export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date() }) {
+  const current = tasks.some((t) => t.stage === 1 && t.status !== "done") ? 1 : 2;
+  const stageList = tasks.filter((t) => t.stage === current);
+  const c = countBy(stageList);
+  const claude = state?.accounts?.find((a) => a.id === "claude");
+  const stamp = now.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const subject = `Nexeloq · Groshly — ${STAGE_VIEW[current].name}: готово ${c.done}/${stageList.length}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
+  const plan = optimizationPlan({ tasks, state, now });
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"></head>
+<body style="margin:0;padding:0;background:${C.page}" bgcolor="${C.page}">
+<table width="100%" cellspacing="0" cellpadding="0" bgcolor="${C.page}" style="background:${C.page}"><tr><td align="center" style="padding:20px 12px;font-family:${FONT};line-height:1.35">
+<table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%">
+<tr><td style="padding:0 4px 14px 4px"><div style="${txt(24, C.text, 700)}">Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:2px">Прогресс разработки · ${esc(stamp)}</div></td></tr>
+${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
+${stateCard(tasks, current)}
+${projectCard("nexeloq", tasks, state?.perTask)}
+${projectCard("groshly", tasks, state?.perTask)}
+${limitsCard(tasks, state, history, now)}
+${planCard(plan, optimizerNotes)}
+${deploysCard(deploys)}
+<tr><td style="padding:4px 4px 0 4px;${txt(12, C.muted)}">Письмо собрано из tasks/*.md и локальных логов агентов (tools/agents/progress.mjs). Статус «готово» ставится только после приёмки владельцем.</td></tr>
+</table></td></tr></table></body></html>`;
+  return { subject, html, plan };
+}

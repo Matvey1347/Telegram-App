@@ -57,8 +57,13 @@ node tools/agents/delegate.mjs run --tier standard --kind ui \
 
 Порядок аккаунтов Codex задаётся локально в `~/.config/nexeloq-agents/config.json`
 (`{"codexFirst": ["<id экземпляра>"]}`) или переменной `NEXELOQ_CODEX_FIRST`:
-перечисленные аккаунты пробуются первыми, например Plus с 5-часовым окном, и только
-потом остальные (Pro). Идентификаторы видны в `delegate.mjs status`.
+перечисленные аккаунты пробуются первыми. Там же `accounts` и
+`codexInstanceAccounts`: заблокированный аккаунт (`blocked`) и аккаунт, дошедший
+до своего резерва недели или вечернего 5-часового резерва, пропускаются до
+запуска (см. `PROGRESS_AND_USAGE.md`, раздел 3). Пока Codex недоступен, все
+задачи идут на Claude Max: планы, ревью и мелкие задачи на Claude всегда,
+тяжёлая реализация возвращается на Codex после сброса. Идентификаторы видны в
+`delegate.mjs status`.
 
 ```bash
 node tools/agents/delegate.mjs status   # кто доступен

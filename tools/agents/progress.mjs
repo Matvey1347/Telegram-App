@@ -6,6 +6,8 @@ import { randomBytes } from "node:crypto";
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { renderOwnerDigest } from "./digest-html.mjs";
+import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const STATUSES = {
@@ -100,86 +102,25 @@ export function summarizeUsage(tasks, usage) {
 }
 
 const round = (n) => Math.round(n * 10) / 10;
-const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-
-// One table row of coloured segments, one segment per task (email safe).
-function bar(list, height = 10) {
-  if (!list.length) return "";
-  const w = (100 / list.length).toFixed(2);
-  const cells = list
-    .map((t) => `<td width="${w}%" style="background:${STATUSES[t.status].color};height:${height}px;font-size:0;line-height:0;border-right:2px solid #fff" title="${esc(`#${t.id} ${t.title}`)}">&nbsp;</td>`)
-    .join("");
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;border-radius:4px"><tr>${cells}</tr></table>`;
+// Accounts that delegate.mjs skips after a usage-limit error (limits.json).
+function markSkipped(state) {
+  if (!state) return;
+  let exhausted = {};
+  try {
+    exhausted = JSON.parse(readFileSync(join(dirname(USAGE_FILE), "limits.json"), "utf8")).exhausted ?? {};
+  } catch {}
+  const now = Date.now();
+  for (const a of state.accounts) {
+    const until = (a.instances ?? []).map((i) => exhausted[i]).filter((t) => t > now).sort((x, y) => x - y)[0];
+    if (until) a.skippedUntil = new Date(until).toISOString();
+  }
 }
 
-function stageLine(tasks) {
-  const cells = Object.keys(STAGES).map((s) => {
-    const list = tasks.filter((t) => String(t.stage) === s);
-    const done = count(list, "done");
-    const pct = list.length ? Math.round((done / list.length) * 100) : 0;
-    const active = list.some((t) => t.status !== "done" && t.status !== "queued");
-    return `<td width="50%" style="padding:0 6px 0 0;vertical-align:top">
-<div style="font:600 13px Arial,sans-serif;color:${active ? "#1f2328" : "#8a929b"}">${STAGES[s]}${active ? " · идём здесь" : ""}</div>
-<div style="font:12px Arial,sans-serif;color:#57606a;margin:2px 0 4px">${done}/${list.length} готово · ${pct}%</div>
-${bar(list, 12)}</td>`;
-  });
-  return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${cells.join("")}</tr></table>`;
-}
-
-function projectBlock(project, tasks) {
-  const list = tasks.filter((t) => t.project === project);
-  if (!list.length) return "";
-  const rows = list
-    .map((t) => `<tr><td style="padding:4px 0;font:13px Arial,sans-serif;color:#1f2328"><span style="display:inline-block;width:8px;height:8px;background:${STATUSES[t.status].color};border-radius:2px"></span>&nbsp; #${t.id} · ${esc(t.title)}${t.links ? ` <span style="color:#8a929b">(${esc(t.links)})</span>` : ""}</td><td align="right" style="font:12px Arial,sans-serif;color:${STATUSES[t.status].color === "#c9ced6" ? "#8a929b" : STATUSES[t.status].color};white-space:nowrap">${STATUSES[t.status].label}</td></tr>`)
-    .join("");
-  return `<h3 style="font:600 15px Arial,sans-serif;margin:20px 0 6px">${PROJECTS[project]} <span style="color:#3fa34d">${count(list, "done")}/${list.length}</span> <span style="font-weight:400;font-size:12px;color:#57606a">· в работе ${count(list, "in_progress")} · ждёт приёмки ${count(list, "accepting")} · в очереди ${count(list, "queued")}</span></h3>
-${bar(list)}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin-top:6px">${rows}</table>`;
-}
-
-function usageBlock(tasks, summary, optimizerNotes) {
-  const limits = PROVIDERS.map((p) => {
-    const s = summary.latest[p];
-    const used = s?.weeklyUsedPct;
-    const fill = used === undefined ? 0 : Math.min(used, 100);
-    const color = used === undefined ? "#c9ced6" : used >= 100 - RESERVE_PCT ? "#d64545" : used >= 75 ? "#e0a526" : "#3fa34d";
-    return `<tr><td style="font:13px Arial,sans-serif;padding:3px 8px 3px 0;white-space:nowrap">${p === "claude" ? "Claude Max" : "Codex"}</td>
-<td width="100%"><table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr>${fill ? `<td width="${fill}%" style="background:${color};height:10px;font-size:0">&nbsp;</td>` : ""}<td style="background:#eef0f3;height:10px;font-size:0">&nbsp;</td><td width="${RESERVE_PCT}%" style="background:#f6d5d5;height:10px;font-size:0">&nbsp;</td></tr></table></td>
-<td style="font:12px Arial,sans-serif;color:#57606a;padding-left:8px;white-space:nowrap">${used === undefined ? "нет данных" : `неделя ${used}%${s.fiveHourUsedPct !== undefined ? ` · 5 ч ${s.fiveHourUsedPct}%` : ""}`}</td></tr>`;
-  }).join("");
-  const top = [...summary.perTask.entries()]
-    .map(([id, r]) => ({ id, r, t: tasks.find((x) => x.id === id) }))
-    .sort((a, b) => b.r.claude + b.r.codex - (a.r.claude + a.r.codex))
-    .slice(0, 6)
-    .map(({ id, r, t }) => `<tr><td style="font:13px Arial,sans-serif;padding:2px 0">#${id} ${esc(t?.title ?? "")}</td><td align="right" style="font:12px Arial,sans-serif;color:#57606a;white-space:nowrap">Claude ${round(r.claude)} · Codex ${round(r.codex)} п.п.${t?.estimate ? ` / оценка ${t.estimate}` : ""}</td></tr>`)
-    .join("");
-  const flags = summary.flags.map((f) => `<li>${esc(f)}</li>`).join("");
-  return `<h3 style="font:600 15px Arial,sans-serif;margin:24px 0 6px">Расходы лимитов</h3>
-<div style="font:12px Arial,sans-serif;color:#57606a;margin-bottom:6px">Розовый хвост — ${RESERVE_PCT}% недели, резерв владельца. Агенты туда не заходят.</div>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0">${limits}</table>
-${top ? `<div style="font:600 13px Arial,sans-serif;margin:12px 0 4px">Больше всего ушло на</div><table role="presentation" width="100%" cellpadding="0" cellspacing="0">${top}</table>` : `<div style="font:13px Arial,sans-serif;color:#8a929b;margin-top:8px">Записей расходов по задачам пока нет.</div>`}
-${flags ? `<div style="font:600 13px Arial,sans-serif;margin:12px 0 4px">Проблемы</div><ul style="font:13px Arial,sans-serif;margin:0;padding-left:18px">${flags}</ul>` : ""}
-${optimizerNotes ? `<div style="font:600 13px Arial,sans-serif;margin:12px 0 4px">План оптимизации</div><div style="font:13px Arial,sans-serif;white-space:pre-line">${esc(optimizerNotes)}</div>` : ""}`;
-}
-
-export function renderDigest({ tasks, usage, now = new Date(), optimizerNotes = "" }) {
-  const summary = summarizeUsage(tasks, usage);
-  const legend = Object.values(STATUSES)
-    .map((s) => `<span style="display:inline-block;width:9px;height:9px;background:${s.color};border-radius:2px"></span> ${s.label}`)
-    .join(" &nbsp; ");
-  const stamp = now.toISOString().slice(0, 16).replace("T", ", ");
-  const done = count(tasks, "done");
-  const subject = `Nexeloq · Groshly — дайджест ${stamp} UTC: готово ${done} из ${tasks.length}`;
-  const html = `<!DOCTYPE html><html><body style="margin:0;background:#f4f5f7">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0"><tr><td align="center" style="padding:16px">
-<table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#fff;border-radius:8px"><tr><td style="padding:20px">
-<h2 style="font:700 18px Arial,sans-serif;margin:0 0 4px">Nexeloq · Groshly</h2>
-<div style="font:12px Arial,sans-serif;color:#57606a;margin-bottom:14px">${stamp} UTC · задач ${tasks.length}</div>
-${stageLine(tasks)}
-<div style="font:12px Arial,sans-serif;color:#57606a;margin:12px 0 0">${legend}</div>
-${Object.keys(PROJECTS).map((p) => projectBlock(p, tasks)).join("")}
-${usageBlock(tasks, summary, optimizerNotes)}
-</td></tr></table></td></tr></table></body></html>`;
-  return { subject, html, summary };
+// The owner email: digest-html.mjs. Manual spend records still add flags.
+export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date() }) {
+  const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
+  const notes = [optimizerNotes, ...flags].filter(Boolean).join("\n");
+  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now });
 }
 
 const MARK_START = "<!-- tasks:table:start -->";
@@ -217,9 +158,18 @@ function main([cmd, ...rest]) {
   if (cmd === "digest") {
     let notes = "";
     try { notes = readFileSync(join(ROOT, "tasks", "optimizer.md"), "utf8").replace(/^#.*\n/, "").trim(); } catch {}
-    const { subject, html } = renderDigest({ tasks: loadTasks(), usage: loadUsage(), optimizerNotes: notes });
+    const tasks = loadTasks();
+    const state = o["no-collect"] ? readUsageState() : collect({ tasks, config: readConfig() });
+    if (state && !o["no-collect"]) saveUsageState(state);
+    markSkipped(state);
+    const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
+    const { subject, html } = renderDigest({ tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes });
     if (o.out) writeFileSync(o.out, html);
     console.log(o.out ? subject : html);
+  } else if (cmd === "collect") {
+    const state = collect({ tasks: loadTasks(), config: readConfig() });
+    saveUsageState(state);
+    console.log(JSON.stringify(state, null, 2));
   } else if (cmd === "roadmap") {
     const file = join(ROOT, "docs", "ROADMAP.md");
     const text = readFileSync(file, "utf8");
@@ -239,7 +189,7 @@ function main([cmd, ...rest]) {
     const s = summarizeUsage(loadTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage");
   }
 }
 
