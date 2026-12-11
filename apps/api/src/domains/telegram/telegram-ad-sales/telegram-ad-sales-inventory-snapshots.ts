@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { TelegramAdSalePaymentStatus, TelegramAdPlacementStatus, WorkspaceRole } from '@prisma/client';
 import { TelegramAdInventoryRebuildDto, TelegramAdPriceFillCorrelationQueryDto } from './dto';
-import { decimal, decimalToString } from './domain/decimal';
+import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { ACTIVE_TELEGRAM_AD_PLACEMENT_STATUSES } from './telegram-ad-sales-reservation';
 import { bucketAdSalesAnalyticsDate, endOfUtcDay, startOfUtcDay } from './telegram-ad-sales-analytics-utils';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
@@ -119,12 +119,14 @@ export async function buildInventorySnapshotForDate(
   const paidRevenue = publishedPlacements.reduce(
     (sum, placement) =>
       sum.add(
-        placement.paymentAllocations.reduce(
-          (inner, allocation) =>
-            allocation.payment.status === TelegramAdSalePaymentStatus.VOIDED
-              ? inner
-              : inner.add(decimal(allocation.amount)),
-          decimal(0),
+        exactSum(
+          placement.paymentAllocations
+            .filter(
+              (allocation) =>
+                allocation.payment.status !==
+                TelegramAdSalePaymentStatus.VOIDED,
+            )
+            .map((allocation) => allocation.amount),
         ),
       ),
     decimal(0),

@@ -1,0 +1,302 @@
+import { randomUUID } from 'node:crypto';
+import { PrismaPg } from '@prisma/adapter-pg';
+import { PrismaClient } from '@prisma/client';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  includeSaleRelations,
+  mapPayment,
+  mapPlacement,
+} from './telegram-ad-sales-sale-projections';
+import { createPayment, updatePayment } from './telegram-ad-sales-payments';
+import { updatePlacement } from './telegram-ad-sales-placement-editing';
+import {
+  adSaleRecognitionReceiptSelect,
+  splitAdSaleReceipt,
+} from './domain/ad-sale-revenue-recognition';
+
+const connectionString = process.env.AD_SALES_TEST_DATABASE_URL;
+const integration = connectionString ? describe : describe.skip;
+
+// Allocation totals must not depend on the physical order PostgreSQL returns rows in.
+integration('Ad sale allocation totals in PostgreSQL row orders', () => {
+  let db: PrismaClient;
+
+  beforeAll(() => {
+    const url = new URL(connectionString!);
+    if (
+      !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname) ||
+      !/^\/ad_sales_qa_[a-zA-Z0-9_]+$/.test(url.pathname)
+    ) {
+      throw new Error(
+        'Allocation order integration requires an explicitly named localhost ad_sales_qa_* scratch database',
+      );
+    }
+    db = new PrismaClient({ adapter: new PrismaPg({ connectionString }) });
+  });
+
+  afterAll(async () => {
+    await db?.$disconnect();
+  });
+
+  /** Rewrites the allocation table in ascending amount order, as CLUSTER does in production. */
+  async function clusterByAmount() {
+    await db.$executeRawUnsafe(
+      'CREATE INDEX "qa_allocation_amount" ON "TelegramAdSalePaymentAllocation" (amount)',
+    );
+    try {
+      await db.$executeRawUnsafe(
+        'CLUSTER "TelegramAdSalePaymentAllocation" USING "qa_allocation_amount"',
+      );
+    } finally {
+      await db.$executeRawUnsafe('DROP INDEX "qa_allocation_amount"');
+    }
+  }
+
+  async function fixture(prices: number[]) {
+    const marker = randomUUID();
+    const user = await db.user.create({
+      data: {
+        email: `ad-sales-qa-${marker}@example.invalid`,
+        passwordHash: 'fixture',
+        name: 'Synthetic QA',
+      },
+    });
+    const workspace = await db.workspace.create({
+      data: {
+        name: `Ad sales QA ${marker}`,
+        primaryCurrency: 'UAH',
+        timezone: 'Europe/Warsaw',
+      },
+    });
+    const workspaceId = workspace.id;
+    const account = await db.account.create({
+      data: { workspaceId, name: 'QA cash', currency: 'UAH' },
+    });
+    const sale = await db.telegramAdSale.create({
+      data: {
+        workspaceId,
+        advertiserName: 'Synthetic advertiser',
+        settlementCurrency: 'UAH',
+        status: 'CONFIRMED',
+      },
+    });
+    const channel = await db.telegramChannel.create({
+      data: { workspaceId, title: 'Synthetic test channel' },
+    });
+    const placements: Array<{ id: string }> = [];
+    for (const [index, price] of prices.entries()) {
+      placements.push(
+        await db.telegramAdSalePlacement.create({
+          data: {
+            workspaceId,
+            telegramAdSaleId: sale.id,
+            telegramChannelId: channel.id,
+            status: 'RESERVED',
+            scheduledAt: new Date(Date.UTC(2026, 11, 3, index)),
+            timezone: 'Europe/Warsaw',
+            pricingMode: 'MANUAL',
+            expectedViews: 100,
+            recommendedPrice: price,
+            minimumPrice: 0,
+            agreedPrice: price,
+            currency: 'UAH',
+          },
+        }),
+      );
+    }
+    await db.transactionCategory.create({
+      data: {
+        workspaceId,
+        key: 'channel_advertising_revenue',
+        name: 'Ad revenue',
+        type: 'income',
+      },
+    });
+    const operations = {
+      prisma: db as PrismaService,
+      workspace: () => Promise.resolve(workspaceId),
+      getSaleDetails: (scope: string, saleId: string) =>
+        db.telegramAdSale.findFirstOrThrow({
+          where: { id: saleId, workspaceId: scope },
+          include: includeSaleRelations(undefined),
+        }),
+      mapPayment: (payment: Parameters<typeof mapPayment>[1]) =>
+        mapPayment(undefined, payment),
+      recalculateAdvertiserStats: () => Promise.resolve(undefined),
+      resolveRateToPrimary: () =>
+        Promise.resolve({ primaryCurrency: 'UAH', rate: 1 }),
+      resolveSystemCategory: (scope: string, key: string) =>
+        db.transactionCategory.findFirstOrThrow({
+          where: { workspaceId: scope, key },
+        }),
+    };
+    const pay = (amount: number, shares: Array<[number, number]>) =>
+      createPayment(operations, user.id, sale.id, {
+        accountId: account.id,
+        amount,
+        currency: 'UAH',
+        paidAt: '2026-12-01T10:00:00.000Z',
+        allocations: shares.map(([index, share]) => ({
+          placementId: placements[index].id,
+          amount: share,
+        })),
+        idempotencyKey: randomUUID(),
+      });
+    const cleanup = async () => {
+      await db.telegramAdSalePayment.deleteMany({ where: { workspaceId } });
+      await db.transaction.deleteMany({ where: { workspaceId } });
+      await db.workspace.delete({ where: { id: workspaceId } });
+      await db.user.delete({ where: { id: user.id } });
+    };
+    return { user, sale, placements, operations, pay, cleanup, workspaceId };
+  }
+
+  it('judges 101 -> 100 on [100, 4e-18, 4e-18] and a hand-typed share +1 the same in both row orders', async () => {
+    const deal = await fixture([101]);
+    const placement = deal.placements[0];
+    try {
+      await deal.pay(100, [[0, 100]]);
+      await deal.pay(4e-18, [[0, 4e-18]]);
+      await deal.pay(4e-18, [[0, 4e-18]]);
+      const own = (await deal.pay(1, [])) as { id: string };
+      const order = async () =>
+        (
+          await db.telegramAdSalePaymentAllocation.findMany({
+            where: { telegramAdSalePlacementId: placement.id },
+            select: { amount: true },
+          })
+        ).map((allocation) => allocation.amount.toFixed());
+      const placementOperations: Parameters<typeof updatePlacement>[0] = {
+        prisma: db as PrismaService,
+        workspace: () => Promise.resolve(deal.workspaceId),
+        ensurePlacementBelongsToSale: (workspaceId, saleId, placementId) =>
+          db.telegramAdSalePlacement.findFirstOrThrow({
+            where: { id: placementId, workspaceId, telegramAdSaleId: saleId },
+            include: {
+              managedPost: { select: { status: true, scheduledAt: true } },
+            },
+          }),
+        mapPlacement: (value: unknown) =>
+          mapPlacement(undefined, value) as unknown,
+        assertPlacementTransition: () => undefined,
+        invalidateAvailabilityCache: () => undefined,
+        notifyAdDeletionDueWorkChanged: () => undefined,
+        notificationProjector: undefined,
+        telegramManagedPostPublicationService: {} as never,
+      };
+      const expectSameVerdicts = async () => {
+        const current = await db.telegramAdSalePlacement.findUniqueOrThrow({
+          where: { id: placement.id },
+        });
+        await expect(
+          updatePlacement(
+            placementOperations,
+            deal.user.id,
+            deal.sale.id,
+            placement.id,
+            {
+              agreedPrice: 100,
+              currency: 'UAH',
+              expectedUpdatedAt: current.updatedAt.toISOString(),
+            },
+          ),
+        ).rejects.toThrow(
+          'Agreed placement price cannot be lower than active payment allocations',
+        );
+        const payment = await db.telegramAdSalePayment.findUniqueOrThrow({
+          where: { id: own.id },
+        });
+        await expect(
+          updatePayment(deal.operations, deal.user.id, deal.sale.id, own.id, {
+            amount: 1,
+            allocations: [{ placementId: placement.id, amount: 1 }],
+            expectedUpdatedAt: payment.updatedAt.toISOString(),
+          }),
+        ).rejects.toThrow('Allocation exceeds placement agreedPrice');
+      };
+
+      expect(await order()).toEqual([
+        '100',
+        '0.000000000000000004',
+        '0.000000000000000004',
+      ]);
+      await expectSameVerdicts();
+      await clusterByAmount();
+      expect(await order()).toEqual([
+        '0.000000000000000004',
+        '0.000000000000000004',
+        '100',
+      ]);
+      await expectSameVerdicts();
+
+      const payment = await db.telegramAdSalePayment.findUniqueOrThrow({
+        where: { id: own.id },
+      });
+      await updatePayment(deal.operations, deal.user.id, deal.sale.id, own.id, {
+        amount: 1,
+        allocations: [{ placementId: placement.id, amount: 0.5 }],
+        expectedUpdatedAt: payment.updatedAt.toISOString(),
+      });
+      expect(await order()).toContain('0.5');
+    } finally {
+      await deal.cleanup();
+    }
+  }, 30_000);
+
+  it('recognizes thin shares that exactly cover 100 UAH in both row orders', async () => {
+    // 99.99999999999999, then 11 x 5.1e-19, then 9.99439e-15: exactly 100.
+    const shares: Array<[number, number]> = [
+      [0, 99.99999999999999],
+      ...Array.from({ length: 11 }, (_, index): [number, number] => [
+        index + 1,
+        5.1e-19,
+      ]),
+      [12, 9.99439e-15],
+    ];
+    const deal = await fixture([100, ...Array.from({ length: 12 }, () => 1)]);
+    try {
+      const payment = (await deal.pay(100, shares)) as { id: string };
+      const recognize = async () => {
+        const { transactionId } =
+          await db.telegramAdSalePayment.findUniqueOrThrow({
+            where: { id: payment.id },
+          });
+        const receipt = await db.transaction.findUniqueOrThrow({
+          where: { id: transactionId! },
+          select: adSaleRecognitionReceiptSelect,
+        });
+        return {
+          order: receipt.telegramAdSalePayment!.allocations.map((allocation) =>
+            allocation.amount.toFixed(),
+          ),
+          recognition: splitAdSaleReceipt(receipt, deal.workspaceId),
+        };
+      };
+      const expectRecognized = ({
+        recognition,
+      }: Awaited<ReturnType<typeof recognize>>) => {
+        expect(recognition.ambiguousCash).toBe(0);
+        expect(recognition.unallocatedCash).toBe(0);
+        expect(recognition.slices).toHaveLength(shares.length);
+        expect(
+          recognition.slices.reduce(
+            (sum, slice) => sum + slice.amountInPrimaryCurrency,
+            0,
+          ),
+        ).toBeCloseTo(100, 10);
+      };
+
+      const inserted = await recognize();
+      expect(inserted.order[0]).toBe('99.99999999999999');
+      expect(inserted.order.at(-1)).toBe('0.00000000000000999439');
+      expectRecognized(inserted);
+      await clusterByAmount();
+      const clustered = await recognize();
+      expect(clustered.order[0]).toBe('0.00000000000000000051');
+      expect(clustered.order.at(-1)).toBe('99.99999999999999');
+      expectRecognized(clustered);
+    } finally {
+      await deal.cleanup();
+    }
+  }, 30_000);
+});

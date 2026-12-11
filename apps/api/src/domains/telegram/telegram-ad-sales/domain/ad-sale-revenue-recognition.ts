@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { exactSum } from './decimal';
 
 /** Compact authoritative inputs. Do not filter allocations to a selected channel or
  * period before validating the payment total: that hides over-allocation. */
@@ -170,7 +171,6 @@ export function splitAdSaleReceipt(receipt: Receipt, workspaceId: string) {
     return { ...empty, ambiguousCash: primaryAmount };
 
   const seen = new Set<string>();
-  let total = new Prisma.Decimal(0);
   for (const allocation of payment.allocations) {
     const placement = allocation.placement;
     if (
@@ -186,9 +186,12 @@ export function splitAdSaleReceipt(receipt: Receipt, workspaceId: string) {
     )
       return { ...empty, ambiguousCash: primaryAmount };
     seen.add(placement.id);
-    total = total.plus(allocation.amount);
   }
-  if (total.gt(payment.amount)) {
+  if (
+    exactSum(payment.allocations.map((allocation) => allocation.amount)).gt(
+      payment.amount,
+    )
+  ) {
     return { ...empty, ambiguousCash: primaryAmount };
   }
 
@@ -206,7 +209,7 @@ export function splitAdSaleReceipt(receipt: Receipt, workspaceId: string) {
       externalAmount: payment.amount.toNumber(),
     };
   }
-  let recognized = new Prisma.Decimal(0);
+  const recognizedAmounts: Prisma.Decimal[] = [];
   for (const allocation of payment.allocations) {
     const placement = allocation.placement;
     if (
@@ -215,7 +218,7 @@ export function splitAdSaleReceipt(receipt: Receipt, workspaceId: string) {
         ['CANCELLED', 'MISSED'].includes(placement.status))
     )
       continue;
-    recognized = recognized.plus(allocation.amount);
+    recognizedAmounts.push(allocation.amount);
     slices.push({
       placementId: placement.id,
       channelId: placement.telegramChannelId,
@@ -231,7 +234,7 @@ export function splitAdSaleReceipt(receipt: Receipt, workspaceId: string) {
   return {
     slices,
     unallocatedCash: payment.amount
-      .minus(recognized)
+      .minus(exactSum(recognizedAmounts))
       .div(payment.amount)
       .mul(primaryAmount)
       .toNumber(),

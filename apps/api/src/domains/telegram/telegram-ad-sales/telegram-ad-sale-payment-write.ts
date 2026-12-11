@@ -4,7 +4,7 @@ import {
   TelegramAdSalePaymentStatus,
   TransactionType,
 } from '@prisma/client';
-import { decimal } from './domain/decimal';
+import { exactSum } from './domain/decimal';
 
 export function assertConsistentCashPayment(
   payment: Prisma.TelegramAdSalePaymentGetPayload<{
@@ -201,9 +201,7 @@ export function fullyAllocatedChannel(
 ) {
   if (
     !allocations.length ||
-    !allocations
-      .reduce((sum, allocation) => sum.plus(allocation.amount), decimal(0))
-      .equals(amount)
+    !exactSum(allocations.map((allocation) => allocation.amount)).equals(amount)
   )
     return null;
   const allocatedIds = new Set(
@@ -252,7 +250,6 @@ export function validatePaymentAllocations(
     placements.map((placement) => [placement.id, placement]),
   );
   const seen = new Set<string>();
-  let total = decimal(0);
   for (const allocation of allocations) {
     const placement = placementsById.get(allocation.placementId);
     if (
@@ -279,25 +276,21 @@ export function validatePaymentAllocations(
       );
     }
     seen.add(placement.id);
-    total = total.plus(allocation.amount);
+    const others = placement.paymentAllocations
+      .filter(
+        (existing) =>
+          existing.telegramAdSalePaymentId !== paymentId &&
+          existing.payment.status !== TelegramAdSalePaymentStatus.VOIDED,
+      )
+      .map((existing) => existing.amount);
     if (
       !isLegacyFreeSale &&
-      placement.paymentAllocations
-        .reduce(
-          (sum, existing) =>
-            existing.telegramAdSalePaymentId === paymentId ||
-            existing.payment.status === TelegramAdSalePaymentStatus.VOIDED
-              ? sum
-              : sum.plus(existing.amount),
-          decimal(0),
-        )
-        .plus(allocation.amount)
-        .gt(placement.agreedPrice)
+      exactSum([...others, allocation.amount]).gt(placement.agreedPrice)
     ) {
       throw new BadRequestException('Allocation exceeds placement agreedPrice');
     }
   }
-  if (total.gt(amount)) {
+  if (exactSum(allocations.map((allocation) => allocation.amount)).gt(amount)) {
     throw new BadRequestException(
       'Allocation total cannot exceed payment amount',
     );
@@ -369,9 +362,7 @@ export async function assertPlacementFinancialEdit(
   }
   if (
     validatePrice &&
-    allocations
-      .reduce((sum, allocation) => sum.plus(allocation.amount), decimal(0))
-      .gt(nextPrice)
+    exactSum(allocations.map((allocation) => allocation.amount)).gt(nextPrice)
   ) {
     throw new BadRequestException(
       'Agreed placement price cannot be lower than active payment allocations',
