@@ -24,6 +24,8 @@ jobs:
       - run: ARCHITECTURE_STRICT=1 pnpm architecture:check
       - run: pnpm db:generate
       - run: pnpm test:tooling
+      - run: node --test tools/agents/*.test.mjs
+      - run: node tools/agents/progress.mjs roadmap --check
 
   shared-checks:
     runs-on: ubuntu-latest

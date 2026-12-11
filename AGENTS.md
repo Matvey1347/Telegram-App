@@ -31,12 +31,19 @@
 
 ## Development workflow
 
-`docs/ROADMAP.md` is the single list of planned work and its status. These rules
+`tasks/*.md` is the single list of planned work and its status (project,
+stage, status, queue order, estimate); `docs/ROADMAP.md` holds the generated
+table plus descriptions and acceptance scenarios. Queue, owner digest and
+subscription-limit rules: `docs/agents/PROGRESS_AND_USAGE.md`. These rules
 apply to every agent (Claude, Codex, others) and to humans.
 
-- Before starting, open `docs/ROADMAP.md` and find the task. If it is missing,
-  add a row first. If it is already `in progress` or `done`, do not start a
-  parallel fix; continue the existing issue/PR or reopen it with new evidence.
+- Before starting, find the task in `tasks/`. If it is missing, add a task file
+  first and place it in the queue by the rules of `PROGRESS_AND_USAGE.md`. If
+  it is already `in_progress`, `accepting` or `done`, do not start a parallel
+  fix; continue the existing issue/PR or reopen it with new evidence.
+- After each agent session on a task, record its limit spend with
+  `node tools/agents/progress.mjs log`. Never start work on a provider whose
+  weekly usage is at or above 90%: the last 10% is the owner's reserve.
 - One bug = one GitHub issue = one branch from the latest `main` = one PR.
   Do not bundle unrelated fixes. Do not branch from long-lived feature branches.
 - Keep a PR at roughly 300 changed lines of handwritten code or less (generated
@@ -49,7 +56,8 @@ apply to every agent (Claude, Codex, others) and to humans.
   states how it was verified (commands run, scenario result). Use the templates
   in `.github/`.
 - After the PR is merged and the scenario passes, update the task status and
-  links in `docs/ROADMAP.md` (in the PR itself, or in the next PR if the status
+  links in its `tasks/` file and regenerate the table with
+  `node tools/agents/progress.mjs roadmap` (in the PR itself, or in the next PR if the status
   can only change after merge).
 - Merge and deploy outside publication windows: check scheduled ad and VP
   publications and do not merge to `main` within 30 minutes before or after one.
@@ -74,7 +82,7 @@ rules: `docs/agents/MULTI_AGENT.md`.
   author.
 - When the owner sends any short "go" message («продолжай», «начинай»,
   «приступай», "go"), act as coordinator: take the whole pool of ready tasks in
-  `docs/ROADMAP.md`, launch every independent one in parallel through
+  `tasks/`, launch every independent one in parallel through
   `delegate.mjs` (up to 6 active executors), report, and keep refilling the
   pipeline as executors report back. Steps: `docs/agents/MULTI_AGENT.md`,
   section «Команда запуска».
