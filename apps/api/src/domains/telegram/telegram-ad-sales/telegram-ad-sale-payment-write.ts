@@ -4,7 +4,7 @@ import {
   TelegramAdSalePaymentStatus,
   TransactionType,
 } from '@prisma/client';
-import { exactSum } from './domain/decimal';
+import { decimal, exactSum } from './domain/decimal';
 
 export function assertConsistentCashPayment(
   payment: Prisma.TelegramAdSalePaymentGetPayload<{
@@ -186,7 +186,33 @@ export async function verifyPaymentAccount(
     throw new ConflictException('Payment account changed; reload and retry');
 }
 
-type AllocationInput = { placementId: string; amount: number };
+// Stored shares stay Decimal end to end; a JSON number cannot carry every stored digit.
+type AllocationInput = {
+  placementId: string;
+  amount: number | Prisma.Decimal;
+};
+
+/**
+ * Checkout's automatic split: each placement up to its price, in order. The
+ * remainder is exact; a 20-digit one (100 - 4e-19 = 100) would over-allocate.
+ */
+export function splitPaymentAcrossPlacements(
+  amount: Prisma.Decimal.Value,
+  placements: Array<{ id: string; agreedPrice: Prisma.Decimal }>,
+) {
+  const allocations: Array<{ placementId: string; amount: Prisma.Decimal }> =
+    [];
+  for (const placement of placements) {
+    const remaining = exactSum([
+      amount,
+      ...allocations.map((allocation) => allocation.amount.neg()),
+    ]);
+    const allocated = Prisma.Decimal.min(remaining, placement.agreedPrice);
+    if (allocated.gt(0))
+      allocations.push({ placementId: placement.id, amount: allocated });
+  }
+  return allocations;
+}
 type PlacementSummary = {
   id: string;
   telegramChannelId: string;
@@ -239,7 +265,7 @@ type PaymentPlacement = PlacementSummary & {
 };
 
 export function validatePaymentAllocations(
-  amount: number,
+  amount: number | Prisma.Decimal,
   allocations: AllocationInput[],
   placements: PaymentPlacement[],
   isLegacyFreeSale: boolean,
@@ -255,8 +281,8 @@ export function validatePaymentAllocations(
     if (
       !placement ||
       seen.has(placement.id) ||
-      !Number.isFinite(allocation.amount) ||
-      allocation.amount < 0
+      !decimal(allocation.amount).isFinite() ||
+      decimal(allocation.amount).lt(0)
     ) {
       throw new BadRequestException(
         'One or more allocations refer to invalid placements or amounts',

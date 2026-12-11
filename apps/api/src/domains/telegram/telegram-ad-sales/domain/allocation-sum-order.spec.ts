@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import { exactSum } from './decimal';
 import { splitAdSaleReceipt } from './ad-sale-revenue-recognition';
+import { sumAdSalesPaidAllocations } from '../telegram-ad-sales-analytics-utils';
 import {
   assertPlacementFinancialEdit,
   validatePaymentAllocations,
@@ -23,6 +24,22 @@ describe('allocation totals are exact and independent of row order', () => {
     for (const rows of both(dust))
       expect(exactSum(rows).toFixed()).toBe('100.000000000000000008');
     for (const rows of both(thin)) expect(exactSum(rows).eq(100)).toBe(true);
+  });
+
+  it('sums paid allocations across placements exactly in any placement order', () => {
+    const placements = [
+      ['99.9999999999999999996', '0.0000000000000000004'],
+      ['0.00000000000000000051', '0.00000000000000000051'],
+    ].map((amounts) => ({
+      paymentAllocations: amounts.map((amount) => ({
+        amount: dec(amount),
+        payment: { status: 'ACTIVE' as const },
+      })),
+    }));
+    for (const rows of both(placements))
+      expect(sumAdSalesPaidAllocations(rows).toFixed()).toBe(
+        '100.00000000000000000102',
+      );
   });
 
   it('rejects a price below the exact allocations in both orders (101 -> 100 on [100, 4e-18, 4e-18])', async () => {

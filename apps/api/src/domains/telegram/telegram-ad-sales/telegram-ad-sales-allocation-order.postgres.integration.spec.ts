@@ -377,6 +377,59 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
         allocation.amount.toFixed(),
       );
     };
+    // Editing only the date, or echoing stored shares back as the JSON numbers
+    // the client received, keeps the exact stored shares and passes validation.
+    const editDateAndEcho = async (
+      deal: Awaited<ReturnType<typeof checkout>>,
+    ) => {
+      const before = await db.telegramAdSalePayment.findFirstOrThrow({
+        where: { workspaceId: deal.workspaceId },
+        include: { allocations: true },
+      });
+      const dated = await updatePayment(
+        deal.operations,
+        deal.user.id,
+        before.telegramAdSaleId,
+        before.id,
+        {
+          paidAt: '2026-12-02T10:00:00.000Z',
+          expectedUpdatedAt: before.updatedAt.toISOString(),
+        },
+      );
+      const after = await db.telegramAdSalePayment.findUniqueOrThrow({
+        where: { id: before.id },
+        include: { allocations: true },
+      });
+      expect(after.paidAt.toISOString()).toBe('2026-12-02T10:00:00.000Z');
+      await updatePayment(
+        deal.operations,
+        deal.user.id,
+        before.telegramAdSaleId,
+        before.id,
+        {
+          amount: Number(after.amount),
+          allocations: after.allocations.map((allocation) => ({
+            placementId: allocation.telegramAdSalePlacementId,
+            amount: Number(allocation.amount),
+          })),
+          notes: 'Echoed',
+          expectedUpdatedAt: (dated as { updatedAt: string }).updatedAt,
+        },
+      );
+      const echoed = await db.telegramAdSalePayment.findUniqueOrThrow({
+        where: { id: before.id },
+        include: { allocations: true },
+      });
+      expect(echoed.notes).toBe('Echoed');
+      for (const rows of [after.allocations, echoed.allocations])
+        expect(
+          rows.map((allocation) => allocation.amount.toFixed()).sort(),
+        ).toEqual(
+          before.allocations
+            .map((allocation) => allocation.amount.toFixed())
+            .sort(),
+        );
+    };
     const thinFirst = await checkout([4e-19, 100]);
     const thinLast = await checkout([100, 4e-19]);
     try {
@@ -390,6 +443,10 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
         '0.0000000000000000004',
         '99.9999999999999999996',
       ]);
+      await editDateAndEcho(thinFirst);
+      await editDateAndEcho(thinLast);
+      await recognize(thinFirst.workspaceId);
+      await recognize(thinLast.workspaceId);
     } finally {
       await thinFirst.cleanup();
       await thinLast.cleanup();

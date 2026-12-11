@@ -47,16 +47,12 @@ export function buildAdSalesChannelAnalytics(params: {
     decimal(0),
   );
   const totalPaid = sumAdSalesPaidAllocations(recognitionPlacements, params);
-  const totalPrimary = recognitionPlacements.reduce(
-    (sum, placement) =>
-      sum.add(
-        exactSum(
-          placement.recognizedAllocations.map(
-            (allocation) => allocation.amountInPrimaryCurrency,
-          ),
-        ),
+  const totalPrimary = exactSum(
+    recognitionPlacements.flatMap((placement) =>
+      placement.recognizedAllocations.map(
+        (allocation) => allocation.amountInPrimaryCurrency,
       ),
-    decimal(0),
+    ),
   );
   const underpricingAmount = placements.reduce((sum, placement) => {
     const recommended = decimal(placement.recommendedPrice);

@@ -157,31 +157,25 @@ export function sumAdSalesPaidAllocations(
   }>,
   range?: { from: Date; to: Date },
 ) {
-  return placements
-    .filter((placement) => {
-      if (!range) return true;
-      const date = placement.publishedAt ?? placement.scheduledAt;
-      return date != null && date >= range.from && date <= range.to;
-    })
-    .reduce(
-      (sum, placement) =>
-        sum.add(
-          exactSum(
-            (
-              (range
-                ? placement.recognizedAllocations
-                : placement.paymentAllocations) ?? []
-            )
-              .filter(
-                (allocation) =>
-                  allocation.payment?.status !==
-                  TelegramAdSalePaymentStatus.VOIDED,
-              )
-              .map((allocation) => allocation.amount),
-          ),
-        ),
-      decimal(0),
-    );
+  return exactSum(
+    placements
+      .filter((placement) => {
+        if (!range) return true;
+        const date = placement.publishedAt ?? placement.scheduledAt;
+        return date != null && date >= range.from && date <= range.to;
+      })
+      .flatMap(
+        (placement) =>
+          (range
+            ? placement.recognizedAllocations
+            : placement.paymentAllocations) ?? [],
+      )
+      .filter(
+        (allocation) =>
+          allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED,
+      )
+      .map((allocation) => allocation.amount),
+  );
 }
 
 export function commonAdSalesCurrency(

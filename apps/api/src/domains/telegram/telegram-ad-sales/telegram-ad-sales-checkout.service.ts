@@ -1,6 +1,7 @@
 import {
   fullyAllocatedChannel,
   rethrowPaymentWriteConflict,
+  splitPaymentAcrossPlacements,
   verifyPaymentAccount,
 } from './telegram-ad-sale-payment-write';
 import {
@@ -37,7 +38,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { FinanceCategoriesService } from '../../finance/finance-categories/finance-categories.service';
 import { ApplicationLoggerService } from '../../operations/application-logs/application-logger.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
-import { decimal, decimalOrNull, exactSum } from './domain/decimal';
+import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { normalizeTelegramUsername } from './telegram-ad-sales-sale-list-query';
 import { resolveAdSaleCommissionSnapshot } from './telegram-ad-sales-commission';
@@ -677,26 +678,10 @@ export class TelegramAdSalesCheckoutService {
             if (!account || !rate || !category || !paidAt) {
               throw new BadRequestException('Payment context is incomplete');
             }
-            const allocations: Array<{
-              placementId: string;
-              amount: Prisma.Decimal;
-            }> = [];
-            for (const placement of createdPlacements) {
-              // Exact: a 20-digit remainder (100 - 4e-19 = 100) would over-allocate.
-              const remaining = exactSum([
-                payment.amount,
-                ...allocations.map((allocation) => allocation.amount.neg()),
-              ]);
-              const allocated = Prisma.Decimal.min(
-                remaining,
-                placement.agreedPrice,
-              );
-              if (allocated.gt(0))
-                allocations.push({
-                  placementId: placement.id,
-                  amount: allocated,
-                });
-            }
+            const allocations = splitPaymentAcrossPlacements(
+              payment.amount,
+              createdPlacements,
+            );
             const transaction = await tx.transaction.create({
               data: {
                 workspaceId,

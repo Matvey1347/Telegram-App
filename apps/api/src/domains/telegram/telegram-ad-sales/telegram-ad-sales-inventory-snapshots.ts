@@ -116,20 +116,14 @@ export async function buildInventorySnapshotForDate(
     (sum, placement) => sum.add(decimal(placement.agreedPrice)),
     decimal(0),
   );
-  const paidRevenue = publishedPlacements.reduce(
-    (sum, placement) =>
-      sum.add(
-        exactSum(
-          placement.paymentAllocations
-            .filter(
-              (allocation) =>
-                allocation.payment.status !==
-                TelegramAdSalePaymentStatus.VOIDED,
-            )
-            .map((allocation) => allocation.amount),
-        ),
-      ),
-    decimal(0),
+  const paidRevenue = exactSum(
+    publishedPlacements
+      .flatMap((placement) => placement.paymentAllocations)
+      .filter(
+        (allocation) =>
+          allocation.payment.status !== TelegramAdSalePaymentStatus.VOIDED,
+      )
+      .map((allocation) => allocation.amount),
   );
   const underpricingLoss = bookedPlacements.reduce((sum, placement) => {
     const recommended = decimal(placement.recommendedPrice);
@@ -270,7 +264,7 @@ export function aggregateInventorySnapshots(_operations: unknown, items: Array<a
       recommendedInventoryRevenue: acc.recommendedInventoryRevenue.add(item.recommendedInventoryRevenue),
       minimumInventoryRevenue: acc.minimumInventoryRevenue.add(item.minimumInventoryRevenue),
       agreedRevenue: acc.agreedRevenue.add(item.agreedRevenue),
-      paidRevenue: acc.paidRevenue.add(item.paidRevenue),
+      paidRevenue: exactSum([acc.paidRevenue, item.paidRevenue]),
       outstandingRevenue: acc.outstandingRevenue.add(item.outstandingRevenue),
       underpricingLoss: acc.underpricingLoss.add(item.underpricingLoss),
       unsoldInventoryOpportunity: acc.unsoldInventoryOpportunity.add(item.unsoldInventoryOpportunity),
