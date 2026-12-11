@@ -146,14 +146,15 @@ function limitRow(a, dayDelta) {
     { value: minFree, color: "#5a3a3a" },
   ];
   const seen = a.observedAt ? ` · данные от ${fmtDate(a.observedAt)}` : "";
-  const numbers = `неделя ${used ?? "?"}%${a.fiveHourPct !== undefined ? ` · 5 ч ${a.fiveHourPct}%` : ""}`;
+  const fable = a.fableWeeklyPct !== undefined ? ` · Fable ${a.fableWeeklyPct}% из ${a.fableMaxWeeklyPct ?? 45}%` : "";
+  const numbers = `неделя ${used ?? "?"}%${a.fiveHourPct !== undefined ? ` · 5 ч ${a.fiveHourPct}%` : ""}${fable}`;
   const note = a.blocked
     ? `Не используем: ${numbers}${seen}. Владельцу аккаунта оставляем ≥${minFree}% недели${a.evening ? ` и вечером ${a.evening.from}–${a.evening.to} ≥${a.evening.minFreeFiveHourPct}% 5-часового окна` : ""}.`
     : a.skippedUntil && !stale
     ? `Лимит исчерпан, ждём сброса ${fmtDate(a.skippedUntil)}. Последние данные: ${numbers}${seen}.`
     : stale
     ? `Неделя сброшена ${fmtDate(a.weeklyResetsAt)}, свежих данных ещё нет.`
-    : `Неделя ${used ?? "?"}%${a.fiveHourPct !== undefined ? ` · 5 ч ${a.fiveHourPct}%` : ""}${dayDelta !== undefined ? ` · за сутки +${r1(dayDelta)} п.п.` : ""} · сброс ${fmtDate(a.weeklyResetsAt)}`;
+    : `Неделя ${used ?? "?"}%${a.fiveHourPct !== undefined ? ` · 5 ч ${a.fiveHourPct}%` : ""}${fable}${dayDelta !== undefined ? ` · за сутки +${r1(dayDelta)} п.п.` : ""} · сброс ${fmtDate(a.weeklyResetsAt)}`;
   return `<tr><td style="padding:10px 0 0 0;${txt(15, C.text, 600)}">${esc(a.label)}</td><td align="right" style="padding:10px 0 0 0;${txt(15, color, 700)};white-space:nowrap">${a.blocked ? "не трогаем" : stale ? "обновился" : a.skippedUntil ? "ждём сброса" : `${used ?? "?"}%`}</td></tr>
 <tr><td colspan="2">${bar(parts, 10).replace("margin:16px 0 10px", "margin:6px 0 4px")}<div style="${txt(12, C.muted)}">${note}</div></td></tr>`;
 }
