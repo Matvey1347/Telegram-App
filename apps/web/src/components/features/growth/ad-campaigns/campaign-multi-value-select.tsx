@@ -49,6 +49,7 @@ export function CampaignMultiValueSelect({
   loading = false,
   loadingLabel = "Loading options…",
   canCreateOption,
+  normalizeSearch,
   onCreateOption,
   createOptionLabel = "Verify and add this invite link",
 }: {
@@ -60,6 +61,8 @@ export function CampaignMultiValueSelect({
   loading?: boolean;
   loadingLabel?: string;
   canCreateOption?: (input: string) => boolean;
+  /** Maps the typed text before filtering (e.g. pasted URL → canonical). */
+  normalizeSearch?: (input: string) => string;
   onCreateOption?: (input: string) => void | Promise<void>;
   createOptionLabel?: string;
 }) {
@@ -77,7 +80,7 @@ export function CampaignMultiValueSelect({
   const filteredOptions = options.filter((option) =>
     `${option.label} ${option.description || ""} ${option.searchText || ""}`
       .toLocaleLowerCase()
-      .includes(search.trim().toLocaleLowerCase()),
+      .includes((normalizeSearch?.(search.trim()) ?? search.trim()).toLocaleLowerCase()),
   );
   const canCreate = Boolean(
     onCreateOption && search.trim() && canCreateOption?.(search.trim()),

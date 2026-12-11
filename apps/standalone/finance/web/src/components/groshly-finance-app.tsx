@@ -57,6 +57,11 @@ const GroshlyRoot = GroshlyApp as ComponentType<{
     note: string;
     idempotencyKey: string;
   }) => Promise<GroshlySnapshot>;
+  onSaveCategory: (input: {
+    id?: string;
+    values: Record<string, unknown>;
+    previous?: Record<string, unknown> | null;
+  }) => Promise<GroshlySnapshot>;
   onSaveLedgerEntry: ReturnType<typeof groshlyLedgerActions>["saveLedgerEntry"];
   onDeleteLedgerEntry: (input: {
     id: string;
@@ -133,7 +138,7 @@ export function GroshlyFinanceApp({
     botId,
     model.verified,
   );
-  const { archiveEntity, saveLedgerEntry, deleteLedgerEntry } =
+  const { archiveEntity, saveCategory, saveLedgerEntry, deleteLedgerEntry } =
     groshlyLedgerActions(botId, model);
   const {
     closeInvestment,
@@ -216,6 +221,7 @@ export function GroshlyFinanceApp({
       onSaveInvestmentMovement={saveInvestmentMovement}
       onEditInvestment={(input) => replaceInvestment(input.id, "edit", input)}
       onArchiveInvestment={(id) => replaceInvestment(id, "archive")}
+      onSaveCategory={saveCategory}
       onSaveLedgerEntry={saveLedgerEntry}
       onDeleteLedgerEntry={deleteLedgerEntry}
       onSaveRegularPayment={saveRegularPayment}
