@@ -97,18 +97,20 @@ function financeReceipts(
   to: Date,
   stalePending: Date,
 ): Prisma.Sql {
-  const settled = Prisma.sql`f."status" <> 'PENDING'`;
+  // A reservation rejected before the provider call is only marked FAILED: it
+  // keeps the zero latency and empty pricing it was created with, and cost nothing.
+  const sent = Prisma.sql`f."status" <> 'PENDING' AND NOT (f."status" = 'FAILED' AND f."latencyMs" = 0 AND f."pricingVersion" IS NULL)`;
   const stale = Prisma.sql`f."status" = 'PENDING' AND f."createdAt" <= ${stalePending}`;
   return Prisma.sql`
       UNION ALL
       SELECT f."createdAt"::date, 'FINANCE_BOT', 'openai', f."model",
-        CASE WHEN f."status" = 'SUCCEEDED' THEN 'SUCCEEDED' WHEN ${settled} THEN 'FAILED'
+        CASE WHEN f."status" = 'SUCCEEDED' THEN 'SUCCEEDED' WHEN f."status" <> 'PENDING' THEN 'FAILED'
           WHEN ${stale} THEN 'UNKNOWN' ELSE 'RUNNING' END,
         CASE WHEN r."environment" = 'LOCAL' THEN 'LOCAL_SYNCED' ELSE 'PRODUCTION' END, '', 'NONE',
         1, (f."status" NOT IN ('SUCCEEDED', 'PENDING'))::int,
         (f."estimatedCostMicros" IS NOT NULL)::int,
-        ((${settled} AND f."estimatedCostMicros" IS NULL) OR (${stale}))::int,
-        ((${settled} AND (f."inputTokens" IS NULL OR f."outputTokens" IS NULL)) OR (${stale}))::int,
+        ((${sent} AND f."estimatedCostMicros" IS NULL) OR (${stale}))::int,
+        ((${sent} AND (f."inputTokens" IS NULL OR f."outputTokens" IS NULL)) OR (${stale}))::int,
         COALESCE(f."estimatedCostMicros", 0)::decimal / 1000000,
         COALESCE(f."inputTokens", 0)::bigint, COALESCE(f."outputTokens", 0)::bigint,
         COALESCE(f."cachedInputTokens", 0)::bigint, 0::bigint, 0::bigint,

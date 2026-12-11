@@ -27,7 +27,7 @@
 | 9 | AI-агенты для постов, поиска клиентов и переговоров | todo | — | 1–8, 10 |
 | 10 | Автосбор всех инвайт-ссылок канала и статистика по каждой | todo | — | 0 |
 | 11 | CI web-checks не зависит от текущей даты (тест ad-sale-modal) | in progress | issue [#38](https://github.com/Matvey1347/Telegram-App/issues/38), PR: этот | 0 |
-| 23 | AI-расходы финансового бота входят в итоги «Расходы AI» | in progress | issue [#46](https://github.com/Matvey1347/Telegram-App/issues/46), PR: этот; следующий PR: строки запросов бота в истории операций | 0 |
+| 23 | AI-расходы финансового бота входят в итоги «Расходы AI» | in progress | issue [#46](https://github.com/Matvey1347/Telegram-App/issues/46), [PR #49](https://github.com/Matvey1347/Telegram-App/pull/49); следующий PR: строки запросов бота в истории операций | 0 |
 
 Когда задача переходит в `in progress`, в колонку «Issue / PR» вписываются
 ссылки на issue и PR. Одна строка таблицы может разбиваться на несколько PR,

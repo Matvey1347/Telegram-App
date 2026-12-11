@@ -42,6 +42,40 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
         return id;
       }),
     );
+    // A Finance bot with one user profile per workspace; ours also runs locally.
+    const [profile, otherProfile] = await Promise.all(
+      [workspaceId, otherWorkspaceId].map(async (id) => {
+        const bot = await db.telegramBotIntegration.create({
+          data: {
+            workspaceId: id,
+            label: 'Finance',
+            applicationType: 'FINANCE',
+          },
+        });
+        const user = await db.telegramBotUser.create({
+          data: {
+            workspaceId: id,
+            botIntegrationId: bot.id,
+            telegramUserId: '1',
+          },
+        });
+        const { id: profileId } = await db.financeProfile.create({
+          data: { botIntegrationId: bot.id, telegramBotUserId: user.id },
+        });
+        return { profileId, botIntegrationId: bot.id };
+      }),
+    );
+    const localRuntime = await db.telegramBotRuntimeInstance.create({
+      data: {
+        workspaceId,
+        botIntegrationId: profile.botIntegrationId,
+        environment: 'LOCAL',
+        botTokenEncrypted: 'fixture',
+        botTokenIv: 'fixture',
+        botTokenAuthTag: 'fixture',
+        botTokenMasked: 'fixture',
+      },
+    });
     const now = new Date();
     await db.aiUsageDaily.create({
       data: {
@@ -88,14 +122,41 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
           latencyMs: 0,
           createdAt: new Date(now.getTime() - 10 * 60_000),
         },
+        // Quota was reserved but the request was rejected before the provider call.
         {
           ...receipt,
-          workspaceId: otherWorkspaceId,
+          workspaceId,
+          status: 'FAILED',
+          latencyMs: 0,
+          pricingVersion: null,
+        },
+        // An older receipt that carries only its profile, and one from the local bot.
+        {
+          ...receipt,
+          profileId: profile.profileId,
+          status: 'SUCCEEDED',
+          inputTokens: 100,
+          outputTokens: 50,
+          estimatedCostMicros: 125,
+        },
+        {
+          ...receipt,
+          workspaceId,
+          runtimeInstanceId: localRuntime.id,
+          status: 'SUCCEEDED',
+          inputTokens: 200,
+          outputTokens: 100,
+          estimatedCostMicros: 250,
+        },
+        // Another workspace's receipts, with and without a stored workspace.
+        ...[{ workspaceId: otherWorkspaceId }, otherProfile].map((owner) => ({
+          ...receipt,
+          ...owner,
           status: 'SUCCEEDED',
           inputTokens: 1,
           outputTokens: 1,
           estimatedCostMicros: 999_999,
-        },
+        })),
       ],
     });
   });
@@ -112,22 +173,22 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
     const result = await dashboard();
     for (const totals of [result.summary.selected, result.summary.sevenDays])
       expect(totals).toMatchObject({
-        requests: 6,
-        errors: 2,
-        pricedRequests: 3,
-        knownCost: '0.011737000000',
-        inputTokens: '1400',
-        outputTokens: '716',
+        requests: 9,
+        errors: 3,
+        pricedRequests: 5,
+        knownCost: '0.012112000000',
+        inputTokens: '1700',
+        outputTokens: '866',
         cachedInputTokens: '200',
-        totalTokens: '2116',
+        totalTokens: '2566',
       });
-    expect(result.timeline.reduce((sum, day) => sum + day.requests, 0)).toBe(6);
+    expect(result.timeline.reduce((sum, day) => sum + day.requests, 0)).toBe(9);
     expect(result.byModel).toContainEqual(
       expect.objectContaining({
         model: receipt.model,
         provider: 'openai',
-        requests: 5,
-        knownCost: '0.001737000000',
+        requests: 8,
+        knownCost: '0.002112000000',
       }),
     );
     expect(result.byFeature.map(({ category }) => category)).toEqual([
@@ -138,8 +199,8 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
       expect.arrayContaining([
         expect.objectContaining({
           product: 'FINANCE_BOT',
-          requests: 5,
-          knownCost: '0.001737000000',
+          requests: 8,
+          knownCost: '0.002112000000',
         }),
         expect.objectContaining({
           product: 'OTHER',
@@ -148,19 +209,26 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
         }),
       ]),
     );
-    expect(result.byExecution).toEqual([
-      expect.objectContaining({ source: 'PRODUCTION', requests: 6 }),
-    ]);
+    expect(result.byExecution).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ source: 'PRODUCTION', requests: 8 }),
+        expect.objectContaining({
+          source: 'LOCAL',
+          requests: 1,
+          knownCost: '0.000250000000',
+        }),
+      ]),
+    );
   });
 
-  it('keeps a provider error and an abandoned request as unknown instead of pricing them', async () => {
+  it('keeps a provider error and an abandoned request unknown, and a never-sent one out of both', async () => {
     const { selected } = (await dashboard()).summary;
     expect(selected.unpricedRequests).toBe(2);
     expect(selected.unknownUsageRequests).toBe(2);
     const failed = (await dashboard({ status: 'FAILED' })).summary.selected;
     expect(failed).toMatchObject({
-      requests: 2,
-      errors: 2,
+      requests: 3,
+      errors: 3,
       pricedRequests: 1,
       unpricedRequests: 1,
       knownCost: '0.000532000000',
@@ -172,6 +240,8 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
       unknownUsageRequests: 1,
       knownCost: '0.000000000000',
     });
+    const running = (await dashboard({ status: 'RUNNING' })).summary.selected;
+    expect(running).toMatchObject({ requests: 1, unknownUsageRequests: 0 });
   });
 
   it('reads the same receipts once on every open and leaves workspace budgets alone', async () => {
@@ -182,7 +252,10 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
     expect(await db.aiOperation.count({ where: { workspaceId } })).toBe(0);
   });
 
-  it('keeps Finance out of workspace category and Sales scopes', async () => {
+  it('applies the model filter and keeps Finance out of workspace category and Sales scopes', async () => {
+    expect(
+      (await dashboard({ model: receipt.model })).summary.selected.requests,
+    ).toBe(8);
     for (const query of [
       { category: 'SUPPORT_ASSISTANT' },
       { scope: 'SALES' },
