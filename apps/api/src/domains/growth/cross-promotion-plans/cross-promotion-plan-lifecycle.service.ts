@@ -85,7 +85,6 @@ export class CrossPromotionPlanLifecycleService {
               telegramRemoteStatus: true,
               telegramChannelId: true,
               publishedAt: true,
-              scheduledAt: true,
               telegramMessageUrls: true,
               telegramIdLastCheckedAt: true,
             },
@@ -159,14 +158,14 @@ export class CrossPromotionPlanLifecycleService {
       const isActive = hasPublishedPost || hasPartnerPublicationStarted;
       const dueIds = stored
         .filter((placement) => {
-          // Bound independently of slot order: a reordered or combined plan
-          // never gives a post a neighbouring slot's deadline.
-          const config = placementSlot(
-            configured,
-            placement,
-            managedPosts.find((item) => item.id === placement.managedPostId)
-              ?.scheduledAt,
+          // A post that has not gone out is never handed to deletion: a
+          // deadline must not cancel it before its release.
+          const managedPost = managedPosts.find(
+            (item) => item.id === placement.managedPostId,
           );
+          if (managedPost && managedPost.status !== 'PUBLISHED') return false;
+          // Bound by name, not by slot order or time; unbound posts are kept.
+          const config = placementSlot(configured, placement);
           // A missing deleteAt is the persistent "no auto-delete" contract.
           return Boolean(
             config?.deleteAt && Date.parse(config.deleteAt) <= now.getTime(),

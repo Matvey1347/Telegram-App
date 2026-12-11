@@ -1,90 +1,116 @@
-import { placementSlot } from './cross-promotion-placement-binding';
+import {
+  placementSlot,
+  renameMergedLinks,
+} from './cross-promotion-placement-binding';
 
-const slot = (
-  publicationId: string,
-  telegramChannelId: string,
-  scheduledAt: string,
-) => ({
+const slot = (publicationId: string, telegramChannelId: string) => ({
   publicationId,
   telegramChannelId,
-  scheduledAt,
 });
-const early = slot('plan-1:1', 'channel-1', '2026-12-10T10:00:00.000Z');
-const late = slot('plan-2:1', 'channel-1', '2026-12-10T14:00:00.000Z');
-const other = slot('plan-2:1', 'channel-2', '2026-12-10T09:00:00.000Z');
-const posted = (iso: string) => new Date(iso);
+const first = slot('plan-1:a', 'channel-1');
+const second = slot('plan-2:b', 'channel-1');
+const elsewhere = slot('plan-2:b', 'channel-2');
+const content = { title: 'Post', text: 'Body', imageUrls: [], buttonRows: [] };
+const placement = (telegramChannelId: string) => ({
+  telegramChannelId,
+  scheduledAt: '2026-12-10T10:00:00.000Z',
+});
 
 describe('placementSlot', () => {
-  it('keeps a link on the slot it names', () => {
+  it.each([
+    ['in the stored order', [first, second]],
+    ['in reverse order', [second, first]],
+  ])('keeps a link on the slot it names, %s', (_, slots) => {
     expect(
-      placementSlot(
-        [early, late],
-        { telegramChannelId: 'channel-1', publicationId: 'plan-2:1' },
-        null,
-      ),
-    ).toBe(late);
+      placementSlot(slots, {
+        telegramChannelId: 'channel-1',
+        publicationId: 'plan-2:b',
+      }),
+    ).toBe(second);
   });
 
-  it('binds a link without an id to the only slot of its channel', () => {
+  it('binds a link without a name to the only slot of its channel', () => {
     expect(
-      placementSlot([early, other], { telegramChannelId: 'channel-1' }, null),
-    ).toBe(early);
+      placementSlot([first, elsewhere], { telegramChannelId: 'channel-1' }),
+    ).toBe(first);
   });
 
   it.each([
-    ['in the stored order', [early, late]],
-    ['in reverse order', [late, early]],
-  ])(
-    'binds by the post’s own time when its channel has several slots, %s',
-    (_, slots) => {
-      const link = { telegramChannelId: 'channel-1' };
-      expect(
-        placementSlot(slots, link, posted('2026-12-10T14:00:20.000Z')),
-      ).toBe(late);
-      expect(
-        placementSlot(slots, link, posted('2026-12-10T10:00:00.000Z')),
-      ).toBe(early);
-    },
-  );
+    [
+      'a link without a name on a channel with two slots',
+      { telegramChannelId: 'channel-1' },
+      [first, second],
+    ],
+    [
+      'a name no slot carries, even beside a single slot',
+      { telegramChannelId: 'channel-1', publicationId: 'a' },
+      [first],
+    ],
+    [
+      'a name two slots carry',
+      { telegramChannelId: 'channel-1', publicationId: 'plan-1:a' },
+      [first, { ...first }],
+    ],
+  ])('never guesses: leaves %s unbound', (_, link, slots) => {
+    expect(placementSlot(slots, link)).toBeUndefined();
+  });
+});
 
-  it('binds a link whose id no slot carries any more by the post’s time only', () => {
-    const renamed = { telegramChannelId: 'channel-1', publicationId: '1' };
+describe('renameMergedLinks', () => {
+  it('renames named links to their publication’s combined name', () => {
+    const post = {
+      ...content,
+      publisherPublications: [
+        { id: 'a', post: content, placements: [placement('channel-1')] },
+        { id: 'b', post: content, placements: [placement('channel-1')] },
+      ],
+    };
+
     expect(
-      placementSlot([early, late], renamed, posted('2026-12-10T14:00:00.000Z')),
-    ).toBe(late);
-    // A single remaining slot is not enough for a named link: it may be gone.
-    expect(
-      placementSlot([early], renamed, posted('2026-12-10T14:00:00.000Z')),
-    ).toBeUndefined();
+      renameMergedLinks('plan-1', post, [
+        {
+          telegramChannelId: 'channel-1',
+          managedPostId: 'post-a',
+          publicationId: 'a',
+        },
+        {
+          telegramChannelId: 'channel-1',
+          managedPostId: 'post-b',
+          publicationId: 'b',
+        },
+      ]).map((link) => link.publicationId),
+    ).toEqual(['plan-1:a', 'plan-1:b']);
   });
 
-  it.each([
-    ['no post time', null],
-    ['a time no slot has', posted('2026-12-10T12:00:00.000Z')],
-  ])('leaves an ambiguous link unbound with %s', (_, time) => {
+  it('renames an unnamed link of a legacy plan to its single publication', () => {
+    const post = {
+      ...content,
+      publisherPlacements: [placement('channel-1'), placement('channel-2')],
+    };
+
     expect(
-      placementSlot([early, late], { telegramChannelId: 'channel-1' }, time),
-    ).toBeUndefined();
+      renameMergedLinks('plan-2', post, [
+        { telegramChannelId: 'channel-2', managedPostId: 'post-c' },
+      ]),
+    ).toEqual([
+      {
+        telegramChannelId: 'channel-2',
+        managedPostId: 'post-c',
+        publicationId: 'plan-2:publisherPublications:1',
+      },
+    ]);
   });
 
-  it('leaves a link unbound when two slots share the post’s time', () => {
-    const twin = { ...late, publicationId: 'plan-3:1' };
-    expect(
-      placementSlot(
-        [late, twin],
-        { telegramChannelId: 'channel-1' },
-        posted(late.scheduledAt),
-      ),
-    ).toBeUndefined();
-  });
+  it('keeps an unnamed link it cannot place safely as it was', () => {
+    const post = {
+      ...content,
+      publisherPublications: [
+        { id: 'a', post: content, placements: [placement('channel-1')] },
+        { id: 'b', post: content, placements: [placement('channel-1')] },
+      ],
+    };
+    const link = { telegramChannelId: 'channel-1', managedPostId: 'post-x' };
 
-  it('leaves a link unbound when two slots carry the same name', () => {
-    expect(
-      placementSlot(
-        [early, { ...early, scheduledAt: late.scheduledAt }],
-        { telegramChannelId: 'channel-1', publicationId: 'plan-1:1' },
-        null,
-      ),
-    ).toBeUndefined();
+    expect(renameMergedLinks('plan-1', post, [link])).toEqual([link]);
   });
 });

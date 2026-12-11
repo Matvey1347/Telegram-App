@@ -52,8 +52,10 @@ const legacyPlan = (
  * one still has a scheduled post there, due later than the first post's
  * deadline, which has already passed.
  */
-async function combinedPlan() {
-  const plans = [
+async function combinedPlan(
+  given?: Array<Record<string, unknown> & { id: string }>,
+) {
+  const plans = given ?? [
     legacyPlan(
       'plan-1',
       [
@@ -139,7 +141,10 @@ const managedPosts = [
 }));
 
 /** The lifecycle wake for one plan row: which posts it deletes. */
-async function deletedBy(plan: Record<string, unknown>) {
+async function deletedBy(
+  plan: Record<string, unknown>,
+  posts: Array<Record<string, unknown>> = managedPosts,
+) {
   const remoteDeletion = {
     deletePublishedManagedPosts: jest.fn(
       ({ managedPostIds }: { managedPostIds: string[] }) =>
@@ -164,7 +169,7 @@ async function deletedBy(plan: Record<string, unknown>) {
         updateMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
       telegramManagedPost: {
-        findMany: jest.fn().mockResolvedValue(managedPosts),
+        findMany: jest.fn().mockResolvedValue(posts),
       },
     } as never,
     remoteDeletion as never,
@@ -175,6 +180,48 @@ async function deletedBy(plan: Record<string, unknown>) {
     ([call]) => call.managedPostIds,
   );
 }
+
+/** A save of the combined plan through updateCompleted: the row it writes. */
+async function saved(
+  plan: Record<string, unknown>,
+  publisherPublications: unknown[],
+  posts: Array<{ id: string; status: string }> = managedPosts,
+) {
+  let written: Record<string, unknown> = {};
+  const prisma = {
+    crossPromotionPlan: {
+      findFirst: jest.fn().mockResolvedValue(plan),
+      update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
+        written = { ...plan, ...data };
+        return Promise.resolve(written);
+      }),
+    },
+    telegramManagedPost: {
+      findMany: jest.fn(({ where }: { where: { id: { in: string[] } } }) =>
+        Promise.resolve(
+          posts.filter(
+            (post) =>
+              where.id.in.includes(post.id) && post.status !== 'PUBLISHED',
+          ),
+        ),
+      ),
+    },
+  };
+  await service(prisma).updateCompleted('user-1', 'plan-1', {
+    kind: 'DIRECT_MUTUAL',
+    title: 'plan-1',
+    publisherChannelIds: ['publisher-1', 'publisher-2'],
+    partnerChannelIds: [],
+    targets: [],
+    scheduledAt: at(-120 * minute),
+    publicationPost: { ...content, publisherPublications },
+  } as never);
+  return written;
+}
+
+const publicationsOf = (plan: Record<string, unknown>) =>
+  (plan.publicationPost as { publisherPublications: Array<{ id: string }> })
+    .publisherPublications;
 
 describe('combined history plans keep each post on its own deadline', () => {
   beforeAll(() =>
@@ -190,44 +237,124 @@ describe('combined history plans keep each post on its own deadline', () => {
 
   it('keeps the binding when a save reorders the combined publications', async () => {
     const plan = await combinedPlan();
-    const publications = (
-      plan.publicationPost as { publisherPublications: unknown[] }
-    ).publisherPublications;
-    let saved: Record<string, unknown> = {};
-    const prisma = {
-      crossPromotionPlan: {
-        findFirst: jest.fn().mockResolvedValue(plan),
-        update: jest.fn(({ data }: { data: Record<string, unknown> }) => {
-          saved = { ...plan, ...data };
-          return Promise.resolve(saved);
-        }),
-      },
-      telegramManagedPost: {
-        findMany: jest.fn(({ where }: { where: { id: { in: string[] } } }) =>
-          Promise.resolve(
-            managedPosts.filter(
-              (post) =>
-                where.id.in.includes(post.id) && post.status !== 'PUBLISHED',
-            ),
-          ),
-        ),
-      },
-    };
-
     // The editor sends the same publications in another order.
-    await service(prisma).updateCompleted('user-1', 'plan-1', {
-      kind: 'DIRECT_MUTUAL',
-      title: 'plan-1',
-      publisherChannelIds: ['publisher-1', 'publisher-2'],
-      partnerChannelIds: [],
-      targets: [],
-      scheduledAt: at(-120 * minute),
+    const written = await saved(plan, [...publicationsOf(plan)].reverse());
+
+    await expect(deletedBy(written)).resolves.toEqual(['post-sent']);
+  });
+
+  it('never deletes an album whose slot a save removed, beside a slot in the same minute', async () => {
+    // Two named publications on one channel at the same minute; only the
+    // second one has a deadline, which has passed.
+    const named = (
+      id: string,
+      publicationId: string,
+      postId: string,
+      deleteAt?: string,
+    ) => ({
+      ...legacyPlan(
+        id,
+        [{ telegramChannelId: 'publisher-1', scheduledAt: at(-120 * minute) }],
+        [],
+      ),
       publicationPost: {
         ...content,
-        publisherPublications: [...publications].reverse(),
+        publisherPublications: [
+          {
+            id: publicationId,
+            post: content,
+            placements: [
+              {
+                telegramChannelId: 'publisher-1',
+                scheduledAt: at(-120 * minute),
+                deleteAt,
+              },
+            ],
+          },
+        ],
       },
-    } as never);
+      placementPostIds: [
+        {
+          telegramChannelId: 'publisher-1',
+          managedPostId: postId,
+          publicationId,
+        },
+      ],
+    });
+    const plan = await combinedPlan([
+      named('plan-1', 'a', 'post-a'),
+      named('plan-2', 'b', 'post-b', at(-minute)),
+    ]);
+    const posts = ['post-a', 'post-b'].map((id) => ({
+      ...managedPosts[0],
+      id,
+      scheduledAt: new Date(at(-120 * minute)),
+    }));
 
-    await expect(deletedBy(saved)).resolves.toEqual(['post-sent']);
+    // A save removes the first publication (both posts are already out).
+    const written = await saved(
+      plan,
+      publicationsOf(plan).filter((item) => item.id !== 'plan-1:a'),
+      posts,
+    );
+
+    // Only the post bound to the remaining slot meets its own deadline.
+    await expect(deletedBy(written, posts)).resolves.toEqual(['post-b']);
+  });
+
+  it('never hands a post that has not gone out to deletion', async () => {
+    // Telegram holds the post 25 seconds after the slot, whose deadline passed.
+    const plan = {
+      ...legacyPlan(
+        'plan-1',
+        [{ telegramChannelId: 'publisher-1', scheduledAt: at(-minute) }],
+        [],
+      ),
+      publicationPost: {
+        ...content,
+        publisherPublications: [
+          {
+            id: 'a',
+            post: content,
+            placements: [
+              {
+                telegramChannelId: 'publisher-1',
+                scheduledAt: at(-minute),
+                deleteAt: at(-30_000),
+              },
+            ],
+          },
+        ],
+      },
+      placementPostIds: [
+        {
+          telegramChannelId: 'publisher-1',
+          managedPostId: 'post-late',
+          publicationId: 'a',
+        },
+      ],
+    };
+    const posts = [
+      {
+        ...managedPosts[2],
+        id: 'post-late',
+        scheduledAt: new Date(now.getTime() + 25_000),
+      },
+    ];
+
+    await expect(deletedBy(plan, posts)).resolves.toEqual([]);
+  });
+
+  it('deletes nothing for links a combined plan could not name', async () => {
+    // Combined before names were kept: unnamed links on a channel with two slots.
+    const plan = await combinedPlan();
+    const unnamed = {
+      ...plan,
+      placementPostIds: (
+        plan.placementPostIds as Array<Record<string, unknown>>
+      ).map((link) => ({ ...link, publicationId: undefined })),
+    };
+
+    await expect(deletedBy(unnamed)).resolves.toEqual([]);
   });
 });

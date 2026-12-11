@@ -1,39 +1,65 @@
-type Slot = {
-  telegramChannelId: string;
-  publicationId?: string | null;
-  scheduledAt: string;
-};
+import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
+
+type Slot = { telegramChannelId: string; publicationId?: string | null };
 type Link = { telegramChannelId: string; publicationId?: string | null };
 
-const minute = (instant: number) => Math.floor(instant / 60_000);
-
 /**
- * The configured slot a stored Telegram post belongs to, independent of the
- * order of slots. A link that names its slot keeps it. A link without an id
- * (written before ids existed), or with an id no slot carries any more
- * (renamed when history plans were combined), belongs to the only slot of its
- * channel, else to the one slot scheduled at the post's own time. Anything
- * else stays unbound: its post gets no deadline rather than a neighbour's.
+ * The configured slot a stored Telegram post belongs to, independent of slot
+ * order and never guessed. A link that names its slot keeps it; a link
+ * without a name belongs to the only slot of its channel. Anything else (a
+ * name no slot carries, several slots on the channel) stays unbound: its post
+ * gets no deadline and is never deleted by the plan.
  */
 export function placementSlot<T extends Slot>(
   slots: T[],
   link: Link,
-  postScheduledAt: Date | null | undefined,
 ): T | undefined {
   const channel = slots.filter(
     (slot) => slot.telegramChannelId === link.telegramChannelId,
   );
-  if (link.publicationId) {
-    const named = channel.filter(
-      (slot) => slot.publicationId === link.publicationId,
+  const candidates = link.publicationId
+    ? channel.filter((slot) => slot.publicationId === link.publicationId)
+    : channel;
+  return candidates.length === 1 ? candidates[0] : undefined;
+}
+
+/**
+ * Combining history plans renames each publication to `<planId>:<id>`. The
+ * stored links are renamed with it, from the plan's own data: a named link to
+ * its publication's new name, an unnamed one to the only publication of its
+ * channel. A link that cannot be renamed safely keeps its old form and stays
+ * unbound.
+ */
+export function renameMergedLinks<L extends Link>(
+  planId: string,
+  post: CrossPromotionPlacementPost,
+  links: L[],
+): L[] {
+  const publications = post.publisherPublications?.length
+    ? post.publisherPublications.map((item, index) => ({
+        name: `${planId}:${item.id || index + 1}`,
+        id: item.id,
+        channels: item.placements.map(
+          (placement) => placement.telegramChannelId,
+        ),
+      }))
+    : [
+        {
+          name: `${planId}:publisherPublications:1`,
+          id: undefined,
+          channels: (post.publisherPlacements ?? []).map(
+            (placement) => placement.telegramChannelId,
+          ),
+        },
+      ];
+  return links.map((link) => {
+    const owners = publications.filter((publication) =>
+      link.publicationId
+        ? publication.id === link.publicationId
+        : publication.channels.includes(link.telegramChannelId),
     );
-    if (named.length) return named.length === 1 ? named[0] : undefined;
-  } else if (channel.length === 1) return channel[0];
-  if (!postScheduledAt) return undefined;
-  const atPostTime = channel.filter(
-    (slot) =>
-      minute(Date.parse(slot.scheduledAt)) ===
-      minute(postScheduledAt.getTime()),
-  );
-  return atPostTime.length === 1 ? atPostTime[0] : undefined;
+    return owners.length === 1
+      ? { ...link, publicationId: owners[0].name }
+      : link;
+  });
 }

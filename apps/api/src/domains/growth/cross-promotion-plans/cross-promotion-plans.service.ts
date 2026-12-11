@@ -36,6 +36,7 @@ import {
   checkHistoricalSave,
   rethrowStaleWrite,
 } from './cross-promotion-unsent-slot-guard';
+import { renameMergedLinks } from './cross-promotion-placement-binding';
 
 type CounterBaseline = {
   inviteLinkId: string;
@@ -568,13 +569,13 @@ export class CrossPromotionPlansService {
       'partnerPublications',
       'partnerPlacements',
     );
-    const targetPlacements = json<ScheduledPlacement[]>(
-      target.placementPostIds,
-      [],
-    );
-    const sourcePlacements = json<ScheduledPlacement[]>(
-      source.placementPostIds,
-      [],
+    // Links follow their publications' new names: bindings are kept, not guessed.
+    const [targetPlacements, sourcePlacements] = [target, source].map((plan) =>
+      renameMergedLinks(
+        plan.id,
+        plan.publicationPost as CrossPromotionPlacementPost,
+        json<ScheduledPlacement[]>(plan.placementPostIds, []),
+      ),
     );
     const uniqueBy = <T>(items: T[], key: (item: T) => string) => [
       ...new Map(items.map((item) => [key(item), item])).values(),
