@@ -114,6 +114,24 @@ describe("Groshly AI", () => {
     vi.unstubAllGlobals();
   });
 
+  it("uses the regular page header on the AI page instead of a separate mobile title", async () => {
+    const { container } = openPage();
+    await screen.findByRole("textbox", { name: "Write a message…" }, { timeout: 3000 });
+    const header = container.querySelector(".app-header")!;
+    expect(within(header as HTMLElement).getByRole("button", { name: "Menu" })).toBeVisible();
+    expect(within(header as HTMLElement).getByRole("button", { name: "Groshly home" })).toBeInTheDocument();
+    expect(header.querySelector(".groshly-assistant-mobile-heading")).toBeNull();
+    expect(within(header as HTMLElement).queryByRole("button", { name: "Back" })).toBeNull();
+  });
+
+  it("does not reserve tab-bar space under the composer on mobile", () => {
+    const css = readFileSync("src/groshly/assistant.css", "utf8");
+    const bottoms = [...css.matchAll(/\.page-ai \{ bottom: ([^;]+);/g)].map((match) => match[1]);
+    expect(bottoms.length).toBeGreaterThan(0);
+    for (const value of bottoms) expect(value).not.toMatch(/\b88px/);
+    expect(css).toContain("env(safe-area-inset-bottom");
+  });
+
   it("shows live dictation and sends only the transcript the user edited", async () => {
     const sessions = mockSpeechRecognition();
     openPage();
