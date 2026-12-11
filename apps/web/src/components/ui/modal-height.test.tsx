@@ -31,6 +31,8 @@ describe("Modal height contract", () => {
 
   it("is the only place that hand-rolls a full-screen modal overlay", () => {
     const root = path.resolve(__dirname, "../..");
+    // The notification panel is an anchored popover with a light backdrop, not a task modal.
+    const allowed = ["components/ui/modal.tsx", "components/features/operations/notifications/notification-panel.tsx"];
     const offenders: string[] = [];
     const walk = (dir: string) => {
       for (const name of readdirSync(dir)) {
@@ -38,7 +40,7 @@ describe("Modal height contract", () => {
         if (statSync(full).isDirectory()) walk(full);
         else if (/\.tsx$/.test(name) && !/\.test\./.test(name)) {
           const text = readFileSync(full, "utf8");
-          if (/fixed inset-0[^"`]*bg-black\/(70|80)/.test(text) && !full.endsWith("components/ui/modal.tsx")) {
+          if (/fixed inset-0[^"`]*bg-black\/\d+/.test(text) && /role="dialog"|aria-modal|z-\[?(50|90)\]?/.test(text) && !allowed.some((entry) => full.endsWith(entry))) {
             offenders.push(path.relative(root, full));
           }
         }

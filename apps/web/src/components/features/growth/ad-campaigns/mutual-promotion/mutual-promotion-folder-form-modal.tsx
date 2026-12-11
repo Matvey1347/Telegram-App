@@ -307,38 +307,49 @@ export function MutualPromotionFolderFormModal({
         folder ? "Edit mutual-promotion folder" : "New mutual-promotion folder"
       }
       leadingHeaderAction={
-        onBack && !saving ? <ModalBackButton label="Back to promotion types" onClick={onBack} /> : null
+        onBack && !saving ? (
+          <ModalBackButton label="Back to promotion types" onClick={onBack} />
+        ) : null
       }
       size="xl"
       footer={
         modalDrafts.pendingDrafts.length ? undefined : (
-          <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                if (!folder) modalDrafts.showDraftPicker();
-                onClose();
-              }}
-              disabled={saving || Boolean(!folder && (!modalDrafts.currentDraft || !isMeaningfulDraft(draft)))}
-              className="w-full sm:w-auto"
-            >
-              {folder ? "Cancel" : "Save draft"}
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void submit()}
-              disabled={saving || resourcesLoading || resourcesError}
-              className="w-full sm:w-auto"
-            >
-              {saving
-                ? "Saving…"
-                : folder
-                  ? "Save changes"
-                  : allPaid
-                    ? "Create folder"
-                    : "Create folder & add posts"}
-            </Button>
+          <div className="space-y-2">
+            <FormError message={error ?? undefined} />
+            <div className="flex flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={() => {
+                  if (!folder) modalDrafts.showDraftPicker();
+                  onClose();
+                }}
+                disabled={
+                  saving ||
+                  Boolean(
+                    !folder &&
+                    (!modalDrafts.currentDraft || !isMeaningfulDraft(draft)),
+                  )
+                }
+                className="w-full sm:w-auto"
+              >
+                {folder ? "Cancel" : "Save draft"}
+              </Button>
+              <Button
+                type="button"
+                onClick={() => void submit()}
+                disabled={saving || resourcesLoading || resourcesError}
+                className="w-full sm:w-auto"
+              >
+                {saving
+                  ? "Saving…"
+                  : folder
+                    ? "Save changes"
+                    : allPaid
+                      ? "Create folder"
+                      : "Create folder & add posts"}
+              </Button>
+            </div>
           </div>
         )
       }
@@ -407,7 +418,6 @@ export function MutualPromotionFolderFormModal({
           {inviteLinksQuery.isError ? (
             <FormError message="Could not load available invite links." />
           ) : null}
-          <FormError message={error ?? undefined} />
         </>
       )}
     </Modal>

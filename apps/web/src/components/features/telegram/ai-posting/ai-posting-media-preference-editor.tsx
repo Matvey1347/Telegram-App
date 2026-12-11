@@ -179,8 +179,7 @@ export function AiPostingMediaPreferenceEditor({
                   <IconAvatar
                     icon={{ type: "unicode", value: preference.emoji || "🎨" }}
                     label={preference.name}
-                    size="sm"
-                    className="!size-9 !rounded-lg !bg-neutral-800 text-lg"
+                              className="!size-9 !rounded-lg !bg-neutral-800 text-lg"
                     bordered={false}
                   />
                 )}
@@ -228,7 +227,6 @@ export function AiPostingMediaPreferenceEditor({
           title={
             isEditing ? "Редактировать предпочтение" : "Добавить предпочтение"
           }
-          size="sm"
           closeLabel="Закрыть"
           footer={
             <div className="flex flex-wrap justify-end gap-2">
