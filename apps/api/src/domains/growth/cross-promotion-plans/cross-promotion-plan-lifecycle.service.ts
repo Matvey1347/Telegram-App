@@ -8,6 +8,10 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { MANAGED_POST_IDENTITY_RETRY_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
+import {
+  isTimeUncertain,
+  withObservedTimes,
+} from './cross-promotion-observed-times';
 
 type Placement = {
   telegramChannelId: string;
@@ -19,6 +23,8 @@ type ConfiguredPlacement = CrossPromotionChannelPlacementInput & {
 };
 const json = <T>(value: unknown, fallback: T): T =>
   value && typeof value === 'object' ? (value as T) : fallback;
+/** An unproven post time is checked again instead of deleted on schedule. */
+const UNCERTAIN_RECHECK_MS = 5 * 60_000;
 
 @Injectable()
 export class CrossPromotionPlanLifecycleService {
@@ -63,7 +69,7 @@ export class CrossPromotionPlanLifecycleService {
         buttonRows: [],
       });
       const stored = json<Placement[]>(plan.placementPostIds, []);
-      const configured: ConfiguredPlacement[] = post.publisherPublications
+      const configuredSlots: ConfiguredPlacement[] = post.publisherPublications
         ?.length
         ? post.publisherPublications.flatMap((publication) =>
             publication.placements.map((placement) => ({
@@ -86,9 +92,18 @@ export class CrossPromotionPlanLifecycleService {
               publishedAt: true,
               telegramMessageUrls: true,
               telegramIdLastCheckedAt: true,
+              scheduledAt: true,
+              deliveryClaimOwner: true,
             },
           })
         : [];
+      const managedById = new Map(managedPosts.map((item) => [item.id, item]));
+      // Deadlines follow each post's real time, not a possibly stale plan copy.
+      const configured = withObservedTimes(
+        configuredSlots,
+        stored,
+        managedById,
+      );
       const hasPublishedPost = managedPosts.some(
         (managedPost) =>
           managedPost.status === 'PUBLISHED' &&
@@ -155,20 +170,26 @@ export class CrossPromotionPlanLifecycleService {
         },
       );
       const isActive = hasPublishedPost || hasPartnerPublicationStarted;
-      const dueIds = stored
-        .filter((placement) => {
-          const config = configured.find(
-            (item) =>
-              item.telegramChannelId === placement.telegramChannelId &&
-              (!placement.publicationId ||
-                item.publicationId === placement.publicationId),
-          );
-          // A missing deleteAt is the persistent "no auto-delete" contract.
-          return Boolean(
-            config?.deleteAt && Date.parse(config.deleteAt) <= now.getTime(),
-          );
-        })
+      const dueStored = stored.filter((placement) => {
+        const config = configured.find(
+          (item) =>
+            item.telegramChannelId === placement.telegramChannelId &&
+            (!placement.publicationId ||
+              item.publicationId === placement.publicationId),
+        );
+        // A missing deleteAt is the persistent "no auto-delete" contract.
+        return Boolean(
+          config?.deleteAt && Date.parse(config.deleteAt) <= now.getTime(),
+        );
+      });
+      const uncertain = (placement: Placement) =>
+        isTimeUncertain(managedById.get(placement.managedPostId));
+      const dueIds = dueStored
+        .filter((placement) => !uncertain(placement))
         .map((placement) => placement.managedPostId);
+      const recheckAt = dueStored.some(uncertain)
+        ? new Date(now.getTime() + UNCERTAIN_RECHECK_MS)
+        : null;
       if (!dueIds.length) {
         const futurePublication = [...configured, ...partnerPlacements]
           .map((placement) => Date.parse(placement.scheduledAt))
@@ -203,6 +224,7 @@ export class CrossPromotionPlanLifecycleService {
             nextDueAt: earliestDate(
               lifecycleDueAt,
               pendingPublicationConfirmationAt,
+              recheckAt,
             ),
             lastError: null,
           },
@@ -235,6 +257,7 @@ export class CrossPromotionPlanLifecycleService {
           (timestamp) =>
             Number.isFinite(timestamp) && timestamp > now.getTime(),
         );
+      if (recheckAt) future.push(recheckAt.getTime());
       await this.prisma.crossPromotionPlan.update({
         where: { id: plan.id },
         data: future.length
