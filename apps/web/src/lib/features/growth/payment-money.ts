@@ -9,6 +9,8 @@ const SCALE = BigInt(10) ** BigInt(FRACTION_DIGITS);
 
 export const ZERO = BigInt(0);
 const TEN = BigInt(10);
+// Money columns are DECIMAL(65,30): the server rejects finer values rather than round them.
+const COLUMN_UNIT = TEN ** BigInt(FRACTION_DIGITS - 30);
 
 export const min = (a: bigint, b: bigint) => (a < b ? a : b);
 export const max = (a: bigint, b: bigint) => (a > b ? a : b);
@@ -53,11 +55,18 @@ export function text(value: bigint): string {
   return fraction ? `${whole}.${fraction}` : String(whole);
 }
 
+/** True when the server stores the value as sent: at most 30 digits after the decimal point. */
+export const fitsMoneyColumn = (value: bigint) => value % COLUMN_UNIT === ZERO;
+
 /** True when the value reaches the server unchanged as a JSON number. */
 export const survivesJson = (value: bigint) => dec(Number(text(value))) === value;
 
-/** The value itself, or the largest value below it, cut to fewer significant digits, that survives JSON. */
-export function jsonSafeBelow(value: bigint): bigint {
+/**
+ * The value itself, or the largest value below it, cut to at most 30 decimal
+ * places and fewer significant digits, that survives JSON and fits the column.
+ */
+export function jsonSafeBelow(exact: bigint): bigint {
+  const value = exact - (exact % COLUMN_UNIT);
   // A JSON number carries any 15 significant digits exactly.
   for (let digits = 17; digits > 0; digits--) {
     const unit = TEN ** BigInt(Math.max(0, digitCount(value) - digits));

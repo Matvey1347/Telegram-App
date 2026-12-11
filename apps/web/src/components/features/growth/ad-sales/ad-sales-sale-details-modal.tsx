@@ -15,7 +15,8 @@ import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
-import { allocationsExceedAmount, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
+import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
+import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
 import { AdSaleReturnField } from "./ad-sale-return-field";
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
 
@@ -313,6 +314,11 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
       if (paymentsToSave.some((item) => !AMOUNT_PATTERN.test(item.amount.trim()) ||
           (Number(item.amount) <= 0 && toNumber(sale.payments?.find((original) => original.id === item.id)?.amount) > 0))) {
         throw new Error("Enter a payment amount greater than zero, using digits and a dot for decimals.");
+      }
+      // The server stores money to 30 decimal places and rejects finer values.
+      if (paymentsToSave.some((item) => finerThanMoneyColumn(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedPaymentAllocations(item))) ||
+          placementsToSave.some((item) => !fitsMoneyColumn(sent(item.agreedPrice)))) {
+        throw new Error("Amounts can have at most 30 digits after the decimal point.");
       }
       // Stored shares that this edit keeps as they are (a time or text change) are the server's to judge.
       const financiallyChanged = (item: PaymentDraft) => {

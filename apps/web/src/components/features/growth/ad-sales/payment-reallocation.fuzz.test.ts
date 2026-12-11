@@ -3,7 +3,8 @@ import type { TelegramAdSale } from "@telegram-system/shared";
 // The API's real allocation validator, Decimal and exact sum.
 import { decimal, exactSum, keptByServer, validatePaymentAllocations } from "./payment-server.test-support";
 import { autoAllocatePayment } from "@/lib/features/growth/telegram-ad-sales";
-import { allocationsExceedAmount, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
+import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
+import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
 
 // Deterministic seeds. CI runs 2,000 deals per property; FUZZ_FULL=1 runs 10,000.
 const FULL = process.env.FUZZ_FULL === "1";
@@ -173,6 +174,11 @@ describe("payment allocations against the real server validator", () => {
         const payment = sale.payments!.find((item) => item.id === "pay")!;
         const amount = random.next() < 0.5 ? random.amount() : random.odd(Number(payment.amount) + random.amount() - random.amount());
         if (!(amount > 0) || amount >= 1e15) break;
+        if (!fitsMoneyColumn(sent(amount))) {
+          // An amount finer than the money column is blocked on both sides.
+          expect(server(sale, drafted, "pay", amount, []), String(amount)).not.toBe("accepted");
+          break;
+        }
         const allocations = toPayload(followPaymentAmount(sale, "pay", amount, { agreedPrices: drafted })!);
         const context = JSON.stringify({ index, round, sale, drafted: [...drafted], amount, allocations });
         expect(server(sale, drafted, "pay", amount, allocations), context).toBe("accepted");
@@ -202,9 +208,11 @@ describe("payment allocations against the real server validator", () => {
     const sum = (shares: Allocation[]) => shares.reduce((total, share) => total.plus(share.amount), exact(0));
     for (let index = 0; index < REMAINDER_DEALS; index++) {
       const count = 1 + random.int(6);
-      const shares = Array.from({ length: count }, () => random.odd(random.amount())).filter((share) => share > 0);
+      // Stored values fit DECIMAL(65,30).
+      const shares = Array.from({ length: count }, () => random.odd(random.amount())).filter((share) => share > 0 && fitsMoneyColumn(sent(share)));
       if (!shares.length) continue;
       let amount = Number(sum(shares.map((share) => ({ placementId: "", amount: share }))).plus(random.next() < 0.5 ? 0 : random.odd(0)).toString());
+      if (!fitsMoneyColumn(sent(amount))) continue;
       let sale = {
         settlementCurrency: "UAH", financeSkipped: false,
         placements: Array.from({ length: count }, (_, placement) => ({ id: `p${placement}`, agreedPrice: "1000000000000", currency: "UAH", status: "RESERVED", publishedAt: null })),
@@ -241,7 +249,7 @@ describe("payment allocations against the real server validator", () => {
         .map((placement) => ({ placementId: placement.id, amount: random.next() < 0.4 ? 0 : random.odd(Math.min(Number(placement.agreedPrice), random.amount())) }))
         .filter((share) => share.amount > 0));
       const stored = sale.payments!.find((payment) => payment.id === "pay");
-      const clientAccepts = !allocationsExceedAmount(stored, amount, allocations) && firstOverbookedPlacement(sale, [{ id: "pay", allocations }], new Map()) === null;
+      const clientAccepts = !finerThanMoneyColumn(stored, amount, allocations) && !allocationsExceedAmount(stored, amount, allocations) && firstOverbookedPlacement(sale, [{ id: "pay", allocations }], new Map()) === null;
       const serverAccepts = server(sale, new Map(), "pay", amount, allocations) === "accepted";
       // Nothing through that the server rejects, and nothing blocked that it accepts.
       expect(clientAccepts, JSON.stringify({ index, sale, amount, allocations })).toBe(serverAccepts);
@@ -276,6 +284,20 @@ describe("a deal priced [4e-19, 100] paid 100, against the real server validator
     const reversed = viaJson(autoAllocatePayment({ amount: 100, placements: [...prices].reverse().map((agreedPrice, index) => ({ id: `p${1 - index}`, agreedPrice, paidAllocatedAmount: "0" })) }).allocations);
     expect(reversed).toEqual([{ placementId: "p1", amount: 100 }]);
     expect(server(deal(), new Map(), "new", 100, reversed)).toBe("accepted");
+  });
+
+  it("blocks shares finer than DECIMAL(65,30), which the server rejects though their exact total fits", () => {
+    const finer = [99, 0.99999999999999, 9.9999999999999e-15, 9e-29, 9e-30, 5e-31, 5e-31];
+    const sale = { ...deal(), placements: finer.map((_, index) => ({ id: `p${index}`, agreedPrice: "100", currency: "USD", status: "RESERVED", publishedAt: null })) } as unknown as TelegramAdSale;
+    for (const shares of [finer, [...finer].reverse()]) {
+      const typed = shares.map((amount, index) => ({ placementId: `p${index}`, amount }));
+      expect(server(sale, new Map(), "new", 100, typed)).toBe("Amounts can have at most 30 digits after the decimal point");
+      expect(allocationsExceedAmount(undefined, 100, typed)).toBe(false);
+      expect(finerThanMoneyColumn(undefined, 100, typed)).toBe(true);
+    }
+    const fitting = [...finer.slice(0, 5), 1e-30].map((amount, index) => ({ placementId: `p${index}`, amount }));
+    expect(server(sale, new Map(), "new", 100, fitting)).toBe("accepted");
+    expect(finerThanMoneyColumn(undefined, 100, fitting)).toBe(false);
   });
 
   it("blocks only what the server rejects: [4e-19, 100] typed for a new payment of 100", () => {

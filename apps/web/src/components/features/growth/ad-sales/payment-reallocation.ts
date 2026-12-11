@@ -1,5 +1,5 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
-import { ZERO, dec, jsonSafeBelow, kept, max, min, sent, sum, text } from "@/lib/features/growth/payment-money";
+import { ZERO, dec, fitsMoneyColumn, jsonSafeBelow, kept, max, min, sent, sum, text } from "@/lib/features/growth/payment-money";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
 
 const ONE = BigInt(1);
@@ -27,6 +27,11 @@ function keptShares(stored: StoredPayment | undefined, allocations: SentAllocati
 /** Mirrors the server: the shares it keeps, summed exactly, exceed the amount it keeps. */
 export function allocationsExceedAmount(stored: StoredPayment | undefined, amount: number, allocations: SentAllocations): boolean {
   return sum([...keptShares(stored, allocations).values()]) > kept(stored?.amount, amount);
+}
+
+/** Mirrors the server: a value it would keep has more than 30 digits after the decimal point (DECIMAL(65,30)). */
+export function finerThanMoneyColumn(stored: StoredPayment | undefined, amount: number, allocations: SentAllocations): boolean {
+  return ![kept(stored?.amount, amount), ...keptShares(stored, allocations).values()].every(fitsMoneyColumn);
 }
 
 /** Mirrors the server's check when a funded placement's price changes: active allocations, summed exactly, exceed the new price. */

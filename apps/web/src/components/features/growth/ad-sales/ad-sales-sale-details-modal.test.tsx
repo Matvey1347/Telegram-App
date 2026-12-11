@@ -1325,6 +1325,20 @@ describe("SaleDetailsModal", () => {
     ]);
   });
 
+  it("blocks a share finer than the money column stores (DECIMAL(65,30)) before saving", async () => {
+    const user = userEvent.setup();
+    const onSave = vi.fn().mockResolvedValue(undefined);
+    renderUah(uahDeal(["100", "1"], "100", ["99", "0"]), onSave);
+    await user.click(screen.getByRole("button", { name: "Edit transaction" }));
+    await user.click(screen.getByText(/Revenue allocations/));
+    const share = screen.getByLabelText(/Allocation for Channel 2/);
+    await user.clear(share);
+    await user.type(share, "0.0000000000000000000000000000005");
+    await user.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Amounts can have at most 30 digits after the decimal point.")).toBeVisible();
+    expect(onSave).not.toHaveBeenCalled();
+  });
+
   it("never blocks a time edit on historical shares with noise digits", async () => {
     const user = userEvent.setup();
     const onSave = vi.fn().mockResolvedValue(undefined);

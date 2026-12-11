@@ -10,6 +10,7 @@ import {
   channelLocalTime,
   toNumber,
 } from "@/lib/features/growth/telegram-ad-sales";
+import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
 import { resolvePaymentTime } from "./payment-time";
 import {
   PaymentEditor,
@@ -127,6 +128,10 @@ export function RegisterPaymentForm({
             const paidAt = resolvePaymentTime(payment.paidDate, payment.paidTime, paymentTimezone);
             if (!paidAt) {
               setError("Choose a valid payment date and time.");
+              return;
+            }
+            if (!fitsMoneyColumn(sent(amount))) {
+              setError("Amounts can have at most 30 digits after the decimal point.");
               return;
             }
             setSubmitting(true);
