@@ -17,6 +17,7 @@ import { TelegramInviteAttributionService } from './telegram-invite-attribution.
 import {
   inviteLinkReadFailureCode,
   inviteLinkReadFailureMessage,
+  isTemporaryInviteLinkReadFailure,
 } from './telegram-invite-link-read-failure';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
@@ -139,8 +140,15 @@ export class TelegramInviteLinkRegistrationService {
     // Stored access rows can lag behind Telegram (a new owner, an account
     // connected later). A link nobody could read gets the live account check
     // too, otherwise a link made in Telegram by the owner cannot be added.
+    // A timeout or a flood wait says nothing about access, so it does not
+    // fan the request out to every connected account.
+    const refused =
+      !candidates.length ||
+      [...failures.values()].some(
+        (code) => !isTemporaryInviteLinkReadFailure(code),
+      );
     let verified: TelegramInviteLinkAccount[] = [];
-    if (!complete && (knownInvite || !remote)) {
+    if (!complete && (knownInvite || (!remote && refused))) {
       verified = await this.accounts(userId, channelId);
       const alternates = verified.filter((account) => !candidates.includes(account.sourceId));
       for (const alternate of alternates) {
@@ -162,9 +170,13 @@ export class TelegramInviteLinkRegistrationService {
           (account) =>
             account.sourceId === accountId && account.role === 'OWNER',
         ),
+        storedOwner: sources.some(
+          (source) => source.sourceId === accountId && source.role === 'OWNER',
+        ),
       }));
       const readers = attempts.map(
-        (attempt) => `${attempt.owner ? 'OWNER' : 'OTHER'}:${attempt.code}`,
+        (attempt) =>
+          `${attempt.owner ? 'OWNER' : attempt.storedOwner ? 'STORED_OWNER' : 'OTHER'}:${attempt.code}`,
       );
       this.logger.warn(
         `Invite link was not read for channel ${channelId}: ${readers.join(', ') || 'no accounts'}`,
