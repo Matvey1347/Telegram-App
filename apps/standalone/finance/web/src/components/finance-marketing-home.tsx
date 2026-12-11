@@ -3,7 +3,6 @@ import { financeBrandIcon } from "@finance-web/lib/finance-brand-icon";
 
 import { useEffect, useState } from "react";
 import { ConsumerFinanceLanding } from "@consumer-finance/web/components/app/consumer-finance-landing";
-import { consumerFinanceAuthApi } from "@consumer-finance/web/lib/api/consumer-finance-auth-api";
 import { publicFinanceWebEnvironment } from "@finance-web/config/public-env";
 import { applyFinanceDocumentMetadata } from "@consumer-finance/web/components/hooks/use-finance-bot-branding";
 
@@ -28,15 +27,6 @@ export function FinanceMarketingHome({ initialLocale, initialTheme }: { initialL
       publicFinanceWebEnvironment.isDevelopment,
     );
   }, [locale, theme]);
-  useEffect(() => {
-    const botId = window.localStorage.getItem("finance-active-bot-id")?.trim();
-    if (!botId) return;
-    let active = true;
-    void consumerFinanceAuthApi.session(botId).then((session) => {
-      if (active && session.authenticated) window.location.replace("/app");
-    }).catch(() => undefined);
-    return () => { active = false; };
-  }, []);
   return <ConsumerFinanceLanding
     locale={locale}
     theme={theme}
