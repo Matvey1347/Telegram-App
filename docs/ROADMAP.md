@@ -19,7 +19,7 @@
 | 1 | Перенос времени публикации ВП действительно переносит пост в Telegram | todo | issue: создать | 0 |
 | 2 | Сделка на несколько каналов редактируется без «выберите канал» | in progress — в сделке не воспроизводится, причина в финансовой записи → закрыть как баг R3 | PR: этот | 0 |
 | 3 | Финансы сделки сохраняются и редактируются | todo | issue: создать | 0, 2 |
-| 4 | Ссылка для отслеживания добавляется в кампанию | in progress — переоткрыта 2026-12-11: новая ссылка из Telegram даёт 400 | issue #18, PR #14, PR: этот | 0 |
+| 4 | Ссылка для отслеживания добавляется в кампанию | in progress — переоткрыта 2026-12-11: новая ссылка из Telegram даёт 400 | issue [#18](https://github.com/Matvey1347/Telegram-App/issues/18), PR #14, [PR #50](https://github.com/Matvey1347/Telegram-App/pull/50) | 0 |
 | 5 | Изменённый шаблон CRM отправляется с новой ссылкой | in progress | issue #20, [PR #13](https://github.com/Matvey1347/Telegram-App/pull/13) | 0 |
 | 6 | Новая категория Groshly сохраняется на сервере | in progress | issue: [#22](https://github.com/Matvey1347/Telegram-App/issues/22), PR: [#15](https://github.com/Matvey1347/Telegram-App/pull/15) | 0 |
 | 7 | Публикация через бота с резервным ботом и MTProto как запасной путь | todo | — | 1, 2 |
