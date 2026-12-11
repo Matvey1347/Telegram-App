@@ -9,6 +9,7 @@ import {
 } from './telegram-ad-sales-sale-projections';
 import { createPayment, updatePayment } from './telegram-ad-sales-payments';
 import { updatePlacement } from './telegram-ad-sales-placement-editing';
+import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
 import {
   adSaleRecognitionReceiptSelect,
   splitAdSaleReceipt,
@@ -148,7 +149,17 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
       await db.workspace.delete({ where: { id: workspaceId } });
       await db.user.delete({ where: { id: user.id } });
     };
-    return { user, sale, placements, operations, pay, cleanup, workspaceId };
+    return {
+      user,
+      sale,
+      placements,
+      operations,
+      pay,
+      cleanup,
+      workspaceId,
+      account,
+      channel,
+    };
   }
 
   it('judges 101 -> 100 on [100, 4e-18, 4e-18] and a hand-typed share +1 the same in both row orders', async () => {
@@ -297,6 +308,91 @@ integration('Ad sale allocation totals in PostgreSQL row orders', () => {
       expectRecognized(clustered);
     } finally {
       await deal.cleanup();
+    }
+  }, 30_000);
+
+  it('splits a checkout payment exactly: prices [4e-19, 100], paid 100, recognized in both orders', async () => {
+    const checkout = async (prices: number[]) => {
+      const deal = await fixture([]);
+      const service = new TelegramAdSalesCheckoutService(
+        db as PrismaService,
+        {
+          resolveAssignedMemberId: () =>
+            Promise.resolve({
+              workspaceId: deal.workspaceId,
+              assignedMemberId: null,
+            }),
+        } as never,
+        { getRate: () => Promise.resolve(1) } as never,
+        { ensureSystemCategories: () => Promise.resolve(undefined) } as never,
+        { info: () => undefined } as never,
+        { clearByPrefix: () => undefined } as never,
+        {
+          getSale: () => Promise.resolve({}),
+          recalculateAdvertiserStats: () => Promise.resolve(undefined),
+          createManagedPostFromPlacement: () => Promise.resolve(undefined),
+          scheduleSale: () => Promise.resolve(undefined),
+        } as never,
+      );
+      await service.create(deal.user.id, {
+        advertiserName: 'Synthetic advertiser',
+        origin: 'DIRECT',
+        settlementCurrency: 'UAH',
+        placements: prices.map((price, index) => ({
+          telegramChannelId: deal.channel.id,
+          scheduledAt: new Date(Date.UTC(2027, 0, 5, 10 + index)).toISOString(),
+          timezone: 'Europe/Warsaw',
+          pricingMode: 'FIXED',
+          agreedPrice: price,
+          expectedViews: 100,
+          recommendedPrice: price,
+          minimumPrice: 0,
+          currency: 'UAH',
+        })),
+        payment: {
+          accountId: deal.account.id,
+          amount: 100,
+          currency: 'UAH',
+          paidAt: '2026-12-01T10:00:00.000Z',
+          idempotencyKey: randomUUID(),
+        },
+      } as never);
+      return deal;
+    };
+    const recognize = async (workspaceId: string) => {
+      const receipt = await db.transaction.findFirstOrThrow({
+        where: { workspaceId, telegramAdSalePayment: { isNot: null } },
+        select: adSaleRecognitionReceiptSelect,
+      });
+      const recognition = splitAdSaleReceipt(receipt, workspaceId);
+      expect(recognition.ambiguousCash).toBe(0);
+      expect(recognition.unallocatedCash).toBe(0);
+      expect(
+        recognition.slices.reduce(
+          (sum, slice) => sum + slice.amountInPrimaryCurrency,
+          0,
+        ),
+      ).toBeCloseTo(100, 10);
+      return receipt.telegramAdSalePayment!.allocations.map((allocation) =>
+        allocation.amount.toFixed(),
+      );
+    };
+    const thinFirst = await checkout([4e-19, 100]);
+    const thinLast = await checkout([100, 4e-19]);
+    try {
+      expect(await recognize(thinFirst.workspaceId)).toEqual([
+        '0.0000000000000000004',
+        '99.9999999999999999996',
+      ]);
+      expect(await recognize(thinLast.workspaceId)).toEqual(['100']);
+      await clusterByAmount();
+      expect(await recognize(thinFirst.workspaceId)).toEqual([
+        '0.0000000000000000004',
+        '99.9999999999999999996',
+      ]);
+    } finally {
+      await thinFirst.cleanup();
+      await thinLast.cleanup();
     }
   }, 30_000);
 });

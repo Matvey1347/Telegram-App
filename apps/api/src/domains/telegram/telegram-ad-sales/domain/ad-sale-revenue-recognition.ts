@@ -233,8 +233,10 @@ export function splitAdSaleReceipt(receipt: Receipt, workspaceId: string) {
   }
   return {
     slices,
-    unallocatedCash: payment.amount
-      .minus(exactSum(recognizedAmounts))
+    unallocatedCash: exactSum([
+      payment.amount,
+      exactSum(recognizedAmounts).neg(),
+    ])
       .div(payment.amount)
       .mul(primaryAmount)
       .toNumber(),
