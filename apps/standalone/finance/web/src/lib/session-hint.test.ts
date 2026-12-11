@@ -7,6 +7,7 @@ describe("session hint", () => {
     writeSessionHint(true, target);
     expect(target.cookie).toContain(`${SESSION_HINT_COOKIE}=1`);
     expect(target.cookie).not.toContain("HttpOnly");
+    expect(target.cookie).toContain("Max-Age=2592000");
   });
   it("clears the cookie for a signed-out or rejected session", () => {
     const target = { cookie: "" };
