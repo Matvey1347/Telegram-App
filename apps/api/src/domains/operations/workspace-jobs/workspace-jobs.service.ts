@@ -17,6 +17,7 @@ import {
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
+import { WorkspaceJobRunner } from './workspace-job-runner.service';
 import {
   isActiveWorkspaceJob,
   toWorkspaceJob,
@@ -102,6 +103,7 @@ export class WorkspaceJobsService {
     private readonly prisma: PrismaService,
     private readonly workspace: WorkspaceService,
     private readonly registry: WorkspaceJobRegistry,
+    private readonly runner: WorkspaceJobRunner,
   ) {}
 
   async findReplay(
@@ -142,6 +144,7 @@ export class WorkspaceJobsService {
         },
         omit: VIEW,
       });
+      this.runner.wake();
       return { job: this.shape(created), replayed: false };
     } catch (error) {
       if (
@@ -229,6 +232,8 @@ export class WorkspaceJobsService {
         where: { id, workspaceId, status: 'RUNNING', cancelRequestedAt: null },
         data: { cancelRequestedAt: now },
       });
+      // Stops before the next step if the job runs in this process.
+      this.runner.notifyCancel(id);
     }
     const row = await this.prisma.workspaceJob.findFirst({
       where: { id, workspaceId },

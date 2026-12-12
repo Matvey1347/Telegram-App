@@ -63,6 +63,10 @@ export class WorkspaceJobRunSession {
     return this.done;
   }
 
+  get failedSteps() {
+    return this.failed;
+  }
+
   context(): WorkspaceJobRunContext {
     const { row } = this;
     return {

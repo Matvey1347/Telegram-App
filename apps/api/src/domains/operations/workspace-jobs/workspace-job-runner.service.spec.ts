@@ -1,0 +1,398 @@
+import { Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  WorkspaceJobRegistry,
+  type WorkspaceJobRunContext,
+  type WorkspaceJobRunResult,
+} from './workspace-job-registry.service';
+import { WorkspaceJobRunner } from './workspace-job-runner.service';
+import { WORKSPACE_JOB_RETENTION_MS } from './workspace-job.mapper';
+
+type Row = Record<string, unknown> & { id: string };
+type Where = Record<string, unknown>;
+type Handler = (
+  context: WorkspaceJobRunContext,
+) => Promise<WorkspaceJobRunResult>;
+
+const HOUR = 3_600_000;
+
+function matches(row: Row, where: Where): boolean {
+  return Object.entries(where).every(([field, expected]) => {
+    if (field === 'OR') {
+      return (expected as Where[]).some((arm) => matches(row, arm));
+    }
+    const actual = row[field];
+    if (!expected || typeof expected !== 'object' || expected instanceof Date) {
+      return actual === expected;
+    }
+    return Object.entries(expected).every(([operator, value]) => {
+      if (operator === 'in') return (value as unknown[]).includes(actual);
+      if (operator === 'notIn') return !(value as unknown[]).includes(actual);
+      if (!(actual instanceof Date)) return false;
+      const difference = actual.getTime() - (value as Date).getTime();
+      if (operator === 'lt') return difference < 0;
+      if (operator === 'lte') return difference <= 0;
+      return operator === 'gt' ? difference > 0 : difference >= 0;
+    });
+  });
+}
+
+/** The job table shared by every "process" of a test. */
+function jobTable() {
+  const rows: Row[] = [];
+  const database = { down: false };
+  const hit = (where: Where) => {
+    if (database.down) throw new Error('database is unreachable');
+    return rows.filter((row) => matches(row, where));
+  };
+  const time = (value: unknown) =>
+    value instanceof Date ? value.getTime() : Number.POSITIVE_INFINITY;
+  const earliest = (list: Row[], field: string) =>
+    list
+      .map((row) => row[field])
+      .filter((value): value is Date => value instanceof Date)
+      .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
+  const workspaceJob = {
+    // Nearest deadline first (none last), then oldest.
+    findFirst: jest.fn(({ where }: { where: Where }) =>
+      Promise.resolve().then(
+        () =>
+          hit(where).sort(
+            (a, b) =>
+              time(a.deadlineAt) - time(b.deadlineAt) ||
+              time(a.createdAt) - time(b.createdAt),
+          )[0] ?? null,
+      ),
+    ),
+    aggregate: jest.fn(({ where }: { where: Where }) =>
+      Promise.resolve().then(() => ({
+        _min: {
+          nextAttemptAt: earliest(hit(where), 'nextAttemptAt'),
+          leaseUntil: earliest(hit(where), 'leaseUntil'),
+        },
+      })),
+    ),
+    updateManyAndReturn: jest.fn(
+      ({ where, data }: { where: Where; data: Row }) =>
+        Promise.resolve().then(() =>
+          hit(where).map((row) => ({ ...Object.assign(row, data) })),
+        ),
+    ),
+    updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) =>
+      Promise.resolve().then(() => ({
+        count: hit(where).map((row) => Object.assign(row, data)).length,
+      })),
+    ),
+  };
+  const add = (changes: Partial<Row> = {}) => {
+    const row: Row = {
+      id: `job-${rows.length + 1}`,
+      workspaceId: 'w1',
+      actorUserId: 'author',
+      kind: 'cross_promotion.schedule',
+      status: 'QUEUED',
+      payload: { drafts: 1 },
+      phase: 'VALIDATING',
+      progressCompleted: 0,
+      progressTotal: 3,
+      failedCount: 0,
+      failures: [],
+      errorCode: null,
+      attemptCount: 0,
+      deadlineAt: null,
+      nextAttemptAt: null,
+      leaseToken: null,
+      leaseUntil: null,
+      cancelRequestedAt: null,
+      startedAt: null,
+      finishedAt: null,
+      expiresAt: null,
+      createdAt: new Date(Date.now() + rows.length),
+      ...changes,
+    };
+    rows.push(row);
+    return row;
+  };
+  return { rows, database, workspaceJob, add };
+}
+
+/** One API process: its own registry and runner over the shared table. */
+function startProcess(table: ReturnType<typeof jobTable>, run?: Handler) {
+  const registry = new WorkspaceJobRegistry();
+  if (run) {
+    registry.register({
+      kind: 'cross_promotion.schedule',
+      authorize: () => Promise.resolve(true),
+      run,
+    });
+  }
+  return new WorkspaceJobRunner(table as unknown as PrismaService, registry);
+}
+
+function gate() {
+  let open = () => undefined as void;
+  const closed = new Promise<void>((resolve) => (open = resolve));
+  return { closed, open };
+}
+
+/** Three steps: checkpoint, "remote call", progress. */
+const threeSteps =
+  (remote: (step: number, jobId: string) => unknown): Handler =>
+  async ({ job, checkpoint, progress }) => {
+    for (let step = 1; step <= 3; step += 1) {
+      await checkpoint();
+      await remote(step, job.id);
+      await progress({ phase: 'CREATING_POSTS', completed: step });
+    }
+    return { status: 'SUCCEEDED' };
+  };
+
+const settle = async () => {
+  for (let turn = 0; turn < 10; turn += 1) {
+    await jest.advanceTimersByTimeAsync(0);
+  }
+};
+
+describe('WorkspaceJobRunner', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: new Date('2026-12-12T10:00:00Z') });
+    for (const level of ['log', 'warn', 'error'] as const) {
+      jest.spyOn(Logger.prototype, level).mockImplementation(() => undefined);
+    }
+  });
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+  });
+
+  it('does nothing while idle: no query without kinds, no timer without jobs', async () => {
+    const table = jobTable();
+    startProcess(table).onApplicationBootstrap();
+    await settle();
+    expect(table.workspaceJob.findFirst).not.toHaveBeenCalled();
+
+    startProcess(table, threeSteps(jest.fn())).onApplicationBootstrap();
+    await settle();
+
+    expect(table.workspaceJob.findFirst).toHaveBeenCalledTimes(1);
+    expect(table.workspaceJob.aggregate).toHaveBeenCalledTimes(1);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('runs an admitted job to its outcome and falls idle again', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const remote = jest.fn();
+
+    startProcess(table, threeSteps(remote)).wake();
+    await settle();
+
+    expect(remote).toHaveBeenCalledTimes(3);
+    expect(job).toMatchObject({
+      status: 'SUCCEEDED',
+      progressCompleted: 3,
+      leaseToken: null,
+      leaseUntil: null,
+      payload: Prisma.DbNull,
+    });
+    const finishedAt = job.finishedAt as Date;
+    expect(job.startedAt).toBeInstanceOf(Date);
+    expect((job.expiresAt as Date).getTime()).toBe(
+      finishedAt.getTime() + WORKSPACE_JOB_RETENTION_MS,
+    );
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('keeps the payload and a capped failure list of an unfinished job', async () => {
+    const table = jobTable();
+    const partial = table.add();
+    const broken = table.add();
+    const failures = Array.from({ length: 60 }, (_, index) => ({
+      stepKey: `channel-${index}`,
+      channel: null,
+      error: { code: 'TELEGRAM_FORBIDDEN' },
+      retryable: false,
+    }));
+
+    startProcess(table, ({ job }) =>
+      job.id === broken.id
+        ? Promise.reject(new Error('unexpected'))
+        : Promise.resolve({ status: 'PARTIAL', failures }),
+    ).wake();
+    await settle();
+
+    expect(partial).toMatchObject({ status: 'PARTIAL', failedCount: 60 });
+    expect(partial.failures).toHaveLength(50);
+    expect(partial.payload).toEqual({ drafts: 1 });
+    expect(broken).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'WORKSPACE_JOB_FAILED',
+      payload: { drafts: 1 },
+    });
+  });
+
+  it('takes the nearest deadline first and runs at most three jobs at once', async () => {
+    const table = jobTable();
+    const at = (hours: number) => new Date(Date.now() + hours * HOUR);
+    table.add();
+    table.add({ deadlineAt: at(3) });
+    table.add({ deadlineAt: at(1) });
+    table.add({ deadlineAt: at(2) });
+    table.add();
+    const started: string[] = [];
+    const step = gate();
+
+    startProcess(
+      table,
+      threeSteps((index, jobId) => {
+        if (index === 1) started.push(jobId);
+        return step.closed;
+      }),
+    ).wake();
+    await settle();
+    expect(started).toEqual(['job-3', 'job-4', 'job-2']);
+
+    step.open();
+    await settle();
+    expect(started).toEqual(['job-3', 'job-4', 'job-2', 'job-1', 'job-5']);
+    expect(table.rows.every((row) => row.status === 'SUCCEEDED')).toBe(true);
+  });
+
+  it('continues a job whose process died, once its lease has run out', async () => {
+    const table = jobTable();
+    const startedAt = new Date(Date.now() - 30_000);
+    const job = table.add({
+      status: 'RUNNING',
+      leaseToken: 'dead-process',
+      leaseUntil: new Date(Date.now() + 60_000),
+      progressCompleted: 1,
+      startedAt,
+    });
+    const remote = jest.fn();
+
+    startProcess(table, threeSteps(remote)).onApplicationBootstrap();
+    await settle();
+    // Not ours yet: one timer waits for the foreign lease.
+    expect(remote).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(1);
+
+    await jest.advanceTimersByTimeAsync(60_100);
+    await settle();
+
+    expect(job).toMatchObject({ status: 'SUCCEEDED', progressCompleted: 3 });
+    expect(job.startedAt).toBe(startedAt);
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('lets only one of two processes run a job', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const step = gate();
+    const remote = jest.fn(() => step.closed);
+    const processes = [
+      startProcess(table, threeSteps(remote)),
+      startProcess(table, threeSteps(remote)),
+    ];
+
+    processes.forEach((runner) => runner.wake());
+    await settle();
+    expect(remote).toHaveBeenCalledTimes(1);
+
+    step.open();
+    await settle();
+    expect(remote).toHaveBeenCalledTimes(3);
+    expect(job.status).toBe('SUCCEEDED');
+    await Promise.all(
+      processes.map((runner) => runner.beforeApplicationShutdown()),
+    );
+  });
+
+  it('cancels a running job before its next step', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const step = gate();
+    const remote = jest.fn(() => step.closed);
+    const runner = startProcess(table, threeSteps(remote));
+
+    runner.wake();
+    await settle();
+    runner.notifyCancel(job.id);
+    step.open();
+    await settle();
+
+    expect(remote).toHaveBeenCalledTimes(1);
+    expect(job).toMatchObject({
+      status: 'CANCELLED',
+      progressCompleted: 1,
+      leaseToken: null,
+      payload: Prisma.DbNull,
+    });
+    expect(job.finishedAt).toBeInstanceOf(Date);
+  });
+
+  it('hands a running job back on shutdown and the next process continues it', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const step = gate();
+    const remote = jest.fn(() => step.closed);
+    const old = startProcess(table, threeSteps(remote));
+
+    old.wake();
+    await settle();
+    const stopping = old.beforeApplicationShutdown();
+    step.open();
+    await settle();
+    await stopping;
+
+    // The step in flight ended; the job waits in the queue with its progress.
+    expect(remote).toHaveBeenCalledTimes(1);
+    expect(job).toMatchObject({
+      status: 'QUEUED',
+      progressCompleted: 1,
+      leaseToken: null,
+    });
+    const reads = table.workspaceJob.findFirst.mock.calls.length;
+    old.wake();
+    await settle();
+    expect(table.workspaceJob.findFirst).toHaveBeenCalledTimes(reads);
+
+    startProcess(table, threeSteps(jest.fn())).onApplicationBootstrap();
+    await settle();
+    expect(job).toMatchObject({ status: 'SUCCEEDED', progressCompleted: 3 });
+  });
+
+  it('does not finish a job that another executor took over', async () => {
+    const table = jobTable();
+    const job = table.add();
+
+    startProcess(table, () => {
+      Object.assign(job, { leaseToken: 'other-process', progressCompleted: 2 });
+      return Promise.resolve({ status: 'SUCCEEDED' });
+    }).wake();
+    await settle();
+
+    expect(job).toMatchObject({
+      status: 'RUNNING',
+      leaseToken: 'other-process',
+      progressCompleted: 2,
+      finishedAt: null,
+    });
+  });
+
+  it('reads the queue again after a database failure', async () => {
+    const table = jobTable();
+    const job = table.add();
+    table.database.down = true;
+
+    startProcess(table, threeSteps(jest.fn())).wake();
+    await settle();
+    expect(job.status).toBe('QUEUED');
+    expect(jest.getTimerCount()).toBe(1);
+
+    table.database.down = false;
+    await jest.advanceTimersByTimeAsync(15_100);
+    await settle();
+    expect(job.status).toBe('SUCCEEDED');
+  });
+});
