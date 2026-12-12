@@ -427,10 +427,15 @@ text, media count and time window. Two cases kept really published posts
   48 s). Messages that already identify another post of the channel are
   dropped before that choice (`claimedMessageIds`), so a neighbour holding its
   message cannot keep the post ambiguous. The choice is refused
-  (`unclaimedMatch`) when another non-draft post of the channel is scheduled
+  (`unclaimedMatch`) when another post of the channel with the same visible
+  text, still `SCHEDULED`/`PUBLISHING` and holding no message yet, is scheduled
   within 90 s before to 1 s after the chosen message: that post may own it and
-  has not been reconciled yet, and a wrong link would make `deleteAt` remove
-  its message. Deletion, rescheduling, explicit sync and recovery keep the
+  has not been reconciled, and a wrong link would make `deleteAt` remove its
+  message. Other texts, drafts, failed posts and posts that already hold a
+  message never block. A rival with no `scheduledAt` cannot be placed in time
+  and is not detected. Both checks use one query per channel per pass
+  (`loadChannelPeers`), updated in memory as posts are linked. Deletion,
+  rescheduling, explicit sync and recovery keep the
   strict rule: several matches are never resolved.
 
 Rollout: every promoted post runs the existing transition (dependant repair,

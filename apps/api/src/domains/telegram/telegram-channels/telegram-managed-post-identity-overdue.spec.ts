@@ -21,52 +21,83 @@ function message(
   };
 }
 
+type PeerRow = {
+  id: string;
+  text: string | null;
+  status: string;
+  scheduledAt: Date | null;
+  telegramMessageIds: string[];
+};
+
+/** Evaluates the peer query of `loadChannelPeers` against in-memory rows. */
+function queryPeers(
+  rows: PeerRow[],
+  where: { OR: Array<Record<string, any>> },
+): PeerRow[] {
+  const matches = (row: PeerRow, clause: Record<string, any>) => {
+    const ids = clause.telegramMessageIds;
+    if (
+      ids?.hasSome &&
+      !ids.hasSome.some((id: string) => row.telegramMessageIds.includes(id))
+    )
+      return false;
+    if (ids?.isEmpty && row.telegramMessageIds.length > 0) return false;
+    if (clause.status && !clause.status.in.includes(row.status)) return false;
+    if (clause.scheduledAt) {
+      const at = row.scheduledAt?.getTime();
+      if (at === undefined) return false;
+      if (
+        at < clause.scheduledAt.gte.getTime() ||
+        at > clause.scheduledAt.lte.getTime()
+      )
+        return false;
+    }
+    return true;
+  };
+  return rows.filter((row) => where.OR.some((clause) => matches(row, clause)));
+}
+
 /** Runs one automatic reconciliation pass over a single overdue post. */
 function reconcileOverdue(params: {
   post: Record<string, unknown>;
   recentPublished: ManagedPostIdentityMessage[];
-  /** Message IDs that already identify another post of the channel. */
-  heldIds?: string[];
-  /** Another post scheduled inside the release window of the slot message. */
-  rival?: { id: string } | null;
+  /** Other posts of the channel, as stored. */
+  peers?: PeerRow[];
 }) {
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-  const findFirst = jest.fn().mockResolvedValue(params.rival ?? null);
+  const peerQuery = jest.fn();
+  const findMany = jest
+    .fn()
+    .mockImplementation((args: { where: any; select?: object }) => {
+      if (args.select) {
+        peerQuery(args);
+        return Promise.resolve(queryPeers(params.peers ?? [], args.where));
+      }
+      return Promise.resolve([
+        {
+          id: 'overdue-post',
+          workspaceId: 'workspace',
+          telegramChannelId: 'channel',
+          status: 'SCHEDULED',
+          origin: 'SYSTEM',
+          imageUrls: [],
+          mediaItems: [],
+          publishMode: null,
+          publishedAt: null,
+          deleteAfterHours: null,
+          telegramScheduledMessageIds: ['41'],
+          telegramMessageIds: [],
+          telegramMessageUrls: [],
+          telegramLinkSource: 'AUTO',
+          telegramIdVerificationStatus: 'MISSING',
+          telegramIdLastCheckedAt: new Date(Date.now() - 31 * 60_000),
+          telegramChannel: { telegramChatId: '-1000000000001' },
+          ...params.post,
+        },
+      ]);
+    });
   const identity = new TelegramManagedPostIdentityService({
-    telegramManagedPost: {
-      findMany: jest.fn().mockImplementation((args: { where: object }) =>
-        'telegramMessageIds' in args.where
-          ? Promise.resolve(
-              (params.heldIds ?? []).map((id) => ({
-                telegramMessageIds: [id],
-              })),
-            )
-          : Promise.resolve([
-              {
-                id: 'overdue-post',
-                workspaceId: 'workspace',
-                telegramChannelId: 'channel',
-                status: 'SCHEDULED',
-                origin: 'SYSTEM',
-                imageUrls: [],
-                mediaItems: [],
-                publishMode: null,
-                publishedAt: null,
-                deleteAfterHours: null,
-                telegramScheduledMessageIds: ['41'],
-                telegramMessageIds: [],
-                telegramMessageUrls: [],
-                telegramLinkSource: 'AUTO',
-                telegramIdVerificationStatus: 'MISSING',
-                telegramIdLastCheckedAt: new Date(Date.now() - 31 * 60_000),
-                telegramChannel: { telegramChatId: '-1000000000001' },
-                ...params.post,
-              },
-            ]),
-      ),
-      findFirst,
-      updateMany,
-    },
+    telegramManagedPost: { findMany, updateMany },
   } as never);
   const run = identity.reconcile({
     workspaceId: 'workspace',
@@ -79,8 +110,17 @@ function reconcileOverdue(params: {
   const lastWrite = () =>
     (updateMany.mock.calls.at(-1) as [{ data: Record<string, unknown> }])[0]
       .data;
-  return { run, findFirst, lastWrite };
+  return { run, peerQuery, lastWrite };
 }
+
+const peer = (id: string, extra: Partial<PeerRow> = {}): PeerRow => ({
+  id,
+  text: null,
+  status: 'SCHEDULED',
+  scheduledAt: null,
+  telegramMessageIds: [],
+  ...extra,
+});
 
 const stillMissing = {
   telegramIdLastCheckedAt: expect.any(Date) as Date,
@@ -203,7 +243,7 @@ describe('overdue scheduled post identity', () => {
     };
 
     it('promotes the overdue post to PUBLISHED with the message of its slot', async () => {
-      const { run, findFirst, lastWrite } = reconcileOverdue({
+      const { run, peerQuery, lastWrite } = reconcileOverdue({
         post: overduePost,
         recentPublished: published,
       });
@@ -213,47 +253,76 @@ describe('overdue scheduled post identity', () => {
         telegramMessageIds: [published[1].id],
         publishedAt: new Date(published[1].date!),
       });
-      const slotMs = new Date(published[1].date!).getTime();
-      expect(findFirst).toHaveBeenCalledWith(
-        expect.objectContaining({
-          where: expect.objectContaining({
-            id: { not: 'overdue-post' },
-            status: { not: 'DRAFT' },
-            scheduledAt: {
-              gte: new Date(slotMs - 90_000),
-              lte: new Date(slotMs + 1_000),
-            },
-          }),
-        }),
-      );
+      expect(peerQuery).toHaveBeenCalledTimes(1);
     });
 
     it('keeps the post missing when its slot message already identifies another post', async () => {
       const { run, lastWrite } = reconcileOverdue({
         post: overduePost,
-        recentPublished: published,
-        heldIds: [published[1].id],
+        recentPublished: [published[0], published[1]],
+        peers: [peer('neighbour', { telegramMessageIds: [published[1].id] })],
       });
       await expect(run).resolves.toMatchObject({ verified: 0, missing: 1 });
       expect(lastWrite()).toEqual(stillMissing);
     });
 
-    it('keeps a lost post missing when a same-text post is scheduled 30 s after it', async () => {
-      // A (lost) and B at +30 s share the text; only B's message exists and it
-      // is not claimed yet, so A must not take it (deleteAt would remove it).
-      const messageOfB = message(
-        950,
-        caption,
-        after(slots[1], 30_000 + 20_000),
-        true,
-      );
-      const { run, lastWrite } = reconcileOverdue({
-        post: overduePost,
-        recentPublished: [published[0], messageOfB],
-        rival: { id: 'post-b' },
+    describe('lost post A with a same-text post B scheduled after it', () => {
+      const messageOfB = message(950, caption, after(slots[1], 50_000), true);
+      const run = (peers: PeerRow[]) =>
+        reconcileOverdue({
+          post: overduePost,
+          recentPublished: [published[0], messageOfB],
+          peers,
+        });
+      const bText = candidate(null).text;
+      const rivalAt = (offsetMs: number, extra: Partial<PeerRow> = {}) =>
+        peer('post-b', {
+          text: bText,
+          scheduledAt: after(new Date(messageOfB.date!), offsetMs),
+          ...extra,
+        });
+
+      it('keeps A missing in one pass when B at +30 s is not reconciled yet', async () => {
+        const { run: pass, lastWrite } = run([rivalAt(-20_000)]);
+        await expect(pass).resolves.toMatchObject({ verified: 0, missing: 1 });
+        expect(lastWrite()).toEqual(stillMissing);
       });
-      await expect(run).resolves.toMatchObject({ verified: 0, missing: 1 });
-      expect(lastWrite()).toEqual(stillMissing);
+
+      it.each([
+        [-90_000, true],
+        [-90_001, false],
+        [1_000, true],
+        [1_001, false],
+      ])(
+        'applies the rival window at %i ms from the message (blocks: %s)',
+        async (offset, blocks) => {
+          const { run: pass } = run([rivalAt(offset)]);
+          await expect(pass).resolves.toMatchObject(
+            blocks ? { verified: 0, missing: 1 } : { verified: 1, missing: 0 },
+          );
+        },
+      );
+
+      it.each([
+        ['another text', { text: 'A completely different post' }],
+        ['a draft', { status: 'DRAFT' }],
+        ['a failed post', { status: 'FAILED' }],
+        [
+          'a post that already holds its own message',
+          { telegramMessageIds: ['777'] },
+        ],
+        ['a post without a slot', { scheduledAt: null }],
+      ])('is not blocked by %s', async (_label, extra) => {
+        const { run: pass } = run([
+          rivalAt(-20_000, extra as Partial<PeerRow>),
+        ]);
+        await expect(pass).resolves.toMatchObject({ verified: 1, missing: 0 });
+      });
+
+      it('is not blocked by itself', async () => {
+        const { run: pass } = run([rivalAt(-20_000, { id: 'overdue-post' })]);
+        await expect(pass).resolves.toMatchObject({ verified: 1, missing: 0 });
+      });
     });
 
     it('is not kept ambiguous by a message another post already holds', () => {
