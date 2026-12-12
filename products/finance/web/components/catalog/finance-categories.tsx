@@ -248,6 +248,7 @@ function CategoryEditor({
       setOpen(false);
       setName("");
       setParentId("");
+      setIconSource(undefined); // next create suggests an icon again
     },
   });
   const descendants = editing
