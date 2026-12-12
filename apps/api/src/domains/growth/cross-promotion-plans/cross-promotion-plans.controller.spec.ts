@@ -76,14 +76,17 @@ describe('CrossPromotionPlansController', () => {
   });
 
   // A new changing route must be put in one of the two lists on purpose.
-  it('leaves open only routes that touch neither the placements nor the posts', () => {
+  it('leaves open only admission and routes that touch neither placements nor posts', () => {
     expect(changingRoutes().open).toEqual([
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
       'POST :id/refresh-invite-links',
+      // Admission of a job refuses a busy plan itself.
+      'POST :id/resume-jobs',
       'POST :id/send-to-bot',
       // No plan yet.
       'POST drafts',
+      'POST schedule-jobs',
       'POST schedule-stream',
     ]);
   });

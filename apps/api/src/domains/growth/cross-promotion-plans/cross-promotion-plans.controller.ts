@@ -4,6 +4,8 @@ import {
   Delete,
   Patch,
   Get,
+  Headers,
+  HttpCode,
   Param,
   Post,
   Query,
@@ -30,6 +32,7 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 import { WorkspaceJobSubjectIdle } from '../../operations/workspace-jobs/workspace-job-subject-idle.guard';
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 
@@ -49,6 +52,7 @@ export class CrossPromotionPlansController {
     private readonly drafts: CrossPromotionPlanDraftService,
     private readonly timeMoves: CrossPromotionPublicationTimeMoveService,
     private readonly jobs: WorkspaceJobsService,
+    private readonly admission: CrossPromotionScheduleAdmissionService,
   ) {}
 
   @Get()
@@ -69,6 +73,28 @@ export class CrossPromotionPlansController {
       action: (onProgress, signal) =>
         this.scheduling.createAndSchedule(user.sub, dto, onProgress, signal),
     });
+  }
+
+  /** Saves the plan and starts the job that creates its posts. */
+  @Post('schedule-jobs')
+  @HttpCode(202)
+  admitSchedule(
+    @CurrentUser() user: JwtUser,
+    @Headers('idempotency-key') key: string | undefined,
+    @Body() dto: CreateCrossPromotionPlanDto,
+  ) {
+    return this.admission.createAndSchedule(user.sub, dto, key);
+  }
+
+  /** Starts the job for a saved draft; a busy plan is refused by admission. */
+  @Post(':id/resume-jobs')
+  @HttpCode(202)
+  admitResume(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string | undefined,
+  ) {
+    return this.admission.resume(user.sub, id, key);
   }
 
   @Post('drafts')
