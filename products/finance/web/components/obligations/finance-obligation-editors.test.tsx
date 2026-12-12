@@ -309,7 +309,7 @@ describe("consumer finance obligation editors", () => {
     );
     expect(api.createRegularPayment).toHaveBeenCalledWith("bot", {
       name: "Rent",
-      emoji: "🔁",
+      emoji: "🏠",
       amount: "100",
       accountId: "cash",
       categoryId: null,
