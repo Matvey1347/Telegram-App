@@ -1,8 +1,14 @@
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 
 type PostRow = { id: string; telegramChannelId: string; status: string };
 type PostFilter = { OR: { id: string; telegramChannelId: string }[] };
-type PlanFilter = { id: string; workspaceId: string; status?: string };
+type PlanFilter = {
+  id: string;
+  workspaceId: string;
+  status?: string;
+  placementPostIds?: { equals: unknown };
+};
 type PlanData = { status: string; placementPostIds: unknown };
 
 /** One plan with two publishing channels and the posts linked to it. */
@@ -29,7 +35,10 @@ function setup(status = 'DRAFT', posts: PostRow[] = []) {
   const matches = (where: PlanFilter) =>
     where.id === plan.id &&
     where.workspaceId === plan.workspaceId &&
-    (!where.status || where.status === plan.status);
+    (!where.status || where.status === plan.status) &&
+    (!where.placementPostIds ||
+      JSON.stringify(where.placementPostIds.equals) ===
+        JSON.stringify(plan.placementPostIds));
   const prisma = {
     crossPromotionPlan: {
       findFirst: jest.fn(({ where }: { where: PlanFilter }) =>
@@ -140,37 +149,125 @@ describe('CrossPromotionPlanPlacementStore', () => {
     ).rejects.toThrow('Cross-promotion plan not found');
   });
 
-  it('writes for a job only while the plan is a draft, without the read model', async () => {
-    const posts = [post('a', '1', 'SCHEDULED'), post('b', '2', 'SCHEDULED')];
-    const draft = setup('DRAFT', posts);
-
-    await expect(
-      draft.store.saveDraftPlacements('workspace-1', 'plan-1', {
-        placements: draft.placements(['a', 'b']),
-        lastError: null,
-      }),
-    ).resolves.toBe(true);
-    expect(draft.plan.status).toBe('SCHEDULED');
-    expect(draft.readService.shape).not.toHaveBeenCalled();
-
-    const taken = setup('RESCHEDULING', posts);
-    taken.plan.placementPostIds = [];
-    await expect(
-      taken.store.saveDraftPlacements('workspace-1', 'plan-1', {
-        placements: taken.placements(['a', 'b']),
-        lastError: 'late',
-      }),
-    ).resolves.toBe(false);
-    expect(taken.plan).toMatchObject({
-      status: 'RESCHEDULING',
-      placementPostIds: [],
+  describe('a write made by a job', () => {
+    const woken: string[] = [];
+    const onWake = (key: string) => woken.push(key);
+    beforeEach(() => {
+      woken.length = 0;
+      scheduledTaskWakeNotifier.on('changed', onWake);
     });
-    await expect(taken.store.isDraft('workspace-1', 'plan-1')).resolves.toBe(
-      false,
-    );
-    await expect(draft.store.isDraft('workspace-2', 'plan-1')).resolves.toBe(
-      false,
-    );
+    afterEach(() => scheduledTaskWakeNotifier.off('changed', onWake));
+
+    it('applies to the draft it last saw and wakes the lifecycle only once scheduled', async () => {
+      const { plan, store, placements, readService } = setup('DRAFT', [
+        post('a', '1', 'SCHEDULED'),
+        post('b', '2', 'SCHEDULED'),
+      ]);
+      plan.placementPostIds = [];
+
+      await expect(
+        store.saveDraftPlacements(
+          'workspace-1',
+          'plan-1',
+          { placements: placements(['a']), lastError: null },
+          [],
+        ),
+      ).resolves.toBe(true);
+      expect(plan.status).toBe('DRAFT');
+      expect(woken).toEqual([]);
+
+      await expect(
+        store.saveDraftPlacements(
+          'workspace-1',
+          'plan-1',
+          { placements: placements(['a', 'b']), lastError: null },
+          placements(['a']),
+        ),
+      ).resolves.toBe(true);
+      expect(plan.status).toBe('SCHEDULED');
+      expect(woken).toEqual(['mutual_promotion.lifecycle']);
+      expect(readService.shape).not.toHaveBeenCalled();
+    });
+
+    it('leaves alone a plan that is no longer a draft', async () => {
+      const taken = setup('RESCHEDULING', [post('a', '1', 'SCHEDULED')]);
+
+      await expect(
+        taken.store.saveDraftPlacements(
+          'workspace-1',
+          'plan-1',
+          { placements: [], lastError: 'late' },
+          taken.placements(['a']),
+        ),
+      ).resolves.toBe(false);
+      expect(taken.plan).toMatchObject({
+        status: 'RESCHEDULING',
+        placementPostIds: taken.placements(['a']),
+      });
+      await expect(
+        taken.store.holdsDraft(
+          'workspace-1',
+          'plan-1',
+          taken.placements(['a']),
+        ),
+      ).resolves.toBe(false);
+    });
+
+    it('leaves alone a draft whose placements were rewritten meanwhile', async () => {
+      const { plan, store, placements } = setup('DRAFT', [
+        post('a', '1', 'SCHEDULED'),
+        post('b', '2', 'SCHEDULED'),
+      ]);
+      plan.placementPostIds = placements(['b']);
+
+      await expect(
+        store.holdsDraft('workspace-1', 'plan-1', placements(['a'])),
+      ).resolves.toBe(false);
+      await expect(
+        store.saveDraftPlacements(
+          'workspace-1',
+          'plan-1',
+          { placements: placements(['a', 'b']), lastError: null },
+          placements(['a']),
+        ),
+      ).resolves.toBe(false);
+      expect(plan).toMatchObject({
+        status: 'DRAFT',
+        placementPostIds: placements(['b']),
+      });
+      expect(woken).toEqual([]);
+      await expect(
+        store.holdsDraft('workspace-1', 'plan-1', placements(['b'])),
+      ).resolves.toBe(true);
+    });
+
+    it('reports a removed plan as not its own and a missing post as an error', async () => {
+      const { store, placements } = setup('DRAFT', [
+        post('a', '1', 'SCHEDULED'),
+      ]);
+
+      await expect(
+        store.saveDraftPlacements(
+          'workspace-2',
+          'plan-1',
+          { placements: placements(['a']), lastError: null },
+          placements(['a']),
+        ),
+      ).resolves.toBe(false);
+      await expect(
+        store.saveDraftPlacements(
+          'workspace-1',
+          'plan-1',
+          {
+            placements: [
+              { telegramChannelId: 'channel-2', managedPostId: 'gone' },
+            ],
+            lastError: null,
+          },
+          placements(['a']),
+        ),
+      ).rejects.toThrow('One or more scheduled posts are unavailable');
+    });
   });
 
   it('reads the placements whose posts still exist with their statuses', async () => {

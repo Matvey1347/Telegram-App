@@ -102,31 +102,58 @@ export class CrossPromotionPlanPlacementStore {
     return this.readService.shape(workspaceId, updated);
   }
 
+  /** A draft that still holds exactly the placements a job last saw. */
+  private heldDraft(
+    workspaceId: string,
+    id: string,
+    seen: ScheduledPlacement[],
+  ) {
+    return {
+      id,
+      workspaceId,
+      status: 'DRAFT' as const,
+      placementPostIds: { equals: seen as unknown as Prisma.InputJsonValue },
+    };
+  }
+
   /**
-   * A job's write. It applies only while the plan is still a draft, so a plan
-   * that was cancelled or taken for rescheduling meanwhile is left alone, and
-   * it does not build the read model. False when the plan has left the draft
-   * state.
+   * A job's write. It applies only while the plan is a draft that still holds
+   * the placements the job last saw: a plan that was cancelled, taken for
+   * rescheduling or rewritten meanwhile, even if it is a draft again, is left
+   * alone. It does not build the read model. False when the plan is gone or
+   * no longer the job's to write; a placement whose post or channel is gone
+   * still throws, so the job's retry starts from what is really there.
    */
   async saveDraftPlacements(
     workspaceId: string,
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
-    final = false,
+    seen: ScheduledPlacement[],
   ) {
+    const data = await this.placementWrite(workspaceId, id, dto).catch(
+      (error: unknown) => {
+        if (error instanceof NotFoundException) return null;
+        throw error;
+      },
+    );
+    if (!data) return false;
     const { count } = await this.prisma.crossPromotionPlan.updateMany({
-      where: { id, workspaceId, status: 'DRAFT' },
-      data: await this.placementWrite(workspaceId, id, dto),
+      where: this.heldDraft(workspaceId, id, seen),
+      data,
     });
-    if (count && final) {
+    if (count && data.status === 'SCHEDULED') {
       notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     }
     return count === 1;
   }
 
-  async isDraft(workspaceId: string, id: string) {
+  async holdsDraft(
+    workspaceId: string,
+    id: string,
+    seen: ScheduledPlacement[],
+  ) {
     const count = await this.prisma.crossPromotionPlan.count({
-      where: { id, workspaceId, status: 'DRAFT' },
+      where: this.heldDraft(workspaceId, id, seen),
     });
     return count === 1;
   }
@@ -375,8 +402,8 @@ export class CrossPromotionPlanPlacementStore {
     return this.readService.shape(workspaceId, updated);
   }
 
-  /** The plan as scheduling input, its saved placements whose posts still
-   * exist, and the status of each of those posts. */
+  /** The plan as scheduling input, its placements as stored (`saved`), those
+   * whose posts still exist, and the status of each of those posts. */
   async schedulingState(workspaceId: string, id: string) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId },
@@ -423,6 +450,7 @@ export class CrossPromotionPlanPlacementStore {
         scheduledAt: row.scheduledAt.toISOString(),
         trackingEndsAt: row.trackingEndsAt?.toISOString() ?? null,
       } satisfies CreateCrossPromotionPlanDto,
+      saved: placements,
       placements: placements.filter(({ managedPostId }) =>
         statusById.has(managedPostId),
       ),
