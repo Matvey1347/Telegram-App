@@ -43,6 +43,10 @@ class PublicationNotificationsDto {
   @IsIn(publicationConfirmationDestinations)
   publishedConfirmationDestination?: PublicationConfirmationDestination;
 
+  @IsOptional()
+  @IsIn(publicationConfirmationDestinations)
+  publicationCheckDestination?: PublicationConfirmationDestination;
+
   @IsArray()
   @ArrayMaxSize(1000)
   @ArrayUnique()

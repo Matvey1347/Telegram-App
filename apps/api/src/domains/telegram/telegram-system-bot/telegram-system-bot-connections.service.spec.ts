@@ -104,7 +104,7 @@ describe('TelegramSystemBotConnectionsService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('disarms the daily publication check when the group is disconnected', async () => {
+  it('keeps the daily publication check armed for a personal route when the group is disconnected', async () => {
     prisma.workspaceMember.findFirst.mockResolvedValue({ role: 'owner' });
     await notificationConnections.disconnectNotificationGroup(
       'workspace-a',
@@ -113,11 +113,11 @@ describe('TelegramSystemBotConnectionsService', () => {
     expect(prisma.workspace.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'workspace-a' },
-        data: expect.objectContaining({
-          telegramNotificationChatId: null,
-          publicationCheckDueAt: null,
-        }),
+        data: expect.objectContaining({ telegramNotificationChatId: null }),
       }),
+    );
+    expect(prisma.workspace.update.mock.calls[0][0].data).not.toHaveProperty(
+      'publicationCheckDueAt',
     );
   });
 

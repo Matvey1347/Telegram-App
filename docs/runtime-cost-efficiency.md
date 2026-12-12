@@ -316,8 +316,9 @@ channel read. Both use the delivery message format.
 
 ### Daily publication check
 
-Once a day a workspace with a linked Telegram notification group receives a
-report for its previous local day: per channel, how many planned posts were
+Once a day a workspace receives a report for its previous local day on the
+route chosen in the notification settings (the Telegram notification group by
+default, the personal chat with the system bot, or off): per channel, how many planned posts were
 published. Channels with unpublished posts come first in a separate red group;
 channels with nothing planned are omitted, and no message is sent when nothing
 was planned at all. The check shares the existing due-driven notification task
@@ -332,8 +333,10 @@ failed delivery moves only that workspace's due instant one hour ahead; other
 workspaces and the coverage reminders continue. When Telegram definitely
 refuses the group (the bot was removed), the check waits for the next daily
 occurrence instead of retrying hourly. Channels excluded from publication
-notifications are not reported. Workspaces without a linked
-group are never selected, so they add no timers, reads or writes. Receipts are
+notifications are not reported. A workspace whose
+route is off or not connected is never selected, so it adds no timers, reads or
+writes. Changing the route re-arms the check once; the settings preview builds
+its sample without reading posts. Receipts are
 replaced daily and need no separate retention.
 
 Known limits of the count: a published post keeps only its actual publication

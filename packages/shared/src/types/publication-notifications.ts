@@ -43,6 +43,8 @@ export type PublicationNotificationSettings = {
   autopilotErrorDestination: PublicationNotificationDestination;
   scheduledConfirmationDestination: PublicationConfirmationDestination;
   publishedConfirmationDestination: PublicationConfirmationDestination;
+  /** Daily "published X of Y" report: group, personal chat or off. */
+  publicationCheckDestination: PublicationConfirmationDestination;
   enabled: boolean;
   excludedChannelIds: string[];
 };
@@ -58,4 +60,5 @@ export type PublicationNotificationPreview = {
   autopilotError: PublicationNotificationLine[];
   scheduledConfirmation: PublicationNotificationLine[];
   publishedConfirmation: PublicationNotificationLine[];
+  publicationCheck: PublicationNotificationLine[];
 };

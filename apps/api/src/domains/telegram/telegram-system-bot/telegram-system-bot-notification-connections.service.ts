@@ -108,7 +108,6 @@ export class TelegramSystemBotNotificationConnectionsService {
         telegramNotificationChatTitle: null,
         telegramNotificationLinkTokenHash: null,
         telegramNotificationLinkExpiresAt: null,
-        publicationCheckDueAt: null,
       },
     });
     return { success: true };
