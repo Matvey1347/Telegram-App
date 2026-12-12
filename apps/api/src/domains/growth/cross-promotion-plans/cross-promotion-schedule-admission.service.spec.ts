@@ -98,7 +98,6 @@ function setup() {
         Promise.resolve(plans.find((plan) => matches(plan, where)) ?? null),
       ),
     },
-    telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
   };
   const workspace = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1'),
@@ -140,8 +139,6 @@ function setup() {
     workspace as never,
     { create } as never,
     jobsService,
-    {} as never,
-    {} as never,
   );
   return { service, jobs, plans, create, savePlan, prisma, runner, workspace };
 }
@@ -150,6 +147,8 @@ const KEY = 'key-00000001';
 
 describe('CrossPromotionScheduleAdmissionService', () => {
   describe('a new plan', () => {
+    afterEach(() => jest.useRealTimers());
+
     it('saves the plan and starts a job with one step per post', async () => {
       const { service, jobs, plans, runner } = setup();
 
@@ -282,85 +281,101 @@ describe('CrossPromotionScheduleAdmissionService', () => {
       });
       expect([plans.length, jobs.length]).toEqual([0, 0]);
     });
-  });
 
-  describe('a saved draft', () => {
-    it('starts a job for the draft and repeats it by key', async () => {
-      const { service, jobs, savePlan } = setup();
-      savePlan(body(), 'plan-1');
+    it('still starts the job of its own saved plan after one of its times has passed', async () => {
+      const { service, jobs, plans, create, prisma } = setup();
+      prisma.workspaceJob.create.mockRejectedValueOnce(
+        new Error('connection lost'),
+      );
+      await expect(
+        service.createAndSchedule('user-1', body(), KEY),
+      ).rejects.toThrow('connection lost');
+      // The earlier of the two posts has become due meanwhile.
+      jest
+        .useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+        .setSystemTime(new Date(Date.parse(EARLIER) + 60_000));
 
-      const first = await service.resume('user-1', 'plan-1', KEY);
-      const second = await service.resume('user-1', 'plan-1', KEY);
+      const admission = await service.createAndSchedule('user-1', body(), KEY);
 
-      expect(first.job).toMatchObject({
-        subject: {
-          type: 'CROSS_PROMOTION_PLAN',
-          id: 'plan-1',
-          title: 'Promotion',
-        },
+      expect(create).toHaveBeenCalledTimes(1);
+      expect(admission.job).toMatchObject({
+        subject: { id: plans[0].id },
         progress: { total: 2 },
       });
-      expect(second).toMatchObject({
-        replayed: true,
-        job: { id: first.job.id },
-      });
-      expect(jobs).toHaveLength(1);
-      expect(jobs[0].deadlineAt).toEqual(new Date(EARLIER));
+      // A deadline behind us would outrun other jobs and forbid a retry.
+      expect(jobs[0].deadlineAt).toEqual(new Date(FUTURE));
+
+      // With every time behind, the job has no deadline at all.
+      jobs.length = 0;
+      jest.setSystemTime(new Date(Date.parse(FUTURE) + 60_000));
+      await service.createAndSchedule('user-1', body(), KEY);
+      expect(jobs[0].deadlineAt).toBeNull();
     });
 
-    it('refuses a plan that already has an unfinished job', async () => {
-      const { service, jobs, savePlan } = setup();
-      savePlan(body(), 'plan-1');
-      const { job } = await service.resume('user-1', 'plan-1', KEY);
+    it('refuses a repeat whose plan has been scheduled since its job was forgotten', async () => {
+      const { service, jobs, plans, create } = setup();
+      await service.createAndSchedule('user-1', body(), KEY);
+      // The job is past its retention period; the plan lives on.
+      jobs.length = 0;
+      plans[0].status = 'SCHEDULED';
 
       await expect(
-        service.resume('user-2', 'plan-1', 'key-00000002'),
-      ).rejects.toMatchObject({
-        response: {
-          code: 'WORKSPACE_JOB_SUBJECT_BUSY',
-          details: { jobId: job.id },
-        },
-      });
-
-      jobs[0].status = 'PARTIAL';
-      await expect(
-        service.resume('user-2', 'plan-1', 'key-00000002'),
-      ).resolves.toMatchObject({ replayed: false });
-    });
-
-    it('refuses a plan that is missing, foreign or no longer a draft', async () => {
-      const { service, jobs, savePlan, workspace } = setup();
-      const plan = savePlan(body(), 'plan-1');
-
-      await expect(
-        service.resume('user-1', 'plan-9', KEY),
-      ).rejects.toMatchObject({
-        response: { code: 'CROSS_PROMOTION_PLAN_NOT_FOUND' },
-      });
-      workspace.resolveWorkspaceIdForUser.mockResolvedValueOnce('w2');
-      await expect(
-        service.resume('stranger', 'plan-1', KEY),
-      ).rejects.toMatchObject({
-        response: { code: 'CROSS_PROMOTION_PLAN_NOT_FOUND' },
-      });
-      plan.status = 'SCHEDULED';
-      await expect(
-        service.resume('user-1', 'plan-1', KEY),
+        service.createAndSchedule('user-1', body(), KEY),
       ).rejects.toMatchObject({
         response: { code: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE' },
       });
+      expect(create).toHaveBeenCalledTimes(1);
       expect(jobs).toEqual([]);
     });
 
-    it('passes on a read error instead of calling the plan missing', async () => {
-      const { service, prisma } = setup();
-      prisma.crossPromotionPlan.findFirst.mockRejectedValueOnce(
-        new Error('database is down'),
+    it('gives the same form its own plan under another key and in another workspace', async () => {
+      const { service, create, workspace } = setup();
+      await service.createAndSchedule('user-1', body(), KEY);
+      await service.createAndSchedule('user-1', body(), 'key-00000002');
+      workspace.resolveWorkspaceIdForUser.mockResolvedValueOnce('w2');
+      await service.createAndSchedule('user-1', body(), KEY);
+
+      const ids = create.mock.calls.map(([, , id]) => id);
+      expect(ids).toHaveLength(3);
+      expect(new Set(ids).size).toBe(3);
+    });
+
+    it('does not schedule the old form when a changed one arrives under the key of a lost job', async () => {
+      const { service, plans, prisma } = setup();
+      prisma.workspaceJob.create.mockRejectedValueOnce(
+        new Error('connection lost'),
+      );
+      await expect(
+        service.createAndSchedule('user-1', body(), KEY),
+      ).rejects.toThrow('connection lost');
+
+      const admission = await service.createAndSchedule(
+        'user-1',
+        body({ title: 'Changed' }),
+        KEY,
       );
 
-      await expect(service.resume('user-1', 'plan-1', KEY)).rejects.toThrow(
-        'database is down',
+      expect(plans.map((plan) => plan.title)).toEqual(['Promotion', 'Changed']);
+      expect(admission.job.subject).toMatchObject({
+        id: plans[1].id,
+        title: 'Changed',
+      });
+    });
+
+    it('never hands the plan of one member to another who sends the same key and form', async () => {
+      const { service, plans, prisma } = setup();
+      prisma.workspaceJob.create.mockRejectedValueOnce(
+        new Error('connection lost'),
       );
+      await expect(
+        service.createAndSchedule('user-1', body(), KEY),
+      ).rejects.toThrow('connection lost');
+
+      const admission = await service.createAndSchedule('user-2', body(), KEY);
+
+      expect(plans).toHaveLength(2);
+      expect(admission.job.subject?.id).toBe(plans[1].id);
+      expect(plans[1].id).not.toBe(plans[0].id);
     });
   });
 });

@@ -82,8 +82,6 @@ describe('CrossPromotionPlansController', () => {
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
       'POST :id/refresh-invite-links',
-      // Admission of a job refuses a busy plan itself.
-      'POST :id/resume-jobs',
       'POST :id/send-to-bot',
       // No plan yet.
       'POST drafts',
@@ -114,7 +112,6 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   };
   const admission = {
     createAndSchedule: jest.fn().mockResolvedValue({ admitted: 'new' }),
-    resume: jest.fn().mockResolvedValue({ admitted: 'draft' }),
   };
   const stream = {
     stream: jest.fn((res: Response) => res.status(200).json({ stream: true })),
@@ -241,18 +238,6 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       'user-1',
       { title: 'Promotion' },
       'key-00000001',
-    );
-
-    // Admission itself refuses a busy plan, so no guard stands before it.
-    busy.set('plan-1', 'job-7');
-    await http()
-      .post('/cross-promotion-plans/plan-1/resume-jobs')
-      .set('Idempotency-Key', 'key-00000002')
-      .expect(202, { admitted: 'draft' });
-    expect(admission.resume).toHaveBeenCalledWith(
-      'user-1',
-      'plan-1',
-      'key-00000002',
     );
   });
 
