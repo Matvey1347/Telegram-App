@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import type {
   ConsumerFinanceSavingsGoal,
   ConsumerFinanceSavingsGoalInput,
@@ -32,11 +33,16 @@ export function FinanceSavingsGoalEditor({
   const t = financeSavingsCopy(locale);
   const [name, setName] = useState(goal?.name ?? "");
   const [target, setTarget] = useState(goal?.targetAmount ?? "");
+  const normalizedAmount = normalizePositiveFinanceAmount(target);
+  const amountError =
+    target && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [currency, setCurrency] = useState(goal?.currency ?? defaultCurrency);
   const [targetDate, setTargetDate] = useState(
     goal?.targetDate?.slice(0, 10) ?? "",
   );
   const [note, setNote] = useState(goal?.note ?? "");
+
+  const canSubmit = !pending && !!name.trim() && normalizedAmount !== null;
 
   return (
     <Modal open={open} onClose={onClose} title={goal ? t.editGoal : t.add}>
@@ -44,9 +50,10 @@ export function FinanceSavingsGoalEditor({
         className="grid gap-3 sm:grid-cols-2"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!canSubmit) return;
           onSubmit({
             name: name.trim(),
-            targetAmount: target,
+            targetAmount: normalizedAmount,
             currency,
             targetDate: targetDate || null,
             note: note.trim() || null,
@@ -60,9 +67,10 @@ export function FinanceSavingsGoalEditor({
             onChange={(e) => setName(e.target.value)}
           />
         </FormField>
-        <FormField label={t.target} required>
+        <FormField label={t.target} error={amountError} required>
           <Input
             inputMode="decimal"
+            aria-invalid={!!amountError}
             suffix={currency}
             value={target}
             onChange={(e) => setTarget(e.target.value)}
@@ -89,10 +97,7 @@ export function FinanceSavingsGoalEditor({
           <Button type="button" variant="cancel" onClick={onClose}>
             {t.cancel}
           </Button>
-          <Button
-            type="submit"
-            disabled={pending || !name.trim() || Number(target) <= 0}
-          >
+          <Button type="submit" disabled={!canSubmit}>
             {pending ? t.saving : goal ? t.update : t.create}
           </Button>
         </div>
