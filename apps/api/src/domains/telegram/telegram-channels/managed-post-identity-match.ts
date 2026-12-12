@@ -1,3 +1,4 @@
+import type { TelegramManagedPostStatus } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 
 type IdentityMatch = {
@@ -11,6 +12,8 @@ type IdentityMatch = {
  */
 const OWN_SLOT_EARLY_MS = 1_000;
 const OWN_SLOT_LATE_MS = 90_000;
+/** Statuses of a post that can still be released by Telegram. */
+const RIVAL_STATUSES: TelegramManagedPostStatus[] = ['SCHEDULED', 'PUBLISHING'];
 
 /**
  * Picks the one publication that identifies a post among content matches.
@@ -23,6 +26,7 @@ export function selectPublishedIdentityMatch<T extends IdentityMatch>(
   matches: T[],
   scheduledAt: Date | null,
   ownSlot: boolean,
+  claimed: ReadonlySet<string> = new Set(),
 ): (T & { bySlot?: true }) | null {
   const byPublishedMessage = new Map<string, T>();
   for (const match of matches) {
@@ -35,7 +39,10 @@ export function selectPublishedIdentityMatch<T extends IdentityMatch>(
   if (unique.length <= 1) return unique[0] ?? null;
   if (!ownSlot || !scheduledAt) return null;
   const slotAt = scheduledAt.getTime();
-  const atOwnSlot = unique.filter(({ matchedMessage }) => {
+  const atOwnSlot = unique.filter(({ messageIds, matchedMessage }) => {
+    // A message already identifying another post is not a candidate, so it
+    // cannot keep this post ambiguous either.
+    if (messageIds.some((id) => claimed.has(id))) return false;
     if (matchedMessage.date === null) return false;
     const delay = new Date(matchedMessage.date).getTime() - slotAt;
     return delay >= -OWN_SLOT_EARLY_MS && delay <= OWN_SLOT_LATE_MS;
@@ -43,26 +50,106 @@ export function selectPublishedIdentityMatch<T extends IdentityMatch>(
   return atOwnSlot.length === 1 ? { ...atOwnSlot[0], bySlot: true } : null;
 }
 
+/** The few fields of another post of the channel that identity checks need. */
+export type ChannelPeer = {
+  id: string;
+  text: string | null;
+  status: string;
+  scheduledAt: Date | null;
+  telegramMessageIds: string[];
+};
+
 /**
- * A publication chosen by slot must not already identify another post of the
- * channel: two same-text posts scheduled seconds apart would otherwise let a
- * lost one take its neighbour's message.
+ * One query per channel: the posts holding any of the remote messages, plus
+ * the not yet reconciled ones scheduled inside the release window of those
+ * messages. Reconciliation then decides in memory, without a query per post.
  */
-export async function unclaimedMatch<
-  T extends { messageIds: string[]; bySlot?: true },
->(
+export async function loadChannelPeers(
   prisma: PrismaService,
-  post: { id: string; telegramChannelId: string },
-  match: T | null,
-): Promise<T | null> {
-  if (!match?.bySlot) return match;
-  const holder = await prisma.telegramManagedPost.findFirst({
+  telegramChannelId: string,
+  messages: Array<{ id: string; date: string | null }>,
+): Promise<Map<string, ChannelPeer>> {
+  if (!messages.length) return new Map();
+  const times = messages
+    .map(({ date }) => (date ? new Date(date).getTime() : NaN))
+    .filter(Number.isFinite);
+  const rows = await prisma.telegramManagedPost.findMany({
     where: {
-      telegramChannelId: post.telegramChannelId,
-      id: { not: post.id },
-      telegramMessageIds: { hasSome: match.messageIds },
+      telegramChannelId,
+      OR: [
+        { telegramMessageIds: { hasSome: messages.map(({ id }) => id) } },
+        ...(times.length
+          ? [
+              {
+                telegramMessageIds: { isEmpty: true },
+                status: { in: RIVAL_STATUSES },
+                scheduledAt: {
+                  gte: new Date(Math.min(...times) - OWN_SLOT_LATE_MS),
+                  lte: new Date(Math.max(...times) + OWN_SLOT_EARLY_MS),
+                },
+              },
+            ]
+          : []),
+      ],
     },
-    select: { id: true },
+    select: {
+      id: true,
+      text: true,
+      status: true,
+      scheduledAt: true,
+      telegramMessageIds: true,
+    },
   });
-  return holder ? null : match;
+  return new Map(rows.map((row) => [row.id, row]));
+}
+
+/** Message IDs that already identify a post other than `selfId`. */
+export function claimedMessageIds(
+  peers: ReadonlyMap<string, ChannelPeer>,
+  selfId: string,
+): Set<string> {
+  const claimed = new Set<string>();
+  for (const peer of peers.values()) {
+    if (peer.id !== selfId)
+      peer.telegramMessageIds.forEach((id) => claimed.add(id));
+  }
+  return claimed;
+}
+
+/**
+ * A publication chosen by slot is refused when a not yet reconciled post of
+ * the channel with the same visible text was scheduled within the release
+ * window before that message: it may own it, and a wrong link would make
+ * `deleteAt` remove its message. Other texts, drafts, failed posts and posts
+ * that already hold a message do not block. A rival without `scheduledAt`
+ * cannot be placed in time and is not detected.
+ */
+export function unclaimedMatch<
+  T extends {
+    messageIds: string[];
+    bySlot?: true;
+    matchedMessage: { date: string | null };
+  },
+>(
+  peers: ReadonlyMap<string, ChannelPeer>,
+  post: { id: string; text: string | null },
+  match: T | null,
+  normalize: (text: string) => string,
+): T | null {
+  if (!match?.bySlot || match.matchedMessage.date === null) return match;
+  const publishedAt = new Date(match.matchedMessage.date).getTime();
+  const expected = normalize(post.text ?? '');
+  for (const peer of peers.values()) {
+    if (peer.id === post.id || !peer.scheduledAt) continue;
+    if (
+      peer.telegramMessageIds.length ||
+      !RIVAL_STATUSES.includes(peer.status as TelegramManagedPostStatus)
+    ) {
+      continue;
+    }
+    const delay = publishedAt - peer.scheduledAt.getTime();
+    if (delay < -OWN_SLOT_EARLY_MS || delay > OWN_SLOT_LATE_MS) continue;
+    if (normalize(peer.text ?? '') === expected) return null;
+  }
+  return match;
 }

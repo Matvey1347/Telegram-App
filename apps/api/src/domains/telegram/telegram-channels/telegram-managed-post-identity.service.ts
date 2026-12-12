@@ -29,6 +29,8 @@ import {
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
 import {
   selectPublishedIdentityMatch,
+  claimedMessageIds,
+  loadChannelPeers,
   unclaimedMatch,
 } from './managed-post-identity-match';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -75,6 +77,7 @@ export class TelegramManagedPostIdentityService {
     post: IdentityCandidate,
     recentPublished: ManagedPostIdentityMessage[],
     ownSlot = false,
+    claimed?: ReadonlySet<string>,
   ) {
     const expected = this.normalizedPlainText(post.text || '');
     if (!expected) return null;
@@ -143,7 +146,12 @@ export class TelegramManagedPostIdentityService {
         });
       }
     }
-    return selectPublishedIdentityMatch(matches, post.scheduledAt, ownSlot);
+    return selectPublishedIdentityMatch(
+      matches,
+      post.scheduledAt,
+      ownSlot,
+      claimed,
+    );
   }
 
   primaryMessageId(messageIds: string[], imageCount: number) {
@@ -591,6 +599,11 @@ export class TelegramManagedPostIdentityService {
         result.skipped += channelPosts.length;
         continue;
       }
+      const peers = await loadChannelPeers(
+        this.prisma,
+        channelId,
+        remote.recentPublished,
+      );
       for (const post of channelPosts) {
         result.checked += 1;
         // GramJS currently exposes Bot API rich messages without their rich
@@ -625,8 +638,24 @@ export class TelegramManagedPostIdentityService {
             },
             remote.recentPublished,
             true,
+            claimedMessageIds(peers, post.id),
           );
-        const match = await unclaimedMatch(this.prisma, post, found);
+        const match = unclaimedMatch(peers, post, found, (text) =>
+          this.normalizedPlainText(text),
+        );
+        if (
+          match &&
+          post.telegramLinkSource !== TelegramManagedPostLinkSource.MANUAL
+        ) {
+          // Later posts of this pass must see the message as taken.
+          peers.set(post.id, {
+            id: post.id,
+            text: post.text,
+            status: post.status,
+            scheduledAt: post.scheduledAt,
+            telegramMessageIds: match.messageIds,
+          });
+        }
         const currentIdsMatch =
           Boolean(match) &&
           match!.messageIds.length === post.telegramMessageIds.length &&
