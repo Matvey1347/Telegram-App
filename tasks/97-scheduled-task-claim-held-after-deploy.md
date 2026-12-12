@@ -3,6 +3,7 @@ id: 97
 title: Claim системной задачи держится 10 минут после остановки контейнера при деплое (lifecycle ВП и метрики встают)
 project: nexeloq
 stage: 1
+origin: agent
 status: in_progress
 order: 11
 depends: []

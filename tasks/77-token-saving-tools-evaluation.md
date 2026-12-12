@@ -3,6 +3,7 @@ id: 77
 title: Оценка и подключение инструментов, снижающих расход токенов
 project: nexeloq
 stage: 1
+origin: coordinator
 status: queued
 order: 5
 depends: [72]

@@ -3,6 +3,7 @@ id: 71
 title: ВП: обновление сохранённого черновика не сохраняется
 project: nexeloq
 stage: 1
+origin: agent
 status: accepting
 order: 36
 depends: []

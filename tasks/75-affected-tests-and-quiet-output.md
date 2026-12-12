@@ -3,6 +3,7 @@ id: 75
 title: Запуск только затронутых тестов и короткий вывод команд
 project: nexeloq
 stage: 1
+origin: coordinator
 status: queued
 order: 4
 depends: [72]

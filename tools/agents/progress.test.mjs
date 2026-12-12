@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { loadTasks, parseTask, publishNow, renderDigest, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { ORIGINS, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -39,8 +40,8 @@ test("digest counts per project and per stage", () => {
   ];
   const { subject, html } = renderDigest({ tasks, usage: [], now: new Date("2026-12-11T18:00:00Z") });
   assert.match(subject, /Этап 1: готово 1\/3, в работе 1/);
-  assert.match(html, /Nexeloq<\/td><td align="right"[^>]*>1\/3</);
-  assert.match(html, /Groshly<\/td><td align="right"[^>]*>0\/1</);
+  assert.match(html, /Все задачи<\/td><td align="right"[^>]*>1\/4</);
+  assert.doesNotMatch(html, /Nexeloq<\/td><td align="right"/);
   assert.match(html, /готово 1 из 3/);
   assert.match(html, /Данных о лимитах нет/);
 });
@@ -86,4 +87,42 @@ test("site refresh is throttled and single-flight", () => {
   } finally {
     delete process.env.NEXELOQ_AGENT_STATE;
   }
+});
+
+test("origin defaults to owner and rejects unknown values", () => {
+  assert.equal(parseTask(task({ id: 1 })).origin, "owner");
+  assert.equal(parseTask(task({ id: 2, origin: "coordinator" })).origin, "coordinator");
+  assert.throws(() => parseTask(task({ id: 3, origin: "robot" })), /unknown origin/);
+  assert.equal(ORIGINS.agent, "найдено исполнителем");
+});
+
+test("site, digest and spend read tasks from the main ref, not the current worktree", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-main-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  mkdirSync(join(dir, "tasks"));
+  writeFileSync(join(dir, "tasks", "1-a.md"), task({ id: 1 }));
+  git("add", ".");
+  git("commit", "-q", "-m", "main");
+  // An executor worktree has an extra, unmerged task: it must not reach the site or the email.
+  writeFileSync(join(dir, "tasks", "2-b.md"), task({ id: 2 }));
+  assert.deepEqual(loadMainTasks("main", dir).map((t) => t.id), [1]);
+  assert.equal(loadTasks(join(dir, "tasks")).length, 2);
+});
+
+test("main tasks: missing ref falls back to local main and a bad task file is skipped", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-fb-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  mkdirSync(join(dir, "tasks"));
+  writeFileSync(join(dir, "tasks", "1-a.md"), task({ id: 1 }));
+  writeFileSync(join(dir, "tasks", "2-bad.md"), task({ id: 2, origin: "robot" }));
+  git("add", ".");
+  git("commit", "-q", "-m", "main");
+  assert.deepEqual(loadMainTasks("origin/main", dir).map((t) => t.id), [1]);
+  assert.throws(() => loadMainTasks("origin/none", mkdtempSync(join(tmpdir(), "nexeloq-empty-"))), /no tasks/);
 });

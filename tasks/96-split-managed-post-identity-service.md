@@ -3,6 +3,7 @@ id: 96
 title: Вынести reconcile() из telegram-managed-post-identity.service.ts (797 строк при лимите 800)
 project: nexeloq
 stage: 1
+origin: coordinator
 status: queued
 order: 17
 depends: [86]
