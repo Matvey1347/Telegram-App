@@ -9,6 +9,7 @@ import type {
   ConsumerFinanceStartup,
 } from "@telegram-system/shared";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
+import { parseMoneyInput } from "../../groshly/money-input";
 import { splitAmountEqually } from "./category-split";
 import { groshlySnapshot } from "./snapshot";
 import type { GroshlyReadModel } from "./use-read-model";
@@ -215,14 +216,16 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
           botId,
           payload,
         );
-    } else if (
-      draft.sharedEnabled &&
-      Array.isArray(draft.sharedRows) &&
-      draft.sharedRows.length
-    ) {
+    } else if (draft.sharedEnabled) {
       if (editing?.id)
         throw new Error("Shared expense edits are not supported");
-      const shares = draft.sharedRows.filter((row) => Number(row.amount) > 0);
+      const shares = (draft.sharedRows ?? []).map((row) => ({
+        ...row,
+        amount: parseMoneyInput(row.amount),
+      }));
+      if (!shares.length || shares.some((row) => !(row.amount > 0))) {
+        throw new Error("Enter a complete positive amount for each participant");
+      }
       const debts =
         (
           queryClient.getQueryData<NonNullable<typeof obligations.data>>(

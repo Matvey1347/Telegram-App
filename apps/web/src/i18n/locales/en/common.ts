@@ -439,6 +439,7 @@ const common = {
   "common.stopOperation": "Stop operation",
   "common.closeNotification": "Close notification",
   "workspaceJobs.title": "Background job",
+  "workspaceJobs.kind.cross_promotion.schedule": "Scheduling mutual promotion",
   "workspaceJobs.queued": "Waiting in the queue…",
   "workspaceJobs.stopping": "Stopping…",
   "workspaceJobs.phase.VALIDATING": "Checking the data",
