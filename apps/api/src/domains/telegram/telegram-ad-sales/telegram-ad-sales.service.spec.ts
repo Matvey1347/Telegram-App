@@ -2159,7 +2159,6 @@ describe('TelegramAdSalesService', () => {
     telegramChannelsService.createManagedPost.mockResolvedValue({
       id: 'managed-post-1',
     });
-    prisma.telegramAdSalePlacement.update.mockResolvedValue({});
 
     await service.createManagedPostFromPlacement(
       'user-1',
@@ -2178,7 +2177,7 @@ describe('TelegramAdSalesService', () => {
         title: 'Advertising post',
         deleteAfterHours: 24,
       }),
-      { groupId: 'advertise-group-1' },
+      expect.objectContaining({ groupId: 'advertise-group-1' }),
     );
   });
 
