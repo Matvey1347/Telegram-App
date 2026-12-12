@@ -235,7 +235,7 @@ export class ScheduledTaskExecutorService {
         ).cleanup(),
       ]);
       return {
-        summary: `Deleted ${result.updateLogs} bot updates, ${result.deliveries} deliveries, ${result.scheduledTaskRuns} task runs, and ${result.systemBotUpdateLogs} system bot updates; AI retention removed ${ai.operations} operations, ${ai.daily} daily counters, and ${ai.budgetPeriods} budget periods; removed ${drafts} expired CRM AI drafts; removed ${leads.observations} lead observations and ${leads.candidates} transient candidates, ${leads.qualifications} qualifications and ${leads.drafts} candidate drafts; removed ${chatReceipts} expired chat action receipts.`,
+        summary: `Deleted ${result.updateLogs} bot updates, ${result.deliveries} deliveries, ${result.scheduledTaskRuns} task runs, ${result.systemBotUpdateLogs} system bot updates, and ${result.workspaceJobs} finished workspace jobs; AI retention removed ${ai.operations} operations, ${ai.daily} daily counters, and ${ai.budgetPeriods} budget periods; removed ${drafts} expired CRM AI drafts; removed ${leads.observations} lead observations and ${leads.candidates} transient candidates, ${leads.qualifications} qualifications and ${leads.drafts} candidate drafts; removed ${chatReceipts} expired chat action receipts.`,
       };
     },
   } satisfies Record<

@@ -30,6 +30,7 @@ describe('scheduled task registry executors', () => {
         deliveries: 2,
         scheduledTaskRuns: 3,
         systemBotUpdateLogs: 4,
+        workspaceJobs: 5,
       }),
     };
     const leadRetention = {

@@ -160,17 +160,7 @@ export class WorkspaceJobsService {
         omit: NO_PAYLOAD,
       });
       if (raced) return this.replay(raced, input, payloadHash);
-      const busy = input.subject
-        ? await this.prisma.workspaceJob.findFirst({
-            where: {
-              workspaceId: input.workspaceId,
-              subjectType: input.subject.type,
-              subjectId: input.subject.id,
-              status: { in: ACTIVE },
-            },
-            select: { id: true },
-          })
-        : null;
+      const busy = await this.busySubject(input.workspaceId, input.subject);
       // The blocking job finished between the insert and this read.
       if (!busy && !retried) return this.admit(input, true);
       throw conflict(
@@ -253,6 +243,56 @@ export class WorkspaceJobsService {
     return this.shape(row);
   }
 
+  /**
+   * Returns a partial or failed job to the queue under the same id. The
+   * handler works out the remaining steps itself, so progress is kept.
+   */
+  async retry(userId: string, id: string): Promise<WorkspaceJob> {
+    const { row: found } = await this.visible(userId, id, 'manage');
+    const { workspaceId } = found;
+    const notRetryable = () =>
+      conflict('WORKSPACE_JOB_NOT_RETRYABLE', 'This job cannot be retried');
+    if (!this.registry.get(found.kind)) throw notRetryable();
+    const [row] = await this.prisma.workspaceJob
+      .updateManyAndReturn({
+        where: { id, workspaceId, status: { in: ['PARTIAL', 'FAILED'] } },
+        data: {
+          status: 'QUEUED',
+          failedCount: 0,
+          failures: [],
+          errorCode: null,
+          attemptCount: 0,
+          nextAttemptAt: null,
+          cancelRequestedAt: null,
+          acknowledgedAt: null,
+          startedAt: null,
+          finishedAt: null,
+          expiresAt: null,
+        },
+        omit: VIEW,
+      })
+      .catch(async (error: unknown) => {
+        if (
+          !(error instanceof Prisma.PrismaClientKnownRequestError) ||
+          error.code !== 'P2002'
+        ) {
+          throw error;
+        }
+        // The subject got another active job since this one ended.
+        const subject = found.subjectType &&
+          found.subjectId && { type: found.subjectType, id: found.subjectId };
+        const busy = await this.busySubject(workspaceId, subject || null);
+        throw conflict(
+          'WORKSPACE_JOB_SUBJECT_BUSY',
+          'Another job is already running for this item',
+          busy?.id,
+        );
+      });
+    if (!row) throw notRetryable();
+    this.runner.wake();
+    return this.shape(row);
+  }
+
   /** Only the author confirms having seen the outcome of a finished job. */
   async acknowledge(userId: string, id: string): Promise<void> {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
@@ -308,6 +348,23 @@ export class WorkspaceJobsService {
       );
     }
     return { row, canManage };
+  }
+
+  private busySubject(
+    workspaceId: string,
+    subject: { type: string; id: string } | null | undefined,
+  ) {
+    return subject
+      ? this.prisma.workspaceJob.findFirst({
+          where: {
+            workspaceId,
+            subjectType: subject.type,
+            subjectId: subject.id,
+            status: { in: ACTIVE },
+          },
+          select: { id: true },
+        })
+      : null;
   }
 
   private identify(request: WorkspaceJobRequestIdentity) {

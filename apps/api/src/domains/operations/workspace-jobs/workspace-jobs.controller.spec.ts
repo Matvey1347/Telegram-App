@@ -28,10 +28,15 @@ describe('WorkspaceJobsController', () => {
     );
   });
 
-  it('answers cancel with the job and acknowledge with no content', () => {
+  it('answers cancel and retry with the job and acknowledge with no content', () => {
     expect(route('cancel')).toEqual({
       method: RequestMethod.POST,
       path: ':id/cancel',
+      code: 200,
+    });
+    expect(route('retry')).toEqual({
+      method: RequestMethod.POST,
+      path: ':id/retry',
       code: 200,
     });
     expect(route('acknowledge')).toEqual({

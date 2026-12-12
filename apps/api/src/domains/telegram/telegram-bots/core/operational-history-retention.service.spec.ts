@@ -8,16 +8,24 @@ describe('OperationalHistoryRetentionService', () => {
       telegramBotDelivery: { deleteMany: deleted },
       scheduledTaskRun: { deleteMany: deleted },
       telegramSystemBotUpdateLog: { deleteMany: deleted },
+      workspaceJob: { deleteMany: deleted },
     } as any;
     const service = new OperationalHistoryRetentionService(prisma);
+    const now = new Date('2026-08-09T00:00:00.000Z');
 
-    await expect(
-      service.cleanup(new Date('2026-08-09T00:00:00.000Z')),
-    ).resolves.toEqual({
+    await expect(service.cleanup(now)).resolves.toEqual({
       updateLogs: 2,
       deliveries: 2,
       scheduledTaskRuns: 2,
       systemBotUpdateLogs: 2,
+      workspaceJobs: 2,
+    });
+    // A finished job past its own expiry; never an unfinished one.
+    expect(prisma.workspaceJob.deleteMany).toHaveBeenCalledWith({
+      where: {
+        expiresAt: { lt: now },
+        status: { notIn: ['QUEUED', 'RUNNING'] },
+      },
     });
     expect(prisma.telegramBotDelivery.deleteMany).toHaveBeenCalledWith({
       where: expect.objectContaining({

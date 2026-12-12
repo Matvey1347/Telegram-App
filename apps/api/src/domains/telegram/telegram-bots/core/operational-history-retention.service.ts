@@ -22,8 +22,8 @@ export class OperationalHistoryRetentionService {
       now,
       OPERATIONAL_HISTORY_RETENTION_CONFIG.scheduledTaskRunDays,
     );
-    const [updates, deliveries, taskRuns, systemBotUpdates] = await Promise.all(
-      [
+    const [updates, deliveries, taskRuns, systemBotUpdates, jobs] =
+      await Promise.all([
         this.prisma.telegramBotUpdateLog.deleteMany({
           where: {
             createdAt: { lt: botCutoff },
@@ -67,13 +67,20 @@ export class OperationalHistoryRetentionService {
             status: { in: ['PROCESSED', 'FAILED'] },
           },
         }),
-      ],
-    );
+        // A finished job carries its own expiry; a retried one has none.
+        this.prisma.workspaceJob.deleteMany({
+          where: {
+            expiresAt: { lt: now },
+            status: { notIn: ['QUEUED', 'RUNNING'] },
+          },
+        }),
+      ]);
     return {
       updateLogs: updates.count,
       deliveries: deliveries.count,
       scheduledTaskRuns: taskRuns.count,
       systemBotUpdateLogs: systemBotUpdates.count,
+      workspaceJobs: jobs.count,
     };
   }
 

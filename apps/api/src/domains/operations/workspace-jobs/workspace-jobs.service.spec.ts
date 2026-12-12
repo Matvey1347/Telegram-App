@@ -105,6 +105,28 @@ function fakePrisma() {
       hit.forEach((row) => Object.assign(row, data));
       return Promise.resolve({ count: hit.length });
     }),
+    updateManyAndReturn: jest.fn(
+      (args: { where: Where; data: Row; omit?: Omitted }) => {
+        const hit = rows.filter((row) => matches(row, args.where));
+        // The partial unique index: one active job per subject.
+        const busySubject = hit.some((row) =>
+          rows.some(
+            (other) =>
+              other !== row &&
+              active(other) &&
+              active({ ...row, ...args.data }) &&
+              row.subjectId !== null &&
+              other.workspaceId === row.workspaceId &&
+              other.subjectType === row.subjectType &&
+              other.subjectId === row.subjectId,
+          ),
+        );
+        if (busySubject) return Promise.reject(duplicate());
+        return Promise.resolve(
+          hit.map((row) => read(Object.assign(row, args.data), args.omit)),
+        );
+      },
+    ),
     create: jest.fn(({ data, omit }: { data: Row; omit?: Omitted }) => {
       const sameKey = rows.some(
         (row) =>
@@ -126,6 +148,8 @@ function fakePrisma() {
         failedCount: 0,
         failures: [],
         errorCode: null,
+        attemptCount: 0,
+        expiresAt: null,
         nextAttemptAt: null,
         cancelRequestedAt: null,
         acknowledgedAt: null,
@@ -531,6 +555,92 @@ describe('WorkspaceJobsService', () => {
     await expect(service.listActive('author', 'all')).rejects.toMatchObject({
       response: { code: 'WORKSPACE_JOB_SCOPE_UNSUPPORTED' },
     });
+  });
+
+  it('returns a partial job to the queue under the same id', async () => {
+    const { service, prisma, runner } = setup();
+    const { job } = await service.admit(admission({ payload: { drafts: 1 } }));
+    Object.assign(prisma.rows[0], {
+      status: 'PARTIAL',
+      progressCompleted: 3,
+      failedCount: 1,
+      failures: [{ stepKey: 'channel-4' }],
+      attemptCount: 2,
+      cancelRequestedAt: new Date(),
+      acknowledgedAt: new Date(),
+      startedAt: new Date(),
+      finishedAt: new Date(),
+      expiresAt: new Date(),
+    });
+    runner.wake.mockClear();
+
+    const retried = await service.retry('author', job.id);
+
+    expect(retried).toMatchObject({
+      id: job.id,
+      status: 'QUEUED',
+      progress: { completed: 3, failed: 0 },
+      failures: [],
+      canCancel: true,
+      acknowledgedAt: null,
+    });
+    // Kept for the handler; never deleted by retention while it runs again.
+    expect(prisma.rows[0]).toMatchObject({
+      payload: { drafts: 1 },
+      attemptCount: 0,
+      cancelRequestedAt: null,
+      startedAt: null,
+      finishedAt: null,
+      expiresAt: null,
+    });
+    expect(runner.wake).toHaveBeenCalledTimes(1);
+    expect((await service.listActive('author')).items).toHaveLength(1);
+  });
+
+  it('refuses to retry what is not a partial or failed job of a live kind', async () => {
+    const { service, prisma, runner, authorize } = setup();
+    const { job } = await service.admit(admission());
+    runner.wake.mockClear();
+    const refused = (userId = 'author') =>
+      service.retry(userId, job.id).then(
+        () => 'retried',
+        (error: { response: { code: string } }) => error.response.code,
+      );
+
+    for (const status of ['QUEUED', 'RUNNING', 'SUCCEEDED', 'CANCELLED']) {
+      prisma.rows[0].status = status;
+      expect(await refused()).toBe('WORKSPACE_JOB_NOT_RETRYABLE');
+    }
+    prisma.rows[0].status = 'FAILED';
+    authorize.mockImplementation((_user, _job, action) =>
+      Promise.resolve(action === 'view'),
+    );
+    expect(await refused('viewer')).toBe('WORKSPACE_JOB_FORBIDDEN');
+    authorize.mockResolvedValue(false);
+    expect(await refused('colleague')).toBe('WORKSPACE_JOB_NOT_FOUND');
+
+    prisma.rows[0].kind = 'retired.kind';
+    expect(await refused()).toBe('WORKSPACE_JOB_NOT_RETRYABLE');
+    expect(prisma.rows[0].status).toBe('FAILED');
+    expect(runner.wake).not.toHaveBeenCalled();
+  });
+
+  it('does not retry while the subject has another active job', async () => {
+    const { service, prisma } = setup();
+    const first = await service.admit(admission());
+    prisma.rows[0].status = 'FAILED';
+    const second = await service.admit(
+      admission({ idempotencyKey: 'key-00000002' }),
+    );
+
+    await expect(service.retry('author', first.job.id)).rejects.toMatchObject({
+      status: 409,
+      response: {
+        code: 'WORKSPACE_JOB_SUBJECT_BUSY',
+        details: { jobId: second.job.id },
+      },
+    });
+    expect(prisma.rows[0].status).toBe('FAILED');
   });
 
   it('lists unseen jobs of the author and lets only the author acknowledge', async () => {

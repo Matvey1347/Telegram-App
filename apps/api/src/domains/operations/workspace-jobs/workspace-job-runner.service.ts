@@ -17,6 +17,10 @@ import {
   WORKSPACE_JOB_LEASE_MS,
   WorkspaceJobRunSession,
 } from './workspace-job-run-session';
+import {
+  nextAutoRetryAt,
+  WORKSPACE_JOB_MAX_ATTEMPTS,
+} from './workspace-job-retry';
 import { WORKSPACE_JOB_RETENTION_MS } from './workspace-job.mapper';
 
 const MAX_RUNNING = 3;
@@ -255,6 +259,10 @@ export class WorkspaceJobRunner
     let result: WorkspaceJobRunResult | null = null;
     let stop: WorkspaceJobStopReason | null = null;
     try {
+      // Also ends a job that keeps taking its process down.
+      if (row.attemptCount > WORKSPACE_JOB_MAX_ATTEMPTS) {
+        throw new Error('Workspace job attempts are used up');
+      }
       const handler = this.registry.get(row.kind);
       if (!handler) throw new Error(`No handler for ${row.kind}`);
       result = await handler.run(session.context());
@@ -267,8 +275,14 @@ export class WorkspaceJobRunner
           `Workspace job ${row.kind} ${row.id} failed`,
           error instanceof Error ? error.stack : undefined,
         );
-        result = { status: 'FAILED', errorCode: 'WORKSPACE_JOB_FAILED' };
       }
+    }
+    // An unexpected error and an unconfirmed lease are infrastructure
+    // failures: the job runs again after a pause, or fails for good.
+    const broken = !result && (!stop || stop === 'infra');
+    const retryAt = broken ? nextAutoRetryAt(row, Date.now()) : null;
+    if (broken && !retryAt) {
+      result = { status: 'FAILED', errorCode: 'WORKSPACE_JOB_FAILED' };
     }
     const status = result?.status ?? (stop === 'cancel' ? 'CANCELLED' : null);
     let saved = false;
@@ -291,8 +305,11 @@ export class WorkspaceJobRunner
           : {}),
       });
     } else if (stop !== 'lease') {
-      // Shutdown, or a lease that could not be confirmed: back to the queue.
-      saved = await session.release({ status: 'QUEUED' });
+      // Back to the queue: at once on shutdown, after the pause otherwise.
+      saved = await session.release({
+        status: 'QUEUED',
+        nextAttemptAt: retryAt,
+      });
     }
     const outcome = saved ? (status ?? 'REQUEUED') : 'LEASE_LOST';
     this.logger.log(
