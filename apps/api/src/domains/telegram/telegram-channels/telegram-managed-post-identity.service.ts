@@ -29,6 +29,7 @@ import {
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
 import {
   selectPublishedIdentityMatch,
+  claimedMessageIds,
   unclaimedMatch,
 } from './managed-post-identity-match';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -75,6 +76,7 @@ export class TelegramManagedPostIdentityService {
     post: IdentityCandidate,
     recentPublished: ManagedPostIdentityMessage[],
     ownSlot = false,
+    claimed?: ReadonlySet<string>,
   ) {
     const expected = this.normalizedPlainText(post.text || '');
     if (!expected) return null;
@@ -143,7 +145,12 @@ export class TelegramManagedPostIdentityService {
         });
       }
     }
-    return selectPublishedIdentityMatch(matches, post.scheduledAt, ownSlot);
+    return selectPublishedIdentityMatch(
+      matches,
+      post.scheduledAt,
+      ownSlot,
+      claimed,
+    );
   }
 
   primaryMessageId(messageIds: string[], imageCount: number) {
@@ -625,6 +632,11 @@ export class TelegramManagedPostIdentityService {
             },
             remote.recentPublished,
             true,
+            await claimedMessageIds(
+              this.prisma,
+              post,
+              remote.recentPublished.map((message) => message.id),
+            ),
           );
         const match = await unclaimedMatch(this.prisma, post, found);
         const currentIdsMatch =

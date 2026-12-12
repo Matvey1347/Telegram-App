@@ -25,34 +25,45 @@ function message(
 function reconcileOverdue(params: {
   post: Record<string, unknown>;
   recentPublished: ManagedPostIdentityMessage[];
-  heldBy?: { id: string } | null;
+  /** Message IDs that already identify another post of the channel. */
+  heldIds?: string[];
+  /** Another post scheduled inside the release window of the slot message. */
+  rival?: { id: string } | null;
 }) {
   const updateMany = jest.fn().mockResolvedValue({ count: 1 });
-  const findFirst = jest.fn().mockResolvedValue(params.heldBy ?? null);
+  const findFirst = jest.fn().mockResolvedValue(params.rival ?? null);
   const identity = new TelegramManagedPostIdentityService({
     telegramManagedPost: {
-      findMany: jest.fn().mockResolvedValue([
-        {
-          id: 'overdue-post',
-          workspaceId: 'workspace',
-          telegramChannelId: 'channel',
-          status: 'SCHEDULED',
-          origin: 'SYSTEM',
-          imageUrls: [],
-          mediaItems: [],
-          publishMode: null,
-          publishedAt: null,
-          deleteAfterHours: null,
-          telegramScheduledMessageIds: ['41'],
-          telegramMessageIds: [],
-          telegramMessageUrls: [],
-          telegramLinkSource: 'AUTO',
-          telegramIdVerificationStatus: 'MISSING',
-          telegramIdLastCheckedAt: new Date(Date.now() - 31 * 60_000),
-          telegramChannel: { telegramChatId: '-1000000000001' },
-          ...params.post,
-        },
-      ]),
+      findMany: jest.fn().mockImplementation((args: { where: object }) =>
+        'telegramMessageIds' in args.where
+          ? Promise.resolve(
+              (params.heldIds ?? []).map((id) => ({
+                telegramMessageIds: [id],
+              })),
+            )
+          : Promise.resolve([
+              {
+                id: 'overdue-post',
+                workspaceId: 'workspace',
+                telegramChannelId: 'channel',
+                status: 'SCHEDULED',
+                origin: 'SYSTEM',
+                imageUrls: [],
+                mediaItems: [],
+                publishMode: null,
+                publishedAt: null,
+                deleteAfterHours: null,
+                telegramScheduledMessageIds: ['41'],
+                telegramMessageIds: [],
+                telegramMessageUrls: [],
+                telegramLinkSource: 'AUTO',
+                telegramIdVerificationStatus: 'MISSING',
+                telegramIdLastCheckedAt: new Date(Date.now() - 31 * 60_000),
+                telegramChannel: { telegramChatId: '-1000000000001' },
+                ...params.post,
+              },
+            ]),
+      ),
       findFirst,
       updateMany,
     },
@@ -202,13 +213,17 @@ describe('overdue scheduled post identity', () => {
         telegramMessageIds: [published[1].id],
         publishedAt: new Date(published[1].date!),
       });
+      const slotMs = new Date(published[1].date!).getTime();
       expect(findFirst).toHaveBeenCalledWith(
         expect.objectContaining({
-          where: {
-            telegramChannelId: 'channel',
+          where: expect.objectContaining({
             id: { not: 'overdue-post' },
-            telegramMessageIds: { hasSome: [published[1].id] },
-          },
+            status: { not: 'DRAFT' },
+            scheduledAt: {
+              gte: new Date(slotMs - 90_000),
+              lte: new Date(slotMs + 1_000),
+            },
+          }),
         }),
       );
     });
@@ -217,10 +232,45 @@ describe('overdue scheduled post identity', () => {
       const { run, lastWrite } = reconcileOverdue({
         post: overduePost,
         recentPublished: published,
-        heldBy: { id: 'neighbour-post' },
+        heldIds: [published[1].id],
       });
       await expect(run).resolves.toMatchObject({ verified: 0, missing: 1 });
       expect(lastWrite()).toEqual(stillMissing);
+    });
+
+    it('keeps a lost post missing when a same-text post is scheduled 30 s after it', async () => {
+      // A (lost) and B at +30 s share the text; only B's message exists and it
+      // is not claimed yet, so A must not take it (deleteAt would remove it).
+      const messageOfB = message(
+        950,
+        caption,
+        after(slots[1], 30_000 + 20_000),
+        true,
+      );
+      const { run, lastWrite } = reconcileOverdue({
+        post: overduePost,
+        recentPublished: [published[0], messageOfB],
+        rival: { id: 'post-b' },
+      });
+      await expect(run).resolves.toMatchObject({ verified: 0, missing: 1 });
+      expect(lastWrite()).toEqual(stillMissing);
+    });
+
+    it('is not kept ambiguous by a message another post already holds', () => {
+      const heldByB = message(951, caption, after(slots[1], 60_000), true);
+      const own = message(952, caption, after(slots[1], 20_000), true);
+      const candidateAtSlot = candidate(slots[1]);
+      expect(
+        service.findPublishedIdentity(candidateAtSlot, [own, heldByB], true),
+      ).toBeNull();
+      expect(
+        service.findPublishedIdentity(
+          candidateAtSlot,
+          [own, heldByB],
+          true,
+          new Set([heldByB.id]),
+        ),
+      ).toMatchObject({ messageIds: [own.id] });
     });
   });
 

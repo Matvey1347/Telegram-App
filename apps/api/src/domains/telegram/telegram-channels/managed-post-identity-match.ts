@@ -23,6 +23,7 @@ export function selectPublishedIdentityMatch<T extends IdentityMatch>(
   matches: T[],
   scheduledAt: Date | null,
   ownSlot: boolean,
+  claimed: ReadonlySet<string> = new Set(),
 ): (T & { bySlot?: true }) | null {
   const byPublishedMessage = new Map<string, T>();
   for (const match of matches) {
@@ -35,7 +36,10 @@ export function selectPublishedIdentityMatch<T extends IdentityMatch>(
   if (unique.length <= 1) return unique[0] ?? null;
   if (!ownSlot || !scheduledAt) return null;
   const slotAt = scheduledAt.getTime();
-  const atOwnSlot = unique.filter(({ matchedMessage }) => {
+  const atOwnSlot = unique.filter(({ messageIds, matchedMessage }) => {
+    // A message already identifying another post is not a candidate, so it
+    // cannot keep this post ambiguous either.
+    if (messageIds.some((id) => claimed.has(id))) return false;
     if (matchedMessage.date === null) return false;
     const delay = new Date(matchedMessage.date).getTime() - slotAt;
     return delay >= -OWN_SLOT_EARLY_MS && delay <= OWN_SLOT_LATE_MS;
@@ -43,26 +47,55 @@ export function selectPublishedIdentityMatch<T extends IdentityMatch>(
   return atOwnSlot.length === 1 ? { ...atOwnSlot[0], bySlot: true } : null;
 }
 
+/** Message IDs among `messageIds` that already identify another post. */
+export async function claimedMessageIds(
+  prisma: PrismaService,
+  post: { id: string; telegramChannelId: string },
+  messageIds: string[],
+): Promise<Set<string>> {
+  if (!messageIds.length) return new Set();
+  const holders = await prisma.telegramManagedPost.findMany({
+    where: {
+      telegramChannelId: post.telegramChannelId,
+      id: { not: post.id },
+      telegramMessageIds: { hasSome: messageIds },
+    },
+    select: { telegramMessageIds: true },
+  });
+  return new Set(holders.flatMap((holder) => holder.telegramMessageIds));
+}
+
 /**
- * A publication chosen by slot must not already identify another post of the
- * channel: two same-text posts scheduled seconds apart would otherwise let a
- * lost one take its neighbour's message.
+ * A publication chosen by slot is refused when another post of the channel
+ * could own it: it was scheduled within the release window before that
+ * message. Otherwise a lost post A and a same-text post B scheduled seconds
+ * later would let A take B's message (and delete it with `deleteAt`) before
+ * B has been reconciled.
  */
 export async function unclaimedMatch<
-  T extends { messageIds: string[]; bySlot?: true },
+  T extends {
+    messageIds: string[];
+    bySlot?: true;
+    matchedMessage: { date: string | null };
+  },
 >(
   prisma: PrismaService,
   post: { id: string; telegramChannelId: string },
   match: T | null,
 ): Promise<T | null> {
-  if (!match?.bySlot) return match;
-  const holder = await prisma.telegramManagedPost.findFirst({
+  if (!match?.bySlot || match.matchedMessage.date === null) return match;
+  const publishedAt = new Date(match.matchedMessage.date).getTime();
+  const rival = await prisma.telegramManagedPost.findFirst({
     where: {
       telegramChannelId: post.telegramChannelId,
       id: { not: post.id },
-      telegramMessageIds: { hasSome: match.messageIds },
+      status: { not: 'DRAFT' },
+      scheduledAt: {
+        gte: new Date(publishedAt - OWN_SLOT_LATE_MS),
+        lte: new Date(publishedAt + OWN_SLOT_EARLY_MS),
+      },
     },
     select: { id: true },
   });
-  return holder ? null : match;
+  return rival ? null : match;
 }
