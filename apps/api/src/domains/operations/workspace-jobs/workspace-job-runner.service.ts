@@ -1,8 +1,8 @@
 import {
-  type BeforeApplicationShutdown,
   Injectable,
   Logger,
   type OnApplicationBootstrap,
+  type OnModuleDestroy,
 } from '@nestjs/common';
 import { Prisma, type WorkspaceJob as WorkspaceJobRow } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
@@ -22,7 +22,15 @@ import { WORKSPACE_JOB_RETENTION_MS } from './workspace-job.mapper';
 const MAX_RUNNING = 3;
 const MAX_FAILURES = 50;
 const SHUTDOWN_WAIT_MS = 20_000;
-const RETRY_DRAIN_MS = 15_000;
+const DRAIN_RETRY_MS = [15_000, 60_000, 300_000, 900_000];
+const MAX_TIMER_MS = 3_600_000;
+
+/** A code for the log; never the message, which may carry data. */
+function errorCode(error: unknown) {
+  if (!(error instanceof Error)) return 'unknown';
+  const { code } = error as { code?: unknown };
+  return typeof code === 'string' ? code : error.name;
+}
 
 /**
  * In-process executor of workspace jobs. It is woken only by an event: an
@@ -32,17 +40,20 @@ const RETRY_DRAIN_MS = 15_000;
  */
 @Injectable()
 export class WorkspaceJobRunner
-  implements OnApplicationBootstrap, BeforeApplicationShutdown
+  implements OnApplicationBootstrap, OnModuleDestroy
 {
   private readonly logger = new Logger(WorkspaceJobRunner.name);
   private readonly running = new Map<
     string,
-    { session: WorkspaceJobRunSession; done: Promise<void> }
+    { kind: string; session: WorkspaceJobRunSession; done: Promise<void> }
   >();
+  /** Cancels that arrived while the claim of their job was in flight. */
+  private readonly cancelled = new Set<string>();
   private timer?: NodeJS.Timeout;
-  private draining = false;
+  private draining?: Promise<void>;
   private again = false;
   private stopped = false;
+  private drainFailures = 0;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -54,20 +65,35 @@ export class WorkspaceJobRunner
     this.wake();
   }
 
-  /** Lets running steps end; each session then returns its job to the queue. */
-  async beforeApplicationShutdown() {
+  /**
+   * Lets running steps end; each session then returns its job to the queue.
+   * This must be the destroy hook: Nest runs every `onModuleDestroy` before
+   * any `beforeApplicationShutdown`, and the global Prisma module, destroyed
+   * last, disconnects in its own destroy hook.
+   */
+  async onModuleDestroy() {
     this.stopped = true;
     clearTimeout(this.timer);
-    const pending = [...this.running.values()].map((entry) => entry.done);
-    if (!pending.length) return;
     let giveUp: NodeJS.Timeout | undefined;
+    const handedBack = async () => {
+      // A claim in flight still starts its job, which stops at once.
+      await this.draining;
+      await Promise.allSettled(
+        [...this.running.values()].map((entry) => entry.done),
+      );
+    };
     await Promise.race([
-      Promise.allSettled(pending),
+      handedBack(),
       new Promise((resolve) => {
         giveUp = setTimeout(resolve, SHUTDOWN_WAIT_MS);
       }),
     ]);
     clearTimeout(giveUp);
+    if (this.running.size) {
+      // These keep their lease; the next process continues them after it.
+      const left = [...this.running].map(([id, { kind }]) => `${kind} ${id}`);
+      this.logger.warn(`WORKSPACE_JOB_SHUTDOWN_TIMEOUT ${left.join(', ')}`);
+    }
   }
 
   wake() {
@@ -76,14 +102,25 @@ export class WorkspaceJobRunner
       this.again = true;
       return;
     }
-    this.draining = true;
-    void this.drain()
-      .catch(() => {
-        this.logger.warn('WORKSPACE_JOB_DRAIN_FAILED');
-        this.arm(Date.now() + RETRY_DRAIN_MS);
+    this.draining = this.drain()
+      .then(() => {
+        this.drainFailures = 0;
+      })
+      .catch((error: unknown) => {
+        // One line per series of failures; the pause grows to 15 minutes.
+        if (!this.drainFailures) {
+          this.logger.warn(`WORKSPACE_JOB_DRAIN_FAILED ${errorCode(error)}`);
+        }
+        const pause =
+          DRAIN_RETRY_MS[
+            Math.min(this.drainFailures, DRAIN_RETRY_MS.length - 1)
+          ];
+        this.drainFailures += 1;
+        this.arm(Date.now() + pause);
       })
       .finally(() => {
-        this.draining = false;
+        this.draining = undefined;
+        this.cancelled.clear();
         if (this.again) {
           this.again = false;
           this.wake();
@@ -93,7 +130,9 @@ export class WorkspaceJobRunner
 
   /** The cancel route flagged a job this process may be running. */
   notifyCancel(id: string) {
-    this.running.get(id)?.session.requestCancel();
+    const entry = this.running.get(id);
+    if (entry) entry.session.requestCancel();
+    else if (this.draining) this.cancelled.add(id);
   }
 
   private async drain() {
@@ -145,10 +184,13 @@ export class WorkspaceJobRunner
           leaseUntil: new Date(now.getTime() + WORKSPACE_JOB_LEASE_MS),
           nextAttemptAt: null,
           startedAt: candidate.startedAt ?? now,
+          attemptCount: { increment: 1 },
         },
       });
       if (claimed) return claimed;
     }
+    // Lost every race while other jobs may be due: look again.
+    this.again = true;
     return null;
   }
 
@@ -180,7 +222,8 @@ export class WorkspaceJobRunner
         this.timer = undefined;
         this.wake();
       },
-      Math.max(1, at - Date.now() + 50),
+      // Node turns a delay above 24.8 days into one millisecond.
+      Math.min(MAX_TIMER_MS, Math.max(1, at - Date.now() + 50)),
     );
     this.timer.unref?.();
   }
@@ -191,15 +234,20 @@ export class WorkspaceJobRunner
       row,
       () => this.stopped,
     );
+    if (this.cancelled.has(row.id)) session.requestCancel();
     const done = this.execute(row, session)
       // The job keeps its lease and is picked up again when it runs out.
-      .catch(() => this.logger.warn('WORKSPACE_JOB_FINISH_FAILED'))
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `WORKSPACE_JOB_FINISH_FAILED ${row.kind} ${row.id} ${errorCode(error)}`,
+        ),
+      )
       .finally(() => {
         session.close();
         this.running.delete(row.id);
         this.wake();
       });
-    this.running.set(row.id, { session, done });
+    this.running.set(row.id, { kind: row.kind, session, done });
   }
 
   private async execute(row: WorkspaceJobRow, session: WorkspaceJobRunSession) {
