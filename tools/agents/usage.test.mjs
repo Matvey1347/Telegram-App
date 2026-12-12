@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { optimizationPlan } from "./digest-html.mjs";
 import { checkPolicy, inEveningGuard } from "./limits-policy.mjs";
-import { attribute, classifyCwd, collect } from "./usage-collect.mjs";
+import { attribute, classifyCwd, collect, readT3Spend } from "./usage-collect.mjs";
 
 const DIMA = "acc-dima";
 const OWNER = "acc-owner";
@@ -69,7 +69,28 @@ test("token spend is converted to weekly percent of its own account", () => {
   const { perTask, coordination } = attribute({ accounts, spend, tasks: [{ id: 1, links: "" }] });
   assert.equal(perTask[1].codex, 20);
   assert.equal(perTask[1].review, 5);
+  assert.equal(perTask[1].modelDetails.unknown.tokens, 30);
   assert.equal(coordination.codex, 20);
+});
+
+test("T3 reconciliation uses the 30-day window and preserves unpriced counts", () => {
+  const home = mkdtempSync(join(tmpdir(), "t3-spend-"));
+  const data = join(home, ".t3", "userdata");
+  mkdirSync(data, { recursive: true });
+  const untilDay = "2026-12-12";
+  const summary = { untilDay, readAt: untilDay, buckets: [
+    { provider: "codex", costUsd: 10, unpricedRecords: 2 },
+    { provider: "codex", costUsd: 2.5, unpricedRecords: 1 },
+    { provider: "claude", costUsd: 4 },
+  ] };
+  writeFileSync(join(data, "usage-summary-cache-v1.json"), JSON.stringify({ entries: [
+    { summary: { ...summary, sinceDay: "2026-12-06" } },
+    { summary: { ...summary, sinceDay: "2026-11-13" } },
+  ] }));
+  assert.deepEqual(readT3Spend(home)?.byProvider, {
+    codex: { usd: 12.5, unpricedRecords: 3 },
+    claude: { usd: 4, unpricedRecords: 0 },
+  });
 });
 
 test("collect reads Claude and Codex limits from local logs", () => {

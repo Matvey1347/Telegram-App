@@ -25,7 +25,7 @@ export function buildSnapshot({ tasks, state, deploys, plan, now = new Date() })
     at: now.toISOString(),
     tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
     accounts: state?.accounts ?? [],
-    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null },
+    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null },
     deploys: deploys ?? null,
     plan: [...(state ? costFlags(tasks, state).flags : []), ...(plan ?? [])],
   };

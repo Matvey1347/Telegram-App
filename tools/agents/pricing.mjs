@@ -24,7 +24,7 @@ export function loadRates(file = join(homedir(), ".t3", "userdata", "usage-model
   try {
     const doc = JSON.parse(readFileSync(file, "utf8")).document ?? {};
     for (const [k, v] of Object.entries(doc)) {
-      if (k.includes("/") || k.includes(".") || !v.input_cost_per_token) continue;
+      if (k.includes("/") || typeof v.input_cost_per_token !== "number") continue;
       table[k] = [v.input_cost_per_token, v.output_cost_per_token ?? 0, v.cache_read_input_token_cost ?? 0, v.cache_creation_input_token_cost ?? 0];
     }
   } catch {}

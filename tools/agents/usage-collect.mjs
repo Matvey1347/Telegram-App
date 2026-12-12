@@ -185,7 +185,7 @@ export function codexSessions(sessionDir, sinceMs) {
         }
       }
     }
-    if (total && account) {
+    if (total) {
       const cached = total.cached_input_tokens ?? 0;
       const input = Math.max(0, (total.input_tokens ?? 0) - cached);
       const w = WEIGHTS.codex;
@@ -293,9 +293,14 @@ export function attribute({ accounts, spend, tasks }) {
     row.tokens += s.tokens;
     row.usd += usd;
     row[s.provider === "claude" ? "usdClaude" : "usdCodex"] += usd;
-    row.models[s.model ?? "unknown"] = (row.models[s.model ?? "unknown"] ?? 0) + usd;
+    const model = s.model ?? "unknown";
+    row.models[model] = (row.models[model] ?? 0) + usd;
+    const details = (row.modelDetails ??= {});
+    const modelRow = (details[model] ??= { tokens: 0, reviewUsd: 0 });
+    modelRow.tokens += s.tokens;
     row.sessions += 1;
     if (role === "review") {
+      modelRow.reviewUsd += usd;
       row.review += pct;
       row.usdReview += usd;
     }
@@ -337,6 +342,27 @@ export function buildAccounts({ t3, codex, config }) {
   return out;
 }
 
+export function readT3Spend(home = HOME) {
+  try {
+    const { entries } = JSON.parse(readFileSync(join(home, ".t3", "userdata", "usage-summary-cache-v1.json"), "utf8"));
+    const summary = entries.map(({ summary }) => summary)
+      .filter(({ sinceDay, untilDay, buckets }) => Array.isArray(buckets) &&
+        Date.parse(untilDay) - Date.parse(sinceDay) === 29 * 86_400_000)
+      .sort((a, b) => b.readAt.localeCompare(a.readAt))[0];
+    if (!summary?.buckets.length) return null;
+    const byProvider = {};
+    for (const { provider, costUsd, unpricedRecords } of summary.buckets) {
+      const row = (byProvider[provider] ??= { usd: 0, unpricedRecords: 0 });
+      row.usd += costUsd ?? 0;
+      row.unpricedRecords += unpricedRecords ?? 0;
+    }
+    const { sinceDay, untilDay, readAt } = summary;
+    return { sinceDay, untilDay, readAt, byProvider };
+  } catch {
+    return null;
+  }
+}
+
 export function collect({ tasks = [], now = Date.now(), home = HOME, config = readConfig() } = {}) {
   // Dollars are kept for the whole history the agents left on disk.
   const since = now - 120 * 24 * 3600 * 1000;
@@ -344,7 +370,7 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, config = re
   const codex = codexSessions(join(home, ".codex", "sessions"), since);
   const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
   const accounts = buildAccounts({ t3, codex, config });
-  return { at: new Date(now).toISOString(), accounts, ...attribute({ accounts, spend, tasks }) };
+  return { at: new Date(now).toISOString(), accounts, t3Spend: readT3Spend(home), ...attribute({ accounts, spend, tasks }) };
 }
 
 export function readUsageState(file = USAGE_FILE) {
