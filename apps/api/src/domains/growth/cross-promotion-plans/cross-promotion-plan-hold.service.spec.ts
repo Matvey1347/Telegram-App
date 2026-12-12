@@ -1,4 +1,4 @@
-import { ConflictException, Logger } from '@nestjs/common';
+import { ConflictException, HttpException, Logger } from '@nestjs/common';
 import { planHoldTable } from './__fixtures__/plan-hold-table';
 import {
   CrossPromotionPlanHoldService,
@@ -13,12 +13,17 @@ function setup() {
   /** Plans a job is working on. */
   const busy = new Set<string>();
   const jobs = {
-    assertSubjectIdle: jest.fn((_user: string, subject: { id: string }) => {
-      table.events.push(`job? ${subject.id}`);
-      return busy.has(subject.id)
-        ? Promise.reject(new ConflictException('WORKSPACE_JOB_SUBJECT_BUSY'))
-        : Promise.resolve();
-    }),
+    assertSubjectIdleIn: jest.fn(
+      (db: unknown, workspaceId: string, subject: { id: string }) => {
+        // On the connection that holds the lock, or the look proves nothing.
+        table.events.push(
+          `job? ${subject.id} ${workspaceId} ${db === table.tx ? 'in' : 'outside'} the transaction`,
+        );
+        return busy.has(subject.id)
+          ? Promise.reject(new ConflictException('WORKSPACE_JOB_SUBJECT_BUSY'))
+          : Promise.resolve();
+      },
+    ),
   };
   const service = new CrossPromotionPlanHoldService(
     table.prisma as never,
@@ -64,13 +69,44 @@ describe('CrossPromotionPlanHoldService', () => {
   });
 
   // A job admitted while the request waited for the lock is seen only by a
-  // check that begins after the lock is taken.
+  // statement that begins after the lock is taken, at read committed. All of
+  // it runs on the one connection of the transaction: a second connection
+  // awaited under the lock would exhaust the pool under load.
   it('looks for a job and writes the mark only under the row lock of the plan', async () => {
     const { service, events } = setup();
 
     await service.hold('user-1', 'plan-1');
 
-    expect(events).toEqual(['lock plan-1', 'job? plan-1', 'mark plan-1']);
+    expect(events).toEqual([
+      'begin {"isolationLevel":"ReadCommitted"}',
+      "SET LOCAL lock_timeout = '2s'",
+      'lock plan-1',
+      'job? plan-1 w1 in the transaction',
+      'mark plan-1',
+    ]);
+  });
+
+  // A request that ran without its mark could work beside a job.
+  it('refuses the request with a repeatable answer when the plan cannot be marked', async () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const { service, rows, prisma } = setup();
+    prisma.$queryRaw.mockRejectedValueOnce(
+      Object.assign(new Error('lock timeout'), { code: 'P2010' }),
+    );
+
+    const refused = await service
+      .hold('user-1', 'plan-1')
+      .catch((error: unknown) => error);
+
+    expect(refused).toBeInstanceOf(HttpException);
+    expect((refused as HttpException).getStatus()).toBe(503);
+    expect((refused as HttpException).getResponse()).toMatchObject({
+      code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE',
+    });
+    expect(rows).toEqual([]);
+    expect(warn).toHaveBeenCalledWith(
+      'CROSS_PROMOTION_PLAN_HOLD_MARK_FAILED plan-1 P2010',
+    );
   });
 
   it('lets several requests hold one plan, each removing its own mark', async () => {
@@ -127,7 +163,7 @@ describe('CrossPromotionPlanHoldService', () => {
     await release();
 
     expect(rows).toEqual([]);
-    expect(jobs.assertSubjectIdle).not.toHaveBeenCalled();
+    expect(jobs.assertSubjectIdleIn).not.toHaveBeenCalled();
   });
 
   it('does not fail the request when its mark cannot be removed', async () => {

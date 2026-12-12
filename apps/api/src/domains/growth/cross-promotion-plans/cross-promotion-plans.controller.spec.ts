@@ -107,8 +107,9 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       return Promise.resolve(id ? { id } : null);
     },
   );
-  const holds = planHoldTable((planId) =>
-    planId.startsWith('plan-') ? 'w1' : undefined,
+  const holds = planHoldTable(
+    (planId) => (planId.startsWith('plan-') ? 'w1' : undefined),
+    { workspaceJob: { findFirst: findJob } },
   );
   /** The marks on the plan at the moment its route is working. */
   let heldMeanwhile: string[] = [];
@@ -120,7 +121,10 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   };
   const settled = () => new Promise((resolve) => setImmediate(resolve));
   const plans = {
-    mergeHistorical: jest.fn().mockResolvedValue({ merged: true }),
+    mergeHistorical: jest.fn(() => {
+      heldMeanwhile = holds.rows.map(({ planId }) => planId);
+      return Promise.resolve({ merged: true });
+    }),
   };
   const admission = {
     createAndSchedule: jest.fn().mockResolvedValue({ admitted: 'new' }),
@@ -171,7 +175,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       ],
     })
       .overrideProvider(PrismaService)
-      .useValue({ ...holds.prisma, workspaceJob: { findFirst: findJob } })
+      .useValue(holds.prisma)
       .overrideProvider(WorkspaceJobRunner)
       .useValue({ wake: jest.fn() })
       .overrideProvider(WorkspaceJobRetentionService)
@@ -255,6 +259,10 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       .post('/cross-promotion-plans/plan-1/merge')
       .send({ sourcePlanId: 'plan-3' })
       .expect(201, { merged: true });
+    // Both plans are marked: the merge deletes the source.
+    expect(heldMeanwhile).toEqual(['plan-1', 'plan-3']);
+    await settled();
+    expect(holds.rows).toEqual([]);
   });
 
   it('accepts a job with the key of the request and answers 202', async () => {

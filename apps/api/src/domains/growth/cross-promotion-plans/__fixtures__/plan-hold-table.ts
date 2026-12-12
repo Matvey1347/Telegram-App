@@ -7,10 +7,12 @@ type HoldWhere = {
 
 /**
  * In-memory stand-in for the plan hold table and for the row lock of a plan.
- * `workspaceOf` names the workspace of a plan that exists.
+ * `workspaceOf` names the workspace of a plan that exists; `models` are the
+ * other tables the code under test reads.
  */
 export function planHoldTable(
   workspaceOf: (planId: string) => string | undefined,
+  models: Record<string, unknown> = {},
 ) {
   const rows: HoldRow[] = [];
   /** What the service did, in order. */
@@ -22,6 +24,7 @@ export function planHoldTable(
     (!where.heldUntil?.lt || row.heldUntil < where.heldUntil.lt) &&
     (!where.heldUntil?.gte || row.heldUntil >= where.heldUntil.gte);
   const prisma = {
+    ...models,
     crossPromotionPlanHold: {
       create: ({ data }: { data: Omit<HoldRow, 'id'> }) => {
         const row = { id: `hold-${(sequence += 1)}`, ...data };
@@ -45,14 +48,25 @@ export function planHoldTable(
         Promise.resolve(rows.find(matches(where)) ?? null),
     },
     /** The only raw query: the row lock of the plan. */
-    $queryRaw: (_sql: unknown, planId: string, workspaceId: string) => {
+    $queryRaw: jest.fn((_sql: unknown, planId: string, workspaceId: string) => {
       events.push(`lock ${planId}`);
       return Promise.resolve(
         workspaceOf(planId) === workspaceId ? [{ id: planId }] : [],
       );
+    }),
+    /** The only raw statement: how long to wait for that lock. */
+    $executeRaw: (sql: readonly string[]) => {
+      events.push(sql.join('?').trim());
+      return Promise.resolve(0);
     },
-    $transaction: <T>(run: (tx: unknown) => Promise<T>): Promise<T> =>
-      run(prisma),
+    $transaction: jest.fn(
+      <T>(run: (tx: unknown) => Promise<T>, options?: unknown): Promise<T> => {
+        events.push(`begin ${JSON.stringify(options)}`);
+        return run(tx);
+      },
+    ),
   };
-  return { rows, events, prisma };
+  /** The connection of the transaction: not the client it was opened from. */
+  const tx: unknown = Object.create(prisma);
+  return { rows, events, prisma, tx };
 }

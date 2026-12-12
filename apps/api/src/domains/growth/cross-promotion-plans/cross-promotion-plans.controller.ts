@@ -33,9 +33,9 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor';
+import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
-import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('cross-promotion-plans')
@@ -47,7 +47,7 @@ export class CrossPromotionPlansController {
     private readonly botNotification: CrossPromotionPlanBotNotificationService,
     private readonly drafts: CrossPromotionPlanDraftService,
     private readonly timeMoves: CrossPromotionPublicationTimeMoveService,
-    private readonly jobs: WorkspaceJobsService,
+    private readonly holds: CrossPromotionPlanHoldService,
     private readonly admission: CrossPromotionScheduleAdmissionService,
   ) {}
 
@@ -123,11 +123,12 @@ export class CrossPromotionPlansController {
     @Body() dto: MergeCrossPromotionPlanDto,
   ) {
     // The merge deletes the source plan, which the hold of `:id` does not see.
-    await this.jobs.assertSubjectIdle(user.sub, {
-      type: 'CROSS_PROMOTION_PLAN',
-      id: dto.sourcePlanId,
-    });
-    return this.service.mergeHistorical(user.sub, id, dto.sourcePlanId);
+    const release = await this.holds.hold(user.sub, dto.sourcePlanId);
+    try {
+      return await this.service.mergeHistorical(user.sub, id, dto.sourcePlanId);
+    } finally {
+      await release();
+    }
   }
 
   @Post(':id/refresh-invite-links')
