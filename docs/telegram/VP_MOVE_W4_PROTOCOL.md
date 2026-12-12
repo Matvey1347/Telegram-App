@@ -1,19 +1,23 @@
 # W4 protocol: moving a scheduled VP publication on "Test 2"
 
-This protocol is for the owner. It decides whether moves of scheduled VP
+This protocol decides whether moves of scheduled VP
 publications may be enabled for every workspace (R1b3b). It checks the W4
 case from [Publication reliability](PUBLICATION_RELIABILITY.md#moving-a-scheduled-post-by-intent):
 Telegram must keep the message IDs when the date of a scheduled message is
 edited, and its scheduled queue must show the new time.
 
-Agents do not run this protocol. The owner runs it with their own live
-session, on the authorized channel "Test 2" only.
+The coordinator runs this protocol together with an agent, on the authorized
+test channel "Test 2" only, with test data that carries a unique marker (the
+owner delegated it and is not involved in the run). The agent drives the
+browser and the requests, and records and cleans up every test record. Only
+the coordinator sets and rolls back the Railway variables and confirms each
+redeploy. The agent never publishes to a production channel.
 
 ## Preconditions
 
-1. The owner merged and deployed the chain #27 → #34 → #47 → #59 → #60 → #65
-   → R1b3a. The deployed version was verified in the live UI.
-2. The owner confirmed that the test may run on "Test 2" now.
+1. The chain #27 → #34 → #47 → #59 → #60 → #65 → R1b3a is in `main` and
+   deployed, and the coordinator verified the deployed version in the live UI.
+2. The coordinator confirmed that the test may run on "Test 2" now.
 3. The run is outside publication windows: no scheduled ad or VP publication
    within 30 minutes before or after any step below (AGENTS.md).
 4. "Test 2" has a connected MTProto account with the right to edit messages.
@@ -35,12 +39,12 @@ listed.
 2. Look up the internal channel ID of "Test 2" (the `telegramChannelId` of
    its placements in the plan, or the channel's ID in the channel list). It
    is the application's ID, not Telegram's numeric chat ID.
-3. In Railway, set two API service variables, each to exactly one ID: no
+3. The coordinator sets two API service variables in Railway, each to exactly one ID: no
    spaces, no quotes, no trailing comma. Any malformed value enables nobody.
    - `MANAGED_POST_MOVES_WORKSPACE_IDS`: the workspace ID from step 1;
    - `MANAGED_POST_MOVES_CHANNEL_IDS`: the channel ID from step 2.
-4. Railway redeploys the service when a variable changes. Wait for the deploy
-   and check that it is healthy. Do this outside a publication window.
+4. Railway redeploys the service when a variable changes. The coordinator
+   waits for the deploy and confirms that it is healthy. Do this outside a publication window.
 5. After the redeploy, check the gate before the fixture: ask to move a
    publication of another channel of the same workspace, with `to` five
    minutes from now. It must answer 403 "Moves are not enabled yet". Such a
@@ -48,7 +52,7 @@ listed.
    gate were open the answer would be 400 and still nothing would change;
    stop and roll back then.
 
-**Rollback:** delete both variables, or set them to empty, and let Railway
+**Rollback (coordinator):** delete both variables, or set them to empty, and let Railway
 redeploy. The endpoint then answers 403 "Moves are not enabled yet" to
 everyone. Moves that were already accepted keep converging; nothing else
 changes.
@@ -84,8 +88,8 @@ In Telegram, the channel's "Scheduled messages" list shows them at T1 and T2.
 
 1. Move publication 1 from T1 to T1' = now + 40 minutes:
    `PATCH /api/cross-promotion-plans/<plan>/publications/<publication 1>/times`
-   with body `{"from": "<T1 ISO>", "to": "<T1' ISO>"}`. Use the owner's session
-   from the browser or the protected environment. Never paste the token into a
+   with body `{"from": "<T1 ISO>", "to": "<T1' ISO>"}`. Use the signed-in
+   browser session of the web app. Never paste the token into a
    command line, log or chat.
    - Expected: 200. `channels[0].state` is `MOVED`, `scheduledAt` = T1'.
 2. Read post 1 again (the plan page, or `GET` of the managed post):
@@ -100,8 +104,8 @@ In Telegram, the channel's "Scheduled messages" list shows them at T1 and T2.
    Telegram.
 
 **W4 passes** when steps 1–3 hold. **W4 fails** if the IDs changed, the queue
-shows another time, or a message was duplicated. Then roll back both variables
-at once, record the evidence in the R1 issue, and do not start R1b3b.
+shows another time, or a message was duplicated. Then the coordinator rolls back
+both variables at once; record the evidence in the R1 issue, and do not start R1b3b.
 
 ## Delivery check
 
@@ -120,8 +124,8 @@ at once, record the evidence in the R1 issue, and do not start R1b3b.
    the plan no longer appears as active, and that the links are revoked.
 4. If a remote deletion fails, keep the exact IDs from the table and report
    them as outstanding.
-5. Roll back `MANAGED_POST_MOVES_WORKSPACE_IDS` and
-   `MANAGED_POST_MOVES_CHANNEL_IDS` unless the owner decides to keep Test 2
+5. The coordinator rolls back `MANAGED_POST_MOVES_WORKSPACE_IDS` and
+   `MANAGED_POST_MOVES_CHANNEL_IDS`, unless it decides to keep Test 2
    enabled until R1b3b.
 
 ## Record
