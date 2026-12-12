@@ -11,6 +11,8 @@ import {
 
 type Row = Record<string, unknown> & { id: string };
 type Where = Record<string, unknown>;
+type Omitted = Record<string, boolean>;
+type Order = Record<string, 'asc' | 'desc' | { sort: string; nulls?: string }>;
 
 /** In-memory stand-in that honours the filters and both unique indexes. */
 function fakePrisma() {
@@ -37,26 +39,72 @@ function fakePrisma() {
     });
   const active = (row: Row) =>
     ['QUEUED', 'RUNNING'].includes(row.status as string);
+  /** Like Prisma `omit`: the caller never receives the omitted columns. */
+  const read = (row: Row | undefined, omit: Omitted = {}) =>
+    row
+      ? (Object.fromEntries(
+          Object.entries(row).filter(([field]) => !omit[field]),
+        ) as Row)
+      : null;
+  const compare = (left: Row, right: Row, orderBy: Order[]) => {
+    for (const rule of orderBy) {
+      const [field, spec] = Object.entries(rule)[0];
+      const { sort, nulls } =
+        typeof spec === 'string' ? { sort: spec, nulls: 'last' } : spec;
+      const [a, b] = [left[field], right[field]] as (Date | null)[];
+      if (a === null || b === null) {
+        if (a === b) continue;
+        return (a === null) === (nulls === 'first') ? -1 : 1;
+      }
+      const difference = a.getTime() - b.getTime();
+      if (difference) return sort === 'asc' ? difference : -difference;
+    }
+    return 0;
+  };
   const workspaceJob = {
     findUnique: jest.fn(
-      ({ where }: { where: { workspaceId_idempotencyKey: Where } }) =>
+      (args: {
+        where: { workspaceId_idempotencyKey: Where };
+        omit?: Omitted;
+      }) =>
         Promise.resolve(
-          rows.find((row) => matches(row, where.workspaceId_idempotencyKey)) ??
-            null,
+          read(
+            rows.find((row) =>
+              matches(row, args.where.workspaceId_idempotencyKey),
+            ),
+            args.omit,
+          ),
         ),
     ),
-    findFirst: jest.fn(({ where }: { where: Where }) =>
-      Promise.resolve(rows.find((row) => matches(row, where)) ?? null),
+    findFirst: jest.fn((args: { where: Where; omit?: Omitted }) =>
+      Promise.resolve(
+        read(
+          rows.find((row) => matches(row, args.where)),
+          args.omit,
+        ),
+      ),
     ),
-    findMany: jest.fn(({ where }: { where: Where }) =>
-      Promise.resolve(rows.filter((row) => matches(row, where))),
+    findMany: jest.fn(
+      (args: {
+        where: Where;
+        orderBy?: Order[];
+        take?: number;
+        omit?: Omitted;
+      }) =>
+        Promise.resolve(
+          rows
+            .filter((row) => matches(row, args.where))
+            .sort((a, b) => compare(a, b, args.orderBy ?? []))
+            .slice(0, args.take)
+            .map((row) => read(row, args.omit)),
+        ),
     ),
     updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
       const hit = rows.filter((row) => matches(row, where));
       hit.forEach((row) => Object.assign(row, data));
       return Promise.resolve({ count: hit.length });
     }),
-    create: jest.fn(({ data }: { data: Row }) => {
+    create: jest.fn(({ data, omit }: { data: Row; omit?: Omitted }) => {
       const sameKey = rows.some(
         (row) =>
           row.workspaceId === data.workspaceId &&
@@ -87,7 +135,7 @@ function fakePrisma() {
         id: `job-${++sequence}`,
       };
       rows.push(row);
-      return Promise.resolve(row);
+      return Promise.resolve(read(row, omit));
     }),
   };
   return { rows, workspaceJob };
@@ -99,7 +147,10 @@ function setup() {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1'),
   };
   const registry = new WorkspaceJobRegistry();
-  const authorize = jest.fn().mockResolvedValue(false);
+  // By default only the author may edit the subject.
+  const authorize = jest.fn<Promise<boolean>, [string, unknown, string]>(
+    (userId) => Promise.resolve(userId === 'author'),
+  );
   registry.register({ kind: 'cross_promotion.schedule', authorize });
   registry.register({ kind: 'ad_sale.checkout', authorize });
   const service = new WorkspaceJobsService(
@@ -302,7 +353,7 @@ describe('WorkspaceJobsService', () => {
   });
 
   it('shows a job to a section member and offers cancel only with edit rights', async () => {
-    const { service, authorize } = setup();
+    const { service, authorize, prisma } = setup();
     const { job } = await service.admit(admission());
     const rights = (granted: string[]) =>
       authorize.mockImplementation(
@@ -315,9 +366,16 @@ describe('WorkspaceJobsService', () => {
       id: job.id,
       canCancel: false,
     });
+    // The viewer already knows the job exists, so the refusal is honest.
     await expect(service.cancel('viewer', job.id)).rejects.toMatchObject({
-      response: { code: 'WORKSPACE_JOB_NOT_FOUND' },
+      status: 403,
+      response: { code: 'WORKSPACE_JOB_FORBIDDEN' },
     });
+    prisma.rows[0].status = 'PARTIAL';
+    await expect(service.get('viewer', job.id)).resolves.toMatchObject({
+      canRetry: false,
+    });
+    prisma.rows[0].status = 'QUEUED';
 
     rights(['view', 'manage']);
     await expect(service.get('editor', job.id)).resolves.toMatchObject({
@@ -359,8 +417,15 @@ describe('WorkspaceJobsService', () => {
       canCancel: false,
     });
 
+    // Asking again changes nothing while the executor has not stopped yet.
+    const flaggedAt = prisma.rows[1].cancelRequestedAt;
+    await expect(
+      service.cancel('author', running.job.id),
+    ).resolves.toMatchObject({ status: 'RUNNING', cancelRequested: true });
+    expect(prisma.rows[1].cancelRequestedAt).toBe(flaggedAt);
+
+    // The executor finished the flagged job anyway: the flag stays set.
     prisma.rows[1].status = 'SUCCEEDED';
-    prisma.rows[1].cancelRequestedAt = null;
     await expect(
       service.cancel('author', running.job.id),
     ).rejects.toMatchObject({
@@ -368,9 +433,109 @@ describe('WorkspaceJobsService', () => {
     });
   });
 
+  it('asks the section before the author cancels, but not while they watch', async () => {
+    const { service, authorize, prisma } = setup();
+    const { job } = await service.admit(admission());
+    authorize.mockResolvedValue(false);
+
+    await expect(service.get('author', job.id)).resolves.toMatchObject({
+      id: job.id,
+    });
+    expect(authorize).not.toHaveBeenCalled();
+    await expect(service.cancel('author', job.id)).rejects.toMatchObject({
+      status: 403,
+      response: { code: 'WORKSPACE_JOB_FORBIDDEN' },
+    });
+    expect(prisma.rows[0].status).toBe('QUEUED');
+  });
+
+  it('leaves a job of a retired kind to its author only, without retry', async () => {
+    const { service, authorize, prisma } = setup();
+    const { job } = await service.admit(admission());
+    Object.assign(prisma.rows[0], { kind: 'retired.kind', status: 'PARTIAL' });
+    authorize.mockResolvedValue(true);
+
+    await expect(service.get('author', job.id)).resolves.toMatchObject({
+      canRetry: false,
+    });
+    await expect(service.get('colleague', job.id)).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_NOT_FOUND' },
+    });
+
+    // Still cancellable, or it would hold its subject forever.
+    prisma.rows[0].status = 'QUEUED';
+    await expect(service.cancel('author', job.id)).resolves.toMatchObject({
+      status: 'CANCELLED',
+    });
+  });
+
+  it('never loads the payload when a job is read', async () => {
+    const { service, prisma } = setup();
+    const { job } = await service.admit(
+      admission({ payload: { text: 'x'.repeat(1_000) } }),
+    );
+    const { findFirst, findMany, findUnique } = prisma.workspaceJob;
+    const lastRead = async (mock: jest.Mock) =>
+      (await mock.mock.results.at(-1)?.value) as unknown;
+
+    await service.get('author', job.id);
+    await service.listActive('author');
+    await service.findReplay(admission());
+
+    expect(prisma.rows[0].payload).toBeDefined();
+    expect(await lastRead(findFirst)).not.toHaveProperty('payload');
+    const listed = (await lastRead(findMany)) as object[];
+    expect(listed).toHaveLength(1);
+    expect(listed[0]).not.toHaveProperty('payload');
+    expect(await lastRead(findUnique)).not.toHaveProperty('payload');
+  });
+
+  it('lists unfinished jobs first, so unseen results never hide them', async () => {
+    const { service, prisma } = setup();
+    const start = Date.parse('2026-12-12T10:00:00Z');
+    for (let index = 0; index < 22; index += 1) {
+      await service.admit(
+        admission({
+          idempotencyKey: `key-list-${String(index).padStart(3, '0')}`,
+          subject: {
+            type: 'CROSS_PROMOTION_PLAN',
+            id: `plan-${index}`,
+            title: 'Promo',
+          },
+        }),
+      );
+      // The oldest job is still running; every later one has finished.
+      Object.assign(prisma.rows[index], {
+        createdAt: new Date(start + index * 1_000),
+        ...(index
+          ? { status: 'SUCCEEDED', finishedAt: new Date(start + index * 2_000) }
+          : { status: 'RUNNING' }),
+      });
+    }
+
+    const { items } = await service.listActive('author', 'active');
+
+    expect(items).toHaveLength(20);
+    expect(items[0]).toMatchObject({
+      id: prisma.rows[0].id,
+      status: 'RUNNING',
+    });
+    expect(items[1].id).toBe(prisma.rows[21].id);
+    await expect(service.listActive('author', 'all')).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_SCOPE_UNSUPPORTED' },
+    });
+  });
+
   it('lists unseen jobs of the author and lets only the author acknowledge', async () => {
     const { service, prisma } = setup();
     const { job } = await service.admit(admission());
+
+    // An unfinished job has no outcome to confirm yet.
+    await expect(service.acknowledge('author', job.id)).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'WORKSPACE_JOB_NOT_FINISHED' },
+    });
+    expect(prisma.rows[0].acknowledgedAt).toBeNull();
     prisma.rows[0].status = 'PARTIAL';
 
     await expect(

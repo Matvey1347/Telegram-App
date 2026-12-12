@@ -4,6 +4,7 @@ import {
   HttpCode,
   Param,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import {
@@ -23,8 +24,8 @@ export class WorkspaceJobsController {
   constructor(private readonly jobs: WorkspaceJobsService) {}
 
   @Get()
-  listActive(@CurrentUser() user: JwtUser) {
-    return this.jobs.listActive(user.sub);
+  listActive(@CurrentUser() user: JwtUser, @Query('scope') scope?: string) {
+    return this.jobs.listActive(user.sub, scope);
   }
 
   @Get(':id')

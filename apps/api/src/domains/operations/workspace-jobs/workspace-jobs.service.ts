@@ -18,8 +18,10 @@ import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
 import {
+  isActiveWorkspaceJob,
   toWorkspaceJob,
   WORKSPACE_JOB_RETENTION_MS,
+  type WorkspaceJobView,
 } from './workspace-job.mapper';
 
 export type WorkspaceJobRequestIdentity = {
@@ -46,6 +48,12 @@ export type WorkspaceJobAdmissionInput = WorkspaceJobRequestIdentity & {
 
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_-]{8,64}$/;
 const ACTIVE = ['QUEUED', 'RUNNING'];
+/**
+ * A payload may weigh hundreds of kilobytes and a job is polled every few
+ * seconds, so no read of this service loads it.
+ */
+const NO_PAYLOAD = { payload: true } as const;
+const VIEW = { payload: true, payloadHash: true } as const;
 
 /** Key-order independent JSON, so a re-serialized form hashes the same. */
 export function stableJson(value: unknown): string {
@@ -68,8 +76,13 @@ export function stableJson(value: unknown): string {
   return JSON.stringify(value) ?? 'null';
 }
 
-function conflict(code: string, message: string, jobId?: string) {
-  return new StructuredHttpException(HttpStatus.CONFLICT, {
+function conflict(
+  code: string,
+  message: string,
+  jobId?: string,
+  status = HttpStatus.CONFLICT,
+) {
+  return new StructuredHttpException(status, {
     code,
     message,
     ...(jobId ? { details: { jobId } } : {}),
@@ -97,6 +110,7 @@ export class WorkspaceJobsService {
     const identity = this.identify(request);
     const row = await this.prisma.workspaceJob.findUnique({
       where: { workspaceId_idempotencyKey: identity.byKey },
+      omit: NO_PAYLOAD,
     });
     return row ? this.replay(row, request, identity.payloadHash) : null;
   }
@@ -108,6 +122,7 @@ export class WorkspaceJobsService {
     const { byKey, payloadHash } = this.identify(input);
     const existing = await this.prisma.workspaceJob.findUnique({
       where: { workspaceId_idempotencyKey: byKey },
+      omit: NO_PAYLOAD,
     });
     if (existing) return this.replay(existing, input, payloadHash);
     try {
@@ -125,6 +140,7 @@ export class WorkspaceJobsService {
           progressTotal: input.total,
           deadlineAt: input.deadlineAt ?? null,
         },
+        omit: VIEW,
       });
       return { job: this.shape(created), replayed: false };
     } catch (error) {
@@ -138,6 +154,7 @@ export class WorkspaceJobsService {
       // subject already has an active job.
       const raced = await this.prisma.workspaceJob.findUnique({
         where: { workspaceId_idempotencyKey: byKey },
+        omit: NO_PAYLOAD,
       });
       if (raced) return this.replay(raced, input, payloadHash);
       const busy = input.subject
@@ -166,13 +183,26 @@ export class WorkspaceJobsService {
     return this.shape(row, canManage);
   }
 
-  /** The author's unfinished jobs and finished ones they have not seen yet. */
-  async listActive(userId: string): Promise<WorkspaceJobList> {
+  /**
+   * The author's unfinished jobs and finished ones they have not seen yet.
+   * Unfinished come first, so unseen results never push a live job out.
+   */
+  async listActive(userId: string, scope?: string): Promise<WorkspaceJobList> {
+    if (scope !== undefined && scope !== 'active') {
+      throw badRequest(
+        'WORKSPACE_JOB_SCOPE_UNSUPPORTED',
+        'Only scope=active is available',
+      );
+    }
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
     const rows = await this.prisma.workspaceJob.findMany({
       where: { workspaceId, actorUserId: userId, acknowledgedAt: null },
-      orderBy: { createdAt: 'desc' },
+      orderBy: [
+        { finishedAt: { sort: 'desc', nulls: 'first' } },
+        { createdAt: 'desc' },
+      ],
       take: 20,
+      omit: VIEW,
     });
     return { items: rows.map((row) => this.shape(row)) };
   }
@@ -202,8 +232,14 @@ export class WorkspaceJobsService {
     }
     const row = await this.prisma.workspaceJob.findFirst({
       where: { id, workspaceId },
+      omit: VIEW,
     });
-    if (!row?.cancelRequestedAt) {
+    // The flag alone proves nothing: a flagged job may still have finished.
+    const accepted =
+      row &&
+      (row.status === 'CANCELLED' ||
+        (isActiveWorkspaceJob(row.status) && row.cancelRequestedAt));
+    if (!accepted) {
       throw conflict(
         'WORKSPACE_JOB_NOT_CANCELLABLE',
         'This job has already finished',
@@ -221,31 +257,50 @@ export class WorkspaceJobsService {
       data: { acknowledgedAt: new Date() },
     });
     if (updated.count) return;
-    const exists = await this.prisma.workspaceJob.findFirst({
+    const row = await this.prisma.workspaceJob.findFirst({
       where: mine,
-      select: { id: true },
+      select: { status: true },
     });
-    if (!exists) throw notFound('WORKSPACE_JOB_NOT_FOUND', 'Job not found');
+    if (!row) throw notFound('WORKSPACE_JOB_NOT_FOUND', 'Job not found');
+    if (isActiveWorkspaceJob(row.status)) {
+      throw conflict('WORKSPACE_JOB_NOT_FINISHED', 'This job is still running');
+    }
   }
 
-  /** The author always manages their job; others need section rights. */
+  /**
+   * The author always sees their job. Cancel and retry need the right to
+   * edit the subject, for the author as well. Only a job whose section is
+   * not registered stays manageable by its author, so that it can be
+   * cancelled and stop holding its subject.
+   */
   private async visible(userId: string, id: string, action: 'view' | 'manage') {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
     const row = await this.prisma.workspaceJob.findFirst({
       where: { id, workspaceId },
+      omit: VIEW,
     });
+    const mine = row?.actorUserId === userId;
+    // Polling by the author costs no section query: the buttons are a hint,
+    // the action itself is checked below.
+    if (row && mine && action === 'view') return { row, canManage: true };
     const section = row && this.registry.get(row.kind);
     const canManage = Boolean(
-      row &&
-      (row.actorUserId === userId ||
-        (await section?.authorize(userId, row, 'manage'))),
+      row && (section ? await section.authorize(userId, row, 'manage') : mine),
     );
-    const allowed =
-      canManage ||
-      (action === 'view' && (await section?.authorize(userId, row!, 'view')));
+    if (row && canManage) return { row, canManage };
+    const canView =
+      row && (mine || (await section?.authorize(userId, row, 'view')));
     // The same answer for a missing and a forbidden job: no existence leak.
-    if (!row || !allowed) {
+    if (!row || !canView) {
       throw notFound('WORKSPACE_JOB_NOT_FOUND', 'Job not found');
+    }
+    if (action === 'manage') {
+      throw conflict(
+        'WORKSPACE_JOB_FORBIDDEN',
+        'You may not change this job',
+        undefined,
+        HttpStatus.FORBIDDEN,
+      );
     }
     return { row, canManage };
   }
@@ -274,7 +329,7 @@ export class WorkspaceJobsService {
 
   /** A key belongs to one author, kind, body and subject. */
   private replay(
-    row: WorkspaceJobRow,
+    row: Omit<WorkspaceJobRow, 'payload'>,
     request: WorkspaceJobRequestIdentity,
     payloadHash: string,
   ): WorkspaceJobAdmission {
@@ -296,7 +351,7 @@ export class WorkspaceJobsService {
     return { job: this.shape(row), replayed: true };
   }
 
-  private shape(row: WorkspaceJobRow, canManage = true) {
+  private shape(row: WorkspaceJobView, canManage = true) {
     return toWorkspaceJob(row, {
       kindSupported: Boolean(this.registry.get(row.kind)),
       canManage,
