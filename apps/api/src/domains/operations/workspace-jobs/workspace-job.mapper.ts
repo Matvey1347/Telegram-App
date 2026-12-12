@@ -8,6 +8,9 @@ import type {
   WorkspaceJobSubjectType,
 } from '@telegram-system/shared';
 
+/** A job as read models see it: never with its payload. */
+export type WorkspaceJobView = Omit<WorkspaceJobRow, 'payload' | 'payloadHash'>;
+
 export const WORKSPACE_JOB_RETENTION_MS = 14 * 86_400_000;
 const FAST_POLL_MS = 2_000;
 const SLOW_POLL_MS = 5_000;
@@ -39,7 +42,7 @@ export function nextPollInMs(
 }
 
 export function toWorkspaceJob(
-  row: WorkspaceJobRow,
+  row: WorkspaceJobView,
   /** `canManage`: the viewer may edit the subject, so may cancel and retry. */
   viewer: { kindSupported: boolean; canManage: boolean },
   now = Date.now(),
