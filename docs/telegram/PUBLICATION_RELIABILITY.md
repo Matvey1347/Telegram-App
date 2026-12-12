@@ -210,7 +210,10 @@ has a target (`managedPostScheduleIntentWhere`); no timer or polling is added.
 After identity reconciliation (which marks native posts published), every run
 clears what is left of the intent of published posts in one statement
 (`clearPublished`): a moved post has no read-back planned after its last look,
-so this cannot wait for one. The partial index
+so this cannot wait for one. It also increments `scheduleIntentRevision`, so a
+pass or a refused request read before it (whose withdrawal is conditional on
+the revision) cannot put the intent back on the published post. A failure is
+logged and left to the next run; it never fails `reconcile_due`. The partial index
 `TelegramManagedPost_scheduleCheckAt_pending_idx` on `scheduleCheckAt` where
 `scheduleTargetAt` is set (migration
 `20261212090000_managed_post_schedule_check_index`, built `CONCURRENTLY`)

@@ -151,23 +151,34 @@ export class TelegramManagedPostScheduleIntentService {
    * Every reconcile_due run calls it after identity reconciliation, which
    * marks native posts published, so this does not depend on a planned
    * read-back (after its last look a moved post has none). One statement;
-   * it writes nothing when nothing is left.
+   * it writes nothing when nothing is left. The new revision makes every
+   * write of a pass or request read before it stale, so none restores an
+   * intent on the published post. A failure is logged and left to the next
+   * run: it never fails reconcile_due.
    */
   async clearPublished(postId?: string) {
-    const { count } = await this.prisma.telegramManagedPost.updateMany({
-      where: {
-        ...(postId ? { id: postId } : {}),
-        status: 'PUBLISHED',
-        scheduleTargetAt: { not: null },
-      },
-      data: {
-        scheduleTargetAt: null,
-        scheduleCheckAt: null,
-        scheduleIntentError: null,
-        scheduleIntentTimes: [],
-      },
-    });
-    return count;
+    const cleared = await this.prisma.telegramManagedPost
+      .updateMany({
+        where: {
+          ...(postId ? { id: postId } : {}),
+          status: 'PUBLISHED',
+          scheduleTargetAt: { not: null },
+        },
+        data: {
+          scheduleTargetAt: null,
+          scheduleCheckAt: null,
+          scheduleIntentError: null,
+          scheduleIntentTimes: [],
+          scheduleIntentRevision: { increment: 1 },
+        },
+      })
+      .catch((error: unknown) => {
+        this.logger.warn(
+          `Clearing published move intents failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return { count: 0 };
+      });
+    return cleared.count;
   }
 
   /**

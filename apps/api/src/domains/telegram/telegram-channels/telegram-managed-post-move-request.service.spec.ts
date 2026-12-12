@@ -234,6 +234,29 @@ describe('TelegramManagedPostMoveRequestService.request', () => {
     });
   });
 
+  it('never restores an intent onto a post published while the request was refused', async () => {
+    const pending = at(90 * minute);
+    const { post, service, mtproto, request, to } = fresh({
+      scheduleTargetAt: pending,
+      scheduleCheckAt: at(5 * minute),
+      scheduleIntentTimes: [at(60 * minute), pending],
+    });
+    mtproto.getScheduledHistory.mockImplementationOnce(async () => {
+      // Published meanwhile; reconcile_due clears what is left of the intent.
+      post.status = 'PUBLISHED';
+      await service.clearPublished();
+      throw new TelegramScheduledMoveRefused('CHANNEL_PRIVATE');
+    });
+
+    await expect(request(to, pending)).rejects.toThrow('being sent or changed');
+    expect(post).toMatchObject({
+      status: 'PUBLISHED',
+      scheduleTargetAt: null,
+      scheduleCheckAt: null,
+      scheduleIntentTimes: [],
+    });
+  });
+
   it('reports a conflict, not a refusal, when a newer request took over', async () => {
     const { post, prisma, mtproto, request } = fresh();
     mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
