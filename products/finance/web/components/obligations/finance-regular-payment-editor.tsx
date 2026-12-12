@@ -27,6 +27,7 @@ import { localizeFinanceCategory } from "@consumer-finance/web/components/catalo
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeRegularPaymentsCopy } from "@consumer-finance/web/components/i18n/regular-payments";
 import { IconPicker } from "@consumer-finance/web/components/ui/finance-icon-picker";
+import { useAutoEmoji } from "@consumer-finance/web/lib/use-auto-emoji";
 import { financeAccountSelectEmoji } from "@consumer-finance/web/components/accounts/finance-account-select-icon";
 
 export function FinanceRegularPaymentEditor({
@@ -54,11 +55,13 @@ export function FinanceRegularPaymentEditor({
     queryFn: () => consumerFinanceLedgerApi.categories(botId),
   });
   const [name, setName] = useState(editing?.name ?? "");
-  const [iconSource, setIconSource] = useState<string | null>(
-    editing?.iconPresentation?.type === "image"
-      ? `image:${editing.iconPresentation.url}`
-      : (editing?.iconPresentation?.value ?? "🔁"),
-  );
+  const [iconSource, setIconSource] = useAutoEmoji<string | null>(name, {
+    auto: !editing,
+    initial:
+      editing?.iconPresentation?.type === "image"
+        ? `image:${editing.iconPresentation.url}`
+        : (editing?.iconPresentation?.value ?? "🔁"),
+  });
   const [amount, setAmount] = useState(editing?.amount ?? "");
   const [accountId, setAccountId] = useState(editing?.accountId ?? "");
   const [categoryId, setCategoryId] = useState(editing?.categoryId ?? "");
