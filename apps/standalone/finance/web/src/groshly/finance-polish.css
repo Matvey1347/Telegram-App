@@ -26,3 +26,6 @@
 .investment-chart .investment-chart-axis{fill:var(--sub);font-size:5px;font-variant-numeric:tabular-nums}
 .investment-chart circle[role=button]{cursor:pointer;outline:none}
 .investment-chart circle[role=button]:focus{stroke:var(--ink);stroke-width:2}
+.multi-category-chips{display:flex;flex-wrap:wrap;gap:8px}
+.multi-category-chips button{display:inline-flex;align-items:center;gap:6px;padding:7px 12px;border-radius:999px;border:1px solid var(--line,rgba(0,0,0,.12));background:transparent;color:var(--ink);font:inherit;font-size:13px;cursor:pointer}
+.multi-category-chips button.on{background:var(--ink);color:var(--paper,#fff);border-color:var(--ink)}
