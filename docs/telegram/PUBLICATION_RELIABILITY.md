@@ -170,8 +170,14 @@ calls it until the plan endpoint (R1b3), so in production the wake below finds
 no intent and makes no Telegram call.
 
 **Wake.** `telegram.managed_posts.reconcile_due` is also due at the earliest
-`scheduleCheckAt` of a post that is `SCHEDULED`, `PUBLISHING` or `FAILED` and
-has a target (`managedPostScheduleIntentWhere`); no timer or polling is added.
+`scheduleCheckAt` of a post that is `SCHEDULED`, `PUBLISHING`, `FAILED` or
+`PUBLISHED` and has a target (`managedPostScheduleIntentWhere`); no timer or
+polling is added. A published post is included only so that its next pass
+clears the intent (no Telegram call). The partial index
+`TelegramManagedPost_scheduleCheckAt_pending_idx` (`scheduleCheckAt` where it
+is set, migration `20261212090000_managed_post_schedule_check_index`, built
+`CONCURRENTLY`) serves the wake and the flood deferral; it holds only posts
+with a planned read-back.
 Each run first calls `convergeDue`: due intents, oldest first, one after
 another, listed `MANAGED_POST_MOVES_PER_WAKE` (5) at a time, batch after batch
 until none is due or 60 seconds (monotonic clock) have passed; no move or
@@ -260,10 +266,14 @@ VP delivery keeps its own schedule and is not moved this way.
 - FLOOD_WAIT: stored the same way, but the next read waits exactly the flood
   wait (at least a minute). A short wait in the middle of an album therefore
   does not leave the album split until the cutoff; the next pass edits the
-  remaining messages. In the same transaction every other pending move of the
-  same MTProto account that is due earlier is deferred to the end of the wait
-  (one statement, `deferAccountMovesSql`), so the account is not asked again
-  while Telegram refuses it. Other accounts are not affected. The deferred
+  remaining messages. Once the pass has committed, every other pending move of
+  the same MTProto account that is due earlier is deferred to the end of the
+  wait (one statement, `deferAccountMovesSql`), so the account is not asked
+  again while Telegram refuses it. Other accounts are not affected. The
+  deferral is best effort and outside the pass's transaction: two passes of
+  one account meeting a flood wait at once never hold their own row while
+  locking the other's (no deadlock), and a failed deferral only costs another
+  move one read that meets the wait. The deferred
   moves keep their order one millisecond apart: equal times would leave the
   wake's earliest due time unchanged after each run, and the scheduler's
   no-progress backoff would then stretch a long queue of one account to 15

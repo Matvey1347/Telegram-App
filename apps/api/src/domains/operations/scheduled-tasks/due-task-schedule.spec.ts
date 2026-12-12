@@ -33,12 +33,13 @@ describe('DueTaskSchedule', () => {
     await expect(
       schedule.nextDueAt('telegram.managed_posts.reconcile_due'),
     ).resolves.toEqual(planned);
-    // A failed or being-sent post is looked at again in case it returns.
+    // A failed or being-sent post is looked at again in case it returns; a
+    // published one to clear its intent.
     type Query = { where: { scheduleCheckAt?: unknown } };
     const calls = prisma.telegramManagedPost.findFirst.mock.calls as [Query][];
     const query = calls.find(([q]) => q.where.scheduleCheckAt)?.[0];
     expect(query?.where).toEqual({
-      status: { in: ['SCHEDULED', 'PUBLISHING', 'FAILED'] },
+      status: { in: ['SCHEDULED', 'PUBLISHING', 'FAILED', 'PUBLISHED'] },
       scheduleTargetAt: { not: null },
       scheduleCheckAt: { not: null },
     });
