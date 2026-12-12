@@ -1,0 +1,60 @@
+import type { ReactNode } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import type { CrmInboxConversationItem } from "@telegram-system/shared";
+import type { CrmInboxData } from "@/lib/features/growth/crm-inbox-cache";
+import { findInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
+import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
+import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { useCrmConversationStatus } from "./use-crm-conversation-status";
+
+const dialog = (id: string): CrmInboxConversationItem => ({
+  id, workspaceId: "workspace-a", contact: null,
+  peer: { id: `peer-${id}`, telegramUserId: "1", username: null, firstName: "Anna", lastName: null, photoUrl: null },
+  account: { id: "account-a", username: null, label: "Sales", photoUrl: null },
+  state: "ACTIVE", lastMessageAt: "2026-10-20T12:00:00.000Z", lastInboundAt: null, lastOutboundAt: null,
+  unreadCount: 0, ignoreInUnread: false, readState: "READ", lastMessage: null, clientStatus: "UNCLASSIFIED",
+});
+
+function setup() {
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client.setQueryData<CrmInboxData>(telegramCrmKeys.inboxConversationsList({ filter: "ALL" }),
+    { pages: [{ items: [dialog("a")], nextCursor: null, hasMore: false }], pageParams: [null] });
+  const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+  return { client, ...renderHook(() => useCrmConversationStatus("a"), { wrapper }) };
+}
+
+describe("useCrmConversationStatus", () => {
+  it("shows the new status before the server answers", async () => {
+    let finish!: (value: never) => void;
+    vi.spyOn(crmSalesWorkflowApi, "setStatus").mockReturnValue(new Promise((resolve) => { finish = resolve as never; }));
+    const { client, result } = setup();
+    act(() => result.current.mutate("VIP"));
+    await waitFor(() => expect(findInboxConversation(client, "a")?.clientStatus).toBe("VIP"));
+    expect(result.current.isPending).toBe(true);
+    finish(undefined as never);
+  });
+
+  it("rolls the status back when the server refuses", async () => {
+    vi.spyOn(crmSalesWorkflowApi, "setStatus").mockRejectedValue(new Error("refused"));
+    const { client, result } = setup();
+    act(() => result.current.mutate("VIP"));
+    await waitFor(() => expect(result.current.isError).toBe(true));
+    expect(findInboxConversation(client, "a")?.clientStatus).toBe("UNCLASSIFIED");
+    expect(findInboxConversation(client, "a")?.manualSalesStatus).toBeUndefined();
+  });
+});
+
+it("keeps live updates to other fields when a status write is rolled back", async () => {
+  let fail!: (error: Error) => void;
+  vi.spyOn(crmSalesWorkflowApi, "setStatus").mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  const { client, result } = setup();
+  act(() => result.current.mutate("VIP"));
+  await waitFor(() => expect(findInboxConversation(client, "a")?.clientStatus).toBe("VIP"));
+  const { patchInboxConversation } = await import("@/lib/features/growth/crm-inbox-cache");
+  patchInboxConversation(client, "a", { unreadCount: 5 });
+  fail(new Error("refused"));
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(findInboxConversation(client, "a")).toMatchObject({ clientStatus: "UNCLASSIFIED", unreadCount: 5 });
+});

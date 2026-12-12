@@ -24,6 +24,7 @@ import {
   financeInvestmentCashFlowSelect,
   financeInvestmentCashFlowView,
 } from '@consumer-finance/api/investments/finance-investment-view';
+import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
 
 @Injectable()
 export class FinanceInvestmentCashFlowService {
@@ -280,9 +281,6 @@ export class FinanceInvestmentCashFlowService {
   }
 
   positive(value: string, field: string) {
-    const amount = new Prisma.Decimal(value);
-    if (!amount.isFinite() || !amount.isPositive())
-      throw new BadRequestException(`${field} must be positive`);
-    return amount;
+    return financePositiveAmount(value, `${field} must be positive`);
   }
 }

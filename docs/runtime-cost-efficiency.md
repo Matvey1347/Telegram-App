@@ -412,6 +412,16 @@ details from the overview. At 100 channels there is one grouped overview read
 and one channel read only for an opened panel. No new polling, provider calls,
 recurring writes or retention changes are needed.
 
+Finance bot receipts join that same statement as cube rows read from
+`FinanceAiUsage`, so the totals, timeline, model and product views count them.
+Nothing is copied into `AiOperation` or `AiUsageDaily`: there is no write, job,
+backfill or second copy to keep in step, and budget balances are unchanged.
+The read is bounded to the dashboard window (at most 90 days) and one
+workspace, runs only when the page is opened, and returns the same grouped
+rows as before. The table has no `(workspaceId, createdAt)` index, so the
+window filter scans that workspace's receipts; add the index before the table
+passes roughly one million rows.
+
 ### CRM Inbox read state
 
 On successful MTProto recovery, CRM checks the latest 100 dialogs with a

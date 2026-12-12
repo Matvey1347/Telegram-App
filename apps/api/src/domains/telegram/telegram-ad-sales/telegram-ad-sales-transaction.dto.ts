@@ -28,6 +28,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { normalizeCurrency } from './telegram-ad-sales-dto-currency';
+import { FitsMoneyColumn } from './telegram-ad-sales-dto-money';
 
 export class CreateTelegramAdSaleDto {
   @IsOptional() @IsString() advertiserId?: string | null;
@@ -130,9 +131,12 @@ export class CreateTelegramAdSalePlacementDto {
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) quotedCpm?:
     | number
     | null;
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) agreedPrice?:
-    | number
-    | null;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  agreedPrice?: number | null;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) expectedViews?:
     | number
     | null;
@@ -161,7 +165,12 @@ export class UpdateTelegramAdSalePlacementDto {
   @IsOptional()
   @IsEnum(TelegramAdPricingMode)
   pricingMode?: TelegramAdPricingMode;
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) agreedPrice?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  agreedPrice?: number;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) expectedViews?: number;
   @IsOptional()
   @Type(() => Number)
@@ -184,12 +193,12 @@ export class UpdateTelegramAdSalePlacementDto {
 
 export class CreateTelegramAdSalePaymentAllocationDto {
   @IsString() placementId!: string;
-  @Type(() => Number) @IsNumber() @Min(0) amount!: number;
+  @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0) amount!: number;
 }
 
 export class CreateTelegramAdSalePaymentDto {
   @IsString() accountId!: string;
-  @Type(() => Number) @IsNumber() @Min(0) amount!: number;
+  @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0) amount!: number;
   @Transform(normalizeCurrency)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -213,7 +222,7 @@ export class DeleteTelegramAdSalePaymentQueryDto {
 
 export class CreateTelegramAdSaleCheckoutPaymentDto {
   @IsString() accountId!: string;
-  @Type(() => Number) @IsNumber() @Min(0.01) amount!: number;
+  @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0.01) amount!: number;
   @Transform(normalizeCurrency)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -224,7 +233,11 @@ export class CreateTelegramAdSaleCheckoutPaymentDto {
 }
 
 export class CreateTelegramAdSaleCheckoutPlacementDto extends CreateTelegramAdSalePlacementDto {
-  @Type(() => Number) @IsNumber() @Min(0) declare agreedPrice: number;
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  declare agreedPrice: number;
   @Transform(normalizeCurrency)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -242,7 +255,11 @@ export class TelegramAdSaleEditWorkflowPlacementDto {
   @IsString() id!: string;
   @IsDateString() scheduledAt!: string;
   @IsString() timezone!: string;
-  @Type(() => Number) @IsNumber() @Min(0) agreedPrice!: number;
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  agreedPrice!: number;
   @IsOptional() @Type(() => Number) @IsNumber() @Min(0) recommendedPrice?:
     | number
     | null;
@@ -270,7 +287,7 @@ export class TelegramAdSaleEditWorkflowPaymentDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsString() id!: string;
   @IsString() accountId!: string;
-  @Type(() => Number) @IsNumber() @Min(0) amount!: number;
+  @Type(() => Number) @IsNumber() @FitsMoneyColumn() @Min(0) amount!: number;
   @Transform(normalizeCurrency)
   @IsString()
   @Matches(/^[A-Z]{3}$/)
@@ -304,7 +321,11 @@ export class TelegramAdSaleCheckoutPriceAllocationDto {
   @IsIn(['PROPORTIONAL_BY_AUDIENCE'])
   mode!: 'PROPORTIONAL_BY_AUDIENCE';
 
-  @Type(() => Number) @IsNumber() @Min(0.01) totalAmount!: number;
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0.01)
+  totalAmount!: number;
 }
 
 export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
@@ -339,7 +360,12 @@ export class CreateTelegramAdSaleCheckoutDto extends CreateTelegramAdSaleDto {
 export class UpdateTelegramAdSalePaymentDto {
   @IsOptional() @IsDateString() expectedUpdatedAt?: string;
   @IsOptional() @IsString() accountId?: string;
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) amount?: number;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  amount?: number;
   @IsOptional()
   @Transform(normalizeCurrency)
   @IsString()

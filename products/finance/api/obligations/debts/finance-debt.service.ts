@@ -28,10 +28,12 @@ import {
 } from '@consumer-finance/api/obligations/finance-obligation-context';
 import { financeObligationDate } from '@consumer-finance/api/obligations/finance-obligation-date';
 import { settleFinanceDebt } from './finance-debt-settlement';
+import { financeSharedExpenseOwnShare } from './finance-shared-expense-split';
 import {
   financeDebtSelect,
   financeDebtView,
 } from '@consumer-finance/api/obligations/finance-obligation-view';
+import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
 
 @Injectable()
 export class FinanceDebtService {
@@ -173,21 +175,14 @@ export class FinanceDebtService {
     profileId: string,
     input: FinanceSharedExpenseInputDto,
   ) {
-    const total = this.amount(input.amount);
-    const ownShare = this.nonNegativeAmount(input.ownShare, 'Own share');
+    // Derived exactly on the server; a client-side float never decides
+    // whether the payment adds up.
+    const ownShare = financeSharedExpenseOwnShare(input);
     const participants = input.participants.map((participant) => ({
       ...participant,
       name: this.name(participant.name),
-      amountValue: this.amount(participant.amount),
+      amountValue: new Prisma.Decimal(participant.amount),
     }));
-    const allocated = participants.reduce(
-      (sum, participant) => sum.plus(participant.amountValue),
-      ownShare,
-    );
-    if (!allocated.equals(total))
-      throw new BadRequestException(
-        'Own share and participant debts must equal the paid amount',
-      );
 
     const [profile, account] = await Promise.all([
       this.ledger.profileContext(profileId),
@@ -206,8 +201,8 @@ export class FinanceDebtService {
         accountId: input.accountId,
         categoryId: input.categoryId,
         type: 'EXPENSE' as const,
-        amount: total.toString(),
-        economicAmount: ownShare.toString(),
+        amount: new Prisma.Decimal(input.amount).toFixed(),
+        economicAmount: ownShare,
         necessity: input.necessity,
         description: input.description,
         occurredAt: input.occurredAt,
@@ -444,20 +439,7 @@ export class FinanceDebtService {
   }
 
   private amount(value: string) {
-    const amount = new Prisma.Decimal(value);
-    if (!amount.isFinite() || !amount.isPositive())
-      throw new BadRequestException('Debt amount must be positive');
-    return amount;
-  }
-
-  private nonNegativeAmount(value: string, label: string) {
-    try {
-      const amount = new Prisma.Decimal(value);
-      if (!amount.isFinite() || amount.isNegative()) throw new Error();
-      return amount;
-    } catch {
-      throw new BadRequestException(`${label} must be zero or positive`);
-    }
+    return financePositiveAmount(value, 'Debt amount must be positive');
   }
 
   private name(value: string) {

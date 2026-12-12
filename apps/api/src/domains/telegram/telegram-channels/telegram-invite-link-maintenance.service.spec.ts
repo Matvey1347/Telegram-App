@@ -25,6 +25,20 @@ function setup(remoteResults: unknown[]) {
       findFirst: jest.fn().mockResolvedValue(channel),
       update: jest.fn().mockResolvedValue(undefined),
     },
+    telegramChannelMessageTemplate: {
+      findMany: jest.fn().mockResolvedValue([
+        {
+          id: 'pinned',
+          inviteLinkOverrides: { 'channel-1': 'main-link', other: 'x' },
+        },
+        {
+          id: 'unrelated',
+          inviteLinkOverrides: { 'channel-1': 'public-link' },
+        },
+        { id: 'empty', inviteLinkOverrides: {} },
+      ]),
+      update: jest.fn().mockResolvedValue(undefined),
+    },
   };
   const workspaceService = {
     resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
@@ -104,6 +118,38 @@ describe('Telegram invite link maintenance', () => {
       where: { id: 'channel-1' },
       data: { defaultInviteLinkId: 'new-request-link' },
     });
+  });
+
+  it('moves a template-pinned invite link to its replacement so sends stop using the dead link', async () => {
+    const { service, prisma } = setup([
+      { revoked: false, expireDate: null },
+      { revoked: true, expireDate: null },
+    ]);
+
+    await service.refreshInactive('user-1', 'channel-1', 'account-1');
+
+    expect(prisma.telegramChannelMessageTemplate.update).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(prisma.telegramChannelMessageTemplate.update).toHaveBeenCalledWith({
+      where: { id: 'pinned' },
+      data: {
+        inviteLinkOverrides: { 'channel-1': 'new-request-link', other: 'x' },
+      },
+    });
+  });
+
+  it('leaves templates alone when no link was replaced', async () => {
+    const { service, prisma } = setup([
+      { revoked: false, expireDate: null },
+      { revoked: false, expireDate: null },
+    ]);
+
+    await service.refreshInactive('user-1', 'channel-1', 'account-1');
+
+    expect(
+      prisma.telegramChannelMessageTemplate.findMany,
+    ).not.toHaveBeenCalled();
   });
 
   it('creates an open replacement for a confirmed inactive public link', async () => {
