@@ -143,7 +143,11 @@ export class CrossPromotionPlanPlacementStore {
     return count === 1;
   }
 
-  async holdsDraft(workspaceId: string, id: string, seen: ScheduledPlacement[]) {
+  async holdsDraft(
+    workspaceId: string,
+    id: string,
+    seen: ScheduledPlacement[],
+  ) {
     const count = await this.prisma.crossPromotionPlan.count({
       where: this.heldDraft(workspaceId, id, seen),
     });
