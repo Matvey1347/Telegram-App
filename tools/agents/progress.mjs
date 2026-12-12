@@ -195,12 +195,31 @@ function writeRecord(rec) {
 function publish(deploy = true) {
   const { out, snapshots } = buildSite();
   console.error(`site: ${snapshots} snapshots in ${out}`);
-  if (!deploy) return;
+  if (!deploy) return true;
   try {
     console.error(`site deployed: ${deploySite(out)} (${SITE_URL})`);
+    return true;
   } catch (e) {
     console.error(`site deploy failed: ${String(e.stderr ?? e.message).split("\n").slice(-3).join(" ")}`);
+    return false;
   }
+}
+
+export function siteSignature({ tasks, spend }) {
+  const cents = (usd) => Math.round((usd ?? 0) * 100);
+  const totals = (row) => row && [
+    cents(row.usd), cents(row.usdClaude), cents(row.usdCodex), cents(row.usdReview),
+    Object.entries(row.models ?? {}).sort().map(([model, usd]) => [model, cents(usd)]),
+  ];
+  const t3 = spend.t3;
+  return JSON.stringify([
+    tasks.map(({ id, status, origin, title, links }) => [id, status, origin, title, links]),
+    Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
+    totals(spend.coordination),
+    totals(spend.otherProjects),
+    t3 && [t3.sinceDay, t3.untilDay, Object.entries(t3.byProvider).sort()
+      .map(([provider, row]) => [provider, cents(row.usd), row.unpricedRecords])],
+  ]);
 }
 
 // Event-driven site refresh: fresh limits and spend, one snapshot, one deploy.
@@ -227,17 +246,18 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
     saveUsageState(state);
     const snap = buildSnapshot({ tasks, state });
     // Skip the deploy when nothing a viewer can see changed, and cap deploys per day (Vercel Hobby: 100 for the team).
-    const sig = JSON.stringify([snap.tasks.map((t) => [t.id, t.status, t.origin, t.title]), snap.spend.perTask, snap.spend.coordination, snap.spend.otherProjects, snap.spend.t3]);
+    const sig = siteSignature(snap);
     const sigFile = join(dir, "site-last-signature");
     const dayFile = join(dir, "site-deploys-today");
     const today = new Date().toISOString().slice(0, 10);
     const [day, n] = existsSync(dayFile) ? readFileSync(dayFile, "utf8").split(" ") : ["", "0"];
     const used = day === today ? Number(n) : 0;
     if (!force && deploy && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) { if (sha) writeFileSync(shaStamp, sha); return "unchanged"; }
-    if (deploy && used >= 60) return "daily-cap";
+    if (deploy && used >= (mainMoved ? 60 : 48)) return "daily-cap";
     saveSnapshot(snap);
-    publish(deploy);
+    const published = publish(deploy);
     writeFileSync(stamp, new Date().toISOString());
+    if (!published) return "deploy-failed";
     if (deploy) { writeFileSync(sigFile, sig); writeFileSync(dayFile, `${today} ${used + 1}`); }
     if (sha) writeFileSync(shaStamp, sha);
     return "published";

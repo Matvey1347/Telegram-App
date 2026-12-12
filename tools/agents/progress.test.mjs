@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { ORIGINS, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { ORIGINS, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -74,6 +74,18 @@ test("summarizeModels totals spend per model and per closed task", () => {
   assert.equal(m.sonnet.usdPerClosedTask, 9);
   assert.equal(m.opus.usdPerClosedTask, 6);
   assert.equal(m.opus.byStatus.done, 6);
+});
+
+test("site signature changes with displayed model spend rather than log metadata", () => {
+  const coordination = { usd: 20, models: { "gpt-6.2-sol": 20 }, tokens: 100, lastAt: "first" };
+  const t3 = { sinceDay: "2026-11-13", untilDay: "2026-12-12", readAt: "first", byProvider: {} };
+  const snap = { tasks: [], spend: { perTask: {}, coordination, t3 } };
+  const original = siteSignature(snap);
+  coordination.tokens++;
+  coordination.lastAt = t3.readAt = "second";
+  assert.equal(siteSignature(snap), original);
+  coordination.models["gpt-6.2-sol"] += 0.01;
+  assert.notEqual(siteSignature(snap), original);
 });
 
 test("site refresh is throttled and single-flight", () => {

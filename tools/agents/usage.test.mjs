@@ -106,6 +106,12 @@ test("collect reads Claude and Codex limits from local logs", () => {
     { type: "event_msg", timestamp: "2026-12-11T09:05:00Z", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 0 } }, rate_limits: { plan_type: "pro", primary: { used_percent: 12, window_minutes: 10080, resets_at: 4102444800 } } } },
   ];
   writeFileSync(join(day, "rollout-a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+  const anonymous = [
+    { type: "session_meta", timestamp: "2026-12-11T09:00:00Z", payload: { cwd: "/w/Telegram-App" } },
+    { type: "turn_context", payload: { model: "gpt-6.2-sol" } },
+    { ...lines[1], timestamp: "2026-12-11T12:00:00Z", payload: { ...lines[1].payload, info: { total_token_usage: { input_tokens: 1000000, cached_input_tokens: 0, output_tokens: 0 } } } },
+  ];
+  writeFileSync(join(day, "rollout-without-account.jsonl"), anonymous.map((l) => JSON.stringify(l)).join("\n"));
   const state = collect({ home, config, now: Date.parse("2026-12-11T13:00:00Z") });
   const claude = state.accounts.find((a) => a.id === "claude");
   assert.equal(claude.weeklyPct, 42);
@@ -113,6 +119,9 @@ test("collect reads Claude and Codex limits from local logs", () => {
   const pro = state.accounts.find((a) => a.id === OWNER);
   assert.equal(pro.weeklyPct, 12);
   assert.equal(pro.plan, "pro");
+  assert.equal(state.coordination.tokens, 1000000);
+  assert.ok(state.coordination.usdCodex > 0);
+  assert.equal(state.coordination.codex, 0);
   assert.equal(state.accounts.find((a) => a.id === DIMA).blocked, true);
 });
 
