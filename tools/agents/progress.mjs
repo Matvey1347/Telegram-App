@@ -1,0 +1,278 @@
+#!/usr/bin/env node
+// Development-only: task queue, owner digest and subscription-limit ledger.
+// Reads tasks/*.md and tasks/usage/*.json; never runs in production.
+// Rules: docs/agents/PROGRESS_AND_USAGE.md.
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
+import { SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
+import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+export const STATUSES = {
+  done: { label: "проверено на проде", color: "#3fa34d" },
+  accepting: { label: "на проде, идёт проверка агентом", color: "#4a90d9" },
+  in_progress: { label: "в работе", color: "#e0a526" },
+  queued: { label: "в очереди", color: "#c9ced6" },
+};
+export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
+export const STAGES = { 1: "Этап 1 · починка существующего", 2: "Этап 2 · новый функционал", 3: "Этап 3 · AI-автоматизация" };
+export const PROVIDERS = ["claude", "codex"];
+export const RESERVE_PCT = 10; // weekly limit kept for the owner's own work
+
+export function parseTask(text, file = "?") {
+  const m = /^---\n([\s\S]*?)\n---\n?([\s\S]*)$/.exec(text);
+  if (!m) throw new Error(`${file}: no front matter`);
+  const t = {};
+  for (const line of m[1].split("\n")) {
+    const i = line.indexOf(":");
+    if (i < 0) continue;
+    const key = line.slice(0, i).trim();
+    const raw = line.slice(i + 1).trim();
+    t[key] = raw.startsWith("[")
+      ? raw.slice(1, -1).split(",").map((s) => s.trim()).filter(Boolean).map(Number)
+      : /^-?\d+(\.\d+)?$/.test(raw) ? Number(raw) : raw;
+  }
+  for (const k of ["id", "title", "project", "stage", "status", "order"])
+    if (t[k] === undefined || t[k] === "") throw new Error(`${file}: missing ${k}`);
+  if (!STATUSES[t.status]) throw new Error(`${file}: unknown status ${t.status}`);
+  if (!PROJECTS[t.project]) throw new Error(`${file}: unknown project ${t.project}`);
+  if (!STAGES[t.stage]) throw new Error(`${file}: unknown stage ${t.stage}`);
+  return { depends: [], links: "", estimate: 0, ...t, body: m[2].trim() };
+}
+
+export function loadTasks(dir = join(ROOT, "tasks")) {
+  const tasks = readdirSync(dir)
+    .filter((f) => f.endsWith(".md") && f !== "README.md")
+    .map((f) => parseTask(readFileSync(join(dir, f), "utf8"), f));
+  const ids = new Set();
+  for (const t of tasks) {
+    if (ids.has(t.id)) throw new Error(`duplicate task id ${t.id}`);
+    ids.add(t.id);
+  }
+  return tasks.sort((a, b) => a.stage - b.stage || a.order - b.order);
+}
+
+export function loadUsage(dir = join(ROOT, "tasks", "usage")) {
+  let files = [];
+  try {
+    files = readdirSync(dir).filter((f) => f.endsWith(".json"));
+  } catch {
+    return [];
+  }
+  return files.map((f) => JSON.parse(readFileSync(join(dir, f), "utf8")));
+}
+
+const count = (list, status) => list.filter((t) => t.status === status).length;
+
+// Spend is in percentage points of each provider's weekly limit.
+export function summarizeUsage(tasks, usage) {
+  const spend = usage.filter((u) => u.kind === "spend");
+  const latest = {};
+  for (const s of usage.filter((u) => u.kind === "snapshot"))
+    if (!latest[s.provider] || s.at > latest[s.provider].at) latest[s.provider] = s;
+  const perTask = new Map();
+  for (const u of spend) {
+    const row = perTask.get(u.task) ?? { claude: 0, codex: 0, rework: 0, plan: {} };
+    row[u.provider] += u.weeklyPct ?? 0;
+    if (u.role === "review" || u.role === "fix") row.rework += u.weeklyPct ?? 0;
+    if (u.role === "plan") row.plan[u.provider] = (row.plan[u.provider] ?? 0) + (u.weeklyPct ?? 0);
+    perTask.set(u.task, row);
+  }
+  const flags = [];
+  for (const p of PROVIDERS) {
+    const used = latest[p]?.weeklyUsedPct;
+    if (used === undefined) flags.push(`${p}: нет свежего снимка лимитов, ввести вручную (progress.mjs snapshot).`);
+    else if (used >= 100 - RESERVE_PCT) flags.push(`${p}: использовано ${used}% недели, это резерв владельца. Новые задачи на ${p} не запускать.`);
+    else if (used >= 100 - RESERVE_PCT - 15) flags.push(`${p}: использовано ${used}%, до резерва ${100 - RESERVE_PCT - used} п.п.`);
+  }
+  for (const t of tasks) {
+    const r = perTask.get(t.id);
+    if (!r) continue;
+    const total = r.claude + r.codex;
+    if (t.estimate && total > t.estimate * 1.5)
+      flags.push(`#${t.id} ${t.title}: потрачено ${round(total)} п.п. при оценке ${t.estimate}.`);
+    if (total > 0 && r.rework / total > 0.4)
+      flags.push(`#${t.id}: ${Math.round((r.rework / total) * 100)}% ушло на ревью и переделки, ТЗ слабое.`);
+    if ((r.plan.codex ?? 0) > 2)
+      flags.push(`#${t.id}: Codex потратил ${round(r.plan.codex)} п.п. на план. План дешевле делать Claude, реализацию отдавать Codex.`);
+  }
+  return { latest, perTask, flags };
+}
+
+const round = (n) => Math.round(n * 10) / 10;
+// Accounts that delegate.mjs skips after a usage-limit error (limits.json).
+function markSkipped(state) {
+  if (!state) return;
+  let exhausted = {};
+  try {
+    exhausted = JSON.parse(readFileSync(join(dirname(USAGE_FILE), "limits.json"), "utf8")).exhausted ?? {};
+  } catch {}
+  const now = Date.now();
+  for (const a of state.accounts) {
+    const until = (a.instances ?? []).map((i) => exhausted[i]).filter((t) => t > now).sort((x, y) => x - y)[0];
+    if (until) a.skippedUntil = new Date(until).toISOString();
+  }
+}
+
+// The owner email: digest-html.mjs. Manual spend records still add flags.
+export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos }) {
+  const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
+  const notes = [optimizerNotes, ...flags].filter(Boolean).join("\n");
+  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos });
+}
+
+const MARK_START = "<!-- tasks:table:start -->";
+const MARK_END = "<!-- tasks:table:end -->";
+export function roadmapTable(tasks) {
+  const rows = tasks.map((t) => `| ${t.id} | ${PROJECTS[t.project]} | ${t.stage} | ${t.title} | ${STATUSES[t.status].label} | ${t.links || "—"} | ${t.depends.length ? t.depends.join(", ") : "—"} |`);
+  return [MARK_START, "| # | Проект | Этап | Задача | Статус | Issue / PR | Зависит от |", "|---|---|---|---|---|---|---|", ...rows, MARK_END].join("\n");
+}
+export function syncRoadmap(text, tasks) {
+  const a = text.indexOf(MARK_START);
+  const b = text.indexOf(MARK_END);
+  if (a < 0 || b < 0) throw new Error("docs/ROADMAP.md: table markers not found");
+  return text.slice(0, a) + roadmapTable(tasks) + text.slice(b + MARK_END.length);
+}
+
+function args(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++)
+    if (argv[i].startsWith("--")) o[argv[i].slice(2)] = argv[i + 1]?.startsWith("--") || argv[i + 1] === undefined ? true : argv[++i];
+  return o;
+}
+const num = (v) => (v === undefined || v === true ? undefined : Number(v));
+
+function writeRecord(rec) {
+  const dir = join(ROOT, "tasks", "usage");
+  mkdirSync(dir, { recursive: true });
+  const name = `${rec.at.slice(0, 10)}-${rec.kind}-${rec.task ?? rec.provider}-${randomBytes(3).toString("hex")}.json`;
+  writeFileSync(join(dir, name), JSON.stringify(rec, null, 2) + "\n");
+  console.log(`tasks/usage/${name}`);
+}
+
+function publish(deploy = true) {
+  const { out, snapshots } = buildSite();
+  console.error(`site: ${snapshots} snapshots in ${out}`);
+  if (!deploy) return;
+  try {
+    console.error(`site deployed: ${deploySite(out)} (${SITE_URL})`);
+  } catch (e) {
+    console.error(`site deploy failed: ${String(e.stderr ?? e.message).split("\n").slice(-3).join(" ")}`);
+  }
+}
+
+// Event-driven site refresh: fresh limits and spend, one snapshot, one deploy.
+// Called by delegate.mjs after each launch and by the coordinator after each
+// executor report, so the site follows the work instead of a 4-hour timer.
+// Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
+export function publishNow({ tasks = loadTasks(), minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
+  const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
+  const stamp = join(dir, "site-last-publish");
+  const lock = join(dir, "site-publish.lock");
+  mkdirSync(dir, { recursive: true });
+  // Vercel Hobby allows 100 deployments a day for the whole team: keep the site well under that.
+  const gap = force ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
+  if (gap > 0 && existsSync(stamp) && Date.now() - statSync(stamp).mtimeMs < gap) return "throttled";
+  if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
+  writeFileSync(lock, String(process.pid));
+  try {
+    const state = collect({ tasks, config: readConfig() });
+    saveUsageState(state);
+    saveSnapshot(buildSnapshot({ tasks, state }));
+    publish(deploy);
+    writeFileSync(stamp, new Date().toISOString());
+    return "published";
+  } finally {
+    try { unlinkSync(lock); } catch {}
+  }
+}
+
+// Per-model spend (API-price equivalent) over tasks: totals, task counts and
+// dollars per closed task, so the coordinator can pick models by evidence.
+export function summarizeModels(tasks, perTask) {
+  const out = {};
+  for (const t of tasks) {
+    const spend = perTask[t.id] ?? perTask[String(t.id)];
+    if (!spend) continue;
+    for (const [model, usd] of Object.entries(spend.models ?? {})) {
+      const m = (out[model] ??= { usd: 0, tasks: 0, closed: 0, byStatus: {} });
+      m.usd += usd;
+      m.tasks += 1;
+      if (t.status === "done" || t.status === "accepting") m.closed += 1;
+      m.byStatus[t.status] = (m.byStatus[t.status] ?? 0) + usd;
+    }
+  }
+  for (const m of Object.values(out)) {
+    m.usd = Math.round(m.usd * 100) / 100;
+    m.usdPerTask = Math.round((m.usd / Math.max(1, m.tasks)) * 100) / 100;
+    m.usdPerClosedTask = m.closed ? Math.round((m.usd / m.closed) * 100) / 100 : null;
+  }
+  return Object.fromEntries(Object.entries(out).sort((a, b) => b[1].usd - a[1].usd));
+}
+
+function main([cmd, ...rest]) {
+  const o = args(rest);
+  const at = new Date().toISOString();
+  if (cmd === "digest") {
+    let notes = "";
+    try { notes = readFileSync(join(ROOT, "tasks", "optimizer.md"), "utf8").replace(/^#.*\n/, "").trim(); } catch {}
+    const tasks = loadTasks();
+    const state = o["no-collect"] ? readUsageState() : collect({ tasks, config: readConfig() });
+    if (state && !o["no-collect"]) saveUsageState(state);
+    markSkipped(state);
+    const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
+    const logos = o.out ? INLINE_LOGOS : undefined;
+    const { subject, html, plan } = renderDigest({ tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes, logos });
+    if (o.out) {
+      writeFileSync(o.out, html);
+      // Inline logo attachments for Gmail send_message, in cid order (att0, att1).
+      const png = (f) => readFileSync(join(ROOT, "tools", "agents", "progress-site", "brand", f)).toString("base64");
+      const attachments = [["nexeloq-64.png", "Nexeloq.png"], ["groshly-64.png", "Groshly.png"]].map(([f, filename]) => ({ filename, mimeType: "image/png", inline: true, content: png(f) }));
+      writeFileSync(o.out.replace(/\.html?$/, "") + ".attachments.json", JSON.stringify(attachments));
+    }
+    // Every digest run adds one snapshot to the history site; --publish deploys it.
+    if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan }));
+    if (o.publish) publish();
+    console.log(o.out ? subject : html);
+  } else if (cmd === "site") {
+    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadTasks(), state: readUsageState() }));
+    publish(!o["no-deploy"]);
+  } else if (cmd === "collect") {
+    const state = collect({ tasks: loadTasks(), config: readConfig() });
+    saveUsageState(state);
+    console.log(JSON.stringify(state, null, 2));
+  } else if (cmd === "roadmap") {
+    const file = join(ROOT, "docs", "ROADMAP.md");
+    const text = readFileSync(file, "utf8");
+    const next = syncRoadmap(text, loadTasks());
+    if (o.check && next !== text) {
+      console.error("docs/ROADMAP.md is out of date: node tools/agents/progress.mjs roadmap");
+      process.exit(1);
+    }
+    if (!o.check) writeFileSync(file, next);
+  } else if (cmd === "log") {
+    if (!PROVIDERS.includes(o.provider) || o.task === undefined) throw new Error("log needs --task and --provider claude|codex");
+    writeRecord({ kind: "spend", at, task: Number(o.task), provider: o.provider, role: o.role ?? "impl", model: o.model, weeklyPct: num(o.weekly), fiveHourPct: num(o["five-hour"]), minutes: num(o.minutes), source: o.source ?? "manual", note: o.note });
+  } else if (cmd === "snapshot") {
+    if (!PROVIDERS.includes(o.provider)) throw new Error("snapshot needs --provider claude|codex");
+    writeRecord({ kind: "snapshot", at, provider: o.provider, weeklyUsedPct: num(o["weekly-used"]), fiveHourUsedPct: num(o["five-hour-used"]), resetsAt: o.resets, source: o.source ?? "manual" });
+  } else if (cmd === "publish") {
+    console.error(`site: ${publishNow({ force: !!o.force, deploy: !o["no-deploy"] })}`);
+  } else if (cmd === "models") {
+    // Spend per model on queue tasks, in API-price equivalent dollars.
+    const tasks = loadTasks();
+    const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
+    console.log(JSON.stringify(summarizeModels(tasks, perTask), null, 2));
+  } else if (cmd === "usage") {
+    const s = summarizeUsage(loadTasks(), loadUsage());
+    console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
+  } else {
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | publish [--force] [--no-deploy]");
+  }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main(process.argv.slice(2));

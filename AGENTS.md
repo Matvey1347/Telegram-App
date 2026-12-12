@@ -31,12 +31,21 @@
 
 ## Development workflow
 
-`docs/ROADMAP.md` is the single list of planned work and its status. These rules
+`tasks/*.md` is the single list of planned work and its status (project,
+stage, status, queue order, estimate); `docs/ROADMAP.md` holds the generated
+table plus descriptions and acceptance scenarios. Queue, owner digest and
+subscription-limit rules: `docs/agents/PROGRESS_AND_USAGE.md`. These rules
 apply to every agent (Claude, Codex, others) and to humans.
 
-- Before starting, open `docs/ROADMAP.md` and find the task. If it is missing,
-  add a row first. If it is already `in progress` or `done`, do not start a
-  parallel fix; continue the existing issue/PR or reopen it with new evidence.
+- Before starting, find the task in `tasks/`. If it is missing, add a task file
+  first and place it in the queue by the rules of `PROGRESS_AND_USAGE.md`. If
+  it is already `in_progress`, `accepting` or `done`, do not start a parallel
+  fix; continue the existing issue/PR or reopen it with new evidence.
+- Limit spend per task is collected automatically from local agent logs
+  (`progress.mjs collect`); `progress.mjs log` only corrects it. Start agents
+  through `delegate.mjs`: it skips blocked accounts and any account at or above
+  its weekly reserve (default 90% used; rules in
+  `~/.config/nexeloq-agents/config.json`, see `PROGRESS_AND_USAGE.md`).
 - One bug = one GitHub issue = one branch from the latest `main` = one PR.
   Do not bundle unrelated fixes. Do not branch from long-lived feature branches.
 - Keep a PR at roughly 300 changed lines of handwritten code or less (generated
@@ -49,7 +58,8 @@ apply to every agent (Claude, Codex, others) and to humans.
   states how it was verified (commands run, scenario result). Use the templates
   in `.github/`.
 - After the PR is merged and the scenario passes, update the task status and
-  links in `docs/ROADMAP.md` (in the PR itself, or in the next PR if the status
+  links in its `tasks/` file and regenerate the table with
+  `node tools/agents/progress.mjs roadmap` (in the PR itself, or in the next PR if the status
   can only change after merge).
 - Merge and deploy outside publication windows: check scheduled ad and VP
   publications and do not merge to `main` within 30 minutes before or after one.
@@ -74,12 +84,16 @@ rules: `docs/agents/MULTI_AGENT.md`.
   author.
 - When the owner sends any short "go" message («продолжай», «начинай»,
   «приступай», "go"), act as coordinator: take the whole pool of ready tasks in
-  `docs/ROADMAP.md`, launch every independent one in parallel through
+  `tasks/`, launch every independent one in parallel through
   `delegate.mjs` (up to 6 active executors), report, and keep refilling the
   pipeline as executors report back. Steps: `docs/agents/MULTI_AGENT.md`,
   section «Команда запуска».
 - `tools/agents/*` is development-only tooling and must never be wired into
   application runtime.
+- Owner wishes about process, reports and limit use live in
+  `docs/agents/OWNER_WISHES.md`; per-model findings in
+  `docs/agents/MODEL_LEARNINGS.md`. Coordinators read both before launching and
+  record new wishes there the same day.
 
 ## Architecture workflow
 
@@ -148,7 +162,9 @@ Telegram outages or claim a fix is live until its deployed version is verified.
 Use an authorized test channel and a unique fixture marker. Record the IDs of
 every test ad, VP, placement, Telegram message and invite link as they are
 created. Remove the test records and remote artifacts through the normal
-application flows, then verify that they are gone before handing off. If remote
+application flows, then verify that they are gone before handing off. This is mandatory after every
+test on production: an agent never leaves a test VP, ad or placement it
+created behind. If remote
 cleanup fails, retain the exact IDs for retry and report the outstanding items.
 
 ## Runtime cost efficiency
@@ -313,6 +329,7 @@ This project has a knowledge graph at graphify-out/ with god nodes, community st
 When the user types `/graphify`, use the installed graphify skill or instructions before doing anything else.
 
 Rules:
+- Every agent starts from the graph: in a fresh worktree run `node tools/agents/graph.mjs seed` first (clones the canonical origin/main graph). Token spend per task must shrink over time; see `docs/agents/MULTI_AGENT.md` section «Граф и расход токенов».
 - When graphify-out/graph.json exists, run `graphify query "<question>"` before your first grep, search or source-file read for a codebase question, and put this rule in every subagent prompt that explores code. Read raw files only for lines the graph or an earlier read already located. Use `graphify path "<A>" "<B>"` for relationships and `graphify explain "<concept>"` for focused concepts. These return a scoped subgraph, usually much smaller than GRAPH_REPORT.md or raw grep output.
 - Dirty graphify-out/ files are expected after hooks or incremental updates; dirty graph files are not a reason to skip graphify. Only skip graphify if the task is about stale or incorrect graph output, or the user explicitly says not to use it.
 - If graphify-out/wiki/index.md exists, use it for broad navigation instead of raw source browsing.

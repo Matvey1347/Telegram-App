@@ -1,0 +1,61 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+import vm from "node:vm";
+
+// Runs the static progress page against a synthetic snapshot in a stubbed DOM.
+const html = readFileSync(new URL("./progress-site/index.html", import.meta.url), "utf8");
+const script = html.split("<script>")[1].split("</script>")[0];
+
+const task = (id, status, stage, project, extra = {}) => ({ id, title: `Задача ${id}`, project, stage, status, links: "", estimate: 1, depends: [], body: "b", ...extra });
+const snapshot = {
+  at: "2026-12-12T00:00:00.000Z",
+  tasks: [task(1, "done", 1, "nexeloq"), task(2, "in_progress", 1, "nexeloq"), task(3, "queued", 1, "groshly"), task(4, "queued", 2, "nexeloq")],
+  accounts: [],
+  spend: {
+    perTask: {
+      1: { usd: 10, usdClaude: 10, usdCodex: 0, usdReview: 2, claude: 1, codex: 0, models: { "claude-opus-5-5": 6, "claude-sonnet-5-5": 4 }, sessions: 2, firstAt: null, lastAt: null },
+      2: { usd: 5, usdClaude: 5, usdCodex: 0, usdReview: 0, claude: 1, codex: 0, models: { "claude-sonnet-5-5": 5 }, sessions: 1, firstAt: null, lastAt: null },
+    },
+    coordination: { usd: 1, usdClaude: 1, usdCodex: 0, claude: 0, codex: 0, models: { "claude-sonnet-5-5": 1 } },
+  },
+};
+
+async function render(hash) {
+  const nodes = {};
+  const el = (id) => (nodes[id] ??= { innerHTML: "", textContent: "", value: "" });
+  const sandbox = {
+    document: { querySelector: (s) => el(s) },
+    location: { hash },
+    window: { scrollTo() {} },
+    fetch: async (u) => ({ json: async () => (u.endsWith("index.json") ? [{ file: "a.json", at: snapshot.at, usd: 15 }] : snapshot) }),
+    console,
+  };
+  sandbox.window.location = sandbox.location;
+  vm.createContext(sandbox);
+  vm.runInContext(script, sandbox);
+  for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
+  return el("#view").innerHTML;
+}
+
+test("overview shows done-of-total and no stage goal line", async () => {
+  const view = await render("#overview");
+  assert.match(view, /готово 1 из 3/);
+  assert.doesNotMatch(view, /Цель этапа/);
+  assert.match(view, /href="#status-s1-in_progress"/);
+});
+
+test("status view lists tasks with models and money, models rail scrolls", async () => {
+  const view = await render("#status-s1-done");
+  assert.match(view, /1 из 3/);
+  assert.match(view, /class="rail"/);
+  assert.match(view, /opus-5-5 \$6/);
+  assert.match(view, /в деньгах \(API\): <b>\$10/);
+});
+
+test("models tab aggregates spend per model", async () => {
+  const view = await render("#models");
+  assert.match(view, /sonnet-5-5/);
+  assert.match(view, /<td>claude-sonnet-5-5<\/td><td class="n">\$9<\/td>/); // 4 + 5 on tasks; coordination is a separate row
+  assert.match(view, /Координация/);
+});
