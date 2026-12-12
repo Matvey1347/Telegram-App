@@ -1,7 +1,9 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { Prisma, type WorkspaceJob as WorkspaceJobRow } from '@prisma/client';
 import type {
+  WorkspaceJob,
   WorkspaceJobAdmission,
+  WorkspaceJobList,
   WorkspaceJobKind,
   WorkspaceJobPhase,
   WorkspaceJobSubject,
@@ -9,11 +11,16 @@ import type {
 import { createHash } from 'node:crypto';
 import {
   badRequest,
+  notFound,
   StructuredHttpException,
 } from '../../../common/http/structured-http-error';
+import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
-import { toWorkspaceJob } from './workspace-job.mapper';
+import {
+  toWorkspaceJob,
+  WORKSPACE_JOB_RETENTION_MS,
+} from './workspace-job.mapper';
 
 export type WorkspaceJobRequestIdentity = {
   workspaceId: string;
@@ -80,6 +87,7 @@ function conflict(code: string, message: string, jobId?: string) {
 export class WorkspaceJobsService {
   constructor(
     private readonly prisma: PrismaService,
+    private readonly workspace: WorkspaceService,
     private readonly registry: WorkspaceJobRegistry,
   ) {}
 
@@ -153,6 +161,95 @@ export class WorkspaceJobsService {
     }
   }
 
+  async get(userId: string, id: string): Promise<WorkspaceJob> {
+    const { row, canManage } = await this.visible(userId, id, 'view');
+    return this.shape(row, canManage);
+  }
+
+  /** The author's unfinished jobs and finished ones they have not seen yet. */
+  async listActive(userId: string): Promise<WorkspaceJobList> {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const rows = await this.prisma.workspaceJob.findMany({
+      where: { workspaceId, actorUserId: userId, acknowledgedAt: null },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+    return { items: rows.map((row) => this.shape(row)) };
+  }
+
+  async cancel(userId: string, id: string): Promise<WorkspaceJob> {
+    const { row: found } = await this.visible(userId, id, 'manage');
+    const { workspaceId } = found;
+    const now = new Date();
+    // A queued job has no executor to stop, so it ends at once. A running
+    // one is only flagged; its executor stops before the next step.
+    const ended = await this.prisma.workspaceJob.updateMany({
+      where: { id, workspaceId, status: 'QUEUED' },
+      data: {
+        status: 'CANCELLED',
+        cancelRequestedAt: now,
+        finishedAt: now,
+        expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),
+        nextAttemptAt: null,
+        payload: Prisma.DbNull,
+      },
+    });
+    if (!ended.count) {
+      await this.prisma.workspaceJob.updateMany({
+        where: { id, workspaceId, status: 'RUNNING', cancelRequestedAt: null },
+        data: { cancelRequestedAt: now },
+      });
+    }
+    const row = await this.prisma.workspaceJob.findFirst({
+      where: { id, workspaceId },
+    });
+    if (!row?.cancelRequestedAt) {
+      throw conflict(
+        'WORKSPACE_JOB_NOT_CANCELLABLE',
+        'This job has already finished',
+      );
+    }
+    return this.shape(row);
+  }
+
+  /** Only the author confirms having seen the outcome of a finished job. */
+  async acknowledge(userId: string, id: string): Promise<void> {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const mine = { id, workspaceId, actorUserId: userId };
+    const updated = await this.prisma.workspaceJob.updateMany({
+      where: { ...mine, acknowledgedAt: null, status: { notIn: ACTIVE } },
+      data: { acknowledgedAt: new Date() },
+    });
+    if (updated.count) return;
+    const exists = await this.prisma.workspaceJob.findFirst({
+      where: mine,
+      select: { id: true },
+    });
+    if (!exists) throw notFound('WORKSPACE_JOB_NOT_FOUND', 'Job not found');
+  }
+
+  /** The author always manages their job; others need section rights. */
+  private async visible(userId: string, id: string, action: 'view' | 'manage') {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const row = await this.prisma.workspaceJob.findFirst({
+      where: { id, workspaceId },
+    });
+    const section = row && this.registry.get(row.kind);
+    const canManage = Boolean(
+      row &&
+      (row.actorUserId === userId ||
+        (await section?.authorize(userId, row, 'manage'))),
+    );
+    const allowed =
+      canManage ||
+      (action === 'view' && (await section?.authorize(userId, row!, 'view')));
+    // The same answer for a missing and a forbidden job: no existence leak.
+    if (!row || !allowed) {
+      throw notFound('WORKSPACE_JOB_NOT_FOUND', 'Job not found');
+    }
+    return { row, canManage };
+  }
+
   private identify(request: WorkspaceJobRequestIdentity) {
     const key = request.idempotencyKey?.trim() ?? '';
     if (!IDEMPOTENCY_KEY.test(key)) {
@@ -199,8 +296,10 @@ export class WorkspaceJobsService {
     return { job: this.shape(row), replayed: true };
   }
 
-  /** Admission is always answered to the author, who may manage the job. */
-  private shape(row: WorkspaceJobRow) {
-    return toWorkspaceJob(row, { kindSupported: true, canManage: true });
+  private shape(row: WorkspaceJobRow, canManage = true) {
+    return toWorkspaceJob(row, {
+      kindSupported: Boolean(this.registry.get(row.kind)),
+      canManage,
+    });
   }
 }

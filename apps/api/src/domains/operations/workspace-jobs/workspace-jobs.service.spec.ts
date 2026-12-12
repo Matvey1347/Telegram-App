@@ -1,4 +1,5 @@
 import { Prisma } from '@prisma/client';
+import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
 import { nextPollInMs, toWorkspaceJob } from './workspace-job.mapper';
@@ -47,6 +48,14 @@ function fakePrisma() {
     findFirst: jest.fn(({ where }: { where: Where }) =>
       Promise.resolve(rows.find((row) => matches(row, where)) ?? null),
     ),
+    findMany: jest.fn(({ where }: { where: Where }) =>
+      Promise.resolve(rows.filter((row) => matches(row, where))),
+    ),
+    updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
+      const hit = rows.filter((row) => matches(row, where));
+      hit.forEach((row) => Object.assign(row, data));
+      return Promise.resolve({ count: hit.length });
+    }),
     create: jest.fn(({ data }: { data: Row }) => {
       const sameKey = rows.some(
         (row) =>
@@ -86,15 +95,19 @@ function fakePrisma() {
 
 function setup() {
   const prisma = fakePrisma();
+  const workspace = {
+    resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('w1'),
+  };
   const registry = new WorkspaceJobRegistry();
   const authorize = jest.fn().mockResolvedValue(false);
   registry.register({ kind: 'cross_promotion.schedule', authorize });
   registry.register({ kind: 'ad_sale.checkout', authorize });
   const service = new WorkspaceJobsService(
     prisma as unknown as PrismaService,
+    workspace as unknown as WorkspaceService,
     registry,
   );
-  return { prisma, service };
+  return { prisma, workspace, authorize, service };
 }
 
 const admission = (
@@ -270,6 +283,118 @@ describe('WorkspaceJobsService', () => {
 
     expect(next.replayed).toBe(false);
     expect(prisma.workspaceJob.create).toHaveBeenCalledTimes(3);
+  });
+
+  it('hides a job from another workspace and from members without section access', async () => {
+    const { service, workspace } = setup();
+    const { job } = await service.admit(admission());
+
+    workspace.resolveWorkspaceIdForUser.mockResolvedValueOnce('w2');
+    await expect(service.get('author', job.id)).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_NOT_FOUND' },
+    });
+    await expect(service.get('colleague', job.id)).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_NOT_FOUND' },
+    });
+    await expect(service.cancel('colleague', job.id)).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_NOT_FOUND' },
+    });
+  });
+
+  it('shows a job to a section member and offers cancel only with edit rights', async () => {
+    const { service, authorize } = setup();
+    const { job } = await service.admit(admission());
+    const rights = (granted: string[]) =>
+      authorize.mockImplementation(
+        (_user: string, _job: unknown, action: string) =>
+          Promise.resolve(granted.includes(action)),
+      );
+
+    rights(['view']);
+    await expect(service.get('viewer', job.id)).resolves.toMatchObject({
+      id: job.id,
+      canCancel: false,
+    });
+    await expect(service.cancel('viewer', job.id)).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_NOT_FOUND' },
+    });
+
+    rights(['view', 'manage']);
+    await expect(service.get('editor', job.id)).resolves.toMatchObject({
+      canCancel: true,
+    });
+    expect(authorize).toHaveBeenLastCalledWith(
+      'editor',
+      expect.objectContaining({ subjectId: 'plan-1' }),
+      'manage',
+    );
+    await expect(service.cancel('editor', job.id)).resolves.toMatchObject({
+      status: 'CANCELLED',
+    });
+  });
+
+  it('ends a queued job at once and only flags a running one', async () => {
+    const { service, prisma } = setup();
+    const queued = await service.admit(admission({ payload: { drafts: 1 } }));
+    const running = await service.admit(
+      admission({
+        idempotencyKey: 'key-00000002',
+        subject: { type: 'CROSS_PROMOTION_PLAN', id: 'plan-2', title: 'B' },
+      }),
+    );
+    prisma.rows[1].status = 'RUNNING';
+
+    const cancelled = await service.cancel('author', queued.job.id);
+    const flagged = await service.cancel('author', running.job.id);
+
+    expect(cancelled).toMatchObject({
+      status: 'CANCELLED',
+      nextPollInMs: null,
+    });
+    expect(prisma.rows[0].payload).toBe(Prisma.DbNull);
+    expect(prisma.rows[0].expiresAt).toBeInstanceOf(Date);
+    expect(flagged).toMatchObject({
+      status: 'RUNNING',
+      cancelRequested: true,
+      canCancel: false,
+    });
+
+    prisma.rows[1].status = 'SUCCEEDED';
+    prisma.rows[1].cancelRequestedAt = null;
+    await expect(
+      service.cancel('author', running.job.id),
+    ).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_NOT_CANCELLABLE' },
+    });
+  });
+
+  it('lists unseen jobs of the author and lets only the author acknowledge', async () => {
+    const { service, prisma } = setup();
+    const { job } = await service.admit(admission());
+    prisma.rows[0].status = 'PARTIAL';
+
+    await expect(
+      service.acknowledge('colleague', job.id),
+    ).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_NOT_FOUND' },
+    });
+    expect((await service.listActive('author')).items).toHaveLength(1);
+    expect(prisma.workspaceJob.findMany).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        where: {
+          workspaceId: 'w1',
+          actorUserId: 'author',
+          acknowledgedAt: null,
+        },
+        take: 20,
+      }),
+    );
+
+    await service.acknowledge('author', job.id);
+    await service.acknowledge('author', job.id);
+
+    expect((await service.listActive('author')).items).toHaveLength(0);
+    expect(prisma.rows[0].acknowledgedAt).toBeInstanceOf(Date);
   });
 });
 
