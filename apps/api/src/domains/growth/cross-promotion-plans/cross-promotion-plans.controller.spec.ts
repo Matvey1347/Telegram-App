@@ -21,15 +21,15 @@ import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-j
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
-import {
-  CrossPromotionPlanIdle,
-  CrossPromotionPlansController,
-} from './cross-promotion-plans.controller';
+import { planHoldTable } from './__fixtures__/plan-hold-table';
+import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor';
+import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
+import { CrossPromotionPlansController } from './cross-promotion-plans.controller';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 
-/** Every route of the controller that changes something, by guard. */
+/** Every route of the controller that changes something, held or not. */
 function changingRoutes() {
   const prototype =
     CrossPromotionPlansController.prototype as unknown as Record<
@@ -41,12 +41,12 @@ function changingRoutes() {
     .map((name) => {
       const handler = prototype[name];
       const method = Reflect.getMetadata('method', handler) as RequestMethod;
-      const guards = (Reflect.getMetadata('__guards__', handler) ??
+      const interceptors = (Reflect.getMetadata('__interceptors__', handler) ??
         []) as unknown[];
       return {
         route: `${RequestMethod[method]} ${Reflect.getMetadata('path', handler) as string}`,
         changes: method !== RequestMethod.GET,
-        guarded: guards.includes(CrossPromotionPlanIdle),
+        guarded: interceptors.includes(CrossPromotionPlanHold),
       };
     })
     .filter(({ changes }) => changes);
@@ -59,7 +59,7 @@ function changingRoutes() {
 }
 
 describe('CrossPromotionPlansController', () => {
-  it('refuses every change of a plan or its posts while a job holds the plan', () => {
+  it('refuses every change of a plan or its posts while a job holds the plan, and marks the plan while one runs', () => {
     expect(changingRoutes().guarded).toEqual([
       'DELETE :id',
       'PATCH :id',
@@ -107,7 +107,18 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       return Promise.resolve(id ? { id } : null);
     },
   );
-  const scheduling = { remove: jest.fn().mockResolvedValue({ removed: true }) };
+  const holds = planHoldTable((planId) =>
+    planId.startsWith('plan-') ? 'w1' : undefined,
+  );
+  /** The marks on the plan at the moment its route is working. */
+  let heldMeanwhile: string[] = [];
+  const scheduling = {
+    remove: jest.fn(() => {
+      heldMeanwhile = holds.rows.map(({ planId }) => planId);
+      return Promise.resolve({ removed: true });
+    }),
+  };
+  const settled = () => new Promise((resolve) => setImmediate(resolve));
   const plans = {
     mergeHistorical: jest.fn().mockResolvedValue({ merged: true }),
   };
@@ -152,6 +163,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
         { provide: CrossPromotionPlanBotNotificationService, useValue: {} },
         { provide: CrossPromotionPlanDraftService, useValue: {} },
         { provide: CrossPromotionPublicationTimeMoveService, useValue: {} },
+        CrossPromotionPlanHoldService,
         {
           provide: CrossPromotionScheduleAdmissionService,
           useValue: admission,
@@ -159,7 +171,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       ],
     })
       .overrideProvider(PrismaService)
-      .useValue({ workspaceJob: { findFirst: findJob } })
+      .useValue({ ...holds.prisma, workspaceJob: { findFirst: findJob } })
       .overrideProvider(WorkspaceJobRunner)
       .useValue({ wake: jest.fn() })
       .overrideProvider(WorkspaceJobRetentionService)
@@ -181,6 +193,8 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   afterAll(() => app.close());
   beforeEach(() => {
     busy.clear();
+    holds.rows.length = 0;
+    heldMeanwhile = [];
     signedIn = true;
     jest.clearAllMocks();
   });
@@ -192,6 +206,18 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     expect(scheduling.remove).toHaveBeenCalledWith('user-1', 'plan-1');
   });
 
+  it('marks the plan while its route works and frees it when the route ends, also in failure', async () => {
+    await http().delete('/cross-promotion-plans/plan-1').expect(200);
+    await settled();
+    expect(heldMeanwhile).toEqual(['plan-1']);
+    expect(holds.rows).toEqual([]);
+
+    scheduling.remove.mockRejectedValueOnce(new Error('Telegram is down'));
+    await http().delete('/cross-promotion-plans/plan-1').expect(500);
+    await settled();
+    expect(holds.rows).toEqual([]);
+  });
+
   it('refuses to change a plan that a job holds and names the job', async () => {
     busy.set('plan-1', 'job-7');
 
@@ -199,6 +225,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       .delete('/cross-promotion-plans/plan-1')
       .expect(409, refusal('job-7'));
     expect(scheduling.remove).not.toHaveBeenCalled();
+    expect(holds.rows).toEqual([]);
   });
 
   it('answers a stream route with the refusal before any stream begins', async () => {
