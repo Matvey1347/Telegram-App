@@ -160,3 +160,230 @@ adds an admission insert, a version read, a bounded channel/time lookup and a
 release. At 100 new schedules that is about 400 database statements with the existing Telegram
 request count. Idle compute and the due publication lane do no additional work.
 Only unresolved admissions remain stored until reconciliation.
+
+## Moving a scheduled post by intent
+
+A Telegram-native scheduled post is moved level-triggered: the requested time
+is stored, and passes converge Telegram to it. Only
+`TelegramManagedPostMoveRequestService.request` creates an intent. Its only
+caller is the VP endpoint below, which refuses every workspace that is not
+listed, so by default the wake finds no intent and makes no Telegram call.
+
+**VP endpoint.** `PATCH cross-promotion-plans/:id/publications/:publicationId/times`
+with `{ from, to }` (ISO; contract `CrossPromotionPublicationTimesMoveRequest`
+and `CrossPromotionPublicationTimesMoveResponse` in `packages/shared`). It
+requests a move for every channel post of the publication shown at `from`, one
+after another; each channel moves on its own, and a refusal of one never undoes
+another. The plan then shows `to` for the accepted channels (a conditional
+write on the plan's `updatedAt`, read again up to three times), and their
+planned deletion moves by the same amount, so a post stays up as long as
+planned. The plan is written whatever ends the loop: an unexpected error
+(not an HTTP refusal) reads the post back; a stored intent for `to` counts
+as accepted (`PENDING` with the error), anything else as `REFUSED`. If even
+that read fails, the channels accepted so far are recorded before the error
+is returned. `to` is rounded down to whole seconds, as the request does.
+Responses:
+- 200 `{ plan, channels }`: every channel accepted (`MOVED` or `PENDING`);
+- 400: the time is not more than ten minutes ahead (nothing was requested
+  beyond the first channel) or the body is not ISO;
+- 403 "Moves are not enabled yet": the workspace is not in
+  `MANAGED_POST_MOVES_WORKSPACE_IDS`, or a channel of the publication at
+  `from` is not in `MANAGED_POST_MOVES_CHANNEL_IDS` (both: exact IDs
+  separated by commas, no spaces; unset, empty or malformed enables nobody;
+  read through `managedPostMoveAllowlist` in `config/deployment-config.ts`).
+  The channel list matters because the test channel shares its workspace
+  with production channels. Nothing is requested before this check. R1b3b
+  removes this check after the W4 protocol
+  ([VP_MOVE_W4_PROTOCOL.md](VP_MOVE_W4_PROTOCOL.md)) and the owner's decision;
+- 404: plan or publication not found;
+- 409: the plan is being rescheduled or cancelled, no channel is at `from`
+  any more (reload), or Telegram refused at least one channel. A refusal's
+  body is `{ message, plan, channels }`, where each refused channel has
+  `state: 'REFUSED'` and Telegram's text in `error`.
+
+The plan's time is the requested one; the post's own state (`scheduledAt`,
+`scheduleIntentError`) shows whether Telegram has converged.
+
+**Wake.** `telegram.managed_posts.reconcile_due` is also due at the earliest
+`scheduleCheckAt` of a post that is `SCHEDULED`, `PUBLISHING` or `FAILED` and
+has a target (`managedPostScheduleIntentWhere`); no timer or polling is added.
+After identity reconciliation (which marks native posts published), every run
+clears what is left of the intent of published posts in one statement
+(`clearPublished`): a moved post has no read-back planned after its last look,
+so this cannot wait for one. It also increments `scheduleIntentRevision`, so a
+pass or a refused request read before it (whose withdrawal is conditional on
+the revision) cannot put the intent back on the published post. A failure is
+logged and left to the next run; it never fails `reconcile_due`. The partial index
+`TelegramManagedPost_scheduleCheckAt_pending_idx` on `scheduleCheckAt` where
+`scheduleTargetAt` is set (migration
+`20261212090000_managed_post_schedule_check_index`, built `CONCURRENTLY`)
+serves the wake, the flood deferral and that clearing; it holds only posts
+with a move intent.
+
+*Index check after deploy.* An interrupted `CONCURRENTLY` build leaves an
+INVALID index, and a repeated migration skips it (`IF NOT EXISTS`). After the
+deploy, this must return `true`:
+
+```sql
+SELECT indisvalid FROM pg_index
+WHERE indexrelid = '"TelegramManagedPost_scheduleCheckAt_pending_idx"'::regclass;
+```
+
+If it returns `false`, rebuild it outside a publication window:
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS "TelegramManagedPost_scheduleCheckAt_pending_idx";
+CREATE INDEX CONCURRENTLY "TelegramManagedPost_scheduleCheckAt_pending_idx"
+ON "TelegramManagedPost"("scheduleCheckAt") WHERE "scheduleTargetAt" IS NOT NULL;
+```
+Each run first calls `convergeDue`: due intents, oldest first, one after
+another, listed `MANAGED_POST_MOVES_PER_WAKE` (5) at a time, batch after batch
+until none is due or 60 seconds (monotonic clock) have passed; no move or
+batch starts after that, and the rest stay due and re-arm the wake. A move is
+tried at most once per run, so a failing one never holds the others. Every
+pass re-reads its row and skips a post that is no longer due (a flood wait on
+the same account deferred it meanwhile). A failing pass is logged as a warning and
+does not stop the others; its intent stays due, and the scheduler's no-progress
+backoff (up to 15 minutes) keeps it from waking in a loop. Moves run before identity,
+local delivery and auto-deletion in the same run.
+
+**Request.** `request` admits a move only when both the current and the new
+time are more than `MANAGED_POST_MOVE_MARGIN_MS` (10 minutes) ahead; that
+includes the time Telegram still shows while another move is pending. The new
+time is rounded down to whole seconds. One conditional write stores the
+intent: the post is `SCHEDULED`, unclaimed, has no uncertain send or native
+replacement in progress, the revision is the one read, and the caller's time
+is the pending target or the observed time. The chain keeps only future times
+and holds at most `MANAGED_POST_MOVE_TIMES_LIMIT` (8); a request beyond it is
+refused. One pass runs right away, then one more look a minute later unless an
+error was recorded. A refusal restores the previous intent (under a new
+revision, still waiting out the refusal's pause) and is returned as an error
+only when nothing moved is confirmed: no edit was sent, or the read after the
+edit shows the old time. Otherwise (a partly moved album, an edit cut by a
+flood wait and not read back) the request keeps its error and is repaired. If
+a newer request took over meanwhile, the caller gets a conflict instead. A
+LOCAL schedule without Telegram IDs is moved by one conditional write of
+`scheduledAt`, which re-arms `publish_due` (the time may be earlier); a folder
+VP delivery keeps its own schedule and is not moved this way.
+
+**State** on `TelegramManagedPost` (migration
+`20261210180000_managed_post_schedule_intent`):
+- `scheduledAt`: the time last observed in Telegram's scheduled queue;
+- `scheduleTargetAt`: the requested time (the intent), kept until the post is
+  published or deleted;
+- `scheduleCheckAt`: when the intent is next read back; null when nothing is
+  planned;
+- `scheduleIntentRevision`: incremented by every move request;
+- `scheduleIntentError`: Telegram's last refusal of the pending move;
+- `scheduleIntentTimes`: every time of the chain (the original time and each
+  requested one, at most 8), cleared once the post is published.
+
+**Pass.** `TelegramManagedPostScheduleIntentService.converge` makes one pass:
+- It reads the queue. If the messages do not all show the target (compared in
+  whole seconds, as Telegram keeps them) and both the shown and the requested
+  time are further than `MANAGED_POST_MOVE_CUTOFF_MS` (2 minutes) ahead, it
+  edits `schedule_date` of the same message IDs, then reads again.
+- It never cancels, deletes or resends. An edit that lands late or twice is
+  harmless: the next pass sees Telegram's time and corrects it.
+- A uniform observed time is recorded as `scheduledAt`, so identity, lifecycle
+  and VP deadlines follow the time Telegram really holds. A kept `ACKED`
+  native-replacement acknowledgement moves to it in the same transaction.
+- Every write is conditional on the revision the pass read, on `SCHEDULED`
+  and on no claim owner. The target value alone is not enough: after requests
+  T1 → T2 → T1 an older T1 pass would match and record T1 while Telegram shows
+  T2. The revision never repeats, so a newer request or a claiming operation
+  always wins.
+- A post claimed by a delivery, a replacement or a cancellation gets no read
+  and no edit; it is read again when the claim expires (at least a minute),
+  until the cutoff. A claim seen only by the final write makes the write
+  conditional fail; an edit sent meanwhile is harmless (same IDs, no resend).
+- Publication priority: if the same MTProto account has a post being sent
+  under a live claim, a LOCAL post due within
+  `MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS` (5 minutes either side), or a
+  LOCAL retry due within it, the move yields without reading and is looked at
+  a minute later. Long-overdue, abandoned or failed posts without a due retry
+  do not count, so a move never yields to them forever. One database query;
+  native schedules are sent by Telegram and do not count.
+- An account refused by the application (4xx: not connected, no access) is
+  recorded in `scheduleIntentError` and read again after 15 minutes; any other
+  lookup failure is retried a minute later without an error. A post without an
+  MTProto source is recorded and nothing more is planned.
+- Published: the intent, its error and its chain are cleared. Failed or being
+  sent: looked at again after 15 minutes, until the cutoff, so a post back in
+  `SCHEDULED` keeps converging. Draft: nothing more is planned. No error is
+  recorded for these. A deleted row is left alone.
+
+**Read-back plan.**
+- Not shown, or unread for an unknown reason (timeout, 5xx, network): again
+  after `MANAGED_POST_MOVE_RECHECK_MS` (1 minute), until the cutoff, also when
+  no time was ever observed.
+- A definite answer to the read or the edit (4xx, revoked session): stored in
+  `scheduleIntentError`; the next read waits
+  `MANAGED_POST_MOVE_REFUSED_RECHECK_MS` (15 minutes). A pass that sees the
+  target clears it.
+- FLOOD_WAIT: stored the same way, but the next read waits exactly the flood
+  wait (at least a minute). A short wait in the middle of an album therefore
+  does not leave the album split until the cutoff; the next pass edits the
+  remaining messages. Once the pass has committed, every other pending move of
+  the same MTProto account that is due earlier is deferred to the end of the
+  wait (one statement, `deferAccountMovesSql`), so the account is not asked
+  again while Telegram refuses it. Other accounts are not affected. The
+  deferral is best effort and outside the pass's transaction: two passes of
+  one account meeting a flood wait at once never hold their own row while
+  locking the other's (no deadlock), and a failed deferral only costs another
+  move one read that meets the wait. The deferred
+  moves keep their order one millisecond apart: equal times would leave the
+  wake's earliest due time unchanged after each run, and the scheduler's
+  no-progress backoff would then stretch a long queue of one account to 15
+  minutes between runs (and hold identity and deletion work with it).
+- Shown: one last look before every future time of the chain (the requested
+  one, the last observed one and every earlier one), each three minutes ahead
+  of it. They catch an edit that landed late, including one to a time outside
+  the last old/new pair (A → B → C, a late edit to A).
+- All messages gone from the queue: published or deleted; identity
+  reconciliation takes over. Only part of an album gone: recorded in
+  `scheduleIntentError`, nothing more planned.
+- An edit refused with a flood wait is not followed by a read on the same
+  account; what applied before the wait is unknown, so no time is recorded,
+  and the next pass waits out the flood wait.
+
+**Edits** (`editTelegramScheduledMessagesDate`). The account's pooled
+transport is borrowed without an abort signal: a move never closes the shared
+transport, so a publication of the same account is never interrupted. Each
+message is one `sender.send` (no library retry after FLOOD_WAIT or 5xx). Right
+before every send the 20-second budget (monotonic clock) and the cutoff of
+every observed time are checked; past either nothing more is sent. At most one
+move per account is in flight; a request that never settles gives its borrow
+back after 5 minutes. A 4xx answer is a definite refusal
+(`TelegramScheduledMoveRefused`); anything else is an unknown outcome, resolved
+by the next read. Residual: a physical disconnect that hangs on the last
+borrower keeps the account's session reserved (pool property, issue #41).
+
+**Invariant.** The post goes out exactly once, at a time the user chose.
+Which of those times is not guaranteed when Telegram cannot be reached before
+the cutoff, and delivery itself is never guaranteed during Telegram outages.
+The remaining cases where it goes out at an unintended time:
+
+- **W1.** Telegram or the account is unavailable until the cutoff (outage,
+  revoked rights, flood wait). The post goes out at the time Telegram holds
+  (the old time or an earlier request), once.
+- **W2 (residual risk).** An edit accepted by Telegram takes effect after the
+  last look before the cutoff. The post goes out at that edit's time, an
+  earlier choice of the user, once. The last looks make this improbable, not
+  impossible.
+- **W3.** An album is still split at the cutoff. Each message goes out once,
+  at one of the chosen times.
+- **W4.** Telegram changed the message IDs on edit. Nothing is observed for
+  the stored IDs, no time is recorded, and the post goes out at the time
+  Telegram holds. Checked on the authorized test channel before moves are
+  switched on: the allowlists stay limited to the authorized test channel
+  and its workspace until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
+
+No pass cancels, deletes or resends a message, so no pass loses or duplicates
+one; in W3 the album's messages go out at different chosen times.
+
+**Migration.** Idempotent (`IF NOT EXISTS`), in a transaction with
+`SET LOCAL lock_timeout = '5s'`; behind a long transaction it fails without
+partial effect. After such a failure: `prisma migrate resolve --rolled-back`,
+then deploy again. Rollback is forward-fix: the pre-deploy schema check refuses
+a build without the columns.
