@@ -1,9 +1,18 @@
 "use client";
 
 import { useCallback, useRef } from "react";
+import axios from "axios";
 import type { CreateCrossPromotionPlanPayload } from "@telegram-system/shared";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
+import { apiErrorMessage } from "@/lib/http/api-client";
+import { createRequestCorrelationId } from "@/lib/http/transport";
 import { useWorkspaceJobs } from "@/providers/workspace-jobs-provider";
+
+// A refusal saved nothing. Only an answer that never came may have.
+const refused = (error: unknown) =>
+  axios.isAxiosError(error) &&
+  Number(error.response?.status) >= 400 &&
+  Number(error.response?.status) < 500;
 
 /**
  * Hands a new mutual promotion to the server as a job: the posts are created
@@ -12,24 +21,26 @@ import { useWorkspaceJobs } from "@/providers/workspace-jobs-provider";
  */
 export function useCrossPromotionScheduleJob() {
   const { track } = useWorkspaceJobs();
-  // The key of a submit whose answer has not arrived. A repeat of the same
-  // form gets the job of the first attempt instead of a second plan; a changed
-  // form is another request. It is never stored: it lives for one submit.
-  const unanswered = useRef<{ key: string; form: string } | null>(null);
+  // Keys of submits whose answer has not arrived, by form. A repeat of the
+  // same form gets the job of the first attempt instead of a second plan; a
+  // changed form is another request. Never stored: a key lives one submit.
+  const unanswered = useRef(new Map<string, string>());
 
   return useCallback(
     async (payload: CreateCrossPromotionPlanPayload) => {
       const form = JSON.stringify(payload);
-      if (unanswered.current?.form !== form) {
-        unanswered.current = { key: crypto.randomUUID(), form };
+      const key = unanswered.current.get(form) ?? createRequestCorrelationId();
+      unanswered.current.set(form, key);
+      try {
+        const { job } = await crossPromotionPlansApi.scheduleJob(payload, key);
+        unanswered.current.delete(form);
+        track(job);
+        return job;
+      } catch (error) {
+        if (refused(error)) unanswered.current.delete(form);
+        // The form shows this text: the server's reason, not the transport's.
+        throw new Error(apiErrorMessage(error), { cause: error });
       }
-      const { job } = await crossPromotionPlansApi.scheduleJob(
-        payload,
-        unanswered.current.key,
-      );
-      unanswered.current = null;
-      track(job);
-      return job;
     },
     [track],
   );

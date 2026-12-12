@@ -47,11 +47,9 @@ export const crossPromotionPlansApi = {
         payload,
         withFeedback({
           headers: { "Idempotency-Key": idempotencyKey },
-          // Accepted is not done: the job's own toast reports the posts.
-          feedback: {
-            title: "Scheduling mutual promotion",
-            successMessage: "Accepted. The posts are being created.",
-          },
+          // Accepted is not done: the job's toast reports the posts, and the
+          // form shows a refusal itself.
+          feedback: { mode: "silent" },
         }),
       )
     ).data,

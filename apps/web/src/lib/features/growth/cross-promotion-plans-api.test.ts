@@ -67,10 +67,9 @@ describe("crossPromotionPlansApi.scheduleJob", () => {
       }),
     );
     // An accepted job is not announced as a finished action.
-    const { feedback } = post.mock.calls[0][2] as {
-      feedback: { successMessage: string };
-    };
-    expect(feedback.successMessage).toMatch(/accepted/i);
+    expect(post.mock.calls[0][2]).toMatchObject({
+      feedback: { mode: "silent" },
+    });
     expect(streamProgressAction).not.toHaveBeenCalled();
   });
 });
