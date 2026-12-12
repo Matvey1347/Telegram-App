@@ -27,8 +27,7 @@ import { useSystemBotWorkspaceSync } from "@/components/layout/use-system-bot-wo
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
 import { MobileAccountLink } from "@/components/layout/mobile-account-link";
-import { PullToRefreshIndicator } from "@/components/layout/pull-to-refresh-indicator";
-import { usePullToRefresh } from "@/components/layout/use-pull-to-refresh";
+import { PullToRefresh } from "@/components/layout/pull-to-refresh";
 import { AppPwaNavigation } from "@/components/layout/app-pwa-navigation";
 import pwaStyles from "@/components/layout/app-pwa-navigation.module.css";
 import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
@@ -244,7 +243,6 @@ export function AppShell({ children }: {
     <GlobalRefreshButton compact refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />
     <MobileAccountLink account={currentAccount} />
   </>;
-  const pull = usePullToRefresh({ refreshing, onRefresh: () => void handleGlobalRefresh() });
 
   return (
     <FinanceDisplayProvider
@@ -255,7 +253,7 @@ export function AppShell({ children }: {
       loadRates={pathname === "/" || pathname === "/finance" || pathname === "/workspace-members" || pathname === "/settings"}
     >
     <div className={`${pwaStyles.layout} min-h-dvh overflow-x-hidden bg-neutral-950 text-neutral-100`}>
-      <PullToRefreshIndicator distance={pull.distance} ready={pull.ready} refreshing={refreshing} />
+      <PullToRefresh refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />
       <header className={pwaStyles.header}>
         <button
           type="button"

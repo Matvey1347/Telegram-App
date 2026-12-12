@@ -102,7 +102,7 @@ export function DashboardMixChart({
             );
           })}
         </svg>
-        <div className="pointer-events-none absolute inset-[22%] flex flex-col items-center justify-center gap-0.5 text-center">
+        <div className="pointer-events-none absolute inset-[26%] flex flex-col items-center justify-center gap-0.5 text-center">
           {active ? (
             <>
               {active.iconPresentation ? (

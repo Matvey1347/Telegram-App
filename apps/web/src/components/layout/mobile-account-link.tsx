@@ -19,7 +19,7 @@ export function MobileAccountLink({ account }: { account?: AccountShell }) {
         icon={account?.avatarPresentation}
         label={account?.name || account?.email || t("navigation.user")}
         bordered={false}
-        size="md"
+        size="sm"
         className="!rounded-full"
       />
     </Link>
