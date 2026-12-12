@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { optimizationPlan } from "./digest-html.mjs";
 import { checkPolicy, inEveningGuard } from "./limits-policy.mjs";
-import { attribute, classifyCwd, collect } from "./usage-collect.mjs";
+import { attribute, classifyCwd, collect, readT3Spend } from "./usage-collect.mjs";
 
 const DIMA = "acc-dima";
 const OWNER = "acc-owner";
@@ -69,7 +69,28 @@ test("token spend is converted to weekly percent of its own account", () => {
   const { perTask, coordination } = attribute({ accounts, spend, tasks: [{ id: 1, links: "" }] });
   assert.equal(perTask[1].codex, 20);
   assert.equal(perTask[1].review, 5);
+  assert.equal(perTask[1].modelDetails.unknown.tokens, 30);
   assert.equal(coordination.codex, 20);
+});
+
+test("T3 reconciliation uses the 30-day window and preserves unpriced counts", () => {
+  const home = mkdtempSync(join(tmpdir(), "t3-spend-"));
+  const data = join(home, ".t3", "userdata");
+  mkdirSync(data, { recursive: true });
+  const untilDay = "2026-12-12";
+  const summary = { untilDay, readAt: untilDay, buckets: [
+    { provider: "codex", costUsd: 10, unpricedRecords: 2 },
+    { provider: "codex", costUsd: 2.5, unpricedRecords: 1 },
+    { provider: "claude", costUsd: 4 },
+  ] };
+  writeFileSync(join(data, "usage-summary-cache-v1.json"), JSON.stringify({ entries: [
+    { summary: { ...summary, sinceDay: "2026-12-06" } },
+    { summary: { ...summary, sinceDay: "2026-11-13" } },
+  ] }));
+  assert.deepEqual(readT3Spend(home)?.byProvider, {
+    codex: { usd: 12.5, unpricedRecords: 3 },
+    claude: { usd: 4, unpricedRecords: 0 },
+  });
 });
 
 test("collect reads Claude and Codex limits from local logs", () => {
@@ -85,6 +106,12 @@ test("collect reads Claude and Codex limits from local logs", () => {
     { type: "event_msg", timestamp: "2026-12-11T09:05:00Z", payload: { type: "token_count", info: { total_token_usage: { input_tokens: 1000, cached_input_tokens: 0, output_tokens: 0 } }, rate_limits: { plan_type: "pro", primary: { used_percent: 12, window_minutes: 10080, resets_at: 4102444800 } } } },
   ];
   writeFileSync(join(day, "rollout-a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+  const anonymous = [
+    { type: "session_meta", timestamp: "2026-12-11T09:00:00Z", payload: { cwd: "/w/Telegram-App" } },
+    { type: "turn_context", payload: { model: "gpt-6.2-sol" } },
+    { ...lines[1], timestamp: "2026-12-11T12:00:00Z", payload: { ...lines[1].payload, info: { total_token_usage: { input_tokens: 1000000, cached_input_tokens: 0, output_tokens: 0 } } } },
+  ];
+  writeFileSync(join(day, "rollout-without-account.jsonl"), anonymous.map((l) => JSON.stringify(l)).join("\n"));
   const state = collect({ home, config, now: Date.parse("2026-12-11T13:00:00Z") });
   const claude = state.accounts.find((a) => a.id === "claude");
   assert.equal(claude.weeklyPct, 42);
@@ -92,6 +119,9 @@ test("collect reads Claude and Codex limits from local logs", () => {
   const pro = state.accounts.find((a) => a.id === OWNER);
   assert.equal(pro.weeklyPct, 12);
   assert.equal(pro.plan, "pro");
+  assert.equal(state.coordination.tokens, 1000000);
+  assert.ok(state.coordination.usdCodex > 0);
+  assert.equal(state.coordination.codex, 0);
   assert.equal(state.accounts.find((a) => a.id === DIMA).blocked, true);
 });
 
