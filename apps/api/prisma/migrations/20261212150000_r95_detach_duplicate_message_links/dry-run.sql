@@ -3,7 +3,10 @@ SELECT kind, count(*) AS posts FROM (
 WITH shared AS (
   SELECT p.id, m.mid,
     row_number() OVER (
-      PARTITION BY p."telegramChannelId", m.mid ORDER BY p."createdAt", p.id
+      PARTITION BY p."telegramChannelId", m.mid
+      ORDER BY (p."telegramRemoteStatus" = 'PUBLISHED') DESC,
+        (p."telegramIdVerificationStatus" = 'VERIFIED') DESC,
+        p."createdAt", p.id
     ) AS rn
   FROM "TelegramManagedPost" p
   CROSS JOIN LATERAL unnest(p."telegramMessageIds") AS m(mid)
