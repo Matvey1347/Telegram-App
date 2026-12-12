@@ -3,11 +3,11 @@
 // model for a task and moves on to the next model when a provider is out of
 // usage. It never runs in production and adds no runtime work to the app.
 // Rules and examples: docs/agents/MULTI_AGENT.md.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkPolicy } from "./limits-policy.mjs";
 import { collect, readConfig, saveUsageState } from "./usage-collect.mjs";
 
@@ -202,6 +202,16 @@ function withReportBack(message, opts) {
 (settle применяется в конце хода). Если инструмента нет, пропусти этот шаг.`;
 }
 
+// A launch changes what is "in progress": refresh the owner's progress site in
+// the background (throttled inside progress.mjs), never blocking or failing the launch.
+function refreshSite() {
+  if (process.env.NEXELOQ_NO_SITE_REFRESH) return;
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    spawn(process.execPath, [join(here, "progress.mjs"), "publish"], { detached: true, stdio: "ignore", cwd: join(here, "..", "..") }).unref();
+  } catch {}
+}
+
 function attempt(candidate, instance, opts) {
   const args = [
     "thread",
@@ -349,6 +359,7 @@ function main() {
         console.error(`  ${instance} is out of usage, trying the next model`);
         continue;
       }
+      if (!result.error) refreshSite();
       console.log(
         JSON.stringify(
           { provider: instance, model: candidate.model, ...result },

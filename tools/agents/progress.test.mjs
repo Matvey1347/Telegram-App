@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
-import { loadTasks, parseTask, renderDigest, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { loadTasks, parseTask, publishNow, renderDigest, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -71,4 +73,17 @@ test("summarizeModels totals spend per model and per closed task", () => {
   assert.equal(m.sonnet.usdPerClosedTask, 9);
   assert.equal(m.opus.usdPerClosedTask, 6);
   assert.equal(m.opus.byStatus.done, 6);
+});
+
+test("site refresh is throttled and single-flight", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-site-"));
+  process.env.NEXELOQ_AGENT_STATE = dir;
+  try {
+    writeFileSync(join(dir, "site-last-publish"), "x");
+    assert.equal(publishNow({ tasks: [], deploy: false }), "throttled");
+    writeFileSync(join(dir, "site-publish.lock"), "1");
+    assert.equal(publishNow({ tasks: [], deploy: false, minGapMs: 0 }), "busy");
+  } finally {
+    delete process.env.NEXELOQ_AGENT_STATE;
+  }
 });
