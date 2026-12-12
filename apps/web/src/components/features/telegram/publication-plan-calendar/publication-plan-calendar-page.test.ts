@@ -5,7 +5,7 @@ import {
   isPublicationCalendarLoading,
   shouldLoadPublicationCalendar,
 } from "./publication-plan-calendar-page";
-import { indexPublicationCalendarItems } from "./publication-calendar-index";
+import { conflictingSlotEvents, indexPublicationCalendarItems } from "./publication-calendar-index";
 
 describe("isPublicationCalendarLoading", () => {
   it("keeps the loading state visible while the derived default plan loads", () => {
@@ -129,4 +129,54 @@ describe("indexPublicationCalendarItems", () => {
     expect(withoutSlot.get("2026-10-25")?.outsideEvents).toEqual([first, second]);
   });
 
+  it("keeps same-time ads in different channels apart but flags the same channel", () => {
+    const scheduledAt = "2026-10-25T16:10:00.000Z";
+    const ad = (id: string, channelId: string, title: string): TelegramPublicationPlanCalendarEvent => ({
+      id,
+      channelId,
+      scheduledAt,
+      title,
+      kind: "AD",
+      slotId: "ad-1810",
+    });
+    const slot = { slotId: "ad-1810", scheduledAt, title: "Ad slot", time: "18:10" };
+    const slotEvents = (events: TelegramPublicationPlanCalendarEvent[]) =>
+      indexPublicationCalendarItems([slot], events, "Europe/Warsaw")
+        .get("2026-10-25")!
+        .eventsBySlot.get(`${slot.slotId}:${scheduledAt}`)!;
+
+    const differentChannels = slotEvents([
+      ad("a1", "channel-a", "Only channel A"),
+      ad("a2", "channel-b", "All except A"),
+    ]);
+    expect(differentChannels).toHaveLength(2);
+    expect(conflictingSlotEvents(differentChannels)).toEqual([]);
+
+    const sameChannel = slotEvents([
+      ad("a1", "channel-a", "First ad"),
+      ad("a3", "channel-a", "Second ad"),
+      ad("a2", "channel-b", "Other channel ad"),
+    ]);
+    expect(conflictingSlotEvents(sameChannel).map((event) => event.id)).toEqual(["a1", "a3"]);
+  });
+  it("does not lose a same-channel conflict when the same ad title also runs in another channel", () => {
+    const scheduledAt = "2026-10-25T16:10:00.000Z";
+    const ad = (id: string, channelId: string, title: string): TelegramPublicationPlanCalendarEvent => ({
+      id,
+      channelId,
+      scheduledAt,
+      title,
+      kind: "AD",
+      slotId: "ad-1810",
+    });
+    const slot = { slotId: "ad-1810", scheduledAt, title: "Ad slot", time: "18:10" };
+    const events = indexPublicationCalendarItems(
+      [slot],
+      [ad("x-a", "channel-a", "Shared ad"), ad("x-b", "channel-b", "Shared ad"), ad("y-a", "channel-a", "Other ad")],
+      "Europe/Warsaw",
+    )
+      .get("2026-10-25")!
+      .eventsBySlot.get(`${slot.slotId}:${scheduledAt}`)!;
+    expect(conflictingSlotEvents(events).map((event) => event.id).sort()).toEqual(["x-a", "y-a"]);
+  });
 });

@@ -26,6 +26,8 @@ import { GlobalRefreshButton } from "@/components/layout/global-refresh-button";
 import { useSystemBotWorkspaceSync } from "@/components/layout/use-system-bot-workspace-sync";
 import { NotificationCenter } from "@/components/features/operations/notifications/notification-center";
 import { LanguageSwitcher } from "@/components/layout/language-switcher";
+import { MobileAccountLink } from "@/components/layout/mobile-account-link";
+import { PullToRefresh } from "@/components/layout/pull-to-refresh";
 import { AppPwaNavigation } from "@/components/layout/app-pwa-navigation";
 import pwaStyles from "@/components/layout/app-pwa-navigation.module.css";
 import { FinanceDisplayProvider } from "@/providers/finance-display-provider";
@@ -239,6 +241,7 @@ export function AppShell({ children }: {
   const regionalControls = <>
     <LanguageSwitcher />
     <GlobalRefreshButton compact refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />
+    <MobileAccountLink account={currentAccount} />
   </>;
 
   return (
@@ -250,6 +253,7 @@ export function AppShell({ children }: {
       loadRates={pathname === "/" || pathname === "/finance" || pathname === "/workspace-members" || pathname === "/settings"}
     >
     <div className={`${pwaStyles.layout} min-h-dvh overflow-x-hidden bg-neutral-950 text-neutral-100`}>
+      <PullToRefresh refreshing={refreshing} onRefresh={() => void handleGlobalRefresh()} />
       <header className={pwaStyles.header}>
         <button
           type="button"
