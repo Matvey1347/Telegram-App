@@ -46,7 +46,7 @@ CREATE INDEX "WorkspaceJob_expiresAt_idx" ON "WorkspaceJob"("expiresAt");
 -- Partial indexes: Prisma cannot express a WHERE clause.
 -- Startup recovery and deadline-ordered selection read only unfinished jobs.
 CREATE INDEX "WorkspaceJob_unfinished_idx"
-    ON "WorkspaceJob"("deadlineAt", "nextAttemptAt", "createdAt")
+    ON "WorkspaceJob"("deadlineAt", "createdAt")
     WHERE "status" IN ('QUEUED', 'RUNNING');
 -- One active job per subject; a second request is answered with the first job.
 CREATE UNIQUE INDEX "WorkspaceJob_active_subject_key"

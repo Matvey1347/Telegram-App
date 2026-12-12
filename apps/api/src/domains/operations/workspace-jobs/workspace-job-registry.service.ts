@@ -27,6 +27,9 @@ export class WorkspaceJobRegistry {
   private readonly definitions = new Map<string, WorkspaceJobKindDefinition>();
 
   register(definition: WorkspaceJobKindDefinition) {
+    if (this.definitions.has(definition.kind)) {
+      throw new Error(`Job kind ${definition.kind} is already registered`);
+    }
     this.definitions.set(definition.kind, definition);
   }
 

@@ -20,7 +20,10 @@ export function isActiveWorkspaceJob(status: string) {
 
 /** The server owns the polling cadence, so its cost can be tuned in one place. */
 export function nextPollInMs(
-  row: Pick<WorkspaceJobRow, 'status' | 'createdAt' | 'nextAttemptAt'>,
+  row: Pick<
+    WorkspaceJobRow,
+    'status' | 'createdAt' | 'startedAt' | 'nextAttemptAt'
+  >,
   now: number,
 ) {
   if (!isActiveWorkspaceJob(row.status)) return null;
@@ -29,7 +32,7 @@ export function nextPollInMs(
       ? row.nextAttemptAt.getTime() - now
       : 0;
   const cadence =
-    now - row.createdAt.getTime() < FAST_POLL_WINDOW_MS
+    now - (row.startedAt ?? row.createdAt).getTime() < FAST_POLL_WINDOW_MS
       ? FAST_POLL_MS
       : SLOW_POLL_MS;
   return Math.min(MAX_POLL_MS, Math.max(cadence, untilRetry));
@@ -37,7 +40,8 @@ export function nextPollInMs(
 
 export function toWorkspaceJob(
   row: WorkspaceJobRow,
-  kindSupported: boolean,
+  /** `canManage`: the viewer may edit the subject, so may cancel and retry. */
+  viewer: { kindSupported: boolean; canManage: boolean },
   now = Date.now(),
 ): WorkspaceJob {
   const active = isActiveWorkspaceJob(row.status);
@@ -66,9 +70,11 @@ export function toWorkspaceJob(
     failuresTruncated: row.failedCount > failures.length,
     error: row.errorCode ? { code: row.errorCode } : null,
     cancelRequested: Boolean(row.cancelRequestedAt),
-    canCancel: active && !row.cancelRequestedAt,
+    canCancel: viewer.canManage && active && !row.cancelRequestedAt,
     canRetry:
-      kindSupported && (row.status === 'PARTIAL' || row.status === 'FAILED'),
+      viewer.canManage &&
+      viewer.kindSupported &&
+      (row.status === 'PARTIAL' || row.status === 'FAILED'),
     nextPollInMs: nextPollInMs(row, now),
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
