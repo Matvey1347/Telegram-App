@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConsumerFinanceLimit } from "@telegram-system/shared";
 import {
@@ -38,6 +39,9 @@ export function FinanceBudget({
   const client = useQueryClient();
   const [categoryId, setCategoryId] = useState("");
   const [amount, setAmount] = useState("");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [editorOpen, setEditorOpen] = useState(false);
   const [deleting, setDeleting] = useState<ConsumerFinanceLimit | null>(null);
   // Dashboard, references and planning reads are independent and start together.
@@ -55,7 +59,7 @@ export function FinanceBudget({
     queryFn: () => consumerFinancePlanningApi.smartLimits(botId),
   });
   const save = useMutation({
-    mutationFn: () =>
+    mutationFn: (amount: string) =>
       consumerFinancePlanningApi.saveLimit(botId, {
         categoryId,
         amount,
@@ -163,11 +167,10 @@ export function FinanceBudget({
                 ))}
             </Select>
           </FormField>
-          <FormField
-            label={t.monthlyBudget}
-          >
+          <FormField label={t.monthlyBudget} error={amountError}>
             <Input
               inputMode="decimal"
+              aria-invalid={!!amountError}
               suffix={dashboardData.profile.defaultCurrency}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -175,8 +178,10 @@ export function FinanceBudget({
           </FormField>
           <Button
             className="w-full sm:col-span-2"
-            disabled={!categoryId || !amount || save.isPending}
-            onClick={() => save.mutate()}
+            disabled={!categoryId || !normalizedAmount || save.isPending}
+            onClick={() => {
+              if (normalizedAmount) save.mutate(normalizedAmount);
+            }}
           >
             {t.saveBudget}
           </Button>

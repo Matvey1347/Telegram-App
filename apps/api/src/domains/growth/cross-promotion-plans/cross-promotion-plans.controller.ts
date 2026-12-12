@@ -11,6 +11,7 @@ import {
   Query,
   Res,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import type { Response } from 'express';
 import {
@@ -31,15 +32,10 @@ import { StreamResponseService } from '../../../common/stream/stream-response.se
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
+import { CrossPromotionPlanHold } from './cross-promotion-plan-hold.interceptor';
+import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
-import { WorkspaceJobSubjectIdle } from '../../operations/workspace-jobs/workspace-job-subject-idle.guard';
-import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
-
-/** A plan that a job is working on takes no other change until the job ends. */
-export const CrossPromotionPlanIdle = WorkspaceJobSubjectIdle(
-  'CROSS_PROMOTION_PLAN',
-);
 
 @UseGuards(JwtAuthGuard)
 @Controller('cross-promotion-plans')
@@ -51,7 +47,7 @@ export class CrossPromotionPlansController {
     private readonly botNotification: CrossPromotionPlanBotNotificationService,
     private readonly drafts: CrossPromotionPlanDraftService,
     private readonly timeMoves: CrossPromotionPublicationTimeMoveService,
-    private readonly jobs: WorkspaceJobsService,
+    private readonly holds: CrossPromotionPlanHoldService,
     private readonly admission: CrossPromotionScheduleAdmissionService,
   ) {}
 
@@ -95,7 +91,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/draft')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   updateDraft(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -105,7 +101,7 @@ export class CrossPromotionPlansController {
   }
 
   @Delete(':id')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.scheduling.remove(user.sub, id);
   }
@@ -120,18 +116,19 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/merge')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   async mergeHistorical(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: MergeCrossPromotionPlanDto,
   ) {
-    // The merge deletes the source plan, which the guard of `:id` does not see.
-    await this.jobs.assertSubjectIdle(user.sub, {
-      type: 'CROSS_PROMOTION_PLAN',
-      id: dto.sourcePlanId,
-    });
-    return this.service.mergeHistorical(user.sub, id, dto.sourcePlanId);
+    // The merge deletes the source plan, which the hold of `:id` does not see.
+    const release = await this.holds.hold(user.sub, dto.sourcePlanId);
+    try {
+      return await this.service.mergeHistorical(user.sub, id, dto.sourcePlanId);
+    } finally {
+      await release();
+    }
   }
 
   @Post(':id/refresh-invite-links')
@@ -140,7 +137,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   updateCompleted(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -150,7 +147,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/details')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   updateDetails(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -160,7 +157,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/schedule-stream')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   replaceAndSchedule(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -183,7 +180,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publish-now-stream')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   replaceAndPublishNow(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -205,7 +202,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/publications/:publicationId/telegram')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   updatePublicationInTelegram(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -234,7 +231,7 @@ export class CrossPromotionPlansController {
    * Telegram refused a channel. See CrossPromotionPublicationTimesMoveResponse.
    */
   @Patch(':id/publications/:publicationId/times')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   movePublicationTimes(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -248,7 +245,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/publications/:publicationId/channels/:channelId/schedule')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   updatePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -266,7 +263,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/channels/:channelId/replace-schedule')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   replacePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -284,7 +281,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/publish-now-stream')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   replacePublicationAndPublishNow(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -308,7 +305,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/resume-stream')
-  @UseGuards(CrossPromotionPlanIdle)
+  @UseInterceptors(CrossPromotionPlanHold)
   resume(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,

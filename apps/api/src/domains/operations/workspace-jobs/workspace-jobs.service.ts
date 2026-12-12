@@ -154,7 +154,19 @@ export class WorkspaceJobsService {
     subject: Pick<WorkspaceJobSubject, 'type' | 'id'>,
   ) {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
-    const busy = await this.busySubject(workspaceId, subject);
+    await this.assertSubjectIdleIn(this.prisma, workspaceId, subject);
+  }
+
+  /**
+   * The same refusal as a statement of the caller's transaction: it begins
+   * under the lock the caller holds and needs no second connection.
+   */
+  async assertSubjectIdleIn(
+    db: Pick<Prisma.TransactionClient, 'workspaceJob'>,
+    workspaceId: string,
+    subject: Pick<WorkspaceJobSubject, 'type' | 'id'>,
+  ) {
+    const busy = await this.busySubject(workspaceId, subject, db);
     if (busy) {
       throw conflict(
         'WORKSPACE_JOB_SUBJECT_BUSY',
@@ -423,9 +435,10 @@ export class WorkspaceJobsService {
   private busySubject(
     workspaceId: string,
     subject: { type: string; id: string } | null | undefined,
+    db: Pick<Prisma.TransactionClient, 'workspaceJob'> = this.prisma,
   ) {
     return subject
-      ? this.prisma.workspaceJob.findFirst({
+      ? db.workspaceJob.findFirst({
           where: {
             workspaceId,
             subjectType: subject.type,

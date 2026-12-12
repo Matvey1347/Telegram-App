@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceSavingsGoal,
@@ -67,10 +68,18 @@ export function FinanceSavingsActionModal({
   );
   const [accountId, setAccountId] = useState(eligibleAccounts[0]?.id ?? "");
   const [amount, setAmount] = useState("");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [date, setDate] = useState(todayInputValue());
   const [note, setNote] = useState("");
   const [transferId, setTransferId] = useState("");
   const [toGoalId, setToGoalId] = useState(destinations[0]?.id ?? "");
+  const canSubmit =
+    !pending &&
+    !!accountId &&
+    normalizedAmount !== null &&
+    (action !== "REALLOCATE" || !!toGoalId);
   const title =
     action === "ALLOCATE"
       ? t.allocate
@@ -83,9 +92,10 @@ export function FinanceSavingsActionModal({
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!canSubmit) return;
           onSubmit({
             accountId,
-            amount,
+            amount: normalizedAmount,
             occurredAt: dateInputToIso(date),
             note: note.trim() || undefined,
             linkedTransferId: transferId.trim() || undefined,
@@ -114,9 +124,10 @@ export function FinanceSavingsActionModal({
               ))}
             </Select>
           </FormField>
-          <FormField label={t.amount} required>
+          <FormField label={t.amount} error={amountError} required>
             <Input
               inputMode="decimal"
+              aria-invalid={!!amountError}
               suffix={goal.currency}
               value={amount}
               onChange={(e) => setAmount(e.target.value)}
@@ -169,15 +180,7 @@ export function FinanceSavingsActionModal({
           <Button type="button" variant="cancel" onClick={onClose}>
             {t.cancel}
           </Button>
-          <Button
-            type="submit"
-            disabled={
-              pending ||
-              !accountId ||
-              Number(amount) <= 0 ||
-              (action === "REALLOCATE" && !toGoalId)
-            }
-          >
+          <Button type="submit" disabled={!canSubmit}>
             {pending ? t.saving : title}
           </Button>
         </div>
