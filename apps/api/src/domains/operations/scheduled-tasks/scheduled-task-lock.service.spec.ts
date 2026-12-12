@@ -18,7 +18,6 @@ describe('ScheduledTaskLockService', () => {
           }),
         ),
         updateMany: jest.fn().mockResolvedValue({ count: takeoverCount }),
-        deleteMany: jest.fn().mockResolvedValue({ count: 1 }),
       },
     };
     return {
@@ -60,13 +59,5 @@ describe('ScheduledTaskLockService', () => {
       }),
     ).resolves.toBe(true);
     expect(prisma.scheduledTaskLease.updateMany).toHaveBeenCalledTimes(1);
-  });
-
-  it('drops every lease of the owner on shutdown', async () => {
-    const { locks, prisma } = setup(0);
-    await locks.releaseAllOwnedBy('owner-a');
-    expect(prisma.scheduledTaskLease.deleteMany).toHaveBeenCalledWith({
-      where: { ownerId: 'owner-a' },
-    });
   });
 });

@@ -35,7 +35,8 @@ import { ScheduledTaskDomainDueResolverService } from './scheduled-task-domain-d
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
-const SHUTDOWN_WAIT_MS = 20_000;
+// Shares the 25s process budget with the workspace job runner's own wait.
+const SHUTDOWN_WAIT_MS = 8_000;
 
 @Injectable()
 export class ScheduledTasksService
@@ -90,7 +91,7 @@ export class ScheduledTasksService
   /**
    * Must be the destroy hook: Nest runs every `onModuleDestroy` before the
    * global Prisma module disconnects. Running tasks get a bounded window to
-   * finish; whatever is left hands its claim back for the next owner.
+   * finish and clear their own claims.
    */
   async onModuleDestroy() {
     this.stop();
@@ -102,11 +103,11 @@ export class ScheduledTasksService
       }),
     ]);
     clearTimeout(giveUp);
-    try {
-      await this.runner.releaseOwnedClaims();
-    } catch (error) {
+    if (this.running.size) {
+      // Never hand back a live occurrence: the next owner would run it twice.
+      // It keeps its claim; the TTL (or its own completion) clears it.
       this.logger.warn(
-        `Scheduled task claim hand-back failed: ${sanitizeOperationalError(error)}`,
+        `SCHEDULED_TASK_SHUTDOWN_TIMEOUT ${this.running.size} still running`,
       );
     }
   }

@@ -97,18 +97,6 @@ export class ScheduledTaskRunnerService {
     }
   }
 
-  /**
-   * Shutdown hand-back: frees every claim and lease this process holds without
-   * advancing the occurrence, so another owner picks it up on its next tick.
-   */
-  async releaseOwnedClaims() {
-    await this.prisma.scheduledTaskConfig.updateMany({
-      where: { scheduledClaimOwner: this.ownerId },
-      data: { scheduledClaimOwner: null, scheduledClaimExpiresAt: null },
-    });
-    await this.locks.releaseAllOwnedBy(this.ownerId);
-  }
-
   private async releaseClaim(configId: string) {
     try {
       await this.prisma.scheduledTaskConfig.updateMany({

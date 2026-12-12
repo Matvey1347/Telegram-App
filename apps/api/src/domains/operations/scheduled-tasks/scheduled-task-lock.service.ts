@@ -51,11 +51,6 @@ export class ScheduledTaskLockService {
     });
   }
 
-  /** Drops every lease this process still holds, for a clean shutdown. */
-  async releaseAllOwnedBy(ownerId: string) {
-    await this.prisma.scheduledTaskLease.deleteMany({ where: { ownerId } });
-  }
-
   async renew(lockKey: string, ownerId: string, ttlMs = 10 * 60_000) {
     return this.prisma.scheduledTaskLease.updateMany({
       where: { lockKey, ownerId },

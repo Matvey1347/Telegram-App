@@ -82,7 +82,6 @@ describe('ScheduledTaskRunnerService', () => {
       acquire: jest.fn().mockResolvedValue(true),
       renew: jest.fn().mockResolvedValue({ count: 1 }),
       release: jest.fn().mockResolvedValue(undefined),
-      releaseAllOwnedBy: jest.fn().mockResolvedValue(undefined),
     };
     const notify =
       options.notify ??
@@ -328,22 +327,5 @@ describe('ScheduledTaskRunnerService', () => {
       data: { scheduledClaimOwner: null, scheduledClaimExpiresAt: null },
     });
     expect(fixture.locks.release).toHaveBeenCalled();
-  });
-
-  it('hands back every owned claim and lease on shutdown without advancing', async () => {
-    const { runner, prisma, locks } = setup();
-    await runner.releaseOwnedClaims();
-    const call = prisma.scheduledTaskConfig.updateMany.mock.calls[0][0] as {
-      where: { scheduledClaimOwner: string };
-      data: Record<string, unknown>;
-    };
-    expect(call.data).toEqual({
-      scheduledClaimOwner: null,
-      scheduledClaimExpiresAt: null,
-    });
-    expect(call.data).not.toHaveProperty('nextScheduledRunAt');
-    expect(locks.releaseAllOwnedBy).toHaveBeenCalledWith(
-      call.where.scheduledClaimOwner,
-    );
   });
 });

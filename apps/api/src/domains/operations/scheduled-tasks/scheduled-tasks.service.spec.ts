@@ -104,7 +104,6 @@ describe('ScheduledTasksService', () => {
     const runner = {
       executeScheduledOccurrence: jest.fn().mockResolvedValue(null),
       executeManual: jest.fn().mockResolvedValue({ id: 'run-1' }),
-      releaseOwnedClaims: jest.fn().mockResolvedValue(undefined),
     };
     const service = new ScheduledTasksService(
       prisma as never,
@@ -623,43 +622,36 @@ describe('ScheduledTasksService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('lets a running task finish before the pool closes, then hands claims back', async () => {
+  it('lets a running task finish before onModuleDestroy returns', async () => {
     const { service, runner, config, prisma } = setup();
-    const events: string[] = [];
     let finish!: () => void;
     runner.executeScheduledOccurrence.mockImplementation(
       () =>
         new Promise((resolve) => {
-          finish = () => {
-            events.push('task-finished');
-            resolve(null);
-          };
+          finish = () => resolve(null);
         }),
     );
-    runner.releaseOwnedClaims.mockImplementation(() => {
-      events.push('claims-released');
-      return Promise.resolve();
-    });
     prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
     await service.tick();
-    const destroyed = service.onModuleDestroy().then(() => {
-      events.push('destroyed');
+    let destroyed = false;
+    const pending = service.onModuleDestroy().then(() => {
+      destroyed = true;
     });
-    await Promise.resolve();
-    expect(events).toEqual([]);
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(destroyed).toBe(false);
     finish();
-    await destroyed;
-    expect(events).toEqual(['task-finished', 'claims-released', 'destroyed']);
+    await pending;
+    expect(destroyed).toBe(true);
   });
 
-  it('gives up waiting after the shutdown window and still releases claims', async () => {
+  it('stops waiting after the shutdown window without releasing a live task', async () => {
     const { service, runner, config, prisma } = setup();
     runner.executeScheduledOccurrence.mockReturnValue(new Promise(() => {}));
     prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
     await service.tick();
-    const destroyed = service.onModuleDestroy();
-    await jest.advanceTimersByTimeAsync(20_000);
-    await destroyed;
-    expect(runner.releaseOwnedClaims).toHaveBeenCalledTimes(1);
+    const pending = service.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(8_000);
+    await pending;
+    expect(prisma.scheduledTaskConfig.updateMany).not.toHaveBeenCalled();
   });
 });
