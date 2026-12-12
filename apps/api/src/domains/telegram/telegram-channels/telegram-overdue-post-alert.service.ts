@@ -119,7 +119,12 @@ export class TelegramOverduePostAlertService {
         select: { scheduledAt: true },
       }),
       this.prisma.telegramManagedPostOverdueAlert.findFirst({
-        where: { sentAt: null, retryAt: { not: null } },
+        // A retry for a post that has since gone out is not work.
+        where: {
+          sentAt: null,
+          retryAt: { not: null },
+          managedPost: missedWhere(now, false),
+        },
         orderBy: { retryAt: 'asc' },
         select: { retryAt: true },
       }),

@@ -84,8 +84,13 @@ function setup(posts: Row[], sendResult: any = { status: 'SENT' }) {
         if (ok) Object.assign(row, data);
         return { count: ok ? 1 : 0 };
       }),
-      findFirst: jest.fn(async () => {
-        const rows = [...alerts.values()].filter((r) => !r.sentAt && r.retryAt);
+      findFirst: jest.fn(async ({ where }: Row) => {
+        const rows = [...alerts.values()].filter(
+          (r) =>
+            !r.sentAt &&
+            r.retryAt &&
+            matches(posts.find((p) => p.id === r.postId)!, where.managedPost, alerts),
+        );
         return rows[0] ?? null;
       }),
     },
@@ -195,5 +200,15 @@ describe('TelegramOverduePostAlertService', () => {
     const done = setup([post()]);
     await done.service.processOverdue(now);
     expect(await done.service.nextDueAt(now)).toBeNull();
+  });
+
+  it('nextDueAt is null for a post that went out after a retry row was stored', async () => {
+    const posts = [post()];
+    const { service, alerts } = setup(posts, { status: 'NOT_CONNECTED' });
+    await service.processOverdue(now);
+    expect(alerts.get('p1')!.retryAt).not.toBeNull();
+    posts[0].status = 'PUBLISHED';
+    posts[0].telegramMessageIds = ['7'];
+    expect(await service.nextDueAt(now)).toBeNull();
   });
 });
