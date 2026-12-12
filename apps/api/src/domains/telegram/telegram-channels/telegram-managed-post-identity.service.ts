@@ -27,8 +27,11 @@ import {
   managedPostIdentityReadyWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
+import { collectSequenceMatches } from './managed-post-identity-sequences';
 import {
   selectPublishedIdentityMatch,
+  claimedMessageIds,
+  loadChannelPeers,
   unclaimedMatch,
 } from './managed-post-identity-match';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
@@ -42,7 +45,7 @@ export type ManagedPostIdentityMessage = {
   html?: string;
 };
 
-type IdentityCandidate = {
+export type IdentityCandidate = {
   text: string | null;
   imageCount: number;
   publishMode: string | null;
@@ -75,75 +78,25 @@ export class TelegramManagedPostIdentityService {
     post: IdentityCandidate,
     recentPublished: ManagedPostIdentityMessage[],
     ownSlot = false,
+    claimed?: ReadonlySet<string>,
   ) {
     const expected = this.normalizedPlainText(post.text || '');
     if (!expected) return null;
     const ordered = [...recentPublished].sort(
       (left, right) => Number(left.id) - Number(right.id),
     );
-    const matches: Array<{
-      messageIds: string[];
-      matchedMessage: ManagedPostIdentityMessage;
-    }> = [];
-    for (let start = 0; start < ordered.length; start += 1) {
-      for (
-        let end = start;
-        end < Math.min(ordered.length, start + post.imageCount + 10);
-        end += 1
-      ) {
-        const sequence = ordered.slice(start, end + 1);
-        const dated = sequence.filter((message) => message.date);
-        if (
-          dated.length > 1 &&
-          new Date(dated[dated.length - 1].date!).getTime() -
-            new Date(dated[0].date!).getTime() >
-            120_000
-        ) {
-          break;
-        }
-        const visible = sequence
-          .map((message) => message.text || '')
-          .filter(Boolean)
-          .join('\n\n');
-        if (normalizeTelegramPlainText(visible) !== expected) continue;
-        const matched = sequence.findLast((message) => Boolean(message.text));
-        if (!matched) continue;
-        if (post.scheduledAt && matched.date) {
-          const distance = Math.abs(
-            new Date(matched.date).getTime() - post.scheduledAt.getTime(),
-          );
-          const matchWindowMs =
-            post.origin === TelegramManagedPostOrigin.TELEGRAM
-              ? 24 * 60 * 60_000
-              : this.publicationMatchWindowMs;
-          if (distance > matchWindowMs) continue;
-        }
-        const media = sequence.filter((message) => message.hasMedia);
-        // Telegram reports generated link previews as media too. A text-only
-        // managed post can therefore have remote media without containing an
-        // uploaded image; exact text and publication time still identify it.
-        if (post.imageCount > 0 && media.length !== post.imageCount) continue;
-        if (
-          post.imageCount > 1 &&
-          media.some((message) => message.groupedId) &&
-          new Set(media.map((message) => message.groupedId)).size !== 1
-        ) {
-          continue;
-        }
-        if (
-          post.publishMode === 'IMAGES_THEN_TEXT' &&
-          post.imageCount > 0 &&
-          !sequence.some((message) => !message.hasMedia && message.text)
-        ) {
-          continue;
-        }
-        matches.push({
-          messageIds: sequence.map((message) => message.id),
-          matchedMessage: matched,
-        });
-      }
-    }
-    return selectPublishedIdentityMatch(matches, post.scheduledAt, ownSlot);
+    const matches = collectSequenceMatches(
+      post,
+      ordered,
+      expected,
+      this.publicationMatchWindowMs,
+    );
+    return selectPublishedIdentityMatch(
+      matches,
+      post.scheduledAt,
+      ownSlot,
+      claimed,
+    );
   }
 
   primaryMessageId(messageIds: string[], imageCount: number) {
@@ -591,6 +544,11 @@ export class TelegramManagedPostIdentityService {
         result.skipped += channelPosts.length;
         continue;
       }
+      const peers = await loadChannelPeers(
+        this.prisma,
+        channelId,
+        remote.recentPublished,
+      );
       for (const post of channelPosts) {
         result.checked += 1;
         // GramJS currently exposes Bot API rich messages without their rich
@@ -625,8 +583,24 @@ export class TelegramManagedPostIdentityService {
             },
             remote.recentPublished,
             true,
+            claimedMessageIds(peers, post.id),
           );
-        const match = await unclaimedMatch(this.prisma, post, found);
+        const match = unclaimedMatch(peers, post, found, (text) =>
+          this.normalizedPlainText(text),
+        );
+        if (
+          match &&
+          post.telegramLinkSource !== TelegramManagedPostLinkSource.MANUAL
+        ) {
+          // Later posts of this pass must see the message as taken.
+          peers.set(post.id, {
+            id: post.id,
+            text: post.text,
+            status: post.status,
+            scheduledAt: post.scheduledAt,
+            telegramMessageIds: match.messageIds,
+          });
+        }
         const currentIdsMatch =
           Boolean(match) &&
           match!.messageIds.length === post.telegramMessageIds.length &&

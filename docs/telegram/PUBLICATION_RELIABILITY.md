@@ -420,13 +420,23 @@ text, media count and time window. Two cases kept really published posts
   stored text still holds the entity: a still-scheduled import is rewritten by
   the next scheduled-post import, a published one keeps it until a data fix.
 - **Recurring caption.** When several posts share one visible text, each of
-  them matches the others' messages. Automatic reconciliation alone
-  (`findPublishedIdentity(..., ownSlot = true)`) then takes the single
-  publication released from one second before to 90 seconds after the post's
-  own slot (production p99 is 48 s), and only if no other post of the channel
-  already holds that message (`unclaimedMatch`). Deletion, rescheduling,
-  explicit sync and recovery keep the strict rule: several matches are never
-  resolved.
+  them matches the others' messages. Automatic reconciliation and the
+  verification buttons (both pass `ownSlot = true` to
+  `findPublishedIdentity`) then take the single publication released from one
+  second before to 90 seconds after the post's own slot (production p99 is
+  48 s). Messages that already identify another post of the channel are
+  dropped before that choice (`claimedMessageIds`), so a neighbour holding its
+  message cannot keep the post ambiguous. The choice is refused
+  (`unclaimedMatch`) when another post of the channel with the same visible
+  text, still `SCHEDULED`/`PUBLISHING` and holding no message yet, is scheduled
+  within 90 s before to 1 s after the chosen message: that post may own it and
+  has not been reconciled, and a wrong link would make `deleteAt` remove its
+  message. Other texts, drafts, failed posts and posts that already hold a
+  message never block. A rival with no `scheduledAt` cannot be placed in time
+  and is not detected. Both checks use one query per channel per pass
+  (`loadChannelPeers`), updated in memory as posts are linked. Deletion,
+  rescheduling, explicit sync and recovery keep the
+  strict rule: several matches are never resolved.
 
 Rollout: every promoted post runs the existing transition (dependant repair,
 `deleteAt` from the old publication date). Before deploying, count overdue
