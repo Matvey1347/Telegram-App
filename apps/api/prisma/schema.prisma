@@ -1038,6 +1038,8 @@ model Workspace {
   publicationNotificationDueAt             DateTime?
   coverageNotificationDestination          PublicationNotificationDestination @default(TELEGRAM_GROUP)
   coverageNotificationSentKeys             String[] @default([])
+  publicationCheckDueAt                    DateTime?
+  publicationCheckSentKeys                 String[] @default([])
   autopilotNotificationDestination         PublicationNotificationDestination @default(TELEGRAM_GROUP)
   autopilotErrorNotificationDestination    PublicationNotificationDestination @default(TELEGRAM_GROUP)
   scheduledConfirmationDestination        PublicationConfirmationDestination @default(TELEGRAM_PRIVATE)
@@ -1192,6 +1194,7 @@ model Workspace {
   leadQualifications TelegramLeadQualification[]
   leadCandidateDrafts TelegramLeadCandidateDraft[]
   @@index([publicationNotificationDueAt])
+  @@index([publicationCheckDueAt])
 }
 
 model TelegramUserAccountIntegration {
