@@ -404,6 +404,75 @@ describe("FinanceTransactionEditor", () => {
     ).toBe(true);
   });
 
+  it("sends an exact own share for two people and blocks a split above the payment", async () => {
+    vi.mocked(consumerFinanceObligationsApi.createSharedExpense).mockResolvedValue({
+      transaction: { id: "shared" } as ConsumerFinanceTransaction,
+      debts: [],
+    });
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FinanceTransactionEditor
+          botId="bot"
+          accounts={[
+            {
+              id: "a",
+              name: "Card",
+              iconPresentation: { type: "unicode", value: "💳" },
+              type: "CARD",
+              currency: "PLN",
+              openingBalance: "0",
+              balance: "0",
+              defaultCurrency: "PLN",
+            },
+          ]}
+          categories={[]}
+          editing={null}
+          locale="en"
+          timezone="UTC"
+          initiallyOpenType="EXPENSE"
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
+    fireEvent.click(
+      screen.getByRole("option", { name: /Shared expense with repayments/ }),
+    );
+    const save = screen.getByRole("button", { name: "Save transaction" });
+    fireEvent.change(
+      view.container.querySelectorAll('input[inputmode="decimal"]')[0]!,
+      { target: { value: "1000" } },
+    );
+    // A new debtor and a second share for someone who already owes money.
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "Ana" } });
+    fireEvent.change(screen.getByLabelText("Owes"), { target: { value: "333,33" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add person" }));
+    fireEvent.change(screen.getAllByLabelText("Person")[1]!, { target: { value: "Bob" } });
+    // 333.33 + 666.68 is one cent more than the payment.
+    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "666.68" } });
+    expect(save).toBeDisabled();
+    // A pasted amount with a trailing space must not reach the API as is.
+    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "333,33 " } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(consumerFinanceObligationsApi.createSharedExpense).toHaveBeenCalledWith(
+        "bot",
+        expect.objectContaining({
+          amount: "1000",
+          // 1000 - (333.33 + 333.33) is 333.34000000000003 in binary floats.
+          ownShare: "333.34",
+          participants: [
+            expect.objectContaining({ name: "Ana", amount: "333.33" }),
+            expect.objectContaining({ name: "Bob", amount: "333.33" }),
+          ],
+        }),
+      ),
+    );
+  });
+
   it("keeps the editor open and shows an API mutation failure", async () => {
     vi.mocked(consumerFinanceApi.createTransaction).mockRejectedValue(
       new Error("offline"),
