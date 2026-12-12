@@ -227,7 +227,7 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
     saveUsageState(state);
     const snap = buildSnapshot({ tasks, state });
     // Skip the deploy when nothing a viewer can see changed, and cap deploys per day (Vercel Hobby: 100 for the team).
-    const sig = JSON.stringify([snap.tasks.map((t) => [t.id, t.status, t.origin, t.title]), Math.round(Object.values(snap.spend.perTask).reduce((a, r) => a + (r.usd ?? 0), 0))]);
+    const sig = JSON.stringify([snap.tasks.map((t) => [t.id, t.status, t.origin, t.title]), snap.spend.perTask, snap.spend.coordination, snap.spend.otherProjects, snap.spend.t3]);
     const sigFile = join(dir, "site-last-signature");
     const dayFile = join(dir, "site-deploys-today");
     const today = new Date().toISOString().slice(0, 10);

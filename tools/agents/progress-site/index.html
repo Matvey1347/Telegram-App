@@ -88,7 +88,7 @@ const TABS=[["overview","Обзор"],["tasks","Задачи"],["models","Мод
 let INDEX=[],SNAP=null,CACHE={};
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
-const usd=n=>"$"+(n||0).toLocaleString("ru-RU",{maximumFractionDigits:n<10?2:0});
+const usd=(n,precise=false)=>"$"+(n||0).toLocaleString("ru-RU",{maximumFractionDigits:precise||n<10?2:0});
 const pp=n=>(Math.round((n||0)*10)/10)+" п.п.";
 const fmt=iso=>iso?new Date(iso).toLocaleString("ru-RU",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"}):"—";
 const count=l=>Object.fromEntries(ORDER.map(s=>[s,l.filter(t=>t.status===s).length]));
@@ -98,7 +98,17 @@ const sp=id=>SNAP.spend.perTask[id]||null;
 const short=m=>String(m).replace(/^claude-/,"").replace(/^gpt-/,"gpt ");
 const pills=s=>s?Object.entries(s.models).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`<span class="pill">${esc(short(m))} ${usd(v)}</span>`).join(""):"";
 function modelStats(list){const M={};for(const t of list){const s=sp(t.id);if(!s)continue;for(const [m,v] of Object.entries(s.models)){const r=M[m]||(M[m]={usd:0,tasks:0,done:0});r.usd+=v;r.tasks++;if(t.status==="done"||t.status==="accepting")r.done++}}return Object.entries(M).sort((a,b)=>b[1].usd-a[1].usd)}
-function rail(stats,total){if(!stats.length)return `<p class="muted small">Расходов по моделям пока нет.</p>`;return `<div class="rail">${stats.map(([m,r])=>`<div class="mcard"><div class="nm">${esc(short(m))}</div><div class="big">${usd(r.usd)}</div><div class="bar"><i style="width:${total?r.usd/total*100:0}%;background:var(--blue)"></i></div><div class="muted small">${total?Math.round(r.usd/total*100):0}% расходов · задач ${r.tasks}${r.done?`, из них закрыто ${r.done}`:""}</div><div class="muted small">≈ ${usd(r.usd/Math.max(1,r.tasks))} на задачу</div></div>`).join("")}</div>`}
+function projectModelStats(){
+  const stats=new Map(modelStats(SNAP.tasks));
+  for(const [model,amount] of Object.entries(SNAP.spend.coordination?.models??{})){
+    const row=stats.get(model)??{usd:0,tasks:0,done:0};
+    row.coordination=amount;
+    row.usd+=amount;
+    stats.set(model,row);
+  }
+  return [...stats].sort((a,b)=>b[1].usd-a[1].usd);
+}
+function rail(stats,total){if(!stats.length)return `<p class="muted small">Расходов по моделям пока нет.</p>`;return `<div class="rail">${stats.map(([m,r])=>`<div class="mcard"><div class="nm">${esc(short(m))}</div><div class="big">${usd(r.usd,true)}</div><div class="bar"><i style="width:${total?r.usd/total*100:0}%;background:var(--blue)"></i></div><div class="muted small">${total?Math.round(r.usd/total*100):0}% расходов · задач ${r.tasks}${r.done?`, из них закрыто ${r.done}`:""}</div>${r.coordination?`<div class="muted small">Координация ${usd(r.coordination,true)}</div>`:""}${r.tasks?`<div class="muted small">≈ ${usd((r.usd-(r.coordination??0))/r.tasks)} на задачу</div>`:""}</div>`).join("")}</div>`}
 async function load(file){if(!CACHE[file])CACHE[file]=await (await fetch("data/"+file)).json();return CACHE[file]}
 function tabs(active){$("#tabs").innerHTML=TABS.map(([k,v])=>`<a href="#${k}" class="${k===active?"on":""}">${v}</a>`).join("")}
 function taskRow(t){const s=sp(t.id);return `<div class="task" onclick="location.hash='task-${t.id}'"><span class="dot" style="background:${ST[t.status][1]}"></span><div style="flex:1"><div><img class="pb" src="${PROJ[t.project][1]}" alt="${PROJ[t.project][0]}" title="${PROJ[t.project][0]}"> #${t.id} ${esc(t.title)}</div><div class="muted small">${PROJ[t.project][0]} · ${STAGE[t.stage][0]} · ${ST[t.status][0].toLowerCase()}${ORG[t.origin]?" · "+ORG[t.origin]:""}${t.links?" · "+esc(t.links):""} · в деньгах (API): <b>${usd(s?.usd||0)}</b></div>${s?`<div>${pills(s)}</div>`:""}</div></div>`}
@@ -117,7 +127,7 @@ function overview(){
   const total=Object.values(SNAP.spend.perTask).reduce((a,r)=>a+r.usd,0)+(SNAP.spend.coordination?.usd||0);
   return `<div class="card"><h2>Путь</h2><div class="grid">${[1,2,3].map(s=>{const l=SNAP.tasks.filter(t=>t.stage===s);return `<div class="stage ${s===cur?"on":""}"><div class="k">${STAGE[s][0]}${s===cur?" · сейчас":""}</div><div style="font-weight:600;margin-top:4px">${STAGE[s][1]}</div><div class="muted small">готово ${count(l).done} из ${l.length}</div>${bar(l)}</div>`}).join("")}</div></div>
   <div class="card"><h2>Текущее состояние · ${STAGE[cur][0]}<span class="r">готово ${c.done} из ${list.length}</span></h2>${bar(list)}${rows(list,"s"+cur)}<div class="muted small">Всего задач: <b>${SNAP.tasks.length}</b> (Nexeloq и Groshly вместе)</div><div class="muted small" style="margin-top:8px">${STAGE[cur][1]}. Нажмите на строку, чтобы увидеть задачи, модели и расходы.</div></div>
-  <div class="card"><h2>Кто работает</h2>${rail(modelStats(SNAP.tasks),Object.values(SNAP.spend.perTask).reduce((a,r)=>a+r.usd,0))}<a href="#models" class="small">Все модели ›</a></div>
+  <div class="card"><h2>Кто работает</h2>${rail(projectModelStats(),total)}<a href="#models" class="small">Все модели ›</a></div>
   <div class="card"><h2>Расходы по журналам проекта</h2><div class="kpis"><div class="kpi"><div class="muted">Всего, эквивалент API</div><div class="big">${usd(total)}</div></div><div class="kpi"><div class="muted">На задачи</div><div class="big">${usd(total-(SNAP.spend.coordination?.usd||0))}</div></div><div class="kpi"><div class="muted">Координация</div><div class="big">${usd(SNAP.spend.coordination?.usd)}</div></div><div class="kpi"><div class="muted">Снимков в истории</div><div class="big">${INDEX.length}</div></div></div><p class="muted small">Подписки фиксированные; доллары показывают, сколько стоили бы те же токены по ценам API. Подробно во вкладке «Расходы».</p></div>
   ${t3Spend()}
   ${SNAP.plan?.length?`<div class="card"><h2>План оптимизации</h2>${SNAP.plan.map(p=>`<div class="row" style="align-items:flex-start"><span style="color:var(--amber)">•</span><span>${esc(p)}</span></div>`).join("")}</div>`:""}`;
