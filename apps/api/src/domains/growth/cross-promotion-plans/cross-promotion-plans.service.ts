@@ -110,7 +110,7 @@ export class CrossPromotionPlansService {
     await validatePlanInput(this.prisma, workspaceId, dto);
   }
 
-  async create(userId: string, dto: CreateCrossPromotionPlanDto) {
+  async create(userId: string, dto: CreateCrossPromotionPlanDto, id?: string) {
     const workspaceId = await this.workspace(userId);
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
     const publishers = await this.prisma.telegramChannel.findMany({
@@ -178,6 +178,7 @@ export class CrossPromotionPlansService {
       }
       return tx.crossPromotionPlan.create({
         data: {
+          id,
           workspaceId,
           advertiserId: dto.advertiserId || null,
           partnerTelegramUsername: dto.partnerTelegramUsername?.trim() || null,

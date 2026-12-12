@@ -12,13 +12,14 @@ import { createHash } from 'node:crypto';
 import {
   badRequest,
   notFound,
-  StructuredHttpException,
 } from '../../../common/http/structured-http-error';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
 import { WORKSPACE_JOB_ATTEMPTS_EXHAUSTED } from './workspace-job-retry';
 import { WorkspaceJobRunner } from './workspace-job-runner.service';
+import { conflict } from './workspace-job-conflict';
 import { stableJson } from './workspace-job-fingerprint';
 import {
   isActiveWorkspaceJob,
@@ -58,19 +59,6 @@ const ACTIVE = ['QUEUED', 'RUNNING'];
 const NO_PAYLOAD = { payload: true } as const;
 const VIEW = { payload: true, payloadHash: true } as const;
 
-function conflict(
-  code: string,
-  message: string,
-  jobId?: string,
-  status = HttpStatus.CONFLICT,
-) {
-  return new StructuredHttpException(status, {
-    code,
-    message,
-    ...(jobId ? { details: { jobId } } : {}),
-  });
-}
-
 /**
  * Admission order for a section controller:
  * 1. `findReplay` before any write of its own: a repeated request returns the
@@ -87,6 +75,7 @@ export class WorkspaceJobsService {
     private readonly workspace: WorkspaceService,
     private readonly registry: WorkspaceJobRegistry,
     private readonly runner: WorkspaceJobRunner,
+    private readonly cache: ResponseCacheService,
   ) {}
 
   async findReplay(
@@ -127,6 +116,8 @@ export class WorkspaceJobsService {
         },
         omit: VIEW,
       });
+      // Other members read the subject with its job from now on.
+      this.cache.clearWorkspace(input.workspaceId);
       this.runner.wake();
       return { job: this.shape(created), replayed: false };
     } catch (error) {
@@ -287,6 +278,7 @@ export class WorkspaceJobsService {
         payload: Prisma.DbNull,
       },
     });
+    if (count) this.cache.clearWorkspace(workspaceId);
     if (count && job.status === 'RUNNING') {
       // Its last step may have happened without a record of the outcome.
       this.logger.warn(
@@ -365,6 +357,7 @@ export class WorkspaceJobsService {
         busy?.id,
       );
     }
+    this.cache.clearWorkspace(workspaceId);
     this.runner.wake();
     // Whoever won a concurrent request, the answer is the job as it is now.
     return this.get(userId, id);

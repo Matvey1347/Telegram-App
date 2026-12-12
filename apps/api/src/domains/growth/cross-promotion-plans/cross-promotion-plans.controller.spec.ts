@@ -12,6 +12,7 @@ import type { Response } from 'express';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRetentionService } from '../../operations/workspace-jobs/workspace-job-retention.service';
@@ -26,6 +27,7 @@ import {
 } from './cross-promotion-plans.controller';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 
 /** Every route of the controller that changes something, by guard. */
 function changingRoutes() {
@@ -76,7 +78,7 @@ describe('CrossPromotionPlansController', () => {
   });
 
   // A new changing route must be put in one of the two lists on purpose.
-  it('leaves open only routes that touch neither the placements nor the posts', () => {
+  it('leaves open only admission and routes that touch neither placements nor posts', () => {
     expect(changingRoutes().open).toEqual([
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
@@ -84,6 +86,7 @@ describe('CrossPromotionPlansController', () => {
       'POST :id/send-to-bot',
       // No plan yet.
       'POST drafts',
+      'POST schedule-jobs',
       'POST schedule-stream',
     ]);
   });
@@ -108,6 +111,9 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   const plans = {
     mergeHistorical: jest.fn().mockResolvedValue({ merged: true }),
   };
+  const admission = {
+    createAndSchedule: jest.fn().mockResolvedValue({ admitted: 'new' }),
+  };
   const stream = {
     stream: jest.fn((res: Response) => res.status(200).json({ stream: true })),
   };
@@ -129,8 +135,9 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
           resolveWorkspaceIdForUser: () => Promise.resolve('w1'),
         }),
       },
+      ResponseCacheService,
     ],
-    exports: [WorkspaceService],
+    exports: [WorkspaceService, ResponseCacheService],
   })
   class WorkspaceStandInModule {}
 
@@ -145,6 +152,10 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
         { provide: CrossPromotionPlanBotNotificationService, useValue: {} },
         { provide: CrossPromotionPlanDraftService, useValue: {} },
         { provide: CrossPromotionPublicationTimeMoveService, useValue: {} },
+        {
+          provide: CrossPromotionScheduleAdmissionService,
+          useValue: admission,
+        },
       ],
     })
       .overrideProvider(PrismaService)
@@ -217,6 +228,19 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       .post('/cross-promotion-plans/plan-1/merge')
       .send({ sourcePlanId: 'plan-3' })
       .expect(201, { merged: true });
+  });
+
+  it('accepts a job with the key of the request and answers 202', async () => {
+    await http()
+      .post('/cross-promotion-plans/schedule-jobs')
+      .set('Idempotency-Key', 'key-00000001')
+      .send({ title: 'Promotion' })
+      .expect(202, { admitted: 'new' });
+    expect(admission.createAndSchedule).toHaveBeenCalledWith(
+      'user-1',
+      { title: 'Promotion' },
+      'key-00000001',
+    );
   });
 
   it('asks who the caller is before it looks for a job', async () => {
