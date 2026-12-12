@@ -70,10 +70,16 @@ describe('WorkspaceJobSubjectIdle', () => {
     }).compile();
     app = module.createNestApplication();
     // Stands in for the authentication guard of a real controller.
-    app.use((req: { user?: object }, _res: unknown, next: () => void) => {
-      req.user = { sub: 'user-1' };
-      next();
-    });
+    app.use(
+      (
+        req: { user?: object; headers: Record<string, string> },
+        _res: unknown,
+        next: () => void,
+      ) => {
+        if (!req.headers.anonymous) req.user = { sub: 'user-1' };
+        next();
+      },
+    );
     await app.init();
   });
   afterAll(() => app.close());
@@ -107,6 +113,11 @@ describe('WorkspaceJobSubjectIdle', () => {
     busy.set('CROSS_PROMOTION_PLAN:plan-1', 'job-7');
 
     await http().get('/plans/plan-1').expect(200, { read: 'plan-1' });
+    expect(assertSubjectIdle).not.toHaveBeenCalled();
+  });
+
+  it('refuses a request that carries no user instead of failing', async () => {
+    await http().patch('/plans/plan-1').set('anonymous', '1').expect(401);
     expect(assertSubjectIdle).not.toHaveBeenCalled();
   });
 

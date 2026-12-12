@@ -31,6 +31,7 @@ import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { WorkspaceJobSubjectIdle } from '../../operations/workspace-jobs/workspace-job-subject-idle.guard';
+import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 
 /** A plan that a job is working on takes no other change until the job ends. */
 export const CrossPromotionPlanIdle = WorkspaceJobSubjectIdle(
@@ -47,6 +48,7 @@ export class CrossPromotionPlansController {
     private readonly botNotification: CrossPromotionPlanBotNotificationService,
     private readonly drafts: CrossPromotionPlanDraftService,
     private readonly timeMoves: CrossPromotionPublicationTimeMoveService,
+    private readonly jobs: WorkspaceJobsService,
   ) {}
 
   @Get()
@@ -104,11 +106,16 @@ export class CrossPromotionPlansController {
 
   @Post(':id/merge')
   @UseGuards(CrossPromotionPlanIdle)
-  mergeHistorical(
+  async mergeHistorical(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Body() dto: MergeCrossPromotionPlanDto,
   ) {
+    // The merge deletes the source plan, which the guard of `:id` does not see.
+    await this.jobs.assertSubjectIdle(user.sub, {
+      type: 'CROSS_PROMOTION_PLAN',
+      id: dto.sourcePlanId,
+    });
     return this.service.mergeHistorical(user.sub, id, dto.sourcePlanId);
   }
 
