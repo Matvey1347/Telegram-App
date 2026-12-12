@@ -246,6 +246,40 @@ describe('WorkspaceJobsService', () => {
     });
   });
 
+  it('refuses a change of an item only while its job is unfinished', async () => {
+    const { service, prisma, workspace } = setup();
+    const { job } = await service.admit(admission());
+    const plan = { type: 'CROSS_PROMOTION_PLAN', id: 'plan-1' } as const;
+
+    await expect(
+      service.assertSubjectIdle('editor', plan),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'WORKSPACE_JOB_SUBJECT_BUSY',
+        details: { jobId: job.id },
+      },
+    });
+    await expect(
+      service.assertSubjectIdle('editor', { ...plan, id: 'plan-2' }),
+    ).resolves.toBeUndefined();
+    await expect(
+      service.assertSubjectIdle('editor', {
+        type: 'TELEGRAM_AD_SALE',
+        id: 'plan-1',
+      }),
+    ).resolves.toBeUndefined();
+    // The same id in another workspace is another item.
+    workspace.resolveWorkspaceIdForUser.mockResolvedValueOnce('w2');
+    await expect(
+      service.assertSubjectIdle('stranger', plan),
+    ).resolves.toBeUndefined();
+
+    prisma.rows[0].status = 'PARTIAL';
+    await expect(
+      service.assertSubjectIdle('editor', plan),
+    ).resolves.toBeUndefined();
+  });
+
   it('refuses a missing key and an unregistered kind before any write', async () => {
     const { service, prisma } = setup();
 

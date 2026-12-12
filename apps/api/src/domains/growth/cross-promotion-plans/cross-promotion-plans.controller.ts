@@ -30,6 +30,12 @@ import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-sche
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { WorkspaceJobSubjectIdle } from '../../operations/workspace-jobs/workspace-job-subject-idle.guard';
+
+/** A plan that a job is working on takes no other change until the job ends. */
+export const CrossPromotionPlanIdle = WorkspaceJobSubjectIdle(
+  'CROSS_PROMOTION_PLAN',
+);
 
 @UseGuards(JwtAuthGuard)
 @Controller('cross-promotion-plans')
@@ -72,6 +78,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/draft')
+  @UseGuards(CrossPromotionPlanIdle)
   updateDraft(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -81,6 +88,7 @@ export class CrossPromotionPlansController {
   }
 
   @Delete(':id')
+  @UseGuards(CrossPromotionPlanIdle)
   remove(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     return this.scheduling.remove(user.sub, id);
   }
@@ -95,6 +103,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/merge')
+  @UseGuards(CrossPromotionPlanIdle)
   mergeHistorical(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -109,6 +118,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id')
+  @UseGuards(CrossPromotionPlanIdle)
   updateCompleted(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -118,6 +128,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/details')
+  @UseGuards(CrossPromotionPlanIdle)
   updateDetails(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -127,6 +138,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/schedule-stream')
+  @UseGuards(CrossPromotionPlanIdle)
   replaceAndSchedule(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -149,6 +161,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publish-now-stream')
+  @UseGuards(CrossPromotionPlanIdle)
   replaceAndPublishNow(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -170,6 +183,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/publications/:publicationId/telegram')
+  @UseGuards(CrossPromotionPlanIdle)
   updatePublicationInTelegram(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -198,6 +212,7 @@ export class CrossPromotionPlansController {
    * Telegram refused a channel. See CrossPromotionPublicationTimesMoveResponse.
    */
   @Patch(':id/publications/:publicationId/times')
+  @UseGuards(CrossPromotionPlanIdle)
   movePublicationTimes(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -211,6 +226,7 @@ export class CrossPromotionPlansController {
   }
 
   @Patch(':id/publications/:publicationId/channels/:channelId/schedule')
+  @UseGuards(CrossPromotionPlanIdle)
   updatePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -228,6 +244,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/channels/:channelId/replace-schedule')
+  @UseGuards(CrossPromotionPlanIdle)
   replacePublicationChannelSchedule(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -245,6 +262,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/publications/:publicationId/publish-now-stream')
+  @UseGuards(CrossPromotionPlanIdle)
   replacePublicationAndPublishNow(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
@@ -268,6 +286,7 @@ export class CrossPromotionPlansController {
   }
 
   @Post(':id/resume-stream')
+  @UseGuards(CrossPromotionPlanIdle)
   resume(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
