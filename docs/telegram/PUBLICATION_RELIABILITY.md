@@ -387,3 +387,17 @@ one; in W3 the album's messages go out at different chosen times.
 partial effect. After such a failure: `prisma migrate resolve --rolled-back`,
 then deploy again. Rollback is forward-fix: the pre-deploy schema check refuses
 a build without the columns.
+
+## Railway deploy stop window (task 85)
+
+- Single source of build/start config for `Nexeloq API`: root `railway.json`
+  (DOCKERFILE, `node scripts/deployment/start-railway.mjs`). Railway applies
+  config-as-code over the dashboard, so the dashboard's RAILPACK /
+  `pnpm --filter api start:prod:railway` fields are stale and ignored (verified
+  from deployment logs: the PID 1 process is the `start-railway.mjs` supervisor).
+- The service variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` is set by the
+  coordinator (not in code). On SIGTERM the supervisor gives children
+  `CHILD_SHUTDOWN_TIMEOUT_MS` = 25 s (`scripts/deployment/shutdown-timing.mjs`)
+  before SIGKILL, so an in-flight Telegram call can finish before Railway's 30 s.
+- Keep the supervisor timeout below the draining window; the regression test
+  `shutdown-timing.test.mjs` enforces it.
