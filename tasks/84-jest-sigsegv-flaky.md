@@ -3,6 +3,7 @@ id: 84
 title: Jest API иногда падает с SIGSEGV (код 139), runInBand всегда
 project: nexeloq
 stage: 1
+origin: agent
 status: accepting
 order: 7
 depends: []

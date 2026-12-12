@@ -3,6 +3,7 @@ id: 80
 title: Пост ВП и рекламы и привязка к размещению создаются двумя записями (сирота и дубль при повторе)
 project: nexeloq
 stage: 1
+origin: agent
 status: queued
 order: 14
 depends: []

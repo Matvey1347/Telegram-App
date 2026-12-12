@@ -3,6 +3,7 @@ id: 68
 title: Дашборд: убрать мёртвое поле categoryBreakdown из API
 project: nexeloq
 stage: 1
+origin: agent
 status: queued
 order: 98
 depends: [34]

@@ -3,6 +3,7 @@ id: 0
 title: Процесс, roadmap, мультиагентность
 project: nexeloq
 stage: 1
+origin: coordinator
 status: done
 order: 0
 depends: []

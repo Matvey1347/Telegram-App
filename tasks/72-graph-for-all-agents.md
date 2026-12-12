@@ -3,6 +3,7 @@ id: 72
 title: Граф кода для всех агентов (раздача и свежесть)
 project: nexeloq
 stage: 1
+origin: coordinator
 status: accepting
 order: 1
 depends: []

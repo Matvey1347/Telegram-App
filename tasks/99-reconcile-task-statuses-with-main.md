@@ -3,6 +3,7 @@ id: 99
 title: Привести статусы задач в tasks/ к реальности (что уже смержено в main)
 project: nexeloq
 stage: 1
+origin: coordinator
 status: accepting
 order: 1
 depends: []

@@ -3,7 +3,8 @@ id: 100
 title: Сайт прогресса: единый список задач двух проектов, расходы по задаче и моделям, кто создал, одни и те же числа везде
 project: nexeloq
 stage: 1
-status: queued
+origin: coordinator
+status: in_progress
 order: 3
 depends: []
 links: слова владельца 2026-12-12 (скриншоты сайта и письма)

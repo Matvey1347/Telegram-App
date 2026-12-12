@@ -113,11 +113,16 @@ function stateCard(tasks, stage) {
   return card(`${title(`Текущее состояние · ${STAGE_VIEW[stage].name}`)}
 ${bar(statusParts(list))}${rows(body)}${divider}
 ${title(`<span style="font-size:17px">Цель этапа</span>`, `${list.length}/${list.length}`)}
-<div style="${txt(14, C.muted)};margin-top:8px">${STAGE_VIEW[stage].goal}: каждая задача на проде и принята владельцем (сейчас ${c.done}/${list.length}).${next ? ` Затем ${next.name}: ${next.goal}.` : ""}</div>`);
+<div style="${txt(14, C.muted)};margin-top:8px">${STAGE_VIEW[stage].goal}: каждая задача на проде и принята владельцем (сейчас ${c.done}/${list.length}). Всего задач двух проектов: ${tasks.length}.${next ? ` Затем ${next.name}: ${next.goal}.` : ""}</div>`);
 }
 
-function projectCard(project, tasks, spendByTask) {
-  const list = tasks.filter((t) => t.project === project);
+// Who created a non-owner task: "создана координатором" / "найдено исполнителем".
+const ORIGIN_NOTE = { coordinator: "создана координатором", agent: "найдено исполнителем" };
+const originNote = (t) => (ORIGIN_NOTE[t.origin] ? ` · ${ORIGIN_NOTE[t.origin]}` : "");
+
+// One list of every task of both projects; the project is a logo and a name on each row.
+function allTasksCard(tasks, spendByTask) {
+  const list = tasks;
   if (!list.length) return "";
   const c = countBy(list);
   const summary = ORDER.filter((s) => c[s]).map((s) => dotRow(STATUS_VIEW[s].color, STATUS_VIEW[s].label, c[s])).join("");
@@ -125,10 +130,10 @@ function projectCard(project, tasks, spendByTask) {
     .map((t) => {
       const sp = spendByTask?.[t.id];
       const spend = sp?.usd >= 0.01 ? ` · ${usd(sp.usd)}` : "";
-      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.soft)}<div style="${txt(12, C.muted)}">${STAGE_VIEW[t.stage].name} · ${STATUS_VIEW[t.status].label.toLowerCase()}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
+      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">${logo(t.project, 14)}${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.soft)}<div style="${txt(12, C.muted)}">${PROJECT_VIEW[t.project]} · ${STAGE_VIEW[t.stage].name} · ${STATUS_VIEW[t.status].label.toLowerCase()}${originNote(t)}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
     })
     .join("");
-  return card(`${title(`${logo(project, 26)}${PROJECT_VIEW[project]}`, `${c.done}/${list.length}`)}
+  return card(`${title("Все задачи", `${c.done}/${list.length}`)}
 ${bar(statusParts(list))}${rows(summary)}${divider}${rows(items)}`);
 }
 
@@ -200,7 +205,7 @@ function spendCard(tasks, state) {
         .join(" · ");
       const review = r.usd ? Math.round((r.usdReview / r.usd) * 100) : 0;
       const limit = r.claude + r.codex >= 0.1 ? ` · лимит недели ${r1(r.claude + r.codex)} п.п.` : "";
-      return `<tr><td width="30" valign="top" style="padding:8px 0">${logo(t.project, 20)}</td><td style="padding:8px 0;${txt(15, C.soft)}">${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.text)}<div style="${txt(12, C.muted)};margin-top:2px">${who || "—"}</div><div style="${txt(12, C.muted)}">${STATUS_VIEW[t.status].label.toLowerCase()} · сессий ${r.sessions} · ревью ${review}%${limit}</div></td><td align="right" valign="top" style="padding:8px 0;${txt(17, C.text, 700)};white-space:nowrap">${usd(r.usd)}</td></tr>`;
+      return `<tr><td width="30" valign="top" style="padding:8px 0">${logo(t.project, 20)}</td><td style="padding:8px 0;${txt(15, C.soft)}">${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.text)}<div style="${txt(12, C.muted)};margin-top:2px">${who || "—"}</div><div style="${txt(12, C.muted)}">${STATUS_VIEW[t.status].label.toLowerCase()}${originNote(t)} · сессий ${r.sessions} · ревью ${review}%${limit}</div></td><td align="right" valign="top" style="padding:8px 0;${txt(17, C.text, 700)};white-space:nowrap">${usd(r.usd)}</td></tr>`;
     })
     .join("");
   return card(`${title("Расходы по задачам", usd(onTasks + coord))}
@@ -265,7 +270,7 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
   const plan = optimizationPlan({ tasks, state, now });
   // Gmail strips interactive CSS, so the tabs open the same view on the history site.
   const pill = (hash, inner) => `<td style="padding:0 6px 6px 0"><a href="${SITE_URL}#${hash}" style="display:inline-block;padding:7px 12px;border:1px solid ${C.border};border-radius:999px;${txt(13, C.soft)};text-decoration:none;white-space:nowrap">${inner}</a></td>`;
-  const tabs = `<table cellspacing="0" cellpadding="0"><tr>${pill("overview", "Обзор")}${pill("nexeloq", `${logo("nexeloq", 14)}Nexeloq`)}${pill("groshly", `${logo("groshly", 14)}Groshly`)}${pill("spend", "Расходы")}${pill("history", "История")}</tr></table>`;
+  const tabs = `<table cellspacing="0" cellpadding="0"><tr>${pill("overview", "Обзор")}${pill("tasks", "Задачи")}${pill("spend", "Расходы")}${pill("history", "История")}</tr></table>`;
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"></head>
 <body style="margin:0;padding:0;background:${C.page}" bgcolor="${C.page}">
 <table width="100%" cellspacing="0" cellpadding="0" bgcolor="${C.page}" style="background:${C.page}"><tr><td align="center" style="padding:20px 12px;font-family:${FONT};line-height:1.35">
@@ -275,8 +280,7 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
 ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
 ${stateCard(tasks, current)}
 ${spendCard(tasks, state)}
-${projectCard("nexeloq", tasks, state?.perTask)}
-${projectCard("groshly", tasks, state?.perTask)}
+${allTasksCard(tasks, state?.perTask)}
 ${planCard(plan, optimizerNotes)}
 ${deploysCard(deploys)}
 ${limitsCard(tasks, state, history, now)}
