@@ -6,6 +6,7 @@ const destinations = {
   autopilotErrorDestination: 'TELEGRAM_GROUP',
   scheduledConfirmationDestination: 'TELEGRAM_PRIVATE',
   publishedConfirmationDestination: 'TELEGRAM_PRIVATE',
+  publicationCheckDestination: 'TELEGRAM_GROUP',
 } as const;
 
 describe('publication notification settings', () => {
@@ -19,6 +20,7 @@ describe('publication notification settings', () => {
             destinations.autopilotErrorDestination,
           scheduledConfirmationDestination: destinations.scheduledConfirmationDestination,
           publishedConfirmationDestination: destinations.publishedConfirmationDestination,
+          publicationCheckDestination: destinations.publicationCheckDestination,
           timezone: 'Europe/Kyiv',
           publicationNotificationsEnabled: false,
           publicationNotificationExcludedChannelIds: [],
@@ -109,6 +111,42 @@ describe('publication notification settings', () => {
     );
   });
 
+  it('switches the daily publication check off and re-arms it on a new route', async () => {
+    const { service, prisma } = setup();
+    const update = prisma.workspace.update as jest.Mock<
+      unknown,
+      [{ data: Record<string, unknown> }]
+    >;
+    const save = (
+      publicationCheckDestination?: 'DISABLED' | 'TELEGRAM_PRIVATE',
+    ) =>
+      service.save('user', {
+        coverageDestination: destinations.coverageDestination,
+        autopilotDestination: destinations.autopilotDestination,
+        autopilotErrorDestination: destinations.autopilotErrorDestination,
+        publicationCheckDestination,
+        enabled: false,
+        excludedChannelIds: [],
+      });
+    expect((await save('DISABLED')).publicationCheckDestination).toBe(
+      'DISABLED',
+    );
+    await save('TELEGRAM_PRIVATE');
+    expect(
+      update.mock.calls.map(([{ data }]) => [
+        data.publicationCheckDestination,
+        data.publicationCheckDueAt,
+      ]),
+    ).toEqual([
+      ['DISABLED', null],
+      ['TELEGRAM_PRIVATE', expect.any(Date)],
+    ]);
+    // An older client that does not send the route keeps the stored one.
+    update.mockClear();
+    await save();
+    expect(update).not.toHaveBeenCalled();
+  });
+
   it('rejects an exclusion or preview belonging to another workspace', async () => {
     const { service, prisma } = setup();
     await expect(
@@ -148,6 +186,15 @@ describe('publication notification settings', () => {
     );
     expect(preview.autopilotError.filter(({ icon }) => icon?.type === 'unicode' && icon.value === '💳')).toHaveLength(1);
     expect(preview.coverage[1].text).toBe('One');
+    expect(preview.publicationCheck.map(({ text }) => text)).toEqual([
+      expect.stringMatching(/^Сверка публикаций · \d{2}\.\d{2}\.\d{4}$/),
+      '',
+      'Вышло не всё · 1',
+      'One · 🔴 вышло 3 из 5 запланированных',
+      '',
+      'Всё вышло · 1',
+      'Второй канал · вышло 4 из 4 запланированных',
+    ]);
     for (const confirmation of [preview.scheduledConfirmation, preview.publishedConfirmation]) {
       expect(confirmation).toContainEqual(expect.objectContaining({
         icon: expect.objectContaining({ telegramCustomEmojiId: '42' }),

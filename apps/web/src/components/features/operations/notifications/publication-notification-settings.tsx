@@ -127,6 +127,18 @@ const messageGroups = [
     ],
   },
   {
+    id: "publicationCheck",
+    title: "Сверка публикаций",
+    messages: [
+      {
+        field: "publicationCheckDestination",
+        preview: "publicationCheck",
+        title: "Ежедневная сверка публикаций",
+        options: confirmationOptions,
+      },
+    ],
+  },
+  {
     id: "autopilot",
     title: "AI Posting",
     messages: [
@@ -214,6 +226,7 @@ export function PublicationNotificationSettings({
       autopilotErrorDestination: persisted.autopilotErrorDestination,
       scheduledConfirmationDestination: persisted.scheduledConfirmationDestination ?? "TELEGRAM_PRIVATE",
       publishedConfirmationDestination: persisted.publishedConfirmationDestination ?? "TELEGRAM_PRIVATE",
+      publicationCheckDestination: persisted.publicationCheckDestination ?? "TELEGRAM_GROUP",
     });
 
   return (
@@ -283,6 +296,11 @@ export function PublicationNotificationSettings({
                   </Button>
                 </div>
               ))}
+              {id === "publicationCheck" && (
+                <p className="text-sm text-neutral-400">
+                  Раз в день в 09:00: сколько запланированных на вчера постов вышло в каждом канале. Каналы, где вышло не всё, идут первыми.
+                </p>
+              )}
               {id === "coverage" && (
                 <>
                   <ToggleRow

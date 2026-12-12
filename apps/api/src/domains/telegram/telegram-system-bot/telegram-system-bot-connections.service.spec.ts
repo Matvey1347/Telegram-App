@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument -- focused connection test doubles */
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import {
   BadRequestException,
   ConflictException,
@@ -104,7 +105,7 @@ describe('TelegramSystemBotConnectionsService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('disarms the daily publication check when the group is disconnected', async () => {
+  it('keeps the daily publication check armed for a personal route when the group is disconnected', async () => {
     prisma.workspaceMember.findFirst.mockResolvedValue({ role: 'owner' });
     await notificationConnections.disconnectNotificationGroup(
       'workspace-a',
@@ -113,11 +114,11 @@ describe('TelegramSystemBotConnectionsService', () => {
     expect(prisma.workspace.update).toHaveBeenCalledWith(
       expect.objectContaining({
         where: { id: 'workspace-a' },
-        data: expect.objectContaining({
-          telegramNotificationChatId: null,
-          publicationCheckDueAt: null,
-        }),
+        data: expect.objectContaining({ telegramNotificationChatId: null }),
       }),
+    );
+    expect(prisma.workspace.update.mock.calls[0][0].data).not.toHaveProperty(
+      'publicationCheckDueAt',
     );
   });
 
@@ -170,6 +171,8 @@ describe('TelegramSystemBotConnectionsService', () => {
   it('binds the Telegram identity that opens the workspace token rather than its creating member', async () => {
     prisma.workspace.findFirst.mockResolvedValue({ id: 'workspace-a' });
     prisma.workspace.updateMany.mockResolvedValue({ count: 1 });
+    const wake = jest.fn();
+    scheduledTaskWakeNotifier.once('changed', wake);
     await expect(
       notificationConnections.consumeNotificationAccountLink({
         token: 'one-time-account-token',
@@ -193,6 +196,8 @@ describe('TelegramSystemBotConnectionsService', () => {
         }),
       }),
     );
+    // A daily check waiting for this personal chat is picked up right away.
+    expect(wake).toHaveBeenCalledWith('telegram.channel_reminders.due');
   });
 
   it('reports an expired or previously consumed workspace account token without binding it', async () => {

@@ -1038,6 +1038,7 @@ model Workspace {
   publicationNotificationDueAt             DateTime?
   coverageNotificationDestination          PublicationNotificationDestination @default(TELEGRAM_GROUP)
   coverageNotificationSentKeys             String[] @default([])
+  publicationCheckDestination              PublicationConfirmationDestination @default(TELEGRAM_GROUP)
   publicationCheckDueAt                    DateTime?
   publicationCheckSentKeys                 String[] @default([])
   autopilotNotificationDestination         PublicationNotificationDestination @default(TELEGRAM_GROUP)

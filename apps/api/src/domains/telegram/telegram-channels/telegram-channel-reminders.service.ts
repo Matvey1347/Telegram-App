@@ -18,9 +18,14 @@ import {
   publicationNotificationChannel,
   publicationNotificationChannelSelect,
 } from '../../operations/notifications/publication-notification-message';
+import { publicationCheckMessages } from '../../operations/notifications/publication-check-message';
+import { utcDateKey } from '../telegram-ad-sales/domain/timezone';
 import { publicationConfirmationLines } from '../telegram-system-bot/telegram-system-bot-publication-confirmation';
 
-type ConfirmationFields = 'scheduledConfirmationDestination' | 'publishedConfirmationDestination';
+type ConfirmationFields =
+  | 'scheduledConfirmationDestination'
+  | 'publishedConfirmationDestination'
+  | 'publicationCheckDestination';
 type SettingsInput = Omit<PublicationNotificationSettings, ConfirmationFields> &
   Partial<Pick<PublicationNotificationSettings, ConfirmationFields>>;
 
@@ -36,6 +41,7 @@ const settingsSelect = {
   autopilotErrorNotificationDestination: true,
   scheduledConfirmationDestination: true,
   publishedConfirmationDestination: true,
+  publicationCheckDestination: true,
   publicationNotificationExcludedChannelIds: true,
 } as const;
 
@@ -82,6 +88,7 @@ export class TelegramChannelRemindersService {
       autopilotErrorDestination: settings.autopilotErrorNotificationDestination,
       scheduledConfirmationDestination: settings.scheduledConfirmationDestination,
       publishedConfirmationDestination: settings.publishedConfirmationDestination,
+      publicationCheckDestination: settings.publicationCheckDestination,
       excludedChannelIds:
         settings.publicationNotificationExcludedChannelIds.filter((id) =>
           active.has(id),
@@ -107,7 +114,13 @@ export class TelegramChannelRemindersService {
     const confirmationRoutes = {
       scheduledConfirmationDestination: input.scheduledConfirmationDestination ?? current.scheduledConfirmationDestination,
       publishedConfirmationDestination: input.publishedConfirmationDestination ?? current.publishedConfirmationDestination,
+      publicationCheckDestination:
+        input.publicationCheckDestination ?? current.publicationCheckDestination,
     };
+    // A new route re-arms the daily check; switching it off disarms it.
+    const checkChanged =
+      confirmationRoutes.publicationCheckDestination !==
+      current.publicationCheckDestination;
     const changed =
       input.enabled !== current.enabled ||
       excludedChannelIds.join() !==
@@ -117,7 +130,8 @@ export class TelegramChannelRemindersService {
       input.autopilotDestination !== current.autopilotDestination ||
       input.autopilotErrorDestination !== current.autopilotErrorDestination ||
       confirmationRoutes.scheduledConfirmationDestination !== current.scheduledConfirmationDestination ||
-      confirmationRoutes.publishedConfirmationDestination !== current.publishedConfirmationDestination;
+      confirmationRoutes.publishedConfirmationDestination !== current.publishedConfirmationDestination ||
+      checkChanged;
     if (changed || routingChanged) {
       await this.prisma.workspace.update({
         where: { id: workspaceId },
@@ -129,6 +143,12 @@ export class TelegramChannelRemindersService {
           autopilotErrorNotificationDestination:
             input.autopilotErrorDestination,
           ...confirmationRoutes,
+          ...(checkChanged && {
+            publicationCheckDueAt:
+              confirmationRoutes.publicationCheckDestination === 'DISABLED'
+                ? null
+                : new Date(),
+          }),
           ...(changed
             ? {
                 publicationNotificationDueAt: input.enabled ? new Date() : null,
@@ -136,7 +156,7 @@ export class TelegramChannelRemindersService {
             : {}),
         },
       });
-      if (changed)
+      if (changed || checkChanged)
         notifyScheduledTaskDueWorkChanged(CHANNEL_REMINDERS_TASK_KEY);
     }
     return { ...input, ...confirmationRoutes, excludedChannelIds, channels: current.channels };
@@ -189,6 +209,23 @@ export class TelegramChannelRemindersService {
       scheduledConfirmation: publicationConfirmationLines({ ...confirmation, state: 'scheduled' }),
       publishedConfirmation: publicationConfirmationLines({ ...confirmation, state: 'published' }),
       coverage: coverageNotificationLines(3, [channel]),
+      // The sample carries yesterday's date, like a real report would.
+      publicationCheck: publicationCheckMessages(
+        utcDateKey(
+          new Date(Date.now() - 86_400_000),
+          workspace.timezone || 'UTC',
+        ),
+        [
+          { ...channel, published: 3, planned: 5 },
+          {
+            id: 'sample',
+            title: 'Второй канал',
+            iconPresentation: null,
+            published: 4,
+            planned: 4,
+          },
+        ],
+      )[0].lines,
       autopilot: autopilotReportLines(channel, sample),
       autopilotError: autopilotReportLines(channel, {
         ...sample,

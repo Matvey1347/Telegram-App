@@ -8,6 +8,9 @@ const now = new Date('2026-11-24T08:00:00Z');
 const workspace = (id = 'ws', publicationCheckSentKeys: string[] = []) => ({
   id,
   timezone: 'Europe/Warsaw',
+  publicationCheckDestination: 'TELEGRAM_GROUP' as
+    | 'TELEGRAM_GROUP'
+    | 'TELEGRAM_PRIVATE',
   publicationCheckDueAt: now,
   publicationCheckSentKeys,
   publicationNotificationExcludedChannelIds: ['excluded'],
@@ -32,6 +35,9 @@ function setup(counts: ReturnType<typeof count>[], channelTotal = 3) {
       findMany: jest
         .fn<Promise<ReturnType<typeof workspace>[]>, [{ where: unknown }]>()
         .mockResolvedValue([workspace()]),
+      findFirst: jest
+        .fn<Promise<null>, [{ where: unknown }]>()
+        .mockResolvedValue(null),
       updateMany: jest
         .fn<Promise<{ count: number }>, [DueUpdate]>()
         .mockResolvedValue({ count: 1 }),
@@ -216,6 +222,17 @@ describe('daily publication check', () => {
     });
   });
 
+  it('sends the report to the personal chat when that route is selected', async () => {
+    const { service, prisma, delivery } = setup([count('c0', 'PUBLISHED', 1)]);
+    prisma.workspace.findMany.mockResolvedValue([
+      { ...workspace(), publicationCheckDestination: 'TELEGRAM_PRIVATE' },
+    ]);
+    await service.processDueActions(now);
+    expect(delivery.deliver.mock.calls[0][0].destination).toBe(
+      'TELEGRAM_PRIVATE',
+    );
+  });
+
   it('splits 100 channels into Telegram-sized batches and does not resend a confirmed batch', async () => {
     const counts = Array.from({ length: 100 }, (_, index) =>
       count(`c${index}`, 'PUBLISHED', 1),
@@ -251,10 +268,29 @@ describe('daily publication check', () => {
       sent: 0,
       rejected: 0,
     });
+    const routed = {
+      OR: [
+        {
+          publicationCheckDestination: 'TELEGRAM_GROUP',
+          telegramNotificationChatId: { not: null },
+        },
+        {
+          publicationCheckDestination: 'TELEGRAM_PRIVATE',
+          telegramNotificationUserChatId: { not: null },
+        },
+      ],
+    };
     expect(prisma.workspace.findMany.mock.calls[0][0].where).toEqual({
-      telegramNotificationChatId: { not: null },
+      ...routed,
       publicationCheckDueAt: { lte: now },
     });
+    // The wake time uses the same filter, or a stale due instant would loop.
+    await service.nextDueAt();
+    expect(prisma.workspace.findFirst.mock.calls[0][0].where).toEqual({
+      ...routed,
+      publicationCheckDueAt: { not: null },
+    });
+
     expect(prisma.telegramManagedPost.groupBy).not.toHaveBeenCalled();
   });
 });

@@ -18,6 +18,7 @@ const defaults = {
   autopilotErrorDestination: "TELEGRAM_GROUP",
   scheduledConfirmationDestination: "TELEGRAM_PRIVATE",
   publishedConfirmationDestination: "TELEGRAM_PRIVATE",
+  publicationCheckDestination: "TELEGRAM_GROUP",
 } as const;
 
 const channels = [
@@ -83,6 +84,20 @@ describe("publication notifications", () => {
     expect(await screen.findByText("Исключено каналов: 1")).toBeInTheDocument();
   });
 
+  it("switches the daily publication check off", async () => {
+    vi.mocked(publicationNotificationsApi.save).mockImplementation(async (value) => ({ ...value, channels }));
+    renderSettings();
+    fireEvent.click(await screen.findByRole("button", { name: "Ежедневная сверка публикаций" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Выключено" }));
+    fireEvent.click(screen.getByRole("button", { name: "Сохранить" }));
+    await waitFor(() =>
+      expect(publicationNotificationsApi.save).toHaveBeenCalledWith(
+        expect.objectContaining({ publicationCheckDestination: "DISABLED" }),
+        expect.anything(),
+      ),
+    );
+  });
+
   it("can preview a sample when settings are unavailable", async () => {
     vi.mocked(publicationNotificationsApi.settings).mockRejectedValue(
       new Error("Unavailable"),
@@ -93,6 +108,7 @@ describe("publication notifications", () => {
       autopilotError: [],
       scheduledConfirmation: [],
       publishedConfirmation: [],
+      publicationCheck: [],
     });
     renderSettings();
     await screen.findByRole("alert");
@@ -106,17 +122,18 @@ describe("publication notifications", () => {
     );
   });
 
-  it("loads the five previews only when requested", async () => {
+  it("loads the six previews only when requested", async () => {
     vi.mocked(publicationNotificationsApi.preview).mockResolvedValue({
       coverage: [{ text: "Запас публикаций · 3 дн." }],
       autopilot: [{ text: "Черновики · +30" }],
       autopilotError: [{ text: "Ошибки · 6" }],
       scheduledConfirmation: [{ text: "Пост заплановано" }],
       publishedConfirmation: [{ text: "Пости опубліковано" }],
+      publicationCheck: [{ text: "Сверка публикаций · 14.01.2026" }],
     });
     renderSettings();
     await screen.findByText("Все активные каналы");
-    for (const group of ["Подтверждения публикаций", "AI Posting", "Запас публикаций"]) {
+    for (const group of ["Подтверждения публикаций", "Сверка публикаций", "AI Posting", "Запас публикаций"]) {
       expect(screen.getByRole("region", { name: group })).toBeVisible();
     }
     expect(publicationNotificationsApi.preview).not.toHaveBeenCalled();
@@ -128,6 +145,7 @@ describe("publication notifications", () => {
     expect(screen.getByText("Запас публикаций · 3 дн.")).toBeInTheDocument();
     expect(screen.getByText("Пост заплановано")).toBeInTheDocument();
     expect(screen.getByText("Пости опубліковано")).toBeInTheDocument();
+    expect(screen.getByText("Сверка публикаций · 14.01.2026")).toBeInTheDocument();
     expect(publicationNotificationsApi.save).not.toHaveBeenCalled();
     fireEvent.click(
       screen.getByRole("button", { name: "Канал для предпросмотра" }),
