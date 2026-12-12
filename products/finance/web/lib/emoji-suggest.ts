@@ -1,0 +1,80 @@
+import { emojiIcons } from "@consumer-finance/web/lib/emoji-icons";
+
+/**
+ * Local, offline emoji suggestion for a free-text name. No network call and no
+ * AI: a curated en/ru/uk stem dictionary first, then exact English emoji-mart
+ * names. Unknown text returns null so callers keep their neutral default.
+ */
+const DICTIONARY: Array<[string, string[]]> = [
+  ["🍎", ["фрукт", "яблок", "яблу", "груш", "банан", "fruit", "apple", "banana"]],
+  ["🥦", ["овоч", "овощ", "vegetable", "veggie", "salad", "салат"]],
+  ["🛒", ["продукт", "супермаркет", "grocer", "supermarket", "магазин", "market"]],
+  ["🍽️", ["еда", "їжа", "food", "ресторан", "restaurant", "обед", "обід", "dinner", "lunch", "кафе", "cafe"]],
+  ["☕", ["кофе", "кава", "кав'", "coffee", "латте", "latte"]],
+  ["🍕", ["пицц", "піц", "pizza", "фастфуд", "fastfood", "burger", "бургер"]],
+  ["🍺", ["пиво", "пив", "beer", "бар", "alcohol", "алкогол", "вино", "wine"]],
+  ["🚗", ["машин", "авто", "car", "бензин", "паливо", "fuel", "gas", "парков", "parking"]],
+  ["🚌", ["транспорт", "transport", "автобус", "метро", "bus", "metro", "проезд", "проїзд"]],
+  ["🚕", ["такси", "таксі", "taxi", "uber", "bolt"]],
+  ["✈️", ["самолет", "самолёт", "літак", "авіа", "авиа", "flight", "airline", "перелет", "перелёт", "travel", "путешеств", "подорож", "відпустк", "отпуск", "vacation", "trip"]],
+  ["🏠", ["дом", "дім", "квартир", "аренд", "оренд", "rent", "home", "house", "ипотек", "іпотек", "mortgage"]],
+  ["💡", ["коммунал", "комунал", "электр", "електр", "свет", "світло", "utilit", "electric", "газ"]],
+  ["📱", ["телефон", "связь", "зв'язок", "мобіл", "мобил", "phone", "mobile", "интернет", "інтернет", "internet"]],
+  ["🔁", ["подписк", "підписк", "subscription", "netflix", "spotify"]],
+  ["🛍️", ["одежд", "одяг", "clothes", "shopping", "покупк", "шопинг", "шопінг", "обув", "взутт", "shoes"]],
+  ["💊", ["здоров", "аптек", "лекарств", "ліки", "health", "pharmacy", "medic", "врач", "лікар", "doctor", "стоматолог", "dentist"]],
+  ["🎬", ["кино", "кіно", "movie", "cinema", "развлечен", "розваги", "entertainment", "игр", "ігр", "game"]],
+  ["💼", ["зарплат", "salary", "работа", "робота", "work", "доход", "дохід", "income", "премия", "премія", "bonus"]],
+  ["🎁", ["подар", "gift", "present", "праздник", "свято"]],
+  ["📚", ["книг", "book", "учеб", "навчан", "education", "курс", "course", "школ", "school", "универ", "універ"]],
+  ["🏋️", ["спорт", "sport", "gym", "тренаж", "фитнес", "фітнес", "fitness"]],
+  ["🐶", ["собак", "пес", "dog", "питомц", "улюбле", "pet", "кот", "кіт", "cat", "корм"]],
+  ["👶", ["дет", "дит", "ребен", "ребён", "kid", "child", "baby", "игрушк", "іграшк", "toy"]],
+  ["💇", ["красот", "краса", "beauty", "парикмахер", "перукар", "salon", "салон"]],
+  ["🎓", ["стипенд", "scholarship"]],
+  ["🏦", ["банк", "bank", "накоплен", "накопич", "savings", "кредит", "credit", "loan", "заем", "заём", "позик"]],
+  ["💵", ["налич", "готівк", "cash"]],
+  ["💳", ["карта", "карт", "card"]],
+  ["🧾", ["налог", "податк", "tax", "штраф", "fine"]],
+  ["🔧", ["ремонт", "repair", "сервис", "сервіс", "service"]],
+  ["🌴", ["пляж", "пляжу", "beach", "море", "sea"]],
+  ["📈", ["инвест", "інвест", "invest", "акци", "stock", "crypto", "крипт"]],
+];
+
+const NEUTRAL_TOKEN = /[^\p{L}\p{N}']+/u;
+const PREFIX_MIN_STEM = 4; // shorter stems must match a whole word (card ≠ car)
+
+let exactNames: Map<string, string> | null = null;
+function exactNameMap() {
+  if (!exactNames) {
+    exactNames = new Map();
+    for (const item of emojiIcons)
+      if (!exactNames.has(item.name)) exactNames.set(item.name, item.emoji);
+  }
+  return exactNames;
+}
+
+function tokens(text: string) {
+  return text.toLocaleLowerCase().split(NEUTRAL_TOKEN).filter(Boolean);
+}
+
+export function suggestEmoji(text: string): string | null {
+  const words = tokens(text);
+  if (!words.length) return null;
+  for (const word of words) {
+    for (const [emoji, stems] of DICTIONARY)
+      for (const stem of stems)
+        if (
+          word === stem ||
+          word === `${stem}s` ||
+          (stem.length >= PREFIX_MIN_STEM && word.startsWith(stem))
+        )
+          return emoji;
+  }
+  const names = exactNameMap();
+  for (const word of words) {
+    const hit = names.get(word);
+    if (hit) return hit;
+  }
+  return null;
+}
