@@ -267,6 +267,23 @@ describe('WorkspaceJobRunSession', () => {
     session.close();
   });
 
+  it('knows whether a step may be in flight', async () => {
+    const { session } = setup();
+    const { checkpoint, progress } = session.context();
+    expect(session.stepInFlight).toBe(false);
+
+    await checkpoint();
+    expect(session.stepInFlight).toBe(true);
+    await progress({ phase: 'CREATING_POSTS', completed: 1 });
+    expect(session.stepInFlight).toBe(false);
+
+    // A refused checkpoint opens no step.
+    session.requestCancel();
+    await expect(checkpoint()).rejects.toBeInstanceOf(WorkspaceJobStop);
+    expect(session.stepInFlight).toBe(false);
+    session.close();
+  });
+
   it('is inert after close: no step, no write, no timer', async () => {
     const { session, writes } = setup();
     const { checkpoint, progress } = session.context();

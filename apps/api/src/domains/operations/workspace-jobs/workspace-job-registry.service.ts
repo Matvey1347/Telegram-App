@@ -85,8 +85,14 @@ export type WorkspaceJobKindDefinition = {
   ): Promise<boolean>;
   /**
    * Resumable step function: reads domain records, works out the steps still
-   * missing and performs them. It may run again after a restart, so a step
-   * that is already done must be skipped, not repeated.
+   * missing and performs them. It may run again after a restart or a retry,
+   * so a step that is already done must be skipped, not repeated.
+   *
+   * A remote call is wrapped by the handler itself: a refusal or an uncertain
+   * outcome is recorded as the failure of that step and reported in the
+   * result. An error that escapes `run` between `checkpoint` and `progress`
+   * fails the whole job as `WORKSPACE_JOB_STEP_UNCERTAIN`; an error outside
+   * a step makes the job run again after a pause.
    */
   run(context: WorkspaceJobRunContext): Promise<WorkspaceJobRunResult>;
 };

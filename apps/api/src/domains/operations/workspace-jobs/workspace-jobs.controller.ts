@@ -39,6 +39,12 @@ export class WorkspaceJobsController {
     return this.jobs.cancel(user.sub, id);
   }
 
+  @Post(':id/retry')
+  @HttpCode(200)
+  retry(@CurrentUser() user: JwtUser, @Param('id') id: string) {
+    return this.jobs.retry(user.sub, id);
+  }
+
   @Post(':id/acknowledge')
   @HttpCode(204)
   acknowledge(@CurrentUser() user: JwtUser, @Param('id') id: string) {

@@ -7,6 +7,7 @@ import type {
   WorkspaceJobStepFailure,
   WorkspaceJobSubjectType,
 } from '@telegram-system/shared';
+import { WORKSPACE_JOB_ATTEMPTS_EXHAUSTED } from './workspace-job-retry';
 
 /** A job as read models see it: never with its payload. */
 export type WorkspaceJobView = Omit<WorkspaceJobRow, 'payload' | 'payloadHash'>;
@@ -77,7 +78,8 @@ export function toWorkspaceJob(
     canRetry:
       viewer.canManage &&
       viewer.kindSupported &&
-      (row.status === 'PARTIAL' || row.status === 'FAILED'),
+      (row.status === 'PARTIAL' || row.status === 'FAILED') &&
+      row.errorCode !== WORKSPACE_JOB_ATTEMPTS_EXHAUSTED,
     nextPollInMs: nextPollInMs(row, now),
     createdAt: row.createdAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
