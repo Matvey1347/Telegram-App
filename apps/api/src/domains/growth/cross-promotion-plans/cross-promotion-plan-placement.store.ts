@@ -4,6 +4,7 @@ import type {
   CrossPromotionPlacementPost,
   CrossPromotionTargetInput,
 } from '@telegram-system/shared';
+import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import {
@@ -15,7 +16,11 @@ import { CrossPromotionPublicationPostResolverService } from './cross-promotion-
 import { publisherPlacements } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 
-const acceptedStatuses = new Set(['SCHEDULED', 'PUBLISHING', 'PUBLISHED']);
+export const acceptedStatuses = new Set([
+  'SCHEDULED',
+  'PUBLISHING',
+  'PUBLISHED',
+]);
 
 const json = <T>(value: unknown, fallback: T): T =>
   value && typeof value === 'object' ? (value as T) : fallback;
@@ -325,7 +330,9 @@ export class CrossPromotionPlanPlacementStore {
     return this.readService.shape(workspaceId, updated);
   }
 
-  async resumeSchedulingContext(workspaceId: string, id: string) {
+  /** The plan as scheduling input, its saved placements whose posts still
+   * exist, and the status of each of those posts. */
+  async schedulingState(workspaceId: string, id: string) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId },
       select: {
@@ -345,9 +352,6 @@ export class CrossPromotionPlanPlacementStore {
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
-    if (row.status !== 'DRAFT') {
-      throw new BadRequestException('Only an incomplete promotion can resume');
-    }
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     const existing = placements.length ? await this.prisma.telegramManagedPost.findMany({
       where: {
@@ -356,12 +360,11 @@ export class CrossPromotionPlanPlacementStore {
       },
       select: { id: true, status: true },
     }) : [];
-    const statusById = new Map(existing.map((post) => [post.id, post.status]));
-    const pending = placements.filter(({ managedPostId }) => statusById.get(managedPostId) === 'DRAFT');
-    if (existing.some(({ status }) => status !== 'DRAFT' && !acceptedStatuses.has(status))) {
-      throw new BadRequestException('Check the failed Telegram publication before resuming this promotion');
-    }
+    const statusById = new Map<string, string>(
+      existing.map((post) => [post.id, post.status]),
+    );
     return {
+      status: row.status,
       dto: {
         kind: row.kind,
         advertiserId: row.advertiserId,
@@ -375,8 +378,53 @@ export class CrossPromotionPlanPlacementStore {
         scheduledAt: row.scheduledAt.toISOString(),
         trackingEndsAt: row.trackingEndsAt?.toISOString() ?? null,
       } satisfies CreateCrossPromotionPlanDto,
-      placements: placements.filter(({ managedPostId }) => statusById.has(managedPostId)),
-      pendingPostIds: new Set(pending.map(({ managedPostId }) => managedPostId)),
+      placements: placements.filter(({ managedPostId }) =>
+        statusById.has(managedPostId),
+      ),
+      statusById,
     };
+  }
+
+  async resumeSchedulingContext(workspaceId: string, id: string) {
+    const { status, dto, placements, statusById } = await this.schedulingState(
+      workspaceId,
+      id,
+    );
+    if (status !== 'DRAFT') {
+      throw new BadRequestException('Only an incomplete promotion can resume');
+    }
+    const failed = [...statusById.values()].some(
+      (postStatus) =>
+        postStatus !== 'DRAFT' && !acceptedStatuses.has(postStatus),
+    );
+    if (failed) {
+      throw new BadRequestException(
+        'Check the failed Telegram publication before resuming this promotion',
+      );
+    }
+    return {
+      dto,
+      placements,
+      pendingPostIds: new Set(
+        placements
+          .map(({ managedPostId }) => managedPostId)
+          .filter((postId) => statusById.get(postId) === 'DRAFT'),
+      ),
+    };
+  }
+
+  /** Display data of channels for a job's failed steps. */
+  async channelSummaries(workspaceId: string, ids: string[]) {
+    const rows = await this.prisma.telegramChannel.findMany({
+      where: { workspaceId, id: { in: ids } },
+      select: { id: true, title: true, photoUrl: true, presentationIcon: true },
+    });
+    return rows.map(({ id, title, photoUrl, presentationIcon }) => ({
+      id,
+      title,
+      avatarPresentation:
+        iconToResolvedEmoji(presentationIcon) ??
+        (photoUrl ? { type: 'image' as const, id, url: photoUrl } : null),
+    }));
   }
 }
