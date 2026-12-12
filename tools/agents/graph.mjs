@@ -8,11 +8,14 @@
 //   seed [dir]     clone the canonical graph into dir/graphify-out (APFS clone,
 //                  instant) and refresh it incrementally for dir's own checkout
 //   status         canonical graph commit vs origin/main
+//   maps [dir]     build short per-domain maps into dir/graphify-out/maps/<domain>.md
+//                  (refresh and seed run it; maps are never committed)
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync, statSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { writeMaps } from "./domain-maps.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..");
@@ -59,6 +62,7 @@ export function refresh({ force = false } = {}) {
     }
     const built = run("graphify", ["update", SRC, "--no-cluster"], SRC);
     if (built.status !== 0) return { status: "error", error: (built.stderr || built.stdout).trim().split("\n").slice(-3).join(" | ") };
+    writeMaps(SRC, { sha });
     writeFileSync(STAMP, JSON.stringify({ sha, at: new Date().toISOString() }));
     return { status: "refreshed", sha };
   } finally {
@@ -78,7 +82,9 @@ export function seed(dir) {
   if (cloned.status !== 0) run("cp", ["-R", graph, out]);
   // The worktree may differ from origin/main (its own branch work): refresh incrementally.
   const updated = run("graphify", ["update", target, "--no-cluster"], target);
-  return { status: updated.status === 0 ? "seeded" : "seeded-stale", graph: out, refresh: result.status };
+  // Maps are rebuilt for the worktree's own graph so they match its checkout.
+  const maps = writeMaps(target, { sha: result.sha });
+  return { status: updated.status === 0 ? "seeded" : "seeded-stale", graph: out, refresh: result.status, maps: maps.count ?? 0 };
 }
 
 const [command, arg] = process.argv.slice(2);
@@ -90,8 +96,10 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   } else if (command === "status") {
     const stamp = readStamp();
     console.log(JSON.stringify({ canonical: stamp?.sha ?? null, at: stamp?.at ?? null, origin: originSha() }));
+  } else if (command === "maps") {
+    console.log(JSON.stringify(writeMaps(resolve(arg ?? process.cwd()))));
   } else {
-    console.log("graph.mjs refresh [--force] | seed [dir] | status\nRules: docs/agents/MULTI_AGENT.md, section «Граф и расход токенов»");
+    console.log("graph.mjs refresh [--force] | seed [dir] | maps [dir] | status\nRules: docs/agents/MULTI_AGENT.md, section «Граф и расход токенов»");
     process.exitCode = command ? 1 : 0;
   }
 }

@@ -91,6 +91,11 @@ node tools/agents/delegate.mjs reset    # забыть отметки о лим�
   клонируется в `graphify-out/`, ~10 с), затем `graphify query|explain|path|affected`
   вместо grep и чтения файлов целиком. `delegate.mjs` вставляет это в каждую задачу
   и в каждое ревью (блок `WORKFLOW` пункт 0).
+- Карты доменов: `graph.mjs maps` (его же вызывают `refresh` и `seed`) строит из графа
+  `graphify-out/maps/<домен>.md`, до 120 строк: контроллеры и маршруты, файлы по темам
+  (`*` = есть spec), «горячие точки» publish/schedul/reconcil/claim, Prisma-модели, соседние
+  домены, инварианты из AGENTS.md. Агент читает карту нужного домена до любого поиска
+  (`WORKFLOW`, пункт 0). Карты не коммитятся (`graphify-out/` в `.gitignore`).
 - Свежесть: `delegate.mjs` перед каждым запуском вызывает `graph.mjs refresh` (один
   канонический граф в `~/.config/nexeloq-agents/graph-src`, не чаще раза в 30 минут,
   только AST, без LLM и без стоимости). После правок агент делает `graphify update .`.
