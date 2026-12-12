@@ -149,6 +149,7 @@ function fakePrisma() {
         startedAt: null,
         finishedAt: null,
         createdAt: new Date(),
+        updatedAt: new Date(),
         ...data,
         id: `job-${++sequence}`,
       };
@@ -758,6 +759,12 @@ describe('toWorkspaceJob', () => {
     return prisma.rows[0] as unknown as Parameters<typeof toWorkspaceJob>[0];
   };
   const manager = { kindSupported: true, canManage: true };
+
+  it('carries the instant of the last write, so a client can order two answers', async () => {
+    const updatedAt = new Date('2026-12-12T10:00:07.123Z');
+    const job = toWorkspaceJob(await row({ updatedAt }), manager);
+    expect(job.updatedAt).toBe('2026-12-12T10:00:07.123Z');
+  });
 
   it('offers cancel and retry only to a viewer who may manage the subject', async () => {
     const running = await row({ status: 'RUNNING' });

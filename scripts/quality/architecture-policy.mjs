@@ -101,7 +101,7 @@ allowPattern(
   "apps/web/src/providers/workspace-jobs-provider.tsx",
   1,
   "A visible tab reads one unfinished server job of the signed-in user at the pace the server returns: 2 to 5 seconds, or the wait until the next retry.",
-  "Stops when the job finishes or is gone, while the tab is hidden and on sign-out; slows to 15 seconds after a failed read. Sections must not add their own job polling: docs/architecture/SERVER_JOBS.md.",
+  "Stops when the job finishes or is gone, while the tab is hidden and on sign-out; slows to 15 seconds after a failed read. Sections must not add their own job polling: docs/architecture/SERVER_JOBS.md. Replace if a shared server-to-browser event channel for jobs appears.",
 );
 function importException(source, target) {
   return LEGACY_IMPORT_EXCEPTIONS.get(`${source}::${target}`);

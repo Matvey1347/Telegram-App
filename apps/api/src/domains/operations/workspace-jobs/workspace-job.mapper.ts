@@ -82,6 +82,7 @@ export function toWorkspaceJob(
       row.errorCode !== WORKSPACE_JOB_ATTEMPTS_EXHAUSTED,
     nextPollInMs: nextPollInMs(row, now),
     createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
     startedAt: row.startedAt?.toISOString() ?? null,
     finishedAt: row.finishedAt?.toISOString() ?? null,
     acknowledgedAt: row.acknowledgedAt?.toISOString() ?? null,

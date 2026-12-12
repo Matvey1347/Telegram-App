@@ -84,6 +84,8 @@ export type WorkspaceJob = WorkspaceJobSummary & {
   /** Null for a finished job: the client stops polling. */
   nextPollInMs: number | null;
   createdAt: string;
+  /** Moves with every write to the job: of two answers the later one wins. */
+  updatedAt: string;
   startedAt: string | null;
   finishedAt: string | null;
   acknowledgedAt: string | null;
