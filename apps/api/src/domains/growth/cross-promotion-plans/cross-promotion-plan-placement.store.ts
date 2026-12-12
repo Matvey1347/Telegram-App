@@ -32,13 +32,19 @@ export class CrossPromotionPlanPlacementStore {
     private readonly publicationPostResolver: CrossPromotionPublicationPostResolverService,
   ) {}
 
-  async savePlacements(
+  /** The plan's placement fields for a write, with the status they imply. */
+  private async placementWrite(
     workspaceId: string,
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
   ) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId },
+      select: {
+        publisherChannelIds: true,
+        publicationPost: true,
+        scheduledAt: true,
+      },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
     const publisherIds = new Set(row.publisherChannelIds);
@@ -72,18 +78,57 @@ export class CrossPromotionPlanPlacementStore {
       row.publisherChannelIds,
       row.scheduledAt.toISOString(),
     ).length;
+    const scheduled =
+      expectedPlacements > 0 &&
+      managedPosts.length === expectedPlacements &&
+      managedPosts.every(({ status }) => acceptedStatuses.has(status));
+    return {
+      placementPostIds: dto.placements as unknown as Prisma.InputJsonValue,
+      status: scheduled ? ('SCHEDULED' as const) : ('DRAFT' as const),
+      lastError: dto.lastError ?? null,
+    };
+  }
+
+  async savePlacements(
+    workspaceId: string,
+    id: string,
+    dto: SaveCrossPromotionPlacementsDto,
+  ) {
     const updated = await this.prisma.crossPromotionPlan.update({
       where: { id },
-      data: {
-        placementPostIds: dto.placements as unknown as Prisma.InputJsonValue,
-        status:
-          expectedPlacements > 0 && managedPosts.length === expectedPlacements &&
-          managedPosts.every(({ status }) => acceptedStatuses.has(status)) ? 'SCHEDULED' : 'DRAFT',
-        lastError: dto.lastError ?? null,
-      },
+      data: await this.placementWrite(workspaceId, id, dto),
     });
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return this.readService.shape(workspaceId, updated);
+  }
+
+  /**
+   * A job's write. It applies only while the plan is still a draft, so a plan
+   * that was cancelled or taken for rescheduling meanwhile is left alone, and
+   * it does not build the read model. False when the plan has left the draft
+   * state.
+   */
+  async saveDraftPlacements(
+    workspaceId: string,
+    id: string,
+    dto: SaveCrossPromotionPlacementsDto,
+    final = false,
+  ) {
+    const { count } = await this.prisma.crossPromotionPlan.updateMany({
+      where: { id, workspaceId, status: 'DRAFT' },
+      data: await this.placementWrite(workspaceId, id, dto),
+    });
+    if (count && final) {
+      notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+    }
+    return count === 1;
+  }
+
+  async isDraft(workspaceId: string, id: string) {
+    const count = await this.prisma.crossPromotionPlan.count({
+      where: { id, workspaceId, status: 'DRAFT' },
+    });
+    return count === 1;
   }
 
   async placementsForReschedule(

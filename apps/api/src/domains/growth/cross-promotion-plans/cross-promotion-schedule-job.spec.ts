@@ -1,27 +1,49 @@
-import { NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
+import type { ModuleRef } from '@nestjs/core';
 import { Test } from '@nestjs/testing';
 import { badRequest } from '../../../common/http/structured-http-error';
+import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   WorkspaceJobRegistry,
   WorkspaceJobStop,
 } from '../../operations/workspace-jobs/workspace-job-registry.service';
+import type { ScheduledPost } from './cross-promotion-placement-input';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
-import type { ScheduledPost } from './cross-promotion-placement-input';
 import {
   CrossPromotionScheduleJob,
+  crossPromotionScheduleSteps,
   type CrossPromotionScheduleJobPorts,
 } from './cross-promotion-schedule-job';
 import type { CreateCrossPromotionPlanDto } from './dto';
 
-type Post = { id: string; channelId: string; status: string; key?: string };
+type Post = {
+  id: string;
+  channelId: string;
+  status: string;
+  key?: string;
+  at?: string;
+};
 type CreateOptions = { groupId?: string | null; sourceKey?: string };
+type Saved = { placements: ScheduledPost[]; lastError?: string | null };
 
 const ACCEPTED = ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'];
+const FUTURE = '2100-01-01T10:00:00.000Z';
 
-/** A plan, its posts and the post services, held in memory. */
-function world(channelIds = ['channel-1', 'channel-2', 'channel-3']) {
+/**
+ * A plan, its posts and the post services, held in memory. As in the real
+ * services, a refused scheduling leaves the post failed, and a plan that is
+ * not a draft takes no write from the job.
+ */
+function world(
+  channelIds = ['channel-1', 'channel-2', 'channel-3'],
+  publicationPost: object = { title: 'Post', text: 'Text' },
+) {
   const plan = {
     exists: true,
     status: 'DRAFT',
@@ -29,36 +51,39 @@ function world(channelIds = ['channel-1', 'channel-2', 'channel-3']) {
     lastError: null as string | null,
   };
   const posts: Post[] = [];
-  const refusing = new Set<string>();
+  /** Channel → what its next call answers with. */
+  const refusing = new Map<string, Error>();
+  const failingCreate = new Map<string, Error>();
   const dto = {
     kind: 'OWN_CHANNELS',
     title: 'Promotion',
     publisherChannelIds: channelIds,
     partnerChannelIds: [],
     targets: [],
-    publicationPost: { title: 'Post', text: 'Text' },
-    scheduledAt: '2030-01-01T10:00:00.000Z',
+    publicationPost,
+    scheduledAt: FUTURE,
   } as unknown as CreateCrossPromotionPlanDto;
+  const total = crossPromotionScheduleSteps(dto).length;
   const linked = () =>
     plan.placements.filter(({ managedPostId }) =>
       posts.some((post) => post.id === managedPostId),
     );
   const store = {
-    schedulingState: jest.fn(() => {
-      if (!plan.exists) return Promise.reject(new NotFoundException('gone'));
-      return Promise.resolve({
-        status: plan.status,
-        dto,
-        placements: linked(),
-        statusById: new Map(posts.map((post) => [post.id, post.status])),
-      });
-    }),
-    savePlacements: jest.fn(
-      (
-        _workspaceId: string,
-        _id: string,
-        saved: { placements: ScheduledPost[]; lastError?: string | null },
-      ) => {
+    schedulingState: jest.fn(() =>
+      plan.exists
+        ? Promise.resolve({
+            status: plan.status,
+            dto,
+            placements: linked(),
+            statusById: new Map(posts.map((post) => [post.id, post.status])),
+          })
+        : Promise.reject(new NotFoundException('gone')),
+    ),
+    saveDraftPlacements: jest.fn(
+      (_workspaceId: string, _id: string, saved: Saved) => {
+        if (!plan.exists || plan.status !== 'DRAFT') {
+          return Promise.resolve(false);
+        }
         plan.placements = [...saved.placements];
         plan.lastError = saved.lastError ?? null;
         const done = linked().filter(({ managedPostId }) =>
@@ -66,11 +91,14 @@ function world(channelIds = ['channel-1', 'channel-2', 'channel-3']) {
             posts.find((post) => post.id === managedPostId)?.status ?? '',
           ),
         );
-        plan.status = done.length === channelIds.length ? 'SCHEDULED' : 'DRAFT';
-        return Promise.resolve({});
+        plan.status = done.length === total ? 'SCHEDULED' : 'DRAFT';
+        return Promise.resolve(true);
       },
     ),
-    channelSummaries: jest.fn((_workspaceId, ids: string[]) =>
+    isDraft: jest.fn(() =>
+      Promise.resolve(plan.exists && plan.status === 'DRAFT'),
+    ),
+    channelSummaries: jest.fn((_workspaceId: string, ids: string[]) =>
       Promise.resolve(
         ids.map((id) => ({
           id,
@@ -87,6 +115,8 @@ function world(channelIds = ['channel-1', 'channel-2', 'channel-3']) {
       _dto: unknown,
       options: CreateOptions,
     ) => {
+      const failure = failingCreate.get(channelId);
+      if (failure) return Promise.reject(failure);
       const known =
         options.sourceKey &&
         posts.find((post) => post.key === options.sourceKey);
@@ -102,18 +132,23 @@ function world(channelIds = ['channel-1', 'channel-2', 'channel-3']) {
     },
   );
   const scheduleManagedPost = jest.fn(
-    (_userId: string, channelId: string, postId: string) => {
-      if (refusing.has(channelId)) {
-        return Promise.reject(
-          badRequest('TELEGRAM_PUBLICATION_SLOT_OCCUPIED', 'Slot is taken'),
-        );
-      }
-      posts.find((post) => post.id === postId)!.status = 'SCHEDULED';
-      return Promise.resolve({});
+    (
+      _userId: string,
+      channelId: string,
+      postId: string,
+      dto: { scheduledAt: string },
+    ) => {
+      const post = posts.find((item) => item.id === postId)!;
+      post.at = dto.scheduledAt;
+      const refused = refusing.get(channelId);
+      post.status = refused ? 'FAILED' : 'SCHEDULED';
+      return refused ? Promise.reject(refused) : Promise.resolve({});
     },
   );
+  const validate = jest.fn((input: object) => Promise.resolve(input));
   const ports = {
     store,
+    validate,
     groups: {
       ensureMutualPromotionGroup: () => Promise.resolve({ id: 'group-1' }),
     },
@@ -140,7 +175,7 @@ function world(channelIds = ['channel-1', 'channel-2', 'channel-3']) {
           subjectType: 'CROSS_PROMOTION_PLAN',
           subjectId: 'plan-1',
           payload: null,
-          progressTotal: channelIds.length,
+          progressTotal: total,
           deadlineAt: null,
           attemptCount: 1,
         },
@@ -155,7 +190,9 @@ function world(channelIds = ['channel-1', 'channel-2', 'channel-3']) {
     plan,
     posts,
     refusing,
+    failingCreate,
     store,
+    validate,
     createManagedPost,
     scheduleManagedPost,
     checkpoint,
@@ -184,15 +221,46 @@ describe('CrossPromotionScheduleJob', () => {
       'job-1:undefined:channel-3',
     ]);
     expect(progress.mock.calls.map(([update]) => update)).toEqual([
+      { phase: 'VALIDATING', completed: 0 },
       { phase: 'SCHEDULING', completed: 1, failed: 0 },
       { phase: 'SCHEDULING', completed: 2, failed: 0 },
       { phase: 'SCHEDULING', completed: 3, failed: 0 },
     ]);
   });
 
-  it('keeps going past a refused channel and names it in the outcome', async () => {
+  it('gives each publication of one channel its own step, post and time', async () => {
+    const { posts, run } = world(['channel-1'], {
+      title: 'Post',
+      publisherPublications: ['first', 'second'].map((id, index) => ({
+        id,
+        post: { title: id, text: 'Text' },
+        placements: [
+          {
+            telegramChannelId: 'channel-1',
+            scheduledAt: `2100-01-0${index + 1}T10:00:00.000Z`,
+          },
+        ],
+      })),
+    });
+
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+
+    expect(posts.map((post) => post.key)).toEqual([
+      'job-1:first:channel-1',
+      'job-1:second:channel-1',
+    ]);
+    expect(posts.map((post) => post.at)).toEqual([
+      '2100-01-01T10:00:00.000Z',
+      '2100-01-02T10:00:00.000Z',
+    ]);
+  });
+
+  it('keeps going past a refused channel and leaves its failed post for a check', async () => {
     const { plan, refusing, run, statuses } = world();
-    refusing.add('channel-2');
+    refusing.set(
+      'channel-2',
+      badRequest('TELEGRAM_POST_PUBLISH_FAILED', 'Bot has no rights'),
+    );
 
     const result = await run();
 
@@ -206,40 +274,65 @@ describe('CrossPromotionScheduleJob', () => {
           avatarPresentation: null,
         },
         error: {
-          code: 'TELEGRAM_PUBLICATION_SLOT_OCCUPIED',
-          message: 'Slot is taken',
+          code: 'TELEGRAM_POST_PUBLISH_FAILED',
+          message: 'Bot has no rights',
         },
-        retryable: true,
+        retryable: false,
       },
     ]);
     expect(statuses()).toEqual([
       'channel-1:SCHEDULED',
-      'channel-2:DRAFT',
+      'channel-2:FAILED',
       'channel-3:SCHEDULED',
     ]);
     expect(plan.status).toBe('DRAFT');
-    expect(plan.lastError).toBe('Slot is taken');
+    expect(plan.lastError).toBe('Bot has no rights');
   });
 
   it('performs only the missing step when run again', async () => {
-    const { refusing, createManagedPost, scheduleManagedPost, run, statuses } =
-      world();
-    refusing.add('channel-2');
-    await run();
-    refusing.clear();
+    const world3 = world();
+    const { failingCreate, createManagedPost, scheduleManagedPost } = world3;
+    failingCreate.set('channel-2', new Error('connection lost'));
+    await expect(world3.run()).resolves.toMatchObject({
+      status: 'PARTIAL',
+      failures: [
+        {
+          stepKey: 'undefined:channel-2',
+          error: { code: 'CROSS_PROMOTION_PLACEMENT_FAILED' },
+          retryable: true,
+        },
+      ],
+    });
+    failingCreate.clear();
     createManagedPost.mockClear();
     scheduleManagedPost.mockClear();
 
+    await expect(world3.run()).resolves.toEqual({ status: 'SUCCEEDED' });
+
+    expect(createManagedPost).toHaveBeenCalledTimes(1);
+    expect(scheduleManagedPost).toHaveBeenCalledTimes(1);
+    expect(world3.statuses()).toHaveLength(3);
+  });
+
+  it('reports the work of earlier runs and calls nothing when all is done', async () => {
+    const { validate, checkpoint, progress, run } = world();
+    await run();
+    [validate, checkpoint, progress].forEach((mock) => mock.mockClear());
+
     await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
 
-    expect(createManagedPost).not.toHaveBeenCalled();
-    expect(scheduleManagedPost).toHaveBeenCalledTimes(1);
-    expect(statuses()).toHaveLength(3);
+    expect(progress.mock.calls).toEqual([
+      [{ phase: 'VALIDATING', completed: 3 }],
+    ]);
+    expect(checkpoint).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
   });
 
   it('adds no second post after a stop between creating and linking', async () => {
     const { plan, posts, store, run } = world(['channel-1']);
-    store.savePlacements.mockRejectedValueOnce(new Error('connection lost'));
+    store.saveDraftPlacements.mockRejectedValueOnce(
+      new Error('connection lost'),
+    );
     await run();
     expect(posts).toHaveLength(1);
     plan.placements = [];
@@ -277,6 +370,38 @@ describe('CrossPromotionScheduleJob', () => {
     });
   });
 
+  it('creates no post for a time that has passed', async () => {
+    const { createManagedPost, run } = world(['channel-1'], {
+      title: 'Post',
+      publisherPlacements: [
+        {
+          telegramChannelId: 'channel-1',
+          scheduledAt: '2001-01-01T10:00:00.000Z',
+        },
+      ],
+    });
+
+    await expect(run()).resolves.toMatchObject({
+      status: 'FAILED',
+      failures: [
+        {
+          error: { code: 'TELEGRAM_POST_SCHEDULE_IN_PAST' },
+          retryable: false,
+        },
+      ],
+    });
+    expect(createManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('marks a step as final when the author has lost access', async () => {
+    const { failingCreate, run } = world(['channel-1']);
+    failingCreate.set('channel-1', new ForbiddenException('Access denied'));
+
+    const result = await run();
+
+    expect(result.failures).toMatchObject([{ retryable: false }]);
+  });
+
   it('stops before the next channel when the job is cancelled', async () => {
     const { plan, checkpoint, run, statuses } = world();
     checkpoint
@@ -290,7 +415,7 @@ describe('CrossPromotionScheduleJob', () => {
   });
 
   it('creates nothing for a plan that is no longer a draft', async () => {
-    const { plan, createManagedPost, run } = world();
+    const { plan, validate, createManagedPost, run } = world();
     plan.status = 'CANCELLED';
 
     await expect(run()).resolves.toEqual({
@@ -298,6 +423,53 @@ describe('CrossPromotionScheduleJob', () => {
       errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
     });
     expect(createManagedPost).not.toHaveBeenCalled();
+    expect(validate).not.toHaveBeenCalled();
+  });
+
+  it('leaves alone a plan that was taken for rescheduling during the job', async () => {
+    const { plan, scheduleManagedPost, createManagedPost, run } = world();
+    scheduleManagedPost.mockImplementationOnce(() => {
+      plan.status = 'RESCHEDULING';
+      plan.placements = [];
+      return Promise.resolve({});
+    });
+
+    await expect(run()).resolves.toEqual({
+      status: 'FAILED',
+      errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+    });
+
+    expect(createManagedPost).toHaveBeenCalledTimes(1);
+    expect(plan).toMatchObject({ status: 'RESCHEDULING', placements: [] });
+  });
+
+  it('does not schedule a post whose plan left the draft state before the link', async () => {
+    const { plan, createManagedPost, scheduleManagedPost, run } = world();
+    createManagedPost.mockImplementationOnce(() => {
+      plan.status = 'CANCELLED';
+      return Promise.resolve({ id: 'late', channelId: 'c', status: 'DRAFT' });
+    });
+
+    await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
+
+    expect(scheduleManagedPost).not.toHaveBeenCalled();
+    expect(createManagedPost).toHaveBeenCalledTimes(1);
+  });
+
+  it('fails without a step when the plan can no longer be scheduled', async () => {
+    const { plan, validate, createManagedPost, run } = world();
+    validate.mockRejectedValueOnce(
+      new BadRequestException('Invite link is unavailable'),
+    );
+    await expect(run()).resolves.toEqual({
+      status: 'FAILED',
+      errorCode: 'CROSS_PROMOTION_PLAN_INVALID',
+    });
+    expect(createManagedPost).not.toHaveBeenCalled();
+    expect(plan.lastError).toBe('Invite link is unavailable');
+
+    validate.mockRejectedValueOnce(new Error('database is down'));
+    await expect(run()).rejects.toThrow('database is down');
   });
 
   it('fails for a removed plan and passes on a read error', async () => {
@@ -331,5 +503,36 @@ describe('CrossPromotionScheduleJob', () => {
     await expect(
       kind?.authorize('user-2', {} as never, 'manage'),
     ).resolves.toBe(true);
+  });
+});
+
+describe('resolveForWorkspace', () => {
+  it('resolves the provider for a request that selected the workspace', async () => {
+    class Provider {}
+    const instance = new Provider();
+    const registered: { request: unknown; contextId: unknown }[] = [];
+    const moduleRef = {
+      registerRequestByContextId: (request: unknown, contextId: unknown) =>
+        registered.push({ request, contextId }),
+      resolve: jest.fn(() => Promise.resolve(instance)),
+    };
+
+    await expect(
+      resolveForWorkspace(
+        moduleRef as unknown as ModuleRef,
+        Provider,
+        'workspace-7',
+      ),
+    ).resolves.toBe(instance);
+
+    expect(registered).toHaveLength(1);
+    expect(registered[0].request).toEqual({
+      headers: { 'x-workspace-id': 'workspace-7' },
+    });
+    expect(moduleRef.resolve).toHaveBeenCalledWith(
+      Provider,
+      registered[0].contextId,
+      { strict: false },
+    );
   });
 });
