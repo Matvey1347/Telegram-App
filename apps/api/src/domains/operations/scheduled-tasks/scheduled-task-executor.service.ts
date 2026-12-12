@@ -17,6 +17,7 @@ import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots
 import { DailyAnalyticsSyncService } from '../../telegram/telegram-sync/daily-analytics-sync.service';
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
 import { TelegramWorkspaceSyncTasksService } from '../../telegram/telegram-sync/telegram-workspace-sync-tasks.service';
+import { TelegramOverduePostAlertService } from '../../telegram/telegram-channels/telegram-overdue-post-alert.service';
 import { TelegramManagedPostReconciliationService } from '../../telegram/telegram-channels/telegram-managed-post-reconciliation.service';
 import type {
   ScheduledTaskExecutionContext,
@@ -88,6 +89,18 @@ export class ScheduledTaskExecutorService {
       }
       return {
         summary: `Published ${result.localDelivery.published} locally scheduled managed posts; ${result.localDelivery.failed} failed. Checked ${result.checked} identities; verified ${result.verified}, missing ${result.missing}. Reconciled ${lifecycleResult.reconciled} ad placements, ${mutualResult.reconciled} mutual-promotion deliveries, and ${directResult.processed} direct-promotion plans. Deleted ${result.autoDeletion.deleted} posts whose lifetime elapsed.`,
+      };
+    },
+    'telegram.managed_posts.overdue_alert': async () => {
+      const service = await this.moduleRef.resolve(
+        TelegramOverduePostAlertService,
+        undefined,
+        { strict: false },
+      );
+      const result = await service.processOverdue();
+      return {
+        summary: `Checked ${result.checked} overdue posts; reported ${result.sent}, ${result.failed} not delivered.`,
+        skipped: result.checked === 0,
       };
     },
     'telegram.channels.full_sync': (context: ScheduledTaskExecutionContext) =>

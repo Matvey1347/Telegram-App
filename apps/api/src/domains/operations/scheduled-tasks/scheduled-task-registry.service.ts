@@ -56,6 +56,22 @@ export class ScheduledTaskRegistryService {
           this.executor.executors['telegram.managed_posts.reconcile_due'],
       },
       {
+        key: 'telegram.managed_posts.overdue_alert',
+        name: 'Overdue publication report',
+        description:
+          'Reports to the owner group a post still unpublished after its time, from stored states only.',
+        scope: 'SYSTEM_MAINTENANCE',
+        defaultSchedule: {
+          frequency: 'INTERVAL',
+          intervalMinutes: 5,
+          timezone: 'Europe/Warsaw',
+        },
+        scheduleEditable: false,
+        supportedFrequencies: ['INTERVAL'],
+        notificationSupported: false,
+        execute: this.executor.executors['telegram.managed_posts.overdue_alert'],
+      },
+      {
         key: 'telegram.channels.full_sync',
         group: {
           key: 'TELEGRAM',
