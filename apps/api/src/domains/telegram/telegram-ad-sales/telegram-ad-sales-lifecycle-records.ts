@@ -1,4 +1,8 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+} from '@nestjs/common';
 import {
   Prisma,
   TelegramAdSalePaymentStatus,
@@ -69,13 +73,26 @@ export async function cancelAdSaleRecords(
 
 type CancellablePost = Parameters<TelegramManagedPostPublicationService['cancelScheduledManagedPost']>[1];
 
+function saleDeleteBlocked(reason: string, action: string) {
+  return new ConflictException({
+    code: 'TELEGRAM_AD_SALE_DELETE_SCHEDULE_UNRESOLVED',
+    message: `${reason} ${action}`,
+    reason,
+    action,
+  });
+}
+
 export async function cancelAdSaleNativePosts(
   workspaceId: string,
   placements: Array<{
     managedPost: Omit<CancellablePost, 'telegramChannel'> | null;
     telegramChannel: CancellablePost['telegramChannel'];
   }>,
-  publication: Pick<TelegramManagedPostPublicationService, 'cancelScheduledManagedPost'>,
+  publication: Pick<
+    TelegramManagedPostPublicationService,
+    'cancelScheduledManagedPost' | 'inspectPastNativeSchedule'
+  >,
+  now = () => Date.now(),
 ) {
   const selected = new Map<string, CancellablePost>();
   for (const { managedPost, telegramChannel } of placements) {
@@ -85,8 +102,26 @@ export async function cancelAdSaleNativePosts(
   }
   const claims = new Map<string, string>();
   for (const post of selected.values()) {
-    const claim = await publication.cancelScheduledManagedPost(workspaceId, post);
-    if (claim) claims.set(post.id, claim);
+    try {
+      if (post.scheduledAt && post.scheduledAt.getTime() <= now()) {
+        // The instant has passed: reconcile read-only with Telegram. Deleting a
+        // sale must never schedule or publish anything.
+        const outcome = await publication.inspectPastNativeSchedule(workspaceId, post);
+        if (outcome === 'NOT_IN_QUEUE') continue; // nothing left to unschedule
+        throw saleDeleteBlocked(
+          'The Telegram scheduled message is still queued after its scheduled time.',
+          'Wait for Telegram to deliver it (then delete the published post) or remove the scheduled message in Telegram, then retry.',
+        );
+      }
+      const claim = await publication.cancelScheduledManagedPost(workspaceId, post);
+      if (claim) claims.set(post.id, claim);
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw saleDeleteBlocked(
+        'The scheduled Telegram message could not be verified or cancelled.',
+        'Retry in a minute; if it persists, reconcile the post in the channel schedule and remove the scheduled message in Telegram.',
+      );
+    }
   }
   return claims;
 }
