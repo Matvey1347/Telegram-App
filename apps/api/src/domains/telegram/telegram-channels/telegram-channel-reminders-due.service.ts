@@ -81,6 +81,8 @@ export class TelegramChannelRemindersDueService {
               where: {
                 workspaceId: workspace.id,
                 ...activePublicationChannels,
+                // Test channels are never part of the coverage report.
+                isTest: false,
                 id: {
                   notIn: workspace.publicationNotificationExcludedChannelIds,
                 },
