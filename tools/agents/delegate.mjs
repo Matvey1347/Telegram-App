@@ -172,13 +172,21 @@ function probeStart(threadId) {
 }
 
 // Same working order for every executor: plan first, small verified steps.
+const GRAPH_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "graph.mjs");
 export const WORKFLOW = `Порядок работы (обязателен):
+0. Граф и экономия токенов (владелец требует тратить как можно меньше токенов). До первого grep или чтения
+   исходников выполни: node ${GRAPH_SCRIPT} seed   (граф origin/main, ~10 с). Дальше любой вопрос о коде
+   начинай с graphify query "<вопрос>" / graphify explain "<символ>" / graphify path "A" "B" /
+   graphify affected "<символ>" (какие тесты и модули затронуты); читай только найденные строки, не файлы целиком.
+   После правок: graphify update . . Если увидел, что структура кода мешает (файл-гигант, дубль, неясная граница),
+   не обходи её: напиши в отчёте координатору, какую перестройку предлагаешь и сколько токенов она сэкономит.
 1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md
    и сценарием приёмки; если задача больше ~300 строк, раздели на PR и делай первый.
 2. Реализуй маленькими шагами, после каждого шага запускай тесты затронутой части.
 3. Перед PR: регрессионный тест на баг, lint/typecheck/тесты, ручная проверка сценария приёмки
    на тестовой базе. Для AI-функций: прогон evals, если они есть. Результаты проверок — в описании PR.
 4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.`;
+const REVIEW_GRAPH = `Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
 const withWorkflow = (message) => `${message}
 
 ---
@@ -204,6 +212,13 @@ function withReportBack(message, opts) {
 
 // A launch changes what is "in progress": refresh the owner's progress site in
 // the background (throttled inside progress.mjs), never blocking or failing the launch.
+// Keep the shared code graph at origin/main for executors (throttled inside graph.mjs).
+function refreshGraph() {
+  try {
+    spawn(process.execPath, [GRAPH_SCRIPT, "refresh"], { detached: true, stdio: "ignore" }).unref();
+  } catch {}
+}
+
 function refreshSite() {
   if (process.env.NEXELOQ_NO_SITE_REFRESH) return;
   try {
@@ -228,7 +243,7 @@ function attempt(candidate, instance, opts) {
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const res = t3(args, withReportBack(opts.kind === "review" || opts.tier === "review" ? opts.message : withWorkflow(opts.message), opts));
+  const res = t3(args, withReportBack(opts.kind === "review" || opts.tier === "review" ? `${opts.message}\n\n---\n${REVIEW_GRAPH}` : withWorkflow(opts.message), opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
   const error = out.error ?? (res.status !== 0 ? `${res.stderr}`.trim() : null);
@@ -353,6 +368,7 @@ function main() {
         return;
       }
       console.error(`starting on ${label}`);
+      refreshGraph();
       // A failed attempt may already have claimed the branch name, so every
       // later attempt gets its own suffix instead of failing on a duplicate.
       attempts += 1;
