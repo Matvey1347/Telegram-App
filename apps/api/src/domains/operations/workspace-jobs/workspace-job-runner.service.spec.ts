@@ -466,11 +466,19 @@ describe('WorkspaceJobRunner', () => {
   it('does not finish a job that another executor took over', async () => {
     const table = jobTable();
     const job = table.add();
+    const { cache, read } = await cachedReads();
 
-    startProcess(table, () => {
-      Object.assign(job, { leaseToken: 'other-process', progressCompleted: 2 });
-      return Promise.resolve({ status: 'SUCCEEDED' });
-    }).wake();
+    startProcess(
+      table,
+      () => {
+        Object.assign(job, {
+          leaseToken: 'other-process',
+          progressCompleted: 2,
+        });
+        return Promise.resolve({ status: 'SUCCEEDED' });
+      },
+      cache,
+    ).wake();
     await settle();
 
     expect(job).toMatchObject({
@@ -479,6 +487,8 @@ describe('WorkspaceJobRunner', () => {
       progressCompleted: 2,
       finishedAt: null,
     });
+    // The job still holds its item: nothing has changed for the members.
+    expect(await read()).toEqual(ALL_CACHED);
   });
 
   it('tries a broken job again with growing pauses, five times at most', async () => {
