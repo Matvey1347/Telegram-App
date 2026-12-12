@@ -2,13 +2,20 @@
 
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
+import { ArrowUpDown, Plus, RotateCcw } from "lucide-react";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceTransfer,
   ConsumerFinanceTransferInput,
 } from "@telegram-system/shared";
-import { Button, DateInput, FormField, Input, Modal, Select } from "@consumer-finance/web/components/ui";
+import {
+  Button,
+  DateInput,
+  FormField,
+  Input,
+  Modal,
+  Select,
+} from "@consumer-finance/web/components/ui";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
 import {
   financeCalendarDate,
@@ -66,6 +73,18 @@ export function FinanceTransferEditor({
     accounts.find((item) => item.id === fromAccountId) ?? fromOptions[0];
   const to = accounts.find((item) => item.id === toAccountId);
   const same = !!from && !!to && from.id === to.id;
+  // Different currencies: an empty received amount means "use the server rate";
+  // a typed value is the owner's actual amount and is never overwritten.
+  const crossCurrency = !!from && !!to && from.currency !== to.currency;
+  const swapAccounts = () => {
+    if (!from || !to) return;
+    const nextFrom = to;
+    const nextTo = from;
+    setFrom(nextFrom.id);
+    setTo(nextTo.id);
+    // The sent amount stays; a manual received amount belonged to the old direction.
+    setToAmount(nextFrom.currency === nextTo.currency ? amount : "");
+  };
   const mutation = useMutation({
     mutationFn: () => {
       const payload: ConsumerFinanceTransferInput = {
@@ -125,7 +144,14 @@ export function FinanceTransferEditor({
             <Select
               uiLocale={locale}
               value={fromAccountId || from?.id || ""}
-              onChange={(event) => setFrom(event.target.value)}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                const source = accounts.find(
+                  (item) => item.id === event.target.value,
+                );
+                if (to)
+                  setToAmount(source?.currency === to.currency ? amount : "");
+              }}
             >
               {fromOptions.map((item) => (
                 <option
@@ -145,8 +171,12 @@ export function FinanceTransferEditor({
               value={toAccountId}
               onChange={(event) => {
                 setTo(event.target.value);
-                const destination = accounts.find((item) => item.id === event.target.value);
-                if (destination?.currency === from?.currency) setToAmount(amount);
+                const destination = accounts.find(
+                  (item) => item.id === event.target.value,
+                );
+                setToAmount(
+                  destination?.currency === from?.currency ? amount : "",
+                );
               }}
             >
               <option value="">{t.selectAccount}</option>
@@ -162,6 +192,17 @@ export function FinanceTransferEditor({
               ))}
             </Select>
           </FormField>
+          <div className="col-span-2 flex justify-center">
+            <Button
+              variant="secondary"
+              aria-label={t.swapAccounts}
+              title={t.swapAccounts}
+              disabled={!from || !to}
+              onClick={swapAccounts}
+            >
+              <ArrowUpDown size={16} />
+            </Button>
+          </div>
           <FormField label={t.sentAmount} required>
             <Input
               inputMode="decimal"
@@ -171,17 +212,32 @@ export function FinanceTransferEditor({
                 setAmount(event.target.value);
                 if (from && to && from.currency === to.currency)
                   setToAmount(event.target.value);
+                // A stored, server-calculated received amount is not a typed one:
+                // changing the sent amount returns to the automatic rate.
+                else if (editing && toAmount === editing.toAmount)
+                  setToAmount("");
               }}
             />
           </FormField>
-          <FormField label={t.receivedAmount} required>
+          <FormField label={t.receivedAmount} required={!crossCurrency}>
             <Input
               inputMode="decimal"
               suffix={to?.currency}
               disabled={!to}
+              placeholder={crossCurrency ? t.automaticAmount : undefined}
               value={toAmount}
               onChange={(event) => setToAmount(event.target.value)}
             />
+            {crossCurrency && toAmount ? (
+              <button
+                type="button"
+                className="mt-1 inline-flex items-center gap-1 text-xs text-sky-300"
+                onClick={() => setToAmount("")}
+              >
+                <RotateCcw size={12} aria-hidden="true" />{" "}
+                {t.resetReceivedAmount}
+              </button>
+            ) : null}
           </FormField>
           <FormField label={t.date}>
             <DateInput
@@ -220,7 +276,9 @@ export function FinanceTransferEditor({
               !to ||
               same ||
               Number(amount) <= 0 ||
-              Number(toAmount) <= 0 ||
+              (crossCurrency
+                ? !!toAmount && Number(toAmount) <= 0
+                : Number(toAmount) <= 0) ||
               !occurredAt ||
               mutation.isPending
             }
