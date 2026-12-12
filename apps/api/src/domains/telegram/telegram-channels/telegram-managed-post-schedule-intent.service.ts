@@ -8,6 +8,7 @@ import {
 } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { managedPostScheduleIntentWhere } from '../../operations/scheduled-tasks/due-work-predicates';
+import { deferAccountMovesSql } from './managed-post-schedule-deferral';
 
 /** Closer than this to any time the post may go out, no edit is sent. */
 export const MANAGED_POST_MOVE_CUTOFF_MS = 2 * 60_000;
@@ -20,9 +21,9 @@ export const MANAGED_POST_MOVE_RECHECK_MS = 60_000;
 export const MANAGED_POST_MOVE_REFUSED_RECHECK_MS = 15 * 60_000;
 /** A publication of the same account within this window goes first. */
 export const MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS = 5 * 60_000;
-/** Due move read-backs per reconcile_due wake, one at a time. */
+/** Due moves listed at a time by a reconcile_due wake, run one by one. */
 export const MANAGED_POST_MOVES_PER_WAKE = 5;
-/** No further move of a wake starts after this. */
+/** No further move or batch of a wake starts after this. */
 const MOVES_BUDGET_MS = 60_000;
 /** One edit batch; the transport stops sending past it. */
 const EDIT_BUDGET_MS = 20_000;
@@ -97,23 +98,41 @@ export class TelegramManagedPostScheduleIntentService {
   ) {}
 
   /**
-   * reconcile_due: the due intents, oldest first, one at a time, within the
-   * budget. A failure of one move never stops the others.
+   * reconcile_due: the due intents, oldest first, one at a time, batch after
+   * batch within the budget. A move is tried at most once per wake, so a
+   * failing one neither stops the others nor is retried in a loop.
    */
   async convergeDue() {
     const started = performance.now();
-    const due = await this.prisma.telegramManagedPost.findMany({
-      where: {
-        ...managedPostScheduleIntentWhere,
-        scheduleCheckAt: { lte: new Date() },
-      },
-      orderBy: { scheduleCheckAt: 'asc' },
-      select: { id: true, workspaceId: true },
-      take: MANAGED_POST_MOVES_PER_WAKE,
-    });
+    const within = () => performance.now() - started <= MOVES_BUDGET_MS;
+    const tried: string[] = [];
+    let passes = 0;
+    while (within()) {
+      const due = await this.prisma.telegramManagedPost.findMany({
+        where: {
+          ...managedPostScheduleIntentWhere,
+          scheduleCheckAt: { lte: new Date() },
+          id: { notIn: tried },
+        },
+        orderBy: { scheduleCheckAt: 'asc' },
+        select: { id: true, workspaceId: true },
+        take: MANAGED_POST_MOVES_PER_WAKE,
+      });
+      if (!due.length) break;
+      passes += await this.convergeBatch(due, tried, within);
+    }
+    return passes;
+  }
+
+  private async convergeBatch(
+    due: { id: string; workspaceId: string }[],
+    tried: string[],
+    within: () => boolean,
+  ) {
     let passes = 0;
     for (const post of due) {
-      if (performance.now() - started > MOVES_BUDGET_MS) break;
+      if (!within()) break;
+      tried.push(post.id);
       const outcome = await this.converge(post.workspaceId, post.id, {
         dueBy: new Date(),
       }).catch((error: unknown) => {
@@ -356,19 +375,10 @@ export class TelegramManagedPostScheduleIntentService {
       // this post over: its other moves wait it out instead of each meeting
       // it with a read of its own.
       const flood = refused ? telegramFloodWaitMs(refused) : 0;
-      if (flood) {
-        const until = new Date(now + flood);
-        await tx.telegramManagedPost.updateMany({
-          where: {
-            id: { not: post.id },
-            sourceType: 'MTPROTO',
-            sourceId: post.sourceId,
-            scheduleTargetAt: { not: null },
-            scheduleCheckAt: { lt: until },
-          },
-          data: { scheduleCheckAt: until },
-        });
-      }
+      if (flood && post.sourceId)
+        await tx.$executeRaw(
+          deferAccountMovesSql(post.id, post.sourceId, new Date(now + flood)),
+        );
       // A kept replacement acknowledgement follows the observed time, so
       // recovery and the ordinary cancellation still match the post.
       if (saved.count === 1 && uniform)

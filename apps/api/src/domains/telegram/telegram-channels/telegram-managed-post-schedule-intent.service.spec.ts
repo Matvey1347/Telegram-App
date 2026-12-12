@@ -591,18 +591,9 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
     mtproto.editScheduledMessagesDate.mockRejectedValueOnce(floodOn(1800));
 
     await converge();
-    expect(deferrals).toEqual([
-      {
-        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- jest matcher
-        where: expect.objectContaining({
-          id: { not: 'post-1' },
-          sourceId: 'account-1',
-          scheduleTargetAt: { not: null },
-          scheduleCheckAt: { lt: at(1800_000) },
-        }),
-        data: { scheduleCheckAt: at(1800_000) },
-      },
-    ]);
+    // The end of the wait, this post, its account.
+    const end = iso(at(1800_000));
+    expect(deferrals).toEqual([[end, 'post-1', 'account-1', end]]);
   });
 
   it('defers nothing after a refusal without a flood wait', async () => {
@@ -649,6 +640,24 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
     });
 
     await expect(service.convergeDue()).resolves.toBe(0);
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+  });
+
+  it('lists batch after batch within the budget, each move once', async () => {
+    const { service, post, prisma, mtproto } = setup();
+    const listed = { id: post.id, workspaceId: post.workspaceId };
+    prisma.telegramManagedPost.findMany.mockResolvedValueOnce([listed]);
+    // The move fails and stays due: not tried again in the same wake.
+    prisma.telegramManagedPost.findFirst.mockRejectedValueOnce(
+      new Error('connection reset'),
+    );
+
+    await expect(service.convergeDue()).resolves.toBe(0);
+    expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledTimes(2);
+    const [[second]] = prisma.telegramManagedPost.findMany.mock.calls.slice(
+      -1,
+    ) as [[{ where: { id?: unknown } }]];
+    expect(second.where.id).toEqual({ notIn: ['post-1'] });
     expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
   });
 

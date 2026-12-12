@@ -5,6 +5,7 @@ import { errors } from 'telegram';
 import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
 import { TelegramManagedPostMoveRequestService } from './telegram-managed-post-move-request.service';
+import { DueTaskSchedule } from '../../operations/scheduled-tasks/due-task-schedule';
 
 // Explicit opt-in only. This suite never reads deployment configuration or starts Nest workers.
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -416,7 +417,11 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
     }
   });
 
-  const otherMove = async (sourceId: string, checkAt: Date) => {
+  const otherMove = async (
+    sourceId: string,
+    checkAt: Date,
+    messageIds = ['21'],
+  ) => {
     const source = await read();
     return db.telegramManagedPost.create({
       data: {
@@ -430,7 +435,7 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
         sourceType: 'MTPROTO',
         sourceId,
         telegramRemoteStatus: 'SCHEDULED',
-        telegramScheduledMessageIds: ['21'],
+        telegramScheduledMessageIds: messageIds,
         scheduledAt: from,
         scheduleTargetAt: to,
         scheduleCheckAt: checkAt,
@@ -443,6 +448,14 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
     const soon = new Date(Date.now() + 60_000);
     const same = await otherMove('account-fixture', soon);
     const other = await otherMove('account-other', soon);
+    const afterWait = new Date(Date.now() + 2 * hour);
+    const later = await otherMove('account-fixture', afterWait);
+    // Back in drafts: not a pending move, not written.
+    const draft = await otherMove('account-fixture', soon);
+    await db.telegramManagedPost.update({
+      where: { id: draft.id },
+      data: { status: 'DRAFT' },
+    });
     mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
       new TelegramScheduledMoveRefused('FLOOD', {
         cause: new errors.FloodWaitError({ request: {}, capture: 1800 }),
@@ -450,18 +463,24 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
     );
     try {
       await service().converge(workspaceId, postId);
-      const [deferred, untouched] = await Promise.all(
-        [same.id, other.id].map((id) =>
+      const [deferred, untouched, kept, drafted] = await Promise.all(
+        [same.id, other.id, later.id, draft.id].map((id) =>
           db.telegramManagedPost.findUniqueOrThrow({ where: { id } }),
         ),
       );
+      // To the end of the wait, whatever the server's time zone.
       expect(deferred.scheduleCheckAt!.getTime()).toBeGreaterThan(
         Date.now() + 29 * 60_000,
       );
+      expect(deferred.scheduleCheckAt!.getTime()).toBeLessThanOrEqual(
+        Date.now() + 30 * 60_000,
+      );
       expect(untouched.scheduleCheckAt).toEqual(soon);
+      expect(kept.scheduleCheckAt).toEqual(afterWait);
+      expect(drafted.scheduleCheckAt).toEqual(soon);
     } finally {
       await db.telegramManagedPost.deleteMany({
-        where: { id: { in: [same.id, other.id] } },
+        where: { id: { in: [same.id, other.id, later.id, draft.id] } },
       });
     }
   });
@@ -480,6 +499,61 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
       expect(untouched.scheduledAt).toEqual(from);
     } finally {
       await db.telegramManagedPost.delete({ where: { id: later.id } });
+    }
+  });
+
+  it('works off 99 moves of one account after a flood wait without the no-progress backoff', async () => {
+    const task = 'telegram.managed_posts.reconcile_due';
+    // All due within the flood wait.
+    const soon = new Date(Date.now() + 500);
+    const ids: string[] = [];
+    for (let index = 0; index < 99; index += 1) {
+      const message = String(1_000 + index);
+      queue.set(message, from.toISOString());
+      ids.push((await otherMove('account-fixture', soon, [message])).id);
+    }
+    // A one-second flood wait defers the whole account.
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
+      new TelegramScheduledMoveRefused('FLOOD', {
+        cause: new errors.FloodWaitError({ request: {}, capture: 1 }),
+      }),
+    );
+    // Every Telegram read takes a second of the wake's budget.
+    let elapsed = 0;
+    const clock = jest
+      .spyOn(performance, 'now')
+      .mockImplementation(() => elapsed);
+    mtproto.getScheduledHistory.mockImplementation(() => {
+      elapsed += 1_000;
+      return Promise.resolve([...queue].map(([id, date]) => ({ id, date })));
+    });
+    try {
+      await service().converge(workspaceId, postId);
+      await new Promise((resolve) => setTimeout(resolve, 1_100));
+      const schedule = new DueTaskSchedule(db as never);
+      const pauses: number[] = [];
+      for (let wake = 0; wake < 10; wake += 1) {
+        elapsed = 0;
+        await service().convergeDue();
+        const due = await db.telegramManagedPost.count({
+          where: { id: { in: ids }, scheduleCheckAt: { lte: new Date() } },
+        });
+        if (!due) break;
+        // What the scheduler arms next for identity, delivery and deletion.
+        const raw = await schedule.nextDueAt(task);
+        const next = schedule.guardNoProgress(task, raw, true);
+        pauses.push(next!.getTime() - Date.now());
+      }
+      const moved = await db.telegramManagedPost.count({
+        where: { id: { in: ids }, scheduledAt: to },
+      });
+      expect(moved).toBe(99);
+      // A few wakes of a minute, never a growing pause in between.
+      expect(pauses.length).toBeLessThanOrEqual(4);
+      pauses.forEach((pause) => expect(pause).toBeLessThanOrEqual(5_000));
+    } finally {
+      clock.mockRestore();
+      await db.telegramManagedPost.deleteMany({ where: { id: { in: ids } } });
     }
   });
 });

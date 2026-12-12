@@ -172,11 +172,13 @@ no intent and makes no Telegram call.
 **Wake.** `telegram.managed_posts.reconcile_due` is also due at the earliest
 `scheduleCheckAt` of a post that is `SCHEDULED`, `PUBLISHING` or `FAILED` and
 has a target (`managedPostScheduleIntentWhere`); no timer or polling is added.
-Each run first calls `convergeDue`: at most `MANAGED_POST_MOVES_PER_WAKE` (5)
-due intents, oldest first, one after another, and none is started after 60
-seconds (monotonic clock); the rest stay due and re-arm the wake. Every pass
-re-reads its row and skips a post that is no longer due (a flood wait on the
-same account deferred it meanwhile). A failing pass is logged as a warning and
+Each run first calls `convergeDue`: due intents, oldest first, one after
+another, listed `MANAGED_POST_MOVES_PER_WAKE` (5) at a time, batch after batch
+until none is due or 60 seconds (monotonic clock) have passed; no move or
+batch starts after that, and the rest stay due and re-arm the wake. A move is
+tried at most once per run, so a failing one never holds the others. Every
+pass re-reads its row and skips a post that is no longer due (a flood wait on
+the same account deferred it meanwhile). A failing pass is logged as a warning and
 does not stop the others; its intent stays due, and the scheduler's no-progress
 backoff (up to 15 minutes) keeps it from waking in a loop. Moves run before identity,
 local delivery and auto-deletion in the same run.
@@ -259,9 +261,13 @@ VP delivery keeps its own schedule and is not moved this way.
   wait (at least a minute). A short wait in the middle of an album therefore
   does not leave the album split until the cutoff; the next pass edits the
   remaining messages. In the same transaction every other pending move of the
-  same MTProto account that is due earlier is deferred to the end of the wait,
-  so the account is not asked again while Telegram refuses it. Other accounts
-  are not affected.
+  same MTProto account that is due earlier is deferred to the end of the wait
+  (one statement, `deferAccountMovesSql`), so the account is not asked again
+  while Telegram refuses it. Other accounts are not affected. The deferred
+  moves keep their order one millisecond apart: equal times would leave the
+  wake's earliest due time unchanged after each run, and the scheduler's
+  no-progress backoff would then stretch a long queue of one account to 15
+  minutes between runs (and hold identity and deletion work with it).
 - Shown: one last look before every future time of the chain (the requested
   one, the last observed one and every earlier one), each three minutes ahead
   of it. They catch an edit that landed late, including one to a time outside

@@ -31,6 +31,7 @@ function matches(row: Row, where: Where): boolean {
       if (op === 'gt') return value !== null && value > (arg as never);
       if (op === 'lte') return value !== null && value <= (arg as never);
       if (op === 'in') return (arg as unknown[]).includes(value);
+      if (op === 'notIn') return !(arg as unknown[]).includes(value);
       if (op === 'not' && arg === null) return value !== null;
       throw new Error(`Unsupported filter ${op}`);
     });
@@ -81,13 +82,18 @@ export function setup(overrides: Row = {}) {
     ]),
   );
   const recovery: Row = { scheduledAt: post.scheduledAt };
-  // Account-wide deferrals of other moves.
-  const deferrals: Array<{ where: Where; data: Row }> = [];
+  // Account-wide deferrals of other moves: the statement's parameters.
+  const deferrals: unknown[][] = [];
   // Null once the row is deleted.
   const stored = { exists: true };
   // Whether the same MTProto account has a publication of its own soon.
   const account = { sending: false };
   const tx = {
+    // The other moves of the account: recorded, there are none here.
+    $executeRaw: jest.fn((sql: { values: unknown[] }) => {
+      deferrals.push(sql.values);
+      return Promise.resolve(0);
+    }),
     telegramManagedPost: {
       // The due moves of a reconcile_due wake.
       findMany: jest.fn(({ where }: { where: Where }) =>
@@ -110,11 +116,6 @@ export function setup(overrides: Row = {}) {
         ),
       ),
       updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
-        // The other moves of the account: recorded, there are none here.
-        if (typeof where.id === 'object') {
-          deferrals.push({ where, data });
-          return Promise.resolve({ count: 0 });
-        }
         if (!matches(post, where)) return Promise.resolve({ count: 0 });
         Object.assign(post, data);
         return Promise.resolve({ count: 1 });
