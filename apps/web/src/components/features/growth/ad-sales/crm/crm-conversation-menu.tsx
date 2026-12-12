@@ -3,19 +3,18 @@
 import { useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import type { CrmBoardManualStatus, CrmBoardStatus, CrmManualSalesStatus, CrmInboxTag, CrmTagSummary } from "@telegram-system/shared";
+import type { CrmBoardStatus, CrmManualSalesStatus, CrmInboxTag, CrmTagSummary } from "@telegram-system/shared";
 import { Archive, ArchiveRestore, Bell, BellOff, CheckCheck, Clock3, Eye, Tag, Trash2 } from "lucide-react";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { ActionSubmenu } from "@/components/ui/action-submenu";
 import { getCrmChatNotifications, setCrmChatNotifications, setCrmConversationArchive } from "@/lib/features/growth/crm-inbox-api";
 import { findInboxConversation, patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
-import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
-import { reconcileCrmSalesWorkflow } from "@/lib/features/growth/crm-sales-workflow-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmMoveStatusMenu } from "./crm-move-status-menu";
+import { useCrmConversationStatus } from "./use-crm-conversation-status";
 
 const muteOptions = [
   { seconds: 3600, label: "На 1 час" },
@@ -53,7 +52,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   const contact = useQuery({
     queryKey: telegramCrmKeys.contactDetail(contactId ?? "unassigned"),
     queryFn: ({ signal }) => telegramCrmApi.getContact(contactId!, signal),
-    enabled: Boolean(contactId && submenu === "tags"),
+    enabled: Boolean(contactId),
     staleTime: 60_000,
   });
   const notifications = useMutation({
@@ -74,13 +73,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
       onDismiss();
     },
   });
-  const move = useMutation({
-    mutationFn: (manualStatus: CrmBoardManualStatus | null) => crmSalesWorkflowApi.setStatus(id, { manualStatus }),
-    onSuccess: (workflow) => {
-      reconcileCrmSalesWorkflow(client, workflow);
-      void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
-    },
-  });
+  const move = useCrmConversationStatus(id, contactId);
   const archive = useMutation({
     mutationFn: () => setCrmConversationArchive(id, !archived),
     onSuccess: ({ state }) => {
@@ -94,9 +87,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   const dialogTags = useMemo<CrmTagSummary[]>(() => (tags ?? []).map((tag) => ({
     ...tag, assignmentMode: "MANUAL", isSystem: false, systemKey: null,
   })), [tags]);
-  const moveStatus = move.data ? move.data.manualStatus : status;
-  const displayedStatus = findInboxConversation(client, id)?.clientStatus
-    ?? (move.data ? moveStatus === "DO_NOT_CONTACT" ? "CLOSED" : moveStatus ?? "UNCLASSIFIED" : effectiveStatus);
+  const displayedStatus = findInboxConversation(client, id)?.clientStatus ?? effectiveStatus;
   const muted = ((settings.data ? settings.data.muteUntil : muteUntil) ?? 0) > openedAt / 1000;
   const left = Math.max(8, Math.min(point.x, window.innerWidth - 264));
   const top = Math.max(8, Math.min(point.y, window.innerHeight - Math.min(360, window.innerHeight * 0.7) - 8));
@@ -121,10 +112,11 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
         {canEdit && <>
           <ActionSubmenu label="Назначить теги" icon={<Tag size={16} />} open={submenu === "tags"} onOpenChange={(open) => setSubmenu(open ? "tags" : null)}>
             <div className="px-2 py-1">{!contactId ? <CrmContactTagsEditor contact={{ id, tags: dialogTags }} conversationId={id} canEdit inline />
-              : contact.data ? <CrmContactTagsEditor contact={contact.data} canEdit inline />
-              : <p role={contact.isError ? "alert" : "status"} className="py-2 text-xs text-neutral-400">{contact.isError ? "Теги недоступны" : "Загрузка тегов…"}</p>}</div>
+              : contact.isError ? <p role="alert" className="py-2 text-xs text-neutral-400">Теги недоступны</p>
+              // Shows the dialog's loaded tags at once; edits unlock when the full contact record arrives.
+              : <CrmContactTagsEditor contact={contact.data ?? { id: contactId, tags: dialogTags }} inboxConversationId={id} canEdit={Boolean(contact.data)} inline />}</div>
           </ActionSubmenu>
-          {!archived && <CrmMoveStatusMenu status={moveStatus} effectiveStatus={displayedStatus} disabled={move.isPending}
+          {!archived && <CrmMoveStatusMenu status={status} effectiveStatus={displayedStatus} disabled={move.isPending}
             open={submenu === "status"} onOpenChange={(open) => setSubmenu(open ? "status" : null)} onMove={move.mutate} />}
         </>}
         {onDelete && <ActionMenuItem icon={<Trash2 size={16} />} danger onClick={() => { onDismiss(); onDelete(); }}>

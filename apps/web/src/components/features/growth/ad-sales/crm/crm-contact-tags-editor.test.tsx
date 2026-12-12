@@ -114,3 +114,22 @@ it("shows a red delete action and requires confirmation before deleting a tag", 
   expect(remove).toHaveBeenLastCalledWith(audience.id);
   remove.mockRestore();
 });
+
+it("mirrors a tag change into the inbox list at once and restores it when saving fails", async () => {
+  const { findInboxConversation } = await import("@/lib/features/growth/crm-inbox-cache");
+  const { telegramCrmKeys } = await import("@/lib/features/growth/telegram-crm-query");
+  vi.spyOn(telegramCrmApi, "listTags").mockResolvedValue([audience]);
+  let fail!: (error: Error) => void;
+  vi.spyOn(telegramCrmApi, "setContactTags").mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  const client = new QueryClient();
+  client.setQueryData(telegramCrmKeys.inboxConversationsList({ filter: "ALL" }), { pageParams: [null], pages: [{ hasMore: false, nextCursor: null, items: [{
+    id: "dialog", state: "ACTIVE", tags: [], contact: null, peer: {}, account: {}, unreadCount: 0 }] }] });
+  render(<QueryClientProvider client={client}>
+    <CrmContactTagsEditor inline canEdit contact={{ id: "client", tags: [] }} inboxConversationId="dialog" />
+  </QueryClientProvider>);
+  fireEvent.click(await screen.findByRole("checkbox", { name: "Внешний" }));
+  await waitFor(() => expect(findInboxConversation(client, "dialog")?.tags?.map(({ id }) => id)).toEqual(["external"]));
+  fail(new Error("refused"));
+  await waitFor(() => expect(findInboxConversation(client, "dialog")?.tags).toEqual([]));
+  expect(screen.getByRole("checkbox", { name: "Внешний" })).not.toBeChecked();
+});
