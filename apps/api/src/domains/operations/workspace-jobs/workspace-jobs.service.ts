@@ -174,7 +174,14 @@ export class WorkspaceJobsService {
 
   async get(userId: string, id: string): Promise<WorkspaceJob> {
     const { row, canManage } = await this.visible(userId, id, 'view');
-    return this.shape(row, canManage);
+    // A flagged job whose executor is gone ends when its kind has no executor
+    // in this build to end it: it must not hold its subject for good.
+    const abandoned =
+      row.status === 'RUNNING' &&
+      row.cancelRequestedAt &&
+      !this.registry.get(row.kind) &&
+      (await this.endWithoutExecutor(id, row.workspaceId));
+    return abandoned ? this.get(userId, id) : this.shape(row, canManage);
   }
 
   /**
@@ -205,20 +212,10 @@ export class WorkspaceJobsService {
     const { row: found } = await this.visible(userId, id, 'manage');
     const { workspaceId } = found;
     const now = new Date();
-    // A queued job has no executor to stop, so it ends at once. A running
-    // one is only flagged; its executor stops before the next step.
-    const ended = await this.prisma.workspaceJob.updateMany({
-      where: { id, workspaceId, status: 'QUEUED' },
-      data: {
-        status: 'CANCELLED',
-        cancelRequestedAt: now,
-        finishedAt: now,
-        expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),
-        nextAttemptAt: null,
-        payload: Prisma.DbNull,
-      },
-    });
-    if (!ended.count) {
+    // A job without an executor ends at once. A running one is only flagged;
+    // its executor stops before the next step.
+    const ended = await this.endWithoutExecutor(id, workspaceId, now);
+    if (!ended) {
       await this.prisma.workspaceJob.updateMany({
         where: { id, workspaceId, status: 'RUNNING', cancelRequestedAt: null },
         data: { cancelRequestedAt: now },
@@ -242,6 +239,39 @@ export class WorkspaceJobsService {
       );
     }
     return this.shape(row);
+  }
+
+  /**
+   * Cancels a job that no executor holds: a queued one, or a running one
+   * whose lease ran out, which means its process is gone. A live executor
+   * renews the lease, and if it lost the race it stops at its next write.
+   */
+  private async endWithoutExecutor(
+    id: string,
+    workspaceId: string,
+    now = new Date(),
+  ) {
+    const { count } = await this.prisma.workspaceJob.updateMany({
+      where: {
+        id,
+        workspaceId,
+        OR: [
+          { status: 'QUEUED' },
+          { status: 'RUNNING', leaseUntil: { lt: now } },
+        ],
+      },
+      data: {
+        status: 'CANCELLED',
+        cancelRequestedAt: now,
+        finishedAt: now,
+        expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),
+        nextAttemptAt: null,
+        leaseToken: null,
+        leaseUntil: null,
+        payload: Prisma.DbNull,
+      },
+    });
+    return count > 0;
   }
 
   /**
