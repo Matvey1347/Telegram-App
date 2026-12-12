@@ -1,4 +1,5 @@
 import { TelegramCrmChatReceipts } from '../../telegram/telegram-crm/telegram-crm-chat-receipts.service';
+import { WorkspaceJobRetentionService } from '../workspace-jobs/workspace-job-retention.service';
 import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-discovery/lead-retention.service';
 import { TelegramCrmAiDraftRetentionService } from '../../telegram/telegram-crm/telegram-crm-ai-draft-retention.service';
 import { AiUsageRetentionService } from '../ai/ai-usage-retention.service';
@@ -30,7 +31,6 @@ describe('scheduled task registry executors', () => {
         deliveries: 2,
         scheduledTaskRuns: 3,
         systemBotUpdateLogs: 4,
-        workspaceJobs: 5,
       }),
     };
     const leadRetention = {
@@ -106,6 +106,10 @@ describe('scheduled task registry executors', () => {
       [TelegramCrmAiDraftRetentionService, draftRetention],
       [TelegramLeadRetentionService, leadRetention],
       [TelegramCrmChatReceipts, { cleanup: jest.fn().mockResolvedValue(4) }],
+      [
+        WorkspaceJobRetentionService,
+        { cleanup: jest.fn().mockResolvedValue({ deleted: 12, orphaned: 1 }) },
+      ],
       [CurrenciesService, {}],
       [TelegramAdSalesService, {}],
       [ApplicationLogsService, {}],
@@ -278,6 +282,9 @@ describe('scheduled task registry executors', () => {
     );
     expect(result.summary).toContain(
       '5 operations, 6 daily counters, and 7 budget periods',
+    );
+    expect(result.summary).toContain(
+      '12 finished workspace jobs and ended 1 of unsupported kinds',
     );
   });
 

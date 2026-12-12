@@ -19,6 +19,7 @@ import {
 } from './workspace-job-run-session';
 import {
   nextAutoRetryAt,
+  WORKSPACE_JOB_ATTEMPTS_EXHAUSTED,
   WORKSPACE_JOB_MAX_ATTEMPTS,
 } from './workspace-job-retry';
 import { WORKSPACE_JOB_RETENTION_MS } from './workspace-job.mapper';
@@ -254,18 +255,34 @@ export class WorkspaceJobRunner
     this.running.set(row.id, { kind: row.kind, session, done });
   }
 
+  /**
+   * A cancel set through another process may not have reached the session:
+   * the job must not sit out its retry pause with the flag on.
+   */
+  private async cancelWaiting(id: string) {
+    const now = new Date();
+    await this.prisma.workspaceJob.updateMany({
+      where: { id, status: 'QUEUED', cancelRequestedAt: { not: null } },
+      data: {
+        status: 'CANCELLED',
+        nextAttemptAt: null,
+        finishedAt: now,
+        expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),
+        payload: Prisma.DbNull,
+      },
+    });
+  }
+
   private async execute(row: WorkspaceJobRow, session: WorkspaceJobRunSession) {
     const began = Date.now();
     let result: WorkspaceJobRunResult | null = null;
     let stop: WorkspaceJobStopReason | null = null;
+    // More claims than attempts: the job keeps taking its process down.
+    const exhausted = row.attemptCount > WORKSPACE_JOB_MAX_ATTEMPTS;
     try {
-      // Also ends a job that keeps taking its process down.
-      if (row.attemptCount > WORKSPACE_JOB_MAX_ATTEMPTS) {
-        throw new Error('Workspace job attempts are used up');
-      }
       const handler = this.registry.get(row.kind);
       if (!handler) throw new Error(`No handler for ${row.kind}`);
-      result = await handler.run(session.context());
+      if (!exhausted) result = await handler.run(session.context());
     } catch (error) {
       stop =
         session.stop ??
@@ -277,12 +294,22 @@ export class WorkspaceJobRunner
         );
       }
     }
-    // An unexpected error and an unconfirmed lease are infrastructure
-    // failures: the job runs again after a pause, or fails for good.
+    // An unconfirmed lease stops the job before a step, so it runs again
+    // after a pause. So does an error outside a step. An error while a step
+    // was in flight may hide a remote call that did happen: that job fails
+    // and only a person may retry it.
     const broken = !result && (!stop || stop === 'infra');
-    const retryAt = broken ? nextAutoRetryAt(row, Date.now()) : null;
+    let failure = exhausted ? WORKSPACE_JOB_ATTEMPTS_EXHAUSTED : null;
+    if (broken && !stop && session.stepInFlight) {
+      failure = 'WORKSPACE_JOB_STEP_UNCERTAIN';
+    }
+    const retryAt =
+      broken && !failure ? nextAutoRetryAt(row, Date.now()) : null;
     if (broken && !retryAt) {
-      result = { status: 'FAILED', errorCode: 'WORKSPACE_JOB_FAILED' };
+      result = {
+        status: 'FAILED',
+        errorCode: failure ?? 'WORKSPACE_JOB_FAILED',
+      };
     }
     const status = result?.status ?? (stop === 'cancel' ? 'CANCELLED' : null);
     let saved = false;
@@ -305,11 +332,13 @@ export class WorkspaceJobRunner
           : {}),
       });
     } else if (stop !== 'lease') {
-      // Back to the queue: at once on shutdown, after the pause otherwise.
-      saved = await session.release({
-        status: 'QUEUED',
-        nextAttemptAt: retryAt,
-      });
+      saved = await session.release(
+        retryAt
+          ? { status: 'QUEUED', nextAttemptAt: retryAt }
+          : // A planned stop of the process is not a failed attempt.
+            { status: 'QUEUED', attemptCount: { decrement: 1 } },
+      );
+      if (retryAt) await this.cancelWaiting(row.id);
     }
     const outcome = saved ? (status ?? 'REQUEUED') : 'LEASE_LOST';
     this.logger.log(

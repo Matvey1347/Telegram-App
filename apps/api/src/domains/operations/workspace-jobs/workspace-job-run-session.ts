@@ -37,6 +37,7 @@ export class WorkspaceJobRunSession {
   private renewTimer?: NodeJS.Timeout;
   private writes: Promise<unknown> = Promise.resolve();
   private closed = false;
+  private stepOpen = false;
 
   constructor(
     private readonly prisma: PrismaService,
@@ -65,6 +66,14 @@ export class WorkspaceJobRunSession {
 
   get failedSteps() {
     return this.failed;
+  }
+
+  /**
+   * A checkpoint was passed and no progress reported since: a remote call
+   * may have happened, with an outcome nobody recorded.
+   */
+  get stepInFlight() {
+    return this.stepOpen;
   }
 
   context(): WorkspaceJobRunContext {
@@ -101,6 +110,7 @@ export class WorkspaceJobRunSession {
       }
     }
     if (this.stopReason) throw new WorkspaceJobStop(this.stopReason);
+    this.stepOpen = true;
   }
 
   async progress(update: {
@@ -108,6 +118,7 @@ export class WorkspaceJobRunSession {
     completed: number;
     failed?: number;
   }) {
+    this.stepOpen = false;
     if (this.closed) return;
     const count = (value: number | undefined, floor: number) =>
       typeof value === 'number' && Number.isFinite(value)

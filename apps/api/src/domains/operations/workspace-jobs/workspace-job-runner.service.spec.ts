@@ -32,6 +32,7 @@ function matches(row: Row, where: Where): boolean {
     return Object.entries(expected).every(([operator, value]) => {
       if (operator === 'in') return (value as unknown[]).includes(actual);
       if (operator === 'notIn') return !(value as unknown[]).includes(actual);
+      if (operator === 'not') return actual !== value;
       if (!(actual instanceof Date)) return false;
       const difference = actual.getTime() - (value as Date).getTime();
       if (operator === 'lt') return difference < 0;
@@ -58,8 +59,9 @@ function jobTable() {
       .sort((a, b) => a.getTime() - b.getTime())[0] ?? null;
   const write = (row: Row, data: Row) => {
     for (const [field, value] of Object.entries(data)) {
-      const step = (value as { increment?: number } | null)?.increment;
-      row[field] = step === undefined ? value : (row[field] as number) + step;
+      const change = value as { increment?: number; decrement?: number } | null;
+      const step = change?.increment ?? -(change?.decrement ?? Number.NaN);
+      row[field] = Number.isNaN(step) ? value : (row[field] as number) + step;
     }
     return row;
   };
@@ -372,6 +374,8 @@ describe('WorkspaceJobRunner', () => {
       progressCompleted: 1,
       leaseToken: null,
       nextAttemptAt: null,
+      // A planned stop is not a failed attempt.
+      attemptCount: 0,
     });
     const reads = table.workspaceJob.findFirst.mock.calls.length;
     old.wake();
@@ -442,27 +446,108 @@ describe('WorkspaceJobRunner', () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it('finishes a job whose failure was temporary without losing progress', async () => {
+  it('finishes a job that broke between two steps, repeating none', async () => {
     const table = jobTable();
     const job = table.add();
-    const remote = jest.fn((step: number) => {
-      if (step === 2 && remote.mock.calls.length === 2) {
-        throw new Error('database blip');
-      }
-    });
+    const sent = new Set<number>();
+    const remote = jest.fn();
+    let blips = 1;
 
-    startProcess(table, threeSteps(remote)).wake();
+    // Resumable: a step that is already done is skipped.
+    startProcess(table, async ({ checkpoint, progress }) => {
+      for (let step = 1; step <= 3; step += 1) {
+        if (!sent.has(step)) {
+          await checkpoint();
+          remote(step);
+          sent.add(step);
+        }
+        await progress({ phase: 'CREATING_POSTS', completed: step });
+        if (step === 1 && blips-- > 0) throw new Error('database blip');
+      }
+      return { status: 'SUCCEEDED' };
+    }).wake();
     await settle();
     expect(job).toMatchObject({ status: 'QUEUED', progressCompleted: 1 });
 
     await jest.advanceTimersByTimeAsync(15_100);
     await settle();
+    expect(remote.mock.calls).toEqual([[1], [2], [3]]);
     expect(job).toMatchObject({
       status: 'SUCCEEDED',
       progressCompleted: 3,
       attemptCount: 2,
       nextAttemptAt: null,
     });
+  });
+
+  it('never repeats on its own a step whose outcome is unknown', async () => {
+    const table = jobTable();
+    const job = table.add();
+    // The call may have reached Telegram before the error came back.
+    const remote = jest.fn((step: number) => {
+      if (step === 2) throw new Error('socket hang up');
+    });
+
+    startProcess(table, threeSteps(remote)).wake();
+    await settle();
+    await jest.advanceTimersByTimeAsync(900_000);
+
+    expect(remote).toHaveBeenCalledTimes(2);
+    expect(job).toMatchObject({
+      status: 'FAILED',
+      errorCode: 'WORKSPACE_JOB_STEP_UNCERTAIN',
+      progressCompleted: 1,
+      nextAttemptAt: null,
+      payload: { drafts: 1 },
+    });
+  });
+
+  it('tries again later when the lease could not be confirmed before a step', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const remote = jest.fn();
+    let outages = 1;
+
+    startProcess(table, async (context) => {
+      if (outages-- > 0) {
+        // The database is away for almost the whole lease.
+        table.database.down = true;
+        jest.advanceTimersByTime(WORKSPACE_JOB_LEASE_MS - 10_000);
+        await context.checkpoint().finally(() => {
+          table.database.down = false;
+        });
+      }
+      return threeSteps(remote)(context);
+    }).wake();
+    await settle();
+
+    expect(remote).not.toHaveBeenCalled();
+    expect(job).toMatchObject({ status: 'QUEUED', attemptCount: 1 });
+    expect((job.nextAttemptAt as Date).getTime()).toBe(Date.now() + 15_000);
+
+    await jest.advanceTimersByTimeAsync(15_100);
+    await settle();
+    expect(job.status).toBe('SUCCEEDED');
+  });
+
+  it('cancels at once a job that broke with an unread cancel request', async () => {
+    const table = jobTable();
+    const job = table.add();
+
+    startProcess(table, () => {
+      // Another process accepted the cancel; this one has not read it yet.
+      job.cancelRequestedAt = new Date();
+      return Promise.reject(new Error('database blip'));
+    }).wake();
+    await settle();
+
+    expect(job).toMatchObject({
+      status: 'CANCELLED',
+      nextAttemptAt: null,
+      payload: Prisma.DbNull,
+    });
+    expect(job.finishedAt).toBeInstanceOf(Date);
+    expect(jest.getTimerCount()).toBe(0);
   });
 
   it('never schedules a retry at or after the deadline', async () => {
@@ -493,7 +578,7 @@ describe('WorkspaceJobRunner', () => {
     expect(run).not.toHaveBeenCalled();
     expect(job).toMatchObject({
       status: 'FAILED',
-      errorCode: 'WORKSPACE_JOB_FAILED',
+      errorCode: 'WORKSPACE_JOB_ATTEMPTS_EXHAUSTED',
       attemptCount: 6,
     });
   });
