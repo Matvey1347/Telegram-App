@@ -1,6 +1,6 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import type { ConsumerFinanceRegularPayment } from "@telegram-system/shared";
 import { FormField, Select } from "@consumer-finance/web/components/ui";
 import type { FinanceLocale } from "@consumer-finance/web/components/i18n/core";
@@ -26,12 +26,19 @@ export function QuickRegularPaymentPicker({
   onChange: (payment: ConsumerFinanceRegularPayment | null) => void;
 }) {
   const t = financeTransactionsCopy(locale);
-  const payments = useQuery({
+  // Entries under regularPaymentsRoot are shared with the list screen, whose
+  // cache reconciler expects InfiniteData, so this must be an infinite query.
+  const payments = useInfiniteQuery({
     queryKey: consumerFinanceKeys.regularPayments(botId, ACTIVE_FILTERS),
-    queryFn: () =>
-      consumerFinanceObligationsApi.regularPayments(botId, ACTIVE_FILTERS),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      consumerFinanceObligationsApi.regularPayments(botId, {
+        ...ACTIVE_FILTERS,
+        cursor: pageParam,
+      }),
+    getNextPageParam: (page) => page.nextCursor ?? undefined,
   });
-  const items = payments.data?.items ?? [];
+  const items = payments.data?.pages.flatMap((page) => page.items) ?? [];
   return (
     <FormField className="col-span-2" label={t.regularPayment}>
       <Select

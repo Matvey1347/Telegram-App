@@ -8,6 +8,7 @@ import type {
 } from "@telegram-system/shared";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
 import { FinanceTransactionEditor } from "@consumer-finance/web/components/ledger/finance-transaction-editor";
+import { reconcileConsumerRegularPaymentPages } from "@consumer-finance/web/lib/cache/consumer-finance-obligations-cache";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
@@ -534,6 +535,62 @@ describe("FinanceTransactionEditor", () => {
       expect(consumerFinanceApi.createTransaction).not.toHaveBeenCalled();
     });
 
+    it("keeps the shared regular-payments cache reconcilable after the picker loads", async () => {
+      const client = new QueryClient();
+      vi.mocked(consumerFinanceObligationsApi.regularPayments).mockResolvedValue({
+        items: [payment],
+        nextCursor: null,
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <FinanceTransactionEditor
+            botId="bot"
+            accounts={[account]}
+            categories={[]}
+            editing={null}
+            locale="en"
+            timezone="UTC"
+            initiallyOpenType="EXPENSE"
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Pay a regular payment/ }));
+      await waitFor(() =>
+        expect(consumerFinanceObligationsApi.regularPayments).toHaveBeenCalled(),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /Choose a payment/ })).toBeEnabled(),
+      );
+      expect(() =>
+        reconcileConsumerRegularPaymentPages(client, "bot", { ...payment, version: 4 }),
+      ).not.toThrow();
+    });
+
+    it("is offered only for a new expense", () => {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <FinanceTransactionEditor
+            botId="bot"
+            accounts={[account]}
+            categories={[]}
+            editing={null}
+            locale="en"
+            timezone="UTC"
+            initiallyOpenType="INCOME"
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Actual income/ }));
+      expect(
+        screen.queryByRole("option", { name: /Pay a regular payment/ }),
+      ).not.toBeInTheDocument();
+    });
+
     it("cannot be saved until a payment is chosen or when the amount is zero", async () => {
       renderEditor();
       const save = screen.getByRole("button", { name: "Save transaction" });
@@ -553,7 +610,7 @@ describe("FinanceTransactionEditor", () => {
       renderEditor(onSaved);
       await pickPayment();
       fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
-      expect(await screen.findByText(/could not|failed|error/i)).toBeInTheDocument();
+      expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
       expect(onSaved).not.toHaveBeenCalled();
     });
   });
