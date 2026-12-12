@@ -441,6 +441,187 @@ describe("WorkspaceJobsProvider", () => {
     expect(screen.getByText("4/5")).toBeVisible();
   });
 
+  it("shows a card the progress of another member's job and refreshes the section at its end, saying nothing", async () => {
+    const theirs = job({ id: "theirs", canCancel: false });
+    server.get
+      .mockResolvedValueOnce(theirs)
+      .mockResolvedValueOnce(at(theirs, 4))
+      .mockResolvedValue(ended(at(theirs, 5), "SUCCEEDED"));
+    const plans = vi.fn().mockResolvedValue("plans");
+    workspaceJobKinds["cross_promotion.schedule"] = {
+      title: "workspaceJobs.title",
+      refresh: () => [["plans"]],
+    };
+    function Card() {
+      useQuery({ queryKey: ["plans"], queryFn: plans });
+      const { job: watched } = useWorkspaceJob("theirs", { watch: true });
+      return (
+        <span data-testid="card">
+          {watched ? `${watched.status} ${watched.progress.completed}` : "none"}
+        </span>
+      );
+    }
+
+    await open(<Card />);
+    expect(screen.getByTestId("card")).toHaveTextContent("RUNNING 2");
+
+    await wait(2_000);
+    expect(screen.getByTestId("card")).toHaveTextContent("RUNNING 4");
+    // The job belongs to someone else: no toast of its progress here.
+    expect(screen.queryByText("workspaceJobs.title · Spring")).toBeNull();
+
+    await wait(2_000);
+    expect(screen.getByTestId("card")).toHaveTextContent("SUCCEEDED 5");
+    expect(plans).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("workspaceJobs.result.SUCCEEDED")).toBeNull();
+    // Only its author confirms having seen the outcome.
+    expect(server.acknowledge).not.toHaveBeenCalled();
+
+    // A finished job is not read again, even on a return to the tab, and the
+    // section is not refreshed twice.
+    await wait(120_000);
+    await away(60_000);
+    expect(server.get).toHaveBeenCalledTimes(3);
+    expect(plans).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops reading a watched job once no card shows it", async () => {
+    const theirs = job({ id: "theirs" });
+    server.get.mockResolvedValue(theirs);
+    function Card() {
+      useWorkspaceJob("theirs", { watch: true });
+      return null;
+    }
+    function Page({ cards }: { cards: number }) {
+      return (
+        <>
+          {Array.from({ length: cards }, (_, index) => (
+            <Card key={index} />
+          ))}
+        </>
+      );
+    }
+
+    const view = await open(<Page cards={2} />);
+    await wait(2_000);
+    // Two cards of one job share a single reader.
+    expect(server.get).toHaveBeenCalledTimes(2);
+
+    view.rerender(<Page cards={1} />);
+    await wait(2_000);
+    expect(server.get).toHaveBeenCalledTimes(3);
+
+    view.rerender(<Page cards={0} />);
+    await wait(120_000);
+    expect(server.get).toHaveBeenCalledTimes(3);
+  });
+
+  it("announces the user's own job as usual when a card watches it too", async () => {
+    const mine = job({ id: "mine" });
+    server.active.mockResolvedValue([mine]);
+    // The card reads the job once; the provider then polls it for both.
+    server.get
+      .mockResolvedValueOnce(mine)
+      .mockResolvedValue(ended(at(mine, 5), "SUCCEEDED"));
+    const plans = vi.fn().mockResolvedValue("plans");
+    workspaceJobKinds["cross_promotion.schedule"] = {
+      title: "workspaceJobs.title",
+      refresh: () => [["plans"]],
+    };
+    function Card() {
+      useQuery({ queryKey: ["plans"], queryFn: plans });
+      useWorkspaceJob("mine", { watch: true });
+      return null;
+    }
+
+    await open(<Card />);
+    expect(screen.getByText("2/5")).toBeVisible();
+
+    await wait(2_000);
+    expect(screen.getByText("workspaceJobs.result.SUCCEEDED")).toBeVisible();
+    expect(server.acknowledge).toHaveBeenCalledExactlyOnceWith("mine");
+    expect(server.get).toHaveBeenCalledTimes(2);
+    // One follower, so the section is refreshed once.
+    await wait(1_000);
+    expect(plans).toHaveBeenCalledTimes(2);
+  });
+
+  it("tells the author the outcome of a job that a card began to watch before the list arrived", async () => {
+    const mine = ended(job({ id: "mine" }), "SUCCEEDED");
+    let listed!: (jobs: WorkspaceJob[]) => void;
+    server.active.mockReturnValue(
+      new Promise<WorkspaceJob[]>((resolve) => (listed = resolve)),
+    );
+    server.get.mockResolvedValue(mine);
+    function Card() {
+      useWorkspaceJob("mine", { watch: true });
+      return null;
+    }
+
+    await open(<Card />);
+    expect(screen.queryByText("workspaceJobs.result.SUCCEEDED")).toBeNull();
+
+    await act(async () => {
+      listed([mine]);
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    await wait(0);
+    expect(screen.getByText("workspaceJobs.result.SUCCEEDED")).toBeVisible();
+    expect(server.acknowledge).toHaveBeenCalledExactlyOnceWith("mine");
+  });
+
+  it("follows a job again for a card that returns after the job was retried", async () => {
+    const theirs = job({ id: "theirs" });
+    const failed = ended(theirs, "FAILED");
+    const retried = later(failed, {
+      status: "RUNNING",
+      nextPollInMs: 2_000,
+      finishedAt: null,
+    });
+    server.get
+      .mockResolvedValueOnce(theirs)
+      .mockResolvedValueOnce(failed)
+      .mockResolvedValueOnce(retried)
+      .mockResolvedValueOnce(at(retried, 4))
+      .mockResolvedValue(ended(at(retried, 5), "SUCCEEDED"));
+    const plans = vi.fn().mockResolvedValue("plans");
+    workspaceJobKinds["cross_promotion.schedule"] = {
+      title: "workspaceJobs.title",
+      refresh: () => [["plans"]],
+    };
+    function Card() {
+      const { job: watched } = useWorkspaceJob("theirs", { watch: true });
+      return (
+        <span data-testid="card">
+          {watched ? `${watched.status} ${watched.progress.completed}` : "none"}
+        </span>
+      );
+    }
+    function Page({ busy }: { busy: boolean }) {
+      useQuery({ queryKey: ["plans"], queryFn: plans });
+      return busy ? <Card /> : null;
+    }
+
+    const view = await open(<Page busy />);
+    await wait(2_000);
+    expect(screen.getByTestId("card")).toHaveTextContent("FAILED 2");
+    expect(plans).toHaveBeenCalledTimes(2);
+
+    // The refreshed list no longer names the job, until its author retries.
+    view.rerender(<Page busy={false} />);
+    await wait(5_000);
+    view.rerender(<Page busy />);
+    await wait(0);
+    expect(screen.getByTestId("card")).toHaveTextContent("RUNNING 2");
+
+    await wait(2_000);
+    expect(screen.getByTestId("card")).toHaveTextContent("RUNNING 4");
+    await wait(2_000);
+    expect(screen.getByTestId("card")).toHaveTextContent("SUCCEEDED 5");
+    expect(plans).toHaveBeenCalledTimes(3);
+    expect(server.acknowledge).not.toHaveBeenCalled();
+  });
+
   it("slows down after a failed read and drops a job that is gone", async () => {
     const running = job();
     server.active.mockResolvedValue([running]);

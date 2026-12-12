@@ -4,6 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
 import { formatDateTime } from "@/lib/date-format";
 
+vi.mock("@/providers/workspace-jobs-provider", () => ({
+  useWorkspaceJob: () => ({ job: null }),
+}));
 vi.mock("@/hooks/use-workspace-timezone", () => ({
   useWorkspaceTimezone: () => "Europe/Kyiv",
 }));
@@ -392,5 +395,53 @@ describe("CrossPromotionPlanCard", () => {
     expect(
       screen.queryByText(formatDateTime("2026-10-02T15:10:00.000Z")),
     ).not.toBeInTheDocument();
+  });
+
+  it("shows the progress of the job creating a plan instead of offering to continue it", () => {
+    const unfinished: CrossPromotionPlan = {
+      ...plan,
+      status: "DRAFT",
+      lastError: "Telegram did not answer in time.",
+    };
+    const card = (activeJob: CrossPromotionPlan["activeJob"]) => (
+      <CrossPromotionPlanCard
+        plan={{ ...unfinished, activeJob }}
+        onEdit={vi.fn()}
+        onDelete={vi.fn()}
+        onResume={vi.fn()}
+      />
+    );
+    const openMenu = () =>
+      fireEvent.click(
+        screen.getByRole("button", { name: `Actions for ${plan.title}` }),
+      );
+
+    const { rerender } = render(
+      card({
+        id: "job-1",
+        kind: "cross_promotion.schedule",
+        status: "RUNNING",
+        progress: { phase: "CREATING_POSTS", completed: 1, total: 3, failed: 0 },
+      }),
+    );
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuetext",
+      "1 / 3",
+    );
+    expect(
+      screen.queryByText("This placement was not scheduled."),
+    ).not.toBeInTheDocument();
+    openMenu();
+    expect(screen.queryByText("Continue scheduling")).not.toBeInTheDocument();
+    expect(screen.getByText("Delete")).toBeInTheDocument();
+
+    // The job is over and the list read again: the plan speaks for itself.
+    rerender(card(null));
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+    expect(
+      screen.getByText("This placement was not scheduled."),
+    ).toBeInTheDocument();
+    if (!screen.queryByText("Delete")) openMenu();
+    expect(screen.getByText("Continue scheduling")).toBeInTheDocument();
   });
 });
