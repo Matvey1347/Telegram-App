@@ -124,6 +124,22 @@ describe('shared expense with a new and an existing debtor', () => {
     );
   });
 
+  it('accepts float noise in the own share sent by an older cached form', async () => {
+    const { ledger, share } = harness();
+    await share({
+      amount: '1000',
+      ownShare: String(1000 - (333.33 + 333.33)),
+      participants: [
+        { name: 'Ana', amount: '333.33', dueDate: '2026-09-20' },
+        { name: 'Bob', amount: '333.33', dueDate: '2026-09-20' },
+      ],
+    });
+    expect(ledger.createTransactionInTransaction.mock.calls[0][2]).toMatchObject({
+      amount: '1000',
+      economicAmount: '333.34',
+    });
+  });
+
   it('does not repeat a reminder that was already sent for the grown debt', async () => {
     const { delivery, share } = harness(debtRow(), 0);
     await share({ amount: '50', participants: [{ debtId: 'debt-existing', amount: '50' }] });
@@ -180,6 +196,7 @@ describe('shared expense with a new and an existing debtor', () => {
     ['a negative share', '100', ['-5'], undefined],
     ['a zero payment', '0', ['0'], undefined],
     ['a different own share from the client', '100', ['25'], '74.99'],
+    ['an own share one millionth off', '100', ['25'], '75.000001'],
   ])('rejects %s without opening a transaction', async (_case, amount, shares, ownShare) => {
     const { prisma, share } = harness();
     await expect(

@@ -176,8 +176,9 @@ export class FinanceDebtService {
     profileId: string,
     input: FinanceSharedExpenseInputDto,
   ) {
-    // The own share is derived, never trusted: a client-side float difference
-    // must not decide whether the payment is recorded.
+    // The own share is derived, never trusted. A client value is only a
+    // cross-check: it may differ by binary-float noise from an older cached
+    // form (333.34000000000003), never by a real amount.
     const split = splitConsumerFinanceSharedExpense(
       input.amount,
       input.participants.map((participant) => participant.amount),
@@ -185,7 +186,10 @@ export class FinanceDebtService {
     if (
       !split ||
       (input.ownShare != null &&
-        !new Prisma.Decimal(input.ownShare).equals(split.ownShare))
+        new Prisma.Decimal(input.ownShare)
+          .minus(split.ownShare)
+          .abs()
+          .gt(new Prisma.Decimal(input.amount).mul('1e-12')))
     )
       throw new BadRequestException(
         'Own share and participant debts must equal the paid amount',
