@@ -22,7 +22,7 @@ export const LOGOS = {
 export function buildSnapshot({ tasks, state, deploys, plan, now = new Date() }) {
   return {
     at: now.toISOString(),
-    tasks: tasks.map(({ id, title, project, stage, status, links, estimate, depends, body }) => ({ id, title, project, stage, status, links, estimate, depends, body })),
+    tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
     accounts: state?.accounts ?? [],
     spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null },
     deploys: deploys ?? null,

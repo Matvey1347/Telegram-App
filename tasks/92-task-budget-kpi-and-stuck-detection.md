@@ -3,6 +3,7 @@ id: 92
 title: KPI на задачу и обнаружение застревания (расход против оценки)
 project: nexeloq
 stage: 1
+origin: coordinator
 status: queued
 order: 18
 depends: [73]

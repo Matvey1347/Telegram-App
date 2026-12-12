@@ -3,6 +3,7 @@ id: 74
 title: Карты доменов из графа (контекст-пакеты вместо разведки)
 project: nexeloq
 stage: 1
+origin: coordinator
 status: queued
 order: 3
 depends: [72]

@@ -59,3 +59,30 @@ test("models tab aggregates spend per model", async () => {
   assert.match(view, /<td>claude-sonnet-5-5<\/td><td class="n">\$9<\/td>/); // 4 + 5 on tasks; coordination is a separate row
   assert.match(view, /Координация/);
 });
+
+test("site and digest built from one snapshot show the same total and status counts", async () => {
+  const { renderOwnerDigest } = await import("./digest-html.mjs");
+  const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+  const site = text(await render("#overview"));
+  const mail = text(renderOwnerDigest({ tasks: snapshot.tasks, state: { perTask: snapshot.spend.perTask, accounts: [] } }).html);
+  assert.match(site, /Всего задач: 4/);
+  assert.match(mail, /Всего задач двух проектов: 4/);
+  for (const [label, n] of [["Проверено на проде", 1], ["В работе", 1], ["Ожидают реализации", 1]]) {
+    assert.match(site, new RegExp(`${label} ${n}\\b`));
+    assert.match(mail, new RegExp(`${label} ${n}\\b`));
+  }
+  assert.match(mail, /Всего задач[^]*Все задачи 1\/4/);
+});
+
+test("tasks view lists both projects together with project badge and origin", async () => {
+  snapshot.tasks[2].origin = "agent";
+  snapshot.tasks[1].origin = "coordinator";
+  const view = await render("#tasks");
+  assert.match(view, /alt="Nexeloq"/);
+  assert.match(view, /alt="Groshly"/);
+  assert.match(view, /Задача 3/);
+  assert.match(view, /найдено исполнителем/);
+  assert.match(view, /создана координатором/);
+  assert.doesNotMatch(view, /Этап 2 · AI/);
+  assert.match(await render("#groshly"), /Задача 3/);
+});

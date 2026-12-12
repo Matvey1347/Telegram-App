@@ -3,6 +3,7 @@
 // Reads tasks/*.md and tasks/usage/*.json; never runs in production.
 // Rules: docs/agents/PROGRESS_AND_USAGE.md.
 import { randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -20,6 +21,8 @@ export const STATUSES = {
 };
 export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
 export const STAGES = { 1: "Этап 1 · починка существующего", 2: "Этап 2 · новый функционал", 3: "Этап 3 · AI-автоматизация" };
+// Who created the task. Shown on the site and in the digest for non-owner tasks.
+export const ORIGINS = { owner: "", coordinator: "создана координатором", agent: "найдено исполнителем" };
 export const PROVIDERS = ["claude", "codex"];
 export const RESERVE_PCT = 10; // weekly limit kept for the owner's own work
 
@@ -41,7 +44,8 @@ export function parseTask(text, file = "?") {
   if (!STATUSES[t.status]) throw new Error(`${file}: unknown status ${t.status}`);
   if (!PROJECTS[t.project]) throw new Error(`${file}: unknown project ${t.project}`);
   if (!STAGES[t.stage]) throw new Error(`${file}: unknown stage ${t.stage}`);
-  return { depends: [], links: "", estimate: 0, ...t, body: m[2].trim() };
+  if (t.origin !== undefined && !(t.origin in ORIGINS)) throw new Error(`${file}: unknown origin ${t.origin}`);
+  return { depends: [], links: "", estimate: 0, origin: "owner", ...t, body: m[2].trim() };
 }
 
 export function loadTasks(dir = join(ROOT, "tasks")) {
@@ -54,6 +58,38 @@ export function loadTasks(dir = join(ROOT, "tasks")) {
     ids.add(t.id);
   }
   return tasks.sort((a, b) => a.stage - b.stage || a.order - b.order);
+}
+
+// One source for site, digest and spend: tasks/ of the main branch, read from
+// git (never from the worktree the command runs in), so every caller sees the same set.
+export const TASKS_REF = () => process.env.NEXELOQ_TASKS_REF ?? "origin/main";
+export const gitRun = (args, root = ROOT) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
+// A missing ref (fresh clone, no remote) falls back to local `main`; a task file that
+// does not parse is skipped with a warning so one typo cannot stop the site and the email.
+export function loadMainTasks(ref = TASKS_REF(), root = ROOT) {
+  const refs = [ref, "main"];
+  const files = [];
+  let use = ref;
+  for (const r of refs) {
+    try {
+      files.push(...gitRun(["ls-tree", "--name-only", `${r}:tasks/`], root).split("\n").filter((f) => f.endsWith(".md") && f !== "README.md"));
+      use = r;
+      break;
+    } catch {}
+  }
+  if (!files.length) throw new Error(`no tasks/ in ${refs.join(" or ")}`);
+  if (use !== ref) console.error(`tasks: ${ref} not found, using ${use}`);
+  const tasks = [];
+  for (const f of files) {
+    try { tasks.push(parseTask(gitRun(["show", `${use}:tasks/${f}`], root), f)); } catch (e) { console.error(`tasks: skipped ${f}: ${e.message}`); }
+  }
+  if (new Set(tasks.map((t) => t.id)).size !== tasks.length) throw new Error(`duplicate task id in ${ref}`);
+  return tasks.sort((a, b) => a.stage - b.stage || a.order - b.order);
+}
+// Latest main SHA, fetched quietly; "" when offline so a publish never fails on the network.
+export function mainSha(ref = TASKS_REF()) {
+  try { execFileSync("git", ["-C", ROOT, "fetch", "--quiet", "origin", "main"], { stdio: "ignore", timeout: 20_000 }); } catch {}
+  try { return gitRun(["rev-parse", ref]).trim(); } catch { return ""; }
 }
 
 export function loadUsage(dir = join(ROOT, "tasks", "usage")) {
@@ -169,22 +205,39 @@ function publish(deploy = true) {
 // Called by delegate.mjs after each launch and by the coordinator after each
 // executor report, so the site follows the work instead of a 4-hour timer.
 // Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
-export function publishNow({ tasks = loadTasks(), minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
+export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
   const stamp = join(dir, "site-last-publish");
   const lock = join(dir, "site-publish.lock");
   mkdirSync(dir, { recursive: true });
   // Vercel Hobby allows 100 deployments a day for the whole team: keep the site well under that.
-  const gap = force ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
+  // A merge into main is an event: refresh within 5 minutes, otherwise keep the 15-minute gap.
+  const shaStamp = join(dir, "site-last-main-sha");
+  const sha = deploy ? mainSha() : "";
+  const mainMoved = !!sha && (!existsSync(shaStamp) || readFileSync(shaStamp, "utf8") !== sha);
+  const gap = force || mainMoved ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
   if (gap > 0 && existsSync(stamp) && Date.now() - statSync(stamp).mtimeMs < gap) return "throttled";
   if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
   writeFileSync(lock, String(process.pid));
   try {
+    tasks ??= loadMainTasks(); // only after the throttle: ~100 git calls are not paid on every request
     const state = collect({ tasks, config: readConfig() });
     saveUsageState(state);
-    saveSnapshot(buildSnapshot({ tasks, state }));
+    const snap = buildSnapshot({ tasks, state });
+    // Skip the deploy when nothing a viewer can see changed, and cap deploys per day (Vercel Hobby: 100 for the team).
+    const sig = JSON.stringify([snap.tasks.map((t) => [t.id, t.status, t.origin, t.title]), Math.round(Object.values(snap.spend.perTask).reduce((a, r) => a + (r.usd ?? 0), 0))]);
+    const sigFile = join(dir, "site-last-signature");
+    const dayFile = join(dir, "site-deploys-today");
+    const today = new Date().toISOString().slice(0, 10);
+    const [day, n] = existsSync(dayFile) ? readFileSync(dayFile, "utf8").split(" ") : ["", "0"];
+    const used = day === today ? Number(n) : 0;
+    if (!force && deploy && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) { if (sha) writeFileSync(shaStamp, sha); return "unchanged"; }
+    if (deploy && used >= 60) return "daily-cap";
+    saveSnapshot(snap);
     publish(deploy);
     writeFileSync(stamp, new Date().toISOString());
+    if (deploy) { writeFileSync(sigFile, sig); writeFileSync(dayFile, `${today} ${used + 1}`); }
+    if (sha) writeFileSync(shaStamp, sha);
     return "published";
   } finally {
     try { unlinkSync(lock); } catch {}
@@ -216,11 +269,13 @@ export function summarizeModels(tasks, perTask) {
 
 function main([cmd, ...rest]) {
   const o = args(rest);
+  // Same main SHA for every command that builds numbers (site, digest, spend).
+  if (["digest", "site", "collect", "models", "usage"].includes(cmd)) mainSha();
   const at = new Date().toISOString();
   if (cmd === "digest") {
     let notes = "";
     try { notes = readFileSync(join(ROOT, "tasks", "optimizer.md"), "utf8").replace(/^#.*\n/, "").trim(); } catch {}
-    const tasks = loadTasks();
+    const tasks = loadMainTasks();
     const state = o["no-collect"] ? readUsageState() : collect({ tasks, config: readConfig() });
     if (state && !o["no-collect"]) saveUsageState(state);
     markSkipped(state);
@@ -239,10 +294,10 @@ function main([cmd, ...rest]) {
     if (o.publish) publish();
     console.log(o.out ? subject : html);
   } else if (cmd === "site") {
-    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadTasks(), state: readUsageState() }));
+    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(), state: readUsageState() }));
     publish(!o["no-deploy"]);
   } else if (cmd === "collect") {
-    const state = collect({ tasks: loadTasks(), config: readConfig() });
+    const state = collect({ tasks: loadMainTasks(), config: readConfig() });
     saveUsageState(state);
     console.log(JSON.stringify(state, null, 2));
   } else if (cmd === "roadmap") {
@@ -262,16 +317,21 @@ function main([cmd, ...rest]) {
     writeRecord({ kind: "snapshot", at, provider: o.provider, weeklyUsedPct: num(o["weekly-used"]), fiveHourUsedPct: num(o["five-hour-used"]), resetsAt: o.resets, source: o.source ?? "manual" });
   } else if (cmd === "publish") {
     console.error(`site: ${publishNow({ force: !!o.force, deploy: !o["no-deploy"] })}`);
+  } else if (cmd === "watch") {
+    // Event-driven refresh without a manual run: a main merge moves the SHA, publishNow throttles to 5 minutes.
+    const tick = () => { try { console.error(`site: ${publishNow({ deploy: !o["no-deploy"] })}`); } catch (e) { console.error(`watch: ${e.message}`); } };
+    tick();
+    setInterval(tick, 5 * 60_000);
   } else if (cmd === "models") {
     // Spend per model on queue tasks, in API-price equivalent dollars.
-    const tasks = loadTasks();
+    const tasks = loadMainTasks();
     const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
     console.log(JSON.stringify(summarizeModels(tasks, perTask), null, 2));
   } else if (cmd === "usage") {
-    const s = summarizeUsage(loadTasks(), loadUsage());
+    const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | publish [--force] [--no-deploy]");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | publish [--force] [--no-deploy] | watch [--no-deploy]");
   }
 }
 

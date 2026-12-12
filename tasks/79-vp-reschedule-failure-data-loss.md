@@ -3,6 +3,7 @@ id: 79
 title: ВП: сбой перепланирования уже удалил старые посты, новое содержимое нигде не сохранено
 project: nexeloq
 stage: 1
+origin: agent
 status: queued
 order: 13
 depends: []

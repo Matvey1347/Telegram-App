@@ -3,6 +3,7 @@ id: 66
 title: payments.ts: разрезать файл и отвечать 400 на переполнение суммы
 project: nexeloq
 stage: 1
+origin: agent
 status: queued
 order: 41
 depends: [3]

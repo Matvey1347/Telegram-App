@@ -3,6 +3,7 @@ id: 93
 title: Разделить telegram-managed-post-publisher.service.ts (ветка бота и выбор источника в отдельные файлы)
 project: nexeloq
 stage: 2
+origin: coordinator
 status: queued
 order: 12
 depends: [90]

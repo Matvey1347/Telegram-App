@@ -3,6 +3,7 @@ id: 94
 title: Пропавшие из очереди Telegram нативные отложенные посты: причина, конечный статус, восстановление
 project: nexeloq
 stage: 1
+origin: agent
 status: queued
 order: 8
 depends: []

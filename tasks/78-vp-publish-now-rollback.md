@@ -3,6 +3,7 @@ id: 78
 title: ВП: откат неудачного «Опубликовать сейчас» оставляет сообщения в каналах
 project: nexeloq
 stage: 1
+origin: agent
 status: in_progress
 order: 12
 depends: []

@@ -3,6 +3,7 @@ id: 81
 title: Общий шаг «удалить старое, создать, откатить» в cross-promotion-plan-scheduling до перевода в задания
 project: nexeloq
 stage: 1
+origin: agent
 status: accepting
 order: 11
 depends: []

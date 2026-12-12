@@ -3,6 +3,7 @@ id: 95
 title: Данные постов: дубли telegramMessageIds и HTML-сущности в тексте опубликованных импортов
 project: nexeloq
 stage: 1
+origin: agent
 status: queued
 order: 15
 depends: [86]

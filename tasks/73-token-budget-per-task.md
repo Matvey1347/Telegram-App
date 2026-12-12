@@ -3,6 +3,7 @@ id: 73
 title: Бюджет токенов на задачу и тренд расхода на сайте
 project: nexeloq
 stage: 1
+origin: coordinator
 status: queued
 order: 2
 depends: [72]

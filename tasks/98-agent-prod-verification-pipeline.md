@@ -3,6 +3,7 @@ id: 98
 title: Приёмка агентом на проде: проверка сценария после деплоя вместо ручной проверки владельцем
 project: nexeloq
 stage: 1
+origin: coordinator
 status: queued
 order: 13
 depends: [99]

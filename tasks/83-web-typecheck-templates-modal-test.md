@@ -3,6 +3,7 @@ id: 83
 title: web typecheck падает в telegram-channel-message-templates-modal.test.tsx
 project: nexeloq
 stage: 1
+origin: agent
 status: accepting
 order: 6
 depends: []
