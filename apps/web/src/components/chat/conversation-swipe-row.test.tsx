@@ -6,7 +6,7 @@ import type { ConversationSwipeActions } from "./conversation-swipe-row";
 const items = [{ id: "a", title: "Anna", unreadCount: 0, lastActivityAt: null, preview: "Hi" }] as never;
 
 function setup(extra: Partial<ConversationSwipeActions> = {}) {
-  const actions = { archive: { onTrigger: vi.fn() }, status: { onTrigger: vi.fn() }, remove: { onTrigger: vi.fn() }, ...extra };
+  const actions = { archive: { label: "В архив", onTrigger: vi.fn() }, status: { label: "Статус", onTrigger: vi.fn() }, remove: { label: "Удалить", onTrigger: vi.fn() }, ...extra };
   const onSelect = vi.fn();
   render(<ConversationList items={items} onSelect={onSelect} swipeActions={() => actions} />);
   return { actions, onSelect, row: screen.getByRole("option", { name: /Anna/ }) };
@@ -67,7 +67,7 @@ describe("swipeable conversation row", () => {
   });
 
   it("hides actions the member may not use and restores from archive", () => {
-    setup({ status: undefined, remove: undefined, archive: { restore: true, onTrigger: vi.fn() } });
+    setup({ status: undefined, remove: undefined, archive: { label: "Вернуть из архива", restore: true, onTrigger: vi.fn() } });
     expect(screen.queryByRole("button", { name: "Статус", hidden: true })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Вернуть из архива", hidden: true })).toBeInTheDocument();
   });

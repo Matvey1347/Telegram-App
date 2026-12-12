@@ -4,7 +4,11 @@ import { findInboxConversation, patchInboxConversation, type CrmInboxData } from
 import { patchInboxContactSales, patchInboxDialogStatus } from "./crm-sales-workflow-cache";
 import { telegramCrmKeys } from "./telegram-crm-query";
 
-const optimisticFields = ["state", "tags", "manualSalesStatus", "clientStatus", "salesStatusChangedAt", "attentionStatus", "contact"] as const;
+/** Each write restores only the fields it changed, so overlapping writes and live events survive a rollback. */
+export const statusFields = ["manualSalesStatus", "clientStatus", "salesStatusChangedAt", "attentionStatus", "contact"] as const;
+export const tagFields = ["tags"] as const;
+export const archiveFields = ["state"] as const;
+type OptimisticField = keyof CrmInboxConversationItem;
 export type CrmInboxSnapshot = CrmInboxConversationItem[];
 
 /** Stops in-flight refetches from overwriting an optimistic write and remembers the affected dialogs. */
@@ -18,9 +22,9 @@ export async function beginInboxOptimistic(client: QueryClient, conversationId: 
 }
 
 /** Restores only the fields this write touched (live updates to other fields survive) and refetches the lists. */
-export function rollbackInbox(client: QueryClient, snapshot: CrmInboxSnapshot | undefined) {
+export function rollbackInbox(client: QueryClient, snapshot: CrmInboxSnapshot | undefined, fields: readonly OptimisticField[]) {
   for (const previous of snapshot ?? []) {
-    patchInboxConversation(client, previous.id, Object.fromEntries(optimisticFields.map((field) => [field, previous[field]])));
+    patchInboxConversation(client, previous.id, Object.fromEntries(fields.map((field) => [field, previous[field]])));
   }
   void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
 }

@@ -148,9 +148,9 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     if (!item || !canEditItem(item)) return undefined;
     const archivedRow = item.state === "ARCHIVED";
     return {
-      archive: { restore: archivedRow, onTrigger: () => archive.mutate({ id, archived: archivedRow }) },
-      status: archivedRow ? undefined : { onTrigger: (point) => setMenu({ id, ...point, snapshot: item, submenu: "status" }) },
-      remove: canSendManual ? { onTrigger: () => setDeleteTarget({ id, title: crmConversationTitle(item) }) } : undefined,
+      archive: { label: t(archivedRow ? "crmInbox.swipe.restore" : "crmInbox.swipe.archive"), restore: archivedRow, onTrigger: () => archive.mutate({ id, archived: archivedRow }) },
+      status: archivedRow ? undefined : { label: t("crmInbox.swipe.status"), onTrigger: (point) => setMenu({ id, ...point, snapshot: item, submenu: "status" }) },
+      remove: canSendManual ? { label: t("crmInbox.swipe.delete"), onTrigger: () => setDeleteTarget({ id, title: crmConversationTitle(item) }) } : undefined,
     };
   };
   const validDetail = detail.data && (!peerId || detail.data.telegramCrmPeerId === peerId);
@@ -217,7 +217,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
           const snapshot = items.find((item) => item.id === id);
           if (snapshot) setMenu({ id, ...point, snapshot });
         }} onPreview={setPreviewId} swipeActions={swipeActions} compact dividers
-        loading={list.isLoading || (list.isFetching && !items.length)} error={list.isError} onRetry={() => {
+        loading={list.isLoading} error={list.isError} onRetry={() => {
           if (list.isFetchNextPageError) void list.fetchNextPage({ cancelRefetch: false });
           else void list.refetch();
         }}

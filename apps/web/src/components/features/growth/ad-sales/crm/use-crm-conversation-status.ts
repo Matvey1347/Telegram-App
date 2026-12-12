@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type { CrmBoardManualStatus } from "@telegram-system/shared";
-import { applyOptimisticStatus, beginInboxOptimistic, rollbackInbox } from "@/lib/features/growth/crm-inbox-optimistic";
+import { applyOptimisticStatus, beginInboxOptimistic, rollbackInbox, statusFields } from "@/lib/features/growth/crm-inbox-optimistic";
 import { crmSalesWorkflowApi } from "@/lib/features/growth/crm-sales-workflow-api";
 import { reconcileCrmSalesWorkflow } from "@/lib/features/growth/crm-sales-workflow-cache";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
@@ -17,7 +17,7 @@ export function useCrmConversationStatus(conversationId: string, contactId?: str
       applyOptimisticStatus(client, conversationId, contactId, manualStatus);
       return { snapshot };
     },
-    onError: (_error, _status, context) => rollbackInbox(client, context?.snapshot),
+    onError: (_error, _status, context) => rollbackInbox(client, context?.snapshot, statusFields),
     onSuccess: (workflow) => reconcileCrmSalesWorkflow(client, workflow),
     onSettled: () => void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() }),
   });

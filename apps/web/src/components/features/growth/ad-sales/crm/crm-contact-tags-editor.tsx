@@ -6,7 +6,7 @@ import type { CrmContact, CrmTagSummary } from "@telegram-system/shared";
 import { Button, Checkbox, ErrorState } from "@/components/ui/primitives";
 import { setCrmConversationTags } from "@/lib/features/growth/crm-inbox-api";
 import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
-import { applyOptimisticTags, beginInboxOptimistic, rollbackInbox } from "@/lib/features/growth/crm-inbox-optimistic";
+import { applyOptimisticTags, beginInboxOptimistic, rollbackInbox, tagFields } from "@/lib/features/growth/crm-inbox-optimistic";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import {
   patchCrmContactCaches,
@@ -55,7 +55,7 @@ export function CrmContactTagsEditor({
       applyOptimisticTags(queryClient, optimisticId, ids.flatMap((id) => known.get(id) ?? []), new Set([...(tags.data ?? []), ...assignedTags].filter(isCrmLocalTag).map(({ id }) => id)));
       return { snapshot };
     },
-    onError: (_error, _ids, context) => rollbackInbox(queryClient, context?.snapshot),
+    onError: (_error, _ids, context) => rollbackInbox(queryClient, context?.snapshot, tagFields),
     onSuccess: (assigned) => {
       setConfirmed({ previous: contact.tags, tags: assigned });
       if (conversationId) patchInboxConversation(queryClient, conversationId, { tags: assigned });
