@@ -1,6 +1,11 @@
 import type { QueryKey } from "@tanstack/react-query";
 import type { WorkspaceJob, WorkspaceJobKind } from "@telegram-system/shared";
 import type { TranslationKey } from "@/i18n/catalog";
+import { crossPromotionPlanKeys } from "@/lib/features/growth/cross-promotion-plans-api";
+import {
+  telegramChannelKeys,
+  telegramPublicationScheduleKeys,
+} from "@/lib/query-keys";
 
 /**
  * All a section tells the shared job layer about its kind. Reading, polling,
@@ -15,4 +20,16 @@ export type WorkspaceJobKindPresentation = {
 
 export const workspaceJobKinds: Partial<
   Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
-> = {};
+> = {
+  "cross_promotion.schedule": {
+    title: "workspaceJobs.kind.cross_promotion.schedule",
+    // What the page refreshed itself while scheduling ran in its own request.
+    refresh: () => [
+      crossPromotionPlanKeys.all,
+      telegramChannelKeys.lists(),
+      telegramChannelKeys.cardLists(),
+      telegramChannelKeys.trafficAttributions(),
+      telegramPublicationScheduleKeys.calendarRoot(),
+    ],
+  },
+};
