@@ -447,6 +447,7 @@ export function PublicationPlanCalendarPage() {
                                 disabled={!events.length}
                                 onClick={() => {
                                   if (conflict) setConflictEvents(conflicting);
+                                  else if (events.length > 1) setConflictEvents(events);
                                   else if (events[0]) openEvent(events[0]);
                                 }}
                                 className={`flex w-full items-center gap-1.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-medium ${conflict ? "border-rose-700 bg-rose-950/30 text-rose-100" : events.length ? eventTone(events[0]) : "border-neutral-800 bg-neutral-950/70 text-neutral-400"}`}
@@ -478,12 +479,13 @@ export function PublicationPlanCalendarPage() {
       <Modal
         open={conflictEvents.length > 0}
         onClose={() => setConflictEvents([])}
-        title="Slot conflict"
+        title={conflictingSlotEvents(conflictEvents).length ? "Slot conflict" : "Publications in this slot"}
         size="sm"
       >
         <p className="text-sm text-neutral-300">
-          More than one publication is booked in the same channel at this
-          time. Open one to reschedule it.
+          {conflictingSlotEvents(conflictEvents).length
+            ? "More than one publication is booked in the same channel at this time. Open one to reschedule it."
+            : "Several channels publish in this slot. Open one to edit it."}
         </p>
         <div className="mt-4 space-y-2">
           {conflictEvents.map((event) => (
