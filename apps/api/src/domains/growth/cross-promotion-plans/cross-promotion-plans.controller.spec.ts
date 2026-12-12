@@ -26,6 +26,7 @@ import {
 } from './cross-promotion-plans.controller';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 
 /** Every route of the controller that changes something, by guard. */
 function changingRoutes() {
@@ -111,6 +112,10 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   const plans = {
     mergeHistorical: jest.fn().mockResolvedValue({ merged: true }),
   };
+  const admission = {
+    createAndSchedule: jest.fn().mockResolvedValue({ admitted: 'new' }),
+    resume: jest.fn().mockResolvedValue({ admitted: 'draft' }),
+  };
   const stream = {
     stream: jest.fn((res: Response) => res.status(200).json({ stream: true })),
   };
@@ -148,6 +153,10 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
         { provide: CrossPromotionPlanBotNotificationService, useValue: {} },
         { provide: CrossPromotionPlanDraftService, useValue: {} },
         { provide: CrossPromotionPublicationTimeMoveService, useValue: {} },
+        {
+          provide: CrossPromotionScheduleAdmissionService,
+          useValue: admission,
+        },
       ],
     })
       .overrideProvider(PrismaService)
@@ -220,6 +229,31 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       .post('/cross-promotion-plans/plan-1/merge')
       .send({ sourcePlanId: 'plan-3' })
       .expect(201, { merged: true });
+  });
+
+  it('accepts a job with the key of the request and answers 202', async () => {
+    await http()
+      .post('/cross-promotion-plans/schedule-jobs')
+      .set('Idempotency-Key', 'key-00000001')
+      .send({ title: 'Promotion' })
+      .expect(202, { admitted: 'new' });
+    expect(admission.createAndSchedule).toHaveBeenCalledWith(
+      'user-1',
+      { title: 'Promotion' },
+      'key-00000001',
+    );
+
+    // Admission itself refuses a busy plan, so no guard stands before it.
+    busy.set('plan-1', 'job-7');
+    await http()
+      .post('/cross-promotion-plans/plan-1/resume-jobs')
+      .set('Idempotency-Key', 'key-00000002')
+      .expect(202, { admitted: 'draft' });
+    expect(admission.resume).toHaveBeenCalledWith(
+      'user-1',
+      'plan-1',
+      'key-00000002',
+    );
   });
 
   it('asks who the caller is before it looks for a job', async () => {

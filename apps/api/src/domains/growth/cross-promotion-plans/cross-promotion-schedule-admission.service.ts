@@ -11,10 +11,8 @@ import {
 } from '../../../common/http/structured-http-error';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
-import {
-  stableJson,
-  WorkspaceJobsService,
-} from '../../operations/workspace-jobs/workspace-jobs.service';
+import { stableJson } from '../../operations/workspace-jobs/workspace-job-fingerprint';
+import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import { CrossPromotionPlanPlacementStore } from './cross-promotion-plan-placement.store';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
