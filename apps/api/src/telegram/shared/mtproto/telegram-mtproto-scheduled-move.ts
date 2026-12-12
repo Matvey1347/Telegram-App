@@ -3,6 +3,10 @@ import { Api, errors } from 'telegram';
 import type { StoredTelegramChannelReference } from './telegram-mtproto-client-types';
 import type { TelegramMtprotoClient } from './telegram-mtproto.client';
 import * as utils from 'telegram/Utils';
+import {
+  getTelegramFloodWaitSeconds,
+  isRevokedTelegramSessionError,
+} from './telegram-session-errors';
 
 /** Telegram refused the edit: it and every later edit were not applied. */
 export class TelegramScheduledMoveRefused extends Error {}
@@ -30,6 +34,22 @@ const refusedByTelegram = (error: unknown) =>
   error instanceof errors.RPCError &&
   (error.code ?? 0) >= 400 &&
   (error.code ?? 0) < 500;
+
+/**
+ * A definite answer (refusal, 4xx, flood wait, revoked session): repeating
+ * the request within minutes changes nothing.
+ */
+export const isDefiniteTelegramAnswer = (error: unknown) =>
+  error instanceof TelegramScheduledMoveRefused ||
+  refusedByTelegram(error) ||
+  getTelegramFloodWaitSeconds(error) !== null ||
+  isRevokedTelegramSessionError(error);
+
+/** Telegram's flood wait in ms, also when a refusal carries it as its cause. */
+export const telegramFloodWaitMs = (error: unknown) =>
+  (getTelegramFloodWaitSeconds(error) ??
+    getTelegramFloodWaitSeconds((error as { cause?: unknown } | null)?.cause) ??
+    0) * 1000;
 
 /**
  * Sets schedule_date of scheduled messages in place (same IDs, never absent

@@ -2,17 +2,24 @@ import { Injectable } from '@nestjs/common';
 import type { TelegramManagedPost } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
-import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
+import {
+  isDefiniteTelegramAnswer as definite,
+  telegramFloodWaitMs,
+} from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 
 /** Closer than this to any time the post may go out, no edit is sent. */
 export const MANAGED_POST_MOVE_CUTOFF_MS = 2 * 60_000;
 /** A post that does not show its requested time is read again this soon. */
 export const MANAGED_POST_MOVE_RECHECK_MS = 60_000;
-/** After a definite refusal (rights revoked, 4xx) it is read again this late. */
+/**
+ * After a definite answer (4xx, FLOOD_WAIT, revoked session, unusable
+ * account) it is read again this late, or after the flood wait if longer.
+ */
 export const MANAGED_POST_MOVE_REFUSED_RECHECK_MS = 15 * 60_000;
 /** One edit batch; the transport stops sending past it. */
 const EDIT_BUDGET_MS = 20_000;
+const PART_GONE = 'Part of the post left the scheduled queue.';
 
 export type ManagedPostMoveOutcome = {
   /** MOVED: Telegram shows the requested time. PENDING: still converging. */
@@ -34,6 +41,16 @@ type Remote = {
   credentials: { apiId: string; apiHash: string; session: string };
   channel: ReturnType<TelegramChannelAccessService['mtprotoChannelReference']>;
 };
+
+/** Telegram keeps whole seconds; so is a time compared. */
+const second = (instant: number) => Math.floor(instant / 1000);
+/** Every message's time, or null when unread or one left the queue. */
+const observed = (dates: (string | null)[] | null) =>
+  dates?.every(Boolean) ? (dates as string[]).map(Date.parse) : null;
+
+/** The pause after a definite answer: never shorter than a flood wait. */
+const pauseAfter = (error: Error) =>
+  Math.max(MANAGED_POST_MOVE_REFUSED_RECHECK_MS, telegramFloodWaitMs(error));
 
 /** A last look this long before an instant still leaves room to correct it. */
 const lookBefore = (instant: number) =>
@@ -63,15 +80,14 @@ export class TelegramManagedPostScheduleIntentService {
   ): Promise<ManagedPostMoveOutcome | null> {
     const post = await this.load(workspaceId, postId);
     if (!post?.scheduleTargetAt) return null;
-    const mine = {
-      id: post.id,
-      scheduleIntentRevision: post.scheduleIntentRevision,
-    };
     if (post.status !== 'SCHEDULED') {
       // Published: the intent and its chain are over. Otherwise nothing is
       // converged until the post is scheduled again; no error is recorded.
       await this.prisma.telegramManagedPost.updateMany({
-        where: mine,
+        where: {
+          id: post.id,
+          scheduleIntentRevision: post.scheduleIntentRevision,
+        },
         data:
           post.status === 'PUBLISHED'
             ? {
@@ -84,26 +100,46 @@ export class TelegramManagedPostScheduleIntentService {
       });
       return null;
     }
-    // Claimed by a delivery, a replacement or a cancellation, or the account
-    // is unusable: nothing is read or sent now; again later, until the cutoff.
-    const remote = post.deliveryClaimOwner
-      ? null
-      : await this.remote(post).catch(() => null);
-    if (!remote) {
-      const later = Date.now() + MANAGED_POST_MOVE_RECHECK_MS;
-      await this.prisma.telegramManagedPost.updateMany({
-        where: mine,
-        data: {
-          scheduleCheckAt: later < this.cutoff(post) ? new Date(later) : null,
-        },
-      });
-      return {
-        state: 'PENDING',
-        scheduledAt: post.scheduledAt,
-        targetAt: post.scheduleTargetAt,
-      };
-    }
+    // Claimed by a delivery, a replacement or a cancellation: briefly, so
+    // read again soon. No MTProto source or an unusable account: recorded,
+    // and no minute-by-minute polling. Nothing is read or sent meanwhile.
+    if (post.deliveryClaimOwner)
+      return this.later(post, MANAGED_POST_MOVE_RECHECK_MS);
+    if (post.sourceType !== 'MTPROTO' || !post.sourceId)
+      return this.later(
+        post,
+        null,
+        'The scheduled post has no MTProto source.',
+      );
+    const remote = await this.remote(post).catch(() => null);
+    if (!remote)
+      return this.later(
+        post,
+        MANAGED_POST_MOVE_REFUSED_RECHECK_MS,
+        'The Telegram account of the post is not usable.',
+      );
     return this.pass(post, remote);
+  }
+
+  /** Nothing read or sent now: again after the delay, until the cutoff. */
+  private async later(post: Post, delay: number | null, error?: string) {
+    const at = delay === null ? null : Date.now() + delay;
+    await this.prisma.telegramManagedPost.updateMany({
+      where: {
+        id: post.id,
+        scheduleIntentRevision: post.scheduleIntentRevision,
+      },
+      data: {
+        scheduleCheckAt:
+          at !== null && at < this.cutoff(post) ? new Date(at) : null,
+        ...(error ? { scheduleIntentError: error } : {}),
+      },
+    });
+    return {
+      state: 'PENDING',
+      scheduledAt: post.scheduledAt,
+      targetAt: post.scheduleTargetAt!,
+    } satisfies ManagedPostMoveOutcome;
   }
 
   /** No edit is sent after this: the earlier of the shown and requested time. */
@@ -120,16 +156,9 @@ export class TelegramManagedPostScheduleIntentService {
   private async pass(post: Post, remote: Remote) {
     const target = post.scheduleTargetAt!;
     const shows = (values: (string | null)[] | null) =>
-      Boolean(
-        values?.every(
-          (value) => value && Date.parse(value) === target.getTime(),
-        ),
-      );
-    let dates = await this.read(post, remote);
-    let refused: TelegramScheduledMoveRefused | null = null;
-    const before = dates?.every(Boolean)
-      ? (dates as string[]).map(Date.parse)
-      : null;
+      observed(values)?.every((v) => second(v) === second(+target)) ?? false;
+    let { dates, refused } = await this.read(post, remote);
+    const before = observed(dates);
     if (before && !shows(dates) && Date.now() < this.cutoff(post, before)) {
       await this.mtproto
         .editScheduledMessagesDate({
@@ -142,22 +171,25 @@ export class TelegramManagedPostScheduleIntentService {
           timeoutMs: EDIT_BUDGET_MS,
         })
         .catch((error: unknown) => {
-          if (error instanceof TelegramScheduledMoveRefused) refused = error;
+          if (definite(error)) refused = error as Error;
         });
-      dates = await this.read(post, remote);
+      const again = await this.read(post, remote);
+      dates = again.dates;
+      refused = again.refused ?? refused;
     }
     const now = Date.now();
-    const present = dates?.every(Boolean)
-      ? (dates as string[]).map(Date.parse)
-      : null;
+    const present = observed(dates);
     const uniform =
       present && new Set(present).size === 1 ? new Date(present[0]) : null;
     const moved = shows(dates);
     const retry =
-      now +
-      (refused
-        ? MANAGED_POST_MOVE_REFUSED_RECHECK_MS
-        : MANAGED_POST_MOVE_RECHECK_MS);
+      now + (refused ? pauseAfter(refused) : MANAGED_POST_MOVE_RECHECK_MS);
+    // Kept until a pass sees the target or a new request is made. Part of an
+    // album gone from the queue, the rest not: nothing more can converge.
+    const error = moved
+      ? null
+      : (refused?.message ??
+        (dates?.some(Boolean) && !present ? PART_GONE : undefined));
     // Shown: a last look before every future time of the chain (requested,
     // last observed, every earlier one) catches an edit that landed late.
     // Not shown or unread: again, until the cutoff. A message gone from the
@@ -187,12 +219,7 @@ export class TelegramManagedPostScheduleIntentService {
         data: {
           scheduleCheckAt: next === null ? null : new Date(next),
           ...(uniform ? { scheduledAt: uniform } : {}),
-          // Kept until a pass sees the target or a new request is made.
-          ...(refused
-            ? { scheduleIntentError: refused.message }
-            : moved
-              ? { scheduleIntentError: null }
-              : {}),
+          ...(error === undefined ? {} : { scheduleIntentError: error }),
         },
       });
       // A kept replacement acknowledgement follows the observed time, so
@@ -210,25 +237,33 @@ export class TelegramManagedPostScheduleIntentService {
     } satisfies ManagedPostMoveOutcome;
   }
 
-  /** Each stored message ID's scheduled date, or null when unread. */
-  private read(post: Post, { credentials, channel }: Remote) {
-    return this.mtproto
-      .getScheduledHistory({ ...credentials, channel })
-      .then((queue) =>
-        post.telegramScheduledMessageIds.map(
+  /**
+   * Each stored message ID's scheduled date; null dates when unread, with
+   * the error when Telegram's answer was definite.
+   */
+  private read(
+    post: Post,
+    { credentials, channel }: Remote,
+  ): Promise<{ dates: (string | null)[] | null; refused: Error | null }> {
+    return this.mtproto.getScheduledHistory({ ...credentials, channel }).then(
+      (queue) => ({
+        dates: post.telegramScheduledMessageIds.map(
           (id) => queue.find((message) => message.id === id)?.date ?? null,
         ),
-      )
-      .catch(() => null);
+        refused: null,
+      }),
+      (error: unknown) => ({
+        dates: null,
+        refused: definite(error) ? (error as Error) : null,
+      }),
+    );
   }
 
   private async remote(post: Post): Promise<Remote> {
-    if (post.sourceType !== 'MTPROTO' || !post.sourceId)
-      throw new Error('The scheduled post has no MTProto source.');
     const account = await this.access.connectedAccount(
       post.workspaceId,
       post.telegramChannelId,
-      post.sourceId,
+      post.sourceId!,
     );
     return {
       credentials: this.access.accountCredentials(account),

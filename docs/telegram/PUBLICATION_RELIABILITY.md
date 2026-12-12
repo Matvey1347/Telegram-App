@@ -182,10 +182,10 @@ R1b1'b.
   requested one, at most 8), cleared once the post is published.
 
 **Pass.** `TelegramManagedPostScheduleIntentService.converge` makes one pass:
-- It reads the queue. If the messages do not all show the target and both the
-  shown and the requested time are further than `MANAGED_POST_MOVE_CUTOFF_MS`
-  (2 minutes) ahead, it edits `schedule_date` of the same message IDs, then
-  reads again.
+- It reads the queue. If the messages do not all show the target (compared in
+  whole seconds, as Telegram keeps them) and both the shown and the requested
+  time are further than `MANAGED_POST_MOVE_CUTOFF_MS` (2 minutes) ahead, it
+  edits `schedule_date` of the same message IDs, then reads again.
 - It never cancels, deletes or resends. An edit that lands late or twice is
   harmless: the next pass sees Telegram's time and corrects it.
 - A uniform observed time is recorded as `scheduledAt`, so identity, lifecycle
@@ -196,25 +196,33 @@ R1b1'b.
   T1 → T2 → T1 an older T1 pass would match and record T1 while Telegram shows
   T2. The revision never repeats, so a newer request or a claiming operation
   always wins.
-- A post claimed by a delivery, a replacement or a cancellation, or whose
-  account is unusable, gets no read and no edit; it is read again a minute
-  later, until the cutoff.
+- A post claimed by a delivery, a replacement or a cancellation gets no read
+  and no edit; it is read again a minute later, until the cutoff.
+- An unusable account is recorded in `scheduleIntentError` and read again
+  after 15 minutes; a post without an MTProto source is recorded and nothing
+  more is planned. Neither is polled every minute.
 - Published: the intent, its error and its chain are cleared. Failed, draft
   or being sent: nothing more is planned, no error is recorded. A deleted row
   is left alone.
 
 **Read-back plan.**
-- Not shown or unread: again after `MANAGED_POST_MOVE_RECHECK_MS` (1 minute),
-  until the cutoff, also when no time was ever observed.
-- Refused (4xx, rights revoked): stored in `scheduleIntentError`; the next read
-  waits `MANAGED_POST_MOVE_REFUSED_RECHECK_MS` (15 minutes). A pass that sees
+- Not shown, or unread for an unknown reason (timeout, 5xx, network): again
+  after `MANAGED_POST_MOVE_RECHECK_MS` (1 minute), until the cutoff, also when
+  no time was ever observed.
+- A definite answer to the read or the edit (4xx, FLOOD_WAIT, revoked
+  session): stored in `scheduleIntentError`; the next read waits
+  `MANAGED_POST_MOVE_REFUSED_RECHECK_MS` (15 minutes), or the flood wait if it
+  is longer, so a flood wait is never extended by the move. A pass that sees
   the target clears it.
 - Shown: one last look before every future time of the chain (the requested
   one, the last observed one and every earlier one), each three minutes ahead
   of it. They catch an edit that landed late, including one to a time outside
   the last old/new pair (A → B → C, a late edit to A).
-- Messages gone from the queue: published or deleted; identity reconciliation
-  takes over.
+- All messages gone from the queue: published or deleted; identity
+  reconciliation takes over. Only part of an album gone: recorded in
+  `scheduleIntentError`, nothing more planned.
+- A post back in `SCHEDULED` after `FAILED` or `PUBLISHING` is not read again
+  by itself; re-arming `scheduleCheckAt` is part of R1b1'b.
 
 **Edits** (`editTelegramScheduledMessagesDate`). The account's pooled
 transport is borrowed without an abort signal: a move never closes the shared
@@ -247,7 +255,8 @@ The remaining cases where it goes out at an unintended time:
   Telegram holds. Checked on the authorized test channel before moves are
   switched on (R1b3 is not enabled until then).
 
-In no case is a post lost, duplicated, or cancelled without resending.
+No pass cancels, deletes or resends a message, so no pass loses or duplicates
+one; in W3 the album's messages go out at different chosen times.
 
 **Migration.** Idempotent (`IF NOT EXISTS`), in a transaction with
 `SET LOCAL lock_timeout = '5s'`; behind a long transaction it fails without

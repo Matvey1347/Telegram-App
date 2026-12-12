@@ -1,3 +1,4 @@
+import { errors } from 'telegram';
 import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import {
   MANAGED_POST_MOVE_CUTOFF_MS,
@@ -109,7 +110,9 @@ function setup(overrides: Row = {}) {
         messageIds: string[];
         scheduleAt: Date;
       }) => {
-        messageIds.forEach((id) => queue.set(id, iso(scheduleAt)));
+        // Telegram keeps whole seconds.
+        const kept = new Date(Math.floor(scheduleAt.getTime() / 1000) * 1000);
+        messageIds.forEach((id) => queue.set(id, iso(kept)));
         return Promise.resolve();
       },
     ),
@@ -443,17 +446,126 @@ describe('TelegramManagedPostScheduleIntentService.converge', () => {
     expect(post.scheduleCheckAt).toEqual(finalCheck(from));
   });
 
-  it('reads nothing while the account is unusable, again until the cutoff', async () => {
+  it('records an unusable account and reads it again only after the long pause', async () => {
     const { post, access, mtproto, converge } = setup();
     access.connectedAccount.mockRejectedValue(new Error('disconnected'));
 
     await expect(converge()).resolves.toMatchObject({ state: 'PENDING' });
     expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
-    expect(post.scheduleCheckAt).toEqual(at(MANAGED_POST_MOVE_RECHECK_MS));
+    expect(post).toMatchObject({
+      scheduleIntentError: 'The Telegram account of the post is not usable.',
+      scheduleCheckAt: at(MANAGED_POST_MOVE_REFUSED_RECHECK_MS),
+    });
 
-    jest.setSystemTime(at(60 * minute - MANAGED_POST_MOVE_CUTOFF_MS - 30_000));
+    // Within the pause of the cutoff nothing more is planned.
+    jest.setSystemTime(at(45 * minute));
     await converge();
     expect(post.scheduleCheckAt).toBeNull();
+  });
+
+  it('records a post without an MTProto source and plans nothing', async () => {
+    const { post, access, mtproto, converge } = setup({ sourceType: 'BOT' });
+
+    await converge();
+    expect(access.connectedAccount).not.toHaveBeenCalled();
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+    expect(post).toMatchObject({
+      scheduleIntentError: 'The scheduled post has no MTProto source.',
+      scheduleCheckAt: null,
+    });
+  });
+
+  it('converges a target with a fraction of a second in one edit', async () => {
+    const { post, mtproto, converge, to } = setup();
+    post.scheduleTargetAt = new Date(to.getTime() + 500);
+
+    // A pass at every planned check, up to the target.
+    for (let pass = 0; pass < 30 && post.scheduleCheckAt; pass += 1) {
+      jest.setSystemTime(post.scheduleCheckAt as Date);
+      await expect(converge()).resolves.toMatchObject({ state: 'MOVED' });
+    }
+    expect(mtproto.editScheduledMessagesDate).toHaveBeenCalledTimes(1);
+    expect(post).toMatchObject({ scheduledAt: to, scheduleCheckAt: null });
+  });
+
+  it.each([
+    [
+      'a 4xx answer',
+      new errors.RPCError('CHANNEL_PRIVATE', {} as never, 400),
+      MANAGED_POST_MOVE_REFUSED_RECHECK_MS,
+      'CHANNEL_PRIVATE',
+    ],
+    [
+      'a revoked session',
+      new Error('AUTH_KEY_UNREGISTERED'),
+      MANAGED_POST_MOVE_REFUSED_RECHECK_MS,
+      'AUTH_KEY_UNREGISTERED',
+    ],
+    [
+      'a FLOOD_WAIT passed on as a plain error',
+      new Error('FLOOD_WAIT_1200'),
+      1200_000,
+      'FLOOD_WAIT_1200',
+    ],
+    [
+      'a FLOOD_WAIT longer than the pause',
+      new errors.FloodWaitError({ request: {}, capture: 1800 }),
+      1800_000,
+      'Please wait 1800 seconds',
+    ],
+  ])(
+    'treats %s on reading as a refusal with a pause',
+    async (_, error, pause, message) => {
+      const { post, mtproto, converge } = setup();
+      mtproto.getScheduledHistory.mockRejectedValue(error);
+
+      await expect(converge()).resolves.toMatchObject({ state: 'PENDING' });
+      expect(mtproto.editScheduledMessagesDate).not.toHaveBeenCalled();
+      expect(post.scheduleCheckAt).toEqual(at(pause));
+      expect(post.scheduleIntentError).toContain(message);
+    },
+  );
+
+  it('pauses a refused edit for at least its flood wait', async () => {
+    const { post, mtproto, converge } = setup();
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
+      new TelegramScheduledMoveRefused('FLOOD', {
+        cause: new errors.FloodWaitError({ request: {}, capture: 1800 }),
+      }),
+    );
+
+    await converge();
+    expect(post).toMatchObject({
+      scheduleIntentError: 'FLOOD',
+      scheduleCheckAt: at(1800_000),
+    });
+  });
+
+  it('records that part of an album left the queue and plans nothing', async () => {
+    const { post, queue, mtproto, converge } = setup();
+    queue.delete('12');
+
+    await converge();
+    expect(mtproto.editScheduledMessagesDate).not.toHaveBeenCalled();
+    expect(post).toMatchObject({
+      scheduleIntentError: 'Part of the post left the scheduled queue.',
+      scheduleCheckAt: null,
+    });
+  });
+
+  it('clears the error when a refused edit nevertheless shows the target', async () => {
+    const { post, queue, mtproto, converge, to } = setup({
+      scheduleIntentError: 'CHAT_ADMIN_REQUIRED',
+    });
+    mtproto.editScheduledMessagesDate.mockImplementationOnce(() => {
+      queue.set('11', iso(to)).set('12', iso(to));
+      return Promise.reject(
+        new TelegramScheduledMoveRefused('MESSAGE_ID_INVALID'),
+      );
+    });
+
+    await expect(converge()).resolves.toMatchObject({ state: 'MOVED' });
+    expect(post.scheduleIntentError).toBeNull();
   });
 
   it('does nothing for a post without an intent or a deleted one', async () => {
