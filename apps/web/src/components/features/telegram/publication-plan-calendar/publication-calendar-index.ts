@@ -68,6 +68,23 @@ function relevantEvents(events: TelegramPublicationPlanCalendarEvent[]) {
   return [...unique.values()];
 }
 
+/**
+ * A slot is only double-booked when one channel carries more than one
+ * publication at that time. The same slot time shared by different channels
+ * (a single plan is assigned to many channels) is not a conflict.
+ */
+export function conflictingSlotEvents(
+  events: TelegramPublicationPlanCalendarEvent[],
+) {
+  const byChannel = new Map<string, TelegramPublicationPlanCalendarEvent[]>();
+  for (const event of events) {
+    const channelEvents = byChannel.get(event.channelId) ?? [];
+    channelEvents.push(event);
+    byChannel.set(event.channelId, channelEvents);
+  }
+  return [...byChannel.values()].filter((items) => items.length > 1).flat();
+}
+
 export function indexPublicationCalendarItems(
   slots: PublicationCalendarSlotRow[],
   events: TelegramPublicationPlanCalendarEvent[],

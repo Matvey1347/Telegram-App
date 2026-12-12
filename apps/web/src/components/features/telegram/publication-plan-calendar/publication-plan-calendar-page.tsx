@@ -33,6 +33,7 @@ import { PublicationCalendarEventEditor } from "./publication-calendar-event-edi
 import {
   calendarDateKey,
   calendarDisplayTime,
+  conflictingSlotEvents,
   indexPublicationCalendarItems,
   type PublicationCalendarSlotRow,
 } from "./publication-calendar-index";
@@ -437,14 +438,15 @@ export function PublicationPlanCalendarPage() {
                             const events = dayItems?.eventsBySlot.get(
                               `${slot.slotId}:${slot.scheduledAt}`,
                             ) ?? [];
-                            const conflict = events.length > 1;
+                            const conflicting = conflictingSlotEvents(events);
+                            const conflict = conflicting.length > 0;
                             return (
                               <button
                                 key={`${slot.slotId}:${slot.scheduledAt}`}
                                 type="button"
                                 disabled={!events.length}
                                 onClick={() => {
-                                  if (conflict) setConflictEvents(events);
+                                  if (conflict) setConflictEvents(conflicting);
                                   else if (events[0]) openEvent(events[0]);
                                 }}
                                 className={`flex w-full items-center gap-1.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-medium ${conflict ? "border-rose-700 bg-rose-950/30 text-rose-100" : events.length ? eventTone(events[0]) : "border-neutral-800 bg-neutral-950/70 text-neutral-400"}`}
@@ -480,8 +482,8 @@ export function PublicationPlanCalendarPage() {
         size="sm"
       >
         <p className="text-sm text-neutral-300">
-          More than one publication is booked for this slot. Open one to
-          reschedule it.
+          More than one publication is booked in the same channel at this
+          time. Open one to reschedule it.
         </p>
         <div className="mt-4 space-y-2">
           {conflictEvents.map((event) => (
