@@ -416,11 +416,23 @@ text, media count and time window. Two cases kept really published posts
 
 - **Apostrophes.** GramJS HTML escapes `'` as `&#x27;`. The importer now decodes
   it (`telegramHtmlToManagedMarkup`), and the comparison folds `&#x27;`, `&#39;`
-  and `&apos;` on both sides so rows imported earlier match without a data fix.
+  and `&apos;` on both sides, so rows imported earlier match as they are. Their
+  stored text still holds the entity: a still-scheduled import is rewritten by
+  the next scheduled-post import, a published one keeps it until a data fix.
 - **Recurring caption.** When several posts share one visible text, each of
-  them matches the others' messages. `selectPublishedIdentityMatch` then takes
-  only the single publication within five minutes of the post's own slot;
-  anything else stays ambiguous and is never guessed.
+  them matches the others' messages. Automatic reconciliation alone
+  (`findPublishedIdentity(..., ownSlot = true)`) then takes the single
+  publication released from one second before to 90 seconds after the post's
+  own slot (production p99 is 48 s), and only if no other post of the channel
+  already holds that message (`unclaimedMatch`). Deletion, rescheduling,
+  explicit sync and recovery keep the strict rule: several matches are never
+  resolved.
+
+Rollout: every promoted post runs the existing transition (dependant repair,
+`deleteAt` from the old publication date). Before deploying, count overdue
+`SCHEDULED` posts with `deleteAfterHours`, with `tg-post:` dependants, and with
+VP deliveries or ad placements; on 2026-12-12 production had none of the first
+three and one placement in a test channel.
 
 Not covered here: a lone far match is still accepted inside the 6 h / 24 h
 window, so a lost post can take the message of a same-text neighbour. A post
