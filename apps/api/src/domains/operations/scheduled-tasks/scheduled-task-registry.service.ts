@@ -59,7 +59,7 @@ export class ScheduledTaskRegistryService {
         key: 'telegram.managed_posts.overdue_alert',
         name: 'Overdue publication report',
         description:
-          'Reports to the owner group a post still unpublished after its time, from stored states only.',
+          'Wakes only when a post is due to be reported; reports from stored states, no polling.',
         scope: 'SYSTEM_MAINTENANCE',
         defaultSchedule: {
           frequency: 'INTERVAL',
@@ -69,6 +69,7 @@ export class ScheduledTaskRegistryService {
         scheduleEditable: false,
         supportedFrequencies: ['INTERVAL'],
         notificationSupported: false,
+        dueDriven: true,
         execute: this.executor.executors['telegram.managed_posts.overdue_alert'],
       },
       {

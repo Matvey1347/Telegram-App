@@ -43,6 +43,8 @@ export class ScheduledTaskExecutorService {
       const result = await (
         await this.telegramManagedPostReconciliationService()
       ).publishDueLocallyScheduledManagedPosts();
+      // Rearm the overdue report only after a run that already was due.
+      notifyScheduledTaskDueWorkChanged('telegram.managed_posts.overdue_alert');
       if (result.published > 0) {
         notifyScheduledTaskDueWorkChanged(
           'telegram.managed_posts.reconcile_due',

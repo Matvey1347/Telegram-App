@@ -1,12 +1,40 @@
 import {
   OVERDUE_POST_ALERT_AFTER_MS,
+  OVERDUE_POST_ALERT_RETRY_MS,
   TelegramOverduePostAlertService,
 } from './telegram-overdue-post-alert.service';
 
 const now = new Date('2026-12-12T12:00:00Z');
 const late = new Date(now.getTime() - OVERDUE_POST_ALERT_AFTER_MS - 60_000);
 
-const post = (over: Record<string, unknown> = {}) => ({
+type Row = Record<string, any>;
+
+/** Evaluates the Prisma filter subset the service uses against plain rows. */
+function matches(row: Row, where: Row, alerts: Map<string, Row>): boolean {
+  return Object.entries(where).every(([key, cond]) => {
+    if (key === 'AND') return (cond as Row[]).every((c) => matches(row, c, alerts));
+    if (key === 'OR') return (cond as Row[]).some((c) => matches(row, c, alerts));
+    if (key === 'overdueAlert') {
+      const alert = alerts.get(row.id) ?? null;
+      return cond === null ? alert === null : alert !== null && matches(alert, cond, alerts);
+    }
+    if (key === 'sendOperations') return !(row.sendOperations ?? []).some((op: Row) => op.messageIds.length);
+    if (key === 'telegramChannel') return row.channel.isTest === cond.isTest;
+    if (key === 'workspace') return row.linked === true;
+    const value = row[key];
+    if (cond === null) return value === null || value === undefined;
+    if (cond instanceof Date || typeof cond !== 'object') return value === cond;
+    if ('in' in cond) return cond.in.includes(value);
+    if ('isEmpty' in cond) return (value.length === 0) === cond.isEmpty;
+    if ('not' in cond) return cond.not === null ? value != null : value !== cond.not;
+    return (
+      (!('gte' in cond) || (value != null && value >= cond.gte)) &&
+      (!('lte' in cond) || (value != null && value <= cond.lte))
+    );
+  });
+}
+
+const post = (over: Row = {}): Row => ({
   id: 'p1',
   workspaceId: 'ws',
   title: 'Ad',
@@ -17,98 +45,155 @@ const post = (over: Record<string, unknown> = {}) => ({
   deliveryClaimExpiresAt: null,
   telegramIdVerificationStatus: 'UNVERIFIED',
   telegramRemoteStatus: 'NONE',
-  telegramChannel: { title: 'Channel' },
+  telegramMessageIds: [],
+  channel: { isTest: false, title: 'Channel' },
+  linked: true,
   ...over,
 });
 
-function setup(posts: unknown[], known: unknown[] = [], sendStatus = 'SENT') {
+function setup(posts: Row[], sendResult: any = { status: 'SENT' }) {
+  const alerts = new Map<string, Row>();
+  const sends: string[] = [];
   const prisma = {
-    telegramManagedPost: { findMany: jest.fn().mockResolvedValue(posts) },
+    telegramManagedPost: {
+      findMany: jest.fn(async ({ where }: Row) =>
+        posts
+          .filter((p) => matches(p, where, alerts))
+          .map((p) => ({
+            ...p,
+            telegramChannel: { title: p.channel.title },
+            overdueAlert: alerts.get(p.id) ?? null,
+          })),
+      ),
+      findFirst: jest.fn(async ({ where }: Row) =>
+        posts.find((p) => matches(p, where, alerts)) ?? null,
+      ),
+    },
     telegramManagedPostOverdueAlert: {
-      findMany: jest.fn().mockResolvedValue(known),
-      upsert: jest.fn().mockResolvedValue({}),
+      create: jest.fn(async ({ data }: Row) => {
+        if (alerts.has(data.postId)) throw Object.assign(new Error('dup'), { code: 'P2002' });
+        alerts.set(data.postId, { sentAt: null, ...data });
+      }),
+      updateMany: jest.fn(async ({ where, data }: Row) => {
+        const row = alerts.get(where.postId);
+        const ok =
+          row &&
+          Object.entries(where).every(
+            ([k, v]) => k === 'postId' || (row[k] ?? null)?.valueOf?.() === (v as any)?.valueOf?.() || row[k] === v,
+          );
+        if (ok) Object.assign(row, data);
+        return { count: ok ? 1 : 0 };
+      }),
+      findFirst: jest.fn(async () => {
+        const rows = [...alerts.values()].filter((r) => !r.sentAt && r.retryAt);
+        return rows[0] ?? null;
+      }),
     },
   };
   const bot = {
-    sendToWorkspace: jest.fn().mockResolvedValue({ status: sendStatus }),
+    sendToWorkspace: jest.fn(async (_ws: string, text: string) => {
+      sends.push(text);
+      if (sendResult instanceof Error) throw sendResult;
+      return sendResult;
+    }),
   };
-  const moduleRef = { resolve: jest.fn().mockResolvedValue(bot) };
   const service = new TelegramOverduePostAlertService(
     prisma as never,
-    moduleRef as never,
+    { resolve: jest.fn().mockResolvedValue(bot) } as never,
   );
-  return { service, prisma, bot };
+  return { service, prisma, bot, alerts, sends };
 }
 
 describe('TelegramOverduePostAlertService', () => {
-  it('reports an overdue unpublished post exactly once', async () => {
-    const { service, prisma, bot } = setup([post()]);
+  it('reports an overdue unpublished post exactly once across passes', async () => {
+    const { service, bot } = setup([post()]);
     expect(await service.processOverdue(now)).toMatchObject({ sent: 1 });
+    expect(await service.processOverdue(now)).toMatchObject({ sent: 0 });
     expect(bot.sendToWorkspace).toHaveBeenCalledTimes(1);
-    const text = bot.sendToWorkspace.mock.calls[0][1] as string;
-    expect(text).toContain('Channel');
-    expect(text).toContain('Для T3 Code');
-    const row = prisma.telegramManagedPostOverdueAlert.upsert.mock.calls[0][0];
-    // The next pass sees the stored reason and stays silent.
-    const again = setup([post()], [{ postId: 'p1', reasonKey: row.create.reasonKey }]);
-    expect(await again.service.processOverdue(now)).toMatchObject({ sent: 0 });
-    expect(again.bot.sendToWorkspace).not.toHaveBeenCalled();
+    expect(bot.sendToWorkspace.mock.calls[0][1]).toContain('Для T3 Code');
   });
 
-  it('reports again only when the reason changes', async () => {
-    const first = setup([post()]);
-    await first.service.processOverdue(now);
-    const key =
-      first.prisma.telegramManagedPostOverdueAlert.upsert.mock.calls[0][0].create
-        .reasonKey;
-    const changed = setup([post({ lastError: 'chat not found' })], [
-      { postId: 'p1', reasonKey: key },
+  it('does not report published, sent, reconciled, test, unlinked, future or live-claimed posts', async () => {
+    const { service, bot } = setup([
+      post({ id: 'a', status: 'PUBLISHED' }),
+      post({ id: 'b', telegramMessageIds: ['1'] }),
+      post({ id: 'c', telegramRemoteStatus: 'PUBLISHED' }),
+      post({ id: 'd', channel: { isTest: true, title: 'T' } }),
+      post({ id: 'e', linked: false }),
+      post({ id: 'f', scheduledAt: new Date(now.getTime() - 60_000) }),
+      post({ id: 'g', sendOperations: [{ messageIds: ['9'] }] }),
+      post({
+        id: 'h',
+        status: 'PUBLISHING',
+        deliveryClaimOwner: 'x',
+        deliveryClaimExpiresAt: new Date(now.getTime() + 60_000),
+      }),
     ]);
-    expect(await changed.service.processOverdue(now)).toMatchObject({ sent: 1 });
-  });
-
-  it('queries only unpublished, unsent, non-test, linked-workspace posts', async () => {
-    const { service, prisma } = setup([]);
-    await service.processOverdue(now);
-    const where = prisma.telegramManagedPost.findMany.mock.calls[0][0].where;
-    expect(where.status.in).not.toContain('PUBLISHED');
-    expect(where.telegramMessageIds).toEqual({ isEmpty: true });
-    expect(where.telegramRemoteStatus).toEqual({ not: 'PUBLISHED' });
-    expect(where.sendOperations).toEqual({
-      none: { messageIds: { isEmpty: false } },
-    });
-    expect(where.telegramChannel).toEqual({ isTest: false });
-    expect(where.workspace).toEqual({ telegramNotificationChatId: { not: null } });
-    expect(where.scheduledAt.lte.getTime()).toBe(
-      now.getTime() - OVERDUE_POST_ALERT_AFTER_MS,
-    );
-  });
-
-  it('does nothing and writes nothing when no post is overdue', async () => {
-    const { service, prisma, bot } = setup([]);
-    expect(await service.processOverdue(now)).toEqual({
-      checked: 0,
-      sent: 0,
-      failed: 0,
-    });
-    expect(prisma.telegramManagedPostOverdueAlert.findMany).not.toHaveBeenCalled();
+    expect(await service.processOverdue(now)).toMatchObject({ checked: 0, sent: 0 });
     expect(bot.sendToWorkspace).not.toHaveBeenCalled();
   });
 
-  it('a failed report does not throw, is not recorded and is retried', async () => {
-    const refused = setup([post()], [], 'NOT_CONFIGURED');
-    expect(await refused.service.processOverdue(now)).toMatchObject({
-      sent: 0,
-      failed: 1,
-    });
-    expect(
-      refused.prisma.telegramManagedPostOverdueAlert.upsert,
-    ).not.toHaveBeenCalled();
-    const broken = setup([post(), post({ id: 'p2' })]);
-    broken.bot.sendToWorkspace.mockRejectedValueOnce(new Error('network'));
-    expect(await broken.service.processOverdue(now)).toMatchObject({
-      sent: 1,
-      failed: 1,
-    });
+  it('a changing raw error text of the same class does not repeat the report', async () => {
+    const posts = [post({ lastError: 'Telegram timeout after 31s' })];
+    const { service, bot } = setup(posts);
+    await service.processOverdue(now);
+    posts[0].lastError = 'Telegram timeout after 45s';
+    posts[0].status = 'FAILED';
+    await service.processOverdue(now);
+    expect(bot.sendToWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports again only when the cause class changes', async () => {
+    const posts = [post({ lastError: 'Telegram timeout' })];
+    const { service, bot } = setup(posts);
+    await service.processOverdue(now);
+    posts[0].lastError = 'CHAT_ADMIN_REQUIRED forbidden';
+    expect(await service.processOverdue(now)).toMatchObject({ sent: 1 });
+    expect(bot.sendToWorkspace).toHaveBeenCalledTimes(2);
+  });
+
+  it('two instances racing for one post send once', async () => {
+    const one = setup([post()]);
+    const two = new TelegramOverduePostAlertService(
+      one.prisma as never,
+      { resolve: jest.fn().mockResolvedValue(one.bot) } as never,
+    );
+    const [a, b] = await Promise.all([
+      one.service.processOverdue(now),
+      two.processOverdue(now),
+    ]);
+    expect(a.sent + b.sent).toBe(1);
+    expect(one.bot.sendToWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('a failed or refused report does not throw, backs off and retries later', async () => {
+    const { service, alerts, bot } = setup([post()], { status: 'NOT_CONNECTED' });
+    expect(await service.processOverdue(now)).toMatchObject({ sent: 0, failed: 1 });
+    expect(alerts.get('p1')!.sentAt).toBeNull();
+    expect(alerts.get('p1')!.retryAt).toEqual(
+      new Date(now.getTime() + OVERDUE_POST_ALERT_RETRY_MS),
+    );
+    // Not retried before the back-off, retried after it.
+    expect(await service.processOverdue(now)).toMatchObject({ checked: 0 });
+    bot.sendToWorkspace.mockResolvedValueOnce({ status: 'SENT' });
+    const later = new Date(now.getTime() + OVERDUE_POST_ALERT_RETRY_MS + 1);
+    expect(await service.processOverdue(later)).toMatchObject({ sent: 1 });
+  });
+
+  it('a send that throws is contained', async () => {
+    const { service } = setup([post()], new Error('network'));
+    await expect(service.processOverdue(now)).resolves.toMatchObject({ failed: 1 });
+  });
+
+  it('nextDueAt wakes at scheduledAt + threshold, and not at all without work', async () => {
+    const { service } = setup([post({ scheduledAt: new Date(now.getTime() + 3_600_000) })]);
+    expect(await service.nextDueAt(now)).toEqual(
+      new Date(now.getTime() + 3_600_000 + OVERDUE_POST_ALERT_AFTER_MS),
+    );
+    const idle = setup([post({ status: 'PUBLISHED' })]);
+    expect(await idle.service.nextDueAt(now)).toBeNull();
+    const done = setup([post()]);
+    await done.service.processOverdue(now);
+    expect(await done.service.nextDueAt(now)).toBeNull();
   });
 });
