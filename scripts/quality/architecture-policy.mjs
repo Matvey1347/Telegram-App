@@ -96,6 +96,13 @@ allowPattern(
   "A visible AI Posting console checks one persisted, active run every five seconds when its original stream is unavailable.",
   "Stop at completion, a stale server checkpoint, repeated request failure or unmount. Replace if a shared resumable stream becomes available.",
 );
+allowPattern(
+  "frontend-polling",
+  "apps/web/src/providers/workspace-jobs-provider.tsx",
+  1,
+  "A visible tab reads one unfinished server job of the signed-in user at the pace the server returns: 2 to 5 seconds, or the wait until the next retry.",
+  "Stops when the job finishes or is gone, while the tab is hidden and on sign-out; slows to 15 seconds after a failed read. Sections must not add their own job polling: docs/architecture/SERVER_JOBS.md.",
+);
 function importException(source, target) {
   return LEGACY_IMPORT_EXCEPTIONS.get(`${source}::${target}`);
 }
