@@ -5,6 +5,7 @@ import {
   Injectable,
   Logger,
   OnApplicationShutdown,
+  OnModuleDestroy,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
@@ -34,10 +35,11 @@ import { ScheduledTaskDomainDueResolverService } from './scheduled-task-domain-d
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
+const SHUTDOWN_WAIT_MS = 20_000;
 
 @Injectable()
 export class ScheduledTasksService
-  implements OnModuleInit, OnApplicationShutdown
+  implements OnModuleInit, OnModuleDestroy, OnApplicationShutdown
 {
   private readonly logger = new Logger(ScheduledTasksService.name);
   private readonly automaticEligibility: ScheduledTaskAutomaticEligibility;
@@ -45,6 +47,7 @@ export class ScheduledTasksService
   private readonly wakeTimer: ScheduledTaskWakeTimer;
   private readonly inFlight = new Set<string>();
   private readonly failedDueRefreshes = new Map<string, boolean>();
+  private readonly running = new Set<Promise<void>>();
   private shuttingDown = false;
 
   constructor(
@@ -84,7 +87,35 @@ export class ScheduledTasksService
     scheduledTaskWakeNotifier.on('changed', this.onDueWorkChanged);
   }
 
+  /**
+   * Must be the destroy hook: Nest runs every `onModuleDestroy` before the
+   * global Prisma module disconnects. Running tasks get a bounded window to
+   * finish; whatever is left hands its claim back for the next owner.
+   */
+  async onModuleDestroy() {
+    this.stop();
+    let giveUp: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled([...this.running]),
+      new Promise((resolve) => {
+        giveUp = setTimeout(resolve, SHUTDOWN_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(giveUp);
+    try {
+      await this.runner.releaseOwnedClaims();
+    } catch (error) {
+      this.logger.warn(
+        `Scheduled task claim hand-back failed: ${sanitizeOperationalError(error)}`,
+      );
+    }
+  }
+
   onApplicationShutdown() {
+    this.stop();
+  }
+
+  private stop() {
     this.shuttingDown = true;
     this.wakeTimer.destroy();
     scheduledTaskWakeNotifier.off('changed', this.onDueWorkChanged);
@@ -119,7 +150,10 @@ export class ScheduledTasksService
         // Keep the durable runner/lease until real completion. An unrelated
         // blocked task must never hold the timer for the next publication.
         this.inFlight.add(config.id);
-        void this.runIndependentOccurrence(definition, config);
+        const done = this.runIndependentOccurrence(definition, config).finally(
+          () => this.running.delete(done),
+        );
+        this.running.add(done);
       }
       await this.scheduleNextWake();
     } catch (error) {

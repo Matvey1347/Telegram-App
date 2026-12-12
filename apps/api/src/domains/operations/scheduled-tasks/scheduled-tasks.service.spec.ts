@@ -104,6 +104,7 @@ describe('ScheduledTasksService', () => {
     const runner = {
       executeScheduledOccurrence: jest.fn().mockResolvedValue(null),
       executeManual: jest.fn().mockResolvedValue({ id: 'run-1' }),
+      releaseOwnedClaims: jest.fn().mockResolvedValue(undefined),
     };
     const service = new ScheduledTasksService(
       prisma as never,
@@ -620,5 +621,45 @@ describe('ScheduledTasksService', () => {
         { enabled: false },
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('lets a running task finish before the pool closes, then hands claims back', async () => {
+    const { service, runner, config, prisma } = setup();
+    const events: string[] = [];
+    let finish!: () => void;
+    runner.executeScheduledOccurrence.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => {
+            events.push('task-finished');
+            resolve(null);
+          };
+        }),
+    );
+    runner.releaseOwnedClaims.mockImplementation(() => {
+      events.push('claims-released');
+      return Promise.resolve();
+    });
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
+    await service.tick();
+    const destroyed = service.onModuleDestroy().then(() => {
+      events.push('destroyed');
+    });
+    await Promise.resolve();
+    expect(events).toEqual([]);
+    finish();
+    await destroyed;
+    expect(events).toEqual(['task-finished', 'claims-released', 'destroyed']);
+  });
+
+  it('gives up waiting after the shutdown window and still releases claims', async () => {
+    const { service, runner, config, prisma } = setup();
+    runner.executeScheduledOccurrence.mockReturnValue(new Promise(() => {}));
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
+    await service.tick();
+    const destroyed = service.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(20_000);
+    await destroyed;
+    expect(runner.releaseOwnedClaims).toHaveBeenCalledTimes(1);
   });
 });

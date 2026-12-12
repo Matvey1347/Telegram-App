@@ -82,6 +82,7 @@ describe('ScheduledTaskRunnerService', () => {
       acquire: jest.fn().mockResolvedValue(true),
       renew: jest.fn().mockResolvedValue({ count: 1 }),
       release: jest.fn().mockResolvedValue(undefined),
+      releaseAllOwnedBy: jest.fn().mockResolvedValue(undefined),
     };
     const notify =
       options.notify ??
@@ -302,6 +303,47 @@ describe('ScheduledTaskRunnerService', () => {
         status: 'FAILED',
         failureReason: expect.stringContaining('[REDACTED]'),
       }),
+    );
+  });
+
+  it('releases the claim at once when a closed pool breaks the run', async () => {
+    const fixture = setup({
+      execute: jest
+        .fn()
+        .mockRejectedValue(new Error('Cannot use a pool after calling end')),
+    });
+    fixture.prisma.scheduledTaskRun.update.mockRejectedValue(
+      new Error('Cannot use a pool after calling end'),
+    );
+    await expect(
+      fixture.runner.executeScheduledOccurrence(
+        fixture.definition,
+        fixture.config,
+      ),
+    ).rejects.toThrow('pool');
+    expect(
+      fixture.prisma.scheduledTaskConfig.updateMany,
+    ).toHaveBeenLastCalledWith({
+      where: { id: fixture.config.id, scheduledClaimOwner: expect.any(String) },
+      data: { scheduledClaimOwner: null, scheduledClaimExpiresAt: null },
+    });
+    expect(fixture.locks.release).toHaveBeenCalled();
+  });
+
+  it('hands back every owned claim and lease on shutdown without advancing', async () => {
+    const { runner, prisma, locks } = setup();
+    await runner.releaseOwnedClaims();
+    const call = prisma.scheduledTaskConfig.updateMany.mock.calls[0][0] as {
+      where: { scheduledClaimOwner: string };
+      data: Record<string, unknown>;
+    };
+    expect(call.data).toEqual({
+      scheduledClaimOwner: null,
+      scheduledClaimExpiresAt: null,
+    });
+    expect(call.data).not.toHaveProperty('nextScheduledRunAt');
+    expect(locks.releaseAllOwnedBy).toHaveBeenCalledWith(
+      call.where.scheduledClaimOwner,
     );
   });
 });
