@@ -405,3 +405,24 @@ a build without the columns.
   release, Prisma and HTTP close.
 - Keep the supervisor timeout below the draining window; the regression test
   `shutdown-timing.test.mjs` enforces it against `railway.json`.
+
+## Confirming a native publication by content (task 86)
+
+A natively scheduled post has no stored link between its scheduled message ID
+and the published one, so identity reconciliation promotes `SCHEDULED` to
+`PUBLISHED` only when exactly one published message matches the post's visible
+text, media count and time window. Two cases kept really published posts
+`SCHEDULED`/`MISSING` forever, each rechecked every 30 minutes:
+
+- **Apostrophes.** GramJS HTML escapes `'` as `&#x27;`. The importer now decodes
+  it (`telegramHtmlToManagedMarkup`), and the comparison folds `&#x27;`, `&#39;`
+  and `&apos;` on both sides so rows imported earlier match without a data fix.
+- **Recurring caption.** When several posts share one visible text, each of
+  them matches the others' messages. `selectPublishedIdentityMatch` then takes
+  only the single publication within five minutes of the post's own slot;
+  anything else stays ambiguous and is never guessed.
+
+Not covered here: a lone far match is still accepted inside the 6 h / 24 h
+window, so a lost post can take the message of a same-text neighbour. A post
+whose scheduled message was removed from Telegram's queue stays
+`SCHEDULED`/`MISSING` with no terminal state or alert.

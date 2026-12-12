@@ -27,6 +27,7 @@ import {
   managedPostIdentityReadyWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
+import { selectPublishedIdentityMatch } from './managed-post-identity-match';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export type ManagedPostIdentityMessage = {
@@ -138,15 +139,7 @@ export class TelegramManagedPostIdentityService {
         });
       }
     }
-    const byPublishedMessage = new Map<string, (typeof matches)[number]>();
-    for (const match of matches) {
-      const current = byPublishedMessage.get(match.matchedMessage.id);
-      if (!current || match.messageIds.length < current.messageIds.length) {
-        byPublishedMessage.set(match.matchedMessage.id, match);
-      }
-    }
-    const unique = [...byPublishedMessage.values()];
-    return unique.length === 1 ? unique[0] : null;
+    return selectPublishedIdentityMatch(matches, post.scheduledAt);
   }
 
   primaryMessageId(messageIds: string[], imageCount: number) {
