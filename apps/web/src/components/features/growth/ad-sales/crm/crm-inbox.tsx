@@ -12,6 +12,8 @@ import { CustomSelect, ErrorState, Input, Tooltip } from "@/components/ui/primit
 import Link from "next/link";
 import { CrmDeleteConversationDialog } from "./crm-delete-conversation-dialog";
 import { CrmConversationMenu } from "./crm-conversation-menu";
+import { useCrmConversationArchive } from "./use-crm-conversation-archive";
+import type { ConversationSwipeActions } from "@/components/chat/conversation-swipe-row";
 import { CrmInboxPreview } from "./crm-inbox-preview";
 import { crmStatusColumns, crmStatusTone } from "./crm-status-presentation";
 import { crmMessagesOptions, reconcileDeletedConversation } from "@/lib/features/growth/crm-chat-cache";
@@ -48,7 +50,8 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
   const [archived, setArchived] = useState(false);
   const [status, setStatus] = useState<CrmBoardStatus | undefined>();
   const [tagId, setTagId] = useState("");
-  const [menu, setMenu] = useState<{ id: string; x: number; y: number; snapshot: CrmInboxConversationItem } | null>(null);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number; snapshot: CrmInboxConversationItem; submenu?: "status" } | null>(null);
+  const archive = useCrmConversationArchive();
   const [deleteTarget, setDeleteTarget] = useState<{ id: string; title: string } | null>(null);
   const [deletionNotice, setDeletionNotice] = useState<number | null>(null);
   useEffect(() => {
@@ -137,8 +140,19 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
     ? [previewPeer.firstName, previewPeer.lastName].filter(Boolean).join(" ") || previewPeer.username || "Telegram"
     : undefined;
   const menuItem = items.find(({ id }) => id === menu?.id) ?? menu?.snapshot;
-  const canEditMenu = Boolean(menuItem && (canManage || (canEditOwn && currentMemberId &&
-    menuItem.contact?.ownerMemberId === currentMemberId)));
+  const canEditItem = (item?: CrmInboxConversationItem) => Boolean(item && (canManage || (canEditOwn && currentMemberId &&
+    item.contact?.ownerMemberId === currentMemberId)));
+  const canEditMenu = canEditItem(menuItem);
+  const swipeActions = (id: string): ConversationSwipeActions | undefined => {
+    const item = items.find((candidate) => candidate.id === id);
+    if (!item || !canEditItem(item)) return undefined;
+    const archivedRow = item.state === "ARCHIVED";
+    return {
+      archive: { restore: archivedRow, onTrigger: () => archive.mutate({ id, archived: archivedRow }) },
+      status: archivedRow ? undefined : { onTrigger: (point) => setMenu({ id, ...point, snapshot: item, submenu: "status" }) },
+      remove: canSendManual ? { onTrigger: () => setDeleteTarget({ id, title: crmConversationTitle(item) }) } : undefined,
+    };
+  };
   const validDetail = detail.data && (!peerId || detail.data.telegramCrmPeerId === peerId);
   const preview = previewId && previewTitle ? <CrmInboxPreview conversationId={previewId} title={previewTitle}
     onClose={() => setPreviewId(null)} onOpen={() => { setPreviewId(null); if (previewId === conversationId) closeDetails(); else select(previewId); }} /> : null;
@@ -202,8 +216,8 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
         onContextMenu={(id, point) => {
           const snapshot = items.find((item) => item.id === id);
           if (snapshot) setMenu({ id, ...point, snapshot });
-        }} onPreview={setPreviewId} compact dividers
-        loading={list.isLoading} error={list.isError} onRetry={() => {
+        }} onPreview={setPreviewId} swipeActions={swipeActions} compact dividers
+        loading={list.isLoading || (list.isFetching && !items.length)} error={list.isError} onRetry={() => {
           if (list.isFetchNextPageError) void list.fetchNextPage({ cancelRefetch: false });
           else void list.refetch();
         }}
@@ -218,7 +232,7 @@ export function CrmInbox({ canManage, canSendManual, canViewSales = false, canEd
           : <p className="text-sm text-neutral-400">Загружаем данные клиента…</p>}
         {preview}
       </ChatDetailsPanel> : undefined} />
-    {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu}
+    {menu && menuItem && <CrmConversationMenu key={menu.id} id={menu.id} contactId={menuItem.contact?.id} status={menuItem.manualSalesStatus ?? menuItem.contact?.manualSalesStatus} tags={menuItem.tags} archived={menuItem.state === "ARCHIVED"} effectiveStatus={menuItem.clientStatus} muteUntil={menuItem.telegramMuteUntil} canEdit={canEditMenu} initialSubmenu={menu.submenu}
       onDelete={canEditMenu && canSendManual ? () => setDeleteTarget({ id: menu.id, title: crmConversationTitle(menuItem) }) : undefined}
       onPreview={() => setPreviewId(menu.id)} point={menu} onDismiss={() => setMenu(null)} />}
     {deleteTarget && <CrmDeleteConversationDialog key={deleteTarget.id} {...deleteTarget}

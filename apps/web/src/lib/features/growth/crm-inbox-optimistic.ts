@@ -4,7 +4,7 @@ import { findInboxConversation, patchInboxConversation, type CrmInboxData } from
 import { patchInboxContactSales, patchInboxDialogStatus } from "./crm-sales-workflow-cache";
 import { telegramCrmKeys } from "./telegram-crm-query";
 
-const optimisticFields = ["tags", "manualSalesStatus", "clientStatus", "salesStatusChangedAt", "attentionStatus", "contact"] as const;
+const optimisticFields = ["state", "tags", "manualSalesStatus", "clientStatus", "salesStatusChangedAt", "attentionStatus", "contact"] as const;
 export type CrmInboxSnapshot = CrmInboxConversationItem[];
 
 /** Stops in-flight refetches from overwriting an optimistic write and remembers the affected dialogs. */
