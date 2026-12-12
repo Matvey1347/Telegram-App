@@ -1,152 +1,18 @@
+import { BadRequestException } from '@nestjs/common';
 import { errors } from 'telegram';
 import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import {
   MANAGED_POST_MOVE_CUTOFF_MS,
   MANAGED_POST_MOVE_RECHECK_MS,
   MANAGED_POST_MOVE_REFUSED_RECHECK_MS,
-  TelegramManagedPostScheduleIntentService,
 } from './telegram-managed-post-schedule-intent.service';
-
-type Row = Record<string, unknown>;
-type Where = Record<string, unknown>;
-
-/** Evaluates the Prisma filters the service uses against one in-memory row. */
-function matches(row: Row, where: Where): boolean {
-  return Object.entries(where).every(([key, condition]) => {
-    if (key === 'OR')
-      return (condition as Where[]).some((item) => matches(row, item));
-    if (key === 'AND')
-      return (condition as Where[]).every((item) => matches(row, item));
-    const value = row[key] as never;
-    if (condition === null) return value === null;
-    if (condition instanceof Date)
-      return value !== null && +value === +condition;
-    if (typeof condition !== 'object') return value === condition;
-    return Object.entries(condition).every(([op, arg]) => {
-      if (op === 'gt') return value !== null && value > (arg as never);
-      throw new Error(`Unsupported filter ${op}`);
-    });
-  });
-}
-
-const minute = 60_000;
-const now = new Date('2026-12-10T12:00:00.000Z');
-const at = (offset: number) => new Date(now.getTime() + offset);
-const iso = (value: Date) => value.toISOString();
-
-function setup(overrides: Row = {}) {
-  const from = at(60 * minute);
-  const to = at(120 * minute);
-  const post: Row = {
-    id: 'post-1',
-    workspaceId: 'workspace-1',
-    telegramChannelId: 'channel-1',
-    status: 'SCHEDULED',
-    scheduleMode: 'TELEGRAM_NATIVE',
-    scheduledAt: from,
-    // A pending intent, as a move request stores it.
-    scheduleTargetAt: to,
-    scheduleCheckAt: now,
-    scheduleIntentRevision: 1,
-    scheduleIntentError: null,
-    // Every time of the chain, as move requests record them.
-    scheduleIntentTimes: [at(60 * minute), at(120 * minute)],
-    sourceType: 'MTPROTO',
-    sourceId: 'account-1',
-    telegramScheduledMessageIds: ['11', '12'],
-    telegramRemoteStatus: 'SCHEDULED',
-    deliveryClaimOwner: null,
-    nativeRecoveryStatus: null,
-    telegramChannel: {
-      username: 'test',
-      telegramChatId: '-100',
-      inviteLink: null,
-      telegramAccessHash: null,
-    },
-    ...overrides,
-  };
-  // Telegram's scheduled queue: message ID -> scheduled instant.
-  const queue = new Map(
-    (post.telegramScheduledMessageIds as string[]).map((id) => [
-      id,
-      iso(post.scheduledAt as Date),
-    ]),
-  );
-  const recovery: Row = { scheduledAt: post.scheduledAt };
-  // Null once the row is deleted.
-  const stored = { exists: true };
-  const tx = {
-    telegramManagedPost: {
-      findFirst: jest.fn(() =>
-        Promise.resolve(stored.exists ? { ...post } : null),
-      ),
-      updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
-        if (!matches(post, where)) return Promise.resolve({ count: 0 });
-        Object.assign(post, data);
-        return Promise.resolve({ count: 1 });
-      }),
-    },
-    telegramManagedPostNativeRecovery: {
-      updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
-        if (post.nativeRecoveryStatus !== where.status)
-          return Promise.resolve({ count: 0 });
-        Object.assign(recovery, data);
-        return Promise.resolve({ count: 1 });
-      }),
-    },
-  };
-  const prisma = {
-    ...tx,
-    $transaction: jest.fn((run: (client: typeof tx) => Promise<unknown>) =>
-      run(tx),
-    ),
-  };
-  const mtproto = {
-    editScheduledMessagesDate: jest.fn(
-      ({
-        messageIds,
-        scheduleAt,
-      }: {
-        messageIds: string[];
-        scheduleAt: Date;
-      }) => {
-        // Telegram keeps whole seconds.
-        const kept = new Date(Math.floor(scheduleAt.getTime() / 1000) * 1000);
-        messageIds.forEach((id) => queue.set(id, iso(kept)));
-        return Promise.resolve();
-      },
-    ),
-    getScheduledHistory: jest.fn(() =>
-      Promise.resolve([...queue].map(([id, date]) => ({ id, date }))),
-    ),
-  };
-  const access = {
-    connectedAccount: jest.fn<Promise<{ id: string }>, []>(() =>
-      Promise.resolve({ id: 'account-1' }),
-    ),
-    accountCredentials: () => ({ apiId: '1', apiHash: 'h', session: 's' }),
-    mtprotoChannelReference: () => ({ username: 'test' }),
-  };
-  const service = new TelegramManagedPostScheduleIntentService(
-    prisma as never,
-    access as never,
-    mtproto as never,
-  );
-  const converge = () => service.converge('workspace-1', 'post-1');
-  return {
-    service,
-    post,
-    queue,
-    prisma,
-    mtproto,
-    recovery,
-    stored,
-    access,
-    converge,
-    from,
-    to,
-  };
-}
+import {
+  at,
+  iso,
+  minute,
+  now,
+  setup,
+} from './__fixtures__/managed-post-move.fixture';
 
 describe('TelegramManagedPostScheduleIntentService.converge', () => {
   beforeEach(() =>
@@ -168,6 +34,8 @@ describe('TelegramManagedPostScheduleIntentService.converge', () => {
       state: 'MOVED',
       scheduledAt: to,
       targetAt: to,
+      error: null,
+      edited: true,
     });
     // The transport rechecks the cutoff against every observed time.
     expect(mtproto.editScheduledMessagesDate).toHaveBeenCalledWith(
@@ -448,9 +316,14 @@ describe('TelegramManagedPostScheduleIntentService.converge', () => {
 
   it('records an unusable account and reads it again only after the long pause', async () => {
     const { post, access, mtproto, converge } = setup();
-    access.connectedAccount.mockRejectedValue(new Error('disconnected'));
+    access.connectedAccount.mockRejectedValue(
+      new BadRequestException('Telegram user account is not connected'),
+    );
 
-    await expect(converge()).resolves.toMatchObject({ state: 'PENDING' });
+    await expect(converge()).resolves.toMatchObject({
+      state: 'PENDING',
+      error: 'The Telegram account of the post is not usable.',
+    });
     expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
     expect(post).toMatchObject({
       scheduleIntentError: 'The Telegram account of the post is not usable.',
@@ -598,18 +471,83 @@ describe('TelegramManagedPostScheduleIntentService.converge', () => {
     });
   });
 
-  it.each(['FAILED', 'DRAFT', 'PUBLISHING'])(
-    'stops reading a %s post without recording an error',
-    async (status) => {
+  it.each([
+    ['FAILED', at(MANAGED_POST_MOVE_REFUSED_RECHECK_MS)],
+    ['PUBLISHING', at(MANAGED_POST_MOVE_REFUSED_RECHECK_MS)],
+    ['DRAFT', null],
+  ])(
+    'reads nothing of a %s post and records no error',
+    async (status, check) => {
       const { post, mtproto, converge, to } = setup({ status });
 
-      await expect(converge()).resolves.toBeNull();
+      await expect(converge()).resolves.toMatchObject({ state: 'PENDING' });
       expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+      // A post that may return to SCHEDULED is looked at again later.
       expect(post).toMatchObject({
         scheduleTargetAt: to,
-        scheduleCheckAt: null,
+        scheduleCheckAt: check,
         scheduleIntentError: null,
       });
     },
   );
+
+  it('retries soon, without an error, when the account lookup fails otherwise', async () => {
+    const { post, access, mtproto, converge } = setup();
+    access.connectedAccount.mockRejectedValue(new Error('connection reset'));
+
+    await converge();
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+    expect(post).toMatchObject({
+      scheduleIntentError: null,
+      scheduleCheckAt: at(MANAGED_POST_MOVE_RECHECK_MS),
+    });
+  });
+
+  it('waits for a claim to expire before reading again', async () => {
+    const { post, mtproto, converge } = setup({
+      deliveryClaimOwner: 'native-cancel:x',
+      deliveryClaimExpiresAt: at(10 * minute),
+    });
+
+    await converge();
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+    expect(post.scheduleCheckAt).toEqual(at(10 * minute));
+  });
+
+  it.each([
+    [false, 1],
+    [true, 0],
+  ])(
+    'yields to a publication of the same account (busy: %s)',
+    async (busy, reads) => {
+      const { post, account, mtproto, converge, from } = setup();
+      account.sending = busy;
+
+      await converge();
+      expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(reads * 2);
+      if (busy)
+        expect(post).toMatchObject({
+          scheduledAt: from,
+          scheduleCheckAt: at(MANAGED_POST_MOVE_RECHECK_MS),
+          scheduleIntentError: null,
+        });
+    },
+  );
+
+  it('does not read again an account Telegram has just told to wait', async () => {
+    const { mtproto, converge } = setup();
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
+      new TelegramScheduledMoveRefused('FLOOD', {
+        cause: new errors.FloodWaitError({ request: {}, capture: 1800 }),
+      }),
+    );
+
+    // What applied before the wait is unknown: no time is recorded.
+    await expect(converge()).resolves.toMatchObject({
+      error: 'FLOOD',
+      scheduledAt: null,
+      edited: true,
+    });
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+  });
 });

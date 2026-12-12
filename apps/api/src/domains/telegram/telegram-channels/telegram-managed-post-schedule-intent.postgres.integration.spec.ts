@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { PrismaClient } from '@prisma/client';
+import { type Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
+import { TelegramManagedPostMoveRequestService } from './telegram-managed-post-move-request.service';
 
 // Explicit opt-in only. This suite never reads deployment configuration or starts Nest workers.
 const connectionString = process.env.PUBLICATION_TEST_DATABASE_URL;
@@ -299,5 +300,118 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
     expect(post.scheduleCheckAt!.getTime()).toBeGreaterThan(
       Date.now() + 14 * 60_000,
     );
+  });
+  it('admits exactly one of two concurrent requests from the same time', async () => {
+    await db.telegramManagedPost.update({
+      where: { id: postId },
+      data: {
+        scheduleTargetAt: null,
+        scheduleCheckAt: null,
+        scheduleIntentTimes: [],
+      },
+    });
+    const other = new TelegramManagedPostMoveRequestService(
+      otherDb as never,
+      new TelegramManagedPostScheduleIntentService(
+        otherDb as never,
+        access as never,
+        mtproto as never,
+      ),
+    );
+    const mine = new TelegramManagedPostMoveRequestService(
+      db as never,
+      service(),
+    );
+    const later = new Date(to.getTime() + hour);
+    const results = await Promise.allSettled([
+      mine.request({ workspaceId, postId, from, to }),
+      other.request({ workspaceId, postId, from, to: later }),
+    ]);
+
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected',
+    ]);
+    const post = await read();
+    const winner = results[0].status === 'fulfilled' ? to : later;
+    expect(post.scheduleTargetAt).toEqual(winner);
+    expect(post.scheduledAt).toEqual(winner);
+    expect(post.scheduleIntentTimes).toEqual([from, winner]);
+  });
+
+  const inMinutes = (minutes: number) =>
+    new Date(Date.now() + minutes * 60_000);
+  it.each([
+    ['a local publication of the same account in three minutes', true, {}],
+    ['one in ten minutes', false, { scheduledAt: inMinutes(10) }],
+    ['one of another account', false, { sourceId: 'account-other' }],
+    [
+      'a publication of the same account sent under a live claim',
+      true,
+      {
+        status: 'PUBLISHING',
+        scheduledAt: inMinutes(30),
+        deliveryClaimOwner: 'publish:x',
+        deliveryClaimExpiresAt: inMinutes(2),
+      },
+    ],
+    [
+      'a publication whose claim expired',
+      false,
+      {
+        status: 'PUBLISHING',
+        deliveryClaimOwner: 'publish:x',
+        deliveryClaimExpiresAt: inMinutes(-1),
+      },
+    ],
+    [
+      'a native schedule of the same account in three minutes',
+      false,
+      { scheduleMode: 'TELEGRAM_NATIVE' },
+    ],
+    [
+      'a local retry of the same account in three minutes',
+      true,
+      {
+        status: 'FAILED',
+        scheduledAt: inMinutes(-60),
+        deliveryAttemptCount: 1,
+        deliveryNextAttemptAt: inMinutes(3),
+      },
+    ],
+    [
+      'a failed local post of a month ago',
+      false,
+      { status: 'FAILED', scheduledAt: inMinutes(-30 * 24 * 60) },
+    ],
+    [
+      'a local post overdue by a month',
+      false,
+      { scheduledAt: inMinutes(-30 * 24 * 60) },
+    ],
+  ])('yields to %s: %s', async (_, yields, overrides) => {
+    const source = await read();
+    const local = await db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: source.assignedMemberId,
+        title: 'Local publication',
+        text: 'Integration fixture only',
+        status: 'SCHEDULED',
+        scheduleMode: 'LOCAL',
+        sourceType: 'MTPROTO',
+        sourceId: 'account-fixture',
+        scheduledAt: inMinutes(3),
+        ...(overrides as Partial<Prisma.TelegramManagedPostUncheckedCreateInput>),
+      },
+    });
+    try {
+      await service().converge(workspaceId, postId);
+      expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(yields ? 0 : 2);
+      expect((await read()).scheduledAt).toEqual(yields ? from : to);
+    } finally {
+      await db.telegramManagedPost.delete({ where: { id: local.id } });
+    }
   });
 });
