@@ -1,5 +1,8 @@
-/** Plain decimals that DECIMAL(65,30) stores without rounding. */
-const DECIMAL = /^(\d{1,35})(?:\.(\d{1,30}))?$/u;
+/**
+ * Plain decimals that DECIMAL(65,30) stores without rounding. A leading "+"
+ * and a bare leading dot (".5") are accepted like the API number validator.
+ */
+const DECIMAL = /^\+?(?=\.?\d)(\d{0,35})(?:\.(\d{1,30}))?$/u;
 
 export type ConsumerFinanceSharedExpenseSplit = {
   /** Part of the payment that stays the payer's own expense; may be "0". */

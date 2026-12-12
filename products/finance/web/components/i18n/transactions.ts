@@ -15,9 +15,6 @@ const copy = {
     sharedExpenseHelp:
       "The full payment changes the account balance. Only your share is an expense; each other share becomes a separate receivable.",
     participantName: "Person",
-    participantDebtor: "Who owes this share",
-    newDebtor: "New person",
-    addToDebt: "Add to debt",
     participantDebt: "Owes",
     returnBy: "Return by",
     addParticipant: "Add person",
@@ -84,9 +81,6 @@ const copy = {
     sharedExpenseHelp:
       "Повна оплата змінює баланс рахунку. Витратою є лише ваша частка, а частка кожної іншої людини стає окремим боргом вам.",
     participantName: "Людина",
-    participantDebtor: "Хто винен цю частку",
-    newDebtor: "Нова людина",
-    addToDebt: "Додати до боргу",
     participantDebt: "Винна",
     returnBy: "Повернути до",
     addParticipant: "Додати людину",
@@ -153,9 +147,6 @@ const copy = {
     sharedExpenseHelp:
       "Вся оплата меняет баланс счёта. Расходом считается только ваша доля, а доля каждого другого человека становится отдельным долгом вам.",
     participantName: "Человек",
-    participantDebtor: "Кто должен эту долю",
-    newDebtor: "Новый человек",
-    addToDebt: "Добавить к долгу",
     participantDebt: "Должен",
     returnBy: "Вернуть до",
     addParticipant: "Добавить человека",

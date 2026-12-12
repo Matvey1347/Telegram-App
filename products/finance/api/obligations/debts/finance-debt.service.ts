@@ -6,7 +6,6 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
-import { splitConsumerFinanceSharedExpense } from '@telegram-system/shared';
 import { PrismaService } from '@api/prisma/prisma.service';
 import {
   TELEGRAM_BOT_DELIVERY_WRITER,
@@ -28,8 +27,8 @@ import {
   financeObligationProfile,
 } from '@consumer-finance/api/obligations/finance-obligation-context';
 import { financeObligationDate } from '@consumer-finance/api/obligations/finance-obligation-date';
-import { growFinanceReceivable } from './finance-debt-growth';
 import { settleFinanceDebt } from './finance-debt-settlement';
+import { financeSharedExpenseOwnShare } from './finance-shared-expense-split';
 import {
   financeDebtSelect,
   financeDebtView,
@@ -176,33 +175,12 @@ export class FinanceDebtService {
     profileId: string,
     input: FinanceSharedExpenseInputDto,
   ) {
-    // The own share is derived, never trusted. A client value is only a
-    // cross-check: it may differ by binary-float noise from an older cached
-    // form (333.34000000000003), never by a real amount.
-    const split = splitConsumerFinanceSharedExpense(
-      input.amount,
-      input.participants.map((participant) => participant.amount),
-    );
-    if (
-      !split ||
-      (input.ownShare != null &&
-        new Prisma.Decimal(input.ownShare)
-          .minus(split.ownShare)
-          .abs()
-          .gt(new Prisma.Decimal(input.amount).mul('1e-12')))
-    )
-      throw new BadRequestException(
-        'Own share and participant debts must equal the paid amount',
-      );
-    const debtIds = input.participants.flatMap(({ debtId }) => debtId ?? []);
-    if (new Set(debtIds).size !== debtIds.length)
-      throw new BadRequestException(
-        'An existing debt can be listed only once per shared expense',
-      );
+    // Derived exactly on the server; a client-side float never decides
+    // whether the payment adds up.
+    const ownShare = financeSharedExpenseOwnShare(input);
     const participants = input.participants.map((participant) => ({
-      debtId: participant.debtId,
-      name: participant.debtId ? '' : this.name(participant.name ?? ''),
-      dueDate: participant.dueDate ?? '',
+      ...participant,
+      name: this.name(participant.name),
       amountValue: new Prisma.Decimal(participant.amount),
     }));
 
@@ -223,8 +201,8 @@ export class FinanceDebtService {
         accountId: input.accountId,
         categoryId: input.categoryId,
         type: 'EXPENSE' as const,
-        amount: input.amount.trim(),
-        economicAmount: split.ownShare,
+        amount: new Prisma.Decimal(input.amount).toFixed(),
+        economicAmount: ownShare,
         necessity: input.necessity,
         description: input.description,
         occurredAt: input.occurredAt,
@@ -246,42 +224,25 @@ export class FinanceDebtService {
       const debts: Array<ReturnType<typeof financeDebtView>> = [];
       const scheduledAt: Date[] = [];
       for (const participant of participants) {
-        const debt = participant.debtId
-          ? await growFinanceReceivable(
-              tx,
-              profileId,
-              participant.debtId,
-              participant.amountValue,
-              account.currency,
-            )
-          : await tx.financeDebt.create({
-              data: {
-                profileId,
-                accountId: account.id,
-                direction: 'OWED_TO_ME',
-                name: participant.name,
-                amount: participant.amountValue,
-                currency: account.currency,
-                dueAt: financeObligationDate(
-                  participant.dueDate,
-                  obligationProfile.timezone,
-                ),
-                scheduleTimezone: obligationProfile.timezone,
-                note: input.description?.trim() || null,
-                originTransactionId: transaction.id,
-              },
-              select: financeDebtSelect,
-            });
-        // A pending reminder quotes the old balance and is replaced; one that
-        // was already sent for a grown debt is not sent again.
-        const remind =
-          !participant.debtId ||
-          (await this.delivery.cancelPendingInTransaction(tx, {
-            financeDebtId: debt.id,
-          })) > 0;
-        const schedule = remind
-          ? await this.schedule(tx, obligationProfile, debt)
-          : null;
+        const debt = await tx.financeDebt.create({
+          data: {
+            profileId,
+            accountId: account.id,
+            direction: 'OWED_TO_ME',
+            name: participant.name,
+            amount: participant.amountValue,
+            currency: account.currency,
+            dueAt: financeObligationDate(
+              participant.dueDate,
+              obligationProfile.timezone,
+            ),
+            scheduleTimezone: obligationProfile.timezone,
+            note: input.description?.trim() || null,
+            originTransactionId: transaction.id,
+          },
+          select: financeDebtSelect,
+        });
+        const schedule = await this.schedule(tx, obligationProfile, debt);
         if (schedule) scheduledAt.push(schedule);
         debts.push(financeDebtView(debt, obligationProfile.timezone));
       }

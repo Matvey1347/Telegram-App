@@ -45,25 +45,16 @@ export type ConsumerFinanceSharedExpenseInput = {
   description?: string;
   occurredAt: string;
   necessity?: "UNSPECIFIED" | "REQUIRED" | "DISCRETIONARY";
-  participants: ConsumerFinanceSharedExpenseParticipant[];
+  participants: Array<{
+    name: string;
+    amount: string;
+    /** Profile-local calendar date in YYYY-MM-DD format. */
+    dueDate: string;
+  }>;
 };
-
-export type ConsumerFinanceSharedExpenseParticipant =
-  | {
-      name: string;
-      amount: string;
-      /** Profile-local calendar date in YYYY-MM-DD format. */
-      dueDate: string;
-    }
-  | {
-      /** Open debt owed to the user whose balance grows by `amount`. */
-      debtId: string;
-      amount: string;
-    };
 
 export type ConsumerFinanceSharedExpense = {
   transaction: ConsumerFinanceTransaction;
-  /** One debt per participant, in request order: created or grown. */
   debts: ConsumerFinanceDebt[];
 };
 

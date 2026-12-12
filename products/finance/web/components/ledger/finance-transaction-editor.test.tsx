@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerFinanceAccount,
-  ConsumerFinanceDebt,
   ConsumerFinanceTransaction,
 } from "@telegram-system/shared";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
@@ -17,16 +16,10 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
   },
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-obligations-api", () => ({
-  consumerFinanceObligationsApi: { createSharedExpense: vi.fn(), debts: vi.fn() },
+  consumerFinanceObligationsApi: { createSharedExpense: vi.fn() },
 }));
 
-beforeEach(() => {
-  vi.clearAllMocks();
-  vi.mocked(consumerFinanceObligationsApi.debts).mockResolvedValue({
-    items: [],
-    nextCursor: null,
-  });
-});
+beforeEach(() => vi.clearAllMocks());
 
 describe("FinanceTransactionEditor", () => {
   it("opens the transaction type requested by the global launcher", () => {
@@ -405,27 +398,7 @@ describe("FinanceTransactionEditor", () => {
     ).toBe(true);
   });
 
-  it("splits one payment between a new person and an existing debt with an exact own share", async () => {
-    const debt = (id: string, name: string, extra: Partial<ConsumerFinanceDebt> = {}) =>
-      ({
-        id,
-        name,
-        direction: "OWED_TO_ME",
-        status: "OPEN",
-        amount: "500",
-        currency: "PLN",
-        hasSettlementHistory: false,
-        ...extra,
-      }) as ConsumerFinanceDebt;
-    vi.mocked(consumerFinanceObligationsApi.debts).mockResolvedValue({
-      items: [
-        debt("debt-bob", "Bob"),
-        debt("debt-usd", "Dollar debt", { currency: "USD" }),
-        debt("debt-paid", "Partly repaid", { hasSettlementHistory: true }),
-        debt("debt-mine", "I owe", { direction: "I_OWE" }),
-      ],
-      nextCursor: null,
-    });
+  it("sends an exact own share for two people and blocks a split above the payment", async () => {
     vi.mocked(consumerFinanceObligationsApi.createSharedExpense).mockResolvedValue({
       transaction: { id: "shared" } as ConsumerFinanceTransaction,
       debts: [],
@@ -465,21 +438,13 @@ describe("FinanceTransactionEditor", () => {
       view.container.querySelectorAll('input[inputmode="decimal"]')[0]!,
       { target: { value: "1000" } },
     );
-    fireEvent.change(screen.getByLabelText("Person"), { target: { value: " Ana " } });
+    // A new debtor and a second share for someone who already owes money.
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "Ana" } });
     fireEvent.change(screen.getByLabelText("Owes"), { target: { value: "333,33" } });
     fireEvent.click(screen.getByRole("button", { name: "Add person" }));
-    // Only an open debt owed to the user, in the account currency and without
-    // repayments, can receive a share.
-    const pickers = await screen.findAllByRole("button", { name: "Who owes this share" });
-    fireEvent.click(pickers[1]!);
-    expect(
-      screen.getAllByRole("option").map((option) => option.textContent),
-    ).toEqual(["New person", "Add to debt: Bob · 500 PLN"]);
-    fireEvent.click(screen.getByRole("option", { name: /Add to debt: Bob/ }));
-    expect(screen.getAllByLabelText("Person")).toHaveLength(1);
-    expect(save).toBeDisabled();
-    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "666.68" } });
+    fireEvent.change(screen.getAllByLabelText("Person")[1]!, { target: { value: "Bob" } });
     // 333.33 + 666.68 is one cent more than the payment.
+    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "666.68" } });
     expect(save).toBeDisabled();
     fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "333.33" } });
     expect(save).toBeEnabled();
@@ -493,8 +458,8 @@ describe("FinanceTransactionEditor", () => {
           // 1000 - (333.33 + 333.33) is 333.34000000000003 in binary floats.
           ownShare: "333.34",
           participants: [
-            { name: "Ana", amount: "333.33", dueDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/) },
-            { debtId: "debt-bob", amount: "333.33" },
+            expect.objectContaining({ name: "Ana", amount: "333.33" }),
+            expect.objectContaining({ name: "Bob", amount: "333.33" }),
           ],
         }),
       ),

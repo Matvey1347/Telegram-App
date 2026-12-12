@@ -648,21 +648,22 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     await assertState(profile.id, debt.id, '700', 1);
   });
 
-  it('adds shares to a new debtor and an existing debt in one shared expense, exactly and atomically', async () => {
+  it('records a shared expense for a new debtor and a person who already owes, exactly and atomically', async () => {
     const { profile, account, debt } = await fixture('OWED_TO_ME');
-    const target = await fixture();
-    const { debts, importer } = portability(db, { usd: 1, gbp: 1 });
+    const { debts } = service(db);
     const input = {
       accountId: account.id,
-      amount: '1000',
       occurredAt: '2026-01-02T12:00:00.000Z',
     };
-    // 1000 - (333.33 + 333.33) is 333.34000000000003 in binary floats.
+    // 1000 - (333.33 + 333.33) is 333.34000000000003 in binary floats; an
+    // older cached form still sends that value as the own share.
     const expense = await debts.createSharedExpense(profile.id, {
       ...input,
+      amount: '1000',
+      ownShare: String(1000 - (333.33 + 333.33)),
       participants: [
         { name: 'New debtor', amount: '333.33', dueDate: '2027-01-01' },
-        { debtId: debt.id, amount: '333.33' },
+        { name: 'QA debt', amount: '333.33', dueDate: '2027-01-01' },
       ],
     });
     expect(expense.transaction).toMatchObject({
@@ -670,65 +671,54 @@ integration('Debt settlement in isolated PostgreSQL', () => {
       economicAmount: '333.34',
       purpose: 'ORDINARY',
     });
-    expect(expense.debts).toMatchObject([
-      {
-        name: 'New debtor',
-        amount: '333.33',
-        originTransactionId: expense.transaction.id,
-      },
-      { id: debt.id, amount: '1333.33', version: 2, originTransactionId: null },
-    ]);
+    const balances = async () =>
+      (
+        await db.financeDebt.findMany({
+          where: { profileId: profile.id },
+          orderBy: [{ amount: 'asc' }, { name: 'asc' }],
+        })
+      ).map((row) => [row.name, row.amount.toString(), row.originTransactionId]);
+    // The debt that already existed keeps its balance; each share is its own
+    // receivable linked to the payment.
+    const recorded = [
+      ['New debtor', '333.33', expense.transaction.id],
+      ['QA debt', '333.33', expense.transaction.id],
+      ['QA debt', '1000', null],
+    ];
+    expect(await balances()).toEqual(recorded);
+    expect(debt.originTransactionId).toBeNull();
 
-    // A duplicate, a foreign debt and a debt with repayments each roll the
-    // whole payment back: no transaction, no new debtor, no changed balance.
-    const share = (participants: Array<Record<string, string>>) =>
+    // A split above the payment, a zero share and a zero debt write nothing.
+    await expect(
       debts.createSharedExpense(profile.id, {
         ...input,
-        participants: participants as never,
-      });
-    await expect(
-      share([
-        { debtId: debt.id, amount: '10' },
-        { debtId: debt.id, amount: '20' },
-      ]),
+        amount: '100',
+        participants: [
+          { name: 'A', amount: '60', dueDate: '2027-01-01' },
+          { name: 'B', amount: '40.01', dueDate: '2027-01-01' },
+        ],
+      }),
     ).rejects.toMatchObject({ status: 400 });
     await expect(
-      share([
-        { name: 'Rolled back', amount: '10', dueDate: '2027-01-01' },
-        { debtId: target.debt.id, amount: '20' },
-      ]),
-    ).rejects.toMatchObject({ status: 404 });
-    await debts.settle(profile.id, debt.id, {
-      clientCommandId: randomUUID(),
-      amount: '100',
-    });
+      debts.createSharedExpense(profile.id, {
+        ...input,
+        amount: '100',
+        participants: [{ name: 'A', amount: '0', dueDate: '2027-01-01' }],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
     await expect(
-      share([{ debtId: debt.id, amount: '20' }]),
-    ).rejects.toMatchObject({ status: 409 });
+      debts.create(profile.id, {
+        direction: 'OWED_TO_ME',
+        name: 'Zero',
+        amount: '0',
+        accountId: account.id,
+        recordTransaction: false,
+        dueDate: '2027-01-01',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(await balances()).toEqual(recorded);
     expect(
       await db.financeTransaction.count({ where: { profileId: profile.id } }),
-    ).toBe(2);
-    const stored = await db.financeDebt.findMany({
-      where: { profileId: profile.id },
-      orderBy: { amount: 'asc' },
-    });
-    expect(stored.map((row) => [row.name, row.amount.toString()])).toEqual([
-      ['New debtor', '333.33'],
-      ['QA debt', '1233.33'],
-    ]);
-
-    // The grown debt and its repayment still export and import.
-    const document = await exportFinanceData(db as never, profile.id);
-    await importer.import(
-      target.profile.id,
-      document,
-      () => undefined,
-      new AbortController().signal,
-    );
-    expect(
-      await db.financeDebt.count({
-        where: { profileId: target.profile.id, name: 'QA debt', amount: '1233.33' },
-      }),
     ).toBe(1);
   });
 
