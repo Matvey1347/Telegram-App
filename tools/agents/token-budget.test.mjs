@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { overBudget, summarizeBudget, taskBudget, weekStart, weeklyTrend } from "./token-budget.mjs";
+import { closedRows, overBudget, parseBudget, summarizeBudget, taskBudget, weekStart, weeklyTrend } from "./token-budget.mjs";
 import { attribute } from "./usage-collect.mjs";
 
 const closed = (id, lastAt, tokens, extra = {}) => [
@@ -35,7 +35,7 @@ test("trend averages tokens, dollars and read/write share per closed task by wee
 test("default budget is median of the last 10 closed tasks x1.5, own tokenBudget wins", () => {
   const rows = Array.from({ length: 12 }, (_, i) => closed(i + 1, `2026-12-${String(i + 1).padStart(2, "0")}T00:00:00Z`, i < 2 ? 50_000_000 : 1_000_000 + i * 1000));
   const { tasks, perTask } = build(rows);
-  const rowsClosed = tasks.map((t) => ({ t, s: perTask[t.id] }));
+  const rowsClosed = closedRows(tasks, perTask);
   const b = taskBudget({ id: 99 }, rowsClosed);
   assert.equal(b.tokens, Math.round(1_006_500 * 1.5)); // oldest two outliers fall out of the window
   assert.equal(taskBudget({ id: 99, tokenBudget: 777 }, rowsClosed).tokens, 777);
@@ -58,7 +58,7 @@ test("over-budget flags carry the reason: reading share, sessions, review share"
   assert.deepEqual(flags.map((f) => f.id), [12, 10]); // sorted by overrun, queued and in-budget skipped
   const heavy = flags.find((f) => f.id === 10);
   assert.equal(heavy.budget, 1_500_000);
-  assert.match(heavy.reason, /99% is reading/);
+  assert.match(heavy.reason, /reading share 98.8% vs 90% typical/);
   assert.match(heavy.reason, /9 agent sessions/);
   assert.match(heavy.reason, /50% spent on review/);
   assert.match(flags.find((f) => f.id === 12).reason, /task/);
@@ -74,4 +74,35 @@ test("attribute splits tokens into input (incl. cache) and output per task", () 
   const { perTask } = attribute({ accounts: [], spend, tasks: [{ id: 1, links: "" }] });
   assert.equal(perTask[1].inputTokens, 140); // legacy row without a split counts as input
   assert.equal(perTask[1].outputTokens, 10);
+});
+
+test("no budget flags without enough closed history, done tasks are not flagged", () => {
+  const { tasks, perTask } = build([closed(1, "2026-12-01T00:00:00Z", 1000), closed(2, "2026-12-02T00:00:00Z", 1000)]);
+  tasks.push({ id: 5, title: "Open", status: "in_progress" });
+  perTask[5] = { tokens: 9e9, lastAt: "2026-12-05T00:00:00Z" };
+  assert.deepEqual(overBudget(tasks, perTask), []); // 2 closed < MIN_SAMPLE
+  assert.deepEqual(overBudget([{ id: 5, title: "Open", status: "in_progress" }], perTask), []); // empty history
+  const more = build([1, 2, 3].map((i) => closed(i, `2026-12-0${i}T00:00:00Z`, 1_000_000)));
+  more.tasks.push({ id: 7, title: "Closed big", status: "done" });
+  more.perTask[7] = { tokens: 9e9, lastAt: "2026-12-05T00:00:00Z" };
+  assert.deepEqual(overBudget(more.tasks, more.perTask), []);
+});
+
+test("closed tasks without lastAt are excluded; legacy rows have unknown share", () => {
+  const { tasks, perTask } = build([closed(1, "2026-12-01T00:00:00Z", 1000)]);
+  tasks.push({ id: 2, status: "done" });
+  perTask[2] = { tokens: 500, lastAt: null };
+  tasks.push({ id: 3, status: "done" });
+  perTask[3] = { tokens: 2000, lastAt: "2026-12-02T00:00:00Z" }; // legacy: no input/output split
+  assert.deepEqual(closedRows(tasks, perTask).map(({ t }) => t.id), [1, 3]);
+  const [week] = weeklyTrend([{ id: 3, status: "done" }], { 3: perTask[3] });
+  assert.equal(week.inputShare, null);
+});
+
+test("tokenBudget accepts plain numbers, 2e6, 2M and 500k; garbage is ignored", () => {
+  assert.equal(parseBudget(2000000), 2e6);
+  assert.equal(parseBudget("2e6"), 2e6);
+  assert.equal(parseBudget("2M"), 2e6);
+  assert.equal(parseBudget("500k"), 5e5);
+  assert.equal(parseBudget("lots"), null);
 });

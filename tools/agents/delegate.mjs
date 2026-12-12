@@ -285,9 +285,19 @@ function parseArgs(argv) {
 
 // Fresh limit percentages from the local agent logs; a read failure only
 // means the percent reserves cannot be checked, never that routing stops.
-function currentUsage() {
+// A malformed task file must not disable the limit reserve check.
+function safeTasks() {
   try {
-    const usage = collect({ tasks: loadTasks(), config: readConfig(dirname(STATE_FILE)) });
+    return loadTasks();
+  } catch (error) {
+    console.error(`tasks not read (${error.message}); budget flags skipped`);
+    return [];
+  }
+}
+
+function currentUsage(tasks = safeTasks()) {
+  try {
+    const usage = collect({ tasks, config: readConfig(dirname(STATE_FILE)) });
     saveUsageState(usage, dirname(STATE_FILE));
     return usage;
   } catch (error) {
@@ -299,8 +309,7 @@ function currentUsage() {
 // Coordinator view at launch: started tasks that already exceed their token budget.
 export function printBudgetFlags(usage, tasks) {
   try {
-    const list = tasks ?? loadTasks();
-    for (const f of summarizeBudget(list, usage?.perTask ?? {}).overBudget)
+    for (const f of summarizeBudget(tasks, usage?.perTask ?? {}).overBudget)
       console.error(`over budget #${f.id} ${f.title}: ${f.reason}`);
   } catch (error) {
     console.error(`token budget not checked (${error.message})`);
@@ -311,8 +320,9 @@ function status() {
   const state = loadState();
   const instances = providerInstances();
   const config = readConfig(dirname(STATE_FILE));
-  const usage = currentUsage();
-  printBudgetFlags(usage);
+  const tasks = safeTasks();
+  const usage = currentUsage(tasks);
+  printBudgetFlags(usage, tasks);
   for (const [family, ids] of Object.entries(instances)) {
     for (const id of ids) {
       const until = state.exhausted[id];
@@ -366,8 +376,9 @@ function main() {
   const state = loadState();
   const instances = providerInstances();
   const config = readConfig(dirname(STATE_FILE));
-  const usage = currentUsage();
-  printBudgetFlags(usage);
+  const tasks = safeTasks();
+  const usage = currentUsage(tasks);
+  printBudgetFlags(usage, tasks);
   let attempts = 0;
   for (const candidate of routeCandidates(opts)) {
     for (const instance of instances[candidate.family]) {
