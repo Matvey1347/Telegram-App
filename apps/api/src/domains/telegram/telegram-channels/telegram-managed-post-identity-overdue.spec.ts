@@ -266,6 +266,52 @@ describe('overdue scheduled post identity', () => {
       expect(lastWrite()).toEqual(stillMissing);
     });
 
+    describe('two identical posts, one published message', () => {
+      const only = message(960, caption, after(slots[1], 20_000), true);
+
+      it('links the first post and leaves it to nobody else', async () => {
+        const { run, lastWrite } = reconcileOverdue({
+          post: overduePost,
+          recentPublished: [only],
+        });
+        await expect(run).resolves.toMatchObject({ verified: 1, missing: 0 });
+        expect(lastWrite()).toMatchObject({ telegramMessageIds: [only.id] });
+      });
+
+      it('keeps the second post missing when the message is already taken', async () => {
+        const { run, lastWrite } = reconcileOverdue({
+          post: overduePost,
+          recentPublished: [only],
+          peers: [peer('first-post', { telegramMessageIds: [only.id] })],
+        });
+        await expect(run).resolves.toMatchObject({ verified: 0, missing: 1 });
+        expect(lastWrite()).toEqual(stillMissing);
+      });
+
+      it('ignores the placeholder id 0: it claims nothing and holds nothing', async () => {
+        const zero = message(0, caption, after(slots[1], 20_000), true);
+        const placeholder = peer('zero-post', { telegramMessageIds: ['0'] });
+        const { run } = reconcileOverdue({
+          post: overduePost,
+          recentPublished: [zero],
+          peers: [placeholder],
+        });
+        await expect(run).resolves.toMatchObject({ verified: 1, missing: 0 });
+        const rival = reconcileOverdue({
+          post: overduePost,
+          recentPublished: [published[0], only],
+          peers: [
+            peer('zero-rival', {
+              text: candidate(null).text,
+              scheduledAt: after(new Date(only.date!), -10_000),
+              telegramMessageIds: ['0'],
+            }),
+          ],
+        });
+        await expect(rival.run).resolves.toMatchObject({ missing: 1 });
+      });
+    });
+
     describe('lost post A with a same-text post B scheduled after it', () => {
       const messageOfB = message(950, caption, after(slots[1], 50_000), true);
       const run = (peers: PeerRow[]) =>
