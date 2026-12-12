@@ -9,6 +9,7 @@ import type {
   ConsumerFinanceStartup,
 } from "@telegram-system/shared";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
+import { splitAmountEqually } from "./category-split";
 import { groshlySnapshot } from "./snapshot";
 import type { GroshlyReadModel } from "./use-read-model";
 
@@ -137,6 +138,8 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       accountId: string;
       amount: string | number;
       categoryId?: string | null;
+      /** Extra categories of one expense; the amount is split equally. */
+      extraCategoryIds?: string[];
       date?: string;
       emoji?: string | null;
       fromId: string;
@@ -244,9 +247,29 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         })),
       });
     } else {
+      const splits =
+        draft.type === "expense" && draft.categoryId
+          ? splitAmountEqually(draft.amount, [
+              draft.categoryId,
+              ...(draft.extraCategoryIds ?? []),
+            ])
+          : [];
+      const accountCurrency =
+        financeData.data.accounts.find((row) => row.id === draft.accountId)
+          ?.currency ?? "";
       const payload = {
         accountId: draft.accountId,
         categoryId: draft.categoryId || undefined,
+        ...(splits.length > 1
+          ? {
+              items: splits.map((split) => ({
+                displayName: draft.title || "—",
+                totalAmount: split.amount,
+                currency: accountCurrency,
+                categoryId: split.categoryId,
+              })),
+            }
+          : {}),
         type:
           draft.type === "income" ? ("INCOME" as const) : ("EXPENSE" as const),
         amount: String(draft.amount),

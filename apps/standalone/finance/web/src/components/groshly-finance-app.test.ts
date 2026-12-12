@@ -394,6 +394,39 @@ describe("Groshly ledger actions", () => {
     }
   });
 
+  it("sends one expense chosen for several categories as equally split items", async () => {
+    const create = vi
+      .spyOn(consumerFinanceLedgerApi, "createTransaction")
+      .mockRejectedValueOnce(new Error("stop after payload"));
+    const account = base.accounts[0];
+    const model = {
+      financeData: { data: { ...base, authenticated: true } },
+      queryClient: new QueryClient(),
+    } as unknown as GroshlyReadModel;
+    const draft = {
+      accountId: account.id, fromId: account.id, toId: "", type: "expense",
+      amount: "100", title: "Market", date: "2026-10-26", categoryId: "cat-a",
+    };
+    try {
+      const { saveLedgerEntry } = groshlyLedgerActions("test-bot", model);
+      await expect(
+        saveLedgerEntry({ draft: { ...draft, extraCategoryIds: ["cat-b", "cat-c"] } }),
+      ).rejects.toThrow("stop after payload");
+      const payload = create.mock.calls[0]?.[1];
+      expect(payload).toMatchObject({ amount: "100", categoryId: "cat-a" });
+      expect(payload?.items?.map((i) => [i.categoryId, i.totalAmount, i.currency])).toEqual([
+        ["cat-a", "33.34", account.currency],
+        ["cat-b", "33.33", account.currency],
+        ["cat-c", "33.33", account.currency],
+      ]);
+      create.mockRejectedValueOnce(new Error("stop after payload"));
+      await expect(saveLedgerEntry({ draft })).rejects.toThrow();
+      expect(create.mock.calls[1]?.[1]).not.toHaveProperty("items");
+    } finally {
+      create.mockRestore();
+    }
+  });
+
   it("saves a shared expense for a new person and a person picked from existing debts", async () => {
     const create = vi
       .spyOn(consumerFinanceObligationsApi, "createSharedExpense")
