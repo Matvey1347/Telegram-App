@@ -1,6 +1,7 @@
 import {
   HttpException,
   Injectable,
+  Logger,
   NotFoundException,
   type OnModuleInit,
 } from '@nestjs/common';
@@ -36,14 +37,17 @@ import type { CreateCrossPromotionPlanDto } from './dto';
 export type CrossPromotionScheduleJobPorts = {
   store: Pick<
     CrossPromotionPlanPlacementStore,
-    'schedulingState' | 'saveDraftPlacements' | 'isDraft' | 'channelSummaries'
+    | 'schedulingState'
+    | 'saveDraftPlacements'
+    | 'holdsDraft'
+    | 'channelSummaries'
   >;
   /** Rejects with an HTTP error when the plan can no longer be scheduled. */
   validate: (dto: CreateCrossPromotionPlanDto) => Promise<unknown>;
   groups: Pick<TelegramSystemPostGroupsService, 'ensureMutualPromotionGroup'>;
   posts: Pick<
     TelegramChannelsService,
-    'createManagedPost' | 'scheduleManagedPost'
+    'createManagedPost' | 'scheduleManagedPost' | 'deleteManagedPost'
   >;
 };
 
@@ -77,12 +81,15 @@ const refusal = (code: string, message: string): StructuredApiError => ({
  * the record of what is done: a run after a restart or a retry reads them and
  * performs only the steps still missing.
  *
- * The plan may be cancelled or taken for rescheduling while the job runs, so
- * every step first checks that the plan is still a draft and every write
- * applies only to a draft.
+ * The plan may be cancelled, taken for rescheduling or rewritten while the job
+ * runs. The job therefore works only on a draft that still holds the
+ * placements it last read or wrote: it checks this before every step, its
+ * writes apply only then, and a post it made that the plan does not hold is
+ * removed, because nothing else would ever cancel it.
  */
 @Injectable()
 export class CrossPromotionScheduleJob implements OnModuleInit {
+  private readonly logger = new Logger(CrossPromotionScheduleJob.name);
   private readonly store: CrossPromotionPlanPlacementStore;
 
   constructor(
@@ -141,6 +148,20 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
     }
     const steps = crossPromotionScheduleSteps(state.dto);
     const placements = [...state.placements];
+    /** The plan's placements as this run last read or wrote them. */
+    let held = state.saved;
+    const holds = () => store.holdsDraft(workspaceId, planId, held);
+    const save = async (lastError: string | null) => {
+      const next = [...placements];
+      const saved = await store.saveDraftPlacements(
+        workspaceId,
+        planId,
+        { placements: next, lastError },
+        held,
+      );
+      if (saved) held = next;
+      return saved;
+    };
     const byKey = new Map(
       placements.map((item) => [
         `${item.publicationId ?? undefined}:${item.telegramChannelId}`,
@@ -158,6 +179,30 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
       string,
       { error: StructuredApiError; final: boolean }
     >();
+    /** Removes a post of this run that the plan does not hold. */
+    const discard = (step: (typeof steps)[number], postId: string) => {
+      statuses.delete(postId);
+      return posts
+        .deleteManagedPost(userId, step.channelId, postId)
+        .catch((error: unknown) => {
+          // Whoever changed the plan has already removed the post.
+          if (error instanceof HttpException && error.getStatus() === 404) {
+            return;
+          }
+          this.logger.warn(
+            `Plan ${planId}: post ${postId} of job ${jobId} is outside the plan and was not removed: ${error instanceof Error ? error.message : String(error)}`,
+          );
+          errors.set(step.key, {
+            error: refusal(
+              'CROSS_PROMOTION_PLACEMENT_NEEDS_CHECK',
+              'A post was left outside the promotion. Check the channel schedule',
+            ),
+            final: true,
+          });
+        });
+    };
+    /** A failed write: the records changed under the run, so it starts over. */
+    let stale: Error | undefined;
 
     // What earlier runs did counts from the start.
     await progress({ phase: 'VALIDATING', completed: accepted() });
@@ -182,18 +227,13 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
           'CROSS_PROMOTION_PLAN_INVALID',
           invalid.message,
         );
-        await store.saveDraftPlacements(
-          workspaceId,
-          planId,
-          { placements, lastError: message ?? null },
-          true,
-        );
+        await save(message ?? null);
         return { status: 'FAILED', errorCode: code };
       }
     }
 
     for (const step of draft ? pending : []) {
-      draft = await store.isDraft(workspaceId, planId);
+      draft = await holds();
       if (!draft) break;
       if (new Date(step.scheduledAt).getTime() <= Date.now()) {
         errors.set(step.key, {
@@ -233,19 +273,25 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
           placements.push(placement);
           byKey.set(step.key, placement);
           statuses.set(post.id, post.status);
-          draft = await store.saveDraftPlacements(workspaceId, planId, {
-            placements,
-            lastError: null,
+          draft = await save(null).catch((error: unknown) => {
+            // The post stays: the next run finds it by its key and links it.
+            stale = error instanceof Error ? error : new Error(String(error));
+            return false;
           });
+          if (!draft && !stale) await discard(step, post.id);
         }
-        if (draft && statuses.get(placement.managedPostId) === 'DRAFT') {
-          await posts.scheduleManagedPost(
-            userId,
-            step.channelId,
-            placement.managedPostId,
-            { scheduledAt: step.scheduledAt },
-          );
-          statuses.set(placement.managedPostId, 'SCHEDULED');
+        const postId = placement.managedPostId;
+        if (draft && statuses.get(postId) === 'DRAFT') {
+          await posts.scheduleManagedPost(userId, step.channelId, postId, {
+            scheduledAt: step.scheduledAt,
+          });
+          statuses.set(postId, 'SCHEDULED');
+          // The plan may have been rewritten while Telegram was answering.
+          draft = await holds();
+          const kept =
+            draft ||
+            (await read())?.saved.some((item) => item.managedPostId === postId);
+          if (!kept) await discard(step, postId);
         }
       } catch (error) {
         errors.set(step.key, {
@@ -268,30 +314,29 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
       if (!draft) break;
     }
 
+    if (stale) throw stale;
+
     // The outcome is what the records say, not what the calls returned.
-    const after = (await read())?.statusById ?? new Map<string, string>();
+    const after = (await read())?.statusById;
+    if (!after) {
+      return { status: 'FAILED', errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND' };
+    }
     const missing = steps.filter(({ key }) => !isAccepted(key, after));
+    for (const [key, { error }] of errors) {
+      if (isAccepted(key, after)) {
+        this.logger.warn(
+          `Plan ${planId}: step ${key} reported ${error.code}, but its post was accepted`,
+        );
+      }
+    }
     if (draft) {
-      draft = await store.saveDraftPlacements(
-        workspaceId,
-        planId,
-        {
-          placements,
-          lastError:
-            missing
-              .map(({ key }) => errors.get(key)?.error.message)
-              .find(Boolean) ?? null,
-        },
-        true,
+      draft = await save(
+        missing
+          .map(({ key }) => errors.get(key)?.error.message)
+          .find(Boolean) ?? null,
       );
     }
     if (!missing.length) return { status: 'SUCCEEDED' };
-    if (!draft) {
-      return {
-        status: 'FAILED',
-        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
-      };
-    }
     const channels = await store.channelSummaries(
       workspaceId,
       missing.map(({ channelId }) => channelId),
@@ -319,6 +364,14 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
         retryable: !checked && !known?.final,
       };
     });
+    if (!draft) {
+      return {
+        status: 'FAILED',
+        // Only what this run met: the rest was never the job's to do.
+        failures: failures.filter(({ stepKey }) => errors.has(stepKey)),
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      };
+    }
     return missing.length < steps.length
       ? { status: 'PARTIAL', failures }
       : {

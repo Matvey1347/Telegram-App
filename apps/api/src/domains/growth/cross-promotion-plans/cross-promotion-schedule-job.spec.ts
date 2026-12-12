@@ -35,8 +35,10 @@ const FUTURE = '2100-01-01T10:00:00.000Z';
 
 /**
  * A plan, its posts and the post services, held in memory. As in the real
- * services, a refused scheduling leaves the post failed, and a plan that is
- * not a draft takes no write from the job.
+ * services: a scheduling refused by Telegram leaves the post failed, one
+ * refused before Telegram leaves it a draft; the plan reports the statuses
+ * of its own posts only; and a job's write is refused for a plan that is not
+ * the draft the job last saw, and throws for a post that no longer exists.
  */
 function world(
   channelIds = ['channel-1', 'channel-2', 'channel-3'],
@@ -49,8 +51,11 @@ function world(
     lastError: null as string | null,
   };
   const posts: Post[] = [];
+  let created = 0;
   /** Channel → what its next call answers with. */
   const refusing = new Map<string, Error>();
+  const refusingEarly = new Map<string, Error>();
+  const failingDelete = new Map<string, Error>();
   const failingCreate = new Map<string, Error>();
   const dto = {
     kind: 'OWN_CHANNELS',
@@ -66,22 +71,44 @@ function world(
     plan.placements.filter(({ managedPostId }) =>
       posts.some((post) => post.id === managedPostId),
     );
+  const exists = (id: string) => posts.some((post) => post.id === id);
+  const holds = (seen: ScheduledPost[]) =>
+    plan.exists &&
+    plan.status === 'DRAFT' &&
+    JSON.stringify(seen) === JSON.stringify(plan.placements);
   const store = {
     schedulingState: jest.fn(() =>
       plan.exists
         ? Promise.resolve({
             status: plan.status,
             dto,
+            saved: [...plan.placements],
             placements: linked(),
-            statusById: new Map(posts.map((post) => [post.id, post.status])),
+            statusById: new Map(
+              linked().map(({ managedPostId }) => [
+                managedPostId,
+                posts.find((post) => post.id === managedPostId)!.status,
+              ]),
+            ),
           })
         : Promise.reject(new NotFoundException('gone')),
     ),
     saveDraftPlacements: jest.fn(
-      (_workspaceId: string, _id: string, saved: Saved) => {
-        if (!plan.exists || plan.status !== 'DRAFT') {
-          return Promise.resolve(false);
+      (
+        _workspaceId: string,
+        _id: string,
+        saved: Saved,
+        seen: ScheduledPost[],
+      ) => {
+        if (!plan.exists) return Promise.resolve(false);
+        if (!saved.placements.every((item) => exists(item.managedPostId))) {
+          return Promise.reject(
+            new BadRequestException(
+              'One or more scheduled posts are unavailable',
+            ),
+          );
         }
+        if (!holds(seen)) return Promise.resolve(false);
         plan.placements = [...saved.placements];
         plan.lastError = saved.lastError ?? null;
         const done = linked().filter(({ managedPostId }) =>
@@ -93,8 +120,9 @@ function world(
         return Promise.resolve(true);
       },
     ),
-    isDraft: jest.fn(() =>
-      Promise.resolve(plan.exists && plan.status === 'DRAFT'),
+    holdsDraft: jest.fn(
+      (_workspaceId: string, _id: string, seen: ScheduledPost[]) =>
+        Promise.resolve(holds(seen)),
     ),
     channelSummaries: jest.fn((_workspaceId: string, ids: string[]) =>
       Promise.resolve(
@@ -120,7 +148,7 @@ function world(
         posts.find((post) => post.key === options.sourceKey);
       if (known) return Promise.resolve(known);
       const post: Post = {
-        id: `post-${posts.length + 1}`,
+        id: `post-${(created += 1)}`,
         channelId,
         status: 'DRAFT',
         key: options.sourceKey,
@@ -137,10 +165,21 @@ function world(
       dto: { scheduledAt: string },
     ) => {
       const post = posts.find((item) => item.id === postId)!;
+      const early = refusingEarly.get(channelId);
+      if (early) return Promise.reject(early);
       post.at = dto.scheduledAt;
       const refused = refusing.get(channelId);
       post.status = refused ? 'FAILED' : 'SCHEDULED';
       return refused ? Promise.reject(refused) : Promise.resolve({});
+    },
+  );
+  const deleteManagedPost = jest.fn(
+    (_userId: string, channelId: string, postId: string) => {
+      const failure = failingDelete.get(channelId);
+      if (failure) return Promise.reject(failure);
+      const index = posts.findIndex((post) => post.id === postId);
+      if (index < 0) return Promise.reject(new NotFoundException('gone'));
+      return Promise.resolve(posts.splice(index, 1)[0]);
     },
   );
   const validate = jest.fn((input: object) => Promise.resolve(input));
@@ -150,7 +189,7 @@ function world(
     groups: {
       ensureMutualPromotionGroup: () => Promise.resolve({ id: 'group-1' }),
     },
-    posts: { createManagedPost, scheduleManagedPost },
+    posts: { createManagedPost, scheduleManagedPost, deleteManagedPost },
   } as unknown as CrossPromotionScheduleJobPorts;
   const checkpoint = jest.fn(() => Promise.resolve());
   const progress = jest.fn((update: object) =>
@@ -188,11 +227,14 @@ function world(
     plan,
     posts,
     refusing,
+    refusingEarly,
     failingCreate,
+    failingDelete,
     store,
     validate,
     createManagedPost,
     scheduleManagedPost,
+    deleteManagedPost,
     checkpoint,
     progress,
     run,
@@ -331,9 +373,10 @@ describe('CrossPromotionScheduleJob', () => {
     store.saveDraftPlacements.mockRejectedValueOnce(
       new Error('connection lost'),
     );
-    await run();
+    // Not a failed step: the runner repeats the run from the records.
+    await expect(run()).rejects.toThrow('connection lost');
     expect(posts).toHaveLength(1);
-    plan.placements = [];
+    expect(plan.placements).toEqual([]);
 
     await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
 
@@ -418,40 +461,217 @@ describe('CrossPromotionScheduleJob', () => {
 
     await expect(run()).resolves.toEqual({
       status: 'FAILED',
+      failures: [],
       errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
     });
     expect(createManagedPost).not.toHaveBeenCalled();
     expect(validate).not.toHaveBeenCalled();
   });
 
-  it('leaves alone a plan that was taken for rescheduling during the job', async () => {
-    const { plan, scheduleManagedPost, createManagedPost, run } = world();
-    scheduleManagedPost.mockImplementationOnce(() => {
-      plan.status = 'RESCHEDULING';
-      plan.placements = [];
-      return Promise.resolve({});
+  describe('when the plan changes under the job', () => {
+    /** Runs `change` while Telegram is answering for the first post. */
+    const duringFirstScheduling = (
+      { scheduleManagedPost }: ReturnType<typeof world>,
+      change: () => void,
+    ) => {
+      const schedule = scheduleManagedPost.getMockImplementation()!;
+      scheduleManagedPost.mockImplementationOnce((...args) => {
+        change();
+        return schedule(...args);
+      });
+    };
+    const foreign: ScheduledPost[] = [
+      { telegramChannelId: 'channel-1', managedPostId: 'foreign' },
+    ];
+
+    it('removes its scheduled post from a plan that dropped it and stops', async () => {
+      const all = world();
+      const { plan, posts, createManagedPost, run } = all;
+      duringFirstScheduling(all, () => {
+        plan.status = 'RESCHEDULING';
+        plan.placements = [];
+      });
+
+      await expect(run()).resolves.toEqual({
+        status: 'FAILED',
+        failures: [],
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      });
+
+      expect(createManagedPost).toHaveBeenCalledTimes(1);
+      expect(posts).toEqual([]);
+      expect(plan).toMatchObject({ status: 'RESCHEDULING', placements: [] });
     });
 
-    await expect(run()).resolves.toEqual({
-      status: 'FAILED',
-      errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+    it('does not write over a plan that was rewritten and is a draft again', async () => {
+      const all = world();
+      const { plan, posts, createManagedPost, progress, run } = all;
+      posts.push({ id: 'foreign', channelId: 'channel-1', status: 'DRAFT' });
+      duringFirstScheduling(all, () => {
+        plan.placements = foreign;
+      });
+
+      await expect(run()).resolves.toMatchObject({
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      });
+
+      expect(createManagedPost).toHaveBeenCalledTimes(1);
+      expect(plan).toMatchObject({ status: 'DRAFT', placements: foreign });
+      expect(posts.map((post) => post.id)).toEqual(['foreign']);
+      expect(progress).toHaveBeenLastCalledWith({
+        phase: 'SCHEDULING',
+        completed: 0,
+        failed: 0,
+      });
     });
 
-    expect(createManagedPost).toHaveBeenCalledTimes(1);
-    expect(plan).toMatchObject({ status: 'RESCHEDULING', placements: [] });
+    it('leaves its post to a plan that still holds it', async () => {
+      const all = world();
+      const { plan, deleteManagedPost, run, statuses } = all;
+      duringFirstScheduling(all, () => {
+        plan.status = 'RESCHEDULING';
+      });
+
+      await expect(run()).resolves.toMatchObject({
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      });
+
+      expect(deleteManagedPost).not.toHaveBeenCalled();
+      expect(statuses()).toEqual(['channel-1:SCHEDULED']);
+    });
+
+    it('reports a post it could not remove as one to check by hand', async () => {
+      const all = world();
+      const { plan, failingDelete, run, statuses } = all;
+      failingDelete.set('channel-1', new Error('Telegram is unavailable'));
+      duringFirstScheduling(all, () => {
+        plan.status = 'RESCHEDULING';
+        plan.placements = [];
+      });
+
+      await expect(run()).resolves.toMatchObject({
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+        failures: [
+          {
+            stepKey: 'undefined:channel-1',
+            error: { code: 'CROSS_PROMOTION_PLACEMENT_NEEDS_CHECK' },
+            retryable: false,
+          },
+        ],
+      });
+      expect(statuses()).toEqual(['channel-1:SCHEDULED']);
+    });
+
+    it('schedules nothing more once the plan was cancelled during a failed step', async () => {
+      const { plan, posts, scheduleManagedPost, run, statuses } = world([
+        'channel-1',
+        'channel-2',
+      ]);
+      ['channel-1', 'channel-2'].forEach((channelId, index) => {
+        posts.push({ id: `linked-${index}`, channelId, status: 'DRAFT' });
+        plan.placements.push({
+          telegramChannelId: channelId,
+          managedPostId: `linked-${index}`,
+        });
+      });
+      scheduleManagedPost.mockImplementationOnce(() => {
+        plan.status = 'CANCELLED';
+        return Promise.reject(new Error('connection lost'));
+      });
+
+      await expect(run()).resolves.toMatchObject({
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+        failures: [{ stepKey: 'undefined:channel-1' }],
+      });
+
+      expect(scheduleManagedPost).toHaveBeenCalledTimes(1);
+      expect(statuses()).toEqual(['channel-1:DRAFT', 'channel-2:DRAFT']);
+    });
+
+    it('removes the draft it made for a plan that left the draft state before the link', async () => {
+      const { plan, posts, createManagedPost, scheduleManagedPost, run } =
+        world();
+      const create = createManagedPost.getMockImplementation()!;
+      createManagedPost.mockImplementationOnce((...args) => {
+        plan.status = 'CANCELLED';
+        return create(...args);
+      });
+
+      await expect(run()).resolves.toMatchObject({
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+      });
+
+      expect(scheduleManagedPost).not.toHaveBeenCalled();
+      expect(createManagedPost).toHaveBeenCalledTimes(1);
+      expect(posts).toEqual([]);
+    });
+
+    it('starts over from the records when one of its posts was deleted', async () => {
+      const { plan, posts, createManagedPost, run, statuses } = world();
+      const create = createManagedPost.getMockImplementation()!;
+      createManagedPost
+        .mockImplementationOnce(create)
+        .mockImplementationOnce((...args) => {
+          posts.splice(0, 1);
+          return create(...args);
+        });
+
+      await expect(run()).rejects.toThrow(
+        'One or more scheduled posts are unavailable',
+      );
+      expect(createManagedPost).toHaveBeenCalledTimes(2);
+
+      await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+      expect(statuses().sort()).toEqual([
+        'channel-1:SCHEDULED',
+        'channel-2:SCHEDULED',
+        'channel-3:SCHEDULED',
+      ]);
+      expect(plan.placements).toHaveLength(3);
+    });
+
+    it('fails as not found when the plan is removed before the outcome is read', async () => {
+      const { plan, progress, run } = world(['channel-1']);
+      progress
+        .mockImplementationOnce(() => Promise.resolve(undefined))
+        .mockImplementationOnce(() => {
+          plan.exists = false;
+          return Promise.resolve(undefined);
+        });
+
+      await expect(run()).resolves.toEqual({
+        status: 'FAILED',
+        errorCode: 'CROSS_PROMOTION_PLAN_NOT_FOUND',
+      });
+    });
   });
 
-  it('does not schedule a post whose plan left the draft state before the link', async () => {
-    const { plan, createManagedPost, scheduleManagedPost, run } = world();
-    createManagedPost.mockImplementationOnce(() => {
-      plan.status = 'CANCELLED';
-      return Promise.resolve({ id: 'late', channelId: 'c', status: 'DRAFT' });
+  it('offers a repeat for a post refused before it reached Telegram', async () => {
+    const { refusingEarly, run, statuses } = world();
+    refusingEarly.set(
+      'channel-2',
+      badRequest('TELEGRAM_POST_INVALID', 'The post has no text'),
+    );
+
+    await expect(run()).resolves.toMatchObject({
+      status: 'PARTIAL',
+      failures: [
+        {
+          stepKey: 'undefined:channel-2',
+          error: { code: 'TELEGRAM_POST_INVALID' },
+          retryable: true,
+        },
+      ],
     });
-
-    await expect(run()).resolves.toMatchObject({ status: 'FAILED' });
-
-    expect(scheduleManagedPost).not.toHaveBeenCalled();
-    expect(createManagedPost).toHaveBeenCalledTimes(1);
+    expect(statuses()).toEqual([
+      'channel-1:SCHEDULED',
+      'channel-2:DRAFT',
+      'channel-3:SCHEDULED',
+    ]);
   });
 
   it('fails without a step when the plan can no longer be scheduled', async () => {
