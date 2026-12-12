@@ -4,8 +4,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
 import type { WorkspaceJobRunner } from './workspace-job-runner.service';
 import { nextPollInMs, toWorkspaceJob } from './workspace-job.mapper';
+import { stableJson } from './workspace-job-fingerprint';
 import {
-  stableJson,
   WorkspaceJobsService,
   type WorkspaceJobAdmissionInput,
 } from './workspace-jobs.service';
