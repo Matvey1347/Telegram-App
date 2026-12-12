@@ -1,6 +1,6 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SaleDetailsModal } from "./ad-sales-sale-details-modal";
 
 vi.mock("@/components/icons/icon-avatar", () => ({
@@ -66,6 +66,17 @@ vi.mock("./ad-sale-placement-bot-actions", () => ({
 }));
 
 describe("SaleDetailsModal", () => {
+  // The date picker labels today's cell "<day> (Today)" and the placement card
+  // shows lifecycle relative to now, so these tests depend on the wall clock
+  // (the fixtures live in August 2026). Pin "now"; only Date is faked.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-01T12:00:00.000Z"));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it("shows a deal-shaped skeleton while the requested deal is loading", () => {
     render(
       <SaleDetailsModal
