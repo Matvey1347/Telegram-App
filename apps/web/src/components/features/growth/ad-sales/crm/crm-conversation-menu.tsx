@@ -52,7 +52,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   const contact = useQuery({
     queryKey: telegramCrmKeys.contactDetail(contactId ?? "unassigned"),
     queryFn: ({ signal }) => telegramCrmApi.getContact(contactId!, signal),
-    enabled: Boolean(contactId),
+    enabled: Boolean(contactId && canEdit),
     staleTime: 60_000,
   });
   const notifications = useMutation({
