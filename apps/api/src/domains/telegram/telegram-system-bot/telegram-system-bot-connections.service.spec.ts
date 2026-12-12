@@ -123,6 +123,8 @@ describe('TelegramSystemBotConnectionsService', () => {
           telegramNotificationChatId: '-100123',
           telegramNotificationChatTitle: 'Ops group',
           telegramNotificationLinkTokenHash: null,
+          // The daily publication check starts with the newly linked group.
+          publicationCheckDueAt: expect.any(Date),
         }),
       }),
     );

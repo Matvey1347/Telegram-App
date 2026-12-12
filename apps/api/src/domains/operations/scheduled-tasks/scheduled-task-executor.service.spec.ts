@@ -14,6 +14,8 @@ import { TelegramAdPlacementLifecycleService } from '../../telegram/telegram-ad-
 import { TelegramCrmInitialSyncService } from '../../telegram/telegram-crm/telegram-crm-initial-sync.service';
 import { MutualPromotionLifecycleService } from '../../growth/mutual-promotion-folders/mutual-promotion-lifecycle.service';
 import { CrossPromotionPlanLifecycleService } from '../../growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service';
+import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
+import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 
 describe('scheduled task registry executors', () => {
   function setup() {
@@ -88,6 +90,12 @@ describe('scheduled task registry executors', () => {
         retried: 1,
       }),
     };
+    const coverage = {
+      processDueActions: jest.fn().mockResolvedValue({ processed: 2 }),
+    };
+    const publicationCheck = {
+      processDueActions: jest.fn().mockResolvedValue({ processed: 3, sent: 4 }),
+    };
     const services = new Map<unknown, unknown>([
       [TelegramWorkspaceFullSyncService, fullSync],
       [OperationalHistoryRetentionService, retention],
@@ -103,6 +111,8 @@ describe('scheduled task registry executors', () => {
       [TelegramCrmInitialSyncService, crmSync],
       [MutualPromotionLifecycleService, mutualPromotion],
       [CrossPromotionPlanLifecycleService, directPromotion],
+      [TelegramChannelRemindersDueService, coverage],
+      [TelegramChannelPublicationCheckDueService, publicationCheck],
     ]);
     const moduleRef = {
       resolve: jest.fn((token: unknown) =>
@@ -123,8 +133,23 @@ describe('scheduled task registry executors', () => {
       crmSync,
       mutualPromotion,
       directPromotion,
+      coverage,
+      publicationCheck,
     };
   }
+
+  it('runs the daily publication check even when coverage reminders fail', async () => {
+    const { executor, coverage, publicationCheck } = setup();
+    const run = () => executor.executors['telegram.channel_reminders.due']();
+    expect((await run()).summary).toBe(
+      'Processed 2 channel reminder assignments and 3 daily publication checks (4 messages sent).',
+    );
+    coverage.processDueActions.mockRejectedValueOnce(
+      new Error('coverage failed'),
+    );
+    await expect(run()).rejects.toThrow('coverage failed');
+    expect(publicationCheck.processDueActions).toHaveBeenCalledTimes(2);
+  });
 
   it('runs canonical workspace full sync with a scheduled actor', async () => {
     const { executor, fullSync } = setup();

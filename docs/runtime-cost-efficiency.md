@@ -314,6 +314,25 @@ channel preview does one scoped read, and a generic example needs no
 channel read. Both use the delivery message format.
 
 
+### Daily publication check
+
+Once a day a workspace with a linked Telegram notification group receives a
+report for its previous local day: per channel, how many planned posts were
+published. Channels with unpublished posts come first in a separate red group;
+channels with nothing planned are omitted, and no message is sent when nothing
+was planned at all. The check shares the existing due-driven notification task
+and persists its own indexed due instant (09:00 workspace time). It reads only
+stored post states: one grouped post read, one channel read and one owner read
+per workspace, with no Telegram reads and no access to publication claims,
+journals or the delivery lane. At 100 channels that is still one grouped read
+and typically two Telegram messages, packed by text length (at most 90
+channels each). A delivered
+batch stores a receipt for the reported date so a retry does not resend it. A
+failed delivery moves only that workspace's due instant one hour ahead; other
+workspaces and the coverage reminders continue. Workspaces without a linked
+group are never selected, so they add no timers, reads or writes. Receipts are
+replaced daily and need no separate retention.
+
 ### Campaign invite intervals
 
 The existing invite sync checks up to 12 tracked links per channel, including

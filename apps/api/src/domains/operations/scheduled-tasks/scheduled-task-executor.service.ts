@@ -6,6 +6,7 @@ import { TelegramCrmAiDraftRetentionService } from '../../telegram/telegram-crm/
 import { AiUsageRetentionService } from '../ai/ai-usage-retention.service';
 import { Injectable } from '@nestjs/common';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
+import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 import { ModuleRef } from '@nestjs/core';
 import { ApplicationLogsService } from '../application-logs/application-logs.service';
 import { CurrenciesService } from '../../finance/currencies/currencies.service';
@@ -156,14 +157,24 @@ export class ScheduledTaskExecutorService {
       };
     },
     'telegram.channel_reminders.due': async () => {
-      const service = await this.moduleRef.resolve(
-        TelegramChannelRemindersDueService,
-        undefined,
-        { strict: false },
-      );
-      const result = await service.processDueActions();
+      const [service, check] = await Promise.all([
+        this.moduleRef.resolve(TelegramChannelRemindersDueService, undefined, {
+          strict: false,
+        }),
+        this.moduleRef.resolve(
+          TelegramChannelPublicationCheckDueService,
+          undefined,
+          { strict: false },
+        ),
+      ]);
+      // Independent reports, one after the other so they do not burst into
+      // the same group: a failed delivery of one must not skip the other.
+      const [result] = await Promise.allSettled([service.processDueActions()]);
+      const [daily] = await Promise.allSettled([check.processDueActions()]);
+      if (result.status === 'rejected') throw result.reason;
+      if (daily.status === 'rejected') throw daily.reason;
       return {
-        summary: `Processed ${result.processed} channel reminder assignments.`,
+        summary: `Processed ${result.value.processed} channel reminder assignments and ${daily.value.processed} daily publication checks (${daily.value.sent} messages sent).`,
       };
     },
     'telegram.post_batches.lifecycle': async () => {
