@@ -253,8 +253,41 @@ function status() {
   }
 }
 
+export const HELP = `Usage: delegate.mjs <command> [options]
+
+Commands:
+  run [options] "<task text>"   Start a task in its own T3 thread and worktree
+  status                        Show which provider instances are available
+  reset [prefix]                Clear exhausted-provider markers
+
+Options for run:
+  --tier <tier>        Model tier (default: standard)
+  --kind <kind>        Task kind used for routing
+  --author <family>    Provider that authors the task
+  --prefer <family>    Preferred provider
+  --title <title>      Thread title
+  --branch <name>      Branch name
+  --worktree <ref>     Base ref for the worktree (default: origin/main)
+  --here               Run in the current checkout, no new worktree
+  --project <path>     Project path (default: .)
+  --task-file <file>   Read the task text from a file
+  --wait               Wait for the executor to finish
+  --dry-run            Print the chosen route without starting anything
+  --no-report          Do not ask the executor to report back
+  -h, --help           Show this help
+
+See docs/agents/MULTI_AGENT.md.`;
+
 function main() {
   const [command, ...argv] = process.argv.slice(2);
+  if (!command || ["-h", "--help", "help"].includes(command)) {
+    console.log(HELP);
+    return;
+  }
+  if (command === "run" && argv.some((a) => a === "-h" || a === "--help")) {
+    console.log(HELP);
+    return;
+  }
   if (command === "status") return status();
   if (command === "reset") {
     const state = loadState();
@@ -327,8 +360,11 @@ if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(resolve(process.argv[1])).href
 ) {
+  const wantsHelp = process.argv
+    .slice(2)
+    .some((a) => a === "-h" || a === "--help" || a === "help");
   try {
-    execFileSync(T3_BIN, ["--version"], { stdio: "ignore" });
+    if (!wantsHelp) execFileSync(T3_BIN, ["--version"], { stdio: "ignore" });
   } catch {
     console.error(
       "The t3 CLI is not on PATH. Open T3 Code and run `t3 install`.",
