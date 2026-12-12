@@ -1,6 +1,6 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { AdCampaignsTable } from "@/components/features/growth/ad-campaigns/campaigns-table";
 import type { AdCampaign } from "@/lib/api";
 import { renderWithProviders } from "@/test/render-with-providers";
@@ -337,5 +337,27 @@ describe("AdCampaignsTable admission view analytics", () => {
     renderTable([campaign()]);
 
     expect(screen.queryByText("View uplift")).not.toBeInTheDocument();
+  });
+});
+
+describe("AdCampaignsTable row editing", () => {
+  it("opens the campaign editor when the campaign row is clicked", async () => {
+    const onEdit = vi.fn();
+    const target = campaign({ id: "campaign-edit", title: "Spring launch" });
+    renderWithProviders(
+      <AdCampaignsTable
+        campaigns={[target]}
+        moneySettings={{ currencyDisplayMode: "code" }}
+        rates={[]}
+        showActions
+        showHypotheses={false}
+        onEdit={onEdit}
+      />,
+    );
+
+    await userEvent.click(screen.getByText(/Spring launch/));
+
+    expect(onEdit).toHaveBeenCalledTimes(1);
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: "campaign-edit" }));
   });
 });
