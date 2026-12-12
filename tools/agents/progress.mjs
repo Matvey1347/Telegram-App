@@ -164,6 +164,29 @@ function publish(deploy = true) {
   }
 }
 
+// Per-model spend (API-price equivalent) over tasks: totals, task counts and
+// dollars per closed task, so the coordinator can pick models by evidence.
+export function summarizeModels(tasks, perTask) {
+  const out = {};
+  for (const t of tasks) {
+    const spend = perTask[t.id] ?? perTask[String(t.id)];
+    if (!spend) continue;
+    for (const [model, usd] of Object.entries(spend.models ?? {})) {
+      const m = (out[model] ??= { usd: 0, tasks: 0, closed: 0, byStatus: {} });
+      m.usd += usd;
+      m.tasks += 1;
+      if (t.status === "done" || t.status === "accepting") m.closed += 1;
+      m.byStatus[t.status] = (m.byStatus[t.status] ?? 0) + usd;
+    }
+  }
+  for (const m of Object.values(out)) {
+    m.usd = Math.round(m.usd * 100) / 100;
+    m.usdPerTask = Math.round((m.usd / Math.max(1, m.tasks)) * 100) / 100;
+    m.usdPerClosedTask = m.closed ? Math.round((m.usd / m.closed) * 100) / 100 : null;
+  }
+  return Object.fromEntries(Object.entries(out).sort((a, b) => b[1].usd - a[1].usd));
+}
+
 function main([cmd, ...rest]) {
   const o = args(rest);
   const at = new Date().toISOString();
@@ -210,11 +233,16 @@ function main([cmd, ...rest]) {
   } else if (cmd === "snapshot") {
     if (!PROVIDERS.includes(o.provider)) throw new Error("snapshot needs --provider claude|codex");
     writeRecord({ kind: "snapshot", at, provider: o.provider, weeklyUsedPct: num(o["weekly-used"]), fiveHourUsedPct: num(o["five-hour-used"]), resetsAt: o.resets, source: o.source ?? "manual" });
+  } else if (cmd === "models") {
+    // Spend per model on queue tasks, in API-price equivalent dollars.
+    const tasks = loadTasks();
+    const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
+    console.log(JSON.stringify(summarizeModels(tasks, perTask), null, 2));
   } else if (cmd === "usage") {
     const s = summarizeUsage(loadTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models");
   }
 }
 

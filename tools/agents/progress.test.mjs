@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
-import { loadTasks, parseTask, renderDigest, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { loadTasks, parseTask, renderDigest, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -59,4 +59,16 @@ test("usage flags reserve, overruns, rework and Codex planning", () => {
   assert.ok(flags.some((f) => /оценке 2/.test(f)));
   assert.ok(flags.some((f) => /переделки/.test(f)));
   assert.ok(flags.some((f) => /на план/.test(f)));
+});
+
+test("summarizeModels totals spend per model and per closed task", () => {
+  const tasks = [{ id: 1, status: "done" }, { id: 2, status: "in_progress" }, { id: 3, status: "queued" }];
+  const perTask = { 1: { models: { opus: 6, sonnet: 4 } }, 2: { models: { sonnet: 5 } } };
+  const m = summarizeModels(tasks, perTask);
+  assert.deepEqual(Object.keys(m), ["sonnet", "opus"]);
+  assert.equal(m.sonnet.usd, 9);
+  assert.equal(m.sonnet.tasks, 2);
+  assert.equal(m.sonnet.usdPerClosedTask, 9);
+  assert.equal(m.opus.usdPerClosedTask, 6);
+  assert.equal(m.opus.byStatus.done, 6);
 });

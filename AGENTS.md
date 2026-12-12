@@ -90,6 +90,10 @@ rules: `docs/agents/MULTI_AGENT.md`.
   section «Команда запуска».
 - `tools/agents/*` is development-only tooling and must never be wired into
   application runtime.
+- Owner wishes about process, reports and limit use live in
+  `docs/agents/OWNER_WISHES.md`; per-model findings in
+  `docs/agents/MODEL_LEARNINGS.md`. Coordinators read both before launching and
+  record new wishes there the same day.
 
 ## Architecture workflow
 
