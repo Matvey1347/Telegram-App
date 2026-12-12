@@ -160,8 +160,8 @@
 Регрессионный тест: новый и существующий должник в одной транзакции, частичный
 возврат, дубликат долга, ошибки валидации; точное деление без float.
 
-Найдено по дороге и вынесено: `tasks/60-groshly-debt-growth-link.md`,
-`tasks/61-groshly-decimal-comma-inputs.md`.
+Найдено по дороге и вынесено: `tasks/64-groshly-debt-growth-link.md`,
+`tasks/65-groshly-decimal-comma-inputs.md`.
 
 ### 7. Публикация через бота
 

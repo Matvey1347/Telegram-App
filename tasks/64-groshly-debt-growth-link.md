@@ -1,5 +1,5 @@
 ---
-id: 60
+id: 64
 title: Groshly: связь общего расхода с пополнением существующего долга
 project: groshly
 stage: 1
