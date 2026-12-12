@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardComparison } from "@telegram-system/shared";
 import {
   getDashboardSummary,
@@ -101,7 +101,15 @@ const comparison: DashboardComparison = {
     months: [],
   },
 };
+// The fixtures use November 2026 periods; the page derives its current period
+// from "now". Pin it (Date only) so the suite does not depend on CI's clock.
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
   vi.resetAllMocks();
   display.currency = undefined;
   display.rates = undefined;
