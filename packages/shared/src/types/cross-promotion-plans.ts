@@ -1,5 +1,6 @@
 import type { TelegramSystemBotPostDraft } from "./telegram-system-bot";
 import type { ResolvedEmoji } from "./resolved-emoji";
+import type { WorkspaceJobSummary } from "./workspace-jobs";
 
 export type CrossPromotionPlanKind = "DIRECT_MUTUAL" | "OWN_CHANNELS";
 export type CrossPromotionPlanStatus =
@@ -91,6 +92,8 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
   } | null;
   status: CrossPromotionPlanStatus;
   lastError?: string | null;
+  /** The job working on this plan now, for every member who can open it. */
+  activeJob: WorkspaceJobSummary | null;
   placementPostIds: Array<{
     telegramChannelId: string;
     managedPostId: string;

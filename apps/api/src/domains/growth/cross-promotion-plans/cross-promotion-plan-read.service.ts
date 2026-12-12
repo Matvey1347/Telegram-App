@@ -9,6 +9,7 @@ import {
   type ResolvedEmojiIconSource,
 } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { loadActiveJobSummaries } from '../../operations/workspace-jobs/workspace-job-subject-summaries';
 import { loadPromotionInviteLinkPeaks, observedRequestPeak } from '../promotion-invite-link-peaks';
 import { publisherPlacements } from './cross-promotion-plan-input';
 import { promotionAvatarThumbnails, promotionAvatarUrl } from '../promotion-avatar-thumbnails';
@@ -144,6 +145,7 @@ export class CrossPromotionPlanReadService {
       managedPosts,
       advertisers,
       icons,
+      activeJobs,
     ] = await Promise.all([
       this.prisma.telegramChannel.findMany({
         where: { workspaceId, id: { in: channelIds } },
@@ -277,6 +279,12 @@ export class CrossPromotionPlanReadService {
             },
           })
         : Promise.resolve([] as ResolvedEmojiIconSource[]),
+      loadActiveJobSummaries(
+        this.prisma,
+        workspaceId,
+        'CROSS_PROMOTION_PLAN',
+        rows.map((row) => row.id),
+      ),
     ]);
     const telegramPostKeys = managedPosts.flatMap((post) =>
       post.telegramMessageIds.map((telegramMessageId) => ({
@@ -505,6 +513,7 @@ export class CrossPromotionPlanReadService {
               ? (hasActivePlacement ? 'ACTIVE' : 'SCHEDULED')
               : row.status,
         lastError: historicalDraft ? null : row.lastError,
+        activeJob: activeJobs.get(row.id) ?? null,
         advertiser: row.advertiserId
           ? (advertiserById.get(row.advertiserId) ?? null)
           : null,

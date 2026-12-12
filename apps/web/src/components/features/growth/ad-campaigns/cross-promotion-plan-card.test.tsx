@@ -19,6 +19,7 @@ vi.mock("@/components/icons/icon-avatar", () => ({
 
 const plan: CrossPromotionPlan = {
   id: "plan-1",
+  activeJob: null,
   iconPresentation: { type: "unicode", value: "🤝" },
   kind: "DIRECT_MUTUAL",
   title: "Mentor ↔ Business",
