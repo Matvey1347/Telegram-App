@@ -237,3 +237,19 @@ export function crmRuntimeEnabled(
     throw new Error('CRM_RUNTIME_OWNER_API_PORT must be a valid TCP port');
   return apiPort(environment) === ownerPort;
 }
+
+const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+
+/**
+ * Workspaces allowed to move a scheduled VP publication (R1b3a, until the W4
+ * check on the authorized test channel). Exact IDs separated by commas, no
+ * spaces. Unset, empty or any malformed element: nobody (never everybody).
+ */
+export function managedPostMoveWorkspaceIds(
+  environment: DeploymentEnvironment = process.env,
+): ReadonlySet<string> {
+  const value = environment.MANAGED_POST_MOVES_WORKSPACE_IDS;
+  if (!value) return new Set();
+  const ids = value.split(',');
+  return ids.every((id) => WORKSPACE_ID.test(id)) ? new Set(ids) : new Set();
+}
