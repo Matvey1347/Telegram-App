@@ -9,6 +9,8 @@ import {
   type TotalRow,
   type UsageRange,
 } from './ai-usage-read.helpers';
+/** A Finance reservation left unsettled this long is an unknown charge, not a zero one. */
+const FINANCE_PENDING_MS = 5 * 60_000;
 export type UsageAggregateRow = TotalRow & {
   kind: string;
   key: string;
@@ -44,9 +46,10 @@ export function usageAggregateQuery(
         Prisma.sql`COALESCE(${Prisma.raw(`"${key}"`)}, 0)::bigint AS ${Prisma.raw(`"${key}"`)}`,
     ),
   );
-  const finance = !query.category && (!query.scope || query.scope === 'ALL')
-    && (!query.provider || query.provider === 'openai')
-    && (!query.status || query.status === 'SUCCEEDED' || query.status === 'FAILED');
+  // Finance bot receipts stay in the product-owned journal and join the cube
+  // on read, so nothing is copied and one receipt can never be counted twice.
+  const finance = !query.category && (!query.scope || query.scope === 'ALL');
+  const stalePending = new Date(now.getTime() - FINANCE_PENDING_MS);
   return Prisma.sql`
     WITH cube AS (
       SELECT "day", "category", "provider", "model", "status", "source", "aiPostingChannelId", "aiPostingMode", "requests", "errors", "pricedRequests", "unpricedRequests", "unknownUsageRequests", "knownCost", ${Prisma.join(TOKENS.map((key) => Prisma.raw(`"${key}"`)))}
@@ -58,6 +61,7 @@ export function usageAggregateQuery(
         CASE WHEN "deadlineAt" <= ${now} THEN 1 ELSE 0 END, 0::decimal, ${pendingColumns}
       FROM "AiOperation" WHERE "workspaceId" = ${workspaceId} AND "status" = 'RUNNING'
         AND "createdAt" >= ${min} AND "createdAt" < ${tomorrow} ${dimensionFilter(query)}
+      ${finance ? financeReceipts(workspaceId, query, min, tomorrow, stalePending) : Prisma.empty}
     ), filtered AS (SELECT * FROM cube WHERE TRUE ${query.status ? Prisma.sql`AND "status" = ${query.status}` : Prisma.empty}),
     selected AS (SELECT * FROM filtered WHERE "day" >= ${range.from} AND "day" < ${range.end}),
     posting AS (
@@ -74,27 +78,46 @@ export function usageAggregateQuery(
     UNION ALL SELECT 'timeline', TO_CHAR("day", 'YYYY-MM-DD'), NULL::text, ${sums}, NULL::text FROM selected GROUP BY "day"
     UNION ALL SELECT 'feature', "category", NULL::text, ${sums}, NULL::text FROM selected GROUP BY "category"
     UNION ALL SELECT 'model', "model", "provider", ${sums}, NULL::text FROM selected GROUP BY "model", "provider"
-    UNION ALL SELECT 'product', CASE WHEN "aiPostingChannelId" <> '' OR category LIKE 'TELEGRAM_POSTING_%'
+    UNION ALL SELECT 'product', CASE WHEN "category" = 'FINANCE_BOT' THEN 'FINANCE_BOT'
+      WHEN "aiPostingChannelId" <> '' OR category LIKE 'TELEGRAM_POSTING_%'
       THEN 'CHANNELS' ELSE 'OTHER' END, NULL, ${sums}, NULL FROM selected GROUP BY 2
     UNION ALL SELECT 'execution', CASE WHEN "source" IN ('LOCAL_SYNCED', 'LOCAL_UNSYNCED')
       THEN 'LOCAL' ELSE 'PRODUCTION' END, NULL, ${sums}, NULL FROM selected GROUP BY 2
     UNION ALL SELECT 'posting', p."aiPostingChannelId", p."aiPostingMode",
       ${Prisma.join([...COUNTERS, 'knownCost', ...TOKENS].map((key) => Prisma.raw(`p."${key}"`)))},
       c.title
-      FROM posting p LEFT JOIN "TelegramChannel" c ON c."workspaceId" = ${workspaceId} AND c.id = p."aiPostingChannelId"
-    ${finance ? Prisma.sql`
-    UNION ALL SELECT 'product', 'FINANCE_BOT', NULL, ${sums}, NULL FROM (
-      SELECT 1 AS requests, ("status" <> 'SUCCEEDED')::int AS errors,
-        ("estimatedCostMicros" IS NOT NULL)::int AS "pricedRequests",
-        ("estimatedCostMicros" IS NULL)::int AS "unpricedRequests",
-        ("estimatedCostMicros" IS NULL)::int AS "unknownUsageRequests",
-        "estimatedCostMicros"::numeric / 1000000 AS "knownCost",
-        COALESCE("inputTokens", 0)::bigint AS "inputTokens",
-        COALESCE("outputTokens", 0)::bigint AS "outputTokens",
-        COALESCE("cachedInputTokens", 0)::bigint AS "cachedInputTokens",
-        0::bigint AS "cacheWriteTokens", 0::bigint AS "reasoningTokens",
-        COALESCE("inputTokens", 0)::bigint + COALESCE("outputTokens", 0)::bigint AS "totalTokens"
-      FROM "FinanceAiUsage" f WHERE provider = 'OPENAI'
+      FROM posting p LEFT JOIN "TelegramChannel" c ON c."workspaceId" = ${workspaceId} AND c.id = p."aiPostingChannelId"`;
+}
+
+/** Consumer Finance receipts shaped as cube rows. A missing cost stays unpriced. */
+function financeReceipts(
+  workspaceId: string,
+  query: AiUsageFilter,
+  from: Date,
+  to: Date,
+  stalePending: Date,
+): Prisma.Sql {
+  // A reservation rejected before the provider call is only marked FAILED: it
+  // keeps the zero latency and empty pricing it was created with, and cost nothing.
+  const sent = Prisma.sql`f."status" <> 'PENDING' AND NOT (f."status" = 'FAILED' AND f."latencyMs" = 0 AND f."pricingVersion" IS NULL)`;
+  const stale = Prisma.sql`f."status" = 'PENDING' AND f."createdAt" <= ${stalePending}`;
+  return Prisma.sql`
+      UNION ALL
+      SELECT f."createdAt"::date, 'FINANCE_BOT', 'openai', f."model",
+        CASE WHEN f."status" = 'SUCCEEDED' THEN 'SUCCEEDED' WHEN f."status" <> 'PENDING' THEN 'FAILED'
+          WHEN ${stale} THEN 'UNKNOWN' ELSE 'RUNNING' END,
+        CASE WHEN r."environment" = 'LOCAL' THEN 'LOCAL_SYNCED' ELSE 'PRODUCTION' END, '', 'NONE',
+        1, (f."status" NOT IN ('SUCCEEDED', 'PENDING'))::int,
+        (f."estimatedCostMicros" IS NOT NULL)::int,
+        ((${sent} AND f."estimatedCostMicros" IS NULL) OR (${stale}))::int,
+        ((${sent} AND (f."inputTokens" IS NULL OR f."outputTokens" IS NULL)) OR (${stale}))::int,
+        COALESCE(f."estimatedCostMicros", 0)::decimal / 1000000,
+        COALESCE(f."inputTokens", 0)::bigint, COALESCE(f."outputTokens", 0)::bigint,
+        COALESCE(f."cachedInputTokens", 0)::bigint, 0::bigint, 0::bigint,
+        COALESCE(f."inputTokens", 0)::bigint + COALESCE(f."outputTokens", 0)::bigint
+      FROM "FinanceAiUsage" f
+      LEFT JOIN "TelegramBotRuntimeInstance" r ON r.id = f."runtimeInstanceId" AND r."workspaceId" = ${workspaceId}
+      WHERE f.provider = 'OPENAI'
         AND (f."workspaceId" = ${workspaceId} OR (
           f."workspaceId" IS NULL AND EXISTS (
             SELECT 1 FROM "FinanceProfile" profile
@@ -103,8 +126,6 @@ export function usageAggregateQuery(
               AND (f."botIntegrationId" IS NULL OR f."botIntegrationId" = bot.id)
           )
         ))
-        AND "createdAt" >= ${range.from} AND "createdAt" < ${range.end} AND "status" <> 'PENDING'
-        ${query.model ? Prisma.sql`AND model = ${query.model}` : Prisma.empty}
-        ${query.status === 'SUCCEEDED' ? Prisma.sql`AND "status" = 'SUCCEEDED'` : query.status === 'FAILED' ? Prisma.sql`AND "status" <> 'SUCCEEDED'` : Prisma.empty}
-    ) finance HAVING COUNT(*) > 0` : Prisma.empty}`;
+        AND f."createdAt" >= ${from} AND f."createdAt" < ${to}
+        ${query.model ? Prisma.sql`AND f."model" = ${query.model}` : Prisma.empty}`;
 }

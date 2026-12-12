@@ -417,6 +417,246 @@ describe('TelegramInviteLinkRegistrationService', () => {
     expect(inviteSync.persistInviteLinkFromRemote).toHaveBeenCalledTimes(1);
   });
 
+  describe('a link made in Telegram that the workspace has not stored yet', () => {
+    const fresh = 'https://t.me/+campaign';
+    const link = { ...remote, url: fresh, title: 'Campaign', usage: 0 };
+    type Reader = { session: string };
+    const rpc = (errorMessage: string) =>
+      Object.assign(new Error(errorMessage), { errorMessage });
+    const readers = (lookup: jest.Mock) =>
+      lookup.mock.calls.map((call: [Reader]) => call[0].session);
+    // The stored access rows know only an administrator; the owner is connected
+    // but appears only in the live account check.
+    function withOwnerOutsideStoredAccess() {
+      const context = createService({ remote: link });
+      const { prisma, access, mtproto, sourceAccess } = context;
+      sourceAccess.sourcesForChannel.mockResolvedValue([
+        {
+          sourceId: 'admin',
+          sourceType: 'MTPROTO',
+          permissions: { canManageInviteLinks: true },
+        },
+      ]);
+      prisma.telegramUserAccountIntegration.findMany.mockResolvedValue([
+        {
+          id: 'admin',
+          label: 'Admin',
+          photoUrl: null,
+          isPreferredInviteLinkAccount: false,
+        },
+        {
+          id: 'owner',
+          label: 'Owner',
+          photoUrl: null,
+          isPreferredInviteLinkAccount: false,
+        },
+      ]);
+      access.connectedAccount.mockImplementation(
+        (_workspace: string, _channel: string, id: string) =>
+          Promise.resolve({ id }),
+      );
+      access.accountCredentials.mockImplementation(
+        (account: { id: string }) => ({
+          apiId: '1',
+          apiHash: 'hash',
+          session: account.id,
+        }),
+      );
+      mtproto.getPublicChannelInfo.mockImplementation(({ session }: Reader) =>
+        Promise.resolve({
+          kind: 'channel',
+          telegramChatId: channel.telegramChatId,
+          ...(session === 'owner'
+            ? { isCreator: true }
+            : { adminRights: { inviteUsers: true } }),
+        }),
+      );
+      return context;
+    }
+
+    it('reads it through the connected owner when the stored administrator cannot (reported 400)', async () => {
+      const { service, mtproto, inviteSync } = withOwnerOutsideStoredAccess();
+      mtproto.getChannelInviteLink.mockImplementation(({ session }: Reader) =>
+        session === 'owner'
+          ? Promise.resolve(link)
+          : Promise.reject(rpc('INVITE_HASH_EXPIRED')),
+      );
+
+      await expect(
+        service.register('user-1', channel.id, fresh),
+      ).resolves.toMatchObject({
+        id: 'stored-link',
+        name: 'Campaign',
+        url: fresh,
+      });
+      expect(readers(mtproto.getChannelInviteLink)).toEqual(['admin', 'owner']);
+      expect(inviteSync.persistInviteLinkFromRemote).toHaveBeenCalledTimes(1);
+    });
+
+    it('does not ask other accounts when a stored source already read the link', async () => {
+      const { service, mtproto } = withOwnerOutsideStoredAccess();
+
+      await expect(
+        service.register('user-1', channel.id, fresh),
+      ).resolves.toMatchObject({ url: fresh });
+      expect(mtproto.getChannelInviteLink).toHaveBeenCalledTimes(1);
+      expect(mtproto.getPublicChannelInfo).not.toHaveBeenCalled();
+    });
+
+    it('rejects a link of another channel with a clear message and stores nothing', async () => {
+      const { service, mtproto, inviteSync } = withOwnerOutsideStoredAccess();
+      mtproto.getChannelInviteLink.mockImplementation(({ session }: Reader) =>
+        Promise.reject(
+          session === 'owner'
+            ? new BadRequestException('Telegram invite link has expired.')
+            : rpc('CHAT_ADMIN_REQUIRED'),
+        ),
+      );
+
+      const call = service.register(
+        'user-1',
+        channel.id,
+        'https://t.me/+foreign',
+      );
+      await expect(call).rejects.toBeInstanceOf(BadRequestException);
+      await expect(call).rejects.toThrow(
+        /does not list this invite link for this channel/,
+      );
+      expect(inviteSync.persistInviteLinkFromRemote).not.toHaveBeenCalled();
+    });
+
+    it('says the owner is needed when only administrators could be asked', async () => {
+      const { service, prisma, mtproto } = withOwnerOutsideStoredAccess();
+      prisma.telegramUserAccountIntegration.findMany.mockResolvedValue([
+        {
+          id: 'admin',
+          label: 'Admin',
+          photoUrl: null,
+          isPreferredInviteLinkAccount: false,
+        },
+      ]);
+      mtproto.getChannelInviteLink.mockRejectedValue(
+        rpc('INVITE_HASH_EXPIRED'),
+      );
+
+      await expect(
+        service.register('user-1', channel.id, fresh),
+      ).rejects.toThrow(/channel owner/);
+    });
+
+    it('names the missing connection when no account manages the channel', async () => {
+      const { service, mtproto, sourceAccess } = createService();
+      sourceAccess.sourcesForChannel.mockResolvedValue([]);
+
+      await expect(
+        service.register('user-1', channel.id, fresh),
+      ).rejects.toThrow(/No connected Telegram account/);
+      expect(mtproto.getChannelInviteLink).not.toHaveBeenCalled();
+    });
+
+    it('asks to retry without asking other accounts when Telegram did not answer', async () => {
+      const { service, mtproto } = withOwnerOutsideStoredAccess();
+      mtproto.getChannelInviteLink.mockRejectedValue(
+        new Error('Telegram invite-link lookup timed out'),
+      );
+
+      await expect(
+        service.register('user-1', channel.id, fresh),
+      ).rejects.toThrow(/Try again/);
+      expect(mtproto.getPublicChannelInfo).not.toHaveBeenCalled();
+    });
+
+    it('asks to retry when the owner hit a flood wait, whatever administrators were told', async () => {
+      const { service, mtproto } = withOwnerOutsideStoredAccess();
+      mtproto.getChannelInviteLink.mockImplementation(({ session }: Reader) =>
+        Promise.reject(
+          rpc(session === 'owner' ? 'FLOOD_WAIT_30' : 'INVITE_HASH_EXPIRED'),
+        ),
+      );
+
+      await expect(
+        service.register('user-1', channel.id, fresh),
+      ).rejects.toThrow(/Try again/);
+    });
+
+    it('points at channel access when the stored owner is refused and the live check misses it', async () => {
+      const { service, mtproto, sourceAccess } = withOwnerOutsideStoredAccess();
+      sourceAccess.sourcesForChannel.mockResolvedValue([
+        { sourceId: 'owner', sourceType: 'MTPROTO', role: 'OWNER' },
+      ]);
+      mtproto.getPublicChannelInfo.mockRejectedValue(new Error('timed out'));
+      mtproto.getChannelInviteLink.mockRejectedValue(
+        rpc('CHAT_ADMIN_REQUIRED'),
+      );
+
+      await expect(
+        service.register('user-1', channel.id, fresh),
+      ).rejects.toThrow(/Refresh channel access/);
+    });
+
+    it('keeps a partial reading of a new link without asking other accounts', async () => {
+      const { service, mtproto, inviteSync } = withOwnerOutsideStoredAccess();
+      mtproto.getChannelInviteLink.mockResolvedValue({
+        ...link,
+        usageObserved: false,
+      });
+
+      await expect(
+        service.register('user-1', channel.id, fresh),
+      ).resolves.toMatchObject({ url: fresh, currentJoinedCount: null });
+      expect(mtproto.getPublicChannelInfo).not.toHaveBeenCalled();
+      expect(inviteSync.persistInviteLinkFromRemote).toHaveBeenCalledTimes(1);
+    });
+
+    it('counts the campaign period of a new link through the owner', async () => {
+      const { service, mtproto } = withOwnerOutsideStoredAccess();
+      mtproto.getChannelInviteLink.mockImplementation(({ session }: Reader) =>
+        session === 'owner'
+          ? Promise.resolve({ ...link, joinedWithinPeriod: 4 })
+          : Promise.reject(rpc('INVITE_HASH_EXPIRED')),
+      );
+      const period = { from: new Date('2026-12-01'), until: new Date() };
+
+      await expect(
+        service.register('user-1', channel.id, fresh, period),
+      ).resolves.toMatchObject({ url: fresh, joinedWithinPeriod: 4 });
+      expect(mtproto.getChannelInviteLink).toHaveBeenLastCalledWith(
+        expect.objectContaining({ session: 'owner', joinedFrom: period.from }),
+      );
+    });
+
+    it('refreshes the stored row instead of adding a second one when the link is added again', async () => {
+      const { service, prisma, mtproto, inviteSync } =
+        withOwnerOutsideStoredAccess();
+      await service.register('user-1', channel.id, fresh);
+      prisma.telegramInviteLink.findMany.mockResolvedValueOnce([
+        {
+          url: fresh,
+          name: 'Campaign',
+          creatorTelegramUserId: '42',
+          creatorFirstName: 'Owner',
+          creatorLastName: null,
+          creatorPhotoUrl: null,
+          creatorUsername: 'owner',
+          telegramCreatedAt: null,
+          expireDate: null,
+          memberLimit: null,
+          createsJoinRequest: false,
+          isRevoked: false,
+        },
+      ]);
+
+      await expect(
+        service.register('user-1', channel.id, `  ${fresh}?utm=1 `),
+      ).resolves.toMatchObject({ url: fresh });
+      expect(mtproto.getChannelInviteLink.mock.lastCall).toMatchObject([
+        { inviteLink: fresh, knownInvite: { url: fresh } },
+      ]);
+      expect(
+        inviteSync.persistInviteLinkFromRemote.mock.lastCall,
+      ).toMatchObject([{ link: { url: fresh } }]);
+    });
+  });
 
   it.each([true, false])('fails over creation only on definite preflight denial (%p)', async (preflight) => {
     const { service, inviteCreator, sourceAccess } = createService();
