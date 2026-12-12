@@ -82,6 +82,17 @@ export class CrossPromotionPlansController {
     return this.admission.createAndSchedule(user.sub, dto, key);
   }
 
+  /** Starts the job for a saved draft; a plan in other hands is refused. */
+  @Post(':id/resume-jobs')
+  @HttpCode(202)
+  admitResume(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Headers('idempotency-key') key: string | undefined,
+  ) {
+    return this.admission.resume(user.sub, id, key);
+  }
+
   @Post('drafts')
   saveDraft(
     @CurrentUser() user: JwtUser,

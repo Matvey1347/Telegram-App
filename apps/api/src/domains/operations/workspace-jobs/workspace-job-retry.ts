@@ -24,3 +24,23 @@ export function nextAutoRetryAt(
   const at = now + pause;
   return job.deadlineAt && at >= job.deadlineAt.getTime() ? null : new Date(at);
 }
+
+/** What a manual retry writes: the job starts over, its progress is kept. */
+export function requeued(job: { deadlineAt: Date | null }, now: Date) {
+  return {
+    status: 'QUEUED' as const,
+    failedCount: 0,
+    failures: [],
+    errorCode: null,
+    attemptCount: 0,
+    nextAttemptAt: null,
+    cancelRequestedAt: null,
+    acknowledgedAt: null,
+    startedAt: null,
+    finishedAt: null,
+    expiresAt: null,
+    // A deadline that has passed would put the job ahead of every other and
+    // forbid its automatic retries.
+    ...(job.deadlineAt && job.deadlineAt <= now ? { deadlineAt: null } : {}),
+  };
+}

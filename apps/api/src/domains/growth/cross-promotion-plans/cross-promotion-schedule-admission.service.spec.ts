@@ -1,4 +1,8 @@
-import { ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  NotFoundException,
+} from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceJobRegistry } from '../../operations/workspace-jobs/workspace-job-registry.service';
@@ -136,13 +140,31 @@ function setup() {
     runner as never,
     new ResponseCacheService(),
   );
+  /** What the stream route reads of a saved draft, or its refusal. */
+  const resumeSchedulingContext = jest.fn((_userId: string, id: string) => {
+    const plan = plans.find((row) => row.id === id);
+    return plan
+      ? Promise.resolve({ dto: plan })
+      : Promise.reject(new NotFoundException('Cross-promotion plan not found'));
+  });
   const service = new CrossPromotionScheduleAdmissionService(
     prisma as never,
     workspace as never,
-    { create } as never,
+    { create, resumeSchedulingContext } as never,
     jobsService,
   );
-  return { service, jobs, plans, create, savePlan, prisma, runner, workspace };
+  return {
+    service,
+    jobs,
+    plans,
+    create,
+    savePlan,
+    prisma,
+    runner,
+    workspace,
+    registry,
+    resumeSchedulingContext,
+  };
 }
 
 const KEY = 'key-00000001';
@@ -378,6 +400,126 @@ describe('CrossPromotionScheduleAdmissionService', () => {
       expect(plans).toHaveLength(2);
       expect(admission.job.subject?.id).toBe(plans[1].id);
       expect(plans[1].id).not.toBe(plans[0].id);
+    });
+  });
+
+  describe('a saved draft', () => {
+    afterEach(() => jest.useRealTimers());
+
+    it('starts a job for the draft and repeats it by key', async () => {
+      const { service, jobs, savePlan } = setup();
+      savePlan(body(), 'plan-1');
+
+      const first = await service.resume('user-1', 'plan-1', KEY);
+      const second = await service.resume('user-1', 'plan-1', KEY);
+
+      expect(first).toMatchObject({
+        replayed: false,
+        job: {
+          subject: {
+            type: 'CROSS_PROMOTION_PLAN',
+            id: 'plan-1',
+            title: 'Promotion',
+          },
+          progress: { phase: 'VALIDATING', total: 2 },
+        },
+      });
+      expect(second).toMatchObject({
+        replayed: true,
+        job: { id: first.job.id },
+      });
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0].deadlineAt).toEqual(new Date(EARLIER));
+    });
+
+    // A deadline in the past would put the job before every other one and
+    // forbid its automatic retries.
+    it('takes its deadline from the posts still ahead', async () => {
+      const { service, jobs, savePlan } = setup();
+      savePlan(body(), 'plan-1');
+      jest
+        .useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] })
+        .setSystemTime(new Date(Date.parse(EARLIER) + 60_000));
+
+      await service.resume('user-1', 'plan-1', KEY);
+
+      expect(jobs[0].deadlineAt).toEqual(new Date(FUTURE));
+    });
+
+    it('refuses a plan that already has an unfinished job and names the job', async () => {
+      const { service, jobs, savePlan } = setup();
+      savePlan(body(), 'plan-1');
+      const { job } = await service.resume('user-1', 'plan-1', KEY);
+
+      await expect(
+        service.resume('user-2', 'plan-1', 'key-00000002'),
+      ).rejects.toMatchObject({
+        response: {
+          code: 'WORKSPACE_JOB_SUBJECT_BUSY',
+          details: { jobId: job.id },
+        },
+      });
+      expect(jobs).toHaveLength(1);
+    });
+
+    it('passes on the refusal of the plan and starts no job', async () => {
+      const { service, jobs, savePlan, resumeSchedulingContext } = setup();
+      savePlan(body(), 'plan-1');
+
+      await expect(service.resume('user-1', 'plan-9', KEY)).rejects.toThrow(
+        NotFoundException,
+      );
+      resumeSchedulingContext.mockRejectedValueOnce(
+        new BadRequestException('Only an incomplete promotion can resume'),
+      );
+      await expect(service.resume('user-1', 'plan-1', KEY)).rejects.toThrow(
+        'Only an incomplete promotion can resume',
+      );
+      expect(jobs).toEqual([]);
+    });
+
+    it('refuses a draft with no post to schedule', async () => {
+      const { service, jobs, savePlan } = setup();
+      savePlan(
+        body({ publicationPost: { title: 'Post', publisherPlacements: [] } }),
+        'plan-1',
+      );
+
+      await expect(
+        service.resume('user-1', 'plan-1', KEY),
+      ).rejects.toMatchObject({
+        response: { code: 'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE' },
+      });
+      expect(jobs).toEqual([]);
+    });
+
+    // A request outside a job may be at work on a saved plan: the section
+    // refuses the job in its own transaction, for a draft and for the repeat
+    // of a request whose earlier copy saved the plan.
+    it('starts no job for a saved plan that the section refuses', async () => {
+      const { service, jobs, savePlan, registry, prisma } = setup();
+      savePlan(body(), 'plan-1');
+      const held = new ConflictException('CROSS_PROMOTION_PLAN_HELD');
+      const exclusive = jest.fn().mockRejectedValue(held);
+      registry.get('cross_promotion.schedule')!.exclusive = exclusive;
+
+      await expect(service.resume('user-1', 'plan-1', KEY)).rejects.toBe(held);
+      expect(exclusive).toHaveBeenCalledWith(
+        { workspaceId: 'w1', subjectId: 'plan-1' },
+        expect.any(Function),
+      );
+
+      prisma.workspaceJob.create.mockRejectedValueOnce(new Error('lost'));
+      exclusive.mockImplementationOnce(
+        (_item: unknown, write: (db: unknown) => unknown) => write(prisma),
+      );
+      await expect(
+        service.createAndSchedule('user-1', body(), 'key-00000003'),
+      ).rejects.toThrow('lost');
+      await expect(
+        service.createAndSchedule('user-1', body(), 'key-00000003'),
+      ).rejects.toBe(held);
+      expect(jobs).toEqual([]);
     });
   });
 });
