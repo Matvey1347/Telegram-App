@@ -75,8 +75,8 @@ jobs:
       - run: pnpm db:deploy:safe
       - run: pnpm --filter api typecheck
         env:
-          # Node 20 runner hit its ~2 GiB V8 heap limit during API tsc.
-          NODE_OPTIONS: --max-old-space-size=4096
+          # API tsc can exceed 4 GiB after generating the Prisma client.
+          NODE_OPTIONS: --max-old-space-size=6144
       - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
