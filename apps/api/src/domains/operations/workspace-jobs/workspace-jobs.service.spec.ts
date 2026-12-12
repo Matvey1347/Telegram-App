@@ -297,6 +297,36 @@ describe('WorkspaceJobsService', () => {
     ).resolves.toBeUndefined();
   });
 
+  // Under a row lock the caller holds, only a statement of the caller's own
+  // transaction may look: another connection could wait for the pool.
+  it('looks for the job of an item through the transaction of the caller', async () => {
+    const { service } = setup();
+    const plan = { type: 'CROSS_PROMOTION_PLAN', id: 'plan-1' } as const;
+    const findFirst = jest.fn().mockResolvedValue({ id: 'job-in-tx' });
+    const tx = { workspaceJob: { findFirst } } as never;
+
+    await expect(
+      service.assertSubjectIdleIn(tx, 'w1', plan),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'WORKSPACE_JOB_SUBJECT_BUSY',
+        details: { jobId: 'job-in-tx' },
+      },
+    });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'w1',
+          subjectId: 'plan-1',
+        }) as unknown,
+      }),
+    );
+    findFirst.mockResolvedValue(null);
+    await expect(
+      service.assertSubjectIdleIn(tx, 'w1', plan),
+    ).resolves.toBeUndefined();
+  });
+
   it('refuses a missing key and an unregistered kind before any write', async () => {
     const { service, prisma } = setup();
 
