@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import type {
   ConsumerFinanceAccount,
+  ConsumerFinanceRegularPayment,
   ConsumerFinanceCategory,
   ConsumerFinanceTransaction,
   ConsumerFinanceTransactionInput,
@@ -31,8 +32,12 @@ import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { localizeFinanceCategory } from "@consumer-finance/web/components/catalog/finance-category-i18n";
 import { financeAccountSelectEmoji } from "@consumer-finance/web/components/accounts/finance-account-select-icon";
+import { QuickRegularPaymentPicker } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
 
-type TransactionMeaning = ConsumerFinanceTransactionPurpose | "SHARED_EXPENSE";
+type TransactionMeaning =
+  | ConsumerFinanceTransactionPurpose
+  | "SHARED_EXPENSE"
+  | "REGULAR_PAYMENT";
 
 function normalizeMoneyInput(value: string) {
   return value.replace(/,/g, ".");
@@ -82,7 +87,13 @@ export function FinanceTransactionEditor({
     editing?.purpose ?? "ORDINARY",
   );
   const linkedInvestment = Boolean(editing?.purpose.startsWith("INVESTMENT_"));
-  const purpose = meaning === "SHARED_EXPENSE" ? "ORDINARY" : meaning;
+  const purpose =
+    meaning === "SHARED_EXPENSE" || meaning === "REGULAR_PAYMENT"
+      ? "ORDINARY"
+      : meaning;
+  const payingRegular = meaning === "REGULAR_PAYMENT";
+  const [regularPayment, setRegularPayment] =
+    useState<ConsumerFinanceRegularPayment | null>(null);
   const [necessity, setNecessity] = useState<ConsumerFinanceExpenseNecessity>(
     editing?.necessity ?? "DISCRETIONARY",
   );
@@ -130,7 +141,8 @@ export function FinanceTransactionEditor({
     !!account &&
     moneyValue(amount) > 0 &&
     !!occurredAt &&
-    sharedValid;
+    sharedValid &&
+    (!payingRegular || !!regularPayment);
   const mutation = useMutation({
     mutationFn: () => {
       const payload: ConsumerFinanceTransactionInput = {
@@ -155,6 +167,18 @@ export function FinanceTransactionEditor({
           editing?.occurredAt,
         ),
       };
+      if (!editing && payingRegular && regularPayment) {
+        return consumerFinanceObligationsApi
+          .confirmRegularPayment(botId, regularPayment.id, {
+            expectedOccurrenceAt: regularPayment.nextOccurrenceAt,
+            expectedVersion: regularPayment.version,
+            amount,
+            accountId: payload.accountId,
+            description: payload.description,
+            occurredAt: payload.occurredAt,
+          })
+          .then((result) => result.transaction);
+      }
       if (!editing && meaning === "SHARED_EXPENSE") {
         return consumerFinanceObligationsApi
           .createSharedExpense(botId, {
@@ -179,6 +203,12 @@ export function FinanceTransactionEditor({
         : consumerFinanceApi.createTransaction(botId, payload);
     },
     onSuccess: (item) => {
+      if (!editing && payingRegular) {
+        void client.invalidateQueries({
+          queryKey: consumerFinanceKeys.regularPaymentsRoot(botId),
+        });
+        setRegularPayment(null);
+      }
       if (!editing && meaning === "SHARED_EXPENSE") {
         void client.invalidateQueries({
           queryKey: consumerFinanceKeys.debtsRoot(botId),
@@ -228,7 +258,7 @@ export function FinanceTransactionEditor({
             {!editing ? <option className="text-white" value="TRANSFER" data-icon-symbol="transfer">{t.transfers}</option> : null}
           </Select>
         </FormField>
-        {purpose === "ORDINARY" ? (
+        {purpose === "ORDINARY" && !payingRegular ? (
           <FormField label={t.category}>
             <Select
               uiLocale={locale}
@@ -310,8 +340,25 @@ export function FinanceTransactionEditor({
             {type === "EXPENSE" && !editing ? (
               <option value="SHARED_EXPENSE" data-icon-emoji="👥">{t.sharedExpense}</option>
             ) : null}
+            {type === "EXPENSE" && !editing && !onSaveDraft ? (
+              <option value="REGULAR_PAYMENT" data-icon-emoji="🔁">{t.payRegularPayment}</option>
+            ) : null}
           </Select>
         </FormField> : null}
+        {payingRegular ? (
+          <QuickRegularPaymentPicker
+            botId={botId}
+            locale={locale}
+            value={regularPayment}
+            onChange={(payment) => {
+              setRegularPayment(payment);
+              if (!payment) return;
+              setAmount(payment.amount);
+              setAccountId(payment.accountId);
+              setDescription(payment.name);
+            }}
+          />
+        ) : null}
         {meaning === "SHARED_EXPENSE" ? (
           <div className="col-span-2 space-y-3 rounded-xl border border-sky-900/70 bg-sky-950/20 p-3">
             <p className="text-xs text-sky-200">{t.sharedExpenseHelp}</p>
@@ -400,7 +447,7 @@ export function FinanceTransactionEditor({
             </p>
           </div>
         ) : null}
-        {type === "EXPENSE" && purpose === "ORDINARY" ? (
+        {type === "EXPENSE" && purpose === "ORDINARY" && !payingRegular ? (
           <FinanceNecessityToggle
             className="col-span-2"
             value={necessity}
