@@ -3,7 +3,7 @@ import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { telegramAdvertiserCompatibilityInclude } from './telegram-ad-sales-advertiser-read-model';
 import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
-import { decimal, decimalToString } from './domain/decimal';
+import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { hydrateManagedTelegramPosts } from './telegram-ad-sales-managed-post-metrics';
 import type { paymentInclude } from './telegram-ad-sale-payment-write';
@@ -247,9 +247,9 @@ export function paymentStatusFromTotals(
 }
 
 export function appendPlacementFinancials(_operations: unknown, placement: any) {
-  const paidAllocatedAmount = (placement.paymentAllocations ?? [])
+  const paidAllocatedAmount = exactSum((placement.paymentAllocations ?? [])
     .filter((allocation: any) => allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED)
-    .reduce((sum: Prisma.Decimal, allocation: any) => sum.add(decimal(allocation.amount)), decimal(0));
+    .map((allocation: any) => allocation.amount));
   const unpaidAmount = decimal(placement.agreedPrice).sub(paidAllocatedAmount);
   const underpricingAmount = decimal(placement.minimumPrice).gt(decimal(placement.agreedPrice))
     ? decimal(placement.minimumPrice).sub(decimal(placement.agreedPrice))

@@ -4135,6 +4135,8 @@ model CrossPromotionPlan {
   createdByUserId              String
   createdAt                    DateTime                 @default(now())
   updatedAt                    DateTime                 @updatedAt
+  /// Incremented by a database trigger on every update; a unique write version.
+  revision                     Int                      @default(0)
 
   workspace  Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   advertiser TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)

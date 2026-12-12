@@ -53,8 +53,8 @@ describe("telegram-ad-sales helpers", () => {
       { placementId: "a", amount: 80 },
       { placementId: "b", amount: 80 },
     ]);
-    expect(result.allocatedTotal).toBe(160);
-    expect(result.unallocatedAmount).toBe(0);
+    expect(result.allocatedTotal).toBe("160");
+    expect(result.unallocatedAmount).toBe("0");
   });
 
   it("warns when payment remains unallocated", () => {
@@ -64,7 +64,7 @@ describe("telegram-ad-sales helpers", () => {
     });
 
     expect(result.allocations).toEqual([{ placementId: "a", amount: 100 }]);
-    expect(result.unallocatedAmount).toBe(150);
+    expect(result.unallocatedAmount).toBe("150");
   });
 
   it("filters selected channels by network without re-adding hidden channels", () => {

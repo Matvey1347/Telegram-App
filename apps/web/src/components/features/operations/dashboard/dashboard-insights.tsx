@@ -81,9 +81,6 @@ export function DashboardInsights({
       .flatMap((group) => group.movements)
       .filter((movement) => movement.movementType === "CONTRIBUTION")
       .reduce((sum, movement) => sum + movement.amountInPrimaryCurrency, 0);
-  const categories = (data.categoryBreakdown ?? [])
-    .filter((item) => item.flow === "expense" && item.bucket === "other")
-    .sort((a, b) => b.amount - a.amount);
   const segment = (
     label: string,
     value: number,
@@ -174,20 +171,6 @@ export function DashboardInsights({
               </>
             )}
           </div>
-          {expenses && categories.length > 0 && (
-            <div className="mt-3">
-              <DashboardMixChart
-                percent={percent}
-                title={t("Other expense categories", "Категории прочих расходов")}
-                format={money}
-                segments={categories.map((item, index) => ({
-                  ...segment(item.name, item.amount, index, Tags),
-                  key: item.id ?? item.name,
-                  iconPresentation: item.iconPresentation,
-                }))}
-              />
-            </div>
-          )}
         </Card>
       )}
 
