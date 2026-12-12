@@ -12,6 +12,7 @@ const DEFAULT_RANGE: TelegramChannelPerformanceHistoryRange = '7d';
 type AudienceRow = { date: Date; subscribers: number | null };
 type PostRow = {
   date: Date;
+  telegramChannelId: string;
   averageViews: number | null;
   averageReactions: number | null;
   postsPublished: number;
@@ -76,6 +77,7 @@ export class TelegramNetworkPerformanceHistoryService {
       this.prisma.$queryRaw<PostRow[]>(Prisma.sql`
         SELECT
           DATE_TRUNC('day', post."postDate") AS "date",
+          post."telegramChannelId",
           AVG(
             GREATEST(
               0,
@@ -109,7 +111,7 @@ export class TelegramNetworkPerformanceHistoryService {
           AND post."excludeFromAnalytics" = FALSE
           AND post."postDate" >= ${queryFrom}
           AND post."postDate" <= ${now}
-        GROUP BY DATE_TRUNC('day', post."postDate")
+        GROUP BY DATE_TRUNC('day', post."postDate"), post."telegramChannelId"
         ORDER BY "date"
       `),
     ]);
@@ -134,7 +136,7 @@ function aggregatePoints(
   const audienceByDay = new Map(
     audienceRows.map((row) => [dayKey(row.date), row]),
   );
-  const postsByDay = new Map(postRows.map((row) => [dayKey(row.date), row]));
+  const postsByDay = sumChannelPostRowsByDay(postRows);
   const days = new Set<string>([...audienceByDay.keys(), ...postsByDay.keys()]);
   days.add(dayKey(from));
   days.add(dayKey(now));
@@ -160,6 +162,44 @@ function aggregatePoints(
       adsLeft: null,
     };
   });
+}
+
+type DailyPostTotals = {
+  averageViews: number | null;
+  averageReactions: number | null;
+  postsPublished: number;
+};
+
+/**
+ * Network reach is the sum of each channel's average 24h views, matching the
+ * network card (which adds `avgViewsAdjusted` per channel). Averaging over all
+ * posts of the network would report a per-post figure (~1k) instead of the
+ * network total (6-8k).
+ */
+function sumChannelPostRowsByDay(postRows: PostRow[]) {
+  const totals = new Map<string, DailyPostTotals>();
+  for (const row of postRows) {
+    const key = dayKey(row.date);
+    const current = totals.get(key) ?? {
+      averageViews: null,
+      averageReactions: null,
+      postsPublished: 0,
+    };
+    totals.set(key, {
+      averageViews: addNullable(current.averageViews, row.averageViews),
+      averageReactions: addNullable(
+        current.averageReactions,
+        row.averageReactions,
+      ),
+      postsPublished: current.postsPublished + Number(row.postsPublished),
+    });
+  }
+  return totals;
+}
+
+function addNullable(total: number | null, value: number | null) {
+  if (value == null || !Number.isFinite(Number(value))) return total;
+  return (total ?? 0) + Number(value);
 }
 
 function previousDayComparison(
