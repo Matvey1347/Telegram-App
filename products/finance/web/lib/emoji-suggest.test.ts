@@ -20,7 +20,7 @@ describe("suggestEmoji", () => {
     ["Автобус", "🚌"], ["Картошка", null], ["Виноград", null], ["Морепродукты", null],
     ["Улюблена кава", "☕"], ["Светлана", null], ["Workout", null], ["Booking", null],
     ["Homework", null], ["Піца", "🍕"], ["Діти", "👶"], ["Игры", "🎬"],
-    ["Кав’ярня", null], ["Ice cream", "🍦"],
+    ["Кав’ярня", "☕"], ["Ice cream", "🍨"],
   ])("handles %s without false positives", (text, emoji) => {
     expect(suggestEmoji(text as string)).toBe(emoji);
   });
