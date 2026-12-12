@@ -17,6 +17,7 @@ import { decimal, decimalOrNull } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import {
   assertExpectedEditVersion,
+  assertFitsMoneyColumns,
   assertPlacementFinancialEdit,
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
@@ -153,6 +154,7 @@ export async function updatePlacement(
       : decimal(dto.agreedPrice);
   const nextCurrency = dto.currency ?? placement.currency;
   const priceChanged = !agreedPrice.equals(placement.agreedPrice);
+  if (priceChanged) assertFitsMoneyColumns([agreedPrice]);
   const currencyChanged = nextCurrency !== placement.currency;
   const financialChanged = priceChanged || currencyChanged;
   const guardFinance = async (tx: Prisma.TransactionClient) => {

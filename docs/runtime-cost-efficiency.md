@@ -314,6 +314,35 @@ channel preview does one scoped read, and a generic example needs no
 channel read. Both use the delivery message format.
 
 
+### Daily publication check
+
+Once a day a workspace with a linked Telegram notification group receives a
+report for its previous local day: per channel, how many planned posts were
+published. Channels with unpublished posts come first in a separate red group;
+channels with nothing planned are omitted, and no message is sent when nothing
+was planned at all. The check shares the existing due-driven notification task
+and persists its own indexed due instant (09:00 workspace time). It reads only
+stored post states: one grouped post read, one channel read and one owner read
+per workspace, with no Telegram reads and no access to publication claims,
+journals or the delivery lane. At 100 channels that is still one grouped read
+and typically two Telegram messages, packed by text length (at most 90
+channels each). A delivered
+batch stores a receipt for the reported date so a retry does not resend it. A
+failed delivery moves only that workspace's due instant one hour ahead; other
+workspaces and the coverage reminders continue. When Telegram definitely
+refuses the group (the bot was removed), the check waits for the next daily
+occurrence instead of retrying hourly. Channels excluded from publication
+notifications are not reported. Workspaces without a linked
+group are never selected, so they add no timers, reads or writes. Receipts are
+replaced daily and need no separate retention.
+
+Known limits of the count: a published post keeps only its actual publication
+time, so a post planned for 23:40 that went out at 00:20 is counted in the next
+day and is absent from its planned day. A post whose outcome is not yet
+confirmed with Telegram (still `SCHEDULED` or `PUBLISHING` after its time) is
+reported as not published. The reported day is the day before the run, so a
+report missed during a full-day outage is not sent later.
+
 ### Campaign invite intervals
 
 The existing invite sync checks up to 12 tracked links per channel, including
@@ -382,6 +411,16 @@ balances. The channel breakdown loads only when expanded and is bounded to
 details from the overview. At 100 channels there is one grouped overview read
 and one channel read only for an opened panel. No new polling, provider calls,
 recurring writes or retention changes are needed.
+
+Finance bot receipts join that same statement as cube rows read from
+`FinanceAiUsage`, so the totals, timeline, model and product views count them.
+Nothing is copied into `AiOperation` or `AiUsageDaily`: there is no write, job,
+backfill or second copy to keep in step, and budget balances are unchanged.
+The read is bounded to the dashboard window (at most 90 days) and one
+workspace, runs only when the page is opened, and returns the same grouped
+rows as before. The table has no `(workspaceId, createdAt)` index, so the
+window filter scans that workspace's receipts; add the index before the table
+passes roughly one million rows.
 
 ### CRM Inbox read state
 

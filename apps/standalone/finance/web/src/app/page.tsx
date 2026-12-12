@@ -1,6 +1,8 @@
 import { financeBrandIcon } from "@finance-web/lib/finance-brand-icon";
 import type { Metadata } from "next";
 import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+import { SESSION_HINT_COOKIE, isSessionHintValue } from "@finance-web/lib/session-hint";
 import { FinanceMarketingHome } from "@finance-web/components/finance-marketing-home";
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -16,6 +18,7 @@ export async function generateMetadata(): Promise<Metadata> {
 
 export default async function FinanceHomePage() {
   const preferences = await cookies();
+  if (isSessionHintValue(preferences.get(SESSION_HINT_COOKIE)?.value)) redirect("/app");
   return <FinanceMarketingHome
     initialLocale={preferences.get("groshly-language")?.value === "en" ? "en" : "uk"}
     initialTheme={preferences.get("groshly-theme")?.value === "dark" ? "dark" : "light"}

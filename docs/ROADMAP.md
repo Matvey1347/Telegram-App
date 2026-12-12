@@ -19,7 +19,7 @@
 | 1 | Перенос времени публикации ВП действительно переносит пост в Telegram | in progress — по частям: R1a guard и привязка слотов [#27](https://github.com/Matvey1347/Telegram-App/pull/27) → R1b1'a миграция намерения и транспорт [#34](https://github.com/Matvey1347/Telegram-App/pull/34) → R1b1'a-2 движок `converge` [#47](https://github.com/Matvey1347/Telegram-App/pull/47) → R1b1'b-1 запрос (запас 10 мин) и приоритет публикации [#59](https://github.com/Matvey1347/Telegram-App/pull/59) → R1b1'b-2 пробуждение `reconcile_due` (первый вызов `converge` из прод-пути), пауза FLOOD_WAIT = само ожидание и отсрочка ходов того же аккаунта [#60](https://github.com/Matvey1347/Telegram-App/pull/60) → R1b1'b-3 частичный индекс `scheduleCheckAt`, отсрочка FLOOD без дедлока, очистка намерения опубликованных [#65](https://github.com/Matvey1347/Telegram-App/pull/65) → R1b1'' потребители (отмена/удаление по намерению) → R1b2 дедлайны по `scheduleTargetAt` [#30](https://github.com/Matvey1347/Telegram-App/pull/30) → R1b3a эндпоинт `PATCH :id/publications/:publicationId/times` за allowlist `MANAGED_POST_MOVES_WORKSPACE_IDS` ∩ `MANAGED_POST_MOVES_CHANNEL_IDS` (Test 2 живёт в боевом workspace) + протокол W4 для владельца (`docs/telegram/VP_MOVE_W4_PROTOCOL.md`) → R1b3b снять allowlist (только после протокола W4 и решения владельца) → R1c фронт; подзадача: пул MTProto — ограниченный destroy и освобождение лиза [#41](https://github.com/Matvey1347/Telegram-App/issues/41); [#16](https://github.com/Matvey1347/Telegram-App/pull/16) закрыт, [#29](https://github.com/Matvey1347/Telegram-App/pull/29) заменяется R1b1' | issue: пул [#41](https://github.com/Matvey1347/Telegram-App/issues/41); R1a: [#27](https://github.com/Matvey1347/Telegram-App/pull/27); R1b1'a: [#34](https://github.com/Matvey1347/Telegram-App/pull/34); R1b1'a-2: [#47](https://github.com/Matvey1347/Telegram-App/pull/47); R1b1'b-1: [#59](https://github.com/Matvey1347/Telegram-App/pull/59); R1b1'b-2: [#60](https://github.com/Matvey1347/Telegram-App/pull/60); R1b1'b-3: [#65](https://github.com/Matvey1347/Telegram-App/pull/65); R1b2: [#30](https://github.com/Matvey1347/Telegram-App/pull/30); R1b3a, R1b3b, R1b1'', R1c: ещё не открыты | 0 |
 | 2 | Сделка на несколько каналов редактируется без «выберите канал» | in progress — в сделке не воспроизводится, причина в финансовой записи → закрыть как баг R3 | PR: этот | 0 |
 | 3 | Финансы сделки сохраняются и редактируются | todo | issue: создать | 0, 2 |
-| 4 | Ссылка для отслеживания добавляется в кампанию | in progress | issue #18, PR #14 | 0 |
+| 4 | Ссылка для отслеживания добавляется в кампанию | in progress — переоткрыта 2026-12-11: новая ссылка из Telegram даёт 400 | issue [#18](https://github.com/Matvey1347/Telegram-App/issues/18), PR #14, [PR #50](https://github.com/Matvey1347/Telegram-App/pull/50) | 0 |
 | 5 | Изменённый шаблон CRM отправляется с новой ссылкой | in progress | issue #20, [PR #13](https://github.com/Matvey1347/Telegram-App/pull/13) | 0 |
 | 6 | Новая категория Groshly сохраняется на сервере | in progress | issue: [#22](https://github.com/Matvey1347/Telegram-App/issues/22), PR: [#15](https://github.com/Matvey1347/Telegram-App/pull/15) | 0 |
 | 7 | Публикация через бота с резервным ботом и MTProto как запасной путь | todo | — | 1, 2 |
@@ -27,6 +27,7 @@
 | 9 | AI-агенты для постов, поиска клиентов и переговоров | todo | — | 1–8, 10 |
 | 10 | Автосбор всех инвайт-ссылок канала и статистика по каждой | todo | — | 0 |
 | 11 | CI web-checks не зависит от текущей даты (тест ad-sale-modal) | in progress | issue [#38](https://github.com/Matvey1347/Telegram-App/issues/38), PR: этот | 0 |
+| 12 | CI: остальные дата-зависимые web-тесты (sale-details-modal, dashboard-page) | in progress | issue [#53](https://github.com/Matvey1347/Telegram-App/issues/53), PR: этот | 11 |
 
 Когда задача переходит в `in progress`, в колонку «Issue / PR» вписываются
 ссылки на issue и PR. Одна строка таблицы может разбиваться на несколько PR,
@@ -112,6 +113,30 @@
 4. Повторное добавление той же ссылки даёт понятное сообщение, а не 500.
 
 Регрессионный тест: добавление ссылки, дубликат, ссылка чужого канала.
+
+Переоткрыта 2026-12-11: ссылка, созданная в Telegram специально под кампанию,
+не добавлялась — `POST /api/telegram-channels/<id>/invite-links/register`
+отвечал 400, хотя ссылка есть у канала и владелец канала подключён.
+
+Причина найдена по коду и смоделирована юнит-тестом на моках; вживую не
+доказана. Ссылку, которой ещё нет в базе, читали только аккаунты из сохранённых
+строк доступа канала (`TelegramChannelSourceAccess`); владелец, которого видит
+только живая проверка, не опрашивался. PR #50 исправляет случай, когда у
+подключённого владельца нет строки доступа к каналу. Если строка у владельца
+есть, поведение прежнее, и причину покажет новая строка warn в логах
+(`OWNER:<код>`).
+
+Приёмка переоткрытой задачи:
+1. Предусловие на тестовой базе: у подключённого владельца нет строки доступа к
+   тестовому каналу (подключён без синхронизации диалогов или строка удалена).
+   Без исправления добавление новой ссылки даёт 400, с исправлением проходит.
+2. Ссылка создаётся в Telegram владельцем канала и до этого в сервис не попадала;
+   дальше шаги 1–4 выше.
+3. Владелец проверяет в проде чтением, есть ли строка доступа владельца к каналу
+   из доказательства. Если есть, а 400 повторился, смотреть строку warn.
+
+Регрессионный тест дополняется случаем 400, ссылкой чужого канала, повторным
+добавлением и временным сбоем Telegram.
 
 ### 5. Шаблоны CRM
 

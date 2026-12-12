@@ -56,6 +56,7 @@
     "production:recovery": "node scripts/production/production-recovery.mjs",
     "archive": "python3 scripts/build/source-archive.py",
     "avatar-emoji": "pnpm --filter api avatar-emoji",
+    "test:e2e": "node scripts/qa/e2e/stack.mjs",
     "test:tooling": "node --test scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs && python3 scripts/build/source-archive.test.py"
   },
   "packageManager": "pnpm@9.0.0",
