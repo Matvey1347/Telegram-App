@@ -220,6 +220,39 @@ describe("Groshly special transactions", () => {
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
 
+  it("shows that a partial repayment is partial, its debt, spending and remaining debt", () => {
+    const data = snapshot();
+    data.transactions = [{
+      id: "partial-detail", type: "income", purpose: "REIMBURSEMENT", amount: 200, economicAmount: "0",
+      accountId: "a1", categoryId: null, title: "Partial from Alex", date: today(), currency: "UAH",
+      debtSettlementDebtId: "source-debt",
+    }] as unknown as typeof data.transactions;
+    data.debts = [{ ...data.debts[0], id: "source-debt", name: "Alex", remaining: 300, currency: "UAH" }] as unknown as typeof data.debts;
+    render(<App initialData={data} />);
+    fireEvent.click(screen.getByRole("button", { name: /Activity/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Partial from Alex/ }));
+    expect(screen.getByText("Partial repayment")).toBeInTheDocument();
+    expect(screen.getByText("Debt").nextElementSibling).toHaveTextContent("Alex");
+    expect(screen.getByText("Applied to debt").nextElementSibling).toHaveTextContent("200");
+    expect(screen.getByText("Actual spending").nextElementSibling).toHaveTextContent("0");
+    expect(screen.getByText("Debt remaining").nextElementSibling).toHaveTextContent("300");
+  });
+
+  it("does not show partial-repayment rows for a full settlement", () => {
+    const data = snapshot();
+    data.transactions = [{
+      id: "full-detail", type: "income", purpose: "REIMBURSEMENT", amount: 200, economicAmount: "0",
+      accountId: "a1", categoryId: null, title: "Full from Alex", date: today(), currency: "UAH",
+      debtSettlementDebtId: "settled-debt",
+    }] as unknown as typeof data.transactions;
+    data.debts = [];
+    render(<App initialData={data} />);
+    fireEvent.click(screen.getByRole("button", { name: /Activity/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Full from Alex/ }));
+    expect(screen.queryByText("Partial repayment")).not.toBeInTheDocument();
+    expect(screen.queryByText("Applied to debt")).not.toBeInTheDocument();
+  });
+
   it("shows localized category names and returns from chart drilldown", () => {
     const data = snapshot();
     data.transactions = data.transactions.map((transaction) => ({ ...transaction, date: today() }));
