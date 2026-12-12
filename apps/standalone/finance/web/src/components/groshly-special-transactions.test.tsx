@@ -46,22 +46,31 @@ describe("Groshly special transactions", () => {
   it("waits for a contribution to be saved and uses the server snapshot", async () => {
     const data = snapshot();
     data.investments = [{ id: "asset", name: "Fund", currency: "UAH", accountId: "a1", invested: 100, returned: 0, value: 100, events: [] }] as never;
-    const saved: typeof data = { ...data, investments: [{ id: "asset", name: "Fund", currency: "UAH", accountId: "a1", invested: 125, returned: 0, value: 100, events: [] }] as never };
+    const saved: typeof data = { ...data, investments: [{ id: "asset", name: "Fund", currency: "UAH", accountId: "a1", invested: 112.5, returned: 0, value: 100, events: [] }] as never };
     let resolve!: (value: typeof data) => void;
     const save = vi.fn(() => new Promise<typeof data>((done) => { resolve = done; }));
     render(<App initialData={data} onSaveInvestmentMovement={save} />);
     fireEvent.click(screen.getByRole("link", { name: /Investments/ }));
     fireEvent.click(screen.getByRole("button", { name: /Fund/ }));
     fireEvent.click(screen.getByRole("button", { name: "Add contribution" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "ACCOUNT AMOUNT" }), { target: { value: "25" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const amount = screen.getByRole("textbox", { name: "ACCOUNT AMOUNT" });
+    const button = screen.getByRole("button", { name: "Save" });
+    for (const invalid of ["12.", "1e3", "12,345"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(amount).toBeInvalid();
+      expect(button).toBeDisabled();
+      expect(save).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: "12,5" } });
+    expect(amount).toBeValid();
+    fireEvent.click(button);
     expect(screen.getByText("Saving operation")).toBeInTheDocument();
     expect(screen.queryByRole("textbox", { name: "ACCOUNT AMOUNT" })).not.toBeInTheDocument();
     expect(screen.queryByText("Investment updated")).not.toBeInTheDocument();
-    expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: "asset", mode: "deposit", amount: 25, accountId: "a1", idempotencyKey: expect.any(String) }));
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({ id: "asset", mode: "deposit", amount: 12.5, accountId: "a1", idempotencyKey: expect.any(String) }));
     resolve(saved);
     await waitFor(() => expect(screen.getByText("Investment updated")).toBeInTheDocument());
-    expect(screen.getAllByText(/125/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/112[.,]50/).length).toBeGreaterThan(0);
   });
 
   it("shows a failure alert and reuses the request key on retry", async () => {
@@ -99,6 +108,27 @@ describe("Groshly special transactions", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({ amount: 25, accountId: "a5" })));
   });
+  it("validates the amount before confirming a recurring payment", async () => {
+    const data = snapshot();
+    data.recurring = [{ ...data.recurring[0], id: "plan", title: "Test plan" }];
+    const save = vi.fn().mockResolvedValue(data);
+    render(<App initialData={data} onSaveLedgerEntry={save} />);
+    fireEvent.click(screen.getByRole("link", { name: /Recurring payments/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Test plan/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Pay now" }));
+    const amount = screen.getByRole("textbox", { name: "AMOUNT" });
+    const button = screen.getByRole("button", { name: "Record payment" });
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      fireEvent.click(button);
+      expect(save).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: "12,5" } });
+    fireEvent.click(button);
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][0].draft.amount).toBe(12.5);
+  });
+
   it("removes a cancelled recurring payment from the visible list", async () => {
     const data = snapshot();
     data.recurring = [{ ...data.recurring[0], id: "cancel-me", title: "Sample plan" }];
