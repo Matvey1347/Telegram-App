@@ -298,9 +298,12 @@ describe("TelegramChannelMessageTemplatesModal", () => {
 
   it("keeps the channel list for a template without a network and hides the update date", async () => {
     mocks.list.mockResolvedValue([savedTemplate]);
-    renderModal();
+    renderModal({
+      channels: [{ id: "channel-1", title: "Channel One", photoUrl: null } as TelegramChannel],
+    });
 
     expect(await screen.findByText(savedTemplate.title ?? "")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Show 1 template channels" })).toBeVisible();
     expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
   });
 });

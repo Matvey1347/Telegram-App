@@ -183,22 +183,25 @@ export class TelegramInviteLinkMaintenanceService {
         updated.mutualPromotionInviteLinkIds = next;
     }
 
+    // Move template pins first: if this fails the channel still lists the old
+    // link, so the next refresh sees it as inactive again and retries.
+    // A link used by two roles can get two different replacements; such a pin
+    // is ambiguous and is left untouched.
+    const replaced = new Map<string, string>();
+    const ambiguous = new Set<string>();
+    for (const item of results) {
+      if (item.status !== 'replaced' || !item.newLinkId) continue;
+      const known = replaced.get(item.oldLinkId);
+      if (known && known !== item.newLinkId) ambiguous.add(item.oldLinkId);
+      else replaced.set(item.oldLinkId, item.newLinkId);
+    }
+    for (const id of ambiguous) replaced.delete(id);
+    await this.remapTemplateOverrides(workspaceId, channelId, replaced);
     if (Object.keys(updated).length)
       await this.prisma.telegramChannel.update({
         where: { id: channelId },
         data: updated,
       });
-    await this.remapTemplateOverrides(
-      workspaceId,
-      channelId,
-      new Map(
-        results.flatMap((item) =>
-          item.status === 'replaced' && item.newLinkId
-            ? [[item.oldLinkId, item.newLinkId] as const]
-            : [],
-        ),
-      ),
-    );
 
     return {
       channelId,
