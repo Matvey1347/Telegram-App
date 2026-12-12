@@ -7,7 +7,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
 const T3_BIN = process.env.T3CODE_CLI_PATH ?? "t3";
@@ -134,6 +134,34 @@ function t3(args, input) {
   });
 }
 
+// The verifier brief lives in docs/agents/MULTI_AGENT.md (single source) between
+// markers; `--kind verify` prepends it so the executor verifies on production
+// by the acceptance scenario and never edits code.
+const BRIEF_FILE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "docs",
+  "agents",
+  "MULTI_AGENT.md",
+);
+export function extractVerifyBrief(markdown) {
+  const m = markdown.match(
+    /<!-- verify-brief:start -->\n([\s\S]*?)\n<!-- verify-brief:end -->/,
+  );
+  return m ? m[1].trim() : null;
+}
+export function withVerifyBrief(
+  message,
+  kind,
+  readDoc = () => readFileSync(BRIEF_FILE, "utf8"),
+) {
+  if (kind !== "verify") return message;
+  const brief = extractVerifyBrief(readDoc());
+  if (!brief) throw new Error("Verifier brief not found in MULTI_AGENT.md");
+  return `${brief}\n\n---\nЗадача для проверки:\n${message}`;
+}
+
 function parseJson(text) {
   try {
     return JSON.parse(text);
@@ -201,7 +229,10 @@ function attempt(candidate, instance, opts) {
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const res = t3(args, withReportBack(opts.message, opts));
+  const res = t3(
+    args,
+    withReportBack(withVerifyBrief(opts.message, opts.kind), opts),
+  );
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
   const error = out.error ?? (res.status !== 0 ? `${res.stderr}`.trim() : null);
@@ -275,6 +306,10 @@ function main() {
     process.exit(64);
   }
   const opts = parseArgs(argv);
+  if (opts.kind === "verify" && opts.tier !== "standard") {
+    console.error("--kind verify always runs on the standard tier.");
+    process.exit(64);
+  }
   if (!opts.message) {
     console.error("Task text is required (argument or --task-file).");
     process.exit(64);
@@ -299,7 +334,9 @@ function main() {
       // later attempt gets its own suffix instead of failing on a duplicate.
       attempts += 1;
       const branch =
-        opts.branch && attempts > 1 ? `${opts.branch}-${attempts}` : opts.branch;
+        opts.branch && attempts > 1
+          ? `${opts.branch}-${attempts}`
+          : opts.branch;
       const result = attempt(candidate, instance, { ...opts, branch });
       if (result.error && LIMIT_PATTERN.test(result.error)) {
         state.exhausted[instance] = Date.now() + COOLDOWN_MS[candidate.family];
