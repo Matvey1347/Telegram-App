@@ -1,0 +1,93 @@
+import type { StructuredApiError } from "./operations";
+import type { ResolvedEmoji } from "./resolved-emoji";
+
+/** Contract of durable server jobs. See docs/architecture/SERVER_JOBS.md. */
+export type WorkspaceJobKind =
+  | "cross_promotion.schedule"
+  | "cross_promotion.reschedule"
+  | "ad_sale.checkout"
+  | "ad_sale.edit"
+  | "ad_sale.cancel_publications"
+  | "cross_promotion.publish_now"
+  | "cross_promotion.publication_update";
+
+export type WorkspaceJobStatus =
+  | "QUEUED"
+  | "RUNNING"
+  | "SUCCEEDED"
+  | "PARTIAL"
+  | "FAILED"
+  | "CANCELLED";
+
+export const WORKSPACE_JOB_ACTIVE_STATUSES = [
+  "QUEUED",
+  "RUNNING",
+] as const satisfies readonly WorkspaceJobStatus[];
+
+/** Closed set of stage codes; the client localizes each one. */
+export type WorkspaceJobPhase =
+  | "VALIDATING"
+  | "DELETING"
+  | "CREATING_POSTS"
+  | "SCHEDULING"
+  | "SAVING";
+
+export type WorkspaceJobSubjectType =
+  | "CROSS_PROMOTION_PLAN"
+  | "TELEGRAM_AD_SALE";
+
+export type WorkspaceJobSubject = {
+  type: WorkspaceJobSubjectType;
+  id: string;
+  /** Display name captured at admission, so a toast needs no extra read. */
+  title: string;
+};
+
+export type WorkspaceJobProgress = {
+  phase: WorkspaceJobPhase;
+  /** Never decreases within one job. */
+  completed: number;
+  /** Fixed at admission. */
+  total: number;
+  failed: number;
+};
+
+export type WorkspaceJobStepFailure = {
+  /** Stable step key, for example `${publicationId}:${channelId}`. */
+  stepKey: string;
+  channel: {
+    id: string;
+    title: string;
+    avatarPresentation: ResolvedEmoji | null;
+  } | null;
+  error: StructuredApiError;
+  retryable: boolean;
+};
+
+/** Compact form embedded as `activeJob` in subject read models. */
+export type WorkspaceJobSummary = {
+  id: string;
+  kind: WorkspaceJobKind;
+  status: WorkspaceJobStatus;
+  progress: WorkspaceJobProgress;
+};
+
+export type WorkspaceJob = WorkspaceJobSummary & {
+  subject: WorkspaceJobSubject | null;
+  failures: WorkspaceJobStepFailure[];
+  failuresTruncated: boolean;
+  /** Reason of a FAILED job. */
+  error: StructuredApiError | null;
+  cancelRequested: boolean;
+  canCancel: boolean;
+  canRetry: boolean;
+  /** Null for a finished job: the client stops polling. */
+  nextPollInMs: number | null;
+  createdAt: string;
+  startedAt: string | null;
+  finishedAt: string | null;
+  acknowledgedAt: string | null;
+};
+
+export type WorkspaceJobAdmission = { job: WorkspaceJob; replayed: boolean };
+export type WorkspaceJobList = { items: WorkspaceJob[] };
