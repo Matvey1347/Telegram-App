@@ -304,4 +304,28 @@ describe('ScheduledTaskRunnerService', () => {
       }),
     );
   });
+
+  it('releases the claim at once when a closed pool breaks the run', async () => {
+    const fixture = setup({
+      execute: jest
+        .fn()
+        .mockRejectedValue(new Error('Cannot use a pool after calling end')),
+    });
+    fixture.prisma.scheduledTaskRun.update.mockRejectedValue(
+      new Error('Cannot use a pool after calling end'),
+    );
+    await expect(
+      fixture.runner.executeScheduledOccurrence(
+        fixture.definition,
+        fixture.config,
+      ),
+    ).rejects.toThrow('pool');
+    expect(
+      fixture.prisma.scheduledTaskConfig.updateMany,
+    ).toHaveBeenLastCalledWith({
+      where: { id: fixture.config.id, scheduledClaimOwner: expect.any(String) },
+      data: { scheduledClaimOwner: null, scheduledClaimExpiresAt: null },
+    });
+    expect(fixture.locks.release).toHaveBeenCalled();
+  });
 });
