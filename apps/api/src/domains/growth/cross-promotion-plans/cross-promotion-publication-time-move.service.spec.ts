@@ -16,6 +16,9 @@ function setup(status = 'SCHEDULED') {
     id: 'plan-1',
     status,
     updatedAt: new Date('2026-12-12T00:00:00.000Z'),
+    // The lifecycle's next look: the earliest publication, before any move.
+    nextDueAt: from as Date | null,
+    scheduledAt: from,
     placementPostIds: [
       {
         publicationId: 'pub-1',
@@ -39,6 +42,12 @@ function setup(status = 'SCHEDULED') {
       },
     ],
     publicationPost: {
+      // The legacy mirror of every publisher placement.
+      publisherPlacements: [
+        { telegramChannelId: 'ch-a', scheduledAt: from.toISOString() },
+        { telegramChannelId: 'ch-b', scheduledAt: from.toISOString() },
+        { telegramChannelId: 'ch-c', scheduledAt: later },
+      ],
       publisherPublications: [
         {
           id: 'pub-1',
@@ -85,9 +94,10 @@ function setup(status = 'SCHEDULED') {
         ({
           data,
         }: {
-          data: { publicationPost: typeof row.publicationPost };
+          data: Pick<typeof row, 'publicationPost'> &
+            Partial<Pick<typeof row, 'nextDueAt' | 'scheduledAt'>>;
         }) => {
-          row.publicationPost = data.publicationPost;
+          Object.assign(row, data);
           return Promise.resolve({ count: 1 });
         },
       ),
@@ -125,7 +135,9 @@ function setup(status = 'SCHEDULED') {
     row.publicationPost.publisherPublications[0].placements.map(
       (placement) => (placement as { deleteAt?: string }).deleteAt,
     );
-  return { service, prisma, moves, times, deletions, move };
+  const moveTo = (target: Date) =>
+    service.move('user-1', 'plan-1', 'pub-1', { from, to: target });
+  return { service, prisma, moves, times, deletions, move, moveTo, row };
 }
 
 describe('CrossPromotionPublicationTimeMoveService', () => {
@@ -248,6 +260,39 @@ describe('CrossPromotionPublicationTimeMoveService', () => {
       ],
     });
     expect(times()[0]).toEqual([from.toISOString(), to.toISOString(), later]);
+  });
+
+  it('wakes the lifecycle at an earlier new time, so confirmation and deletion follow it', async () => {
+    const { moveTo, row } = setup();
+    const earlier = new Date(+from - 3_600_000);
+
+    await moveTo(earlier);
+    // Without this the lifecycle sleeps until the old time: the post would
+    // be confirmed and deleted late, staying up longer than planned.
+    expect(row.nextDueAt).toEqual(earlier);
+    expect(row.scheduledAt).toEqual(earlier);
+    expect(row.publicationPost.publisherPlacements).toEqual([
+      { telegramChannelId: 'ch-a', scheduledAt: earlier.toISOString() },
+      { telegramChannelId: 'ch-b', scheduledAt: earlier.toISOString() },
+      { telegramChannelId: 'ch-c', scheduledAt: later },
+    ]);
+  });
+
+  it('keeps an earlier lifecycle wake when the time moves later', async () => {
+    const { move, row } = setup();
+
+    await move();
+    // Another publication still goes out at `from`: the plan keeps it.
+    expect(row.nextDueAt).toEqual(from);
+    expect(row.scheduledAt).toEqual(from);
+  });
+
+  it('wakes a plan with nothing due at the new time', async () => {
+    const { move, row } = setup();
+    row.nextDueAt = null;
+
+    await move();
+    expect(row.nextDueAt).toEqual(to);
   });
 
   it('moves every channel post of the publication at the old time', async () => {

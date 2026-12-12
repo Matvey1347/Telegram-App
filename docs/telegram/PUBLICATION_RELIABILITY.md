@@ -177,7 +177,12 @@ after another; each channel moves on its own, and a refusal of one never undoes
 another. The plan then shows `to` for the accepted channels (a conditional
 write on the plan's `updatedAt`, read again up to three times), and their
 planned deletion moves by the same amount, so a post stays up as long as
-planned. The plan is written whatever ends the loop: an unexpected error
+planned. The same write keeps the plan's own time (`scheduledAt`, the
+earliest publisher placement) and the legacy `publisherPlacements` mirror in
+step, and pulls `nextDueAt` forward to `to` when that is earlier: the
+lifecycle only looks at a plan once `nextDueAt` has come, so a post moved
+earlier is confirmed and deleted on its new schedule, not at the old time.
+The plan is written whatever ends the loop: an unexpected error
 (not an HTTP refusal) reads the post back; a stored intent for `to` counts
 as accepted (`PENDING` with the error), anything else as `REFUSED`. If even
 that read fails, the channels accepted so far are recorded before the error
@@ -378,6 +383,18 @@ The remaining cases where it goes out at an unintended time:
   Telegram holds. Checked on the authorized test channel before moves are
   switched on: the allowlists stay limited to the authorized test channel
   and its workspace until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
+  Run on 2026-12-12 (test plan on "Test 2", since cleaned up): the message ID
+  was kept (scheduled 9), the read-back showed the new time, and a time
+  inside the margin was refused with 400. Delivery was confirmed only by the
+  app's identity match, not in Telegram itself.
+- **Late release after a date edit (open risk).** In the same run, Telegram
+  released the moved post at 13:05:09 for a new time of 13:00:00 (+5 min).
+  An unmoved control post in the same channel went out at 13:55:22 for
+  13:55:00 (+22 s), and the app's own identity check at 13:03:31 had not yet
+  found the moved post, so the delay was Telegram's, not a read of ours. It
+  stayed well ahead of the old time, and nothing went out twice. Until it is
+  understood, a moved post may go out up to about five minutes after its new
+  time; the allowlists stay in place (R1b3b is not started).
 
 No pass cancels, deletes or resends a message, so no pass loses or duplicates
 one; in W3 the album's messages go out at different chosen times.
