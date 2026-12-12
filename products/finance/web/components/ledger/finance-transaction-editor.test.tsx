@@ -446,7 +446,8 @@ describe("FinanceTransactionEditor", () => {
     // 333.33 + 666.68 is one cent more than the payment.
     fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "666.68" } });
     expect(save).toBeDisabled();
-    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "333.33" } });
+    // A pasted amount with a trailing space must not reach the API as is.
+    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "333,33 " } });
     expect(save).toBeEnabled();
     fireEvent.click(save);
 

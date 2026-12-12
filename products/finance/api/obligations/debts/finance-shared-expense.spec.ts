@@ -132,6 +132,8 @@ describe('shared expense with a new and an existing debtor', () => {
     ['a different own share from the client', '100', ['25'], '74.99', 'must equal the paid amount'],
     ['an own share one millionth off', '100', ['25'], '75.000001', 'must equal the paid amount'],
     ['an own share that is not a number', '100', ['25'], 'seventy-five', 'must equal the paid amount'],
+    ['an own share one unit off on a large payment', '10000000000', ['2500000000'], '7499999999', 'must equal the paid amount'],
+    ['a payment padded with a space', '100 ', ['25'], undefined, 'within the payment'],
   ])('rejects %s without opening a transaction', async (_case, amount, shares, ownShare, message) => {
     const { prisma, share } = harness();
     await expect(
@@ -163,6 +165,7 @@ describe('splitConsumerFinanceSharedExpense', () => {
     ['100', ['+']],
     ['1e3', ['1']],
     ['100', ['']],
+    ['100', [' 25']],
     ['100', [`0.${'0'.repeat(30)}1`]],
     ['1'.repeat(36), ['1']],
   ])('returns null for %s by %j', (amount, shares) => {

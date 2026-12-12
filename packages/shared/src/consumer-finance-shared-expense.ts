@@ -1,6 +1,7 @@
 /**
  * Plain decimals that DECIMAL(65,30) stores without rounding. A leading "+"
- * and a bare leading dot (".5") are accepted like the API number validator.
+ * and a bare leading dot (".5") are accepted like the API number validator;
+ * surrounding spaces are not, also like that validator.
  */
 const DECIMAL = /^\+?(?=\.?\d)(\d{0,35})(?:\.(\d{1,30}))?$/u;
 
@@ -24,7 +25,7 @@ export function splitConsumerFinanceSharedExpense(
   amount: string,
   shares: readonly string[],
 ): ConsumerFinanceSharedExpenseSplit | null {
-  const parts = [amount, ...shares].map((value) => DECIMAL.exec(value.trim()));
+  const parts = [amount, ...shares].map((value) => DECIMAL.exec(value));
   if (parts.some((part) => !part)) return null;
   const scale = Math.max(...parts.map((part) => part?.[2]?.length ?? 0));
   const [total, ...units] = parts.map((part) =>

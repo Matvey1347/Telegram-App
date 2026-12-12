@@ -36,7 +36,8 @@ import { financeAccountSelectEmoji } from "@consumer-finance/web/components/acco
 type TransactionMeaning = ConsumerFinanceTransactionPurpose | "SHARED_EXPENSE";
 
 function normalizeMoneyInput(value: string) {
-  return value.replace(/,/g, ".");
+  // Pasted amounts carry spaces ("1 000,50 "), which the API rejects.
+  return value.replace(/\s/g, "").replace(/,/g, ".");
 }
 
 function moneyValue(value: string) {
@@ -199,9 +200,6 @@ export function FinanceTransactionEditor({
         setDescription("");
         setCategoryId("");
         setOccurredAt(financeToday(timezone));
-        setParticipants([
-          { name: "", amount: "", dueDate: financeToday(timezone) },
-        ]);
       }
     },
   });
