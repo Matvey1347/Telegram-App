@@ -28,6 +28,15 @@ function InviteLinkCreatorAvatar({
     />
   );
 }
+// Row clicks open the campaign editor, but never when the click lands on a
+// control inside the row (links, buttons, menus, checkboxes).
+const INTERACTIVE_SELECTOR =
+  "a,button,input,select,textarea,label,[role='button'],[role='menu'],[role='menuitem']";
+
+function isInteractiveClickTarget(target: EventTarget | null) {
+  return target instanceof Element && Boolean(target.closest(INTERACTIVE_SELECTOR));
+}
+
 function hypothesisStatusClass(status?: string) {
   if (status === "winner") return "border-emerald-700 text-emerald-200";
   if (status === "loser") return "border-rose-700 text-rose-200";
@@ -491,7 +500,15 @@ export function AdCampaignsTable({
               <tr
                 key={row.campaign.id}
                 id={`campaign-${row.campaign.id}`}
-                className={`align-top text-slate-200 transition-colors hover:bg-neutral-900 ${index % 2 ? "bg-neutral-950" : "bg-black"}`}
+                onClick={
+                  showActions && onEdit
+                    ? (event) => {
+                        if (isInteractiveClickTarget(event.target)) return;
+                        onEdit(row.campaign);
+                      }
+                    : undefined
+                }
+                className={`align-top text-slate-200 transition-colors hover:bg-neutral-900 ${showActions && onEdit ? "cursor-pointer" : ""} ${index % 2 ? "bg-neutral-950" : "bg-black"}`}
               >
                 <td className="px-4 py-4">
                   <div className="min-w-0 space-y-3">
