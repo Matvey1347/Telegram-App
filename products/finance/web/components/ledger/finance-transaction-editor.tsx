@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { splitConsumerFinanceSharedExpense } from "@telegram-system/shared";
 import type {
   ConsumerFinanceAccount,
+  ConsumerFinanceInvestment,
   ConsumerFinanceRegularPayment,
   ConsumerFinanceCategory,
   ConsumerFinanceTransaction,
@@ -33,6 +34,10 @@ import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { localizeFinanceCategory } from "@consumer-finance/web/components/catalog/finance-category-i18n";
 import { financeAccountSelectEmoji } from "@consumer-finance/web/components/accounts/finance-account-select-icon";
+import {
+  QuickInvestmentPicker,
+  useQuickInvestmentContribution,
+} from "@consumer-finance/web/components/ledger/finance-quick-investment";
 import { QuickRegularPaymentPicker } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
 
 type TransactionMeaning =
@@ -96,6 +101,10 @@ export function FinanceTransactionEditor({
   const payingRegular = meaning === "REGULAR_PAYMENT";
   const [regularPayment, setRegularPayment] =
     useState<ConsumerFinanceRegularPayment | null>(null);
+  const payingInvestment = !editing && meaning === "INVESTMENT_CONTRIBUTION";
+  const [investment, setInvestment] =
+    useState<ConsumerFinanceInvestment | null>(null);
+  const contributeToInvestment = useQuickInvestmentContribution(botId);
   const [necessity, setNecessity] = useState<ConsumerFinanceExpenseNecessity>(
     editing?.necessity ?? "DISCRETIONARY",
   );
@@ -114,7 +123,8 @@ export function FinanceTransactionEditor({
     (item) =>
       (!item.archivedAt || item.id === accountId) &&
       (!linkedInvestment || item.currency === editing?.currency) &&
-      (!allowedCurrency || item.currency === allowedCurrency),
+      (!allowedCurrency || item.currency === allowedCurrency) &&
+      (!payingInvestment || !investment || item.currency === investment.currency),
   );
   const account =
     activeAccounts.find((item) => item.id === accountId) ?? activeAccounts[0];
@@ -149,7 +159,8 @@ export function FinanceTransactionEditor({
     moneyValue(amount) > 0 &&
     !!occurredAt &&
     sharedValid &&
-    (!payingRegular || !!regularPayment);
+    (!payingRegular || !!regularPayment) &&
+    (!payingInvestment || (!!investment && !!account));
   const mutation = useMutation({
     mutationFn: () => {
       const payload: ConsumerFinanceTransactionInput = {
@@ -174,6 +185,14 @@ export function FinanceTransactionEditor({
           editing?.occurredAt,
         ),
       };
+      if (payingInvestment && investment) {
+        return contributeToInvestment(investment, {
+          accountId: account?.id ?? "",
+          amount,
+          occurredAt: payload.occurredAt,
+          note: payload.description,
+        });
+      }
       if (!editing && payingRegular && regularPayment) {
         return consumerFinanceObligationsApi
           .confirmRegularPayment(botId, regularPayment.id, {
@@ -216,6 +235,7 @@ export function FinanceTransactionEditor({
         });
         setRegularPayment(null);
       }
+      if (payingInvestment) setInvestment(null);
       if (!editing && meaning === "SHARED_EXPENSE") {
         void client.invalidateQueries({
           queryKey: consumerFinanceKeys.debtsRoot(botId),
@@ -348,6 +368,9 @@ export function FinanceTransactionEditor({
               <option value="SHARED_EXPENSE" data-icon-emoji="👥">{t.sharedExpense}</option>
             ) : null}
             {type === "EXPENSE" && !editing && !onSaveDraft ? (
+              <option value="INVESTMENT_CONTRIBUTION" data-icon-emoji="📈">{t.payInvestment}</option>
+            ) : null}
+            {type === "EXPENSE" && !editing && !onSaveDraft ? (
               <option value="REGULAR_PAYMENT" data-icon-emoji="🔁">{t.payRegularPayment}</option>
             ) : null}
           </Select>
@@ -363,6 +386,17 @@ export function FinanceTransactionEditor({
               setAmount(payment.amount);
               setAccountId(payment.accountId);
               setDescription(payment.name);
+            }}
+          />
+        ) : null}
+        {payingInvestment ? (
+          <QuickInvestmentPicker
+            botId={botId}
+            locale={locale}
+            value={investment}
+            onChange={(next) => {
+              setInvestment(next);
+              setAccountId("");
             }}
           />
         ) : null}
