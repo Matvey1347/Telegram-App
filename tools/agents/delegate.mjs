@@ -313,6 +313,12 @@ function main() {
     saveState(state);
     return status();
   }
+  if (command === "run" && (argv.includes("--help") || argv.includes("-h"))) {
+    console.log(
+      "delegate.mjs run --tier quick|standard|complex|review [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
+    );
+    return;
+  }
   if (command !== "run") {
     console.error(
       "Usage: delegate.mjs run|status|reset — see docs/agents/MULTI_AGENT.md",
