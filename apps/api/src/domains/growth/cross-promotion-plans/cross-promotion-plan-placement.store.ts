@@ -32,8 +32,7 @@ export class CrossPromotionPlanPlacementStore {
     private readonly publicationPostResolver: CrossPromotionPublicationPostResolverService,
   ) {}
 
-  /** The plan's placement fields for a write, with the status they imply;
-   * null when the plan is gone. */
+  /** The placement fields to write and the status they imply; null if gone. */
   private async placementWrite(
     workspaceId: string,
     id: string,
@@ -144,11 +143,7 @@ export class CrossPromotionPlanPlacementStore {
     return count === 1;
   }
 
-  async holdsDraft(
-    workspaceId: string,
-    id: string,
-    seen: ScheduledPlacement[],
-  ) {
+  async holdsDraft(workspaceId: string, id: string, seen: ScheduledPlacement[]) {
     const count = await this.prisma.crossPromotionPlan.count({
       where: this.heldDraft(workspaceId, id, seen),
     });
