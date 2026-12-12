@@ -110,6 +110,16 @@ workspace lookup, one Telegram queue request per linked account, and one history
 request; 100 independently inspected channels scale to 100 such operations,
 without background work. Do not interpret a failed queue as empty.
 
+A failed queue or history read also carries a bounded `errorClass`
+(`publishedHistoryErrorClass` for history): `SESSION_REVOKED`, `FLOOD_WAIT`,
+`RPC_<Telegram constant>`, `CHANNEL_UNRESOLVED`, `POSTING_RIGHTS_MISSING`,
+`DELETION_RIGHTS_MISSING`, `TIMEOUT` or `UNCLASSIFIED[_<ErrorName>]`. The same
+class is written as one warning line by the snapshot and by interactive
+cancellation when the sender's queue cannot be read before a delete, move or
+return to drafts. The exception text is never returned or logged, because
+transport and decryption errors can carry session material. The line is emitted
+only on a failed explicit operation: no timer, polling or persistence is added.
+
 Explicit retry IDs are deduplicated. Already-drafted or verified-published posts
 retain their completed outcomes. Failed, missing and out-of-scope IDs remain
 visible failures instead of silently disappearing from a successful empty batch.
