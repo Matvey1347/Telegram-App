@@ -501,8 +501,13 @@ export class TelegramCrmMtprotoAdapter {
   async open(
     credentials: TelegramCrmMtprotoCredentials,
     signal?: AbortSignal,
+    confirmPhysicalClosure = false,
   ): Promise<TelegramCrmMtprotoHandle> {
-    const client = await createTelegramMtprotoSession(credentials, signal);
+    const client = await createTelegramMtprotoSession(
+      credentials,
+      signal,
+      confirmPhysicalClosure,
+    );
     return new GramJsTelegramCrmHandle(client);
   }
 }

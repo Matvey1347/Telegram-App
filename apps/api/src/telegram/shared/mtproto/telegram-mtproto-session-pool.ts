@@ -19,6 +19,7 @@ type Borrower<T> = {
   entry: PoolEntry<T>;
   closed: boolean;
   signal?: AbortSignal;
+  confirmPhysicalClosure: boolean;
   invalidationHandlers: Set<InvalidationHandler>;
   removeAbort: () => void;
 };
@@ -107,13 +108,15 @@ export class TelegramMtprotoSessionPool<T extends object> {
     identity: string,
     open: (signal: AbortSignal) => Promise<T>,
     signal?: AbortSignal,
+    confirmPhysicalClosure = false,
   ): Promise<T> {
     signal?.throwIfAborted();
     const entryKey = key ?? Symbol('unpersisted Telegram session');
     let entry = this.entries.get(entryKey);
     if (entry?.closing) {
-      await this.wait(this.closeEntry(entry), signal);
-      return this.acquire(key, identity, open, signal);
+      const closing = this.closeEntry(entry);
+      await (confirmPhysicalClosure ? closing : this.wait(closing, signal));
+      return this.acquire(key, identity, open, signal, confirmPhysicalClosure);
     }
     if (entry && entry.identity !== identity)
       throw new Error(
@@ -150,13 +153,25 @@ export class TelegramMtprotoSessionPool<T extends object> {
       if (entry.closing) throw new Error('Telegram session is closing');
     } catch (error) {
       entry.references -= 1;
-      if (!entry.references) void this.closeEntry(entry).catch(() => undefined);
+      // CRM runtime owns a cross-process lease. Its cancelled pending open
+      // must prove physical closure, not merely stop waiting for the client.
+      if (confirmPhysicalClosure && (signal?.aborted || entry.closing)) {
+        await this.closeEntry(
+          entry,
+          new Error(
+            'Telegram shared transport was cancelled; reconnect required',
+          ),
+        );
+      } else if (!entry.references) {
+        void this.closeEntry(entry).catch(() => undefined);
+      }
       throw error;
     }
     const borrower: Borrower<T> = {
       entry,
       closed: false,
       signal,
+      confirmPhysicalClosure,
       invalidationHandlers: new Set(),
       removeAbort: () => undefined,
     };
@@ -216,7 +231,9 @@ export class TelegramMtprotoSessionPool<T extends object> {
       // Deadline wrappers may close synchronously in an earlier abort listener.
       // Observe the signal before removing ours, or a shared live transport
       // would survive cancellation simply because another borrower remains.
-      if (borrower.signal?.aborted)
+      // A CRM runtime owner relinquishes its physical session, not merely a
+      // pooled reference. Siblings cannot outlive that owner by sharing it.
+      if (borrower.signal?.aborted || borrower.confirmPhysicalClosure)
         void this.closeEntry(
           borrower.entry,
           new Error(

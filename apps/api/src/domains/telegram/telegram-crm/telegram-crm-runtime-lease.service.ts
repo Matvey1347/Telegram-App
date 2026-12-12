@@ -12,54 +12,102 @@ const LEASE_RENEWAL_MS = 30_000;
 
 @Injectable()
 export class TelegramCrmRuntimeLeaseService {
-  private readonly ownerId = randomUUID();
+  private ownerId?: string;
+  private acquisition?: Promise<boolean>;
+  private releasing?: Promise<void>;
   private renewalTimer?: NodeJS.Timeout;
-  private ownsLease = false;
+  private renewingOwner?: string;
 
   constructor(private readonly locks: ScheduledTaskLockService) {}
 
   async acquire() {
-    if (this.ownsLease) return true;
-    const acquired = await this.locks.acquire({
-      lockKey: LEASE_KEY,
-      taskKey: LEASE_KEY,
-      workspaceId: null,
-      ownerId: this.ownerId,
-      ttlMs: CRM_RUNTIME_LEASE_TTL_MS,
-    });
-    this.ownsLease = acquired;
-    return acquired;
+    if (this.releasing) return false;
+    if (this.ownerId) return true;
+    if (this.acquisition) return this.acquisition;
+    const ownerId = randomUUID();
+    const pending = this.locks
+      .acquire({
+        lockKey: LEASE_KEY,
+        taskKey: LEASE_KEY,
+        workspaceId: null,
+        ownerId,
+        ttlMs: CRM_RUNTIME_LEASE_TTL_MS,
+      })
+      .then(async (acquired) => {
+        if (!acquired) return false;
+        if (this.releasing) {
+          await this.locks.release(LEASE_KEY, ownerId);
+          return false;
+        }
+        this.ownerId = ownerId;
+        return true;
+      });
+    this.acquisition = pending;
+    try {
+      return await pending;
+    } finally {
+      if (this.acquisition === pending) this.acquisition = undefined;
+    }
   }
 
   startRenewing(onLost: () => void) {
-    if (!this.ownsLease || this.renewalTimer) return;
+    const ownerId = this.ownerId;
+    if (!ownerId || this.renewalTimer) return;
     this.renewalTimer = setInterval(() => {
-      void this.renew(onLost);
+      void this.renew(ownerId, onLost);
     }, LEASE_RENEWAL_MS);
     this.renewalTimer.unref?.();
   }
 
   async release() {
+    if (this.releasing) return this.releasing;
     if (this.renewalTimer) clearInterval(this.renewalTimer);
     this.renewalTimer = undefined;
-    if (!this.ownsLease) return;
-    this.ownsLease = false;
-    await this.locks.release(LEASE_KEY, this.ownerId);
+    const ownerId = this.ownerId;
+    this.ownerId = undefined;
+    const acquiring = this.acquisition;
+    // While release is in flight, a pending acquisition must return false and
+    // release its own token instead of starting a transport.
+    const pending = (async () => {
+      if (acquiring) await acquiring;
+      if (ownerId) await this.locks.release(LEASE_KEY, ownerId);
+    })();
+    this.releasing = pending;
+    try {
+      await pending;
+    } finally {
+      if (this.releasing === pending) this.releasing = undefined;
+    }
   }
 
-  private async renew(onLost: () => void) {
-    if (!this.ownsLease) return;
+  private async renew(ownerId: string, onLost: () => void) {
+    if (this.ownerId !== ownerId) return;
+    if (this.renewingOwner === ownerId) {
+      // A stalled renewal is not proof of ownership. Close the local runtime
+      // on the existing next tick; do not release or overlap the live DB request.
+      this.lose(ownerId, onLost);
+      return;
+    }
+    this.renewingOwner = ownerId;
     try {
       const renewal = await this.locks.renew(
         LEASE_KEY,
-        this.ownerId,
+        ownerId,
         CRM_RUNTIME_LEASE_TTL_MS,
       );
       if (renewal.count === 1) return;
     } catch {
       // A database failure means we can no longer prove exclusive ownership.
+    } finally {
+      if (this.renewingOwner === ownerId) this.renewingOwner = undefined;
     }
-    this.ownsLease = false;
+    this.lose(ownerId, onLost);
+  }
+
+  private lose(ownerId: string, onLost: () => void) {
+    // A late result for a released lease must not stop the replacement owner.
+    if (this.ownerId !== ownerId) return;
+    this.ownerId = undefined;
     if (this.renewalTimer) clearInterval(this.renewalTimer);
     this.renewalTimer = undefined;
     onLost();
