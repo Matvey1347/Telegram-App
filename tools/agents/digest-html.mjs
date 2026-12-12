@@ -22,8 +22,8 @@ import { LOGOS, SITE_URL } from "./snapshot.mjs";
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif";
 
 export const STATUS_VIEW = {
-  done: { label: "Готово, принято", color: C.green },
-  accepting: { label: "На проде, ждёт приёмки", color: C.blue },
+  done: { label: "Проверено на проде", color: C.green },
+  accepting: { label: "На проде, идёт проверка агентом", color: C.blue },
   in_progress: { label: "В работе", color: C.amber },
   queued: { label: "Ожидают реализации", color: C.gray },
 };

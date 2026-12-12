@@ -13,8 +13,8 @@ import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsage
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const STATUSES = {
-  done: { label: "готово", color: "#3fa34d" },
-  accepting: { label: "на проде, ждёт приёмки", color: "#4a90d9" },
+  done: { label: "проверено на проде", color: "#3fa34d" },
+  accepting: { label: "на проде, идёт проверка агентом", color: "#4a90d9" },
   in_progress: { label: "в работе", color: "#e0a526" },
   queued: { label: "в очереди", color: "#c9ced6" },
 };
