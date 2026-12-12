@@ -2,7 +2,7 @@
 id: 61
 title: Агент рекламы и трафика: воронка и узкое горлышко
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 130
 depends: [9, 8]

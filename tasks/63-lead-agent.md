@@ -2,7 +2,7 @@
 id: 63
 title: Главный агент: отчёты, план и обсуждение с владельцем
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 150
 depends: [60, 61, 62]

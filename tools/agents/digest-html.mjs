@@ -29,8 +29,9 @@ export const STATUS_VIEW = {
 };
 const ORDER = ["done", "accepting", "in_progress", "queued"];
 const STAGE_VIEW = {
-  1: { name: "Этап 1", goal: "Довести базовый функционал" },
-  2: { name: "Этап 2", goal: "AI-автоматизация" },
+  1: { name: "Этап 1", goal: "Починить то, что уже сломано" },
+  2: { name: "Этап 2", goal: "Новый функционал" },
+  3: { name: "Этап 3", goal: "AI-автоматизация" },
 };
 const PROJECT_VIEW = { nexeloq: "Nexeloq", groshly: "Groshly" };
 // Gmail send tools drop remote images, so the digest command switches logos to
@@ -255,7 +256,7 @@ function deploysCard(deploys) {
 
 export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS }) {
   logoSrc = logos;
-  const current = tasks.some((t) => t.stage === 1 && t.status !== "done") ? 1 : 2;
+  const current = [1, 2, 3].find((s) => tasks.some((t) => t.stage === s && t.status !== "done")) ?? 3;
   const stageList = tasks.filter((t) => t.stage === current);
   const c = countBy(stageList);
   const claude = state?.accounts?.find((a) => a.id === "claude");

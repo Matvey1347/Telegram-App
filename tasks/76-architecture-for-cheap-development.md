@@ -2,7 +2,7 @@
 id: 76
 title: Перестройка структуры кода ради дешёвой разработки (по частоте правок)
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 160
 depends: [72, 73]

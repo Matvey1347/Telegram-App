@@ -2,7 +2,7 @@
 id: 56
 title: Evals для AI-функций и агентов
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 102
 depends: [9]

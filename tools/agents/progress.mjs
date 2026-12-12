@@ -19,7 +19,7 @@ export const STATUSES = {
   queued: { label: "в очереди", color: "#c9ced6" },
 };
 export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
-export const STAGES = { 1: "Этап 1 · базовый функционал", 2: "Этап 2 · AI-автоматизация" };
+export const STAGES = { 1: "Этап 1 · починка существующего", 2: "Этап 2 · новый функционал", 3: "Этап 3 · AI-автоматизация" };
 export const PROVIDERS = ["claude", "codex"];
 export const RESERVE_PCT = 10; // weekly limit kept for the owner's own work
 
