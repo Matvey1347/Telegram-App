@@ -648,6 +648,80 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     await assertState(profile.id, debt.id, '700', 1);
   });
 
+  it('records a shared expense for a new debtor and a person who already owes, exactly and atomically', async () => {
+    const { profile, account, debt } = await fixture('OWED_TO_ME');
+    const { debts } = service(db);
+    const input = {
+      accountId: account.id,
+      occurredAt: '2026-01-02T12:00:00.000Z',
+    };
+    // 1000 - (333.33 + 333.33) is 333.34000000000003 in binary floats; an
+    // older cached form still sends that value as the own share.
+    const expense = await debts.createSharedExpense(profile.id, {
+      ...input,
+      amount: '1000',
+      ownShare: String(1000 - (333.33 + 333.33)),
+      participants: [
+        { name: 'New debtor', amount: '333.33', dueDate: '2027-01-01' },
+        { name: 'QA debt', amount: '333.33', dueDate: '2027-01-01' },
+      ],
+    });
+    expect(expense.transaction).toMatchObject({
+      amount: '1000',
+      economicAmount: '333.34',
+      purpose: 'ORDINARY',
+    });
+    const balances = async () =>
+      (
+        await db.financeDebt.findMany({
+          where: { profileId: profile.id },
+          orderBy: [{ amount: 'asc' }, { name: 'asc' }],
+        })
+      ).map((row) => [row.name, row.amount.toString(), row.originTransactionId]);
+    // The debt that already existed keeps its balance; each share is its own
+    // receivable linked to the payment.
+    const recorded = [
+      ['New debtor', '333.33', expense.transaction.id],
+      ['QA debt', '333.33', expense.transaction.id],
+      ['QA debt', '1000', null],
+    ];
+    expect(await balances()).toEqual(recorded);
+    expect(debt.originTransactionId).toBeNull();
+
+    // A split above the payment, a zero share and a zero debt write nothing.
+    await expect(
+      debts.createSharedExpense(profile.id, {
+        ...input,
+        amount: '100',
+        participants: [
+          { name: 'A', amount: '60', dueDate: '2027-01-01' },
+          { name: 'B', amount: '40.01', dueDate: '2027-01-01' },
+        ],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      debts.createSharedExpense(profile.id, {
+        ...input,
+        amount: '100',
+        participants: [{ name: 'A', amount: '0', dueDate: '2027-01-01' }],
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    await expect(
+      debts.create(profile.id, {
+        direction: 'OWED_TO_ME',
+        name: 'Zero',
+        amount: '0',
+        accountId: account.id,
+        recordTransaction: false,
+        dueDate: '2027-01-01',
+      }),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(await balances()).toEqual(recorded);
+    expect(
+      await db.financeTransaction.count({ where: { profileId: profile.id } }),
+    ).toBe(1);
+  });
+
   it('round-trips an originated debt and two settlements across profiles with immutable valuations and duplicate import protection', async () => {
     const source = await fixture();
     const target = await fixture();

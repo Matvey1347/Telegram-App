@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, type ComponentType } from "react";
+import { writeSessionHint } from "@finance-web/lib/session-hint";
 import { GroshlyApp } from "@finance-web/groshly/main";
 import { GroshlyLoadingScreen } from "@finance-web/components/groshly-loading-screen";
 import { GroshlyStartupError } from "@finance-web/components/groshly-startup-error";
@@ -154,6 +155,12 @@ export function GroshlyFinanceApp({
     settleDebt,
     saveSettings,
   } = groshlyPlanningActions(botId, model);
+
+  const sessionKnown = financeData.isFetchedAfterMount && !financeData.isError;
+  const sessionAuthenticated = Boolean(financeData.data?.authenticated);
+  useEffect(() => {
+    if (sessionKnown) writeSessionHint(sessionAuthenticated);
+  }, [sessionKnown, sessionAuthenticated]);
 
   if (!financeData.isFetchedAfterMount) {
     return <GroshlyLoadingScreen />;
