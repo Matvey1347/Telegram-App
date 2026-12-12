@@ -3,10 +3,10 @@ id: 84
 title: Jest API иногда падает с SIGSEGV (код 139), runInBand всегда
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 7
 depends: []
-links: замечено в PR #80, #84 (R27), #82 (R1), #76 (R24)
+links: PR #89
 estimate: 3
 ---
 `pnpm --filter api test -- --runInBand` падает с кодом 139 без сводки; в шардированном прогоне воркер изредка падает с SIGSEGV, один набор не досчитан. Найти причину (тяжёлый нативный модуль, лимит памяти, версия Node, конкретный spec, например CRM DTO), устранить или изолировать, чтобы AGENTS.md-команда `pnpm --filter api test -- --runInBand` проходила стабильно. Это тратит токены на повторные прогоны у каждого исполнителя. Результат: причина, исправление, три чистых прогона подряд.
