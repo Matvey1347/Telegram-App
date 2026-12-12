@@ -78,6 +78,7 @@ export function groshlySnapshot({
       debtSettlementDebtId?: string | null;
       accountId: string;
       categoryId?: string | null;
+      splits?: { categoryId: string | null; amount: string }[];
       type: "INCOME" | "EXPENSE";
       purpose:
         | "ORDINARY"
@@ -167,6 +168,10 @@ export function groshlySnapshot({
         recurringId: transaction.recurringPaymentId || "",
         accountId: transaction.accountId,
         categoryId: transaction.categoryId || "",
+        splits: transaction.splits?.map((part) => ({
+          categoryId: part.categoryId || "",
+          amount: Number(part.amount),
+        })),
         title: transaction.description || "",
         emoji: emoji(transaction.category?.iconPresentation, "🧾"),
         date: transaction.occurredAt.slice(0, 10),

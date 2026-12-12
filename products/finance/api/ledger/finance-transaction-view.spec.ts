@@ -24,7 +24,7 @@ describe('financeTransactionView', () => {
     deletedAt: null,
     account: null,
     category: null,
-    _count: { items: 0 },
+    items: [],
   } as const;
 
   it('includes the linked recurring payment in history rows', () => {
@@ -42,5 +42,52 @@ describe('financeTransactionView', () => {
       recurringPaymentOccurrence: null,
     } as Parameters<typeof financeTransactionView>[0]);
     expect(result.recurringPaymentId).toBeNull();
+  });
+  describe('splits', () => {
+    const view = (items: { categoryId: string | null; totalAmount: number }[], extra = {}) =>
+      financeTransactionView({
+        ...transaction,
+        recurringPaymentOccurrence: null,
+        amount: new Prisma.Decimal(100),
+        items: items.map((item) => ({
+          categoryId: item.categoryId,
+          totalAmount: new Prisma.Decimal(item.totalAmount),
+        })),
+        ...extra,
+      } as unknown as Parameters<typeof financeTransactionView>[0]);
+
+    it('exposes category parts that add up to the amount, cents included', () => {
+      const result = view([
+        { categoryId: 'a', totalAmount: 33.34 },
+        { categoryId: 'b', totalAmount: 33.33 },
+        { categoryId: 'c', totalAmount: 33.33 },
+      ]);
+      expect(result.splits).toEqual([
+        { categoryId: 'a', amount: '33.34' },
+        { categoryId: 'b', amount: '33.33' },
+        { categoryId: 'c', amount: '33.33' },
+      ]);
+      expect(result.itemCount).toBe(3);
+    });
+
+    it('keeps a part whose category was deleted as uncategorized', () => {
+      const result = view([
+        { categoryId: 'a', totalAmount: 50 },
+        { categoryId: null, totalAmount: 50 },
+      ]);
+      expect(result.splits).toEqual([
+        { categoryId: 'a', amount: '50' },
+        { categoryId: null, amount: '50' },
+      ]);
+    });
+
+    it.each([
+      ['a single item', [{ categoryId: 'a', totalAmount: 100 }], {}],
+      ['parts that do not add up', [{ categoryId: 'a', totalAmount: 60 }, { categoryId: 'b', totalAmount: 30 }], {}],
+      ['items without any category', [{ categoryId: null, totalAmount: 50 }, { categoryId: null, totalAmount: 50 }], {}],
+      ['a non-ordinary purpose', [{ categoryId: 'a', totalAmount: 50 }, { categoryId: 'b', totalAmount: 50 }], { purpose: 'DEBT_REPAYMENT' }],
+    ])('omits splits for %s', (_name, items, extra) => {
+      expect(view(items, extra).splits).toBeUndefined();
+    });
   });
 });
