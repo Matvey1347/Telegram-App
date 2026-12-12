@@ -170,14 +170,34 @@ calls it until the plan endpoint (R1b3), so in production the wake below finds
 no intent and makes no Telegram call.
 
 **Wake.** `telegram.managed_posts.reconcile_due` is also due at the earliest
-`scheduleCheckAt` of a post that is `SCHEDULED`, `PUBLISHING`, `FAILED` or
-`PUBLISHED` and has a target (`managedPostScheduleIntentWhere`); no timer or
-polling is added. A published post is included only so that its next pass
-clears the intent (no Telegram call). The partial index
-`TelegramManagedPost_scheduleCheckAt_pending_idx` (`scheduleCheckAt` where it
-is set, migration `20261212090000_managed_post_schedule_check_index`, built
-`CONCURRENTLY`) serves the wake and the flood deferral; it holds only posts
-with a planned read-back.
+`scheduleCheckAt` of a post that is `SCHEDULED`, `PUBLISHING` or `FAILED` and
+has a target (`managedPostScheduleIntentWhere`); no timer or polling is added.
+After identity reconciliation (which marks native posts published), every run
+clears what is left of the intent of published posts in one statement
+(`clearPublished`): a moved post has no read-back planned after its last look,
+so this cannot wait for one. The partial index
+`TelegramManagedPost_scheduleCheckAt_pending_idx` on `scheduleCheckAt` where
+`scheduleTargetAt` is set (migration
+`20261212090000_managed_post_schedule_check_index`, built `CONCURRENTLY`)
+serves the wake, the flood deferral and that clearing; it holds only posts
+with a move intent.
+
+*Index check after deploy.* An interrupted `CONCURRENTLY` build leaves an
+INVALID index, and a repeated migration skips it (`IF NOT EXISTS`). After the
+deploy, this must return `true`:
+
+```sql
+SELECT indisvalid FROM pg_index
+WHERE indexrelid = '"TelegramManagedPost_scheduleCheckAt_pending_idx"'::regclass;
+```
+
+If it returns `false`, rebuild it outside a publication window:
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS "TelegramManagedPost_scheduleCheckAt_pending_idx";
+CREATE INDEX CONCURRENTLY "TelegramManagedPost_scheduleCheckAt_pending_idx"
+ON "TelegramManagedPost"("scheduleCheckAt") WHERE "scheduleTargetAt" IS NOT NULL;
+```
 Each run first calls `convergeDue`: due intents, oldest first, one after
 another, listed `MANAGED_POST_MOVES_PER_WAKE` (5) at a time, batch after batch
 until none is due or 60 seconds (monotonic clock) have passed; no move or

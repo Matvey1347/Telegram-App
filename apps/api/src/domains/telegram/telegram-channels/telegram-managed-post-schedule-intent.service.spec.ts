@@ -629,16 +629,28 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
     );
   });
 
-  it('clears the intent of a post published meanwhile at its next read-back', async () => {
-    const { service, post, mtproto } = setup({ status: 'PUBLISHED' });
+  it('clears the intent of a post published after its last look', async () => {
+    // A moved post has no read-back planned after its last look.
+    const { service, post, mtproto } = setup({
+      status: 'PUBLISHED',
+      scheduleCheckAt: null,
+    });
 
-    await expect(service.convergeDue()).resolves.toBe(0);
+    await expect(service.clearPublished()).resolves.toBe(1);
     expect(post).toMatchObject({
       scheduleTargetAt: null,
       scheduleCheckAt: null,
+      scheduleIntentError: null,
       scheduleIntentTimes: [],
     });
     expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+  });
+
+  it('leaves the intent of a post still scheduled', async () => {
+    const { service, post } = setup();
+
+    await expect(service.clearPublished()).resolves.toBe(0);
+    expect(post.scheduleTargetAt).not.toBeNull();
   });
 
   it('reads nothing of a move that is not due', async () => {

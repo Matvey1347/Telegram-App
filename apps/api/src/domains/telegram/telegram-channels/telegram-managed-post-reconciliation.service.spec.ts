@@ -219,7 +219,7 @@ describe('TelegramManagedPostReconciliationService automatic deletion', () => {
 });
 
 describe('TelegramManagedPostReconciliationService schedule moves', () => {
-  it('converges due moves before the identity checks of the wake', async () => {
+  it('converges due moves before the identity checks, and clears published intents after them', async () => {
     const order: string[] = [];
     const identity = {
       reconcilePendingWorkspaces: jest.fn(() => {
@@ -231,6 +231,10 @@ describe('TelegramManagedPostReconciliationService schedule moves', () => {
       convergeDue: jest.fn(() => {
         order.push('moves');
         return Promise.resolve(2);
+      }),
+      clearPublished: jest.fn(() => {
+        order.push('clear');
+        return Promise.resolve(1);
       }),
     };
     const prisma = {
@@ -252,7 +256,8 @@ describe('TelegramManagedPostReconciliationService schedule moves', () => {
 
     await expect(service.reconcileAllDueManagedPosts()).resolves.toMatchObject({
       moves: 2,
+      clearedIntents: 1,
     });
-    expect(order).toEqual(['moves', 'identity']);
+    expect(order).toEqual(['moves', 'identity', 'clear']);
   });
 });

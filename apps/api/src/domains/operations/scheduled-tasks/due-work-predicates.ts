@@ -175,7 +175,7 @@ export function adPlacementLifecycleReadyWhere(): Prisma.TelegramAdSalePlacement
 /**
  * A move request whose next read-back is planned. Failed or being-sent posts
  * stay included: they are looked at again in case they return to SCHEDULED.
- * A published one is included so that its pass clears the intent.
+ * A published one is cleared by each reconcile_due run, not woken for.
  */
 export const managedPostScheduleIntentWhere = {
   status: {
@@ -183,7 +183,6 @@ export const managedPostScheduleIntentWhere = {
       TelegramManagedPostStatus.SCHEDULED,
       TelegramManagedPostStatus.PUBLISHING,
       TelegramManagedPostStatus.FAILED,
-      TelegramManagedPostStatus.PUBLISHED,
     ],
   },
   scheduleTargetAt: { not: null },

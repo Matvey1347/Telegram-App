@@ -6248,7 +6248,7 @@ model TelegramManagedPost {
   @@index([workspaceId, telegramChannelId, plannerRunId], map: "TelegramManagedPost_workspaceId_telegramChannelId_plannerRunId_")
   @@index([workspaceId, telegramChannelId, plannerSlotId], map: "TelegramManagedPost_workspaceId_telegramChannelId_plannerSlotId")
   // Partial index "TelegramManagedPost_scheduleCheckAt_pending_idx" on
-  // (scheduleCheckAt) WHERE scheduleCheckAt IS NOT NULL: in its migration only,
+  // (scheduleCheckAt) WHERE scheduleTargetAt IS NOT NULL: in its migration only,
   // for the same reason.
   @@index([status, scheduledAt])
   @@index([status, deliveryNextAttemptAt])

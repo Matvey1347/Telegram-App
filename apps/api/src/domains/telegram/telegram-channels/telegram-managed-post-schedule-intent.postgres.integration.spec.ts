@@ -552,6 +552,31 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
     }
   });
 
+  it('clears the intent of a moved post once it is published, with no read-back left', async () => {
+    const still = await otherMove('account-other', new Date());
+    try {
+      await service().converge(workspaceId, postId);
+      // After the last look nothing more is planned; then Telegram publishes.
+      await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: { scheduleCheckAt: null, status: 'PUBLISHED' },
+      });
+      await expect(service().clearPublished()).resolves.toBe(1);
+      expect(await read()).toMatchObject({
+        scheduleTargetAt: null,
+        scheduleCheckAt: null,
+        scheduleIntentError: null,
+        scheduleIntentTimes: [],
+      });
+      const scheduled = await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: still.id },
+      });
+      expect(scheduled.scheduleTargetAt).toEqual(to);
+    } finally {
+      await db.telegramManagedPost.delete({ where: { id: still.id } });
+    }
+  });
+
   it('converges only due moves in a reconcile_due wake', async () => {
     const later = await otherMove(
       'account-other',
