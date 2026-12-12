@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type WorkspaceJob as WorkspaceJobRow } from '@prisma/client';
 import type {
   WorkspaceJob,
@@ -19,6 +19,7 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
 import { WORKSPACE_JOB_ATTEMPTS_EXHAUSTED } from './workspace-job-retry';
 import { WorkspaceJobRunner } from './workspace-job-runner.service';
+import { stableJson } from './workspace-job-fingerprint';
 import {
   isActiveWorkspaceJob,
   toWorkspaceJob,
@@ -57,27 +58,6 @@ const ACTIVE = ['QUEUED', 'RUNNING'];
 const NO_PAYLOAD = { payload: true } as const;
 const VIEW = { payload: true, payloadHash: true } as const;
 
-/** Key-order independent JSON, so a re-serialized form hashes the same. */
-export function stableJson(value: unknown): string {
-  if (value instanceof Date) return JSON.stringify(value.toISOString());
-  if (Array.isArray(value)) return `[${value.map(stableJson).join(',')}]`;
-  if (value && typeof value === 'object') {
-    const prototype: unknown = Object.getPrototypeOf(value);
-    if (prototype !== Object.prototype && prototype !== null) {
-      // A Map or class instance would serialize as `{}` and make two
-      // different requests look identical.
-      throw new TypeError('A job fingerprint must be plain JSON data');
-    }
-    const record = value as Record<string, unknown>;
-    const entries = Object.keys(record)
-      .filter((key) => record[key] !== undefined)
-      .sort()
-      .map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`);
-    return `{${entries.join(',')}}`;
-  }
-  return JSON.stringify(value) ?? 'null';
-}
-
 function conflict(
   code: string,
   message: string,
@@ -100,6 +80,8 @@ function conflict(
  */
 @Injectable()
 export class WorkspaceJobsService {
+  private readonly logger = new Logger(WorkspaceJobsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspace: WorkspaceService,
@@ -193,7 +175,23 @@ export class WorkspaceJobsService {
 
   async get(userId: string, id: string): Promise<WorkspaceJob> {
     const { row, canManage } = await this.visible(userId, id, 'view');
-    return this.shape(row, canManage);
+    // A flagged job whose executor is gone ends when its kind has no executor
+    // in this build to end it: it must not hold its subject for good. Asked
+    // only once the lease has run out, so polling adds no query before that.
+    const now = new Date();
+    const abandoned =
+      row.status === 'RUNNING' &&
+      row.cancelRequestedAt &&
+      row.leaseUntil &&
+      row.leaseUntil < now &&
+      !this.registry.get(row.kind) &&
+      (await this.endWithoutExecutor(row, now));
+    if (!abandoned) return this.shape(row, canManage);
+    const ended = await this.prisma.workspaceJob.findFirst({
+      where: { id, workspaceId: row.workspaceId },
+      omit: VIEW,
+    });
+    return this.shape(ended ?? row, canManage);
   }
 
   /**
@@ -224,27 +222,18 @@ export class WorkspaceJobsService {
     const { row: found } = await this.visible(userId, id, 'manage');
     const { workspaceId } = found;
     const now = new Date();
-    // A queued job has no executor to stop, so it ends at once. A running
-    // one is only flagged; its executor stops before the next step.
-    const ended = await this.prisma.workspaceJob.updateMany({
-      where: { id, workspaceId, status: 'QUEUED' },
-      data: {
-        status: 'CANCELLED',
-        cancelRequestedAt: now,
-        finishedAt: now,
-        expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),
-        nextAttemptAt: null,
-        payload: Prisma.DbNull,
-      },
-    });
-    if (!ended.count) {
+    // A job without an executor ends at once. A running one is only flagged;
+    // its executor stops before the next step.
+    const ended = await this.endWithoutExecutor(found, now);
+    if (!ended) {
       await this.prisma.workspaceJob.updateMany({
         where: { id, workspaceId, status: 'RUNNING', cancelRequestedAt: null },
         data: { cancelRequestedAt: now },
       });
-      // Stops before the next step if the job runs in this process.
-      this.runner.notifyCancel(id);
     }
+    // Stops before the next step if the job runs in this process, also when
+    // it lost its lease while the process stayed alive.
+    this.runner.notifyCancel(id);
     const row = await this.prisma.workspaceJob.findFirst({
       where: { id, workspaceId },
       omit: VIEW,
@@ -261,6 +250,50 @@ export class WorkspaceJobsService {
       );
     }
     return this.shape(row);
+  }
+
+  /**
+   * Cancels a job that no executor holds: a queued one, or a running one
+   * whose lease ran out. A live executor renews the lease; one that could not
+   * (a paused process, a database it cannot reach) stops at its next write,
+   * but the step it is in may still complete. This is the same assumption the
+   * runner makes when it takes over a job with an expired lease.
+   */
+  private async endWithoutExecutor(
+    job: Pick<
+      WorkspaceJobRow,
+      'id' | 'workspaceId' | 'kind' | 'status' | 'cancelRequestedAt'
+    >,
+    now: Date,
+  ) {
+    const { id, workspaceId } = job;
+    const { count } = await this.prisma.workspaceJob.updateMany({
+      where: {
+        id,
+        workspaceId,
+        OR: [
+          { status: 'QUEUED' },
+          { status: 'RUNNING', leaseUntil: { lt: now } },
+        ],
+      },
+      data: {
+        status: 'CANCELLED',
+        cancelRequestedAt: job.cancelRequestedAt ?? now,
+        finishedAt: now,
+        expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),
+        nextAttemptAt: null,
+        leaseToken: null,
+        leaseUntil: null,
+        payload: Prisma.DbNull,
+      },
+    });
+    if (count && job.status === 'RUNNING') {
+      // Its last step may have happened without a record of the outcome.
+      this.logger.warn(
+        `WORKSPACE_JOB_CANCELLED_WITHOUT_EXECUTOR ${job.kind} ${id}`,
+      );
+    }
+    return count > 0;
   }
 
   /**

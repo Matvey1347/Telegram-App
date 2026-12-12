@@ -137,10 +137,51 @@ describe('read-only Telegram recovery snapshot', () => {
       scheduledMessages: [],
       error:
         'Telegram scheduled queue could not be read; absence is unverified.',
+      errorClass: 'UNCLASSIFIED_Error',
     });
     expect(result.accounts[1].scheduledMessages).toHaveLength(1);
     expect(h.transport.getScheduledHistory).toHaveBeenCalledTimes(3);
     expect(JSON.stringify(result)).not.toMatch(/SECRET|private-session/);
+  });
+
+  it('names why each sender queue could not be read without echoing the exception', async () => {
+    const h = harness();
+    h.transport.getScheduledHistory
+      .mockRejectedValueOnce(
+        Object.assign(new Error('400: CHANNEL_INVALID private-session'), {
+          errorMessage: 'CHANNEL_INVALID',
+        }),
+      )
+      .mockRejectedValueOnce(
+        new Error(
+          'Could not resolve the Telegram channel for this connected account.',
+        ),
+      );
+    h.transport.getManagedPostMessages.mockRejectedValue(
+      new Error('Telegram published history timed out after 10000ms'),
+    );
+    const result = await h.service.snapshot('user', 'channel');
+    expect(result.accounts.map((account) => account.errorClass)).toEqual([
+      'RPC_CHANNEL_INVALID',
+      'CHANNEL_UNRESOLVED',
+      undefined,
+    ]);
+    expect(result.publishedHistoryErrorClass).toBe('TIMEOUT');
+    expect(JSON.stringify(result)).not.toMatch(/private-session|400:/);
+  });
+
+  it('separates stored credentials that cannot be decrypted from a Telegram failure', async () => {
+    const h = harness();
+    h.access.accountCredentials.mockImplementationOnce(() => {
+      throw new Error('Unsupported state or unable to authenticate data');
+    });
+    const result = await h.service.snapshot('user', 'channel');
+    expect(result.accounts[0]).toMatchObject({
+      accountId: 'first',
+      errorClass: 'CREDENTIALS_UNREADABLE',
+    });
+    expect(result.accounts[1].errorClass).toBeUndefined();
+    expect(h.transport.getScheduledHistory).toHaveBeenCalledTimes(2);
   });
 
   it('rejects an inaccessible workspace channel before reading accounts or Telegram', async () => {

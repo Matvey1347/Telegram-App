@@ -10,6 +10,7 @@ import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
 import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
 
 @Module({
@@ -28,6 +29,7 @@ import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-j
     CrossPromotionPlanDraftService,
     CrossPromotionPublicationPostResolverService,
     CrossPromotionPublicationTimeMoveService,
+    CrossPromotionScheduleJob,
   ],
   exports: [CrossPromotionPlanLifecycleService],
 })

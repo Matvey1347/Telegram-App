@@ -11,7 +11,7 @@ describe('ScheduledTaskWakeTimer', () => {
   afterAll(() => jest.useRealTimers());
 
   it('waits for a live claim to expire without querying in a zero-delay loop', async () => {
-    const claimExpiresAt = new Date(now.getTime() + 60_000);
+    const claimExpiresAt = new Date(now.getTime() + 20_000);
     const findFirst = jest
       .fn()
       .mockResolvedValueOnce(null)
@@ -29,13 +29,35 @@ describe('ScheduledTaskWakeTimer', () => {
     await timer.scheduleNext();
 
     expect(jest.getTimerCount()).toBe(1);
-    await jest.advanceTimersByTimeAsync(59_999);
+    await jest.advanceTimersByTimeAsync(19_999);
     expect(findFirst).toHaveBeenCalledTimes(2);
     expect(onWake).not.toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(1);
     expect(onWake).toHaveBeenCalledTimes(1);
     timer.destroy();
   });
+  it('rechecks a long foreign claim within 30 seconds', async () => {
+    const findFirst = jest
+      .fn()
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        nextScheduledRunAt: new Date(now.getTime() - 60_000),
+        scheduledClaimExpiresAt: new Date(now.getTime() + 600_000),
+      });
+    const onWake = jest.fn().mockResolvedValue(undefined);
+    const timer = new ScheduledTaskWakeTimer(
+      { scheduledTaskConfig: { findFirst } } as never,
+      onWake,
+      jest.fn(),
+    );
+    await timer.scheduleNext();
+    await jest.advanceTimersByTimeAsync(29_999);
+    expect(onWake).not.toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(1);
+    expect(onWake).toHaveBeenCalledTimes(1);
+    timer.destroy();
+  });
+
   it('keeps the publication wake and error recovery independent', async () => {
     const publicationAt = new Date(now.getTime() + 10_000);
     const findFirst = jest
