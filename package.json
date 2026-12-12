@@ -33,7 +33,7 @@
     "env:check": "node scripts/quality/check-env-profile.mjs",
     "i18n:check": "node scripts/quality/check-i18n.mjs",
     "architecture:check": "node --test scripts/quality/architecture-policy.test.mjs && node scripts/quality/check-architecture.mjs",
-    "test:api": "pnpm --filter api exec jest --runInBand",
+    "test:api": "pnpm --filter api exec node ../../scripts/dev/pinned-node.mjs jest --runInBand",
     "test:web": "pnpm --filter web exec vitest run",
     "test:finance": "pnpm --filter finance-api test && pnpm --filter @telegram-system/finance-web exec vitest run",
     "check": "pnpm db:generate && pnpm architecture:check && pnpm i18n:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
