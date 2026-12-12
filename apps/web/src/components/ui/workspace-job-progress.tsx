@@ -39,7 +39,6 @@ export function WorkspaceJobProgress({
       : t(`workspaceJobs.phase.${phase}`);
   return (
     <div
-      role="status"
       className={`rounded-lg border border-blue-900/70 bg-blue-950/20 p-3 text-xs text-blue-100 ${className}`}
     >
       <p className="flex items-center justify-between gap-2 font-medium">
@@ -48,11 +47,14 @@ export function WorkspaceJobProgress({
           {completed} / {total}
         </span>
       </p>
+      {/* Not a live region: it changes with every poll. */}
       <div
         role="progressbar"
+        aria-label={stage}
         aria-valuemin={0}
-        aria-valuemax={total}
+        aria-valuemax={Math.max(total, 1)}
         aria-valuenow={completed}
+        aria-valuetext={`${completed} / ${total}`}
         className="mt-2 h-1 overflow-hidden rounded-full bg-blue-950"
       >
         <div

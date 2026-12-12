@@ -25,6 +25,7 @@ export const workspaceJobKinds: Partial<
     title: "workspaceJobs.kind.cross_promotion.schedule",
     // What the page refreshed itself while scheduling ran in its own request.
     refresh: () => [
+      // Every list of plans: the calendar's event editor reads one by kind.
       crossPromotionPlanKeys.all,
       telegramChannelKeys.lists(),
       telegramChannelKeys.cardLists(),

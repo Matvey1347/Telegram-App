@@ -32,6 +32,8 @@ const polled = (
 ): WorkspaceJob =>
   ({ ...from, cancelRequested: false, ...change }) as WorkspaceJob;
 
+const bar = () => screen.getByRole("progressbar");
+
 describe("WorkspaceJobProgress", () => {
   beforeEach(() => {
     followed.job = null;
@@ -42,14 +44,13 @@ describe("WorkspaceJobProgress", () => {
     const listed = summary(2);
     render(<WorkspaceJobProgress summary={listed} />);
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "workspaceJobs.phase.CREATING_POSTS",
-    );
-    expect(screen.getByRole("status")).toHaveTextContent("2 / 5");
-    expect(screen.getByRole("progressbar")).toHaveAttribute(
-      "aria-valuenow",
-      "2",
-    );
+    expect(bar()).toHaveAccessibleName("workspaceJobs.phase.CREATING_POSTS");
+    expect(bar()).toHaveAttribute("aria-valuetext", "2 / 5");
+    expect(bar()).toHaveAttribute("aria-valuenow", "2");
+    expect(bar()).toHaveAttribute("aria-valuemax", "5");
+    expect(screen.getByText("2 / 5")).toBeVisible();
+    // It changes with every poll: a live region would be read out each time.
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
     expect(followed.read).toHaveBeenCalledWith(listed.id, { watch: true });
   });
 
@@ -60,10 +61,8 @@ describe("WorkspaceJobProgress", () => {
     });
     render(<WorkspaceJobProgress summary={listed} />);
 
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "workspaceJobs.phase.SCHEDULING",
-    );
-    expect(screen.getByRole("status")).toHaveTextContent("4 / 5");
+    expect(bar()).toHaveAccessibleName("workspaceJobs.phase.SCHEDULING");
+    expect(bar()).toHaveAttribute("aria-valuetext", "4 / 5");
   });
 
   it("does not step back when the list was read after the last poll", () => {
@@ -71,22 +70,18 @@ describe("WorkspaceJobProgress", () => {
     followed.job = polled(summary(3));
     render(<WorkspaceJobProgress summary={listed} />);
 
-    expect(screen.getByRole("status")).toHaveTextContent("4 / 5");
+    expect(bar()).toHaveAttribute("aria-valuetext", "4 / 5");
   });
 
   it("says that a job waits in the queue or is being stopped", () => {
     const waiting = summary(0, "QUEUED");
     const { rerender } = render(<WorkspaceJobProgress summary={waiting} />);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "workspaceJobs.queued",
-    );
+    expect(bar()).toHaveAccessibleName("workspaceJobs.queued");
 
     const running = summary(1);
     followed.job = polled(running, { cancelRequested: true });
     rerender(<WorkspaceJobProgress summary={running} />);
-    expect(screen.getByRole("status")).toHaveTextContent(
-      "workspaceJobs.stopping",
-    );
+    expect(bar()).toHaveAccessibleName("workspaceJobs.stopping");
   });
 
   it("shows nothing once the job has ended, while the list is being read again", () => {
@@ -97,6 +92,6 @@ describe("WorkspaceJobProgress", () => {
     });
     render(<WorkspaceJobProgress summary={listed} />);
 
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
   });
 });

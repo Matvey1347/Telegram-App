@@ -424,7 +424,10 @@ describe("CrossPromotionPlanCard", () => {
         progress: { phase: "CREATING_POSTS", completed: 1, total: 3, failed: 0 },
       }),
     );
-    expect(screen.getByRole("status")).toHaveTextContent("1 / 3");
+    expect(screen.getByRole("progressbar")).toHaveAttribute(
+      "aria-valuetext",
+      "1 / 3",
+    );
     expect(
       screen.queryByText("This placement was not scheduled."),
     ).not.toBeInTheDocument();
@@ -434,7 +437,7 @@ describe("CrossPromotionPlanCard", () => {
 
     // The job is over and the list read again: the plan speaks for itself.
     rerender(card(null));
-    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
     expect(
       screen.getByText("This placement was not scheduled."),
     ).toBeInTheDocument();
