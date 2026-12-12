@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { splitConsumerFinanceSharedExpense } from "@telegram-system/shared";
 import type {
   ConsumerFinanceAccount,
   ConsumerFinanceInvestment,
@@ -45,7 +46,8 @@ type TransactionMeaning =
   | "REGULAR_PAYMENT";
 
 function normalizeMoneyInput(value: string) {
-  return value.replace(/,/g, ".");
+  // Pasted amounts carry spaces ("1 000,50 "), which the API rejects.
+  return value.replace(/\s/g, "").replace(/,/g, ".");
 }
 
 function moneyValue(value: string) {
@@ -138,15 +140,20 @@ export function FinanceTransactionEditor({
     (sum, participant) => sum + moneyValue(participant.amount),
     0,
   );
+  // Exact split shared with the API. Float arithmetic here used to send an
+  // own share like 333.34000000000003, which the API rejected.
+  const split = splitConsumerFinanceSharedExpense(
+    amount,
+    participants.map((participant) => participant.amount),
+  );
   const sharedValid =
     meaning !== "SHARED_EXPENSE" ||
-    (participants.every(
+    (!!split &&
+      participants.every(
         (participant) =>
           !!participant.name.trim() &&
-          moneyValue(participant.amount) > 0 &&
           /^\d{4}-\d{2}-\d{2}$/.test(participant.dueDate),
-      ) &&
-      participantTotal <= moneyValue(amount));
+      ));
   const valid =
     !!account &&
     moneyValue(amount) > 0 &&
@@ -204,7 +211,7 @@ export function FinanceTransactionEditor({
             accountId: payload.accountId,
             categoryId: payload.categoryId,
             amount,
-            ownShare: (moneyValue(amount) - participantTotal).toString(),
+            ownShare: split?.ownShare,
             description: payload.description,
             occurredAt: payload.occurredAt,
             necessity: payload.necessity,

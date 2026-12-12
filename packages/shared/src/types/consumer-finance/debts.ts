@@ -37,7 +37,11 @@ export type ConsumerFinanceSharedExpenseInput = {
   accountId: string;
   categoryId?: string;
   amount: string;
-  ownShare: string;
+  /**
+   * Optional cross-check. The server derives the own share as the paid amount
+   * minus the participant shares and rejects a different value.
+   */
+  ownShare?: string;
   description?: string;
   occurredAt: string;
   necessity?: "UNSPECIFIED" | "REQUIRED" | "DISCRETIONARY";

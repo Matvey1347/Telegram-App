@@ -75,7 +75,7 @@ jobs:
         env:
           # Node 20 runner hit its ~2 GiB V8 heap limit during API tsc.
           NODE_OPTIONS: --max-old-space-size=4096
-      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
+      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
       - name: API lint (legacy debt report)
@@ -84,6 +84,48 @@ jobs:
       - run: pnpm --filter api build
       - run: pnpm test:deployment
       - run: node scripts/deployment/check-railway-build.mjs api
+
+  e2e-owner-flows:
+    # Browser scenarios for the owner's key flows (docs/qa/E2E_OWNER_FLOWS.md).
+    # Pull requests only: main is already gated by the PR run.
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: e2e_owner_flows
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d e2e_owner_flows"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e_owner_flows?schema=public
+      E2E_DATABASE_URL: postgresql://postgres:postgres@127.0.0.1:5432/e2e_owner_flows?schema=public
+      QA_CHROMIUM_EXECUTABLE: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm db:generate
+      - run: pnpm db:deploy:safe
+      - run: pnpm --filter api build
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+      - run: pnpm --filter web build
+        env:
+          NEXT_PUBLIC_API_URL: http://localhost:4000/api
+      - run: pnpm test:e2e
 
   prisma-baseline:
     runs-on: ubuntu-latest
