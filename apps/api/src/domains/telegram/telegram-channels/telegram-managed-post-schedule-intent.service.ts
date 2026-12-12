@@ -1,4 +1,4 @@
-import { HttpException, Injectable } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import type { TelegramManagedPost } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
@@ -7,6 +7,7 @@ import {
   telegramFloodWaitMs,
 } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
+import { managedPostScheduleIntentWhere } from '../../operations/scheduled-tasks/due-work-predicates';
 
 /** Closer than this to any time the post may go out, no edit is sent. */
 export const MANAGED_POST_MOVE_CUTOFF_MS = 2 * 60_000;
@@ -19,6 +20,10 @@ export const MANAGED_POST_MOVE_RECHECK_MS = 60_000;
 export const MANAGED_POST_MOVE_REFUSED_RECHECK_MS = 15 * 60_000;
 /** A publication of the same account within this window goes first. */
 export const MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS = 5 * 60_000;
+/** Due move read-backs per reconcile_due wake, one at a time. */
+export const MANAGED_POST_MOVES_PER_WAKE = 5;
+/** No further move of a wake starts after this. */
+const MOVES_BUDGET_MS = 60_000;
 /** One edit batch; the transport stops sending past it. */
 const EDIT_BUDGET_MS = 20_000;
 const PART_GONE = 'Part of the post left the scheduled queue.';
@@ -54,9 +59,17 @@ const second = (instant: number) => Math.floor(instant / 1000);
 const observed = (dates: (string | null)[] | null) =>
   dates?.every(Boolean) ? (dates as string[]).map(Date.parse) : null;
 
-/** The pause after a definite answer: never shorter than a flood wait. */
-const pauseAfter = (error: Error) =>
-  Math.max(MANAGED_POST_MOVE_REFUSED_RECHECK_MS, telegramFloodWaitMs(error));
+/**
+ * The pause after a definite answer: a flood wait exactly (at least a
+ * minute), so a short one does not leave an album split until the cutoff;
+ * any other refusal, 15 minutes.
+ */
+const pauseAfter = (error: Error) => {
+  const flood = telegramFloodWaitMs(error);
+  return flood
+    ? Math.max(MANAGED_POST_MOVE_RECHECK_MS, flood)
+    : MANAGED_POST_MOVE_REFUSED_RECHECK_MS;
+};
 
 /** A last look this long before an instant still leaves room to correct it. */
 const lookBefore = (instant: number) =>
@@ -73,19 +86,64 @@ const lookBefore = (instant: number) =>
  */
 @Injectable()
 export class TelegramManagedPostScheduleIntentService {
+  private readonly logger = new Logger(
+    TelegramManagedPostScheduleIntentService.name,
+  );
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: TelegramChannelAccessService,
     private readonly mtproto: TelegramMtprotoClient,
   ) {}
 
-  /** One pass of a pending intent; null when there is nothing to converge. */
+  /**
+   * reconcile_due: the due intents, oldest first, one at a time, within the
+   * budget. A failure of one move never stops the others.
+   */
+  async convergeDue() {
+    const started = performance.now();
+    const due = await this.prisma.telegramManagedPost.findMany({
+      where: {
+        ...managedPostScheduleIntentWhere,
+        scheduleCheckAt: { lte: new Date() },
+      },
+      orderBy: { scheduleCheckAt: 'asc' },
+      select: { id: true, workspaceId: true },
+      take: MANAGED_POST_MOVES_PER_WAKE,
+    });
+    let passes = 0;
+    for (const post of due) {
+      if (performance.now() - started > MOVES_BUDGET_MS) break;
+      const outcome = await this.converge(post.workspaceId, post.id, {
+        dueBy: new Date(),
+      }).catch((error: unknown) => {
+        this.logger.warn(
+          `Schedule move of post ${post.id} failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+        return null;
+      });
+      if (outcome) passes += 1;
+    }
+    return passes;
+  }
+
+  /**
+   * One pass of a pending intent; null when there is nothing to converge,
+   * or (with dueBy) when it is no longer due, e.g. deferred by a flood wait
+   * of its account meanwhile.
+   */
   async converge(
     workspaceId: string,
     postId: string,
+    options: { dueBy?: Date } = {},
   ): Promise<ManagedPostMoveOutcome | null> {
     const post = await this.load(workspaceId, postId);
     if (!post?.scheduleTargetAt) return null;
+    if (
+      options.dueBy &&
+      !(post.scheduleCheckAt && post.scheduleCheckAt <= options.dueBy)
+    )
+      return null;
     if (post.status === 'PUBLISHED') {
       // The intent and its chain are over.
       await this.prisma.telegramManagedPost.updateMany({
@@ -294,6 +352,23 @@ export class TelegramManagedPostScheduleIntentService {
           ...(error === undefined ? {} : { scheduleIntentError: error }),
         },
       });
+      // A flood wait holds the whole account, also when a newer request took
+      // this post over: its other moves wait it out instead of each meeting
+      // it with a read of its own.
+      const flood = refused ? telegramFloodWaitMs(refused) : 0;
+      if (flood) {
+        const until = new Date(now + flood);
+        await tx.telegramManagedPost.updateMany({
+          where: {
+            id: { not: post.id },
+            sourceType: 'MTPROTO',
+            sourceId: post.sourceId,
+            scheduleTargetAt: { not: null },
+            scheduleCheckAt: { lt: until },
+          },
+          data: { scheduleCheckAt: until },
+        });
+      }
       // A kept replacement acknowledgement follows the observed time, so
       // recovery and the ordinary cancellation still match the post.
       if (saved.count === 1 && uniform)

@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { type Prisma, PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { errors } from 'telegram';
 import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
 import { TelegramManagedPostMoveRequestService } from './telegram-managed-post-move-request.service';
@@ -412,6 +413,73 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
       expect((await read()).scheduledAt).toEqual(yields ? from : to);
     } finally {
       await db.telegramManagedPost.delete({ where: { id: local.id } });
+    }
+  });
+
+  const otherMove = async (sourceId: string, checkAt: Date) => {
+    const source = await read();
+    return db.telegramManagedPost.create({
+      data: {
+        workspaceId,
+        telegramChannelId: channelId,
+        assignedMemberId: source.assignedMemberId,
+        title: 'Another scheduled publication',
+        text: 'Integration fixture only',
+        status: 'SCHEDULED',
+        scheduleMode: 'TELEGRAM_NATIVE',
+        sourceType: 'MTPROTO',
+        sourceId,
+        telegramRemoteStatus: 'SCHEDULED',
+        telegramScheduledMessageIds: ['21'],
+        scheduledAt: from,
+        scheduleTargetAt: to,
+        scheduleCheckAt: checkAt,
+        scheduleIntentRevision: 1,
+      },
+    });
+  };
+
+  it('defers the other moves of the account during a flood wait, not of another account', async () => {
+    const soon = new Date(Date.now() + 60_000);
+    const same = await otherMove('account-fixture', soon);
+    const other = await otherMove('account-other', soon);
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
+      new TelegramScheduledMoveRefused('FLOOD', {
+        cause: new errors.FloodWaitError({ request: {}, capture: 1800 }),
+      }),
+    );
+    try {
+      await service().converge(workspaceId, postId);
+      const [deferred, untouched] = await Promise.all(
+        [same.id, other.id].map((id) =>
+          db.telegramManagedPost.findUniqueOrThrow({ where: { id } }),
+        ),
+      );
+      expect(deferred.scheduleCheckAt!.getTime()).toBeGreaterThan(
+        Date.now() + 29 * 60_000,
+      );
+      expect(untouched.scheduleCheckAt).toEqual(soon);
+    } finally {
+      await db.telegramManagedPost.deleteMany({
+        where: { id: { in: [same.id, other.id] } },
+      });
+    }
+  });
+
+  it('converges only due moves in a reconcile_due wake', async () => {
+    const later = await otherMove(
+      'account-other',
+      new Date(Date.now() + 3_600_000),
+    );
+    try {
+      await expect(service().convergeDue()).resolves.toBe(1);
+      expect((await read()).scheduledAt).toEqual(to);
+      const untouched = await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: later.id },
+      });
+      expect(untouched.scheduledAt).toEqual(from);
+    } finally {
+      await db.telegramManagedPost.delete({ where: { id: later.id } });
     }
   });
 });

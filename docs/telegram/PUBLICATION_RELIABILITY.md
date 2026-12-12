@@ -166,8 +166,20 @@ Only unresolved admissions remain stored until reconciliation.
 A Telegram-native scheduled post is moved level-triggered: the requested time
 is stored, and passes converge Telegram to it. Only
 `TelegramManagedPostMoveRequestService.request` creates an intent, and nothing
-calls it until the plan endpoint (R1b3). The `reconcile_due` wake that runs
-`converge` for due intents follows in R1b1'b-2.
+calls it until the plan endpoint (R1b3), so in production the wake below finds
+no intent and makes no Telegram call.
+
+**Wake.** `telegram.managed_posts.reconcile_due` is also due at the earliest
+`scheduleCheckAt` of a post that is `SCHEDULED`, `PUBLISHING` or `FAILED` and
+has a target (`managedPostScheduleIntentWhere`); no timer or polling is added.
+Each run first calls `convergeDue`: at most `MANAGED_POST_MOVES_PER_WAKE` (5)
+due intents, oldest first, one after another, and none is started after 60
+seconds (monotonic clock); the rest stay due and re-arm the wake. Every pass
+re-reads its row and skips a post that is no longer due (a flood wait on the
+same account deferred it meanwhile). A failing pass is logged as a warning and
+does not stop the others; its intent stays due, and the scheduler's no-progress
+backoff (up to 15 minutes) keeps it from waking in a loop. Moves run before identity,
+local delivery and auto-deletion in the same run.
 
 **Request.** `request` admits a move only when both the current and the new
 time are more than `MANAGED_POST_MOVE_MARGIN_MS` (10 minutes) ahead; that
@@ -239,11 +251,17 @@ VP delivery keeps its own schedule and is not moved this way.
 - Not shown, or unread for an unknown reason (timeout, 5xx, network): again
   after `MANAGED_POST_MOVE_RECHECK_MS` (1 minute), until the cutoff, also when
   no time was ever observed.
-- A definite answer to the read or the edit (4xx, FLOOD_WAIT, revoked
-  session): stored in `scheduleIntentError`; the next read waits
-  `MANAGED_POST_MOVE_REFUSED_RECHECK_MS` (15 minutes), or the flood wait if it
-  is longer, so a flood wait is never extended by the move. A pass that sees
-  the target clears it.
+- A definite answer to the read or the edit (4xx, revoked session): stored in
+  `scheduleIntentError`; the next read waits
+  `MANAGED_POST_MOVE_REFUSED_RECHECK_MS` (15 minutes). A pass that sees the
+  target clears it.
+- FLOOD_WAIT: stored the same way, but the next read waits exactly the flood
+  wait (at least a minute). A short wait in the middle of an album therefore
+  does not leave the album split until the cutoff; the next pass edits the
+  remaining messages. In the same transaction every other pending move of the
+  same MTProto account that is due earlier is deferred to the end of the wait,
+  so the account is not asked again while Telegram refuses it. Other accounts
+  are not affected.
 - Shown: one last look before every future time of the chain (the requested
   one, the last observed one and every earlier one), each three minutes ahead
   of it. They catch an edit that landed late, including one to a time outside

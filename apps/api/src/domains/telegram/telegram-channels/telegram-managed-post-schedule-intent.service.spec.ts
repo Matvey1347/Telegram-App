@@ -5,6 +5,7 @@ import {
   MANAGED_POST_MOVE_CUTOFF_MS,
   MANAGED_POST_MOVE_RECHECK_MS,
   MANAGED_POST_MOVE_REFUSED_RECHECK_MS,
+  MANAGED_POST_MOVES_PER_WAKE,
 } from './telegram-managed-post-schedule-intent.service';
 import {
   at,
@@ -549,5 +550,133 @@ describe('TelegramManagedPostScheduleIntentService.converge', () => {
       edited: true,
     });
     expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TelegramManagedPostScheduleIntentService flood waits and the wake', () => {
+  beforeEach(() =>
+    jest.useFakeTimers({ now, doNotFake: ['nextTick', 'setImmediate'] }),
+  );
+  afterEach(() => jest.useRealTimers());
+  const floodOn = (seconds: number) =>
+    new TelegramScheduledMoveRefused('FLOOD', {
+      cause: new errors.FloodWaitError({ request: {}, capture: seconds }),
+    });
+
+  it('repairs an album cut by a short flood wait well before a near cutoff', async () => {
+    // A move 13 -> 30 minutes ahead: the cutoff is 11 minutes away.
+    const old = at(13 * minute);
+    const target = at(30 * minute);
+    const { post, queue, mtproto, converge } = setup({
+      scheduledAt: old,
+      scheduleTargetAt: target,
+      scheduleIntentTimes: [old, target],
+    });
+    queue.set('11', iso(old)).set('12', iso(old));
+    mtproto.editScheduledMessagesDate.mockImplementationOnce(() => {
+      queue.set('11', iso(target));
+      return Promise.reject(floodOn(30));
+    });
+
+    await converge();
+    // Read again once the 30-second wait is over (at least a minute).
+    expect(post.scheduleCheckAt).toEqual(at(MANAGED_POST_MOVE_RECHECK_MS));
+    jest.setSystemTime(post.scheduleCheckAt as Date);
+    await expect(converge()).resolves.toMatchObject({ state: 'MOVED' });
+    expect([...queue.values()]).toEqual([iso(target), iso(target)]);
+  });
+
+  it('defers the other moves of the account until the flood wait is over', async () => {
+    const { deferrals, mtproto, converge } = setup();
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(floodOn(1800));
+
+    await converge();
+    expect(deferrals).toEqual([
+      {
+        // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment -- jest matcher
+        where: expect.objectContaining({
+          id: { not: 'post-1' },
+          sourceId: 'account-1',
+          scheduleTargetAt: { not: null },
+          scheduleCheckAt: { lt: at(1800_000) },
+        }),
+        data: { scheduleCheckAt: at(1800_000) },
+      },
+    ]);
+  });
+
+  it('defers nothing after a refusal without a flood wait', async () => {
+    const { deferrals, mtproto, converge } = setup();
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
+      new TelegramScheduledMoveRefused('CHAT_ADMIN_REQUIRED'),
+    );
+
+    await converge();
+    expect(deferrals).toEqual([]);
+  });
+
+  it('converges the due moves of a wake, at most a few, oldest first', async () => {
+    const { service, prisma, mtproto } = setup();
+
+    await expect(service.convergeDue()).resolves.toBe(1);
+    expect(mtproto.editScheduledMessagesDate).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        orderBy: { scheduleCheckAt: 'asc' },
+        take: MANAGED_POST_MOVES_PER_WAKE,
+      }),
+    );
+  });
+
+  it('reads nothing of a move that is not due', async () => {
+    const { service, prisma, mtproto } = setup({
+      scheduleCheckAt: at(minute),
+    });
+
+    await expect(service.convergeDue()).resolves.toBe(0);
+    // Not even listed, so it takes no place of a due one.
+    expect(prisma.telegramManagedPost.findFirst).not.toHaveBeenCalled();
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+  });
+
+  it('skips a move deferred after the wake listed it', async () => {
+    const { service, post, prisma, mtproto } = setup();
+    prisma.telegramManagedPost.findMany.mockImplementationOnce(() => {
+      const listed = [{ id: post.id, workspaceId: post.workspaceId }];
+      // Another move of the account met a flood wait meanwhile.
+      post.scheduleCheckAt = at(30 * minute);
+      return Promise.resolve(listed);
+    });
+
+    await expect(service.convergeDue()).resolves.toBe(0);
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+  });
+
+  it('goes on after one move fails, and starts none past the budget', async () => {
+    const { service, post, prisma, mtproto } = setup();
+    const listed = [{ id: post.id, workspaceId: post.workspaceId }];
+    prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
+      ...listed,
+      ...listed,
+    ]);
+    prisma.telegramManagedPost.findFirst.mockRejectedValueOnce(
+      new Error('connection reset'),
+    );
+    await expect(service.convergeDue()).resolves.toBe(1);
+
+    prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
+      ...listed,
+      ...listed,
+    ]);
+    post.scheduleCheckAt = now;
+    mtproto.getScheduledHistory.mockImplementation(() => {
+      // Each move takes over a minute.
+      jest.advanceTimersByTime(61_000);
+      return Promise.resolve([]);
+    });
+    prisma.telegramManagedPost.findFirst.mockClear();
+    await expect(service.convergeDue()).resolves.toBe(1);
+    // One load and one priority query: the second move is not even loaded.
+    expect(prisma.telegramManagedPost.findFirst).toHaveBeenCalledTimes(2);
   });
 });

@@ -13,6 +13,7 @@ import { TelegramManagedPostPublicationService } from './telegram-managed-post-p
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
 import { MANAGED_POST_LOCAL_PUBLISHING_STALE_MS } from '../../operations/scheduled-tasks/due-work-predicates';
 import { managedPostNotFound } from './telegram-posts.errors';
+import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
 
 const IDENTITY_RECONCILIATION_TIMEOUT_MS = 45_000;
 
@@ -30,6 +31,8 @@ export class TelegramManagedPostReconciliationService {
     private readonly telegramManagedPostRemoteDeletionService: TelegramManagedPostRemoteDeletionService,
     @Optional()
     private readonly dispatcher?: TelegramManagedPostDeliveryDispatcherService,
+    @Optional()
+    private readonly scheduleIntents?: TelegramManagedPostScheduleIntentService,
   ) {}
 
   private readonly iconSelect = {
@@ -73,11 +76,13 @@ export class TelegramManagedPostReconciliationService {
   async reconcileAllDueManagedPosts(options?: { identityTimeoutMs?: number }) {
     // Delivery has its own task/lease: maintenance must never hold deadlines.
     const localDelivery = { considered: 0, published: 0, failed: 0 };
+    // Before identity checks, which window by the observed scheduledAt.
+    const moves = (await this.scheduleIntents?.convergeDue()) ?? 0;
     const identity = await this.reconcilePendingIdentitiesWithin(
       options?.identityTimeoutMs ?? IDENTITY_RECONCILIATION_TIMEOUT_MS,
     );
     const autoDeletion = await this.deleteDueManagedPosts();
-    return { ...identity, localDelivery, autoDeletion };
+    return { ...identity, localDelivery, autoDeletion, moves };
   }
 
   /**

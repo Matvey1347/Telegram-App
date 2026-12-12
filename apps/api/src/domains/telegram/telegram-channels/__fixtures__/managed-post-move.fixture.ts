@@ -29,6 +29,9 @@ function matches(row: Row, where: Where): boolean {
     if (typeof condition !== 'object') return value === condition;
     return Object.entries(condition).every(([op, arg]) => {
       if (op === 'gt') return value !== null && value > (arg as never);
+      if (op === 'lte') return value !== null && value <= (arg as never);
+      if (op === 'in') return (arg as unknown[]).includes(value);
+      if (op === 'not' && arg === null) return value !== null;
       throw new Error(`Unsupported filter ${op}`);
     });
   });
@@ -78,12 +81,22 @@ export function setup(overrides: Row = {}) {
     ]),
   );
   const recovery: Row = { scheduledAt: post.scheduledAt };
+  // Account-wide deferrals of other moves.
+  const deferrals: Array<{ where: Where; data: Row }> = [];
   // Null once the row is deleted.
   const stored = { exists: true };
   // Whether the same MTProto account has a publication of its own soon.
   const account = { sending: false };
   const tx = {
     telegramManagedPost: {
+      // The due moves of a reconcile_due wake.
+      findMany: jest.fn(({ where }: { where: Where }) =>
+        Promise.resolve(
+          stored.exists && matches(post, where)
+            ? [{ id: post.id, workspaceId: post.workspaceId }]
+            : [],
+        ),
+      ),
       // The account-priority query, or the post itself.
       findFirst: jest.fn((args?: { where?: { sourceType?: string } }) =>
         Promise.resolve(
@@ -97,6 +110,11 @@ export function setup(overrides: Row = {}) {
         ),
       ),
       updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
+        // The other moves of the account: recorded, there are none here.
+        if (typeof where.id === 'object') {
+          deferrals.push({ where, data });
+          return Promise.resolve({ count: 0 });
+        }
         if (!matches(post, where)) return Promise.resolve({ count: 0 });
         Object.assign(post, data);
         return Promise.resolve({ count: 1 });
@@ -169,6 +187,7 @@ export function setup(overrides: Row = {}) {
     recovery,
     stored,
     account,
+    deferrals,
     access,
     converge,
     request,
