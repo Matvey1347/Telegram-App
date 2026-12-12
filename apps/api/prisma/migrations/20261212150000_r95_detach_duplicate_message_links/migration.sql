@@ -40,7 +40,9 @@ CREATE TABLE IF NOT EXISTS r95_backup.post_link (
   "backedUpAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TEMP TABLE r95_targets ON COMMIT DROP AS
+-- Not ON COMMIT DROP: Prisma runs each statement in autocommit, which would drop
+-- the table immediately.
+CREATE TEMP TABLE r95_targets AS
 WITH shared AS (
   SELECT p.id, m.mid,
     row_number() OVER (
@@ -103,3 +105,5 @@ FROM r95_targets t WHERE t.id = p.id AND t.kind = 'PLACEHOLDER_ID';
 
 UPDATE "TelegramManagedPost" p SET "text" = replace(p."text", '&#x27;', '''')
 FROM r95_targets t WHERE t.id = p.id AND t.kind = 'HTML_ENTITY';
+
+DROP TABLE r95_targets;
