@@ -75,7 +75,7 @@ jobs:
         env:
           # Node 20 runner hit its ~2 GiB V8 heap limit during API tsc.
           NODE_OPTIONS: --max-old-space-size=4096
-      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
+      - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
       - name: API lint (legacy debt report)
