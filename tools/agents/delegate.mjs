@@ -47,34 +47,38 @@ const CODEX_FIRST_KINDS = new Set([
   "refactor",
   "migration",
 ]);
-export function routeCandidates({ tier, kind, author, prefer }) {
+export function routeCandidates({ tier, kind, author, prefer, critical }) {
+  // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
+  // for planning/architecture, publication and finance risk (tier "critical"
+  // or review with critical=true). docs/agents/MULTI_AGENT.md.
   let list;
+  const sonnet = (effort) => CLAUDE("claude-sonnet-5-5", effort);
   if (tier === "quick")
-    list = [
-      CLAUDE("claude-haiku-5-5", "low"),
-      CODEX("low"),
-      CLAUDE("claude-sonnet-5-5", "low"),
-    ];
-  else if (tier === "complex")
-    // Fable has its own capped weekly share on Max; Opus takes over when it is spent.
+    list = [CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
+  else if (tier === "critical")
     list = [
       CLAUDE("claude-fable-5-2", "high"),
       CLAUDE("claude-opus-5-5", "high"),
       CODEX("high"),
-      CLAUDE("claude-sonnet-5-5", "high"),
+      sonnet("high"),
     ];
+  else if (tier === "complex")
+    list = [CODEX("high"), sonnet("high")];
   else if (tier === "review") {
-    // Cross-review: the reviewer comes from the other provider than the author.
-    const claudeReviewer = CLAUDE("claude-opus-5-5", "high");
+    // Cross-review: other provider than the author when possible; the Claude
+    // reviewer is Sonnet unless the change is critical.
+    const claudeReviewer = critical
+      ? CLAUDE("claude-opus-5-5", "high")
+      : sonnet("medium");
+    const codexReviewer = CODEX(critical ? "high" : "medium");
     list =
       author === "claude"
-        ? [CODEX("high"), claudeReviewer]
-        : [claudeReviewer, CODEX("high")];
+        ? [codexReviewer, claudeReviewer]
+        : [claudeReviewer, codexReviewer];
   } else {
-    const sonnet = CLAUDE("claude-sonnet-5-5", "medium");
     list = CODEX_FIRST_KINDS.has(kind)
-      ? [CODEX("medium"), sonnet]
-      : [sonnet, CODEX("medium")];
+      ? [CODEX("medium"), sonnet("medium")]
+      : [sonnet("medium"), CODEX("medium")];
   }
   if (prefer)
     list = [
@@ -275,6 +279,7 @@ function parseArgs(argv) {
     else if (a === "--wait") opts.wait = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--no-report") opts.noReport = true;
+    else if (a === "--critical") opts.critical = true;
     else rest.push(a);
   }
   if (!opts.message) opts.message = rest.join(" ").trim();
@@ -330,7 +335,7 @@ function main() {
   }
   if (command === "run" && (argv.includes("--help") || argv.includes("-h"))) {
     console.log(
-      "delegate.mjs run --tier quick|standard|complex|review [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
+      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
     );
     return;
   }
