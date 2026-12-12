@@ -2,6 +2,7 @@ import { Prisma } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
+import type { WorkspaceJobRunner } from './workspace-job-runner.service';
 import { nextPollInMs, toWorkspaceJob } from './workspace-job.mapper';
 import {
   stableJson,
@@ -154,12 +155,14 @@ function setup() {
   const run = jest.fn().mockResolvedValue({ status: 'SUCCEEDED' });
   registry.register({ kind: 'cross_promotion.schedule', authorize, run });
   registry.register({ kind: 'ad_sale.checkout', authorize, run });
+  const runner = { wake: jest.fn(), notifyCancel: jest.fn() };
   const service = new WorkspaceJobsService(
     prisma as unknown as PrismaService,
     workspace as unknown as WorkspaceService,
     registry,
+    runner as unknown as WorkspaceJobRunner,
   );
-  return { prisma, workspace, authorize, service };
+  return { prisma, workspace, authorize, service, runner };
 }
 
 const admission = (
@@ -178,7 +181,7 @@ const admission = (
 
 describe('WorkspaceJobsService', () => {
   it('returns the same job when a form is resubmitted with its key', async () => {
-    const { service, prisma } = setup();
+    const { service, prisma, runner } = setup();
 
     const first = await service.admit(admission());
     const second = await service.admit(
@@ -188,6 +191,8 @@ describe('WorkspaceJobsService', () => {
     expect(first.replayed).toBe(false);
     expect(second).toMatchObject({ replayed: true, job: { id: first.job.id } });
     expect(prisma.rows).toHaveLength(1);
+    // Only a new job wakes the executor.
+    expect(runner.wake).toHaveBeenCalledTimes(1);
     expect(first.job).toMatchObject({
       status: 'QUEUED',
       progress: { phase: 'VALIDATING', completed: 0, total: 4, failed: 0 },
@@ -393,7 +398,7 @@ describe('WorkspaceJobsService', () => {
   });
 
   it('ends a queued job at once and only flags a running one', async () => {
-    const { service, prisma } = setup();
+    const { service, prisma, runner } = setup();
     const queued = await service.admit(admission({ payload: { drafts: 1 } }));
     const running = await service.admit(
       admission({
@@ -405,6 +410,7 @@ describe('WorkspaceJobsService', () => {
 
     const cancelled = await service.cancel('author', queued.job.id);
     const flagged = await service.cancel('author', running.job.id);
+    expect(runner.notifyCancel).toHaveBeenCalledWith(running.job.id);
 
     expect(cancelled).toMatchObject({
       status: 'CANCELLED',
