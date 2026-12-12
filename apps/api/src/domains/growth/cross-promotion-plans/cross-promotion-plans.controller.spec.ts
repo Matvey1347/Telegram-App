@@ -12,6 +12,7 @@ import type { Response } from 'express';
 import request from 'supertest';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { StreamResponseService } from '../../../common/stream/stream-response.service';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobRetentionService } from '../../operations/workspace-jobs/workspace-job-retention.service';
@@ -134,8 +135,9 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
           resolveWorkspaceIdForUser: () => Promise.resolve('w1'),
         }),
       },
+      ResponseCacheService,
     ],
-    exports: [WorkspaceService],
+    exports: [WorkspaceService, ResponseCacheService],
   })
   class WorkspaceStandInModule {}
 

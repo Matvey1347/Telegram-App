@@ -1,6 +1,12 @@
 import { Prisma } from '@prisma/client';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  ALL_CACHED,
+  cachedReads,
+  STALE_FOR_WORKSPACE,
+} from './__fixtures__/cached-reads';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
 import type { WorkspaceJobRunner } from './workspace-job-runner.service';
 import { nextPollInMs, toWorkspaceJob } from './workspace-job.mapper';
@@ -183,13 +189,15 @@ function setup() {
   registry.register({ kind: 'cross_promotion.schedule', authorize, run });
   registry.register({ kind: 'ad_sale.checkout', authorize, run });
   const runner = { wake: jest.fn(), notifyCancel: jest.fn() };
+  const cache = new ResponseCacheService();
   const service = new WorkspaceJobsService(
     prisma as unknown as PrismaService,
     workspace as unknown as WorkspaceService,
     registry,
     runner as unknown as WorkspaceJobRunner,
+    cache,
   );
-  return { prisma, workspace, authorize, service, runner };
+  return { prisma, workspace, authorize, service, runner, cache };
 }
 
 const admission = (
@@ -732,6 +740,55 @@ describe('WorkspaceJobsService', () => {
     await expect(service.listActive('author', 'all')).rejects.toMatchObject({
       response: { code: 'WORKSPACE_JOB_SCOPE_UNSUPPORTED' },
     });
+  });
+
+  it('makes every member read the workspace again when a job takes or frees an item', async () => {
+    const { service, cache } = setup();
+    const { read } = await cachedReads(cache);
+
+    // Admitted: the card of the item shows the job to everyone.
+    const { job } = await service.admit(admission());
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
+
+    // A repeated form creates nothing, so nothing has changed.
+    await service.admit(admission());
+    expect(await read()).toEqual(ALL_CACHED);
+
+    // Cancelled while it waited: the item is free again.
+    await service.cancel('author', job.id);
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
+  });
+
+  it('keeps cached reads when a cancel only flags a job that still runs', async () => {
+    const { service, prisma, cache } = setup();
+    const { job } = await service.admit(admission());
+    Object.assign(prisma.rows[0], {
+      status: 'RUNNING',
+      leaseToken: 'lease-1',
+      leaseUntil: new Date(Date.now() + 60_000),
+    });
+    const { read } = await cachedReads(cache);
+
+    await service.cancel('author', job.id);
+
+    expect(prisma.rows[0].status).toBe('RUNNING');
+    expect(await read()).toEqual(ALL_CACHED);
+  });
+
+  it('makes every member read the workspace again when a job is retried', async () => {
+    const { service, prisma, cache } = setup();
+    const { job } = await service.admit(admission());
+    Object.assign(prisma.rows[0], {
+      status: 'PARTIAL',
+      finishedAt: new Date(),
+      expiresAt: new Date(),
+    });
+    const { read } = await cachedReads(cache);
+
+    await service.retry('author', job.id);
+
+    expect(prisma.rows[0].status).toBe('QUEUED');
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
   });
 
   it('returns a partial job to the queue under the same id', async () => {
