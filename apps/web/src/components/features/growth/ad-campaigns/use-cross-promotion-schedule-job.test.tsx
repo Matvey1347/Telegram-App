@@ -171,6 +171,50 @@ describe("useCrossPromotionResumeJob", () => {
     expect(keys(resumeJob)[3]).not.toBe(lost);
   });
 
+  // The plan is still a draft with posts missing: the same job again would
+  // create nothing, and the button would look dead.
+  it("asks for a new attempt when the job of a lost answer has ended meanwhile", async () => {
+    const ended = {
+      job: { id: "job-2", status: "PARTIAL" } as WorkspaceJob,
+      replayed: true,
+    };
+    const next = {
+      job: { id: "job-3", status: "QUEUED" } as WorkspaceJob,
+      replayed: false,
+    };
+    const resumeJob = vi
+      .spyOn(crossPromotionPlansApi, "resumeJob")
+      .mockRejectedValueOnce(failure())
+      .mockResolvedValueOnce(ended)
+      .mockResolvedValueOnce(next);
+    const { result } = renderHook(() => useCrossPromotionResumeJob());
+    await expect(result.current("plan-1")).rejects.toThrow();
+
+    await expect(result.current("plan-1")).resolves.toEqual(next.job);
+
+    const [lost, repeated, fresh] = keys(resumeJob);
+    expect(repeated).toBe(lost);
+    expect(fresh).not.toBe(lost);
+    expect(track).toHaveBeenCalledExactlyOnceWith(next.job);
+  });
+
+  it("joins the job of a lost answer while it is still at work", async () => {
+    const running = {
+      job: { id: "job-2", status: "RUNNING" } as WorkspaceJob,
+      replayed: true,
+    };
+    const resumeJob = vi
+      .spyOn(crossPromotionPlansApi, "resumeJob")
+      .mockRejectedValueOnce(failure())
+      .mockResolvedValueOnce(running);
+    const { result } = renderHook(() => useCrossPromotionResumeJob());
+    await expect(result.current("plan-1")).rejects.toThrow();
+
+    await expect(result.current("plan-1")).resolves.toEqual(running.job);
+
+    expect(resumeJob).toHaveBeenCalledTimes(2);
+  });
+
   it("shows the reason of a refusal and asks anew after it", async () => {
     const resumeJob = vi
       .spyOn(crossPromotionPlansApi, "resumeJob")

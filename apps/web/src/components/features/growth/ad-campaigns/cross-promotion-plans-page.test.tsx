@@ -167,6 +167,31 @@ describe("CrossPromotionPlansPage query loading", () => {
     expect(pushToast).not.toHaveBeenCalled();
   });
 
+  // Until the list is read again the card still offers the button: a second
+  // request would be refused as "another job is running".
+  it("sends one request for a draft however often the button is pressed meanwhile", async () => {
+    const draft = { id: "saved-draft", kind: "DIRECT_MUTUAL", status: "DRAFT", title: "Draft" } as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([draft]);
+    let accept: (job: { id: string }) => void = () => undefined;
+    resumeJob.mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("tab", { name: /Draft/i }));
+    const button = await screen.findByRole("button", { name: "Continue saved-draft" });
+
+    await user.click(button);
+    await waitFor(() => expect(resumeJob).toHaveBeenCalledTimes(1));
+    await user.click(button);
+    accept({ id: "job-2" });
+
+    await waitFor(() => expect(crossPromotionPlansApi.listAll).toHaveBeenCalledTimes(2));
+    expect(resumeJob).toHaveBeenCalledTimes(1);
+  });
+
   it("tells why the server did not take a saved draft", async () => {
     const draft = { id: "saved-draft", kind: "DIRECT_MUTUAL", status: "DRAFT", title: "Draft" } as CrossPromotionPlan;
     vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([draft]);

@@ -551,7 +551,7 @@ export function CrossPromotionPlansPage({
                       setOpen(true);
                     }}
                     onDelete={() => setDeletePlan(plan)}
-                    onResume={(source) => resumeMutation.mutate(source)}
+                    onResume={(source) => !resumeMutation.isPending && resumeMutation.mutate(source)}
                     onSendToBot={(source) => sendToBotMutation.mutate(source.id)}
                     sendingToBot={sendToBotMutation.isPending}
                     onOpenPromo={setPreviewPromoId}

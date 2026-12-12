@@ -2,9 +2,10 @@
 
 import { useCallback, useRef } from "react";
 import axios from "axios";
-import type {
-  CreateCrossPromotionPlanPayload,
-  WorkspaceJobAdmission,
+import {
+  WORKSPACE_JOB_ACTIVE_STATUSES,
+  type CreateCrossPromotionPlanPayload,
+  type WorkspaceJobAdmission,
 } from "@telegram-system/shared";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { apiErrorMessage } from "@/lib/http/api-client";
@@ -69,7 +70,20 @@ export function useCrossPromotionResumeJob() {
   const admit = useJobAdmission();
   return useCallback(
     (planId: string) =>
-      admit(planId, (key) => crossPromotionPlansApi.resumeJob(planId, key)),
+      admit(planId, async (key) => {
+        const admission = await crossPromotionPlansApi.resumeJob(planId, key);
+        const ended = !WORKSPACE_JOB_ACTIVE_STATUSES.some(
+          (status) => status === admission.job.status,
+        );
+        // The answer to an earlier press was lost and its job has ended
+        // since. This press asks for a new attempt, not for that job again.
+        return admission.replayed && ended
+          ? crossPromotionPlansApi.resumeJob(
+              planId,
+              createRequestCorrelationId(),
+            )
+          : admission;
+      }),
     [admit],
   );
 }
