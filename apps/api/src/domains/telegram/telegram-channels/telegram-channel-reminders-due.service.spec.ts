@@ -68,6 +68,7 @@ describe('publication coverage due work', () => {
           workspaceId: 'ws',
           archivedAt: null,
           isActive: true,
+          isTest: false,
           id: { notIn: ['removed'] },
         },
       }),
@@ -90,6 +91,28 @@ describe('publication coverage due work', () => {
         },
       }),
     );
+  });
+
+  it('excludes test channels without posts from the coverage report but keeps regular ones', async () => {
+    const { service, prisma, delivery } = setup();
+    const rows = [
+      { id: 'test-empty', title: 'Test empty', isTest: true },
+      { id: 'regular-empty', title: 'Regular empty', isTest: false },
+    ];
+    prisma.telegramChannel.findMany.mockImplementation(
+      ({ where }: { where: { isTest?: boolean } }) =>
+        Promise.resolve(
+          rows.filter(
+            (row) => where.isTest === undefined || row.isTest === where.isTest,
+          ),
+        ),
+    );
+    await service.processDueActions(now);
+    const bodies = (delivery.deliver.mock.calls as [{ body: string }][]).map(
+      ([message]) => message.body,
+    );
+    expect(bodies).toEqual(['Regular empty']);
+    expect(bodies.join()).not.toContain('Test empty');
   });
 
   it('persists Telegram receipts only for successfully sent batches', async () => {
