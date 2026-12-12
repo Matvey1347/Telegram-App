@@ -43,6 +43,7 @@ import { TelegramSystemBotModule } from './domains/telegram/telegram-system-bot/
 import { BotBillingModule } from './domains/telegram/bot-billing/bot-billing.module';
 import { TelegramCustomEmojiModule } from './domains/telegram/telegram-custom-emoji/telegram-custom-emoji.module';
 import { TrashModule } from './domains/operations/trash/trash.module';
+import { WorkspaceJobsModule } from './domains/operations/workspace-jobs/workspace-jobs.module';
 import { TelegramCrmModule } from './domains/telegram/telegram-crm/telegram-crm.module';
 import { OperationsNotificationsModule } from './domains/operations/notifications/operations-notifications.module';
 import { MemberFinanceModule } from './domains/finance/member-finance/member-finance.module';
@@ -97,6 +98,7 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     BotBillingModule,
     TelegramCustomEmojiModule,
     TrashModule,
+    WorkspaceJobsModule,
   ],
   controllers: [AppController],
   providers: [{ provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor }],
