@@ -212,6 +212,10 @@ export function FinanceTransferEditor({
                 setAmount(event.target.value);
                 if (from && to && from.currency === to.currency)
                   setToAmount(event.target.value);
+                // A stored, server-calculated received amount is not a typed one:
+                // changing the sent amount returns to the automatic rate.
+                else if (editing && toAmount === editing.toAmount)
+                  setToAmount("");
               }}
             />
           </FormField>

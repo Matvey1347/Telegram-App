@@ -312,7 +312,7 @@ describe("FinanceTransferEditor", () => {
     expect(payload).not.toHaveProperty("toAmount");
   });
 
-  it("sends a manual received amount as-is and reset returns the automatic rate", async () => {
+  it("sends a manual received amount as-is", async () => {
     renderEditor({
       initiallyOpen: true,
       accounts: [account("a", "Cash"), eur("b", "Euro")],
@@ -351,6 +351,41 @@ describe("FinanceTransferEditor", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
     await waitFor(() => expect(apiMocks.createTransfer).toHaveBeenCalledOnce());
     expect(apiMocks.createTransfer.mock.calls[0][1]).not.toHaveProperty(
+      "toAmount",
+    );
+  });
+
+  it("editing a cross-currency transfer recalculates instead of keeping the stored received amount", async () => {
+    const mk = (id: string, name: string, currency: string) => ({
+      id,
+      name,
+      currency,
+      iconPresentation: { type: "unicode" as const, value: "💳" },
+    });
+    const editing: ConsumerFinanceTransfer = {
+      id: "t",
+      fromAccountId: "a",
+      toAccountId: "b",
+      fromAmount: "100",
+      toAmount: "92",
+      fromCurrency: "USD",
+      toCurrency: "EUR",
+      exchangeRate: "0.92",
+      occurredAt: "2026-01-01T22:00:00.000Z",
+      fromAccount: mk("a", "Cash", "USD"),
+      toAccount: mk("b", "Euro", "EUR"),
+    };
+    apiMocks.updateTransfer.mockResolvedValue(editing);
+    renderEditor({
+      accounts: [account("a", "Cash"), eur("b", "Euro")],
+      editing,
+    });
+    fireEvent.change(screen.getByDisplayValue("100"), {
+      target: { value: "200" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    await waitFor(() => expect(apiMocks.updateTransfer).toHaveBeenCalledOnce());
+    expect(apiMocks.updateTransfer.mock.calls[0][2]).not.toHaveProperty(
       "toAmount",
     );
   });
