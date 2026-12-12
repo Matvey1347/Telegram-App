@@ -6177,6 +6177,18 @@ model TelegramManagedPost {
   publishMode                  String?
   deliveryClaimOwner           String?
   deliveryClaimExpiresAt       DateTime?
+  /// A requested time Telegram is converged to; null when no move is pending.
+  scheduleTargetAt             DateTime?
+  /// When the move intent is next read back from Telegram; null when none.
+  scheduleCheckAt              DateTime?
+  /// Incremented by every move request; each intent write compares it, so an
+  /// older pass never writes over a newer request, even one to an earlier time.
+  scheduleIntentRevision       Int                                     @default(0)
+  /// Telegram's last refusal of the pending move (rights revoked, 4xx).
+  scheduleIntentError          String?
+  /// Every time of the pending move chain; an edit sent for any of them may
+  /// still land late, so each is looked at before it is due.
+  scheduleIntentTimes          DateTime[]                              @default([])
   deliveryNextAttemptAt       DateTime?
   deliveryAttemptCount        Int                                     @default(0)
   lastError                    String?
