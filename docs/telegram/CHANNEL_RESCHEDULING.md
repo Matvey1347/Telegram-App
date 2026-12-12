@@ -113,7 +113,10 @@ without background work. Do not interpret a failed queue as empty.
 A failed queue or history read also carries a bounded `errorClass`
 (`publishedHistoryErrorClass` for history): `SESSION_REVOKED`, `FLOOD_WAIT`,
 `RPC_<Telegram constant>`, `CHANNEL_UNRESOLVED`, `POSTING_RIGHTS_MISSING`,
-`DELETION_RIGHTS_MISSING`, `TIMEOUT` or `UNCLASSIFIED[_<ErrorName>]`. The same
+`DELETION_RIGHTS_MISSING`, `TIMEOUT`, `CREDENTIALS_UNREADABLE` (stored session
+could not be decrypted; snapshot only) or `UNCLASSIFIED[_<ErrorName>]`. An
+operator relay does not forward the Telegram constant, so a relayed failure is
+`UNCLASSIFIED_Error`. The same
 class is written as one warning line by the snapshot and by interactive
 cancellation when the sender's queue cannot be read before a delete, move or
 return to drafts. The exception text is never returned or logged, because

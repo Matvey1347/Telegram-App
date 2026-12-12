@@ -38,6 +38,36 @@ describe('telegramReadFailureClass', () => {
     expect(telegramReadFailureClass(error)).toBe(expected);
   });
 
+  it.each([
+    ['a phone-shaped constant', 'PHONE_NUMBER_79991234567'],
+    ['an upper-hex key', 'A1B2C3D4E5F60718_293A4B5C6D7E8F90'],
+    ['an over-long word', `SESSION_${'A'.repeat(40)}`],
+  ])('does not echo %s as an RPC code', (_label, errorMessage) => {
+    expect(telegramReadFailureClass(rpc(errorMessage, 'request failed'))).toBe(
+      'UNCLASSIFIED_Error',
+    );
+  });
+
+  it('stays total for malformed error objects and odd class names', () => {
+    const noConstructor = Object.assign(new Error('boom'), {
+      constructor: undefined,
+    });
+    class a1Secret9 extends Error {}
+    const throwing = new Proxy(
+      {},
+      {
+        get() {
+          throw new Error('getter exploded');
+        },
+      },
+    );
+    expect(telegramReadFailureClass(noConstructor)).toBe('UNCLASSIFIED');
+    expect(telegramReadFailureClass(new a1Secret9('boom'))).toBe(
+      'UNCLASSIFIED',
+    );
+    expect(telegramReadFailureClass(throwing)).toBe('UNCLASSIFIED');
+  });
+
   it('never returns exception text, even for a code-shaped secret', () => {
     const secret = '1BVtsOKABu5private-session-material==';
     const classes = [

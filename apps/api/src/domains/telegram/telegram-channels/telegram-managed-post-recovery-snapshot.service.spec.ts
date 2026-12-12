@@ -170,6 +170,20 @@ describe('read-only Telegram recovery snapshot', () => {
     expect(JSON.stringify(result)).not.toMatch(/private-session|400:/);
   });
 
+  it('separates stored credentials that cannot be decrypted from a Telegram failure', async () => {
+    const h = harness();
+    h.access.accountCredentials.mockImplementationOnce(() => {
+      throw new Error('Unsupported state or unable to authenticate data');
+    });
+    const result = await h.service.snapshot('user', 'channel');
+    expect(result.accounts[0]).toMatchObject({
+      accountId: 'first',
+      errorClass: 'CREDENTIALS_UNREADABLE',
+    });
+    expect(result.accounts[1].errorClass).toBeUndefined();
+    expect(h.transport.getScheduledHistory).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects an inaccessible workspace channel before reading accounts or Telegram', async () => {
     const h = harness();
     h.prisma.telegramChannel.findFirst.mockResolvedValue(null);

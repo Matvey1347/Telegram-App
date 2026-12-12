@@ -103,8 +103,10 @@ export class TelegramManagedPostRecoverySnapshotService {
         scheduledMessages: [],
       };
       accounts.push(observation);
+      let credentialsRead = false;
       try {
         const credentials = this.access.accountCredentials(account);
+        credentialsRead = true;
         reader ??= credentials;
         const scheduled = await this.mtprotoClient.getScheduledHistory({
           ...credentials,
@@ -115,7 +117,9 @@ export class TelegramManagedPostRecoverySnapshotService {
         // Never echo transport/decryption exceptions: they can contain secrets.
         observation.error =
           'Telegram scheduled queue could not be read; absence is unverified.';
-        observation.errorClass = telegramReadFailureClass(error);
+        observation.errorClass = credentialsRead
+          ? telegramReadFailureClass(error)
+          : 'CREDENTIALS_UNREADABLE';
         this.logger.warn(
           `Scheduled queue read failed: channel=${channelId} account=${account.id} class=${observation.errorClass}`,
         );
