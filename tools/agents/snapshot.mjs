@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { costFlags } from "./cost-ratio.mjs";
 import { STATE_DIR } from "./usage-collect.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -26,7 +27,7 @@ export function buildSnapshot({ tasks, state, deploys, plan, now = new Date() })
     accounts: state?.accounts ?? [],
     spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null },
     deploys: deploys ?? null,
-    plan: plan ?? [],
+    plan: [...(state ? costFlags(tasks, state).flags : []), ...(plan ?? [])],
   };
 }
 

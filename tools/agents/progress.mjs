@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync,
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -157,7 +158,8 @@ function markSkipped(state) {
 // The owner email: digest-html.mjs. Manual spend records still add flags.
 export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos }) {
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
-  const notes = [optimizerNotes, ...flags].filter(Boolean).join("\n");
+  const cost = costFlags(tasks, state).flags;
+  const notes = [optimizerNotes, ...cost, ...flags].filter(Boolean).join("\n");
   return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos });
 }
 
@@ -327,11 +329,24 @@ function main([cmd, ...rest]) {
     const tasks = loadMainTasks();
     const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
     console.log(JSON.stringify(summarizeModels(tasks, perTask), null, 2));
+  } else if (cmd === "cost") {
+    // Coordination/development ratio; --create writes a "saving" task when a limit is breached.
+    const tasks = loadTasks();
+    const state = o["no-collect"] ? readUsageState() : collect({ tasks, config: readConfig() });
+    const { ratio, flags } = costFlags(tasks, state);
+    console.log([ratio.line, ...flags.slice(1)].join("\n"));
+    const task = o.create ? proposeSavingTask(tasks, state) : null;
+    if (task) {
+      writeFileSync(join(ROOT, "tasks", task.file), task.text);
+      const road = join(ROOT, "docs", "ROADMAP.md");
+      writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
+      console.log(`created tasks/${task.file}`);
+    }
   } else if (cmd === "usage") {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | publish [--force] [--no-deploy] | watch [--no-deploy]");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--no-deploy]");
   }
 }
 
