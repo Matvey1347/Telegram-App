@@ -542,7 +542,12 @@ describe('TelegramManagedPostScheduleIntentService.converge', () => {
       }),
     );
 
-    await expect(converge()).resolves.toMatchObject({ error: 'FLOOD' });
+    // What applied before the wait is unknown: no time is recorded.
+    await expect(converge()).resolves.toMatchObject({
+      error: 'FLOOD',
+      scheduledAt: null,
+      edited: true,
+    });
     expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
   });
 });

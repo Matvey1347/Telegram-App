@@ -178,10 +178,15 @@ replacement in progress, the revision is the one read, and the caller's time
 is the pending target or the observed time. The chain keeps only future times
 and holds at most `MANAGED_POST_MOVE_TIMES_LIMIT` (8); a request beyond it is
 refused. One pass runs right away, then one more look a minute later unless an
-error was recorded. A refusal that moved nothing restores the previous intent
-under a new revision and is returned as an error; a partly moved album keeps
-the request and its error, and is repaired. A LOCAL schedule without Telegram
-IDs is moved by one conditional write of `scheduledAt`.
+error was recorded. A refusal restores the previous intent (under a new
+revision, still waiting out the refusal's pause) and is returned as an error
+only when nothing moved is confirmed: no edit was sent, or the read after the
+edit shows the old time. Otherwise (a partly moved album, an edit cut by a
+flood wait and not read back) the request keeps its error and is repaired. If
+a newer request took over meanwhile, the caller gets a conflict instead. A
+LOCAL schedule without Telegram IDs is moved by one conditional write of
+`scheduledAt`, which re-arms `publish_due` (the time may be earlier); a folder
+VP delivery keeps its own schedule and is not moved this way.
 
 **State** on `TelegramManagedPost` (migration
 `20261210180000_managed_post_schedule_intent`):
@@ -214,11 +219,13 @@ IDs is moved by one conditional write of `scheduledAt`.
   and no edit; it is read again when the claim expires (at least a minute),
   until the cutoff. A claim seen only by the final write makes the write
   conditional fail; an edit sent meanwhile is harmless (same IDs, no resend).
-- Publication priority: if the same MTProto account has a post being sent, or
-  a LOCAL post due within `MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS`
-  (5 minutes), the move yields without reading and is looked at a minute
-  later. One database query; native schedules are sent by Telegram and do not
-  count.
+- Publication priority: if the same MTProto account has a post being sent
+  under a live claim, a LOCAL post due within
+  `MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS` (5 minutes either side), or a
+  LOCAL retry due within it, the move yields without reading and is looked at
+  a minute later. Long-overdue, abandoned or failed posts without a due retry
+  do not count, so a move never yields to them forever. One database query;
+  native schedules are sent by Telegram and do not count.
 - An account refused by the application (4xx: not connected, no access) is
   recorded in `scheduleIntentError` and read again after 15 minutes; any other
   lookup failure is retried a minute later without an error. A post without an
@@ -245,7 +252,8 @@ IDs is moved by one conditional write of `scheduledAt`.
   reconciliation takes over. Only part of an album gone: recorded in
   `scheduleIntentError`, nothing more planned.
 - An edit refused with a flood wait is not followed by a read on the same
-  account; the next pass waits out the flood wait.
+  account; what applied before the wait is unknown, so no time is recorded,
+  and the next pass waits out the flood wait.
 
 **Edits** (`editTelegramScheduledMessagesDate`). The account's pooled
 transport is borrowed without an abort signal: a move never closes the shared

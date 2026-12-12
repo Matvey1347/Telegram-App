@@ -13,6 +13,7 @@ function matches(row: Row, where: Where): boolean {
     if (key === 'AND')
       return (condition as Where[]).every((item) => matches(row, item));
     if (key === 'sendOperations') return !row.uncertainSend;
+    if (key === 'mutualPromotionDelivery') return !row.folderDelivery;
     if (key === 'nativeRecovery') {
       const status = row.nativeRecoveryStatus as string | null;
       const is = (condition as { is: { status: { notIn: string[] } } | null })

@@ -1,4 +1,6 @@
 import { BadRequestException, ConflictException } from '@nestjs/common';
+import { errors } from 'telegram';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramScheduledMoveRefused } from '@api/telegram/shared/mtproto/telegram-mtproto-scheduled-move';
 import {
   MANAGED_POST_MOVE_RECHECK_MS,
@@ -17,11 +19,18 @@ import {
   setup,
 } from './__fixtures__/managed-post-move.fixture';
 
+jest.mock('../../../common/scheduled-task-wake-notifier', () => ({
+  notifyScheduledTaskDueWorkChanged: jest.fn(),
+}));
+
 describe('TelegramManagedPostMoveRequestService.request', () => {
   beforeEach(() =>
     jest.useFakeTimers({ now, doNotFake: ['nextTick', 'setImmediate'] }),
   );
-  afterEach(() => jest.useRealTimers());
+  afterEach(() => {
+    jest.useRealTimers();
+    jest.mocked(notifyScheduledTaskDueWorkChanged).mockClear();
+  });
   const fresh = (overrides: Row = {}) =>
     setup({
       scheduleTargetAt: null,
@@ -166,9 +175,10 @@ describe('TelegramManagedPostMoveRequestService.request', () => {
     );
 
     await expect(request(to, pending)).rejects.toThrow('CHANNEL_PRIVATE');
+    // The previous intent stands and waits out this refusal's pause.
     expect(post).toMatchObject({
       scheduleTargetAt: pending,
-      scheduleCheckAt: at(5 * minute),
+      scheduleCheckAt: at(MANAGED_POST_MOVE_REFUSED_RECHECK_MS),
       scheduleIntentTimes: [at(60 * minute), pending],
     });
   });
@@ -194,6 +204,51 @@ describe('TelegramManagedPostMoveRequestService.request', () => {
       scheduleIntentError: 'MESSAGE_ID_INVALID',
       scheduleCheckAt: at(MANAGED_POST_MOVE_REFUSED_RECHECK_MS),
     });
+  });
+
+  it('keeps the request when a flood wait cut the album, without reading back', async () => {
+    const { post, queue, mtproto, request, from, to } = fresh();
+    mtproto.editScheduledMessagesDate.mockImplementationOnce(
+      ({ scheduleAt }: { scheduleAt: Date }) => {
+        // The first message moved; the second one met a flood wait.
+        queue.set('11', iso(scheduleAt));
+        return Promise.reject(
+          new TelegramScheduledMoveRefused('FLOOD', {
+            cause: new errors.FloodWaitError({ request: {}, capture: 1800 }),
+          }),
+        );
+      },
+    );
+
+    await expect(request()).resolves.toMatchObject({
+      state: 'PENDING',
+      error: 'FLOOD',
+    });
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+    // Repaired as a whole after the flood wait; nothing recorded as moved.
+    expect(post).toMatchObject({
+      scheduledAt: from,
+      scheduleTargetAt: to,
+      scheduleIntentError: 'FLOOD',
+      scheduleCheckAt: at(1800_000),
+    });
+  });
+
+  it('reports a conflict, not a refusal, when a newer request took over', async () => {
+    const { post, prisma, mtproto, request } = fresh();
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
+      new TelegramScheduledMoveRefused('CHAT_ADMIN_REQUIRED'),
+    );
+    const read = prisma.telegramManagedPost.findFirst.getMockImplementation()!;
+    prisma.telegramManagedPost.findFirst.mockImplementation((args) => {
+      // A newer request lands before this one is withdrawn.
+      if ((args as { select?: object } | undefined)?.select)
+        post.scheduleIntentRevision = 9;
+      return read(args);
+    });
+
+    await expect(request()).rejects.toThrow('being sent or changed');
+    expect(post.scheduleIntentRevision).toBe(9);
   });
 
   it('leaves the move to reconcile_due when the account publishes soon', async () => {
@@ -280,6 +335,18 @@ describe('TelegramManagedPostMoveRequestService.request', () => {
     });
   });
 
+  it('refuses to move a folder VP delivery here', async () => {
+    const { post, request } = fresh({
+      scheduleMode: 'LOCAL',
+      telegramScheduledMessageIds: [],
+      folderDelivery: true,
+    });
+    const before = { ...post };
+
+    await expect(request()).rejects.toThrow(ConflictException);
+    expect(post).toEqual(before);
+  });
+
   it('moves a local schedule in one conditional write', async () => {
     const { post, request, mtproto, to } = fresh({
       scheduleMode: 'LOCAL',
@@ -293,5 +360,9 @@ describe('TelegramManagedPostMoveRequestService.request', () => {
     });
     expect(post.scheduledAt).toEqual(to);
     expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+    // publish_due is re-armed for the new, possibly earlier, time.
+    expect(notifyScheduledTaskDueWorkChanged).toHaveBeenCalledWith(
+      'telegram.managed_posts.reconcile_due',
+    );
   });
 });

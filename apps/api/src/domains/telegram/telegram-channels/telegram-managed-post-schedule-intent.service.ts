@@ -170,25 +170,33 @@ export class TelegramManagedPostScheduleIntentService {
   }
 
   /**
-   * The same MTProto account sends a publication of its own soon (being sent,
-   * or a LOCAL post due within the window): the move never queues ahead of it
-   * on the account's session. Native schedules are sent by Telegram.
+   * The same MTProto account sends a publication of its own soon: one being
+   * sent under a live claim, a LOCAL post due within the window, or a LOCAL
+   * retry due within it. Long-overdue or abandoned posts do not count, so a
+   * move never yields to them forever. Native schedules are sent by Telegram.
    */
   private async accountBusy(post: Post) {
-    const soon = new Date(
-      Date.now() + MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS,
-    );
+    const now = Date.now();
+    const window = {
+      gte: new Date(now - MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS),
+      lte: new Date(now + MANAGED_POST_MOVE_PUBLICATION_PRIORITY_MS),
+    };
     const sending = await this.prisma.telegramManagedPost.findFirst({
       where: {
         id: { not: post.id },
         sourceType: 'MTPROTO',
         sourceId: post.sourceId,
         OR: [
-          { status: 'PUBLISHING' },
           {
-            status: { in: ['SCHEDULED', 'FAILED'] },
+            status: 'PUBLISHING',
+            deliveryClaimExpiresAt: { gt: new Date(now) },
+          },
+          { status: 'SCHEDULED', scheduleMode: 'LOCAL', scheduledAt: window },
+          {
+            status: 'FAILED',
             scheduleMode: 'LOCAL',
-            scheduledAt: { lte: soon },
+            deliveryAttemptCount: { gt: 0 },
+            deliveryNextAttemptAt: window,
           },
         ],
       },
@@ -232,12 +240,14 @@ export class TelegramManagedPostScheduleIntentService {
         .catch((error: unknown) => {
           if (definite(error)) refused = error as Error;
         });
-      // Not read again on an account Telegram has just told to wait.
-      if (!refused || !telegramFloodWaitMs(refused)) {
-        const again = await this.read(post, remote);
-        dates = again.dates;
-        refused = again.refused ?? refused;
-      }
+      // Not read again on an account Telegram has just told to wait; what
+      // applied before the wait is then unknown, not the time read before.
+      const again =
+        refused && telegramFloodWaitMs(refused)
+          ? { dates: null, refused: null }
+          : await this.read(post, remote);
+      dates = again.dates;
+      refused = again.refused ?? refused;
     }
     const now = Date.now();
     const present = observed(dates);

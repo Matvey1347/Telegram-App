@@ -6,6 +6,7 @@ import {
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
+import { notifyManagedPostSchedulePersisted } from './managed-post-publication-wake';
 import {
   MANAGED_POST_MOVE_RECHECK_MS,
   type ManagedPostMoveOutcome,
@@ -65,7 +66,7 @@ export class TelegramManagedPostMoveRequestService {
     const ahead = now + MANAGED_POST_MOVE_MARGIN_MS;
     if (to.getTime() <= ahead || input.from.getTime() <= ahead)
       throw telegramPostsBadRequest(
-        'TELEGRAM_POST_NOT_SCHEDULED',
+        'TELEGRAM_POST_INVALID_SCHEDULE',
         'Both the current and the new time must be more than ten minutes ahead.',
       );
     const post = await this.prisma.telegramManagedPost.findFirst({
@@ -74,13 +75,21 @@ export class TelegramManagedPostMoveRequestService {
     if (!post) throw new NotFoundException('Managed post not found');
     const base = movable(input.workspaceId, input.postId);
     if (!post.telegramScheduledMessageIds.length) {
-      // Sent by the application at scheduledAt: moving it is the record.
+      // Sent by the application at scheduledAt: moving it is the record. A
+      // folder VP delivery keeps its own schedule and is not moved here.
       if (post.scheduleMode === 'TELEGRAM_NATIVE') throw busy();
       const moved = await this.prisma.telegramManagedPost.updateMany({
-        where: { ...base, scheduledAt: input.from },
+        where: {
+          ...base,
+          scheduledAt: input.from,
+          mutualPromotionDelivery: { is: null },
+        },
         data: { scheduledAt: to },
       });
       if (moved.count !== 1) throw busy();
+      // publish_due is armed at the earliest LOCAL time: re-arm it, or an
+      // earlier time would be missed.
+      notifyManagedPostSchedulePersisted(moved, to);
       return {
         state: 'MOVED',
         scheduledAt: to,
@@ -101,7 +110,7 @@ export class TelegramManagedPostMoveRequestService {
       .map((time) => new Date(time));
     if (times.length > MANAGED_POST_MOVE_TIMES_LIMIT)
       throw telegramPostsBadRequest(
-        'TELEGRAM_POST_NOT_SCHEDULED',
+        'TELEGRAM_POST_INVALID_SCHEDULE',
         'This publication was moved too many times; wait for the moves to settle.',
       );
     const revision = post.scheduleIntentRevision + 1;
@@ -149,18 +158,32 @@ export class TelegramManagedPostMoveRequestService {
       (!outcome.edited ||
         outcome.scheduledAt?.getTime() === post.scheduledAt?.getTime())
     ) {
-      // Refused and nothing moved: the previous state stands, and the next
-      // revision makes any pass of this request stale.
-      await this.prisma.telegramManagedPost.updateMany({
+      // Refused, and nothing moved (no edit sent, or read back unchanged):
+      // the previous intent stands, still waiting out this pass's pause; the
+      // next revision makes any pass of this request stale.
+      const paused = await this.prisma.telegramManagedPost.findFirst({
+        where: mine,
+        select: { scheduleCheckAt: true },
+      });
+      const withdrawn = await this.prisma.telegramManagedPost.updateMany({
         where: mine,
         data: {
           scheduleTargetAt: post.scheduleTargetAt,
-          scheduleCheckAt: post.scheduleCheckAt,
+          scheduleCheckAt: post.scheduleTargetAt
+            ? new Date(
+                Math.max(
+                  post.scheduleCheckAt?.getTime() ?? 0,
+                  paused?.scheduleCheckAt?.getTime() ?? 0,
+                ),
+              )
+            : null,
           scheduleIntentRevision: revision + 1,
           scheduleIntentError: post.scheduleIntentError,
           scheduleIntentTimes: post.scheduleIntentTimes,
         },
       });
+      // A newer request owns the post: its outcome is not this one's.
+      if (withdrawn.count !== 1) throw busy();
       throw new ConflictException(
         `Telegram did not move the post: ${outcome.error}`,
       );
