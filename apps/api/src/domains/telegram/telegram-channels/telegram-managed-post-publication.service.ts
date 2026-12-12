@@ -353,6 +353,35 @@ export class TelegramManagedPostPublicationService {
     return publicationScheduleTimeAtInstant(scheduledAt, timezone) === time;
   }
 
+  /**
+   * Read-only reconciliation of a native schedule whose instant has passed.
+   * Never sends, schedules or deletes anything: it only reports whether the
+   * stored scheduled message IDs are still queued at Telegram.
+   */
+  public async inspectPastNativeSchedule(
+    workspaceId: string,
+    post: Pick<TelegramManagedPost, 'telegramChannelId' | 'sourceId' | 'telegramScheduledMessageIds'> & {
+      telegramChannel: { username: string | null; telegramChatId: string | null };
+    },
+  ): Promise<'STILL_SCHEDULED' | 'NOT_IN_QUEUE'> {
+    if (!post.sourceId) throw new Error('Scheduled post has no MTProto source');
+    const channel = this.telegramChannelAccessService.mtprotoChannelReference(post.telegramChannel);
+    const account = await this.telegramChannelAccessService.connectedAccount(
+      workspaceId,
+      post.telegramChannelId,
+      post.sourceId,
+    );
+    const queue = await this.mtprotoClient.getScheduledHistory({
+      ...this.telegramChannelAccessService.accountCredentials(account),
+      channel,
+      requireDeletionAccess: false,
+    });
+    const queued = new Set(queue.map((message) => message.id));
+    return post.telegramScheduledMessageIds.some((id) => queued.has(id))
+      ? 'STILL_SCHEDULED'
+      : 'NOT_IN_QUEUE';
+  }
+
   public async cancelScheduledManagedPost(
     workspaceId: string,
     post: Pick<TelegramManagedPost, 'id' | 'telegramChannelId' | 'sourceType' | 'sourceId' |

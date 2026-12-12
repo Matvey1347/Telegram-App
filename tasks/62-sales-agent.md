@@ -1,10 +1,10 @@
 ---
-id: 13
+id: 62
 title: Агент продаж: сделки и загрузка каналов рекламой
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
-order: 130
+order: 140
 depends: [9, 3]
 links:
 estimate: 15

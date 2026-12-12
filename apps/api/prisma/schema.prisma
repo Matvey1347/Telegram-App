@@ -1038,6 +1038,8 @@ model Workspace {
   publicationNotificationDueAt             DateTime?
   coverageNotificationDestination          PublicationNotificationDestination @default(TELEGRAM_GROUP)
   coverageNotificationSentKeys             String[] @default([])
+  publicationCheckDueAt                    DateTime?
+  publicationCheckSentKeys                 String[] @default([])
   autopilotNotificationDestination         PublicationNotificationDestination @default(TELEGRAM_GROUP)
   autopilotErrorNotificationDestination    PublicationNotificationDestination @default(TELEGRAM_GROUP)
   scheduledConfirmationDestination        PublicationConfirmationDestination @default(TELEGRAM_PRIVATE)
@@ -1184,6 +1186,7 @@ model Workspace {
   crmAiDrafts TelegramCrmAiDraft[]
   leadSources TelegramLeadSource[]
   leadHistoryJobs TelegramLeadHistoryJob[]
+  workspaceJobs WorkspaceJob[]
   leadCandidates TelegramLeadCandidate[]
   leadObservations TelegramLeadObservation[]
   aiBudgetPeriods AiBudgetPeriod[]
@@ -1192,6 +1195,7 @@ model Workspace {
   leadQualifications TelegramLeadQualification[]
   leadCandidateDrafts TelegramLeadCandidateDraft[]
   @@index([publicationNotificationDueAt])
+  @@index([publicationCheckDueAt])
 }
 
 model TelegramUserAccountIntegration {
@@ -3937,6 +3941,47 @@ model ScheduledTaskLease {
   @@index([expiresAt])
 }
 
+/// Durable user-triggered server job. See docs/architecture/SERVER_JOBS.md.
+/// Two partial indexes (unfinished jobs, one active job per subject) live in
+/// the migration because Prisma cannot express them.
+model WorkspaceJob {
+  id                String    @id @default(cuid())
+  workspaceId       String
+  actorUserId       String
+  kind              String    @db.VarChar(60)
+  status            String    @default("QUEUED") @db.VarChar(16)
+  idempotencyKey    String    @db.VarChar(64)
+  payloadHash       String    @db.VarChar(64)
+  subjectType       String?   @db.VarChar(40)
+  subjectId         String?
+  subjectTitle      String?   @db.VarChar(200)
+  payload           Json?
+  phase             String    @db.VarChar(40)
+  progressCompleted Int       @default(0)
+  progressTotal     Int
+  failedCount       Int       @default(0)
+  failures          Json      @default("[]")
+  errorCode         String?   @db.VarChar(100)
+  attemptCount      Int       @default(0)
+  deadlineAt        DateTime?
+  nextAttemptAt     DateTime?
+  leaseToken        String?
+  leaseUntil        DateTime?
+  cancelRequestedAt DateTime?
+  acknowledgedAt    DateTime?
+  createdAt         DateTime  @default(now())
+  startedAt         DateTime?
+  finishedAt        DateTime?
+  updatedAt         DateTime  @updatedAt
+  expiresAt         DateTime?
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, idempotencyKey])
+  @@index([workspaceId, actorUserId, acknowledgedAt, createdAt], map: "WorkspaceJob_actor_unacknowledged_idx")
+  @@index([expiresAt])
+}
+
 model ApplicationLog {
   id            String              @id @default(cuid())
   workspaceId   String?
@@ -4135,6 +4180,8 @@ model CrossPromotionPlan {
   createdByUserId              String
   createdAt                    DateTime                 @default(now())
   updatedAt                    DateTime                 @updatedAt
+  /// Incremented by a database trigger on every update; a unique write version.
+  revision                     Int                      @default(0)
 
   workspace  Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   advertiser TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)
@@ -6175,6 +6222,18 @@ model TelegramManagedPost {
   publishMode                  String?
   deliveryClaimOwner           String?
   deliveryClaimExpiresAt       DateTime?
+  /// A requested time Telegram is converged to; null when no move is pending.
+  scheduleTargetAt             DateTime?
+  /// When the move intent is next read back from Telegram; null when none.
+  scheduleCheckAt              DateTime?
+  /// Incremented by every move request; each intent write compares it, so an
+  /// older pass never writes over a newer request, even one to an earlier time.
+  scheduleIntentRevision       Int                                     @default(0)
+  /// Telegram's last refusal of the pending move (rights revoked, 4xx).
+  scheduleIntentError          String?
+  /// Every time of the pending move chain; an edit sent for any of them may
+  /// still land late, so each is looked at before it is due.
+  scheduleIntentTimes          DateTime[]                              @default([])
   deliveryNextAttemptAt       DateTime?
   deliveryAttemptCount        Int                                     @default(0)
   lastError                    String?
@@ -6233,6 +6292,9 @@ model TelegramManagedPost {
   @@index([telegramChannelId, sidebarPosition])
   @@index([workspaceId, telegramChannelId, plannerRunId], map: "TelegramManagedPost_workspaceId_telegramChannelId_plannerRunId_")
   @@index([workspaceId, telegramChannelId, plannerSlotId], map: "TelegramManagedPost_workspaceId_telegramChannelId_plannerSlotId")
+  // Partial index "TelegramManagedPost_scheduleCheckAt_pending_idx" on
+  // (scheduleCheckAt) WHERE scheduleTargetAt IS NOT NULL: in its migration only,
+  // for the same reason.
   @@index([status, scheduledAt])
   @@index([status, deliveryNextAttemptAt])
   @@index([deliveryClaimExpiresAt])

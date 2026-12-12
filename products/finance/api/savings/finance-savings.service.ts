@@ -29,6 +29,7 @@ import {
   assertFinanceSavingsReallocationStatus,
 } from '@consumer-finance/api/savings/finance-savings-rules';
 import { FinanceSavingsGoalService } from '@consumer-finance/api/savings/finance-savings-goal.service';
+import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
 
 @Injectable()
 export class FinanceSavingsService {
@@ -369,10 +370,7 @@ export class FinanceSavingsService {
   }
 
   private positive(value: string, field: string) {
-    const amount = new Prisma.Decimal(value);
-    if (!amount.isFinite() || !amount.isPositive())
-      throw new BadRequestException(`${field} must be positive`);
-    return amount;
+    return financePositiveAmount(value, `${field} must be positive`);
   }
 
   private note(value?: string | null) {

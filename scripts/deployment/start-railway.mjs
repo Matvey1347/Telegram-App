@@ -1,6 +1,7 @@
 import { fileURLToPath } from "node:url";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { CHILD_SHUTDOWN_TIMEOUT_MS } from "./shutdown-timing.mjs";
 import { railwayPublicEnvironment } from "./public-origin-environment.mjs";
 import {
   RAILWAY_MEMORY_SAMPLE_INTERVAL_MS,
@@ -202,7 +203,7 @@ async function stop(exitCode = 0) {
         child.kill("SIGKILL");
       }
     }
-  }, 10_000);
+  }, CHILD_SHUTDOWN_TIMEOUT_MS);
   force.unref();
   await Promise.allSettled(
     [...children.keys()].map(

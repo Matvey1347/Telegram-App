@@ -2,7 +2,7 @@
 id: 51
 title: Monobank: автоматическое обнаружение оплаты
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 136
 depends: [9]

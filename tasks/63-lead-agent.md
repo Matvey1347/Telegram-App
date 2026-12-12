@@ -1,11 +1,11 @@
 ---
-id: 14
+id: 63
 title: Главный агент: отчёты, план и обсуждение с владельцем
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
-order: 140
-depends: [11, 12, 13]
+order: 150
+depends: [60, 61, 62]
 links:
 estimate: 10
 ---

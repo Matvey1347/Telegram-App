@@ -4,6 +4,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { LogOut } from "lucide-react";
 import { financeAuthCopy } from "@consumer-finance/web/components/i18n/auth";
 import { normalizeFinanceLocale } from "@consumer-finance/web/components/i18n/core";
+import { writeSessionHint } from "@finance-web/lib/session-hint";
 import { consumerFinanceAuthApi } from "@consumer-finance/web/lib/api/consumer-finance-auth-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
 import { clearPersistedConsumerFinanceQueryCache } from "@consumer-finance/web/provider/consumer-finance-provider";
@@ -18,6 +19,7 @@ export function GroshlySignOut({ botId, locale }: { botId: string; locale: strin
       await client.cancelQueries({ queryKey });
       client.removeQueries({ queryKey });
       clearPersistedConsumerFinanceQueryCache();
+      writeSessionHint(false);
       window.location.replace("/login");
     },
   });

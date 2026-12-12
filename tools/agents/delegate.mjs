@@ -3,11 +3,11 @@
 // model for a task and moves on to the next model when a provider is out of
 // usage. It never runs in production and adds no runtime work to the app.
 // Rules and examples: docs/agents/MULTI_AGENT.md.
-import { execFileSync, spawnSync } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkPolicy } from "./limits-policy.mjs";
 import { collect, readConfig, saveUsageState } from "./usage-collect.mjs";
 
@@ -47,34 +47,38 @@ const CODEX_FIRST_KINDS = new Set([
   "refactor",
   "migration",
 ]);
-export function routeCandidates({ tier, kind, author, prefer }) {
+export function routeCandidates({ tier, kind, author, prefer, critical }) {
+  // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
+  // for planning/architecture, publication and finance risk (tier "critical"
+  // or review with critical=true). docs/agents/MULTI_AGENT.md.
   let list;
+  const sonnet = (effort) => CLAUDE("claude-sonnet-5-5", effort);
   if (tier === "quick")
-    list = [
-      CLAUDE("claude-haiku-5-5", "low"),
-      CODEX("low"),
-      CLAUDE("claude-sonnet-5-5", "low"),
-    ];
-  else if (tier === "complex")
-    // Fable has its own capped weekly share on Max; Opus takes over when it is spent.
+    list = [CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
+  else if (tier === "critical")
     list = [
       CLAUDE("claude-fable-5-2", "high"),
       CLAUDE("claude-opus-5-5", "high"),
       CODEX("high"),
-      CLAUDE("claude-sonnet-5-5", "high"),
+      sonnet("high"),
     ];
+  else if (tier === "complex")
+    list = [CODEX("high"), sonnet("high")];
   else if (tier === "review") {
-    // Cross-review: the reviewer comes from the other provider than the author.
-    const claudeReviewer = CLAUDE("claude-opus-5-5", "high");
+    // Cross-review: other provider than the author when possible; the Claude
+    // reviewer is Sonnet unless the change is critical.
+    const claudeReviewer = critical
+      ? CLAUDE("claude-opus-5-5", "high")
+      : sonnet("medium");
+    const codexReviewer = CODEX(critical ? "high" : "medium");
     list =
       author === "claude"
-        ? [CODEX("high"), claudeReviewer]
-        : [claudeReviewer, CODEX("high")];
+        ? [codexReviewer, claudeReviewer]
+        : [claudeReviewer, codexReviewer];
   } else {
-    const sonnet = CLAUDE("claude-sonnet-5-5", "medium");
     list = CODEX_FIRST_KINDS.has(kind)
-      ? [CODEX("medium"), sonnet]
-      : [sonnet, CODEX("medium")];
+      ? [CODEX("medium"), sonnet("medium")]
+      : [sonnet("medium"), CODEX("medium")];
   }
   if (prefer)
     list = [
@@ -172,13 +176,21 @@ function probeStart(threadId) {
 }
 
 // Same working order for every executor: plan first, small verified steps.
+const GRAPH_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "graph.mjs");
 export const WORKFLOW = `Порядок работы (обязателен):
+0. Граф и экономия токенов (владелец требует тратить как можно меньше токенов). До первого grep или чтения
+   исходников выполни: node ${GRAPH_SCRIPT} seed   (граф origin/main, ~10 с). Дальше любой вопрос о коде
+   начинай с graphify query "<вопрос>" / graphify explain "<символ>" / graphify path "A" "B" /
+   graphify affected "<символ>" (какие тесты и модули затронуты); читай только найденные строки, не файлы целиком.
+   После правок: graphify update . . Если увидел, что структура кода мешает (файл-гигант, дубль, неясная граница),
+   не обходи её: напиши в отчёте координатору, какую перестройку предлагаешь и сколько токенов она сэкономит.
 1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md
    и сценарием приёмки; если задача больше ~300 строк, раздели на PR и делай первый.
 2. Реализуй маленькими шагами, после каждого шага запускай тесты затронутой части.
 3. Перед PR: регрессионный тест на баг, lint/typecheck/тесты, ручная проверка сценария приёмки
    на тестовой базе. Для AI-функций: прогон evals, если они есть. Результаты проверок — в описании PR.
 4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.`;
+const REVIEW_GRAPH = `Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
 const withWorkflow = (message) => `${message}
 
 ---
@@ -202,6 +214,23 @@ function withReportBack(message, opts) {
 (settle применяется в конце хода). Если инструмента нет, пропусти этот шаг.`;
 }
 
+// A launch changes what is "in progress": refresh the owner's progress site in
+// the background (throttled inside progress.mjs), never blocking or failing the launch.
+// Keep the shared code graph at origin/main for executors (throttled inside graph.mjs).
+function refreshGraph() {
+  try {
+    spawn(process.execPath, [GRAPH_SCRIPT, "refresh"], { detached: true, stdio: "ignore" }).unref();
+  } catch {}
+}
+
+function refreshSite() {
+  if (process.env.NEXELOQ_NO_SITE_REFRESH) return;
+  try {
+    const here = dirname(fileURLToPath(import.meta.url));
+    spawn(process.execPath, [join(here, "progress.mjs"), "publish"], { detached: true, stdio: "ignore", cwd: join(here, "..", "..") }).unref();
+  } catch {}
+}
+
 function attempt(candidate, instance, opts) {
   const args = [
     "thread",
@@ -218,7 +247,7 @@ function attempt(candidate, instance, opts) {
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const res = t3(args, withReportBack(opts.kind === "review" || opts.tier === "review" ? opts.message : withWorkflow(opts.message), opts));
+  const res = t3(args, withReportBack(opts.kind === "review" || opts.tier === "review" ? `${opts.message}\n\n---\n${REVIEW_GRAPH}` : withWorkflow(opts.message), opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
   const error = out.error ?? (res.status !== 0 ? `${res.stderr}`.trim() : null);
@@ -250,6 +279,7 @@ function parseArgs(argv) {
     else if (a === "--wait") opts.wait = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--no-report") opts.noReport = true;
+    else if (a === "--critical") opts.critical = true;
     else rest.push(a);
   }
   if (!opts.message) opts.message = rest.join(" ").trim();
@@ -303,6 +333,12 @@ function main() {
     saveState(state);
     return status();
   }
+  if (command === "run" && (argv.includes("--help") || argv.includes("-h"))) {
+    console.log(
+      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
+    );
+    return;
+  }
   if (command !== "run") {
     console.error(
       "Usage: delegate.mjs run|status|reset — see docs/agents/MULTI_AGENT.md",
@@ -337,6 +373,7 @@ function main() {
         return;
       }
       console.error(`starting on ${label}`);
+      refreshGraph();
       // A failed attempt may already have claimed the branch name, so every
       // later attempt gets its own suffix instead of failing on a duplicate.
       attempts += 1;
@@ -349,6 +386,7 @@ function main() {
         console.error(`  ${instance} is out of usage, trying the next model`);
         continue;
       }
+      if (!result.error) refreshSite();
       console.log(
         JSON.stringify(
           { provider: instance, model: candidate.model, ...result },

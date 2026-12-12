@@ -24,6 +24,7 @@ import { AiModule } from '../../operations/ai/ai.module';
 import { TelegramChannelRemindersController } from './telegram-channel-reminders.controller';
 import { TelegramChannelRemindersService } from './telegram-channel-reminders.service';
 import { TelegramChannelRemindersDueService } from './telegram-channel-reminders-due.service';
+import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
 import { TelegramAiPostingController } from './telegram-ai-posting.controller';
@@ -137,6 +138,8 @@ import { TelegramChannelBoundedReadsController } from './telegram-channel-bounde
 import { TelegramManagedPostLookupService } from './telegram-managed-post-lookup.service';
 import { TelegramPostGroupSummaryReadService } from './telegram-post-group-summary-read.service';
 import { TelegramManagedPostRemoteDeletionService } from './telegram-managed-post-remote-deletion.service';
+import { TelegramManagedPostScheduleIntentService } from './telegram-managed-post-schedule-intent.service';
+import { TelegramManagedPostMoveRequestService } from './telegram-managed-post-move-request.service';
 import { TelegramManagedPostRemoteDeleteExecutor } from './telegram-managed-post-remote-delete-executor.service';
 import { TelegramManagedPostMediaController } from './telegram-managed-post-media.controller';
 import { TelegramChannelInviteLinkRegistrationController } from './telegram-channel-invite-link-registration.controller';
@@ -217,6 +220,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingRhythmService,
     TelegramChannelRemindersService,
     TelegramChannelRemindersDueService,
+    TelegramChannelPublicationCheckDueService,
     TelegramPublicationSchedulesService,
     TelegramContentHypothesesService,
     TelegramUnifiedImportService,
@@ -309,6 +313,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramManagedPostLookupService,
     TelegramPostGroupSummaryReadService,
     TelegramManagedPostRemoteDeletionService,
+    TelegramManagedPostScheduleIntentService,
+    TelegramManagedPostMoveRequestService,
     TelegramManagedPostRemoteDeleteExecutor,
     TelegramPostBatchReadService,
     TelegramPostBatchSummaryService,
@@ -324,6 +330,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
   exports: [
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,
+    TelegramChannelPublicationCheckDueService,
     TelegramChannelsService,
     TelegramChannelAnalyticsService,
     TelegramChannelFinancialReadService,
@@ -351,6 +358,8 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramPostMediaBackfillService,
     TelegramManagedPostMediaStorageService,
     TelegramManagedPostRemoteDeletionService,
+    TelegramManagedPostScheduleIntentService,
+    TelegramManagedPostMoveRequestService,
     TelegramBroadcastStatsService,
     TelegramInviteLinkRegistrationService,
     TelegramInviteLinkMaintenanceService,

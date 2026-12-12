@@ -79,6 +79,18 @@ Opening the inbox alone does not import history. Scrolling
 back requests older Telegram messages when it reaches an unverified cursor.
 There is no background polling or per-channel work.
 
+## Server jobs
+
+One provider follows the signed-in user's durable server jobs
+(`docs/architecture/SERVER_JOBS.md`). It reads the list when the shell loads
+and on a return to the tab more than 30 seconds after the previous read, and
+polls a job only while that job is unfinished and the tab is visible, at the
+interval the server returns. With no unfinished job there is no request and no
+timer. Of two answers about one job the one with the later `updatedAt` stays
+in the cache. When a job ends, the provider acknowledges it and then
+invalidates only the query keys its kind names, bypassing the server response
+cache. Sections use `useWorkspaceJob` and never poll or store jobs themselves.
+
 ## Anti-patterns
 
 Do not add `onSuccess: () => invalidateQueries({ queryKey: domainRoot })` when

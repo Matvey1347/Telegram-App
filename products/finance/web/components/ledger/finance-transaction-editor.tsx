@@ -2,8 +2,11 @@
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { splitConsumerFinanceSharedExpense } from "@telegram-system/shared";
 import type {
   ConsumerFinanceAccount,
+  ConsumerFinanceInvestment,
+  ConsumerFinanceRegularPayment,
   ConsumerFinanceCategory,
   ConsumerFinanceTransaction,
   ConsumerFinanceTransactionInput,
@@ -31,11 +34,20 @@ import { type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 import { financeTransactionsCopy } from "@consumer-finance/web/components/i18n/transactions";
 import { localizeFinanceCategory } from "@consumer-finance/web/components/catalog/finance-category-i18n";
 import { financeAccountSelectEmoji } from "@consumer-finance/web/components/accounts/finance-account-select-icon";
+import {
+  QuickInvestmentPicker,
+  useQuickInvestmentContribution,
+} from "@consumer-finance/web/components/ledger/finance-quick-investment";
+import { QuickRegularPaymentPicker } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
 
-type TransactionMeaning = ConsumerFinanceTransactionPurpose | "SHARED_EXPENSE";
+type TransactionMeaning =
+  | ConsumerFinanceTransactionPurpose
+  | "SHARED_EXPENSE"
+  | "REGULAR_PAYMENT";
 
 function normalizeMoneyInput(value: string) {
-  return value.replace(/,/g, ".");
+  // Pasted amounts carry spaces ("1 000,50 "), which the API rejects.
+  return value.replace(/\s/g, "").replace(/,/g, ".");
 }
 
 function moneyValue(value: string) {
@@ -82,7 +94,17 @@ export function FinanceTransactionEditor({
     editing?.purpose ?? "ORDINARY",
   );
   const linkedInvestment = Boolean(editing?.purpose.startsWith("INVESTMENT_"));
-  const purpose = meaning === "SHARED_EXPENSE" ? "ORDINARY" : meaning;
+  const purpose =
+    meaning === "SHARED_EXPENSE" || meaning === "REGULAR_PAYMENT"
+      ? "ORDINARY"
+      : meaning;
+  const payingRegular = meaning === "REGULAR_PAYMENT";
+  const [regularPayment, setRegularPayment] =
+    useState<ConsumerFinanceRegularPayment | null>(null);
+  const payingInvestment = !editing && meaning === "INVESTMENT_CONTRIBUTION";
+  const [investment, setInvestment] =
+    useState<ConsumerFinanceInvestment | null>(null);
+  const contributeToInvestment = useQuickInvestmentContribution(botId);
   const [necessity, setNecessity] = useState<ConsumerFinanceExpenseNecessity>(
     editing?.necessity ?? "DISCRETIONARY",
   );
@@ -101,7 +123,8 @@ export function FinanceTransactionEditor({
     (item) =>
       (!item.archivedAt || item.id === accountId) &&
       (!linkedInvestment || item.currency === editing?.currency) &&
-      (!allowedCurrency || item.currency === allowedCurrency),
+      (!allowedCurrency || item.currency === allowedCurrency) &&
+      (!payingInvestment || !investment || item.currency === investment.currency),
   );
   const account =
     activeAccounts.find((item) => item.id === accountId) ?? activeAccounts[0];
@@ -117,20 +140,27 @@ export function FinanceTransactionEditor({
     (sum, participant) => sum + moneyValue(participant.amount),
     0,
   );
+  // Exact split shared with the API. Float arithmetic here used to send an
+  // own share like 333.34000000000003, which the API rejected.
+  const split = splitConsumerFinanceSharedExpense(
+    amount,
+    participants.map((participant) => participant.amount),
+  );
   const sharedValid =
     meaning !== "SHARED_EXPENSE" ||
-    (participants.every(
+    (!!split &&
+      participants.every(
         (participant) =>
           !!participant.name.trim() &&
-          moneyValue(participant.amount) > 0 &&
           /^\d{4}-\d{2}-\d{2}$/.test(participant.dueDate),
-      ) &&
-      participantTotal <= moneyValue(amount));
+      ));
   const valid =
     !!account &&
     moneyValue(amount) > 0 &&
     !!occurredAt &&
-    sharedValid;
+    sharedValid &&
+    (!payingRegular || !!regularPayment) &&
+    (!payingInvestment || (!!investment && !!account));
   const mutation = useMutation({
     mutationFn: () => {
       const payload: ConsumerFinanceTransactionInput = {
@@ -155,13 +185,33 @@ export function FinanceTransactionEditor({
           editing?.occurredAt,
         ),
       };
+      if (payingInvestment && investment) {
+        return contributeToInvestment(investment, {
+          accountId: account?.id ?? "",
+          amount,
+          occurredAt: payload.occurredAt,
+          note: payload.description,
+        });
+      }
+      if (!editing && payingRegular && regularPayment) {
+        return consumerFinanceObligationsApi
+          .confirmRegularPayment(botId, regularPayment.id, {
+            expectedOccurrenceAt: regularPayment.nextOccurrenceAt,
+            expectedVersion: regularPayment.version,
+            amount,
+            accountId: payload.accountId,
+            description: payload.description,
+            occurredAt: payload.occurredAt,
+          })
+          .then((result) => result.transaction);
+      }
       if (!editing && meaning === "SHARED_EXPENSE") {
         return consumerFinanceObligationsApi
           .createSharedExpense(botId, {
             accountId: payload.accountId,
             categoryId: payload.categoryId,
             amount,
-            ownShare: (moneyValue(amount) - participantTotal).toString(),
+            ownShare: split?.ownShare,
             description: payload.description,
             occurredAt: payload.occurredAt,
             necessity: payload.necessity,
@@ -179,6 +229,13 @@ export function FinanceTransactionEditor({
         : consumerFinanceApi.createTransaction(botId, payload);
     },
     onSuccess: (item) => {
+      if (!editing && payingRegular) {
+        void client.invalidateQueries({
+          queryKey: consumerFinanceKeys.regularPaymentsRoot(botId),
+        });
+        setRegularPayment(null);
+      }
+      if (payingInvestment) setInvestment(null);
       if (!editing && meaning === "SHARED_EXPENSE") {
         void client.invalidateQueries({
           queryKey: consumerFinanceKeys.debtsRoot(botId),
@@ -228,7 +285,7 @@ export function FinanceTransactionEditor({
             {!editing ? <option className="text-white" value="TRANSFER" data-icon-symbol="transfer">{t.transfers}</option> : null}
           </Select>
         </FormField>
-        {purpose === "ORDINARY" ? (
+        {purpose === "ORDINARY" && !payingRegular ? (
           <FormField label={t.category}>
             <Select
               uiLocale={locale}
@@ -310,8 +367,39 @@ export function FinanceTransactionEditor({
             {type === "EXPENSE" && !editing ? (
               <option value="SHARED_EXPENSE" data-icon-emoji="👥">{t.sharedExpense}</option>
             ) : null}
+            {type === "EXPENSE" && !editing && !onSaveDraft ? (
+              <option value="INVESTMENT_CONTRIBUTION" data-icon-emoji="📈">{t.payInvestment}</option>
+            ) : null}
+            {type === "EXPENSE" && !editing && !onSaveDraft ? (
+              <option value="REGULAR_PAYMENT" data-icon-emoji="🔁">{t.payRegularPayment}</option>
+            ) : null}
           </Select>
         </FormField> : null}
+        {payingRegular ? (
+          <QuickRegularPaymentPicker
+            botId={botId}
+            locale={locale}
+            value={regularPayment}
+            onChange={(payment) => {
+              setRegularPayment(payment);
+              if (!payment) return;
+              setAmount(payment.amount);
+              setAccountId(payment.accountId);
+              setDescription(payment.name);
+            }}
+          />
+        ) : null}
+        {payingInvestment ? (
+          <QuickInvestmentPicker
+            botId={botId}
+            locale={locale}
+            value={investment}
+            onChange={(next) => {
+              setInvestment(next);
+              setAccountId("");
+            }}
+          />
+        ) : null}
         {meaning === "SHARED_EXPENSE" ? (
           <div className="col-span-2 space-y-3 rounded-xl border border-sky-900/70 bg-sky-950/20 p-3">
             <p className="text-xs text-sky-200">{t.sharedExpenseHelp}</p>
@@ -400,7 +488,7 @@ export function FinanceTransactionEditor({
             </p>
           </div>
         ) : null}
-        {type === "EXPENSE" && purpose === "ORDINARY" ? (
+        {type === "EXPENSE" && purpose === "ORDINARY" && !payingRegular ? (
           <FinanceNecessityToggle
             className="col-span-2"
             value={necessity}

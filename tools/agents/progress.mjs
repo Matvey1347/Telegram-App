@@ -3,7 +3,8 @@
 // Reads tasks/*.md and tasks/usage/*.json; never runs in production.
 // Rules: docs/agents/PROGRESS_AND_USAGE.md.
 import { randomBytes } from "node:crypto";
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
@@ -12,13 +13,13 @@ import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsage
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const STATUSES = {
-  done: { label: "готово", color: "#3fa34d" },
-  accepting: { label: "на проде, ждёт приёмки", color: "#4a90d9" },
+  done: { label: "проверено на проде", color: "#3fa34d" },
+  accepting: { label: "на проде, идёт проверка агентом", color: "#4a90d9" },
   in_progress: { label: "в работе", color: "#e0a526" },
   queued: { label: "в очереди", color: "#c9ced6" },
 };
 export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
-export const STAGES = { 1: "Этап 1 · базовый функционал", 2: "Этап 2 · AI-автоматизация" };
+export const STAGES = { 1: "Этап 1 · починка существующего", 2: "Этап 2 · новый функционал", 3: "Этап 3 · AI-автоматизация" };
 export const PROVIDERS = ["claude", "codex"];
 export const RESERVE_PCT = 10; // weekly limit kept for the owner's own work
 
@@ -164,6 +165,55 @@ function publish(deploy = true) {
   }
 }
 
+// Event-driven site refresh: fresh limits and spend, one snapshot, one deploy.
+// Called by delegate.mjs after each launch and by the coordinator after each
+// executor report, so the site follows the work instead of a 4-hour timer.
+// Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
+export function publishNow({ tasks = loadTasks(), minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
+  const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
+  const stamp = join(dir, "site-last-publish");
+  const lock = join(dir, "site-publish.lock");
+  mkdirSync(dir, { recursive: true });
+  // Vercel Hobby allows 100 deployments a day for the whole team: keep the site well under that.
+  const gap = force ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
+  if (gap > 0 && existsSync(stamp) && Date.now() - statSync(stamp).mtimeMs < gap) return "throttled";
+  if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
+  writeFileSync(lock, String(process.pid));
+  try {
+    const state = collect({ tasks, config: readConfig() });
+    saveUsageState(state);
+    saveSnapshot(buildSnapshot({ tasks, state }));
+    publish(deploy);
+    writeFileSync(stamp, new Date().toISOString());
+    return "published";
+  } finally {
+    try { unlinkSync(lock); } catch {}
+  }
+}
+
+// Per-model spend (API-price equivalent) over tasks: totals, task counts and
+// dollars per closed task, so the coordinator can pick models by evidence.
+export function summarizeModels(tasks, perTask) {
+  const out = {};
+  for (const t of tasks) {
+    const spend = perTask[t.id] ?? perTask[String(t.id)];
+    if (!spend) continue;
+    for (const [model, usd] of Object.entries(spend.models ?? {})) {
+      const m = (out[model] ??= { usd: 0, tasks: 0, closed: 0, byStatus: {} });
+      m.usd += usd;
+      m.tasks += 1;
+      if (t.status === "done" || t.status === "accepting") m.closed += 1;
+      m.byStatus[t.status] = (m.byStatus[t.status] ?? 0) + usd;
+    }
+  }
+  for (const m of Object.values(out)) {
+    m.usd = Math.round(m.usd * 100) / 100;
+    m.usdPerTask = Math.round((m.usd / Math.max(1, m.tasks)) * 100) / 100;
+    m.usdPerClosedTask = m.closed ? Math.round((m.usd / m.closed) * 100) / 100 : null;
+  }
+  return Object.fromEntries(Object.entries(out).sort((a, b) => b[1].usd - a[1].usd));
+}
+
 function main([cmd, ...rest]) {
   const o = args(rest);
   const at = new Date().toISOString();
@@ -210,11 +260,18 @@ function main([cmd, ...rest]) {
   } else if (cmd === "snapshot") {
     if (!PROVIDERS.includes(o.provider)) throw new Error("snapshot needs --provider claude|codex");
     writeRecord({ kind: "snapshot", at, provider: o.provider, weeklyUsedPct: num(o["weekly-used"]), fiveHourUsedPct: num(o["five-hour-used"]), resetsAt: o.resets, source: o.source ?? "manual" });
+  } else if (cmd === "publish") {
+    console.error(`site: ${publishNow({ force: !!o.force, deploy: !o["no-deploy"] })}`);
+  } else if (cmd === "models") {
+    // Spend per model on queue tasks, in API-price equivalent dollars.
+    const tasks = loadTasks();
+    const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
+    console.log(JSON.stringify(summarizeModels(tasks, perTask), null, 2));
   } else if (cmd === "usage") {
     const s = summarizeUsage(loadTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | publish [--force] [--no-deploy]");
   }
 }
 

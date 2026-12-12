@@ -1,6 +1,7 @@
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { Injectable } from '@nestjs/common';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
+import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 import { ModuleRef } from '@nestjs/core';
 import { MutualPromotionLifecycleService } from '../../growth/mutual-promotion-folders/mutual-promotion-lifecycle.service';
 import { TelegramPostBatchLifecycleService } from '../../telegram/telegram-channels/telegram-post-batch-lifecycle.service';
@@ -16,12 +17,21 @@ export class ScheduledTaskDomainDueResolverService {
       return autopilot.nextDueAt();
     }
     if (taskKey === 'telegram.channel_reminders.due') {
-      const service = await this.moduleRef.resolve(
-        TelegramChannelRemindersDueService,
-        undefined,
-        { strict: false },
-      );
-      return service.nextDueAt();
+      // The coverage reminder and the daily publication check share this lane.
+      const [coverage, check] = await Promise.all([
+        this.moduleRef.resolve(TelegramChannelRemindersDueService, undefined, {
+          strict: false,
+        }),
+        this.moduleRef.resolve(
+          TelegramChannelPublicationCheckDueService,
+          undefined,
+          { strict: false },
+        ),
+      ]);
+      const due = (await Promise.all([coverage.nextDueAt(), check.nextDueAt()]))
+        .filter((value): value is Date => value instanceof Date)
+        .sort((left, right) => left.getTime() - right.getTime());
+      return due[0] ?? null;
     }
     if (taskKey === 'telegram.post_batches.lifecycle') {
       const lifecycle =

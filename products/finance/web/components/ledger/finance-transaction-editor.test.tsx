@@ -3,10 +3,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerFinanceAccount,
+  ConsumerFinanceInvestment,
+  ConsumerFinanceRegularPayment,
   ConsumerFinanceTransaction,
 } from "@telegram-system/shared";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
 import { FinanceTransactionEditor } from "@consumer-finance/web/components/ledger/finance-transaction-editor";
+import { reconcileConsumerRegularPaymentPages } from "@consumer-finance/web/lib/cache/consumer-finance-obligations-cache";
+import { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
@@ -15,8 +19,15 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
     updateTransaction: vi.fn(),
   },
 }));
+vi.mock("@consumer-finance/web/lib/api/consumer-finance-investments-api", () => ({
+  consumerFinanceInvestmentsApi: { list: vi.fn(), addCashFlow: vi.fn() },
+}));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-obligations-api", () => ({
-  consumerFinanceObligationsApi: { createSharedExpense: vi.fn() },
+  consumerFinanceObligationsApi: {
+    createSharedExpense: vi.fn(),
+    regularPayments: vi.fn(),
+    confirmRegularPayment: vi.fn(),
+  },
 }));
 
 beforeEach(() => vi.clearAllMocks());
@@ -398,6 +409,75 @@ describe("FinanceTransactionEditor", () => {
     ).toBe(true);
   });
 
+  it("sends an exact own share for two people and blocks a split above the payment", async () => {
+    vi.mocked(consumerFinanceObligationsApi.createSharedExpense).mockResolvedValue({
+      transaction: { id: "shared" } as ConsumerFinanceTransaction,
+      debts: [],
+    });
+    const view = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <FinanceTransactionEditor
+          botId="bot"
+          accounts={[
+            {
+              id: "a",
+              name: "Card",
+              iconPresentation: { type: "unicode", value: "💳" },
+              type: "CARD",
+              currency: "PLN",
+              openingBalance: "0",
+              balance: "0",
+              defaultCurrency: "PLN",
+            },
+          ]}
+          categories={[]}
+          editing={null}
+          locale="en"
+          timezone="UTC"
+          initiallyOpenType="EXPENSE"
+          onClose={vi.fn()}
+          onSaved={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
+    fireEvent.click(
+      screen.getByRole("option", { name: /Shared expense with repayments/ }),
+    );
+    const save = screen.getByRole("button", { name: "Save transaction" });
+    fireEvent.change(
+      view.container.querySelectorAll('input[inputmode="decimal"]')[0]!,
+      { target: { value: "1000" } },
+    );
+    // A new debtor and a second share for someone who already owes money.
+    fireEvent.change(screen.getByLabelText("Person"), { target: { value: "Ana" } });
+    fireEvent.change(screen.getByLabelText("Owes"), { target: { value: "333,33" } });
+    fireEvent.click(screen.getByRole("button", { name: "Add person" }));
+    fireEvent.change(screen.getAllByLabelText("Person")[1]!, { target: { value: "Bob" } });
+    // 333.33 + 666.68 is one cent more than the payment.
+    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "666.68" } });
+    expect(save).toBeDisabled();
+    // A pasted amount with a trailing space must not reach the API as is.
+    fireEvent.change(screen.getAllByLabelText("Owes")[1]!, { target: { value: "333,33 " } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+
+    await waitFor(() =>
+      expect(consumerFinanceObligationsApi.createSharedExpense).toHaveBeenCalledWith(
+        "bot",
+        expect.objectContaining({
+          amount: "1000",
+          // 1000 - (333.33 + 333.33) is 333.34000000000003 in binary floats.
+          ownShare: "333.34",
+          participants: [
+            expect.objectContaining({ name: "Ana", amount: "333.33" }),
+            expect.objectContaining({ name: "Bob", amount: "333.33" }),
+          ],
+        }),
+      ),
+    );
+  });
+
   it("keeps the editor open and shows an API mutation failure", async () => {
     vi.mocked(consumerFinanceApi.createTransaction).mockRejectedValue(
       new Error("offline"),
@@ -440,5 +520,277 @@ describe("FinanceTransactionEditor", () => {
       ),
     ).toBeInTheDocument();
     expect(screen.getByRole("dialog")).toBeInTheDocument();
+  });
+
+  describe("quick payment of a regular payment", () => {
+    const account: ConsumerFinanceAccount = {
+      id: "a",
+      name: "Cash",
+      iconPresentation: { type: "unicode", value: "💵" },
+      type: "CASH",
+      currency: "USD",
+      openingBalance: "0",
+      balance: "0",
+      defaultCurrency: "USD",
+    };
+    const payment = {
+      id: "rp-1",
+      name: "Gym",
+      amount: "30.00",
+      currency: "USD",
+      accountId: "a",
+      nextOccurrenceAt: "2026-12-15T00:00:00.000Z",
+      version: 3,
+      status: "ACTIVE",
+    } as ConsumerFinanceRegularPayment;
+    const transaction: ConsumerFinanceTransaction = {
+      id: "tx-1",
+      accountId: "a",
+      type: "EXPENSE",
+      purpose: "ORDINARY",
+      amount: "30.00",
+      currency: "USD",
+      occurredAt: "2026-12-12T00:00:00.000Z",
+    };
+    const renderEditor = (onSaved = vi.fn()) => {
+      vi.mocked(consumerFinanceObligationsApi.regularPayments).mockResolvedValue({
+        items: [payment],
+        nextCursor: null,
+      });
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <FinanceTransactionEditor
+            botId="bot"
+            accounts={[account]}
+            categories={[]}
+            editing={null}
+            locale="en"
+            timezone="UTC"
+            initiallyOpenType="EXPENSE"
+            onClose={vi.fn()}
+            onSaved={onSaved}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Pay a regular payment/ }));
+    };
+    const pickPayment = async () => {
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /Choose a payment/ })).toBeEnabled(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Choose a payment/ }));
+      fireEvent.click(await screen.findByRole("option", { name: /Gym/ }));
+    };
+
+    it("confirms the selected occurrence directly without creating a plain transaction", async () => {
+      vi.mocked(consumerFinanceObligationsApi.confirmRegularPayment).mockResolvedValue({
+        regularPayment: payment,
+        occurrence: {} as never,
+        transaction,
+        duplicate: false,
+        futureAmountUpdateRequired: false,
+      });
+      const onSaved = vi.fn();
+      renderEditor(onSaved);
+      await pickPayment();
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(transaction));
+      expect(consumerFinanceObligationsApi.confirmRegularPayment).toHaveBeenCalledWith(
+        "bot",
+        "rp-1",
+        expect.objectContaining({
+          expectedOccurrenceAt: payment.nextOccurrenceAt,
+          expectedVersion: 3,
+          amount: "30.00",
+          accountId: "a",
+        }),
+      );
+      expect(consumerFinanceApi.createTransaction).not.toHaveBeenCalled();
+    });
+
+    it("keeps the shared regular-payments cache reconcilable after the picker loads", async () => {
+      const client = new QueryClient();
+      vi.mocked(consumerFinanceObligationsApi.regularPayments).mockResolvedValue({
+        items: [payment],
+        nextCursor: null,
+      });
+      render(
+        <QueryClientProvider client={client}>
+          <FinanceTransactionEditor
+            botId="bot"
+            accounts={[account]}
+            categories={[]}
+            editing={null}
+            locale="en"
+            timezone="UTC"
+            initiallyOpenType="EXPENSE"
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Pay a regular payment/ }));
+      await waitFor(() =>
+        expect(consumerFinanceObligationsApi.regularPayments).toHaveBeenCalled(),
+      );
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /Choose a payment/ })).toBeEnabled(),
+      );
+      expect(() =>
+        reconcileConsumerRegularPaymentPages(client, "bot", { ...payment, version: 4 }),
+      ).not.toThrow();
+    });
+
+    it("is offered only for a new expense", () => {
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <FinanceTransactionEditor
+            botId="bot"
+            accounts={[account]}
+            categories={[]}
+            editing={null}
+            locale="en"
+            timezone="UTC"
+            initiallyOpenType="INCOME"
+            onClose={vi.fn()}
+            onSaved={vi.fn()}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Actual income/ }));
+      expect(
+        screen.queryByRole("option", { name: /Pay a regular payment/ }),
+      ).not.toBeInTheDocument();
+    });
+
+    it("cannot be saved until a payment is chosen or when the amount is zero", async () => {
+      renderEditor();
+      const save = screen.getByRole("button", { name: "Save transaction" });
+      expect(save).toBeDisabled();
+      await pickPayment();
+      expect(save).toBeEnabled();
+      fireEvent.change(screen.getByDisplayValue("30.00"), { target: { value: "0" } });
+      expect(save).toBeDisabled();
+      expect(consumerFinanceObligationsApi.confirmRegularPayment).not.toHaveBeenCalled();
+    });
+
+    it("shows an error and keeps the modal open when confirmation fails", async () => {
+      vi.mocked(consumerFinanceObligationsApi.confirmRegularPayment).mockRejectedValue(
+        new Error("stale"),
+      );
+      const onSaved = vi.fn();
+      renderEditor(onSaved);
+      await pickPayment();
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("quick investment contribution", () => {
+    const account: ConsumerFinanceAccount = {
+      id: "a",
+      name: "Cash",
+      iconPresentation: { type: "unicode", value: "💵" },
+      type: "CASH",
+      currency: "USD",
+      openingBalance: "0",
+      balance: "0",
+      defaultCurrency: "USD",
+    };
+    const eurAccount = { ...account, id: "e", name: "Euro", currency: "EUR" };
+    const investment = {
+      id: "inv-1",
+      name: "Index fund",
+      currency: "USD",
+      status: "ACTIVE",
+    } as ConsumerFinanceInvestment;
+    const transaction: ConsumerFinanceTransaction = {
+      id: "tx-9",
+      accountId: "a",
+      type: "EXPENSE",
+      purpose: "INVESTMENT_CONTRIBUTION",
+      amount: "100",
+      currency: "USD",
+      occurredAt: "2026-12-12T00:00:00.000Z",
+    };
+    const renderEditor = (onSaved = vi.fn()) => {
+      vi.mocked(consumerFinanceInvestmentsApi.list).mockResolvedValue({
+        items: [investment],
+        nextCursor: null,
+      });
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <FinanceTransactionEditor
+            botId="bot"
+            accounts={[eurAccount, account]}
+            categories={[]}
+            editing={null}
+            locale="en"
+            timezone="UTC"
+            initiallyOpenType="EXPENSE"
+            onClose={vi.fn()}
+            onSaved={onSaved}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Investment contribution/ }));
+    };
+    const pickInvestment = async () => {
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /Choose an investment/ })).toBeEnabled(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Choose an investment/ }));
+      fireEvent.click(await screen.findByRole("option", { name: /Index fund/ }));
+    };
+
+    it("adds a contribution cash flow in the investment currency", async () => {
+      vi.mocked(consumerFinanceInvestmentsApi.addCashFlow).mockResolvedValue({
+        investment,
+        transaction,
+      });
+      const onSaved = vi.fn();
+      renderEditor(onSaved);
+      await pickInvestment();
+      fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "100" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(transaction));
+      expect(consumerFinanceInvestmentsApi.addCashFlow).toHaveBeenCalledWith(
+        "bot",
+        "inv-1",
+        expect.objectContaining({
+          kind: "CONTRIBUTION",
+          accountId: "a",
+          amount: "100",
+          idempotencyKey: expect.any(String),
+        }),
+      );
+      expect(consumerFinanceApi.createTransaction).not.toHaveBeenCalled();
+    });
+
+    it("requires an investment and a positive amount", async () => {
+      renderEditor();
+      const save = screen.getByRole("button", { name: "Save transaction" });
+      expect(save).toBeDisabled();
+      await pickInvestment();
+      expect(save).toBeDisabled(); // amount still empty
+      fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "0" } });
+      expect(save).toBeDisabled();
+      expect(consumerFinanceInvestmentsApi.addCashFlow).not.toHaveBeenCalled();
+    });
+
+    it("keeps the modal open and shows an error when the contribution fails", async () => {
+      vi.mocked(consumerFinanceInvestmentsApi.addCashFlow).mockRejectedValue(new Error("x"));
+      const onSaved = vi.fn();
+      renderEditor(onSaved);
+      await pickInvestment();
+      fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "50" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
+      expect(onSaved).not.toHaveBeenCalled();
+    });
   });
 });

@@ -299,6 +299,11 @@ export class TelegramManagedPostCommandService {
     options: {
       groupId?: string | null;
       editorial?: TelegramUnifiedImportEditorial;
+      /** Stable identity of the caller's step within this channel. A repeated
+       * call with the same key returns the post made the first time. */
+      sourceKey?: string;
+      /** Runs in the transaction that creates the post, and only then: a post
+       * returned by its key already went through it. */
       onCreated?: (
         tx: Prisma.TransactionClient,
         postId: string,
@@ -310,6 +315,20 @@ export class TelegramManagedPostCommandService {
       channelId,
       dto,
     );
+    // The column also carries import hashes and `post-batch:` keys; the prefix
+    // keeps caller keys apart from both.
+    const jsonImportKey = options.sourceKey?.trim()
+      ? `source:${options.sourceKey.trim()}`
+      : null;
+    const findBySourceKey = () =>
+      this.prisma.telegramManagedPost.findFirst({
+        where: {
+          workspaceId: prepared.workspaceId,
+          telegramChannelId: channelId,
+          jsonImportKey,
+        },
+        include: this.managedPostInclude,
+      });
     const create = async (
       client: Prisma.TransactionClient,
       groupId?: string | null,
@@ -328,6 +347,7 @@ export class TelegramManagedPostCommandService {
             ))),
           groupId,
           groupPosition,
+          jsonImportKey,
         },
         userId,
       );
@@ -335,7 +355,7 @@ export class TelegramManagedPostCommandService {
       return created;
     };
     const requestedGroupId = options.groupId?.trim() || null;
-    const post = await this.prisma.$transaction(async (tx) => {
+    const createGrouped = async (tx: Prisma.TransactionClient) => {
       if (requestedGroupId) {
         const group = await tx.postGroup.findFirst({
           where: {
@@ -356,7 +376,23 @@ export class TelegramManagedPostCommandService {
         return create(tx, group.id, groupPosition);
       }
       return create(tx);
-    });
+    };
+    // Two runs of one step may both miss the lookup; the unique index lets one
+    // through, and the other takes the post that won.
+    const post =
+      (jsonImportKey && (await findBySourceKey())) ||
+      (await this.prisma
+        .$transaction(createGrouped)
+        .catch(async (error: unknown) => {
+          const winner =
+            jsonImportKey &&
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === 'P2002'
+              ? await findBySourceKey()
+              : null;
+          if (!winner) throw error;
+          return winner;
+        }));
     const [hydrated] =
       await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(
         [post],
