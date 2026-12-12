@@ -154,6 +154,25 @@ export class WorkspaceJobsService {
     }
   }
 
+  /**
+   * Refuses while the item has an unfinished job. For the routes that change
+   * an item outside a job: the job owns the item until it ends.
+   */
+  async assertSubjectIdle(
+    userId: string,
+    subject: Pick<WorkspaceJobSubject, 'type' | 'id'>,
+  ) {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const busy = await this.busySubject(workspaceId, subject);
+    if (busy) {
+      throw conflict(
+        'WORKSPACE_JOB_SUBJECT_BUSY',
+        'Another job is already running for this item',
+        busy.id,
+      );
+    }
+  }
+
   async get(userId: string, id: string): Promise<WorkspaceJob> {
     const { row, canManage } = await this.visible(userId, id, 'view');
     // A flagged job whose executor is gone ends when its kind has no executor
