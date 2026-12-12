@@ -1,5 +1,6 @@
 import { TelegramAiPostingAutopilotService } from '../../telegram/telegram-channels/telegram-ai-posting-autopilot.service';
 import { Injectable } from '@nestjs/common';
+import { TelegramOverduePostAlertService } from '../../telegram/telegram-channels/telegram-overdue-post-alert.service';
 import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
 import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 import { ModuleRef } from '@nestjs/core';
@@ -15,6 +16,14 @@ export class ScheduledTaskDomainDueResolverService {
     if (taskKey === 'telegram.ai_posting.autopilot') {
       const autopilot = await this.moduleRef.resolve(TelegramAiPostingAutopilotService, undefined, { strict: false });
       return autopilot.nextDueAt();
+    }
+    if (taskKey === 'telegram.managed_posts.overdue_alert') {
+      const alerts = await this.moduleRef.resolve(
+        TelegramOverduePostAlertService,
+        undefined,
+        { strict: false },
+      );
+      return alerts.nextDueAt();
     }
     if (taskKey === 'telegram.channel_reminders.due') {
       // The coverage reminder and the daily publication check share this lane.

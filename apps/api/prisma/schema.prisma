@@ -6274,6 +6274,7 @@ model TelegramManagedPost {
   publicationSlot         TelegramPublicationScheduleSlot?       @relation(fields: [publicationSlotId], references: [id], onDelete: SetNull)
   contentHypotheses       TelegramManagedPostContentHypothesis[]
   aiPostingGeneration     TelegramAiPostingGeneration?
+  overdueAlert            TelegramManagedPostOverdueAlert?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -6303,6 +6304,23 @@ model TelegramManagedPost {
   @@index([workspaceId, telegramChannelId, publicationSlotId], map: "TelegramManagedPost_workspaceId_telegramChannelId_publicationSl")
   @@index([telegramIdVerificationStatus, status, telegramIdLastCheckedAt], map: "TelegramManagedPost_due_identity_idx")
   @@index([workspaceId, telegramChannelId, origin, status, scheduledAt], map: "TelegramManagedPost_workspaceId_telegramChannelId_origin_status")
+}
+
+/// One row per post reported to the owner as not published on time. The row is
+/// reserved (claimedAt) before the send and confirmed (sentAt) after it, so two
+/// instances or a failed write cannot send twice. reasonKey is the cause class.
+model TelegramManagedPostOverdueAlert {
+  postId      String    @id
+  workspaceId String
+  reasonKey   String
+  claimedAt   DateTime  @default(now())
+  sentAt      DateTime?
+  retryAt     DateTime?
+
+  managedPost TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([retryAt])
 }
 
 model TelegramManagedPostScheduleAdmission {
