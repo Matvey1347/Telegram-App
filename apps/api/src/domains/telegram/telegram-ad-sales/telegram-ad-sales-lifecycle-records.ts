@@ -100,26 +100,43 @@ export async function cancelAdSaleNativePosts(
       selected.set(managedPost.id, { ...managedPost, telegramChannel });
     }
   }
+  const isPast = (post: CancellablePost) =>
+    !!post.scheduledAt && post.scheduledAt.getTime() <= now();
+  // Reconcile past schedules first (read-only), so a blocked deletion cannot
+  // leave other future placements already cancelled in Telegram.
+  for (const post of selected.values()) {
+    if (!isPast(post)) continue;
+    let outcome: Awaited<ReturnType<typeof publication.inspectPastNativeSchedule>>;
+    try {
+      outcome = await publication.inspectPastNativeSchedule(workspaceId, post);
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw saleDeleteBlocked(
+        'The scheduled Telegram message could not be verified.',
+        'Retry in a minute; if it persists, reconcile the post in the channel schedule.',
+      );
+    }
+    // Once the time has passed, a message missing from the queue was most
+    // likely delivered under a new ID and still lives in the channel. Deleting
+    // the sale now would orphan it, so wait for the regular reconciliation to
+    // record the outcome (published, or missing), which makes deletion safe.
+    throw saleDeleteBlocked(
+      outcome === 'STILL_SCHEDULED'
+        ? 'The Telegram scheduled message is still queued after its scheduled time.'
+        : 'The scheduled time has passed and the message is no longer in the Telegram queue; it may already be published.',
+      'Wait for the automatic Telegram reconciliation to record the outcome (published or missing), then delete again.',
+    );
+  }
   const claims = new Map<string, string>();
   for (const post of selected.values()) {
     try {
-      if (post.scheduledAt && post.scheduledAt.getTime() <= now()) {
-        // The instant has passed: reconcile read-only with Telegram. Deleting a
-        // sale must never schedule or publish anything.
-        const outcome = await publication.inspectPastNativeSchedule(workspaceId, post);
-        if (outcome === 'NOT_IN_QUEUE') continue; // nothing left to unschedule
-        throw saleDeleteBlocked(
-          'The Telegram scheduled message is still queued after its scheduled time.',
-          'Wait for Telegram to deliver it (then delete the published post) or remove the scheduled message in Telegram, then retry.',
-        );
-      }
       const claim = await publication.cancelScheduledManagedPost(workspaceId, post);
       if (claim) claims.set(post.id, claim);
     } catch (error) {
       if (error instanceof HttpException) throw error;
       throw saleDeleteBlocked(
         'The scheduled Telegram message could not be verified or cancelled.',
-        'Retry in a minute; if it persists, reconcile the post in the channel schedule and remove the scheduled message in Telegram.',
+        'Retry in a minute; if it persists, reconcile the post in the channel schedule.',
       );
     }
   }

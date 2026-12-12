@@ -914,18 +914,63 @@ describe('TelegramAdSalesService', () => {
         },
       });
 
-    it('deletes the sale when the scheduled message is no longer queued, without cancelling or scheduling', async () => {
+    it('answers 409 and keeps the sale when the past message left the queue (may be published, never orphaned)', async () => {
       const { service, prisma, telegramChannelsService } = createFinancialReviewService();
       prisma.telegramAdSale.findFirst.mockResolvedValue(
         makeSale({ advertiserId: null, placements: [pastPlacement()] }),
       );
-      prisma.telegramAdSalePayment.findMany.mockResolvedValue([]);
       telegramChannelsService.inspectPastNativeSchedule.mockResolvedValue('NOT_IN_QUEUE');
 
-      await expect(service.deleteSale('user-1', 'sale-1')).resolves.toMatchObject({ id: 'sale-1' });
+      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({
+        status: 409,
+        response: expect.objectContaining({ code: 'TELEGRAM_AD_SALE_DELETE_SCHEDULE_UNRESOLVED' }),
+      });
       expect(telegramChannelsService.cancelScheduledManagedPost).not.toHaveBeenCalled();
       expect(telegramChannelsService.scheduleManagedPost).not.toHaveBeenCalled();
-      expect(prisma.telegramAdSale.delete).toHaveBeenCalled();
+      expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
+    });
+
+    it('does not cancel a future placement when another placement is past-due and blocked', async () => {
+      const { service, prisma, telegramChannelsService } = createFinancialReviewService();
+      const future = makePlacement({
+        id: 'placement-2',
+        publishedAt: null,
+        managedPost: {
+          id: 'managed-post-2',
+          telegramMessageIds: [],
+          telegramScheduledMessageIds: ['82'],
+          scheduledAt: new Date('2999-01-01T00:00:00.000Z'),
+        },
+      });
+      prisma.telegramAdSale.findFirst.mockResolvedValue(
+        makeSale({ advertiserId: null, placements: [future, pastPlacement()] }),
+      );
+      telegramChannelsService.inspectPastNativeSchedule.mockResolvedValue('STILL_SCHEDULED');
+
+      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({ status: 409 });
+      expect(telegramChannelsService.cancelScheduledManagedPost).not.toHaveBeenCalled();
+    });
+
+    it('turns a plain cancellation error for a future schedule into 409', async () => {
+      const { service, prisma, telegramChannelsService } = createFinancialReviewService();
+      const future = makePlacement({
+        publishedAt: null,
+        managedPost: {
+          id: 'managed-post-2',
+          telegramMessageIds: [],
+          telegramScheduledMessageIds: ['82'],
+          scheduledAt: new Date('2999-01-01T00:00:00.000Z'),
+        },
+      });
+      prisma.telegramAdSale.findFirst.mockResolvedValue(
+        makeSale({ advertiserId: null, placements: [future] }),
+      );
+      telegramChannelsService.cancelScheduledManagedPost.mockRejectedValue(
+        new Error('The Telegram cancellation is active or requires reconciliation.'),
+      );
+
+      await expect(service.deleteSale('user-1', 'sale-1')).rejects.toMatchObject({ status: 409 });
+      expect(prisma.telegramAdSale.delete).not.toHaveBeenCalled();
     });
 
     it('answers 409 (not 500) and keeps the sale when the past message is still queued', async () => {
