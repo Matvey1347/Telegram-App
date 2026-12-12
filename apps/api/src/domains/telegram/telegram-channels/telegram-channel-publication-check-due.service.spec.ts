@@ -35,6 +35,9 @@ function setup(counts: ReturnType<typeof count>[], channelTotal = 3) {
       findMany: jest
         .fn<Promise<ReturnType<typeof workspace>[]>, [{ where: unknown }]>()
         .mockResolvedValue([workspace()]),
+      findFirst: jest
+        .fn<Promise<null>, [{ where: unknown }]>()
+        .mockResolvedValue(null),
       updateMany: jest
         .fn<Promise<{ count: number }>, [DueUpdate]>()
         .mockResolvedValue({ count: 1 }),
@@ -265,7 +268,7 @@ describe('daily publication check', () => {
       sent: 0,
       rejected: 0,
     });
-    expect(prisma.workspace.findMany.mock.calls[0][0].where).toEqual({
+    const routed = {
       OR: [
         {
           publicationCheckDestination: 'TELEGRAM_GROUP',
@@ -276,8 +279,18 @@ describe('daily publication check', () => {
           telegramNotificationUserChatId: { not: null },
         },
       ],
+    };
+    expect(prisma.workspace.findMany.mock.calls[0][0].where).toEqual({
+      ...routed,
       publicationCheckDueAt: { lte: now },
     });
+    // The wake time uses the same filter, or a stale due instant would loop.
+    await service.nextDueAt();
+    expect(prisma.workspace.findFirst.mock.calls[0][0].where).toEqual({
+      ...routed,
+      publicationCheckDueAt: { not: null },
+    });
+
     expect(prisma.telegramManagedPost.groupBy).not.toHaveBeenCalled();
   });
 });

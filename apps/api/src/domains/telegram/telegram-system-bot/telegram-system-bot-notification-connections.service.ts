@@ -208,7 +208,11 @@ export class TelegramSystemBotNotificationConnectionsService {
         telegramNotificationAccountLinkTelegramUserId: input.telegramUserId,
       },
     });
-    if (linked.count === 1) return true;
+    if (linked.count === 1) {
+      // A daily check routed to this personal chat may already be due.
+      notifyScheduledTaskDueWorkChanged('telegram.channel_reminders.due');
+      return true;
+    }
 
     // The same Telegram account may start dev and production bots at once.
     const afterRace = await this.prisma.workspace.findFirst({

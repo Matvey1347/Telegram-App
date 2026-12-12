@@ -1,4 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment, @typescript-eslint/no-unsafe-member-access, @typescript-eslint/no-unsafe-call, @typescript-eslint/no-unsafe-argument -- focused connection test doubles */
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import {
   BadRequestException,
   ConflictException,
@@ -170,6 +171,8 @@ describe('TelegramSystemBotConnectionsService', () => {
   it('binds the Telegram identity that opens the workspace token rather than its creating member', async () => {
     prisma.workspace.findFirst.mockResolvedValue({ id: 'workspace-a' });
     prisma.workspace.updateMany.mockResolvedValue({ count: 1 });
+    const wake = jest.fn();
+    scheduledTaskWakeNotifier.once('changed', wake);
     await expect(
       notificationConnections.consumeNotificationAccountLink({
         token: 'one-time-account-token',
@@ -193,6 +196,8 @@ describe('TelegramSystemBotConnectionsService', () => {
         }),
       }),
     );
+    // A daily check waiting for this personal chat is picked up right away.
+    expect(wake).toHaveBeenCalledWith('telegram.channel_reminders.due');
   });
 
   it('reports an expired or previously consumed workspace account token without binding it', async () => {

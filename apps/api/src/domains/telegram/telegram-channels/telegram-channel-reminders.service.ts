@@ -19,6 +19,7 @@ import {
   publicationNotificationChannelSelect,
 } from '../../operations/notifications/publication-notification-message';
 import { publicationCheckMessages } from '../../operations/notifications/publication-check-message';
+import { utcDateKey } from '../telegram-ad-sales/domain/timezone';
 import { publicationConfirmationLines } from '../telegram-system-bot/telegram-system-bot-publication-confirmation';
 
 type ConfirmationFields =
@@ -208,16 +209,23 @@ export class TelegramChannelRemindersService {
       scheduledConfirmation: publicationConfirmationLines({ ...confirmation, state: 'scheduled' }),
       publishedConfirmation: publicationConfirmationLines({ ...confirmation, state: 'published' }),
       coverage: coverageNotificationLines(3, [channel]),
-      publicationCheck: publicationCheckMessages('2026-01-14', [
-        { ...channel, published: 3, planned: 5 },
-        {
-          id: 'sample',
-          title: 'Второй канал',
-          iconPresentation: null,
-          published: 4,
-          planned: 4,
-        },
-      ])[0].lines,
+      // The sample carries yesterday's date, like a real report would.
+      publicationCheck: publicationCheckMessages(
+        utcDateKey(
+          new Date(Date.now() - 86_400_000),
+          workspace.timezone || 'UTC',
+        ),
+        [
+          { ...channel, published: 3, planned: 5 },
+          {
+            id: 'sample',
+            title: 'Второй канал',
+            iconPresentation: null,
+            published: 4,
+            planned: 4,
+          },
+        ],
+      )[0].lines,
       autopilot: autopilotReportLines(channel, sample),
       autopilotError: autopilotReportLines(channel, {
         ...sample,

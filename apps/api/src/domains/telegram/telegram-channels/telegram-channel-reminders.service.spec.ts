@@ -187,7 +187,7 @@ describe('publication notification settings', () => {
     expect(preview.autopilotError.filter(({ icon }) => icon?.type === 'unicode' && icon.value === '💳')).toHaveLength(1);
     expect(preview.coverage[1].text).toBe('One');
     expect(preview.publicationCheck.map(({ text }) => text)).toEqual([
-      'Сверка публикаций · 14.01.2026',
+      expect.stringMatching(/^Сверка публикаций · \d{2}\.\d{2}\.\d{4}$/),
       '',
       'Вышло не всё · 1',
       'One · 🔴 вышло 3 из 5 запланированных',
