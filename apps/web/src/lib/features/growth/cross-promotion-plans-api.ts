@@ -5,9 +5,10 @@ import type {
   CrossPromotionPlanKind,
   CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
+  WorkspaceJobAdmission,
 } from "@telegram-system/shared";
 import { api, streamProgressAction } from "@/lib/api";
-import { silentFeedbackConfig } from "@/lib/http/api-client";
+import { silentFeedbackConfig, withFeedback } from "@/lib/http/api-client";
 
 const basePath = "/cross-promotion-plans";
 
@@ -35,19 +36,25 @@ export const crossPromotionPlansApi = {
           })
         : api.post<CrossPromotionPlan>(`${basePath}/drafts`, { kind, draft }))
     ).data,
-  createAndSchedule: (
+  /** Saves a new plan and starts the server job that creates its posts. */
+  scheduleJob: async (
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
+    idempotencyKey: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/schedule-stream`,
-      payload,
-      onProgress,
-    ),
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/schedule-jobs`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey },
+          // Accepted is not done: the job's own toast reports the posts.
+          feedback: {
+            title: "Scheduling mutual promotion",
+            successMessage: "Accepted. The posts are being created.",
+          },
+        }),
+      )
+    ).data,
   replaceAndSchedule: (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
