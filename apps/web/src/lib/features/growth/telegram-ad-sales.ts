@@ -8,6 +8,7 @@ import type {
   TelegramManagedPostCalendarItem,
 } from "@telegram-system/shared";
 import type { TelegramChannel, TelegramChannelNetwork } from "../../api";
+import { ZERO, dec, jsonSafeBelow, max, min, sent, text } from "./payment-money";
 
 export type TelegramAdCalendarView = "week" | "month" | "list";
 export type TelegramAdSalesCalendarRangeMode = "week" | "month" | "threeMonths";
@@ -125,6 +126,13 @@ export function buildUnderpricingSummary(params: {
   };
 }
 
+/**
+ * Splits a new payment across unpaid placements in order, exactly as the
+ * server checks it: each share fits the placement's price next to what is
+ * already allocated there, and the shares never exceed the amount. A share is
+ * cut to the digits a JSON number carries; what is cut stays unallocated.
+ * Totals are exact decimal strings.
+ */
 export function autoAllocatePayment(params: {
   amount: number;
   placements: Array<{
@@ -134,31 +142,20 @@ export function autoAllocatePayment(params: {
   }>;
 }): {
   allocations: TelegramAdPaymentAllocationDraft[];
-  allocatedTotal: number;
-  unallocatedAmount: number;
+  allocatedTotal: string;
+  unallocatedAmount: string;
 } {
-  let remaining = Math.max(0, params.amount);
+  const amount = sent(params.amount);
+  let remaining = amount;
   const allocations: TelegramAdPaymentAllocationDraft[] = [];
   for (const placement of params.placements) {
-    const unpaid = Math.max(
-      0,
-      toNumber(placement.agreedPrice) - toNumber(placement.paidAllocatedAmount),
-    );
-    if (unpaid <= 0 || remaining <= 0) continue;
-    const amount = Math.min(unpaid, remaining);
-    allocations.push({ placementId: placement.id, amount });
-    remaining = Math.max(0, Number((remaining - amount).toFixed(2)));
+    const unpaid = max(ZERO, dec(placement.agreedPrice) - dec(placement.paidAllocatedAmount));
+    const share = jsonSafeBelow(min(unpaid, remaining));
+    if (share <= ZERO) continue;
+    allocations.push({ placementId: placement.id, amount: Number(text(share)) });
+    remaining -= share;
   }
-  const allocatedTotal = Number(
-    allocations.reduce((sum, item) => sum + item.amount, 0).toFixed(2),
-  );
-  return {
-    allocations,
-    allocatedTotal,
-    unallocatedAmount: Number(
-      Math.max(0, params.amount - allocatedTotal).toFixed(2),
-    ),
-  };
+  return { allocations, allocatedTotal: text(amount - remaining), unallocatedAmount: text(remaining) };
 }
 
 export function expandNetworkChannelIds(params: {

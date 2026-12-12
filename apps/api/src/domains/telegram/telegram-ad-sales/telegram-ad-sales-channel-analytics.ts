@@ -3,7 +3,7 @@ import {
   TelegramAdPlacementStatus,
   TelegramAdSalePaymentStatus,
 } from '@prisma/client';
-import { decimal, decimalToString } from './domain/decimal';
+import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { AdSalesAnalyticsDataset } from './telegram-ad-sales-analytics-dataset-reader';
 import {
   AdSalesInventorySlot,
@@ -47,16 +47,12 @@ export function buildAdSalesChannelAnalytics(params: {
     decimal(0),
   );
   const totalPaid = sumAdSalesPaidAllocations(recognitionPlacements, params);
-  const totalPrimary = recognitionPlacements.reduce(
-    (sum, placement) =>
-      sum.add(
-        placement.recognizedAllocations.reduce(
-          (inner, allocation) =>
-            inner.add(decimal(allocation.amountInPrimaryCurrency)),
-          decimal(0),
-        ),
+  const totalPrimary = exactSum(
+    recognitionPlacements.flatMap((placement) =>
+      placement.recognizedAllocations.map(
+        (allocation) => allocation.amountInPrimaryCurrency,
       ),
-    decimal(0),
+    ),
   );
   const underpricingAmount = placements.reduce((sum, placement) => {
     const recommended = decimal(placement.recommendedPrice);
@@ -267,12 +263,14 @@ export function buildAdSalesChannelAnalytics(params: {
         scheduledAt: placement.scheduledAt.toISOString(),
         agreedPrice: decimalToString(decimal(placement.agreedPrice)),
         paidAllocatedAmount: decimalToString(
-          placement.paymentAllocations.reduce(
-            (sum, allocation) =>
-              allocation.payment?.status === TelegramAdSalePaymentStatus.VOIDED
-                ? sum
-                : sum.add(decimal(allocation.amount)),
-            decimal(0),
+          exactSum(
+            placement.paymentAllocations
+              .filter(
+                (allocation) =>
+                  allocation.payment?.status !==
+                  TelegramAdSalePaymentStatus.VOIDED,
+              )
+              .map((allocation) => allocation.amount),
           ),
         ),
         status: placement.status,

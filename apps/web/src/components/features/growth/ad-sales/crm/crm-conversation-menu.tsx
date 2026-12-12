@@ -7,13 +7,14 @@ import type { CrmBoardStatus, CrmManualSalesStatus, CrmInboxTag, CrmTagSummary }
 import { Archive, ArchiveRestore, Bell, BellOff, CheckCheck, Clock3, Eye, Tag, Trash2 } from "lucide-react";
 import { ActionMenu, ActionMenuItem } from "@/components/ui/action-menu";
 import { ActionSubmenu } from "@/components/ui/action-submenu";
-import { getCrmChatNotifications, setCrmChatNotifications, setCrmConversationArchive } from "@/lib/features/growth/crm-inbox-api";
+import { getCrmChatNotifications, setCrmChatNotifications } from "@/lib/features/growth/crm-inbox-api";
 import { findInboxConversation, patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { CrmContactTagsEditor } from "./crm-contact-tags-editor";
 import { useCrmSalesCopy } from "./crm-sales-copy";
 import { CrmMoveStatusMenu } from "./crm-move-status-menu";
+import { useCrmConversationArchive } from "./use-crm-conversation-archive";
 import { useCrmConversationStatus } from "./use-crm-conversation-status";
 
 const muteOptions = [
@@ -23,13 +24,14 @@ const muteOptions = [
   { seconds: 2_147_483_647, label: "Бессрочно" },
 ];
 
-export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, archived, tags, canEdit, onDelete, onPreview, point, onDismiss }: {
+export function CrmConversationMenu({ id, contactId, status, effectiveStatus, muteUntil, archived, tags, canEdit, initialSubmenu, onDelete, onPreview, point, onDismiss }: {
   id: string;
   contactId?: string;
   status?: CrmManualSalesStatus | null;
   effectiveStatus?: CrmBoardStatus;
   muteUntil?: number | null;
   canEdit: boolean;
+  initialSubmenu?: "tags" | "status";
   archived?: boolean;
   tags?: CrmInboxTag[];
   onPreview: () => void;
@@ -41,7 +43,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
   const client = useQueryClient();
   const [openedAt] = useState(Date.now);
   const [section, setSection] = useState<"mute" | null>(null);
-  const [submenu, setSubmenu] = useState<"tags" | "status" | null>(null);
+  const [submenu, setSubmenu] = useState<"tags" | "status" | null>(initialSubmenu ?? null);
   const queryKey = telegramCrmKeys.conversationNotifications(id);
   const settings = useQuery({
     queryKey,
@@ -74,16 +76,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
     },
   });
   const move = useCrmConversationStatus(id, contactId);
-  const archive = useMutation({
-    mutationFn: () => setCrmConversationArchive(id, !archived),
-    onSuccess: ({ state }) => {
-      patchInboxConversation(client, id, { state });
-      void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
-      void client.invalidateQueries({ queryKey: telegramCrmKeys.conversationDetail(id) });
-      void client.invalidateQueries({ queryKey: telegramCrmKeys.salesWorkflow(id) });
-      onDismiss();
-    },
-  });
+  const archive = useCrmConversationArchive();
   const dialogTags = useMemo<CrmTagSummary[]>(() => (tags ?? []).map((tag) => ({
     ...tag, assignmentMode: "MANUAL", isSystem: false, systemKey: null,
   })), [tags]);
@@ -108,7 +101,7 @@ export function CrmConversationMenu({ id, contactId, status, effectiveStatus, mu
             onClick={() => notifications.mutate(0)}>Включить уведомления</ActionMenuItem>}
         </>}
         {canEdit && <ActionMenuItem icon={archived ? <ArchiveRestore size={16} /> : <Archive size={16} />}
-          disabled={archive.isPending} onClick={() => archive.mutate()}>{archived ? "Вернуть из архива" : "В архив"}</ActionMenuItem>}
+          disabled={archive.isPending} onClick={() => archive.mutate({ id, archived: Boolean(archived) }, { onSuccess: onDismiss })}>{archived ? "Вернуть из архива" : "В архив"}</ActionMenuItem>}
         {canEdit && <>
           <ActionSubmenu label="Назначить теги" icon={<Tag size={16} />} open={submenu === "tags"} onOpenChange={(open) => setSubmenu(open ? "tags" : null)}>
             <div className="px-2 py-1">{!contactId ? <CrmContactTagsEditor contact={{ id, tags: dialogTags }} conversationId={id} canEdit inline />

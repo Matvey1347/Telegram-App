@@ -45,16 +45,13 @@
 .groshly-dictation-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: #c84949; }
 .groshly-dictation-waveform { width: 108px; max-width: 100%; height: 28px; }
 
-.groshly-assistant-mobile-heading { display: flex; flex-direction: column; flex: 1; min-width: 0; }
-.groshly-assistant-mobile-heading small { font-size: 10px; color: var(--sub); }
 .groshly-assistant-signin { padding: 20px; }
 .groshly-assistant-signin p { margin-bottom: 12px; }
 @media (max-width: 1023px) {
-  .app-shell .app-main.page-ai { bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important; }
+  .app-shell .app-main.page-ai { bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important; }
   .app-shell.keyboard-open .app-main.page-ai { bottom: calc(var(--groshly-kb, 0px) + 5px) !important; }
 }
 @media (min-width: 1024px) {
-  .groshly-assistant-mobile-heading { display: none; }
   .shell-ai .desktop-header-heading { flex-direction: column-reverse; }
 }
 

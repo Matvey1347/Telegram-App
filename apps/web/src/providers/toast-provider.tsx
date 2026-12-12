@@ -554,6 +554,11 @@ export function useAppToast() {
   return context;
 }
 
+/** For shared hooks that also run where no toast host is mounted (tests, embeds). */
+export function useOptionalAppToast() {
+  return useContext(ToastContext);
+}
+
 export function useOperationFeedback() {
   const { startOperation, dismissOperation } = useAppToast();
   return useMemo(

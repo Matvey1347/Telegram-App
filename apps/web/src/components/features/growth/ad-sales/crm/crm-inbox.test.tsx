@@ -559,3 +559,17 @@ describe("CrmInbox", () => {
     );
   });
 });
+
+describe("CrmInbox tab switching", () => {
+  it("shows skeletons while a status tab loads and replaces them with its conversations", async () => {
+    vi.mocked(getCrmInboxFacets).mockResolvedValue({ total: 5, statuses: { UNCLASSIFIED: 2, INTERESTED: 1, CLOSED: 0, HUMAN_REVIEW: 1, NO_REPLY: 1, SCHEDULED: 0, VIP: 0, VP: 0 }, tags: [] });
+    vi.mocked(listCrmInboxFolders).mockResolvedValue({ items: [], totalUnread: 0 });
+    vi.mocked(listCrmInboxConversations).mockImplementation(async (params) => params.filter === "UNREAD"
+      ? new Promise(() => {}) : { items: [], nextCursor: null, hasMore: false });
+    renderInbox(null, null);
+    await screen.findByText("Чатов с такими параметрами нет.");
+    await userEvent.click(await screen.findByRole("button", { name: /Непрочитанные/ }));
+    expect(await screen.findByLabelText("Loading conversations")).toBeInTheDocument();
+    expect(screen.queryByText("Чатов с такими параметрами нет.")).not.toBeInTheDocument();
+  });
+});
