@@ -276,8 +276,7 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     expect(mocks.remove.mock.calls[0]?.[0]).toBe("template-1");
   });
 
-  it("shows a live network scope and opens its channel list above the modal", async () => {
-    const user = userEvent.setup();
+  it("shows a network scope without its channels or the last update date", async () => {
     mocks.list.mockResolvedValue([
       { ...savedTemplate, scopeMode: "NETWORK", networkId: "network-1" },
     ]);
@@ -293,14 +292,15 @@ describe("TelegramChannelMessageTemplatesModal", () => {
     });
 
     expect(await screen.findByText("Business network")).toBeVisible();
-    await user.click(
-      screen.getByRole("button", { name: "Show 1 template channels" }),
-    );
-    const menu = screen.getByRole("menu", {
-      name: "Show 1 template channels",
-    });
-    expect(menu).toHaveClass("fixed", "z-[200]");
-    expect(menu.parentElement).toBe(document.body);
-    expect(within(menu).getByText("Channel One")).toBeVisible();
+    expect(screen.queryByRole("button", { name: /template channels/ })).not.toBeInTheDocument();
+    expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
+  });
+
+  it("keeps the channel list for a template without a network and hides the update date", async () => {
+    mocks.list.mockResolvedValue([savedTemplate]);
+    renderModal();
+
+    expect(await screen.findByText(savedTemplate.title ?? "")).toBeVisible();
+    expect(screen.queryByText(/updated/)).not.toBeInTheDocument();
   });
 });

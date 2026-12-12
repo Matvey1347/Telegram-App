@@ -188,6 +188,17 @@ export class TelegramInviteLinkMaintenanceService {
         where: { id: channelId },
         data: updated,
       });
+    await this.remapTemplateOverrides(
+      workspaceId,
+      channelId,
+      new Map(
+        results.flatMap((item) =>
+          item.status === 'replaced' && item.newLinkId
+            ? [[item.oldLinkId, item.newLinkId] as const]
+            : [],
+        ),
+      ),
+    );
 
     return {
       channelId,
@@ -199,5 +210,40 @@ export class TelegramInviteLinkMaintenanceService {
       assignments: updated,
       results,
     };
+  }
+
+  /**
+   * A saved message template may pin a per-channel invite link. When that link
+   * is replaced, the pin must follow it; otherwise Telegram keeps receiving the
+   * dead link while the channel settings already show the new one.
+   */
+  private async remapTemplateOverrides(
+    workspaceId: string,
+    channelId: string,
+    replaced: Map<string, string>,
+  ) {
+    if (!replaced.size) return;
+    const templates = await this.prisma.telegramChannelMessageTemplate.findMany(
+      {
+        where: { workspaceId },
+        select: { id: true, inviteLinkOverrides: true },
+      },
+    );
+    for (const template of templates) {
+      const overrides = template.inviteLinkOverrides;
+      if (
+        !overrides ||
+        typeof overrides !== 'object' ||
+        Array.isArray(overrides)
+      )
+        continue;
+      const pinned = (overrides as Record<string, string>)[channelId];
+      const next = pinned ? replaced.get(pinned) : undefined;
+      if (!next) continue;
+      await this.prisma.telegramChannelMessageTemplate.update({
+        where: { id: template.id },
+        data: { inviteLinkOverrides: { ...overrides, [channelId]: next } },
+      });
+    }
   }
 }

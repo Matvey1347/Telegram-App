@@ -312,7 +312,6 @@ export function TelegramChannelMessageTemplatesModal({
                         scope={template}
                         channels={channels}
                         networks={networks}
-                        suffix={`updated ${new Date(template.updatedAt).toLocaleDateString()}`}
                       />
                     </div>
                     <TemplateActions
@@ -489,12 +488,10 @@ function TemplateScopeSummary({
   scope,
   channels,
   networks,
-  suffix,
 }: {
   scope: TemplateScope;
   channels: TelegramChannel[];
   networks: TelegramChannelNetwork[];
-  suffix: string;
 }) {
   const network =
     scope.scopeMode === "NETWORK"
@@ -521,11 +518,12 @@ function TemplateScopeSummary({
           <span className="max-w-36 truncate">{network.name} network</span>
         </span>
       ) : null}
-      <TelegramChannelAvatarList
-        channels={scopedChannels}
-        ariaLabel={`Show ${scopedChannels.length} template channels`}
-      />
-      <span className="text-xs text-neutral-500">{suffix}</span>
+      {network ? null : (
+        <TelegramChannelAvatarList
+          channels={scopedChannels}
+          ariaLabel={`Show ${scopedChannels.length} template channels`}
+        />
+      )}
     </div>
   );
 }
