@@ -1,6 +1,12 @@
 import { financeCoreCopy, type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 const copy = {
   en: {
+    payRegularPayment: "Pay a regular payment",
+    regularPayment: "Regular payment",
+    chooseRegularPayment: "Choose a payment",
+    loadingRegularPayments: "Loading regular payments…",
+    regularPaymentsLoadError: "Regular payments could not be loaded.",
+    noRegularPayments: "No active regular payments yet.",
     editTransaction: "Edit transaction",
     protectedDebtSettlement: "Recorded debt repayment (protected)",
     debtSettlementDetails: "Debt repayment details",
@@ -67,6 +73,12 @@ const copy = {
     investmentReturn: "Investment return",
   },
   uk: {
+    payRegularPayment: "Оплата регулярного платежу",
+    regularPayment: "Регулярний платіж",
+    chooseRegularPayment: "Оберіть платіж",
+    loadingRegularPayments: "Завантажуємо регулярні платежі…",
+    regularPaymentsLoadError: "Не вдалося завантажити регулярні платежі.",
+    noRegularPayments: "Активних регулярних платежів ще немає.",
     editTransaction: "Редагувати операцію",
     protectedDebtSettlement: "Зафіксоване погашення боргу (захищено)",
     debtSettlementDetails: "Деталі погашення боргу",
@@ -133,6 +145,12 @@ const copy = {
     investmentReturn: "Повернення інвестиції",
   },
   ru: {
+    payRegularPayment: "Оплата регулярного платежа",
+    regularPayment: "Регулярный платёж",
+    chooseRegularPayment: "Выберите платёж",
+    loadingRegularPayments: "Загружаем регулярные платежи…",
+    regularPaymentsLoadError: "Не удалось загрузить регулярные платежи.",
+    noRegularPayments: "Активных регулярных платежей пока нет.",
     editTransaction: "Редактировать операцию",
     protectedDebtSettlement: "Зафиксированное погашение долга (защищено)",
     debtSettlementDetails: "Детали погашения долга",
