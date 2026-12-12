@@ -6,6 +6,7 @@ import {
   RAILWAY_DRAINING_SECONDS,
 } from "./shutdown-timing.mjs";
 
+const railwayConfig = JSON.parse(readFileSync(new URL("../../railway.json", import.meta.url), "utf8"));
 const supervisor = readFileSync(new URL("./start-railway.mjs", import.meta.url), "utf8");
 
 test("children get 25 s after SIGTERM to finish an in-flight Telegram call", () => {
@@ -13,7 +14,7 @@ test("children get 25 s after SIGTERM to finish an in-flight Telegram call", () 
 });
 
 test("the supervisor force-kill deadline ends before Railway's draining window", () => {
-  assert.equal(RAILWAY_DRAINING_SECONDS, 30);
+  assert.equal(railwayConfig.deploy.drainingSeconds, RAILWAY_DRAINING_SECONDS);
   assert.ok(CHILD_SHUTDOWN_TIMEOUT_MS < RAILWAY_DRAINING_SECONDS * 1000);
 });
 

@@ -395,9 +395,13 @@ a build without the columns.
   config-as-code over the dashboard, so the dashboard's RAILPACK /
   `pnpm --filter api start:prod:railway` fields are stale and ignored (verified
   from deployment logs: the PID 1 process is the `start-railway.mjs` supervisor).
-- The service variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30` is set by the
-  coordinator (not in code). On SIGTERM the supervisor gives children
-  `CHILD_SHUTDOWN_TIMEOUT_MS` = 25 s (`scripts/deployment/shutdown-timing.mjs`)
-  before SIGKILL, so an in-flight Telegram call can finish before Railway's 30 s.
+- `deploy.drainingSeconds` = 30 in `railway.json` (the coordinator also sets the
+  service variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`; same value). On
+  SIGTERM the supervisor gives children `CHILD_SHUTDOWN_TIMEOUT_MS` = 25 s
+  (`scripts/deployment/shutdown-timing.mjs`) before SIGKILL, ahead of Railway's 30 s.
+- Scope: this only lets shutdown hooks finish (e.g. workspace jobs wait up to
+  20 s). It does not protect sends that no hook waits for, and is not a delivery
+  guarantee; remaining budget after the job wait is about 5 s for CRM lease
+  release, Prisma and HTTP close.
 - Keep the supervisor timeout below the draining window; the regression test
-  `shutdown-timing.test.mjs` enforces it.
+  `shutdown-timing.test.mjs` enforces it against `railway.json`.
