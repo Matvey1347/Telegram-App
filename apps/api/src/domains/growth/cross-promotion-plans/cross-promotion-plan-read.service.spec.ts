@@ -1,6 +1,9 @@
+import { Logger } from '@nestjs/common';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 
 describe('CrossPromotionPlanReadService', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it.each(['OWN_CHANNELS', 'DIRECT_MUTUAL'])(
     'keeps a %s placement scheduled until Telegram confirms a published message',
     async (kind) => {
@@ -567,5 +570,51 @@ describe('CrossPromotionPlanReadService', () => {
       ],
     ]);
     expect(findJobs).toHaveBeenCalledTimes(1);
+  });
+
+  it('still answers with the plan when the job table cannot be read', async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    const service = new CrossPromotionPlanReadService({
+      workspaceJob: {
+        findMany: jest.fn().mockRejectedValue(new Error('job table is gone')),
+      },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+      promo: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkSnapshot: {
+        findMany: jest.fn().mockResolvedValue([]),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      telegramChannelAudienceSnapshot: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+    } as never);
+
+    const result = await service.shape('workspace-1', {
+      id: 'plan-saved',
+      workspaceId: 'workspace-1',
+      createdByUserId: 'user-1',
+      kind: 'OWN_CHANNELS',
+      title: 'Saved plan',
+      advertiserId: null,
+      status: 'DRAFT',
+      publisherChannelIds: [],
+      partnerChannelIds: [],
+      targets: [],
+      publicationPost: { title: '', text: '', imageUrls: [], buttonRows: [] },
+      scheduledAt: new Date(Date.now() + 3_600_000),
+      trackingEndsAt: null,
+      nextDueAt: null,
+      baselineTargetCounters: [],
+      baselinePublisherSubscribers: [],
+      placementPostIds: [],
+      createdAt: new Date('2026-09-14T09:00:00.000Z'),
+      updatedAt: new Date('2026-09-14T10:00:00.000Z'),
+    } as never);
+
+    expect(result).toEqual(
+      expect.objectContaining({ id: 'plan-saved', activeJob: null }),
+    );
   });
 });

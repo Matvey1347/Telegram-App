@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { loadActiveJobSummaries } from './workspace-job-subject-summaries';
 
 type JobRow = {
@@ -56,6 +57,8 @@ function jobTable(rows: JobRow[]) {
 }
 
 describe('loadActiveJobSummaries', () => {
+  afterEach(() => jest.restoreAllMocks());
+
   it('returns the running and the queued job of the asked subjects in one query', async () => {
     const prisma = jobTable([
       job({
@@ -130,5 +133,33 @@ describe('loadActiveJobSummaries', () => {
 
     expect(found.size).toBe(0);
     expect(prisma.workspaceJob.findMany).not.toHaveBeenCalled();
+  });
+
+  it('shows the subjects without a job when the job table cannot be read', async () => {
+    const warn = jest
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const prisma = {
+      workspaceJob: {
+        findMany: jest
+          .fn()
+          .mockRejectedValue(
+            Object.assign(new Error('gone'), { code: 'P2021' }),
+          ),
+      },
+    };
+
+    const found = await loadActiveJobSummaries(
+      prisma as never,
+      'workspace-1',
+      'CROSS_PROMOTION_PLAN',
+      ['plan-a'],
+    );
+
+    expect(found.size).toBe(0);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(warn).toHaveBeenCalledWith(
+      'WORKSPACE_JOB_SUMMARY_READ_FAILED CROSS_PROMOTION_PLAN P2021',
+    );
   });
 });
