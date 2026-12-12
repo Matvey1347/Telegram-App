@@ -229,6 +229,22 @@ describe('TelegramManagedPostCommandService source key', () => {
     expect(rows).toEqual([winner]);
   });
 
+  it('passes on a unique violation that is not about the key', async () => {
+    const { rows, create } = setup();
+    const foreign = new Prisma.PrismaClientKnownRequestError('other index', {
+      code: 'P2002',
+      clientVersion: 'test',
+    });
+
+    await expect(
+      create({
+        sourceKey: 'job-1:channel-1',
+        onCreated: () => Promise.reject(foreign),
+      }),
+    ).rejects.toBe(foreign);
+    expect(rows).toHaveLength(0);
+  });
+
   it('keeps a key apart between channels and from import keys', async () => {
     const { rows, create } = setup([
       {
