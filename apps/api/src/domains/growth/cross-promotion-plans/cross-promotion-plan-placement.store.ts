@@ -4,6 +4,7 @@ import type {
   CrossPromotionPlacementPost,
   CrossPromotionTargetInput,
 } from '@telegram-system/shared';
+import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import {
@@ -15,7 +16,11 @@ import { CrossPromotionPublicationPostResolverService } from './cross-promotion-
 import { publisherPlacements } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 
-const acceptedStatuses = new Set(['SCHEDULED', 'PUBLISHING', 'PUBLISHED']);
+export const acceptedStatuses = new Set([
+  'SCHEDULED',
+  'PUBLISHING',
+  'PUBLISHED',
+]);
 
 const json = <T>(value: unknown, fallback: T): T =>
   value && typeof value === 'object' ? (value as T) : fallback;
@@ -27,15 +32,22 @@ export class CrossPromotionPlanPlacementStore {
     private readonly publicationPostResolver: CrossPromotionPublicationPostResolverService,
   ) {}
 
-  async savePlacements(
+  /** The plan's placement fields for a write, with the status they imply;
+   * null when the plan is gone. */
+  private async placementWrite(
     workspaceId: string,
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
   ) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId },
+      select: {
+        publisherChannelIds: true,
+        publicationPost: true,
+        scheduledAt: true,
+      },
     });
-    if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    if (!row) return null;
     const publisherIds = new Set(row.publisherChannelIds);
     if (
       dto.placements.some(
@@ -67,18 +79,80 @@ export class CrossPromotionPlanPlacementStore {
       row.publisherChannelIds,
       row.scheduledAt.toISOString(),
     ).length;
+    const scheduled =
+      expectedPlacements > 0 &&
+      managedPosts.length === expectedPlacements &&
+      managedPosts.every(({ status }) => acceptedStatuses.has(status));
+    return {
+      placementPostIds: dto.placements as unknown as Prisma.InputJsonValue,
+      status: scheduled ? ('SCHEDULED' as const) : ('DRAFT' as const),
+      lastError: dto.lastError ?? null,
+    };
+  }
+
+  async savePlacements(
+    workspaceId: string,
+    id: string,
+    dto: SaveCrossPromotionPlacementsDto,
+  ) {
+    const data = await this.placementWrite(workspaceId, id, dto);
+    if (!data) throw new NotFoundException('Cross-promotion plan not found');
     const updated = await this.prisma.crossPromotionPlan.update({
       where: { id },
-      data: {
-        placementPostIds: dto.placements as unknown as Prisma.InputJsonValue,
-        status:
-          expectedPlacements > 0 && managedPosts.length === expectedPlacements &&
-          managedPosts.every(({ status }) => acceptedStatuses.has(status)) ? 'SCHEDULED' : 'DRAFT',
-        lastError: dto.lastError ?? null,
-      },
+      data,
     });
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return this.readService.shape(workspaceId, updated);
+  }
+
+  /** A draft that still holds exactly the placements a job last saw. */
+  private heldDraft(
+    workspaceId: string,
+    id: string,
+    seen: ScheduledPlacement[],
+  ) {
+    return {
+      id,
+      workspaceId,
+      status: 'DRAFT' as const,
+      placementPostIds: { equals: seen as unknown as Prisma.InputJsonValue },
+    };
+  }
+
+  /**
+   * A job's write, without the read model. It applies only to a draft that
+   * still holds the placements the job last saw; a plan that is gone, left
+   * the draft state or was rewritten meanwhile is left alone, and the answer
+   * is false. A placement whose post or channel is gone still throws, so the
+   * job's retry starts from what is really there.
+   */
+  async saveDraftPlacements(
+    workspaceId: string,
+    id: string,
+    dto: SaveCrossPromotionPlacementsDto,
+    seen: ScheduledPlacement[],
+  ) {
+    const data = await this.placementWrite(workspaceId, id, dto);
+    if (!data) return false;
+    const { count } = await this.prisma.crossPromotionPlan.updateMany({
+      where: this.heldDraft(workspaceId, id, seen),
+      data,
+    });
+    if (count && data.status === 'SCHEDULED') {
+      notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+    }
+    return count === 1;
+  }
+
+  async holdsDraft(
+    workspaceId: string,
+    id: string,
+    seen: ScheduledPlacement[],
+  ) {
+    const count = await this.prisma.crossPromotionPlan.count({
+      where: this.heldDraft(workspaceId, id, seen),
+    });
+    return count === 1;
   }
 
   async placementsForReschedule(
@@ -325,7 +399,9 @@ export class CrossPromotionPlanPlacementStore {
     return this.readService.shape(workspaceId, updated);
   }
 
-  async resumeSchedulingContext(workspaceId: string, id: string) {
+  /** The plan as scheduling input, its placements as stored (`saved`), those
+   * whose posts still exist, and the status of each of those posts. */
+  async schedulingState(workspaceId: string, id: string) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId },
       select: {
@@ -345,9 +421,6 @@ export class CrossPromotionPlanPlacementStore {
       },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
-    if (row.status !== 'DRAFT') {
-      throw new BadRequestException('Only an incomplete promotion can resume');
-    }
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     const existing = placements.length ? await this.prisma.telegramManagedPost.findMany({
       where: {
@@ -356,12 +429,11 @@ export class CrossPromotionPlanPlacementStore {
       },
       select: { id: true, status: true },
     }) : [];
-    const statusById = new Map(existing.map((post) => [post.id, post.status]));
-    const pending = placements.filter(({ managedPostId }) => statusById.get(managedPostId) === 'DRAFT');
-    if (existing.some(({ status }) => status !== 'DRAFT' && !acceptedStatuses.has(status))) {
-      throw new BadRequestException('Check the failed Telegram publication before resuming this promotion');
-    }
+    const statusById = new Map<string, string>(
+      existing.map((post) => [post.id, post.status]),
+    );
     return {
+      status: row.status,
       dto: {
         kind: row.kind,
         advertiserId: row.advertiserId,
@@ -375,8 +447,54 @@ export class CrossPromotionPlanPlacementStore {
         scheduledAt: row.scheduledAt.toISOString(),
         trackingEndsAt: row.trackingEndsAt?.toISOString() ?? null,
       } satisfies CreateCrossPromotionPlanDto,
-      placements: placements.filter(({ managedPostId }) => statusById.has(managedPostId)),
-      pendingPostIds: new Set(pending.map(({ managedPostId }) => managedPostId)),
+      saved: placements,
+      placements: placements.filter(({ managedPostId }) =>
+        statusById.has(managedPostId),
+      ),
+      statusById,
     };
+  }
+
+  async resumeSchedulingContext(workspaceId: string, id: string) {
+    const { status, dto, placements, statusById } = await this.schedulingState(
+      workspaceId,
+      id,
+    );
+    if (status !== 'DRAFT') {
+      throw new BadRequestException('Only an incomplete promotion can resume');
+    }
+    const failed = [...statusById.values()].some(
+      (postStatus) =>
+        postStatus !== 'DRAFT' && !acceptedStatuses.has(postStatus),
+    );
+    if (failed) {
+      throw new BadRequestException(
+        'Check the failed Telegram publication before resuming this promotion',
+      );
+    }
+    return {
+      dto,
+      placements,
+      pendingPostIds: new Set(
+        placements
+          .map(({ managedPostId }) => managedPostId)
+          .filter((postId) => statusById.get(postId) === 'DRAFT'),
+      ),
+    };
+  }
+
+  /** Display data of channels for a job's failed steps. */
+  async channelSummaries(workspaceId: string, ids: string[]) {
+    const rows = await this.prisma.telegramChannel.findMany({
+      where: { workspaceId, id: { in: ids } },
+      select: { id: true, title: true, photoUrl: true, presentationIcon: true },
+    });
+    return rows.map(({ id, title, photoUrl, presentationIcon }) => ({
+      id,
+      title,
+      avatarPresentation:
+        iconToResolvedEmoji(presentationIcon) ??
+        (photoUrl ? { type: 'image' as const, id, url: photoUrl } : null),
+    }));
   }
 }

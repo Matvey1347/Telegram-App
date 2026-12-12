@@ -4,7 +4,7 @@ import { TelegramSystemBotWorkflowKind } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { TelegramManagedPostHistoryService } from '../telegram-channels/telegram-managed-post-history.service';
-import { resolveSystemBotWorkspaceProvider } from './telegram-system-bot-workspace-provider';
+import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
 import {
   telegramSystemBotPostTitle,
   telegramSystemBotPostWorkflowExpiry,
@@ -104,7 +104,7 @@ export async function commitExistingPostEdit(input: {
     return workflows.get(scope, workflow.id);
   }
   try {
-    const history = await resolveSystemBotWorkspaceProvider(
+    const history = await resolveForWorkspace(
       moduleRef,
       TelegramManagedPostHistoryService,
       scope.workspaceId,
