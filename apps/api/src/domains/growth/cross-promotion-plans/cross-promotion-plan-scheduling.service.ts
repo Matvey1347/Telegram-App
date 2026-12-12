@@ -1,4 +1,8 @@
-import { BadRequestException, ConflictException, Injectable } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+} from '@nestjs/common';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
 import { CreateCrossPromotionPlanDto } from './dto';
@@ -13,10 +17,12 @@ import {
   type ScheduledPost,
 } from './cross-promotion-placement-input';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
+import { CrossPromotionPlacementReplacement } from './cross-promotion-placement-replacement';
 
 @Injectable()
 export class CrossPromotionPlanSchedulingService {
   private readonly placementPublisher: CrossPromotionPlacementPublisher;
+  private readonly replacement: CrossPromotionPlacementReplacement;
 
   constructor(
     private readonly plans: CrossPromotionPlansService,
@@ -28,6 +34,12 @@ export class CrossPromotionPlanSchedulingService {
       plans,
       telegramChannels,
       systemPostGroups,
+    );
+    this.replacement = new CrossPromotionPlacementReplacement(
+      plans,
+      telegramChannels,
+      remoteDeletion,
+      this.placementPublisher,
     );
   }
 
@@ -199,44 +211,19 @@ export class CrossPromotionPlanSchedulingService {
     await this.plans.claimRescheduling(userId, id);
     try {
       const context = await this.plans.removalContext(userId, id);
-      if (context.remotePostIds.length) {
-        onProgress(
-          {
-            phase: 'DELETING',
-            message: `Deleting 0 of ${context.remotePostIds.length} existing posts`,
-          },
-          1,
-          total,
-        );
-        const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
-          workspaceId: context.workspaceId,
-          managedPostIds: context.remotePostIds,
-        });
-        if (deletion.failed) {
-          throw new Error(
-            deletion.results.find((item) => !item.success)?.error ??
-              'Existing Telegram posts could not be removed',
-          );
-        }
-        onProgress(
-          {
-            phase: 'DELETING',
-            message: `Deleted ${deletion.deleted + deletion.skipped} of ${context.remotePostIds.length} existing posts`,
-            success: true,
-          },
-          2,
-          total,
-        );
-      }
-      for (const placement of previous) {
-        if (context.remotePostIds.includes(placement.managedPostId)) continue;
-        signal.throwIfAborted();
-        await this.telegramChannels.deleteManagedPost(
-          userId,
-          placement.telegramChannelId,
-          placement.managedPostId,
-        );
-      }
+      await this.replacement.deletePublishedWithProgress({
+        workspaceId: context.workspaceId,
+        managedPostIds: context.remotePostIds,
+        onProgress,
+        total,
+        failureFallback: 'Existing Telegram posts could not be removed',
+      });
+      await this.replacement.deleteUnpublished(
+        userId,
+        previous,
+        context.remotePostIds,
+        signal,
+      );
       await this.placementPublisher.schedulePosts(
         userId,
         dto,
@@ -261,19 +248,15 @@ export class CrossPromotionPlanSchedulingService {
       );
       return saved;
     } catch (error) {
-      await this.placementPublisher.rollback(
+      await this.replacement.rollbackAndMark(
         userId,
+        id,
         createdPosts,
         onProgress,
         total,
+        error,
+        'Rescheduling failed',
       );
-      await this.plans
-        .markRescheduling(
-          userId,
-          id,
-          error instanceof Error ? error.message : 'Rescheduling failed',
-        )
-        .catch(() => undefined);
       throw error;
     }
   }
@@ -302,49 +285,24 @@ export class CrossPromotionPlanSchedulingService {
     const previous = await this.plans.placementsForReschedule(userId, id);
     const context = await this.plans.removalContext(userId, id);
     try {
-      if (context.remotePostIds.length) {
-        onProgress(
-          {
-            phase: 'DELETING',
-            message: `Deleting 0 of ${context.remotePostIds.length} existing posts`,
-          },
-          1,
-          total,
-        );
-        const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
-          workspaceId: context.workspaceId,
-          managedPostIds: context.remotePostIds,
-        });
-        if (deletion.failed) {
-          throw new Error(
-            deletion.results.find((item) => !item.success)?.error ??
-              'Existing Telegram posts could not be deleted',
-          );
-        }
-        onProgress(
-          {
-            phase: 'DELETING',
-            message: `Deleted ${deletion.deleted + deletion.skipped} of ${context.remotePostIds.length} existing posts`,
-            success: true,
-          },
-          2,
-          total,
-        );
-      }
+      await this.replacement.deletePublishedWithProgress({
+        workspaceId: context.workspaceId,
+        managedPostIds: context.remotePostIds,
+        onProgress,
+        total,
+        failureFallback: 'Existing Telegram posts could not be deleted',
+      });
       await this.plans.markRescheduling(
         userId,
         id,
         'Replacing published posts',
       );
-      for (const placement of previous) {
-        if (context.remotePostIds.includes(placement.managedPostId)) continue;
-        signal.throwIfAborted();
-        await this.telegramChannels.deleteManagedPost(
-          userId,
-          placement.telegramChannelId,
-          placement.managedPostId,
-        );
-      }
+      await this.replacement.deleteUnpublished(
+        userId,
+        previous,
+        context.remotePostIds,
+        signal,
+      );
       await this.placementPublisher.publishPostsNow(
         userId,
         immediate,
@@ -367,19 +325,15 @@ export class CrossPromotionPlanSchedulingService {
       );
       return saved;
     } catch (error) {
-      await this.placementPublisher.rollback(
+      await this.replacement.rollbackAndMark(
         userId,
+        id,
         createdPosts,
         onProgress,
         total,
+        error,
+        'Replacement failed',
       );
-      await this.plans
-        .markRescheduling(
-          userId,
-          id,
-          error instanceof Error ? error.message : 'Replacement failed',
-        )
-        .catch(() => undefined);
       throw error;
     }
   }
@@ -567,15 +521,7 @@ export class CrossPromotionPlanSchedulingService {
         if (deletion.failed)
           throw new Error('Existing Telegram posts could not be deleted');
       }
-      for (const placement of previous) {
-        if (!remotePostIds.includes(placement.managedPostId)) {
-          await this.telegramChannels.deleteManagedPost(
-            userId,
-            placement.telegramChannelId,
-            placement.managedPostId,
-          );
-        }
-      }
+      await this.replacement.deleteUnpublished(userId, previous, remotePostIds);
       await this.placementPublisher.publishPostsNow(
         userId,
         immediate,
