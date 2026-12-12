@@ -1,5 +1,6 @@
 import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceJobRegistry } from '../../operations/workspace-jobs/workspace-job-registry.service';
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
@@ -133,6 +134,7 @@ function setup() {
     workspace as never,
     registry,
     runner as never,
+    new ResponseCacheService(),
   );
   const service = new CrossPromotionScheduleAdmissionService(
     prisma as never,
