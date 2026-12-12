@@ -117,7 +117,14 @@ export function setup(overrides: Row = {}) {
       ),
       updateMany: jest.fn(({ where, data }: { where: Where; data: Row }) => {
         if (!matches(post, where)) return Promise.resolve({ count: 0 });
-        Object.assign(post, data);
+        const { scheduleIntentRevision: revision, ...rest } = data;
+        Object.assign(post, rest);
+        if (revision !== undefined)
+          post.scheduleIntentRevision =
+            typeof revision === 'object'
+              ? (post.scheduleIntentRevision as number) +
+                (revision as { increment: number }).increment
+              : revision;
         return Promise.resolve({ count: 1 });
       }),
     },

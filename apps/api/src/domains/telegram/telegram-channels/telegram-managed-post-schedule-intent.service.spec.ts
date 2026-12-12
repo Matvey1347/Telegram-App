@@ -646,6 +646,20 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
     expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
   });
 
+  it('makes older writes stale and never fails the run when clearing fails', async () => {
+    const { service, post, prisma } = setup({
+      status: 'PUBLISHED',
+      scheduleIntentRevision: 4,
+    });
+    await service.clearPublished();
+    expect(post.scheduleIntentRevision).toBe(5);
+
+    prisma.telegramManagedPost.updateMany.mockRejectedValueOnce(
+      new Error('connection reset'),
+    );
+    await expect(service.clearPublished()).resolves.toBe(0);
+  });
+
   it('leaves the intent of a post still scheduled', async () => {
     const { service, post } = setup();
 
