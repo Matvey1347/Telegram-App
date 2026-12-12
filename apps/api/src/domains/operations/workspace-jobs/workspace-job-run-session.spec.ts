@@ -8,10 +8,13 @@ import {
 
 type Stored = Record<string, unknown>;
 
-/** One stored job; a write lands only while the lease token still matches. */
+/** One stored job; a write lands only while its `where` still matches. */
 function setup(changes: Stored = {}) {
   const stored: Stored = {
     id: 'job-1',
+    workspaceId: 'w1',
+    actorUserId: 'author',
+    idempotencyKey: 'key-00000001',
     status: 'RUNNING',
     leaseToken: 'token-a',
     leaseUntil: new Date(Date.now() + WORKSPACE_JOB_LEASE_MS),
@@ -22,26 +25,37 @@ function setup(changes: Stored = {}) {
     cancelRequestedAt: null,
     ...changes,
   };
-  const updateManyAndReturn = jest.fn(
-    ({ where, data }: { where: Stored; data: Stored }) => {
-      const owned = Object.entries(where).every(
-        ([field, expected]) => stored[field] === expected,
-      );
-      if (owned) Object.assign(stored, data);
-      return Promise.resolve(owned ? [{ ...stored }] : []);
-    },
+  const database = { down: false, gate: Promise.resolve() };
+  const apply = async ({ where, data }: { where: Stored; data: Stored }) => {
+    await database.gate;
+    if (database.down) throw new Error('database is unreachable');
+    const owned = Object.entries(where).every(
+      ([field, expected]) => stored[field] === expected,
+    );
+    if (owned) Object.assign(stored, data);
+    return owned;
+  };
+  const updateManyAndReturn = jest.fn(async (args: never) =>
+    (await apply(args)) ? [{ ...stored }] : [],
   );
+  const updateMany = jest.fn(async (args: never) => ({
+    count: (await apply(args)) ? 1 : 0,
+  }));
   let stopping = false;
   const session = new WorkspaceJobRunSession(
-    { workspaceJob: { updateManyAndReturn } } as unknown as PrismaService,
+    {
+      workspaceJob: { updateManyAndReturn, updateMany },
+    } as unknown as PrismaService,
     { ...stored } as unknown as WorkspaceJobRow,
     () => stopping,
   );
   return {
     stored,
     session,
+    database,
     writes: updateManyAndReturn,
     stopProcess: () => (stopping = true),
+    leaseUntil: () => (stored.leaseUntil as Date).getTime(),
   };
 }
 
@@ -55,6 +69,9 @@ async function work(session: WorkspaceJobRunSession, remote: jest.Mock) {
   }
 }
 
+const stoppedBy = (reason: string) =>
+  expect.objectContaining({ reason }) as unknown;
+
 describe('WorkspaceJobRunSession', () => {
   beforeEach(() => {
     jest.useFakeTimers({ now: new Date('2026-12-12T10:00:00Z') });
@@ -65,33 +82,34 @@ describe('WorkspaceJobRunSession', () => {
     const { session, stored } = setup();
     const remote = jest.fn((step: number) => {
       if (step !== 2) return;
-      // The process stalls past its lease and the job is claimed elsewhere.
+      // The process stalls past its lease and the job is claimed elsewhere;
+      // the next write of this session finds that out.
       jest.advanceTimersByTime(WORKSPACE_JOB_LEASE_MS + 1_000);
       Object.assign(stored, { leaseToken: 'token-b', progressCompleted: 7 });
     });
 
-    await expect(work(session, remote)).rejects.toBeInstanceOf(
-      WorkspaceJobStop,
-    );
+    await expect(work(session, remote)).rejects.toEqual(stoppedBy('lease'));
 
     expect(remote).toHaveBeenCalledTimes(2);
-    expect(session.stop).toBe('lease');
-    // The new owner's progress is untouched by the late writer.
+    // The new owner's progress is untouched, and the job is not released.
+    expect(await session.release({ status: 'SUCCEEDED' })).toBe(false);
     expect(stored).toMatchObject({
+      status: 'RUNNING',
       leaseToken: 'token-b',
       progressCompleted: 7,
     });
-    session.close();
   });
 
-  it('never moves progress back and never past the total', async () => {
+  it('never moves progress back, past the total or to a broken number', async () => {
     const { session, stored } = setup({ progressCompleted: 4 });
     const { progress } = session.context();
 
     await progress({ phase: 'CREATING_POSTS', completed: 2 });
+    await progress({ phase: 'CREATING_POSTS', completed: Number.NaN });
     expect(stored.progressCompleted).toBe(4);
 
-    await progress({ phase: 'CREATING_POSTS', completed: 6, failed: 2 });
+    await progress({ phase: 'CREATING_POSTS', completed: 6.9, failed: 2 });
+    expect(stored.progressCompleted).toBe(6);
     jest.advanceTimersByTime(1_000);
     await progress({ phase: 'SCHEDULING', completed: 99, failed: 1 });
 
@@ -107,6 +125,7 @@ describe('WorkspaceJobRunSession', () => {
     const { session, stored, writes } = setup();
     const { progress, checkpoint } = session.context();
 
+    await checkpoint();
     await progress({ phase: 'CREATING_POSTS', completed: 0 });
     expect(writes).not.toHaveBeenCalled();
 
@@ -131,52 +150,150 @@ describe('WorkspaceJobRunSession', () => {
       if (step === 1) stored.cancelRequestedAt = new Date();
     });
 
-    await expect(work(session, remote)).rejects.toBeInstanceOf(
-      WorkspaceJobStop,
-    );
+    await expect(work(session, remote)).rejects.toEqual(stoppedBy('cancel'));
 
     expect(remote).toHaveBeenCalledTimes(1);
-    expect(session.stop).toBe('cancel');
     expect(stored.progressCompleted).toBe(1);
     session.close();
   });
 
-  it('stops at the next checkpoint when the process shuts down', async () => {
-    const { session, stopProcess, writes } = setup();
+  it('notices a cancel from another process while no progress is written', async () => {
+    const { session, stored, writes } = setup();
+    const { checkpoint } = session.context();
+    stored.cancelRequestedAt = new Date();
+
+    // Steps that are already done are skipped: checkpoints only.
+    await checkpoint();
+    jest.advanceTimersByTime(3_000);
+    await checkpoint();
+    expect(writes).not.toHaveBeenCalled();
+
+    jest.advanceTimersByTime(2_000);
+    await expect(checkpoint()).rejects.toEqual(stoppedBy('cancel'));
+    expect(writes).toHaveBeenCalledTimes(1);
+    session.close();
+  });
+
+  it('keeps the lease of a long step, from the claim on and after a cancel', async () => {
+    const { session, leaseUntil, writes } = setup();
+    const claimedUntil = leaseUntil();
+
+    // The first step outlasts the lease without a single progress write.
+    await jest.advanceTimersByTimeAsync(40_000);
+    expect(leaseUntil()).toBe(claimedUntil + 40_000);
+
+    // Cancel forbids the next step; the running one still owns the job.
+    session.requestCancel();
+    await jest.advanceTimersByTimeAsync(80_000);
+    expect(writes).toHaveBeenCalledTimes(3);
+    expect(leaseUntil()).toBe(claimedUntil + 120_000);
+    await expect(session.context().checkpoint()).rejects.toEqual(
+      stoppedBy('cancel'),
+    );
+    session.close();
+  });
+
+  it('returns the job to the queue with its progress on shutdown', async () => {
+    const { session, stored, stopProcess, writes } = setup();
     const remote = jest.fn((step: number) => {
       if (step === 3) stopProcess();
     });
 
-    await expect(work(session, remote)).rejects.toBeInstanceOf(
-      WorkspaceJobStop,
-    );
+    await expect(work(session, remote)).rejects.toEqual(stoppedBy('shutdown'));
 
     expect(remote).toHaveBeenCalledTimes(3);
-    expect(session.stop).toBe('shutdown');
-    expect(session.completed).toBe(3);
-    // Only the first step was written; the runner saves the rest on release.
+    // Only the first step was written; the rest goes with the release.
     expect(writes).toHaveBeenCalledTimes(1);
-    session.close();
-  });
-
-  it('keeps the lease through a long step and leaves no timer behind', async () => {
-    const { session, stored, writes } = setup();
-    const firstLease = (stored.leaseUntil as Date).getTime();
-    session.keepAlive();
-
-    await jest.advanceTimersByTimeAsync(40_000);
-    expect(writes).toHaveBeenCalledTimes(1);
-    expect((stored.leaseUntil as Date).getTime()).toBe(firstLease + 40_000);
-    await jest.advanceTimersByTimeAsync(40_000);
-    expect(writes).toHaveBeenCalledTimes(2);
-
-    session.close();
+    expect(await session.release({ status: 'QUEUED' })).toBe(true);
+    expect(stored).toMatchObject({
+      status: 'QUEUED',
+      progressCompleted: 3,
+      leaseToken: null,
+      leaseUntil: null,
+    });
     expect(jest.getTimerCount()).toBe(0);
-    await jest.advanceTimersByTimeAsync(120_000);
-    expect(writes).toHaveBeenCalledTimes(2);
   });
 
-  it('refuses a job that was not claimed', () => {
+  it('does not fail a finished step when its progress cannot be stored', async () => {
+    const { session, stored, database } = setup();
+    const { progress, checkpoint } = session.context();
+    await progress({ phase: 'CREATING_POSTS', completed: 1 });
+
+    database.down = true;
+    jest.advanceTimersByTime(1_000);
+    await expect(
+      progress({ phase: 'CREATING_POSTS', completed: 2 }),
+    ).resolves.toBeUndefined();
+    await expect(checkpoint()).resolves.toBeUndefined();
+    expect(stored.progressCompleted).toBe(1);
+
+    // The pending value is written as soon as the database answers again.
+    database.down = false;
+    jest.advanceTimersByTime(1_000);
+    await checkpoint();
+    expect(stored.progressCompleted).toBe(2);
+    session.close();
+  });
+
+  it('makes no remote call on a lease it could not confirm', async () => {
+    const { session, database } = setup();
+    const remote = jest.fn();
+    database.down = true;
+
+    await jest.advanceTimersByTimeAsync(WORKSPACE_JOB_LEASE_MS - 10_000);
+
+    await expect(work(session, remote)).rejects.toEqual(stoppedBy('infra'));
+    expect(remote).not.toHaveBeenCalled();
+    session.close();
+  });
+
+  it('never lets an older snapshot land after a newer one', async () => {
+    const { session, stored, database, writes } = setup();
+    let open = () => undefined as void;
+    database.gate = new Promise<void>((resolve) => (open = resolve));
+
+    // A lease renewal is still in flight when a step reports progress.
+    await jest.advanceTimersByTimeAsync(41_000);
+    const reported = session
+      .context()
+      .progress({ phase: 'CREATING_POSTS', completed: 5 });
+    await jest.advanceTimersByTimeAsync(0);
+    expect(writes).toHaveBeenCalledTimes(1);
+
+    open();
+    await reported;
+    expect(writes).toHaveBeenCalledTimes(2);
+    expect(stored.progressCompleted).toBe(5);
+    session.close();
+  });
+
+  it('is inert after close: no step, no write, no timer', async () => {
+    const { session, writes } = setup();
+    const { checkpoint, progress } = session.context();
+    session.close();
+
+    await expect(checkpoint()).rejects.toBeInstanceOf(WorkspaceJobStop);
+    await progress({ phase: 'CREATING_POSTS', completed: 4 });
+    await jest.advanceTimersByTimeAsync(WORKSPACE_JOB_LEASE_MS);
+
+    expect(writes).not.toHaveBeenCalled();
+    expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('gives a handler the job without lease or idempotency internals', () => {
+    const { session } = setup();
+    expect(session.context().job).toEqual({
+      id: 'job-1',
+      workspaceId: 'w1',
+      actorUserId: 'author',
+      subjectType: undefined,
+      subjectId: undefined,
+      payload: undefined,
+      progressTotal: 10,
+      deadlineAt: undefined,
+      attemptCount: undefined,
+    });
+    session.close();
     expect(() => setup({ leaseToken: null })).toThrow(/claimed/);
   });
 });

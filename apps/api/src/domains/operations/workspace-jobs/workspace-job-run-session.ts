@@ -1,45 +1,46 @@
-import {
-  type Prisma,
-  type WorkspaceJob as WorkspaceJobRow,
-} from '@prisma/client';
-import type { WorkspaceJobPhase } from '@telegram-system/shared';
+import type { Prisma, WorkspaceJob as WorkspaceJobRow } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import {
   WorkspaceJobStop,
   type WorkspaceJobRunContext,
+  type WorkspaceJobStopReason,
 } from './workspace-job-registry.service';
 
 export const WORKSPACE_JOB_LEASE_MS = 120_000;
 const RENEW_AFTER_MS = 40_000;
 const LEASE_MARGIN_MS = 15_000;
 const PROGRESS_WRITE_GAP_MS = 1_000;
-
-export type WorkspaceJobStopReason = 'cancel' | 'lease' | 'shutdown';
+const CONFIRM_AFTER_MS = 5_000;
 
 /**
  * One claimed job inside this process: its lease, its progress and the reason
  * to stop. Every write is fenced by the lease token, so an executor that lost
- * the job can neither move its progress nor finish it.
+ * the job can neither move its progress nor finish it. The runner ends every
+ * session with `release` or `close`.
  *
  * A lease keeps two executors from driving one job; it does not make a remote
  * call safe to repeat. That is the handler's duty (see the registry port).
+ *
+ * The lease is measured by the application clock, here and at claim time; the
+ * margin covers a clock difference between processes of up to 15 seconds.
  */
 export class WorkspaceJobRunSession {
-  stop: WorkspaceJobStopReason | null;
-  phase: string;
-  completed: number;
-  failed: number;
+  private stopReason: WorkspaceJobStopReason | null;
+  private phase: string;
+  private done: number;
+  private failed: number;
   private readonly token: string;
   private leaseUntil: number;
   private unsaved = false;
-  private savedAt = 0;
+  /** Last write attempt. The claim itself counts, minus one progress gap. */
+  private triedAt = Date.now() - PROGRESS_WRITE_GAP_MS;
   private renewTimer?: NodeJS.Timeout;
   private writes: Promise<unknown> = Promise.resolve();
   private closed = false;
 
   constructor(
     private readonly prisma: PrismaService,
-    readonly row: WorkspaceJobRow,
+    private readonly row: WorkspaceJobRow,
     private readonly processStopping: () => boolean,
   ) {
     if (!row.leaseToken || !row.leaseUntil) {
@@ -48,70 +49,105 @@ export class WorkspaceJobRunSession {
     this.token = row.leaseToken;
     this.leaseUntil = row.leaseUntil.getTime();
     this.phase = row.phase;
-    this.completed = row.progressCompleted;
+    this.done = row.progressCompleted;
     this.failed = row.failedCount;
-    this.stop = row.cancelRequestedAt ? 'cancel' : null;
+    this.stopReason = row.cancelRequestedAt ? 'cancel' : null;
+    this.keepAlive();
   }
 
-  /** Matches the row only while this session still owns it. */
-  get owned() {
-    return { id: this.row.id, leaseToken: this.token };
+  get stop() {
+    return this.stopReason;
+  }
+
+  get completed() {
+    return this.done;
   }
 
   context(): WorkspaceJobRunContext {
+    const { row } = this;
     return {
-      job: this.row,
+      job: {
+        id: row.id,
+        workspaceId: row.workspaceId,
+        actorUserId: row.actorUserId,
+        subjectType: row.subjectType,
+        subjectId: row.subjectId,
+        payload: row.payload,
+        progressTotal: row.progressTotal,
+        deadlineAt: row.deadlineAt,
+        attemptCount: row.attemptCount,
+      },
       checkpoint: () => this.checkpoint(),
       progress: (update) => this.progress(update),
     };
   }
 
-  /** Called before every remote call; see the port for the contract. */
   async checkpoint() {
-    if (this.processStopping()) this.stop ??= 'shutdown';
-    const leaseEnding = Date.now() > this.leaseUntil - LEASE_MARGIN_MS;
-    if (!this.stop && (leaseEnding || this.saveIsDue())) await this.save();
-    if (this.stop) throw new WorkspaceJobStop(this.stop);
+    if (this.closed) throw new WorkspaceJobStop(this.stopReason ?? 'closed');
+    if (this.processStopping()) this.stopReason ??= 'shutdown';
+    if (!this.stopReason) {
+      const sinceWrite = Date.now() - this.triedAt;
+      if (Date.now() > this.leaseUntil - LEASE_MARGIN_MS) {
+        // No remote call on a lease that could not be confirmed.
+        await this.save().catch(() => (this.stopReason ??= 'infra'));
+      } else if (this.saveIsDue() || sinceWrite >= CONFIRM_AFTER_MS) {
+        // Also how a cancel requested through another process is noticed
+        // while no progress is being written.
+        await this.save().catch(() => undefined);
+      }
+    }
+    if (this.stopReason) throw new WorkspaceJobStop(this.stopReason);
   }
 
-  /** `completed` and `failed` only grow, so a resumed job never steps back. */
   async progress(update: {
-    phase: WorkspaceJobPhase;
+    phase: string;
     completed: number;
     failed?: number;
   }) {
-    const completed = Math.max(
-      this.completed,
-      Math.min(update.completed, this.row.progressTotal),
-    );
-    const failed = Math.max(this.failed, update.failed ?? 0);
+    if (this.closed) return;
+    const count = (value: number | undefined, floor: number) =>
+      typeof value === 'number' && Number.isFinite(value)
+        ? Math.max(floor, Math.min(Math.trunc(value), this.row.progressTotal))
+        : floor;
+    const done = count(update.completed, this.done);
+    const failed = count(update.failed, this.failed);
     if (
-      completed === this.completed &&
+      done === this.done &&
       failed === this.failed &&
       update.phase === this.phase
     ) {
       return;
     }
-    Object.assign(this, { completed, failed, phase: update.phase });
+    Object.assign(this, { done, failed, phase: update.phase });
     this.unsaved = true;
     // At most one write a second; the rest waits for the next checkpoint,
-    // the lease renewal or the final write.
-    if (this.saveIsDue()) await this.save();
+    // the lease renewal or the final write. A failed write is not the step's
+    // failure: the value stays pending.
+    if (this.saveIsDue()) await this.save().catch(() => undefined);
   }
 
   requestCancel() {
-    this.stop ??= 'cancel';
+    this.stopReason ??= 'cancel';
   }
 
-  /** Keeps the lease through one long step until `close`. */
-  keepAlive() {
-    clearTimeout(this.renewTimer);
-    if (this.closed || this.stop) return;
-    this.renewTimer = setTimeout(() => {
-      // A failed renewal is tried again while the lease still holds.
-      void this.save().catch(() => this.keepAlive());
-    }, RENEW_AFTER_MS);
-    this.renewTimer.unref?.();
+  /**
+   * The session's last write, after every pending one: an outcome, or a
+   * return to the queue. Carries the progress still held back. Answers
+   * `false` when the job is no longer ours.
+   */
+  async release(outcome: Prisma.WorkspaceJobUpdateManyMutationInput) {
+    this.close();
+    await this.writes;
+    const { count } = await this.prisma.workspaceJob.updateMany({
+      where: this.owned,
+      data: {
+        ...this.progressData(),
+        ...outcome,
+        leaseToken: null,
+        leaseUntil: null,
+      },
+    });
+    return count > 0;
   }
 
   close() {
@@ -119,12 +155,40 @@ export class WorkspaceJobRunSession {
     clearTimeout(this.renewTimer);
   }
 
+  /** Matches the row only while this session still owns it. */
+  private get owned() {
+    return { id: this.row.id, leaseToken: this.token, status: 'RUNNING' };
+  }
+
+  private progressData() {
+    return {
+      phase: this.phase,
+      progressCompleted: this.done,
+      failedCount: this.failed,
+    };
+  }
+
+  /**
+   * Keeps the lease while one step runs longer than 40 seconds. Cancel and
+   * shutdown only forbid the next step, so the running one keeps its lease;
+   * a failed renewal is tried again while the lease still holds.
+   */
+  private keepAlive() {
+    clearTimeout(this.renewTimer);
+    if (this.closed || this.stopReason === 'lease') return;
+    this.renewTimer = setTimeout(() => {
+      void this.save().catch(() => this.keepAlive());
+    }, RENEW_AFTER_MS);
+    this.renewTimer.unref?.();
+  }
+
   private saveIsDue() {
-    return this.unsaved && Date.now() - this.savedAt >= PROGRESS_WRITE_GAP_MS;
+    return this.unsaved && Date.now() - this.triedAt >= PROGRESS_WRITE_GAP_MS;
   }
 
   /** Writes go one at a time, so an older snapshot never lands last. */
   private save() {
+    this.triedAt = Date.now();
     const write = this.writes.then(() => this.write());
     this.writes = write.catch(() => undefined);
     return write;
@@ -132,34 +196,27 @@ export class WorkspaceJobRunSession {
 
   /** One write: progress, a renewed lease, and the cancel flag read back. */
   private async write() {
+    if (this.closed) return;
     const leaseUntil = Date.now() + WORKSPACE_JOB_LEASE_MS;
     const withProgress = this.unsaved;
-    const data: Prisma.WorkspaceJobUpdateManyMutationInput = {
-      leaseUntil: new Date(leaseUntil),
-      ...(withProgress
-        ? {
-            phase: this.phase,
-            progressCompleted: this.completed,
-            failedCount: this.failed,
-          }
-        : {}),
-    };
     this.unsaved = false;
-    this.savedAt = Date.now();
     const [row] = await this.prisma.workspaceJob
       .updateManyAndReturn({
-        where: { ...this.owned, status: 'RUNNING' },
-        data,
+        where: this.owned,
+        data: {
+          leaseUntil: new Date(leaseUntil),
+          ...(withProgress ? this.progressData() : {}),
+        },
         select: { cancelRequestedAt: true },
       })
       .catch((error: unknown) => {
         this.unsaved ||= withProgress;
         throw error;
       });
-    if (!row) this.stop = 'lease';
+    if (!row) this.stopReason = 'lease';
     else {
       this.leaseUntil = leaseUntil;
-      if (row.cancelRequestedAt) this.stop ??= 'cancel';
+      if (row.cancelRequestedAt) this.stopReason ??= 'cancel';
     }
     this.keepAlive();
   }
