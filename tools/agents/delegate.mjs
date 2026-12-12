@@ -9,6 +9,8 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkPolicy } from "./limits-policy.mjs";
+import { loadTasks } from "./progress.mjs";
+import { summarizeBudget } from "./token-budget.mjs";
 import { collect, readConfig, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
@@ -285,7 +287,7 @@ function parseArgs(argv) {
 // means the percent reserves cannot be checked, never that routing stops.
 function currentUsage() {
   try {
-    const usage = collect({ config: readConfig(dirname(STATE_FILE)) });
+    const usage = collect({ tasks: loadTasks(), config: readConfig(dirname(STATE_FILE)) });
     saveUsageState(usage, dirname(STATE_FILE));
     return usage;
   } catch (error) {
@@ -294,11 +296,23 @@ function currentUsage() {
   }
 }
 
+// Coordinator view at launch: started tasks that already exceed their token budget.
+export function printBudgetFlags(usage, tasks) {
+  try {
+    const list = tasks ?? loadTasks();
+    for (const f of summarizeBudget(list, usage?.perTask ?? {}).overBudget)
+      console.error(`over budget #${f.id} ${f.title}: ${f.reason}`);
+  } catch (error) {
+    console.error(`token budget not checked (${error.message})`);
+  }
+}
+
 function status() {
   const state = loadState();
   const instances = providerInstances();
   const config = readConfig(dirname(STATE_FILE));
   const usage = currentUsage();
+  printBudgetFlags(usage);
   for (const [family, ids] of Object.entries(instances)) {
     for (const id of ids) {
       const until = state.exhausted[id];
@@ -353,6 +367,7 @@ function main() {
   const instances = providerInstances();
   const config = readConfig(dirname(STATE_FILE));
   const usage = currentUsage();
+  printBudgetFlags(usage);
   let attempts = 0;
   for (const candidate of routeCandidates(opts)) {
     for (const instance of instances[candidate.family]) {
