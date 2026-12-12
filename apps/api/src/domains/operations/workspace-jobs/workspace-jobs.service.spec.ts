@@ -491,11 +491,44 @@ describe('WorkspaceJobsService', () => {
       payload: Prisma.DbNull,
     });
     expect(prisma.rows[0].finishedAt).toBeInstanceOf(Date);
-    expect(runner.notifyCancel).not.toHaveBeenCalled();
+    // A process that lost its lease but still lives stops its session.
+    expect(runner.notifyCancel).toHaveBeenCalledWith(job.id);
     // The item is free for the next job.
     await expect(
       service.admit(admission({ idempotencyKey: 'key-00000002' })),
     ).resolves.toMatchObject({ replayed: false });
+  });
+
+  it('only flags a running job whose executor renewed the lease meanwhile', async () => {
+    const { service, prisma, runner } = setup();
+    const { job } = await service.admit(admission());
+    Object.assign(prisma.rows[0], {
+      status: 'RUNNING',
+      leaseToken: 'lease-1',
+      leaseUntil: new Date(Date.now() - 1_000),
+    });
+    const update = prisma.workspaceJob.updateMany.getMockImplementation()!;
+    prisma.workspaceJob.updateMany.mockImplementationOnce((args) => {
+      prisma.rows[0].leaseUntil = new Date(Date.now() + 60_000);
+      return update(args);
+    });
+
+    await expect(service.cancel('author', job.id)).resolves.toMatchObject({
+      status: 'RUNNING',
+      cancelRequested: true,
+    });
+    expect(runner.notifyCancel).toHaveBeenCalledWith(job.id);
+  });
+
+  it('only flags a running job that carries no lease date', async () => {
+    const { service, prisma } = setup();
+    const { job } = await service.admit(admission());
+    Object.assign(prisma.rows[0], { status: 'RUNNING', leaseUntil: null });
+
+    await expect(service.cancel('author', job.id)).resolves.toMatchObject({
+      status: 'RUNNING',
+      cancelRequested: true,
+    });
   });
 
   it('frees the item of a flagged job whose kind this build cannot run', async () => {
@@ -513,16 +546,27 @@ describe('WorkspaceJobsService', () => {
       status: 'RUNNING',
       cancelRequested: true,
     });
+    const flaggedAt = prisma.rows[0].cancelRequestedAt;
+    prisma.workspaceJob.updateMany.mockClear();
     await expect(service.get('author', job.id)).resolves.toMatchObject({
       status: 'RUNNING',
     });
+    // Polling before the lease runs out costs no extra query.
+    expect(prisma.workspaceJob.updateMany).not.toHaveBeenCalled();
 
     // The lease ran out and no executor of this build will pick the job up:
-    // the author's next look at it ends it.
+    // the author's next look at it ends it. Nobody else can.
     prisma.rows[0].leaseUntil = new Date(Date.now() - 1_000);
+    await expect(service.get('colleague', job.id)).rejects.toMatchObject({
+      response: { code: 'WORKSPACE_JOB_NOT_FOUND' },
+    });
+    expect(prisma.rows[0].status).toBe('RUNNING');
     await expect(service.get('author', job.id)).resolves.toMatchObject({
       status: 'CANCELLED',
+      cancelRequested: true,
     });
+    // The time of the request, not of the read that ended the job.
+    expect(prisma.rows[0].cancelRequestedAt).toBe(flaggedAt);
     await expect(
       service.admit(admission({ idempotencyKey: 'key-00000002' })),
     ).resolves.toMatchObject({ replayed: false });

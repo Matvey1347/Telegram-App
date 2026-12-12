@@ -1,4 +1,4 @@
-import { HttpStatus, Injectable } from '@nestjs/common';
+import { HttpStatus, Injectable, Logger } from '@nestjs/common';
 import { Prisma, type WorkspaceJob as WorkspaceJobRow } from '@prisma/client';
 import type {
   WorkspaceJob,
@@ -100,6 +100,8 @@ function conflict(
  */
 @Injectable()
 export class WorkspaceJobsService {
+  private readonly logger = new Logger(WorkspaceJobsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspace: WorkspaceService,
@@ -175,13 +177,22 @@ export class WorkspaceJobsService {
   async get(userId: string, id: string): Promise<WorkspaceJob> {
     const { row, canManage } = await this.visible(userId, id, 'view');
     // A flagged job whose executor is gone ends when its kind has no executor
-    // in this build to end it: it must not hold its subject for good.
+    // in this build to end it: it must not hold its subject for good. Asked
+    // only once the lease has run out, so polling adds no query before that.
+    const now = new Date();
     const abandoned =
       row.status === 'RUNNING' &&
       row.cancelRequestedAt &&
+      row.leaseUntil &&
+      row.leaseUntil < now &&
       !this.registry.get(row.kind) &&
-      (await this.endWithoutExecutor(id, row.workspaceId));
-    return abandoned ? this.get(userId, id) : this.shape(row, canManage);
+      (await this.endWithoutExecutor(row, now));
+    if (!abandoned) return this.shape(row, canManage);
+    const ended = await this.prisma.workspaceJob.findFirst({
+      where: { id, workspaceId: row.workspaceId },
+      omit: VIEW,
+    });
+    return this.shape(ended ?? row, canManage);
   }
 
   /**
@@ -214,15 +225,16 @@ export class WorkspaceJobsService {
     const now = new Date();
     // A job without an executor ends at once. A running one is only flagged;
     // its executor stops before the next step.
-    const ended = await this.endWithoutExecutor(id, workspaceId, now);
+    const ended = await this.endWithoutExecutor(found, now);
     if (!ended) {
       await this.prisma.workspaceJob.updateMany({
         where: { id, workspaceId, status: 'RUNNING', cancelRequestedAt: null },
         data: { cancelRequestedAt: now },
       });
-      // Stops before the next step if the job runs in this process.
-      this.runner.notifyCancel(id);
     }
+    // Stops before the next step if the job runs in this process, also when
+    // it lost its lease while the process stayed alive.
+    this.runner.notifyCancel(id);
     const row = await this.prisma.workspaceJob.findFirst({
       where: { id, workspaceId },
       omit: VIEW,
@@ -243,14 +255,19 @@ export class WorkspaceJobsService {
 
   /**
    * Cancels a job that no executor holds: a queued one, or a running one
-   * whose lease ran out, which means its process is gone. A live executor
-   * renews the lease, and if it lost the race it stops at its next write.
+   * whose lease ran out. A live executor renews the lease; one that could not
+   * (a paused process, a database it cannot reach) stops at its next write,
+   * but the step it is in may still complete. This is the same assumption the
+   * runner makes when it takes over a job with an expired lease.
    */
   private async endWithoutExecutor(
-    id: string,
-    workspaceId: string,
-    now = new Date(),
+    job: Pick<
+      WorkspaceJobRow,
+      'id' | 'workspaceId' | 'kind' | 'status' | 'cancelRequestedAt'
+    >,
+    now: Date,
   ) {
+    const { id, workspaceId } = job;
     const { count } = await this.prisma.workspaceJob.updateMany({
       where: {
         id,
@@ -262,7 +279,7 @@ export class WorkspaceJobsService {
       },
       data: {
         status: 'CANCELLED',
-        cancelRequestedAt: now,
+        cancelRequestedAt: job.cancelRequestedAt ?? now,
         finishedAt: now,
         expiresAt: new Date(now.getTime() + WORKSPACE_JOB_RETENTION_MS),
         nextAttemptAt: null,
@@ -271,6 +288,12 @@ export class WorkspaceJobsService {
         payload: Prisma.DbNull,
       },
     });
+    if (count && job.status === 'RUNNING') {
+      // Its last step may have happened without a record of the outcome.
+      this.logger.warn(
+        `WORKSPACE_JOB_CANCELLED_WITHOUT_EXECUTOR ${job.kind} ${id}`,
+      );
+    }
     return count > 0;
   }
 
