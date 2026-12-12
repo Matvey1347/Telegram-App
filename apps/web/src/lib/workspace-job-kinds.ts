@@ -1,0 +1,18 @@
+import type { QueryKey } from "@tanstack/react-query";
+import type { WorkspaceJob, WorkspaceJobKind } from "@telegram-system/shared";
+import type { TranslationKey } from "@/i18n/catalog";
+
+/**
+ * All a section tells the shared job layer about its kind. Reading, polling,
+ * toasts and local storage are never per section: see
+ * docs/architecture/SERVER_JOBS.md.
+ */
+export type WorkspaceJobKindPresentation = {
+  title: TranslationKey;
+  /** Query keys to refetch once the job has finished. */
+  refresh: (job: WorkspaceJob) => QueryKey[];
+};
+
+export const workspaceJobKinds: Partial<
+  Record<WorkspaceJobKind, WorkspaceJobKindPresentation>
+> = {};

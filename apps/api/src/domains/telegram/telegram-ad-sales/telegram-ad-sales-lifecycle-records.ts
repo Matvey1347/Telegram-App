@@ -1,4 +1,8 @@
-import { BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  HttpException,
+} from '@nestjs/common';
 import {
   Prisma,
   TelegramAdSalePaymentStatus,
@@ -69,13 +73,26 @@ export async function cancelAdSaleRecords(
 
 type CancellablePost = Parameters<TelegramManagedPostPublicationService['cancelScheduledManagedPost']>[1];
 
+function saleDeleteBlocked(reason: string, action: string) {
+  return new ConflictException({
+    code: 'TELEGRAM_AD_SALE_DELETE_SCHEDULE_UNRESOLVED',
+    message: `${reason} ${action}`,
+    reason,
+    action,
+  });
+}
+
 export async function cancelAdSaleNativePosts(
   workspaceId: string,
   placements: Array<{
     managedPost: Omit<CancellablePost, 'telegramChannel'> | null;
     telegramChannel: CancellablePost['telegramChannel'];
   }>,
-  publication: Pick<TelegramManagedPostPublicationService, 'cancelScheduledManagedPost'>,
+  publication: Pick<
+    TelegramManagedPostPublicationService,
+    'cancelScheduledManagedPost' | 'inspectPastNativeSchedule'
+  >,
+  now = () => Date.now(),
 ) {
   const selected = new Map<string, CancellablePost>();
   for (const { managedPost, telegramChannel } of placements) {
@@ -83,10 +100,45 @@ export async function cancelAdSaleNativePosts(
       selected.set(managedPost.id, { ...managedPost, telegramChannel });
     }
   }
+  const isPast = (post: CancellablePost) =>
+    !!post.scheduledAt && post.scheduledAt.getTime() <= now();
+  // Reconcile past schedules first (read-only), so a blocked deletion cannot
+  // leave other future placements already cancelled in Telegram.
+  for (const post of selected.values()) {
+    if (!isPast(post)) continue;
+    let outcome: Awaited<ReturnType<typeof publication.inspectPastNativeSchedule>>;
+    try {
+      outcome = await publication.inspectPastNativeSchedule(workspaceId, post);
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw saleDeleteBlocked(
+        'The scheduled Telegram message could not be verified.',
+        'Retry in a minute; if it persists, reconcile the post in the channel schedule.',
+      );
+    }
+    // Once the time has passed, a message missing from the queue was most
+    // likely delivered under a new ID and still lives in the channel. Deleting
+    // the sale now would orphan it, so wait for the regular reconciliation to
+    // record the outcome (published, or missing), which makes deletion safe.
+    throw saleDeleteBlocked(
+      outcome === 'STILL_SCHEDULED'
+        ? 'The Telegram scheduled message is still queued after its scheduled time.'
+        : 'The scheduled time has passed and the message is no longer in the Telegram queue; it may already be published.',
+      'Wait for the automatic Telegram reconciliation to record the outcome (published or missing), then delete again.',
+    );
+  }
   const claims = new Map<string, string>();
   for (const post of selected.values()) {
-    const claim = await publication.cancelScheduledManagedPost(workspaceId, post);
-    if (claim) claims.set(post.id, claim);
+    try {
+      const claim = await publication.cancelScheduledManagedPost(workspaceId, post);
+      if (claim) claims.set(post.id, claim);
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      throw saleDeleteBlocked(
+        'The scheduled Telegram message could not be verified or cancelled.',
+        'Retry in a minute; if it persists, reconcile the post in the channel schedule.',
+      );
+    }
   }
   return claims;
 }

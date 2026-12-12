@@ -1,9 +1,17 @@
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
 import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 
-/** Telegram message.text already contains visible text, never managed markup. */
+/**
+ * Telegram message.text already contains visible text, never managed markup.
+ * Posts imported from Telegram HTML before the importer decoded apostrophes
+ * still store `&#x27;`; fold it on both sides so they match what was published.
+ */
 export function normalizeTelegramPlainText(value: string) {
-  return (value || '').replace(/\s+/g, ' ').trim().toLowerCase();
+  return (value || '')
+    .replace(/&(?:#x27|#39|apos);/gi, "'")
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLowerCase();
 }
 
 /** Decode stored managed markup exactly once before comparing visible text. */

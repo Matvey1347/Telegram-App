@@ -1,6 +1,7 @@
 import { readFinanceRateCache } from "@finance-web/groshly/rate-cache";
 import type { ConsumerFinanceTransferPage } from "@telegram-system/shared";
 import type { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
+import { financeCalendarDate } from "@consumer-finance/web/lib/formatters/consumer-finance-date";
 import type { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
 
 export type GroshlySnapshot = Record<string, unknown>;
@@ -207,9 +208,17 @@ export function groshlySnapshot({
         emoji: emoji(payment.iconPresentation, "🔁"),
         interval: payment.recurrence.toLowerCase(),
         intervalCount: payment.intervalCount ?? 1,
-        next: payment.nextOccurrenceAt.slice(0, 10),
+        next: financeCalendarDate(
+          payment.nextOccurrenceAt,
+          payment.scheduleTimezone,
+        ),
         status: payment.status.toLowerCase(),
-        necessity: payment.necessity?.toLowerCase(),
+        necessity:
+          payment.necessity === "REQUIRED"
+            ? "essential"
+            : payment.necessity === "DISCRETIONARY"
+              ? "desired"
+              : "optional",
       })),
     debts: (obligations?.debts.items ?? [])
       .filter((debt) => debt.status === "OPEN")

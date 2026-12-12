@@ -266,9 +266,9 @@ export class ScheduledTaskRegistryService {
       },
       {
         key: 'telegram.channel_reminders.due',
-        name: 'Publication coverage notifications',
+        name: 'Publication coverage and daily check notifications',
         description:
-          'Checks publication coverage in subscribed workspaces and sends notifications.',
+          'Checks publication coverage in subscribed workspaces and sends the daily published-versus-planned report to linked notification groups.',
         scope: 'SYSTEM_MAINTENANCE',
         defaultSchedule: {
           frequency: 'INTERVAL',
