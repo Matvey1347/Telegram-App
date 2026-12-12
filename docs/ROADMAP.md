@@ -28,6 +28,7 @@
 | 10 | Автосбор всех инвайт-ссылок канала и статистика по каждой | todo | — | 0 |
 | 11 | CI web-checks не зависит от текущей даты (тест ad-sale-modal) | in progress | issue [#38](https://github.com/Matvey1347/Telegram-App/issues/38), PR: этот | 0 |
 | 12 | CI: остальные дата-зависимые web-тесты (sale-details-modal, dashboard-page) | in progress | issue [#53](https://github.com/Matvey1347/Telegram-App/issues/53), PR: этот | 11 |
+| 40 | Groshly: настройки регулярного платежа не теряются при редактировании (обязательность, дата) | in progress | PR: этот | 0 |
 
 Когда задача переходит в `in progress`, в колонку «Issue / PR» вписываются
 ссылки на issue и PR. Одна строка таблицы может разбиваться на несколько PR,
