@@ -32,7 +32,8 @@ export class CrossPromotionPlanPlacementStore {
     private readonly publicationPostResolver: CrossPromotionPublicationPostResolverService,
   ) {}
 
-  /** The plan's placement fields for a write, with the status they imply. */
+  /** The plan's placement fields for a write, with the status they imply;
+   * null when the plan is gone. */
   private async placementWrite(
     workspaceId: string,
     id: string,
@@ -46,7 +47,7 @@ export class CrossPromotionPlanPlacementStore {
         scheduledAt: true,
       },
     });
-    if (!row) throw new NotFoundException('Cross-promotion plan not found');
+    if (!row) return null;
     const publisherIds = new Set(row.publisherChannelIds);
     if (
       dto.placements.some(
@@ -94,9 +95,11 @@ export class CrossPromotionPlanPlacementStore {
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
   ) {
+    const data = await this.placementWrite(workspaceId, id, dto);
+    if (!data) throw new NotFoundException('Cross-promotion plan not found');
     const updated = await this.prisma.crossPromotionPlan.update({
       where: { id },
-      data: await this.placementWrite(workspaceId, id, dto),
+      data,
     });
     notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return this.readService.shape(workspaceId, updated);
@@ -117,12 +120,11 @@ export class CrossPromotionPlanPlacementStore {
   }
 
   /**
-   * A job's write. It applies only while the plan is a draft that still holds
-   * the placements the job last saw: a plan that was cancelled, taken for
-   * rescheduling or rewritten meanwhile, even if it is a draft again, is left
-   * alone. It does not build the read model. False when the plan is gone or
-   * no longer the job's to write; a placement whose post or channel is gone
-   * still throws, so the job's retry starts from what is really there.
+   * A job's write, without the read model. It applies only to a draft that
+   * still holds the placements the job last saw; a plan that is gone, left
+   * the draft state or was rewritten meanwhile is left alone, and the answer
+   * is false. A placement whose post or channel is gone still throws, so the
+   * job's retry starts from what is really there.
    */
   async saveDraftPlacements(
     workspaceId: string,
@@ -130,12 +132,7 @@ export class CrossPromotionPlanPlacementStore {
     dto: SaveCrossPromotionPlacementsDto,
     seen: ScheduledPlacement[],
   ) {
-    const data = await this.placementWrite(workspaceId, id, dto).catch(
-      (error: unknown) => {
-        if (error instanceof NotFoundException) return null;
-        throw error;
-      },
-    );
+    const data = await this.placementWrite(workspaceId, id, dto);
     if (!data) return false;
     const { count } = await this.prisma.crossPromotionPlan.updateMany({
       where: this.heldDraft(workspaceId, id, seen),
