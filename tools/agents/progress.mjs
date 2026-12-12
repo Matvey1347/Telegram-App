@@ -168,13 +168,15 @@ function publish(deploy = true) {
 // Event-driven site refresh: fresh limits and spend, one snapshot, one deploy.
 // Called by delegate.mjs after each launch and by the coordinator after each
 // executor report, so the site follows the work instead of a 4-hour timer.
-// Throttled (default 120 s) and single-flight so bursts cost one deploy.
-export function publishNow({ tasks = loadTasks(), minGapMs = 120_000, force = false, deploy = true } = {}) {
+// Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
+export function publishNow({ tasks = loadTasks(), minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
   const stamp = join(dir, "site-last-publish");
   const lock = join(dir, "site-publish.lock");
   mkdirSync(dir, { recursive: true });
-  if (!force && minGapMs > 0 && existsSync(stamp) && Date.now() - statSync(stamp).mtimeMs < minGapMs) return "throttled";
+  // Vercel Hobby allows 100 deployments a day for the whole team: keep the site well under that.
+  const gap = force ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
+  if (gap > 0 && existsSync(stamp) && Date.now() - statSync(stamp).mtimeMs < gap) return "throttled";
   if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
   writeFileSync(lock, String(process.pid));
   try {
