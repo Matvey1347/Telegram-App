@@ -73,14 +73,25 @@ async function chooseDate(page, trigger, iso) {
  */
 async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = true } = {}) {
   const marker = 'e2e-' + name + '-' + randomBytes(3).toString('hex');
+  let browser, workspaceId;
   const db = new PrismaClient({ adapter: new PrismaPg({ connectionString: databaseUrl() }) });
+  const cleanup = async () => {
+    try {
+      await browser?.close();
+      if (workspaceId) {
+        await db.workspace.delete({ where: { id: workspaceId } });
+        assert.equal(await db.workspace.count({ where: { id: workspaceId } }), 0, 'workspace cleanup failed');
+      }
+    } finally { await db.$disconnect(); }
+  };
+  try {
   const response = await fetch(API + '/auth/register', {
     method: 'POST', headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ email: marker + '@example.test', password: randomBytes(24).toString('base64'), name: 'E2E ' + marker, workspaceName: marker, locale: 'en' }),
   });
   assert.equal(response.status, 201, 'register failed');
   const auth = await response.json();
-  const workspaceId = auth.workspace.id;
+  workspaceId = auth.workspace.id;
   const account = await db.account.create({ data: { workspaceId, name: marker + ' ledger', currency: 'USD' } });
   const channelRows = await Promise.all(channels.map((title) => db.telegramChannel.create({
     data: { workspaceId, title: marker + ' ' + title, autoSyncEnabled: false, avatarEmojiStatus: 'READY', adBaseCurrency: 'USD' },
@@ -95,7 +106,7 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
     workspaceId, telegramChannelId: channel.id, name: 'E2E fixed', defaultPricingMode: 'FIXED', defaultFixedPrice: 100, minimumPrice: 100, currency: 'USD',
   })) });
 
-  const browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ['--disable-background-networking'] });
+  browser = await chromium.launch({ executablePath: chromePath(), headless: true, args: ['--disable-background-networking'] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 980 }, timezoneId: TIMEZONE });
   await context.addInitScript(({ token, workspaceId }) => {
     localStorage.setItem('telegram_system_access_token', token);
@@ -120,14 +131,12 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   return {
     marker, db, page, workspaceId, account, channels: channelRows, readApi,
     // Removes the synthetic workspace through cascade and proves it is gone.
-    async cleanup() {
-      try {
-        await browser.close();
-        await db.workspace.delete({ where: { id: workspaceId } });
-        assert.equal(await db.workspace.count({ where: { id: workspaceId } }), 0, 'workspace cleanup failed');
-      } finally { await db.$disconnect(); }
-    },
+    cleanup,
   };
+  } catch (error) {
+    await cleanup().catch(() => {});
+    throw error;
+  }
 }
 
 module.exports = { API, ORIGIN, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario };

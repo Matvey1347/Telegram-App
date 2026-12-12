@@ -2,7 +2,7 @@
 
 Browser tests of the owner's key flows against a **disposable localhost
 `e2e_*` database** (never production, never a business database). They run in CI
-on every pull request (`e2e-owner-flows` job) and a failure blocks the merge.
+on every pull request (`e2e-owner-flows` job) and a failure blocks the merge once `e2e-owner-flows` is marked a required check in branch protection.
 
 ## Run locally
 
@@ -27,7 +27,7 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
   no Telegram credentials, then runs `run.cjs`.
 - `run.cjs` runs each `scenarios/*.cjs` in its own synthetic workspace: unique
   marker `e2e-<slug>-<hex>`, offline channel fixtures (autosync off, dormant
-  integration, no tokens), network limited to localhost. After the scenario the
+  integration, no tokens), browser network limited to localhost (the API/web hosts are not sandboxed; startup rate-sync tasks may reach public rate APIs). After the scenario the
   workspace is deleted (cascade) and the runner asserts it is gone.
 - `lib/harness.cjs` – DB guard, workspace/browser setup, date picker, cleanup.
   `lib/ad-sales.cjs` – ad-sale checkout and Finance → deal helpers.

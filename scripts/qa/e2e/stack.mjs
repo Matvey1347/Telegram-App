@@ -10,9 +10,11 @@ import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
 import { join, resolve } from 'node:path';
 
-const root = resolve(new URL('../../..', import.meta.url).pathname);
+const root = resolve(fileURLToPath(new URL('../../..', import.meta.url)));
 const databaseUrl = process.env.E2E_DATABASE_URL;
 if (!databaseUrl) throw new Error('E2E_DATABASE_URL is required (disposable localhost e2e_* database).');
 const { hostname, pathname } = new URL(databaseUrl);
@@ -22,19 +24,30 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname) || !/^\/e2e_[a-z0-9_
 
 const children = [];
 const stop = () => children.forEach((child) => child.kill('SIGTERM'));
-process.on('SIGINT', () => { stop(); process.exit(130); });
+for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stop(); process.exit(130); });
+
+// A foreign server on our ports would receive the scenarios' registrations.
+function assertFree(port) {
+  return new Promise((done, fail) => {
+    const probe = createServer();
+    probe.once('error', () => fail(new Error(`Port ${port} is in use; stop the other server first.`)));
+    probe.listen(port, () => probe.close(() => done()));
+  });
+}
 
 function start(name, command, args, options) {
   const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'], ...options });
   let tail = '';
+  child.exited = false;
   for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { tail = (tail + chunk).slice(-4000); });
-  child.on('exit', (code) => { if (code) console.error(`[${name}] exited ${code}\n${tail}`); });
+  child.on('exit', (code) => { child.exited = true; if (code) console.error(`[${name}] exited ${code}\n${tail}`); });
   children.push(child);
   return child;
 }
 
 async function waitFor(url, label) {
   for (let attempt = 0; attempt < 120; attempt++) {
+    if (children.some((child) => child.exited)) throw new Error(`${label} host exited before becoming ready`);
     try { if ((await fetch(url)).status < 500) return; } catch { /* not up yet */ }
     await new Promise((done) => setTimeout(done, 1000));
   }
@@ -43,6 +56,8 @@ async function waitFor(url, label) {
 
 let code = 1;
 try {
+  await assertFree(4000);
+  await assertFree(3000);
   // Isolated cwd so no repository env file can leak other credentials in.
   const cwd = mkdtempSync(join(tmpdir(), 'e2e-api-'));
   start('api', process.execPath, [join(root, 'apps/api/dist/main.js')], {
@@ -56,11 +71,11 @@ try {
   });
   start('web', process.execPath, [join(root, 'apps/web/node_modules/next/dist/bin/next'), 'start', '-p', '3000'], {
     cwd: join(root, 'apps/web'),
-    env: { PATH: process.env.PATH, NEXT_PUBLIC_API_URL: 'http://localhost:4000/api' },
+    env: { PATH: process.env.PATH, NEXT_PUBLIC_API_URL: 'http://localhost:4000/api', NEXT_TELEMETRY_DISABLED: '1' },
   });
   await waitFor('http://localhost:4000/api', 'API');
   await waitFor('http://localhost:3000', 'web');
-  const run = spawn(process.execPath, [process.env.E2E_RUNNER ?? join(root, 'scripts/qa/e2e/run.cjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: process.env });
+  const run = spawn(process.execPath, [process.env.E2E_RUNNER ?? join(root, 'scripts/qa/e2e/run.cjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: process.env.HOME, E2E_DATABASE_URL: databaseUrl, E2E_DEBUG: process.env.E2E_DEBUG, QA_CHROMIUM_EXECUTABLE: process.env.QA_CHROMIUM_EXECUTABLE } });
   code = await new Promise((done) => run.on('exit', (value) => done(value ?? 1)));
 } catch (error) {
   console.error(String(error.message));
