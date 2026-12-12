@@ -111,3 +111,18 @@ test("site, digest and spend read tasks from the main ref, not the current workt
   assert.deepEqual(loadMainTasks("main", dir).map((t) => t.id), [1]);
   assert.equal(loadTasks(join(dir, "tasks")).length, 2);
 });
+
+test("main tasks: missing ref falls back to local main and a bad task file is skipped", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-fb-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  mkdirSync(join(dir, "tasks"));
+  writeFileSync(join(dir, "tasks", "1-a.md"), task({ id: 1 }));
+  writeFileSync(join(dir, "tasks", "2-bad.md"), task({ id: 2, origin: "robot" }));
+  git("add", ".");
+  git("commit", "-q", "-m", "main");
+  assert.deepEqual(loadMainTasks("origin/main", dir).map((t) => t.id), [1]);
+  assert.throws(() => loadMainTasks("origin/none", mkdtempSync(join(tmpdir(), "nexeloq-empty-"))), /no tasks/);
+});

@@ -64,15 +64,31 @@ export function loadTasks(dir = join(ROOT, "tasks")) {
 // git (never from the worktree the command runs in), so every caller sees the same set.
 export const TASKS_REF = () => process.env.NEXELOQ_TASKS_REF ?? "origin/main";
 export const gitRun = (args, root = ROOT) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "pipe"] });
+// A missing ref (fresh clone, no remote) falls back to local `main`; a task file that
+// does not parse is skipped with a warning so one typo cannot stop the site and the email.
 export function loadMainTasks(ref = TASKS_REF(), root = ROOT) {
-  const files = gitRun(["ls-tree", "--name-only", `${ref}:tasks/`], root).split("\n").filter((f) => f.endsWith(".md") && f !== "README.md");
-  const tasks = files.map((f) => parseTask(gitRun(["show", `${ref}:tasks/${f}`], root), f));
+  const refs = [ref, "main"];
+  const files = [];
+  let use = ref;
+  for (const r of refs) {
+    try {
+      files.push(...gitRun(["ls-tree", "--name-only", `${r}:tasks/`], root).split("\n").filter((f) => f.endsWith(".md") && f !== "README.md"));
+      use = r;
+      break;
+    } catch {}
+  }
+  if (!files.length) throw new Error(`no tasks/ in ${refs.join(" or ")}`);
+  if (use !== ref) console.error(`tasks: ${ref} not found, using ${use}`);
+  const tasks = [];
+  for (const f of files) {
+    try { tasks.push(parseTask(gitRun(["show", `${use}:tasks/${f}`], root), f)); } catch (e) { console.error(`tasks: skipped ${f}: ${e.message}`); }
+  }
   if (new Set(tasks.map((t) => t.id)).size !== tasks.length) throw new Error(`duplicate task id in ${ref}`);
   return tasks.sort((a, b) => a.stage - b.stage || a.order - b.order);
 }
 // Latest main SHA, fetched quietly; "" when offline so a publish never fails on the network.
 export function mainSha(ref = TASKS_REF()) {
-  try { gitRun(["fetch", "--quiet", "origin", "main"]); } catch {}
+  try { execFileSync("git", ["-C", ROOT, "fetch", "--quiet", "origin", "main"], { stdio: "ignore", timeout: 20_000 }); } catch {}
   try { return gitRun(["rev-parse", ref]).trim(); } catch { return ""; }
 }
 
@@ -189,7 +205,7 @@ function publish(deploy = true) {
 // Called by delegate.mjs after each launch and by the coordinator after each
 // executor report, so the site follows the work instead of a 4-hour timer.
 // Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
-export function publishNow({ tasks = loadMainTasks(), minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
+export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
   const stamp = join(dir, "site-last-publish");
   const lock = join(dir, "site-publish.lock");
@@ -204,11 +220,23 @@ export function publishNow({ tasks = loadMainTasks(), minGapMs = 15 * 60_000, fo
   if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
   writeFileSync(lock, String(process.pid));
   try {
+    tasks ??= loadMainTasks(); // only after the throttle: ~100 git calls are not paid on every request
     const state = collect({ tasks, config: readConfig() });
     saveUsageState(state);
-    saveSnapshot(buildSnapshot({ tasks, state }));
+    const snap = buildSnapshot({ tasks, state });
+    // Skip the deploy when nothing a viewer can see changed, and cap deploys per day (Vercel Hobby: 100 for the team).
+    const sig = JSON.stringify([snap.tasks.map((t) => [t.id, t.status, t.origin, t.title]), Math.round(Object.values(snap.spend.perTask).reduce((a, r) => a + (r.usd ?? 0), 0))]);
+    const sigFile = join(dir, "site-last-signature");
+    const dayFile = join(dir, "site-deploys-today");
+    const today = new Date().toISOString().slice(0, 10);
+    const [day, n] = existsSync(dayFile) ? readFileSync(dayFile, "utf8").split(" ") : ["", "0"];
+    const used = day === today ? Number(n) : 0;
+    if (!force && deploy && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) { if (sha) writeFileSync(shaStamp, sha); return "unchanged"; }
+    if (deploy && used >= 60) return "daily-cap";
+    saveSnapshot(snap);
     publish(deploy);
     writeFileSync(stamp, new Date().toISOString());
+    if (deploy) { writeFileSync(sigFile, sig); writeFileSync(dayFile, `${today} ${used + 1}`); }
     if (sha) writeFileSync(shaStamp, sha);
     return "published";
   } finally {
@@ -241,6 +269,8 @@ export function summarizeModels(tasks, perTask) {
 
 function main([cmd, ...rest]) {
   const o = args(rest);
+  // Same main SHA for every command that builds numbers (site, digest, spend).
+  if (["digest", "site", "collect", "models", "usage"].includes(cmd)) mainSha();
   const at = new Date().toISOString();
   if (cmd === "digest") {
     let notes = "";
