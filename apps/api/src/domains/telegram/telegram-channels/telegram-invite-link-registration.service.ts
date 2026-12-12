@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   Injectable,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import { TelegramChannelDataType, TelegramSourceType, TelegramUserAccountStatus } from '@prisma/client';
@@ -13,12 +14,21 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import { TelegramInviteAttributionService } from './telegram-invite-attribution.service';
+import {
+  inviteLinkReadFailureCode,
+  inviteLinkReadFailureMessage,
+  isTemporaryInviteLinkReadFailure,
+} from './telegram-invite-link-read-failure';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import { InviteCreationAccessLost, TelegramInviteLinkCreatorService } from '@api/telegram/shared/invites/telegram-invite-link-creator.service';
 
 @Injectable()
 export class TelegramInviteLinkRegistrationService {
+  private readonly logger = new Logger(
+    TelegramInviteLinkRegistrationService.name,
+  );
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
@@ -92,6 +102,7 @@ export class TelegramInviteLinkRegistrationService {
       this.sourceAccess.scoreSource(left, TelegramChannelDataType.INVITE_LINKS),
     ).map((candidate) => candidate.sourceId);
     let remote: Awaited<ReturnType<TelegramMtprotoClient['getChannelInviteLink']>> | undefined;
+    const failures = new Map<string, string>();
     const tryAccount = async (accountId: string) => {
       try {
         const account = await this.access.connectedAccount(workspaceId, channelId, accountId);
@@ -117,7 +128,8 @@ export class TelegramInviteLinkRegistrationService {
           (period ? remote.joinedWithinPeriod != null && remote.requestedObserved !== false &&
             (!period.includePending || remote.pendingWithinPeriod != null)
             : remote.usageObserved !== false && remote.requestedObserved !== false));
-      } catch {
+      } catch (error) {
+        failures.set(accountId, inviteLinkReadFailureCode(error));
         return false;
       }
     };
@@ -125,8 +137,19 @@ export class TelegramInviteLinkRegistrationService {
     for (const candidate of candidates) {
       if (await tryAccount(candidate)) { complete = true; break; }
     }
-    if (knownInvite && !complete) {
-      const verified = await this.accounts(userId, channelId);
+    // Stored access rows can lag behind Telegram (a new owner, an account
+    // connected later). A link nobody could read gets the live account check
+    // too, otherwise a link made in Telegram by the owner cannot be added.
+    // A timeout or a flood wait says nothing about access, so it does not
+    // fan the request out to every connected account.
+    const refused =
+      !candidates.length ||
+      [...failures.values()].some(
+        (code) => !isTemporaryInviteLinkReadFailure(code),
+      );
+    let verified: TelegramInviteLinkAccount[] = [];
+    if (!complete && (knownInvite || (!remote && refused))) {
+      verified = await this.accounts(userId, channelId);
       const alternates = verified.filter((account) => !candidates.includes(account.sourceId));
       for (const alternate of alternates) {
         if (await tryAccount(alternate.sourceId)) break;
@@ -141,9 +164,24 @@ export class TelegramInviteLinkRegistrationService {
         },
         data: { joinedObserved: false, requestedObserved: false },
       });
-      throw new BadRequestException(
-        'The connected accounts could not read this invite link. Refresh channel access or create a new link.',
+      const attempts = [...failures].map(([accountId, code]) => ({
+        code,
+        owner: verified.some(
+          (account) =>
+            account.sourceId === accountId && account.role === 'OWNER',
+        ),
+        storedOwner: sources.some(
+          (source) => source.sourceId === accountId && source.role === 'OWNER',
+        ),
+      }));
+      const readers = attempts.map(
+        (attempt) =>
+          `${attempt.owner ? 'OWNER' : attempt.storedOwner ? 'STORED_OWNER' : 'OTHER'}:${attempt.code}`,
       );
+      this.logger.warn(
+        `Invite link was not read for channel ${channelId}: ${readers.join(', ') || 'no accounts'}`,
+      );
+      throw new BadRequestException(inviteLinkReadFailureMessage(attempts));
     }
     if (
       observation.revoked ||
