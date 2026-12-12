@@ -14,6 +14,7 @@ describe('CrossPromotionPlanReadService', () => {
         },
       ];
       const service = new CrossPromotionPlanReadService({
+        workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
         telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
         promo: { findMany: jest.fn().mockResolvedValue([]) },
         telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
@@ -123,6 +124,7 @@ describe('CrossPromotionPlanReadService', () => {
     ['2026-09-28T10:00:00.000Z', 7_843],
   ])('counts each published placement once, including albums (%s)', async (scheduledAt, expectedViews) => {
     const service = new CrossPromotionPlanReadService({
+      workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
@@ -219,6 +221,7 @@ describe('CrossPromotionPlanReadService', () => {
       ]),
     };
     const service = new CrossPromotionPlanReadService({
+      workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -320,6 +323,7 @@ describe('CrossPromotionPlanReadService', () => {
 
   it('presents a past draft with captured attribution baselines as completed', async () => {
     const service = new CrossPromotionPlanReadService({
+      workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
       promo: { findMany: jest.fn().mockResolvedValue([]) },
       telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
@@ -389,6 +393,7 @@ describe('CrossPromotionPlanReadService', () => {
       ]),
     };
     const service = new CrossPromotionPlanReadService({
+      workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
       telegramChannel: {
         findMany: jest.fn().mockResolvedValue([
           {
@@ -465,5 +470,102 @@ describe('CrossPromotionPlanReadService', () => {
         }),
       }),
     );
+  });
+
+  it('shows the job working on a plan to whoever reads the page, in one query for all cards', async () => {
+    const jobs = [
+      {
+        id: 'job-1',
+        workspaceId: 'workspace-1',
+        kind: 'cross_promotion.schedule',
+        status: 'RUNNING',
+        phase: 'EXECUTING',
+        progressCompleted: 2,
+        progressTotal: 5,
+        failedCount: 0,
+        subjectType: 'CROSS_PROMOTION_PLAN',
+        subjectId: 'plan-busy',
+      },
+      {
+        id: 'job-foreign',
+        workspaceId: 'workspace-2',
+        kind: 'cross_promotion.schedule',
+        status: 'RUNNING',
+        phase: 'EXECUTING',
+        progressCompleted: 1,
+        progressTotal: 9,
+        failedCount: 0,
+        subjectType: 'CROSS_PROMOTION_PLAN',
+        subjectId: 'plan-idle',
+      },
+    ];
+    const findJobs = jest.fn(
+      ({
+        where,
+      }: {
+        where: { workspaceId: string; subjectId: { in: string[] } };
+      }) =>
+        Promise.resolve(
+          jobs.filter(
+            (job) =>
+              job.workspaceId === where.workspaceId &&
+              where.subjectId.in.includes(job.subjectId),
+          ),
+        ),
+    );
+    const service = new CrossPromotionPlanReadService({
+      workspaceJob: { findMany: findJobs },
+      telegramChannel: { findMany: jest.fn().mockResolvedValue([]) },
+      promo: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLink: { findMany: jest.fn().mockResolvedValue([]) },
+      telegramInviteLinkSnapshot: {
+        findMany: jest.fn().mockResolvedValue([]),
+        groupBy: jest.fn().mockResolvedValue([]),
+      },
+      telegramChannelAudienceSnapshot: {
+        findMany: jest.fn().mockResolvedValue([]),
+      },
+      telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+    } as never);
+    const plan = (id: string) => ({
+      id,
+      workspaceId: 'workspace-1',
+      createdByUserId: 'user-1',
+      kind: 'OWN_CHANNELS',
+      title: id,
+      advertiserId: null,
+      status: 'DRAFT',
+      publisherChannelIds: [],
+      partnerChannelIds: [],
+      targets: [],
+      publicationPost: { title: '', text: '', imageUrls: [], buttonRows: [] },
+      scheduledAt: new Date(Date.now() + 3_600_000),
+      trackingEndsAt: null,
+      nextDueAt: null,
+      baselineTargetCounters: [],
+      baselinePublisherSubscribers: [],
+      placementPostIds: [],
+      createdAt: new Date('2026-09-14T09:00:00.000Z'),
+      updatedAt: new Date('2026-09-14T10:00:00.000Z'),
+    });
+
+    const page = await service.shapeMany('workspace-1', [
+      plan('plan-idle'),
+      plan('plan-busy'),
+    ] as never);
+
+    expect(page.map((item) => [item.id, item.activeJob])).toEqual([
+      ['plan-idle', null],
+      [
+        'plan-busy',
+        {
+          id: 'job-1',
+          kind: 'cross_promotion.schedule',
+          status: 'RUNNING',
+          progress: { phase: 'EXECUTING', completed: 2, total: 5, failed: 0 },
+        },
+      ],
+    ]);
+    expect(findJobs).toHaveBeenCalledTimes(1);
   });
 });
