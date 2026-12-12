@@ -1,5 +1,5 @@
 ---
-id: 61
+id: 65
 title: Groshly: суммы с запятой и незаконченной дробью во всех формах
 project: groshly
 stage: 1
