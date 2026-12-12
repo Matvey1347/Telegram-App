@@ -25,6 +25,7 @@ import {
   publisherPublications,
 } from './cross-promotion-placement-input';
 import { validatePlanInput } from './cross-promotion-plan-input';
+import { activatePlanJob } from './cross-promotion-plan-lock';
 import {
   acceptedStatuses,
   CrossPromotionPlanPlacementStore,
@@ -111,6 +112,8 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
       kind: 'cross_promotion.schedule',
       // The section has no permission finer than workspace membership.
       authorize: () => Promise.resolve(true),
+      exclusive: (item, activate) =>
+        activatePlanJob(this.prisma, item, activate),
       run: async (context) => {
         const { workspaceId } = context.job;
         return this.run(context, {

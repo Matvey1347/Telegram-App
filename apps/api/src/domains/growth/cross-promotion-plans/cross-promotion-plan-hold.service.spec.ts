@@ -105,7 +105,7 @@ describe('CrossPromotionPlanHoldService', () => {
     });
     expect(rows).toEqual([]);
     expect(warn).toHaveBeenCalledWith(
-      'CROSS_PROMOTION_PLAN_HOLD_MARK_FAILED plan-1 P2010',
+      'CROSS_PROMOTION_PLAN_LOCK_FAILED plan-1 P2010',
     );
   });
 

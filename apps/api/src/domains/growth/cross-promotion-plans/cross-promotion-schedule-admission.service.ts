@@ -14,9 +14,9 @@ const KIND = 'cross_promotion.schedule';
 const SUBJECT = 'CROSS_PROMOTION_PLAN';
 
 /**
- * Accepts the scheduling of a new cross-promotion plan as a job: a fast
- * request that saves the plan, creates the job and answers before any post
- * exists. The posts are made by `CrossPromotionScheduleJob`.
+ * Accepts the scheduling of a cross-promotion plan as a job: a fast request
+ * that saves a new plan or takes a saved draft, creates the job and answers
+ * before any post exists. The posts are made by `CrossPromotionScheduleJob`.
  */
 @Injectable()
 export class CrossPromotionScheduleAdmissionService {
@@ -83,6 +83,41 @@ export class CrossPromotionScheduleAdmissionService {
     return this.jobs.admit({
       ...request,
       subject: { type: SUBJECT, id: plan.id, title: plan.title },
+      total: steps.length,
+      phase: 'VALIDATING',
+      deadlineAt: this.nearest(steps),
+    });
+  }
+
+  /** Starts the job for a saved draft whose posts are not all scheduled. */
+  async resume(
+    userId: string,
+    id: string,
+    idempotencyKey: string | undefined,
+  ): Promise<WorkspaceJobAdmission> {
+    const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
+    const request = {
+      workspaceId,
+      actorUserId: userId,
+      kind: KIND,
+      idempotencyKey,
+      fingerprint: { planId: id },
+    } as const;
+    const replay = await this.jobs.findReplay(request);
+    if (replay) return replay;
+    // Refused as the stream it replaces refuses: a plan that is not a draft,
+    // or one with a post that failed in Telegram and waits for a check.
+    const { dto } = await this.plans.resumeSchedulingContext(userId, id);
+    const steps = crossPromotionScheduleSteps(dto);
+    if (!steps.length) {
+      throw badRequest(
+        'CROSS_PROMOTION_PLAN_NOT_SCHEDULABLE',
+        'This promotion has no posts to schedule',
+      );
+    }
+    return this.jobs.admit({
+      ...request,
+      subject: { type: SUBJECT, id, title: dto.title },
       total: steps.length,
       phase: 'VALIDATING',
       deadlineAt: this.nearest(steps),

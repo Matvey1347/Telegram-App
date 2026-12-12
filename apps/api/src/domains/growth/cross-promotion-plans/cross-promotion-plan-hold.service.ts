@@ -1,9 +1,13 @@
-import { HttpException, HttpStatus, Injectable, Logger } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
-import { StructuredHttpException } from '../../../common/http/structured-http-error';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceJobsService } from '../../operations/workspace-jobs/workspace-jobs.service';
+import {
+  planHeld,
+  planUnavailable,
+  underPlanLock,
+} from './cross-promotion-plan-lock';
 
 /** Frees the plan when the process that holds it is gone. */
 export const PLAN_HOLD_MS = 120_000;
@@ -30,23 +34,14 @@ export class CrossPromotionPlanHoldService {
   /** Marks the plan; the returned function removes the mark. */
   async hold(userId: string, planId: string): Promise<() => Promise<void>> {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
-    const id = await this.prisma
-      .$transaction(
-        (tx) => this.mark(tx, workspaceId, planId),
-        // Every statement sees what was committed before it began, so the
-        // look under the lock sees a job admitted while the lock was awaited.
-        { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
-      )
-      .catch((error: unknown) => {
-        if (error instanceof HttpException) throw error;
-        // Without its mark the request could run beside a job: it is refused
-        // and may be sent again, instead of working on the plan unseen.
-        this.warn('MARK', planId, error);
-        throw new StructuredHttpException(HttpStatus.SERVICE_UNAVAILABLE, {
-          code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE',
-          message: 'The promotion is busy right now, try again in a moment',
-        });
-      });
+    const id = await underPlanLock(this.prisma, workspaceId, planId, (tx) =>
+      this.mark(tx, workspaceId, planId),
+    ).catch((error: unknown) => {
+      if (error instanceof HttpException) throw error;
+      // Without its mark the request could run beside a job: it is refused
+      // and may be sent again, instead of working on the plan unseen.
+      throw planUnavailable(planId, error);
+    });
     if (!id) return () => Promise.resolve();
     // A live request never lets its mark run out: the mark ends with it.
     const renewal = setInterval(
@@ -68,21 +63,12 @@ export class CrossPromotionPlanHoldService {
     };
   }
 
-  /** One transaction on one connection: lock the plan, look, mark. */
+  /** Under the row lock of the plan: look for a job, then mark. */
   private async mark(
     tx: Prisma.TransactionClient,
     workspaceId: string,
     planId: string,
   ) {
-    // A plan row kept by another writer: answer soon instead of waiting.
-    await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
-    // NO KEY: rows that refer to the plan are still written meanwhile.
-    const found = await tx.$queryRaw<{ id: string }[]>`
-      SELECT "id" FROM "CrossPromotionPlan"
-      WHERE "id" = ${planId} AND "workspaceId" = ${workspaceId}
-      FOR NO KEY UPDATE`;
-    // Not a plan of this workspace: the route says so itself.
-    if (!found.length) return null;
     await this.jobs.assertSubjectIdleIn(tx, workspaceId, {
       type: 'CROSS_PROMOTION_PLAN',
       id: planId,
@@ -99,12 +85,8 @@ export class CrossPromotionPlanHoldService {
   }
 
   /** True while a request outside a job is changing the plan. */
-  async held(planId: string, at = new Date()) {
-    const hold = await this.prisma.crossPromotionPlanHold.findFirst({
-      where: { planId, heldUntil: { gte: at } },
-      select: { id: true },
-    });
-    return Boolean(hold);
+  held(planId: string, at = new Date()) {
+    return planHeld(this.prisma, planId, at);
   }
 
   /** A failed write of the mark must not fail the request it stands for. */

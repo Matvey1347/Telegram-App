@@ -83,6 +83,8 @@ describe('CrossPromotionPlansController', () => {
       // Its title, link counters and bot message do not meet a job's writes.
       'PATCH :id/title',
       'POST :id/refresh-invite-links',
+      // Admission of a job: refused by the job layer while the plan is held.
+      'POST :id/resume-jobs',
       'POST :id/send-to-bot',
       // No plan yet.
       'POST drafts',
@@ -128,6 +130,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   };
   const admission = {
     createAndSchedule: jest.fn().mockResolvedValue({ admitted: 'new' }),
+    resume: jest.fn().mockResolvedValue({ admitted: 'saved' }),
   };
   const stream = {
     stream: jest.fn((res: Response) => res.status(200).json({ stream: true })),
@@ -198,6 +201,7 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
   beforeEach(() => {
     busy.clear();
     holds.rows.length = 0;
+    holds.events.length = 0;
     heldMeanwhile = [];
     signedIn = true;
     jest.clearAllMocks();
@@ -276,6 +280,20 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
       { title: 'Promotion' },
       'key-00000001',
     );
+  });
+
+  it('accepts a job for a saved draft without marking the plan itself', async () => {
+    await http()
+      .post('/cross-promotion-plans/plan-1/resume-jobs')
+      .set('Idempotency-Key', 'key-00000002')
+      .expect(202, { admitted: 'saved' });
+    expect(admission.resume).toHaveBeenCalledWith(
+      'user-1',
+      'plan-1',
+      'key-00000002',
+    );
+    // A mark of its own would refuse the very job it admits.
+    expect(holds.events).toEqual([]);
   });
 
   it('asks who the caller is before it looks for a job', async () => {

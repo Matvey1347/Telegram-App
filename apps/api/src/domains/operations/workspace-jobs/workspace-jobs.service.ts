@@ -16,8 +16,14 @@ import {
 import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { WorkspaceJobRegistry } from './workspace-job-registry.service';
-import { WORKSPACE_JOB_ATTEMPTS_EXHAUSTED } from './workspace-job-retry';
+import {
+  WorkspaceJobRegistry,
+  type WorkspaceJobWriter,
+} from './workspace-job-registry.service';
+import {
+  requeued,
+  WORKSPACE_JOB_ATTEMPTS_EXHAUSTED,
+} from './workspace-job-retry';
 import { WorkspaceJobRunner } from './workspace-job-runner.service';
 import { conflict } from './workspace-job-conflict';
 import { stableJson } from './workspace-job-fingerprint';
@@ -100,22 +106,25 @@ export class WorkspaceJobsService {
     });
     if (existing) return this.replay(existing, input, payloadHash);
     try {
-      const created = await this.prisma.workspaceJob.create({
-        data: {
-          ...byKey,
-          actorUserId: input.actorUserId,
-          kind: input.kind,
-          payloadHash,
-          subjectType: input.subject?.type ?? null,
-          subjectId: input.subject?.id ?? null,
-          subjectTitle: input.subject?.title.slice(0, 200) ?? null,
-          payload: input.payload ?? Prisma.DbNull,
-          phase: input.phase,
-          progressTotal: input.total,
-          deadlineAt: input.deadlineAt ?? null,
-        },
-        omit: VIEW,
-      });
+      const item = { ...input, subjectId: input.subject?.id };
+      const created = await this.registry.activate(item, this.prisma, (db) =>
+        db.workspaceJob.create({
+          data: {
+            ...byKey,
+            actorUserId: input.actorUserId,
+            kind: input.kind,
+            payloadHash,
+            subjectType: input.subject?.type ?? null,
+            subjectId: input.subject?.id ?? null,
+            subjectTitle: input.subject?.title.slice(0, 200) ?? null,
+            payload: input.payload ?? Prisma.DbNull,
+            phase: input.phase,
+            progressTotal: input.total,
+            deadlineAt: input.deadlineAt ?? null,
+          },
+          omit: VIEW,
+        }),
+      );
       // Other members read the subject with its job from now on.
       this.cache.clearWorkspace(input.workspaceId);
       this.runner.wake();
@@ -162,7 +171,7 @@ export class WorkspaceJobsService {
    * under the lock the caller holds and needs no second connection.
    */
   async assertSubjectIdleIn(
-    db: Pick<Prisma.TransactionClient, 'workspaceJob'>,
+    db: WorkspaceJobWriter,
     workspaceId: string,
     subject: Pick<WorkspaceJobSubject, 'type' | 'id'>,
   ) {
@@ -327,27 +336,12 @@ export class WorkspaceJobsService {
     }
     const now = new Date();
     try {
-      await this.prisma.workspaceJob.updateMany({
-        where: { id, workspaceId, status: found.status },
-        data: {
-          status: 'QUEUED',
-          failedCount: 0,
-          failures: [],
-          errorCode: null,
-          attemptCount: 0,
-          nextAttemptAt: null,
-          cancelRequestedAt: null,
-          acknowledgedAt: null,
-          startedAt: null,
-          finishedAt: null,
-          expiresAt: null,
-          // A deadline that has passed would put the job ahead of every
-          // other and forbid its automatic retries.
-          ...(found.deadlineAt && found.deadlineAt <= now
-            ? { deadlineAt: null }
-            : {}),
-        },
-      });
+      await this.registry.activate(found, this.prisma, (db) =>
+        db.workspaceJob.updateMany({
+          where: { id, workspaceId, status: found.status },
+          data: requeued(found, now),
+        }),
+      );
     } catch (error) {
       if (
         !(error instanceof Prisma.PrismaClientKnownRequestError) ||
@@ -435,7 +429,7 @@ export class WorkspaceJobsService {
   private busySubject(
     workspaceId: string,
     subject: { type: string; id: string } | null | undefined,
-    db: Pick<Prisma.TransactionClient, 'workspaceJob'> = this.prisma,
+    db: WorkspaceJobWriter = this.prisma,
   ) {
     return subject
       ? db.workspaceJob.findFirst({
