@@ -91,6 +91,8 @@ export type TelegramPublicationPlanCalendarEvent = {
   slotId: string | null;
   adSaleId?: string | null;
   crossPromotionPlanId?: string | null;
+  /** The event's channel is a test channel (`TelegramChannel.isTest`). */
+  channelIsTest?: boolean;
   avatarPresentation?: ResolvedEmoji | null;
   avatarUrl?: string | null;
 };

@@ -25,6 +25,14 @@ export function EventMarker({
         <IconAvatar icon={event.avatarPresentation} label={label} size="xs" />
       )}
       <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
+      {event.channelIsTest ? (
+        <span
+          data-testid="calendar-test-badge"
+          className="rounded border border-amber-600/70 bg-amber-950/40 px-1 text-[9px] uppercase tracking-wide text-amber-200"
+        >
+          Test
+        </span>
+      ) : null}
     </span>
   );
 }

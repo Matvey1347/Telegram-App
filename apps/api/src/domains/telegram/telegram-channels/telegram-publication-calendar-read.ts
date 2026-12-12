@@ -30,6 +30,7 @@ export async function readTelegramPublicationCalendar(
     channelId: string;
     selectionMode: string;
     selectedSlots: Array<{ slotId: string }>;
+    channel?: { isTest: boolean } | null;
   }>;
   let schedule: {
     id: string;
@@ -49,6 +50,7 @@ export async function readTelegramPublicationCalendar(
           channelId: true,
           selectionMode: true,
           selectedSlots: { select: { slotId: true } },
+          channel: { select: { isTest: true } },
         },
       }),
       prisma.telegramPublicationSchedule.findFirst({
@@ -86,6 +88,7 @@ export async function readTelegramPublicationCalendar(
             channelId: true,
             selectionMode: true,
             selectedSlots: { select: { slotId: true } },
+            channel: { select: { isTest: true } },
           },
         },
       },
@@ -95,6 +98,12 @@ export async function readTelegramPublicationCalendar(
   }
   const channelIds = assignments.map((assignment) => assignment.channelId);
   const channelIdSet = new Set(channelIds);
+  // Test channels are flagged on every event so the calendar can mark them without a second lookup.
+  const testChannelIdSet = new Set(
+    assignments
+      .filter((assignment) => assignment.channel?.isTest)
+      .map((assignment) => assignment.channelId),
+  );
   if (!schedule) {
     if (query.scheduleId)
       throw new NotFoundException('Publication schedule not found');
@@ -327,6 +336,7 @@ export async function readTelegramPublicationCalendar(
       kind: 'VP',
       slotId: null,
       crossPromotionPlanId: plan.id,
+      channelIsTest: testChannelIdSet.has(channelId),
       avatarPresentation: iconToResolvedEmoji(
         plan.advertiser?.avatarIcon ??
           (typeof iconId === 'string' ? iconsById.get(iconId) : null),
@@ -347,6 +357,7 @@ export async function readTelegramPublicationCalendar(
       kind: 'AD' as const,
       slotId: null,
       adSaleId: placement.telegramAdSaleId,
+      channelIsTest: testChannelIdSet.has(placement.telegramChannelId),
       avatarPresentation: iconToResolvedEmoji(
         placement.sale.advertiser?.avatarIcon,
       ),
