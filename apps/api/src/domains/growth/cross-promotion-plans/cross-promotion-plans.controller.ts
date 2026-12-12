@@ -20,6 +20,7 @@ import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import {
   CreateCrossPromotionPlanDto,
   MergeCrossPromotionPlanDto,
+  MoveCrossPromotionPublicationTimesDto,
   RenameCrossPromotionPlanDto,
   SaveCrossPromotionPlanDraftDto,
   UpdateCrossPromotionPlanDetailsDto,
@@ -28,6 +29,7 @@ import { StreamResponseService } from '../../../common/stream/stream-response.se
 import { CrossPromotionPlanSchedulingService } from './cross-promotion-plan-scheduling.service';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
+import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('cross-promotion-plans')
@@ -38,6 +40,7 @@ export class CrossPromotionPlansController {
     private readonly streamResponse: StreamResponseService,
     private readonly botNotification: CrossPromotionPlanBotNotificationService,
     private readonly drafts: CrossPromotionPlanDraftService,
+    private readonly timeMoves: CrossPromotionPublicationTimeMoveService,
   ) {}
 
   @Get()
@@ -186,6 +189,24 @@ export class CrossPromotionPlansController {
           onProgress,
           signal,
         ),
+    });
+  }
+
+  /**
+   * Moves a scheduled publication in Telegram (every channel at `from`).
+   * 403 until the workspace is allowed, 409 with per-channel results when
+   * Telegram refused a channel. See CrossPromotionPublicationTimesMoveResponse.
+   */
+  @Patch(':id/publications/:publicationId/times')
+  movePublicationTimes(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Param('publicationId') publicationId: string,
+    @Body() dto: MoveCrossPromotionPublicationTimesDto,
+  ) {
+    return this.timeMoves.move(user.sub, id, publicationId, {
+      from: new Date(dto.from),
+      to: new Date(dto.to),
     });
   }
 

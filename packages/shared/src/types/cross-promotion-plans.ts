@@ -144,3 +144,29 @@ export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
   createdAt: string;
   updatedAt: string;
 };
+
+/** PATCH cross-promotion-plans/:id/publications/:publicationId/times */
+export type CrossPromotionPublicationTimesMoveRequest = {
+  /** The time the publication shows now (ISO); channels at another time are left alone. */
+  from: string;
+  /** The new time (ISO), more than ten minutes ahead; kept in whole seconds. */
+  to: string;
+};
+
+/** The move of one channel's post. MOVED: Telegram shows the new time; PENDING: still converging. */
+export type CrossPromotionPublicationChannelMove = {
+  telegramChannelId: string;
+  managedPostId: string;
+  state: "MOVED" | "PENDING" | "REFUSED";
+  /** The time Telegram shows for the whole post, if known. */
+  scheduledAt: string | null;
+  targetAt: string;
+  /** Why the move does not progress (Telegram's refusal), if any. */
+  error: string | null;
+};
+
+/** 200 body; a 409 body carries the same fields plus `message`. */
+export type CrossPromotionPublicationTimesMoveResponse = {
+  plan: CrossPromotionPlan;
+  channels: CrossPromotionPublicationChannelMove[];
+};
