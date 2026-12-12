@@ -1,6 +1,6 @@
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 
-type State = { status: string; telegramMessageIds: string[]; telegramScheduledMessageIds?: string[] };
+type State = { status: string; telegramRemoteStatus?: string; telegramMessageIds: string[]; telegramScheduledMessageIds?: string[] };
 
 function setup(states: Record<string, State>) {
   const telegramChannels = {
@@ -64,10 +64,18 @@ describe('CrossPromotionPlacementPublisher.rollback', () => {
     expect(remoteDeletion.deletePublishedManagedPosts).not.toHaveBeenCalled();
   });
 
-  it('keeps the record when its state cannot be read', async () => {
-    const { publisher, telegramChannels } = setup({});
+  it('keeps a FAILED post whose remote outcome is UNKNOWN', async () => {
+    const { publisher, telegramChannels } = setup({
+      a: { status: 'FAILED', telegramRemoteStatus: 'UNKNOWN', telegramMessageIds: [] },
+    });
     await publisher.rollback('u', [post('a')], jest.fn(), 1);
     expect(telegramChannels.deleteManagedPost).not.toHaveBeenCalled();
+  });
+
+  it('still removes the post when its state cannot be read', async () => {
+    const { publisher, telegramChannels } = setup({});
+    await publisher.rollback('u', [post('a')], jest.fn(), 1);
+    expect(telegramChannels.deleteManagedPost).toHaveBeenCalledWith('u', 'c-a', 'a');
   });
 });
 

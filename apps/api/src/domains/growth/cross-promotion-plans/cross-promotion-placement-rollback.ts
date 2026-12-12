@@ -5,6 +5,7 @@ import type { ScheduledPost } from './cross-promotion-placement-input';
 type RemoteState = {
   workspaceId: string;
   status: string;
+  telegramRemoteStatus?: string | null;
   telegramMessageIds: string[];
   telegramScheduledMessageIds: string[];
 };
@@ -27,22 +28,28 @@ export async function rollbackPlacements(
   const retained: ScheduledPost[] = [];
   for (const post of [...posts].reverse()) {
     try {
-      const state = (await deps.telegramChannels.managedPost(
-        userId,
-        post.telegramChannelId,
-        post.managedPostId,
-      )) as unknown as RemoteState;
+      // An unreadable state must not keep a SCHEDULED post alive (the
+      // dispatcher would publish it), so fall back to the plain delete.
+      const state = await deps.telegramChannels
+        .managedPost(userId, post.telegramChannelId, post.managedPostId)
+        .then((row) => row as unknown as RemoteState)
+        .catch(() => undefined);
       // A published copy is deleted by id; a PUBLISHING post has an uncertain
       // outcome and is never released as if nothing was sent.
       const publishedRemotely =
-        state.status === 'PUBLISHED' || state.telegramMessageIds.length > 0;
-      if (state.status === 'PUBLISHING') {
+        !!state &&
+        (state.status === 'PUBLISHED' || state.telegramMessageIds.length > 0);
+      // A failed send with an UNKNOWN remote outcome may have been delivered.
+      if (
+        state &&
+        (state.status === 'PUBLISHING' || state.telegramRemoteStatus === 'UNKNOWN')
+      ) {
         retained.push(post);
         continue;
       }
       if (publishedRemotely) {
         const result = await deps.remoteDeletion.deletePublishedManagedPosts({
-          workspaceId: state.workspaceId,
+          workspaceId: state!.workspaceId,
           managedPostIds: [post.managedPostId],
         });
         if (result.failed) {
