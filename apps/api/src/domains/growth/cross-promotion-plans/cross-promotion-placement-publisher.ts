@@ -1,5 +1,7 @@
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
+import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
+import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { CreateCrossPromotionPlanDto } from './dto';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import {
@@ -14,6 +16,7 @@ export class CrossPromotionPlacementPublisher {
     private readonly plans: CrossPromotionPlansService,
     private readonly telegramChannels: TelegramChannelsService,
     private readonly systemPostGroups: TelegramSystemPostGroupsService,
+    private readonly remoteDeletion: TelegramManagedPostRemoteDeletionService,
   ) {}
 
   async schedulePosts(
@@ -102,12 +105,8 @@ export class CrossPromotionPlacementPublisher {
         managedPostPayload(dto, publication.post, placement),
         { groupId: group.id },
       );
-      await this.telegramChannels.publishManagedPostNow(
-        userId,
-        placement.telegramChannelId,
-        post.id,
-        {},
-      );
+      // Track the post before the send: a failure mid-publish leaves an
+      // uncertain remote outcome that rollback must see, never forget.
       createdPosts.push({
         telegramChannelId: placement.telegramChannelId,
         managedPostId: post.id,
@@ -116,6 +115,12 @@ export class CrossPromotionPlacementPublisher {
           ? { publicationId: publication.id }
           : {}),
       });
+      await this.telegramChannels.publishManagedPostNow(
+        userId,
+        placement.telegramChannelId,
+        post.id,
+        {},
+      );
       onProgress(
         {
           phase: 'SCHEDULING',
@@ -135,23 +140,21 @@ export class CrossPromotionPlacementPublisher {
     onProgress: Progress,
     total: number,
   ) {
-    for (const post of [...posts].reverse()) {
-      try {
-        await this.telegramChannels.deleteManagedPost(
-          userId,
-          post.telegramChannelId,
-          post.managedPostId,
-        );
-      } catch {
-        // Preserve the original scheduling error. Failed cleanup remains visible
-        // as a managed post and can be handled from Telegram Posts.
-      }
-    }
+    const retained = await rollbackPlacements(
+      {
+        telegramChannels: this.telegramChannels,
+        remoteDeletion: this.remoteDeletion,
+      },
+      userId,
+      posts,
+    );
     if (posts.length) {
       onProgress(
         {
           phase: 'ROLLING_BACK',
-          message: 'Scheduling failed; created posts were rolled back',
+          message: retained.length
+            ? `Scheduling failed; ${retained.length} posts could not be removed from Telegram and were kept for retry`
+            : 'Scheduling failed; created posts were rolled back',
           success: false,
         },
         Math.min(posts.length, total),
