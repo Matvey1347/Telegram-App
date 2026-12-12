@@ -116,6 +116,12 @@ function setup() {
     scheduleManagedPost: jest.fn().mockResolvedValue({}),
     publishManagedPostNow: jest.fn().mockResolvedValue({}),
     deleteManagedPost: jest.fn().mockResolvedValue({}),
+    managedPost: jest.fn().mockResolvedValue({
+      workspaceId: 'workspace-1',
+      status: 'DRAFT',
+      telegramMessageIds: [],
+      telegramScheduledMessageIds: [],
+    }),
     updateManagedPost: jest.fn().mockResolvedValue({}),
   };
   const systemPostGroups = {
