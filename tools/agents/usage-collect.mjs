@@ -197,6 +197,8 @@ export function codexSessions(sessionDir, sinceMs) {
         usd: priceUsd(model, { input, cacheRead: cached, output: total.output_tokens ?? 0 }),
         at: last ?? first,
         tokens: input + cached + (total.output_tokens ?? 0),
+        inputTokens: input + cached,
+        outputTokens: total.output_tokens ?? 0,
         weighted: input * w.input + cached * w.cacheRead + (total.output_tokens ?? 0) * w.output,
       });
     }
@@ -227,9 +229,11 @@ export function claudeSessions(projectsDir, sinceMs) {
         cacheRead: u.cache_read_input_tokens ?? 0,
         output: u.output_tokens ?? 0,
       };
-      const row = byModel.get(model) ?? { at: null, tokens: 0, weighted: 0, usd: 0 };
+      const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
       row.at = j.timestamp ?? row.at;
       row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
+      row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
+      row.outputTokens += parts.output;
       row.weighted += Object.entries(parts).reduce((sum, [k, v]) => sum + v * w[k], 0);
       row.usd += priceUsd(model, parts);
       byModel.set(model, row);
@@ -279,7 +283,7 @@ export function attribute({ accounts, spend, tasks }) {
     const total = used.reduce((sum, s) => sum + s.weighted, 0);
     if (total > 0) rate[a.id] = { pctPerWeighted: a.weeklyPct / total, start };
   }
-  const blank = () => ({ claude: 0, codex: 0, review: 0, tokens: 0, usd: 0, usdClaude: 0, usdCodex: 0, usdReview: 0, models: {}, sessions: 0, firstAt: null, lastAt: null });
+  const blank = () => ({ claude: 0, codex: 0, review: 0, tokens: 0, inputTokens: 0, outputTokens: 0, usd: 0, usdClaude: 0, usdCodex: 0, usdReview: 0, models: {}, sessions: 0, firstAt: null, lastAt: null });
   const perTask = {};
   const coordination = blank();
   const otherProjects = blank();
@@ -291,6 +295,8 @@ export function attribute({ accounts, spend, tasks }) {
     const usd = s.usd ?? 0;
     row[s.provider] += pct;
     row.tokens += s.tokens;
+    row.inputTokens += s.inputTokens ?? s.tokens - (s.outputTokens ?? 0);
+    row.outputTokens += s.outputTokens ?? 0;
     row.usd += usd;
     row[s.provider === "claude" ? "usdClaude" : "usdCodex"] += usd;
     row.models[s.model ?? "unknown"] = (row.models[s.model ?? "unknown"] ?? 0) + usd;

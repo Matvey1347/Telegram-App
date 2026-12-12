@@ -8,6 +8,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
+import { summarizeBudget } from "./token-budget.mjs";
 import { SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -267,11 +268,16 @@ function main([cmd, ...rest]) {
     const tasks = loadTasks();
     const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
     console.log(JSON.stringify(summarizeModels(tasks, perTask), null, 2));
+  } else if (cmd === "budget") {
+    // Tokens per closed task by week, input share, over-budget tasks.
+    const tasks = loadTasks();
+    const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
+    console.log(JSON.stringify(summarizeBudget(tasks, perTask), null, 2));
   } else if (cmd === "usage") {
     const s = summarizeUsage(loadTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | publish [--force] [--no-deploy]");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | publish [--force] [--no-deploy]");
   }
 }
 
