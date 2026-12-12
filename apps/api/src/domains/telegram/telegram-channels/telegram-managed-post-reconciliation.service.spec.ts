@@ -217,3 +217,42 @@ describe('TelegramManagedPostReconciliationService automatic deletion', () => {
     });
   });
 });
+
+describe('TelegramManagedPostReconciliationService schedule moves', () => {
+  it('converges due moves before the identity checks of the wake', async () => {
+    const order: string[] = [];
+    const identity = {
+      reconcilePendingWorkspaces: jest.fn(() => {
+        order.push('identity');
+        return Promise.resolve({ checked: 0, verified: 0, missing: 0 });
+      }),
+    };
+    const moves = {
+      convergeDue: jest.fn(() => {
+        order.push('moves');
+        return Promise.resolve(2);
+      }),
+    };
+    const prisma = {
+      telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+    };
+    const service = new TelegramManagedPostReconciliationService(
+      prisma as never,
+      {} as never,
+      identity as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      {} as never,
+      undefined,
+      moves as never,
+    );
+
+    await expect(service.reconcileAllDueManagedPosts()).resolves.toMatchObject({
+      moves: 2,
+    });
+    expect(order).toEqual(['moves', 'identity']);
+  });
+});
