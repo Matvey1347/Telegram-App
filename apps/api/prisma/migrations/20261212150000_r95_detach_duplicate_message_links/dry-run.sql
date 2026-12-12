@@ -15,7 +15,8 @@ WITH shared AS (
 SELECT p.id, 'DUPLICATE_LINK' AS kind
 FROM "TelegramManagedPost" p
 JOIN later l ON l.id = p.id
-WHERE NOT EXISTS (SELECT 1 FROM "TelegramAdSalePlacement" a WHERE a."managedPostId" = p.id)
+WHERE p."origin" <> 'TELEGRAM'
+  AND NOT EXISTS (SELECT 1 FROM "TelegramAdSalePlacement" a WHERE a."managedPostId" = p.id)
   AND NOT EXISTS (SELECT 1 FROM "MutualPromotionPostDelivery" d WHERE d."managedPostId" = p.id)
   AND NOT EXISTS (SELECT 1 FROM "TelegramPostBatchDelivery" d WHERE d."managedPostId" = p.id)
   AND NOT EXISTS (

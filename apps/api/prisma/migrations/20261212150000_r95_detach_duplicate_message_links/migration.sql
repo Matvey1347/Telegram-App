@@ -11,6 +11,9 @@
 --   schedule, `deleteAt`/`deleteAfterHours` (which would delete the shared
 --   message), publication/planner slot and `telegramPostId` (the analytics
 --   record of the shared message, which would be counted twice) are cleared.
+-- * Duplicates of origin TELEGRAM (imports) are skipped: an explicit
+--   reconciliation would delete an import record that has no message. They are
+--   left for a separate task.
 -- * Posts with dependants (`tg-post:<id>` references), ad placements, VP or
 --   batch deliveries are skipped for manual review.
 -- Previous values go to r95_backup.post_link, a separate schema so that
@@ -53,7 +56,8 @@ WITH shared AS (
 SELECT p.id, 'DUPLICATE_LINK' AS kind
 FROM "TelegramManagedPost" p
 JOIN later l ON l.id = p.id
-WHERE NOT EXISTS (SELECT 1 FROM "TelegramAdSalePlacement" a WHERE a."managedPostId" = p.id)
+WHERE p."origin" <> 'TELEGRAM'
+  AND NOT EXISTS (SELECT 1 FROM "TelegramAdSalePlacement" a WHERE a."managedPostId" = p.id)
   AND NOT EXISTS (SELECT 1 FROM "MutualPromotionPostDelivery" d WHERE d."managedPostId" = p.id)
   AND NOT EXISTS (SELECT 1 FROM "TelegramPostBatchDelivery" d WHERE d."managedPostId" = p.id)
   AND NOT EXISTS (
