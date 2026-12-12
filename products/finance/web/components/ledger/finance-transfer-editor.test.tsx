@@ -31,6 +31,10 @@ const account = (
   defaultCurrency: "USD",
   archivedAt,
 });
+const eur = (id: string, name: string): ConsumerFinanceAccount => ({
+  ...account(id, name),
+  currency: "EUR",
+});
 const accounts = [account("a", "Cash"), account("b", "Card")];
 const renderEditor = (
   props: Partial<React.ComponentProps<typeof FinanceTransferEditor>> = {},
@@ -253,5 +257,101 @@ describe("FinanceTransferEditor", () => {
       }),
     );
     expect(onSaved).toHaveBeenCalledWith(saved);
+  });
+
+  const pick = (name: RegExp) => {
+    fireEvent.click(screen.getByRole("button", { name: "Select account" }));
+    fireEvent.click(screen.getByRole("option", { name }));
+  };
+
+  it("keeps the sent amount when the swap arrow flips the direction (same currency)", () => {
+    renderEditor({ initiallyOpen: true });
+    pick(/Card.*USD/);
+    fireEvent.change(screen.getAllByRole("textbox")[0], {
+      target: { value: "200" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Swap accounts" }));
+    expect(screen.getAllByDisplayValue("200")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    return waitFor(() =>
+      expect(apiMocks.createTransfer).toHaveBeenCalledWith(
+        "bot",
+        expect.objectContaining({
+          fromAccountId: "b",
+          toAccountId: "a",
+          amount: "200",
+          toAmount: "200",
+        }),
+      ),
+    );
+  });
+
+  it("keeps the sent amount across a swap between currencies and falls back to the automatic rate", async () => {
+    renderEditor({
+      initiallyOpen: true,
+      accounts: [account("a", "Cash"), eur("b", "Euro")],
+    });
+    pick(/Euro.*EUR/);
+    fireEvent.change(screen.getAllByRole("textbox")[0], {
+      target: { value: "200" },
+    });
+    fireEvent.change(screen.getAllByRole("textbox")[1], {
+      target: { value: "170" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Swap accounts" }));
+    expect(screen.getByDisplayValue("200")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("170")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    await waitFor(() => expect(apiMocks.createTransfer).toHaveBeenCalledOnce());
+    const payload = apiMocks.createTransfer.mock.calls[0][1];
+    expect(payload).toMatchObject({
+      fromAccountId: "b",
+      toAccountId: "a",
+      amount: "200",
+    });
+    expect(payload).not.toHaveProperty("toAmount");
+  });
+
+  it("sends a manual received amount as-is and reset returns the automatic rate", async () => {
+    renderEditor({
+      initiallyOpen: true,
+      accounts: [account("a", "Cash"), eur("b", "Euro")],
+    });
+    pick(/Euro.*EUR/);
+    fireEvent.change(screen.getAllByRole("textbox")[0], {
+      target: { value: "200" },
+    });
+    fireEvent.change(screen.getAllByRole("textbox")[1], {
+      target: { value: "183.4" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    await waitFor(() => expect(apiMocks.createTransfer).toHaveBeenCalledOnce());
+    expect(apiMocks.createTransfer.mock.calls[0][1]).toMatchObject({
+      amount: "200",
+      toAmount: "183.4",
+    });
+  });
+
+  it("reset clears a manual received amount so the automatic rate is used", async () => {
+    renderEditor({
+      initiallyOpen: true,
+      accounts: [account("a", "Cash"), eur("b", "Euro")],
+    });
+    pick(/Euro.*EUR/);
+    fireEvent.change(screen.getAllByRole("textbox")[0], {
+      target: { value: "200" },
+    });
+    fireEvent.change(screen.getAllByRole("textbox")[1], {
+      target: { value: "183.4" },
+    });
+    fireEvent.click(
+      screen.getByRole("button", { name: /reset to automatic rate/i }),
+    );
+    expect(screen.queryByDisplayValue("183.4")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
+    await waitFor(() => expect(apiMocks.createTransfer).toHaveBeenCalledOnce());
+    expect(apiMocks.createTransfer.mock.calls[0][1]).not.toHaveProperty(
+      "toAmount",
+    );
   });
 });
