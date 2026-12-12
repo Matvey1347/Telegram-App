@@ -20,11 +20,13 @@ const api = vi.hoisted(() => ({
   accounts: vi.fn(),
   addCashFlow: vi.fn(),
   allocate: vi.fn(),
+  createGoal: vi.fn(),
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-savings-goals-api", () => ({
   consumerFinanceSavingsGoalsApi: {
     list: api.savings,
     allocate: api.allocate,
+    create: api.createGoal,
   },
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-investments-api", () => ({
@@ -119,6 +121,33 @@ describe("Consumer Finance savings and investments screens", () => {
     ).toBeInTheDocument();
   });
 
+  it("validates the target amount before creating a savings goal", async () => {
+    api.createGoal.mockRejectedValue(new Error("test response"));
+    host(<FinanceSavings botId="bot" locale="en" defaultCurrency="USD" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Add goal" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.change(within(dialog).getAllByRole("textbox")[0]!, {
+      target: { value: "Rainy day" },
+    });
+    const amount = dialog.querySelector('input[inputmode="decimal"]')!;
+    const submit = within(dialog).getByRole("button", { name: "Create goal" });
+    for (const value of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value } });
+      expect(submit).toBeDisabled();
+      fireEvent.submit(amount.closest("form")!);
+      expect(api.createGoal).not.toHaveBeenCalled();
+      expect(within(dialog).getByText(/enter a positive amount/i)).toBeVisible();
+    }
+    fireEvent.change(amount, { target: { value: "12,500001" } });
+    fireEvent.click(submit);
+    await waitFor(() =>
+      expect(api.createGoal).toHaveBeenCalledWith(
+        "bot",
+        expect.objectContaining({ targetAmount: "12.500001" }),
+      ),
+    );
+  });
+
   it("reuses the allocation idempotency key when a failed submit is retried", async () => {
     const goal = {
       id: "goal-1",
@@ -160,12 +189,21 @@ describe("Consumer Finance savings and investments screens", () => {
     const dialog = screen.getByRole("dialog");
     const amount = dialog.querySelector('input[inputmode="decimal"]');
     expect(amount).not.toBeNull();
-    fireEvent.change(amount!, { target: { value: "10" } });
-    fireEvent.click(within(dialog).getByRole("button", { name: "Allocate" }));
+    const submit = within(dialog).getByRole("button", { name: "Allocate" });
+    for (const value of ["12.", "1e3"]) {
+      fireEvent.change(amount!, { target: { value } });
+      expect(submit).toBeDisabled();
+      fireEvent.submit(amount!.closest("form")!);
+      expect(api.allocate).not.toHaveBeenCalled();
+      expect(within(dialog).getByText(/enter a positive amount/i)).toBeVisible();
+    }
+    fireEvent.change(amount!, { target: { value: "12,5" } });
+    fireEvent.click(submit);
     expect(await within(dialog).findByRole("alert")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Allocate" }));
     await waitFor(() => expect(api.allocate).toHaveBeenCalledTimes(2));
 
+    expect(api.allocate.mock.calls[0][2].amount).toBe("12.5");
     expect(api.allocate.mock.calls[0][2].idempotencyKey).toBe(
       api.allocate.mock.calls[1][2].idempotencyKey,
     );
