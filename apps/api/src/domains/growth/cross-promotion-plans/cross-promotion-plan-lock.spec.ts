@@ -94,6 +94,22 @@ describe('activatePlanJob', () => {
     await expect(admit()).rejects.toBe(duplicate);
   });
 
+  // Nothing was written: the caller hears "try again", not a server error.
+  it('answers 503 when the transaction runs out of time under the write', async () => {
+    jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    const { admit, activate } = setup();
+    activate.mockRejectedValueOnce(
+      Object.assign(new Error('Transaction already closed'), { code: 'P2028' }),
+    );
+
+    const refused = await admit().catch((error: unknown) => error);
+
+    expect(refusalOf(refused)).toEqual({
+      status: 503,
+      code: 'CROSS_PROMOTION_PLAN_HOLD_UNAVAILABLE',
+    });
+  });
+
   it('answers 503 when the lock of the plan cannot be taken', async () => {
     const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     const { admit, prisma, activate } = setup();

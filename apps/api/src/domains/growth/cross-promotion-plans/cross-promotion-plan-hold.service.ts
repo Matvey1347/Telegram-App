@@ -48,7 +48,9 @@ export class CrossPromotionPlanHoldService {
       () =>
         void this.write('RENEW', planId, () =>
           this.prisma.crossPromotionPlanHold.updateMany({
-            where: { id },
+            // A mark that ran out is not revived: a job may have been
+            // admitted since.
+            where: { id, heldUntil: { gte: new Date() } },
             data: { heldUntil: new Date(Date.now() + PLAN_HOLD_MS) },
           }),
         ),

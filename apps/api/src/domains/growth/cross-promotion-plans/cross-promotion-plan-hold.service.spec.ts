@@ -138,6 +138,20 @@ describe('CrossPromotionPlanHoldService', () => {
     );
   });
 
+  // A job may have been admitted once the mark ran out: a renewal that comes
+  // late must not put the mark back beside it.
+  it('does not revive a mark that ran out before its renewal came', async () => {
+    const { service, rows } = setup();
+    await service.hold('user-1', 'plan-1');
+    // The process stood still for longer than the mark lives.
+    jest.setSystemTime(Date.now() + PLAN_HOLD_MS + 1);
+
+    await jest.advanceTimersByTimeAsync(PLAN_HOLD_RENEW_MS);
+
+    expect(await service.held('plan-1')).toBe(false);
+    expect(rows[0].heldUntil.getTime()).toBeLessThan(Date.now());
+  });
+
   it('frees the plan of a process that stopped, once its time is out', async () => {
     const { service, rows, prisma } = setup();
     await service.hold('user-1', 'plan-1');

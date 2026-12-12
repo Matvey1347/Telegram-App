@@ -27,8 +27,9 @@ export function planUnavailable(planId: string, error: unknown) {
  * write must be a statement of `tx`: one made on another connection would
  * outlive a transaction that timed out and lost the lock.
  *
- * Answers `null` for a plan that is not in the workspace. What `run` throws
- * is the caller's; a lock that cannot be taken is a 503.
+ * Answers `null` for a plan that is not in the workspace. Every failure is the
+ * caller's to answer: `planUnavailable` is the answer for a lock that was not
+ * given or a transaction that ran out of time.
  */
 export function underPlanLock<T>(
   prisma: PrismaService,
@@ -36,35 +37,21 @@ export function underPlanLock<T>(
   planId: string,
   run: (tx: Prisma.TransactionClient) => Promise<T>,
 ): Promise<T | null> {
-  let thrown: { error: unknown } | undefined;
-  return prisma
-    .$transaction(
-      async (tx) => {
-        // A plan row kept by another writer: answer soon instead of waiting.
-        await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
-        // NO KEY: rows that refer to the plan are still written meanwhile.
-        const found = await tx.$queryRaw<{ id: string }[]>`
-          SELECT "id" FROM "CrossPromotionPlan"
-          WHERE "id" = ${planId} AND "workspaceId" = ${workspaceId}
-          FOR NO KEY UPDATE`;
-        if (!found.length) return null;
-        try {
-          return await run(tx);
-        } catch (error) {
-          thrown = { error };
-          throw error;
-        }
-      },
-      // Every statement sees what was committed before it began, so the look
-      // under the lock sees what the other side wrote while it was awaited.
-      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
-    )
-    .catch((error: unknown) => {
-      if (thrown?.error === error || error instanceof HttpException) {
-        throw error;
-      }
-      throw planUnavailable(planId, error);
-    });
+  return prisma.$transaction(
+    async (tx) => {
+      // A plan row kept by another writer: answer soon instead of waiting.
+      await tx.$executeRaw`SET LOCAL lock_timeout = '2s'`;
+      // NO KEY: rows that refer to the plan are still written meanwhile.
+      const found = await tx.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "CrossPromotionPlan"
+        WHERE "id" = ${planId} AND "workspaceId" = ${workspaceId}
+        FOR NO KEY UPDATE`;
+      return found.length ? run(tx) : null;
+    },
+    // Every statement sees what was committed before it began, so the look
+    // under the lock sees what the other side wrote while it was awaited.
+    { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+  );
 }
 
 /** True while a request outside a job is changing the plan. */
@@ -104,7 +91,14 @@ export async function activatePlanJob<T>(
       }
       return { result: await activate(tx) };
     },
-  );
+  ).catch((error: unknown) => {
+    // A duplicate is the job layer's to read: by it a repeated key is told
+    // from a busy item. Anything else — a lock not given, a transaction out
+    // of time — left no job behind, and the request may be sent again.
+    const code = (error as { code?: unknown } | null)?.code;
+    if (error instanceof HttpException || code === 'P2002') throw error;
+    throw planUnavailable(subjectId, error);
+  });
   if (!done) {
     throw notFound(
       'CROSS_PROMOTION_PLAN_NOT_FOUND',
