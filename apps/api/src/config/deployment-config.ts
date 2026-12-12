@@ -238,18 +238,26 @@ export function crmRuntimeEnabled(
   return apiPort(environment) === ownerPort;
 }
 
-const WORKSPACE_ID = /^[A-Za-z0-9_-]{1,64}$/;
+const ALLOWLIST_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-/**
- * Workspaces allowed to move a scheduled VP publication (R1b3a, until the W4
- * check on the authorized test channel). Exact IDs separated by commas, no
- * spaces. Unset, empty or any malformed element: nobody (never everybody).
- */
-export function managedPostMoveWorkspaceIds(
-  environment: DeploymentEnvironment = process.env,
-): ReadonlySet<string> {
-  const value = environment.MANAGED_POST_MOVES_WORKSPACE_IDS;
+/** Exact IDs separated by commas, no spaces; anything else: nobody. */
+function strictIds(value: string | undefined): ReadonlySet<string> {
   if (!value) return new Set();
   const ids = value.split(',');
-  return ids.every((id) => WORKSPACE_ID.test(id)) ? new Set(ids) : new Set();
+  return ids.every((id) => ALLOWLIST_ID.test(id)) ? new Set(ids) : new Set();
+}
+
+/**
+ * Who may move a scheduled VP publication (R1b3a, until the W4 check on the
+ * authorized test channel): a workspace in MANAGED_POST_MOVES_WORKSPACE_IDS
+ * and only channels in MANAGED_POST_MOVES_CHANNEL_IDS. Unset, empty or any
+ * malformed element: nobody (never everybody).
+ */
+export function managedPostMoveAllowlist(
+  environment: DeploymentEnvironment = process.env,
+) {
+  return {
+    workspaceIds: strictIds(environment.MANAGED_POST_MOVES_WORKSPACE_IDS),
+    channelIds: strictIds(environment.MANAGED_POST_MOVES_CHANNEL_IDS),
+  };
 }

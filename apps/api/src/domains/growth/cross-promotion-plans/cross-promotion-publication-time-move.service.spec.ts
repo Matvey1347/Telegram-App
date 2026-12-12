@@ -8,6 +8,8 @@ import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publ
 const from = new Date('2026-12-20T10:00:00.000Z');
 const to = new Date('2026-12-20T12:00:00.000Z');
 const later = '2026-12-21T10:00:00.000Z';
+// Up for a day: the deletion is planned 24 h after the publication.
+const day = 24 * 3_600_000;
 
 function setup(status = 'SCHEDULED') {
   const row = {
@@ -41,7 +43,15 @@ function setup(status = 'SCHEDULED') {
         {
           id: 'pub-1',
           placements: [
-            { telegramChannelId: 'ch-a', scheduledAt: from.toISOString() },
+            {
+              telegramChannelId: 'ch-a',
+              scheduledAt: from.toISOString(),
+              deleteAt: new Date(+from + day).toISOString(),
+            } as {
+              telegramChannelId: string;
+              scheduledAt: string;
+              deleteAt?: string;
+            },
             { telegramChannelId: 'ch-b', scheduledAt: from.toISOString() },
             // Another time: not part of this move.
             { telegramChannelId: 'ch-c', scheduledAt: later },
@@ -57,6 +67,17 @@ function setup(status = 'SCHEDULED') {
     },
   };
   const prisma = {
+    telegramManagedPost: {
+      findFirst: jest.fn(() =>
+        Promise.resolve<{
+          scheduleTargetAt: Date | null;
+          scheduledAt: Date | null;
+        } | null>({
+          scheduleTargetAt: null,
+          scheduledAt: from,
+        }),
+      ),
+    },
     crossPromotionPlan: {
       findFirst: jest.fn(() => Promise.resolve(row)),
       findFirstOrThrow: jest.fn(() => Promise.resolve(row)),
@@ -100,15 +121,21 @@ function setup(status = 'SCHEDULED') {
       publication.placements.map((placement) => placement.scheduledAt),
     );
   const move = () => service.move('user-1', 'plan-1', 'pub-1', { from, to });
-  return { service, prisma, moves, times, move };
+  const deletions = () =>
+    row.publicationPost.publisherPublications[0].placements.map(
+      (placement) => (placement as { deleteAt?: string }).deleteAt,
+    );
+  return { service, prisma, moves, times, deletions, move };
 }
 
 describe('CrossPromotionPublicationTimeMoveService', () => {
   beforeEach(() => {
     process.env.MANAGED_POST_MOVES_WORKSPACE_IDS = 'ws-test-2';
+    process.env.MANAGED_POST_MOVES_CHANNEL_IDS = 'ch-a,ch-b';
   });
   afterEach(() => {
     delete process.env.MANAGED_POST_MOVES_WORKSPACE_IDS;
+    delete process.env.MANAGED_POST_MOVES_CHANNEL_IDS;
   });
 
   it.each([
@@ -130,6 +157,98 @@ describe('CrossPromotionPublicationTimeMoveService', () => {
       expect(moves.request).not.toHaveBeenCalled();
     },
   );
+
+  it.each([
+    ['unset', undefined],
+    ['another channel of the workspace only', 'ch-a'],
+    ['malformed', 'ch-a, ch-b'],
+  ])(
+    'refuses the move unless every channel at that time is allowed (%s)',
+    async (_, value) => {
+      if (value === undefined)
+        delete process.env.MANAGED_POST_MOVES_CHANNEL_IDS;
+      else process.env.MANAGED_POST_MOVES_CHANNEL_IDS = value;
+      const { moves, prisma, times, move } = setup();
+
+      await expect(move()).rejects.toThrow('Moves are not enabled yet');
+      expect(moves.request).not.toHaveBeenCalled();
+      expect(prisma.crossPromotionPlan.updateMany).not.toHaveBeenCalled();
+      expect(times()[0]).toEqual([
+        from.toISOString(),
+        from.toISOString(),
+        later,
+      ]);
+    },
+  );
+
+  it('moves the planned deletion with the time, keeping the hours up', async () => {
+    const { deletions, move } = setup();
+
+    await move();
+    // Moved two hours later: deleted two hours later, still up for a day;
+    // a channel without a deletion keeps none.
+    expect(deletions()).toEqual([
+      new Date(+to + day).toISOString(),
+      undefined,
+      undefined,
+    ]);
+  });
+
+  it('records the channels already moved when the move then fails unexpectedly', async () => {
+    const { moves, prisma, times, move } = setup();
+    moves.request
+      .mockImplementationOnce(({ to: target }: { to: Date }) =>
+        Promise.resolve({
+          state: 'MOVED',
+          scheduledAt: target,
+          targetAt: target,
+          error: null,
+          edited: true,
+        }),
+      )
+      .mockRejectedValueOnce(new Error('Connection terminated'));
+    prisma.telegramManagedPost.findFirst.mockRejectedValueOnce(
+      new Error('Connection terminated'),
+    );
+
+    await expect(move()).rejects.toThrow('Connection terminated');
+    // The first channel's post moved: the plan must not stay at `from`.
+    expect(times()[0]).toEqual([to.toISOString(), from.toISOString(), later]);
+  });
+
+  it('keeps a channel whose intent was stored before an unexpected failure', async () => {
+    const { moves, prisma, times, move } = setup();
+    moves.request.mockRejectedValueOnce(new Error('socket hang up'));
+    prisma.telegramManagedPost.findFirst.mockResolvedValueOnce({
+      scheduleTargetAt: to,
+      scheduledAt: from,
+    });
+
+    const result = await move();
+    expect(result.channels).toMatchObject([
+      { telegramChannelId: 'ch-a', state: 'PENDING', error: 'socket hang up' },
+      { telegramChannelId: 'ch-b', state: 'MOVED' },
+    ]);
+    expect(times()[0]).toEqual([to.toISOString(), to.toISOString(), later]);
+  });
+
+  it('refuses a channel whose intent was not stored by an unexpected failure', async () => {
+    const { moves, times, move } = setup();
+    moves.request.mockRejectedValueOnce(new Error('socket hang up'));
+
+    const error: unknown = await move().catch((caught: unknown) => caught);
+    expect((error as ConflictException).getResponse()).toMatchObject({
+      channels: [
+        {
+          telegramChannelId: 'ch-a',
+          state: 'REFUSED',
+          error: 'socket hang up',
+        },
+        { telegramChannelId: 'ch-b', state: 'MOVED' },
+      ],
+    });
+    expect(times()[0]).toEqual([from.toISOString(), to.toISOString(), later]);
+  });
 
   it('moves every channel post of the publication at the old time', async () => {
     const { moves, times, move } = setup();

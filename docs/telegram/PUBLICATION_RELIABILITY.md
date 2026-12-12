@@ -175,14 +175,24 @@ and `CrossPromotionPublicationTimesMoveResponse` in `packages/shared`). It
 requests a move for every channel post of the publication shown at `from`, one
 after another; each channel moves on its own, and a refusal of one never undoes
 another. The plan then shows `to` for the accepted channels (a conditional
-write on the plan's `updatedAt`, read again up to three times). Responses:
+write on the plan's `updatedAt`, read again up to three times), and their
+planned deletion moves by the same amount, so a post stays up as long as
+planned. The plan is written whatever ends the loop: an unexpected error
+(not an HTTP refusal) reads the post back; a stored intent for `to` counts
+as accepted (`PENDING` with the error), anything else as `REFUSED`. If even
+that read fails, the channels accepted so far are recorded before the error
+is returned. `to` is rounded down to whole seconds, as the request does.
+Responses:
 - 200 `{ plan, channels }`: every channel accepted (`MOVED` or `PENDING`);
 - 400: the time is not more than ten minutes ahead (nothing was requested
   beyond the first channel) or the body is not ISO;
 - 403 "Moves are not enabled yet": the workspace is not in
-  `MANAGED_POST_MOVES_WORKSPACE_IDS` (exact IDs separated by commas, no
-  spaces; unset, empty or malformed enables nobody; read through
-  `managedPostMoveWorkspaceIds` in `config/deployment-config.ts`). R1b3b
+  `MANAGED_POST_MOVES_WORKSPACE_IDS`, or a channel of the publication at
+  `from` is not in `MANAGED_POST_MOVES_CHANNEL_IDS` (both: exact IDs
+  separated by commas, no spaces; unset, empty or malformed enables nobody;
+  read through `managedPostMoveAllowlist` in `config/deployment-config.ts`).
+  The channel list matters because the test channel shares its workspace
+  with production channels. Nothing is requested before this check. R1b3b
   removes this check after the W4 protocol
   ([VP_MOVE_W4_PROTOCOL.md](VP_MOVE_W4_PROTOCOL.md)) and the owner's decision;
 - 404: plan or publication not found;
@@ -363,8 +373,8 @@ The remaining cases where it goes out at an unintended time:
 - **W4.** Telegram changed the message IDs on edit. Nothing is observed for
   the stored IDs, no time is recorded, and the post goes out at the time
   Telegram holds. Checked on the authorized test channel before moves are
-  switched on: the allowlist stays limited to the authorized test workspace
-  until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
+  switched on: the allowlists stay limited to the authorized test channel
+  and its workspace until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
 
 No pass cancels, deletes or resends a message, so no pass loses or duplicates
 one; in W3 the album's messages go out at different chosen times.

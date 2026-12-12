@@ -25,15 +25,29 @@ session, on the authorized channel "Test 2" only.
 
 ## Enable the endpoint for Test 2 only
 
+"Test 2" lives in the production Business workspace next to real channels,
+so the workspace alone is not enough: both variables are required, and a
+move is refused unless every channel of the publication at that time is
+listed.
+
 1. Look up the ID of the workspace that owns "Test 2" (Settings → Workspace,
    or the `x-workspace-id` the web app sends).
-2. In Railway, set the API service variable
-   `MANAGED_POST_MOVES_WORKSPACE_IDS` to exactly that ID: no spaces, no
-   quotes, no trailing comma. Any malformed value enables nobody.
-3. Railway redeploys the service when a variable changes. Wait for the deploy
+2. Look up the internal channel ID of "Test 2" (the `telegramChannelId` of
+   its placements in the plan, or the channel's ID in the channel list). It
+   is the application's ID, not Telegram's numeric chat ID.
+3. In Railway, set two API service variables, each to exactly one ID: no
+   spaces, no quotes, no trailing comma. Any malformed value enables nobody.
+   - `MANAGED_POST_MOVES_WORKSPACE_IDS`: the workspace ID from step 1;
+   - `MANAGED_POST_MOVES_CHANNEL_IDS`: the channel ID from step 2.
+4. Check the gate before the fixture: ask to move a publication of another
+   channel of the same workspace, with `to` five minutes from now. It must
+   answer 403 "Moves are not enabled yet". Such a `to` can never be moved
+   (it is inside the ten-minute margin), so if the gate were open the answer
+   would be 400 and still nothing would change; stop and roll back then.
+5. Railway redeploys the service when a variable changes. Wait for the deploy
    and check that it is healthy. Do this outside a publication window.
 
-**Rollback:** delete the variable, or set it to empty, and let Railway
+**Rollback:** delete both variables, or set them to empty, and let Railway
 redeploy. The endpoint then answers 403 "Moves are not enabled yet" to
 everyone. Moves that were already accepted keep converging; nothing else
 changes.
@@ -43,7 +57,7 @@ changes.
 Create one VP plan in the "Test 2" workspace, titled with the marker. It has
 two publications in "Test 2", both scheduled natively in Telegram:
 
-- publication 1 at T1 = now + 60 minutes;
+- publication 1 at T1 = now + 60 minutes, deleted 2 hours after it goes out;
 - publication 2 at T2 = now + 90 minutes.
 
 Record these as they are created:
@@ -70,7 +84,9 @@ In Telegram, the channel's "Scheduled messages" list shows them at T1 and T2.
    - Expected: 200. `channels[0].state` is `MOVED`, `scheduledAt` = T1'.
 2. Read post 1 again (the plan page, or `GET` of the managed post):
    - `telegramScheduledMessageIds` are **exactly** the IDs recorded before;
-   - `scheduledAt` = `scheduleTargetAt` = T1', `scheduleIntentError` is empty.
+   - `scheduledAt` = `scheduleTargetAt` = T1', `scheduleIntentError` is empty;
+   - the plan shows publication 1 at T1' and its deletion at T1' + 2 hours
+     (the deletion moves with the time).
 3. In Telegram, "Scheduled messages" of "Test 2" shows post 1 at T1' and post
    2 still at T2. No message is left at T1.
 4. Error path: move publication 2 to a time less than ten minutes ahead.
@@ -78,7 +94,7 @@ In Telegram, the channel's "Scheduled messages" list shows them at T1 and T2.
    Telegram.
 
 **W4 passes** when steps 1–3 hold. **W4 fails** if the IDs changed, the queue
-shows another time, or a message was duplicated. Then roll back the variable
+shows another time, or a message was duplicated. Then roll back both variables
 at once, record the evidence in the R1 issue, and do not start R1b3b.
 
 ## Delivery check
@@ -86,6 +102,8 @@ at once, record the evidence in the R1 issue, and do not start R1b3b.
 1. At T1 nothing is posted in "Test 2".
 2. At T1' exactly one post appears (one message, or one album).
 3. At T2 publication 2 appears once.
+4. Post 1 stays up until about T1' + 2 hours and is deleted then, not
+   earlier.
 
 ## Cleanup (AGENTS.md: production publication test cleanup)
 
@@ -96,8 +114,9 @@ at once, record the evidence in the R1 issue, and do not start R1b3b.
    the plan no longer appears as active, and that the links are revoked.
 4. If a remote deletion fails, keep the exact IDs from the table and report
    them as outstanding.
-5. Roll back `MANAGED_POST_MOVES_WORKSPACE_IDS` unless the owner decides to
-   keep Test 2 enabled until R1b3b.
+5. Roll back `MANAGED_POST_MOVES_WORKSPACE_IDS` and
+   `MANAGED_POST_MOVES_CHANNEL_IDS` unless the owner decides to keep Test 2
+   enabled until R1b3b.
 
 ## Record
 
