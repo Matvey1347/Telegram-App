@@ -82,7 +82,9 @@ export class TelegramManagedPostReconciliationService {
       options?.identityTimeoutMs ?? IDENTITY_RECONCILIATION_TIMEOUT_MS,
     );
     const autoDeletion = await this.deleteDueManagedPosts();
-    return { ...identity, localDelivery, autoDeletion, moves };
+    // After identity, which marks native posts published.
+    const clearedIntents = (await this.scheduleIntents?.clearPublished()) ?? 0;
+    return { ...identity, localDelivery, autoDeletion, moves, clearedIntents };
   }
 
   /**

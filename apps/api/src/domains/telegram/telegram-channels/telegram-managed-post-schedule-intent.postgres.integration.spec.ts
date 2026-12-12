@@ -485,6 +485,98 @@ integration('Schedule intent convergence with real PostgreSQL', () => {
     }
   });
 
+  it('never deadlocks two passes of one account meeting a flood wait at once', async () => {
+    const other = await otherMove('account-fixture', new Date());
+    queue.set('21', from.toISOString());
+    const flood = () =>
+      new TelegramScheduledMoveRefused('FLOOD', {
+        cause: new errors.FloodWaitError({ request: {}, capture: 1800 }),
+      });
+    mtproto.editScheduledMessagesDate
+      .mockRejectedValueOnce(flood())
+      .mockRejectedValueOnce(flood());
+    // Both passes hold their own write until the other has made its own.
+    const waiting: Array<() => void> = [];
+    const barrier = () =>
+      new Promise<void>((resolve) => {
+        waiting.push(resolve);
+        if (waiting.length === 2) waiting.forEach((release) => release());
+      });
+    type Tx = Prisma.TransactionClient;
+    const gate = (tx: Tx) =>
+      new Proxy(tx, {
+        get: (target, key) =>
+          key !== 'telegramManagedPost'
+            ? (Reflect.get(target, key) as unknown)
+            : new Proxy(target.telegramManagedPost, {
+                get: (model, method) =>
+                  method !== 'updateMany'
+                    ? (Reflect.get(model, method) as unknown)
+                    : async (
+                        args: Prisma.TelegramManagedPostUpdateManyArgs,
+                      ) => {
+                        const saved = await model.updateMany(args);
+                        await barrier();
+                        return saved;
+                      },
+              }),
+      });
+    const gated = new Proxy(db, {
+      get: (target, key) =>
+        key !== '$transaction'
+          ? (Reflect.get(target, key) as unknown)
+          : (run: (tx: Tx) => Promise<unknown>) =>
+              target.$transaction((tx) => run(gate(tx))),
+    });
+    const passes = new TelegramManagedPostScheduleIntentService(
+      gated as never,
+      access as never,
+      mtproto as never,
+    );
+    try {
+      await expect(
+        Promise.all([
+          passes.converge(workspaceId, postId),
+          passes.converge(workspaceId, other.id),
+        ]),
+      ).resolves.toHaveLength(2);
+      // Each recorded the wait for itself.
+      for (const id of [postId, other.id]) {
+        const row = await db.telegramManagedPost.findUniqueOrThrow({
+          where: { id },
+        });
+        expect(row.scheduleIntentError).toBe('FLOOD');
+      }
+    } finally {
+      await db.telegramManagedPost.delete({ where: { id: other.id } });
+    }
+  });
+
+  it('clears the intent of a moved post once it is published, with no read-back left', async () => {
+    const still = await otherMove('account-other', new Date());
+    try {
+      await service().converge(workspaceId, postId);
+      // After the last look nothing more is planned; then Telegram publishes.
+      await db.telegramManagedPost.update({
+        where: { id: postId },
+        data: { scheduleCheckAt: null, status: 'PUBLISHED' },
+      });
+      await expect(service().clearPublished()).resolves.toBe(1);
+      expect(await read()).toMatchObject({
+        scheduleTargetAt: null,
+        scheduleCheckAt: null,
+        scheduleIntentError: null,
+        scheduleIntentTimes: [],
+      });
+      const scheduled = await db.telegramManagedPost.findUniqueOrThrow({
+        where: { id: still.id },
+      });
+      expect(scheduled.scheduleTargetAt).toEqual(to);
+    } finally {
+      await db.telegramManagedPost.delete({ where: { id: still.id } });
+    }
+  });
+
   it('converges only due moves in a reconcile_due wake', async () => {
     const later = await otherMove(
       'account-other',

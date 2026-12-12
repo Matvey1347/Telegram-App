@@ -596,6 +596,16 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
     expect(deferrals).toEqual([[end, 'post-1', 'account-1', end]]);
   });
 
+  it('keeps the pass when deferring the account fails', async () => {
+    const { post, prisma, mtproto, converge } = setup();
+    mtproto.editScheduledMessagesDate.mockRejectedValueOnce(floodOn(1800));
+    prisma.$executeRaw.mockRejectedValueOnce(new Error('deadlock detected'));
+
+    await expect(converge()).resolves.toMatchObject({ error: 'FLOOD' });
+    // Its own wait is recorded; the others meet it with one read each.
+    expect(post.scheduleCheckAt).toEqual(at(1800_000));
+  });
+
   it('defers nothing after a refusal without a flood wait', async () => {
     const { deferrals, mtproto, converge } = setup();
     mtproto.editScheduledMessagesDate.mockRejectedValueOnce(
@@ -617,6 +627,30 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
         take: MANAGED_POST_MOVES_PER_WAKE,
       }),
     );
+  });
+
+  it('clears the intent of a post published after its last look', async () => {
+    // A moved post has no read-back planned after its last look.
+    const { service, post, mtproto } = setup({
+      status: 'PUBLISHED',
+      scheduleCheckAt: null,
+    });
+
+    await expect(service.clearPublished()).resolves.toBe(1);
+    expect(post).toMatchObject({
+      scheduleTargetAt: null,
+      scheduleCheckAt: null,
+      scheduleIntentError: null,
+      scheduleIntentTimes: [],
+    });
+    expect(mtproto.getScheduledHistory).not.toHaveBeenCalled();
+  });
+
+  it('leaves the intent of a post still scheduled', async () => {
+    const { service, post } = setup();
+
+    await expect(service.clearPublished()).resolves.toBe(0);
+    expect(post.scheduleTargetAt).not.toBeNull();
   });
 
   it('reads nothing of a move that is not due', async () => {

@@ -172,6 +172,32 @@ no intent and makes no Telegram call.
 **Wake.** `telegram.managed_posts.reconcile_due` is also due at the earliest
 `scheduleCheckAt` of a post that is `SCHEDULED`, `PUBLISHING` or `FAILED` and
 has a target (`managedPostScheduleIntentWhere`); no timer or polling is added.
+After identity reconciliation (which marks native posts published), every run
+clears what is left of the intent of published posts in one statement
+(`clearPublished`): a moved post has no read-back planned after its last look,
+so this cannot wait for one. The partial index
+`TelegramManagedPost_scheduleCheckAt_pending_idx` on `scheduleCheckAt` where
+`scheduleTargetAt` is set (migration
+`20261212090000_managed_post_schedule_check_index`, built `CONCURRENTLY`)
+serves the wake, the flood deferral and that clearing; it holds only posts
+with a move intent.
+
+*Index check after deploy.* An interrupted `CONCURRENTLY` build leaves an
+INVALID index, and a repeated migration skips it (`IF NOT EXISTS`). After the
+deploy, this must return `true`:
+
+```sql
+SELECT indisvalid FROM pg_index
+WHERE indexrelid = '"TelegramManagedPost_scheduleCheckAt_pending_idx"'::regclass;
+```
+
+If it returns `false`, rebuild it outside a publication window:
+
+```sql
+DROP INDEX CONCURRENTLY IF EXISTS "TelegramManagedPost_scheduleCheckAt_pending_idx";
+CREATE INDEX CONCURRENTLY "TelegramManagedPost_scheduleCheckAt_pending_idx"
+ON "TelegramManagedPost"("scheduleCheckAt") WHERE "scheduleTargetAt" IS NOT NULL;
+```
 Each run first calls `convergeDue`: due intents, oldest first, one after
 another, listed `MANAGED_POST_MOVES_PER_WAKE` (5) at a time, batch after batch
 until none is due or 60 seconds (monotonic clock) have passed; no move or
@@ -260,10 +286,14 @@ VP delivery keeps its own schedule and is not moved this way.
 - FLOOD_WAIT: stored the same way, but the next read waits exactly the flood
   wait (at least a minute). A short wait in the middle of an album therefore
   does not leave the album split until the cutoff; the next pass edits the
-  remaining messages. In the same transaction every other pending move of the
-  same MTProto account that is due earlier is deferred to the end of the wait
-  (one statement, `deferAccountMovesSql`), so the account is not asked again
-  while Telegram refuses it. Other accounts are not affected. The deferred
+  remaining messages. Once the pass has committed, every other pending move of
+  the same MTProto account that is due earlier is deferred to the end of the
+  wait (one statement, `deferAccountMovesSql`), so the account is not asked
+  again while Telegram refuses it. Other accounts are not affected. The
+  deferral is best effort and outside the pass's transaction: two passes of
+  one account meeting a flood wait at once never hold their own row while
+  locking the other's (no deadlock), and a failed deferral only costs another
+  move one read that meets the wait. The deferred
   moves keep their order one millisecond apart: equal times would leave the
   wake's earliest due time unchanged after each run, and the scheduler's
   no-progress backoff would then stretch a long queue of one account to 15

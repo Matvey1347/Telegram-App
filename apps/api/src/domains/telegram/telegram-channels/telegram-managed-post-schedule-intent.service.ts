@@ -147,6 +147,45 @@ export class TelegramManagedPostScheduleIntentService {
   }
 
   /**
+   * A published post's move is over: what is left of its intent is cleared.
+   * Every reconcile_due run calls it after identity reconciliation, which
+   * marks native posts published, so this does not depend on a planned
+   * read-back (after its last look a moved post has none). One statement;
+   * it writes nothing when nothing is left.
+   */
+  async clearPublished(postId?: string) {
+    const { count } = await this.prisma.telegramManagedPost.updateMany({
+      where: {
+        ...(postId ? { id: postId } : {}),
+        status: 'PUBLISHED',
+        scheduleTargetAt: { not: null },
+      },
+      data: {
+        scheduleTargetAt: null,
+        scheduleCheckAt: null,
+        scheduleIntentError: null,
+        scheduleIntentTimes: [],
+      },
+    });
+    return count;
+  }
+
+  /**
+   * Best effort and after the pass has committed: two passes of the account
+   * meeting a flood wait at once never hold their own row while locking the
+   * other's. A failure costs another move one read that meets the wait.
+   */
+  private async deferAccount(postId: string, sourceId: string, until: Date) {
+    await this.prisma
+      .$executeRaw(deferAccountMovesSql(postId, sourceId, until))
+      .catch((error: unknown) =>
+        this.logger.warn(
+          `Deferring the moves of an account failed: ${error instanceof Error ? error.message : String(error)}`,
+        ),
+      );
+  }
+
+  /**
    * One pass of a pending intent; null when there is nothing to converge,
    * or (with dueBy) when it is no longer due, e.g. deferred by a flood wait
    * of its account meanwhile.
@@ -165,18 +204,7 @@ export class TelegramManagedPostScheduleIntentService {
       return null;
     if (post.status === 'PUBLISHED') {
       // The intent and its chain are over.
-      await this.prisma.telegramManagedPost.updateMany({
-        where: {
-          id: post.id,
-          scheduleIntentRevision: post.scheduleIntentRevision,
-        },
-        data: {
-          scheduleTargetAt: null,
-          scheduleCheckAt: null,
-          scheduleIntentError: null,
-          scheduleIntentTimes: [],
-        },
-      });
+      await this.clearPublished(post.id);
       return null;
     }
     // Being sent or failed may return to SCHEDULED: looked at again later,
@@ -371,14 +399,6 @@ export class TelegramManagedPostScheduleIntentService {
           ...(error === undefined ? {} : { scheduleIntentError: error }),
         },
       });
-      // A flood wait holds the whole account, also when a newer request took
-      // this post over: its other moves wait it out instead of each meeting
-      // it with a read of its own.
-      const flood = refused ? telegramFloodWaitMs(refused) : 0;
-      if (flood && post.sourceId)
-        await tx.$executeRaw(
-          deferAccountMovesSql(post.id, post.sourceId, new Date(now + flood)),
-        );
       // A kept replacement acknowledgement follows the observed time, so
       // recovery and the ordinary cancellation still match the post.
       if (saved.count === 1 && uniform)
@@ -387,6 +407,12 @@ export class TelegramManagedPostScheduleIntentService {
           data: { scheduledAt: uniform },
         });
     });
+    // A flood wait holds the whole account, also when a newer request took
+    // this post over: its other moves wait it out instead of each meeting it
+    // with a read of its own.
+    const flood = refused ? telegramFloodWaitMs(refused) : 0;
+    if (flood && post.sourceId)
+      await this.deferAccount(post.id, post.sourceId, new Date(now + flood));
     return {
       state: moved ? 'MOVED' : 'PENDING',
       scheduledAt: uniform,
