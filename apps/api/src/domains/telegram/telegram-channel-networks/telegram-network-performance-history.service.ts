@@ -171,35 +171,48 @@ type DailyPostTotals = {
 };
 
 /**
- * Network reach is the sum of each channel's average 24h views, matching the
- * network card (which adds `avgViewsAdjusted` per channel). Averaging over all
- * posts of the network would report a per-post figure (~1k) instead of the
- * network total (6-8k).
+ * Network reach is the sum of each channel's average 24h views, so it is a
+ * network total rather than a per-post figure (~1k vs 6-8k). A channel that
+ * did not post on a given day keeps its last known daily average, otherwise
+ * the total would follow posting frequency instead of reach.
  */
 function sumChannelPostRowsByDay(postRows: PostRow[]) {
-  const totals = new Map<string, DailyPostTotals>();
+  const rowsByDay = new Map<string, PostRow[]>();
   for (const row of postRows) {
     const key = dayKey(row.date);
-    const current = totals.get(key) ?? {
-      averageViews: null,
-      averageReactions: null,
-      postsPublished: 0,
-    };
+    rowsByDay.set(key, [...(rowsByDay.get(key) ?? []), row]);
+  }
+  const lastViews = new Map<string, number>();
+  const lastReactions = new Map<string, number>();
+  const totals = new Map<string, DailyPostTotals>();
+  for (const key of [...rowsByDay.keys()].sort()) {
+    const rows = rowsByDay.get(key) ?? [];
+    for (const row of rows) {
+      if (row.averageViews != null && Number.isFinite(Number(row.averageViews)))
+        lastViews.set(row.telegramChannelId, Number(row.averageViews));
+      if (
+        row.averageReactions != null &&
+        Number.isFinite(Number(row.averageReactions))
+      )
+        lastReactions.set(row.telegramChannelId, Number(row.averageReactions));
+    }
     totals.set(key, {
-      averageViews: addNullable(current.averageViews, row.averageViews),
-      averageReactions: addNullable(
-        current.averageReactions,
-        row.averageReactions,
+      averageViews: sumValues(lastViews),
+      averageReactions: sumValues(lastReactions),
+      postsPublished: rows.reduce(
+        (sum, row) => sum + Number(row.postsPublished),
+        0,
       ),
-      postsPublished: current.postsPublished + Number(row.postsPublished),
     });
   }
   return totals;
 }
 
-function addNullable(total: number | null, value: number | null) {
-  if (value == null || !Number.isFinite(Number(value))) return total;
-  return (total ?? 0) + Number(value);
+function sumValues(values: Map<string, number>) {
+  if (!values.size) return null;
+  let total = 0;
+  for (const value of values.values()) total += value;
+  return total;
 }
 
 function previousDayComparison(

@@ -74,4 +74,38 @@ describe('TelegramNetworkPerformanceHistoryService', () => {
     expect(withPosts?.averageReactions).toBeNull();
     expect(empty?.averageViews).toBeNull();
   });
+
+  it('keeps channels that did not post that day at their last average', async () => {
+    const day1 = new Date('2026-12-08T00:00:00.000Z');
+    const service = buildService([
+      {
+        date: day1,
+        telegramChannelId: 'a',
+        averageViews: 1000,
+        averageReactions: null,
+        postsPublished: 1,
+      },
+      {
+        date: day1,
+        telegramChannelId: 'b',
+        averageViews: 2000,
+        averageReactions: null,
+        postsPublished: 1,
+      },
+      {
+        date: DAY,
+        telegramChannelId: 'a',
+        averageViews: 1200,
+        averageReactions: null,
+        postsPublished: 1,
+      },
+    ]);
+
+    const history = await service.history('ws', ['a', 'b'], '7d', NOW);
+    const byDay = (day: string) =>
+      history.points.find((item) => item.date.startsWith(day));
+
+    expect(byDay('2026-12-08')?.averageViews).toBe(3000);
+    expect(byDay('2026-12-09')?.averageViews).toBe(3200);
+  });
 });
