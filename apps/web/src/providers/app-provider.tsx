@@ -11,6 +11,7 @@ import { QueryProvider } from "./query-provider";
 import { TabIdentityProvider } from "./tab-identity-provider";
 import { TelegramSystemBotImportConflictProvider } from "./telegram-system-bot-import-conflict-provider";
 import { ToastProvider } from "./toast-provider";
+import { WorkspaceJobsProvider } from "./workspace-jobs-provider";
 
 export function AppProvider({
   children,
@@ -22,23 +23,25 @@ export function AppProvider({
         <NotificationServiceWorkerProvider>
           <ToastProvider>
             <TelegramSystemBotImportConflictProvider>
-              <Suspense
-                fallback={
-                  <ClientErrorReporter>
-                    <ProtectedRoute>{children}</ProtectedRoute>
-                  </ClientErrorReporter>
-                }
-              >
-                <TabIdentityProvider>
-                  <ClientErrorReporter>
-                    <ProtectedRoute>
-                      <NotificationNavigationCoordinator>
-                        {children}
-                      </NotificationNavigationCoordinator>
-                    </ProtectedRoute>
-                  </ClientErrorReporter>
-                </TabIdentityProvider>
-              </Suspense>
+              <WorkspaceJobsProvider>
+                <Suspense
+                  fallback={
+                    <ClientErrorReporter>
+                      <ProtectedRoute>{children}</ProtectedRoute>
+                    </ClientErrorReporter>
+                  }
+                >
+                  <TabIdentityProvider>
+                    <ClientErrorReporter>
+                      <ProtectedRoute>
+                        <NotificationNavigationCoordinator>
+                          {children}
+                        </NotificationNavigationCoordinator>
+                      </ProtectedRoute>
+                    </ClientErrorReporter>
+                  </TabIdentityProvider>
+                </Suspense>
+              </WorkspaceJobsProvider>
             </TelegramSystemBotImportConflictProvider>
           </ToastProvider>
         </NotificationServiceWorkerProvider>

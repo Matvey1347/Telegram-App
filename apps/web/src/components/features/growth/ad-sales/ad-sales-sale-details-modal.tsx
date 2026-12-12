@@ -15,8 +15,12 @@ import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
 import { PlacementEditor, type PaymentDraft, type PlacementDraft, type PlacementPostOption } from "./ad-sales-sale-detail-editors";
 import { resolvePaymentTime } from "./payment-time";
+import { fitsMoneyColumn, sent } from "@/lib/features/growth/payment-money";
+import { allocationsExceedAmount, finerThanMoneyColumn, firstOverbookedPlacement, followPaymentAmount, priceBelowAllocations } from "./payment-reallocation";
 import { AdSaleReturnField } from "./ad-sale-return-field";
 import { DealDetailsSkeleton, DealOverview } from "./ad-sales-deal-overview";
+
+const AMOUNT_PATTERN = /^(\d+(\.\d*)?|\.\d+)$/;
 
 type SaveDraft = {
   placements: Array<{
@@ -122,6 +126,8 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
 
   const [placements, setPlacements] = useState<PlacementDraft[]>([]);
   const [payments, setPayments] = useState<PaymentDraft[]>([]);
+  // Payments whose allocations the user edited by hand; their allocations no longer follow the amount.
+  const [explicitAllocationIds, setExplicitAllocationIds] = useState<ReadonlySet<string>>(new Set());
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [paymentOpen, setPaymentOpen] = useState(false);
   const [origin, setOrigin] = useState<TelegramAdSale["origin"]>("DIRECT");
@@ -162,6 +168,7 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
     setSharedPostOpen(false);
     setPaymentOpen(false);
     setPaymentToDelete(null);
+    setExplicitAllocationIds(new Set());
     setError("");
     setPlacements(
       sourceSale.placements.map((p) => ({
@@ -209,14 +216,32 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
   // Cash dates remain independent from the placement schedule, including after rescheduling.
   const paymentTimezone = sourceTimezone ?? sale.placements[0]?.timezone ?? "UTC";
   const channels = new Map(props.channels.map((c) => [c.id, c]));
+  // Allocations follow a valid positive amount (and drafted prices) until edited by hand.
+  // Blank or malformed amounts keep the current split, so the save is rejected rather than zeroing cash.
+  const followAllocations = (id: string, amount: string, paymentDrafts: PaymentDraft[], placementDrafts: PlacementDraft[]) =>
+    explicitAllocationIds.has(id) || !AMOUNT_PATTERN.test(amount.trim()) || Number(amount) <= 0 || Number(amount) >= 1e15
+      ? null
+      : followPaymentAmount(sale, id, amount.trim(), { payments: paymentDrafts, agreedPrices: new Map(placementDrafts.map((p) => [p.id, p.agreedPrice])) });
   const changePlacement = (patch: Partial<PlacementDraft>) => {
-    setPlacements((items) =>
-      items.map((p) => (p.id === selectedId ? { ...p, ...patch } : p)),
-    );
+    const nextPlacements = placements.map((p) => (p.id === selectedId ? { ...p, ...patch } : p));
+    setPlacements(nextPlacements);
+    if (patch.agreedPrice === undefined) return;
+    // Re-split, one at a time, only payments whose amount was actually changed; others keep their shares.
+    setPayments((items) => items.reduce<PaymentDraft[]>((next, p, index) => {
+      const original = sale.payments?.find((item) => item.id === p.id);
+      const followed = original && toNumber(original.amount) !== toNumber(p.amount)
+        ? followAllocations(p.id, p.amount, [...next, ...items.slice(index)], nextPlacements)
+        : null;
+      return [...next, followed ? { ...p, allocations: followed } : p];
+    }, []));
   };
   const changePayment = (id: string, patch: Partial<PaymentDraft>) => {
+    if (patch.allocations) setExplicitAllocationIds((ids) => new Set(ids).add(id));
+    const followed = patch.amount !== undefined && !patch.allocations
+      ? followAllocations(id, patch.amount, payments, placements)
+      : null;
     setPayments((items) =>
-      items.map((p) => (p.id === id ? { ...p, ...patch } : p)),
+      items.map((p) => (p.id === id ? { ...p, ...patch, ...(followed ? { allocations: followed } : {}) } : p)),
     );
   };
 
@@ -285,7 +310,22 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
           paymentsToSave.some((item) => !resolvePaymentTime(item.paidDate, item.paidTime, paymentTimezone))) {
         throw new Error("Choose a valid date and time before saving.");
       }
-      if (paymentsToSave.some((item) => normalizedPaymentAllocations(item).reduce((sum, allocation) => sum + allocation.amount, 0) - toNumber(item.amount) > 0.000001 || (item.allocations ?? []).some((allocation) => Number(allocation.amount) < 0 || !Number.isFinite(Number(allocation.amount))))) {
+      // A recorded positive payment is never zeroed by a blank or malformed amount; historical zero payments stay editable.
+      if (paymentsToSave.some((item) => !AMOUNT_PATTERN.test(item.amount.trim()) ||
+          (Number(item.amount) <= 0 && toNumber(sale.payments?.find((original) => original.id === item.id)?.amount) > 0))) {
+        throw new Error("Enter a payment amount greater than zero, using digits and a dot for decimals.");
+      }
+      // The server stores money to 30 decimal places and rejects finer values.
+      if (paymentsToSave.some((item) => finerThanMoneyColumn(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedPaymentAllocations(item))) ||
+          placementsToSave.some((item) => !fitsMoneyColumn(sent(item.agreedPrice)))) {
+        throw new Error("Amounts can have at most 30 digits after the decimal point.");
+      }
+      // Stored shares that this edit keeps as they are (a time or text change) are the server's to judge.
+      const financiallyChanged = (item: PaymentDraft) => {
+        const original = sale.payments?.find((stored) => stored.id === item.id);
+        return !original || toNumber(item.amount) !== toNumber(original.amount) || !equalPaymentAllocations(item, original);
+      };
+      if (paymentsToSave.some((item) => (financiallyChanged(item) && allocationsExceedAmount(sale.payments?.find((stored) => stored.id === item.id), toNumber(item.amount), normalizedPaymentAllocations(item))) || (item.allocations ?? []).some((allocation) => Number(allocation.amount) < 0 || !Number.isFinite(Number(allocation.amount))))) {
         throw new Error("Allocation amounts must be nonnegative and cannot exceed the received payment.");
       }
       if (paymentsToSave.some((item) => item.currency !== sale.settlementCurrency)) {
@@ -295,12 +335,20 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
         sale.placements.find((placement) => placement.id === allocation.placementId)?.currency !== sale.settlementCurrency))) {
         throw new Error("Allocations must use the deal currency. Clear any historical mismatched allocation before saving.");
       }
-      for (const draft of placementsToSave) {
-        const allocated = (sale.payments ?? []).filter((payment) => payment.status === "ACTIVE").flatMap((payment) => payment.allocations ?? []).filter((allocation) => allocation.telegramAdSalePlacementId === draft.id).reduce((sum, allocation) => sum + toNumber(allocation.amount), 0);
+      const overbooked = firstOverbookedPlacement(
+        sale,
+        paymentsToSave.map((item) => ({ id: item.id, allocations: normalizedPaymentAllocations(item) })),
+        new Map(placements.map((p) => [p.id, p.agreedPrice])),
+      );
+      if (overbooked) {
+        const channel = channels.get(sale.placements.find((p) => p.id === overbooked)?.telegramChannelId ?? "")?.title ?? "a placement";
+        throw new Error(`Payments together exceed the agreed price of ${channel}. Adjust the allocations before saving.`);
+      }
+      if (placementsToSave.some((draft) => {
         const prior = sale.placements.find((placement) => placement.id === draft.id);
-        if (prior && toNumber(prior.agreedPrice) > toNumber(draft.agreedPrice) && allocated - toNumber(draft.agreedPrice) > 0.000001) {
-          throw new Error("The agreed placement price cannot be reduced below allocated cash. Adjust the payment allocations first.");
-        }
+        return prior && toNumber(prior.agreedPrice) !== toNumber(draft.agreedPrice) && priceBelowAllocations(sale, draft.id, toNumber(draft.agreedPrice));
+      })) {
+        throw new Error("The agreed placement price cannot be reduced below allocated cash. Adjust the payment allocations first.");
       }
       await props.onSave(sale, {
         origin,

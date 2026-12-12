@@ -414,6 +414,12 @@ export const botAdsKeys = {
     ["bot-ads", workspaceId, botId, environment, "links"] as const,
 };
 
+export const workspaceJobKeys = {
+  all: ["workspace-jobs"] as const,
+  active: () => ["workspace-jobs", "active"] as const,
+  detail: (id: string) => ["workspace-jobs", "detail", id] as const,
+};
+
 export const publicationNotificationKeys = {
   settings: (workspaceId: string) => ["publication-notifications", workspaceId, "settings"] as const,
   preview: (workspaceId: string, channelId: string) => ["publication-notifications", workspaceId, "preview", channelId] as const,

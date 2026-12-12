@@ -143,7 +143,11 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       necessity?: string;
       receivedAmount?: string | number;
       sharedEnabled?: boolean;
-      sharedRows?: { amount: string | number; person: string }[];
+      sharedRows?: {
+        amount: string | number;
+        person?: string;
+        debtId?: string;
+      }[];
       title: string;
       toId: string;
       type: string;
@@ -214,21 +218,27 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       if (editing?.id)
         throw new Error("Shared expense edits are not supported");
       const shares = draft.sharedRows.filter((row) => Number(row.amount) > 0);
+      const debts =
+        (
+          queryClient.getQueryData<NonNullable<typeof obligations.data>>(
+            obligationsKey,
+          ) ?? obligations.data
+        )?.debts.items ?? [];
+      // The own share is not sent: the server derives it exactly, and a float
+      // subtraction here (1000 - 666.66) used to make it reject the payment.
       await consumerFinanceObligationsApi.createSharedExpense(botId, {
         accountId: draft.accountId,
         categoryId: draft.categoryId || undefined,
         amount: String(draft.amount),
-        ownShare: String(
-          Math.max(
-            0,
-            Number(draft.amount) -
-              shares.reduce((sum, row) => sum + Number(row.amount), 0),
-          ),
-        ),
         description: draft.title,
         occurredAt,
         participants: shares.map((row) => ({
-          name: row.person,
+          // A row assigned to an existing debt has no typed name. Its share is
+          // recorded as a separate debt for the same person.
+          name:
+            debts.find((debt) => debt.id === row.debtId)?.name ??
+            row.person ??
+            "",
           amount: String(row.amount),
           dueDate: draft.date || new Date().toISOString().slice(0, 10),
         })),

@@ -1,0 +1,337 @@
+"use client";
+
+import {
+  createContext,
+  type PropsWithChildren,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  type QueryClient,
+  useQuery,
+  useQueryClient,
+} from "@tanstack/react-query";
+import axios from "axios";
+import {
+  WORKSPACE_JOB_ACTIVE_STATUSES,
+  type WorkspaceJob,
+  type WorkspaceJobStatus,
+} from "@telegram-system/shared";
+import { useAuth } from "@/hooks/use-auth";
+import { useDocumentVisibility } from "@/hooks/use-document-visibility";
+import { withFreshApiReads, workspaceJobsApi } from "@/lib/api";
+import { workspaceJobKeys } from "@/lib/query-keys";
+import { workspaceJobKinds } from "@/lib/workspace-job-kinds";
+import { type TranslationFunction, useOptionalI18n } from "./i18n-provider";
+import { useAppToast } from "./toast-provider";
+
+const LIST_FRESH_MS = 30_000;
+const SEED_FRESH_MS = 1_000;
+const FAILED_READ_POLL_MS = 15_000;
+const untranslated: TranslationFunction = (key) => key;
+const toastId = (id: string) => `workspace-job:${id}`;
+type Outcome = Exclude<
+  WorkspaceJobStatus,
+  (typeof WORKSPACE_JOB_ACTIVE_STATUSES)[number]
+>;
+const unfinished = (job: WorkspaceJob) =>
+  (WORKSPACE_JOB_ACTIVE_STATUSES as readonly string[]).includes(job.status);
+const refused = (error: unknown, ...statuses: number[]) =>
+  axios.isAxiosError(error) && statuses.includes(error.response?.status ?? 0);
+
+/**
+ * Answers about one job can arrive out of order: a list read, a poll and the
+ * reply to cancel or retry. The one written later on the server wins, so
+ * progress never steps back and an old outcome never hides a retried job.
+ */
+function newest(known: WorkspaceJob | undefined, incoming: WorkspaceJob) {
+  return known && known.updatedAt > incoming.updatedAt ? known : incoming;
+}
+async function readJob(client: QueryClient, id: string, signal: AbortSignal) {
+  const job = await workspaceJobsApi.get(id, signal);
+  return newest(client.getQueryData(workspaceJobKeys.detail(id)), job);
+}
+
+type WorkspaceJobsContextValue = {
+  /** Follows a job this tab has just had admitted or retried. */
+  track: (job: WorkspaceJob) => void;
+  cancel: (id: string) => Promise<WorkspaceJob>;
+  retry: (id: string) => Promise<WorkspaceJob>;
+};
+
+const WorkspaceJobsContext = createContext<WorkspaceJobsContextValue | null>(
+  null,
+);
+
+/**
+ * The only reader of server jobs in the app: restores their progress toasts
+ * after a reload, follows them while the tab is visible and shows each
+ * outcome once. See docs/architecture/SERVER_JOBS.md.
+ */
+export function WorkspaceJobsProvider({ children }: PropsWithChildren) {
+  const { isAuthenticated, user, workspace } = useAuth();
+  const client = useQueryClient();
+  const visible = useDocumentVisibility();
+  // Jobs admitted here belong to one user in one workspace.
+  const scope = isAuthenticated ? `${user?.id}:${workspace?.id}` : null;
+  const [admitted, setAdmitted] = useState<{
+    scope: string | null;
+    ids: string[];
+  }>({ scope: null, ids: [] });
+  const [shown] = useState(() => new Set<string>());
+
+  const adopt = useCallback(
+    (job: WorkspaceJob) =>
+      client.setQueryData<WorkspaceJob>(
+        workspaceJobKeys.detail(job.id),
+        (known) => newest(known, job),
+      ),
+    [client],
+  );
+  // Read when the shell loads and on a return to the tab after a while.
+  const { data: listed } = useQuery({
+    queryKey: workspaceJobKeys.active(),
+    queryFn: async ({ signal }) => {
+      const jobs = await workspaceJobsApi.active(signal);
+      jobs.forEach(adopt);
+      return jobs.map((job) => job.id);
+    },
+    enabled: Boolean(scope) && visible,
+    staleTime: LIST_FRESH_MS,
+    retry: false,
+  });
+
+  const track = useCallback(
+    (job: WorkspaceJob) => {
+      adopt(job);
+      setAdmitted((current) => ({
+        scope,
+        ids: [
+          ...new Set([...(current.scope === scope ? current.ids : []), job.id]),
+        ],
+      }));
+    },
+    [adopt, scope],
+  );
+  const settle = useCallback(
+    (id: string) => {
+      // An acknowledged job is no longer in the server's list either.
+      client.setQueryData<string[]>(workspaceJobKeys.active(), (ids) =>
+        ids?.filter((other) => other !== id),
+      );
+      setAdmitted((current) => ({
+        ...current,
+        ids: current.ids.filter((other) => other !== id),
+      }));
+    },
+    [client],
+  );
+  const value = useMemo<WorkspaceJobsContextValue>(() => {
+    const act = (action: "cancel" | "retry") => async (id: string) => {
+      const job = await workspaceJobsApi[action](id);
+      track(job);
+      return job;
+    };
+    return { track, cancel: act("cancel"), retry: act("retry") };
+  }, [track]);
+
+  const ids = scope
+    ? [
+        ...new Set([
+          ...(listed ?? []),
+          ...(admitted.scope === scope ? admitted.ids : []),
+        ]),
+      ]
+    : [];
+  return (
+    <WorkspaceJobsContext.Provider value={value}>
+      {children}
+      {ids.map((id) => (
+        <WorkspaceJobFollower
+          key={id}
+          id={id}
+          shown={shown}
+          cancel={value.cancel}
+          onSettled={settle}
+        />
+      ))}
+    </WorkspaceJobsContext.Provider>
+  );
+}
+
+function WorkspaceJobFollower({
+  id,
+  shown,
+  cancel,
+  onSettled,
+}: {
+  id: string;
+  shown: Set<string>;
+  cancel: (id: string) => Promise<WorkspaceJob>;
+  onSettled: (id: string) => void;
+}) {
+  const client = useQueryClient();
+  const visible = useDocumentVisibility();
+  const { startOperation, pushToast } = useAppToast();
+  const t = useOptionalI18n()?.t ?? untranslated;
+  const progressToast = useRef<ReturnType<typeof startOperation> | null>(null);
+  const settling = useRef(false);
+  const { data: job, error } = useQuery({
+    queryKey: workspaceJobKeys.detail(id),
+    queryFn: ({ signal }) => readJob(client, id, signal),
+    // Returning to the tab reads the job once; a fresh seed is not re-read.
+    enabled: visible,
+    staleTime: SEED_FRESH_MS,
+    retry: false,
+    // Bounded: a visible tab, an unfinished job, the pace the server asks for.
+    refetchInterval: ({ state }) => {
+      const next = state.data?.nextPollInMs ?? null;
+      if (next === null) return false;
+      return state.status === "error"
+        ? Math.max(next, FAILED_READ_POLL_MS)
+        : next;
+    },
+  });
+  // Deleted, another workspace, or access to it was taken away.
+  const lost = refused(error, 403, 404);
+
+  useEffect(() => {
+    if (lost) {
+      onSettled(id);
+      return;
+    }
+    if (!job) return;
+    const kind = workspaceJobKinds[job.kind];
+    const title = [t(kind?.title ?? "workspaceJobs.title"), job.subject?.title]
+      .filter(Boolean)
+      .join(" · ");
+    const { completed, total, failed } = job.progress;
+    if (unfinished(job)) {
+      settling.current = false;
+      const stopping = job.cancelRequested;
+      progressToast.current = startOperation({
+        id: toastId(id),
+        title,
+        message: stopping
+          ? t("workspaceJobs.stopping")
+          : job.status === "QUEUED"
+            ? t("workspaceJobs.queued")
+            : t(`workspaceJobs.phase.${job.progress.phase}`),
+        current: completed,
+        total,
+        onCancel:
+          job.canCancel && !stopping
+            ? () =>
+                void cancel(id).catch((reason: unknown) => {
+                  // Already finishing: the next read shows the outcome.
+                  if (refused(reason, 409)) return;
+                  pushToast(t("common.error.generic"), "error");
+                })
+            : undefined,
+      });
+      return;
+    }
+    // An outcome is shown to someone looking at the tab.
+    if (!visible || settling.current) return;
+    settling.current = true;
+    const outcome = `${id}:${job.finishedAt}`;
+    // Not again in this tab, and not what another tab has acknowledged.
+    const unseen = !shown.has(outcome) && !job.acknowledgedAt;
+    shown.add(outcome);
+    if (unseen) {
+      const result = startOperation({ id: toastId(id), title, message: "" });
+      const message = t(`workspaceJobs.result.${job.status as Outcome}`, {
+        completed,
+        total,
+        failed,
+      });
+      if (job.status === "CANCELLED") {
+        result.dismiss();
+        pushToast(`${title}\n${message}`, "info");
+      } else if (job.status === "SUCCEEDED") {
+        result.succeed({ title, message });
+      } else {
+        result.fail({ title, message, code: job.error?.code });
+      }
+    } else {
+      progressToast.current?.dismiss();
+    }
+    progressToast.current = null;
+    void (async () => {
+      // An acknowledgement lost earlier is sent again, quietly.
+      if (!job.acknowledgedAt) {
+        await workspaceJobsApi.acknowledge(id).catch(() => undefined);
+      }
+      if (unseen) {
+        // The runner's writes do not drop the server's cached reads.
+        await withFreshApiReads(() =>
+          Promise.all(
+            (kind?.refresh(job) ?? []).map((queryKey) =>
+              client.invalidateQueries({ queryKey }),
+            ),
+          ),
+        ).catch(() => undefined);
+      }
+      // Retried meanwhile: it is being followed again.
+      if (settling.current) onSettled(id);
+    })();
+  }, [
+    cancel,
+    client,
+    id,
+    job,
+    lost,
+    onSettled,
+    pushToast,
+    shown,
+    startOperation,
+    t,
+    visible,
+  ]);
+
+  // Sign-out or a job that is gone: its progress toast must not stay.
+  useEffect(() => () => progressToast.current?.dismiss(), []);
+  return null;
+}
+
+export function useWorkspaceJobs() {
+  const context = useContext(WorkspaceJobsContext);
+  if (!context) {
+    throw new Error(
+      "useWorkspaceJobs must be used within WorkspaceJobsProvider",
+    );
+  }
+  return context;
+}
+
+/**
+ * The server state of one job for a section. Only jobs the provider follows
+ * are polled: the signed-in user's own and those passed to `track`. Any other
+ * job is read once, and a section never starts its own polling.
+ */
+export function useWorkspaceJob(id: string | null | undefined) {
+  const { cancel, retry } = useWorkspaceJobs();
+  const client = useQueryClient();
+  const { data, isLoading, error } = useQuery({
+    queryKey: workspaceJobKeys.detail(id ?? ""),
+    queryFn: ({ signal }) => readJob(client, id ?? "", signal),
+    enabled: Boolean(id),
+    staleTime: Infinity,
+    placeholderData: undefined,
+    retry: false,
+  });
+  return useMemo(
+    () => ({
+      job: id ? (data ?? null) : null,
+      isLoading: Boolean(id) && isLoading,
+      error: id ? error : null,
+      cancel: id ? () => cancel(id) : undefined,
+      retry: id ? () => retry(id) : undefined,
+    }),
+    [cancel, data, error, id, isLoading, retry],
+  );
+}

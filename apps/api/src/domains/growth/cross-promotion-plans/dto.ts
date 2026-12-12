@@ -97,3 +97,11 @@ export class SaveCrossPromotionPlacementsDto {
   placements!: CrossPromotionPlacementDto[];
   @IsOptional() @IsString() lastError?: string | null;
 }
+
+export class MoveCrossPromotionPublicationTimesDto {
+  @IsDateString({ strict: true })
+  from!: string;
+
+  @IsDateString({ strict: true })
+  to!: string;
+}

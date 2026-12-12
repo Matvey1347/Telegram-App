@@ -27,6 +27,10 @@ import {
   managedPostIdentityReadyWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
+import {
+  selectPublishedIdentityMatch,
+  unclaimedMatch,
+} from './managed-post-identity-match';
 import { telegramPostsBadRequest } from './telegram-posts.errors';
 
 export type ManagedPostIdentityMessage = {
@@ -70,6 +74,7 @@ export class TelegramManagedPostIdentityService {
   findPublishedIdentity(
     post: IdentityCandidate,
     recentPublished: ManagedPostIdentityMessage[],
+    ownSlot = false,
   ) {
     const expected = this.normalizedPlainText(post.text || '');
     if (!expected) return null;
@@ -138,15 +143,7 @@ export class TelegramManagedPostIdentityService {
         });
       }
     }
-    const byPublishedMessage = new Map<string, (typeof matches)[number]>();
-    for (const match of matches) {
-      const current = byPublishedMessage.get(match.matchedMessage.id);
-      if (!current || match.messageIds.length < current.messageIds.length) {
-        byPublishedMessage.set(match.matchedMessage.id, match);
-      }
-    }
-    const unique = [...byPublishedMessage.values()];
-    return unique.length === 1 ? unique[0] : null;
+    return selectPublishedIdentityMatch(matches, post.scheduledAt, ownSlot);
   }
 
   primaryMessageId(messageIds: string[], imageCount: number) {
@@ -613,7 +610,7 @@ export class TelegramManagedPostIdentityService {
                 matchedMessage: richMessages[0]!,
               }
             : null;
-        const match =
+        const found =
           richMatch ??
           this.findPublishedIdentity(
             {
@@ -627,7 +624,9 @@ export class TelegramManagedPostIdentityService {
               origin: post.origin,
             },
             remote.recentPublished,
+            true,
           );
+        const match = await unclaimedMatch(this.prisma, post, found);
         const currentIdsMatch =
           Boolean(match) &&
           match!.messageIds.length === post.telegramMessageIds.length &&

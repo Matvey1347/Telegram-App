@@ -1,6 +1,7 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it, vi } from "vitest";
 import { consumerFinanceLedgerApi } from "@consumer-finance/web/lib/api/consumer-finance-ledger-api";
+import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { writeFinanceRateCache } from "@finance-web/groshly/rate-cache";
 import { groshlyDebtInput } from "./groshly-finance/planning-actions";
 import { groshlyLedgerActions } from "./groshly-finance/ledger-actions";
@@ -66,6 +67,24 @@ describe("groshlySnapshot", () => {
     const snapshot = groshlySnapshot({ ...base, obligations }) as { recurring: Array<{ id: string }> };
     expect(snapshot.recurring.map((item) => item.id)).toEqual(["active", "paused"]);
   });
+
+  it.each([
+    ["REQUIRED", "essential"],
+    ["DISCRETIONARY", "desired"],
+    ["UNSPECIFIED", "optional"],
+  ] as const)(
+    "shows a %s regular payment with the editor's %s expense kind and its local calendar date",
+    (necessity, kind) => {
+      const payment = { id: "one", name: "Plan", amount: "10", accountId: "account-1", recurrence: "MONTHLY", scheduleTimezone: "Europe/Warsaw", nextOccurrenceAt: "2027-01-14T23:00:00.000Z", status: "ACTIVE", version: 1, necessity };
+      const obligations = {
+        regularPayments: { items: [payment], nextCursor: null },
+        debts: { items: [], nextCursor: null },
+        investments: { items: [], nextCursor: null },
+      } as unknown as NonNullable<Parameters<typeof groshlySnapshot>[0]["obligations"]>;
+      const snapshot = groshlySnapshot({ ...base, obligations }) as { recurring: Array<{ necessity: string; next: string }> };
+      expect(snapshot.recurring[0]).toMatchObject({ necessity: kind, next: "2027-01-15" });
+    },
+  );
 
   it("uses the last confirmed rates after reopening the PWA", () => {
     writeFinanceRateCache({ rates: { UAH: 1, PLN: 11.2, USD: 42, EUR: 49 }, rateDate: "2026-10-28" });
@@ -372,6 +391,54 @@ describe("Groshly ledger actions", () => {
       });
     } finally {
       response.mockRestore();
+    }
+  });
+
+  it("saves a shared expense for a new person and a person picked from existing debts", async () => {
+    const create = vi
+      .spyOn(consumerFinanceObligationsApi, "createSharedExpense")
+      .mockResolvedValueOnce({} as never);
+    const model = {
+      financeData: { data: { ...base, authenticated: true } },
+      obligationsKey: ["finance", "obligations"],
+      obligations: {
+        data: { debts: { items: [{ id: "debt-bob", name: "Bob" }] } },
+      },
+      queryClient: new QueryClient(),
+      refreshSnapshot: async () => "refreshed",
+    } as unknown as GroshlyReadModel;
+
+    try {
+      const { saveLedgerEntry } = groshlyLedgerActions("test-bot", model);
+      const snapshot = await saveLedgerEntry({
+        draft: {
+          accountId: "account-1",
+          fromId: "account-1",
+          toId: "",
+          type: "expense",
+          amount: "1000",
+          title: "Dinner",
+          date: "2026-10-26",
+          sharedEnabled: true,
+          sharedRows: [
+            { amount: "333.33", debtId: "new", person: "Ana" },
+            // Picking an existing debt leaves the typed name empty.
+            { amount: "333.33", debtId: "debt-bob", person: "" },
+          ],
+        },
+      });
+
+      expect(snapshot).toBe("refreshed");
+      const payload = create.mock.calls[0]?.[1];
+      expect(payload?.participants).toEqual([
+        { name: "Ana", amount: "333.33", dueDate: "2026-10-26" },
+        { name: "Bob", amount: "333.33", dueDate: "2026-10-26" },
+      ]);
+      // 1000 - 666.66 is 333.34000000000003 in floats: the server derives it.
+      expect(payload).not.toHaveProperty("ownShare");
+      expect(payload).toMatchObject({ amount: "1000", accountId: "account-1" });
+    } finally {
+      create.mockRestore();
     }
   });
 

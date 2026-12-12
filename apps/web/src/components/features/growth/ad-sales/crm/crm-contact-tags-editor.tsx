@@ -6,6 +6,7 @@ import type { CrmContact, CrmTagSummary } from "@telegram-system/shared";
 import { Button, Checkbox, ErrorState } from "@/components/ui/primitives";
 import { setCrmConversationTags } from "@/lib/features/growth/crm-inbox-api";
 import { patchInboxConversation } from "@/lib/features/growth/crm-inbox-cache";
+import { applyOptimisticTags, beginInboxOptimistic, rollbackInbox } from "@/lib/features/growth/crm-inbox-optimistic";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import {
   patchCrmContactCaches,
@@ -20,6 +21,7 @@ export function CrmContactTagsEditor({
   canEdit,
   inline = false,
   conversationId,
+  inboxConversationId,
 }: {
   contact: Pick<CrmContact, "id"> & {
     tags: CrmTagSummary[];
@@ -27,6 +29,8 @@ export function CrmContactTagsEditor({
   canEdit: boolean;
   inline?: boolean;
   conversationId?: string;
+  /** Inbox dialog whose cached tags mirror this contact's edits while the request is in flight. */
+  inboxConversationId?: string;
 }) {
   const queryClient = useQueryClient();
   const create = useCrmTagCreation();
@@ -38,15 +42,27 @@ export function CrmContactTagsEditor({
   const [confirmed, setConfirmed] = useState<{ previous: CrmTagSummary[]; tags: CrmTagSummary[] } | null>(null);
   const assignedTags = confirmed?.previous === contact.tags ? confirmed.tags : contact.tags;
   const selected = assignedTags.filter(isCrmLocalTag).map((tag) => tag.id);
+  const optimisticId = conversationId ?? inboxConversationId;
   const save = useMutation({
     mutationFn: (ids: string[]) => conversationId ? setCrmConversationTags(conversationId, ids) : telegramCrmApi.setContactTags(contact.id, [
       ...ids,
       ...assignedTags.filter((tag) => tag.assignmentMode === "MANUAL" && !isCrmLocalTag(tag)).map((tag) => tag.id),
     ]),
+    onMutate: async (ids) => {
+      if (!optimisticId) return undefined;
+      const snapshot = await beginInboxOptimistic(queryClient, optimisticId);
+      const known = new Map([...(tags.data ?? []), ...assignedTags].map((tag) => [tag.id, tag]));
+      applyOptimisticTags(queryClient, optimisticId, ids.flatMap((id) => known.get(id) ?? []), new Set([...(tags.data ?? []), ...assignedTags].filter(isCrmLocalTag).map(({ id }) => id)));
+      return { snapshot };
+    },
+    onError: (_error, _ids, context) => rollbackInbox(queryClient, context?.snapshot),
     onSuccess: (assigned) => {
       setConfirmed({ previous: contact.tags, tags: assigned });
       if (conversationId) patchInboxConversation(queryClient, conversationId, { tags: assigned });
-      else patchCrmContactCaches(queryClient, { id: contact.id, tags: assigned });
+      else {
+        patchCrmContactCaches(queryClient, { id: contact.id, tags: assigned });
+        if (inboxConversationId) patchInboxConversation(queryClient, inboxConversationId, { tags: assigned.filter((tag) => !tag.systemKey) });
+      }
       if (!conversationId) void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
       void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
       if (!conversationId) void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.contactLists() });
