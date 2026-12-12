@@ -174,7 +174,7 @@ export class ScheduledTaskExecutorService {
       if (result.status === 'rejected') throw result.reason;
       if (daily.status === 'rejected') throw daily.reason;
       return {
-        summary: `Processed ${result.value.processed} channel reminder assignments and ${daily.value.processed} daily publication checks (${daily.value.sent} messages sent).`,
+        summary: `Processed ${result.value.processed} channel reminder assignments and ${daily.value.processed} daily publication checks (${daily.value.sent} messages sent, ${daily.value.rejected} refused by Telegram).`,
       };
     },
     'telegram.post_batches.lifecycle': async () => {

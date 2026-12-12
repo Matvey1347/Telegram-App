@@ -94,7 +94,9 @@ describe('scheduled task registry executors', () => {
       processDueActions: jest.fn().mockResolvedValue({ processed: 2 }),
     };
     const publicationCheck = {
-      processDueActions: jest.fn().mockResolvedValue({ processed: 3, sent: 4 }),
+      processDueActions: jest
+        .fn()
+        .mockResolvedValue({ processed: 3, sent: 4, rejected: 1 }),
     };
     const services = new Map<unknown, unknown>([
       [TelegramWorkspaceFullSyncService, fullSync],
@@ -142,13 +144,18 @@ describe('scheduled task registry executors', () => {
     const { executor, coverage, publicationCheck } = setup();
     const run = () => executor.executors['telegram.channel_reminders.due']();
     expect((await run()).summary).toBe(
-      'Processed 2 channel reminder assignments and 3 daily publication checks (4 messages sent).',
+      'Processed 2 channel reminder assignments and 3 daily publication checks (4 messages sent, 1 refused by Telegram).',
     );
     coverage.processDueActions.mockRejectedValueOnce(
       new Error('coverage failed'),
     );
     await expect(run()).rejects.toThrow('coverage failed');
     expect(publicationCheck.processDueActions).toHaveBeenCalledTimes(2);
+    publicationCheck.processDueActions.mockRejectedValueOnce(
+      new Error('check failed'),
+    );
+    await expect(run()).rejects.toThrow('check failed');
+    expect(coverage.processDueActions).toHaveBeenCalledTimes(3);
   });
 
   it('runs canonical workspace full sync with a scheduled actor', async () => {

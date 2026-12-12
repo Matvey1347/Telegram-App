@@ -1,3 +1,4 @@
+import { TelegramBotApiError } from '../../../telegram/shared/bot/telegram-bot-api.client';
 import {
   PUBLICATION_CHECK_RETRY_MS,
   TelegramChannelPublicationCheckDueService,
@@ -9,6 +10,7 @@ const workspace = (id = 'ws', publicationCheckSentKeys: string[] = []) => ({
   timezone: 'Europe/Warsaw',
   publicationCheckDueAt: now,
   publicationCheckSentKeys,
+  publicationNotificationExcludedChannelIds: ['excluded'],
 });
 type DueUpdate = {
   where: { id: string };
@@ -38,16 +40,22 @@ function setup(counts: ReturnType<typeof count>[], channelTotal = 3) {
       findFirst: jest.fn().mockResolvedValue({ id: 'owner' }),
     },
     telegramChannel: {
-      findMany: jest.fn().mockResolvedValue(
-        Array.from({ length: channelTotal }, (_, index) => ({
-          id: `c${index}`,
-          title: `Channel ${index}`,
-          presentationIcon:
-            index === 0
-              ? { id: 'icon', type: 'emoji', emoji: '![📢](tg://emoji?id=42)' }
-              : null,
-        })),
-      ),
+      findMany: jest
+        .fn<Promise<unknown[]>, [{ where: unknown }]>()
+        .mockResolvedValue(
+          Array.from({ length: channelTotal }, (_, index) => ({
+            id: `c${index}`,
+            title: `Channel ${index}`,
+            presentationIcon:
+              index === 0
+                ? {
+                    id: 'icon',
+                    type: 'emoji',
+                    emoji: '![📢](tg://emoji?id=42)',
+                  }
+                : null,
+          })),
+        ),
     },
     telegramManagedPost: {
       groupBy: jest
@@ -78,6 +86,7 @@ describe('daily publication check', () => {
     expect(await service.processDueActions(now)).toEqual({
       processed: 1,
       sent: 1,
+      rejected: 0,
     });
     expect(prisma.telegramManagedPost.groupBy).toHaveBeenCalledTimes(1);
     const day = {
@@ -138,6 +147,7 @@ describe('daily publication check', () => {
     expect(await service.processDueActions(now)).toEqual({
       processed: 1,
       sent: 0,
+      rejected: 0,
     });
     expect(delivery.deliver).not.toHaveBeenCalled();
     expect(prisma.workspace.updateMany).toHaveBeenCalledWith(
@@ -171,6 +181,41 @@ describe('daily publication check', () => {
     expect(prisma.$executeRaw).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for the next day when Telegram refuses the group or nothing can be delivered', async () => {
+    const { service, prisma, delivery } = setup([count('c0', 'SCHEDULED', 1)]);
+    const nextMorning = new Date('2026-11-25T08:00:00Z');
+    delivery.deliver.mockRejectedValueOnce(
+      new TelegramBotApiError('Forbidden: bot was kicked', 'BLOCKED', {
+        explicitRejected: true,
+        errorCode: 403,
+      }),
+    );
+    expect(await service.processDueActions(now)).toEqual({
+      processed: 1,
+      sent: 0,
+      rejected: 1,
+    });
+    // The group was unlinked or the owner may not receive it: no receipt.
+    delivery.deliver.mockResolvedValueOnce(false);
+    expect(await service.processDueActions(now)).toEqual({
+      processed: 1,
+      sent: 0,
+      rejected: 0,
+    });
+    expect(
+      prisma.workspace.updateMany.mock.calls.map(
+        ([call]) => call.data.publicationCheckDueAt,
+      ),
+    ).toEqual([nextMorning, nextMorning]);
+    expect(prisma.$executeRaw).not.toHaveBeenCalled();
+    expect(prisma.telegramChannel.findMany.mock.calls[0][0].where).toEqual({
+      workspaceId: 'ws',
+      isActive: true,
+      archivedAt: null,
+      id: { notIn: ['excluded'] },
+    });
+  });
+
   it('splits 100 channels into Telegram-sized batches and does not resend a confirmed batch', async () => {
     const counts = Array.from({ length: 100 }, (_, index) =>
       count(`c${index}`, 'PUBLISHED', 1),
@@ -179,6 +224,7 @@ describe('daily publication check', () => {
     expect(await first.service.processDueActions(now)).toEqual({
       processed: 1,
       sent: 2,
+      rejected: 0,
     });
     expect(first.prisma.telegramManagedPost.groupBy).toHaveBeenCalledTimes(1);
     expect(first.messages().every((html) => html.length < 4096)).toBe(true);
@@ -192,6 +238,7 @@ describe('daily publication check', () => {
     expect(await retry.service.processDueActions(now)).toEqual({
       processed: 1,
       sent: 1,
+      rejected: 0,
     });
     expect(retry.messages()[0]).toBe(first.messages()[1]);
   });
@@ -202,6 +249,7 @@ describe('daily publication check', () => {
     expect(await service.processDueActions(now)).toEqual({
       processed: 0,
       sent: 0,
+      rejected: 0,
     });
     expect(prisma.workspace.findMany.mock.calls[0][0].where).toEqual({
       telegramNotificationChatId: { not: null },

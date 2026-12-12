@@ -3,6 +3,7 @@ import { TelegramManagedPostStatus } from '@prisma/client';
 import { createHash } from 'node:crypto';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { TelegramBotApiError } from '../../../telegram/shared/bot/telegram-bot-api.client';
 import { ChannelReminderDeliveryService } from '../../operations/notifications/channel-reminder-delivery.service';
 import { publicationCheckMessages } from '../../operations/notifications/publication-check-message';
 import {
@@ -33,6 +34,7 @@ const NOT_PUBLISHED = [
 type DueWorkspace = {
   id: string;
   timezone: string | null;
+  publicationNotificationExcludedChannelIds: string[];
   publicationCheckSentKeys: string[];
 };
 
@@ -68,9 +70,11 @@ export class TelegramChannelPublicationCheckDueService {
         timezone: true,
         publicationCheckDueAt: true,
         publicationCheckSentKeys: true,
+        publicationNotificationExcludedChannelIds: true,
       },
     });
     let sent = 0;
+    let rejected = 0;
     let failure: Error | undefined;
     for (const workspace of workspaces) {
       const timezone = workspace.timezone || 'UTC';
@@ -87,17 +91,25 @@ export class TelegramChannelPublicationCheckDueService {
           data: { publicationCheckDueAt: morningAfter(today, timezone) },
         });
       } catch (error) {
-        failure ??=
-          error instanceof Error
-            ? error
-            : new Error('Daily publication check delivery failed');
+        // Telegram definitely refused the group (bot removed, chat gone):
+        // an hourly retry cannot help, so wait for the next daily occurrence.
+        const refused =
+          error instanceof TelegramBotApiError &&
+          error.confirmedRejection &&
+          error.errorCode !== 429;
+        if (refused) rejected += 1;
+        else
+          failure ??=
+            error instanceof Error
+              ? error
+              : new Error('Daily publication check delivery failed');
         await this.prisma.workspace
           .updateMany({
             where,
             data: {
-              publicationCheckDueAt: new Date(
-                now.getTime() + PUBLICATION_CHECK_RETRY_MS,
-              ),
+              publicationCheckDueAt: refused
+                ? morningAfter(today, timezone)
+                : new Date(now.getTime() + PUBLICATION_CHECK_RETRY_MS),
             },
           })
           .catch(() => undefined);
@@ -106,7 +118,7 @@ export class TelegramChannelPublicationCheckDueService {
     if (workspaces.length)
       notifyScheduledTaskDueWorkChanged(CHANNEL_REMINDERS_TASK_KEY);
     if (failure) throw failure;
-    return { processed: workspaces.length, sent };
+    return { processed: workspaces.length, sent, rejected };
   }
 
   private async report(
@@ -124,7 +136,11 @@ export class TelegramChannelPublicationCheckDueService {
     });
     const channels = member
       ? await this.prisma.telegramChannel.findMany({
-          where: { workspaceId: workspace.id, ...activePublicationChannels },
+          where: {
+            workspaceId: workspace.id,
+            ...activePublicationChannels,
+            id: { notIn: workspace.publicationNotificationExcludedChannelIds },
+          },
           orderBy: [{ title: 'asc' }, { id: 'asc' }],
           select: publicationNotificationChannelSelect,
         })

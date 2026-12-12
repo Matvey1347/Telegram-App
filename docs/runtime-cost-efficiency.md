@@ -329,9 +329,19 @@ and typically two Telegram messages, packed by text length (at most 90
 channels each). A delivered
 batch stores a receipt for the reported date so a retry does not resend it. A
 failed delivery moves only that workspace's due instant one hour ahead; other
-workspaces and the coverage reminders continue. Workspaces without a linked
+workspaces and the coverage reminders continue. When Telegram definitely
+refuses the group (the bot was removed), the check waits for the next daily
+occurrence instead of retrying hourly. Channels excluded from publication
+notifications are not reported. Workspaces without a linked
 group are never selected, so they add no timers, reads or writes. Receipts are
 replaced daily and need no separate retention.
+
+Known limits of the count: a published post keeps only its actual publication
+time, so a post planned for 23:40 that went out at 00:20 is counted in the next
+day and is absent from its planned day. A post whose outcome is not yet
+confirmed with Telegram (still `SCHEDULED` or `PUBLISHING` after its time) is
+reported as not published. The reported day is the day before the run, so a
+report missed during a full-day outage is not sent later.
 
 ### Campaign invite intervals
 

@@ -104,6 +104,23 @@ describe('TelegramSystemBotConnectionsService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('disarms the daily publication check when the group is disconnected', async () => {
+    prisma.workspaceMember.findFirst.mockResolvedValue({ role: 'owner' });
+    await notificationConnections.disconnectNotificationGroup(
+      'workspace-a',
+      'user-a',
+    );
+    expect(prisma.workspace.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'workspace-a' },
+        data: expect.objectContaining({
+          telegramNotificationChatId: null,
+          publicationCheckDueAt: null,
+        }),
+      }),
+    );
+  });
+
   it('consumes the group code once and stores workspace chat metadata', async () => {
     prisma.workspace.findFirst.mockResolvedValue({ id: 'workspace-a' });
     prisma.workspace.updateMany.mockResolvedValue({ count: 1 });
