@@ -13,7 +13,7 @@ export function useCrmConversationStatus(conversationId: string, contactId?: str
   return useMutation({
     mutationFn: (manualStatus: CrmBoardManualStatus | null) => crmSalesWorkflowApi.setStatus(conversationId, { manualStatus }),
     onMutate: async (manualStatus) => {
-      const snapshot = await beginInboxOptimistic(client);
+      const snapshot = await beginInboxOptimistic(client, conversationId, contactId);
       applyOptimisticStatus(client, conversationId, contactId, manualStatus);
       return { snapshot };
     },

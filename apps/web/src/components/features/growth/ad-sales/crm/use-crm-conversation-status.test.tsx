@@ -45,3 +45,16 @@ describe("useCrmConversationStatus", () => {
     expect(findInboxConversation(client, "a")?.manualSalesStatus).toBeUndefined();
   });
 });
+
+it("keeps live updates to other fields when a status write is rolled back", async () => {
+  let fail!: (error: Error) => void;
+  vi.spyOn(crmSalesWorkflowApi, "setStatus").mockReturnValue(new Promise((_, reject) => { fail = reject; }));
+  const { client, result } = setup();
+  act(() => result.current.mutate("VIP"));
+  await waitFor(() => expect(findInboxConversation(client, "a")?.clientStatus).toBe("VIP"));
+  const { patchInboxConversation } = await import("@/lib/features/growth/crm-inbox-cache");
+  patchInboxConversation(client, "a", { unreadCount: 5 });
+  fail(new Error("refused"));
+  await waitFor(() => expect(result.current.isError).toBe(true));
+  expect(findInboxConversation(client, "a")).toMatchObject({ clientStatus: "UNCLASSIFIED", unreadCount: 5 });
+});

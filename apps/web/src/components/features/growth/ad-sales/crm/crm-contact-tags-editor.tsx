@@ -50,9 +50,9 @@ export function CrmContactTagsEditor({
     ]),
     onMutate: async (ids) => {
       if (!optimisticId) return undefined;
-      const snapshot = await beginInboxOptimistic(queryClient);
+      const snapshot = await beginInboxOptimistic(queryClient, optimisticId);
       const known = new Map([...(tags.data ?? []), ...assignedTags].map((tag) => [tag.id, tag]));
-      applyOptimisticTags(queryClient, optimisticId, ids.flatMap((id) => known.get(id) ?? []));
+      applyOptimisticTags(queryClient, optimisticId, ids.flatMap((id) => known.get(id) ?? []), new Set([...(tags.data ?? []), ...assignedTags].filter(isCrmLocalTag).map(({ id }) => id)));
       return { snapshot };
     },
     onError: (_error, _ids, context) => rollbackInbox(queryClient, context?.snapshot),
@@ -61,7 +61,7 @@ export function CrmContactTagsEditor({
       if (conversationId) patchInboxConversation(queryClient, conversationId, { tags: assigned });
       else {
         patchCrmContactCaches(queryClient, { id: contact.id, tags: assigned });
-        if (inboxConversationId) patchInboxConversation(queryClient, inboxConversationId, { tags: assigned });
+        if (inboxConversationId) patchInboxConversation(queryClient, inboxConversationId, { tags: assigned.filter((tag) => !tag.systemKey) });
       }
       if (!conversationId) void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
       void queryClient.invalidateQueries({ queryKey: telegramCrmKeys.inboxFacets() });
