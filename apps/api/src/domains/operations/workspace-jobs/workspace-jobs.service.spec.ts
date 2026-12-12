@@ -151,8 +151,9 @@ function setup() {
   const authorize = jest.fn<Promise<boolean>, [string, unknown, string]>(
     (userId) => Promise.resolve(userId === 'author'),
   );
-  registry.register({ kind: 'cross_promotion.schedule', authorize });
-  registry.register({ kind: 'ad_sale.checkout', authorize });
+  const run = jest.fn().mockResolvedValue({ status: 'SUCCEEDED' });
+  registry.register({ kind: 'cross_promotion.schedule', authorize, run });
+  registry.register({ kind: 'ad_sale.checkout', authorize, run });
   const service = new WorkspaceJobsService(
     prisma as unknown as PrismaService,
     workspace as unknown as WorkspaceService,
