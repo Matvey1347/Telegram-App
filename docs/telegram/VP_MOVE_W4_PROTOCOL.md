@@ -39,13 +39,14 @@ listed.
    spaces, no quotes, no trailing comma. Any malformed value enables nobody.
    - `MANAGED_POST_MOVES_WORKSPACE_IDS`: the workspace ID from step 1;
    - `MANAGED_POST_MOVES_CHANNEL_IDS`: the channel ID from step 2.
-4. Check the gate before the fixture: ask to move a publication of another
-   channel of the same workspace, with `to` five minutes from now. It must
-   answer 403 "Moves are not enabled yet". Such a `to` can never be moved
-   (it is inside the ten-minute margin), so if the gate were open the answer
-   would be 400 and still nothing would change; stop and roll back then.
-5. Railway redeploys the service when a variable changes. Wait for the deploy
+4. Railway redeploys the service when a variable changes. Wait for the deploy
    and check that it is healthy. Do this outside a publication window.
+5. After the redeploy, check the gate before the fixture: ask to move a
+   publication of another channel of the same workspace, with `to` five
+   minutes from now. It must answer 403 "Moves are not enabled yet". Such a
+   `to` can never be moved (it is inside the ten-minute margin), so if the
+   gate were open the answer would be 400 and still nothing would change;
+   stop and roll back then.
 
 **Rollback:** delete both variables, or set them to empty, and let Railway
 redeploy. The endpoint then answers 403 "Moves are not enabled yet" to
@@ -57,7 +58,12 @@ changes.
 Create one VP plan in the "Test 2" workspace, titled with the marker. It has
 two publications in "Test 2", both scheduled natively in Telegram:
 
-- publication 1 at T1 = now + 60 minutes, deleted 2 hours after it goes out;
+- publication 1 at T1 = now + 60 minutes, deleted 2 hours after it goes out
+  (feedDurationHours=2). A VP placement stores this as an absolute time: its
+  `deleteAt` = T1 + 2 hours, in ISO, set when the plan is created. VP has no
+  `feedDurationHours` field (that one belongs to ad sales). Two hours is not
+  one of the post's 24/48/72-hour presets, so the post's `deleteAfterHours`
+  stays empty, and the plan's lifecycle deletes the post at `deleteAt`;
 - publication 2 at T2 = now + 90 minutes.
 
 Record these as they are created:
