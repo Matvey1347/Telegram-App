@@ -5,7 +5,10 @@ import type {
 } from "@telegram-system/shared";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
-import { useCrossPromotionScheduleJob } from "./use-cross-promotion-schedule-job";
+import {
+  useCrossPromotionResumeJob,
+  useCrossPromotionScheduleJob,
+} from "./use-cross-promotion-schedule-job";
 
 const track = vi.hoisted(() => vi.fn());
 vi.mock("@/providers/workspace-jobs-provider", () => ({
@@ -123,5 +126,67 @@ describe("useCrossPromotionScheduleJob", () => {
     const [first, second] = keys(scheduleJob);
     expect(second).not.toBe(first);
     expect(track).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useCrossPromotionResumeJob", () => {
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    track.mockReset();
+  });
+
+  it("starts the job of a saved draft and hands it to the shared job layer", async () => {
+    const resumeJob = vi
+      .spyOn(crossPromotionPlansApi, "resumeJob")
+      .mockResolvedValue(admitted("job-2"));
+    const { result } = renderHook(() => useCrossPromotionResumeJob());
+
+    await expect(result.current("plan-1")).resolves.toEqual({ id: "job-2" });
+
+    expect(resumeJob).toHaveBeenCalledExactlyOnceWith(
+      "plan-1",
+      expect.stringMatching(/^[A-Za-z0-9_-]{8,64}$/),
+    );
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-2" });
+  });
+
+  // A second key would be refused as "another job is running" although the
+  // first request did start the job.
+  it("repeats a request whose answer was lost under the same key, and each plan has its own", async () => {
+    const resumeJob = vi
+      .spyOn(crossPromotionPlansApi, "resumeJob")
+      .mockRejectedValueOnce(failure())
+      .mockResolvedValue(admitted("job-2"));
+    const { result } = renderHook(() => useCrossPromotionResumeJob());
+
+    await expect(result.current("plan-1")).rejects.toThrow();
+    await result.current("plan-2");
+    await result.current("plan-1");
+
+    const [lost, other, repeated] = keys(resumeJob);
+    expect(repeated).toBe(lost);
+    expect(other).not.toBe(lost);
+    // Answered: the next press on the same plan is a new request.
+    await result.current("plan-1");
+    expect(keys(resumeJob)[3]).not.toBe(lost);
+  });
+
+  it("shows the reason of a refusal and asks anew after it", async () => {
+    const resumeJob = vi
+      .spyOn(crossPromotionPlansApi, "resumeJob")
+      .mockRejectedValueOnce(
+        failure(409, "The promotion is being changed right now"),
+      )
+      .mockResolvedValue(admitted("job-2"));
+    const { result } = renderHook(() => useCrossPromotionResumeJob());
+
+    await expect(result.current("plan-1")).rejects.toThrow(
+      "The promotion is being changed right now",
+    );
+    await result.current("plan-1");
+
+    const [refusedKey, nextKey] = keys(resumeJob);
+    expect(nextKey).not.toBe(refusedKey);
+    expect(track).toHaveBeenCalledExactlyOnceWith({ id: "job-2" });
   });
 });

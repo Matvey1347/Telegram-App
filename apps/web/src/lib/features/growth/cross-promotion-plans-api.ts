@@ -136,19 +136,19 @@ export const crossPromotionPlansApi = {
       payload,
       onProgress,
     ),
-  resume: (
-    id: string,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
-  ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/resume-stream`,
-      undefined,
-      onProgress,
-    ),
+  /** Starts the server job that creates the posts a saved draft lacks. */
+  resumeJob: async (id: string, idempotencyKey: string) =>
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/resume-jobs`,
+        undefined,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   sendToBot: async (id: string) =>
     (await api.post<PublicationConfirmationDelivery>(
       `${basePath}/${id}/send-to-bot`, undefined, silentFeedbackConfig,

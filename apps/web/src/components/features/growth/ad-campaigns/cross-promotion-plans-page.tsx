@@ -36,7 +36,10 @@ import { PromoFormModal } from "./promo-form-modal";
 import { AdsHeaderActions } from "./ads-header-actions";
 import { adsSectionHeader } from "./ads-section-header";
 import { shouldUpdateHistoricalPromotion } from "./cross-promotion-plan-save-mode";
-import { useCrossPromotionScheduleJob } from "./use-cross-promotion-schedule-job";
+import {
+  useCrossPromotionResumeJob,
+  useCrossPromotionScheduleJob,
+} from "./use-cross-promotion-schedule-job";
 import { useAppToast } from "@/providers/toast-provider";
 import { useSendPublicationConfirmation } from "../use-send-publication-confirmation";
 import {
@@ -71,8 +74,9 @@ export function CrossPromotionPlansPage({
     qc.invalidateQueries({
       queryKey: telegramPublicationScheduleKeys.calendarRoot(),
     });
-  const { startOperation } = useAppToast();
+  const { pushToast, startOperation } = useAppToast();
   const scheduleJob = useCrossPromotionScheduleJob();
+  const resumeJob = useCrossPromotionResumeJob();
   const [folderFlow, setFolderFlow] = useState<PromotionFolderFlow | null>(() => {
     const folderId = searchParams.get("folderId");
     if (folderId) return { kind: "detail", folderId };
@@ -431,40 +435,11 @@ export function CrossPromotionPlansPage({
     },
   });
   const resumeMutation = useMutation({
-    mutationFn: async (plan: CrossPromotionPlan) => {
-      const operation = startOperation({
-        id: `cross-promotion-resume-${plan.id}`,
-        title: "Continuing mutual promotion",
-        message: "Checking saved publication progress…",
-        current: 0,
-        total: plan.publisherChannelIds.length + 2,
-      });
-      try {
-        const resumed = await crossPromotionPlansApi.resume(
-          plan.id,
-          (progress, current, total) =>
-            operation.update({ message: progress.message, current, total }),
-        );
-        operation.succeed({ message: "Promotion scheduling completed." });
-        return resumed;
-      } catch (error) {
-        operation.fail({
-          message:
-            error instanceof Error
-              ? error.message
-              : "Could not continue the promotion.",
-        });
-        throw error;
-      }
-    },
-    onSettled: async () => {
-      await Promise.all([
-        qc.invalidateQueries({
-          queryKey: crossPromotionPlanKeys.combined,
-        }),
-        refreshCalendar(),
-      ]);
-    },
+    mutationFn: (plan: CrossPromotionPlan) => resumeJob(plan.id),
+    // Progress and outcome are the job's toast; a refusal has only this.
+    onError: (error) => pushToast(error.message, "error"),
+    onSettled: () =>
+      qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined }),
   });
   const sendToBotMutation = useSendPublicationConfirmation(crossPromotionPlansApi.sendToBot);
   const refreshFolderLinks = useMutation({
