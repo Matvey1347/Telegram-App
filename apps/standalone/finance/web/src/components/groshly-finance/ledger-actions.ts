@@ -140,6 +140,8 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       categoryId?: string | null;
       /** Extra categories of one expense; the amount is split equally. */
       extraCategoryIds?: string[];
+      /** The edited expense was split; a single category must clear its items. */
+      hadSplits?: boolean;
       date?: string;
       emoji?: string | null;
       fromId: string;
@@ -269,7 +271,9 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
                 categoryId: split.categoryId,
               })),
             }
-          : {}),
+          : draft.hadSplits && editing?.id
+            ? { items: [] }
+            : {}),
         type:
           draft.type === "income" ? ("INCOME" as const) : ("EXPENSE" as const),
         amount: String(draft.amount),

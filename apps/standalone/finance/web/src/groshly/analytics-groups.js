@@ -18,7 +18,8 @@ export function analyticsAmount(transaction, grouping) {
 }
 
 export function analyticsRows(transactions, type, grouping, range) {
-  return transactions.filter((transaction) => {
+  const source = grouping === 'category' ? expandCategorySplits(transactions) : transactions;
+  return source.filter((transaction) => {
     if (range && (transaction.date < range.from || transaction.date > range.to)) return false;
     if (type === 'delta') return (transaction.type === 'income' || transaction.type === 'expense') && economicAmount(transaction) > 0;
     return transaction.type === type && analyticsAmount(transaction, grouping) > 0;
@@ -52,4 +53,36 @@ export function analyticsDescriptor(transaction, grouping, account, category, t)
     return { key: 'other', name: t('Інші платежі','Other payments'), emoji: '🧾' };
   }
   return { key: currentCategory?.id || 'unknown', name: currentCategory?.name || t('Інше','Other'), emoji: currentCategory?.emoji || '✨' };
+}
+
+/** Category parts of a transaction: its splits, or the single category. */
+export function categoryParts(transaction) {
+  const splits = transaction.splits;
+  if (Array.isArray(splits) && splits.length > 1)
+    return splits.map((part) => ({ categoryId: part.categoryId || '', amount: Number(part.amount) || 0 }));
+  return [{ categoryId: transaction.categoryId || '', amount: economicAmount(transaction) }];
+}
+
+/** One virtual row per category part so category totals add up to the operation. */
+export function expandCategorySplits(transactions) {
+  return transactions.flatMap((transaction) =>
+    transaction.type === 'expense' && transaction.splits?.length > 1
+      ? categoryParts(transaction).map((part, index) => ({
+          ...transaction,
+          id: `${transaction.id}#${index}`,
+          categoryId: part.categoryId,
+          amount: part.amount,
+          economicAmount: part.amount,
+          splits: undefined,
+        }))
+      : [transaction],
+  );
+}
+
+/** History drilldown from analytics: a split operation matches each of its categories. */
+export function matchesDrilldown(transaction, drill, account, category, t) {
+  const rows = drill.grouping === 'category' ? expandCategorySplits([transaction]) : [transaction];
+  return rows.some(
+    (row) => analyticsAmount(row, drill.grouping) > 0 && analyticsDescriptor(row, drill.grouping, account, category, t).key === drill.key,
+  );
 }
