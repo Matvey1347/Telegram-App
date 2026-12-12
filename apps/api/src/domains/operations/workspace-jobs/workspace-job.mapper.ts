@@ -5,6 +5,7 @@ import type {
   WorkspaceJobPhase,
   WorkspaceJobStatus,
   WorkspaceJobStepFailure,
+  WorkspaceJobSummary,
   WorkspaceJobSubjectType,
 } from '@telegram-system/shared';
 import { WORKSPACE_JOB_ATTEMPTS_EXHAUSTED } from './workspace-job-retry';
@@ -42,6 +43,32 @@ export function nextPollInMs(
   return Math.min(MAX_POLL_MS, Math.max(cadence, untilRetry));
 }
 
+/** What a card of the subject shows while its job runs. */
+export function toWorkspaceJobSummary(
+  row: Pick<
+    WorkspaceJobRow,
+    | 'id'
+    | 'kind'
+    | 'status'
+    | 'phase'
+    | 'progressCompleted'
+    | 'progressTotal'
+    | 'failedCount'
+  >,
+): WorkspaceJobSummary {
+  return {
+    id: row.id,
+    kind: row.kind as WorkspaceJobKind,
+    status: row.status as WorkspaceJobStatus,
+    progress: {
+      phase: row.phase as WorkspaceJobPhase,
+      completed: row.progressCompleted,
+      total: row.progressTotal,
+      failed: row.failedCount,
+    },
+  };
+}
+
 export function toWorkspaceJob(
   row: WorkspaceJobView,
   /** `canManage`: the viewer may edit the subject, so may cancel and retry. */
@@ -53,15 +80,7 @@ export function toWorkspaceJob(
     ? (row.failures as unknown as WorkspaceJobStepFailure[])
     : [];
   return {
-    id: row.id,
-    kind: row.kind as WorkspaceJobKind,
-    status: row.status as WorkspaceJobStatus,
-    progress: {
-      phase: row.phase as WorkspaceJobPhase,
-      completed: row.progressCompleted,
-      total: row.progressTotal,
-      failed: row.failedCount,
-    },
+    ...toWorkspaceJobSummary(row),
     subject:
       row.subjectType && row.subjectId
         ? {
