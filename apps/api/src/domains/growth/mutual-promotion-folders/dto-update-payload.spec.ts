@@ -38,12 +38,17 @@ describe('UpdateMutualPromotionFolderDto runtime validation', () => {
   it('accepts the payload the web form sends when editing a draft', async () => {
     await expect(pipe.transform(base, meta)).resolves.toBeDefined();
   });
-  it('accepts assignedMemberId null and expenseAllocation', async () => {
+  it('accepts an equal expense allocation over paid participants', async () => {
     await expect(
       pipe.transform(
         {
           ...base,
           assignedMemberId: null,
+          participants: base.participants.map((row) => ({
+            ...row,
+            role: 'PAID',
+            expense: null,
+          })),
           expenseAllocation: {
             mode: 'EQUAL',
             accountId: 'a1',
