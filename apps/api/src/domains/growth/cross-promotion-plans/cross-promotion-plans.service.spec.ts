@@ -212,6 +212,40 @@ function setup() {
 describe('CrossPromotionPlansService', () => {
   afterEach(() => jest.restoreAllMocks());
 
+  it('saves edited scheduling fields on the claimed plan without unlinking recovery evidence', async () => {
+    const { service, prisma, row } = setup();
+    const previousLink = { managedPostId: 'old-post', telegramChannelId: 'publisher-1' };
+    const plan = { ...row, status: 'RESCHEDULING', placementPostIds: [previousLink] };
+    prisma.crossPromotionPlan.updateMany.mockImplementation(({ where, data }) => {
+      if (where.workspaceId !== plan.workspaceId || where.status !== plan.status)
+        return { count: 0 };
+      Object.assign(plan, data);
+      return { count: 1 };
+    });
+    const edited = {
+      ...payload,
+      title: 'Edited title',
+      publicationPost: { ...payload.publicationPost, text: 'Edited content' },
+      scheduledAt: '2026-09-16T08:00:00.000Z',
+    };
+
+    await service.markRescheduling('user-1', plan.id, 'Scheduling refused', edited);
+
+    expect(plan).toMatchObject({
+      status: 'DRAFT',
+      title: edited.title,
+      publicationPost: edited.publicationPost,
+      scheduledAt: new Date(edited.scheduledAt),
+      nextDueAt: null,
+      lastError: 'Scheduling refused',
+      placementPostIds: [previousLink],
+    });
+    await expect(
+      service.markRescheduling('user-1', plan.id, 'Late failure', payload),
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(plan.title).toBe(edited.title);
+  });
+
   it('rejects a repeat placement before creating another plan', async () => {
     const { service, prisma } = setup();
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({

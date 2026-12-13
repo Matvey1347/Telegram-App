@@ -28,6 +28,7 @@ import {
   firstLifecycleAt,
   firstPartnerPublicationAt,
   nextPublisherDeletionAt,
+  replacementPlanFields,
 } from './cross-promotion-plan-input';
 import { crossPromotionTrackingPatch } from './cross-promotion-tracking-patch';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
@@ -676,11 +677,21 @@ export class CrossPromotionPlansService {
     return this.readService.shape(workspaceId, row);
   }
 
-  async markRescheduling(userId: string, id: string, lastError: string | null) {
+  async markRescheduling(
+    userId: string,
+    id: string,
+    lastError: string | null,
+    recoveryDraft?: CreateCrossPromotionPlanDto,
+  ) {
     const workspaceId = await this.workspace(userId);
     const updated = await this.prisma.crossPromotionPlan.updateMany({
-      where: { id, workspaceId },
+      where: { id, workspaceId, ...(recoveryDraft && { status: 'RESCHEDULING' }) },
       data: {
+        ...(recoveryDraft && {
+          ...replacementPlanFields(recoveryDraft),
+          partnerTelegramUsername: recoveryDraft.partnerTelegramUsername?.trim() || null,
+          nextDueAt: null,
+        }),
         status: 'DRAFT',
         lastError,
       },
@@ -705,17 +716,7 @@ export class CrossPromotionPlansService {
     const row = await this.prisma.crossPromotionPlan.update({
       where: { id, workspaceId },
       data: {
-        advertiserId: dto.advertiserId || null,
-        kind: dto.kind,
-        title: dto.title.trim(),
-        publisherChannelIds: normalized.publisherChannelIds,
-        partnerChannelIds: normalized.partnerChannelIds,
-        targets: dto.targets as unknown as Prisma.InputJsonValue,
-        publicationPost: dto.publicationPost,
-        scheduledAt: new Date(dto.scheduledAt),
-        trackingEndsAt: dto.trackingEndsAt
-          ? new Date(dto.trackingEndsAt)
-          : null,
+        ...replacementPlanFields(dto),
         nextDueAt: firstLifecycleAt(dto),
         baselineTargetCounters: normalized.links.map((link) => ({
           inviteLinkId: link.id,

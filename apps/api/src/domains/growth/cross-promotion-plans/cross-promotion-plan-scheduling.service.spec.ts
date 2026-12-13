@@ -918,6 +918,11 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
   it('keeps a failed edit as a truthful draft without deleting shared system groups', async () => {
     const { service, plans, telegram, systemPostGroups } = setup();
+    const edited = {
+      ...payload,
+      title: 'Edited promotion',
+      publicationPost: { ...payload.publicationPost, text: 'Replacement text' },
+    };
     telegram.scheduleManagedPost.mockRejectedValueOnce(
       new Error('Telegram rejected edited schedule'),
     );
@@ -926,7 +931,7 @@ describe('CrossPromotionPlanSchedulingService', () => {
       service.replaceAndSchedule(
         'user-1',
         'plan-1',
-        payload,
+        edited,
         jest.fn(),
         new AbortController().signal,
       ),
@@ -944,6 +949,7 @@ describe('CrossPromotionPlanSchedulingService', () => {
       'user-1',
       'plan-1',
       'Telegram rejected edited schedule',
+      edited,
     );
   });
 });
