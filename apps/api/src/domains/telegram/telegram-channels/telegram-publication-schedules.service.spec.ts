@@ -455,6 +455,20 @@ describe('TelegramPublicationSchedulesService', () => {
     expect(prisma.telegramPost.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ workspaceId: 'workspace-1' }),
     }));
+
+    // One ordinary publication and one oversized album must not leave the
+    // former visible as if the response's observation were complete.
+    prisma.telegramPost.findMany.mockClear();
+    prisma.telegramManagedPost.findMany.mockResolvedValue([
+      { id: 'm1', telegramChannelId: 'channel-1', telegramMessageIds: ['a'], scheduledAt: null },
+      { id: 'm2', telegramChannelId: 'channel-2', telegramMessageIds: Array.from({ length: 1000 }, (_, i) => `album-${i}`), scheduledAt: new Date('2020-01-01T11:00:00Z') },
+      { id: 'm3', telegramChannelId: 'channel-1', telegramMessageIds: ['d'], scheduledAt: new Date('2020-01-01T12:00:00Z') },
+    ]);
+    const oversized = await service.calendar('user-1', {
+      scheduleId: 'schedule-1', from: '2020-01-01T00:00:00Z', to: '2020-01-02T00:00:00Z',
+    });
+    expect(oversized.events.map((event) => event.observedViews)).toEqual([undefined, undefined]);
+    expect(prisma.telegramPost.findMany).not.toHaveBeenCalled();
   });
 
   it('uses the future per-publisher VP placement instead of the plan anchor date', async () => {

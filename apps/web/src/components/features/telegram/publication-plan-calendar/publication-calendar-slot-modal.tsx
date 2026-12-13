@@ -37,7 +37,7 @@ export function EventMarker({
         </span>
       ) : null}
       {event.kind === "VP" && event.observedViews != null ? (
-        <span className="whitespace-nowrap tabular-nums" aria-label="Observed views" title="Observed views for displayed placements">
+        <span className="whitespace-nowrap tabular-nums" aria-label="Latest synced views" title="Latest synced views for available displayed placements">
           {event.observedViews > 0 && event.observedViews < 50
             ? "<0,1"
             : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(event.observedViews / 1000)} тыс.

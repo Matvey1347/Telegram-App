@@ -645,8 +645,10 @@ The calendar reuses stored post observations for the displayed VP placements.
 One workspace-scoped managed-post batch and one workspace-scoped Telegram-post
 batch are issued only when linked placements exist; there are no per-tile HTTP
 requests, writes, Telegram calls, timers, or retention changes. At 100 channels
-the query count remains two; result size scales with linked deliveries and
-message IDs within the existing 250-plan calendar limit. Missing observations
+the query count remains at most two, with at most 500 managed IDs and 1,000
+message keys in the respective reads. If either budget is exceeded, all view
+counts in the response are hidden rather than showing an incomplete sum.
+The existing 250-plan read still bounds the plan count, not JSON size. Missing observations
 remain absent; album messages use their maximum and distinct observed
 placements are summed. Idle Neon and Railway baselines are unchanged;
 production resource measurements are pending.

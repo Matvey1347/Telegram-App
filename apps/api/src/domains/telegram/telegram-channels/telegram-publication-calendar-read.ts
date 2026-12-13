@@ -326,15 +326,24 @@ export async function readTelegramPublicationCalendar(
     });
   });
   const managedIds = [...new Set(links.map((link) => link.managedPostId))];
-  const managedPosts = managedIds.length ? await prisma.telegramManagedPost.findMany({
+  // Suppress the whole response's view counts when either batch exceeds its
+  // budget; returning a partial sum would imply complete observation.
+  const managedPosts = managedIds.length && managedIds.length <= 500 ? await prisma.telegramManagedPost.findMany({
     where: { workspaceId, id: { in: managedIds } },
     select: { id: true, telegramChannelId: true, telegramMessageIds: true, scheduledAt: true },
   }) : [];
   const managedById = new Map(managedPosts.map((post) => [post.id, post]));
-  const postKeys = managedPosts.flatMap((post) => post.telegramMessageIds.map((telegramMessageId) => ({
-    telegramChannelId: post.telegramChannelId, telegramMessageId,
-  })));
-  const observedPosts = postKeys.length ? await prisma.telegramPost.findMany({
+  const postKeys: Array<{ telegramChannelId: string; telegramMessageId: string }> = [];
+  let withinMessageBudget = managedIds.length <= 500;
+  for (const post of managedPosts) {
+    if (postKeys.length + post.telegramMessageIds.length > 1000) {
+      withinMessageBudget = false;
+      break;
+    }
+    for (const telegramMessageId of post.telegramMessageIds)
+      postKeys.push({ telegramChannelId: post.telegramChannelId, telegramMessageId });
+  }
+  const observedPosts = withinMessageBudget && postKeys.length ? await prisma.telegramPost.findMany({
     where: { workspaceId, OR: postKeys },
     select: { telegramChannelId: true, telegramMessageId: true, viewsCount: true },
   }) : [];
