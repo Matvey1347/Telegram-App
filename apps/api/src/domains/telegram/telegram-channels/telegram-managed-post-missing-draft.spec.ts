@@ -28,6 +28,7 @@ function setup() {
     createdAt: new Date('2026-12-01T10:00:00Z'),
     updatedAt: new Date('2026-12-02T10:00:00Z'),
     scheduledAt: new Date('2026-12-08T10:00:00Z'),
+    publicationSlotId: 'original-slot',
   };
   let current = { ...post };
   const persist = jest.fn(
@@ -119,6 +120,7 @@ describe('return a confirmed missing native schedule to drafts', () => {
       expect.objectContaining({
         scheduledAt: post.scheduledAt,
         telegramScheduledMessageIds: ['192'],
+        lastTelegramSyncNote: expect.stringContaining('original-slot'),
       }),
       'before_return_missing_native_to_draft',
       'actor',

@@ -575,9 +575,18 @@ export class TelegramManagedPostPublicationService {
       : await this.cancelScheduledManagedPost(workspaceId, post);
     const draftPost = await this.prisma.$transaction(async (tx) => {
       const guard = onlyIfMissing ? await missingNativeDraftGuard(tx, post) : {};
+      const beforeDraft = onlyIfMissing && post.publicationSlotId
+        ? {
+            ...post,
+            lastTelegramSyncNote: [
+              post.lastTelegramSyncNote,
+              `Previous publication slot ID ${post.publicationSlotId}.`,
+            ].filter(Boolean).join('\n'),
+          }
+        : post;
       const revisionSaved = await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
-        post,
+        beforeDraft,
         onlyIfMissing ? 'before_return_missing_native_to_draft' : 'before_return_to_draft',
         userId,
       );

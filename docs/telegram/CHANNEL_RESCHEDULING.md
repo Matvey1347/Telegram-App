@@ -337,5 +337,6 @@ native post already marked missing. The original sender's current queue and
 bounded channel history must both be readable. Matching messages, possible
 replacements, existing drafts, claims and unfinished operations block the change.
 The command preserves the post and records its previous slot and scheduled IDs
-in its revision. It uses two Telegram reads per selected post and no Telegram
+in its revision. The revision note also retains the publication slot ID when
+one was assigned. The command uses two Telegram reads per selected post and no Telegram
 mutations. The lookup is explicit and bounded, with no background work.
