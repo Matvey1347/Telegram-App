@@ -173,11 +173,11 @@ function quotaWindow(a,key,label,now){
   const used=a[key+"Pct"], reset=a[key+"ResetsAt"], age=now-Date.parse(a.observedAt);
   const known=Number.isFinite(used), ended=Date.parse(reset)<=now;
   const status=ended?"сброс прошёл · ждём новое наблюдение":
-    !known?"неизвестно":!(age>=0&&age<=3600000)?"устарело":"свежее";
+    !known?"неизвестно":!(age>=0&&age<=3600000)||!Number.isFinite(Date.parse(reset))?"устарело":"свежее";
   const fill=Math.max(0,Math.min(100,used));
   const reserve=key==="weekly"?a.minFreeWeeklyPct??10:key==="fiveHour"?a.minFreeFiveHourPct:0;
   return `<div class="row"><span>${label}</span><b>${known?used+"%":"—"}</b><span class="muted small">${status} · сброс ${fmt(reset)}</span></div>
-    ${known&&!ended?`<div class="bar limit-bar" aria-hidden="true"><i style="width:${fill}%;background:var(--blue)"></i>${reserve?`<b style="left:${100-reserve}%"></b>`:""}</div>`:""}`;
+    ${status==="свежее"?`<div class="bar limit-bar" aria-hidden="true"><i style="width:${fill}%;background:var(--blue)"></i>${reserve?`<b style="left:${100-reserve}%"></b>`:""}</div>`:""}`;
 }
 function budget(){const B=SNAP.budget;if(!B)return `<div class="card"><h2>Бюджет токенов</h2><p class="muted">В этом снимке нет данных о бюджете.</p></div>`;
   const k=n=>Math.round(n/1000).toLocaleString("ru-RU")+"k",pc=x=>Math.round(x*100)+"%",max=Math.max(1,...B.trend.map(w=>w.tokensPerTask));

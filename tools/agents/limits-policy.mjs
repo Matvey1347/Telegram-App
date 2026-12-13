@@ -53,6 +53,18 @@ export function inEveningGuard(evening, now = new Date(), leadMinutes = 300) {
   return start <= end ? t >= start && t < end : t >= start || t < end;
 }
 
+// A reset is a deadline for an observation, never evidence of a new quota.
+export function quotaWindowFresh(reading, window, now = new Date()) {
+  const age = now.getTime() - Date.parse(reading?.observedAt);
+  return !reading?.error && !reading?.denied && Number.isFinite(reading?.[`${window}Pct`]) &&
+    age >= 0 && age <= QUOTA_MAX_AGE_MS && Date.parse(reading?.[`${window}ResetsAt`]) > now.getTime();
+}
+
+export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {} }) {
+  return family === "claude" ? 0 : instance === config.temporaryCodexPlus?.proInstance ? 10
+    : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
+}
+
 // Returns why an instance must not get new work, or null when it may.
 export function checkPolicy({ instance, family, model = "", config = {}, usage = {}, now = new Date() }) {
   const accountId = accountForInstance(instance, family, config);
@@ -96,24 +108,22 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
     }
   }
   if (!reading) return null;
-  const minFree = family === "claude" ? 0
-    : isDima ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
-    : instance === route?.proInstance ? 10
-    : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
-  if (reading.weeklyPct !== undefined && reading.weeklyPct >= 100 - minFree) {
+  const minFree = isDima ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
+    : effectiveWeeklyReserve({ family, instance, policy, config });
+  if (quotaWindowFresh(reading, "weekly", now) && reading.weeklyPct >= 100 - minFree) {
     const resets = reading.weeklyResetsAt && Date.parse(reading.weeklyResetsAt) <= now.getTime();
     if (!resets) return `${name}: неделя ${reading.weeklyPct}%, резерв ${minFree}%`;
   }
-  if (/fable/i.test(model) && reading.fableWeeklyPct !== undefined) {
+  if (/fable/i.test(model) && quotaWindowFresh(reading, "fableWeekly", now)) {
     const cap = policy.fableMaxWeeklyPct ?? DEFAULT_FABLE_MAX_WEEKLY_PCT;
     const resets = reading.fableWeeklyResetsAt && Date.parse(reading.fableWeeklyResetsAt) <= now.getTime();
     if (!resets && reading.fableWeeklyPct >= cap) return `${name}: Fable ${reading.fableWeeklyPct}% недели, потолок ${cap}%`;
   }
-  if (reading.fiveHourPct >= 100 &&
+  if (quotaWindowFresh(reading, "fiveHour", now) && reading.fiveHourPct >= 100 &&
       !(Date.parse(reading.fiveHourResetsAt) <= now.getTime()))
     return `${name}: 5-часовой лимит исчерпан`;
   const ev = isDima ? DIMA_NIGHT : policy.evening;
-  if (ev && reading.fiveHourPct !== undefined && inEveningGuard(ev, now, isDima ? 0 : 300)) {
+  if (ev && quotaWindowFresh(reading, "fiveHour", now) && inEveningGuard(ev, now, isDima ? 0 : 300)) {
     const resets = reading.fiveHourResetsAt && Date.parse(reading.fiveHourResetsAt) <= now.getTime();
     if (!resets && reading.fiveHourPct >= 100 - ev.minFreeFiveHourPct)
       return `${name}: 5 ч ${reading.fiveHourPct}%, вечерний резерв ${ev.minFreeFiveHourPct}%`;

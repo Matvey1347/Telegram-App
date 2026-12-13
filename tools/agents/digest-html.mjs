@@ -1,3 +1,4 @@
+import { quotaWindowFresh } from "./limits-policy.mjs";
 // Development-only: the owner's progress email. Dark cards built from tables
 // and inline styles only, so Gmail (web and phone) renders it as designed.
 // Data: tasks/*.md, the collected limit state and optional deploy notes.
@@ -139,7 +140,7 @@ const fmtDate = (iso) =>
 function limitRow(a, dayDelta, now) {
   const minFree = a.minFreeWeeklyPct ?? 10;
   const used = a.weeklyPct;
-  const stale = a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) <= now.getTime();
+  const stale = !quotaWindowFresh(a, "weekly", now);
   const color = a.blocked ? C.gray : a.skippedUntil ? C.red : used === undefined ? C.gray : used >= 100 - minFree ? C.red : used >= 70 ? C.amber : C.green;
   const fill = stale || used === undefined ? 0 : Math.min(100, used);
   const parts = [
@@ -162,7 +163,7 @@ function limitRow(a, dayDelta, now) {
   const fiveHour = a.evening ? ` · 5 ч ${a.evening.minFreeFiveHourPct}% с ${a.evening.from} до ${a.evening.to}`
     : a.minFreeFiveHourPct ? ` · 5 ч ${a.minFreeFiveHourPct}%` : "";
   const note = `${windows.join(" / ")} · резерв недели ${reserve}${fiveHour} · источник ${a.quotaSource ?? "неизвестен"} · данные от ${fmtDate(a.observedAt)}${a.error ? " · чтение не подтверждено" : ""}${dayDelta !== undefined ? ` · за сутки +${r1(dayDelta)} п.п.` : ""}`;
-  return `<tr><td style="padding:10px 0 0 0;${txt(15, C.text, 600)}">${esc(a.label)}</td><td align="right" style="padding:10px 0 0 0;${txt(15, color, 700)};white-space:nowrap">${a.blocked ? "не трогаем" : stale ? "обновился" : a.skippedUntil ? "ждём сброса" : `${used ?? "?"}%`}</td></tr>
+  return `<tr><td style="padding:10px 0 0 0;${txt(15, C.text, 600)}">${esc(a.label)}</td><td align="right" style="padding:10px 0 0 0;${txt(15, color, 700)};white-space:nowrap">${a.blocked ? "не трогаем" : stale ? "неизвестно" : a.skippedUntil ? "ждём сброса" : `${used ?? "?"}%`}</td></tr>
 <tr><td colspan="2">${bar(parts, 10).replace("margin:16px 0 10px", "margin:6px 0 4px")}<div style="${txt(12, C.muted)}">${esc(note)}</div></td></tr>`;
 }
 
@@ -221,9 +222,9 @@ export function optimizationPlan({ tasks, state, now = new Date() }) {
   const claude = state?.accounts?.find((a) => a.id === "claude");
   const codex = (state?.accounts ?? []).filter((a) => a.provider === "codex" && !a.blocked);
   const codexReady = codex.some(
-    (a) => !a.skippedUntil && a.weeklyPct !== undefined && (a.weeklyPct < 100 - (a.minFreeWeeklyPct ?? 10) || Date.parse(a.weeklyResetsAt) < now.getTime()),
+    (a) => !a.skippedUntil && quotaWindowFresh(a, "weekly", now) && a.weeklyPct < 100 - (a.minFreeWeeklyPct ?? 10),
   );
-  if (claude?.weeklyPct !== undefined && claude.weeklyResetsAt) {
+  if (quotaWindowFresh(claude, "weekly", now)) {
     const left = (Date.parse(claude.weeklyResetsAt) - now.getTime()) / (24 * 3600 * 1000);
     const pace = Math.round(((7 - Math.max(0, left)) / 7) * 90);
     if (claude.weeklyPct + 10 < pace)
@@ -231,7 +232,7 @@ export function optimizationPlan({ tasks, state, now = new Date() }) {
   }
   if (!codexReady) {
     const next = codex.map((a) => a.skippedUntil ?? a.weeklyResetsAt).filter(Boolean).sort()[0];
-    out.push(`Codex сейчас недоступен${next ? ` (основной аккаунт обновится ${fmtDate(next)})` : ""}: всё идёт на Claude, тяжёлую реализацию вернём на Codex после сброса.`);
+    out.push(`Свежий доступный резерв Codex не подтверждён${next ? ` (сброс ${fmtDate(next)})` : ""}; доступность проверит провайдер.`);
   } else out.push("Codex доступен: объёмная реализация, тесты и миграции на Codex, план и ревью на Claude.");
   for (const [id, r] of Object.entries(state?.perTask ?? {})) {
     const total = r.claude + r.codex;
