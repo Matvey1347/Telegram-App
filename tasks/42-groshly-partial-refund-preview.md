@@ -6,7 +6,7 @@ stage: 1
 status: accepting
 order: 63
 depends: []
-links: PR #109 (merge 98a3f286); код в деплойных SHA b63a8d31 и 524d0864 (Railway, ALL API, SUCCESS); регрессия groshly-special-transactions.test.tsx есть. Приёмка агентом на проде не выполнена, статус done не ставится
+links: PR #109 (98a3f286); веб Groshly: Vercel finance_web production READY на 524d0864 (PR #175); регрессия groshly-special-transactions.test.tsx. Приёмка агентом по сценарию на проде не выполнена, done не ставится
 estimate: 2
 ---
 В превью транзакции с частичным возвратом не видно, что возврат частичный, какой долг привязан, какая сумма фактических трат и какая в долг. Показать.
