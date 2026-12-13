@@ -96,7 +96,7 @@ test("site refresh is throttled and single-flight", () => {
   const dir = mkdtempSync(join(tmpdir(), "nexeloq-site-"));
   process.env.NEXELOQ_AGENT_STATE = dir;
   try {
-    writeFileSync(join(dir, "site-last-publish"), "x");
+    writeFileSync(join(dir, "site-last-local-build"), "x");
     assert.equal(publishNow({ tasks: [], deploy: false }), "throttled");
     writeFileSync(join(dir, "site-publish.lock"), "1");
     assert.equal(publishNow({ tasks: [], deploy: false, minGapMs: 0 }), "busy");
@@ -158,7 +158,7 @@ echo 'https://fixture.vercel.app'
 `, { mode: 0o700 });
   const main = spawnSync("git", ["rev-parse", "--verify", "origin/main"], { encoding: "utf8" });
   const sha = (main.status === 0 ? main.stdout : execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })).trim();
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
   const run = (args, limit = "0") => {
     const result = spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8", env: { ...env, TEST_VERCEL_LIMIT: limit } });
     assert.equal(result.status, 0, result.stderr);
@@ -217,7 +217,8 @@ echo 'https://fixture.vercel.app'
   assert.match(run(["site", "--no-deploy"]).stderr, /site-local/);
   assert.equal(read("site/data/index.json"), productionIndex);
   assert.match(run(["publish", "--no-deploy"]).stderr, /throttled/);
-  assert.equal(history().length, 2);
+  // Local --no-deploy builds keep their snapshots apart: the published history is not written over.
+  assert.equal(history().length, 1);
   assert.equal(release().publishedAt, latest.at);
 });
 
@@ -230,7 +231,7 @@ if [ "$TEST_VERCEL_LIMIT" = "1" ]; then echo 'Error: api-deployments-free-per-da
 echo 'https://fixture.vercel.app'
 `, { mode: 0o700 });
   const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
   const run = (args, limit = "0") => {
     const r = spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), ...args], { encoding: "utf8", env: { ...env, TEST_VERCEL_LIMIT: limit } });
     assert.equal(r.status, 0, r.stderr);
@@ -269,6 +270,9 @@ echo 'https://fixture.vercel.app'
   assert.deepEqual(shown(failed.stdout), { ready: [2, 5], total: 5, stages: [2, 1, 2] });
   assert.deepEqual(counts(failed.stdout), counts(first));
   assert.match(failed.stdout, /Локальный снимок от/);
+  assert.match(run(["site"]).stderr, /throttled/);
+  assert.match(run(["digest", "--no-collect", "--publish"]).stderr, /throttled/);
+  utimesSync(join(dir, "site-last-attempt"), new Date(0), new Date(0));
   // After success the email equals the site index; local files of the worktree are not read.
   writeFileSync(new URL("../../tasks/zz-local-only.md", import.meta.url), task({ id: 9999 }));
   t.after(() => rmSync(new URL("../../tasks/zz-local-only.md", import.meta.url), { force: true }));

@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadMainTasks } from "./progress.mjs";
+import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
 import { checkPolicy, enabledProviderInstances, quotaObservationFresh } from "./limits-policy.mjs";
 import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -239,7 +240,7 @@ function refreshGraph() {
 }
 
 function refreshSite() {
-  if (process.env.NEXELOQ_NO_SITE_REFRESH) return;
+  if (process.env.NEXELOQ_NO_SITE_REFRESH || !isPublisherCheckout(join(dirname(fileURLToPath(import.meta.url)), "..", ".."))) return;
   try {
     const here = dirname(fileURLToPath(import.meta.url));
     spawn(process.execPath, [join(here, "progress.mjs"), "publish"], { detached: true, stdio: "ignore", cwd: join(here, "..", "..") }).unref();
