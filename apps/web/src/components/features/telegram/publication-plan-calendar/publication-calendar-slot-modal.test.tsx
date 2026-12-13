@@ -1,0 +1,35 @@
+import { render, screen } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
+import { EventMarker } from "./publication-calendar-slot-modal";
+
+const baseEvent: TelegramPublicationPlanCalendarEvent = {
+  id: "placement-1",
+  channelId: "channel-1",
+  scheduledAt: "2026-10-24T07:10:00.000Z",
+  title: "Autumn launch",
+  kind: "AD",
+  slotId: null,
+};
+
+describe("EventMarker test-channel flag", () => {
+  it("marks events on a test channel with a Test badge", () => {
+    render(<EventMarker event={{ ...baseEvent, channelIsTest: true }} />);
+
+    expect(screen.getByTestId("calendar-test-badge")).toHaveTextContent("Test");
+  });
+
+  it("does not mark events on a live channel", () => {
+    render(<EventMarker event={{ ...baseEvent, channelIsTest: false }} />);
+
+    expect(screen.queryByTestId("calendar-test-badge")).toBeNull();
+    expect(screen.getByText("Ad")).toBeInTheDocument();
+  });
+
+  it("keeps events without the flag unmarked for older payloads", () => {
+    render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />);
+
+    expect(screen.queryByTestId("calendar-test-badge")).toBeNull();
+    expect(screen.getByText("VP")).toBeInTheDocument();
+  });
+});

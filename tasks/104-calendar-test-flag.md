@@ -3,7 +3,7 @@ id: 104
 title: Календарь: тестовые публикации и размещения помечаются флагом «тест»
 project: nexeloq
 stage: 2
-status: queued
+status: in_progress
 order: 30
 depends: []
 links: слова владельца 2026-12-12 (скриншот календаря)

@@ -432,7 +432,10 @@ export function PublicationPlanCalendarPage() {
                                     : "Ad slot"}
                                 </span>
                                 {events.length ? (
-                                  <EventMarker event={events[0]} />
+                                  <EventMarker
+                                    event={events[0]}
+                                    showTestBadge={events.every((event) => event.channelIsTest === true)}
+                                  />
                                 ) : (
                                   <span className="text-neutral-600">—</span>
                                 )}

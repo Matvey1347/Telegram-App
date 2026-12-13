@@ -295,6 +295,60 @@ describe('TelegramPublicationSchedulesService', () => {
     occurrencesSpy.mockRestore();
   });
 
+  it('flags calendar events on test channels so they can be marked as test', async () => {
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue(
+      [
+        {
+          channelId: 'channel-test',
+          selectionMode: 'FULL',
+          selectedSlots: [],
+          channel: { isTest: true },
+        },
+        {
+          channelId: 'channel-live',
+          selectionMode: 'FULL',
+          selectedSlots: [],
+          channel: { isTest: false },
+        },
+      ],
+    );
+    prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({
+      id: 'schedule-1',
+      workspace: { timezone: 'UTC' },
+      slots: [],
+    });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([]);
+    const placement = (id: string, telegramChannelId: string) => ({
+      id,
+      telegramAdSaleId: 'sale-1',
+      telegramChannelId,
+      scheduledAt: new Date('2026-10-24T07:10:00.000Z'),
+      sale: {
+        title: 'Autumn launch',
+        advertiserName: 'Advertiser',
+        advertiser: { avatarIcon: null, crmPeers: [] },
+      },
+    });
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([
+      placement('placement-test', 'channel-test'),
+      placement('placement-live', 'channel-live'),
+    ]);
+
+    const calendar = await service.calendar('user-1', {
+      scheduleId: 'schedule-1',
+      from: '2026-10-24T00:00:00.000Z',
+      to: '2026-10-25T00:00:00.000Z',
+    });
+
+    const byId = Object.fromEntries(
+      calendar.events.map((event) => [event.id, event.channelIsTest]),
+    );
+    expect(byId).toEqual({
+      'placement-test': true,
+      'placement-live': false,
+    });
+  });
+
   it('resolves the default calendar schedule without waiting for a schedule id', async () => {
     prisma.telegramAdSalePlacement.findMany.mockResolvedValue([]);
     prisma.crossPromotionPlan.findMany.mockResolvedValue([]);

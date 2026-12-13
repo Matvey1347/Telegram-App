@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { PublicationPlanCalendarPage } from "./publication-plan-calendar-page";
@@ -84,7 +84,8 @@ describe("PublicationPlanCalendarPage loading", () => {
 });
 
 describe("PublicationPlanCalendarPage slot events", () => {
-  const scheduledAt = `${new Date().toISOString().slice(0, 10)}T18:10:00.000Z`;
+  const date = new Date().toISOString().slice(0, 10);
+  const scheduledAt = `${date}T18:10:00.000Z`;
   const ad = (id: string, channelId: string, title: string) => ({
     id,
     channelId,
@@ -94,7 +95,7 @@ describe("PublicationPlanCalendarPage slot events", () => {
     slotId: "slot-1810",
   });
 
-  async function renderWith(events: ReturnType<typeof ad>[]) {
+  async function renderWith(events: Awaited<ReturnType<typeof calendarMock>>["events"]) {
     listMock.mockResolvedValue([
       { id: "plan-1", isDefault: true, assignedChannelsCount: 2, name: "Plan" },
     ] as Awaited<ReturnType<typeof listMock>>);
@@ -114,11 +115,46 @@ describe("PublicationPlanCalendarPage slot events", () => {
         <PublicationPlanCalendarPage />
       </QueryClientProvider>,
     );
-    fireEvent.click(await screen.findByRole("button", { name: /18:10/ }));
   }
+
+  it("marks test-channel tiles in the calendar grid", async () => {
+    await renderWith([
+      { ...ad("test-ad", "channel-a", "Test channel ad"), channelIsTest: true },
+      {
+        ...ad("live-vp", "channel-b", "Live channel VP"),
+        scheduledAt: `${date}T19:10:00.000Z`,
+        kind: "VP",
+        slotId: null,
+        channelIsTest: false,
+      },
+    ]);
+
+    const testTile = await screen.findByRole("button", { name: /Test channel ad/ });
+    const liveTile = await screen.findByRole("button", { name: /Live channel VP/ });
+
+    expect(within(testTile).getByText("Test")).toBeTruthy();
+    expect(within(liveTile).queryByText("Test")).toBeNull();
+  });
+
+  it("marks individual publications in a slot shared by test and live channels", async () => {
+    await renderWith([
+      { ...ad("test", "channel-a", "Test channel ad"), channelIsTest: true },
+      { ...ad("live", "channel-b", "Live channel ad"), channelIsTest: false },
+    ]);
+
+    const slot = await screen.findByRole("button", { name: /18:10/ });
+    expect(within(slot).queryByText("Test")).toBeNull();
+    fireEvent.click(slot);
+
+    const testAd = await screen.findByRole("button", { name: /Test channel ad/ });
+    const liveAd = await screen.findByRole("button", { name: /Live channel ad/ });
+    expect(within(testAd).getByText("Test")).toBeTruthy();
+    expect(within(liveAd).queryByText("Test")).toBeNull();
+  });
 
   it("lists both ads of different channels in the slot modal without a conflict", async () => {
     await renderWith([ad("a", "channel-a", "Only channel A"), ad("b", "channel-b", "All except A")]);
+    fireEvent.click(await screen.findByRole("button", { name: /18:10/ }));
     expect(await screen.findByText("Publications in this slot")).toBeTruthy();
     expect(screen.getAllByText("Only channel A").length).toBeGreaterThan(0);
     expect(screen.getAllByText("All except A").length).toBeGreaterThan(0);
@@ -130,6 +166,7 @@ describe("PublicationPlanCalendarPage slot events", () => {
       ad("a2", "channel-a", "Second A"),
       ad("b", "channel-b", "Channel B"),
     ]);
+    fireEvent.click(await screen.findByRole("button", { name: /18:10/ }));
     expect(await screen.findByText("Slot conflict")).toBeTruthy();
     expect(screen.getAllByText("Channel B").length).toBeGreaterThan(0);
   });

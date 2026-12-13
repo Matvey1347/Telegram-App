@@ -8,8 +8,10 @@ import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calend
 
 export function EventMarker({
   event,
+  showTestBadge = event.channelIsTest,
 }: {
   event: TelegramPublicationPlanCalendarEvent;
+  showTestBadge?: boolean;
 }) {
   const label = event.kind === "AD" ? "Advertising" : "VP";
   return (
@@ -25,6 +27,14 @@ export function EventMarker({
         <IconAvatar icon={event.avatarPresentation} label={label} size="xs" />
       )}
       <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
+      {showTestBadge ? (
+        <span
+          data-testid="calendar-test-badge"
+          className="rounded border border-amber-600/70 bg-amber-950/40 px-1 text-[9px] uppercase tracking-wide text-amber-200"
+        >
+          Test
+        </span>
+      ) : null}
     </span>
   );
 }
