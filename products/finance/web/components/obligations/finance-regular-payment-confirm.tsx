@@ -1,6 +1,7 @@
 "use client";
 
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
+import { FinanceRegularPaymentFutureAmount } from "./finance-regular-payment-future-amount";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
@@ -114,46 +115,15 @@ export function FinanceRegularPaymentConfirm({
       else onClose();
     },
   });
-  const apply = useMutation({
-    mutationFn: () =>
-      consumerFinanceObligationsApi.applyOccurrenceAmount(
-        botId,
-        payment.id,
-        confirmation!.occurrence.id,
-        { expectedVersion: confirmation!.regularPayment.version },
-      ),
-    onSuccess: (updated) => {
-      onApplied(updated);
-      onClose();
-    },
-  });
   if (confirmation)
     return (
-      <Modal
-        open
-        onClose={apply.isPending ? () => undefined : onClose}
-        closeLabel={t.close}
-        title={t.applyAmountQuestion}
-      >
-        <p className="text-sm text-neutral-300">{t.applyAmountQuestion}</p>
-        <div className="mt-4 grid gap-2 sm:grid-cols-2">
-          <Button
-            variant="secondary"
-            disabled={apply.isPending}
-            onClick={onClose}
-          >
-            {t.noKeep}
-          </Button>
-          <Button disabled={apply.isPending} onClick={() => apply.mutate()}>
-            {t.yesApply}
-          </Button>
-        </div>
-        {apply.isError ? (
-          <div className="mt-3">
-            <ErrorState text={t.actionError} />
-          </div>
-        ) : null}
-      </Modal>
+      <FinanceRegularPaymentFutureAmount
+        botId={botId}
+        confirmation={confirmation}
+        locale={locale}
+        onClose={onClose}
+        onApplied={onApplied}
+      />
     );
   const canConfirm =
     !!account && !confirm.isPending && !accounts.isError && !categories.isError;
