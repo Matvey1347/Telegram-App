@@ -378,6 +378,7 @@ export class CrossPromotionPlanPlacementStore {
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
     status: 'SCHEDULED' | 'ACTIVE',
+    revision?: number,
   ) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
       where: { id, workspaceId, status: { not: 'CANCELLED' } },
@@ -421,7 +422,7 @@ export class CrossPromotionPlanPlacementStore {
     };
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     const updated = await this.prisma.crossPromotionPlan.update({
-      where: { id },
+      where: { id, workspaceId, ...(revision !== undefined && { status: 'RESCHEDULING', revision }) },
       data: {
         publicationPost,
         placementPostIds: [

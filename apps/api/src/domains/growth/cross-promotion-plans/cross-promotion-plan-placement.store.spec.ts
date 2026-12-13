@@ -105,6 +105,29 @@ const post = (id: string, channel: string, status: string): PostRow => ({
 });
 
 describe('CrossPromotionPlanPlacementStore', () => {
+  it('does not replace a channel link after another run has changed the plan revision', async () => {
+    const { plan, store, prisma } = setup('RESCHEDULING');
+    const publication = {
+      id: 'pub-1', post: { title: 'Post', text: '', imageUrls: [], buttonRows: [] },
+      placements: [{ telegramChannelId: 'channel-1', scheduledAt: '2100-01-01T10:00:00.000Z' }],
+    };
+    Object.assign(plan, { revision: 18, publicationPost: { publisherPublications: [publication] } });
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(plan);
+    prisma.crossPromotionPlan.update.mockImplementationOnce(async ({ where }: any) => {
+      if (where.revision !== 18 || where.status !== 'RESCHEDULING' || where.workspaceId !== plan.workspaceId)
+        throw new Error('stale claim');
+      return plan;
+    });
+    const before = plan.placementPostIds;
+
+    await expect(store.replacePublicationChannelPlacement(
+      'workspace-1', 'plan-1', 'pub-1', 'channel-1',
+      { publicationPost: { publisherPublications: [publication] } } as never,
+      { telegramChannelId: 'channel-1', managedPostId: 'new-post', publicationId: 'pub-1' },
+      'SCHEDULED', 17,
+    )).rejects.toThrow('stale claim');
+    expect(plan.placementPostIds).toEqual(before);
+  });
   it('marks the plan scheduled only when every expected post is accepted', async () => {
     const { plan, store, placements, readService } = setup('DRAFT', [
       post('a', '1', 'SCHEDULED'),

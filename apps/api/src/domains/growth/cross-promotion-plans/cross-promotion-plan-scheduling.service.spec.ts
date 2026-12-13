@@ -625,6 +625,43 @@ describe('CrossPromotionPlanSchedulingService', () => {
     );
   });
 
+  it('fences a failed channel replacement with the revision it claimed', async () => {
+    const { service, plans, remoteDeletion } = setup();
+    plans.placementsForReschedule.mockResolvedValueOnce([{
+      telegramChannelId: 'channel-1', managedPostId: 'old-post',
+      postGroupId: 'old-group', publicationId: 'legacy-publisher-publication',
+    }]);
+    plans.claimRescheduling.mockResolvedValueOnce(17);
+    remoteDeletion.deletePublishedManagedPosts.mockRejectedValueOnce(new Error('lost ownership'));
+
+    await expect(service.replacePublicationChannelSchedule(
+      'user-1', 'plan-1', 'legacy-publisher-publication', 'channel-1', payload,
+    )).rejects.toThrow('lost ownership');
+
+    expect(plans.markRescheduling).toHaveBeenCalledWith(
+      'user-1', 'plan-1', 'lost ownership', { revision: 17 },
+    );
+  });
+
+  it('uses the claimed revision for the final channel replacement write', async () => {
+    const { service, plans, remoteDeletion } = setup();
+    plans.placementsForReschedule.mockResolvedValueOnce([{
+      telegramChannelId: 'channel-1', managedPostId: 'old-post',
+      postGroupId: 'old-group', publicationId: 'legacy-publisher-publication',
+    }]);
+    plans.claimRescheduling.mockResolvedValueOnce(17);
+    remoteDeletion.deletePublishedManagedPosts.mockResolvedValueOnce({ failed: 0, results: [] });
+
+    await service.replacePublicationChannelSchedule(
+      'user-1', 'plan-1', 'legacy-publisher-publication', 'channel-1', payload,
+    );
+
+    expect(plans.replacePublicationChannelPlacement).toHaveBeenCalledWith(
+      'user-1', 'plan-1', 'legacy-publisher-publication', 'channel-1', payload,
+      expect.objectContaining({ managedPostId: 'post-1' }), 'SCHEDULED', 17,
+    );
+  });
+
   it('keeps a resumable plan when Telegram scheduling fails', async () => {
     const { service, plans, telegram, systemPostGroups } = setup();
     telegram.scheduleManagedPost.mockRejectedValueOnce(

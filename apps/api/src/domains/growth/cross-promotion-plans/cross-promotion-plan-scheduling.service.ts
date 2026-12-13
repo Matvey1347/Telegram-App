@@ -646,7 +646,7 @@ export class CrossPromotionPlanSchedulingService {
     );
     if (!publication || !nextPlacement || !previous)
       throw new BadRequestException('Partner-post channel placement not found');
-    await this.plans.claimRescheduling(userId, id);
+    const revision = await this.plans.claimRescheduling(userId, id);
     try {
       const context = await this.plans.removalContext(userId, id);
       const deletion = await this.remoteDeletion.deletePublishedManagedPosts({
@@ -703,6 +703,7 @@ export class CrossPromotionPlanSchedulingService {
           publicationId,
         },
         'SCHEDULED',
+        revision,
       );
     } catch (error) {
       await this.plans
@@ -710,6 +711,7 @@ export class CrossPromotionPlanSchedulingService {
           userId,
           id,
           error instanceof Error ? error.message : 'Rescheduling failed',
+          { revision },
         )
         .catch(() => undefined);
       throw error;

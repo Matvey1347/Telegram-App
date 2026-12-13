@@ -313,6 +313,7 @@ export class CrossPromotionPlansService {
     dto: CreateCrossPromotionPlanDto,
     replacement: ScheduledPlacement,
     status: 'SCHEDULED' | 'ACTIVE',
+    revision?: number,
   ) {
     const workspaceId = await this.workspace(userId);
     return this.placements.replacePublicationChannelPlacement(
@@ -323,6 +324,7 @@ export class CrossPromotionPlansService {
       dto,
       replacement,
       status,
+      revision,
     );
   }
 
