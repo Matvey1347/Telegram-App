@@ -317,6 +317,8 @@ export function GroshlyApp({initialData,financeBotId,assistantProfileId,financeI
  if(needsCategory(draft)&&!draft.categoryId){notify(t('Обери категорію','Select category'));return false}
  const a=draft.type==='transfer'?account(draft.fromId):account(draft.accountId),b=account(draft.toId);if(!a||(draft.type==='transfer'&&!b))return false;
  if(draft.type==='transfer'&&a.balance+(editing?.type==='transfer'&&editing.fromId===a.id?Number(editing.amount):0)+0.000001<amt){notify(t('Недостатньо коштів для переказу','Insufficient funds'));return false}
+ const receivedAmount=draft.type==='transfer'?(draft.receivedAmount?parseMoneyInput(draft.receivedAmount):cv(amt,a.currency,b.currency)):undefined;
+ if(draft.type==='transfer'&&!(receivedAmount>0)){notify(t('Вкажи суму зарахування більше нуля','Enter a received amount above zero'));return false}
  const split=data.splitExpenses&&needsCategory(draft)&&draft.type==='expense'&&draft.sharedEnabled;
  const sharesDraft=split?(draft.sharedRows||[]).filter(r=>r.amount!==''||r.person?.trim()||(r.debtId&&r.debtId!=='new')):[];
  if(split){
@@ -332,7 +334,7 @@ export function GroshlyApp({initialData,financeBotId,assistantProfileId,financeI
   const amount=parseMoneyInput(r.amount),debtCurrency=linked?(account(linked.accountId)?.currency||linked.currency||a.currency):a.currency;
   return {id:r.id||id(),debtId,amount,debtCurrency,debtAmount:linked?cv(amount,a.currency,debtCurrency):amount,created:previous?.created||!linked,person:linked?.name||r.person.trim()};
  });
- const tx={...draft,categoryId:needsCategory(draft)?draft.categoryId:null,id:editing?.id||id(),amount:amt,currency:a.currency,date:draft.date||today(),receivedAmount:draft.type==='transfer'?cv(amt,a.currency,b.currency):undefined,receivedCurrency:b?.currency,necessity:needsCategory(draft)&&draft.type==='expense'&&data.classifyExpenses?(draft.necessity||category(draft.categoryId)?.necessity||'optional'):undefined,shared:undefined,shares:split?shares:undefined};
+ const tx={...draft,categoryId:needsCategory(draft)?draft.categoryId:null,id:editing?.id||id(),amount:amt,currency:a.currency,date:draft.date||today(),receivedAmount,receivedCurrency:b?.currency,necessity:needsCategory(draft)&&draft.type==='expense'&&data.classifyExpenses?(draft.necessity||category(draft.categoryId)?.necessity||'optional'):undefined,shared:undefined,shares:split?shares:undefined};
  for(const key of ['sharedEnabled','sharedRows','sharedDebtId','sharedAmount','sharedPerson','recurringId','advanceRecurring'])delete tx[key];
  if(onSaveLedgerEntry){
   const alertId=beginAlert(t('Зберігаємо операцію','Saving transaction'));
@@ -516,22 +518,36 @@ export function GroshlyApp({initialData,financeBotId,assistantProfileId,financeI
  </div>
 }
 function TransferComposer({editing,t,data,onBack,onEmoji,fmt,cv,onSave}){
- const [f,setF]=useState(()=>editing?{...editing,amount:String(editing.amount)}:{type:'transfer',amount:'',fromId:data.accounts.find(a=>!a.archivedAt)?.id||'',toId:data.accounts.filter(a=>!a.archivedAt)[1]?.id||'',title:'',emoji:'🔁',date:today()});
+ const [f,setF]=useState(()=>editing?{...editing,amount:String(editing.amount),receivedAmount:undefined}:{type:'transfer',amount:'',receivedAmount:'',fromId:data.accounts.find(a=>!a.archivedAt)?.id||'',toId:data.accounts.filter(a=>!a.archivedAt)[1]?.id||'',title:'',emoji:'🔁',date:today()});
  const set=(key,value)=>setF(old=>({...old,[key]:value}));
  const source=data.accounts.find(a=>a.id===f.fromId),target=data.accounts.find(a=>a.id===f.toId);
  const value=parseMoneyInput(f.amount)||0,converted=source&&target?cv(value,source.currency,target.currency):0;
+ // Saved transfers store the amounts without recording how the credit was entered.
+ const savedAutomatic=editing&&source&&target&&Number(editing.receivedAmount)===cv(editing.amount,source.currency,target.currency);
+ const keepSavedCredit=editing&&(!savedAutomatic||value===Number(editing.amount));
+ const receivedInput=f.receivedAmount??(keepSavedCredit?String(editing.receivedAmount??''):'');
+ const received=receivedInput?parseMoneyInput(receivedInput):converted;
  const available=(source?.balance||0)+(editing?.type==='transfer'&&editing.fromId===source?.id?Number(editing.amount):0);
- const valid=value>0&&!!source&&!!target&&source.id!==target.id&&available+0.000001>=value;
+ const valid=value>0&&received>0&&!!source&&!!target&&source.id!==target.id&&available+0.000001>=value;
  const print=n=>new Intl.NumberFormat(data.lang==='en'?'en-US':'uk-UA',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);
- const options=data.accounts.filter(a=>!a.archivedAt).map(a=>({value:a.id,icon:a.emoji||'💳',label:a.name,sub:`${fmt(a.balance,a.currency)} · ${a.currency}`}));
+ const activeAccounts=data.accounts.filter(a=>!a.archivedAt);
+ const chooseAccount=(key,otherKey,value)=>setF(old=>{
+  if(old[key]===value)return old;
+  return {...old,[key]:value,[otherKey]:old[otherKey]===value?(activeAccounts.find(a=>a.id!==value)?.id||''):old[otherKey],receivedAmount:''};
+ });
+ const options=activeAccounts.map(a=>({value:a.id,icon:a.emoji||'💳',label:a.name,sub:`${fmt(a.balance,a.currency)} · ${a.currency}`}));
  return <div className="transfer-editor"><FormHeading onBack={onBack} t={t}>{editing?t('Редагувати переказ','Edit transfer'):t('Переказ','Transfer')}</FormHeading>
  <NameEmojiField label={t('Назва','Title')} value={f.title} emoji={f.emoji||'🔁'} onChange={v=>set('title',v)} onEmoji={()=>onEmoji(v=>set('emoji',v))} placeholder={t('Між рахунками','Between accounts')}/>
  <div className="transfer-panels">
-  <section className="transfer-money-card"><div className="transfer-money-top"><span>{t('ТИ НАДСИЛАЄШ','YOU SEND')}</span><span>{source?FLAG[source.currency]+' '+source.currency:'—'}</span></div><MoneyEntry compact label={t('СУМА ПЕРЕКАЗУ','TRANSFER AMOUNT')} value={f.amount} onChange={v=>set('amount',v)} currency={source?.currency||data.currency}/><div className="transfer-money-account"><ChoiceSelect value={f.fromId} onChange={v=>setF(old=>({...old,fromId:v,toId:v===old.toId?(data.accounts.find(a=>a.id!==v)?.id||''):old.toId}))} title={t('З якого рахунку','Send from account')} options={options}/><small>{source?t('Доступно: ','Available: ')+fmt(source.balance,source.currency):''}</small></div></section>
-  <button type="button" className="transfer-swap" aria-label={t('Поміняти рахунки місцями','Swap accounts')} onClick={()=>setF(old=>({...old,fromId:old.toId,toId:old.fromId,amount:''}))}><ArrowLeftRight size={23}/></button>
-  <section className="transfer-money-card transfer-receive"><div className="transfer-money-top"><span>{t('ОТРИМУЄШ','YOU RECEIVE')}</span><span>{target?FLAG[target.currency]+' '+target.currency:'—'}</span></div><div className="transfer-money-number"><strong>{print(converted)}</strong><b>{SYMBOL[target?.currency]||'₴'}</b></div><div className="transfer-money-account"><ChoiceSelect value={f.toId} onChange={v=>setF(old=>({...old,toId:v,fromId:v===old.fromId?(data.accounts.find(a=>a.id!==v)?.id||''):old.fromId}))} title={t('На який рахунок','Receive in account')} options={options}/><small>{source&&target&&source.currency!==target.currency?`1 ${source.currency} ≈ ${print(cv(1,source.currency,target.currency))} ${target.currency}`:''}</small></div></section>
+  <section className="transfer-money-card"><div className="transfer-money-top"><span>{t('ТИ НАДСИЛАЄШ','YOU SEND')}</span><span>{source?FLAG[source.currency]+' '+source.currency:'—'}</span></div><MoneyEntry compact label={t('СУМА ПЕРЕКАЗУ','TRANSFER AMOUNT')} value={f.amount} onChange={v=>set('amount',v)} currency={source?.currency||data.currency}/><div className="transfer-money-account"><ChoiceSelect value={f.fromId} onChange={v=>chooseAccount('fromId','toId',v)} title={t('З якого рахунку','Send from account')} options={options}/><small>{source?t('Доступно: ','Available: ')+fmt(source.balance,source.currency):''}</small></div></section>
+  <button type="button" className="transfer-swap" aria-label={t('Поміняти рахунки місцями','Swap accounts')} onClick={()=>setF(old=>({...old,fromId:old.toId,toId:old.fromId,receivedAmount:''}))}><ArrowLeftRight size={23}/></button>
+  <section className="transfer-money-card transfer-receive"><div className="transfer-money-top"><span>{t('ОТРИМУЄШ','YOU RECEIVE')}</span><span>{target?FLAG[target.currency]+' '+target.currency:'—'}</span></div>
+   <MoneyEntry compact label={t('СУМА ЗАРАХУВАННЯ','RECEIVED AMOUNT')} value={receivedInput} onChange={v=>set('receivedAmount',v)} currency={target?.currency||data.currency} placeholder={converted.toFixed(2)}/>
+   <div className="transfer-money-account"><ChoiceSelect value={f.toId} onChange={v=>chooseAccount('toId','fromId',v)} title={t('На який рахунок','Receive in account')} options={options}/><small>{source&&target&&source.currency!==target.currency?`1 ${source.currency} ≈ ${print(cv(1,source.currency,target.currency))} ${target.currency}`:''}</small></div>
+   {receivedInput&&<Button type="button" kind="secondary" className="transfer-reset-rate" onClick={()=>set('receivedAmount','')}>{t('Повернути автокурс','Restore automatic rate')}</Button>}
+  </section>
  </div>
- <div className="transfer-footer"><span>{source&&value>available?t('Недостатньо коштів на рахунку','Insufficient funds'):source?.currency!==target?.currency?t('Конвертація за довідковим курсом','Indicative exchange rate'):t('Без конвертації валют','No currency conversion')}</span><Button className="full" disabled={!valid} onClick={()=>onSave(f,editing)}>{t('Переказати','Transfer money')} <ArrowRight size={19}/></Button></div>
+ <div className="transfer-footer"><span>{source&&value>available?t('Недостатньо коштів на рахунку','Insufficient funds'):source?.currency!==target?.currency?t('Конвертація за довідковим курсом','Indicative exchange rate'):t('Без конвертації валют','No currency conversion')}</span><Button className="full" disabled={!valid} onClick={()=>onSave({...f,receivedAmount:receivedInput},editing)}>{t('Переказати','Transfer money')} <ArrowRight size={19}/></Button></div>
  </div>
 }
 const CATEGORY_FREE_PURPOSES=new Set(['PASS_THROUGH','DEBT_REPAYMENT','REIMBURSEMENT','INVESTMENT_CONTRIBUTION','INVESTMENT_RETURN']);

@@ -379,8 +379,11 @@ describe("Groshly ledger actions", () => {
         },
       });
 
+      expect(response).toHaveBeenCalledWith("test-bot", expect.objectContaining({
+        fromAccountId: account.id, toAccountId: recipient.id, amount: "12", toAmount: "2.5",
+      }));
       expect(snapshot.transactions).toEqual(expect.arrayContaining([
-        expect.objectContaining({ id: transfer.id, type: "transfer" }),
+        expect.objectContaining({ id: transfer.id, type: "transfer", receivedAmount: 2.5 }),
         expect.objectContaining({ id: "existing-expense", type: "expense" }),
         expect.objectContaining({ id: pagedDuringRefetch.id, type: "transfer" }),
       ]));
