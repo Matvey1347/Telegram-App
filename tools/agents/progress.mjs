@@ -221,12 +221,12 @@ function recordPublication(dir, state) {
   renameSync(temp, file);
 }
 
-function publish({ dir, deploy = true } = {}) {
+function publish({ dir, deploy = true, signature, mainCommit } = {}) {
   const { out, snapshots, latest } = buildSite();
   console.error(`site: ${snapshots} snapshots in ${out}`);
   if (!deploy) return "built";
   const previous = readPublication(dir);
-  const pending = { at: latest?.at, reason: "pending" };
+  const pending = { at: latest?.at, reason: "pending", signature, mainCommit };
   recordPublication(dir, { ...previous, pending });
   try {
     deploySite(out);
@@ -238,7 +238,7 @@ ${e.message}`)
     console.error(`site: ${pending.reason}; local snapshot ${pending.at ?? "unknown"}; last published snapshot ${previous.publishedAt ?? "unknown"}`);
     return pending.reason;
   }
-  recordPublication(dir, { publishedAt: latest?.at });
+  recordPublication(dir, { publishedAt: latest?.at, publishedMainCommit: mainCommit });
   console.error(`site deployed: ${SITE_URL}`);
   return "published";
 }
@@ -267,7 +267,7 @@ export function siteSignature({ tasks, spend, merges = [] }) {
 // Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
 export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
-  const stamp = join(dir, "site-last-publish");
+  const stamp = join(dir, deploy ? "site-last-publish" : "site-last-local-build");
   const lock = join(dir, "site-publish.lock");
   mkdirSync(dir, { recursive: true });
   // Vercel Hobby allows 100 deployments a day for the whole team: keep the site well under that.
@@ -275,9 +275,12 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
   const shaStamp = join(dir, "site-last-main-sha");
   const sha = mainSha();
   const mainMoved = !!sha && (!existsSync(shaStamp) || readFileSync(shaStamp, "utf8") !== sha);
-  const gap = force || mainMoved ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
+  const previous = readPublication(dir);
+  const gap = force || (deploy && mainMoved && previous.pending?.reason !== "vercel-limit")
+    ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
   const attempt = join(dir, "site-last-attempt");
-  if (gap > 0 && [stamp, attempt].some((file) => existsSync(file) && Date.now() - statSync(file).mtimeMs < gap)) return "throttled";
+  const stamps = deploy ? [stamp, attempt] : [stamp, join(dir, "site-last-publish")];
+  if (gap > 0 && stamps.some((file) => existsSync(file) && Date.now() - statSync(file).mtimeMs < gap)) return "throttled";
   if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
   writeFileSync(lock, String(process.pid));
   try {
@@ -292,20 +295,19 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
     const today = new Date().toISOString().slice(0, 10);
     const [day, n] = existsSync(dayFile) ? readFileSync(dayFile, "utf8").split(" ") : ["", "0"];
     const used = day === today ? Number(n) : 0;
-    const previous = readPublication(dir);
+    const keepPending = deploy && previous.pending?.signature === sig && previous.pending.mainCommit === sha;
     if (!force && deploy && !mainMoved && !previous.pending && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) return "unchanged";
     if (deploy && used >= (mainMoved ? 60 : 48)) {
-      if (previous.pending?.reason !== "daily-cap" || previous.pending.signature !== sig || previous.pending.mainCommit !== sha) {
-        saveSnapshot(snap);
-        recordPublication(dir, { ...previous, pending: { at: snap.at, reason: "daily-cap", signature: sig, mainCommit: sha } });
-      }
+      if (!keepPending) saveSnapshot(snap);
+      recordPublication(dir, { ...previous, pending: { at: keepPending ? previous.pending.at : snap.at, reason: "daily-cap", signature: sig, mainCommit: sha } });
+      writeFileSync(attempt, snap.at);
       return "daily-cap";
     }
-    saveSnapshot(snap);
+    if (!keepPending) saveSnapshot(snap);
     if (deploy) writeFileSync(attempt, snap.at);
-    const result = publish({ dir, deploy });
+    const result = publish({ dir, deploy, signature: sig, mainCommit: sha });
+    if (result === "published" || result === "built") writeFileSync(stamp, snap.at);
     if (result !== "published") return result;
-    writeFileSync(stamp, new Date().toISOString());
     writeFileSync(sigFile, sig);
     writeFileSync(dayFile, `${today} ${used + 1}`);
     if (sha) writeFileSync(shaStamp, sha);

@@ -178,6 +178,7 @@ echo 'https://fixture.vercel.app'
   const history = () => readdirSync(file("snapshots")).map((name) => JSON.parse(read(`snapshots/${name}`)));
   assert.equal(history()[0].mainCommit, sha);
   writeFileSync(file("site-deploys-today"), `${today} 1`);
+  utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
 
   assert.match(run(["publish"], "1").stderr, /vercel-limit/);
   const failed = release();
@@ -190,14 +191,24 @@ echo 'https://fixture.vercel.app'
   assert.match(run(["digest", "--no-collect", "--no-snapshot"]).stdout, /Исчерпан дневной лимит деплоев команды Vercel/);
 
   utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
+  assert.match(run(["publish"], "1").stderr, /vercel-limit/);
+  assert.equal(release().pending.at, failed.pending.at);
+  assert.equal(history().length, 1);
+  assert.match(run(["publish"], "1").stderr, /throttled/);
+  utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
   assert.match(run(["publish"]).stderr, /site: published/);
   assert.equal(read("site-last-main-sha"), sha);
   assert.equal(read("site-deploys-today"), `${today} 2`);
   const index = JSON.parse(read("site/data/index.json"));
   const latest = index.at(-1);
-  assert.deepEqual(release(), { publishedAt: latest.at });
+  assert.deepEqual(release(), { publishedAt: latest.at, publishedMainCommit: sha });
   assert.equal(latest.total, expected.length);
   for (const status of statuses) assert.equal(latest[status], expected.filter((task) => task.status === status).length);
   assert.equal(JSON.parse(read(`site/data/${latest.file}`)).mainCommit, sha);
   assert.ok(index.some((entry) => entry.at === failed.pending.at));
+  utimesSync(file("site-last-publish"), new Date(0), new Date(0));
+  assert.match(run(["publish", "--no-deploy"]).stderr, /site: built/);
+  assert.match(run(["publish", "--no-deploy"]).stderr, /throttled/);
+  assert.equal(history().length, 2);
+  assert.equal(release().publishedAt, latest.at);
 });
