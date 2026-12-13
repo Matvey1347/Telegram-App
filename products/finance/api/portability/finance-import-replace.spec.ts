@@ -12,6 +12,7 @@ describe('clearFinanceDataForReplacement', () => {
       financeInvestmentCashFlow: model(),
       financeSavingsMovement: model(),
       financeDebtSettlementReceipt: model(),
+      financeDebtGrowth: model(),
       financeDebt: model(),
       financeRecurringPayment: model(),
       financeInvestment: model(),
@@ -52,6 +53,14 @@ describe('clearFinanceDataForReplacement', () => {
       tx.financeDebt.deleteMany.mock.invocationCallOrder[0],
     );
     expect(deleteSettlements).toBeLessThan(
+      tx.financeTransaction.deleteMany.mock.invocationCallOrder[0],
+    );
+    expect(
+      tx.financeDebtGrowth.deleteMany.mock.invocationCallOrder[0],
+    ).toBeLessThan(tx.financeDebt.deleteMany.mock.invocationCallOrder[0]);
+    expect(
+      tx.financeDebtGrowth.deleteMany.mock.invocationCallOrder[0],
+    ).toBeLessThan(
       tx.financeTransaction.deleteMany.mock.invocationCallOrder[0],
     );
     expect(tx).not.toHaveProperty('financeDataImportReceipt');

@@ -1,3 +1,4 @@
+import { quotaWindowCurrent, quotaWindowFresh } from "./limits-policy.mjs";
 // Development-only: the owner's progress email. Dark cards built from tables
 // and inline styles only, so Gmail (web and phone) renders it as designed.
 // Data: tasks/*.md, the collected limit state and optional deploy notes.
@@ -95,13 +96,13 @@ function stagePath(tasks, current) {
     const list = tasks.filter((t) => String(t.stage) === String(s));
     const active = String(s) === String(current);
     const border = active ? C.green : C.border;
-    return `<td width="46%" valign="top" style="border:1px solid ${border};border-radius:12px;padding:12px 14px">
+    return `<td width="30%" valign="top" style="border:1px solid ${border};border-radius:12px;padding:12px 14px">
 <div style="${txt(12, active ? C.green : C.muted, 700, "text-transform:uppercase;letter-spacing:.5px")}">${STAGE_VIEW[s].name}${active ? " · сейчас" : ""}</div>
 <div style="${txt(15, active ? C.text : C.soft, 600)};margin-top:4px">${STAGE_VIEW[s].goal}</div>
 <div style="${txt(13, C.muted)};margin-top:4px">Задач этапа: ${list.length}</div>
 ${bar(statusParts(list), 8)}</td>`;
   };
-  return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${cell(1)}<td width="8%" align="center" style="${txt(22, C.muted)}">→</td>${cell(2)}</tr></table>`;
+  return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${[1, 2, 3].map((s) => (s > 1 ? `<td width="5%" align="center" style="${txt(22, C.muted)}">→</td>` : "") + cell(s)).join("")}</tr></table>`;
 }
 
 function stateCard(tasks) {
@@ -139,7 +140,7 @@ const fmtDate = (iso) =>
 function limitRow(a, dayDelta, now) {
   const minFree = a.minFreeWeeklyPct ?? 10;
   const used = a.weeklyPct;
-  const stale = a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) <= now.getTime();
+  const stale = !quotaWindowCurrent(a, "weekly", now);
   const color = a.blocked ? C.gray : a.skippedUntil ? C.red : used === undefined ? C.gray : used >= 100 - minFree ? C.red : used >= 70 ? C.amber : C.green;
   const fill = stale || used === undefined ? 0 : Math.min(100, used);
   const parts = [
@@ -162,7 +163,7 @@ function limitRow(a, dayDelta, now) {
   const fiveHour = a.evening ? ` · 5 ч ${a.evening.minFreeFiveHourPct}% с ${a.evening.from} до ${a.evening.to}`
     : a.minFreeFiveHourPct ? ` · 5 ч ${a.minFreeFiveHourPct}%` : "";
   const note = `${windows.join(" / ")} · резерв недели ${reserve}${fiveHour} · источник ${a.quotaSource ?? "неизвестен"} · данные от ${fmtDate(a.observedAt)}${a.error ? " · чтение не подтверждено" : ""}${dayDelta !== undefined ? ` · за сутки +${r1(dayDelta)} п.п.` : ""}`;
-  return `<tr><td style="padding:10px 0 0 0;${txt(15, C.text, 600)}">${esc(a.label)}</td><td align="right" style="padding:10px 0 0 0;${txt(15, color, 700)};white-space:nowrap">${a.blocked ? "не трогаем" : stale ? "обновился" : a.skippedUntil ? "ждём сброса" : `${used ?? "?"}%`}</td></tr>
+  return `<tr><td style="padding:10px 0 0 0;${txt(15, C.text, 600)}">${esc(a.label)}</td><td align="right" style="padding:10px 0 0 0;${txt(15, color, 700)};white-space:nowrap">${a.blocked ? "не трогаем" : stale ? "неизвестно" : a.skippedUntil ? "ждём сброса" : `${used ?? "?"}%`}</td></tr>
 <tr><td colspan="2">${bar(parts, 10).replace("margin:16px 0 10px", "margin:6px 0 4px")}<div style="${txt(12, C.muted)}">${esc(note)}</div></td></tr>`;
 }
 
@@ -171,6 +172,7 @@ function dayDeltas(history, accounts, now) {
   const old = [...history].reverse().find((h) => Date.parse(h.at) <= dayAgo);
   const out = {};
   for (const a of accounts) {
+    if (!a.id) continue;
     const prev = old?.accounts?.find((x) => x.id === a.id);
     if (prev?.weeklyPct === undefined || a.weeklyPct === undefined) continue;
     if (prev.weeklyResetsAt !== a.weeklyResetsAt) continue;
@@ -180,7 +182,7 @@ function dayDeltas(history, accounts, now) {
 }
 
 function limitsCard(tasks, state, history, now) {
-  if (!state) return card(`${title("Лимиты")}<div style="${txt(14, C.muted)};margin-top:10px">Данных о лимитах нет: запусти progress.mjs collect.</div>`);
+  if (!state?.accounts) return card(`${title("Лимиты")}<div style="${txt(14, C.muted)};margin-top:10px">Данных о лимитах нет: запусти progress.mjs collect.</div>`);
   const deltas = dayDeltas(history, state.accounts, now);
   const limits = state.accounts.map((a) => limitRow(a, deltas[a.id], now)).join("");
   return card(`<div style="${txt(16, C.text, 700)}">Лимиты подписок</div>
@@ -221,9 +223,9 @@ export function optimizationPlan({ tasks, state, now = new Date() }) {
   const claude = state?.accounts?.find((a) => a.id === "claude");
   const codex = (state?.accounts ?? []).filter((a) => a.provider === "codex" && !a.blocked);
   const codexReady = codex.some(
-    (a) => !a.skippedUntil && a.weeklyPct !== undefined && (a.weeklyPct < 100 - (a.minFreeWeeklyPct ?? 10) || Date.parse(a.weeklyResetsAt) < now.getTime()),
+    (a) => !a.skippedUntil && quotaWindowFresh(a, "weekly", now) && a.weeklyPct < 100 - (a.minFreeWeeklyPct ?? 10),
   );
-  if (claude?.weeklyPct !== undefined && claude.weeklyResetsAt) {
+  if (quotaWindowFresh(claude, "weekly", now)) {
     const left = (Date.parse(claude.weeklyResetsAt) - now.getTime()) / (24 * 3600 * 1000);
     const pace = Math.round(((7 - Math.max(0, left)) / 7) * 90);
     if (claude.weeklyPct + 10 < pace)
@@ -231,7 +233,7 @@ export function optimizationPlan({ tasks, state, now = new Date() }) {
   }
   if (!codexReady) {
     const next = codex.map((a) => a.skippedUntil ?? a.weeklyResetsAt).filter(Boolean).sort()[0];
-    out.push(`Codex сейчас недоступен${next ? ` (основной аккаунт обновится ${fmtDate(next)})` : ""}: всё идёт на Claude, тяжёлую реализацию вернём на Codex после сброса.`);
+    out.push(`Свежий доступный резерв Codex не подтверждён${next ? ` (сброс ${fmtDate(next)})` : ""}; доступность проверит провайдер.`);
   } else out.push("Codex доступен: объёмная реализация, тесты и миграции на Codex, план и ревью на Claude.");
   for (const [id, r] of Object.entries(state?.perTask ?? {})) {
     const total = r.claude + r.codex;
@@ -260,11 +262,15 @@ function deploysCard(deploys) {
   return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
 }
 
-function publicationNote(publication, now) {
+export function publicationNote(publication, now) {
   if (!publication) return "";
-  const { publishedAt, pending } = publication;
+  const { publishedAt, pending, unpublished } = publication;
   const hours = Math.max(0, Math.floor((now - new Date(publishedAt)) / 3_600_000));
-  const latest = publishedAt ? `Снимок на сайте от ${fmtDate(publishedAt)} · возраст ${hours} ч.` : "Дата последнего опубликованного снимка неизвестна.";
+  const email = unpublished !== undefined; // the site page (progress-local) keeps the plain wording
+  const latest = !email ? (publishedAt ? `Снимок на сайте от ${fmtDate(publishedAt)} · возраст ${hours} ч.` : "Дата последнего опубликованного снимка неизвестна.")
+    : !publishedAt ? "Публикации сайта нет: цифры письма из локальных данных main и могут отличаться от сайта."
+    : unpublished ? `Файл опубликованного снимка от ${fmtDate(publishedAt)} не найден: цифры письма из локальных данных main.`
+    : `Цифры письма совпадают с сайтом: снимок от ${fmtDate(publishedAt)} · возраст ${hours} ч.`;
   const reasons = {
     pending: "Ожидает публикации",
     "daily-cap": "Достигнут дневной лимит публикаций сайта",
@@ -274,14 +280,13 @@ function publicationNote(publication, now) {
   return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}`;
 }
 
-export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS, publication, mainCommit }) {
+export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS, publication, mainCommit, snapshotAt }) {
   logoSrc = logos;
   const current = [1, 2, 3].find((s) => tasks.some((t) => t.stage === s && t.status !== "done")) ?? 3;
-  const stageList = tasks.filter((t) => t.stage === current);
-  const c = countBy(stageList);
+  const c = countBy(tasks);
   const claude = state?.accounts?.find((a) => a.id === "claude");
-  const stamp = now.toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
-  const subject = `Nexeloq · Groshly — ${STAGE_VIEW[current].name}: готово ${c.done}/${stageList.length}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
+  const stamp = new Date(snapshotAt ?? now).toLocaleString("ru-RU", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
+  const subject = `Прогресс: готово ${c.done}/${tasks.length}, в работе ${c.in_progress}, ждёт приёмки ${c.accepting}${claude?.weeklyPct !== undefined ? ` · Claude ${claude.weeklyPct}%` : ""}`;
   const plan = optimizationPlan({ tasks, state, now });
   // Gmail strips interactive CSS, so the tabs open the same view on the history site.
   const pill = (hash, inner) => `<td style="padding:0 6px 6px 0"><a href="${SITE_URL}#${hash}" style="display:inline-block;padding:7px 12px;border:1px solid ${C.border};border-radius:999px;${txt(13, C.soft)};text-decoration:none;white-space:nowrap">${inner}</a></td>`;
@@ -290,7 +295,7 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
 <body style="margin:0;padding:0;background:${C.page}" bgcolor="${C.page}">
 <table width="100%" cellspacing="0" cellpadding="0" bgcolor="${C.page}" style="background:${C.page}"><tr><td align="center" style="padding:20px 12px;font-family:${FONT};line-height:1.35">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%">
-<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:4px">Прогресс разработки · ${esc(stamp)}${mainCommit ? ` · main ${esc(mainCommit.slice(0, 7))}` : ""}</div>${publication ? `<div style="${txt(13, C.muted)};margin-top:4px">${esc(publicationNote(publication, now))}</div>` : ""}</td></tr>
+<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}</div><div style="${txt(13, C.muted)};margin-top:4px">Снимок от ${esc(stamp)}${mainCommit ? ` · main ${esc(mainCommit.slice(0, 7))}` : ""}</div>${publication ? `<div style="${txt(13, C.muted)};margin-top:4px">${esc(publicationNote(publication, now))}</div>` : ""}</td></tr>
 <tr><td style="padding:0 0 16px 0">${tabs}</td></tr>
 ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
 ${stateCard(tasks)}

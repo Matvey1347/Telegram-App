@@ -9,8 +9,9 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadMainTasks } from "./progress.mjs";
+import { isPublisherCheckout } from "./progress-publisher.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy, enabledProviderInstances } from "./limits-policy.mjs";
+import { checkPolicy, enabledProviderInstances, quotaObservationFresh } from "./limits-policy.mjs";
 import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
@@ -239,7 +240,7 @@ function refreshGraph() {
 }
 
 function refreshSite() {
-  if (process.env.NEXELOQ_NO_SITE_REFRESH) return;
+  if (process.env.NEXELOQ_NO_SITE_REFRESH || !isPublisherCheckout(join(dirname(fileURLToPath(import.meta.url)), "..", ".."))) return;
   try {
     const here = dirname(fileURLToPath(import.meta.url));
     spawn(process.execPath, [join(here, "progress.mjs"), "publish"], { detached: true, stdio: "ignore", cwd: join(here, "..", "..") }).unref();
@@ -406,6 +407,8 @@ async function main() {
         console.error(`  ${instance} not used: ${blocked}`);
         continue;
       }
+      const account = usage.accounts?.find((a) => a.id === (candidate.family === "claude" ? "claude" : config.codexInstanceAccounts?.[instance]));
+      if (!quotaObservationFresh(account, "weekly")) console.error(`  ${instance}: weekly quota unknown; provider will check availability`);
       const label = `${instance} ${candidate.model} (${candidate.option})`;
       if (opts.dryRun) {
         console.log(`would start: ${label}`);

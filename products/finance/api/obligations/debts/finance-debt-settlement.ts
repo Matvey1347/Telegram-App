@@ -264,6 +264,7 @@ export async function settleFinanceDebt(
             currency: existing.currency,
             balanceBefore: existing.amount,
             balanceAfter: remainingAmount,
+            debtVersion: existing.version + 1,
             occurredAt,
             response: value as unknown as Prisma.InputJsonValue,
           },

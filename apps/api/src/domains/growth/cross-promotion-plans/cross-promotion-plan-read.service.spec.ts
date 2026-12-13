@@ -61,6 +61,13 @@ describe('CrossPromotionPlanReadService', () => {
       expect((await service.shape('workspace-1', plan as never)).status).toBe(
         'SCHEDULED',
       );
+      const interrupted = await service.shape('workspace-1', {
+        ...plan, status: 'RESCHEDULING', title: 'Edited promotion', lastError: null,
+      } as never);
+      expect(interrupted).toMatchObject({
+        status: 'DRAFT', title: 'Edited promotion',
+        lastError: expect.stringContaining('Scheduling was interrupted'),
+      });
       expect(
         (
           await service.shape('workspace-1', {

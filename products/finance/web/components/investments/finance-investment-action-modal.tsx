@@ -141,6 +141,7 @@ export function FinanceInvestmentActionModal({
             <FormField
               label={closing ? t.finalReturn : t.amount}
               required={cashFlow}
+              error={amount && normalizedAmount === null ? t.invalidPositiveAmount : undefined}
             >
               <Input
                 inputMode="decimal"

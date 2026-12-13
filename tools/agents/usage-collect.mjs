@@ -18,8 +18,8 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
-import { BOGDAN_RESERVES, DIMA_NIGHT } from "./limits-policy.mjs";
-import { normalizeModel, priceUsd } from "./pricing.mjs";
+import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
+import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
 export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
@@ -167,9 +167,17 @@ export function codexSessions(sessionDir, sinceMs) {
     let first = null;
     let last = null;
     let model = null;
+    let priority = false;
+    let usd = 0;
+    let lastPricedTotal = -1;
+    const priced = { input: 0, cacheRead: 0, output: 0 };
     for (const { value: j } of jsonLines(file)) {
       const p = j.payload ?? {};
       if (j.type === "turn_context" && p.model) model = p.model;
+      if (j.type === "event_msg" && p.type === "thread_settings_applied" && p.thread_settings) {
+        model = p.thread_settings.model ?? model;
+        priority = p.thread_settings.service_tier === "priority";
+      }
       if (j.type === "session_meta") {
         account = p.creator_account_id ?? null;
         cwd = p.cwd ?? null;
@@ -178,6 +186,25 @@ export function codexSessions(sessionDir, sinceMs) {
       if (j.timestamp) last = j.timestamp;
       const usage = p.info?.total_token_usage;
       if (usage) total = usage;
+      // Price each request: long-context and priority (fast) tiers cost more
+      // than the flat rate on the session's final totals. A repeated token_count
+      // event (same running total) is not a new request.
+      const turn = p.info?.last_token_usage;
+      if (turn && Number.isFinite(usage?.total_tokens) && usage.total_tokens > lastPricedTotal) {
+        const cacheRead = turn.cached_input_tokens ?? 0;
+        const input = Math.max(0, (turn.input_tokens ?? 0) - cacheRead);
+        const output = turn.output_tokens ?? 0;
+        const cost = priceUsd(model, { input, cacheRead, output }, {
+          longContext: input + cacheRead > LONG_CONTEXT_TOKENS, priority,
+        });
+        if (cost > 0) {
+          usd += cost;
+          priced.input += input;
+          priced.cacheRead += cacheRead;
+          priced.output += output;
+          lastPricedTotal = usage.total_tokens;
+        }
+      }
       const rl = p.rate_limits;
       if (rl && account && isSubscriptionLimit(rl.limit_id) && newer(j.timestamp, accounts[account]?.observedAt)) {
         const windows = codexWindows(rl.primary, rl.secondary, "used_percent", "window_minutes", "resets_at");
@@ -194,13 +221,19 @@ export function codexSessions(sessionDir, sinceMs) {
     if (total) {
       const cached = total.cached_input_tokens ?? 0;
       const input = Math.max(0, (total.input_tokens ?? 0) - cached);
+      const output = total.output_tokens ?? 0;
+      // Logs may omit individual requests. Estimate only the uncovered tokens;
+      // their per-request context lengths cannot be recovered from session totals.
+      const cost = priced.input <= input && priced.cacheRead <= cached && priced.output <= output
+        ? usd + priceUsd(model, { input: input - priced.input, cacheRead: cached - priced.cacheRead, output: output - priced.output }, { priority })
+        : priceUsd(model, { input, cacheRead: cached, output }, { priority });
       const w = WEIGHTS.codex;
       spend.push({
         provider: "codex",
         account,
         cwd,
         model: normalizeModel(model),
-        usd: priceUsd(model, { input, cacheRead: cached, output: total.output_tokens ?? 0 }),
+        usd: cost,
         at: last ?? first,
         tokens: input + cached + (total.output_tokens ?? 0),
         inputTokens: input + cached,
@@ -333,11 +366,11 @@ export function attribute({ accounts, spend, tasks }) {
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
-export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
+export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = new Date() }) {
   const policy = config.accounts ?? {};
   const out = [];
   const claudePolicy = policy.claude ?? {};
-  out.push({ id: "claude", provider: "claude", label: claudePolicy.label ?? "Claude Max", ...claudePolicy, ...t3.claude, quotaState: t3.claude.observedAt ? "last_observation" : "unknown", instances: ["claudeAgent"] });
+  out.push({ id: "claude", provider: "claude", label: claudePolicy.label ?? "Claude Max", ...claudePolicy, weeklyReserveLabel: undefined, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "claude", policy: claudePolicy, config }), ...t3.claude, quotaState: t3.claude.observedAt ? "last_observation" : "unknown", instances: ["claudeAgent"] });
   const instanceAccount = config.codexInstanceAccounts ?? {};
   const ids = new Set([...Object.keys(codex.accounts), ...Object.values(instanceAccount)]);
   for (const id of ids) {
@@ -353,9 +386,17 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
     const preferred = [route?.bogdanInstance, route?.plusInstance, route?.proInstance].find((i) => instances.includes(i));
     const direct = preferred ? codexQuotaReads[preferred] :
       instances.map((i) => codexQuotaReads[i]).find(Boolean);
-    const latest = direct ?? (newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions);
+    // Fresh windows win for policy; otherwise show the newest dated observation,
+    // even when its reset has passed or it is stale, so the measurement is not hidden.
+    const candidates = [direct, live, fromSessions].filter((reading) => reading?.observedAt)
+      .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
+    const freshWeekly = candidates.filter((reading) => quotaWindowCurrent(reading, "weekly", now));
+    const freshOther = candidates.filter((reading) => quotaWindowCurrent(reading, "fiveHour", now));
+    const latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
+    const hold = currentWeeklyReading(candidates, now);
+    const weeklyHold = hold && { weeklyPct: hold.weeklyPct, weeklyResetsAt: hold.weeklyResetsAt, observedAt: hold.observedAt };
     const p = policy[id] ?? {};
-    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...latest, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
   }
   const route = config.temporaryCodexPlus;
   for (const [role, instance, label] of [
@@ -400,7 +441,7 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
   const codex = codexSessions(join(home, ".codex", "sessions"), since);
   const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
-  const accounts = buildAccounts({ t3, codex, config, codexQuotaReads });
+  const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
   return { at: new Date(now).toISOString(), accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), ...attribute({ accounts: accounts.filter((a) => a.id), spend, tasks }) };
 }
 

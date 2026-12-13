@@ -13,6 +13,7 @@ import { STATE_DIR } from "./usage-collect.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 export const SNAP_DIR = join(STATE_DIR, "snapshots");
+export const LOCAL_SNAP_DIR = join(STATE_DIR, "snapshots-local");
 export const SITE_DIR = join(STATE_DIR, "site");
 export const LOCAL_SITE_DIR = join(STATE_DIR, "site-local");
 export const SITE_URL = process.env.NEXELOQ_PROGRESS_URL ?? "https://nexeloq-progress.vercel.app";

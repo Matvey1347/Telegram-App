@@ -84,19 +84,22 @@ Telegram rate limits cannot be represented as exact zero-latency acceptance.
 
 ## Recovering an edited direct VP draft (task 79)
 
-A full-plan reschedule uses the revision returned by the atomic claim. Each
-placement link advances that revision, and the final schedule or failure draft
-is saved only while the same revision still owns a `RESCHEDULING` plan. A
-takeover after five minutes invalidates the first run's remaining plan writes.
-The existing Telegram cleanup and handling of uncertain publications still
-apply.
+A full-plan reschedule saves the edited title, content and schedule in the same
+write that claims the plan. It retains the old placement links until cleanup is
+confirmed. Retry an interrupted change from the editor with a full reschedule.
+Individual post and channel actions cannot take over that cleanup. Once cleanup
+is confirmed, each managed post is created in the same transaction that links it
+to the plan. A handled scheduling error leaves a draft that can resume without
+recreating already scheduled posts. If the process stops abruptly, reopen the
+editor and repeat the full reschedule. Claim revision checks prevent an older
+run from overwriting a takeover.
 
-Local QA with a test workspace and stubbed Telegram transport: pause the first
-run before returning a scheduling error, advance past the claim timeout, and
-start a second run with a different title, post and schedule. Release the first
-run while the second holds the claim, then reject the second schedule. The plan
-should be a draft containing the second edit with its placement evidence
-retained.
+On a test database and private test channel, edit an existing VP with a fresh
+title, text and schedule. Reject deletion after one old post has been deleted
+and reload the promotion. Verify the edited content and old placement evidence.
+Reopen the promotion and schedule again. Reject scheduling after one new
+placement is accepted, then resume and verify each channel has exactly one
+replacement at its accepted time. Remove the promotion and its test posts.
 
 ## A VP post and its link are one write (task 80)
 
@@ -208,7 +211,12 @@ after another; each channel moves on its own, and a refusal of one never undoes
 another. The plan then shows `to` for the accepted channels (a conditional
 write on the plan's `updatedAt`, read again up to three times), and their
 planned deletion moves by the same amount, so a post stays up as long as
-planned. The plan is written whatever ends the loop: an unexpected error
+planned. The same write keeps the plan's own time (`scheduledAt`, the
+earliest publisher placement) and the legacy `publisherPlacements` mirror in
+step, and pulls `nextDueAt` forward to `to` when that is earlier: the
+lifecycle only looks at a plan once `nextDueAt` has come, so a post moved
+earlier is confirmed and deleted on its new schedule, not at the old time.
+The plan is written whatever ends the loop: an unexpected error
 (not an HTTP refusal) reads the post back; a stored intent for `to` counts
 as accepted (`PENDING` with the error), anything else as `REFUSED`. If even
 that read fails, the channels accepted so far are recorded before the error
@@ -409,6 +417,18 @@ The remaining cases where it goes out at an unintended time:
   Telegram holds. Checked on the authorized test channel before moves are
   switched on: the allowlists stay limited to the authorized test channel
   and its workspace until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
+  Run on 2026-12-12 (test plan on "Test 2", since cleaned up): the message ID
+  was kept (scheduled 9), the read-back showed the new time, and a time
+  inside the margin was refused with 400. Delivery was confirmed only by the
+  app's identity match, not in Telegram itself.
+- **Late release after a date edit (open risk).** In the same run, Telegram
+  released the moved post at 13:05:09 for a new time of 13:00:00 (+5 min).
+  An unmoved control post in the same channel went out at 13:55:22 for
+  13:55:00 (+22 s), and the app's own identity check at 13:03:31 had not yet
+  found the moved post, so the delay was Telegram's, not a read of ours. It
+  stayed well ahead of the old time, and nothing went out twice. Until it is
+  understood, a moved post may go out up to about five minutes after its new
+  time; the allowlists stay in place (R1b3b is not started).
 
 No pass cancels, deletes or resends a message, so no pass loses or duplicates
 one; in W3 the album's messages go out at different chosen times.
@@ -475,7 +495,22 @@ Rollout: every promoted post runs the existing transition (dependant repair,
 VP deliveries or ad placements; on 2026-12-12 production had none of the first
 three and one placement in a test channel.
 
-Not covered here: a lone far match is still accepted inside the 6 h / 24 h
-window, so a lost post can take the message of a same-text neighbour. A post
-whose scheduled message was removed from Telegram's queue stays
-`SCHEDULED`/`MISSING` with no terminal state or alert.
+A lone far match inside the 6 h / 24 h window can still match a publication
+with the same text. R94 settles an ordinary native schedule as
+`FAILED / NATIVE_SCHEDULE_MISSING` once the deadline is at least 15 minutes
+past and the original sender's lookup and complete publication history show
+neither the scheduled IDs nor possible matching content. The transition retains
+the accepted time and scheduled IDs for diagnosis. Partial reads, uncertain
+deliveries, active claims and pending moves stay eligible for reconciliation.
+Explicit managed-post sync leaves scheduled LOCAL posts alone.
+
+After stored-peer resolution, MTProto operations use the peer from the entity
+returned for the connected session. A stored access hash can resolve the
+channel and still be rejected by scheduled queue RPCs for a different account.
+
+The existing R89 task reports the new cause through its normal 24-hour horizon
+and deduplication. Reconciliation reuses its bounded reads and wakes the report
+task once per pass that settles any missed slots. At 100 channels, each proven
+miss adds one conditional post update and ends that post's recurring identity
+checks. Idle scheduling, Telegram requests, retention and process count are
+unchanged.
