@@ -182,7 +182,46 @@ describe("Groshly special transactions", () => {
     expect(screen.queryByRole("button", { name: /Debt details: Alex/ })).not.toBeInTheDocument();
   });
 
-  it("allows correcting a cross currency transfer after its source was emptied", async () => {
+  it.each([
+    ["USD", 200],
+    ["PLN", 50],
+  ])("keeps the sent amount and saves the actual receipt when swapping USD and %s", async (currency, automatic) => {
+    window.history.replaceState(null, "", "/app");
+    const data = snapshot();
+    data.accounts = [
+      { id: "cash", name: "Cash", emoji: "💵", balance: 500, currency: "USD" },
+      { id: "bank", name: "Bank", emoji: "💳", balance: 800, currency },
+    ];
+    data.rates = { UAH: 1, USD: 40, PLN: 10, EUR: 45 };
+    const save = vi.fn().mockResolvedValue(data);
+    render(<App initialData={data} onSaveLedgerEntry={save} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getByRole("button", { name: /Transfer between accounts/ }));
+    const sent = screen.getByRole("textbox", { name: "TRANSFER AMOUNT" });
+    const received = screen.getByRole("textbox", { name: "RECEIVED AMOUNT" });
+    fireEvent.change(sent, { target: { value: "200" } });
+    fireEvent.change(received, { target: { value: "12" } });
+    fireEvent.click(screen.getByRole("button", { name: "Swap accounts" }));
+    expect(sent).toHaveValue("200");
+    expect(screen.getByRole("button", { name: "Send from account" })).toHaveTextContent("Bank");
+    expect(screen.getByRole("button", { name: "Receive in account" })).toHaveTextContent("Cash");
+
+    expect(received).toHaveValue("");
+    expect(received).toHaveAttribute("placeholder", automatic.toFixed(2));
+    const submit = screen.getByRole("button", { name: "Transfer money" });
+    fireEvent.change(received, { target: { value: "0" } });
+    expect(submit).toBeDisabled();
+    fireEvent.change(received, { target: { value: "12,34" } });
+    fireEvent.change(sent, { target: { value: "201" } });
+    expect(received).toHaveValue("12.34");
+    fireEvent.change(sent, { target: { value: "200" } });
+    fireEvent.click(submit);
+    await waitFor(() => expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      draft: expect.objectContaining({ fromId: "bank", toId: "cash", amount: 200, receivedAmount: 12.34 }),
+    })));
+  });
+
+  it("can restore the automatic rate after editing a transfer whose source was emptied", async () => {
     const data = snapshot();
     data.accounts = [
       { id: "source", name: "Source", emoji: "💵", balance: 0, currency: "USD" },
@@ -195,6 +234,8 @@ describe("Groshly special transactions", () => {
     fireEvent.click(screen.getByRole("button", { name: /Activity/ }));
     fireEvent.click(screen.getByRole("button", { name: /Exchange/ }));
     fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    expect(screen.getByRole("textbox", { name: "RECEIVED AMOUNT" })).toHaveValue("249.1");
+    fireEvent.click(screen.getByRole("button", { name: "Restore automatic rate" }));
     fireEvent.click(screen.getByRole("button", { name: /Transfer money/ }));
     await waitFor(() => expect(onSaveLedgerEntry).toHaveBeenCalledOnce());
     expect(onSaveLedgerEntry.mock.calls[0][0].draft.receivedAmount).toBe(973.12);
