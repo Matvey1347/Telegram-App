@@ -36,7 +36,11 @@ export function cacheGrowth(summary, now = new Date()) {
       if (!Number.isFinite(value) || value < 0) row[`${kind.toLowerCase()}Complete`] = false;
       else row[`${side}${kind}Tokens`] += value;
     }
-    row.unpricedRecords += Number.isFinite(bucket.unpricedRecords) && bucket.unpricedRecords >= 0 ? bucket.unpricedRecords : 0;
+    if (!Number.isSafeInteger(bucket.unpricedRecords) || bucket.unpricedRecords < 0) {
+      row.unpricedRecords = null;
+    } else if (row.unpricedRecords !== null) {
+      row.unpricedRecords += bucket.unpricedRecords;
+    }
     models.set(model, row);
   }
   const rows = [...models.values()].map((row) => {

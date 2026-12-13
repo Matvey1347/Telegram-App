@@ -5,7 +5,7 @@ import { cacheGrowth } from './cache-growth.mjs';
 import { resetRatesForTests } from './pricing.mjs';
 
 after(() => resetRatesForTests());
-const bucket = (day, read, write = 200000, model = 'sample') => ({ day, model, totals: { cachedInputTokens: read, cacheCreationTokens: write } });
+const bucket = (day, read, write = 200000, model = 'sample') => ({ day, model, unpricedRecords: 0, totals: { cachedInputTokens: read, cacheCreationTokens: write } });
 const summary = (buckets) => ({ sinceDay: '2026-01-01', untilDay: '2026-01-05', readAt: '2026-01-05T12:00:00Z', buckets });
 
 test('compares completed equal UTC windows and excludes the partial day', () => {
@@ -41,10 +41,25 @@ test('unknown rates, unpriced records and missing token fields never yield a war
   resetRatesForTests({ sample: [0, 0, 1, 1] });
   data.buckets[0].unpricedRecords = 1;
   assert.equal(cacheGrowth(data).models[0].beforeRead, null);
-  delete data.buckets[0].unpricedRecords;
+  data.buckets[0].unpricedRecords = 0;
   delete data.buckets[0].totals.cacheCreationTokens;
   assert.equal(cacheGrowth(data).models[0].beforeWrite, null);
   assert.equal(cacheGrowth(data).models[0].warning, false);
+});
+
+test('missing or invalid unpriced counts make both costs unknown', () => {
+  resetRatesForTests({ sample: [0, 0, 1, 1] });
+  const data = summary(['01', '02', '03', '04'].map((day, i) => bucket(`2026-01-${day}`, i + 1)));
+  for (const invalid of [undefined, null, NaN, -1, 0.5, 'x']) {
+    data.buckets[0].unpricedRecords = invalid;
+    const row = cacheGrowth(data).models[0];
+    assert.equal(row.unpricedRecords, null);
+    assert.equal(row.pricing, 'unknown');
+    assert.equal(row.beforeRead, null);
+    assert.equal(row.afterWrite, null);
+    assert.equal(row.readGrowthUsd, null);
+    assert.equal(row.warning, false);
+  }
 });
 
 test('odd windows discard oldest day and invalid dates are rejected', () => {
