@@ -50,6 +50,11 @@ export type ManagedPostIdentityMessage = {
   html?: string;
 };
 
+type IdentityHistory = Partial<NativeScheduleEvidence> & {
+  published: ManagedPostIdentityMessage[];
+  recentPublished: ManagedPostIdentityMessage[];
+};
+
 export type IdentityCandidate = {
   text: string | null;
   imageCount: number;
@@ -451,10 +456,7 @@ export class TelegramManagedPostIdentityService {
     loadRemote: (
       channelId: string,
       posts: any[],
-    ) => Promise<Partial<NativeScheduleEvidence> & {
-      published: ManagedPostIdentityMessage[];
-      recentPublished: ManagedPostIdentityMessage[];
-    }>;
+    ) => Promise<IdentityHistory>;
     repairDependants: (
       workspaceId: string,
       channelId: string,
@@ -542,7 +544,7 @@ export class TelegramManagedPostIdentityService {
       ]);
     }
     for (const [channelId, channelPosts] of byChannel) {
-      let remote;
+      let remote: IdentityHistory;
       try {
         remote = await params.loadRemote(channelId, channelPosts);
       } catch (error) {
@@ -667,7 +669,12 @@ export class TelegramManagedPostIdentityService {
             !params.explicit &&
             graceExpired &&
             !found &&
-            (await markMissedNativeSchedule(this.prisma, post, remote, checkedAt))
+            (await markMissedNativeSchedule(
+              this.prisma,
+              post,
+              remote,
+              checkedAt,
+            ))
           ) {
             missedNativeSchedule = true;
             result.missing += 1;

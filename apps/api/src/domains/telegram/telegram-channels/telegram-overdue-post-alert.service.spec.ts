@@ -185,7 +185,10 @@ describe('TelegramOverduePostAlertService', () => {
       lastError: 'NATIVE_SCHEDULE_MISSING',
     });
     expect(await service.nextDueAt(now)).not.toBeNull();
-    expect(await service.processOverdue(now)).toMatchObject({ checked: 1, sent: 1 });
+    expect(await service.processOverdue(now)).toMatchObject({
+      checked: 1,
+      sent: 1,
+    });
     expect(sends[1]).toContain('Данные проверки: NATIVE_SCHEDULE_MISSING');
     expect(await service.nextDueAt(now)).toBeNull();
   });
