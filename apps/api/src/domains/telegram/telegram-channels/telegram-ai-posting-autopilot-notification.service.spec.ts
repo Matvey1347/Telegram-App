@@ -72,12 +72,30 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
     expect(report.metadata.telegramHtml).toContain(
       '<a href="https://t.me/editorial_channel">Editorial</a>',
     );
-    expect(report.metadata.telegramHtml).toContain('⚠️ Ошибки · 1');
+    expect(report.metadata.telegramHtml).toMatch(
+      /<tg-emoji emoji-id="\d+">⚠️<\/tg-emoji> Ошибки · 1/u,
+    );
     for (const line of ['Готовые публикации · $0.003', 'Публикации с ошибками · $0.007', 'Всего · $0.01']) {
       expect(report.body).toContain(line);
       expect(report.metadata.telegramHtml).toContain(line);
     }
     expect(report.body).toContain('есть неподтверждённые расходы');
+  });
+
+  it('reports an unknown-only fatal run without showing a confirmed zero total', async () => {
+    const { service, notify, prisma } = setup();
+    prisma.$queryRaw = jest.fn().mockResolvedValue([
+      { stage: 'planning', bucket: 'shared', cost: null, unknown: 1 },
+    ]);
+
+    await service.emitRunFailure('ws', 'channel', 'run', 'AI_API_UNAVAILABLE');
+
+    const report = notify.mock.calls[0][0] as { event: string; body: string };
+    expect(report.event).toBe('AI_API_OR_BUDGET_FAILURE');
+    expect(report.body).toContain('Сбой автопилота');
+    expect(report.body).toContain('Общее планирование · уточняется');
+    expect(report.body).toContain('Всего · уточняется');
+    expect(report.body).toContain('Ошибки · 1');
   });
 
   it('records notification errors without leaking the raw exception', async () => {

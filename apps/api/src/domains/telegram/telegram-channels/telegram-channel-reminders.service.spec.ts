@@ -184,4 +184,28 @@ describe('publication notification settings', () => {
     expect(preview.publishedConfirmation[0].parts?.[1].text).toBe('Пости опубліковано');
     expect(prisma.workspace.update).not.toHaveBeenCalled();
   });
+
+  it('previews the complete report for a successful run with the report icon set', async () => {
+    const { service } = setup();
+    const { autopilot } = await service.preview('user', 'one');
+    expect(autopilot.map(({ text }) => text)).toEqual([
+      'One',
+      'Черновики · +30',
+      'В расписании · +12',
+      'Запас · 75 черн. · 18 дн.',
+      '',
+      'Расходы',
+      'Готовые публикации · $0.20',
+      'Публикации с ошибками · $0',
+      'Общее планирование · $0.02',
+      'Всего · $0.22',
+      '',
+      'Ошибки · 0',
+    ]);
+    expect(autopilot[1].icon).toMatchObject({
+      type: 'unicode',
+      telegramCustomEmojiId: expect.stringMatching(/^\d+$/),
+      telegramCustomEmojiAssetUrl: '/autopilot-report/drafts.png',
+    });
+  });
 });
