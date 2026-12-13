@@ -25,6 +25,8 @@ import { IconPicker } from "@consumer-finance/web/components/ui/finance-icon-pic
 import { useAutoEmoji } from "@consumer-finance/web/lib/use-auto-emoji";
 import { FinanceCurrencySelect } from "@consumer-finance/web/components/ui/finance-currency-select";
 
+import { normalizeFinanceDecimal } from "@consumer-finance/web/lib/finance-money-input";
+
 const TYPES: ConsumerFinanceAccountType[] = [
   "CASH",
   "CARD",
@@ -124,6 +126,7 @@ export function FinanceAccountEditor({
             : undefined,
     },
   );
+  const normalizedOpeningBalance = normalizeFinanceDecimal(openingBalance);
   const mutation = useMutation({
     mutationFn: () =>
       creating
@@ -132,7 +135,7 @@ export function FinanceAccountEditor({
             emoji: iconSource,
             type,
             currency,
-            openingBalance,
+            openingBalance: normalizedOpeningBalance ?? undefined,
           })
         : consumerFinanceLedgerApi.updateAccount(botId, account!.id, {
             name: name.trim(),
@@ -244,7 +247,7 @@ export function FinanceAccountEditor({
             disabled={
               !name.trim() ||
               !currency.trim() ||
-              !Number.isFinite(Number(openingBalance)) ||
+              (creating && openingBalance !== "" && normalizedOpeningBalance === null) ||
               mutation.isPending
             }
             onClick={() => mutation.mutate()}
