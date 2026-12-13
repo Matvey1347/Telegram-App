@@ -205,6 +205,7 @@ describe('DashboardService', () => {
     });
 
     expect(workspace.resolveWorkspaceIdForUser).toHaveBeenCalledWith('user-1');
+    expect(result).not.toHaveProperty('categoryBreakdown');
     expect(reads.load).toHaveBeenCalledWith('workspace-1', from, to);
     expect(reads.loadSelectedInviteLinks).toHaveBeenCalledWith('workspace-1', [
       'link-1',

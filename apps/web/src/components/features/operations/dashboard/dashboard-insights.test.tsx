@@ -7,9 +7,6 @@ it("does not render a per-category expense chart, only the spending mix", () => 
   const data = {
     expensesBreakdownForPeriod: { channels: 60, other: 40 },
     spendingMix: { advertising: 30, channelPurchases: 20, otherChannelExpenses: 10 },
-    categoryBreakdown: [
-      { id: "c1", name: "Hosting", amount: 40, flow: "expense", bucket: "other" },
-    ],
   } as unknown as DashboardSummary;
   render(<DashboardInsights data={data} money={(amount) => `${amount} UAH`} />);
   expect(screen.getByRole("region", { name: "All spending" })).toBeInTheDocument();
