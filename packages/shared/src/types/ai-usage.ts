@@ -33,6 +33,9 @@ export type AiBudgetBalance = {
   scope: "WORKSPACE" | AiCategory; period: "DAY" | "MONTH"; periodStart: string; periodEnd: string;
   limit: string | null; spent: string; reserved: string; remaining: string | null; warning: boolean; exhausted: boolean;
 };
+type AiPostingUsage = Pick<AiUsageTotals, "requests" | "knownCost" | "unpricedRequests"> & {
+  mode: "TEST" | "AUTOMATIC" | "OTHER";
+};
 export type AiUsageDashboard = {
   workspaceId: string; currency: "USD"; from: string; to: string; asOf: string;
   summary: { today: AiUsageTotals; sevenDays: AiUsageTotals; thirtyDays: AiUsageTotals; month: AiUsageTotals; selected: AiUsageTotals };
@@ -42,7 +45,9 @@ export type AiUsageDashboard = {
   byModel: Array<{ model: string; provider: AiProvider } & AiUsageTotals>;
   byProduct?: Array<{ product: "CHANNELS" | "FINANCE_BOT" | "OTHER"; requests: number; knownCost: string; unpricedRequests: number }>;
   byExecution?: Array<{ source: "LOCAL" | "PRODUCTION"; requests: number; knownCost: string }>;
-  byPostingChannel?: Array<{ channelId: string; title: string; iconPresentation?: ResolvedEmoji | null; mode: "TEST" | "AUTOMATIC" | "OTHER"; requests: number; knownCost: string; unpricedRequests: number }>;
+  /** Includes channel AI usage recorded before channel attribution was available. */
+  byPostingMode?: AiPostingUsage[];
+  byPostingChannel?: Array<AiPostingUsage & { channelId: string; title: string; iconPresentation?: ResolvedEmoji | null }>;
   budgets: AiBudgetBalance[]; pendingRequests: number; unresolvedRequests: number;
 };
 export type AiOperationsPage = { items: AiOperationView[]; nextCursor: string | null; hasMore: boolean };

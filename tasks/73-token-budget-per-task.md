@@ -4,7 +4,7 @@ title: Бюджет токенов на задачу и тренд расход�
 project: nexeloq
 stage: 1
 origin: coordinator
-status: in_progress
+status: done
 order: 2
 depends: [72]
 links: https://github.com/Matvey1347/Telegram-App/pull/71

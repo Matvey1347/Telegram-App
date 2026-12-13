@@ -500,6 +500,12 @@ export class SchedulePostGroupSequenceDto {
   @IsOptional() @IsBoolean() includeFailed?: boolean;
 }
 
+export class ReturnTelegramManagedPostToDraftDto {
+  @IsOptional()
+  @IsBoolean()
+  onlyIfMissing?: boolean;
+}
+
 export class ScheduleTelegramManagedPostDto {
   @IsDateString() scheduledAt!: string;
   @IsOptional() @IsString() publicationSlotId?: string;
