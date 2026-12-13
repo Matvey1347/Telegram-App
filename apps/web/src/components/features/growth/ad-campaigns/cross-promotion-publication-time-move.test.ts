@@ -39,6 +39,18 @@ describe("movablePublications", () => {
     expect(movablePublications(plan("SCHEDULED", [["a", [60, 90]]]), now)).toEqual([]);
   });
 
+  it("treats times a few milliseconds apart as different", () => {
+    const base = new Date(at(60)).getTime();
+    const apart = {
+      status: "SCHEDULED",
+      publicationPost: { publisherPublications: [{ id: "a", placements: [
+        { telegramChannelId: "x", scheduledAt: new Date(base).toISOString() },
+        { telegramChannelId: "y", scheduledAt: new Date(base + 5).toISOString() },
+      ] }] },
+    } as unknown as CrossPromotionPlan;
+    expect(movablePublications(apart, now)).toEqual([]);
+  });
+
   it("offers nothing for a draft, a finished plan or exactly ten minutes", () => {
     expect(movablePublications(plan("DRAFT", [["a", [60]]]), now)).toEqual([]);
     expect(movablePublications(plan("COMPLETED", [["a", [60]]]), now)).toEqual([]);

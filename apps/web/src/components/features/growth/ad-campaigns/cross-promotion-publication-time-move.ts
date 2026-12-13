@@ -13,8 +13,6 @@ export type MovablePublication = {
   from: string;
 };
 
-const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000);
-
 /**
  * The one time all placements share. The API moves only the channels that
  * show `from`, so a publication whose channels differ is not offered.
@@ -22,7 +20,7 @@ const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000);
 function sharedTime(placements: CrossPromotionChannelPlacementInput[]) {
   const first = placements[0]?.scheduledAt;
   return first &&
-    placements.every(({ scheduledAt }) => seconds(scheduledAt) === seconds(first))
+    placements.every(({ scheduledAt }) => Date.parse(scheduledAt) === Date.parse(first))
     ? first
     : null;
 }
