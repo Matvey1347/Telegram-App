@@ -25,9 +25,12 @@ type SettingsInput = Omit<PublicationNotificationSettings, ConfirmationFields> &
   Partial<Pick<PublicationNotificationSettings, ConfirmationFields>>;
 
 export const CHANNEL_REMINDERS_TASK_KEY = 'telegram.channel_reminders.due';
+// Test channels never take part in publication notifications, previews or
+// the daily publication check.
 export const activePublicationChannels = {
   isActive: true,
   archivedAt: null,
+  isTest: false,
 } as const;
 const settingsSelect = {
   publicationNotificationsEnabled: true,
