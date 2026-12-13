@@ -171,6 +171,8 @@ export function groshlySnapshot({
           amount,
         })),
         amount: Number(transaction.amount),
+        sourceAmount: transaction.amount,
+        sourceOccurredAt: transaction.occurredAt,
         economicAmount: Number(
           transaction.economicAmount ?? transaction.amount,
         ),

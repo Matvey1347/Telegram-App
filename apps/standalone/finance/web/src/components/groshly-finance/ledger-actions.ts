@@ -158,7 +158,7 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       toId: string;
       type: string;
     };
-    editing?: { id: string } | null;
+    editing?: { id: string; accountId?: string; sourceAmount?: string; sourceOccurredAt?: string } | null;
     recurring?: {
       id: string;
       expectedOccurrenceAt: string;
@@ -217,8 +217,8 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
           payload,
         );
     } else if (draft.sharedEnabled) {
-      if (editing?.id)
-        throw new Error("Shared expense edits are not supported");
+      if (editing?.id && (draft.hadSplits || draft.extraCategoryIds?.length || (draft.sharedRows ?? []).some(row => row.debtId && row.debtId !== "new")))
+        throw new Error("Only ordinary expenses with new debts can be shared");
       const shares = (draft.sharedRows ?? []).map((row) => ({
         ...row,
         amount: parseMoneyInput(row.amount),
@@ -234,14 +234,21 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         )?.debts.items ?? [];
       // The own share is not sent: the server derives it exactly, and a float
       // subtraction here (1000 - 666.66) used to make it reject the payment.
-      await consumerFinanceObligationsApi.createSharedExpense(botId, {
-        accountId: draft.accountId,
+      const original = editing ? {
+        accountId: editing.accountId,
+        amount: editing.sourceAmount,
+        occurredAt: editing.sourceOccurredAt,
+      } : undefined;
+      if (editing && (!original?.accountId || !original.amount || !original.occurredAt))
+        throw new Error("SHARED_EXPENSE_SOURCE_UNAVAILABLE");
+      const payload = {
+        accountId: original?.accountId ?? draft.accountId,
         categoryId: draft.categoryId || undefined,
-        amount: String(draft.amount),
+        amount: original?.amount ?? String(draft.amount),
         description: draft.title,
-        occurredAt,
+        occurredAt: original?.occurredAt ?? occurredAt,
         participants: shares.map((row) => {
-          const debtId = row.debtId === "new" ? undefined : row.debtId;
+          const debtId = editing?.id || row.debtId === "new" ? undefined : row.debtId;
           const debt = debtId ? debts.find((item) => item.id === debtId) : undefined;
           if (debtId && debt?.status !== "OPEN")
             throw new Error("The selected debt is no longer available");
@@ -252,7 +259,18 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
             dueDate: draft.date || new Date().toISOString().slice(0, 10),
           };
         }),
-      });
+      };
+      if (editing?.id)
+        await consumerFinanceObligationsApi.convertSharedExpense(botId, editing.id, payload);
+      else
+        await consumerFinanceObligationsApi.createSharedExpense(botId, payload);
+      if (editing?.id) {
+        try {
+          return await refreshSnapshot();
+        } catch {
+          throw new Error("SHARED_EXPENSE_SAVED_REFRESH_FAILED");
+        }
+      }
     } else {
       const splits =
         draft.type === "expense" && draft.categoryId
