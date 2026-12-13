@@ -303,9 +303,10 @@ export type ConsumerFinanceImportDocumentV2 = Omit<
     debtGrowths?: Array<
       RefRow & {
         debtRef: string;
-        transactionRef: string;
+        transactionRef: string | null;
         amount: string;
         debtVersion?: number;
+        reversedDebtVersion?: number;
         createdAt: string;
       }
     >;
