@@ -60,6 +60,7 @@ import {
 import { FinanceAssetSummaryService } from '@consumer-finance/api/assets/finance-asset-summary.service';
 import { financeLedgerStats } from '@consumer-finance/api/ledger/finance-ledger-stats';
 import { prepareFinanceDebtOriginReplacement, type FinanceDebtOriginSyncInput } from '@consumer-finance/api/ledger/finance-debt-origin-sync';
+import { findConvertibleFinanceExpense } from './finance-convertible-expense';
 import { assertFinancePurposeDirection } from '@consumer-finance/api/ledger/finance-transaction-purpose';
 @Injectable()
 export class FinanceLedgerService {
@@ -211,7 +212,6 @@ export class FinanceLedgerService {
       resolveWorkspaceId: (profileId) => this.workspaceId(profileId),
     });
   }
-
   async prepareTransactionWriteContext(
     tx: Prisma.TransactionClient,
     profileId: string,
@@ -225,7 +225,6 @@ export class FinanceLedgerService {
       rates,
     });
   }
-
   async createTransaction(
     profile: FinanceProfileContext,
     dto: CreateFinanceTransactionDto,
@@ -236,7 +235,6 @@ export class FinanceLedgerService {
       this.createTransactionInTransaction(tx, profile, dto, source, id),
     );
   }
-
   async createTransactionInTransaction(
     tx: Prisma.TransactionClient,
     profile: FinanceProfileContext,
@@ -360,13 +358,13 @@ export class FinanceLedgerService {
       );
     return financeTransactionView(created);
   }
-
   async updateTransaction(
     profile: FinanceProfileContext,
     id: string,
     dto: UpdateFinanceTransactionDto,
   ) {
     return this.prisma.$transaction(async (tx) => {
+      await this.lockTransaction(tx, profile.id, id);
       const existing = await tx.financeTransaction.findFirst({
         where: { id, profileId: profile.id, deletedAt: null },
         select: {
@@ -420,7 +418,14 @@ export class FinanceLedgerService {
       return updated;
     });
   }
-
+  async lockTransaction(tx: Prisma.TransactionClient, profileId: string, id: string) {
+    await tx.$queryRaw`SELECT id FROM "FinanceTransaction" WHERE id = ${id} AND "profileId" = ${profileId} FOR UPDATE`;
+  }
+  async convertOrdinaryExpenseInTransaction(tx: Prisma.TransactionClient, profile: FinanceProfileContext, id: string, dto: UpdateFinanceTransactionDto) {
+    await this.lockTransaction(tx, profile.id, id);
+    const existing = await findConvertibleFinanceExpense(tx, profile.id, id);
+    return this.createReplacement(tx, profile, existing, dto);
+  }
   async syncDebtOriginInTransaction(
     tx: Prisma.TransactionClient,
     profile: FinanceProfileContext,
@@ -553,26 +558,28 @@ export class FinanceLedgerService {
     );
     return financeTransactionView(updated);
   }
-
   async removeTransaction(profileId: string, id: string) {
     const linked = await findLinkedInvestmentTransaction(this.prisma, profileId, id);
     if (linked?.investmentCashFlow)
       return this.prisma.$transaction((tx) =>
         removeLinkedInvestmentTransaction(tx, linked),
       );
-    const result = await this.prisma.financeTransaction.updateMany({
-      where: {
-        id,
-        profileId,
-        deletedAt: null,
-        debtSettlement: { is: null },
-        debtSettlementReceipt: { is: null },
-        recurringPaymentOccurrence: { is: null },
-        investmentCashFlow: { is: null },
-        originatedDebts: { none: {} },
-        debtGrowths: { none: {} },
-      },
-      data: { deletedAt: new Date() },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.lockTransaction(tx, profileId, id);
+      return tx.financeTransaction.updateMany({
+        where: {
+          id,
+          profileId,
+          deletedAt: null,
+          debtSettlement: { is: null },
+          debtSettlementReceipt: { is: null },
+          recurringPaymentOccurrence: { is: null },
+          investmentCashFlow: { is: null },
+          originatedDebts: { none: {} },
+          debtGrowths: { none: {} },
+        },
+        data: { deletedAt: new Date() },
+      });
     });
     await assertFinanceTransactionRemoved(
       this.prisma,
@@ -582,7 +589,6 @@ export class FinanceLedgerService {
     );
     return { deleted: true };
   }
-
   async undo(profileId: string, id: string) {
     const investment = await this.prisma.financeTransaction.findFirst({
       where: { id, profileId },
@@ -616,7 +622,6 @@ export class FinanceLedgerService {
       'Undo window has expired or transaction does not exist',
     );
   }
-
   async history(
     profileId: string,
     query: FinanceHistoryQueryDto,

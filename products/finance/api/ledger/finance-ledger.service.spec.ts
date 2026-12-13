@@ -511,6 +511,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
       },
     };
     const tx: any = {
+      $queryRaw: jest.fn(),
       financeTransaction: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'transaction-a',
@@ -571,7 +572,8 @@ describe('FinanceLedgerService tenant and money rules', () => {
     { debtSettlement: { id: 'debt-1' }, debtSettlementReceipt: null },
     { debtSettlement: null, debtSettlementReceipt: { id: 'receipt-1' } },
   ])('protects generated debt settlements from generic edits and deletes (%j)', async (links) => {
-    const tx = {
+    const tx: any = {
+      $queryRaw: jest.fn(),
       financeTransaction: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'generated-1',
@@ -593,6 +595,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
         }),
       },
     };
+    tx.financeTransaction.updateMany = prisma.financeTransaction.updateMany;
     const ledger = new FinanceLedgerService(prisma);
     await expect(
       ledger.updateTransaction(
@@ -624,7 +627,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
     const linked = { debtSettlement: null, debtSettlementReceipt: null, recurringPaymentOccurrence: null,
       investmentCashFlow: null, originatedDebts: [], debtGrowths: [{ id: 'growth' }] };
     const prisma: any = { financeTransaction: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValue(linked), updateMany: jest.fn().mockResolvedValue({ count: 0 }) } };
-    prisma.$transaction = (fn: any) => fn({ financeTransaction: { findFirst: jest.fn().mockResolvedValue(linked) } });
+    prisma.$transaction = (fn: any) => fn({ $queryRaw: jest.fn(), financeTransaction: { findFirst: jest.fn().mockResolvedValue(linked), updateMany: prisma.financeTransaction.updateMany } });
     const ledger = new FinanceLedgerService(prisma);
     await expect(ledger.updateTransaction({ id: 'profile-a', defaultCurrency: 'USD' }, 'tx', { accountId: 'account-a', type: 'EXPENSE', amount: '10', occurredAt: new Date().toISOString() })).rejects.toBeInstanceOf(ConflictException);
     await expect(ledger.removeTransaction('profile-a', 'tx')).rejects.toBeInstanceOf(ConflictException);

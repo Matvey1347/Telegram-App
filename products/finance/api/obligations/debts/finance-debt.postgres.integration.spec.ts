@@ -651,6 +651,85 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     await assertState(profile.id, debt.id, '700', 1);
   });
 
+  it('converts an ordinary expense once, and rolls back an invalid debt date', async () => {
+    const { profile, account } = await fixture();
+    const { ledger, debts } = service(db);
+    const context = await ledger.profileContext(profile.id);
+    const input = {
+      accountId: account.id, amount: '1000', occurredAt: '2026-01-02T12:00:00.000Z',
+      description: 'Shared meal', participants: [
+        { name: 'Ana', amount: '333.33', dueDate: '2027-01-01' },
+        { name: 'Bo', amount: '333.33', dueDate: '2027-01-01' },
+      ],
+    };
+    const original = await ledger.createTransaction(context, { ...input, type: 'EXPENSE' });
+    const before = await db.financeTransaction.findUniqueOrThrow({ where: { id: original.id } });
+    await expect(debts.createSharedExpense(profile.id, {
+      ...input, participants: [{ ...input.participants[0], dueDate: 'not-a-date' }],
+    }, original.id)).rejects.toThrow();
+    expect(await db.financeTransaction.findUniqueOrThrow({ where: { id: original.id } })).toEqual(before);
+    expect(await db.financeDebt.count({ where: { originTransactionId: original.id } })).toBe(0);
+    const results = await Promise.allSettled([
+      debts.createSharedExpense(profile.id, input, original.id),
+      service(second).debts.createSharedExpense(profile.id, input, original.id),
+    ]);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    const updated = await db.financeTransaction.findUniqueOrThrow({ where: { id: original.id } });
+    expect(updated.economicAmount.toString()).toBe('333.34');
+    expect(await db.financeDebt.count({ where: { originTransactionId: original.id } })).toBe(2);
+    expect(await db.financeTransaction.count({ where: { profileId: profile.id } })).toBe(1);
+  });
+
+  it('rejects a foreign expense and preserves linked operations', async () => {
+    const owner = await fixture();
+    const other = await fixture();
+    const { ledger, debts } = service(db);
+    const context = await ledger.profileContext(owner.profile.id);
+    const input = {
+      accountId: owner.account.id, amount: '100', occurredAt: '2026-01-02T12:00:00.000Z',
+      participants: [{ name: 'Ana', amount: '40', dueDate: '2027-01-01' }],
+    };
+    const original = await ledger.createTransaction(context, { ...input, type: 'EXPENSE' });
+    await expect(debts.createSharedExpense(other.profile.id, {
+      ...input, accountId: other.account.id,
+    }, original.id)).rejects.toMatchObject({ status: 404 });
+    await db.financeDebt.update({ where: { id: owner.debt.id }, data: { originTransactionId: original.id } });
+    await expect(debts.createSharedExpense(owner.profile.id, input, original.id)).rejects.toBeInstanceOf(ConflictException);
+    expect(await db.financeDebt.count({ where: { originTransactionId: original.id } })).toBe(1);
+    expect((await db.financeTransaction.findUniqueOrThrow({ where: { id: original.id } })).economicAmount.toString()).toBe('100');
+  });
+
+  it('serializes conversion against ordinary edits and deletion', async () => {
+    const { profile, account } = await fixture();
+    const { ledger, debts } = service(db);
+    const context = await ledger.profileContext(profile.id);
+    const input = {
+      accountId: account.id, amount: '100', occurredAt: '2026-01-02T12:00:00.000Z',
+      participants: [{ name: 'Ana', amount: '40', dueDate: '2027-01-01' }],
+    };
+    for (const action of ['edit', 'delete'] as const) {
+      const original = await ledger.createTransaction(context, { ...input, type: 'EXPENSE' });
+      const concurrent = service(second).ledger;
+      const results = await Promise.allSettled([
+        debts.createSharedExpense(profile.id, input, original.id),
+        action === 'edit'
+          ? concurrent.updateTransaction(context, original.id, { ...input, type: 'EXPENSE', amount: '200' })
+          : concurrent.removeTransaction(profile.id, original.id),
+      ]);
+      const row = await db.financeTransaction.findUniqueOrThrow({ where: { id: original.id } });
+      const count = await db.financeDebt.count({ where: { originTransactionId: original.id } });
+      if (results[0].status === 'fulfilled') {
+        expect(row.deletedAt).toBeNull();
+        expect(row.amount.toString()).toBe('100');
+        expect(row.economicAmount.toString()).toBe('60');
+        expect(count).toBe(1);
+      } else {
+        expect(count).toBe(0);
+      }
+    }
+  });
+
   it('records a shared expense for a new debtor and a person who already owes, exactly and atomically', async () => {
     const { profile, account, debt } = await fixture('OWED_TO_ME');
     const { debts } = service(db);

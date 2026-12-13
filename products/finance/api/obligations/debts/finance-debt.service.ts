@@ -174,6 +174,7 @@ export class FinanceDebtService {
   async createSharedExpense(
     profileId: string,
     input: FinanceSharedExpenseInputDto,
+    transactionId?: string,
   ) {
     // Derived exactly on the server; a client-side float never decides
     // whether the payment adds up.
@@ -213,14 +214,13 @@ export class FinanceDebtService {
         [transactionInput],
         rates,
       );
-      const transaction = await this.ledger.createTransactionInTransaction(
-        tx,
-        profile,
-        transactionInput,
-        'MINI_APP',
-        undefined,
-        writeContext,
-      );
+      const transaction = transactionId
+        ? await this.ledger.convertOrdinaryExpenseInTransaction(
+            tx, profile, transactionId, transactionInput,
+          )
+        : await this.ledger.createTransactionInTransaction(
+            tx, profile, transactionInput, 'MINI_APP', undefined, writeContext,
+          );
       const debts: Array<ReturnType<typeof financeDebtView>> = [];
       const scheduledAt: Date[] = [];
       for (const participant of participants) {
