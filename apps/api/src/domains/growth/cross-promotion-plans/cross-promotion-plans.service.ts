@@ -251,12 +251,14 @@ export class CrossPromotionPlansService {
     userId: string,
     id: string,
     placement: ScheduledPlacement,
+    revision: number,
   ) {
     const workspaceId = await this.workspace(userId);
     return this.placements.appendReschedulingPlacement(
       workspaceId,
       id,
       placement,
+      revision,
     );
   }
 
@@ -681,23 +683,10 @@ export class CrossPromotionPlansService {
     userId: string,
     id: string,
     lastError: string | null,
-    recoveryDraft?: CreateCrossPromotionPlanDto,
+    claim?: { revision: number; recoveryDraft?: CreateCrossPromotionPlanDto },
   ) {
     const workspaceId = await this.workspace(userId);
-    const updated = await this.prisma.crossPromotionPlan.updateMany({
-      where: { id, workspaceId, ...(recoveryDraft && { status: 'RESCHEDULING' }) },
-      data: {
-        ...(recoveryDraft && {
-          ...replacementPlanFields(recoveryDraft),
-          partnerTelegramUsername: recoveryDraft.partnerTelegramUsername?.trim() || null,
-          nextDueAt: null,
-        }),
-        status: 'DRAFT',
-        lastError,
-      },
-    });
-    if (!updated.count)
-      throw new NotFoundException('Cross-promotion plan not found');
+    return this.placements.markRescheduling(workspaceId, id, lastError, claim);
   }
 
   async replaceScheduled(
@@ -706,6 +695,7 @@ export class CrossPromotionPlansService {
     dto: CreateCrossPromotionPlanDto,
     placements: ScheduledPlacement[],
     status: 'SCHEDULED' | 'ACTIVE' = 'SCHEDULED',
+    revision?: number,
   ) {
     const workspaceId = await this.workspace(userId);
     const normalized = await validatePlanInput(this.prisma, workspaceId, dto);
@@ -714,7 +704,11 @@ export class CrossPromotionPlansService {
       select: { id: true, currentSubscribersCount: true },
     });
     const row = await this.prisma.crossPromotionPlan.update({
-      where: { id, workspaceId },
+      where: {
+        id,
+        workspaceId,
+        ...(revision !== undefined && { status: 'RESCHEDULING', revision }),
+      },
       data: {
         ...replacementPlanFields(dto),
         nextDueAt: firstLifecycleAt(dto),

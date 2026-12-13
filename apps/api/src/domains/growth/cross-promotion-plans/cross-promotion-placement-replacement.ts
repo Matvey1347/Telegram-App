@@ -92,7 +92,7 @@ export class CrossPromotionPlacementReplacement {
     total: number,
     error: unknown,
     fallback: string,
-    recoveryDraft?: CreateCrossPromotionPlanDto,
+    claim?: { revision: number; recoveryDraft?: CreateCrossPromotionPlanDto },
   ) {
     await this.placementPublisher.rollback(
       userId,
@@ -105,7 +105,7 @@ export class CrossPromotionPlacementReplacement {
         userId,
         id,
         error instanceof Error ? error.message : fallback,
-        ...(recoveryDraft ? [recoveryDraft] : []),
+        ...(claim ? [claim] : []),
       )
       .catch(() => undefined);
   }
