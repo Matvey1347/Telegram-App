@@ -1,8 +1,14 @@
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { Prisma } from '@prisma/client';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { PrismaModule } from '../../../prisma/prisma.module';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  ALL_CACHED,
+  cachedReads,
+  STALE_FOR_WORKSPACE,
+} from './__fixtures__/cached-reads';
 import {
   WorkspaceJobRegistry,
   type WorkspaceJobRunContext,
@@ -130,7 +136,11 @@ function jobTable() {
 }
 
 /** One API process: its own registry and runner over the shared table. */
-function startProcess(table: ReturnType<typeof jobTable>, run?: Handler) {
+function startProcess(
+  table: ReturnType<typeof jobTable>,
+  run?: Handler,
+  cache = new ResponseCacheService(),
+) {
   const registry = new WorkspaceJobRegistry();
   if (run) {
     registry.register({
@@ -139,7 +149,11 @@ function startProcess(table: ReturnType<typeof jobTable>, run?: Handler) {
       run,
     });
   }
-  return new WorkspaceJobRunner(table as unknown as PrismaService, registry);
+  return new WorkspaceJobRunner(
+    table as unknown as PrismaService,
+    registry,
+    cache,
+  );
 }
 
 function gate() {
@@ -225,6 +239,68 @@ describe('WorkspaceJobRunner', () => {
       finishedAt.getTime() + WORKSPACE_JOB_RETENTION_MS,
     );
     expect(jest.getTimerCount()).toBe(0);
+  });
+
+  it('makes every member read the workspace again once a job has ended, not while it runs', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const step = gate();
+    const { cache, read } = await cachedReads();
+
+    startProcess(
+      table,
+      threeSteps(() => step.closed),
+      cache,
+    ).wake();
+    await settle();
+    // Progress is polled from the job itself; a step clears nothing.
+    expect(job.status).toBe('RUNNING');
+    expect(await read()).toEqual(ALL_CACHED);
+
+    step.open();
+    await settle();
+    expect(job.status).toBe('SUCCEEDED');
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
+  });
+
+  it('makes members read again after a failed job too, but not for a job that waits to be retried', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const { cache, read } = await cachedReads();
+    let outcome: () => Promise<WorkspaceJobRunResult> = () =>
+      Promise.reject(new Error('database blip'));
+
+    startProcess(table, () => outcome(), cache).wake();
+    await settle();
+    expect(job).toMatchObject({ status: 'QUEUED', attemptCount: 1 });
+    expect(await read()).toEqual(ALL_CACHED);
+
+    outcome = () =>
+      Promise.resolve({ status: 'FAILED', errorCode: 'PLAN_NOT_FOUND' });
+    await jest.advanceTimersByTimeAsync(15_100);
+    await settle();
+    expect(job.status).toBe('FAILED');
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
+  });
+
+  it('makes members read again when a waiting job is cancelled by the runner', async () => {
+    const table = jobTable();
+    const job = table.add();
+    const { cache, read } = await cachedReads();
+
+    startProcess(
+      table,
+      () => {
+        // Another process accepted the cancel; this one has not read it yet.
+        job.cancelRequestedAt = new Date();
+        return Promise.reject(new Error('database blip'));
+      },
+      cache,
+    ).wake();
+    await settle();
+
+    expect(job.status).toBe('CANCELLED');
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
   });
 
   it('keeps the payload and a capped failure list of an unfinished job', async () => {
@@ -390,11 +466,19 @@ describe('WorkspaceJobRunner', () => {
   it('does not finish a job that another executor took over', async () => {
     const table = jobTable();
     const job = table.add();
+    const { cache, read } = await cachedReads();
 
-    startProcess(table, () => {
-      Object.assign(job, { leaseToken: 'other-process', progressCompleted: 2 });
-      return Promise.resolve({ status: 'SUCCEEDED' });
-    }).wake();
+    startProcess(
+      table,
+      () => {
+        Object.assign(job, {
+          leaseToken: 'other-process',
+          progressCompleted: 2,
+        });
+        return Promise.resolve({ status: 'SUCCEEDED' });
+      },
+      cache,
+    ).wake();
     await settle();
 
     expect(job).toMatchObject({
@@ -403,6 +487,8 @@ describe('WorkspaceJobRunner', () => {
       progressCompleted: 2,
       finishedAt: null,
     });
+    // The job still holds its item: nothing has changed for the members.
+    expect(await read()).toEqual(ALL_CACHED);
   });
 
   it('tries a broken job again with growing pauses, five times at most', async () => {
@@ -758,7 +844,11 @@ describe('WorkspaceJobRunner', () => {
     const seen: unknown[] = [];
     const app = await Test.createTestingModule({
       imports: [PrismaModule],
-      providers: [WorkspaceJobRegistry, WorkspaceJobRunner],
+      providers: [
+        WorkspaceJobRegistry,
+        WorkspaceJobRunner,
+        ResponseCacheService,
+      ],
     })
       .overrideProvider(PrismaService)
       .useValue({ ...table, onModuleDestroy: () => seen.push(job.status) })

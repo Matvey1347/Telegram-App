@@ -51,4 +51,26 @@ describe('ResponseCacheService', () => {
     });
     expect(freshLoad).toHaveBeenCalledTimes(1);
   });
+
+  it('drops every read of a workspace, whoever made it, and no other', async () => {
+    const cache = new ResponseCacheService();
+    const keys = [
+      'api:user-1:workspace-1:GET:/cross-promotion-plans',
+      'api:user-2:workspace-1:GET:/telegram-channels/post-groups?page=2',
+      'api:user-1:workspace-2:GET:/cross-promotion-plans',
+    ];
+    for (const key of keys) {
+      await cache.getOrSet(key, 30_000, () => Promise.resolve('before'));
+    }
+
+    cache.clearWorkspace('workspace-1');
+
+    const after: string[] = [];
+    for (const key of keys) {
+      after.push(
+        await cache.getOrSet(key, 30_000, () => Promise.resolve('after')),
+      );
+    }
+    expect(after).toEqual(['after', 'after', 'before']);
+  });
 });

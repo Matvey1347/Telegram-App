@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { Prisma, type WorkspaceJob as WorkspaceJobRow } from '@prisma/client';
 import { randomUUID } from 'node:crypto';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import {
   WorkspaceJobRegistry,
@@ -63,6 +64,7 @@ export class WorkspaceJobRunner
   constructor(
     private readonly prisma: PrismaService,
     private readonly registry: WorkspaceJobRegistry,
+    private readonly cache: ResponseCacheService,
   ) {}
 
   /** Picks up jobs a previous process left unfinished. */
@@ -259,10 +261,16 @@ export class WorkspaceJobRunner
    * A cancel set through another process may not have reached the session:
    * the job must not sit out its retry pause with the flag on.
    */
-  private async cancelWaiting(id: string) {
+  private async cancelWaiting(
+    row: Pick<WorkspaceJobRow, 'id' | 'workspaceId'>,
+  ) {
     const now = new Date();
-    await this.prisma.workspaceJob.updateMany({
-      where: { id, status: 'QUEUED', cancelRequestedAt: { not: null } },
+    const { count } = await this.prisma.workspaceJob.updateMany({
+      where: {
+        id: row.id,
+        status: 'QUEUED',
+        cancelRequestedAt: { not: null },
+      },
       data: {
         status: 'CANCELLED',
         nextAttemptAt: null,
@@ -271,6 +279,7 @@ export class WorkspaceJobRunner
         payload: Prisma.DbNull,
       },
     });
+    if (count) this.cache.clearWorkspace(row.workspaceId);
   }
 
   private async execute(row: WorkspaceJobRow, session: WorkspaceJobRunSession) {
@@ -331,6 +340,9 @@ export class WorkspaceJobRunner
           ? { payload: Prisma.DbNull }
           : {}),
       });
+      // The job wrote records of its workspace behind every member's cached
+      // reads, and its subject is free again.
+      if (saved) this.cache.clearWorkspace(row.workspaceId);
     } else if (stop !== 'lease') {
       saved = await session.release(
         retryAt
@@ -338,7 +350,7 @@ export class WorkspaceJobRunner
           : // A planned stop of the process is not a failed attempt.
             { status: 'QUEUED', attemptCount: { decrement: 1 } },
       );
-      if (retryAt) await this.cancelWaiting(row.id);
+      if (retryAt) await this.cancelWaiting(row);
     }
     const outcome = saved ? (status ?? 'REQUEUED') : 'LEASE_LOST';
     this.logger.log(

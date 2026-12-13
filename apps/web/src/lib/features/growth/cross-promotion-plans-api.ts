@@ -5,9 +5,10 @@ import type {
   CrossPromotionPlanKind,
   CrossPromotionSchedulingProgress,
   PublicationConfirmationDelivery,
+  WorkspaceJobAdmission,
 } from "@telegram-system/shared";
 import { api, streamProgressAction } from "@/lib/api";
-import { silentFeedbackConfig } from "@/lib/http/api-client";
+import { silentFeedbackConfig, withFeedback } from "@/lib/http/api-client";
 
 const basePath = "/cross-promotion-plans";
 
@@ -35,19 +36,23 @@ export const crossPromotionPlansApi = {
           })
         : api.post<CrossPromotionPlan>(`${basePath}/drafts`, { kind, draft }))
     ).data,
-  createAndSchedule: (
+  /** Saves a new plan and starts the server job that creates its posts. */
+  scheduleJob: async (
     payload: CreateCrossPromotionPlanPayload,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
+    idempotencyKey: string,
   ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/schedule-stream`,
-      payload,
-      onProgress,
-    ),
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/schedule-jobs`,
+        payload,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey },
+          // Accepted is not done: the job's toast reports the posts, and the
+          // form shows a refusal itself.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   replaceAndSchedule: (
     id: string,
     payload: CreateCrossPromotionPlanPayload,
@@ -131,19 +136,19 @@ export const crossPromotionPlansApi = {
       payload,
       onProgress,
     ),
-  resume: (
-    id: string,
-    onProgress: (
-      item: CrossPromotionSchedulingProgress,
-      current: number,
-      total: number,
-    ) => void,
-  ) =>
-    streamProgressAction<CrossPromotionPlan, CrossPromotionSchedulingProgress>(
-      `${basePath}/${id}/resume-stream`,
-      undefined,
-      onProgress,
-    ),
+  /** Starts the server job that creates the posts a saved draft lacks. */
+  resumeJob: async (id: string, idempotencyKey: string) =>
+    (
+      await api.post<WorkspaceJobAdmission>(
+        `${basePath}/${id}/resume-jobs`,
+        undefined,
+        withFeedback({
+          headers: { "Idempotency-Key": idempotencyKey },
+          // Accepted is not done: the job's toast reports the posts.
+          feedback: { mode: "silent" },
+        }),
+      )
+    ).data,
   sendToBot: async (id: string) =>
     (await api.post<PublicationConfirmationDelivery>(
       `${basePath}/${id}/send-to-bot`, undefined, silentFeedbackConfig,

@@ -61,6 +61,12 @@ type WorkspaceJobsContextValue = {
   track: (job: WorkspaceJob) => void;
   cancel: (id: string) => Promise<WorkspaceJob>;
   retry: (id: string) => Promise<WorkspaceJob>;
+  /**
+   * Follows a job someone else started, quietly: its progress for a card and
+   * a refresh of the section when it ends, with no toast and nothing
+   * acknowledged. Returns the function that stops following.
+   */
+  watch: (id: string) => () => void;
 };
 
 const WorkspaceJobsContext = createContext<WorkspaceJobsContextValue | null>(
@@ -79,6 +85,11 @@ export function WorkspaceJobsProvider({ children }: PropsWithChildren) {
   // Jobs admitted here belong to one user in one workspace.
   const scope = isAuthenticated ? `${user?.id}:${workspace?.id}` : null;
   const [admitted, setAdmitted] = useState<{
+    scope: string | null;
+    ids: string[];
+  }>({ scope: null, ids: [] });
+  // One entry per card that asked: the same job may be on two of them.
+  const [watched, setWatched] = useState<{
     scope: string | null;
     ids: string[];
   }>({ scope: null, ids: [] });
@@ -130,14 +141,38 @@ export function WorkspaceJobsProvider({ children }: PropsWithChildren) {
     },
     [client],
   );
+  const watch = useCallback(
+    (id: string) => {
+      setWatched((current) => ({
+        scope,
+        ids: [...(current.scope === scope ? current.ids : []), id],
+      }));
+      return () =>
+        setWatched((current) => {
+          const at = current.ids.indexOf(id);
+          return at < 0
+            ? current
+            : { ...current, ids: current.ids.filter((_, i) => i !== at) };
+        });
+    },
+    [scope],
+  );
+  const unwatch = useCallback(
+    (id: string) =>
+      setWatched((current) => ({
+        ...current,
+        ids: current.ids.filter((other) => other !== id),
+      })),
+    [],
+  );
   const value = useMemo<WorkspaceJobsContextValue>(() => {
     const act = (action: "cancel" | "retry") => async (id: string) => {
       const job = await workspaceJobsApi[action](id);
       track(job);
       return job;
     };
-    return { track, cancel: act("cancel"), retry: act("retry") };
-  }, [track]);
+    return { track, cancel: act("cancel"), retry: act("retry"), watch };
+  }, [track, watch]);
 
   const ids = scope
     ? [
@@ -147,16 +182,22 @@ export function WorkspaceJobsProvider({ children }: PropsWithChildren) {
         ]),
       ]
     : [];
+  // A job of the user's own is followed aloud, whoever else looks at it.
+  const quiet =
+    scope && watched.scope === scope
+      ? [...new Set(watched.ids)].filter((id) => !ids.includes(id))
+      : [];
   return (
     <WorkspaceJobsContext.Provider value={value}>
       {children}
-      {ids.map((id) => (
+      {[...ids, ...quiet].map((id, index) => (
         <WorkspaceJobFollower
           key={id}
           id={id}
+          quiet={index >= ids.length}
           shown={shown}
           cancel={value.cancel}
-          onSettled={settle}
+          onSettled={index >= ids.length ? unwatch : settle}
         />
       ))}
     </WorkspaceJobsContext.Provider>
@@ -165,11 +206,14 @@ export function WorkspaceJobsProvider({ children }: PropsWithChildren) {
 
 function WorkspaceJobFollower({
   id,
+  quiet,
   shown,
   cancel,
   onSettled,
 }: {
   id: string;
+  /** Someone else's job: polled for a card, never announced. */
+  quiet: boolean;
   shown: Set<string>;
   cancel: (id: string) => Promise<WorkspaceJob>;
   onSettled: (id: string) => void;
@@ -179,7 +223,8 @@ function WorkspaceJobFollower({
   const { startOperation, pushToast } = useAppToast();
   const t = useOptionalI18n()?.t ?? untranslated;
   const progressToast = useRef<ReturnType<typeof startOperation> | null>(null);
-  const settling = useRef(false);
+  // The outcome being handled, so that it is handled once.
+  const settling = useRef<string | null>(null);
   const { data: job, error } = useQuery({
     queryKey: workspaceJobKeys.detail(id),
     queryFn: ({ signal }) => readJob(client, id, signal),
@@ -211,7 +256,8 @@ function WorkspaceJobFollower({
       .join(" · ");
     const { completed, total, failed } = job.progress;
     if (unfinished(job)) {
-      settling.current = false;
+      settling.current = null;
+      if (quiet) return;
       const stopping = job.cancelRequested;
       progressToast.current = startOperation({
         id: toastId(id),
@@ -235,14 +281,21 @@ function WorkspaceJobFollower({
       });
       return;
     }
+    const told = `${id}:${job.finishedAt}`;
+    // A watched job that turns out to be the user's is told to them as well.
+    const outcome = quiet ? `watch:${told}` : told;
     // An outcome is shown to someone looking at the tab.
-    if (!visible || settling.current) return;
-    settling.current = true;
-    const outcome = `${id}:${job.finishedAt}`;
+    if (!visible || settling.current === outcome) return;
+    settling.current = outcome;
     // Not again in this tab, and not what another tab has acknowledged.
-    const unseen = !shown.has(outcome) && !job.acknowledgedAt;
+    const unseen =
+      !shown.has(outcome) && (quiet ? !shown.has(told) : !job.acknowledgedAt);
     shown.add(outcome);
-    if (unseen) {
+    // Met before, and maybe retried since: the read on mount will tell, and
+    // the watch ends with its card.
+    if (quiet && !unseen) return;
+    // Its author is told; a watcher only gets the section refreshed.
+    if (unseen && !quiet) {
       const result = startOperation({ id: toastId(id), title, message: "" });
       const message = t(`workspaceJobs.result.${job.status as Outcome}`, {
         completed,
@@ -263,11 +316,11 @@ function WorkspaceJobFollower({
     progressToast.current = null;
     void (async () => {
       // An acknowledgement lost earlier is sent again, quietly.
-      if (!job.acknowledgedAt) {
+      if (!quiet && !job.acknowledgedAt) {
         await workspaceJobsApi.acknowledge(id).catch(() => undefined);
       }
       if (unseen) {
-        // The runner's writes do not drop the server's cached reads.
+        // Read past any answer cached before the job's last write.
         await withFreshApiReads(() =>
           Promise.all(
             (kind?.refresh(job) ?? []).map((queryKey) =>
@@ -277,7 +330,7 @@ function WorkspaceJobFollower({
         ).catch(() => undefined);
       }
       // Retried meanwhile: it is being followed again.
-      if (settling.current) onSettled(id);
+      if (settling.current === outcome) onSettled(id);
     })();
   }, [
     cancel,
@@ -287,6 +340,7 @@ function WorkspaceJobFollower({
     lost,
     onSettled,
     pushToast,
+    quiet,
     shown,
     startOperation,
     t,
@@ -310,12 +364,20 @@ export function useWorkspaceJobs() {
 
 /**
  * The server state of one job for a section. Only jobs the provider follows
- * are polled: the signed-in user's own and those passed to `track`. Any other
- * job is read once, and a section never starts its own polling.
+ * are polled: the signed-in user's own, those passed to `track` and, with
+ * `watch`, a job of another member shown on a card. Any other job is read
+ * once, and a section never starts its own polling.
  */
-export function useWorkspaceJob(id: string | null | undefined) {
-  const { cancel, retry } = useWorkspaceJobs();
+export function useWorkspaceJob(
+  id: string | null | undefined,
+  { watch: watching = false }: { watch?: boolean } = {},
+) {
+  const { cancel, retry, watch } = useWorkspaceJobs();
   const client = useQueryClient();
+  useEffect(
+    () => (id && watching ? watch(id) : undefined),
+    [id, watch, watching],
+  );
   const { data, isLoading, error } = useQuery({
     queryKey: workspaceJobKeys.detail(id ?? ""),
     queryFn: ({ signal }) => readJob(client, id ?? "", signal),

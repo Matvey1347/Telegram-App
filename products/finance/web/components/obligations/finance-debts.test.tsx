@@ -49,7 +49,7 @@ const debt: ConsumerFinanceDebt = {
   updatedAt: "2026-08-01T00:00:00.000Z",
 };
 
-function renderDebts() {
+function renderDebts(onQuickCreateClose?: () => void) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false } },
   });
@@ -57,14 +57,17 @@ function renderDebts() {
     client,
     ...render(
       <QueryClientProvider client={client}>
-        <FinanceDebts botId="bot" profileId="profile" locale="en" timezone="UTC" />
+        <FinanceDebts
+          botId="bot" profileId="profile" locale="en" timezone="UTC"
+          onQuickCreateClose={onQuickCreateClose}
+        />
       </QueryClientProvider>,
     ),
   };
 }
 
 beforeEach(() => {
-  vi.clearAllMocks();
+  vi.resetAllMocks();
   localStorage.clear();
   api.debts.mockResolvedValue({ items: [debt], nextCursor: null });
   api.accounts.mockResolvedValue([{ ...debt.account, archivedAt: null }]);
@@ -82,6 +85,47 @@ describe("FinanceDebts", () => {
     fireEvent.click(screen.getByRole("button", { name: "Add debt" }));
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await waitFor(() => expect(api.accounts).toHaveBeenCalledOnce());
+  });
+
+  it("settles an existing debt from quick creation and retries with the same command", async () => {
+    const onClose = vi.fn();
+    api.settleDebt.mockRejectedValueOnce(new Error("response lost")).mockResolvedValueOnce({
+      debt: { ...debt, amount: "30", version: 2 },
+      duplicate: false,
+      transaction: {
+        id: "quick-settlement", accountId: "cash", type: "EXPENSE", amount: "12",
+        currency: "USD", occurredAt: "2026-09-08T00:00:00.000Z",
+      },
+    });
+    renderDebts(onClose);
+
+    const chooser = screen.getByRole("dialog", { name: "Add debt" });
+    expect(api.debts).not.toHaveBeenCalled();
+    fireEvent.click(within(chooser).getByRole("button", { name: /new debt/i }));
+    fireEvent.click(within(chooser).getByRole("option", { name: /settlement of an existing debt/i }));
+    const create = within(chooser).getByRole("button", { name: "Create transaction" });
+    expect(create).toBeDisabled();
+    const chooseDebt = within(chooser).getByRole("button", { name: "Choose a debt" });
+    await waitFor(() => expect(chooseDebt).toBeEnabled());
+    fireEvent.click(chooseDebt);
+    fireEvent.click(await within(chooser).findByRole("option", { name: /Alex/ }));
+    fireEvent.click(create);
+
+    const confirmation = screen.getByRole("dialog");
+    const submit = within(confirmation).getByRole("button", { name: "Create transaction" });
+    await waitFor(() => expect(submit).toBeEnabled());
+    fireEvent.change(within(confirmation).getByLabelText("Amount"), { target: { value: "12" } });
+    fireEvent.click(submit);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(await within(confirmation).findByRole("button", { name: "Check / retry repayment" }));
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+    expect(api.settleDebt).toHaveBeenCalledTimes(2);
+    expect(api.settleDebt.mock.calls[0]).toEqual([
+      "bot", debt.id, expect.objectContaining({ accountId: "cash", amount: "12", clientCommandId: expect.any(String) }),
+    ]);
+    expect(api.settleDebt.mock.calls[1]).toEqual(api.settleDebt.mock.calls[0]);
+    expect(api.createDebt).not.toHaveBeenCalled();
   });
 
   it("settles through confirmation", async () => {
@@ -105,13 +149,22 @@ describe("FinanceDebts", () => {
     const dialog = screen.getByRole("dialog");
     const create = within(dialog).getByRole("button", { name: "Create transaction" });
     await waitFor(() => expect(create).toBeEnabled());
+    const amount = within(dialog).getByRole("textbox", { name: "Amount" }) as HTMLInputElement;
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(amount).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText(/enter a positive amount/i)).toBeInTheDocument();
+      fireEvent.submit(amount.form!);
+      expect(api.settleDebt).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: "12,500" } });
     fireEvent.click(create);
 
     await waitFor(() =>
       expect(api.settleDebt).toHaveBeenCalledWith("bot", "debt-1", {
         clientCommandId: expect.any(String),
         accountId: "cash",
-        amount: "42",
+        amount: "12.500",
         settlementDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       }),
     );

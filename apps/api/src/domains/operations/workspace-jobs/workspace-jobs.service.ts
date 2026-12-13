@@ -12,13 +12,20 @@ import { createHash } from 'node:crypto';
 import {
   badRequest,
   notFound,
-  StructuredHttpException,
 } from '../../../common/http/structured-http-error';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { WorkspaceJobRegistry } from './workspace-job-registry.service';
-import { WORKSPACE_JOB_ATTEMPTS_EXHAUSTED } from './workspace-job-retry';
+import {
+  WorkspaceJobRegistry,
+  type WorkspaceJobWriter,
+} from './workspace-job-registry.service';
+import {
+  requeued,
+  WORKSPACE_JOB_ATTEMPTS_EXHAUSTED,
+} from './workspace-job-retry';
 import { WorkspaceJobRunner } from './workspace-job-runner.service';
+import { conflict } from './workspace-job-conflict';
 import { stableJson } from './workspace-job-fingerprint';
 import {
   isActiveWorkspaceJob,
@@ -58,19 +65,6 @@ const ACTIVE = ['QUEUED', 'RUNNING'];
 const NO_PAYLOAD = { payload: true } as const;
 const VIEW = { payload: true, payloadHash: true } as const;
 
-function conflict(
-  code: string,
-  message: string,
-  jobId?: string,
-  status = HttpStatus.CONFLICT,
-) {
-  return new StructuredHttpException(status, {
-    code,
-    message,
-    ...(jobId ? { details: { jobId } } : {}),
-  });
-}
-
 /**
  * Admission order for a section controller:
  * 1. `findReplay` before any write of its own: a repeated request returns the
@@ -87,6 +81,7 @@ export class WorkspaceJobsService {
     private readonly workspace: WorkspaceService,
     private readonly registry: WorkspaceJobRegistry,
     private readonly runner: WorkspaceJobRunner,
+    private readonly cache: ResponseCacheService,
   ) {}
 
   async findReplay(
@@ -111,22 +106,27 @@ export class WorkspaceJobsService {
     });
     if (existing) return this.replay(existing, input, payloadHash);
     try {
-      const created = await this.prisma.workspaceJob.create({
-        data: {
-          ...byKey,
-          actorUserId: input.actorUserId,
-          kind: input.kind,
-          payloadHash,
-          subjectType: input.subject?.type ?? null,
-          subjectId: input.subject?.id ?? null,
-          subjectTitle: input.subject?.title.slice(0, 200) ?? null,
-          payload: input.payload ?? Prisma.DbNull,
-          phase: input.phase,
-          progressTotal: input.total,
-          deadlineAt: input.deadlineAt ?? null,
-        },
-        omit: VIEW,
-      });
+      const item = { ...input, subjectId: input.subject?.id };
+      const created = await this.registry.activate(item, this.prisma, (db) =>
+        db.workspaceJob.create({
+          data: {
+            ...byKey,
+            actorUserId: input.actorUserId,
+            kind: input.kind,
+            payloadHash,
+            subjectType: input.subject?.type ?? null,
+            subjectId: input.subject?.id ?? null,
+            subjectTitle: input.subject?.title.slice(0, 200) ?? null,
+            payload: input.payload ?? Prisma.DbNull,
+            phase: input.phase,
+            progressTotal: input.total,
+            deadlineAt: input.deadlineAt ?? null,
+          },
+          omit: VIEW,
+        }),
+      );
+      // Other members read the subject with its job from now on.
+      this.cache.clearWorkspace(input.workspaceId);
       this.runner.wake();
       return { job: this.shape(created), replayed: false };
     } catch (error) {
@@ -163,7 +163,19 @@ export class WorkspaceJobsService {
     subject: Pick<WorkspaceJobSubject, 'type' | 'id'>,
   ) {
     const workspaceId = await this.workspace.resolveWorkspaceIdForUser(userId);
-    const busy = await this.busySubject(workspaceId, subject);
+    await this.assertSubjectIdleIn(this.prisma, workspaceId, subject);
+  }
+
+  /**
+   * The same refusal as a statement of the caller's transaction: it begins
+   * under the lock the caller holds and needs no second connection.
+   */
+  async assertSubjectIdleIn(
+    db: WorkspaceJobWriter,
+    workspaceId: string,
+    subject: Pick<WorkspaceJobSubject, 'type' | 'id'>,
+  ) {
+    const busy = await this.busySubject(workspaceId, subject, db);
     if (busy) {
       throw conflict(
         'WORKSPACE_JOB_SUBJECT_BUSY',
@@ -287,6 +299,7 @@ export class WorkspaceJobsService {
         payload: Prisma.DbNull,
       },
     });
+    if (count) this.cache.clearWorkspace(workspaceId);
     if (count && job.status === 'RUNNING') {
       // Its last step may have happened without a record of the outcome.
       this.logger.warn(
@@ -323,27 +336,12 @@ export class WorkspaceJobsService {
     }
     const now = new Date();
     try {
-      await this.prisma.workspaceJob.updateMany({
-        where: { id, workspaceId, status: found.status },
-        data: {
-          status: 'QUEUED',
-          failedCount: 0,
-          failures: [],
-          errorCode: null,
-          attemptCount: 0,
-          nextAttemptAt: null,
-          cancelRequestedAt: null,
-          acknowledgedAt: null,
-          startedAt: null,
-          finishedAt: null,
-          expiresAt: null,
-          // A deadline that has passed would put the job ahead of every
-          // other and forbid its automatic retries.
-          ...(found.deadlineAt && found.deadlineAt <= now
-            ? { deadlineAt: null }
-            : {}),
-        },
-      });
+      await this.registry.activate(found, this.prisma, (db) =>
+        db.workspaceJob.updateMany({
+          where: { id, workspaceId, status: found.status },
+          data: requeued(found, now),
+        }),
+      );
     } catch (error) {
       if (
         !(error instanceof Prisma.PrismaClientKnownRequestError) ||
@@ -365,6 +363,7 @@ export class WorkspaceJobsService {
         busy?.id,
       );
     }
+    this.cache.clearWorkspace(workspaceId);
     this.runner.wake();
     // Whoever won a concurrent request, the answer is the job as it is now.
     return this.get(userId, id);
@@ -430,9 +429,10 @@ export class WorkspaceJobsService {
   private busySubject(
     workspaceId: string,
     subject: { type: string; id: string } | null | undefined,
+    db: WorkspaceJobWriter = this.prisma,
   ) {
     return subject
-      ? this.prisma.workspaceJob.findFirst({
+      ? db.workspaceJob.findFirst({
           where: {
             workspaceId,
             subjectType: subject.type,
