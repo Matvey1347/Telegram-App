@@ -1,3 +1,4 @@
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -298,20 +299,23 @@ describe("FinanceRegularPayments", () => {
       await screen.findByRole("button", { name: "Payment actions" }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Change amount" }));
-    fireEvent.change(screen.getByDisplayValue("100"), {
-      target: { value: "125" },
-    });
-    fireEvent.click(
-      within(screen.getByRole("dialog")).getByRole("button", {
-        name: "Confirm payment",
-      }),
-    );
+    const amount = screen.getByDisplayValue("100") as HTMLInputElement;
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(amount).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText(/enter a positive amount/i)).toBeInTheDocument();
+      fireEvent.submit(amount.form!);
+      expect(api.confirmRegularPayment).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: "12,500" } });
+    amount.focus();
+    await userEvent.keyboard("{Enter}");
 
     await waitFor(() =>
       expect(api.confirmRegularPayment).toHaveBeenCalledWith("bot", "rent", {
         expectedOccurrenceAt: payment.nextOccurrenceAt,
         expectedVersion: payment.version,
-        amount: "125",
+        amount: "12.500",
       }),
     );
     fireEvent.click(

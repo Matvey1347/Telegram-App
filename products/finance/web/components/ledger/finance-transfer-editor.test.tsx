@@ -312,7 +312,7 @@ describe("FinanceTransferEditor", () => {
     expect(payload).not.toHaveProperty("toAmount");
   });
 
-  it("sends a manual received amount as-is", async () => {
+  it("normalizes a manual received amount and rejects invalid submissions", async () => {
     renderEditor({
       initiallyOpen: true,
       accounts: [account("a", "Cash"), eur("b", "Euro")],
@@ -321,14 +321,20 @@ describe("FinanceTransferEditor", () => {
     fireEvent.change(screen.getAllByRole("textbox")[0], {
       target: { value: "200" },
     });
-    fireEvent.change(screen.getAllByRole("textbox")[1], {
-      target: { value: "183.4" },
-    });
+    const amount = screen.getAllByRole("textbox")[1] as HTMLInputElement;
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(amount).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText(/enter a positive amount/i)).toBeInTheDocument();
+      fireEvent.submit(amount.form!);
+      expect(apiMocks.createTransfer).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: "12,500" } });
     fireEvent.click(screen.getByRole("button", { name: "Save transfer" }));
     await waitFor(() => expect(apiMocks.createTransfer).toHaveBeenCalledOnce());
     expect(apiMocks.createTransfer.mock.calls[0][1]).toMatchObject({
       amount: "200",
-      toAmount: "183.4",
+      toAmount: "12.500",
     });
   });
 
