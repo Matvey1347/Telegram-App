@@ -104,6 +104,7 @@ describe("FinanceInvestmentActionModal amounts", () => {
     ["RETURN", "12,500000000000000001", { amount: "12.500000000000000001" }],
     ["VALUATION", "12,5", { value: "12.5" }],
     ["VALUATION", "0", { value: "0" }],
+    ["VALUATION", "-0,00", { value: "0.00" }],
     ["CLOSE", "12,5", { amount: "12.5", accountId: "cash" }],
     ["CLOSE", "", { amount: undefined, accountId: undefined }],
   ] as const)("validates %s before submitting %j", (action, input, expected) => {

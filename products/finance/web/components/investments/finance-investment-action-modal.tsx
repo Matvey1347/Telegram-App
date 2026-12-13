@@ -101,7 +101,7 @@ export function FinanceInvestmentActionModal({
           onSubmit({
             accountId: needsAmount ? accountId : undefined,
             amount: needsAmount ? normalizedAmount ?? undefined : undefined,
-            value: action === "VALUATION" ? normalizedValue ?? undefined : undefined,
+            value: action === "VALUATION" ? normalizedValue?.replace(/^-/, "") : undefined,
             occurredAt: dateInputToIso(date),
             note: note.trim() || undefined,
             correctsValuationId: corrects || undefined,
