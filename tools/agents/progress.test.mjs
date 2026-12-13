@@ -40,7 +40,9 @@ test("digest counts per project and per stage", () => {
     parseTask(task({ id: 4, stage: 2 })),
   ];
   const { subject, html } = renderDigest({ tasks, usage: [], now: new Date("2026-12-11T18:00:00Z") });
-  assert.match(subject, /Этап 1: готово 1\/3, в работе 1/);
+  assert.match(subject, /Прогресс: готово 1\/4, в работе 1/);
+  assert.doesNotMatch(html, /Nexeloq · Groshly<\/div>/);
+  assert.equal(html.match(/Этап [123]<|Этап [123]( · сейчас)?<\/div>/g).length >= 3, true);
   assert.match(html, /Все задачи<\/td><td align="right"[^>]*>1\/4</);
   assert.doesNotMatch(html, /Nexeloq<\/td><td align="right"/);
   assert.match(html, /Задач этапа: 3/);
@@ -217,4 +219,54 @@ echo 'https://fixture.vercel.app'
   assert.match(run(["publish", "--no-deploy"]).stderr, /throttled/);
   assert.equal(history().length, 2);
   assert.equal(release().publishedAt, latest.at);
+});
+
+test("digest shows the published snapshot, also after a failed publication, and local changes do not leak", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-digest-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const publisher = join(dir, "npx");
+  writeFileSync(publisher, `#!/bin/sh
+if [ "$TEST_VERCEL_LIMIT" = "1" ]; then echo 'Error: api-deployments-free-per-day' >&2; exit 1; fi
+echo 'https://fixture.vercel.app'
+`, { mode: 0o700 });
+  const sha = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  const run = (args, limit = "0") => {
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("./progress.mjs", import.meta.url)), ...args], { encoding: "utf8", env: { ...env, TEST_VERCEL_LIMIT: limit } });
+    assert.equal(r.status, 0, r.stderr);
+    return r;
+  };
+  const shown = (html) => ({
+    ready: /готово (\d+) из (\d+)/.exec(html).slice(1).map(Number),
+    total: Number(/Всего задач двух проектов: (\d+)/.exec(html)[1]),
+    stages: [...html.matchAll(/Задач этапа: (\d+)/g)].map((m) => Number(m[1])),
+  });
+  // Previously published snapshot: mixed projects, stages and statuses, unlike the files of main.
+  const published = "2026-01-01T00:00:00.000Z";
+  const mk = (id, project, stage, status) => ({ id, title: `T${id}`, project, stage, status, origin: "owner", links: "", estimate: 0, depends: [], body: "" });
+  const tasks = [mk(1, "nexeloq", 1, "done"), mk(2, "groshly", 2, "accepting"), mk(3, "nexeloq", 3, "in_progress"), mk(4, "groshly", 1, "queued"), mk(5, "groshly", 3, "done")];
+  mkdirSync(join(dir, "snapshots"));
+  writeFileSync(join(dir, "snapshots", `${published.replaceAll(":", "-")}.json`), JSON.stringify({ at: published, mainCommit: "old", tasks, accounts: [], spend: { perTask: {}, coordination: null }, merges: [], plan: [] }));
+  writeFileSync(join(dir, "site-publication.json"), JSON.stringify({ publishedAt: published }));
+  const digest = () => run(["digest", "--no-collect", "--no-snapshot"]).stdout;
+  assert.deepEqual(shown(digest()), { ready: [2, 5], total: 5, stages: [2, 1, 2] });
+
+  // A failed publication of a newer local snapshot keeps the digest on the published one.
+  const failed = run(["digest", "--no-collect", "--publish"], "1");
+  assert.match(failed.stderr, /vercel-limit/);
+  assert.deepEqual(shown(failed.stdout), { ready: [2, 5], total: 5, stages: [2, 1, 2] });
+  assert.match(failed.stdout, /Локальный снимок от/);
+  // After success the email equals the site index; local files of the worktree are not read.
+  writeFileSync(new URL("../../tasks/zz-local-only.md", import.meta.url), task({ id: 9999 }));
+  t.after(() => rmSync(new URL("../../tasks/zz-local-only.md", import.meta.url), { force: true }));
+  const ok = run(["digest", "--no-collect", "--publish"]);
+  const latest = JSON.parse(readFileSync(join(dir, "site", "data", "index.json"), "utf8")).at(-1);
+  const after = shown(ok.stdout);
+  assert.deepEqual(after.ready, [latest.done, latest.total]);
+  assert.equal(after.total, latest.total);
+  assert.equal(after.stages.reduce((a, b) => a + b, 0), latest.total);
+  assert.match(ok.stdout, new RegExp(`Прогресс|Снимок от`));
+  // No publication at all is stated explicitly and falls back to local data.
+  rmSync(join(dir, "site-publication.json"));
+  assert.match(digest(), /Публикации сайта нет/);
 });

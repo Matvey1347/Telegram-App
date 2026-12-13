@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { LOCAL_SITE_DIR, SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
+import { LOCAL_SITE_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -215,6 +215,13 @@ export function readPublication(dir) {
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 }
 
+// The snapshot the site shows: the email reads the same JSON, so counts and spend
+// cannot differ from the site. Null when nothing was ever published.
+export function readPublishedSnapshot(publication, snapDir = SNAP_DIR) {
+  if (!publication?.publishedAt) return null;
+  try { return JSON.parse(readFileSync(join(snapDir, `${publication.publishedAt.replaceAll(":", "-")}.json`), "utf8")); } catch { return null; }
+}
+
 function recordPublication(dir, state) {
   const file = join(dir, "site-publication.json");
   const temp = `${file}.${process.pid}.tmp`;
@@ -364,11 +371,17 @@ async function main([cmd, ...rest]) {
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
     const logos = o.out ? INLINE_LOGOS : undefined;
-    const input = { tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes, logos, now: new Date(at), mainCommit: sha };
-    const report = renderDigest({ ...input, publication: readPublication(dir) });
-    if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan: report.plan, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha, now: input.now }));
+    const { plan } = renderDigest({ tasks, state, now: new Date(at) });
+    const snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
+    if (!o["no-snapshot"]) saveSnapshot(snap);
     if (o.publish) publish({ dir });
-    const { subject, html } = o.publish ? renderDigest({ ...input, publication: readPublication(dir) }) : report;
+    // Counts and spend come from the snapshot the site shows, also after a failed or capped
+    // publication; without any publication the local data is used and labelled as such.
+    const publication = readPublication(dir);
+    const published = readPublishedSnapshot(publication);
+    const shown = published ? { tasks: published.tasks, state: { ...state, perTask: published.spend?.perTask, coordination: published.spend?.coordination, otherProjects: published.spend?.otherProjects } } : { tasks, state };
+    const input = { ...shown, usage: loadUsage(), history: readHistory(), deploys, optimizerNotes: notes, logos, now: new Date(at), mainCommit: published ? published.mainCommit : sha, snapshotAt: published?.at ?? snap.at, publication: { ...publication, unpublished: !published } };
+    const { subject, html } = renderDigest(input);
     if (o.out) {
       writeFileSync(o.out, html);
       // Inline logo attachments for Gmail send_message, in cid order (att0, att1).
