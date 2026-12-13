@@ -3,10 +3,10 @@ id: 112
 title: Веб: ошибка потокового действия (не-200 до начала потока) показывается сырым JSON и теряет code/details
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 20
 depends: []
-links: найдено R27 при ревью PR #115; нужно до шага 6в
+links: найдено R27 при ревью PR #115; PR #181 (cf661f85, b3ede19b), ApiStreamError в apps/web/src/lib/http/api-progress.ts, тест api-progress.test.ts; в деплойных SHA. Приёмка агентом на проде не выполнена
 estimate: 2
 ---
 
