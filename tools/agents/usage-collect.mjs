@@ -353,12 +353,13 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
     const preferred = [route?.bogdanInstance, route?.plusInstance, route?.proInstance].find((i) => instances.includes(i));
     const direct = preferred ? codexQuotaReads[preferred] :
       instances.map((i) => codexQuotaReads[i]).find(Boolean);
-    const candidates = [direct, live, fromSessions].filter(Boolean)
+    // Fresh windows win for policy; otherwise show the newest dated observation,
+    // even when its reset has passed or it is stale, so the measurement is not hidden.
+    const candidates = [direct, live, fromSessions].filter((reading) => reading?.observedAt)
       .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
     const freshWeekly = candidates.filter((reading) => quotaWindowFresh(reading, "weekly", now));
     const freshOther = candidates.filter((reading) => quotaWindowFresh(reading, "fiveHour", now));
-    const latest = freshWeekly[0] ?? freshOther[0] ??
-      (newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions);
+    const latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
     const p = policy[id] ?? {};
     out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
   }
