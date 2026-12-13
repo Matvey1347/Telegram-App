@@ -12,7 +12,7 @@ import { join } from "node:path";
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
-export const LIMITS = { total: 8, verify: 3, finish: 2, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20 };
+export const LIMITS = { total: 8, verify: 3, finish: 2, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
@@ -21,11 +21,12 @@ const PREFACE = {
 };
 const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2.`;
 
-export function plan({ tasks, threads, state = {}, now = Date.now(), load = 0, limits = LIMITS }) {
+export function plan({ tasks, threads, state = {}, now = Date.now(), load = 0, freeMemPct = 100, limits = LIMITS }) {
   if (load > limits.maxLoad) return { launch: [], reason: "load" };
+  if (freeMemPct < limits.minFreeMemPct) return { launch: [], reason: "memory" };
   const live = threads.filter((t) => LIVE.includes(t.status) && !t.settled);
   const liveIds = new Set(live.map((t) => /^(?:R|V)(\d+)\b/.exec(t.title)?.[1]).filter(Boolean).map(Number));
-  const cool = (id, lane) => now - (state[`${lane}:${id}`] ?? 0) < limits.cooldownMs;
+  const cool = (id, lane) => now - (state[`${lane}:${id}`] ?? 0) < limits.cooldownMs || (state[`n:${lane}:${id}`] ?? 0) >= limits.maxAttempts;
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
   const free = (t, lane) => !liveIds.has(t.id) && !cool(t.id, lane);
   const lanes = {
@@ -62,13 +63,19 @@ function sh(cmd, args, opts = {}) {
   return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", ...opts });
 }
 
+// Real memory pressure, not swap: macOS keeps stale swap pages after a peak and
+// never returns them, so swap size says nothing about current headroom.
+function freeMemPct() {
+  try { return Number(/free percentage: (\d+)%/.exec(sh("memory_pressure", []))?.[1] ?? 100); } catch { return 100; }
+}
+
 export async function tick({ dryRun = false } = {}) {
   const { loadMainTasks } = await import("./progress.mjs");
   const tasks = loadMainTasks();
   const threads = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]))
     .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
   const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
-  const verdict = plan({ tasks, threads, state, load: loadavg()[0] });
+  const verdict = plan({ tasks, threads, state, load: loadavg()[0], freeMemPct: freeMemPct() });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
   const log = [];
   for (const { lane, task } of verdict.launch) {
@@ -84,7 +91,7 @@ export async function tick({ dryRun = false } = {}) {
       ...(lane === "verify" ? ["--kind", "verify"] : lane === "build" ? ["--kind", "backend"] : []),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
-    try { sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }); state[entry] = Date.now(); }
+    try { sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }); state[entry] = Date.now(); state[`n:${entry}`] = (state[`n:${entry}`] ?? 0) + 1; }
     catch (e) { console.error(`launch ${entry} failed: ${String(e.stderr || e.message).slice(0, 200)}`); }
   }
   if (!dryRun) writeFileSync(STATE, JSON.stringify(state));

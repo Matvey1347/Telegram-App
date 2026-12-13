@@ -22,3 +22,11 @@ test("skips tasks with a live thread or a recent launch, and stops under load", 
   assert.deepEqual(out, [3]);
   assert.equal(plan({ tasks, threads: [], load: 50 }).reason, "load");
 });
+
+test("stops on low free memory and after repeated attempts on the same task", () => {
+  const tasks = [t(1, "accepting"), t(2, "queued")];
+  assert.equal(plan({ tasks, threads: [], freeMemPct: 5 }).reason, "memory");
+  const now = 10_000_000_000;
+  const out = plan({ tasks, threads: [], now, state: { "n:verify:1": 3 } }).launch.map((l) => l.task.id);
+  assert.deepEqual(out, [2]);
+});
