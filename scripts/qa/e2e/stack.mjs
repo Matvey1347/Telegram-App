@@ -22,6 +22,8 @@ if (!['localhost', '127.0.0.1', '[::1]'].includes(hostname) || !/^\/e2e_[a-z0-9_
   throw new Error('E2E_DATABASE_URL must target a localhost e2e_* database.');
 }
 
+const scenarios = process.argv.slice(2);
+const needsGroshly = !scenarios.length || scenarios.some((name) => 'groshly-partial-refund.cjs'.includes(name));
 const children = [];
 const stop = () => children.forEach((child) => child.kill('SIGTERM'));
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => { stop(); process.exit(130); });
@@ -58,6 +60,7 @@ let code = 1;
 try {
   await assertFree(4000);
   await assertFree(3000);
+  if (needsGroshly) await assertFree(3001);
   // Isolated cwd so no repository env file can leak other credentials in.
   const cwd = mkdtempSync(join(tmpdir(), 'e2e-api-'));
   start('api', process.execPath, [join(root, 'apps/api/dist/main.js')], {
@@ -75,6 +78,14 @@ try {
   });
   await waitFor('http://localhost:4000/api', 'API');
   await waitFor('http://localhost:3000', 'web');
+  if (needsGroshly) {
+    const groshlyWeb = join(root, 'apps/standalone/finance/web');
+    start('groshly', process.execPath, [join(groshlyWeb, 'node_modules/next/dist/bin/next'), 'start', '-p', '3001'], {
+      cwd: groshlyWeb,
+      env: { PATH: process.env.PATH, NEXT_TELEMETRY_DISABLED: '1' },
+    });
+    await waitFor('http://localhost:3001/health', 'Groshly');
+  }
   const run = spawn(process.execPath, [process.env.E2E_RUNNER ?? join(root, 'scripts/qa/e2e/run.cjs'), ...process.argv.slice(2)], { stdio: 'inherit', env: { PATH: process.env.PATH, HOME: process.env.HOME, E2E_DATABASE_URL: databaseUrl, E2E_DEBUG: process.env.E2E_DEBUG, QA_CHROMIUM_EXECUTABLE: process.env.QA_CHROMIUM_EXECUTABLE } });
   code = await new Promise((done) => run.on('exit', (value) => done(value ?? 1)));
 } catch (error) {
