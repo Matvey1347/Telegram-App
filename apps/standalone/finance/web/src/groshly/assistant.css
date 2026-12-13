@@ -75,11 +75,26 @@
 .groshly-chat-row[data-selected="true"], .groshly-chat-row:hover { background: var(--lime2); }
 .groshly-chat-row button { min-width: 28px; min-height: 36px; color: inherit; }
 .groshly-chat-row .groshly-chat-select { flex: 1; min-width: 0; text-align: start; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline: 3px; font-size: 13px; }
-.groshly-chat-mobile-toggle { display: none; }
+.groshly-chat-header, .groshly-chat-backdrop { display: none; }
+.groshly-chat-row { position: relative; }
+.groshly-chat-more { opacity: 0; }
+.groshly-chat-row:hover .groshly-chat-more, .groshly-chat-row[data-selected="true"] .groshly-chat-more, .groshly-chat-more:focus-visible, .groshly-chat-more[aria-expanded="true"] { opacity: 1; }
+.groshly-chat-menu { position: absolute; z-index: 4; inset-block-start: 100%; inset-inline-end: 0; min-width: 190px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 7px 20px #092b201a; }
+.groshly-chat-menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 0 10px; border-radius: 8px; text-align: start; font-size: 14px; white-space: nowrap; }
+.groshly-chat-menu button:hover { background: var(--lime2); }
+.groshly-chat-menu .danger { color: #c84949; }
 .groshly-ai-heading-icon { display: inline-block; vertical-align: -3px; margin-inline-end: 7px; }
 @media (max-width: 1023px) {
-  .groshly-assistant-chats { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 8px; position: relative; }
-  .groshly-chat-mobile-toggle { display: block; justify-self: start; }
-  .groshly-chat-sidebar { display: none; position: absolute; z-index: 3; inset: 47px auto auto 0; width: min(300px, 100%); max-height: calc(100% - 55px); }
-  .groshly-chat-sidebar[data-open="true"] { display: flex; }
+  .groshly-assistant-chats { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); gap: 4px; position: relative; }
+  .groshly-chat-header { display: flex; align-items: center; gap: 4px; min-height: 44px; position: relative; z-index: 1; background: var(--bg); }
+  .groshly-chat-header-title { flex: 1; min-width: 0; margin: 0; text-align: center; font-size: 16px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .groshly-chat-header-button { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 12px; color: var(--ink); }
+  .groshly-chat-header-button:active { background: var(--lime2); }
+  .groshly-chat-backdrop { display: block; position: fixed; inset: 0; z-index: 20; border: 0; background: #092b2066; }
+  .groshly-chat-sidebar { position: fixed; z-index: 21; inset: 0 auto 0 0; width: min(320px, 86vw); max-height: none; border-radius: 0 18px 18px 0; padding: calc(12px + env(safe-area-inset-top, 0px)) 10px calc(12px + env(safe-area-inset-bottom, 0px)); transform: translateX(-102%); visibility: hidden; transition: transform .2s ease, visibility 0s .2s; }
+  .groshly-chat-sidebar[data-open="true"] { transform: none; visibility: visible; transition: transform .2s ease; }
+  .groshly-chat-more { opacity: 1; }
+  .groshly-chat-row { min-height: 48px; }
 }
+@media (min-width: 1024px) { .groshly-chat-menu { inset-inline-end: 4px; } }
+@media (prefers-reduced-motion: reduce) { .groshly-chat-sidebar { transition: none !important; } }
