@@ -15,15 +15,25 @@ import {
 import { Card } from "@/components/ui/primitives";
 import { aiCategory, aiCost, aiDisplayMoney, aiMoney } from "./ai-format";
 import { useAiText } from "./ai-copy";
+import { useOptionalI18n } from "@/providers/i18n-provider";
+
+const postingLabels: Record<string, readonly [string, string]> = {
+  TELEGRAM_POSTING_PLAN: ["Channel post planning", "Планирование постов"],
+  TELEGRAM_POSTING_TEXT: ["Channel post text", "Тексты постов"],
+  TELEGRAM_POSTING_REVIEW: ["Channel post review", "Проверка постов"],
+  TELEGRAM_POSTING_IMAGE: ["Channel post images", "Изображения для постов"],
+};
+
 export function AiDistributions({ data }: { data: AiUsageDashboard }) {
   const t = useAiText();
+  const labelIndex = useOptionalI18n()?.locale === "ru" ? 1 : 0;
   const groups = [
     {
       title: "By feature",
       rows: data.byFeature.map((v) => ({
         ...v,
-        label: aiCategory(v.category),
-      })),
+        label: postingLabels[v.category]?.[labelIndex] ?? aiCategory(v.category),
+      })).sort((a, b) => Number(b.knownCost) - Number(a.knownCost)),
     },
     {
       title: "By model",

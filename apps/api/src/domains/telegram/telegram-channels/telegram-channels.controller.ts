@@ -31,6 +31,7 @@ import {
   MovePostChannelDto,
   PostIdsDto,
   ReorderManagedPostSidebarDto,
+  ReturnTelegramManagedPostToDraftDto,
   SyncChannelStatsDto,
   SyncPostsMetricsDto,
   ScheduleTelegramManagedPostDto,
@@ -340,8 +341,14 @@ export class TelegramChannelsController {
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Param('postId') postId: string,
+    @Body() dto?: ReturnTelegramManagedPostToDraftDto,
   ) {
-    return this.service.returnManagedPostToDraft(user.sub, id, postId);
+    return this.service.returnManagedPostToDraft(
+      user.sub,
+      id,
+      postId,
+      dto?.onlyIfMissing,
+    );
   }
 
   @Post(':id/managed-posts/schedule-batch')
