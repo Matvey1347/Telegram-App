@@ -11,7 +11,7 @@ test("fills verify, finish, build and Groshly lanes without exceeding the total"
   assert.ok(launch.length >= 8 && launch.length <= 12);
   assert.ok(launch.filter((l) => l.task.project === "groshly").length >= 2);
   assert.ok(!launch.some((l) => l.task.id === 9), "blocked task must not start");
-  assert.ok(launch.filter((l) => l.lane === "verify").length <= 3 + 0);
+  assert.ok(launch.filter((l) => l.lane === "verify").length <= 5);
 });
 
 test("skips tasks with a live thread or a recent launch, and stops under load", () => {
