@@ -1,4 +1,4 @@
-/** A verified count, or null until a count is available. */
+/** The last available count, or null if none is known. */
 export type TelegramPendingJoinRequestsCount = number | null;
 
 export type TelegramChannelTrendMetric = {

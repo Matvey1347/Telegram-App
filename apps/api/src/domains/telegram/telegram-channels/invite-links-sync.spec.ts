@@ -280,7 +280,7 @@ describe('TelegramChannelsService invite link sync', () => {
       prefetchedRemote: { scope: 'ALL_ADMINS', expectedTotalLinks: 0, admins: [], links: [], warnings: [], pendingJoinRequestsCount },
     });
     if (pendingJoinRequestsCount === undefined) expect(prisma.telegramChannel.updateMany).not.toHaveBeenCalled();
-    else expect(prisma.telegramChannel.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { pendingJoinRequestsCount: 31 } }));
+    else expect(prisma.telegramChannel.updateMany).toHaveBeenCalledWith(expect.objectContaining({ data: { pendingJoinRequestsCount: 31, pendingJoinRequestsVerified: true } }));
   });
   it('clears the channel-card pending count after all join requests are accepted', async () => {
     prisma.telegramInviteLink.upsert.mockImplementation(
@@ -338,11 +338,11 @@ describe('TelegramChannelsService invite link sync', () => {
         id: 'channel-1',
         workspaceId: 'ws-1',
         OR: [
-          { pendingJoinRequestsCount: null },
+          { pendingJoinRequestsVerified: false },
           { pendingJoinRequestsCount: { not: 0 } },
         ],
       },
-      data: { pendingJoinRequestsCount: 0 },
+      data: { pendingJoinRequestsCount: 0, pendingJoinRequestsVerified: true },
     });
   });
 

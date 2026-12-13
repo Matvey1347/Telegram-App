@@ -17,6 +17,7 @@ import {
   TelegramChannelSelectQueryDto,
 } from './dto';
 import { TelegramChannelBookingReadService } from './telegram-channel-booking-read.service';
+import { observedPendingJoinRequests } from './telegram-channel-pending-join-requests';
 import { TelegramChannelAudienceTrendReadService } from './telegram-channel-audience-trend-read.service';
 import { TelegramChannelTrafficAttributionService } from './telegram-channel-traffic-attribution.service';
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
@@ -274,7 +275,7 @@ export class TelegramChannelCatalogService {
         new Map(
           channels.map((channel) => [
             channel.id,
-            channel.pendingJoinRequestsCount,
+            observedPendingJoinRequests(channel),
           ]),
         ),
       ),
@@ -424,7 +425,7 @@ export class TelegramChannelCatalogService {
           bookingSchedule: bookingSummaryByChannel.get(channel.id) ?? {
             futureScheduledTotal: 0,
             draftTotal: 0,
-            pendingJoinRequests: channel.pendingJoinRequestsCount,
+            pendingJoinRequests: observedPendingJoinRequests(channel),
             lastScheduledAt: null,
             nextAvailableDate: null,
             bookedThroughDate: null,

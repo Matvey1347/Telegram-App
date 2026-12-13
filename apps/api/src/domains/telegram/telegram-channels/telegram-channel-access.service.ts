@@ -383,7 +383,10 @@ export class TelegramChannelAccessService {
       currentSubscribersCount: info.participantsCount,
       ...(info.pendingJoinRequestsCount == null
         ? {}
-        : { pendingJoinRequestsCount: info.pendingJoinRequestsCount }),
+        : {
+            pendingJoinRequestsCount: info.pendingJoinRequestsCount,
+            pendingJoinRequestsVerified: true,
+          }),
       ...(info.photoUrl ? { photoUrl: info.photoUrl } : {}),
       accessMode:
         info.accessMode ||
