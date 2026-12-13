@@ -190,7 +190,9 @@ function probeStart(threadId) {
 const GRAPH_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "graph.mjs");
 export const WORKFLOW = `Порядок работы (обязателен):
 0. Граф и экономия токенов (владелец требует тратить как можно меньше токенов). До первого grep или чтения
-   исходников выполни: node ${GRAPH_SCRIPT} seed   (граф origin/main, ~10 с). Дальше любой вопрос о коде
+   исходников выполни: node ${GRAPH_SCRIPT} seed   (граф origin/main, ~10 с).
+   Затем прочитай карту нужного домена graphify-out/maps/<домен>.md (точки входа, сервисы, тесты, Prisma-модели,
+   соседи, инварианты, ~100 строк) до поиска. Любой вопрос о коде
    начинай с graphify query "<вопрос>" / graphify explain "<символ>" / graphify path "A" "B" /
    graphify affected "<символ>" (какие тесты и модули затронуты); читай только найденные строки, не файлы целиком.
    После правок: graphify update . . Если увидел, что структура кода мешает (файл-гигант, дубль, неясная граница),
