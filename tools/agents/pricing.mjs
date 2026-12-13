@@ -18,14 +18,28 @@ const FALLBACK = {
 };
 
 let table = null;
+// Variant rates T3's table carries per model: requests above 272k input
+// tokens, and the "priority" (fast) service tier. Same order as the base rates.
+let variants = {};
+const VARIANTS = { long: "_above_272k_tokens", priority: "_priority", longPriority: "_above_272k_tokens_priority" };
+export const LONG_CONTEXT_TOKENS = 272_000;
 export function loadRates(file = join(homedir(), ".t3", "userdata", "usage-model-rates.json")) {
   if (table) return table;
   table = { ...FALLBACK };
+  variants = {};
   try {
     const doc = JSON.parse(readFileSync(file, "utf8")).document ?? {};
     for (const [k, v] of Object.entries(doc)) {
       if (k.includes("/") || typeof v.input_cost_per_token !== "number") continue;
-      table[k] = [v.input_cost_per_token, v.output_cost_per_token ?? 0, v.cache_read_input_token_cost ?? 0, v.cache_creation_input_token_cost ?? 0];
+      const base = [v.input_cost_per_token, v.output_cost_per_token ?? 0, v.cache_read_input_token_cost ?? 0, v.cache_creation_input_token_cost ?? 0];
+      table[k] = base;
+      const rates = {};
+      for (const [name, suffix] of Object.entries(VARIANTS)) {
+        const input = v[`input_cost_per_token${suffix}`];
+        if (typeof input !== "number") continue;
+        rates[name] = [input, v[`output_cost_per_token${suffix}`] ?? base[1], v[`cache_read_input_token_cost${suffix}`] ?? base[2], v[`cache_creation_input_token_cost${suffix}`] ?? base[3]];
+      }
+      if (Object.keys(rates).length) variants[k] = rates;
     }
   } catch {}
   return table;
@@ -33,12 +47,19 @@ export function loadRates(file = join(homedir(), ".t3", "userdata", "usage-model
 
 export const normalizeModel = (m) => String(m ?? "unknown").replace(/\[.*\]$/, "").replace(/-\d{8}$/, "");
 
-export function priceUsd(model, { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 }) {
-  const r = loadRates()[normalizeModel(model)];
+// `longContext`: one request had more than LONG_CONTEXT_TOKENS input tokens.
+// `priority`: the request ran on the fast service tier. Missing variants fall
+// back to the base rate, so models without such tiers are unaffected.
+export function priceUsd(model, { input = 0, output = 0, cacheRead = 0, cacheWrite = 0 }, { longContext = false, priority = false } = {}) {
+  const name = normalizeModel(model);
+  const v = loadRates() && variants[name];
+  const key = longContext && priority ? "longPriority" : longContext ? "long" : priority ? "priority" : null;
+  const r = (key && v?.[key]) || loadRates()[name];
   if (!r) return 0;
   return input * r[0] + output * r[1] + cacheRead * r[2] + cacheWrite * r[3];
 }
 
 export function resetRatesForTests(rates = null) {
   table = rates;
+  variants = {};
 }
