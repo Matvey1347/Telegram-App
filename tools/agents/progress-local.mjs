@@ -33,7 +33,7 @@ export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = SNAP_DIR
     if (!/^(index\.html|data\/[\w.-]+\.json|brand\/[\w.-]+\.(png|svg))$/.test(path ?? "")) { res.writeHead(404).end(); return; }
     try {
       let body = readFileSync(join(siteDir, path));
-      if (path === "index.html") body = Buffer.from(body.toString().replace("Последний опубликованный снимок", "Последний локальный снимок").replace("Данные обновляются после публикации сайта.", "Данные обновляются из локальной истории.").replace("<!-- local-executor-fallback -->", `<div class="card"><h2>Исполнители</h2><p class="muted small">Живой список подагентов T3 недоступен. Ниже — только задачи со статусом «В работе» в выбранном снимке, а не подтверждение текущей активности.</p><a href="#status-overview-in_progress" class="small">Задачи в работе по снимку ›</a></div>`).replace("</body>", `<script>
+      if (path === "index.html") body = Buffer.from(body.toString().replace("Последний опубликованный снимок", "Последний локальный снимок").replace("Данные обновляются после публикации сайта.", "Данные обновляются из локальной истории.").replace("<!-- local-executor-fallback -->", `<div class="card"><h2>Задачи в работе</h2><p class="muted small">Статусы из выбранного снимка.</p><a href="#status-overview-in_progress" class="small">Задачи в работе по снимку ›</a></div>`).replace("</body>", `<script>
 const events = new EventSource('/events');
 events.onmessage = () => { const select = document.querySelector('#snap'); sessionStorage.setItem('progress-snapshot', select.value === select.options[0]?.value ? '' : select.value); location.reload(); };
 </script></body>`));

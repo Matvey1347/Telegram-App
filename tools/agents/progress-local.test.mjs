@@ -21,9 +21,9 @@ test("local server updates snapshot history and restricts host and paths", async
   try {
     assert.equal((await (await fetch(`${url}/data/index.json`)).json()).length, 1);
     const page = await (await fetch(url)).text();
-    assert.match(page, /Живой список подагентов T3 недоступен/);
+    assert.match(page, /Статусы из выбранного снимка/);
     assert.match(page, /status-overview-in_progress/);
-    assert.doesNotMatch(readFileSync(join(siteDir, "index.html"), "utf8"), /Живой список подагентов/);
+    assert.doesNotMatch(readFileSync(join(siteDir, "index.html"), "utf8"), /Статусы из выбранного снимка/);
     const status = await new Promise((resolve, reject) => get(url, { headers: { host: "attacker.example" } }, (res) => { res.resume(); resolve(res.statusCode); }).on("error", reject));
     assert.equal(status, 403);
     assert.equal((await fetch(`${url}/.vercel/project.json`)).status, 404);
