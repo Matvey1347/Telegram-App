@@ -3,10 +3,10 @@ id: 42
 title: Groshly: превью транзакции с частичным возвратом
 project: groshly
 stage: 1
-status: in_progress
+status: accepting
 order: 63
 depends: []
-links: 
+links: PR #109 (98a3f286); веб Groshly: Vercel finance_web production READY на 524d0864 (PR #175); регрессия groshly-special-transactions.test.tsx. Приёмка агентом по сценарию на проде не выполнена, done не ставится
 estimate: 2
 ---
 В превью транзакции с частичным возвратом не видно, что возврат частичный, какой долг привязан, какая сумма фактических трат и какая в долг. Показать.

@@ -39,6 +39,7 @@ export type ConsumerFinanceImportSection =
   | "reminders"
   | "debts"
   | "debtSettlementHistory"
+  | "debtGrowths"
   | "regularPayments"
   | "savingsGoals"
   | "savingsMovements"
@@ -290,12 +291,22 @@ export type ConsumerFinanceImportDocumentV2 = Omit<
 > & {
   version: 2;
   data: Omit<ConsumerFinanceImportDocumentV1["data"], "debts"> & {
-    debts?: Array<ConsumerFinanceImportDebt & {
-      originTransactionRef?: string | null;
-      emoji?: string | null;
-      version?: number;
-    }>;
+    debts?: Array<
+      ConsumerFinanceImportDebt & {
+        originTransactionRef?: string | null;
+        emoji?: string | null;
+        version?: number;
+      }
+    >;
     debtSettlementHistory?: ConsumerFinanceImportDebtSettlement[];
+    debtGrowths?: Array<
+      RefRow & {
+        debtRef: string;
+        transactionRef: string;
+        amount: string;
+        createdAt: string;
+      }
+    >;
   };
 };
 

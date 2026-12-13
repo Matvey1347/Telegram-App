@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { TelegramSystemBotNotificationsService } from '../telegram-system-bot/telegram-system-bot-notifications.service';
+import { NATIVE_SCHEDULE_MISSING } from './managed-post-missed-native-schedule';
 
 /** A post without confirmation this long after its stored instant is reported. */
 export const OVERDUE_POST_ALERT_AFTER_MS = 10 * 60_000;
@@ -26,6 +27,14 @@ const OPEN = [
   TelegramManagedPostStatus.FAILED,
 ];
 
+const changedNativeScheduleCause = {
+  lastError: NATIVE_SCHEDULE_MISSING,
+  overdueAlert: {
+    sentAt: { not: null },
+    reasonKey: { not: NATIVE_SCHEDULE_MISSING },
+  },
+};
+
 export type OverdueCause =
   | 'FLOOD'
   | 'PERMISSION'
@@ -33,6 +42,7 @@ export type OverdueCause =
   | 'ERROR'
   | 'CLAIM_EXPIRED'
   | 'NOT_IN_CHANNEL'
+  | typeof NATIVE_SCHEDULE_MISSING
   | 'FAILED'
   | 'NOT_DISPATCHED';
 
@@ -66,6 +76,8 @@ export function overdueCause(
   },
   now: Date,
 ): OverdueCause {
+  if (post.lastError === NATIVE_SCHEDULE_MISSING)
+    return NATIVE_SCHEDULE_MISSING;
   const error = (post.lastError ?? '').toLowerCase();
   if (error) {
     if (/flood|429|too many/.test(error)) return 'FLOOD';
@@ -113,7 +125,10 @@ export class TelegramOverduePostAlertService {
   async nextDueAt(now = new Date()) {
     const [fresh, retry] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
-        where: { ...unconfirmedWhere(now, false), overdueAlert: null },
+        where: {
+          ...unconfirmedWhere(now, false),
+          OR: [{ overdueAlert: null }, changedNativeScheduleCause],
+        },
         orderBy: { scheduledAt: 'asc' },
         select: { scheduledAt: true },
       }),
@@ -218,6 +233,7 @@ export class TelegramOverduePostAlertService {
               OR: [
                 { overdueAlert: null },
                 { overdueAlert: { sentAt: null, retryAt: { lte: now } } },
+                changedNativeScheduleCause,
               ],
             },
           ],
@@ -237,7 +253,8 @@ export class TelegramOverduePostAlertService {
         select,
       }),
     ]);
-    return [...fresh, ...reported];
+    const freshIds = new Set(fresh.map((post) => post.id));
+    return [...fresh, ...reported.filter((post) => !freshIds.has(post.id))];
   }
 
   /** Compare-and-set claim of the post's row; false means someone else has it. */

@@ -4,6 +4,8 @@ import type { CrossPromotionPlacementPost } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { CreateCrossPromotionPlanDto } from './dto';
 
+export const RESCHEDULING_TIMEOUT_MS = 5 * 60_000;
+
 export function nextPublisherDeletionAt(post: CrossPromotionPlacementPost) {
   const placements = post.publisherPublications?.length
     ? post.publisherPublications.flatMap(

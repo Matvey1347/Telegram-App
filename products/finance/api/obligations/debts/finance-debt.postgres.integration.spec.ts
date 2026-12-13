@@ -43,6 +43,9 @@ integration('Debt settlement in isolated PostgreSQL', () => {
   const fixtures: Array<Awaited<ReturnType<typeof fixture>>> = [];
   afterEach(async () => {
     for (const { profile, workspace } of fixtures.splice(0)) {
+      await db.financeDebtGrowth.deleteMany({
+        where: { profileId: profile.id },
+      });
       await db.financeDebtSettlementReceipt.deleteMany({
         where: { profileId: profile.id },
       });
@@ -677,7 +680,11 @@ integration('Debt settlement in isolated PostgreSQL', () => {
           where: { profileId: profile.id },
           orderBy: [{ amount: 'asc' }, { name: 'asc' }],
         })
-      ).map((row) => [row.name, row.amount.toString(), row.originTransactionId]);
+      ).map((row) => [
+        row.name,
+        row.amount.toString(),
+        row.originTransactionId,
+      ]);
     // The debt that already existed keeps its balance; each share is its own
     // receivable linked to the payment.
     const recorded = [
@@ -719,6 +726,78 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     expect(await balances()).toEqual(recorded);
     expect(
       await db.financeTransaction.count({ where: { profileId: profile.id } }),
+    ).toBe(1);
+  });
+
+  it('round-trips debt growth through replace and rollback without crossing profiles', async () => {
+    const source = await fixture();
+    const target = await fixture();
+    const service = portability(db, { usd: 1, gbp: 1 });
+    const expense = await service.debts.createSharedExpense(source.profile.id, {
+      accountId: source.account.id,
+      amount: '20',
+      ownShare: '10',
+      occurredAt: '2026-01-02T12:00:00.000Z',
+      participants: [
+        { name: 'Participant', amount: '10', dueDate: '2027-01-01' },
+      ],
+    });
+    await db.financeDebtGrowth.create({
+      data: {
+        profileId: source.profile.id,
+        debtId: source.debt.id,
+        transactionId: expense.transaction.id,
+        amount: '0.123456789123456789',
+      },
+    });
+    const document = await exportFinanceData(db as never, source.profile.id);
+    if (document.version !== 2) throw new Error('Expected v2');
+    expect(document.data.debtGrowths).toEqual([
+      expect.objectContaining({
+        debtRef: source.debt.id,
+        transactionRef: expense.transaction.id,
+        amount: '0.123456789123456789',
+      }),
+    ]);
+    const payload = { ...document, mode: 'REPLACE' as const };
+    const invalid = structuredClone(payload);
+    invalid.data.debtGrowths![0].debtRef = target.debt.id;
+    await expect(
+      service.importer.import(
+        target.profile.id,
+        invalid,
+        () => undefined,
+        new AbortController().signal,
+      ),
+    ).rejects.toMatchObject({ status: 400 });
+    expect(
+      await db.financeDebt.findUnique({ where: { id: target.debt.id } }),
+    ).not.toBeNull();
+    const result = await service.importer.import(
+      target.profile.id,
+      payload,
+      () => undefined,
+      new AbortController().signal,
+    );
+    const imported = await db.financeDebtGrowth.findFirstOrThrow({
+      where: { profileId: target.profile.id },
+      include: { debt: true, transaction: true },
+    });
+    expect(imported.amount.toString()).toBe('0.123456789123456789');
+    expect(imported.debtId).not.toBe(source.debt.id);
+    expect(imported.transactionId).not.toBe(expense.transaction.id);
+    expect(imported.debt.profileId).toBe(target.profile.id);
+    expect(imported.transaction.profileId).toBe(target.profile.id);
+    await service.importer.rollback(target.profile.id, result.importId);
+    expect(
+      await db.financeDebtGrowth.count({
+        where: { profileId: target.profile.id },
+      }),
+    ).toBe(0);
+    expect(
+      await db.financeDebtGrowth.count({
+        where: { profileId: source.profile.id },
+      }),
     ).toBe(1);
   });
 

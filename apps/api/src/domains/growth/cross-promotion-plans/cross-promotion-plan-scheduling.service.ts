@@ -212,11 +212,14 @@ export class CrossPromotionPlanSchedulingService {
       total,
     );
     await this.plans.validateForScheduling(userId, dto);
-    const previous = await this.plans.placementsForReschedule(userId, id);
-    let revision = await this.plans.claimRescheduling(userId, id);
-    let recoveryDraft: CreateCrossPromotionPlanDto | undefined;
+    let revision = await this.plans.claimRescheduling(userId, id, dto);
+    // Keep old placement links until Telegram confirms cleanup. Draft resume
+    // can then use the new links without mistaking an old placement for a replacement.
+    let cleanupPending = true;
     try {
-      const context = await this.plans.removalContext(userId, id);
+      const previous = await this.plans.placementsForReschedule(userId, id, revision);
+      const context = await this.plans.removalContext(userId, id, revision);
+      signal.throwIfAborted();
       await this.replacement.deletePublishedWithProgress({
         workspaceId: context.workspaceId,
         managedPostIds: context.remotePostIds,
@@ -230,8 +233,13 @@ export class CrossPromotionPlanSchedulingService {
         context.remotePostIds,
         signal,
       );
-      // Remote placements may retain publication evidence after deletion.
-      if (previous.length && !context.remotePostIds.length) recoveryDraft = dto;
+      if (previous.length) {
+        revision = await this.plans.saveReschedulingPlacements(
+          userId, id, [], revision,
+        );
+      }
+      cleanupPending = false;
+      let linkedRevision = revision;
       await this.placementPublisher.schedulePosts(
         userId,
         dto,
@@ -240,12 +248,13 @@ export class CrossPromotionPlanSchedulingService {
         total,
         signal,
         false,
-        async (placement) => {
-          revision = await this.plans.appendReschedulingPlacement(
-            userId,
-            id,
-            placement,
-            revision,
+        async () => {
+          revision = linkedRevision;
+        },
+        undefined,
+        async (placements, tx) => {
+          linkedRevision = await this.plans.saveReschedulingPlacements(
+            userId, id, placements, revision, tx,
           );
         },
       );
@@ -264,16 +273,14 @@ export class CrossPromotionPlanSchedulingService {
       );
       return saved;
     } catch (error) {
-      await this.replacement.rollbackAndMark(
-        userId,
-        id,
-        createdPosts,
-        onProgress,
-        total,
-        error,
-        'Rescheduling failed',
-        { revision, recoveryDraft },
-      );
+      await this.plans
+        .markRescheduling(
+          userId,
+          id,
+          error instanceof Error ? error.message : 'Rescheduling failed',
+          { revision, cleanupPending },
+        )
+        .catch(() => undefined);
       throw error;
     }
   }

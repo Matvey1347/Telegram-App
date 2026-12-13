@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
-import { BOGDAN_RESERVES, DIMA_NIGHT } from "./limits-policy.mjs";
+import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
 import { normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
@@ -333,23 +333,11 @@ export function attribute({ accounts, spend, tasks }) {
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
-// A reading typed in from the provider's own usage page (config
-// accounts.<id>.manualQuota) wins only while it is newer than every automatic
-// one, so it can never mask a fresh log or app-server observation. Plans with
-// no 5-hour window (Codex Pro) set noFiveHour so the site hides that row.
-export function withManualQuota(latest, manual) {
-  if (!manual || !Number.isFinite(manual.weeklyPct) || !manual.observedAt) return latest;
-  if (latest.observedAt && !latest.error && !newer(manual.observedAt, latest.observedAt)) return latest;
-  const { fiveHourPct, fiveHourResetsAt, error, ...rest } = latest;
-  return { ...rest, weeklyPct: manual.weeklyPct, weeklyResetsAt: manual.weeklyResetsAt ?? rest.weeklyResetsAt,
-    observedAt: manual.observedAt, quotaSource: manual.source ?? "owner-usage-page" };
-}
-
-export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
+export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = new Date() }) {
   const policy = config.accounts ?? {};
   const out = [];
   const claudePolicy = policy.claude ?? {};
-  out.push({ id: "claude", provider: "claude", label: claudePolicy.label ?? "Claude Max", ...claudePolicy, ...t3.claude, quotaState: t3.claude.observedAt ? "last_observation" : "unknown", instances: ["claudeAgent"] });
+  out.push({ id: "claude", provider: "claude", label: claudePolicy.label ?? "Claude Max", ...claudePolicy, weeklyReserveLabel: undefined, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "claude", policy: claudePolicy, config }), ...t3.claude, quotaState: t3.claude.observedAt ? "last_observation" : "unknown", instances: ["claudeAgent"] });
   const instanceAccount = config.codexInstanceAccounts ?? {};
   const ids = new Set([...Object.keys(codex.accounts), ...Object.values(instanceAccount)]);
   for (const id of ids) {
@@ -365,10 +353,17 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
     const preferred = [route?.bogdanInstance, route?.plusInstance, route?.proInstance].find((i) => instances.includes(i));
     const direct = preferred ? codexQuotaReads[preferred] :
       instances.map((i) => codexQuotaReads[i]).find(Boolean);
-    const latest = direct ?? (newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions);
+    // Fresh windows win for policy; otherwise show the newest dated observation,
+    // even when its reset has passed or it is stale, so the measurement is not hidden.
+    const candidates = [direct, live, fromSessions].filter((reading) => reading?.observedAt)
+      .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
+    const freshWeekly = candidates.filter((reading) => quotaWindowCurrent(reading, "weekly", now));
+    const freshOther = candidates.filter((reading) => quotaWindowCurrent(reading, "fiveHour", now));
+    const latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
+    const hold = currentWeeklyReading(candidates, now);
+    const weeklyHold = hold && { weeklyPct: hold.weeklyPct, weeklyResetsAt: hold.weeklyResetsAt, observedAt: hold.observedAt };
     const p = policy[id] ?? {};
-    const observed = withManualQuota(latest, p.manualQuota);
-    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...observed, id, quotaState: observed.observedAt && !observed.error ? "last_observation" : "unknown", instances });
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
   }
   const route = config.temporaryCodexPlus;
   for (const [role, instance, label] of [
@@ -413,7 +408,7 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
   const codex = codexSessions(join(home, ".codex", "sessions"), since);
   const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
-  const accounts = buildAccounts({ t3, codex, config, codexQuotaReads });
+  const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
   return { at: new Date(now).toISOString(), accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), ...attribute({ accounts: accounts.filter((a) => a.id), spend, tasks }) };
 }
 

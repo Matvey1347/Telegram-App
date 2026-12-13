@@ -84,19 +84,22 @@ Telegram rate limits cannot be represented as exact zero-latency acceptance.
 
 ## Recovering an edited direct VP draft (task 79)
 
-A full-plan reschedule uses the revision returned by the atomic claim. Each
-placement link advances that revision, and the final schedule or failure draft
-is saved only while the same revision still owns a `RESCHEDULING` plan. A
-takeover after five minutes invalidates the first run's remaining plan writes.
-The existing Telegram cleanup and handling of uncertain publications still
-apply.
+A full-plan reschedule saves the edited title, content and schedule in the same
+write that claims the plan. It retains the old placement links until cleanup is
+confirmed. Retry an interrupted change from the editor with a full reschedule.
+Individual post and channel actions cannot take over that cleanup. Once cleanup
+is confirmed, each managed post is created in the same transaction that links it
+to the plan. A handled scheduling error leaves a draft that can resume without
+recreating already scheduled posts. If the process stops abruptly, reopen the
+editor and repeat the full reschedule. Claim revision checks prevent an older
+run from overwriting a takeover.
 
-Local QA with a test workspace and stubbed Telegram transport: pause the first
-run before returning a scheduling error, advance past the claim timeout, and
-start a second run with a different title, post and schedule. Release the first
-run while the second holds the claim, then reject the second schedule. The plan
-should be a draft containing the second edit with its placement evidence
-retained.
+On a test database and private test channel, edit an existing VP with a fresh
+title, text and schedule. Reject deletion after one old post has been deleted
+and reload the promotion. Verify the edited content and old placement evidence.
+Reopen the promotion and schedule again. Reject scheduling after one new
+placement is accepted, then resume and verify each channel has exactly one
+replacement at its accepted time. Remove the promotion and its test posts.
 
 ## A VP post and its link are one write (task 80)
 
@@ -475,7 +478,22 @@ Rollout: every promoted post runs the existing transition (dependant repair,
 VP deliveries or ad placements; on 2026-12-12 production had none of the first
 three and one placement in a test channel.
 
-Not covered here: a lone far match is still accepted inside the 6 h / 24 h
-window, so a lost post can take the message of a same-text neighbour. A post
-whose scheduled message was removed from Telegram's queue stays
-`SCHEDULED`/`MISSING` with no terminal state or alert.
+A lone far match inside the 6 h / 24 h window can still match a publication
+with the same text. R94 settles an ordinary native schedule as
+`FAILED / NATIVE_SCHEDULE_MISSING` once the deadline is at least 15 minutes
+past and the original sender's lookup and complete publication history show
+neither the scheduled IDs nor possible matching content. The transition retains
+the accepted time and scheduled IDs for diagnosis. Partial reads, uncertain
+deliveries, active claims and pending moves stay eligible for reconciliation.
+Explicit managed-post sync leaves scheduled LOCAL posts alone.
+
+After stored-peer resolution, MTProto operations use the peer from the entity
+returned for the connected session. A stored access hash can resolve the
+channel and still be rejected by scheduled queue RPCs for a different account.
+
+The existing R89 task reports the new cause through its normal 24-hour horizon
+and deduplication. Reconciliation reuses its bounded reads and wakes the report
+task once per pass that settles any missed slots. At 100 channels, each proven
+miss adds one conditional post update and ends that post's recurring identity
+checks. Idle scheduling, Telegram requests, retention and process count are
+unchanged.

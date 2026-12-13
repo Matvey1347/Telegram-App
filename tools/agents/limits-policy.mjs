@@ -5,7 +5,7 @@ import { CODEX_READ_SOURCE, isProPlan, QUOTA_MAX_AGE_MS } from "./codex-quota-re
 // ~/.config/nexeloq-agents/config.json ("accounts", "codexInstanceAccounts");
 // percentages come from usage-collect.mjs. Rules: docs/agents/PROGRESS_AND_USAGE.md.
 
-// Every account keeps at least this share of its weekly limit free.
+// Default for accounts without an owner-specific reserve.
 export const DEFAULT_MIN_FREE_WEEKLY_PCT = 10;
 // Fable may use at most half of the Max weekly limit; we stop a little earlier.
 export const DEFAULT_FABLE_MAX_WEEKLY_PCT = 45;
@@ -53,6 +53,40 @@ export function inEveningGuard(evening, now = new Date(), leadMinutes = 300) {
   return start <= end ? t >= start && t < end : t >= start || t < end;
 }
 
+// An observation is usable while recent and not an error or denial. Its reset is optional.
+export function quotaObservationFresh(reading, window, now = new Date()) {
+  const age = now.getTime() - Date.parse(reading?.observedAt);
+  return !reading?.error && !reading?.denied && Number.isFinite(reading?.[`${window}Pct`]) &&
+    age >= 0 && age <= QUOTA_MAX_AGE_MS;
+}
+
+// Still describes the current window: fresh, and either no reset was reported or the reset is ahead.
+export function quotaWindowCurrent(reading, window, now = new Date()) {
+  const reset = reading?.[`${window}ResetsAt`];
+  return quotaObservationFresh(reading, window, now) && (reset === undefined || Date.parse(reset) > now.getTime());
+}
+
+// A reset is a deadline for an observation, never evidence of a new quota.
+export function quotaWindowFresh(reading, window, now = new Date()) {
+  return quotaObservationFresh(reading, window, now) && Date.parse(reading?.[`${window}ResetsAt`]) > now.getTime();
+}
+
+// The weekly reading that governs new Codex work. Fresh readings that disagree about the
+// current window are resolved conservatively to the highest use, unless a fresh reading
+// with a later known reset proves a new window. Expired windows never count.
+export function currentWeeklyReading(readings, now = new Date()) {
+  const current = readings.filter((reading) => quotaWindowCurrent(reading, "weekly", now));
+  const superseded = (reading) => current.some((other) =>
+    Date.parse(other.weeklyResetsAt) > Date.parse(reading.weeklyResetsAt));
+  return current.filter((reading) => !superseded(reading))
+    .reduce((max, reading) => (!max || reading.weeklyPct > max.weeklyPct ? reading : max), null);
+}
+
+export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {} }) {
+  return family === "claude" ? 0 : instance === config.temporaryCodexPlus?.proInstance ? 10
+    : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
+}
+
 // Returns why an instance must not get new work, or null when it may.
 export function checkPolicy({ instance, family, model = "", config = {}, usage = {}, now = new Date() }) {
   const accountId = accountForInstance(instance, family, config);
@@ -96,23 +130,24 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
     }
   }
   if (!reading) return null;
-  const minFree = isDima
-    ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
-    : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
-  if (reading.weeklyPct !== undefined && reading.weeklyPct >= 100 - minFree) {
-    const resets = reading.weeklyResetsAt && Date.parse(reading.weeklyResetsAt) <= now.getTime();
-    if (!resets) return `${name}: неделя ${reading.weeklyPct}%, резерв ${minFree}%`;
-  }
-  if (/fable/i.test(model) && reading.fableWeeklyPct !== undefined) {
+  const minFree = isDima ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
+    : effectiveWeeklyReserve({ family, instance, policy, config });
+  // The stored hold was resolved when the accounts were collected; re-check it at this moment.
+  const held = family === "codex" && !isDima && !isBogdan && "weeklyHold" in accountReading
+    ? accountReading.weeklyHold : family === "codex" ? currentWeeklyReading([reading], now) : null;
+  const weekly = family === "codex" ? (held && quotaWindowCurrent(held, "weekly", now) ? held : null)
+    : quotaWindowFresh(reading, "weekly", now) ? reading : null;
+  if (weekly && weekly.weeklyPct >= 100 - minFree) return `${name}: неделя ${weekly.weeklyPct}%, резерв ${minFree}%`;
+  if (/fable/i.test(model) && quotaWindowFresh(reading, "fableWeekly", now)) {
     const cap = policy.fableMaxWeeklyPct ?? DEFAULT_FABLE_MAX_WEEKLY_PCT;
     const resets = reading.fableWeeklyResetsAt && Date.parse(reading.fableWeeklyResetsAt) <= now.getTime();
     if (!resets && reading.fableWeeklyPct >= cap) return `${name}: Fable ${reading.fableWeeklyPct}% недели, потолок ${cap}%`;
   }
-  if (reading.fiveHourPct >= 100 &&
+  if (quotaWindowFresh(reading, "fiveHour", now) && reading.fiveHourPct >= 100 &&
       !(Date.parse(reading.fiveHourResetsAt) <= now.getTime()))
     return `${name}: 5-часовой лимит исчерпан`;
   const ev = isDima ? DIMA_NIGHT : policy.evening;
-  if (ev && reading.fiveHourPct !== undefined && inEveningGuard(ev, now, isDima ? 0 : 300)) {
+  if (ev && quotaWindowFresh(reading, "fiveHour", now) && inEveningGuard(ev, now, isDima ? 0 : 300)) {
     const resets = reading.fiveHourResetsAt && Date.parse(reading.fiveHourResetsAt) <= now.getTime();
     if (!resets && reading.fiveHourPct >= 100 - ev.minFreeFiveHourPct)
       return `${name}: 5 ч ${reading.fiveHourPct}%, вечерний резерв ${ev.minFreeFiveHourPct}%`;

@@ -4970,6 +4970,7 @@ model FinanceProfile {
   reminders              FinanceReminder[]
   debts                  FinanceDebt[]
   debtSettlementReceipts FinanceDebtSettlementReceipt[]
+  debtGrowths            FinanceDebtGrowth[]
   recurringPayments      FinanceRecurringPayment[]
   recurringOccurrences   FinanceRecurringPaymentOccurrence[]
   savingsGoals           FinanceSavingsGoal[]
@@ -5227,6 +5228,7 @@ model FinanceTransaction {
   debtSettlement                    FinanceDebt?
   debtSettlementReceipt             FinanceDebtSettlementReceipt?
   originatedDebts                   FinanceDebt[]                      @relation("FinanceDebtOrigin")
+  debtGrowths                       FinanceDebtGrowth[]
   recurringPaymentOccurrence        FinanceRecurringPaymentOccurrence?
   investmentCashFlow                FinanceInvestmentCashFlow?
 
@@ -5377,6 +5379,7 @@ model FinanceDebt {
   originTransaction       FinanceTransaction?   @relation("FinanceDebtOrigin", fields: [originTransactionId], references: [id], onDelete: Restrict)
   deliveries              TelegramBotDelivery[]
   settlementReceipts      FinanceDebtSettlementReceipt[]
+  growths                 FinanceDebtGrowth[]
 
   @@unique([profileId, id])
   @@index([profileId, status, dueAt, id])
@@ -5405,6 +5408,24 @@ model FinanceDebtSettlementReceipt {
 
   @@unique([profileId, clientCommandId])
   @@unique([profileId, transactionId])
+  @@index([profileId, debtId])
+}
+
+/// Records that one shared-expense transaction increased an existing debt by `amount`.
+/// Inert until the growth lifecycle (edit/delete/import/export) is enabled.
+model FinanceDebtGrowth {
+  id            String             @id @default(cuid())
+  profileId     String
+  debtId        String
+  transactionId String
+  amount        Decimal
+  createdAt     DateTime           @default(now())
+  profile       FinanceProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  debt          FinanceDebt        @relation(fields: [profileId, debtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+  transaction   FinanceTransaction @relation(fields: [profileId, transactionId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@unique([debtId, transactionId])
+  @@index([profileId, transactionId])
   @@index([profileId, debtId])
 }
 

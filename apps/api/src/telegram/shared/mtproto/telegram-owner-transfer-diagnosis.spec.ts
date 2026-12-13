@@ -284,6 +284,26 @@ describe('Owner transfer diagnosis — regression coverage', () => {
     expect(getEntity).toHaveBeenCalledTimes(1);
   });
 
+  it('uses the connected account peer when the stored hash resolves the channel with a different hash', async () => {
+    const { mtproto, peer } = inviteReader(1601);
+    const accountPeer = new Api.InputPeerChannel({
+      channelId: peer.id,
+      accessHash: returnBigInt('19'),
+    });
+    const client = {
+      getEntity: jest.fn().mockResolvedValue(peer),
+      getInputEntity: jest.fn().mockResolvedValue(accountPeer),
+    } as unknown as TelegramClient;
+
+    await expect(
+      mtproto.resolveStoredChannel(
+        client,
+        { telegramChatId: `-100${peer.id}`, telegramAccessHash: '17' },
+        true,
+      ),
+    ).resolves.toMatchObject({ peer: accountPeer });
+  });
+
   it('OT-17 rejects the peer for a recycled username when it disagrees with the stored channel ID', async () => {
     const { mtproto, peer } = inviteReader(1700);
     const inputPeer = new Api.InputPeerChannel({

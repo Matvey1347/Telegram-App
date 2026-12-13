@@ -260,7 +260,7 @@ export class FinanceDebtService {
     const result = await this.prisma.$transaction(async (tx) => {
       const existing = await tx.financeDebt.findFirst({
         where: { id, profileId },
-        select: financeDebtSelect,
+        select: { ...financeDebtSelect, growths: { select: { id: true }, take: 1 } },
       });
       if (!existing) throw new NotFoundException('Finance debt not found');
       if (existing.status !== 'OPEN')
@@ -295,6 +295,10 @@ export class FinanceDebtService {
         scheduleTimezone: profile.timezone,
         note: this.note(input.note),
       };
+      if (existing.growths?.length && (
+        !existing.amount.equals(values.amount) || existing.direction !== values.direction ||
+        existing.accountId !== values.accountId || existing.currency !== values.currency
+      )) throw new ConflictException('Debt with linked growth cannot change amount, direction, account or currency');
       if (this.same(existing, values)) {
         return {
           value: financeDebtView(existing, profile.timezone),
@@ -360,9 +364,13 @@ export class FinanceDebtService {
           settlementTransactionId: true,
           version: true,
           settlementReceipts: { select: { id: true }, take: 1 },
+          growths: { select: { id: true }, take: 1 },
+          originTransaction: { select: { debtGrowths: { select: { id: true }, take: 1 } } },
         },
       });
       if (!debt) throw new NotFoundException('Finance debt not found');
+      if (debt.growths?.length || debt.originTransaction?.debtGrowths.length)
+        throw new ConflictException('Debt or its transaction has linked growth');
       if (debt.settlementReceipts?.length)
         throw new ConflictException(
           'Debt with settlement history cannot be deleted',
@@ -377,7 +385,8 @@ export class FinanceDebtService {
           })
         : 0;
       const removed = await tx.financeDebt.deleteMany({
-        where: { id: debt.id, profileId, version: debt.version },
+        where: { id: debt.id, profileId, version: debt.version, growths: { none: {} },
+          OR: [{ originTransactionId: null }, { originTransaction: { is: { debtGrowths: { none: {} } } } }], },
       });
       if (removed.count !== 1)
         throw new ConflictException('Finance debt changed concurrently');
@@ -389,10 +398,12 @@ export class FinanceDebtService {
         Boolean(transactionId),
       );
       if (transactionIds.length) {
-        await tx.financeTransaction.updateMany({
-          where: { id: { in: transactionIds }, profileId, deletedAt: null },
+        const removedTransactions = await tx.financeTransaction.updateMany({
+          where: { id: { in: transactionIds }, profileId, deletedAt: null, debtGrowths: { none: {} } },
           data: { deletedAt: new Date() },
         });
+        if (removedTransactions.count !== transactionIds.length)
+          throw new ConflictException('Debt transaction is missing or has linked growth');
       }
       return { deleted: true as const };
     });

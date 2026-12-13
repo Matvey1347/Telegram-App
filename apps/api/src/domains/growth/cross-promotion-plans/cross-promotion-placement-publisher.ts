@@ -82,7 +82,7 @@ export class CrossPromotionPlacementPublisher {
         savedPost = linked ?? link(post.id);
         createdPosts.push(savedPost);
         savedByPlacement.set(key, savedPost);
-        if (!linked) await onPlacementSaved?.(savedPost);
+        await onPlacementSaved?.(savedPost);
       }
       await this.telegramChannels.scheduleManagedPost(
         userId, channelId, savedPost.managedPostId,
