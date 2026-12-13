@@ -47,13 +47,14 @@ const CODEX_FIRST_KINDS = new Set([
   "refactor",
   "migration",
 ]);
-export function routeCandidates({ tier, kind, author, prefer, critical }) {
+export function routeCandidates({ tier, kind, author, prefer, critical, plan }) {
   // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
   // for planning/architecture, publication and finance risk (tier "critical"
   // or review with critical=true). docs/agents/MULTI_AGENT.md.
   let list;
   const sonnet = (effort) => CLAUDE("claude-sonnet-5-5", effort);
-  if (tier === "quick")
+  if (plan) list = [CLAUDE("claude-haiku-5-5", "low"), sonnet("medium")];
+  else if (tier === "quick")
     list = [CODEX("low", "gpt-6.1-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
   else if (tier === "critical")
     list = [
@@ -271,10 +272,11 @@ export function attempt(candidate, instance, opts, config, run = t3) {
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const base = opts.kind === "review" || opts.tier === "review" ? `${opts.message}
+  const message = opts.plan ? `${opts.message}\n\nЕдиный план (используй его как источник; не перечитывай уже изложенное):\n${opts.plan}` : opts.message;
+  const base = opts.kind === "review" || opts.tier === "review" ? `${message}
 
 ---
-${REVIEW_GRAPH}` : withWorkflow(opts.message);
+${REVIEW_GRAPH}` : withWorkflow(message);
   const res = run(args, withReportBack(withVerifyBrief(base, opts.kind), opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
@@ -282,7 +284,7 @@ ${REVIEW_GRAPH}` : withWorkflow(opts.message);
   return { ...out, error, exitCode: res.status };
 }
 
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const opts = {
     tier: "standard",
     kind: "",
@@ -304,6 +306,12 @@ function parseArgs(argv) {
     else if (a === "--here") opts.worktree = null;
     else if (a === "--project") opts.project = next();
     else if (a === "--task-file") opts.message = readFileSync(next(), "utf8");
+    else if (a === "--plan") {
+      const path = next();
+      if (!path || path.startsWith("--")) throw new Error("--plan requires a file");
+      opts.plan = readFileSync(path, "utf8").trim();
+      if (!opts.plan) throw new Error("--plan file is empty");
+    }
     else if (a === "--wait") opts.wait = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--no-report") opts.noReport = true;
@@ -371,7 +379,7 @@ async function main() {
   }
   if (command === "run" && (argv.includes("--help") || argv.includes("-h"))) {
     console.log(
-      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
+      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--plan <file>] [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
     );
     return;
   }
@@ -382,6 +390,10 @@ async function main() {
     process.exit(64);
   }
   const opts = parseArgs(argv);
+  if (opts.plan && (opts.kind === "verify" || opts.kind === "review" || opts.tier === "review" || opts.critical || opts.tier === "critical")) {
+    console.error("--plan is for implementation, not verification, review or critical routing.");
+    process.exit(64);
+  }
   if (opts.kind === "verify" && opts.tier !== "standard") {
     console.error("--kind verify always runs on the standard tier.");
     process.exit(64);
