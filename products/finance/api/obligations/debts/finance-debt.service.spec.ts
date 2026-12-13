@@ -189,11 +189,13 @@ describe('FinanceDebtService', () => {
 
   it('removes a debt and its exclusive ledger transactions atomically', async () => {
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
       financeDebt: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'debt-1',
           version: 1,
           settlementReceipts: [],
+          growths: [],
           originTransactionId: 'origin-transaction',
           settlementTransactionId: 'settlement-transaction',
         }),
@@ -233,11 +235,13 @@ describe('FinanceDebtService', () => {
 
   it('keeps a shared-expense transaction when another debt still originates from it', async () => {
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
       financeDebt: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'debt-1',
           version: 1,
           settlementReceipts: [],
+          growths: [],
           originTransactionId: 'shared-transaction',
           settlementTransactionId: null,
         }),
@@ -436,11 +440,18 @@ describe('FinanceDebtService', () => {
     expect(tx.financeDebt.updateMany).not.toHaveBeenCalled();
   });
 
-  it.each([
-    { growths: [{ id: 'growth' }], originTransaction: null },
-    { growths: [], originTransaction: { debtGrowths: [{ id: 'growth' }] } },
-  ])('rejects deleting a debt connected to growth', async (links) => {
-    const tx = { financeDebt: { findFirst: jest.fn().mockResolvedValue({ id: 'debt-1', ...links }), deleteMany: jest.fn() } };
+  it('preserves debt growth when the debt has settlement history', async () => {
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      financeDebt: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'debt-1',
+          settlementReceipts: [{ id: 'settlement' }],
+          growths: [{ transactionId: 'growth-expense' }],
+        }),
+        deleteMany: jest.fn(),
+      },
+    };
     const service = new FinanceDebtService({ $transaction: (fn: any) => fn(tx) } as never, {} as never, {} as never, {} as never);
     await expect(service.remove('profile-1', 'debt-1')).rejects.toBeInstanceOf(ConflictException);
     expect(tx.financeDebt.deleteMany).not.toHaveBeenCalled();
