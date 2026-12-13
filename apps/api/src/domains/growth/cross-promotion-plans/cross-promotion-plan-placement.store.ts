@@ -14,8 +14,10 @@ import {
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
 import {
+  firstLifecycleAt,
   publisherPlacements,
   replacementPlanFields,
+  RESCHEDULING_TIMEOUT_MS,
 } from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 
@@ -169,15 +171,15 @@ export class CrossPromotionPlanPlacementStore {
   async placementsForReschedule(
     workspaceId: string,
     id: string,
-    expectedStatus?: 'ACTIVE',
+    revision?: number,
   ) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId },
+      where: { id, workspaceId, ...(revision !== undefined && { status: 'RESCHEDULING', revision }) },
       select: {
         id: true,
         status: true,
         updatedAt: true,
-        scheduledAt: true,
+        lastError: true,
         placementPostIds: true,
       },
     });
@@ -185,18 +187,13 @@ export class CrossPromotionPlanPlacementStore {
     if (row.status === 'CANCELLED') {
       throw new BadRequestException('Cancelled promotions cannot be edited');
     }
-    if (row.status === 'RESCHEDULING') {
-      const interruptedBefore = new Date(Date.now() - 5 * 60_000);
+    if (revision === undefined && row.status === 'RESCHEDULING' && !row.lastError) {
+      const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
       if (row.updatedAt >= interruptedBefore) {
         throw new BadRequestException(
           'This promotion is already being rescheduled',
         );
       }
-    }
-    if (expectedStatus && row.status !== expectedStatus) {
-      throw new BadRequestException(
-        'Only an active promotion can be replaced and published now',
-      );
     }
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     if (!placements.length) return placements;
@@ -213,18 +210,39 @@ export class CrossPromotionPlanPlacementStore {
     );
   }
 
-  async claimRescheduling(workspaceId: string, id: string) {
-    const interruptedBefore = new Date(Date.now() - 5 * 60_000);
+  async claimRescheduling(
+    workspaceId: string,
+    id: string,
+    replacement?: CreateCrossPromotionPlanDto,
+  ) {
+    const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
     const [claimed] = await this.prisma.crossPromotionPlan.updateManyAndReturn({
       where: {
         id,
         workspaceId,
         OR: [
           { status: { in: ['DRAFT', 'SCHEDULED', 'ACTIVE'] } },
-          { status: 'RESCHEDULING', updatedAt: { lt: interruptedBefore } },
+          {
+            status: 'RESCHEDULING',
+            OR: [
+              { lastError: { not: null } },
+              { updatedAt: { lt: interruptedBefore } },
+            ],
+          },
         ],
       },
-      data: { status: 'RESCHEDULING', lastError: null },
+      data: {
+        ...(replacement && {
+          ...replacementPlanFields(replacement),
+          partnerTelegramUsername:
+            replacement.partnerTelegramUsername?.trim() || null,
+          nextDueAt: firstLifecycleAt(replacement),
+          baselineTargetCounters: [],
+          baselinePublisherSubscribers: [],
+        }),
+        status: 'RESCHEDULING',
+        lastError: null,
+      },
       select: { revision: true },
     });
     if (!claimed) {
@@ -239,9 +257,8 @@ export class CrossPromotionPlanPlacementStore {
     workspaceId: string,
     id: string,
     lastError: string | null,
-    claim?: { revision: number; recoveryDraft?: CreateCrossPromotionPlanDto },
+    claim?: { revision: number; cleanupPending?: boolean },
   ) {
-    const recoveryDraft = claim?.recoveryDraft;
     const updated = await this.prisma.crossPromotionPlan.updateMany({
       where: {
         id,
@@ -249,13 +266,7 @@ export class CrossPromotionPlanPlacementStore {
         ...(claim && { status: 'RESCHEDULING', revision: claim.revision }),
       },
       data: {
-        ...(recoveryDraft && {
-          ...replacementPlanFields(recoveryDraft),
-          partnerTelegramUsername:
-            recoveryDraft.partnerTelegramUsername?.trim() || null,
-          nextDueAt: null,
-        }),
-        status: 'DRAFT',
+        status: claim?.cleanupPending ? 'RESCHEDULING' : 'DRAFT',
         lastError,
       },
     });
@@ -263,30 +274,17 @@ export class CrossPromotionPlanPlacementStore {
       throw new NotFoundException('Cross-promotion plan not found');
   }
 
-  async appendReschedulingPlacement(
+  async saveReschedulingPlacements(
     workspaceId: string,
     id: string,
-    placement: ScheduledPlacement,
+    placements: ScheduledPlacement[],
     revision: number,
+    tx: Prisma.TransactionClient = this.prisma,
   ) {
-    const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId, status: 'RESCHEDULING', revision },
-      select: { placementPostIds: true },
-    });
-    if (!row)
-      throw new BadRequestException('Promotion reschedule was interrupted');
-    const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
-    if (
-      placements.some((item) => item.managedPostId === placement.managedPostId)
-    )
-      return revision;
-    const updated = await this.prisma.crossPromotionPlan.update({
+    const updated = await tx.crossPromotionPlan.update({
       where: { id, workspaceId, status: 'RESCHEDULING', revision },
       data: {
-        placementPostIds: [
-          ...placements,
-          placement,
-        ] as unknown as Prisma.InputJsonValue,
+        placementPostIds: placements as unknown as Prisma.InputJsonValue,
       },
       select: { revision: true },
     });
@@ -504,6 +502,11 @@ export class CrossPromotionPlanPlacementStore {
       workspaceId,
       id,
     );
+    if (status === 'RESCHEDULING') {
+      throw new BadRequestException(
+        'Open the promotion and schedule it again to recover the interrupted change',
+      );
+    }
     if (status !== 'DRAFT') {
       throw new BadRequestException('Only an incomplete promotion can resume');
     }

@@ -222,6 +222,7 @@ describe('CrossPromotionPlansService', () => {
     const plan = {
       ...row,
       status: 'SCHEDULED',
+      lastError: null as string | null,
       revision: 0,
       updatedAt: new Date('2026-09-10T08:00:00.000Z'),
       placementPostIds: [previousLink],
@@ -231,16 +232,11 @@ describe('CrossPromotionPlansService', () => {
       ({ where, data }) => {
         if (where.workspaceId !== plan.workspaceId || where.id !== plan.id)
           return [];
-        const eligible = where.OR.some(
-          (candidate: {
-            status: string | { in: string[] };
-            updatedAt?: { lt: Date };
-          }) =>
-            typeof candidate.status === 'string'
-              ? candidate.status === plan.status &&
-                plan.updatedAt < candidate.updatedAt!.lt
-              : candidate.status.in.includes(plan.status),
-        );
+        const [eligibleStatuses, interrupted] = where.OR;
+        const eligible = eligibleStatuses.status.in.includes(plan.status) ||
+          (interrupted.status === plan.status &&
+            (plan.lastError !== interrupted.OR[0].lastError.not ||
+              plan.updatedAt < interrupted.OR[1].updatedAt.lt));
         if (!eligible) return [];
         Object.assign(plan, data, {
           revision: plan.revision + 1,
@@ -260,41 +256,40 @@ describe('CrossPromotionPlansService', () => {
       Object.assign(plan, data, { revision: plan.revision + 1 });
       return { count: 1 };
     });
-    const first = await service.claimRescheduling('user-1', plan.id);
+    const first = await service.claimRescheduling('user-1', plan.id, payload);
     await expect(service.claimRescheduling('user-1', plan.id)).rejects.toThrow(
       'already being changed',
     );
     now.mockReturnValue(Date.now() + 5 * 60_000 + 1);
-    const second = await service.claimRescheduling('user-1', plan.id);
     const edited = {
       ...payload,
       title: 'Edited title',
       publicationPost: { ...payload.publicationPost, text: 'Edited content' },
       scheduledAt: '2026-09-16T08:00:00.000Z',
     };
+    const second = await service.claimRescheduling('user-1', plan.id, edited);
 
-    // The second run still owns a RESCHEDULING row when the first resumes.
-    await expect(
-      service.markRescheduling('user-1', plan.id, 'Late failure', {
-        revision: first,
-        recoveryDraft: payload,
-      }),
-    ).rejects.toBeInstanceOf(NotFoundException);
-    expect(plan).toMatchObject({ status: 'RESCHEDULING', revision: second });
-
-    await service.markRescheduling('user-1', plan.id, 'Scheduling refused', {
-      revision: second,
-      recoveryDraft: edited,
-    });
     expect(plan).toMatchObject({
-      status: 'DRAFT',
+      status: 'RESCHEDULING',
+      revision: second,
       title: edited.title,
       publicationPost: edited.publicationPost,
       scheduledAt: new Date(edited.scheduledAt),
-      nextDueAt: null,
-      lastError: 'Scheduling refused',
       placementPostIds: [previousLink],
     });
+    await expect(service.markRescheduling('user-1', plan.id, 'Late failure', {
+      revision: first,
+    })).rejects.toBeInstanceOf(NotFoundException);
+    await service.markRescheduling('user-1', plan.id, 'Deletion uncertain', {
+      revision: second, cleanupPending: true,
+    });
+    expect(plan).toMatchObject({
+      status: 'RESCHEDULING',
+      publicationPost: edited.publicationPost,
+      lastError: 'Deletion uncertain',
+      placementPostIds: [previousLink],
+    });
+    await expect(service.claimRescheduling('user-1', plan.id, edited)).resolves.toBeGreaterThan(second);
   });
 
   it('rejects a repeat placement before creating another plan', async () => {

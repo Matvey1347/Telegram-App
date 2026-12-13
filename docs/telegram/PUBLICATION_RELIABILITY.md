@@ -84,19 +84,20 @@ Telegram rate limits cannot be represented as exact zero-latency acceptance.
 
 ## Recovering an edited direct VP draft (task 79)
 
-A full-plan reschedule uses the revision returned by the atomic claim. Each
-placement link advances that revision, and the final schedule or failure draft
-is saved only while the same revision still owns a `RESCHEDULING` plan. A
-takeover after five minutes invalidates the first run's remaining plan writes.
-The existing Telegram cleanup and handling of uncertain publications still
-apply.
+A full-plan reschedule saves the edited title, content and schedule in the same
+write that claims the plan. It retains the old placement links until cleanup is
+confirmed. If cleanup is interrupted, the editor can reopen the saved edit and
+retry cleanup. Once cleanup is confirmed, each managed post is created in the
+same transaction that links it to the plan, so another interruption leaves a
+draft that can resume without recreating already scheduled posts. Claim revision
+checks prevent an older run from overwriting the result of a takeover.
 
-Local QA with a test workspace and stubbed Telegram transport: pause the first
-run before returning a scheduling error, advance past the claim timeout, and
-start a second run with a different title, post and schedule. Release the first
-run while the second holds the claim, then reject the second schedule. The plan
-should be a draft containing the second edit with its placement evidence
-retained.
+On a test database and private test channel, edit an existing VP with a fresh
+title, text and schedule. Reject deletion after one old post has been deleted
+and reload the promotion. Verify the edited content and old placement evidence.
+Reopen the promotion and schedule again. Reject scheduling after one new
+placement is accepted, then resume and verify each channel has exactly one
+replacement at its accepted time. Remove the promotion and its test posts.
 
 ## A VP post and its link are one write (task 80)
 
