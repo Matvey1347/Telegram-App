@@ -16,6 +16,7 @@ export type DebtImportGrowth = {
   path: string;
   amount: Prisma.Decimal;
   debtVersion: number;
+  reverses?: number;
 };
 
 export function readDebtEventVersion(
@@ -77,7 +78,14 @@ export function validateDebtPrincipalHistory(
     if (!balance.gt(0))
       fail(event.path, 'A closed debt cannot receive another event');
     if ('amount' in event) {
+      if (
+        event.reverses !== undefined &&
+        (finalReceipt?.debtVersion ?? 0) <= event.reverses
+      )
+        fail(event.path, 'Reversed growth must precede a recorded settlement');
       balance = balance.plus(event.amount);
+      if (!balance.gt(0))
+        fail(event.path, 'Reversal exceeds the unpaid principal');
       continue;
     }
     if (!balance.eq(event.balanceBefore))

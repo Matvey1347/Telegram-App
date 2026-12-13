@@ -50,6 +50,7 @@ export class FinanceDebtSettlementDto {
 }
 
 export class FinanceSharedExpenseParticipantDto {
+  @IsOptional() @IsString() @MaxLength(120) @Matches(/\S/u) debtId?: string;
   @IsString() @MinLength(1) @MaxLength(120) @Matches(/\S/u) name!: string;
   @IsNumberString() amount!: string;
   @IsString() @Matches(DATE_ONLY) dueDate!: string;
