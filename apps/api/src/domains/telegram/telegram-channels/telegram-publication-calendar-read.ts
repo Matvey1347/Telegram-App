@@ -1,5 +1,5 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
-import type { TelegramPublicationSlotKind } from '@prisma/client';
+import type { Prisma, TelegramPublicationSlotKind } from '@prisma/client';
 import type {
   TelegramPublicationPlanCalendar,
   TelegramPublicationPlanCalendarEvent,
@@ -371,9 +371,10 @@ export async function readTelegramPublicationCalendar(
         amount == null &&
         sale.placements.every((item) => item.currency === currency)
       ) {
-        for (const item of sale.placements) {
-          amount = amount?.add(item.agreedPrice) ?? item.agreedPrice;
-        }
+        amount = sale.placements.reduce<Prisma.Decimal | null>(
+          (total, item) => total?.add(item.agreedPrice) ?? item.agreedPrice,
+          null,
+        );
       }
       dealAmounts.set(
         telegramAdSaleId,
