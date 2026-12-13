@@ -118,6 +118,24 @@ describe('TelegramOverduePostAlertService', () => {
     expect(bot.sendToWorkspace.mock.calls[0][1]).toContain('Для T3 Code');
   });
 
+  it('reports lost Telegram acknowledgement as unconfirmed and asks T3 to verify it', async () => {
+    const pending = post({
+      status: 'FAILED',
+      telegramRemoteStatus: 'UNKNOWN',
+      lastError: 'Telegram response timed out',
+      sendOperations: [{ status: 'UNKNOWN', messageIds: [] }],
+    });
+    const { service, sends } = setup([pending]);
+
+    expect(await service.processOverdue(now)).toMatchObject({ sent: 1 });
+    expect(sends[0]).toContain('Публикация не подтверждена');
+    expect(sends[0]).toContain(`Пост: ${pending.title} (${pending.id})`);
+    expect(sends[0]).toContain(`Запланирован: ${late.toISOString()}`);
+    expect(sends[0]).toContain('Данные проверки: TRANSPORT');
+    expect(sends[0]).toContain('Для T3 Code: Проверь фактическую публикацию');
+    expect(sends[0]).not.toMatch(/не вышел|Исправь публикацию/);
+  });
+
   it('does not report published, sent, reconciled, test, unlinked, future or live-claimed posts', async () => {
     const { service, bot } = setup([
       post({ id: 'a', status: 'PUBLISHED' }),

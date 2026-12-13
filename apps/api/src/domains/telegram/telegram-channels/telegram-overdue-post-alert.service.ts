@@ -8,9 +8,9 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { sanitizeOperationalError } from '../../../common/security/operational-error';
 import { TelegramSystemBotNotificationsService } from '../telegram-system-bot/telegram-system-bot-notifications.service';
 
-/** A post still unpublished this long after its stored instant is reported. */
+/** A post without confirmation this long after its stored instant is reported. */
 export const OVERDUE_POST_ALERT_AFTER_MS = 10 * 60_000;
-/** Older misses are history, not news: they are never reported retroactively. */
+/** Suppress retroactive reports beyond this age. */
 export const OVERDUE_POST_ALERT_HORIZON_MS = 24 * 60 * 60_000;
 /** A reserved row of a crashed or slow instance is taken over after this. */
 export const OVERDUE_POST_ALERT_LEASE_MS = 2 * 60_000;
@@ -36,8 +36,8 @@ export type OverdueCause =
   | 'FAILED'
   | 'NOT_DISPATCHED';
 
-/** Posts that never went out; a sent or reconciled post is never a candidate. */
-function missedWhere(now: Date, bounded: boolean) {
+/** Candidates without stored evidence of Telegram acceptance or publication. */
+function unconfirmedWhere(now: Date, bounded: boolean) {
   return {
     status: { in: OPEN },
     scheduledAt: {
@@ -47,7 +47,7 @@ function missedWhere(now: Date, bounded: boolean) {
         : {}),
     },
     telegramMessageIds: { isEmpty: true },
-    // A post that went out but was not reconciled is not a missed post.
+    // Remote publication evidence is enough even without local message IDs.
     telegramRemoteStatus: { not: TelegramManagedPostRemoteStatus.PUBLISHED },
     sendOperations: { none: { messageIds: { isEmpty: false } } },
     telegramChannel: { isTest: false },
@@ -95,11 +95,10 @@ type OverduePost = Awaited<
 >[number];
 
 /**
- * Reports to the owner's linked Telegram group a post that is still not out
- * well after its time. It reads stored states only: no Telegram call to check
- * the post, no publication claim and no write to the post, so it can never hold
- * or delay publication. It runs as a due-driven task, so with no overdue post
- * pending it does not wake at all.
+ * Reports to the owner's linked Telegram group when stored evidence still
+ * cannot confirm a post well after its scheduled time. It reads stored states
+ * without checking Telegram, taking a publication claim or writing to the post.
+ * It runs as a due-driven task, so with no overdue post pending it stays idle.
  */
 @Injectable()
 export class TelegramOverduePostAlertService {
@@ -114,7 +113,7 @@ export class TelegramOverduePostAlertService {
   async nextDueAt(now = new Date()) {
     const [fresh, retry] = await Promise.all([
       this.prisma.telegramManagedPost.findFirst({
-        where: { ...missedWhere(now, false), overdueAlert: null },
+        where: { ...unconfirmedWhere(now, false), overdueAlert: null },
         orderBy: { scheduledAt: 'asc' },
         select: { scheduledAt: true },
       }),
@@ -123,7 +122,7 @@ export class TelegramOverduePostAlertService {
         where: {
           sentAt: null,
           retryAt: { not: null },
-          managedPost: missedWhere(now, false),
+          managedPost: unconfirmedWhere(now, false),
         },
         orderBy: { retryAt: 'asc' },
         select: { retryAt: true },
@@ -201,14 +200,14 @@ export class TelegramOverduePostAlertService {
         },
       },
     } as const;
-    // A post being sent right now (live claim) is not "not published".
+    // Wait for a live delivery claim to finish before reporting.
     const idle = {
       OR: [
         { deliveryClaimExpiresAt: null },
         { deliveryClaimExpiresAt: { lte: now } },
       ],
     };
-    const where = missedWhere(now, true);
+    const where = unconfirmedWhere(now, true);
     const [fresh, reported] = await Promise.all([
       this.prisma.telegramManagedPost.findMany({
         where: {
@@ -289,7 +288,7 @@ export class TelegramOverduePostAlertService {
       : post.deliveryClaimExpiresAt && post.deliveryClaimExpiresAt > now
         ? 'active'
         : 'expired';
-    const reason = `${cause}; статус ${post.status}; ошибка: ${error}; claim: ${claim}; сверка: ${post.telegramIdVerificationStatus}/${post.telegramRemoteStatus}`;
+    const diagnostics = `${cause}; статус ${post.status}; ошибка: ${error}; claim: ${claim}; сверка: ${post.telegramIdVerificationStatus}/${post.telegramRemoteStatus}`;
     let timer: NodeJS.Timeout | undefined;
     const timeout = new Promise<never>((_, reject) => {
       timer = setTimeout(
@@ -302,13 +301,13 @@ export class TelegramOverduePostAlertService {
         bot.sendToWorkspace(
           post.workspaceId,
           [
-            '🚨 Пост не вышел вовремя',
+            '⚠️ Публикация не подтверждена',
             `Канал: ${channel}`,
             `Пост: ${post.title} (${post.id})`,
             `Запланирован: ${at}`,
-            `Причина: ${reason}`,
+            `Данные проверки: ${diagnostics}`,
             '',
-            `Для T3 Code: Исправь публикацию поста ${post.id} в канале «${channel}» (план ${at}); ${reason}.`,
+            `Для T3 Code: Проверь фактическую публикацию поста ${post.id} в канале «${channel}» (план ${at}). Сверь историю канала и журнал отправки. При неопределённом исходе воздержись от повторной отправки.`,
           ].join('\n'),
         ),
         timeout,
