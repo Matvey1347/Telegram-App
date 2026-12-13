@@ -54,6 +54,31 @@ describe("Groshly expense category multiselect", () => {
     expect(draft.extraCategoryIds).toHaveLength(1);
   });
 
+  it("lets a user remove an archived category from a saved expense", async () => {
+    const data = setup();
+    data.categories = data.categories.map((category) =>
+      category.id === "c2" ? { ...category, name: "Archived category", nameEn: "Archived category", archivedAt: "2026-01-01" } : category,
+    );
+    data.transactions = [{
+      ...data.transactions[0],
+      title: "Saved split expense",
+      splits: [{ categoryId: "c4" }, { categoryId: "c2" }],
+    }] as typeof data.transactions;
+    const save = vi.fn().mockResolvedValue(data);
+    render(<App initialData={data} onSaveLedgerEntry={save} />);
+    fireEvent.click(screen.getByText("Saved split expense"));
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(trigger());
+    const archived = screen.getByRole("option", { name: /Archived category/ });
+    expect(archived).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(archived);
+    expect(screen.queryByRole("option", { name: /Archived category/ })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    fireEvent.click(screen.getByRole("button", { name: /Save changes/ }));
+    await waitFor(() => expect(save).toHaveBeenCalledOnce());
+    expect(save.mock.calls[0][0].draft.extraCategoryIds).toEqual([]);
+  });
+
   it("keeps a single-select category picker for income", () => {
     render(<App initialData={setup()} />);
     open(/Add income/);
