@@ -227,6 +227,7 @@ export async function readTelegramPublicationCalendar(
         scheduledAt: true,
         publisherChannelIds: true,
         publicationPost: true,
+        placementPostIds: true,
         advertiser: {
           select: {
             avatarIcon: {
@@ -305,10 +306,68 @@ export async function readTelegramPublicationCalendar(
           scheduledAt >= to
         )
           return [];
-        return [{ plan, publicationId, channelId, scheduledAt, iconId }];
+        return [{ plan, publicationId, channelId, scheduledAt, iconId,
+          unambiguous: placements.filter((item) => item.telegramChannelId === channelId).length === 1 }];
       }),
     );
   });
+  // Read only persisted observations for linked publisher deliveries. Group albums
+  // as one placement (maximum message count), then sum observed placements.
+  const links = vpPlacements.flatMap(({ plan, publicationId, channelId, scheduledAt, unambiguous }) => {
+    if (scheduledAt.getTime() > Date.now() || !Array.isArray(plan.placementPostIds)) return [];
+    return plan.placementPostIds.flatMap((raw) => {
+      if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return [];
+      const link = raw as { publicationId?: unknown; telegramChannelId?: unknown; managedPostId?: unknown };
+      const matchesPublication = link.publicationId === publicationId ||
+        (publicationId === 'legacy-publisher-publication' && link.publicationId == null);
+      return matchesPublication && link.telegramChannelId === channelId && typeof link.managedPostId === 'string'
+        ? [{ key: `${plan.id}:${publicationId}`, channelId, scheduledAt, unambiguous, managedPostId: link.managedPostId }]
+        : [];
+    });
+  });
+  const managedIds = [...new Set(links.map((link) => link.managedPostId))];
+  // Suppress the whole response's view counts when either batch exceeds its
+  // budget; returning a partial sum would imply complete observation.
+  const managedPosts = managedIds.length && managedIds.length <= 500 ? await prisma.telegramManagedPost.findMany({
+    where: { workspaceId, id: { in: managedIds } },
+    select: { id: true, telegramChannelId: true, telegramMessageIds: true, scheduledAt: true },
+  }) : [];
+  const managedById = new Map(managedPosts.map((post) => [post.id, post]));
+  const postKeys: Array<{ telegramChannelId: string; telegramMessageId: string }> = [];
+  let withinMessageBudget = managedIds.length <= 500;
+  for (const post of managedPosts) {
+    if (postKeys.length + post.telegramMessageIds.length > 1000) {
+      withinMessageBudget = false;
+      break;
+    }
+    for (const telegramMessageId of post.telegramMessageIds)
+      postKeys.push({ telegramChannelId: post.telegramChannelId, telegramMessageId });
+  }
+  const observedPosts = withinMessageBudget && postKeys.length ? await prisma.telegramPost.findMany({
+    where: { workspaceId, OR: postKeys },
+    select: { telegramChannelId: true, telegramMessageId: true, viewsCount: true },
+  }) : [];
+  const viewsByMessage = new Map<string, number | null>(observedPosts.map((post) =>
+    [`${post.telegramChannelId}:${post.telegramMessageId}`, post.viewsCount] as const));
+  const viewsByPublication = new Map<string, number>();
+  const countedMessages = new Map<string, Set<string>>();
+  for (const link of links) {
+    const managed = managedById.get(link.managedPostId);
+    if (!managed || managed.telegramChannelId !== link.channelId ||
+        (managed.scheduledAt ? managed.scheduledAt.getTime() !== link.scheduledAt.getTime() : !link.unambiguous)) continue;
+    const counted = countedMessages.get(link.key) ?? new Set<string>();
+    countedMessages.set(link.key, counted);
+    const values: number[] = [];
+    for (const messageId of managed.telegramMessageIds) {
+      const messageKey = `${link.channelId}:${messageId}`;
+      if (counted.has(messageKey)) continue;
+      counted.add(messageKey);
+      const value = viewsByMessage.get(messageKey);
+      if (value != null) values.push(value);
+    }
+    if (values.length) viewsByPublication.set(link.key,
+      (viewsByPublication.get(link.key) ?? 0) + Math.max(...values));
+  }
   const vpIconIds = vpPlacements.flatMap(({ iconId }) =>
     typeof iconId === 'string' ? [iconId] : [],
   );
@@ -343,6 +402,7 @@ export async function readTelegramPublicationCalendar(
       kind: 'VP',
       slotId: null,
       crossPromotionPlanId: plan.id,
+      observedViews: viewsByPublication.get(key),
       channelIsTest: testChannelIdSet.has(channelId),
       avatarPresentation: iconToResolvedEmoji(
         plan.advertiser?.avatarIcon ??

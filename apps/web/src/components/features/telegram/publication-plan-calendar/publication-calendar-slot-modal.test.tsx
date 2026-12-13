@@ -13,6 +13,17 @@ const baseEvent: TelegramPublicationPlanCalendarEvent = {
 };
 
 describe("EventMarker test-channel flag", () => {
+  it.each([[1200, "1,2 тыс."], [7000, "7 тыс."], [24000, "24 тыс."], [0, "0 тыс."], [1, "<0,1 тыс."]])(
+    "shows observed VP views %i", (views, label) => {
+      render(<EventMarker event={{ ...baseEvent, kind: "VP", observedViews: views }} />);
+      expect(screen.getByLabelText("Latest synced views")).toHaveTextContent(label);
+    },
+  );
+  it("hides views when no measurement exists", () => {
+    render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />);
+    expect(screen.queryByLabelText("Latest synced views")).toBeNull();
+  });
+
   it("marks events on a test channel with a Test badge", () => {
     render(<EventMarker event={{ ...baseEvent, channelIsTest: true }} />);
 
