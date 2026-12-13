@@ -19,7 +19,7 @@ import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
 import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
-import { normalizeModel, priceUsd } from "./pricing.mjs";
+import { LONG_CONTEXT_TOKENS, normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
 export const STATE_DIR = process.env.NEXELOQ_AGENT_STATE ?? join(HOME, ".config", "nexeloq-agents");
@@ -167,9 +167,16 @@ export function codexSessions(sessionDir, sinceMs) {
     let first = null;
     let last = null;
     let model = null;
+    let priority = false;
+    let usd = 0;
+    let lastTotal = -1;
     for (const { value: j } of jsonLines(file)) {
       const p = j.payload ?? {};
       if (j.type === "turn_context" && p.model) model = p.model;
+      if (p.thread_settings) {
+        model = p.thread_settings.model ?? model;
+        priority = p.thread_settings.service_tier === "priority";
+      }
       if (j.type === "session_meta") {
         account = p.creator_account_id ?? null;
         cwd = p.cwd ?? null;
@@ -178,6 +185,15 @@ export function codexSessions(sessionDir, sinceMs) {
       if (j.timestamp) last = j.timestamp;
       const usage = p.info?.total_token_usage;
       if (usage) total = usage;
+      // Price each request: long-context and priority (fast) tiers cost more
+      // than the flat rate on the session's final totals. A repeated token_count
+      // event (same running total) is not a new request.
+      const turn = p.info?.last_token_usage;
+      if (usage && turn && usage.total_tokens !== lastTotal) {
+        const cached = turn.cached_input_tokens ?? 0;
+        usd += priceUsd(model, { input: Math.max(0, (turn.input_tokens ?? 0) - cached), cacheRead: cached, output: turn.output_tokens ?? 0 }, { longContext: (turn.input_tokens ?? 0) > LONG_CONTEXT_TOKENS, priority });
+      }
+      if (usage) lastTotal = usage.total_tokens;
       const rl = p.rate_limits;
       if (rl && account && isSubscriptionLimit(rl.limit_id) && newer(j.timestamp, accounts[account]?.observedAt)) {
         const windows = codexWindows(rl.primary, rl.secondary, "used_percent", "window_minutes", "resets_at");
@@ -200,7 +216,7 @@ export function codexSessions(sessionDir, sinceMs) {
         account,
         cwd,
         model: normalizeModel(model),
-        usd: priceUsd(model, { input, cacheRead: cached, output: total.output_tokens ?? 0 }),
+        usd: usd || priceUsd(model, { input, cacheRead: cached, output: total.output_tokens ?? 0 }, { priority }),
         at: last ?? first,
         tokens: input + cached + (total.output_tokens ?? 0),
         inputTokens: input + cached,

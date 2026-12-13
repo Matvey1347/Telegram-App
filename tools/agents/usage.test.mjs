@@ -7,7 +7,8 @@ import { buildSnapshot } from "./snapshot.mjs";
 import { optimizationPlan } from "./digest-html.mjs";
 import { CODEX_READ_SOURCE } from "./codex-quota-read.mjs";
 import { checkPolicy, enabledProviderInstances, inEveningGuard, quotaWindowFresh } from "./limits-policy.mjs";
-import { attribute, buildAccounts, classifyCwd, collect, readT3Spend } from "./usage-collect.mjs";
+import { attribute, buildAccounts, classifyCwd, codexSessions, collect, readT3Spend } from "./usage-collect.mjs";
+import { loadRates, resetRatesForTests } from "./pricing.mjs";
 
 const DIMA = "acc-dima";
 const OWNER = "acc-owner";
@@ -318,4 +319,35 @@ test("a reset that has already passed does not block, even when the observation 
   const expired = { plan: "pro", observedAt: "2026-12-13T11:55:00Z", weeklyPct: 95, weeklyResetsAt: "2026-12-13T11:59:00Z" };
   const accounts = buildAccounts({ config: routing, now, t3: { claude: {}, codexByInstance: { codex_pro: expired } }, codex: { accounts: {} } });
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, now, usage: { accounts } }), null);
+});
+
+test("Codex session cost applies long-context and priority tiers per request", () => {
+  const home = mkdtempSync(join(tmpdir(), "codex-tier-"));
+  const day = join(home, "2026", "12", "11");
+  mkdirSync(day, { recursive: true });
+  const rateFile = join(home, "rates.json");
+  writeFileSync(rateFile, JSON.stringify({ document: { "tier-model": {
+    input_cost_per_token: 1, output_cost_per_token: 10, cache_read_input_token_cost: 0.1,
+    input_cost_per_token_priority: 2, output_cost_per_token_priority: 20, cache_read_input_token_cost_priority: 0.2,
+    input_cost_per_token_above_272k_tokens_priority: 4, output_cost_per_token_above_272k_tokens_priority: 30, cache_read_input_token_cost_above_272k_tokens_priority: 0.4,
+  } } }));
+  resetRatesForTests();
+  loadRates(rateFile);
+  const usage = (total, input, output) => ({ type: "event_msg", timestamp: "2026-12-11T09:05:00Z", payload: { type: "token_count", info: {
+    total_token_usage: { total_tokens: total, input_tokens: total, cached_input_tokens: 0, output_tokens: 0 },
+    last_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: output } } } });
+  const lines = [
+    { type: "session_meta", timestamp: "2026-12-11T09:00:00Z", payload: { cwd: "/w" } },
+    { type: "event_msg", payload: { type: "thread_settings_applied", thread_settings: { model: "tier-model", service_tier: "priority" } } },
+    usage(100, 100, 1),
+    usage(100, 100, 1), // repeated running total: not a new request
+    usage(300100, 300000, 1), // above 272k input tokens
+  ];
+  writeFileSync(join(day, "rollout-a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+  try {
+    // priority 100*2 + 1*20, then long-context priority 300000*4 + 1*30
+    assert.equal(codexSessions(home, 0).spend[0].usd, 220 + 1_200_030);
+  } finally {
+    resetRatesForTests();
+  }
 });
