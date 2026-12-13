@@ -3,7 +3,7 @@
 // The site is deployed to its own Vercel project (nexeloq-progress) with
 // Vercel Authentication; nothing here touches the Nexeloq or Groshly apps.
 import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { costActions, costFlags } from "./cost-ratio.mjs";
@@ -14,6 +14,7 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 export const SNAP_DIR = join(STATE_DIR, "snapshots");
 export const SITE_DIR = join(STATE_DIR, "site");
+export const LOCAL_SITE_DIR = join(STATE_DIR, "site-local");
 export const SITE_URL = process.env.NEXELOQ_PROGRESS_URL ?? "https://nexeloq-progress.vercel.app";
 export const VERCEL_PROJECT = { projectId: "prj_w0OQHEbahm2QI8AMZcuynMPRzKBf", orgId: "team_gnrrdbvyVujE901Vd7kkETTI" };
 export const LOGOS = {
@@ -50,7 +51,9 @@ export function buildSnapshot({ tasks, state, deploys, plan, merges = [], mainCo
 export function saveSnapshot(snap, dir = SNAP_DIR) {
   mkdirSync(dir, { recursive: true });
   const name = `${snap.at.replaceAll(":", "-")}.json`;
-  writeFileSync(join(dir, name), `${JSON.stringify(snap)}\n`, { mode: 0o600 });
+  const temp = join(dir, `${name}.${process.pid}.tmp`);
+  writeFileSync(temp, `${JSON.stringify(snap)}\n`, { mode: 0o600 });
+  renameSync(temp, join(dir, name));
   return name;
 }
 

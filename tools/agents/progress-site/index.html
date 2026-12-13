@@ -143,7 +143,7 @@ function recentDelivery(){
 function overview(){
   const cur=[1,2,3].find(s=>SNAP.tasks.some(t=>t.stage===s&&t.status!=="done"))??3,list=SNAP.tasks,c=count(list);
   const total=Object.values(SNAP.spend.perTask).reduce((a,r)=>a+r.usd,0)+(SNAP.spend.coordination?.usd||0);
-  return `<div class="card"><h2>Путь</h2><div class="grid">${[1,2,3].map(s=>{const l=SNAP.tasks.filter(t=>t.stage===s);return `<div class="stage ${s===cur?"on":""}"><div class="k">${STAGE[s][0]}${s===cur?" · сейчас":""}</div><div style="font-weight:600;margin-top:4px">${STAGE[s][1]}</div><div class="muted small">готово ${count(l).done} из ${l.length}</div>${bar(l)}</div>`}).join("")}</div></div>
+  return `<div class="card"><h2>Путь</h2><div class="grid">${[1,2,3].map(s=>{const l=SNAP.tasks.filter(t=>t.stage===s);return `<div class="stage ${s===cur?"on":""}"><div class="k">${STAGE[s][0]}${s===cur?" · сейчас":""}</div><div style="font-weight:600;margin-top:4px">${STAGE[s][1]}</div><div class="muted small">Задач этапа: ${l.length}</div>${bar(l)}</div>`}).join("")}</div></div>
   <div class="card"><h2>Текущее состояние<span class="r">готово ${c.done} из ${list.length}</span></h2>${bar(list)}${rows(list,"overview")}<div class="muted small">Nexeloq и Groshly · все этапы</div></div>
   ${recentDelivery()}
   <div class="card"><h2>Кто работает</h2>${rail(projectModelStats(),total)}<a href="#models" class="small">Все модели ›</a></div>
@@ -220,7 +220,9 @@ async function pick(file,hash){
 }
 (async()=>{INDEX=await (await fetch("data/index.json")).json();if(!INDEX.length){$("#view").innerHTML='<div class="card">Снимков пока нет.</div>';return}
   $("#snap").innerHTML=[...INDEX].reverse().map(p=>`<option value="${p.file}">${fmt(p.at)}</option>`).join("");$("#snap").onchange=e=>pick(e.target.value);
-  window.onhashchange=render;await pick(INDEX[INDEX.length-1].file)})();
+  window.onhashchange=render;const saved=typeof sessionStorage!=="undefined"?sessionStorage.getItem("progress-snapshot"):null;
+  if(typeof sessionStorage!=="undefined")sessionStorage.removeItem("progress-snapshot");
+  await pick(saved&&INDEX.some(p=>p.file===saved)?saved:INDEX.at(-1).file)})();
 </script>
 </body>
 </html>
