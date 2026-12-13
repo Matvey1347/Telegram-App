@@ -172,6 +172,7 @@ function dayDeltas(history, accounts, now) {
   const old = [...history].reverse().find((h) => Date.parse(h.at) <= dayAgo);
   const out = {};
   for (const a of accounts) {
+    if (!a.id) continue;
     const prev = old?.accounts?.find((x) => x.id === a.id);
     if (prev?.weeklyPct === undefined || a.weeklyPct === undefined) continue;
     if (prev.weeklyResetsAt !== a.weeklyResetsAt) continue;

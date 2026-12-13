@@ -174,11 +174,11 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit }) {
+export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit, snapshotAt }) {
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
   const notes = [optimizerNotes, ...cost, ...flags].filter(Boolean).join("\n");
-  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos, publication, mainCommit });
+  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos, publication, mainCommit, snapshotAt });
 }
 
 const MARK_START = "<!-- tasks:table:start -->";
@@ -379,7 +379,14 @@ async function main([cmd, ...rest]) {
     // publication; without any publication the local data is used and labelled as such.
     const publication = readPublication(dir);
     const published = readPublishedSnapshot(publication);
-    const shown = published ? { tasks: published.tasks, state: { ...state, perTask: published.spend?.perTask, coordination: published.spend?.coordination, otherProjects: published.spend?.otherProjects } } : { tasks, state };
+    const accounts = published?.accounts?.map((row) => ({
+      ...row,
+      id: state?.accounts?.find((a) => a.provider === row.provider && a.label === row.label)?.id,
+    }));
+    const shown = published ? {
+      tasks: published.tasks,
+      state: { accounts, perTask: published.spend?.perTask, coordination: published.spend?.coordination, otherProjects: published.spend?.otherProjects },
+    } : { tasks, state };
     const input = { ...shown, usage: loadUsage(), history: readHistory(), deploys, optimizerNotes: notes, logos, now: new Date(at), mainCommit: published ? published.mainCommit : sha, snapshotAt: published?.at ?? snap.at, publication: { ...publication, unpublished: !published } };
     const { subject, html } = renderDigest(input);
     if (o.out) {
