@@ -180,6 +180,82 @@ describe('finance import v2 debt settlement history', () => {
     expectPath(input, 'data.debtSettlementHistory[0].debtVersion');
   });
 
+  function documentWithReversal() {
+    const { input, growth } = documentWithGrowth();
+    const { data } = input;
+    Object.assign(data.debts[0], {
+      status: 'OPEN',
+      amount: '500',
+      settlementTransactionRef: null,
+      settledAt: null,
+      version: 6,
+    });
+    data.transactions[2].amount = '200';
+    Object.assign(data.debtSettlementHistory[0], {
+      amount: '200',
+      balanceAfter: '700',
+    });
+    const reversed = {
+      ...growth,
+      transactionRef: null,
+      reversedDebtVersion: 6,
+    };
+    return {
+      input: { ...input, data: { ...data, debtGrowths: [reversed] } },
+      reversed,
+    };
+  }
+
+  it('requires a recorded receipt between growth and reversal', () => {
+    const { input } = documentWithReversal();
+    expect(validateFinanceImportDocument(input)).toBe(input);
+    input.data.transactions.pop();
+    input.data.debtSettlementHistory.shift();
+    input.data.debts[0].amount = '700';
+    expectPath(input, 'data.debtGrowths[0]');
+  });
+
+  it('rejects a reversal that uses up the unpaid principal', () => {
+    const { input } = documentWithReversal();
+    input.data.transactions[2].amount = '700';
+    Object.assign(input.data.debtSettlementHistory[0], {
+      amount: '700',
+      balanceAfter: '200',
+    });
+    expectPath(input, 'data.debtGrowths[0]');
+  });
+
+  it.each([
+    { transactionRef: 'borrowed-funds' },
+    { debtVersion: undefined },
+    { reversedDebtVersion: 4 },
+  ])('rejects contradictory reversal fields %o', (change) => {
+    const { input, reversed } = documentWithReversal();
+    Object.assign(reversed, change);
+    expectPath(input, 'data.debtGrowths[0].reversedDebtVersion');
+  });
+
+  it('requires a transaction link for a growth without a reversal', () => {
+    const { input, reversed } = documentWithReversal();
+    delete (reversed as { reversedDebtVersion?: number }).reversedDebtVersion;
+    expectPath(input, 'data.debtGrowths[0].transactionRef');
+  });
+
+  it('rejects duplicate reversal versions for one debt', () => {
+    const { input, reversed } = documentWithReversal();
+    input.data.debtGrowths.push({
+      ...reversed,
+      ref: 'other',
+      debtVersion: 3,
+      amount: '100',
+    });
+    Object.assign(input.data.debtSettlementHistory[0], {
+      balanceBefore: '1000',
+      balanceAfter: '800',
+    });
+    expectPath(input, 'data.debtGrowths[1].debtVersion');
+  });
+
   it.each(['ADD', 'REPLACE'])(
     'accepts a backdated final overpayment on another account in %s mode',
     (mode) => {
