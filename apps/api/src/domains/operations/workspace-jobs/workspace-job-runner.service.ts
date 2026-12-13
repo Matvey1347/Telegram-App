@@ -44,9 +44,7 @@ function errorCode(error: unknown) {
  * timer and makes no query.
  */
 @Injectable()
-export class WorkspaceJobRunner
-  implements OnApplicationBootstrap
-{
+export class WorkspaceJobRunner implements OnApplicationBootstrap {
   private readonly logger = new Logger(WorkspaceJobRunner.name);
   private readonly running = new Map<
     string,
