@@ -6,7 +6,7 @@ stage: 1
 status: accepting
 order: 16
 depends: [86]
-links: PR #122 (7fb0c78a и далее), PR #173 (0eea956c). Nexeloq API: Railway SUCCESS на b63a8d31 (PR #186), сервис live. У Nexeloq API есть неприменённые staged-изменения (preDeployCommand db:deploy:safe, переменная) от 2026-11-19, к карточке не относятся, нужна отдельная проверка. Приёмка агентом не выполнена
+links: PR #122 (7fb0c78a и далее), PR #173 (0eea956c). Nexeloq API: Railway SUCCESS на b63a8d31 (PR #186), сервис live. У Nexeloq API есть неприменённые staged-изменения (preDeployCommand db:deploy:safe, переменная) от 2026-11-19, к карточке не относятся, нужна отдельная проверка. Приёмка агентом не выполнена. Текущий деплой: Nexeloq API SUCCESS на 42a88521 (PR #190, содержит 7fb0c78a и 0eea956c).
 estimate: 4
 ---
 Если пост (обычный, реклама или ВП) не опубликован через N минут после запланированного
