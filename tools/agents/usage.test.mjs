@@ -263,3 +263,24 @@ test("effective reserves appear in collected accounts and stale windows are unkn
   assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: { accounts }, now }), /резерв 10%/);
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: { accounts }, now: new Date("2026-12-13T13:00:00Z") }), null);
 });
+
+test("failed or unusable direct reads do not hide a fresh Pro reserve observation", () => {
+  const now = new Date("2026-12-13T12:00:00Z");
+  const routing = { ...config, temporaryCodexPlus: { proInstance: "codex_pro" } };
+  const fresh = { plan: "pro", observedAt: "2026-12-13T11:55:00Z", weeklyPct: 95, weeklyResetsAt: "2026-12-14T12:00:00Z" };
+  for (const source of ["live", "session"]) for (const direct of [
+    { observedAt: now.toISOString(), error: "quota_unavailable" },
+    { ...fresh, observedAt: "2026-12-13T10:00:00Z", weeklyPct: 5 },
+    { observedAt: now.toISOString(), plan: "pro" },
+  ]) {
+    const accounts = buildAccounts({ config: routing, now,
+      t3: { claude: {}, codexByInstance: source === "live" ? { codex_pro: fresh } : {} },
+      codex: { accounts: source === "session" ? { [OWNER]: fresh } : {} },
+      codexQuotaReads: { codex_pro: direct } });
+    const account = accounts.find((a) => a.id === OWNER);
+    assert.equal(account.weeklyPct, 95);
+    assert.equal(account.observedAt, fresh.observedAt);
+    assert.equal(account.error, undefined);
+    assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: { accounts }, now }), /резерв 10%/);
+  }
+});

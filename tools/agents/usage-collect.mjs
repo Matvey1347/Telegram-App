@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
-import { BOGDAN_RESERVES, DIMA_NIGHT, effectiveWeeklyReserve } from "./limits-policy.mjs";
+import { BOGDAN_RESERVES, DIMA_NIGHT, effectiveWeeklyReserve, quotaWindowFresh } from "./limits-policy.mjs";
 import { normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
@@ -333,7 +333,7 @@ export function attribute({ accounts, spend, tasks }) {
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
-export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
+export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = new Date() }) {
   const policy = config.accounts ?? {};
   const out = [];
   const claudePolicy = policy.claude ?? {};
@@ -353,7 +353,12 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
     const preferred = [route?.bogdanInstance, route?.plusInstance, route?.proInstance].find((i) => instances.includes(i));
     const direct = preferred ? codexQuotaReads[preferred] :
       instances.map((i) => codexQuotaReads[i]).find(Boolean);
-    const latest = direct ?? (newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions);
+    const candidates = [direct, live, fromSessions].filter(Boolean)
+      .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
+    const freshWeekly = candidates.filter((reading) => quotaWindowFresh(reading, "weekly", now));
+    const freshOther = candidates.filter((reading) => quotaWindowFresh(reading, "fiveHour", now));
+    const latest = freshWeekly[0] ?? freshOther[0] ??
+      (newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions);
     const p = policy[id] ?? {};
     out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
   }
@@ -400,7 +405,7 @@ export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = jo
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
   const codex = codexSessions(join(home, ".codex", "sessions"), since);
   const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
-  const accounts = buildAccounts({ t3, codex, config, codexQuotaReads });
+  const accounts = buildAccounts({ t3, codex, config, codexQuotaReads, now: new Date(now) });
   return { at: new Date(now).toISOString(), accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), ...attribute({ accounts: accounts.filter((a) => a.id), spend, tasks }) };
 }
 
