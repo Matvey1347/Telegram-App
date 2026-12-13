@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
+import { LOCAL_SITE_DIR, SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -223,7 +223,7 @@ function recordPublication(dir, state) {
 }
 
 function publish({ dir, deploy = true, signature, mainCommit } = {}) {
-  const { out, snapshots, latest } = buildSite();
+  const { out, snapshots, latest } = buildSite(deploy ? {} : { out: LOCAL_SITE_DIR });
   console.error(`site: ${snapshots} snapshots in ${out}`);
   if (!deploy) return "built";
   const previous = readPublication(dir);
@@ -289,6 +289,13 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
     const state = collect({ tasks, config: readConfig() });
     saveUsageState(state);
     const snap = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha });
+    const localSigFile = join(dir, "site-last-local-signature");
+    const { at: _at, ...localData } = snap;
+    const localSig = JSON.stringify(localData);
+    if (!deploy && !force && existsSync(localSigFile) && readFileSync(localSigFile, "utf8") === localSig) {
+      writeFileSync(stamp, snap.at);
+      return "unchanged";
+    }
     // Skip the deploy when nothing a viewer can see changed, and cap deploys per day (Vercel Hobby: 100 for the team).
     const sig = siteSignature(snap);
     const sigFile = join(dir, "site-last-signature");
@@ -308,6 +315,7 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
     if (deploy) writeFileSync(attempt, snap.at);
     const result = publish({ dir, deploy, signature: sig, mainCommit: sha });
     if (result === "published" || result === "built") writeFileSync(stamp, snap.at);
+    if (!deploy && result === "built") writeFileSync(localSigFile, localSig);
     if (result !== "published") return result;
     writeFileSync(sigFile, sig);
     writeFileSync(dayFile, `${today} ${used + 1}`);

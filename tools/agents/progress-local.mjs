@@ -4,9 +4,9 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
-import { buildSite, SITE_DIR, SNAP_DIR } from "./snapshot.mjs";
+import { buildSite, LOCAL_SITE_DIR, SNAP_DIR } from "./snapshot.mjs";
 
-export function createLocalServer({ siteDir = SITE_DIR, snapDir = SNAP_DIR } = {}) {
+export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = SNAP_DIR } = {}) {
   mkdirSync(snapDir, { recursive: true });
   buildSite({ snapDir, out: siteDir });
   const clients = new Set();
@@ -41,7 +41,14 @@ events.onmessage = () => { const select = document.querySelector('#snap'); sessi
       res.end(body);
     } catch { res.writeHead(404).end(); }
   });
-  server.on("close", () => { watcher.close(); clearTimeout(timer); for (const client of clients) client.end(); });
+  const close = server.close.bind(server);
+  server.close = (callback) => {
+    watcher.close();
+    clearTimeout(timer);
+    for (const client of clients) client.end();
+    clients.clear();
+    return close(callback);
+  };
   return server;
 }
 

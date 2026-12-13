@@ -207,8 +207,13 @@ echo 'https://fixture.vercel.app'
   for (const status of statuses) assert.equal(latest[status], expected.filter((task) => task.status === status).length);
   assert.equal(JSON.parse(read(`site/data/${latest.file}`)).mainCommit, sha);
   assert.ok(index.some((entry) => entry.at === failed.pending.at));
+  const productionIndex = read("site/data/index.json");
   utimesSync(file("site-last-publish"), new Date(0), new Date(0));
   assert.match(run(["publish", "--no-deploy"]).stderr, /site: built/);
+  assert.equal(read("site/data/index.json"), productionIndex);
+  assert.ok(existsSync(file("site-local/data/index.json")));
+  assert.match(run(["site", "--no-deploy"]).stderr, /site-local/);
+  assert.equal(read("site/data/index.json"), productionIndex);
   assert.match(run(["publish", "--no-deploy"]).stderr, /throttled/);
   assert.equal(history().length, 2);
   assert.equal(release().publishedAt, latest.at);
