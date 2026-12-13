@@ -4,7 +4,7 @@
 // Rules: docs/agents/PROGRESS_AND_USAGE.md.
 import { randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
@@ -89,7 +89,9 @@ export function loadMainTasks(ref = TASKS_REF(), root = ROOT) {
 }
 // Latest main SHA, fetched quietly; "" when offline so a publish never fails on the network.
 export function mainSha(ref = TASKS_REF()) {
-  try { execFileSync("git", ["-C", ROOT, "fetch", "--quiet", "origin", "main"], { stdio: "ignore", timeout: 20_000 }); } catch {}
+  if (!/^[0-9a-f]{40}$/.test(ref)) {
+    try { execFileSync("git", ["-C", ROOT, "fetch", "--quiet", "origin", "main"], { stdio: "ignore", timeout: 20_000 }); } catch {}
+  }
   try { return gitRun(["rev-parse", ref]).trim(); } catch { return ""; }
 }
 
@@ -171,11 +173,11 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos }) {
+export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit }) {
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
   const notes = [optimizerNotes, ...cost, ...flags].filter(Boolean).join("\n");
-  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos });
+  return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos, publication, mainCommit });
 }
 
 const MARK_START = "<!-- tasks:table:start -->";
@@ -207,17 +209,38 @@ function writeRecord(rec) {
   console.log(`tasks/usage/${name}`);
 }
 
-function publish(deploy = true) {
-  const { out, snapshots } = buildSite();
+function readPublication(dir) {
+  const file = join(dir, "site-publication.json");
+  return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
+}
+
+function recordPublication(dir, state) {
+  const file = join(dir, "site-publication.json");
+  const temp = `${file}.${process.pid}.tmp`;
+  writeFileSync(temp, JSON.stringify(state), { mode: 0o600 });
+  renameSync(temp, file);
+}
+
+function publish({ dir, deploy = true, signature, mainCommit } = {}) {
+  const { out, snapshots, latest } = buildSite();
   console.error(`site: ${snapshots} snapshots in ${out}`);
-  if (!deploy) return true;
+  if (!deploy) return "built";
+  const previous = readPublication(dir);
+  const pending = { at: latest?.at, reason: "pending", signature, mainCommit };
+  recordPublication(dir, { ...previous, pending });
   try {
-    console.error(`site deployed: ${deploySite(out)} (${SITE_URL})`);
-    return true;
+    deploySite(out);
   } catch (e) {
-    console.error(`site deploy failed: ${String(e.stderr ?? e.message).split("\n").slice(-3).join(" ")}`);
-    return false;
+    pending.reason = /api-deployments-free-per-day/.test(`${e.stderr ?? ""}
+${e.message}`)
+      ? "vercel-limit" : "deploy-failed";
+    recordPublication(dir, { ...previous, pending });
+    console.error(`site: ${pending.reason}; local snapshot ${pending.at ?? "unknown"}; last published snapshot ${previous.publishedAt ?? "unknown"}`);
+    return pending.reason;
   }
+  recordPublication(dir, { publishedAt: latest?.at, publishedMainCommit: mainCommit });
+  console.error(`site deployed: ${SITE_URL}`);
+  return "published";
 }
 
 export function siteSignature({ tasks, spend, merges = [] }) {
@@ -244,23 +267,27 @@ export function siteSignature({ tasks, spend, merges = [] }) {
 // Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
 export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
-  const stamp = join(dir, "site-last-publish");
+  const stamp = join(dir, deploy ? "site-last-publish" : "site-last-local-build");
   const lock = join(dir, "site-publish.lock");
   mkdirSync(dir, { recursive: true });
   // Vercel Hobby allows 100 deployments a day for the whole team: keep the site well under that.
   // A merge into main is an event: refresh within 5 minutes, otherwise keep the 15-minute gap.
   const shaStamp = join(dir, "site-last-main-sha");
-  const sha = deploy ? mainSha() : "";
+  const sha = mainSha();
   const mainMoved = !!sha && (!existsSync(shaStamp) || readFileSync(shaStamp, "utf8") !== sha);
-  const gap = force || mainMoved ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
-  if (gap > 0 && existsSync(stamp) && Date.now() - statSync(stamp).mtimeMs < gap) return "throttled";
+  const previous = readPublication(dir);
+  const gap = force || (deploy && mainMoved && previous.pending?.reason !== "vercel-limit")
+    ? Math.min(minGapMs, 5 * 60_000) : minGapMs;
+  const attempt = join(dir, "site-last-attempt");
+  const stamps = deploy ? [stamp, attempt] : [stamp, join(dir, "site-last-publish")];
+  if (gap > 0 && stamps.some((file) => existsSync(file) && Date.now() - statSync(file).mtimeMs < gap)) return "throttled";
   if (existsSync(lock) && Date.now() - statSync(lock).mtimeMs < 10 * 60_000) return "busy";
   writeFileSync(lock, String(process.pid));
   try {
-    tasks ??= loadMainTasks(); // only after the throttle: ~100 git calls are not paid on every request
+    tasks ??= loadMainTasks(sha || TASKS_REF()); // only after the throttle: ~100 git calls are not paid on every request
     const state = collect({ tasks, config: readConfig() });
     saveUsageState(state);
-    const snap = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()) });
+    const snap = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha });
     // Skip the deploy when nothing a viewer can see changed, and cap deploys per day (Vercel Hobby: 100 for the team).
     const sig = siteSignature(snap);
     const sigFile = join(dir, "site-last-signature");
@@ -268,13 +295,21 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
     const today = new Date().toISOString().slice(0, 10);
     const [day, n] = existsSync(dayFile) ? readFileSync(dayFile, "utf8").split(" ") : ["", "0"];
     const used = day === today ? Number(n) : 0;
-    if (!force && deploy && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) { if (sha) writeFileSync(shaStamp, sha); return "unchanged"; }
-    if (deploy && used >= (mainMoved ? 60 : 48)) return "daily-cap";
-    saveSnapshot(snap);
-    const published = publish(deploy);
-    writeFileSync(stamp, new Date().toISOString());
-    if (!published) return "deploy-failed";
-    if (deploy) { writeFileSync(sigFile, sig); writeFileSync(dayFile, `${today} ${used + 1}`); }
+    const keepPending = deploy && previous.pending?.signature === sig && previous.pending.mainCommit === sha;
+    if (!force && deploy && !mainMoved && !previous.pending && existsSync(sigFile) && readFileSync(sigFile, "utf8") === sig) return "unchanged";
+    if (deploy && used >= (mainMoved ? 60 : 48)) {
+      if (!keepPending) saveSnapshot(snap);
+      recordPublication(dir, { ...previous, pending: { at: keepPending ? previous.pending.at : snap.at, reason: "daily-cap", signature: sig, mainCommit: sha } });
+      writeFileSync(attempt, snap.at);
+      return "daily-cap";
+    }
+    if (!keepPending) saveSnapshot(snap);
+    if (deploy) writeFileSync(attempt, snap.at);
+    const result = publish({ dir, deploy, signature: sig, mainCommit: sha });
+    if (result === "published" || result === "built") writeFileSync(stamp, snap.at);
+    if (result !== "published") return result;
+    writeFileSync(sigFile, sig);
+    writeFileSync(dayFile, `${today} ${used + 1}`);
     if (sha) writeFileSync(shaStamp, sha);
     return "published";
   } finally {
@@ -308,18 +343,23 @@ export function summarizeModels(tasks, perTask) {
 function main([cmd, ...rest]) {
   const o = args(rest);
   // Same main SHA for every command that builds numbers (site, digest, spend).
-  if (["digest", "site", "collect", "models", "usage"].includes(cmd)) mainSha();
+  const sha = ["digest", "site", "collect", "models", "usage"].includes(cmd) ? mainSha() : "";
+  const dir = dirname(USAGE_FILE);
   const at = new Date().toISOString();
   if (cmd === "digest") {
     let notes = "";
     try { notes = readFileSync(join(ROOT, "tasks", "optimizer.md"), "utf8").replace(/^#.*\n/, "").trim(); } catch {}
-    const tasks = loadMainTasks();
+    const tasks = loadMainTasks(sha || TASKS_REF());
     const state = o["no-collect"] ? readUsageState() : collect({ tasks, config: readConfig() });
     if (state && !o["no-collect"]) saveUsageState(state);
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
     const logos = o.out ? INLINE_LOGOS : undefined;
-    const { subject, html, plan } = renderDigest({ tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes, logos });
+    const input = { tasks, usage: loadUsage(), state, history: readHistory(), deploys, optimizerNotes: notes, logos, now: new Date(at), mainCommit: sha };
+    const report = renderDigest({ ...input, publication: readPublication(dir) });
+    if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan: report.plan, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha, now: input.now }));
+    if (o.publish) publish({ dir });
+    const { subject, html } = o.publish ? renderDigest({ ...input, publication: readPublication(dir) }) : report;
     if (o.out) {
       writeFileSync(o.out, html);
       // Inline logo attachments for Gmail send_message, in cid order (att0, att1).
@@ -327,13 +367,10 @@ function main([cmd, ...rest]) {
       const attachments = [["nexeloq-64.png", "Nexeloq.png"], ["groshly-64.png", "Groshly.png"]].map(([f, filename]) => ({ filename, mimeType: "image/png", inline: true, content: png(f) }));
       writeFileSync(o.out.replace(/\.html?$/, "") + ".attachments.json", JSON.stringify(attachments));
     }
-    // Every digest run adds one snapshot to the history site; --publish deploys it.
-    if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests() }));
-    if (o.publish) publish();
     console.log(o.out ? subject : html);
   } else if (cmd === "site") {
-    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(), state: readUsageState(), merges: mergedPullRequests() }));
-    publish(!o["no-deploy"]);
+    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(sha || TASKS_REF()), state: readUsageState(), merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha }));
+    publish({ dir, deploy: !o["no-deploy"] });
   } else if (cmd === "collect") {
     const state = collect({ tasks: loadMainTasks(), config: readConfig() });
     saveUsageState(state);

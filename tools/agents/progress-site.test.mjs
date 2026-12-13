@@ -25,7 +25,7 @@ const snapshot = {
   },
 };
 
-async function render(hash) {
+async function render(hash, selector = "#view", property = "innerHTML") {
   const nodes = {};
   const el = (id) => (nodes[id] ??= { innerHTML: "", textContent: "", value: "" });
   const sandbox = {
@@ -39,7 +39,7 @@ async function render(hash) {
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox);
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-  return el("#view").innerHTML;
+  return el(selector)[property];
 }
 
 test("overview shows done-of-total and no stage goal line", async () => {
@@ -53,7 +53,8 @@ test("overview shows done-of-total and no stage goal line", async () => {
   assert.match(view, /Недавно в main[^]*pull\/160/);
   assert.doesNotMatch(view, /pull\/144/);
   assert.match(await render("#task-2"), /Влито в main[^]*pull\/144/);
-  assert.match(view, /href="#status-all-in_progress"/);
+  assert.match(view, /href="#status-overview-in_progress"/);
+  assert.match(await render("#status-overview-in_progress"), /class="back" href="#overview"/);
 });
 
 test("status view lists tasks with models and money, models rail scrolls", async () => {
@@ -98,10 +99,15 @@ test("tasks view lists both projects together with project badge and origin", as
   assert.match(await render("#groshly"), /Задача 3/);
 });
 
-
 test("limits distinguish unavailable measurements from measured zero", async () => {
   const view = await render("#limits");
   assert.match(view, /Неделя · нет данных · резерв 20%/);
   assert.match(view, /5 часов · использовано 0%/);
   assert.match(view, /Измерение не получено/);
+});
+
+test("the header identifies published snapshot freshness", async () => {
+  const stamp = await render("#overview", "#stamp", "textContent");
+  assert.match(stamp, /Последний опубликованный снимок от .*возраст \d+ ч/);
+  assert.match(stamp, /Данные обновляются после публикации сайта/);
 });

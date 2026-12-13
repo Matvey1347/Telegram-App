@@ -256,7 +256,21 @@ function deploysCard(deploys) {
   return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
 }
 
-export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS }) {
+function publicationNote(publication, now) {
+  if (!publication) return "";
+  const { publishedAt, pending } = publication;
+  const hours = Math.max(0, Math.floor((now - new Date(publishedAt)) / 3_600_000));
+  const latest = publishedAt ? `Снимок на сайте от ${fmtDate(publishedAt)} · возраст ${hours} ч.` : "Дата последнего опубликованного снимка неизвестна.";
+  const reasons = {
+    pending: "Ожидает публикации",
+    "daily-cap": "Достигнут дневной лимит публикаций сайта",
+    "vercel-limit": "Исчерпан дневной лимит деплоев команды Vercel",
+    "deploy-failed": "Ошибка деплоя Vercel",
+  };
+  return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}`;
+}
+
+export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS, publication, mainCommit }) {
   logoSrc = logos;
   const current = [1, 2, 3].find((s) => tasks.some((t) => t.stage === s && t.status !== "done")) ?? 3;
   const stageList = tasks.filter((t) => t.stage === current);
@@ -272,7 +286,7 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
 <body style="margin:0;padding:0;background:${C.page}" bgcolor="${C.page}">
 <table width="100%" cellspacing="0" cellpadding="0" bgcolor="${C.page}" style="background:${C.page}"><tr><td align="center" style="padding:20px 12px;font-family:${FONT};line-height:1.35">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%">
-<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:4px">Прогресс разработки · ${esc(stamp)}</div></td></tr>
+<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:4px">Прогресс разработки · ${esc(stamp)}${mainCommit ? ` · main ${esc(mainCommit.slice(0, 7))}` : ""}</div>${publication ? `<div style="${txt(13, C.muted)};margin-top:4px">${esc(publicationNote(publication, now))}</div>` : ""}</td></tr>
 <tr><td style="padding:0 0 16px 0">${tabs}</td></tr>
 ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
 ${stateCard(tasks)}
