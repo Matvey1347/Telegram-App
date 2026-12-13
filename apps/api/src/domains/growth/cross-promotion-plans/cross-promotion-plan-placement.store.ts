@@ -40,8 +40,9 @@ export class CrossPromotionPlanPlacementStore {
     workspaceId: string,
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
+    client: Prisma.TransactionClient = this.prisma,
   ) {
-    const row = await this.prisma.crossPromotionPlan.findFirst({
+    const row = await client.crossPromotionPlan.findFirst({
       where: { id, workspaceId },
       select: {
         publisherChannelIds: true,
@@ -60,7 +61,7 @@ export class CrossPromotionPlanPlacementStore {
         'Placement channel is not part of this plan',
       );
     const managedPosts = dto.placements.length
-      ? await this.prisma.telegramManagedPost.findMany({
+      ? await client.telegramManagedPost.findMany({
           where: {
             workspaceId,
             OR: dto.placements.map((placement) => ({
@@ -133,14 +134,16 @@ export class CrossPromotionPlanPlacementStore {
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
     seen: ScheduledPlacement[],
+    tx?: Prisma.TransactionClient,
   ) {
-    const data = await this.placementWrite(workspaceId, id, dto);
+    const client = tx ?? this.prisma;
+    const data = await this.placementWrite(workspaceId, id, dto, client);
     if (!data) return false;
-    const { count } = await this.prisma.crossPromotionPlan.updateMany({
+    const { count } = await client.crossPromotionPlan.updateMany({
       where: this.heldDraft(workspaceId, id, seen),
       data,
     });
-    if (count && data.status === 'SCHEDULED') {
+    if (!tx && count && data.status === 'SCHEDULED') {
       notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     }
     return count === 1;

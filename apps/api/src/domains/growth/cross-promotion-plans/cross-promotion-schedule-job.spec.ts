@@ -27,7 +27,11 @@ type Post = {
   key?: string;
   at?: string;
 };
-type CreateOptions = { groupId?: string | null; sourceKey?: string };
+type CreateOptions = {
+  groupId?: string | null;
+  sourceKey?: string;
+  onCreated?: (tx: object, postId: string) => Promise<void>;
+};
 type Saved = { placements: ScheduledPost[]; lastError?: string | null };
 
 const ACCEPTED = ['SCHEDULED', 'PUBLISHING', 'PUBLISHED'];
@@ -135,7 +139,7 @@ function world(
     ),
   };
   const createManagedPost = jest.fn(
-    (
+    async (
       _userId: string,
       channelId: string,
       _dto: unknown,
@@ -154,7 +158,13 @@ function world(
         key: options.sourceKey,
       };
       posts.push(post);
-      return Promise.resolve(post);
+      try {
+        await options.onCreated?.({}, post.id);
+      } catch (error) {
+        posts.splice(posts.indexOf(post), 1);
+        throw error;
+      }
+      return post;
     },
   );
   const scheduleManagedPost = jest.fn(
@@ -368,14 +378,14 @@ describe('CrossPromotionScheduleJob', () => {
     expect(validate).not.toHaveBeenCalled();
   });
 
-  it('adds no second post after a stop between creating and linking', async () => {
+  it('rolls back the draft on link failure and creates exactly one linked post on retry', async () => {
     const { plan, posts, store, run } = world(['channel-1']);
     store.saveDraftPlacements.mockRejectedValueOnce(
       new Error('connection lost'),
     );
     // Not a failed step: the runner repeats the run from the records.
     await expect(run()).rejects.toThrow('connection lost');
-    expect(posts).toHaveLength(1);
+    expect(posts).toEqual([]);
     expect(plan.placements).toEqual([]);
 
     await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
@@ -384,6 +394,21 @@ describe('CrossPromotionScheduleJob', () => {
     expect(plan.placements.map((item) => item.managedPostId)).toEqual([
       posts[0].id,
     ]);
+  });
+
+  it('links an existing keyed draft left by an older run', async () => {
+    const { plan, posts, scheduleManagedPost, run } = world(['channel-1']);
+    posts.push({
+      id: 'existing-draft',
+      channelId: 'channel-1',
+      status: 'DRAFT',
+      key: 'job-1:undefined:channel-1',
+    });
+
+    await expect(run()).resolves.toEqual({ status: 'SUCCEEDED' });
+    expect(posts.map(({ id }) => id)).toEqual(['existing-draft']);
+    expect(plan.placements).toMatchObject([{ managedPostId: 'existing-draft' }]);
+    expect(scheduleManagedPost).toHaveBeenCalledTimes(1);
   });
 
   it('does not send again a post that failed in Telegram', async () => {
@@ -591,7 +616,7 @@ describe('CrossPromotionScheduleJob', () => {
       expect(statuses()).toEqual(['channel-1:DRAFT', 'channel-2:DRAFT']);
     });
 
-    it('removes the draft it made for a plan that left the draft state before the link', async () => {
+    it('rolls back the draft when the plan leaves the draft state before the link', async () => {
       const { plan, posts, createManagedPost, scheduleManagedPost, run } =
         world();
       const create = createManagedPost.getMockImplementation()!;
