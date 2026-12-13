@@ -1,3 +1,4 @@
+import { AxiosError } from "axios";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,6 +28,7 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-obligations-api", () => 
     createSharedExpense: vi.fn(),
     regularPayments: vi.fn(),
     confirmRegularPayment: vi.fn(),
+    applyOccurrenceAmount: vi.fn(),
   },
 }));
 
@@ -611,6 +613,66 @@ describe("FinanceTransactionEditor", () => {
         }),
       );
       expect(consumerFinanceApi.createTransaction).not.toHaveBeenCalled();
+    });
+
+    it.each([false, true])("changes the template only with consent (%s)", async (apply) => {
+      const advanced = { ...payment, version: 4 };
+      const paid = { ...transaction, amount: "0.01" };
+      vi.mocked(consumerFinanceObligationsApi.confirmRegularPayment).mockResolvedValue({
+        regularPayment: advanced,
+        occurrence: { id: "occurrence-1" } as never,
+        transaction: paid,
+        duplicate: false,
+        futureAmountUpdateRequired: true,
+      });
+      vi.mocked(consumerFinanceObligationsApi.applyOccurrenceAmount).mockResolvedValue({
+        ...advanced,
+        amount: paid.amount,
+        version: 5,
+      });
+      const onSaved = vi.fn();
+      renderEditor(onSaved);
+      await pickPayment();
+      const amount = screen.getByDisplayValue(payment.amount);
+      const save = screen.getByRole("button", { name: "Save transaction" });
+      for (const invalid of ["0", "-0.01", "0,00"]) {
+        fireEvent.change(amount, { target: { value: invalid } });
+        expect(save).toBeDisabled();
+      }
+      fireEvent.change(amount, { target: { value: "0,01" } });
+      fireEvent.click(save);
+      const choice = await screen.findByRole("button", {
+        name: apply ? "Yes, update future payments" : "No, keep the scheduled amount",
+      });
+      expect(consumerFinanceObligationsApi.applyOccurrenceAmount).not.toHaveBeenCalled();
+      fireEvent.click(choice);
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(paid));
+      expect(consumerFinanceObligationsApi.confirmRegularPayment).toHaveBeenCalledTimes(1);
+      expect(consumerFinanceObligationsApi.confirmRegularPayment).toHaveBeenCalledWith(
+        "bot", payment.id, expect.objectContaining({ amount: "0.01" }),
+      );
+      if (apply) {
+        expect(consumerFinanceObligationsApi.applyOccurrenceAmount).toHaveBeenCalledWith(
+          "bot", payment.id, "occurrence-1", { expectedVersion: 4 },
+        );
+      } else {
+        expect(consumerFinanceObligationsApi.applyOccurrenceAmount).not.toHaveBeenCalled();
+      }
+    });
+
+    it.each([
+      [409, "Regular payment version has changed", /select it again/i],
+      [404, "Finance account not found", /account is unavailable or archived/i],
+    ])("explains payment error %s", async (status, message, feedback) => {
+      const error = new AxiosError(message);
+      error.response = { status, data: { message } } as typeof error.response;
+      vi.mocked(consumerFinanceObligationsApi.confirmRegularPayment).mockRejectedValue(error);
+      const onSaved = vi.fn();
+      renderEditor(onSaved);
+      await pickPayment();
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      expect(await screen.findByText(feedback)).toBeInTheDocument();
+      expect(onSaved).not.toHaveBeenCalled();
     });
 
     it("keeps the shared regular-payments cache reconcilable after the picker loads", async () => {

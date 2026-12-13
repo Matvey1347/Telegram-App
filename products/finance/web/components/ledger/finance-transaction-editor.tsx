@@ -7,6 +7,7 @@ import type {
   ConsumerFinanceAccount,
   ConsumerFinanceInvestment,
   ConsumerFinanceRegularPayment,
+  ConsumerFinanceRegularPaymentConfirmation,
   ConsumerFinanceCategory,
   ConsumerFinanceTransaction,
   ConsumerFinanceTransactionInput,
@@ -38,7 +39,7 @@ import {
   QuickInvestmentPicker,
   useQuickInvestmentContribution,
 } from "@consumer-finance/web/components/ledger/finance-quick-investment";
-import { QuickRegularPaymentPicker } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
+import { confirmQuickRegularPayment, quickRegularPaymentError, QuickRegularPaymentPicker, useQuickRegularPaymentResult } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
 
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 
@@ -103,6 +104,7 @@ export function FinanceTransactionEditor({
   const payingRegular = meaning === "REGULAR_PAYMENT";
   const [regularPayment, setRegularPayment] =
     useState<ConsumerFinanceRegularPayment | null>(null);
+  const quickPayment = useQuickRegularPaymentResult(botId, locale, onSaved);
   const payingInvestment = !editing && meaning === "INVESTMENT_CONTRIBUTION";
   const [investment, setInvestment] =
     useState<ConsumerFinanceInvestment | null>(null);
@@ -157,14 +159,15 @@ export function FinanceTransactionEditor({
           /^\d{4}-\d{2}-\d{2}$/.test(participant.dueDate),
       ));
   const normalizedAmount = normalizePositiveFinanceAmount(normalizeMoneyInput(amount));
+  const archivedPaymentAccount = payingRegular && !!account?.archivedAt;
   const valid =
     !!account &&
+    !archivedPaymentAccount &&
     normalizedAmount !== null &&
     !!occurredAt &&
     sharedValid &&
-    (!payingRegular || !!regularPayment) &&
-    (!payingInvestment || (!!investment && !!account));
-  const mutation = useMutation({
+    (!payingRegular || !!regularPayment) && (!payingInvestment || !!investment);
+  const mutation = useMutation<ConsumerFinanceTransaction | ConsumerFinanceRegularPaymentConfirmation>({
     mutationFn: () => {
       if (normalizedAmount === null) throw new Error("Invalid transaction amount");
       const payload: ConsumerFinanceTransactionInput = {
@@ -197,18 +200,8 @@ export function FinanceTransactionEditor({
           note: payload.description,
         });
       }
-      if (!editing && payingRegular && regularPayment) {
-        return consumerFinanceObligationsApi
-          .confirmRegularPayment(botId, regularPayment.id, {
-            expectedOccurrenceAt: regularPayment.nextOccurrenceAt,
-            expectedVersion: regularPayment.version,
-            amount: normalizedAmount,
-            accountId: payload.accountId,
-            description: payload.description,
-            occurredAt: payload.occurredAt,
-          })
-          .then((result) => result.transaction);
-      }
+      if (!editing && payingRegular && regularPayment)
+        return confirmQuickRegularPayment(botId, regularPayment, payload);
       if (!editing && meaning === "SHARED_EXPENSE") {
         return consumerFinanceObligationsApi
           .createSharedExpense(botId, {
@@ -232,12 +225,16 @@ export function FinanceTransactionEditor({
         ? consumerFinanceApi.updateTransaction(botId, editing.id, payload)
         : consumerFinanceApi.createTransaction(botId, payload);
     },
-    onSuccess: (item) => {
-      if (!editing && payingRegular) {
-        void client.invalidateQueries({
-          queryKey: consumerFinanceKeys.regularPaymentsRoot(botId),
-        });
+    onError: (error) => {
+      if (payingRegular && quickPayment.refreshAfterConflict(error))
         setRegularPayment(null);
+    },
+    onSuccess: (item) => {
+      if ("transaction" in item) {
+        quickPayment.complete(item);
+        setRegularPayment(null);
+      } else {
+        onSaved(item);
       }
       if (payingInvestment) setInvestment(null);
       if (!editing && meaning === "SHARED_EXPENSE") {
@@ -245,7 +242,6 @@ export function FinanceTransactionEditor({
           queryKey: consumerFinanceKeys.debtsRoot(botId),
         });
       }
-      onSaved(item);
       setOpen(false);
       if (!editing) {
         setAmount("");
@@ -257,11 +253,16 @@ export function FinanceTransactionEditor({
       }
     },
   });
+  if (quickPayment.prompt) return quickPayment.prompt;
+  const saveError = quickRegularPaymentError(
+    mutation.error, payingRegular, archivedPaymentAccount,
+  );
   return (
     <Modal
       open={open || !!editing}
       closeLabel={t.close}
       onClose={() => {
+        if (payingRegular && mutation.isPending) return;
         setOpen(false);
         onClose();
       }}
@@ -385,6 +386,7 @@ export function FinanceTransactionEditor({
             locale={locale}
             value={regularPayment}
             onChange={(payment) => {
+              mutation.reset();
               setRegularPayment(payment);
               if (!payment) return;
               setAmount(payment.amount);
@@ -520,10 +522,8 @@ export function FinanceTransactionEditor({
         >
           {mutation.isPending ? t.saving : t.saveTransaction}
         </Button>
-        {mutation.isError ? (
-          <p className="text-sm text-rose-300 col-span-2">
-            {t.transactionSaveError}
-          </p>
+        {saveError ? (
+          <p role="alert" className="text-sm text-rose-300 col-span-2">{t[saveError]}</p>
         ) : null}
       </div>
     </Modal>
