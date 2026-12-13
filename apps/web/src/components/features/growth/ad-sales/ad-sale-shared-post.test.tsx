@@ -1,5 +1,5 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramSystemBotApi } from "@/lib/api";
 import { AdSaleSharedPost } from "./ad-sale-shared-post";
 
@@ -29,6 +29,8 @@ describe("AdSaleSharedPost", () => {
       status: "SENT",
     });
   });
+  afterEach(() => vi.useRealTimers());
+
   const placements = [
     {
       key: "one",
@@ -271,6 +273,7 @@ describe("AdSaleSharedPost", () => {
   });
 
   it("stores the confirmed Telegram draft when it returns", async () => {
+    vi.useFakeTimers();
     vi.mocked(telegramSystemBotApi.readPostImport).mockResolvedValue({
       ready: true,
       mode: "single",
@@ -297,13 +300,15 @@ describe("AdSaleSharedPost", () => {
       />,
     );
 
-    fireEvent.click(
-      screen.getByRole("button", { name: "Add new post from bot" }),
-    );
-    await screen.findByRole("button", { name: "Sent to bot" });
-    window.dispatchEvent(new Event("focus"));
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", { name: "Add new post from bot" }),
+      );
+    });
+    expect(screen.getByRole("button", { name: "Sent to bot" })).toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(1_000));
 
-    await waitFor(() => expect(setPlacements).toHaveBeenCalled());
+    expect(setPlacements).toHaveBeenCalled();
     expect(
       screen.getByRole("button", { name: "Sent to bot" }),
     ).toHaveTextContent("✅ Added from bot");
