@@ -21,7 +21,6 @@ export async function convertFinanceExpense(
       recurringPaymentOccurrence: { select: { id: true, recurringPaymentId: true } },
       investmentCashFlow: { select: { id: true } },
       originatedDebts: { select: financeDebtSelect },
-      debtGrowths: { select: { id: true }, take: 1 },
     },
   });
   if (!existing) throw new NotFoundException('Finance transaction not found');
