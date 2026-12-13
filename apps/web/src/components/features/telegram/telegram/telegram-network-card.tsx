@@ -22,6 +22,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { IconPicker } from "@/components/icons/icon-picker";
 import { Tooltip } from "@/components/ui/primitives";
 import { formatCompactMoney } from "@/lib/features/finance/money";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 import { TelegramChannelAvatarList } from "./telegram-channel-avatar-list";
 import {
   TelegramCardActionsMenu,
@@ -166,6 +167,7 @@ export function TelegramNetworkCard({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const i18n = useOptionalI18n();
   const summary = network.summary;
   const economics = summary.assetEconomics;
   const economicsCurrency = economics?.currency || summary.currency;
@@ -175,7 +177,7 @@ export function TelegramNetworkCard({
     positiveAmount(summary.totalSubscribers) +
     positiveAmount(summary.totalPendingSubscribers);
   const activeSubscribers = positiveAmount(summary.activeSubscribersEstimate);
-  const pendingJoinRequests = positiveAmount(summary.pendingJoinRequestsCount);
+  const pendingJoinRequests = summary.pendingJoinRequestsCount;
   const subscriberCost =
     invested > 0 && subscriberBase > 0 ? invested / subscriberBase : null;
   const activeCost =
@@ -228,18 +230,16 @@ export function TelegramNetworkCard({
                 className="text-violet-300"
                 aria-label="Audience"
               />
-              {pendingJoinRequests > 0 ? (
-                <>
-                  <strong className="justify-self-end font-semibold text-white">
-                    {number(pendingJoinRequests)}
-                  </strong>
-                  <UserPlus
-                    size={14}
-                    className="text-amber-300"
-                    aria-label="Pending join requests"
-                  />
-                </>
-              ) : null}
+              <strong className="justify-self-end font-semibold text-white">
+                {pendingJoinRequests == null
+                  ? i18n?.t("common.noData") ?? "No data"
+                  : number(pendingJoinRequests)}
+              </strong>
+              <UserPlus
+                size={14}
+                className="text-amber-300"
+                aria-label="Pending join requests"
+              />
             </span>
             <span className="text-neutral-600">/</span>
             <Eye size={14} className="text-sky-300" aria-hidden="true" />

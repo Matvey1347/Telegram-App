@@ -8,6 +8,7 @@ import {
   type ResolvedEmojiIconSource,
 } from '../../../common/icons/resolved-emoji';
 import type { TelegramChannelFinancialPreviewInput } from '../telegram-channels/telegram-channel-financial-read.types';
+import { observedPendingJoinRequests } from '../telegram-channels/telegram-channel-pending-join-requests';
 import {
   aggregateChannelNetworkSummary,
   type ChannelNetworkSummaryInput,
@@ -34,6 +35,7 @@ export type ChannelNetworkChannelInput = Omit<
   username?: string | null;
   photoUrl?: string | null;
   pendingJoinRequestsCount?: number | null;
+  pendingJoinRequestsVerified?: boolean;
   audienceSnapshots?: ChannelAudienceSnapshotInput[];
   audienceTrend?: TelegramChannelAudienceTrend | null;
   trafficAttribution?: TelegramChannelTrafficAttributionPreview | null;
@@ -127,7 +129,7 @@ export function channelNetworkFinancialSummary(
     photoUrl: channel.photoUrl,
     subscribersCount: audience.subscribersCount,
     currentSubscribersCount: channel.currentSubscribersCount,
-    pendingJoinRequestsCount: channel.pendingJoinRequestsCount,
+    pendingJoinRequestsCount: observedPendingJoinRequests(channel),
     activeSubscribersEstimate: audience.activeSubscribersEstimate,
     paidActiveSubscribersEstimate: audience.paidActiveSubscribersEstimate,
     viewRate: audience.viewRate,

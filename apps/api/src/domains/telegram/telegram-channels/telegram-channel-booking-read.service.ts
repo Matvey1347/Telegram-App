@@ -4,12 +4,15 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
+import {
+  normalizeTelegramPostMediaItems,
+  type TelegramPendingJoinRequestsCount,
+} from '@telegram-system/shared';
 
 export type TelegramChannelBookingSummary = {
   futureScheduledTotal: number;
   draftTotal: number;
-  pendingJoinRequests: number;
+  pendingJoinRequests: TelegramPendingJoinRequestsCount;
   lastScheduledAt: string | null;
   nextAvailableDate: string;
   bookedThroughDate: string | null;
@@ -97,7 +100,10 @@ export class TelegramChannelBookingReadService {
     workspaceId: string,
     channelIds: string[],
     now = new Date(),
-    pendingJoinRequestsByChannel: ReadonlyMap<string, number> = new Map(),
+    pendingJoinRequestsByChannel: ReadonlyMap<
+      string,
+      TelegramPendingJoinRequestsCount
+    > = new Map(),
     lookaheadDays = BOOKING_LOOKAHEAD_DAYS,
     includeToday = false,
     includeDraftCounts = true,
@@ -254,7 +260,7 @@ export class TelegramChannelBookingReadService {
             futureScheduledTotal: channelPosts.length,
             draftTotal: draftTotalByChannel.get(channelId) ?? 0,
             pendingJoinRequests:
-              pendingJoinRequestsByChannel.get(channelId) ?? 0,
+              pendingJoinRequestsByChannel.get(channelId) ?? null,
             lastScheduledAt: lastScheduledAt?.toISOString() ?? null,
             nextAvailableDate,
             bookedThroughDate,

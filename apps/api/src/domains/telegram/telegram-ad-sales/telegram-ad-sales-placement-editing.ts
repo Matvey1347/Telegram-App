@@ -14,6 +14,11 @@ import {
   UpdateTelegramAdSalePlacementDto,
 } from './dto';
 import { decimal, decimalOrNull } from './domain/decimal';
+import {
+  clearPlacementCreative,
+  snapshotManagedPlacementCreative,
+  snapshotPublishedPlacementCreative,
+} from './domain/placement-creative';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import {
   assertExpectedEditVersion,
@@ -226,6 +231,11 @@ export async function updatePlacement(
       { scheduledAt: nextScheduledAt.toISOString() },
     );
   }
+  const postLinkChanged =
+    (dto.managedPostId !== undefined &&
+      (dto.managedPostId || null) !== placement.managedPostId) ||
+    (dto.telegramPostId !== undefined &&
+      (dto.telegramPostId || null) !== placement.telegramPostId);
   const data: Prisma.TelegramAdSalePlacementUpdateInput = {
     ...(freshMissed ? { status: TelegramAdPlacementStatus.MISSED } : {}),
     ...(dto.scheduledAt === undefined
@@ -268,6 +278,7 @@ export async function updatePlacement(
     ...(dto.manualPriceReason === undefined
       ? {}
       : { manualPriceReason: dto.manualPriceReason?.trim() || null }),
+    ...(postLinkChanged ? clearPlacementCreative : {}),
     ...(dto.managedPostId === undefined ? {} : { managedPostId: dto.managedPostId || null }),
     ...(dto.telegramPostId === undefined ? {} : { telegramPostId: dto.telegramPostId || null }),
   };
@@ -386,6 +397,7 @@ export async function createManagedPostFromPlacement(
     placement.telegramChannelId,
     dto.assignedMemberId ?? sale.assignedMemberId ?? undefined,
   );
+  const creative = snapshotManagedPlacementCreative(dto);
   const managedPost = await operations.telegramManagedPostCommandService.createManagedPost(
     userId,
     placement.telegramChannelId,
@@ -409,7 +421,7 @@ export async function createManagedPostFromPlacement(
       onCreated: async (tx, postId) => {
         const linked = await tx.telegramAdSalePlacement.updateMany({
           where: { id: placementId, workspaceId, managedPostId: null },
-          data: { managedPostId: postId },
+          data: { managedPostId: postId, ...creative },
         });
         if (linked.count !== 1) throw alreadyLinked();
       },
@@ -487,6 +499,7 @@ export async function attachManagedPost(
       where: { id: placementId },
       data: {
         telegramPostId: telegramPost.id,
+        ...snapshotPublishedPlacementCreative(telegramPost),
         status: TelegramAdPlacementStatus.PUBLISHED,
         publishedAt: telegramPost.postDate,
         plannedDeleteAt: calculateAdPlacementDeleteAt({
@@ -538,6 +551,7 @@ export async function attachManagedPost(
     where: { id: placementId },
     data: {
       managedPostId: managedPost.id,
+      ...snapshotManagedPlacementCreative(managedPost),
       ...(isPublishedManagedPost
         ? {
             status: TelegramAdPlacementStatus.PUBLISHED,
@@ -582,7 +596,10 @@ export async function detachManagedPost(
   }
   const updated = await operations.prisma.telegramAdSalePlacement.update({
     where: { id: placementId },
-    data: { managedPostId: null },
+    data: {
+      managedPostId: null,
+      ...(placement.telegramPostId ? {} : clearPlacementCreative),
+    },
   });
   return operations.mapPlacement(operations.appendPlacementFinancials(updated));
 }

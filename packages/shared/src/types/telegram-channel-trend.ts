@@ -1,3 +1,6 @@
+/** The last available count, or null if none is known. */
+export type TelegramPendingJoinRequestsCount = number | null;
+
 export type TelegramChannelTrendMetric = {
   current: number;
   previous: number;

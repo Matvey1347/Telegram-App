@@ -30,6 +30,7 @@ import {
 } from "@/components/ui/primitives";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
 import { CrossPromotionPlanCard } from "./cross-promotion-plan-card";
+import { CrossPromotionPublicationTimeMoveModal } from "./cross-promotion-publication-time-move-modal";
 import { reconcileMutualPromotionFolder } from "./mutual-promotion/mutual-promotion-finance-cache";
 import { MutualPromotionFolderCard } from "./mutual-promotion/mutual-promotion-folder-card";
 import { PromoFormModal } from "./promo-form-modal";
@@ -107,6 +108,7 @@ export function CrossPromotionPlansPage({
   };
   const [deletePlan, setDeletePlan] = useState<CrossPromotionPlan | null>(null);
   const [previewPromoId, setPreviewPromoId] = useState<string | null>(null);
+  const [moveTimePlan, setMoveTimePlan] = useState<CrossPromotionPlan | null>(null);
   const [planTab, setPlanTab] = useState<CrossPromotionPlanTab>("ACTIVE");
   const plansQuery = useQuery({
     queryKey: crossPromotionPlanKeys.combined,
@@ -556,6 +558,7 @@ export function CrossPromotionPlansPage({
                     sendingToBot={sendToBotMutation.isPending}
                     onOpenPromo={setPreviewPromoId}
                     onRefreshInviteLinks={(source) => refreshInviteLinksMutation.mutate(source.id)}
+                    onMoveTime={setMoveTimePlan}
                     refreshingInviteLinks={
                       refreshInviteLinksMutation.isPending && refreshInviteLinksMutation.variables === plan.id
                     }
@@ -679,6 +682,7 @@ export function CrossPromotionPlansPage({
           setPreviewPromoId(null);
         }}
       />
+      <CrossPromotionPublicationTimeMoveModal plan={moveTimePlan} onClose={() => setMoveTimePlan(null)} />
       <ConfirmDeleteModal
         open={Boolean(deletePlan)}
         onClose={() => setDeletePlan(null)}

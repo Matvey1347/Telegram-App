@@ -17,6 +17,7 @@ import { OperationalHistoryRetentionService } from '../../telegram/telegram-bots
 import { DailyAnalyticsSyncService } from '../../telegram/telegram-sync/daily-analytics-sync.service';
 import { TelegramWorkspaceFullSyncService } from '../../telegram/telegram-sync/telegram-workspace-full-sync.service';
 import { TelegramWorkspaceSyncTasksService } from '../../telegram/telegram-sync/telegram-workspace-sync-tasks.service';
+import { TelegramInviteLinksAutoSyncService } from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { TelegramOverduePostAlertService } from '../../telegram/telegram-channels/telegram-overdue-post-alert.service';
 import { TelegramManagedPostReconciliationService } from '../../telegram/telegram-channels/telegram-managed-post-reconciliation.service';
 import type {
@@ -107,12 +108,24 @@ export class ScheduledTaskExecutorService {
     },
     'telegram.channels.full_sync': (context: ScheduledTaskExecutionContext) =>
       this.fullSyncService().then(async (service) => {
+        const workspaceId = this.requireWorkspace(context);
         const result = await service.syncWorkspace({
-          workspaceId: this.requireWorkspace(context),
+          workspaceId,
           actor: { type: 'SCHEDULED_TASK' },
         });
+        // The daily sync refreshes channel access; re-evaluate the tasks
+        // armed by it (such as invite-link discovery) once a day.
+        notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
         return { summary: result.summary, details: result };
       }),
+    'telegram.invite_links.sync': (context: ScheduledTaskExecutionContext) =>
+      this.moduleRef
+        .resolve(TelegramInviteLinksAutoSyncService, undefined, {
+          strict: false,
+        })
+        .then((service) =>
+          service.syncWorkspace(this.requireWorkspace(context)),
+        ),
     'telegram.post_metrics.sync': (context: ScheduledTaskExecutionContext) =>
       this.telegramWorkspaceSyncTasks().then((service) =>
         service.syncPostMetricsForWorkspace(this.requireWorkspace(context)),

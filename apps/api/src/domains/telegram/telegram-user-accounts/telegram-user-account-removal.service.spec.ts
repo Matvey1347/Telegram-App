@@ -1,4 +1,5 @@
 import { ConflictException } from '@nestjs/common';
+import { scheduledTaskWakeNotifier } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramUserAccountRemovalService } from './telegram-user-account-removal.service';
 
 describe('TelegramUserAccountRemovalService', () => {
@@ -96,7 +97,16 @@ it('detaches Discovery sources atomically before account deletion while preservi
     } as never,
     notifier as never,
   );
-  await service.remove('operator', 'account-reviewed');
+  const wakeKeys: string[] = [];
+  const onWake = (key: string) => wakeKeys.push(key);
+  scheduledTaskWakeNotifier.on('changed', onWake);
+  try {
+    await service.remove('operator', 'account-reviewed');
+  } finally {
+    scheduledTaskWakeNotifier.off('changed', onWake);
+  }
+  // Losing the account can disarm tasks such as invite-link discovery.
+  expect(wakeKeys).toContain('workspace-auto-sync:selected-workspace');
   expect(updateMany).toHaveBeenCalledWith({
     where: { workspaceId: 'selected-workspace', accountId: 'account-reviewed' },
     data: {

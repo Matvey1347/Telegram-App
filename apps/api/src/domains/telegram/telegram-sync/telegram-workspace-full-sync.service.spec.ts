@@ -88,45 +88,104 @@ describe('TelegramWorkspaceFullSyncService', () => {
   });
 
   it('refreshes all due tracked campaign links even if normal invite sync is off and another section is partial', async () => {
-    const canonicalSync = jest.fn().mockResolvedValue({ status: 'partial', steps: [] });
+    const canonicalSync = jest
+      .fn()
+      .mockResolvedValue({ status: 'partial', steps: [] });
     const prisma = {
-      workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Business' }) },
-      workspaceMember: { findFirst: jest.fn().mockResolvedValue({ userId: 'actor' }) },
-      telegramChannel: { findMany: jest.fn().mockResolvedValue([
-        { ...channel('destination', 'Destination', false), inviteLinks: [{ id: 'tracking-link' }] },
-      ]) },
+      workspace: {
+        findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Business' }),
+      },
+      workspaceMember: {
+        findFirst: jest.fn().mockResolvedValue({ userId: 'actor' }),
+      },
+      telegramChannel: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            {
+              ...channel('destination', 'Destination', false),
+              inviteLinks: [{ id: 'tracking-link' }],
+            },
+          ]),
+      },
     };
-    jest.mocked(loadDueCampaignInviteWindows).mockResolvedValueOnce(new Map([
-      ['destination', [{ campaignId: 'campaign', inviteLinkId: 'tracking-link' }, { campaignId: 'campaign', inviteLinkId: 'second-link' }]],
-    ]));
+    jest.mocked(loadDueCampaignInviteWindows).mockResolvedValueOnce(
+      new Map([
+        [
+          'destination',
+          [
+            { campaignId: 'campaign', inviteLinkId: 'tracking-link' },
+            { campaignId: 'campaign', inviteLinkId: 'second-link' },
+          ],
+        ],
+      ]),
+    );
     const refresh = jest.fn().mockResolvedValue([]);
-    const service = new TelegramWorkspaceFullSyncService(prisma as never, {
-      registerRequestByContextId: jest.fn(),
-      resolve: jest.fn((type: unknown) => Promise.resolve(type === AdCampaignInviteWindowsService ? { refresh } : { syncNow: canonicalSync })),
-    } as never);
-    await service.syncWorkspace({ workspaceId: 'workspace', actor: { type: 'SCHEDULED_TASK' } });
-    expect(refresh).toHaveBeenCalledWith('actor', 'campaign', ['tracking-link', 'second-link']);
-    expect(loadDueCampaignInviteWindows).toHaveBeenCalledWith(prisma, 'workspace', ['destination'], expect.any(Date));
+    const service = new TelegramWorkspaceFullSyncService(
+      prisma as never,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: jest.fn((type: unknown) =>
+          Promise.resolve(
+            type === AdCampaignInviteWindowsService
+              ? { refresh }
+              : { syncNow: canonicalSync },
+          ),
+        ),
+      } as never,
+    );
+    await service.syncWorkspace({
+      workspaceId: 'workspace',
+      actor: { type: 'SCHEDULED_TASK' },
+    });
+    expect(refresh).toHaveBeenCalledWith('actor', 'campaign', [
+      'tracking-link',
+      'second-link',
+    ]);
+    expect(loadDueCampaignInviteWindows).toHaveBeenCalledWith(
+      prisma,
+      'workspace',
+      ['destination'],
+      expect.any(Date),
+    );
     expect(canonicalSync).toHaveBeenCalledWith('actor', 'destination', {
-      saveSelection: false, syncIncludeInviteLinks: true,
+      saveSelection: false,
+      syncIncludeInviteLinks: true,
     });
   });
 
   it('enables invite reconciliation for a channel targeted by a completed VP', async () => {
-    jest.mocked(loadTrackedPromotionLinks).mockResolvedValueOnce(new Map([
-      ['destination', new Set(['vp-link'])],
-    ]));
+    jest
+      .mocked(loadTrackedPromotionLinks)
+      .mockResolvedValueOnce(new Map([['destination', new Set(['vp-link'])]]));
     const syncNow = jest.fn().mockResolvedValue({ status: 'success' });
-    const service = new TelegramWorkspaceFullSyncService({
-      workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Business' }) },
-      workspaceMember: { findFirst: jest.fn().mockResolvedValue({ userId: 'actor' }) },
-      telegramChannel: { findMany: jest.fn().mockResolvedValue([channel('destination', 'Destination', false)]) },
-    } as never, {
-      registerRequestByContextId: jest.fn(),
-      resolve: jest.fn().mockResolvedValue({ syncNow }),
-    } as never);
-    await service.syncWorkspace({ workspaceId: 'workspace', actor: { type: 'SCHEDULED_TASK' } });
-    expect(syncNow).toHaveBeenCalledWith('actor', 'destination', { saveSelection: false, syncIncludeInviteLinks: true });
+    const service = new TelegramWorkspaceFullSyncService(
+      {
+        workspace: {
+          findUniqueOrThrow: jest.fn().mockResolvedValue({ name: 'Business' }),
+        },
+        workspaceMember: {
+          findFirst: jest.fn().mockResolvedValue({ userId: 'actor' }),
+        },
+        telegramChannel: {
+          findMany: jest
+            .fn()
+            .mockResolvedValue([channel('destination', 'Destination', false)]),
+        },
+      } as never,
+      {
+        registerRequestByContextId: jest.fn(),
+        resolve: jest.fn().mockResolvedValue({ syncNow }),
+      } as never,
+    );
+    await service.syncWorkspace({
+      workspaceId: 'workspace',
+      actor: { type: 'SCHEDULED_TASK' },
+    });
+    expect(syncNow).toHaveBeenCalledWith('actor', 'destination', {
+      saveSelection: false,
+      syncIncludeInviteLinks: true,
+    });
   });
 
   it('filters disabled automatic sync channels before canonical sync is invoked', async () => {
