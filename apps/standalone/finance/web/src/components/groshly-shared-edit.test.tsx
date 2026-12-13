@@ -54,8 +54,9 @@ it('converts from the real editor once and retains values after an API error', a
 it('refreshes the existing snapshot after a successful conversion', async () => {
   const refreshSnapshot = vi.fn().mockResolvedValue('fresh');
   const convert = vi.spyOn(consumerFinanceObligationsApi, 'convertSharedExpense').mockResolvedValue({} as never);
-  const model = { financeData: { data: { authenticated: true } }, obligations: { data: { debts: { items: [] } } }, queryClient: new QueryClient(), refreshSnapshot } as unknown as GroshlyReadModel;
+  const model = { financeData: { data: { authenticated: true } }, obligations: { data: { debts: { items: [] } } }, queryClient: new QueryClient(), history: { data: { items: [{ id: 'existing', accountId: 'refetched-account', amount: '90.00', occurredAt: '2026-12-01T10:00:00.000Z' }] } }, refreshSnapshot } as unknown as GroshlyReadModel;
   const result = await groshlyLedgerActions('bot', model).saveLedgerEntry({ editing: { id: 'existing', accountId: 'account', sourceAmount: '40.00', sourceOccurredAt: '2026-12-01T04:23:15.123Z' }, draft: { accountId: 'account', fromId: 'account', toId: '', type: 'expense', amount: '40', title: 'Meal', date: '2026-12-01', sharedEnabled: true, sharedRows: [{ person: 'Alex', amount: '10', debtId: 'new' }] } });
+  expect(convert).toHaveBeenCalledWith('bot', 'existing', expect.objectContaining({ accountId: 'account', amount: '40.00', occurredAt: '2026-12-01T04:23:15.123Z' }));
   expect(convert).toHaveBeenCalledOnce(); expect(refreshSnapshot).toHaveBeenCalledOnce(); expect(result).toBe('fresh');
   vi.restoreAllMocks();
 });

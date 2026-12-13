@@ -234,8 +234,11 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         )?.debts.items ?? [];
       // The own share is not sent: the server derives it exactly, and a float
       // subtraction here (1000 - 666.66) used to make it reject the payment.
-      const source = editing?.id ? (queryClient.getQueryData<ConsumerFinanceHistoryPage>(historyKey) ?? history?.data)?.items.find(item => item.id === editing.id) : undefined;
-      const original = source ? { accountId: source.accountId, amount: source.amount, occurredAt: source.occurredAt } : editing ? { accountId: editing.accountId, amount: editing.sourceAmount, occurredAt: editing.sourceOccurredAt } : undefined;
+      const original = editing ? {
+        accountId: editing.accountId,
+        amount: editing.sourceAmount,
+        occurredAt: editing.sourceOccurredAt,
+      } : undefined;
       if (editing && (!original?.accountId || !original.amount || !original.occurredAt))
         throw new Error("SHARED_EXPENSE_SOURCE_UNAVAILABLE");
       const payload = {
