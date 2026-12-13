@@ -333,6 +333,18 @@ export function attribute({ accounts, spend, tasks }) {
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
+// A reading typed in from the provider's own usage page (config
+// accounts.<id>.manualQuota) wins only while it is newer than every automatic
+// one, so it can never mask a fresh log or app-server observation. Plans with
+// no 5-hour window (Codex Pro) set noFiveHour so the site hides that row.
+export function withManualQuota(latest, manual) {
+  if (!manual || !Number.isFinite(manual.weeklyPct) || !manual.observedAt) return latest;
+  if (latest.observedAt && !latest.error && !newer(manual.observedAt, latest.observedAt)) return latest;
+  const { fiveHourPct, fiveHourResetsAt, error, ...rest } = latest;
+  return { ...rest, weeklyPct: manual.weeklyPct, weeklyResetsAt: manual.weeklyResetsAt ?? rest.weeklyResetsAt,
+    observedAt: manual.observedAt, quotaSource: manual.source ?? "owner-usage-page" };
+}
+
 export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
   const policy = config.accounts ?? {};
   const out = [];
@@ -355,7 +367,8 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
       instances.map((i) => codexQuotaReads[i]).find(Boolean);
     const latest = direct ?? (newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions);
     const p = policy[id] ?? {};
-    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...latest, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
+    const observed = withManualQuota(latest, p.manualQuota);
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...observed, id, quotaState: observed.observedAt && !observed.error ? "last_observation" : "unknown", instances });
   }
   const route = config.temporaryCodexPlus;
   for (const [role, instance, label] of [

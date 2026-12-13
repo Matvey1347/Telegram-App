@@ -224,3 +224,16 @@ test("quota collection skips other Codex limit buckets and leaves omitted Claude
   assert.equal(plus.quotaState, "unknown");
   assert.equal(plus.weeklyPct, undefined);
 });
+
+test("manual quota from the usage page wins only while newer than automatic readings", async () => {
+  const { withManualQuota } = await import("./usage-collect.mjs");
+  const manual = { weeklyPct: 12, weeklyResetsAt: "2026-12-19T07:00:00.000Z", observedAt: "2026-12-13T13:00:00.000Z" };
+  const stale = { weeklyPct: 73, fiveHourPct: 40, observedAt: "2026-12-07T22:00:00.000Z" };
+  const fixed = withManualQuota(stale, manual);
+  assert.equal(fixed.weeklyPct, 12);
+  assert.equal(fixed.fiveHourPct, undefined);
+  assert.equal(fixed.quotaSource, "owner-usage-page");
+  const fresh = { weeklyPct: 14, observedAt: "2026-12-13T14:00:00.000Z" };
+  assert.equal(withManualQuota(fresh, manual), fresh);
+  assert.equal(withManualQuota(stale, undefined), stale);
+});
