@@ -224,9 +224,10 @@ export class CrossPromotionPlansService {
     userId: string,
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
+    tx?: Prisma.TransactionClient,
   ) {
     const workspaceId = await this.workspace(userId);
-    return this.placements.savePlacements(workspaceId, id, dto);
+    return this.placements.savePlacements(workspaceId, id, dto, tx);
   }
 
   async placementsForReschedule(

@@ -93,18 +93,24 @@ export class CrossPromotionPlanPlacementStore {
     };
   }
 
+  /**
+   * With `tx` the write joins the transaction that creates the post, so a
+   * failure leaves neither; the wake-up is skipped there, the post is a draft.
+   */
   async savePlacements(
     workspaceId: string,
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
+    tx?: Prisma.TransactionClient,
   ) {
-    const data = await this.placementWrite(workspaceId, id, dto);
+    const client = tx ?? this.prisma;
+    const data = await this.placementWrite(workspaceId, id, dto, client);
     if (!data) throw new NotFoundException('Cross-promotion plan not found');
-    const updated = await this.prisma.crossPromotionPlan.update({
+    const updated = await client.crossPromotionPlan.update({
       where: { id },
       data,
     });
-    notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+    if (!tx) notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return this.readService.shape(workspaceId, updated);
   }
 

@@ -149,6 +149,69 @@ describe('CrossPromotionPlanPlacementStore', () => {
     ).rejects.toThrow('Cross-promotion plan not found');
   });
 
+  describe('a link written in the creating transaction', () => {
+    const woken: string[] = [];
+    const onWake = (key: string) => woken.push(key);
+    beforeEach(() => {
+      woken.length = 0;
+      scheduledTaskWakeNotifier.on('changed', onWake);
+    });
+    afterEach(() => scheduledTaskWakeNotifier.off('changed', onWake));
+
+    /** The store gets an outer client that fails on any use: only `tx` counts. */
+    function inTransaction(status = 'DRAFT', posts: PostRow[] = []) {
+      const world = setup(status, posts);
+      const store = new CrossPromotionPlanPlacementStore(
+        {} as never,
+        world.readService as never,
+        {} as never,
+      );
+      return { ...world, store, tx: world.prisma as never };
+    }
+
+    it('writes the draft through the transaction only, without a wake-up', async () => {
+      const { plan, store, tx, placements } = inTransaction(
+        'DRAFT',
+        [post('a', '1', 'DRAFT')],
+      );
+
+      await store.savePlacements(
+        'workspace-1',
+        'plan-1',
+        { placements: placements(['a']), lastError: null },
+        tx,
+      );
+
+      expect(plan.placementPostIds).toEqual(placements(['a']));
+      expect(plan.status).toBe('DRAFT');
+      expect(woken).toEqual([]);
+    });
+
+    it('fails inside the transaction for a missing plan or a foreign channel', async () => {
+      const { store, tx, placements } = inTransaction('DRAFT', [
+        post('a', '1', 'DRAFT'),
+        post('x', '9', 'DRAFT'),
+      ]);
+
+      await expect(
+        store.savePlacements(
+          'workspace-2',
+          'plan-1',
+          { placements: placements(['a']) },
+          tx,
+        ),
+      ).rejects.toThrow('Cross-promotion plan not found');
+      await expect(
+        store.savePlacements(
+          'workspace-1',
+          'plan-1',
+          { placements: placements(['x']) },
+          tx,
+        ),
+      ).rejects.toThrow('Placement channel is not part of this plan');
+    });
+  });
+
   describe('a write made by a job', () => {
     const woken: string[] = [];
     const onWake = (key: string) => woken.push(key);
