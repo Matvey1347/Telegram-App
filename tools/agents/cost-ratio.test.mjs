@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { costFlags, costRatio, overBudget, proposeSavingTask } from "./cost-ratio.mjs";
+import { costActions, costFlags, costRatio, overBudget, proposeSavingTask } from "./cost-ratio.mjs";
 import { renderDigest } from "./progress.mjs";
 import { buildSnapshot } from "./snapshot.mjs";
 
@@ -29,6 +29,16 @@ test("task over its budget is flagged", () => {
   const tasks = [task(1, { budget: 10 }), task(2, { budget: 100 }), task(3)];
   const over = overBudget(tasks, state(0, 30, 30, 30));
   assert.deepEqual(over.map((o) => o.id), [1]);
+});
+
+test("optimization identifies the largest active spend and the acceptance queue", () => {
+  const tasks = [task(1, { status: "done" }), task(2, { status: "in_progress" }), task(3, { status: "accepting" })];
+  const usage = state(100, 90, 20, 10);
+  usage.coordination.models = { "claude-opus-5-5": 80, "gpt-6.2-sol": 20 };
+  const actions = costActions(tasks, usage);
+  assert.match(actions[0], /claude-opus-5-5.*\$80/);
+  assert.match(actions[1], /#2.*\$20.*R75/);
+  assert.match(actions[2], /На приёмке 1 задач/);
 });
 
 test("digest and site snapshot carry the ratio line", () => {

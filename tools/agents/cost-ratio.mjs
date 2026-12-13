@@ -39,6 +39,27 @@ export function costFlags(tasks, state, opts) {
   return { ratio: r, flags };
 }
 
+export function costActions(tasks, state) {
+  const actions = [];
+  const ratio = costRatio(state);
+  if (ratio.exceeded) {
+    const [model, amount] = Object.entries(state.coordination?.models ?? {})
+      .sort((a, b) => b[1] - a[1])[0] ?? [];
+    if (model) actions.push(`Координация: больше всего у ${model} (${usd(amount)}). Сверять CI по уведомлениям; сбор статусов и короткие сводки отдавать Haiku или Luna.`);
+  }
+  const inWork = tasks.filter(task => task.status === "in_progress")
+    .map(task => ({ task, spend: state?.perTask?.[task.id]?.usd ?? 0 }))
+    .sort((a, b) => b.spend - a.spend)[0];
+  if (inWork?.spend > 0) {
+    actions.push(`#${inWork.task.id} — ${usd(inWork.spend)} в работе. Перед новой итерацией проверить последний PR и выделить один проверяемый сценарий. Сначала узкий прогон R75, полный — перед PR.`);
+  }
+  const ready = tasks.filter(task => task.status === "accepting");
+  if (ready.length) {
+    actions.push(`На приёмке ${ready.length} задач. Сгруппировать проверки по тестовому воркспейсу и переиспользовать вход и данные; закрывать задачи по результатам сценариев.`);
+  }
+  return actions;
+}
+
 // A saving task is proposed when a limit is exceeded and none is open yet.
 export function proposeSavingTask(tasks, state, opts) {
   const { ratio, flags } = costFlags(tasks, state, opts);

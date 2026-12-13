@@ -6,7 +6,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { costFlags } from "./cost-ratio.mjs";
+import { costActions, costFlags } from "./cost-ratio.mjs";
 import { STATE_DIR } from "./usage-collect.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -20,14 +20,15 @@ export const LOGOS = {
   groshly: "https://www.nexeloq.com/brand/groshly-icon.png",
 };
 
-export function buildSnapshot({ tasks, state, deploys, plan, now = new Date() }) {
+export function buildSnapshot({ tasks, state, deploys, plan, merges = [], now = new Date() }) {
   return {
     at: now.toISOString(),
     tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
     accounts: state?.accounts ?? [],
     spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null },
     deploys: deploys ?? null,
-    plan: [...(state ? costFlags(tasks, state).flags : []), ...(plan ?? [])],
+    merges,
+    plan: [...(state ? [...costFlags(tasks, state).flags, ...costActions(tasks, state)] : []), ...(plan ?? [])],
   };
 }
 

@@ -12,10 +12,11 @@ const snapshot = {
   at: "2026-12-12T00:00:00.000Z",
   tasks: [task(1, "done", 1, "nexeloq"), task(2, "in_progress", 1, "nexeloq"), task(3, "queued", 1, "groshly"), task(4, "queued", 2, "nexeloq")],
   accounts: [],
+  merges: [{ number: 144, date: "2026-12-12", title: "R2: Исправление редактора" }],
   spend: {
     perTask: {
       1: { usd: 10, usdClaude: 10, usdCodex: 0, usdReview: 2, claude: 1, codex: 0, models: { "claude-opus-5-5": 6, "claude-sonnet-5-5": 4 }, sessions: 2, firstAt: null, lastAt: null },
-      2: { usd: 5, usdClaude: 5, usdCodex: 0, usdReview: 0, claude: 1, codex: 0, models: { "claude-sonnet-5-5": 5 }, sessions: 1, firstAt: null, lastAt: null },
+      2: { usd: 5, usdClaude: 5, usdCodex: 0, usdReview: 0, claude: 1, codex: 0, models: { "claude-sonnet-5-5": 4, "gpt-6.2-sol": 1 }, sessions: 1, firstAt: null, lastAt: null },
     },
     coordination: { usd: 1, usdClaude: 1, usdCodex: 0, claude: 0, codex: 0, models: { "claude-sonnet-5-5": 1 } },
   },
@@ -42,6 +43,10 @@ test("overview shows done-of-total and no stage goal line", async () => {
   const view = await render("#overview");
   assert.match(view, /готово 1 из 3/);
   assert.doesNotMatch(view, /Цель этапа/);
+  assert.doesNotMatch(html, /Nexeloq · Groshly/);
+  assert.match(view, /Codex · gpt 6\.2-sol/);
+  assert.match(view, /Недавно в main[^]*pull\/144/);
+  assert.match(await render("#task-2"), /Влито в main[^]*pull\/144/);
   assert.match(view, /href="#status-s1-in_progress"/);
 });
 
@@ -49,14 +54,14 @@ test("status view lists tasks with models and money, models rail scrolls", async
   const view = await render("#status-s1-done");
   assert.match(view, /1 из 3/);
   assert.match(view, /class="rail"/);
-  assert.match(view, /opus-5-5 \$6/);
+  assert.match(view, /Claude · opus-5-5 \$6/);
   assert.match(view, /в деньгах \(API\): <b>\$10/);
 });
 
 test("models tab aggregates spend per model", async () => {
   const view = await render("#models");
   assert.match(view, /sonnet-5-5/);
-  assert.match(view, /<td>claude-sonnet-5-5<\/td><td class="n">\$9<\/td>/); // 4 + 5 on tasks; coordination is a separate row
+  assert.match(view, /<td>Claude · sonnet-5-5<\/td><td class="n">\$8<\/td>/);
   assert.match(view, /Координация/);
 });
 
