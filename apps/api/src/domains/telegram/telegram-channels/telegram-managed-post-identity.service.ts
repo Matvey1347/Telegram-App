@@ -11,6 +11,7 @@ import {
   TelegramManagedPostStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import {
   extractInternalPostLinkIds,
@@ -29,6 +30,10 @@ import {
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
 import { collectSequenceMatches } from './managed-post-identity-sequences';
 import {
+  markMissedNativeSchedule,
+  type NativeScheduleEvidence,
+} from './managed-post-missed-native-schedule';
+import {
   selectPublishedIdentityMatch,
   claimedMessageIds,
   loadChannelPeers,
@@ -43,6 +48,11 @@ export type ManagedPostIdentityMessage = {
   hasMedia: boolean;
   groupedId: string | null;
   html?: string;
+};
+
+type IdentityHistory = Partial<NativeScheduleEvidence> & {
+  published: ManagedPostIdentityMessage[];
+  recentPublished: ManagedPostIdentityMessage[];
 };
 
 export type IdentityCandidate = {
@@ -446,10 +456,7 @@ export class TelegramManagedPostIdentityService {
     loadRemote: (
       channelId: string,
       posts: any[],
-    ) => Promise<{
-      published: ManagedPostIdentityMessage[];
-      recentPublished: ManagedPostIdentityMessage[];
-    }>;
+    ) => Promise<IdentityHistory>;
     repairDependants: (
       workspaceId: string,
       channelId: string,
@@ -528,6 +535,7 @@ export class TelegramManagedPostIdentityService {
       missing: 0,
       skipped: 0,
     };
+    let missedNativeSchedule = false;
     const byChannel = new Map<string, typeof posts>();
     for (const post of posts) {
       byChannel.set(post.telegramChannelId, [
@@ -536,7 +544,7 @@ export class TelegramManagedPostIdentityService {
       ]);
     }
     for (const [channelId, channelPosts] of byChannel) {
-      let remote;
+      let remote: IdentityHistory;
       try {
         remote = await params.loadRemote(channelId, channelPosts);
       } catch (error) {
@@ -657,6 +665,21 @@ export class TelegramManagedPostIdentityService {
               post.scheduledAt &&
               checkedAt.getTime() - post.scheduledAt.getTime() >= 15 * 60_000,
             );
+          if (
+            !params.explicit &&
+            graceExpired &&
+            !found &&
+            (await markMissedNativeSchedule(
+              this.prisma,
+              post,
+              remote,
+              checkedAt,
+            ))
+          ) {
+            missedNativeSchedule = true;
+            result.missing += 1;
+            continue;
+          }
           const updated = await this.updateIdentityIfUnchanged(post, {
             telegramIdLastCheckedAt: checkedAt,
             ...(graceExpired
@@ -765,6 +788,9 @@ export class TelegramManagedPostIdentityService {
           result.skipped += 1;
         }
       }
+    }
+    if (missedNativeSchedule) {
+      notifyScheduledTaskDueWorkChanged('telegram.managed_posts.overdue_alert');
     }
     return result;
   }
