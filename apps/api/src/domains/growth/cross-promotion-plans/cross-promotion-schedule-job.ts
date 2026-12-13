@@ -5,6 +5,7 @@ import {
   NotFoundException,
   type OnModuleInit,
 } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import { ModuleRef } from '@nestjs/core';
 import type {
   StructuredApiError,
@@ -23,6 +24,7 @@ import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channel
 import {
   managedPostPayload,
   publisherPublications,
+  type ScheduledPost,
 } from './cross-promotion-placement-input';
 import { validatePlanInput } from './cross-promotion-plan-input';
 import { activatePlanJob } from './cross-promotion-plan-lock';
@@ -71,6 +73,8 @@ export function crossPromotionScheduleSteps(dto: CreateCrossPromotionPlanDto) {
     }),
   );
 }
+
+class DraftLinkRefused extends Error {}
 
 const refusal = (code: string, message: string): StructuredApiError => ({
   code,
@@ -259,29 +263,65 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
           );
           // The key belongs to the job, not to the plan: a later replacement
           // of the plan's posts must never be handed a post of this run.
+          const link = (postId: string): ScheduledPost => ({
+            telegramChannelId: step.channelId,
+            managedPostId: postId,
+            postGroupId: group.id,
+            ...(step.publicationId ? { publicationId: step.publicationId } : {}),
+          });
+          const lostDraft = new DraftLinkRefused();
+          let linkedDuringCreate = false;
+          const linkPost = async (
+            postId: string,
+            tx?: Prisma.TransactionClient,
+          ) => {
+            const next = [...placements, link(postId)];
+            try {
+              const saved = await store.saveDraftPlacements(
+                workspaceId,
+                planId,
+                { placements: next, lastError: null },
+                held,
+                tx,
+              );
+              if (!saved) throw lostDraft;
+            } catch (error) {
+              draft = false;
+              if (error !== lostDraft) {
+                stale = error instanceof Error ? error : new Error(String(error));
+              }
+              throw error;
+            }
+          };
           const post = await posts.createManagedPost(
             userId,
             step.channelId,
             step.payload,
-            { groupId: group.id, sourceKey: `${jobId}:${step.key}` },
+            {
+              groupId: group.id,
+              sourceKey: `${jobId}:${step.key}`,
+              onCreated: async (tx, postId) => {
+                await linkPost(postId, tx);
+                linkedDuringCreate = true;
+              },
+            },
           );
-          placement = {
-            telegramChannelId: step.channelId,
-            managedPostId: post.id,
-            postGroupId: group.id,
-            ...(step.publicationId
-              ? { publicationId: step.publicationId }
-              : {}),
-          };
+          // An older run may have committed a keyed post before linking it.
+          if (!linkedDuringCreate) {
+            await linkPost(post.id).catch(async (error: unknown) => {
+              if (error !== lostDraft) throw error;
+              const kept = (await read())?.saved.some(
+                (item) => item.managedPostId === post.id,
+              );
+              if (!kept) await discard(step, post.id);
+            });
+          }
+          if (!draft) break;
+          placement = link(post.id);
           placements.push(placement);
+          held = [...placements];
           byKey.set(step.key, placement);
           statuses.set(post.id, post.status);
-          draft = await save(null).catch((error: unknown) => {
-            // The post stays: the next run finds it by its key and links it.
-            stale = error instanceof Error ? error : new Error(String(error));
-            return false;
-          });
-          if (!draft && !stale) await discard(step, post.id);
         }
         const postId = placement.managedPostId;
         if (draft && statuses.get(postId) === 'DRAFT') {
@@ -297,6 +337,7 @@ export class CrossPromotionScheduleJob implements OnModuleInit {
           if (!kept) await discard(step, postId);
         }
       } catch (error) {
+        if (error instanceof DraftLinkRefused) break;
         errors.set(step.key, {
           error: structuredErrorPayload(
             error,

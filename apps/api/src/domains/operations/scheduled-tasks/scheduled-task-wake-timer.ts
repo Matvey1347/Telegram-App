@@ -17,6 +17,7 @@ export class ScheduledTaskWakeTimer {
     private readonly onWake: () => Promise<void>,
     private readonly onError: (error: unknown) => void,
     private readonly excludedConfigIds: () => string[] = () => [],
+    private readonly taskKeys: () => string[] = () => [],
   ) {}
 
   destroy() {
@@ -35,10 +36,12 @@ export class ScheduledTaskWakeTimer {
     // or a concurrent refresh is still resolving a newer schedule.
     const scheduleGeneration = ++this.scheduleGeneration;
     const now = new Date();
+    const taskKeys = this.taskKeys();
     const [ready, claimed] = await Promise.all([
       this.prisma.scheduledTaskConfig.findFirst({
         where: {
           id: { notIn: this.excludedConfigIds() },
+          taskKey: { in: taskKeys },
           enabled: true,
           nextScheduledRunAt: { not: null },
           OR: [
@@ -53,6 +56,7 @@ export class ScheduledTaskWakeTimer {
       this.prisma.scheduledTaskConfig.findFirst({
         where: {
           id: { notIn: this.excludedConfigIds() },
+          taskKey: { in: taskKeys },
           enabled: true,
           nextScheduledRunAt: { not: null },
           scheduledClaimOwner: { not: null },

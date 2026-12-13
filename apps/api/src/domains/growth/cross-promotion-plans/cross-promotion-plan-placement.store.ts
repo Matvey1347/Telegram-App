@@ -13,7 +13,10 @@ import {
 } from './dto';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
-import { publisherPlacements } from './cross-promotion-plan-input';
+import {
+  publisherPlacements,
+  replacementPlanFields,
+} from './cross-promotion-plan-input';
 import type { ScheduledPost as ScheduledPlacement } from './cross-promotion-placement-input';
 
 export const acceptedStatuses = new Set([
@@ -37,8 +40,9 @@ export class CrossPromotionPlanPlacementStore {
     workspaceId: string,
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
+    client: Prisma.TransactionClient = this.prisma,
   ) {
-    const row = await this.prisma.crossPromotionPlan.findFirst({
+    const row = await client.crossPromotionPlan.findFirst({
       where: { id, workspaceId },
       select: {
         publisherChannelIds: true,
@@ -57,7 +61,7 @@ export class CrossPromotionPlanPlacementStore {
         'Placement channel is not part of this plan',
       );
     const managedPosts = dto.placements.length
-      ? await this.prisma.telegramManagedPost.findMany({
+      ? await client.telegramManagedPost.findMany({
           where: {
             workspaceId,
             OR: dto.placements.map((placement) => ({
@@ -89,18 +93,24 @@ export class CrossPromotionPlanPlacementStore {
     };
   }
 
+  /**
+   * With `tx` the write joins the transaction that creates the post, so a
+   * failure leaves neither; the wake-up is skipped there, the post is a draft.
+   */
   async savePlacements(
     workspaceId: string,
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
+    tx?: Prisma.TransactionClient,
   ) {
-    const data = await this.placementWrite(workspaceId, id, dto);
+    const client = tx ?? this.prisma;
+    const data = await this.placementWrite(workspaceId, id, dto, client);
     if (!data) throw new NotFoundException('Cross-promotion plan not found');
-    const updated = await this.prisma.crossPromotionPlan.update({
+    const updated = await client.crossPromotionPlan.update({
       where: { id },
       data,
     });
-    notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
+    if (!tx) notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     return this.readService.shape(workspaceId, updated);
   }
 
@@ -130,14 +140,16 @@ export class CrossPromotionPlanPlacementStore {
     id: string,
     dto: SaveCrossPromotionPlacementsDto,
     seen: ScheduledPlacement[],
+    tx?: Prisma.TransactionClient,
   ) {
-    const data = await this.placementWrite(workspaceId, id, dto);
+    const client = tx ?? this.prisma;
+    const data = await this.placementWrite(workspaceId, id, dto, client);
     if (!data) return false;
-    const { count } = await this.prisma.crossPromotionPlan.updateMany({
+    const { count } = await client.crossPromotionPlan.updateMany({
       where: this.heldDraft(workspaceId, id, seen),
       data,
     });
-    if (count && data.status === 'SCHEDULED') {
+    if (!tx && count && data.status === 'SCHEDULED') {
       notifyScheduledTaskDueWorkChanged('mutual_promotion.lifecycle');
     }
     return count === 1;
@@ -203,7 +215,7 @@ export class CrossPromotionPlanPlacementStore {
 
   async claimRescheduling(workspaceId: string, id: string) {
     const interruptedBefore = new Date(Date.now() - 5 * 60_000);
-    const claimed = await this.prisma.crossPromotionPlan.updateMany({
+    const [claimed] = await this.prisma.crossPromotionPlan.updateManyAndReturn({
       where: {
         id,
         workspaceId,
@@ -213,21 +225,52 @@ export class CrossPromotionPlanPlacementStore {
         ],
       },
       data: { status: 'RESCHEDULING', lastError: null },
+      select: { revision: true },
     });
-    if (!claimed.count) {
+    if (!claimed) {
       throw new BadRequestException(
         'This promotion is already being changed or can no longer be rescheduled',
       );
     }
+    return claimed.revision;
+  }
+
+  async markRescheduling(
+    workspaceId: string,
+    id: string,
+    lastError: string | null,
+    claim?: { revision: number; recoveryDraft?: CreateCrossPromotionPlanDto },
+  ) {
+    const recoveryDraft = claim?.recoveryDraft;
+    const updated = await this.prisma.crossPromotionPlan.updateMany({
+      where: {
+        id,
+        workspaceId,
+        ...(claim && { status: 'RESCHEDULING', revision: claim.revision }),
+      },
+      data: {
+        ...(recoveryDraft && {
+          ...replacementPlanFields(recoveryDraft),
+          partnerTelegramUsername:
+            recoveryDraft.partnerTelegramUsername?.trim() || null,
+          nextDueAt: null,
+        }),
+        status: 'DRAFT',
+        lastError,
+      },
+    });
+    if (!updated.count)
+      throw new NotFoundException('Cross-promotion plan not found');
   }
 
   async appendReschedulingPlacement(
     workspaceId: string,
     id: string,
     placement: ScheduledPlacement,
+    revision: number,
   ) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId, status: 'RESCHEDULING' },
+      where: { id, workspaceId, status: 'RESCHEDULING', revision },
       select: { placementPostIds: true },
     });
     if (!row)
@@ -236,16 +279,18 @@ export class CrossPromotionPlanPlacementStore {
     if (
       placements.some((item) => item.managedPostId === placement.managedPostId)
     )
-      return;
-    await this.prisma.crossPromotionPlan.updateMany({
-      where: { id, workspaceId, status: 'RESCHEDULING' },
+      return revision;
+    const updated = await this.prisma.crossPromotionPlan.update({
+      where: { id, workspaceId, status: 'RESCHEDULING', revision },
       data: {
         placementPostIds: [
           ...placements,
           placement,
         ] as unknown as Prisma.InputJsonValue,
       },
+      select: { revision: true },
     });
+    return updated.revision;
   }
 
   async publicationScheduleForUpdate(

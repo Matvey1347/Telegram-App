@@ -36,7 +36,7 @@ export const financeTransactionSelect = {
     select: { recurringPaymentId: true },
   },
   items: {
-    select: { categoryId: true, totalAmount: true },
+    select: { categoryId: true, totalAmount: true, currency: true },
     orderBy: { createdAt: 'asc' },
   },
 } satisfies Prisma.FinanceTransactionSelect;
@@ -51,7 +51,13 @@ type FinanceTransactionViewRow = Prisma.FinanceTransactionGetPayload<{
  */
 export function financeTransactionSplits(row: FinanceTransactionViewRow) {
   const items = row.items ?? [];
-  if (items.length < 2 || row.purpose !== 'ORDINARY') return undefined;
+  if (
+    items.length < 2 ||
+    row.type !== 'EXPENSE' ||
+    row.purpose !== 'ORDINARY' ||
+    !row.amount.gt(0) ||
+    items.some((item) => item.currency !== row.currency || !item.totalAmount.gt(0))
+  ) return undefined;
   if (!items.some((item) => item.categoryId)) return undefined;
   const total = items.reduce(
     (sum, item) => sum.add(item.totalAmount),

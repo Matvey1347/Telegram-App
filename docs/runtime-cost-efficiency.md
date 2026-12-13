@@ -637,3 +637,18 @@ only when a report is sent (one row per post, reserved before the send and
 confirmed after), at most 50 posts and 30 s per pass, 10 s per send. The
 100-channel estimate is bounded by posts per day, not by channels, and an
 unchanged state writes nothing. Retention: rows cascade with their post.
+
+
+### Publication calendar VP views
+
+The calendar reuses stored post observations for the displayed VP placements.
+One workspace-scoped managed-post batch and one workspace-scoped Telegram-post
+batch are issued only when linked placements exist; there are no per-tile HTTP
+requests, writes, Telegram calls, timers, or retention changes. At 100 channels
+the query count remains at most two, with at most 500 managed IDs and 1,000
+message keys in the respective reads. If either budget is exceeded, all view
+counts in the response are hidden rather than showing an incomplete sum.
+The existing 250-plan read still bounds the plan count, not JSON size. Missing observations
+remain absent; album messages use their maximum and distinct observed
+placements are summed. Idle Neon and Railway baselines are unchanged;
+production resource measurements are pending.

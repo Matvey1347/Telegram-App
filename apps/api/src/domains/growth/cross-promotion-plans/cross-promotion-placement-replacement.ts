@@ -5,6 +5,7 @@ import type {
   Progress,
   ScheduledPost,
 } from './cross-promotion-placement-input';
+import type { CreateCrossPromotionPlanDto } from './dto';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 
 type PreviousPlacement = {
@@ -91,6 +92,7 @@ export class CrossPromotionPlacementReplacement {
     total: number,
     error: unknown,
     fallback: string,
+    claim?: { revision: number; recoveryDraft?: CreateCrossPromotionPlanDto },
   ) {
     await this.placementPublisher.rollback(
       userId,
@@ -103,6 +105,7 @@ export class CrossPromotionPlacementReplacement {
         userId,
         id,
         error instanceof Error ? error.message : fallback,
+        ...(claim ? [claim] : []),
       )
       .catch(() => undefined);
   }

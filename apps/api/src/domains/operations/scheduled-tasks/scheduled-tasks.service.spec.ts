@@ -446,6 +446,23 @@ describe('ScheduledTasksService', () => {
     );
   });
 
+  it('only considers registered task keys for ready and claimed wake deadlines', async () => {
+    const { service, prisma } = setup({ enabled: false });
+    await service.updateForMembership(
+      { workspaceId: 'workspace-1', role: WorkspaceRole.admin },
+      'workspace.task',
+      { enabled: true },
+    );
+    const calls = prisma.scheduledTaskConfig.findFirst.mock.calls;
+    expect(calls).toHaveLength(2);
+    for (const [query] of calls) {
+      expect(query.where.taskKey.in).toEqual(
+        expect.arrayContaining(['workspace.task', 'system.task']),
+      );
+      expect(query.where.taskKey.in).not.toContain('unknown.task');
+    }
+  });
+
   it('does not write an unchanged due timestamp', async () => {
     const { service, prisma, config } = setup();
     const internals = service as unknown as {
