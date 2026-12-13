@@ -320,7 +320,35 @@ export function validateFinanceImportDebts(input: {
       debt.row.version,
       `${path}.debtVersion`,
     );
+    const reversedVersion = readDebtEventVersion(
+      row.reversedDebtVersion,
+      debt.row.version,
+      `${path}.reversedDebtVersion`,
+    );
+    if (
+      reversedVersion !== undefined &&
+      (debtVersion === undefined ||
+        reversedVersion <= debtVersion ||
+        row.transactionRef !== null)
+    )
+      fail(
+        `${path}.reversedDebtVersion`,
+        'Reversal must follow growth and have no expense link',
+      );
     if (debtVersion === undefined) return;
+    const amount = storedDecimal(row.amount, `${path}.amount`);
+    const history = growthsByDebt.get(debtRef) ?? [];
+    history.push({ path, amount, debtVersion });
+    growthsByDebt.set(debtRef, history);
+    if (reversedVersion !== undefined) {
+      history.push({
+        path,
+        amount: amount.neg(),
+        debtVersion: reversedVersion,
+        reverses: debtVersion,
+      });
+      return;
+    }
     const transactionRef = String(row.transactionRef);
     const transaction = transactionByRef.get(transactionRef)!;
     if (
@@ -336,7 +364,6 @@ export function validateFinanceImportDebts(input: {
         `${path}.transactionRef`,
         'Growth must link a shared expense in the debt account currency',
       );
-    const amount = storedDecimal(row.amount, `${path}.amount`);
     const share = (
       allocated.get(transactionRef) ??
       new ExactDecimal(String(transaction.economicAmount ?? transaction.amount))
@@ -344,10 +371,6 @@ export function validateFinanceImportDebts(input: {
     if (share.gt(String(transaction.amount)))
       fail(`${path}.amount`, 'Debt allocations exceed the shared expense');
     allocated.set(transactionRef, share);
-    const event = { path, amount, debtVersion };
-    const history = growthsByDebt.get(debtRef);
-    if (history) history.push(event);
-    else growthsByDebt.set(debtRef, [event]);
   });
   const settlementTransactions = new Set<string>();
   const historyByDebt = new Map<string, DebtImportSettlement[]>();
