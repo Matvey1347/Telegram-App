@@ -203,6 +203,8 @@ export function codexSessions(sessionDir, sinceMs) {
         usd: priceUsd(model, { input, cacheRead: cached, output: total.output_tokens ?? 0 }),
         at: last ?? first,
         tokens: input + cached + (total.output_tokens ?? 0),
+        inputTokens: input + cached,
+        outputTokens: total.output_tokens ?? 0,
         weighted: input * w.input + cached * w.cacheRead + (total.output_tokens ?? 0) * w.output,
       });
     }
@@ -233,9 +235,11 @@ export function claudeSessions(projectsDir, sinceMs) {
         cacheRead: u.cache_read_input_tokens ?? 0,
         output: u.output_tokens ?? 0,
       };
-      const row = byModel.get(model) ?? { at: null, tokens: 0, weighted: 0, usd: 0 };
+      const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
       row.at = j.timestamp ?? row.at;
       row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
+      row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
+      row.outputTokens += parts.output;
       row.weighted += Object.entries(parts).reduce((sum, [k, v]) => sum + v * w[k], 0);
       row.usd += priceUsd(model, parts);
       byModel.set(model, row);
@@ -297,6 +301,10 @@ export function attribute({ accounts, spend, tasks }) {
     const usd = s.usd ?? 0;
     row[s.provider] += pct;
     row.tokens += s.tokens;
+    if (s.inputTokens != null && s.outputTokens != null) {
+      row.inputTokens = (row.inputTokens ?? 0) + s.inputTokens;
+      row.outputTokens = (row.outputTokens ?? 0) + s.outputTokens;
+    }
     row.usd += usd;
     row[s.provider === "claude" ? "usdClaude" : "usdCodex"] += usd;
     const model = s.model ?? "unknown";

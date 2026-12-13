@@ -11,6 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
+import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -415,11 +416,15 @@ async function main([cmd, ...rest]) {
       writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
       console.log(`created tasks/${task.file}`);
     }
+  } else if (cmd === "budget") {
+    const tasks = loadMainTasks();
+    const { perTask } = collect({ tasks, config: readConfig() });
+    console.log(JSON.stringify(summarizeBudget(tasks, perTask), null, 2));
   } else if (cmd === "usage") {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--no-deploy]");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--no-deploy]");
   }
 }
 
