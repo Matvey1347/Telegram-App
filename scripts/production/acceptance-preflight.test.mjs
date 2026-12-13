@@ -6,8 +6,9 @@ import {
   runAcceptancePreflight,
 } from "./acceptance-preflight.mjs";
 
-const SHA = "b63a8d315a5cc422ca696aab3502eaa2d5344dc0";
-const OTHER_SHA = "17934e889771dedec70e3ab43290e167a900d5bc";
+// Example commits: full origin/main head at the time of writing (not prod-specific).
+const SHA = "42a8852165ff2d079a72ad9ecafc9ada9622deca";
+const OTHER_SHA = "f522cd78605e0ad4a45fe768bb484d692c7fa4ba";
 
 function channel(overrides = {}) {
   return {
@@ -46,6 +47,34 @@ test("fails scope with the current production shape: only one eligible channel",
   assert.equal(result.checks.find((check) => check.name === "version").ok, true);
   assert.equal(result.checks.find((check) => check.name === "scope").ok, false);
   assert.match(result.checks.find((check) => check.name === "scope").detail, /best has 1/u);
+});
+
+test("single-channel acceptance passes with one eligible channel when requiredChannels is 1", () => {
+  const result = evaluateAcceptancePreflight({
+    expectedSha: SHA,
+    deployedSha: SHA,
+    channels: [channel({ title: "Test 2" })],
+    requiredChannels: 1,
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.checks.find((check) => check.name === "scope").ok, true);
+});
+
+test("the default still requires two channels, so the two-channel smoke guard is not weakened", () => {
+  const oneChannel = [channel({ title: "Test 2" })];
+  const defaulted = evaluateAcceptancePreflight({ expectedSha: SHA, deployedSha: SHA, channels: oneChannel });
+  assert.equal(defaulted.checks.find((check) => check.name === "scope").ok, false);
+  const explicitTwo = evaluateAcceptancePreflight({ expectedSha: SHA, deployedSha: SHA, channels: oneChannel, requiredChannels: 2 });
+  assert.equal(explicitTwo.ok, false);
+});
+
+test("requiredChannels must be a positive integer", () => {
+  for (const requiredChannels of [0, -1, 1.5, "2", null]) {
+    assert.throws(
+      () => evaluateAcceptancePreflight({ expectedSha: SHA, deployedSha: SHA, channels: [], requiredChannels }),
+      TypeError,
+    );
+  }
 });
 
 test("does not combine eligible channels across different workspaces", () => {
@@ -120,4 +149,15 @@ test("CLI exits 0 on pass, 1 on failed check, and 2 on bad arguments or input", 
 
   const badInput = await runAcceptancePreflight(args, { readJson: async () => ({}), out });
   assert.equal(badInput, 2);
+});
+
+test("CLI --required-channels 1 accepts one channel; default and invalid values are handled", async () => {
+  const out = () => {};
+  const base = ["--expected-sha", SHA, "--deployed-sha", SHA, "--channels", "rows.json"];
+  const oneChannel = async () => [channel({ title: "Test 2" })];
+
+  assert.equal(await runAcceptancePreflight([...base, "--required-channels", "1"], { readJson: oneChannel, out }), 0);
+  assert.equal(await runAcceptancePreflight(base, { readJson: oneChannel, out }), 1);
+  assert.equal(await runAcceptancePreflight([...base, "--required-channels", "0"], { readJson: oneChannel, out }), 2);
+  assert.equal(await runAcceptancePreflight([...base, "--required-channels", "two"], { readJson: oneChannel, out }), 2);
 });

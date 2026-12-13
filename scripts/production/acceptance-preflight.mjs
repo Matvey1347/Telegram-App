@@ -14,7 +14,10 @@
  *
  * Usage:
  *   node scripts/production/acceptance-preflight.mjs \
- *     --expected-sha <40-hex> --deployed-sha <40-hex> --channels <rows.json>
+ *     --expected-sha <40-hex> --deployed-sha <40-hex> --channels <rows.json> [--required-channels <n>]
+ *
+ * --required-channels defaults to 2 (two-channel publication smoke). Use 1 only for
+ * single-channel acceptance; the smoke guard itself is unchanged.
  *
  * <rows.json> is an array of objects with: id, workspaceId, title, username,
  * currentSubscribersCount, hasTelegramChat.
@@ -26,6 +29,8 @@ import { pathToFileURL } from "node:url";
 // imports this same list, so the two guards cannot drift apart.
 export const TEST_CHANNEL_TITLES = Object.freeze(["Test", "Test 2", "Test2", "Test4"]);
 export const TEST_CHANNEL_MAX_SUBSCRIBERS = 5;
+// Two-channel publication smoke (ad + VP). It keeps this default and its
+// guard; single-channel acceptance passes --required-channels 1 explicitly.
 export const REQUIRED_DISTINCT_TEST_CHANNELS = 2;
 
 const SHA_PATTERN = /^[0-9a-f]{40}$/u;
@@ -51,8 +56,16 @@ function validateChannelRows(channels) {
 }
 
 /** Pure evaluation. Returns { ok, checks } and never includes identifiers. */
-export function evaluateAcceptancePreflight({ expectedSha, deployedSha, channels }) {
+export function evaluateAcceptancePreflight({
+  expectedSha,
+  deployedSha,
+  channels,
+  requiredChannels = REQUIRED_DISTINCT_TEST_CHANNELS,
+}) {
   validateChannelRows(channels);
+  if (!Number.isInteger(requiredChannels) || requiredChannels < 1) {
+    throw new TypeError("requiredChannels must be a positive integer");
+  }
   const checks = [];
 
   const shaValid = SHA_PATTERN.test(expectedSha ?? "") && SHA_PATTERN.test(deployedSha ?? "");
@@ -76,32 +89,40 @@ export function evaluateAcceptancePreflight({ expectedSha, deployedSha, channels
     eligibleByWorkspace.set(row.workspaceId, ids);
   }
   const bestCount = Math.max(0, ...[...eligibleByWorkspace.values()].map((ids) => ids.size));
-  const scopeOk = bestCount >= REQUIRED_DISTINCT_TEST_CHANNELS;
+  const scopeOk = bestCount >= requiredChannels;
   checks.push({
     name: "scope",
     ok: scopeOk,
     detail: scopeOk
-      ? `a workspace has ${bestCount} guard-eligible private test channels (needs ${REQUIRED_DISTINCT_TEST_CHANNELS})`
-      : `no workspace has ${REQUIRED_DISTINCT_TEST_CHANNELS} guard-eligible private test channels; best has ${bestCount}`,
+      ? `a workspace has ${bestCount} guard-eligible private test channels (needs ${requiredChannels})`
+      : `no workspace has ${requiredChannels} guard-eligible private test channels; best has ${bestCount}`,
   });
 
   return { ok: checks.every((check) => check.ok), checks };
 }
+
+const USAGE = "Usage: --expected-sha <sha> --deployed-sha <sha> --channels <rows.json> [--required-channels <n>, default 2]";
 
 function parseArgs(argv) {
   const options = {};
   for (let i = 0; i < argv.length; i += 2) {
     const key = argv[i];
     const value = argv[i + 1];
-    if (!["--expected-sha", "--deployed-sha", "--channels"].includes(key) || value === undefined || value.startsWith("--")) {
-      throw new Error("Usage: --expected-sha <sha> --deployed-sha <sha> --channels <rows.json>");
+    if (!["--expected-sha", "--deployed-sha", "--channels", "--required-channels"].includes(key) || value === undefined || value.startsWith("--")) {
+      throw new Error(USAGE);
     }
     options[key.slice(2)] = value;
   }
   if (!options["expected-sha"] || !options["deployed-sha"] || !options.channels) {
-    throw new Error("Usage: --expected-sha <sha> --deployed-sha <sha> --channels <rows.json>");
+    throw new Error(USAGE);
   }
-  return options;
+  const requiredChannels = options["required-channels"] === undefined
+    ? REQUIRED_DISTINCT_TEST_CHANNELS
+    : Number(options["required-channels"]);
+  if (!Number.isInteger(requiredChannels) || requiredChannels < 1) {
+    throw new Error("--required-channels must be a positive integer");
+  }
+  return { ...options, requiredChannels };
 }
 
 /** CLI entry. Returns the exit code; `readJson` is injectable for tests. */
@@ -120,6 +141,7 @@ export async function runAcceptancePreflight(argv, { readJson = async (path) => 
       expectedSha: options["expected-sha"],
       deployedSha: options["deployed-sha"],
       channels,
+      requiredChannels: options.requiredChannels,
     });
   } catch (error) {
     out(JSON.stringify({ ok: false, error: `Preflight input rejected: ${error.message}` }));
