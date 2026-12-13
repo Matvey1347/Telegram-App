@@ -117,6 +117,31 @@ describe("PublicationPlanCalendarPage slot events", () => {
     );
   }
 
+  it("shows known deal totals on both kinds of ad tile and omits missing totals", async () => {
+    await renderWith([
+      {
+        ...ad("booked", "channel-a", "Booked ad"),
+        dealAmount: { amount: "125", currency: "PLN" },
+      },
+      {
+        ...ad("zero", "channel-b", "Zero-priced ad"),
+        scheduledAt: `${date}T19:10:00.000Z`,
+        slotId: null,
+        dealAmount: { amount: "0", currency: "PLN" },
+      },
+      {
+        ...ad("unknown", "channel-b", "Unpriced ad"),
+        scheduledAt: `${date}T20:10:00.000Z`,
+        slotId: null,
+      },
+    ]);
+
+    expect(within(await screen.findByRole("button", { name: /Booked ad/ })).getByText("125 PLN")).toBeTruthy();
+    expect(within(screen.getByRole("button", { name: /Zero-priced ad/ })).getByText("0 PLN")).toBeTruthy();
+    expect(screen.getByRole("button", { name: /Unpriced ad/ }).textContent).not.toMatch(/\d+ PLN/);
+    expect(calendarMock).toHaveBeenCalledTimes(1);
+  });
+
   it("marks test-channel tiles in the calendar grid", async () => {
     await renderWith([
       { ...ad("test-ad", "channel-a", "Test channel ad"), channelIsTest: true },

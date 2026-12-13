@@ -90,6 +90,8 @@ export type TelegramPublicationPlanCalendarEvent = {
   kind: "CONTENT" | "AD" | "VP";
   slotId: string | null;
   adSaleId?: string | null;
+  /** Agreed deal total when available in the workspace primary currency. */
+  dealAmount?: { amount: string; currency: string };
   crossPromotionPlanId?: string | null;
   /** The event's channel is a test channel (`TelegramChannel.isTest`). */
   channelIsTest?: boolean;

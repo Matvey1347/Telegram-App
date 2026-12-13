@@ -3,16 +3,20 @@
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { formatCompactMoney } from "@/lib/features/finance/money";
 import { Button, Modal } from "@/components/ui/primitives";
 import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calendar-index";
 
 export function EventMarker({
   event,
   showTestBadge = event.channelIsTest,
+  showDealAmount = true,
 }: {
   event: TelegramPublicationPlanCalendarEvent;
   showTestBadge?: boolean;
+  showDealAmount?: boolean;
 }) {
+  const dealAmount = showDealAmount && event.kind === "AD" ? event.dealAmount : undefined;
   const label = event.kind === "AD" ? "Advertising" : "VP";
   return (
     <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-neutral-200">
@@ -27,6 +31,11 @@ export function EventMarker({
         <IconAvatar icon={event.avatarPresentation} label={label} size="xs" />
       )}
       <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
+      {dealAmount ? (
+        <span className="whitespace-nowrap tabular-nums">
+          {formatCompactMoney(dealAmount.amount, dealAmount.currency)}
+        </span>
+      ) : null}
       {showTestBadge ? (
         <span
           data-testid="calendar-test-badge"
