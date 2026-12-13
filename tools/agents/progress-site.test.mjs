@@ -17,6 +17,7 @@ const snapshot = {
     { number: 144, date: "2026-12-12", title: "R2: Исправление редактора" },
   ],
   spend: {
+    t3: { sinceDay: "2026-11-12", untilDay: "2026-12-12", readAt: "2026-12-12T00:00:00Z", byProvider: { codex: { usd: 99, unpricedRecords: 2 } } },
     perTask: {
       1: { usd: 10, usdClaude: 10, usdCodex: 0, usdReview: 2, claude: 1, codex: 0, models: { "claude-opus-5-5": 6, "claude-sonnet-5-5": 4 }, sessions: 2, firstAt: null, lastAt: null },
       2: { usd: 5, usdClaude: 5, usdCodex: 0, usdReview: 0, claude: 1, codex: 0, models: { "claude-sonnet-5-5": 4, "gpt-6.2-sol": 1 }, sessions: 1, firstAt: null, lastAt: null },
@@ -45,14 +46,15 @@ async function render(hash, selector = "#view", property = "innerHTML", data = s
 test("overview shows done-of-total and no stage goal line", async () => {
   const view = await render("#overview");
   assert.match(view, /Текущее состояние<span class="r">готово 1 из 4/);
-  assert.match(view, /Задач этапа: 3/);
+  assert.doesNotMatch(view, /Задач этапа:/);
+  assert.equal((view.match(/готово \d+ из \d+/g) ?? []).length, 1);
   assert.doesNotMatch(view, /готово 1 из 3/);
   assert.match(view, /brand\/claude\.svg/);
   assert.match(view, /brand\/codex\.svg/);
   assert.doesNotMatch(view, /Цель этапа/);
   assert.doesNotMatch(html, /Nexeloq · Groshly/);
   assert.match(view, /Codex · gpt 6\.2-sol/);
-  assert.match(view, /Недавно в main[^]*pull\/160/);
+  assert.doesNotMatch(view, /Недавно в main|Расход в T3 Code за 30 дней/);
   assert.doesNotMatch(view, /pull\/144/);
   assert.match(await render("#task-2"), /Влито в main[^]*pull\/144/);
   assert.match(view, /href="#status-overview-in_progress"/);
