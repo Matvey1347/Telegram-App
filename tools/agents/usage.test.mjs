@@ -319,3 +319,14 @@ test("a reset that has already passed does not block, even when the observation 
   const accounts = buildAccounts({ config: routing, now, t3: { claude: {}, codexByInstance: { codex_pro: expired } }, codex: { accounts: {} } });
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, now, usage: { accounts } }), null);
 });
+
+test("manual quota from the usage page wins only while newer than automatic readings", async () => {
+  const { withManualQuota } = await import("./usage-collect.mjs");
+  const manual = { weeklyPct: 12, weeklyResetsAt: "2026-12-19T07:00:00.000Z", observedAt: "2026-12-13T13:00:00.000Z" };
+  const stale = { weeklyPct: 73, fiveHourPct: 40, observedAt: "2026-12-07T22:00:00.000Z" };
+  const fixed = withManualQuota(stale, manual);
+  assert.equal(fixed.weeklyPct, 12);
+  assert.equal(fixed.fiveHourPct, undefined);
+  const fresh = { weeklyPct: 14, observedAt: "2026-12-13T14:00:00.000Z" };
+  assert.equal(withManualQuota(fresh, manual), fresh);
+});
