@@ -584,14 +584,13 @@ export class TelegramManagedPostPublicationService {
             ].filter(Boolean).join('\n'),
           }
         : post;
-      const revisionSaved = await this.telegramManagedPostRevisionStore.createManagedPostRevision(
+      await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
         beforeDraft,
         onlyIfMissing ? 'before_return_missing_native_to_draft' : 'before_return_to_draft',
         userId,
+        ...(onlyIfMissing ? [true] as const : []),
       );
-      if (onlyIfMissing && !revisionSaved)
-        throw new ConflictException('The original schedule could not be recorded in a post revision.');
       const updated = await tx.telegramManagedPost.update({
         where: {
           id: postId, workspaceId, telegramChannelId: channelId, status: post.status,

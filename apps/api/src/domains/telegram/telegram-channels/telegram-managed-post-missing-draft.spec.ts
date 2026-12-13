@@ -62,7 +62,7 @@ function setup() {
   const history = jest
     .fn()
     .mockResolvedValue({ recentPublishedComplete: true, recentPublished: [] });
-  const revision = jest.fn().mockResolvedValue(true);
+  const revision = jest.fn();
   const service = new TelegramManagedPostPublicationService(
     prisma as never,
     { getScheduledHistory: queue, getManagedPostMessages: history } as never,
@@ -124,6 +124,7 @@ describe('return a confirmed missing native schedule to drafts', () => {
       }),
       'before_return_missing_native_to_draft',
       'actor',
+      true,
     );
     await expect(recover()).resolves.toMatchObject(expected);
     expect(persist).toHaveBeenCalledTimes(1);
