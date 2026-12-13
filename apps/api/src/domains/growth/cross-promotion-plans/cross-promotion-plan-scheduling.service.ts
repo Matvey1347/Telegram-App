@@ -9,6 +9,7 @@ import { CreateCrossPromotionPlanDto } from './dto';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import {
+  assertFuturePublisherTimes,
   managedPostPayload,
   publisherPublications,
   publisherScheduleTimes,
@@ -195,15 +196,7 @@ export class CrossPromotionPlanSchedulingService {
   ) {
     // A past placement must never be moved to DRAFT by attempting to recreate
     // its already-published posts. Use the metadata PATCH flow instead.
-    if (
-      publisherScheduleTimes(dto).some(
-        (time) => !Number.isFinite(time) || time <= Date.now(),
-      )
-    ) {
-      throw new BadRequestException(
-        'Every publishing post must be scheduled in the future',
-      );
-    }
+    assertFuturePublisherTimes(publisherScheduleTimes(dto));
     const total = publisherScheduleTimes(dto).length + 2;
     const createdPosts: ScheduledPost[] = [];
     onProgress(
@@ -646,6 +639,7 @@ export class CrossPromotionPlanSchedulingService {
     );
     if (!publication || !nextPlacement || !previous)
       throw new BadRequestException('Partner-post channel placement not found');
+    assertFuturePublisherTimes([Date.parse(nextPlacement.scheduledAt)]);
     const revision = await this.plans.claimRescheduling(userId, id);
     try {
       const context = await this.plans.removalContext(userId, id);
