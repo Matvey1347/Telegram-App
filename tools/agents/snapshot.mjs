@@ -79,6 +79,9 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
   mkdirSync(join(out, "brand"), { recursive: true });
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "nexeloq-pwa-192.png"), join(out, "brand", "nexeloq.png"));
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "groshly-icon.png"), join(out, "brand", "groshly.png"));
+  for (const asset of ["claude.svg", "codex.svg"]) {
+    copyFileSync(join(HERE, "progress-site", "brand", asset), join(out, "brand", asset));
+  }
   return { out, snapshots: files.length, latest: index.at(-1) };
 }
 

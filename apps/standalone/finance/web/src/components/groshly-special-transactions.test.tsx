@@ -26,6 +26,17 @@ function snapshot() {
 }
 
 describe("Groshly special transactions", () => {
+  it("shows a receipt for Add expense and opens the expense form", () => {
+    render(<App initialData={snapshot()} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    const expense = screen.getByRole("button", { name: /Add expense/ });
+    expect(expense.querySelector("svg.lucide-receipt-text")).toBeInTheDocument();
+
+    fireEvent.click(expense);
+    expect(screen.getByRole("heading", { name: "New expense" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Add expense/ })).not.toBeInTheDocument();
+  });
+
   it("keeps an investment address and restores its details after a reload", async () => {
     const data = snapshot();
     data.investments = [{ id: "asset", name: "Fund", currency: "UAH", accountId: "a1", invested: 100, returned: 0, value: 100, events: [] }] as never;
