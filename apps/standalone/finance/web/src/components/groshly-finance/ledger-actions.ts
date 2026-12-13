@@ -217,8 +217,8 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
           payload,
         );
     } else if (draft.sharedEnabled) {
-      if (editing?.id)
-        throw new Error("Shared expense edits are not supported");
+      if (editing?.id && (draft.hadSplits || draft.extraCategoryIds?.length || (draft.sharedRows ?? []).some(row => row.debtId && row.debtId !== "new")))
+        throw new Error("Only ordinary expenses with new debts can be shared");
       const shares = (draft.sharedRows ?? []).map((row) => ({
         ...row,
         amount: parseMoneyInput(row.amount),
@@ -234,7 +234,7 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         )?.debts.items ?? [];
       // The own share is not sent: the server derives it exactly, and a float
       // subtraction here (1000 - 666.66) used to make it reject the payment.
-      await consumerFinanceObligationsApi.createSharedExpense(botId, {
+      const payload = {
         accountId: draft.accountId,
         categoryId: draft.categoryId || undefined,
         amount: String(draft.amount),
@@ -250,7 +250,18 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
           amount: String(row.amount),
           dueDate: draft.date || new Date().toISOString().slice(0, 10),
         })),
-      });
+      };
+      if (editing?.id)
+        await consumerFinanceObligationsApi.convertSharedExpense(botId, editing.id, payload);
+      else
+        await consumerFinanceObligationsApi.createSharedExpense(botId, payload);
+      if (editing?.id) {
+        try {
+          return await refreshSnapshot();
+        } catch {
+          throw new Error("SHARED_EXPENSE_SAVED_REFRESH_FAILED");
+        }
+      }
     } else {
       const splits =
         draft.type === "expense" && draft.categoryId

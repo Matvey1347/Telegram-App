@@ -80,6 +80,18 @@ export const consumerFinanceObligationsApi = {
         consumerRequest(),
       )
     ).data,
+  convertSharedExpense: async (
+    botId: string,
+    transactionId: string,
+    input: ConsumerFinanceSharedExpenseInput,
+  ) =>
+    (
+      await consumerFinanceHttp.post<ConsumerFinanceSharedExpense>(
+        `${consumerFinanceRoot(botId)}/debts/shared-expense/${encodeURIComponent(transactionId)}`,
+        input,
+        consumerRequest(),
+      )
+    ).data,
   regularPayments: async (
     botId: string,
     query: ConsumerFinanceRegularPaymentQuery,
