@@ -3,7 +3,7 @@ id: 82
 title: Удаление рекламной сделки с прошедшим или пропавшим отложенным сообщением падает с 500
 project: nexeloq
 stage: 1
-status: accepting
+status: done
 order: 12
 depends: []
 links: PR #83
