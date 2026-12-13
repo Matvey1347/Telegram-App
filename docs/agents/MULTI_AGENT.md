@@ -37,7 +37,7 @@ node tools/agents/delegate.mjs run --tier standard --kind ui \
   --task-file /path/to/task.md
 ```
 
-- `--tier quick|standard|complex|review` выбирает класс модели.
+- `--tier quick|standard|complex|critical|review` выбирает класс модели.
 - `--kind backend|tests|refactor|migration` отдаёт обычную задачу сначала Codex.
 - `--kind verify` запускает приёмку агентом (раздел «Приёмка агентом»).
 - `--author claude|codex` вместе с `--tier review` назначает ревьюера из другого
@@ -66,6 +66,13 @@ node tools/agents/delegate.mjs run --tier standard --kind ui \
 тяжёлая реализация возвращается на Codex после сброса. Идентификаторы видны в
 `delegate.mjs status`.
 
+Для подтверждённых профилей Codex, поддерживающих `serviceTier=default`,
+можно явно задать `codexDefaultServiceTierInstances: ["<id экземпляра>"]`
+в том же локальном config.json. Только перечисленным профилям маршрутизатор
+передаёт эту опцию; без списка используется настройка профиля T3. Сначала
+проверьте поддержку для каждого профиля и модели. Резервы и порядок аккаунтов
+при этом не меняются.
+
 ```bash
 node tools/agents/delegate.mjs status   # кто доступен
 node tools/agents/delegate.mjs reset    # забыть отметки о лимитах
@@ -79,7 +86,7 @@ node tools/agents/delegate.mjs reset    # забыть отметки о лим�
 - Каждая смердженная задача после деплоя получает проверяющего: координатор
   запускает `delegate.mjs run --kind verify --task-file <бриф>` на каждую задачу
   в `accepting`, подставив номер задачи и версию (SHA) деплоя.
-- `--kind verify`: модель standard (Sonnet, затем Codex medium), код не правится,
+- `--kind verify`: модель standard (Sonnet, затем Terra medium), код не правится,
   прод используется только по сценарию приёмки. Маршрутизатор сам добавляет к
   ТЗ бриф ниже.
 - Если владелец пишет новую задачу, похожую на прошлую, координатор находит
@@ -193,8 +200,7 @@ node tools/agents/delegate.mjs reset    # забыть отметки о лим�
 5. Запускает исполнителя:
    `node tools/agents/delegate.mjs run --tier <tier> --branch r<номер>-<slug> --title "R<номер> · <название>" --task-file <тз>`.
    Задачи, которые трогают публикации, расписание, Telegram-транспорт, финансы
-   или миграции, идут с `--tier complex` (сначала Fable в пределах её
-   недельной доли, затем Opus, резерв Codex high). Остальные
+   или миграции данных, идут с `--tier critical` (Sol, Fable, Opus, Sonnet). Остальные
    с `--tier standard` и `--kind`, если подходит. Маршрутизатор сам распределяет
    задачи между Claude и Codex по лимитам.
    Сайт прогресса обновляется по событиям, а не только раз в 4 часа:
@@ -234,10 +240,10 @@ node tools/agents/delegate.mjs reset    # забыть отметки о лим�
 
 Расход на Opus (~70% трат) и координацию был слишком высоким. Правила маршрутизации в `delegate.mjs`:
 
-- `--tier quick`: Haiku (поиск, сводки, мелкие правки, статусы).
-- `--tier standard`: Sonnet (по умолчанию для всех задач и правок).
-- `--tier complex`: Codex high, затем Sonnet high (трудный баг, но без Opus и Fable).
-- `--tier critical`: Fable, затем Opus, затем Codex/Sonnet. Только планирование и архитектура, публикации
+- `--tier quick`: Luna, затем Haiku (поиск, сводки, мелкие правки, статусы).
+- `--tier standard`: Terra для backend, tests, refactor и migration; Sonnet для остальных.
+- `--tier complex`: Terra high, затем Sonnet high (трудный баг, но без Opus и Fable).
+- `--tier critical`: Sol, затем Fable, Opus и Sonnet. Только планирование и архитектура, публикации
   (claim, транспорт, расписание, ВП/реклама), деньги и финансы, миграции данных на проде.
 - `--tier review`: Codex (когда лимит есть), иначе Sonnet. Opus-ревьюер только с `--critical`
   (публикации, деньги, удаление данных, миграции). Остальные ревью (UI, отчёты, инструменты, Groshly,

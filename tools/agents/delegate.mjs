@@ -34,9 +34,9 @@ const CLAUDE = (model, effort) => ({
   model,
   option: `effort=${effort}`,
 });
-const CODEX = (effort) => ({
+const CODEX = (effort, model = "gpt-6.1-terra") => ({
   family: "codex",
-  model: "gpt-6.2-sol",
+  model,
   option: `reasoningEffort=${effort}`,
 });
 
@@ -55,12 +55,12 @@ export function routeCandidates({ tier, kind, author, prefer, critical }) {
   let list;
   const sonnet = (effort) => CLAUDE("claude-sonnet-5-5", effort);
   if (tier === "quick")
-    list = [CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
+    list = [CODEX("low", "gpt-6.1-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
   else if (tier === "critical")
     list = [
+      CODEX("high", "gpt-6.2-sol"),
       CLAUDE("claude-fable-5-2", "high"),
       CLAUDE("claude-opus-5-5", "high"),
-      CODEX("high"),
       sonnet("high"),
     ];
   else if (tier === "complex")
@@ -71,7 +71,7 @@ export function routeCandidates({ tier, kind, author, prefer, critical }) {
     const claudeReviewer = critical
       ? CLAUDE("claude-opus-5-5", "high")
       : sonnet("medium");
-    const codexReviewer = CODEX(critical ? "high" : "medium");
+    const codexReviewer = CODEX(critical ? "high" : "medium", critical ? "gpt-6.2-sol" : "gpt-6.1-terra");
     list =
       author === "claude"
         ? [codexReviewer, claudeReviewer]
@@ -248,7 +248,14 @@ function refreshSite() {
   } catch {}
 }
 
-function attempt(candidate, instance, opts) {
+export function candidateOptions(candidate, instance, config) {
+  const options = [candidate.option];
+  if (candidate.family === "codex" && Array.isArray(config.codexDefaultServiceTierInstances) &&
+      config.codexDefaultServiceTierInstances.includes(instance)) options.push("serviceTier=default");
+  return options;
+}
+
+function attempt(candidate, instance, opts, config) {
   const args = [
     "thread",
     "start",
@@ -259,7 +266,8 @@ function attempt(candidate, instance, opts) {
     "--model",
     candidate.model,
   ];
-  args.push("--option", candidate.option, "--json");
+  for (const option of candidateOptions(candidate, instance, config)) args.push("--option", option);
+  args.push("--json");
   if (opts.title) args.push("--title", opts.title);
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
@@ -417,7 +425,7 @@ async function main() {
         opts.branch && attempts > 1
           ? `${opts.branch}-${attempts}`
           : opts.branch;
-      const result = attempt(candidate, instance, { ...opts, branch });
+      const result = attempt(candidate, instance, { ...opts, branch }, config);
       if (result.error && LIMIT_PATTERN.test(result.error)) {
         state.exhausted[instance] = Date.now() + COOLDOWN_MS[candidate.family];
         saveState(state);
