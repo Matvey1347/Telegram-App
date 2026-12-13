@@ -14,7 +14,9 @@ import { formatDateTime } from "@/lib/date-format";
 import { crossPromotionPlanKeys, crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { channelLocalDateKey, zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { apiErrorMessage } from "@/lib/http/api-client";
+import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import {
+  localTimeExists,
   movablePublications,
   publicationMoveProblems,
   publicationMoveTargetError,
@@ -51,12 +53,21 @@ function MoveModalBody({
   });
   const [time, setTime] = useState("");
   const [note, setNote] = useState<string | null>(null);
+  const [requested, setRequested] = useState(false);
   const selected = publications.find(({ id }) => id === publicationId) ?? publications[0];
 
   const target = date && time ? zonedDateTimeToUtc(date, time, timezone) : null;
-  const targetError = selected
-    ? publicationMoveTargetError(selected.from, target && !Number.isNaN(target.getTime()) ? target : null, openedAt)
-    : "Nothing to move.";
+  const validTarget = target && !Number.isNaN(target.getTime()) ? target : null;
+  const targetError = !selected
+    ? "Nothing to move."
+    : validTarget && !localTimeExists(validTarget, time, timezone)
+      ? "This local time does not exist (clocks change). Choose another."
+      : publicationMoveTargetError(selected.from, validTarget, openedAt);
+
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined });
+    void qc.invalidateQueries({ queryKey: telegramPublicationScheduleKeys.calendarRoot() });
+  };
 
   const move = useMutation({
     mutationFn: () =>
@@ -66,8 +77,10 @@ function MoveModalBody({
       }),
     onSuccess: ({ channels }) => {
       const { pending } = publicationMoveProblems(channels);
-      void qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined });
+      refresh();
       if (pending.length) {
+        // The snapshot's `from` is stale now: do not offer another request.
+        setRequested(true);
         setNote("Telegram has not confirmed every channel yet. The time updates itself when it does.");
         return;
       }
@@ -75,13 +88,14 @@ function MoveModalBody({
     },
     onError: (error) => {
       const body = (error as { response?: { data?: MoveBody } }).response?.data;
-      const refused = publicationMoveProblems(body?.channels ?? []).refused;
+      const { refused, pending } = publicationMoveProblems(body?.channels ?? []);
       setNote(
         refused.length
-          ? `Telegram refused the move: ${refused.map(({ error: why }) => why ?? "no reason given").join("; ")}`
+          ? `Telegram refused the move: ${refused.map(({ error: why }) => why ?? "no reason given").join("; ")}${pending.length ? `. ${pending.length} channel(s) are still moving.` : ""}`
           : (body?.message ?? apiErrorMessage(error)),
       );
-      void qc.invalidateQueries({ queryKey: crossPromotionPlanKeys.combined });
+      if (body?.channels?.length) setRequested(true);
+      refresh();
     },
   });
 
@@ -96,7 +110,7 @@ function MoveModalBody({
           <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
           <Button
             type="button"
-            disabled={Boolean(targetError) || move.isPending}
+            disabled={Boolean(targetError) || move.isPending || requested}
             onClick={() => { setNote(null); move.mutate(); }}
           >
             {move.isPending ? "Moving…" : "Move"}
@@ -111,7 +125,12 @@ function MoveModalBody({
               <select
                 className="w-full rounded-lg border border-neutral-700 bg-neutral-950 px-2 py-2 text-sm"
                 value={selected.id}
-                onChange={(event) => setPublicationId(event.target.value)}
+                onChange={(event) => {
+                  const next = publications.find(({ id }) => id === event.target.value);
+                  setPublicationId(event.target.value);
+                  setDate(next ? channelLocalDateKey(next.from, timezone) : "");
+                  setTime("");
+                }}
               >
                 {publications.map(({ id, from }, index) => (
                   <option key={id} value={id}>

@@ -9,16 +9,31 @@ export const PUBLICATION_MOVE_MIN_LEAD_MS = 10 * 60 * 1000;
 
 export type MovablePublication = {
   id: string;
-  /** The time the publication shows now: its earliest placement. */
+  /** The time the publication shows now (the same for every channel). */
   from: string;
 };
 
-function earliest(placements: CrossPromotionChannelPlacementInput[]) {
-  return placements.reduce<string | null>(
-    (best, { scheduledAt }) =>
-      !best || Date.parse(scheduledAt) < Date.parse(best) ? scheduledAt : best,
-    null,
-  );
+const seconds = (iso: string) => Math.floor(Date.parse(iso) / 1000);
+
+/**
+ * The one time all placements share. The API moves only the channels that
+ * show `from`, so a publication whose channels differ is not offered.
+ */
+function sharedTime(placements: CrossPromotionChannelPlacementInput[]) {
+  const first = placements[0]?.scheduledAt;
+  return first &&
+    placements.every(({ scheduledAt }) => seconds(scheduledAt) === seconds(first))
+    ? first
+    : null;
+}
+
+/** False for a local time that does not exist (spring-forward gap). */
+export function localTimeExists(target: Date, time: string, timezone: string) {
+  const shown = new Intl.DateTimeFormat("en-GB", {
+    timeZone: timezone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+  }).format(target);
+  const [hours = "", minutes = ""] = time.split(":");
+  return shown === `${hours.padStart(2, "0")}:${minutes}`;
 }
 
 /** Own-channel publications that are still far enough in the future to move. */
@@ -29,7 +44,7 @@ export function movablePublications(
   if (plan.status !== "SCHEDULED" && plan.status !== "ACTIVE") return [];
   const publications = plan.publicationPost.publisherPublications ?? [];
   return publications.flatMap((publication) => {
-    const from = earliest(publication.placements);
+    const from = sharedTime(publication.placements);
     return from && Date.parse(from) - now > PUBLICATION_MOVE_MIN_LEAD_MS
       ? [{ id: publication.id, from }]
       : [];
