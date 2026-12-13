@@ -105,7 +105,7 @@ describe("Groshly category: form → POST → cache", () => {
     expect(picker).toHaveTextContent("✨");
     if (manual) {
       fireEvent.click(picker);
-      fireEvent.click(await screen.findByRole("button", { name: "Travel", exact: true }));
+      fireEvent.click(await screen.findByRole("button", { name: "Travel" }));
       fireEvent.click(screen.getByRole("button", { name: /rocket 🚀/i }));
     }
     fireEvent.change(name, { target: { value: "фруктики" } });
