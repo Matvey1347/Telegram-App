@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import type { Prisma } from '@prisma/client';
 import type {
   WorkspaceJobKind,
   WorkspaceJobPhase,
@@ -95,7 +96,20 @@ export type WorkspaceJobKindDefinition = {
    * a step makes the job run again after a pause.
    */
   run(context: WorkspaceJobRunContext): Promise<WorkspaceJobRunResult>;
+  /**
+   * For a kind whose item is also changed by requests outside a job. Runs
+   * `activate` — the one write that makes a job of the item active — inside
+   * the section's own transaction, where the section refuses while such a
+   * request is at work. The write must use the given client: only then does
+   * it end with the transaction that excludes the request.
+   */
+  exclusive?<T>(
+    item: { workspaceId: string; subjectId: string },
+    activate: (db: WorkspaceJobWriter) => Promise<T>,
+  ): Promise<T>;
 };
+
+export type WorkspaceJobWriter = Pick<Prisma.TransactionClient, 'workspaceJob'>;
 
 @Injectable()
 export class WorkspaceJobRegistry {
@@ -114,5 +128,22 @@ export class WorkspaceJobRegistry {
 
   kinds() {
     return [...this.definitions.keys()];
+  }
+
+  /**
+   * Runs the write that makes a job active. A kind whose item is also changed
+   * by requests outside a job runs it in its own transaction, so that the job
+   * and such a request cannot both pass. The answer comes after the commit.
+   */
+  activate<T>(
+    job: { kind: string; workspaceId: string; subjectId?: string | null },
+    plain: WorkspaceJobWriter,
+    write: (db: WorkspaceJobWriter) => Promise<T>,
+  ): Promise<T> {
+    const definition = this.get(job.kind);
+    const { workspaceId, subjectId } = job;
+    return definition?.exclusive && subjectId
+      ? definition.exclusive({ workspaceId, subjectId }, write)
+      : write(plain);
   }
 }

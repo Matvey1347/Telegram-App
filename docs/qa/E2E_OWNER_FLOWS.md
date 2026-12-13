@@ -13,9 +13,11 @@ DATABASE_URL="$E2E_DATABASE_URL" pnpm db:deploy:safe
 # 2. Builds the stack serves (web must be built against the local API)
 pnpm --filter api build
 NEXT_PUBLIC_API_URL=http://localhost:4000/api pnpm --filter web build
-# 3. Start API :4000 + web :3000, run scenarios, stop both
+pnpm --filter @telegram-system/finance-web build
+# 3. Start API :4000 and web :3000 (Groshly :3001 for the refund), then run and stop
 pnpm test:e2e            # all scenarios
 pnpm test:e2e vp         # only scenario files whose name contains "vp"
+pnpm test:e2e groshly-partial-refund
 ```
 
 Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
@@ -36,9 +38,18 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 
 | Scenario | Covers |
 |---|---|
-| `vp-create-edit` | VP draft created in the UI on a chosen channel; reopened with saved values |
+| `vp-create-edit` | Create and reopen a VP draft on a simulated channel. Clear its post and click Update to verify that validation preserves the original draft. Then edit the title and post and click Save draft. After reload, the same draft shows both edits, stays in Draft, and has no placements or scheduling job. |
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
+| `groshly-partial-refund` | Partial reimbursement against a shared purchase preserves the original amount, creates one repayment, and credits the account after a cold-cache reload |
+| `groshly-recurring-payment` | Existing payment moved to another account and marked required; database and reopened editor agree after a cold-cache reload |
+
+The Groshly scenarios use a dormant bot and a one-time browser transfer to
+establish the real session without Telegram. The refund scenario uses the
+standalone Groshly web host with the local API. Open the $100 purchase in
+Transactions, record a $25 repayment against the $60 debt, then reload
+Transactions. The purchase still shows $100, the repayment preview shows $35
+remaining, and the account balance is $125.
 
 ## Adding a scenario for a fixed bug
 
@@ -55,6 +66,4 @@ scenarios ~30 s). Not run on pushes to `main`.
 ## Backlog (next PRs)
 
 Full VP edit/activation (promo + tracking link), ad edit, campaign link,
-rescheduling, Groshly refund/debt transaction and recurring payment.
-Known gap: updating a saved VP draft from the UI (`Update`) stays blocked by
-form validation even with promo/link/post title filled; investigate separately.
+rescheduling, and additional Groshly debt flows.

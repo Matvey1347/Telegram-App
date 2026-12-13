@@ -1,6 +1,13 @@
+import { ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { ResponseCacheService } from '../../../common/response-cache.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  ALL_CACHED,
+  cachedReads,
+  STALE_FOR_WORKSPACE,
+} from './__fixtures__/cached-reads';
 import { WorkspaceJobRegistry } from './workspace-job-registry.service';
 import type { WorkspaceJobRunner } from './workspace-job-runner.service';
 import { nextPollInMs, toWorkspaceJob } from './workspace-job.mapper';
@@ -183,13 +190,15 @@ function setup() {
   registry.register({ kind: 'cross_promotion.schedule', authorize, run });
   registry.register({ kind: 'ad_sale.checkout', authorize, run });
   const runner = { wake: jest.fn(), notifyCancel: jest.fn() };
+  const cache = new ResponseCacheService();
   const service = new WorkspaceJobsService(
     prisma as unknown as PrismaService,
     workspace as unknown as WorkspaceService,
     registry,
     runner as unknown as WorkspaceJobRunner,
+    cache,
   );
-  return { prisma, workspace, authorize, service, runner };
+  return { prisma, workspace, authorize, service, runner, cache, registry };
 }
 
 const admission = (
@@ -287,6 +296,118 @@ describe('WorkspaceJobsService', () => {
     await expect(
       service.assertSubjectIdle('editor', plan),
     ).resolves.toBeUndefined();
+  });
+
+  // Under a row lock the caller holds, only a statement of the caller's own
+  // transaction may look: another connection could wait for the pool.
+  it('looks for the job of an item through the transaction of the caller', async () => {
+    const { service } = setup();
+    const plan = { type: 'CROSS_PROMOTION_PLAN', id: 'plan-1' } as const;
+    const findFirst = jest.fn().mockResolvedValue({ id: 'job-in-tx' });
+    const tx = { workspaceJob: { findFirst } } as never;
+
+    await expect(
+      service.assertSubjectIdleIn(tx, 'w1', plan),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'WORKSPACE_JOB_SUBJECT_BUSY',
+        details: { jobId: 'job-in-tx' },
+      },
+    });
+    expect(findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'w1',
+          subjectId: 'plan-1',
+        }) as unknown,
+      }),
+    );
+    findFirst.mockResolvedValue(null);
+    await expect(
+      service.assertSubjectIdleIn(tx, 'w1', plan),
+    ).resolves.toBeUndefined();
+  });
+
+  describe('a kind whose item is also changed outside a job', () => {
+    /** The section's transaction: it ends, and only then the job is seen. */
+    function exclusiveSetup() {
+      const context = setup();
+      const order: string[] = [];
+      context.runner.wake.mockImplementation(() => order.push('wake'));
+      const exclusive = jest.fn(
+        async (_item: unknown, write: (db: unknown) => Promise<unknown>) => {
+          const written = await write(context.prisma);
+          order.push('commit');
+          return written;
+        },
+      );
+      context.registry.get('cross_promotion.schedule')!.exclusive =
+        exclusive as never;
+      return { ...context, exclusive, order };
+    }
+    const held = new ConflictException('held by a request');
+
+    it('makes a job active inside the exclusion of its section and wakes the runner after it', async () => {
+      const { service, prisma, exclusive, order } = exclusiveSetup();
+
+      const { job } = await service.admit(admission());
+
+      expect(exclusive).toHaveBeenCalledWith(
+        { workspaceId: 'w1', subjectId: 'plan-1' },
+        expect.any(Function),
+      );
+      expect(order).toEqual(['commit', 'wake']);
+      expect(prisma.rows).toHaveLength(1);
+
+      // A retry makes the job active again: the same exclusion.
+      prisma.rows[0].status = 'FAILED';
+      order.length = 0;
+      await service.retry('author', job.id);
+      expect(exclusive).toHaveBeenCalledTimes(2);
+      expect(order).toEqual(['commit', 'wake']);
+      expect(prisma.rows[0].status).toBe('QUEUED');
+    });
+
+    it('admits and retries nothing when the section refuses', async () => {
+      const { service, prisma, exclusive, runner } = exclusiveSetup();
+      const { job } = await service.admit(admission());
+      prisma.rows[0].status = 'PARTIAL';
+      runner.wake.mockClear();
+      exclusive.mockRejectedValue(held);
+
+      await expect(service.retry('author', job.id)).rejects.toBe(held);
+      await expect(
+        service.admit(admission({ idempotencyKey: 'key-00000002' })),
+      ).rejects.toBe(held);
+
+      expect(prisma.rows).toHaveLength(1);
+      expect(prisma.rows[0].status).toBe('PARTIAL');
+      expect(runner.wake).not.toHaveBeenCalled();
+    });
+
+    it('asks no section about a job that has no item', async () => {
+      const { service, exclusive } = exclusiveSetup();
+
+      await service.admit(admission({ subject: null }));
+
+      expect(exclusive).not.toHaveBeenCalled();
+    });
+
+    // A duplicate key or a busy item is told from the error of the write.
+    it('still names the job that holds the item when the write is refused as a duplicate', async () => {
+      const { service, prisma } = exclusiveSetup();
+      const first = await service.admit(admission());
+
+      await expect(
+        service.admit(admission({ idempotencyKey: 'key-00000002' })),
+      ).rejects.toMatchObject({
+        response: {
+          code: 'WORKSPACE_JOB_SUBJECT_BUSY',
+          details: { jobId: first.job.id },
+        },
+      });
+      expect(prisma.rows).toHaveLength(1);
+    });
   });
 
   it('refuses a missing key and an unregistered kind before any write', async () => {
@@ -732,6 +853,55 @@ describe('WorkspaceJobsService', () => {
     await expect(service.listActive('author', 'all')).rejects.toMatchObject({
       response: { code: 'WORKSPACE_JOB_SCOPE_UNSUPPORTED' },
     });
+  });
+
+  it('makes every member read the workspace again when a job takes or frees an item', async () => {
+    const { service, cache } = setup();
+    const { read } = await cachedReads(cache);
+
+    // Admitted: the card of the item shows the job to everyone.
+    const { job } = await service.admit(admission());
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
+
+    // A repeated form creates nothing, so nothing has changed.
+    await service.admit(admission());
+    expect(await read()).toEqual(ALL_CACHED);
+
+    // Cancelled while it waited: the item is free again.
+    await service.cancel('author', job.id);
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
+  });
+
+  it('keeps cached reads when a cancel only flags a job that still runs', async () => {
+    const { service, prisma, cache } = setup();
+    const { job } = await service.admit(admission());
+    Object.assign(prisma.rows[0], {
+      status: 'RUNNING',
+      leaseToken: 'lease-1',
+      leaseUntil: new Date(Date.now() + 60_000),
+    });
+    const { read } = await cachedReads(cache);
+
+    await service.cancel('author', job.id);
+
+    expect(prisma.rows[0].status).toBe('RUNNING');
+    expect(await read()).toEqual(ALL_CACHED);
+  });
+
+  it('makes every member read the workspace again when a job is retried', async () => {
+    const { service, prisma, cache } = setup();
+    const { job } = await service.admit(admission());
+    Object.assign(prisma.rows[0], {
+      status: 'PARTIAL',
+      finishedAt: new Date(),
+      expiresAt: new Date(),
+    });
+    const { read } = await cachedReads(cache);
+
+    await service.retry('author', job.id);
+
+    expect(prisma.rows[0].status).toBe('QUEUED');
+    expect(await read()).toEqual(STALE_FOR_WORKSPACE);
   });
 
   it('returns a partial job to the queue under the same id', async () => {

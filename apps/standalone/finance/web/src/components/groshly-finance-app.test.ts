@@ -473,23 +473,28 @@ describe("Groshly ledger actions", () => {
 
     try {
       const { saveLedgerEntry } = groshlyLedgerActions("test-bot", model);
-      const snapshot = await saveLedgerEntry({
-        draft: {
-          accountId: "account-1",
-          fromId: "account-1",
-          toId: "",
-          type: "expense",
-          amount: "1000",
-          title: "Dinner",
-          date: "2026-10-26",
-          sharedEnabled: true,
-          sharedRows: [
-            { amount: "333.33", debtId: "new", person: "Ana" },
-            // Picking an existing debt leaves the typed name empty.
-            { amount: "333.33", debtId: "debt-bob", person: "" },
-          ],
-        },
-      });
+      const draft = {
+        accountId: "account-1",
+        fromId: "account-1",
+        toId: "",
+        type: "expense",
+        amount: "1000",
+        title: "Dinner",
+        date: "2026-10-26",
+        sharedEnabled: true,
+        sharedRows: [
+          { amount: "333,33", debtId: "new", person: "Ana" },
+          // Picking an existing debt leaves the typed name empty.
+          { amount: "333.33", debtId: "debt-bob", person: "" },
+        ],
+      };
+      for (const amount of ["12.", "1e3"]) {
+        await expect(saveLedgerEntry({
+          draft: { ...draft, sharedRows: [...draft.sharedRows, { amount, person: "Other" }] },
+        })).rejects.toThrow("Enter a complete positive amount for each participant");
+        expect(create).not.toHaveBeenCalled();
+      }
+      const snapshot = await saveLedgerEntry({ draft });
 
       expect(snapshot).toBe("refreshed");
       const payload = create.mock.calls[0]?.[1];

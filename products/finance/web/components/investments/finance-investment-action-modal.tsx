@@ -24,6 +24,8 @@ import {
 } from "@consumer-finance/web/lib/assets/consumer-finance-assets";
 import { formatMoney } from "@consumer-finance/web/lib/formatters/consumer-finance-money";
 
+import { normalizeFinanceDecimal, normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
+
 export type InvestmentAction =
   | "CONTRIBUTION"
   | "RETURN"
@@ -80,16 +82,26 @@ export function FinanceInvestmentActionModal({
           : t.closeInvestment;
   const cashFlow = action === "CONTRIBUTION" || action === "RETURN";
   const closing = action === "CLOSE";
+  const needsAmount = cashFlow || (closing && amount !== "");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const normalizedValue = normalizeFinanceDecimal(value);
+  const valid =
+    !pending &&
+    (!needsAmount || (!!selectedAccount && normalizedAmount !== null)) &&
+    (action !== "VALUATION" ||
+      (normalizedValue !== null &&
+        (!normalizedValue.startsWith("-") || !/[1-9]/.test(normalizedValue))));
   return (
     <Modal open={open} onClose={onClose} title={`${title}: ${investment.name}`}>
       <form
         className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
+          if (!valid) return;
           onSubmit({
-            accountId: cashFlow || (closing && amount) ? accountId : undefined,
-            amount: cashFlow || closing ? amount || undefined : undefined,
-            value: action === "VALUATION" ? value : undefined,
+            accountId: needsAmount ? accountId : undefined,
+            amount: needsAmount ? normalizedAmount ?? undefined : undefined,
+            value: action === "VALUATION" ? normalizedValue?.replace(/^-/, "") : undefined,
             occurredAt: dateInputToIso(date),
             note: note.trim() || undefined,
             correctsValuationId: corrects || undefined,
@@ -200,12 +212,7 @@ export function FinanceInvestmentActionModal({
           </Button>
           <Button
             type="submit"
-            disabled={
-              pending ||
-              (cashFlow && (!accountId || Number(amount) <= 0)) ||
-              (action === "VALUATION" && (value === "" || Number(value) < 0)) ||
-              (closing && !!amount && (!accountId || Number(amount) <= 0))
-            }
+            disabled={!valid}
           >
             {pending ? t.saving : title}
           </Button>

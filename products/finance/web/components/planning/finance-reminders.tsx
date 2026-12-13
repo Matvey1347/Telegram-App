@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { ConsumerFinanceReminder } from "@telegram-system/shared";
 import {
@@ -33,6 +34,9 @@ export function FinanceReminders({
   const client = useQueryClient();
   const [name, setName] = useState("");
   const [amount, setAmount] = useState("");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [dayOfMonth, setDayOfMonth] = useState("1");
   const [offset, setOffset] = useState("60");
   const reminders = useQuery({
@@ -40,7 +44,7 @@ export function FinanceReminders({
     queryFn: () => consumerFinanceApi.reminders(botId),
   });
   const create = useMutation({
-    mutationFn: () =>
+    mutationFn: (amount: string) =>
       consumerFinanceApi.createReminder(botId, {
         name: name.trim(),
         amount,
@@ -59,7 +63,7 @@ export function FinanceReminders({
   });
   const valid =
     name.trim() &&
-    Number(amount) > 0 &&
+    normalizedAmount &&
     Number(dayOfMonth) >= 1 &&
     Number(dayOfMonth) <= 28 &&
     Number(offset) >= 0;
@@ -75,9 +79,10 @@ export function FinanceReminders({
             onChange={(event) => setName(event.target.value)}
           />
         </FormField>
-        <FormField label={t.reminderAmount}>
+        <FormField label={t.reminderAmount} error={amountError}>
           <Input
             inputMode="decimal"
+            aria-invalid={!!amountError}
             suffix={currency}
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
@@ -107,7 +112,9 @@ export function FinanceReminders({
       <Button
         className="mt-3"
         disabled={!valid || create.isPending}
-        onClick={() => create.mutate()}
+        onClick={() => {
+          if (valid && normalizedAmount) create.mutate(normalizedAmount);
+        }}
       >
         {create.isPending ? t.saving : t.addReminder}
       </Button>

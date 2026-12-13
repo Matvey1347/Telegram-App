@@ -1,5 +1,6 @@
+import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { renderWithI18n as render } from "@/test/render-with-i18n";
 import { CrossPromotionPlanModal } from "./cross-promotion-plan-modal";
@@ -8,8 +9,12 @@ vi.mock("@/providers/toast-provider", () => ({
   useAppToast: () => ({ pushToast: vi.fn() }),
 }));
 
+function createQueryClient() {
+  return new QueryClient({ defaultOptions: { queries: { enabled: false } } });
+}
+
 it("numbers the mutual-promotion sections and keeps creation actions in the dialog footer", async () => {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const client = createQueryClient();
   const onSubmit = vi.fn();
   render(
     <QueryClientProvider client={client}>
@@ -40,5 +45,104 @@ it("numbers the mutual-promotion sections and keeps creation actions in the dial
   expect(save.parentElement).toBe(schedule.parentElement);
   fireEvent.click(schedule);
   expect(screen.getByText("Fix the highlighted fields before saving.")).toBeVisible();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+const post = { title: "", text: "Partner copy", imageUrls: [], buttonRows: [] };
+const draftTitle = "Saved mutual promotion";
+const scheduledAt = "2026-12-20T12:00:00.000Z";
+const formDraft = {
+  title: draftTitle,
+  publisherIds: [],
+  post,
+  date: "2026-12-20",
+  time: "12:00",
+};
+const savedPlan = {
+  id: "saved-promotion",
+  kind: "DIRECT_MUTUAL",
+  title: draftTitle,
+  status: "DRAFT",
+  publicationPost: { ...post, formDraft },
+  scheduledAt,
+  createdAt: scheduledAt,
+  updatedAt: scheduledAt,
+  iconPresentation: null,
+  activeJob: null,
+  placementPostIds: [],
+  publisherChannelIds: [],
+  partnerChannelIds: [],
+  targets: [],
+  baselineTargetCounters: [],
+  baselinePublisherSubscribers: [],
+  targetResults: [],
+  publisherResults: [],
+  partnerResults: [],
+} satisfies Omit<CrossPromotionPlan, "publicationPost"> & {
+  publicationPost: CrossPromotionPlan["publicationPost"] & { formDraft: unknown };
+};
+
+function renderSavedPlan(initial: CrossPromotionPlan) {
+  const client = createQueryClient();
+  const onSaveDraft = vi.fn().mockResolvedValue(undefined);
+  const onSubmit = vi.fn();
+  const onClose = vi.fn();
+  render(
+    <QueryClientProvider client={client}>
+      <CrossPromotionPlanModal
+        open
+        kind={initial.kind}
+        initial={initial}
+        mode="edit"
+        channels={[]}
+        networks={[]}
+        loading={false}
+        saving={false}
+        onClose={onClose}
+        onSubmit={onSubmit}
+        onSaveDraft={onSaveDraft}
+      />
+    </QueryClientProvider>,
+  );
+  return { onSaveDraft, onSubmit, onClose };
+}
+
+it("saves edits to the same server draft without scheduling", async () => {
+  const { onSaveDraft, onSubmit, onClose } = renderSavedPlan(savedPlan);
+
+  fireEvent.change(await screen.findByDisplayValue(draftTitle), {
+    target: { value: "Edited mutual promotion" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Save draft" }));
+
+  await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
+  expect(onSaveDraft).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({ title: "Edited mutual promotion", post }),
+    savedPlan.id,
+  );
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it.each<[string, Partial<CrossPromotionPlan>]>([
+  ["scheduled", { status: "SCHEDULED" }],
+  ["partially placed", {
+    placementPostIds: [{ telegramChannelId: "test-channel", managedPostId: "already-placed" }],
+  }],
+  ["has an active job", {
+    activeJob: {
+      id: "schedule-job",
+      kind: "cross_promotion.schedule",
+      status: "RUNNING",
+      progress: { phase: "CREATING_POSTS", completed: 1, total: 3, failed: 0 },
+    },
+  }],
+  ["has no saved form draft", { publicationPost: post }],
+])("hides Save draft when the plan %s", async (_reason, overrides) => {
+  const { onSaveDraft, onSubmit } = renderSavedPlan({ ...savedPlan, ...overrides });
+
+  expect(await screen.findByDisplayValue(draftTitle)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Update" })).toBeVisible();
+  expect(onSaveDraft).not.toHaveBeenCalled();
   expect(onSubmit).not.toHaveBeenCalled();
 });

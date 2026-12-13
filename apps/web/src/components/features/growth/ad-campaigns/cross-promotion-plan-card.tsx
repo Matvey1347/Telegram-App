@@ -6,6 +6,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramChannelAvatarList } from "@/components/features/telegram/telegram/telegram-channel-avatar-list";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { CardActionsMenu, CardMenuAction } from "@/components/ui/card-actions-menu";
+import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 import { formatDateTime } from "@/lib/date-format";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
@@ -113,7 +114,7 @@ export function CrossPromotionPlanCard({
                   onClick={() => onEdit(plan)}
                 />
               ) : null}
-              {plan.status === "DRAFT" && plan.lastError && onResume ? (
+              {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob ? (
                 <CardMenuAction
                   label="Continue scheduling"
                   icon={<RefreshCw size={16} />}
@@ -164,7 +165,9 @@ export function CrossPromotionPlanCard({
         ) : null}
       </div>
 
-      {plan.status === "DRAFT" ? (
+      {plan.activeJob ? (
+        <WorkspaceJobProgress summary={plan.activeJob} className="pointer-events-none relative mx-4 mt-3" />
+      ) : plan.status === "DRAFT" ? (
         <div
           className={`pointer-events-none relative mx-4 mt-3 rounded-lg border p-3 text-xs ${plan.lastError ? "border-rose-900/70 bg-rose-950/20 text-rose-200" : "border-blue-900/70 bg-blue-950/20 text-blue-100"}`}
         >

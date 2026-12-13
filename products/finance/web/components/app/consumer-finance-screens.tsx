@@ -18,7 +18,6 @@ import type {
   ConsumerFinanceScreen,
   ConsumerFinanceSurface,
 } from "@consumer-finance/web/components/app/consumer-finance-navigation";
-import { FinanceDebtEditor } from "@consumer-finance/web/components/obligations/finance-debt-editor";
 import { FinanceInvestmentCreateModal } from "@consumer-finance/web/components/investments/finance-investment-create-modal";
 export type { ConsumerFinanceScreen } from "@consumer-finance/web/components/app/consumer-finance-navigation";
 
@@ -275,17 +274,6 @@ export function ConsumerFinanceScreens({
           onSpecialAction={onSpecialAction}
         />
       ) : null}
-      {openEntityAction === "debt" ? (
-        <FinanceDebtEditor
-          key={`global-debt:${actionRequestId}`}
-          botId={botId}
-          editing={null}
-          locale={locale}
-          timezone={financeProfile.timezone}
-          onClose={onActionClose}
-          onSaved={onActionClose}
-        />
-      ) : null}
       {openEntityAction === "investment" ? (
         <FinanceInvestmentCreateModal
           key={`global-investment:${actionRequestId}`}
@@ -295,15 +283,16 @@ export function ConsumerFinanceScreens({
           onClose={onActionClose}
         />
       ) : null}
-      {screen === "debts" && (
+      {(screen === "debts" || openEntityAction === "debt") && (
         <FinanceDebts
-          key={financeProfile.id}
+          key={openEntityAction === "debt" ? `global-debt:${financeProfile.id}:${actionRequestId}` : financeProfile.id}
+          onQuickCreateClose={openEntityAction === "debt" ? onActionClose : undefined}
           profileId={financeProfile.id}
           botId={botId}
           locale={locale}
           timezone={financeProfile.timezone}
-          target={debtTarget}
-          targetMalformed={debtTargetMalformed}
+          target={openEntityAction === "debt" ? null : debtTarget}
+          targetMalformed={openEntityAction !== "debt" && debtTargetMalformed}
         />
       )}
       {screen === "regular-payments" && (

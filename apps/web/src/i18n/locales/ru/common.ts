@@ -439,6 +439,7 @@ const common = {
   "common.stopOperation": "Остановить операцию",
   "common.closeNotification": "Закрыть уведомление",
   "workspaceJobs.title": "Фоновое задание",
+  "workspaceJobs.kind.cross_promotion.schedule": "Планирование взаимопиара",
   "workspaceJobs.queued": "Ждёт в очереди…",
   "workspaceJobs.stopping": "Останавливаю…",
   "workspaceJobs.phase.VALIDATING": "Проверяю данные",
