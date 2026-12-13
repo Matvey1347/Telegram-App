@@ -4,7 +4,7 @@ title: Повтор задачи 85: на проде Railway нет окна о�
 project: nexeloq
 stage: 1
 origin: agent
-status: ready
+status: queued
 order: 9
 depends: []
 links: повтор задачи 85; PR #90
