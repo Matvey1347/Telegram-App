@@ -38,7 +38,7 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 
 | Scenario | Covers |
 |---|---|
-| `vp-create-edit` | VP draft created in the UI on a chosen channel; reopened with saved values |
+| `vp-create-edit` | Create and reopen a VP draft on a simulated channel, change its title, clear the post, and click Update. Validation rejects the edit. After reload, the same draft shows the original title and post, with no placements created. |
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
 | `groshly-partial-refund` | Partial reimbursement against a shared purchase preserves the original amount, creates one repayment, and credits the account after a cold-cache reload |
@@ -67,5 +67,5 @@ scenarios ~30 s). Not run on pushes to `main`.
 
 Full VP edit/activation (promo + tracking link), ad edit, campaign link,
 rescheduling, and additional Groshly debt flows.
-Known gap: updating a saved VP draft from the UI (`Update`) stays blocked by
-form validation even with promo/link/post title filled; investigate separately.
+Saving changes to an existing VP while keeping it in Draft remains uncovered.
+The editor's `Update` action validates and submits for scheduling.
