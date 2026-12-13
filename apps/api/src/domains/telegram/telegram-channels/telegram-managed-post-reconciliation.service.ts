@@ -324,7 +324,11 @@ export class TelegramManagedPostReconciliationService {
             (message) => [message.id, message] as const,
           ),
         );
-        return { ...remote, recentPublished: [...recentPublished.values()] };
+        return {
+          ...remote,
+          senderId: account.id,
+          recentPublished: [...recentPublished.values()],
+        };
       },
       repairDependants: (workspaceId, channelId, postId, publishedAt) =>
         this.repairScheduledPostDependants(

@@ -317,7 +317,10 @@ export class TelegramMtprotoChannelResolution {
     const storedPeer = this.storedInputPeer(channel);
     if (storedPeer) {
       const entity = await this.tryResolveEntity(client, storedPeer);
-      if (matches(entity)) return resolve(entity, storedPeer, 'stored-peer');
+      if (matches(entity)) {
+        const accountPeer = await this.tryResolvePeer(client, entity);
+        return resolve(entity, accountPeer ?? storedPeer, 'stored-peer');
+      }
     }
 
     const username = normalizeTelegramUsername(channel.username);

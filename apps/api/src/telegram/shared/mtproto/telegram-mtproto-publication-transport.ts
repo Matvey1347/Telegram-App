@@ -411,6 +411,15 @@ export class TelegramMtprotoPublicationTransport {
         const scheduled = Array.isArray((scheduledResult as any)?.messages)
           ? (scheduledResult as any).messages
           : [];
+        let scheduledLookupComplete = false;
+        if (scheduledResult) {
+          try {
+            completeTelegramScheduledMessages(scheduledResult);
+            scheduledLookupComplete = true;
+          } catch {
+            // Partial results still preserve positive publication evidence.
+          }
+        }
         const serialize = (message: any, isScheduled: boolean) =>
           this.serializeManagedPostMessage(message, isScheduled);
         return {
@@ -418,6 +427,7 @@ export class TelegramMtprotoPublicationTransport {
             .filter((message) => message?.id && message?.date)
             .map((message) => serialize(message, false)),
           recentPublishedComplete,
+          scheduledLookupComplete,
           recentPublished: recentPublished
             .filter((message) => message?.id && message?.date)
             .map((message) => serialize(message, false)),
