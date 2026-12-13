@@ -248,7 +248,7 @@ test("effective reserves appear in collected accounts and stale windows are unkn
   const routing = { ...config, temporaryCodexPlus: { proInstance: "codex_pro" },
     accounts: { claude: { minFreeWeeklyPct: 40 }, [OWNER]: { minFreeWeeklyPct: 50 } } };
   const reading = { observedAt: now.toISOString(), weeklyPct: 90, weeklyResetsAt: "2026-12-13T13:00:00Z" };
-  const accounts = buildAccounts({ config: routing, t3: { claude: reading, codexByInstance: { codex_pro: { ...reading, plan: "pro" } } }, codex: { accounts: {} } });
+  const accounts = buildAccounts({ config: routing, now, t3: { claude: reading, codexByInstance: { codex_pro: { ...reading, plan: "pro" } } }, codex: { accounts: {} } });
   assert.equal(accounts.find(a => a.id === "claude").minFreeWeeklyPct, 0);
   assert.equal(accounts.find(a => a.id === OWNER).minFreeWeeklyPct, 10);
   const snapshot = buildSnapshot({ tasks: [], state: { accounts }, now });
@@ -283,4 +283,39 @@ test("failed or unusable direct reads do not hide a fresh Pro reserve observatio
     assert.equal(account.error, undefined);
     assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: { accounts }, now }), /резерв 10%/);
   }
+});
+
+test("a fresh Pro weekly reserve blocks even when the provider reports no reset", () => {
+  const now = new Date("2026-12-13T12:00:00Z");
+  const routing = { ...config, temporaryCodexPlus: { proInstance: "codex_pro" } };
+  const observation = (fields) => ({ plan: "pro", observedAt: "2026-12-13T11:55:00Z", ...fields });
+  const block = (readings) => checkPolicy({ instance: "codex_pro", family: "codex", config: routing, now,
+    usage: { accounts: buildAccounts({ config: routing, now, t3: { claude: {}, codexByInstance: { codex_pro: readings[0] } },
+      codex: { accounts: {} }, codexQuotaReads: { codex_pro: readings[1] ?? {} } }) } });
+  assert.match(block([observation({ weeklyPct: 95 })]), /неделя 95%, резерв 10%/);
+  assert.equal(block([observation({ weeklyPct: 89 })]), null);
+  assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", config: routing, now,
+    usage: { accounts: [{ id: "claude", observedAt: "2026-12-13T11:55:00Z", weeklyPct: 100 }] } }), null);
+});
+
+test("fresh observations of one weekly window that disagree keep the reserve until a new window is proven", () => {
+  const now = new Date("2026-12-13T12:00:00Z");
+  const routing = { ...config, temporaryCodexPlus: { proInstance: "codex_pro" } };
+  const reset = "2026-12-14T12:00:00Z";
+  const live = { plan: "pro", observedAt: "2026-12-13T11:55:00Z", weeklyPct: 95, weeklyResetsAt: reset };
+  const session = (fields) => ({ plan: "pro", observedAt: "2026-12-13T11:58:00Z", ...fields });
+  const verdict = (accountsFrom) => checkPolicy({ instance: "codex_pro", family: "codex", config: routing, now,
+    usage: { accounts: buildAccounts({ config: routing, now, t3: { claude: {}, codexByInstance: { codex_pro: live } },
+      codex: { accounts: { [OWNER]: accountsFrom } } }) } });
+  assert.match(verdict(session({ weeklyPct: 20, weeklyResetsAt: reset })), /неделя 95%, резерв 10%/);
+  assert.match(verdict(session({ weeklyPct: 20 })), /неделя 95%, резерв 10%/);
+  assert.equal(verdict(session({ weeklyPct: 20, weeklyResetsAt: "2026-12-21T12:00:00Z" })), null);
+});
+
+test("a reset that has already passed does not block, even when the observation is fresh", () => {
+  const now = new Date("2026-12-13T12:00:00Z");
+  const routing = { ...config, temporaryCodexPlus: { proInstance: "codex_pro" } };
+  const expired = { plan: "pro", observedAt: "2026-12-13T11:55:00Z", weeklyPct: 95, weeklyResetsAt: "2026-12-13T11:59:00Z" };
+  const accounts = buildAccounts({ config: routing, now, t3: { claude: {}, codexByInstance: { codex_pro: expired } }, codex: { accounts: {} } });
+  assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, now, usage: { accounts } }), null);
 });

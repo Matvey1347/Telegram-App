@@ -1,4 +1,4 @@
-import { quotaWindowFresh } from "./limits-policy.mjs";
+import { quotaWindowCurrent, quotaWindowFresh } from "./limits-policy.mjs";
 // Development-only: the owner's progress email. Dark cards built from tables
 // and inline styles only, so Gmail (web and phone) renders it as designed.
 // Data: tasks/*.md, the collected limit state and optional deploy notes.
@@ -140,7 +140,7 @@ const fmtDate = (iso) =>
 function limitRow(a, dayDelta, now) {
   const minFree = a.minFreeWeeklyPct ?? 10;
   const used = a.weeklyPct;
-  const stale = !quotaWindowFresh(a, "weekly", now);
+  const stale = !quotaWindowCurrent(a, "weekly", now);
   const color = a.blocked ? C.gray : a.skippedUntil ? C.red : used === undefined ? C.gray : used >= 100 - minFree ? C.red : used >= 70 ? C.amber : C.green;
   const fill = stale || used === undefined ? 0 : Math.min(100, used);
   const parts = [

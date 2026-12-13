@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
-import { BOGDAN_RESERVES, DIMA_NIGHT, effectiveWeeklyReserve, quotaWindowFresh } from "./limits-policy.mjs";
+import { BOGDAN_RESERVES, DIMA_NIGHT, currentWeeklyReading, effectiveWeeklyReserve, quotaWindowCurrent } from "./limits-policy.mjs";
 import { normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
@@ -357,11 +357,13 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
     // even when its reset has passed or it is stale, so the measurement is not hidden.
     const candidates = [direct, live, fromSessions].filter((reading) => reading?.observedAt)
       .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
-    const freshWeekly = candidates.filter((reading) => quotaWindowFresh(reading, "weekly", now));
-    const freshOther = candidates.filter((reading) => quotaWindowFresh(reading, "fiveHour", now));
+    const freshWeekly = candidates.filter((reading) => quotaWindowCurrent(reading, "weekly", now));
+    const freshOther = candidates.filter((reading) => quotaWindowCurrent(reading, "fiveHour", now));
     const latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
+    const hold = currentWeeklyReading(candidates, now);
+    const weeklyHold = hold && { weeklyPct: hold.weeklyPct, weeklyResetsAt: hold.weeklyResetsAt, observedAt: hold.observedAt };
     const p = policy[id] ?? {};
-    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
   }
   const route = config.temporaryCodexPlus;
   for (const [role, instance, label] of [

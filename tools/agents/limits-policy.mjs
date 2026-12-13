@@ -53,11 +53,33 @@ export function inEveningGuard(evening, now = new Date(), leadMinutes = 300) {
   return start <= end ? t >= start && t < end : t >= start || t < end;
 }
 
-// A reset is a deadline for an observation, never evidence of a new quota.
-export function quotaWindowFresh(reading, window, now = new Date()) {
+// An observation is usable while recent and not an error or denial. Its reset is optional.
+export function quotaObservationFresh(reading, window, now = new Date()) {
   const age = now.getTime() - Date.parse(reading?.observedAt);
   return !reading?.error && !reading?.denied && Number.isFinite(reading?.[`${window}Pct`]) &&
-    age >= 0 && age <= QUOTA_MAX_AGE_MS && Date.parse(reading?.[`${window}ResetsAt`]) > now.getTime();
+    age >= 0 && age <= QUOTA_MAX_AGE_MS;
+}
+
+// Still describes the current window: fresh, and either no reset was reported or the reset is ahead.
+export function quotaWindowCurrent(reading, window, now = new Date()) {
+  const reset = reading?.[`${window}ResetsAt`];
+  return quotaObservationFresh(reading, window, now) && (reset === undefined || Date.parse(reset) > now.getTime());
+}
+
+// A reset is a deadline for an observation, never evidence of a new quota.
+export function quotaWindowFresh(reading, window, now = new Date()) {
+  return quotaObservationFresh(reading, window, now) && Date.parse(reading?.[`${window}ResetsAt`]) > now.getTime();
+}
+
+// The weekly reading that governs new Codex work. Fresh readings that disagree about the
+// current window are resolved conservatively to the highest use, unless a fresh reading
+// with a later known reset proves a new window. Expired windows never count.
+export function currentWeeklyReading(readings, now = new Date()) {
+  const current = readings.filter((reading) => quotaWindowCurrent(reading, "weekly", now));
+  const superseded = (reading) => current.some((other) =>
+    Date.parse(other.weeklyResetsAt) > Date.parse(reading.weeklyResetsAt));
+  return current.filter((reading) => !superseded(reading))
+    .reduce((max, reading) => (!max || reading.weeklyPct > max.weeklyPct ? reading : max), null);
 }
 
 export function effectiveWeeklyReserve({ family, instance, policy = {}, config = {} }) {
@@ -110,10 +132,12 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
   if (!reading) return null;
   const minFree = isDima ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
     : effectiveWeeklyReserve({ family, instance, policy, config });
-  if (quotaWindowFresh(reading, "weekly", now) && reading.weeklyPct >= 100 - minFree) {
-    const resets = reading.weeklyResetsAt && Date.parse(reading.weeklyResetsAt) <= now.getTime();
-    if (!resets) return `${name}: неделя ${reading.weeklyPct}%, резерв ${minFree}%`;
-  }
+  // The stored hold was resolved when the accounts were collected; re-check it at this moment.
+  const held = family === "codex" && !isDima && !isBogdan && "weeklyHold" in accountReading
+    ? accountReading.weeklyHold : family === "codex" ? currentWeeklyReading([reading], now) : null;
+  const weekly = family === "codex" ? (held && quotaWindowCurrent(held, "weekly", now) ? held : null)
+    : quotaWindowFresh(reading, "weekly", now) ? reading : null;
+  if (weekly && weekly.weeklyPct >= 100 - minFree) return `${name}: неделя ${weekly.weeklyPct}%, резерв ${minFree}%`;
   if (/fable/i.test(model) && quotaWindowFresh(reading, "fableWeekly", now)) {
     const cap = policy.fableMaxWeeklyPct ?? DEFAULT_FABLE_MAX_WEEKLY_PCT;
     const resets = reading.fableWeeklyResetsAt && Date.parse(reading.fableWeeklyResetsAt) <= now.getTime();

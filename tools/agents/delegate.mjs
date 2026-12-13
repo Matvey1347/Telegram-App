@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadMainTasks } from "./progress.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy, enabledProviderInstances, quotaWindowFresh } from "./limits-policy.mjs";
+import { checkPolicy, enabledProviderInstances, quotaObservationFresh } from "./limits-policy.mjs";
 import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
@@ -407,7 +407,7 @@ async function main() {
         continue;
       }
       const account = usage.accounts?.find((a) => a.id === (candidate.family === "claude" ? "claude" : config.codexInstanceAccounts?.[instance]));
-      if (!quotaWindowFresh(account, "weekly")) console.error(`  ${instance}: weekly quota unknown; provider will check availability`);
+      if (!quotaObservationFresh(account, "weekly")) console.error(`  ${instance}: weekly quota unknown; provider will check availability`);
       const label = `${instance} ${candidate.model} (${candidate.option})`;
       if (opts.dryRun) {
         console.log(`would start: ${label}`);
