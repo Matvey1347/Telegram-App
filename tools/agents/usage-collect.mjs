@@ -357,7 +357,7 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
     const account = instance && out.find((a) => a.id === config.codexInstanceAccounts?.[instance]);
     if (role === "dima" && !instance) continue;
     const reserve = role === "bogdan"
-      ? { weeklyReserveLabel: "$20 · требуется подтверждение", minFreeFiveHourPct: 20, blocked: true }
+      ? { minFreeWeeklyPct: 20, minFreeFiveHourPct: 20, blocked: !instance || route.bogdanAccessConfirmed !== true }
       : { minFreeWeeklyPct: 20, evening: DIMA_NIGHT };
     if (account) Object.assign(account, { label, ...reserve });
     else out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });

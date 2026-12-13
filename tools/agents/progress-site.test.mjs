@@ -106,7 +106,7 @@ test("limits show the two windows, source, expired reset and unknown quota", asy
   const { buildSnapshot } = await import("./snapshot.mjs");
   const account = { label: "Codex Plus · Богдан", id: "local-only-account", blocked: true,
     weeklyPct: 76, weeklyResetsAt: "2000-01-01T00:00:00Z", quotaSource: "codex-app-server-read",
-    observedAt: "1999-12-31T23:59:00Z", weeklyReserveLabel: "$20 · требуется подтверждение", minFreeFiveHourPct: 20,
+    observedAt: "1999-12-31T23:59:00Z", minFreeWeeklyPct: 20, minFreeFiveHourPct: 20,
     codexHome: "/local-only-directory", instances: ["local-only-profile"] };
   const data = buildSnapshot({ tasks: snapshot.tasks, state: { accounts: [account] } });
   assert.doesNotMatch(JSON.stringify(data), /local-only/);
@@ -114,5 +114,5 @@ test("limits show the two windows, source, expired reset and unknown quota", asy
   assert.match(view, /Богдан[^]*codex-app-server-read/);
   assert.match(view, /Неделя[^]*76%[^]*сброс прошёл/);
   assert.match(view, /5 часов[^]*неизвестно/);
-  assert.match(view, /\$20[^]*5 ч 20%/);
+  assert.match(view, /Резерв недели 20%[^]*5 ч 20%/);
 });

@@ -77,7 +77,8 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
       return `${name}: резерв Plus не подтверждён свежим чтением`;
     if (isBogdan) {
       if (reading.fiveHourPct >= 80) return `${name}: резерв 20% окна 5 ч`;
-      return `${name}: недельный резерв $20 не подтверждён`;
+      if (reading.weeklyPct >= 80) return `${name}: недельный резерв 20%`;
+      return null;
     }
   } else {
     if (policy.blocked) return `${name}: аккаунт не используется по правилу владельца`;
