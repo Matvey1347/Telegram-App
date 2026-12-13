@@ -7,7 +7,7 @@ type GeneratedTransactionLinks = {
   recurringPaymentOccurrence: { id: string } | null;
   investmentCashFlow: { id: string } | null;
   originatedDebts?: Array<{ id: string }>;
-  debtGrowths?: Array<{ id: string }>;
+  debtGrowths?: readonly unknown[];
 };
 
 export function assertFinanceTransactionMutable(
