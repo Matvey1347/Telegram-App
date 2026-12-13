@@ -1,10 +1,13 @@
 # Private Progress service
 
-Deploy this as a separate Railway service from the repository root, using
-`deploy/progress/railway.json` as the service config path and its Dockerfile.
+Deploy this as a separate Railway service from the repository root, applying
+the service settings from `deploy/progress/railway.json` and its Dockerfile.
+New services use Railway Infrastructure as Code or service settings rather than
+attaching the legacy config file.
 Use exactly one replica and attach a private persistent volume at the absolute
-path in `PROGRESS_DATA_DIR`; make the volume writable by the image's `node`
-user (UID 1000). Do not expose the volume through another service. The process
+path in `PROGRESS_DATA_DIR`. The process prepares this directory before
+dropping to UID/GID 1000 and checks write access before listening. Do not expose
+the volume through another service. The process
 fails closed unless both distinct secrets contain at least 32 bytes:
 
 - `PROGRESS_VIEW_SECRET`: HTTP Basic password, username `progress`.

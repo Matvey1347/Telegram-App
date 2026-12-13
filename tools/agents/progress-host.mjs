@@ -1,7 +1,8 @@
 // Standalone private progress host. No application or database dependencies.
 import { createServer } from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
-import { link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
+import { constants } from 'node:fs';
+import { access, chown, link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -100,6 +101,16 @@ export function createProgressHost({ viewSecret, publishSecret, dataDir }) {
   });
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const server = createProgressHost({ viewSecret: process.env.PROGRESS_VIEW_SECRET, publishSecret: process.env.PROGRESS_PUBLISH_SECRET, dataDir: process.env.PROGRESS_DATA_DIR });
+  const dataDir = process.env.PROGRESS_DATA_DIR;
+  const server = createProgressHost({ viewSecret: process.env.PROGRESS_VIEW_SECRET, publishSecret: process.env.PROGRESS_PUBLISH_SECRET, dataDir });
+  await mkdir(dataDir, { recursive: true, mode: 0o700 });
+  if (process.getuid?.() === 0) {
+    // Railway mounts the volume as root; only prepare the configured directory.
+    await chown(dataDir, 1000, 1000);
+    process.setgroups([1000]);
+    process.setgid(1000);
+    process.setuid(1000);
+  }
+  await access(dataDir, constants.R_OK | constants.W_OK | constants.X_OK);
   server.listen(Number(process.env.PORT || 3000), '0.0.0.0');
 }
