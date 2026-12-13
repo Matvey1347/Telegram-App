@@ -477,7 +477,11 @@ text, media count and time window. Two cases kept really published posts
   second before to 90 seconds after the post's own slot (production p99 is
   48 s). Messages that already identify another post of the channel are
   dropped before that choice (`claimedMessageIds`), so a neighbour holding its
-  message cannot keep the post ambiguous. The choice is refused
+  message cannot keep the post ambiguous; when the only content match is
+  already held by another post it is refused too (two same-text posts never
+  share one message). The placeholder id `0` claims nothing and does not make a
+  post a holder. Stored `&#x27;`/`&#39;`/`&apos;` are sent as an apostrophe by
+  `telegramMarkupToHtml` (legacy imports). The choice is refused
   (`unclaimedMatch`) when another post of the channel with the same visible
   text, still `SCHEDULED`/`PUBLISHING` and holding no message yet, is scheduled
   within 90 s before to 1 s after the chosen message: that post may own it and

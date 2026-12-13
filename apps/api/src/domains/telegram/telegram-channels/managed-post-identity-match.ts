@@ -36,13 +36,18 @@ export function selectPublishedIdentityMatch<T extends IdentityMatch>(
     }
   }
   const unique = [...byPublishedMessage.values()];
-  if (unique.length <= 1) return unique[0] ?? null;
+  const isClaimed = ({ messageIds }: T) =>
+    messageIds.some((id) => claimed.has(id));
+  // The only content match is not safe either when another post already holds
+  // it: two same-text posts would otherwise share one message.
+  if (unique.length <= 1)
+    return unique[0] && !isClaimed(unique[0]) ? unique[0] : null;
   if (!ownSlot || !scheduledAt) return null;
   const slotAt = scheduledAt.getTime();
-  const atOwnSlot = unique.filter(({ messageIds, matchedMessage }) => {
-    // A message already identifying another post is not a candidate, so it
-    // cannot keep this post ambiguous either.
-    if (messageIds.some((id) => claimed.has(id))) return false;
+  const atOwnSlot = unique.filter((candidate) => {
+    const { matchedMessage } = candidate;
+    // A claimed message is no candidate, so it cannot keep this post ambiguous.
+    if (isClaimed(candidate)) return false;
     if (matchedMessage.date === null) return false;
     const delay = new Date(matchedMessage.date).getTime() - slotAt;
     return delay >= -OWN_SLOT_EARLY_MS && delay <= OWN_SLOT_LATE_MS;
@@ -81,7 +86,6 @@ export async function loadChannelPeers(
         ...(times.length
           ? [
               {
-                telegramMessageIds: { isEmpty: true },
                 status: { in: RIVAL_STATUSES },
                 scheduledAt: {
                   gte: new Date(Math.min(...times) - OWN_SLOT_LATE_MS),
@@ -103,6 +107,14 @@ export async function loadChannelPeers(
   return new Map(rows.map((row) => [row.id, row]));
 }
 
+/**
+ * Placeholder written when Telegram returned no real message ID; it identifies
+ * nothing and must neither claim a message nor count as holding one.
+ */
+const NO_MESSAGE_ID = '0';
+const realMessageIds = (ids: string[]) =>
+  ids.filter((id) => id !== NO_MESSAGE_ID);
+
 /** Message IDs that already identify a post other than `selfId`. */
 export function claimedMessageIds(
   peers: ReadonlyMap<string, ChannelPeer>,
@@ -110,8 +122,9 @@ export function claimedMessageIds(
 ): Set<string> {
   const claimed = new Set<string>();
   for (const peer of peers.values()) {
-    if (peer.id !== selfId)
-      peer.telegramMessageIds.forEach((id) => claimed.add(id));
+    if (peer.id !== selfId) {
+      realMessageIds(peer.telegramMessageIds).forEach((id) => claimed.add(id));
+    }
   }
   return claimed;
 }
@@ -142,7 +155,7 @@ export function unclaimedMatch<
   for (const peer of peers.values()) {
     if (peer.id === post.id || !peer.scheduledAt) continue;
     if (
-      peer.telegramMessageIds.length ||
+      realMessageIds(peer.telegramMessageIds).length ||
       !RIVAL_STATUSES.includes(peer.status as TelegramManagedPostStatus)
     ) {
       continue;

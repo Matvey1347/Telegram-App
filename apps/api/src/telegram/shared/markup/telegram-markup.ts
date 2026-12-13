@@ -162,8 +162,11 @@ export function telegramMarkupToHtml(raw: string, rich = false) {
   const render = (source: string): string => {
     // The legacy importer wrapped multiline code in escaped inline delimiters.
     // Keep that compatibility while preserving literal inline backticks.
+    // Imports stored before the importer decoded GramJS HTML still hold
+    // `&#x27;`; escaping it again would send the entity as visible text.
     const normalizedRaw = source
       .replace(/\r\n?/g, '\n')
+      .replace(/&(?:#x27|#39|apos);/gi, "'")
       .replace(
         /\\`([^`]*?)\\`/g,
         (match, code: string) =>
