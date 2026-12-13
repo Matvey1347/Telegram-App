@@ -3,37 +3,72 @@ import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { loadRates, normalizeModel, priceUsd } from './pricing.mjs';
+import { loadRates, normalizeModel } from './pricing.mjs';
 
-export function cacheGrowth(summary) {
-  const start = Date.parse(`${summary.sinceDay}T00:00:00Z`);
-  const end = Date.parse(`${summary.untilDay}T00:00:00Z`);
-  const days = Math.round((end - start) / 86400000) + 1;
-  if (!Number.isFinite(days) || days < 2) throw new Error('Need at least two dated days');
+const DAY = 86400000;
+function dayTime(day) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day ?? '')) return NaN;
+  const time = Date.parse(`${day}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === day ? time : NaN;
+}
+
+export function cacheGrowth(summary, now = new Date()) {
+  const start = dayTime(summary.sinceDay);
+  const requestedEnd = dayTime(summary.untilDay);
+  const observed = Date.parse(summary.readAt ?? now.toISOString());
+  if (![start, requestedEnd, observed].every(Number.isFinite) || requestedEnd < start) throw new Error('Invalid period');
+  // The day containing the snapshot is never a completed UTC day.
+  const end = Math.min(requestedEnd, Math.floor(observed / DAY) * DAY - DAY);
+  const days = Math.floor((end - start) / DAY) + 1;
+  if (days < 2) throw new Error('Insufficient period');
   const half = Math.floor(days / 2);
-  // Exclude the oldest day for odd-sized windows to keep both halves equal.
-  const firstDay = days - 2 * half;
+  const windowStart = end - (2 * half - 1) * DAY;
   const models = new Map();
   for (const bucket of summary.buckets ?? []) {
-    const offset = Math.round((Date.parse(`${bucket.day}T00:00:00Z`) - start) / 86400000);
-    if (!Number.isInteger(offset) || offset < firstDay || offset >= days) continue;
+    const time = dayTime(bucket.day);
+    if (!Number.isFinite(time) || time < windowStart || time > end) continue;
     const model = normalizeModel(bucket.model);
-    const row = models.get(model) ?? { model, beforeRead: 0, afterRead: 0, beforeWrite: 0, afterWrite: 0, unpricedRecords: 0, rateKnown: !!loadRates()[model] };
-    const side = offset < firstDay + half ? 'before' : 'after';
-    row[`${side}Read`] += priceUsd(model, { cacheRead: bucket.totals?.cachedInputTokens ?? 0 });
-    row[`${side}Write`] += priceUsd(model, { cacheWrite: bucket.totals?.cacheCreationTokens ?? 0 });
-    row.unpricedRecords += bucket.unpricedRecords ?? 0;
+    const row = models.get(model) ?? { model, beforeDays: new Set(), afterDays: new Set(), beforeReadTokens: 0, afterReadTokens: 0, beforeWriteTokens: 0, afterWriteTokens: 0, readComplete: true, writeComplete: true, unpricedRecords: 0 };
+    const side = time < windowStart + half * DAY ? 'before' : 'after';
+    row[`${side}Days`].add(time);
+    for (const [kind, field] of [['Read', 'cachedInputTokens'], ['Write', 'cacheCreationTokens']]) {
+      const value = bucket.totals?.[field];
+      if (!Number.isFinite(value) || value < 0) row[`${kind.toLowerCase()}Complete`] = false;
+      else row[`${side}${kind}Tokens`] += value;
+    }
+    row.unpricedRecords += Number.isFinite(bucket.unpricedRecords) && bucket.unpricedRecords >= 0 ? bucket.unpricedRecords : 0;
     models.set(model, row);
   }
-  return { daysPerPeriod: half, models: [...models.values()].map((row) => ({ ...row, readGrowthUsd: row.afterRead - row.beforeRead, warning: row.afterRead > row.beforeRead && row.beforeRead > 0 })).sort((a, b) => b.readGrowthUsd - a.readGrowthUsd) };
+  const rows = [...models.values()].map((row) => {
+    const rate = loadRates()[row.model];
+    const coverage = row.beforeDays.size === half && row.afterDays.size === half ? 'complete' : 'insufficient';
+    const readKnown = row.readComplete && Number.isFinite(rate?.[2]) && rate[2] > 0 && row.unpricedRecords === 0;
+    const writeKnown = row.writeComplete && Number.isFinite(rate?.[3]) && rate[3] > 0 && row.unpricedRecords === 0;
+    const beforeRead = readKnown ? row.beforeReadTokens * rate[2] : null;
+    const afterRead = readKnown ? row.afterReadTokens * rate[2] : null;
+    const comparable = coverage === 'complete' && readKnown && writeKnown;
+    return {
+      model: row.model, coverage, pricing: readKnown && writeKnown ? 'complete' : 'unknown',
+      beforeRead, afterRead,
+      beforeWrite: writeKnown ? row.beforeWriteTokens * rate[3] : null,
+      afterWrite: writeKnown ? row.afterWriteTokens * rate[3] : null,
+      unpricedRecords: row.unpricedRecords,
+      readGrowthUsd: comparable ? afterRead - beforeRead : null,
+      warning: comparable && beforeRead > 0 ? afterRead > beforeRead : false,
+    };
+  });
+  return { sinceDay: new Date(windowStart).toISOString().slice(0, 10), untilDay: new Date(end).toISOString().slice(0, 10), daysPerPeriod: half, models: rows };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
     const file = process.argv[2] ?? join(homedir(), '.t3', 'userdata', 'usage-summary-cache-v1.json');
-    const entries = JSON.parse(readFileSync(file, 'utf8')).entries;
-    const summary = entries?.[0]?.summary;
-    if (!summary) throw new Error('No T3 summary available');
-    console.log(JSON.stringify({ sinceDay: summary.sinceDay, untilDay: summary.untilDay, readAt: summary.readAt, ...cacheGrowth(summary) }, null, 2));
-  } catch (error) { console.error(`Cache diagnostic failed: ${error.message}`); process.exitCode = 1; }
+    const summary = JSON.parse(readFileSync(file, 'utf8')).entries?.[0]?.summary;
+    if (!summary) throw new Error('Missing summary');
+    console.log(JSON.stringify(cacheGrowth(summary), null, 2));
+  } catch (error) {
+    const category = error?.code === 'ENOENT' ? 'input-not-found' : error instanceof SyntaxError ? 'invalid-json' : 'invalid-or-unavailable-input';
+    console.error(`Cache diagnostic failed: ${category}`);
+    process.exitCode = 1;
+  }
 }

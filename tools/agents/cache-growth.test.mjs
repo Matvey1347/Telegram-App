@@ -1,32 +1,66 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { cacheGrowth } from './cache-growth.mjs';
 import { resetRatesForTests } from './pricing.mjs';
 
 after(() => resetRatesForTests());
-test('compares equal periods and measures a compact handoff scenario', () => {
+const bucket = (day, read, write = 200000, model = 'sample') => ({ day, model, totals: { cachedInputTokens: read, cacheCreationTokens: write } });
+const summary = (buckets) => ({ sinceDay: '2026-01-01', untilDay: '2026-01-05', readAt: '2026-01-05T12:00:00Z', buckets });
+
+test('compares completed equal UTC windows and excludes the partial day', () => {
   resetRatesForTests({ sample: [0, 0, 0.000001, 0.000002] });
-  const bucket = (day, read, write = 0) => ({ day, model: 'sample', totals: { cachedInputTokens: read, cacheCreationTokens: write } });
-  const base = { sinceDay: '2026-01-01', untilDay: '2026-01-04', buckets: [bucket('2026-01-01', 1000000, 100000), bucket('2026-01-03', 3000000, 200000)] };
-  const before = cacheGrowth(base).models[0];
-  assert.equal(before.readGrowthUsd, 2);
-  assert.equal(before.warning, true);
-  assert.ok(Math.abs(before.afterWrite - 0.4) < 1e-9);
-  const compact = structuredClone(base);
-  compact.buckets[1].totals.cachedInputTokens = 1200000;
-  const after = cacheGrowth(compact).models[0];
-  assert.ok(Math.abs((before.afterRead - after.afterRead) - 1.8) < 1e-9);
-  assert.equal(after.afterWrite, before.afterWrite);
+  const data = summary([bucket('2026-01-01', 500000), bucket('2026-01-02', 500000), bucket('2026-01-03', 1500000), bucket('2026-01-04', 1500000), bucket('2026-01-05', 9000000)]);
+  const result = cacheGrowth(data);
+  assert.equal(result.untilDay, '2026-01-04');
+  assert.equal(result.daysPerPeriod, 2);
+  assert.equal(result.models[0].readGrowthUsd, 2);
+  assert.equal(result.models[0].warning, true);
+  data.buckets[2].totals.cachedInputTokens = 600000;
+  data.buckets[3].totals.cachedInputTokens = 600000;
+  assert.ok(Math.abs(cacheGrowth(data).models[0].afterRead - 1.2) < 1e-9);
 });
-test('excludes the oldest day in odd windows and keeps missing prices explicit', () => {
-  resetRatesForTests({});
-  const result = cacheGrowth({ sinceDay: '2026-01-01', untilDay: '2026-01-03', buckets: [
-    { day: '2026-01-01', model: 'missing', totals: { cachedInputTokens: 10 }, unpricedRecords: 5 },
-    { day: '2026-01-03', model: 'missing', totals: { cachedInputTokens: 20 }, unpricedRecords: 2 },
-  ] });
-  assert.equal(result.daysPerPeriod, 1);
-  assert.equal(result.models[0].unpricedRecords, 2);
-  assert.equal(result.models[0].rateKnown, false);
+
+test('missing model days cannot establish idle time or growth', () => {
+  resetRatesForTests({ sample: [0, 0, 1, 1] });
+  const row = cacheGrowth(summary([bucket('2026-01-01', 1), bucket('2026-01-03', 9), bucket('2026-01-04', 9)])).models[0];
+  assert.equal(row.coverage, 'insufficient');
+  assert.equal(row.readGrowthUsd, null);
+  assert.equal(row.warning, false);
+});
+
+test('unknown rates, unpriced records and missing token fields never yield a warning', () => {
+  const data = summary(['01', '02', '03', '04'].map((day, i) => bucket(`2026-01-${day}`, i + 1)));
+  for (const rates of [{}, { sample: [0, 0, 1, 0] }]) {
+    resetRatesForTests(rates);
+    const row = cacheGrowth(data).models[0];
+    assert.equal(row.pricing, 'unknown');
+    assert.equal(row.warning, false);
+    assert.equal(row.readGrowthUsd, null);
+  }
+  resetRatesForTests({ sample: [0, 0, 1, 1] });
+  data.buckets[0].unpricedRecords = 1;
+  assert.equal(cacheGrowth(data).models[0].beforeRead, null);
+  delete data.buckets[0].unpricedRecords;
+  delete data.buckets[0].totals.cacheCreationTokens;
+  assert.equal(cacheGrowth(data).models[0].beforeWrite, null);
+  assert.equal(cacheGrowth(data).models[0].warning, false);
+});
+
+test('odd windows discard oldest day and invalid dates are rejected', () => {
+  resetRatesForTests({ sample: [0, 0, 1, 1] });
+  const data = summary([bucket('2026-01-02', 0), bucket('2026-01-03', 4)]);
+  data.untilDay = '2026-01-03';
+  const result = cacheGrowth(data);
+  assert.equal(result.sinceDay, '2026-01-02');
   assert.equal(result.models[0].warning, false);
-  assert.throws(() => cacheGrowth({ sinceDay: 'bad', untilDay: 'bad' }));
+  assert.throws(() => cacheGrowth({ ...data, sinceDay: '2026-02-30' }));
+});
+
+test('CLI reports a safe category without the input path', () => {
+  const secretPath = '/not-present/private-marker/usage.json';
+  const result = spawnSync(process.execPath, ['tools/agents/cache-growth.mjs', secretPath], { encoding: 'utf8' });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /input-not-found/);
+  assert.doesNotMatch(result.stderr, /private-marker|ENOENT/);
 });
