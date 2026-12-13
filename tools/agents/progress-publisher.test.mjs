@@ -53,9 +53,11 @@ test("deploy runs only from the publisher; unchanged SHA does not collect or dep
   const run = (args, extra = {}) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", env: { ...base, ...extra } });
   const worktree = execFileSync("git", ["-C", repo, "rev-parse", "--git-dir"], { encoding: "utf8" }).trim() !== execFileSync("git", ["-C", repo, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
   if (worktree) {
-    assert.match(run(["site"]).stderr, /not-publisher/);
+    assert.match(run(["site", "--snapshot"]).stderr, /not-publisher/);
     assert.match(run(["publish"]).stderr, /not-publisher/);
+    assert.match(run(["digest", "--no-collect", "--publish"]).stderr, /not-publisher/);
     assert.equal(existsSync(calls), false);
+    assert.equal(existsSync(join(dir, "snapshots")), false);
   }
   assert.match(run(["site"], { NEXELOQ_PUBLISHER_ROOT: repo }).stderr, /site deployed/);
   assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1);
@@ -64,4 +66,6 @@ test("deploy runs only from the publisher; unchanged SHA does not collect or dep
   const idle = run(["watch", "--once"], { NEXELOQ_PUBLISHER_ROOT: repo });
   assert.match(idle.stderr, /site: idle/);
   assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1);
+  assert.match(run(["watch", "--once", "--no-deploy"]).stderr, /site: built/);
+  assert.equal(existsSync(join(dir, "site-local", "data", "index.json")), true);
 });

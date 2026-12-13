@@ -4,12 +4,12 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
-import { buildSite, LOCAL_SITE_DIR, SNAP_DIR } from "./snapshot.mjs";
+import { buildSite, LOCAL_SITE_DIR, LOCAL_SNAP_DIR } from "./snapshot.mjs";
 import { STATE_DIR } from "./usage-collect.mjs";
 import { readPublication } from "./progress.mjs";
 import { publicationNote } from "./digest-html.mjs";
 
-export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = SNAP_DIR, stateDir = STATE_DIR } = {}) {
+export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = LOCAL_SNAP_DIR, stateDir = STATE_DIR } = {}) {
   mkdirSync(snapDir, { recursive: true });
   buildSite({ snapDir, out: siteDir });
   const clients = new Set();

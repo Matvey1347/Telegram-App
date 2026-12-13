@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { join, resolve } from "node:path";
+import { resolve } from "node:path";
 
 export const WATCH_INTERVAL_S = 300; // 5 minutes: polling of the git ref, work only on change
 export const LAUNCHD_LABEL = "com.nexeloq.progress-watch";
@@ -16,7 +16,7 @@ export function isPublisherCheckout(root, env = process.env) {
   if (env.NEXELOQ_PUBLISHER_ROOT) return real(env.NEXELOQ_PUBLISHER_ROOT) === real(root);
   try {
     // A linked worktree has its own git dir; the primary checkout's equals the common one.
-    return real(join(root, git(root, ["rev-parse", "--git-dir"]))) === real(join(root, git(root, ["rev-parse", "--git-common-dir"])));
+    return real(resolve(root, git(root, ["rev-parse", "--git-dir"]))) === real(resolve(root, git(root, ["rev-parse", "--git-common-dir"])));
   } catch { return false; }
 }
 
