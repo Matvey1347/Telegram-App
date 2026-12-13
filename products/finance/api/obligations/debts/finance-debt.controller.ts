@@ -88,6 +88,17 @@ export class FinanceDebtController {
     return this.debts.remove(session.profileId, id);
   }
 
+  @Delete(':id/shared-expenses/:transactionId')
+  removeSharedExpense(
+    @Param('botId') botId: string,
+    @Param('id') id: string,
+    @Param('transactionId') transactionId: string,
+    @Req() request: Request,
+  ) {
+    const session = this.requests.authenticate(botId, request);
+    return this.debts.removeSharedExpense(session.profileId, id, transactionId);
+  }
+
   @Post(':id/settle')
   settle(
     @Param('botId') botId: string,

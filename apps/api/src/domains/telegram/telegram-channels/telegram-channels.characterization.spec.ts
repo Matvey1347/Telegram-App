@@ -364,6 +364,16 @@ describe('TelegramChannelsService characterization seams', () => {
       ),
     ).resolves.toBeUndefined();
 
+    await expect(
+      store.createManagedPostRevision(
+        { $queryRaw: jest.fn().mockResolvedValue([{ exists: null }]) } as never,
+        {} as never,
+        'before_return_missing_native_to_draft',
+        null,
+        true,
+      ),
+    ).rejects.toMatchObject({ status: 409 });
+
     expect(create).not.toHaveBeenCalled();
   });
 

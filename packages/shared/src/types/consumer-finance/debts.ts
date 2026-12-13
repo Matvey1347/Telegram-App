@@ -46,6 +46,8 @@ export type ConsumerFinanceSharedExpenseInput = {
   occurredAt: string;
   necessity?: "UNSPECIFIED" | "REQUIRED" | "DISCRETIONARY";
   participants: Array<{
+    /** Existing receivable to increase by this participant's share. */
+    debtId?: string;
     name: string;
     amount: string;
     /** Profile-local calendar date in YYYY-MM-DD format. */
