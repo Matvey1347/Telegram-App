@@ -93,7 +93,7 @@ export function ConversationSwipeRow({ height, actions, open, onOpenChange, chil
         <Trash2 size={20} aria-hidden />
       </button>}
     </div>
-    <div style={{ transform: `translateX(${offset}px)`, touchAction: "pan-y", transition: drag === null ? "transform 180ms ease" : "none" }}>
+    <div style={{ transform: `translateX(${offset}px)`, touchAction: "pan-y pinch-zoom", transition: drag === null ? "transform 180ms ease" : "none" }}>
       {children}
     </div>
   </div>;

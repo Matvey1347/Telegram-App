@@ -24,7 +24,9 @@ export async function beginInboxOptimistic(client: QueryClient, conversationId: 
 /** Restores only the fields this write touched (live updates to other fields survive) and refetches the lists. */
 export function rollbackInbox(client: QueryClient, snapshot: CrmInboxSnapshot | undefined, fields: readonly OptimisticField[]) {
   for (const previous of snapshot ?? []) {
-    patchInboxConversation(client, previous.id, Object.fromEntries(fields.map((field) => [field, previous[field]])));
+    const patch = Object.fromEntries(fields.map((field) => [field, previous[field]]));
+    // An archive move may remove the dialog from every loaded list.
+    patchInboxConversation(client, previous.id, patch, fields.includes("state") ? previous : undefined);
   }
   void client.invalidateQueries({ queryKey: telegramCrmKeys.inboxConversations() });
 }

@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { ConversationList } from "./conversation-list";
 import type { ConversationSwipeActions } from "./conversation-swipe-row";
@@ -30,6 +31,37 @@ describe("swipeable conversation row", () => {
     for (const name of ["В архив", "Статус", "Удалить"]) expect(screen.getByRole("button", { name })).toHaveAttribute("tabindex", "0");
     fireEvent.click(screen.getByRole("button", { name: "Удалить" }));
     expect(actions.remove.onTrigger).toHaveBeenCalledTimes(1);
+    expect(actions.archive.onTrigger).not.toHaveBeenCalled();
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it("allows vertical scrolling and pinch zoom from the row content", () => {
+    const { row } = setup();
+    expect(row.parentElement?.style.touchAction).toBe("pan-y pinch-zoom");
+  });
+
+  it.each(["{Enter}", " "])("returns focus to the list after activating a swipe action with %j", async (key) => {
+    const { actions, row, onSelect } = setup();
+    drag(row, -130);
+    const archive = screen.getByRole("button", { name: "В архив" });
+    archive.focus();
+    await userEvent.keyboard(key);
+    expect(actions.archive.onTrigger).toHaveBeenCalledOnce();
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByRole("listbox")).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "В архив" })).not.toBeInTheDocument();
+  });
+
+  it.each(["action", "listbox"])("closes the swipe row on Escape from the %s", (source) => {
+    const { actions, row, onSelect } = setup();
+    drag(row, -130);
+    const listbox = screen.getByRole("listbox");
+    const archive = screen.getByRole("button", { name: "В архив" });
+    const target = source === "action" ? archive : listbox;
+    target.focus();
+    expect(fireEvent.keyDown(target, { key: "Escape" })).toBe(false);
+    expect(listbox).toHaveFocus();
+    expect(screen.queryByRole("button", { name: "В архив" })).not.toBeInTheDocument();
     expect(actions.archive.onTrigger).not.toHaveBeenCalled();
     expect(onSelect).not.toHaveBeenCalled();
   });

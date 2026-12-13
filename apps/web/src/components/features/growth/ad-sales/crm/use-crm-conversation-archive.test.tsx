@@ -4,7 +4,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { CrmInboxConversationItem } from "@telegram-system/shared";
 import * as inboxApi from "@/lib/features/growth/crm-inbox-api";
-import { findInboxConversation, type CrmInboxData } from "@/lib/features/growth/crm-inbox-cache";
+import { type CrmInboxData } from "@/lib/features/growth/crm-inbox-cache";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
 import { useCrmConversationArchive } from "./use-crm-conversation-archive";
 
@@ -40,8 +40,7 @@ describe("useCrmConversationArchive", () => {
     fail(new Error("refused"));
     await waitFor(() => expect(result.current.isError).toBe(true));
     expect(pushToast).toHaveBeenCalledWith("Could not change the chat archive.", "error");
-    // The refetch of the (unmounted) list is what restores a removed row; the rollback itself marks it stale.
+    expect(client.getQueryData<CrmInboxData>(active)?.pages[0].items).toEqual([dialog]);
     expect(client.getQueryState(active)?.isInvalidated).toBe(true);
-    expect(findInboxConversation(client, "a")?.state ?? "ACTIVE").toBe("ACTIVE");
   });
 });
