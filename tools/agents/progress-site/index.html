@@ -122,33 +122,17 @@ function rail(stats,total){if(!stats.length)return `<p class="muted small">Ра�
 async function load(file){if(!CACHE[file])CACHE[file]=await (await fetch("data/"+file)).json();return CACHE[file]}
 function tabs(active){$("#tabs").innerHTML=TABS.map(([k,v])=>`<a href="#${k}" class="${k===active?"on":""}">${v}</a>`).join("")}
 function taskRow(t){const s=sp(t.id);return `<div class="task" onclick="location.hash='task-${t.id}'"><span class="dot" style="background:${ST[t.status][1]}"></span><div style="flex:1"><div><img class="pb" src="${PROJ[t.project][1]}" alt="${PROJ[t.project][0]}" title="${PROJ[t.project][0]}"> #${t.id} ${esc(t.title)}</div><div class="muted small">${PROJ[t.project][0]} · ${STAGE[t.stage][0]} · ${ST[t.status][0].toLowerCase()}${ORG[t.origin]?" · "+ORG[t.origin]:""}${t.links?" · "+esc(t.links):""} · в деньгах (API): <b>${usd(s?.usd||0)}</b></div>${s?`<div>${pills(s)}</div>`:""}</div></div>`}
-function t3Spend(){
-  const data=SNAP.spend.t3;
-  if(!data)return "";
-  const rows=Object.entries(data.byProvider);
-  const total=rows.reduce((sum,[,row])=>sum+row.usd,0);
-  const money=value=>new Intl.NumberFormat("en-US",{style:"currency",currency:"USD"}).format(value);
-  return `<div class="card"><h2>Расход в T3 Code за 30 дней<span class="r">${money(total)}</span></h2>
-  <div class="muted small">${esc(data.sinceDay)} — ${esc(data.untilDay)} · данные от ${fmt(data.readAt)} · эквивалент API</div>
-  ${rows.map(([provider,row])=>`<div class="row"><span>${esc(provider)}</span><b>${money(row.usd)}</b><span class="muted small">${row.unpricedRecords} записей без тарифа</span></div>`).join("")}</div>`;
-}
 function mergeLinks(merges){
   return merges.map(({number,title,date})=>`<a class="row" href="https://github.com/Matvey1347/Telegram-App/pull/${Number(number)}"><span>#${Number(number)} ${esc(title)}</span><span class="muted small">${esc(date)}</span><span class="chev">›</span></a>`).join("");
-}
-function recentDelivery(){
-  const merges=(SNAP.merges??[]).slice(0,8);
-  if(!merges.length)return "";
-  return `<div class="card"><h2>Недавно в main</h2>${mergeLinks(merges)}</div>`;
 }
 function overview(){
   const cur=[1,2,3].find(s=>SNAP.tasks.some(t=>t.stage===s&&t.status!=="done"))??3,list=SNAP.tasks,c=count(list);
   const total=Object.values(SNAP.spend.perTask).reduce((a,r)=>a+r.usd,0)+(SNAP.spend.coordination?.usd||0);
   return `<div class="card"><h2>Путь</h2><div class="grid">${[1,2,3].map(s=>{const l=SNAP.tasks.filter(t=>t.stage===s);return `<div class="stage ${s===cur?"on":""}"><div class="k">${STAGE[s][0]}${s===cur?" · сейчас":""}</div><div style="font-weight:600;margin-top:4px">${STAGE[s][1]}</div><div class="muted small">Задач этапа: ${l.length}</div>${bar(l)}</div>`}).join("")}</div></div>
   <div class="card"><h2>Текущее состояние<span class="r">готово ${c.done} из ${list.length}</span></h2>${bar(list)}${rows(list,"overview")}<div class="muted small">Nexeloq и Groshly · все этапы</div></div>
-  ${recentDelivery()}
+  <!-- local-executor-fallback -->
   <div class="card"><h2>Кто работает</h2>${rail(projectModelStats(),total)}<a href="#models" class="small">Все модели ›</a></div>
   <div class="card"><h2>Расходы по журналам проекта</h2><div class="kpis"><div class="kpi"><div class="muted">Всего, эквивалент API</div><div class="big">${usd(total)}</div></div><div class="kpi"><div class="muted">На задачи</div><div class="big">${usd(total-(SNAP.spend.coordination?.usd||0))}</div></div><div class="kpi"><div class="muted">Координация</div><div class="big">${usd(SNAP.spend.coordination?.usd)}</div></div><div class="kpi"><div class="muted">Снимков в истории</div><div class="big">${INDEX.length}</div></div></div><p class="muted small">Подписки фиксированные; доллары показывают, сколько стоили бы те же токены по ценам API. Подробно во вкладке «Расходы».</p></div>
-  ${t3Spend()}
   ${SNAP.plan?.length?`<div class="card"><h2>План оптимизации</h2>${SNAP.plan.map(p=>`<div class="row" style="align-items:flex-start"><span style="color:var(--amber)">•</span><span>${esc(p)}</span></div>`).join("")}</div>`:""}`;
 }
 function tasksView(f){const all=SNAP.tasks,l=PROJ[f]?all.filter(t=>t.project===f):all,c=count(l),u=l.reduce((a,t)=>a+(sp(t.id)?.usd||0),0);
