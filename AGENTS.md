@@ -66,6 +66,14 @@ apply to every agent (Claude, Codex, others) and to humans.
 - Rollback: redeploy the previous successful deployment in Railway, then revert
   the PR on `main`. Record the incident in the task's issue.
 
+## Autonomy
+
+The owner does not merge, review or accept by hand. Agents merge their own PRs
+when CI is green and the cross-provider review passed (outside the ±30 minute
+publication window), verify on prod, clean up test records and close the task.
+Never stop a pipeline to wait for the owner on a process question; pick the
+recommended option and report it.
+
 ## Model routing and delegation
 
 Development runs in T3 Code with Claude and Codex threads side by side. Full
