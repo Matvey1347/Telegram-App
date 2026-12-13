@@ -9,7 +9,10 @@
       "products/finance/assets/**",
       "packages/shared/**",
       "pnpm-lock.yaml",
-      "pnpm-workspace.yaml"
+      "pnpm-workspace.yaml",
+      "products/finance/package.json",
+      "scripts/build/assets/sync-finance-brand-assets.mjs",
+      "package.json"
     ]
   },
   "deploy": {
