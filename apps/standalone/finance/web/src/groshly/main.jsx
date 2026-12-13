@@ -517,11 +517,15 @@ export function GroshlyApp({initialData,financeBotId,assistantProfileId,financeI
  </div>
 }
 function TransferComposer({editing,t,data,onBack,onEmoji,fmt,cv,onSave}){
- const [f,setF]=useState(()=>editing?{...editing,amount:String(editing.amount),receivedAmount:String(editing.receivedAmount??'')}:{type:'transfer',amount:'',receivedAmount:'',fromId:data.accounts.find(a=>!a.archivedAt)?.id||'',toId:data.accounts.filter(a=>!a.archivedAt)[1]?.id||'',title:'',emoji:'🔁',date:today()});
+ const [f,setF]=useState(()=>editing?{...editing,amount:String(editing.amount),receivedAmount:undefined}:{type:'transfer',amount:'',receivedAmount:'',fromId:data.accounts.find(a=>!a.archivedAt)?.id||'',toId:data.accounts.filter(a=>!a.archivedAt)[1]?.id||'',title:'',emoji:'🔁',date:today()});
  const set=(key,value)=>setF(old=>({...old,[key]:value}));
  const source=data.accounts.find(a=>a.id===f.fromId),target=data.accounts.find(a=>a.id===f.toId);
  const value=parseMoneyInput(f.amount)||0,converted=source&&target?cv(value,source.currency,target.currency):0;
- const received=f.receivedAmount?parseMoneyInput(f.receivedAmount):converted;
+ // Saved transfers store the amounts without recording how the credit was entered.
+ const savedAutomatic=editing&&source&&target&&Number(editing.receivedAmount)===cv(editing.amount,source.currency,target.currency);
+ const keepSavedCredit=editing&&(!savedAutomatic||value===Number(editing.amount));
+ const receivedInput=f.receivedAmount??(keepSavedCredit?String(editing.receivedAmount??''):'');
+ const received=receivedInput?parseMoneyInput(receivedInput):converted;
  const available=(source?.balance||0)+(editing?.type==='transfer'&&editing.fromId===source?.id?Number(editing.amount):0);
  const valid=value>0&&received>0&&!!source&&!!target&&source.id!==target.id&&available+0.000001>=value;
  const print=n=>new Intl.NumberFormat(data.lang==='en'?'en-US':'uk-UA',{minimumFractionDigits:2,maximumFractionDigits:2}).format(Number(n)||0);
@@ -537,12 +541,12 @@ function TransferComposer({editing,t,data,onBack,onEmoji,fmt,cv,onSave}){
   <section className="transfer-money-card"><div className="transfer-money-top"><span>{t('ТИ НАДСИЛАЄШ','YOU SEND')}</span><span>{source?FLAG[source.currency]+' '+source.currency:'—'}</span></div><MoneyEntry compact label={t('СУМА ПЕРЕКАЗУ','TRANSFER AMOUNT')} value={f.amount} onChange={v=>set('amount',v)} currency={source?.currency||data.currency}/><div className="transfer-money-account"><ChoiceSelect value={f.fromId} onChange={v=>chooseAccount('fromId','toId',v)} title={t('З якого рахунку','Send from account')} options={options}/><small>{source?t('Доступно: ','Available: ')+fmt(source.balance,source.currency):''}</small></div></section>
   <button type="button" className="transfer-swap" aria-label={t('Поміняти рахунки місцями','Swap accounts')} onClick={()=>setF(old=>({...old,fromId:old.toId,toId:old.fromId,receivedAmount:''}))}><ArrowLeftRight size={23}/></button>
   <section className="transfer-money-card transfer-receive"><div className="transfer-money-top"><span>{t('ОТРИМУЄШ','YOU RECEIVE')}</span><span>{target?FLAG[target.currency]+' '+target.currency:'—'}</span></div>
-   <MoneyEntry compact label={t('СУМА ЗАРАХУВАННЯ','RECEIVED AMOUNT')} value={f.receivedAmount} onChange={v=>set('receivedAmount',v)} currency={target?.currency||data.currency} placeholder={converted.toFixed(2)}/>
+   <MoneyEntry compact label={t('СУМА ЗАРАХУВАННЯ','RECEIVED AMOUNT')} value={receivedInput} onChange={v=>set('receivedAmount',v)} currency={target?.currency||data.currency} placeholder={converted.toFixed(2)}/>
    <div className="transfer-money-account"><ChoiceSelect value={f.toId} onChange={v=>chooseAccount('toId','fromId',v)} title={t('На який рахунок','Receive in account')} options={options}/><small>{source&&target&&source.currency!==target.currency?`1 ${source.currency} ≈ ${print(cv(1,source.currency,target.currency))} ${target.currency}`:''}</small></div>
-   {f.receivedAmount&&<Button type="button" kind="secondary" className="transfer-reset-rate" onClick={()=>set('receivedAmount','')}>{t('Повернути автокурс','Restore automatic rate')}</Button>}
+   {receivedInput&&<Button type="button" kind="secondary" className="transfer-reset-rate" onClick={()=>set('receivedAmount','')}>{t('Повернути автокурс','Restore automatic rate')}</Button>}
   </section>
  </div>
- <div className="transfer-footer"><span>{source&&value>available?t('Недостатньо коштів на рахунку','Insufficient funds'):source?.currency!==target?.currency?t('Конвертація за довідковим курсом','Indicative exchange rate'):t('Без конвертації валют','No currency conversion')}</span><Button className="full" disabled={!valid} onClick={()=>onSave(f,editing)}>{t('Переказати','Transfer money')} <ArrowRight size={19}/></Button></div>
+ <div className="transfer-footer"><span>{source&&value>available?t('Недостатньо коштів на рахунку','Insufficient funds'):source?.currency!==target?.currency?t('Конвертація за довідковим курсом','Indicative exchange rate'):t('Без конвертації валют','No currency conversion')}</span><Button className="full" disabled={!valid} onClick={()=>onSave({...f,receivedAmount:receivedInput},editing)}>{t('Переказати','Transfer money')} <ArrowRight size={19}/></Button></div>
  </div>
 }
 const CATEGORY_FREE_PURPOSES=new Set(['PASS_THROUGH','DEBT_REPAYMENT','REIMBURSEMENT','INVESTMENT_CONTRIBUTION','INVESTMENT_RETURN']);
