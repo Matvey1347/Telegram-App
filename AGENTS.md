@@ -167,6 +167,16 @@ test on production: an agent never leaves a test VP, ad or placement it
 created behind. If remote
 cleanup fails, retain the exact IDs for retry and report the outstanding items.
 
+## Production testing rules (global)
+
+- Test only in the owner's own workspace using accounts from the git-ignored
+  `.env.users` (read credentials inside the executing process; never print them).
+- Never create ads, VPs, placements, posts, invite links or any other data in
+  live (customer/production) channels. Use only the authorized test channels
+  (`Test`, `Test 2`, `Test2`, `Test4`: private, no username, tiny audience).
+- Every entity a test creates is recorded by ID, removed through the normal
+  application flows when the test ends, and verified gone before hand-off.
+
 ## Runtime cost efficiency
 
 - Read and apply `docs/runtime-cost-efficiency.md` before adding production timers, cron jobs, polling, logging, persistence, external calls, or frontend refetching.
