@@ -5,6 +5,25 @@ import { describe, expect, it, vi } from "vitest";
 import { normalizeTelegramInviteLink } from "@telegram-system/shared/telegram-invite-link";
 import { CampaignMultiValueSelect } from "./campaign-multi-value-select";
 
+describe("CampaignMultiValueSelect trigger height", () => {
+  it("keeps the promo and invite trigger in the same field height as member selects", () => {
+    render(
+      <CampaignMultiValueSelect
+        value={["a"]}
+        onChange={vi.fn()}
+        options={[{ value: "a", label: "First promo" }]}
+        placeholder="Select promos"
+      />,
+    );
+
+    const trigger = screen.getByRole("button", { name: /First promo/ });
+    // Selected chips must not make the field taller than the 36px member and
+    // channel fields (min-h-9 with py-1), so py-2/min-h-11 is not allowed.
+    expect(trigger).toHaveClass("min-h-9", "py-1");
+    expect(trigger).not.toHaveClass("min-h-11", "py-2");
+  });
+});
+
 describe("CampaignMultiValueSelect", () => {
   it("opens its options without updating a parent during render", async () => {
     function Parent() {
