@@ -4,7 +4,7 @@ title: Повтор задачи 85: на проде нет окна остан�
 project: nexeloq
 stage: 1
 origin: agent
-status: ready
+status: queued
 order: 8
 depends: []
 links: повтор задачи 85; PR #90
