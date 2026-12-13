@@ -439,7 +439,7 @@ export class TelegramManagedPostRevisionStore {
     actorUserId?: string | null,
   ) {
     const storageAvailable = await this.hasManagedPostRevisionStorage(client);
-    if (!storageAvailable) return;
+    if (!storageAvailable) return false;
     const actorMemberId = await this.resolveActorMemberId(
       client,
       post.workspaceId,
@@ -453,15 +453,16 @@ export class TelegramManagedPostRevisionStore {
       } catch (error) {
         if (this.isManagedPostRevisionTableMissing(error)) {
           this.managedPostRevisionStorageState = 'missing';
-          return;
+          return false;
         }
         throw error;
       }
     } else {
       const inserted = await this.insertManagedPostRevisionRaw(client, data);
-      if (!inserted) return;
+      if (!inserted) return false;
     }
     await this.deleteExpiredManagedPostRevisions(client, post.id);
+    return true;
   }
 
   public async createManagedPostRevisions(

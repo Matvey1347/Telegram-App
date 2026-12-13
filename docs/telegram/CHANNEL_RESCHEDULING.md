@@ -329,3 +329,13 @@ API build, web typecheck and 72 targeted regressions passed. The aggregate
 release check retains 27 existing architectural violations; no protected-branch
 push or guard bypass was performed. Deployment used explicit source uploads.
 Recovery ports 3003/3004/4003 have no task-owned listeners.
+
+## Returning a confirmed missing schedule to drafts
+
+The existing return-to-draft command accepts `{ "onlyIfMissing": true }` for a
+native post already marked missing. The original sender's current queue and
+bounded channel history must both be readable. Matching messages, possible
+replacements, existing drafts, claims and unfinished operations block the change.
+The command preserves the post and records its previous slot and scheduled IDs
+in its revision. It uses two Telegram reads per selected post and no Telegram
+mutations. The lookup is explicit and bounded, with no background work.
