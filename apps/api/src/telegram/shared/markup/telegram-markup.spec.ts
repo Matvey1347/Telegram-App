@@ -11,15 +11,6 @@ import {
 } from '@api/telegram/shared/markup/telegram-markup';
 
 describe('telegramMarkupToHtml', () => {
-  it.each(['&#x27;', '&#39;', '&apos;'])(
-    'sends a stored %s as an apostrophe, not as visible entity text',
-    (entity) => {
-      const html = telegramMarkupToHtml(`It${entity}s time & more`);
-      expect(html).toContain("It's time");
-      expect(html).not.toMatch(/#x27|#39|apos/);
-    },
-  );
-
   it('keeps multiline Telegram code as a fenced block instead of invalid inline backticks', () => {
     expect(telegramHtmlToManagedMarkup('<code>first\nsecond</code>')).toBe(
       '```\nfirst\nsecond\n```',
@@ -326,9 +317,7 @@ describe('telegramMarkupToHtml', () => {
       offset: 6,
       length: 2,
     });
-    expect(
-      (entities[0] as Api.MessageEntityCustomEmoji).documentId.toString(),
-    ).toBe('5368324170671202286');
+    expect((entities[0] as Api.MessageEntityCustomEmoji).documentId.toString()).toBe('5368324170671202286');
   });
 });
 

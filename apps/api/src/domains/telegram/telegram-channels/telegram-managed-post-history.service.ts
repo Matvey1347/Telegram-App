@@ -5,6 +5,7 @@ import type { Prisma } from '@prisma/client';
 import {
   TelegramManagedPostIdVerificationStatus,
   TelegramManagedPostLinkSource,
+  TelegramManagedPostOrigin,
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
   TelegramSourceType,
@@ -357,7 +358,14 @@ export class TelegramManagedPostHistoryService {
         },
       );
     }
-    const nextText = dto.text ?? post.text ?? '';
+    const storedText = post.text ?? '';
+    const requestedText = dto.text ?? storedText;
+    const nextText =
+      post.status === TelegramManagedPostStatus.PUBLISHED &&
+      post.origin === TelegramManagedPostOrigin.TELEGRAM &&
+      storedText.includes('&#x27;')
+        ? requestedText.replaceAll('&#x27;', "'")
+        : requestedText;
     const canEditRemoteTelegramText =
       (post.status === TelegramManagedPostStatus.PUBLISHED &&
         post.telegramRemoteStatus ===
@@ -426,7 +434,10 @@ export class TelegramManagedPostHistoryService {
             ? { aiPostingLengthId: post.aiPostingLengthId }
             : {}),
           title: dto.title?.trim(),
-          text: dto.text,
+          text:
+            dto.text !== undefined || nextText !== storedText
+              ? nextText
+              : undefined,
           imageUrls: nextMedia?.imageUrls,
           mediaItems: nextMedia?.mediaItems,
           buttonRows: dto.buttonRows === undefined ? undefined : nextButtonRows,

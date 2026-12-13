@@ -1,4 +1,5 @@
 import {
+  TelegramManagedPostOrigin,
   TelegramManagedPostRemoteStatus,
   TelegramManagedPostStatus,
   TelegramSourceType,
@@ -286,13 +287,14 @@ describe('TelegramChannelsService updateManagedPost', () => {
     );
   });
 
-  it('allows a member to edit text when the submitted assignee is unchanged', async () => {
+  it('decodes an imported apostrophe on edit with the same assignee', async () => {
     const post = {
       id: 'post-1',
       workspaceId: 'workspace',
       telegramChannelId: 'channel',
       title: 'Pinned',
-      text: 'Old text',
+      origin: TelegramManagedPostOrigin.TELEGRAM,
+      text: 'It&#x27;s time',
       imageUrls: [],
       status: TelegramManagedPostStatus.PUBLISHED,
       scheduledAt: null,
@@ -388,24 +390,25 @@ describe('TelegramChannelsService updateManagedPost', () => {
     });
     service['resolveInternalPostLinksForPublish'] = jest
       .fn()
-      .mockResolvedValue('Updated text');
-    service['renderManagedPostText'] = jest.fn().mockReturnValue({
-      html: 'Updated text',
-      captionHtml: 'Updated text',
+      .mockImplementation(async (_workspace, _post, text) => text);
+    service['renderManagedPostText'] = jest.fn().mockImplementation((text) => ({
+      html: text,
+      captionHtml: text,
       followupHtmlParts: [],
-      textHtmlParts: ['Updated text'],
+      textHtmlParts: [text],
       publishMode: 'TEXT_ONLY',
-    });
+    }));
 
     await service.updateManagedPost('user', 'channel', 'post-1', {
       title: 'Pinned',
-      text: 'Updated text',
+      text: 'Now it&#x27;s time',
       assignedMemberId: 'member-1',
     });
 
     expect(mtprotoClient.editPostText).toHaveBeenCalledWith(
       expect.objectContaining({
         messageIds: ['34'],
+        textHtmlParts: ["Now it's time"],
       }),
     );
     expect(resolveAssignedMemberId).not.toHaveBeenCalled();
@@ -417,6 +420,7 @@ describe('TelegramChannelsService updateManagedPost', () => {
     expect(update).toHaveBeenCalledWith(
       expect.objectContaining({
         data: expect.objectContaining({
+          text: "Now it's time",
           sourceId: 'mtproto-1',
           sourceType: TelegramSourceType.MTPROTO,
           telegramMessageIds: ['34'],
