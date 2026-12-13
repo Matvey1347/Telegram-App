@@ -39,6 +39,12 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | `vp-create-edit` | VP draft created in the UI on a chosen channel; reopened with saved values |
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
+| `groshly-recurring-payment` | Existing payment moved to another account and marked required; database and reopened editor agree after a cold-cache reload |
+
+The Groshly scenario seeds a dormant bot, a profile, two accounts and a
+future recurring payment in its disposable workspace. A one-time browser
+transfer establishes the real session without Telegram. Run it on its own with
+`pnpm test:e2e groshly-recurring-payment`.
 
 ## Adding a scenario for a fixed bug
 
@@ -55,6 +61,6 @@ scenarios ~30 s). Not run on pushes to `main`.
 ## Backlog (next PRs)
 
 Full VP edit/activation (promo + tracking link), ad edit, campaign link,
-rescheduling, Groshly refund/debt transaction and recurring payment.
+rescheduling, and Groshly refund/debt transactions.
 Known gap: updating a saved VP draft from the UI (`Update`) stays blocked by
 form validation even with promo/link/post title filled; investigate separately.
