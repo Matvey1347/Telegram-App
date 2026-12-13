@@ -1,7 +1,9 @@
+import type { TelegramPendingJoinRequestsCount } from "@telegram-system/shared";
+
 export type ChannelBookingSchedule = {
   futureScheduledTotal: number;
   draftTotal?: number;
-  pendingJoinRequests?: number;
+  pendingJoinRequests?: TelegramPendingJoinRequestsCount;
   lastScheduledAt: string | null;
   nextAvailableDate?: string | null;
   bookedThroughDate?: string | null;

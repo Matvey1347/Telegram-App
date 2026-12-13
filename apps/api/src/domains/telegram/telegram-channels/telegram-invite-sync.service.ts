@@ -264,7 +264,10 @@ export class TelegramInviteSyncService {
           where: {
             id: params.channelId,
             workspaceId: params.workspaceId,
-            pendingJoinRequestsCount: { not: pendingJoinRequestsCount },
+            OR: [
+              { pendingJoinRequestsCount: null },
+              { pendingJoinRequestsCount: { not: pendingJoinRequestsCount } },
+            ],
           },
           data: { pendingJoinRequestsCount },
         });

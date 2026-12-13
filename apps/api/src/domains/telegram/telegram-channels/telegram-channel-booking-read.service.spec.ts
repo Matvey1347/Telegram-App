@@ -154,7 +154,7 @@ describe('TelegramChannelBookingReadService', () => {
           {
             futureScheduledTotal: 0,
             draftTotal: 0,
-            pendingJoinRequests: 0,
+            pendingJoinRequests: null,
             lastScheduledAt: '2026-09-14T08:00:00.000Z',
             nextAvailableDate: '2026-09-15',
             bookedThroughDate: '2026-09-14',
@@ -191,7 +191,7 @@ describe('TelegramChannelBookingReadService', () => {
     expect(result.get('channel-money')).toEqual({
       futureScheduledTotal: 0,
       draftTotal: 0,
-      pendingJoinRequests: 0,
+      pendingJoinRequests: null,
       lastScheduledAt: null,
       nextAvailableDate: '2026-08-24',
       bookedThroughDate: null,
@@ -236,7 +236,7 @@ describe('TelegramChannelBookingReadService', () => {
           {
             futureScheduledTotal: 4,
             draftTotal: 0,
-            pendingJoinRequests: 0,
+            pendingJoinRequests: null,
             lastScheduledAt: '2026-10-20T10:10:00.000Z',
             nextAvailableDate: '2026-10-21',
             bookedThroughDate: '2026-10-20',

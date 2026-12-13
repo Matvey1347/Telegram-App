@@ -402,6 +402,7 @@ const common = {
   "common.clear": "Очистить",
   "common.search": "Поиск",
   "common.loading": "Загрузка…",
+  "common.noData": "Нет данных",
   "common.refresh": "Обновить",
   "common.open": "Открыть",
   "common.remove": "Убрать",

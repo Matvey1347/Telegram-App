@@ -220,7 +220,7 @@ export class TelegramChannelCatalogService {
           where: testWhere,
         }),
       ]);
-    let channels;
+    let channels: Awaited<ReturnType<typeof loadChannels>>[0];
     let totalItems;
     let activeCount;
     let archivedCount;
@@ -274,7 +274,7 @@ export class TelegramChannelCatalogService {
         new Map(
           channels.map((channel) => [
             channel.id,
-            Number(channel.pendingJoinRequestsCount ?? 0),
+            channel.pendingJoinRequestsCount,
           ]),
         ),
       ),
@@ -424,7 +424,7 @@ export class TelegramChannelCatalogService {
           bookingSchedule: bookingSummaryByChannel.get(channel.id) ?? {
             futureScheduledTotal: 0,
             draftTotal: 0,
-            pendingJoinRequests: 0,
+            pendingJoinRequests: channel.pendingJoinRequestsCount,
             lastScheduledAt: null,
             nextAvailableDate: null,
             bookedThroughDate: null,

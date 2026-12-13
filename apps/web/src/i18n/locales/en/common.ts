@@ -401,6 +401,7 @@ const common = {
   "common.clear": "Clear",
   "common.search": "Search",
   "common.loading": "Loading…",
+  "common.noData": "No data",
   "common.refresh": "Refresh",
   "common.open": "Open",
   "common.remove": "Remove",

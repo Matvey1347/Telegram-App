@@ -15,6 +15,7 @@ import type {
   TelegramChannelTrafficAttributionPreview,
   TelegramChannelSystemBotConnection,
   TelegramPublishingCapabilities,
+  TelegramPendingJoinRequestsCount,
   TelegramChannelAvatarEmojiState,
 } from "@telegram-system/shared";
 
@@ -176,7 +177,7 @@ export type TelegramChannel = EntityAssignment & TelegramChannelAvatarEmojiState
     bookingSchedule?: {
       futureScheduledTotal: number;
       draftTotal: number;
-      pendingJoinRequests: number;
+      pendingJoinRequests: TelegramPendingJoinRequestsCount;
       lastScheduledAt: string | null;
       nextAvailableDate?: string | null;
       bookedThroughDate?: string | null;

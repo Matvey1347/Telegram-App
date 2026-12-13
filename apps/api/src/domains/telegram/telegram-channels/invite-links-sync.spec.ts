@@ -337,7 +337,10 @@ describe('TelegramChannelsService invite link sync', () => {
       where: {
         id: 'channel-1',
         workspaceId: 'ws-1',
-        pendingJoinRequestsCount: { not: 0 },
+        OR: [
+          { pendingJoinRequestsCount: null },
+          { pendingJoinRequestsCount: { not: 0 } },
+        ],
       },
       data: { pendingJoinRequestsCount: 0 },
     });

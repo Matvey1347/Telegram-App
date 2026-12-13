@@ -1742,7 +1742,7 @@ model TelegramChannel {
   language                     String?
   niche                        String?
   currentSubscribersCount      Int?
-  pendingJoinRequestsCount     Int                            @default(0)
+  pendingJoinRequestsCount     Int?
   activeSubscribersWindow      Int                            @default(5)
   knownFakeSubscribersCount    Int                            @default(0)
   ownViewsPerPost              Int                            @default(0)
