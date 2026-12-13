@@ -18,6 +18,8 @@ type ChatAction = { id: string } & (
   | { kind: "delete" }
 );
 
+const isNarrow = () => typeof window !== "undefined" && window.matchMedia?.("(max-width: 1023px)").matches === true;
+
 function chatIdFromUrl() {
   return typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("chat") ?? "";
 }
@@ -69,6 +71,23 @@ export function GroshlyAssistantChats(props: Props) {
     setMenuFor(null);
     setMobileOpen(false);
   };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuFor(null);
+      setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (!menuFor) return;
+    const onDown = (event: PointerEvent) => {
+      if (!(event.target as Element).closest?.(".groshly-chat-row")) setMenuFor(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [menuFor]);
   useEffect(() => {
     const onPop = () => {
       const id = chatIdFromUrl();
@@ -131,7 +150,7 @@ export function GroshlyAssistantChats(props: Props) {
         <button type="button" className="groshly-chat-header-button" onClick={() => select("")} aria-label={copy.create}><SquarePen size={19} aria-hidden /></button>
       </header>
       {mobileOpen && <button type="button" className="groshly-chat-backdrop" aria-label={copy.cancel} onClick={() => setMobileOpen(false)} />}
-      <aside className="groshly-chat-sidebar" data-open={mobileOpen} aria-label={copy.chats}>
+      <aside className="groshly-chat-sidebar" data-open={mobileOpen} inert={!mobileOpen && isNarrow() ? true : undefined} aria-label={copy.chats}>
         <div className="groshly-chat-toolbar">
           <button type="button" onClick={() => select("")}><MessageSquarePlus size={17} aria-hidden />{copy.create}</button>
           <button type="button" aria-pressed={archived} onClick={switchArchive}><Archive size={16} aria-hidden />{copy.archive}</button>

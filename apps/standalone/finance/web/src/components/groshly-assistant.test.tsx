@@ -135,9 +135,28 @@ describe("Groshly AI", () => {
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     expect(container.querySelector(".groshly-chat-sidebar")).toHaveAttribute("data-open", "true");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(container.querySelector(".groshly-chat-sidebar")).toHaveAttribute("data-open", "false");
+    fireEvent.click(toggle);
+    fireEvent.click(container.querySelector(".groshly-chat-backdrop")!);
+    expect(container.querySelector(".groshly-chat-sidebar")).toHaveAttribute("data-open", "false");
+    fireEvent.click(toggle);
     fireEvent.click(await screen.findByRole("button", { name: "Budget notes" }));
     expect(container.querySelector(".groshly-chat-sidebar")).toHaveAttribute("data-open", "false");
     expect(new URLSearchParams(window.location.search).get("chat")).toBe("c1");
+  });
+
+  it("closes the row actions menu on Escape and outside press", async () => {
+    chats.mockResolvedValue({ items: [{ id: "c1", title: "Budget notes", mode: "GENERAL" }], nextCursor: null });
+    openPage();
+    const more = await screen.findByRole("button", { name: "Chat actions" });
+    fireEvent.click(more);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    fireEvent.click(more);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("does not reserve tab-bar space under the composer on mobile", () => {

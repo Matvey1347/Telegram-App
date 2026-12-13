@@ -88,6 +88,7 @@
 .groshly-chat-row { position: relative; }
 .groshly-chat-more { opacity: 0; }
 .groshly-chat-row:hover .groshly-chat-more, .groshly-chat-row[data-selected="true"] .groshly-chat-more, .groshly-chat-more:focus-visible, .groshly-chat-more[aria-expanded="true"] { opacity: 1; }
+@media (hover: none) { .groshly-chat-more { opacity: 1; } }
 .groshly-chat-menu { position: absolute; z-index: 4; inset-block-start: 100%; inset-inline-end: 0; min-width: 190px; padding: 4px; border: 1px solid var(--line); border-radius: 12px; background: var(--paper); box-shadow: 0 7px 20px #092b201a; }
 .groshly-chat-menu button { display: flex; align-items: center; gap: 9px; width: 100%; min-height: 40px; padding: 0 10px; border-radius: 8px; text-align: start; font-size: 14px; white-space: nowrap; }
 .groshly-chat-menu button:hover { background: var(--lime2); }
