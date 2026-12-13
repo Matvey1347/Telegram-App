@@ -65,7 +65,11 @@ describe('TelegramWorkspaceSyncTasksService automatic selections', () => {
     expect(channels.syncPostsMetricsForWorkspace).toHaveBeenCalledWith(
       'workspace-1',
       'metrics',
-      { postLimit: 100, captureAgeSnapshots: true, telegramUserAccountId: 'account-1' },
+      {
+        postLimit: 100,
+        captureAgeSnapshots: true,
+        telegramUserAccountId: 'account-1',
+      },
     );
     expect(channels.syncBroadcastStatsForWorkspace).toHaveBeenCalledWith(
       'workspace-1',
@@ -139,7 +143,11 @@ describe('TelegramWorkspaceSyncTasksService automatic selections', () => {
     expect(channels.syncPostsMetricsForWorkspace).toHaveBeenCalledWith(
       'workspace-1',
       'ad-placement-channel',
-      { postLimit: 100, captureAgeSnapshots: true, telegramUserAccountId: 'account-1' },
+      {
+        postLimit: 100,
+        captureAgeSnapshots: true,
+        telegramUserAccountId: 'account-1',
+      },
     );
     expect(result.summary).toContain('selection skipped 1');
   });

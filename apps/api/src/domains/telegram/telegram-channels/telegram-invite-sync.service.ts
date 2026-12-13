@@ -7,7 +7,6 @@ import {
   TelegramUserAccountStatus,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
-import { attributeInviteLinkCreator } from '@api/telegram/shared/invites/telegram-invite-link-attribution';
 import {
   TelegramMtprotoClient,
   type TelegramInviteLinksResult,
@@ -20,6 +19,7 @@ import { TelegramInviteAttributionService } from './telegram-invite-attribution.
 import { TelegramInviteCampaignService } from './telegram-invite-campaign.service';
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
+import { remoteInviteLinkPayload } from './telegram-invite-remote-payload';
 import { loadTrackedPromotionLinks } from './telegram-invite-tracked-promotions';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
 
@@ -64,16 +64,6 @@ export class TelegramInviteSyncService {
     onProgress?: BulkProgressCallback;
     progressStep: { current: number; total: number };
   }) {
-    const attribution = attributeInviteLinkCreator(
-      {
-        creatorTelegramUserId: params.link.telegramCreatorUserId,
-        creatorUsername: params.link.creatorUsername,
-        creatorFirstName: params.link.creatorFirstName,
-        creatorLastName: params.link.creatorLastName,
-        creatorPhotoUrl: params.link.creatorPhotoUrl,
-      },
-      params.maps,
-    );
     const existing = await this.prisma.telegramInviteLink.findUnique({
       where: {
         workspaceId_telegramChannelId_url: {
@@ -84,54 +74,14 @@ export class TelegramInviteSyncService {
       },
       select: this.inviteLinkSyncExistingSelect,
     });
-    const joinedCount = params.link.usageObserved === false ? existing?.joinedCount : params.link.usage;
-    const requestedCount = params.link.requestedObserved === false ? existing?.requestedCount : params.link.requested;
     const joinedObserved = params.link.usageObserved !== false;
     const requestedObserved = params.link.requestedObserved !== false;
-    const countersConfirmed = joinedObserved && requestedObserved;
     const observedAt = new Date();
-    const currentAttributedCount = (joinedCount ?? 0) + (requestedCount ?? 0);
     const preserveCreator = existing?.creatorTelegramUserId === params.link.telegramCreatorUserId &&
       !params.link.creatorUsername && !params.link.creatorFirstName && !params.link.creatorLastName && !params.link.creatorPhotoUrl;
-    const payload = {
-      name: params.link.title || existing?.name || 'Imported MTProto link',
-      // A link can be used by a promo, mutual promotion, or campaign and a
-      // title/date is not a reliable signal. Campaign ownership is assigned
-      // only by the explicit campaign form, never while importing from
-      // Telegram.
-      adCampaignId: existing?.adCampaignId ?? null,
-      telegramInviteLinkId: params.link.url,
-      createdBy:
-        existing?.createdBy ||
-        [params.link.creatorFirstName, params.link.creatorLastName]
-          .filter(Boolean)
-          .join(' ') ||
-        attribution.creatorUsername ||
-        null,
-      createsJoinRequest: params.link.requestNeeded,
-      expireDate: params.link.expireDate,
-      memberLimit: params.link.usageLimit,
-      joinedCount,
-      requestedCount,
-      peakAttributedCount: Math.max(
-        Number(existing?.peakAttributedCount ?? 0),
-        currentAttributedCount,
-      ),
-      isRevoked: params.link.revoked,
-      lastSyncedAt: countersConfirmed ? observedAt : undefined,
-      joinedObserved,
-      requestedObserved,
-      joinedObservedAt: joinedObserved ? observedAt : undefined,
-      requestedObservedAt: requestedObserved ? observedAt : undefined,
-      creatorTelegramUserId: params.link.telegramCreatorUserId,
-      creatorUsername: attribution.creatorUsername,
-      creatorFirstName: params.link.creatorFirstName,
-      creatorLastName: params.link.creatorLastName,
-      creatorPhotoUrl: params.link.creatorPhotoUrl,
-      creatorMemberId: attribution.creatorMemberId,
-      creatorMatchSource: attribution.creatorMatchSource,
-      telegramCreatedAt: params.link.createdAt,
-    };
+    const { attribution, payload } = remoteInviteLinkPayload({
+      link: params.link, maps: params.maps, existing, observedAt,
+    });
 
     const upserted =
       await this.telegramInvitePersistenceService.upsertInviteLinkWithRequestedCountFallback(
