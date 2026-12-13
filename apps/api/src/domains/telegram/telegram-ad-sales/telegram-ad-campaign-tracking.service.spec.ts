@@ -62,6 +62,7 @@ describe('Telegram advertiser campaign tracking', () => {
       18,
       null,
     ]);
+    expect(report.channels[0].placements).toBe(2);
     expect(report.placements[0].postUrl).toBe('https://t.me/c/123/42');
     expect(report.placements[3]).toMatchObject({ views: null, postUrl: null });
   });
@@ -88,4 +89,33 @@ describe('Telegram advertiser campaign tracking', () => {
       postUrl: null,
     });
   });
+
+  it.each(['UNVERIFIED', 'VERIFIED'])(
+    'ignores a %s managed link without confirmed message identity',
+    async (verification) => {
+      const { service, findFirst } = fixture();
+      const row = placement('one', 42);
+      findFirst.mockResolvedValue({
+        advertiserName: 'Company',
+        placements: [
+          {
+            ...row,
+            managedPost: {
+              workspaceId: 'ws',
+              telegramChannelId: row.telegramChannel.id,
+              status: 'PUBLISHED',
+              telegramIdVerificationStatus: verification,
+              telegramMessageIds: verification === 'VERIFIED' ? ['21'] : ['42'],
+            },
+          },
+        ],
+      });
+      const report = await service.getCampaign('ws', 'sale');
+      expect(report.totals.views).toBeNull();
+      expect(report.placements[0]).toMatchObject({
+        views: null,
+        postUrl: null,
+      });
+    },
+  );
 });

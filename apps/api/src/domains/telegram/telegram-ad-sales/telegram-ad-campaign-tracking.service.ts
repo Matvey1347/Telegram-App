@@ -46,6 +46,15 @@ export class TelegramAdCampaignTrackingService {
                 viewsCount: true,
               },
             },
+            managedPost: {
+              select: {
+                workspaceId: true,
+                telegramChannelId: true,
+                status: true,
+                telegramIdVerificationStatus: true,
+                telegramMessageIds: true,
+              },
+            },
           },
         },
       },
@@ -63,19 +72,28 @@ export class TelegramAdCampaignTrackingService {
     let published = 0;
     const placements = sale.placements.map((row) => {
       const { id: channelId, title, telegramChatId } = row.telegramChannel;
+      const { telegramPost, managedPost } = row;
       const post =
-        row.telegramPost?.workspaceId === workspaceId &&
-        row.telegramPost.telegramChannelId === channelId
-          ? row.telegramPost
+        telegramPost?.workspaceId === workspaceId &&
+        telegramPost.telegramChannelId === channelId &&
+        (!managedPost ||
+          (managedPost.workspaceId === workspaceId &&
+            managedPost.telegramChannelId === channelId &&
+            managedPost.status === 'PUBLISHED' &&
+            managedPost.telegramIdVerificationStatus === 'VERIFIED' &&
+            managedPost.telegramMessageIds.includes(
+              telegramPost.telegramMessageId,
+            )))
+          ? telegramPost
           : null;
       const publishedAt = row.publishedAt?.toISOString() ?? null;
-      const viewsFinal =
-        publishedAt !== null &&
-        (row.deletedAt !== null || row.status === 'COMPLETED');
+      const finalViews =
+        row.deletedAt || row.status === 'COMPLETED'
+          ? row.actualViewsFinal
+          : null;
+      const viewsFinal = publishedAt !== null && finalViews !== null;
       const views = publishedAt
-        ? ((viewsFinal ? row.actualViewsFinal : null) ??
-          post?.viewsCount ??
-          null)
+        ? (finalViews ?? post?.viewsCount ?? null)
         : null;
       if (publishedAt) {
         published += 1;

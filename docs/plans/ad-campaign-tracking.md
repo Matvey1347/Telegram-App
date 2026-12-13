@@ -101,7 +101,7 @@ type AdCampaignTracking = {
     id: string; channelId: string; status: string;
     publishedAt: string | null; deletedAt: string | null;
     creativeKey: string | null; views: number | null;
-    viewsFinal: boolean; // true после удаления/завершения
+    viewsFinal: boolean; // сохранено финальное измерение после удаления/завершения
     postUrl: string | null;
     series: Array<{ at: string; views: number }>;
   }>;
@@ -117,6 +117,7 @@ type AdCampaignTracking = {
 Кампания с точками за период больше недели отображается с дневным шагом.
 Последнее измерение поста участвует в следующих точках суммы, начиная с момента
 измерения. Итог по размещению может включать более свежий текущий счётчик.
+Подтверждённая публикация остаётся в отчёте после удаления или отмены размещения.
 
 Ключ креатива связывает совпадающие снимки внутри workspace. При разных
 способах привязки Telegram может не сохранить URL медиа или кнопки исходника,
