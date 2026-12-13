@@ -210,7 +210,7 @@ function writeRecord(rec) {
   console.log(`tasks/usage/${name}`);
 }
 
-function readPublication(dir) {
+export function readPublication(dir) {
   const file = join(dir, "site-publication.json");
   return existsSync(file) ? JSON.parse(readFileSync(file, "utf8")) : {};
 }
