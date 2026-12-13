@@ -162,7 +162,7 @@ export function GroshlyAssistantChats(props: Props) {
       <section className="groshly-chat-content">
         {selection.id && !current && !selection.fresh ? (
           detail.isError
-            ? <GroshlyAssistantError message={copy.loadError} retryLabel={copy.create} onRetry={() => select("", true)} />
+            ? <GroshlyAssistantError message={copy.loadError} retryLabel={assistant.retry} onRetry={() => void detail.refetch()} />
             : <p role="status">{copy.loading}</p>
         ) : <ChatTranscript key={selection.version} {...props} chat={current} fresh={selection.fresh} createConversation={createConversation} />}
       </section>
