@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
@@ -245,7 +246,7 @@ describe('TelegramPublicationSchedulesService', () => {
     );
     prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({
       id: 'schedule-1',
-      workspace: { timezone: 'UTC' },
+      workspace: { timezone: 'UTC', primaryCurrency: 'PLN' },
       slots: [],
     });
     prisma.telegramManagedPost.findMany.mockResolvedValue([]);
@@ -257,6 +258,13 @@ describe('TelegramPublicationSchedulesService', () => {
         scheduledAt: new Date('2026-10-24T07:10:00.000Z'),
         sale: {
           title: 'Autumn launch',
+          settlementCurrency: 'PLN',
+          externalAgreedAmount: null,
+          financeSkipped: false,
+          placements: [
+            { agreedPrice: new Prisma.Decimal('120.25'), currency: 'PLN' },
+            { agreedPrice: new Prisma.Decimal('40.50'), currency: 'PLN' },
+          ],
           advertiserName: 'Advertiser',
           advertiser: {
             avatarIcon: null,
@@ -275,6 +283,7 @@ describe('TelegramPublicationSchedulesService', () => {
       expect.objectContaining({
         kind: 'AD',
         adSaleId: 'sale-1',
+        dealAmount: { amount: '160.75', currency: 'PLN' },
         avatarUrl: 'https://example.com/avatar.jpg',
       }),
     ]);

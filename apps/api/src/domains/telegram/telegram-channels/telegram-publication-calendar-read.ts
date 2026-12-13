@@ -34,7 +34,7 @@ export async function readTelegramPublicationCalendar(
   }>;
   let schedule: {
     id: string;
-    workspace: { timezone: string } | null;
+    workspace: { timezone: string; primaryCurrency: string } | null;
     slots: Array<{
       id: string;
       title: string;
@@ -57,7 +57,7 @@ export async function readTelegramPublicationCalendar(
         where: { id: query.scheduleId, workspaceId },
         select: {
           id: true,
-          workspace: { select: { timezone: true } },
+          workspace: { select: { timezone: true, primaryCurrency: true } },
           slots: {
             where: { isActive: true, kind: 'AD' },
             select: { id: true, title: true, kind: true, time: true },
@@ -78,7 +78,7 @@ export async function readTelegramPublicationCalendar(
       ],
       select: {
         id: true,
-        workspace: { select: { timezone: true } },
+        workspace: { select: { timezone: true, primaryCurrency: true } },
         slots: {
           where: { isActive: true, kind: 'AD' },
           select: { id: true, title: true, kind: true, time: true },
@@ -182,6 +182,13 @@ export async function readTelegramPublicationCalendar(
           select: {
             title: true,
             advertiserName: true,
+            settlementCurrency: true,
+            externalAgreedAmount: true,
+            financeSkipped: true,
+            placements: {
+              where: { workspaceId },
+              select: { agreedPrice: true, currency: true },
+            },
             advertiser: {
               select: {
                 avatarIcon: {
@@ -347,22 +354,57 @@ export async function readTelegramPublicationCalendar(
     if (!earliest || event.scheduledAt < earliest.scheduledAt)
       vpEventsByPublication.set(key, event);
   }
+  const currency = schedule.workspace?.primaryCurrency;
+  const dealAmounts = new Map<
+    string,
+    NonNullable<TelegramPublicationPlanCalendarEvent['dealAmount']> | undefined
+  >();
+  for (const { sale, telegramAdSaleId } of placements) {
+    if (dealAmounts.has(telegramAdSaleId)) continue;
+    let amount = sale.externalAgreedAmount;
+    if (
+      currency &&
+      sale.settlementCurrency === currency &&
+      !sale.financeSkipped
+    ) {
+      if (
+        amount == null &&
+        sale.placements.every((item) => item.currency === currency)
+      ) {
+        for (const item of sale.placements) {
+          amount = amount?.add(item.agreedPrice) ?? item.agreedPrice;
+        }
+      }
+      dealAmounts.set(
+        telegramAdSaleId,
+        amount == null ? undefined : { amount: amount.toString(), currency },
+      );
+    } else {
+      dealAmounts.set(telegramAdSaleId, undefined);
+    }
+  }
   const rawEvents: TelegramPublicationPlanCalendarEvent[] = [
-    ...placements.map((placement) => ({
-      id: placement.id,
-      channelId: placement.telegramChannelId,
-      scheduledAt: placement.scheduledAt.toISOString(),
-      title:
-        placement.sale.advertiserName ?? placement.sale.title ?? 'Advertising',
-      kind: 'AD' as const,
-      slotId: null,
-      adSaleId: placement.telegramAdSaleId,
-      channelIsTest: testChannelIdSet.has(placement.telegramChannelId),
-      avatarPresentation: iconToResolvedEmoji(
-        placement.sale.advertiser?.avatarIcon,
-      ),
-      avatarUrl: placement.sale.advertiser?.crmPeers[0]?.photoUrl ?? null,
-    })),
+    ...placements.map((placement) => {
+      const dealAmount = dealAmounts.get(placement.telegramAdSaleId);
+      return {
+        id: placement.id,
+        channelId: placement.telegramChannelId,
+        scheduledAt: placement.scheduledAt.toISOString(),
+        title:
+          placement.sale.advertiserName ??
+          placement.sale.title ??
+          'Advertising',
+        kind: 'AD' as const,
+        slotId: null,
+        adSaleId: placement.telegramAdSaleId,
+        dealAmount,
+        channelIsTest: testChannelIdSet.has(placement.telegramChannelId),
+        avatarPresentation: iconToResolvedEmoji(
+          placement.sale.advertiser?.avatarIcon,
+        ),
+        avatarUrl: placement.sale.advertiser?.crmPeers[0]?.photoUrl ?? null,
+      };
+    }),
     ...vpEventsByPublication.values(),
   ];
   // Promotions are already grouped by plan and publication. Preserve separate reservations with the same title.

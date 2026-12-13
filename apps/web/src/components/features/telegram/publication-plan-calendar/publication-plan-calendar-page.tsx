@@ -434,6 +434,7 @@ export function PublicationPlanCalendarPage() {
                                 {events.length ? (
                                   <EventMarker
                                     event={events[0]}
+                                    showDealAmount={events.length === 1}
                                     showTestBadge={events.every((event) => event.channelIsTest === true)}
                                   />
                                 ) : (
