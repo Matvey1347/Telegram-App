@@ -76,6 +76,7 @@ export function groshlySnapshot({
     items: Array<{
       id: string;
       debtSettlementDebtId?: string | null;
+      originatedDebtId?: string;
       debtGrowths?: { debtId: string; name: string; amount: string }[];
       accountId: string;
       categoryId?: string | null;
@@ -162,6 +163,7 @@ export function groshlySnapshot({
         type: transaction.type.toLowerCase(),
         purpose: transaction.purpose,
         debtSettlementDebtId: transaction.debtSettlementDebtId,
+        originatedDebtId: transaction.originatedDebtId,
         growthDebtId: transaction.debtGrowths?.[0]?.debtId,
         shares: transaction.debtGrowths?.map(({ debtId, name, amount }) => ({
           debtId,

@@ -380,12 +380,14 @@ describe("Groshly special transactions", () => {
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
   });
 
-  it("shows a linked growth share and removes the expense through its debt", async () => {
+  it.each([false, true])("shows a linked share and the correct debt action (mixed: %s)", async (mixed) => {
     const data = snapshot();
+    data.debts = [{ ...data.debts[0], id: "created", name: "New participant" }] as never;
     data.transactions = [{
       id: "shared", type: "expense", purpose: "ORDINARY", amount: 100,
       economicAmount: 50, title: "Shared dinner", accountId: "a1", date: today(), currency: "UAH",
       growthDebtId: "linked", shares: [{ debtId: "linked", person: "Alex balance", amount: "20" }],
+      ...(mixed ? { originatedDebtId: "created" } : {}),
     }] as never;
     const remove = vi.fn().mockResolvedValue(data);
     render(<App initialData={data} onDeleteLedgerEntry={remove} />);
@@ -393,6 +395,13 @@ describe("Groshly special transactions", () => {
     fireEvent.click(screen.getByRole("button", { name: /Shared dinner/ }));
     expect(screen.getByText("Alex balance")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    if (mixed) {
+      expect(screen.queryByRole("button", { name: "Delete shared expense" })).not.toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Open debt" }));
+      expect(screen.getByText("New participant")).toBeInTheDocument();
+      expect(remove).not.toHaveBeenCalled();
+      return;
+    }
     fireEvent.click(screen.getByRole("button", { name: "Delete shared expense" }));
     await waitFor(() => expect(remove).toHaveBeenCalledWith({ id: "shared", type: "expense", growthDebtId: "linked" }));
   });

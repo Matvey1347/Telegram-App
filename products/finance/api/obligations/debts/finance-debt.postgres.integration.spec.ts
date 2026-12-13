@@ -761,6 +761,15 @@ integration('Debt settlement in isolated PostgreSQL', () => {
         debtGrowths: [{ debtId: debt.id, name: debt.name, amount: '20' }],
         economicAmount: removal === 'expense' ? '80' : '50',
       });
+      if (removal === 'originated') {
+        await expect(ledger.detail(profile.id, transaction.id)).resolves.toMatchObject({
+          originatedDebtId: participant.id,
+        });
+        await expect(debts.removeSharedExpense(profile.id, debt.id, transaction.id))
+          .rejects.toBeInstanceOf(ConflictException);
+        const remaining = await db.financeDebt.findUniqueOrThrow({ where: { id: debt.id } });
+        expect(remaining.amount.toString()).toBe('1020');
+      }
 
       await expect(ledger.removeTransaction(profile.id, transaction.id)).rejects.toBeInstanceOf(ConflictException);
       if (removal === 'expense') {

@@ -275,8 +275,15 @@ export class FinanceDebtService {
         if (schedule) scheduledAt.push(schedule);
         debts.push(financeDebtView(debt, obligationProfile.timezone));
       }
+      const originatedDebtId = debts.find(
+        (debt) => debt.originTransactionId === transaction.id,
+      )?.id;
       return {
-        transaction: debtGrowths.length ? { ...transaction, debtGrowths } : transaction,
+        transaction: {
+          ...transaction,
+          ...(debtGrowths.length ? { debtGrowths } : {}),
+          ...(originatedDebtId ? { originatedDebtId } : {}),
+        },
         debts,
         scheduledAt,
       };
