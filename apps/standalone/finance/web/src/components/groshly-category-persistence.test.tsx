@@ -91,6 +91,33 @@ describe("Groshly category: form → POST → cache", () => {
     expect(await screen.findByText("Pets")).toBeInTheDocument();
   });
 
+  it.each([false, true])("saves the emoji for фруктики (manual override: %s)", async (manual) => {
+    const expected = manual ? "🚀" : "🍎";
+    const create = vi.spyOn(consumerFinanceLedgerApi, "createCategory").mockResolvedValue({
+      ...serverCategory,
+      name: "фруктики",
+      iconPresentation: { type: "unicode", value: expected },
+    } as never);
+    mountApp();
+    fireEvent.click(await screen.findByRole("button", { name: "Create category" }));
+    const name = screen.getByRole("textbox", { name: "Category name *" });
+    const picker = screen.getByRole("button", { name: "Choose emoji" });
+    expect(picker).toHaveTextContent("✨");
+    if (manual) {
+      fireEvent.click(picker);
+      fireEvent.click(await screen.findByRole("button", { name: "Travel", exact: true }));
+      fireEvent.click(screen.getByRole("button", { name: /rocket 🚀/i }));
+    }
+    fireEvent.change(name, { target: { value: "фруктики" } });
+    expect(picker).toHaveTextContent(expected);
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(create).toHaveBeenCalledWith(
+      "bot", expect.objectContaining({ name: "фруктики", emoji: expected }),
+    ));
+    expect(await screen.findByText("фруктики")).toBeInTheDocument();
+  });
+
   it("keeps the saved category and reports no write error even if a later startup read would fail", async () => {
     const create = vi.spyOn(consumerFinanceLedgerApi, "createCategory").mockResolvedValue(serverCategory as never);
     startupMock.mockResolvedValueOnce(startup([]) as never).mockRejectedValue(new Error("network"));
