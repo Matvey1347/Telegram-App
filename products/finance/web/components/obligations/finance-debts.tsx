@@ -47,6 +47,7 @@ export function FinanceDebts({
   timezone,
   target = null,
   targetMalformed = false,
+  onQuickCreateClose,
 }: {
   botId: string;
   profileId: string;
@@ -54,6 +55,7 @@ export function FinanceDebts({
   timezone: string;
   target?: ConsumerFinanceDebtTarget | null;
   targetMalformed?: boolean;
+  onQuickCreateClose?: () => void;
 }) {
   const t = financeDebtsCopy(locale);
   const client = useQueryClient();
@@ -62,7 +64,8 @@ export function FinanceDebts({
   const [editing, setEditing] = useState<ConsumerFinanceDebt | "create" | null>(
     null,
   );
-  const [creating, setCreating] = useState(false);
+  const [requestedOpenDebts, setRequestedOpenDebts] = useState(false);
+  const [creating, setCreating] = useState(Boolean(onQuickCreateClose));
   const [settling, setSettling] = useState<ConsumerFinanceDebt | null>(null);
   const [deleting, setDeleting] = useState<ConsumerFinanceDebt | null>(null);
   const [dismissedTargetId, setDismissedTargetId] = useState<string | null>(null);
@@ -79,6 +82,7 @@ export function FinanceDebts({
   }, [command.pending, dismissedTargetId, settling, targetedDebt.data]);
   const debts = useInfiniteQuery({
     queryKey: consumerFinanceKeys.debts(botId, { status, limit: 50 }),
+    enabled: !onQuickCreateClose || requestedOpenDebts,
     initialPageParam: undefined as string | undefined,
     queryFn: ({ pageParam }) =>
       consumerFinanceObligationsApi.debts(botId, {
@@ -107,6 +111,7 @@ export function FinanceDebts({
       if (isSettledDebtRejection(error)) {
         void client.invalidateQueries({ queryKey: consumerFinanceKeys.debtsRoot(botId) });
         setSettling(null);
+        if (onQuickCreateClose) setCreating(true);
       }
     },
   });
@@ -114,6 +119,7 @@ export function FinanceDebts({
     try {
       await command.submit(null, settle.mutateAsync);
       setSettling(null);
+      onQuickCreateClose?.();
     } catch {
       // The unresolved command stays available for retry.
     }
@@ -127,11 +133,16 @@ export function FinanceDebts({
     },
   });
   const items = debts.data?.pages.flatMap((page) => page.items) ?? [];
+  const closeCreate = () => {
+    setCreating(false);
+    onQuickCreateClose?.();
+  };
   const saveDebt = (debt: ConsumerFinanceDebt) => {
     reconcileConsumerDebtPages(client, botId, debt);
     setEditing(null);
+    onQuickCreateClose?.();
   };
-  return (
+  const debtList = onQuickCreateClose ? null : (
     <div className="space-y-4">
       {command.pending && !settling ? (
         <div className="space-y-2">
@@ -202,6 +213,11 @@ export function FinanceDebts({
           {debts.isFetchingNextPage ? t.loading : t.loadMore}
         </Button>
       ) : null}
+    </div>
+  );
+  return (
+    <>
+      {debtList}
       {editing ? (
         <FinanceDebtEditor
           key={editing === "create" ? "create" : editing.id}
@@ -209,7 +225,10 @@ export function FinanceDebts({
           editing={editing === "create" ? null : editing}
           locale={locale}
           timezone={timezone}
-          onClose={() => setEditing(null)}
+          onClose={() => {
+            setEditing(null);
+            onQuickCreateClose?.();
+          }}
           onSaved={saveDebt}
         />
       ) : null}
@@ -217,7 +236,17 @@ export function FinanceDebts({
         <FinanceDebtCreateModal
           debts={items.filter((debt) => debt.status === "OPEN" && !command.pending)}
           locale={locale}
-          onClose={() => setCreating(false)}
+          onChooseSettlement={() => setRequestedOpenDebts(true)}
+          loading={debts.isLoading}
+          loadError={debts.isError}
+          onRetry={() => void debts.refetch()}
+          onLoadMore={debts.hasNextPage ? () => void debts.fetchNextPage() : undefined}
+          loadingMore={debts.isFetchingNextPage}
+          pendingSettlement={command.pending}
+          retryingSettlement={command.busy}
+          settlementFailed={settle.isError}
+          onRetrySettlement={() => void retrySettlement()}
+          onClose={closeCreate}
           onCreateNew={() => {
             setCreating(false);
             setEditing("create");
@@ -236,6 +265,7 @@ export function FinanceDebts({
           onClose={() => {
             if (target?.debtId === settling.id) setDismissedTargetId(settling.id);
             setSettling(null);
+            onQuickCreateClose?.();
           }}
           botId={botId}
           openDebts={items.filter((debt) => debt.status === "OPEN")}
@@ -244,7 +274,7 @@ export function FinanceDebts({
           onCreate={(intent) => command.submit(intent, settle.mutateAsync)}
         />
       ) : null}
-      {settle.isError ? <ErrorState text={t.debtSettleError} /> : null}
+      {!onQuickCreateClose && settle.isError ? <ErrorState text={t.debtSettleError} /> : null}
       <FinanceConfirmModal
         key={deleting?.id ?? "delete-debt"}
         open={Boolean(deleting)}
@@ -255,8 +285,8 @@ export function FinanceDebts({
         onClose={() => setDeleting(null)}
         onConfirm={() => (deleting ? remove.mutateAsync(deleting) : undefined)}
       />
-      {remove.isError ? <ErrorState text={t.debtDeleteError} /> : null}
-    </div>
+      {!onQuickCreateClose && remove.isError ? <ErrorState text={t.debtDeleteError} /> : null}
+    </>
   );
 }
 
