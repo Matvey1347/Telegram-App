@@ -40,6 +40,8 @@ import {
 } from "@consumer-finance/web/components/ledger/finance-quick-investment";
 import { QuickRegularPaymentPicker } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
 
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
+
 type TransactionMeaning =
   | ConsumerFinanceTransactionPurpose
   | "SHARED_EXPENSE"
@@ -154,20 +156,22 @@ export function FinanceTransactionEditor({
           !!participant.name.trim() &&
           /^\d{4}-\d{2}-\d{2}$/.test(participant.dueDate),
       ));
+  const normalizedAmount = normalizePositiveFinanceAmount(normalizeMoneyInput(amount));
   const valid =
     !!account &&
-    moneyValue(amount) > 0 &&
+    normalizedAmount !== null &&
     !!occurredAt &&
     sharedValid &&
     (!payingRegular || !!regularPayment) &&
     (!payingInvestment || (!!investment && !!account));
   const mutation = useMutation({
     mutationFn: () => {
+      if (normalizedAmount === null) throw new Error("Invalid transaction amount");
       const payload: ConsumerFinanceTransactionInput = {
         accountId: accountId || account?.id || "",
         categoryId: categoryId || undefined,
         type,
-        amount,
+        amount: normalizedAmount,
         ...(purpose !== "ORDINARY"
           ? {
               purpose: purpose as ConsumerFinanceTransactionInput["purpose"],
@@ -188,7 +192,7 @@ export function FinanceTransactionEditor({
       if (payingInvestment && investment) {
         return contributeToInvestment(investment, {
           accountId: account?.id ?? "",
-          amount,
+          amount: normalizedAmount,
           occurredAt: payload.occurredAt,
           note: payload.description,
         });
@@ -198,7 +202,7 @@ export function FinanceTransactionEditor({
           .confirmRegularPayment(botId, regularPayment.id, {
             expectedOccurrenceAt: regularPayment.nextOccurrenceAt,
             expectedVersion: regularPayment.version,
-            amount,
+            amount: normalizedAmount,
             accountId: payload.accountId,
             description: payload.description,
             occurredAt: payload.occurredAt,
@@ -210,7 +214,7 @@ export function FinanceTransactionEditor({
           .createSharedExpense(botId, {
             accountId: payload.accountId,
             categoryId: payload.categoryId,
-            amount,
+            amount: normalizedAmount,
             ownShare: split?.ownShare,
             description: payload.description,
             occurredAt: payload.occurredAt,
