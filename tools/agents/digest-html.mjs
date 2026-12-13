@@ -105,15 +105,12 @@ ${bar(statusParts(list), 8)}</td>`;
   return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${cell(1)}<td width="8%" align="center" style="${txt(22, C.muted)}">→</td>${cell(2)}</tr></table>`;
 }
 
-function stateCard(tasks, stage) {
-  const list = tasks.filter((t) => String(t.stage) === String(stage));
-  const c = countBy(list);
+function stateCard(tasks) {
+  const c = countBy(tasks);
   const body = ORDER.map((s) => dotRow(STATUS_VIEW[s].color, STATUS_VIEW[s].label, c[s])).join("");
-  const next = STAGE_VIEW[Number(stage) + 1];
-  return card(`${title(`Текущее состояние · ${STAGE_VIEW[stage].name}`)}
-${bar(statusParts(list))}${rows(body)}${divider}
-${title(`<span style="font-size:17px">Цель этапа</span>`, `${list.length}/${list.length}`)}
-<div style="${txt(14, C.muted)};margin-top:8px">${STAGE_VIEW[stage].goal}: каждая задача на проде и принята владельцем (сейчас ${c.done}/${list.length}). Всего задач двух проектов: ${tasks.length}.${next ? ` Затем ${next.name}: ${next.goal}.` : ""}</div>`);
+  return card(`${title("Текущее состояние", `готово ${c.done} из ${tasks.length}`)}
+${bar(statusParts(tasks))}${rows(body)}${divider}
+<div style="${txt(14, C.muted)}">Всего задач двух проектов: ${tasks.length}.</div>`);
 }
 
 // Who created a non-owner task: "создана координатором" / "найдено исполнителем".
@@ -278,7 +275,7 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
 <tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:4px">Прогресс разработки · ${esc(stamp)}</div></td></tr>
 <tr><td style="padding:0 0 16px 0">${tabs}</td></tr>
 ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
-${stateCard(tasks, current)}
+${stateCard(tasks)}
 ${spendCard(tasks, state)}
 ${allTasksCard(tasks, state?.perTask)}
 ${planCard(plan, optimizerNotes)}
