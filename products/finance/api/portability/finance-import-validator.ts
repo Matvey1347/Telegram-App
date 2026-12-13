@@ -83,7 +83,9 @@ export function validateFinanceImportDocument(
   exactKeys(
     rawData,
     'data',
-    version === 1 ? sections : [...sections, 'debtSettlementHistory'],
+    version === 1
+      ? sections
+      : [...sections, 'debtSettlementHistory', 'debtGrowths'],
   );
   const data = Object.fromEntries(
     sections.map((section) => [
@@ -105,9 +107,19 @@ export function validateFinanceImportDocument(
           debtSettlementHistoryFields,
         )
       : [];
+  const growths =
+    version === 2
+      ? validateRows(rawData.debtGrowths, 'debtGrowths', [
+          'ref',
+          'debtRef',
+          'transactionRef',
+          'amount',
+          'createdAt',
+        ])
+      : [];
   const total = sections.reduce(
     (sum, section) => sum + data[section].length,
-    settlements.length,
+    settlements.length + growths.length,
   );
   const itemTotal = data.transactions.reduce(
     (sum, row) => sum + (Array.isArray(row.items) ? row.items.length : 0),
@@ -126,6 +138,31 @@ export function validateFinanceImportDocument(
     categoryByRef,
     transactionByRef,
   } = validateFinanceImportLedger(data);
+  const growthPairs = new Set<string>();
+  const debtRefs = refs(data, 'debts');
+  for (const [index, row] of growths.entries()) {
+    const path = `data.debtGrowths[${index}]`;
+    requireRef(row.debtRef, `${path}.debtRef`, debtRefs);
+    requireRef(row.transactionRef, `${path}.transactionRef`, transactionRefs);
+    text(row.amount, `${path}.amount`, { max: 80 });
+    try {
+      const amount = new Prisma.Decimal(row.amount as string);
+      if (
+        !amount.isFinite() ||
+        !amount.gt(0) ||
+        !amount.eq(amount.toDecimalPlaces(30)) ||
+        amount.gte('1e35')
+      )
+        fail(`${path}.amount`, 'Expected a positive amount');
+    } catch {
+      fail(`${path}.amount`, 'Expected a positive amount');
+    }
+    instant(row.createdAt, `${path}.createdAt`);
+    const pair = JSON.stringify([row.debtRef, row.transactionRef]);
+    if (growthPairs.has(pair))
+      fail(path, 'Duplicate debt and transaction pair');
+    growthPairs.add(pair);
+  }
   const transferRefs = refs(data, 'transfers');
   const goalRefs = refs(data, 'savingsGoals');
   const investmentRefs = refs(data, 'investments');

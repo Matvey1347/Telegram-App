@@ -364,6 +364,19 @@ export async function writeFinanceImport(input: {
     report(onProgress, 'debtSettlementHistory', restored, 9);
   }
 
+  if (document.version === 2 && document.data.debtGrowths?.length) {
+    await tx.financeDebtGrowth.createMany({
+      data: document.data.debtGrowths.map((row) => ({
+        profileId,
+        debtId: obligations.debtIds.get(row.debtRef)!,
+        transactionId: transactionIds.get(row.transactionRef)!,
+        amount: new Prisma.Decimal(row.amount),
+        createdAt: new Date(row.createdAt),
+      })),
+    });
+    counts.debtGrowths = document.data.debtGrowths.length;
+  }
+
   Object.assign(
     counts,
     await writeFinanceAssetImport({
