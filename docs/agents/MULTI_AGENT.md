@@ -66,11 +66,12 @@ node tools/agents/delegate.mjs run --tier standard --kind ui \
 тяжёлая реализация возвращается на Codex после сброса. Идентификаторы видны в
 `delegate.mjs status`.
 
-Для подтверждённых профилей Codex, поддерживающих `serviceTier=default`,
-можно явно задать `codexDefaultServiceTierInstances: ["<id экземпляра>"]`
-в том же локальном config.json. Только перечисленным профилям маршрутизатор
-передаёт эту опцию; без списка используется настройка профиля T3. Сначала
-проверьте поддержку для каждого профиля и модели. Резервы и порядок аккаунтов
+Для подтверждённых пар профиля и модели Codex можно явно задать
+`codexDefaultServiceTierModels: {"<id экземпляра>": ["<модель>"]}`
+в том же локальном config.json. Только перечисленным парам маршрутизатор
+передаёт `serviceTier=default`; без пары используется настройка профиля T3.
+Старый ключ `codexDefaultServiceTierInstances` не применяется. Сначала
+проверьте поддержку для каждой пары. Резервы и порядок аккаунтов
 при этом не меняются.
 
 ```bash
@@ -240,7 +241,7 @@ node tools/agents/delegate.mjs reset    # забыть отметки о лим�
 
 Расход на Opus (~70% трат) и координацию был слишком высоким. Правила маршрутизации в `delegate.mjs`:
 
-- `--tier quick`: Luna, затем Haiku (поиск, сводки, мелкие правки, статусы).
+- `--tier quick`: Luna, затем Haiku, Terra и Sonnet (поиск, сводки, мелкие правки, статусы; `--prefer` меняет порядок провайдеров).
 - `--tier standard`: Terra для backend, tests, refactor и migration; Sonnet для остальных.
 - `--tier complex`: Terra high, затем Sonnet high (трудный баг, но без Opus и Fable).
 - `--tier critical`: Sol, затем Fable, Opus и Sonnet. Только планирование и архитектура, публикации

@@ -24,9 +24,7 @@ const LIMIT_PATTERN =
 // How long a provider is skipped after a limit error before it is tried again.
 // A failed attempt costs no tokens, so a short re-check is cheap.
 const COOLDOWN_MS = { claude: 60 * 60 * 1000, codex: 5 * 60 * 60 * 1000 };
-// Machine-local order of Codex accounts: the ones listed in
-// NEXELOQ_CODEX_FIRST (comma separated) or in config.json "codexFirst" are
-// tried before the rest, so the account with a 5-hour window is spent first.
+// Start-up probe timeout; account order is resolved by enabledProviderInstances.
 const START_PROBE_MS = 150 * 1000;
 
 const CLAUDE = (model, effort) => ({
@@ -250,12 +248,12 @@ function refreshSite() {
 
 export function candidateOptions(candidate, instance, config) {
   const options = [candidate.option];
-  if (candidate.family === "codex" && Array.isArray(config.codexDefaultServiceTierInstances) &&
-      config.codexDefaultServiceTierInstances.includes(instance)) options.push("serviceTier=default");
+  if (candidate.family === "codex" && Array.isArray(config.codexDefaultServiceTierModels?.[instance]) &&
+      config.codexDefaultServiceTierModels[instance].includes(candidate.model)) options.push("serviceTier=default");
   return options;
 }
 
-function attempt(candidate, instance, opts, config) {
+export function attempt(candidate, instance, opts, config, run = t3) {
   const args = [
     "thread",
     "start",
@@ -276,7 +274,7 @@ function attempt(candidate, instance, opts, config) {
 
 ---
 ${REVIEW_GRAPH}` : withWorkflow(opts.message);
-  const res = t3(args, withReportBack(withVerifyBrief(base, opts.kind), opts));
+  const res = run(args, withReportBack(withVerifyBrief(base, opts.kind), opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
   const error = out.error ?? (res.status !== 0 ? `${res.stderr}`.trim() : null);
