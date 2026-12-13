@@ -62,6 +62,7 @@ module.exports = {
       const repayment = page.getByRole('dialog', { name: 'Record repayment' });
       await repayment.getByRole('textbox', { name: 'REPAYMENT AMOUNT' }).fill(String(refundAmount));
       await repayment.getByRole('button', { name: 'Save repayment' }).click();
+      await page.getByText('Repayment saved', { exact: true }).waitFor();
       await repayment.waitFor({ state: 'hidden' });
 
       const accountLedger = await db.financeAccount.findUniqueOrThrow({
