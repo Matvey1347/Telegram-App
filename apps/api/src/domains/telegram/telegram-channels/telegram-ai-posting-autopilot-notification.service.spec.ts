@@ -1,7 +1,14 @@
 import { TelegramAiPostingAutopilotNotificationService } from './telegram-ai-posting-autopilot-notification.service';
 
 describe('TelegramAiPostingAutopilotNotificationService', () => {
-  const setup = () => {
+  const setup = (
+    costRows: Array<{
+      stage: string;
+      bucket: string;
+      cost: null;
+      unknown: number;
+    }> = [],
+  ) => {
     const notify = jest.fn().mockResolvedValue({ failed: 0 });
     const prisma: any = {
       workspace: {
@@ -22,6 +29,7 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
           }),
       },
       telegramAiPostingAutopilotStage: { create: jest.fn() },
+      $queryRaw: jest.fn().mockResolvedValue(costRows),
     };
     const moduleRef: any = {
       resolve: jest.fn().mockResolvedValue({ notify }),
@@ -83,14 +91,13 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
   });
 
   it('reports an unknown-only fatal run without showing a confirmed zero total', async () => {
-    const { service, notify, prisma } = setup();
-    prisma.$queryRaw = jest.fn().mockResolvedValue([
+    const { service, notify } = setup([
       { stage: 'planning', bucket: 'shared', cost: null, unknown: 1 },
     ]);
 
     await service.emitRunFailure('ws', 'channel', 'run', 'AI_API_UNAVAILABLE');
 
-    const report = notify.mock.calls[0][0] as { event: string; body: string };
+    const [[report]] = notify.mock.calls as [[{ event: string; body: string }]];
     expect(report.event).toBe('AI_API_OR_BUDGET_FAILURE');
     expect(report.body).toContain('Сбой автопилота');
     expect(report.body).toContain('Общее планирование · уточняется');

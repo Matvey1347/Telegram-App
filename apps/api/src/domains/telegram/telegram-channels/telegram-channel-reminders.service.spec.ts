@@ -202,10 +202,13 @@ describe('publication notification settings', () => {
       '',
       'Ошибки · 0',
     ]);
-    expect(autopilot[1].icon).toMatchObject({
+    const { icon } = autopilot[1];
+    expect(icon).toMatchObject({
       type: 'unicode',
-      telegramCustomEmojiId: expect.stringMatching(/^\d+$/),
       telegramCustomEmojiAssetUrl: '/autopilot-report/drafts.png',
     });
+    expect(icon?.type === 'unicode' && icon.telegramCustomEmojiId).toMatch(
+      /^\d+$/,
+    );
   });
 });
