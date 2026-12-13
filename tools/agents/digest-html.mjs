@@ -261,7 +261,7 @@ function deploysCard(deploys) {
   return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
 }
 
-function publicationNote(publication, now) {
+export function publicationNote(publication, now) {
   if (!publication) return "";
   const { publishedAt, pending } = publication;
   const hours = Math.max(0, Math.floor((now - new Date(publishedAt)) / 3_600_000));

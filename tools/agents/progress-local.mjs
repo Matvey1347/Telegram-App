@@ -5,8 +5,11 @@ import { createServer } from "node:http";
 import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
 import { buildSite, LOCAL_SITE_DIR, SNAP_DIR } from "./snapshot.mjs";
+import { STATE_DIR } from "./usage-collect.mjs";
+import { readPublication } from "./progress.mjs";
+import { publicationNote } from "./digest-html.mjs";
 
-export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = SNAP_DIR } = {}) {
+export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = SNAP_DIR, stateDir = STATE_DIR } = {}) {
   mkdirSync(snapDir, { recursive: true });
   buildSite({ snapDir, out: siteDir });
   const clients = new Set();
@@ -33,10 +36,18 @@ export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = SNAP_DIR
     if (!/^(index\.html|data\/[\w.-]+\.json|brand\/[\w.-]+\.(png|svg))$/.test(path ?? "")) { res.writeHead(404).end(); return; }
     try {
       let body = readFileSync(join(siteDir, path));
-      if (path === "index.html") body = Buffer.from(body.toString().replace("Последний опубликованный снимок", "Последний локальный снимок").replace("Данные обновляются после публикации сайта.", "Данные обновляются из локальной истории.").replace("<!-- local-executor-fallback -->", `<div class="card"><h2>Задачи в работе</h2><p class="muted small">Статусы из выбранного снимка.</p><a href="#status-overview-in_progress" class="small">Задачи в работе по снимку ›</a></div>`).replace("</body>", `<script>
+      if (path === "index.html") {
+        let publication = {};
+        try { publication = readPublication(stateDir); } catch { /* Missing or incomplete local state. */ }
+        const date = (value) => typeof value === "string" && Number.isFinite(Date.parse(value)) ? new Date(value).toISOString() : undefined;
+        const reasons = ["pending", "daily-cap", "vercel-limit", "deploy-failed"];
+        const safe = { publishedAt: date(publication.publishedAt), ...(publication.pending && { pending: { at: date(publication.pending.at), reason: reasons.includes(publication.pending.reason) ? publication.pending.reason : "pending" } }) };
+        const note = publicationNote(safe, new Date());
+        body = Buffer.from(body.toString().replace('id="stamp"></div>', `id="stamp"></div><div class="muted small">${note}</div>`).replace("Последний опубликованный снимок", "Последний локальный снимок").replace("Данные обновляются после публикации сайта.", "Данные обновляются из локальной истории.").replace("<!-- local-executor-fallback -->", `<div class="card"><h2>Задачи в работе</h2><p class="muted small">Статусы из выбранного снимка.</p><a href="#status-overview-in_progress" class="small">Задачи в работе по снимку ›</a></div>`).replace("</body>", `<script>
 const events = new EventSource('/events');
 events.onmessage = () => { const select = document.querySelector('#snap'); sessionStorage.setItem('progress-snapshot', select.value === select.options[0]?.value ? '' : select.value); location.reload(); };
 </script></body>`));
+      }
       res.writeHead(200, { "Content-Type": path.endsWith(".html") ? "text/html; charset=utf-8" : path.endsWith(".json") ? "application/json" : path.endsWith(".svg") ? "image/svg+xml" : "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
       res.end(body);
     } catch { res.writeHead(404).end(); }
