@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -60,7 +61,6 @@ import {
 import { FinanceAssetSummaryService } from '@consumer-finance/api/assets/finance-asset-summary.service';
 import { financeLedgerStats } from '@consumer-finance/api/ledger/finance-ledger-stats';
 import { prepareFinanceDebtOriginReplacement, type FinanceDebtOriginSyncInput } from '@consumer-finance/api/ledger/finance-debt-origin-sync';
-import { findConvertibleFinanceExpense } from './finance-convertible-expense';
 import { assertFinancePurposeDirection } from '@consumer-finance/api/ledger/finance-transaction-purpose';
 @Injectable()
 export class FinanceLedgerService {
@@ -363,7 +363,10 @@ export class FinanceLedgerService {
     id: string,
     dto: UpdateFinanceTransactionDto,
   ) {
+    const linked = await findLinkedInvestmentTransaction(this.prisma, profile.id, id);
     return this.prisma.$transaction(async (tx) => {
+      if (linked?.investmentCashFlow)
+        await lockLinkedInvestment(tx, profile.id, linked.investmentCashFlow.investmentId);
       await this.lockTransaction(tx, profile.id, id);
       const existing = await tx.financeTransaction.findFirst({
         where: { id, profileId: profile.id, deletedAt: null },
@@ -403,7 +406,8 @@ export class FinanceLedgerService {
         throw new BadRequestException('Transaction has other linked records');
       if (dto.type !== existing.type || dto.categoryId)
         throw new BadRequestException('Investment cash flow type and category cannot be changed');
-      await lockLinkedInvestment(tx, profile.id, existing.investmentCashFlow.investmentId);
+      if (!linked?.investmentCashFlow || linked.investmentCashFlow.investmentId !== existing.investmentCashFlow.investmentId)
+        throw new ConflictException('Investment link changed; retry the edit');
       const current = await refreshLinkedInvestmentTransaction(tx, existing);
       const updated = await this.createReplacement(
         tx,
@@ -420,11 +424,6 @@ export class FinanceLedgerService {
   }
   async lockTransaction(tx: Prisma.TransactionClient, profileId: string, id: string) {
     await tx.$queryRaw`SELECT id FROM "FinanceTransaction" WHERE id = ${id} AND "profileId" = ${profileId} FOR UPDATE`;
-  }
-  async convertOrdinaryExpenseInTransaction(tx: Prisma.TransactionClient, profile: FinanceProfileContext, id: string, dto: UpdateFinanceTransactionDto) {
-    await this.lockTransaction(tx, profile.id, id);
-    const existing = await findConvertibleFinanceExpense(tx, profile.id, id);
-    return this.createReplacement(tx, profile, existing, dto);
   }
   async syncDebtOriginInTransaction(
     tx: Prisma.TransactionClient,

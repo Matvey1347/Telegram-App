@@ -673,12 +673,38 @@ integration('Debt settlement in isolated PostgreSQL', () => {
       debts.createSharedExpense(profile.id, input, original.id),
       service(second).debts.createSharedExpense(profile.id, input, original.id),
     ]);
-    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1);
-    expect(results.filter((result) => result.status === 'rejected')).toHaveLength(1);
+    expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(2);
+    const successful = results.filter((result) => result.status === 'fulfilled').map((result) => result.value);
+    expect(successful[0].transaction.id).toBe(successful[1].transaction.id);
+    expect(successful[0].debts.map((debt) => debt.id).sort()).toEqual(successful[1].debts.map((debt) => debt.id).sort());
+    const again = await debts.createSharedExpense(profile.id, input, original.id);
+    expect(again.debts.map((debt) => debt.id).sort()).toEqual(successful[0].debts.map((debt) => debt.id).sort());
+    await expect(debts.createSharedExpense(profile.id, { ...input, participants: [{ ...input.participants[0], amount: '333.32' }, input.participants[1]] }, original.id)).rejects.toMatchObject({ status: 409 });
     const updated = await db.financeTransaction.findUniqueOrThrow({ where: { id: original.id } });
     expect(updated.economicAmount.toString()).toBe('333.34');
     expect(await db.financeDebt.count({ where: { originTransactionId: original.id } })).toBe(2);
     expect(await db.financeTransaction.count({ where: { profileId: profile.id } })).toBe(1);
+  });
+
+  it('preserves omitted fields and rejects changed base values and participant multiplicity', async () => {
+    const { profile, account } = await fixture();
+    const { ledger, debts } = service(db);
+    const context = await ledger.profileContext(profile.id);
+    const category = await db.financeCategory.create({ data: { profileId: profile.id, name: 'QA category', type: 'EXPENSE' } });
+    const input = {
+      accountId: account.id, amount: '100', occurredAt: '2026-01-02T12:00:00.000Z',
+      participants: [{ name: 'Ana', amount: '20', dueDate: '2027-01-01' }, { name: 'Ana', amount: '20', dueDate: '2027-01-01' }],
+    };
+    const original = await ledger.createTransaction(context, { ...input, type: 'EXPENSE', categoryId: category.id, description: 'Original', necessity: 'REQUIRED' });
+    for (const change of [{ amount: '101' }, { accountId: 'different-account' }, { occurredAt: '2026-01-03T12:00:00.000Z' }]) {
+      await expect(debts.createSharedExpense(profile.id, { ...input, ...change }, original.id)).rejects.toMatchObject({ status: 409 });
+    }
+    const shared = await debts.createSharedExpense(profile.id, input, original.id);
+    expect(shared.transaction).toMatchObject({ categoryId: category.id, description: 'Original', necessity: 'REQUIRED', amount: '100' });
+    await expect(debts.createSharedExpense(profile.id, { ...input, participants: [input.participants[0], { ...input.participants[1], name: 'Bo' }] }, original.id)).rejects.toMatchObject({ status: 409 });
+    await expect(debts.createSharedExpense(profile.id, { ...input, participants: [{ ...input.participants[0], amount: '200' }] }, original.id)).rejects.toMatchObject({ status: 409 });
+    const retry = await debts.createSharedExpense(profile.id, input, original.id);
+    expect(retry.debts.map((d) => d.id).sort()).toEqual(shared.debts.map((d) => d.id).sort());
   });
 
   it('rejects a foreign expense and preserves linked operations', async () => {
