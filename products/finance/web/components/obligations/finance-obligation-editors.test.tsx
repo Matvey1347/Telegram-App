@@ -113,6 +113,15 @@ describe("consumer finance obligation editors", () => {
         onClose={vi.fn()}
         onCreateNew={vi.fn()}
         onSettle={onSettle}
+        onChooseSettlement={vi.fn()}
+        loading={false}
+        loadError={false}
+        onRetry={vi.fn()}
+        loadingMore={false}
+        pendingSettlement={null}
+        retryingSettlement={false}
+        settlementFailed={false}
+        onRetrySettlement={vi.fn()}
       />,
     );
 
