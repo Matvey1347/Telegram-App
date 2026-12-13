@@ -46,7 +46,8 @@ async function render(hash, selector = "#view", property = "innerHTML", data = s
 test("overview shows done-of-total and no stage goal line", async () => {
   const view = await render("#overview");
   assert.match(view, /Текущее состояние<span class="r">готово 1 из 4/);
-  assert.match(view, /Задач этапа: 3/);
+  assert.doesNotMatch(view, /Задач этапа:/);
+  assert.equal((view.match(/готово \d+ из \d+/g) ?? []).length, 1);
   assert.doesNotMatch(view, /готово 1 из 3/);
   assert.match(view, /brand\/claude\.svg/);
   assert.match(view, /brand\/codex\.svg/);
