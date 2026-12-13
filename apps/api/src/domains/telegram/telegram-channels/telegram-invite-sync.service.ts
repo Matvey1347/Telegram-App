@@ -264,9 +264,12 @@ export class TelegramInviteSyncService {
           where: {
             id: params.channelId,
             workspaceId: params.workspaceId,
-            pendingJoinRequestsCount: { not: pendingJoinRequestsCount },
+            OR: [
+              { pendingJoinRequestsVerified: false },
+              { pendingJoinRequestsCount: { not: pendingJoinRequestsCount } },
+            ],
           },
-          data: { pendingJoinRequestsCount },
+          data: { pendingJoinRequestsCount, pendingJoinRequestsVerified: true },
         });
       // Store a comparable audience point only when the pending-request value
       // actually changed; this keeps the rolling request delta useful without
