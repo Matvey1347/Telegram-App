@@ -793,10 +793,11 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     },
   );
 
-  it.each([false, true])('round-trips growth and settlements through replace and rollback (reversed: %s)', async (reversed) => {
+  it.each(['active', 'reversed', 'removed-before-receipt'])('handles %s growth through removal and portability', async (state) => {
     const source = await fixture('OWED_TO_ME');
     const target = await fixture();
     const service = portability(db, { usd: 1, gbp: 1 });
+    const reversed = state === 'reversed';
     await service.debts.settle(source.profile.id, source.debt.id, {
       clientCommandId: randomUUID(),
       amount: '300',
@@ -825,6 +826,12 @@ integration('Debt settlement in isolated PostgreSQL', () => {
         debtVersion: 3,
       },
     });
+    if (state === 'removed-before-receipt') {
+      await service.debts.remove(source.profile.id, expense.debts[0].id);
+      await assertState(source.profile.id, source.debt.id, '700', 1);
+      expect(await db.financeDebtGrowth.count({ where: { debtId: source.debt.id } })).toBe(0);
+      return;
+    }
     await service.debts.settle(source.profile.id, source.debt.id, {
       clientCommandId: randomUUID(),
       amount: '200',
