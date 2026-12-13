@@ -174,12 +174,14 @@ export class CrossPromotionPlanPlacementStore {
     revision?: number,
   ) {
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId, ...(revision !== undefined && { status: 'RESCHEDULING', revision }) },
+      where: {
+        id,
+        workspaceId,
+        ...(revision !== undefined && { status: 'RESCHEDULING', revision }),
+      },
       select: {
         id: true,
         status: true,
-        updatedAt: true,
-        lastError: true,
         placementPostIds: true,
       },
     });
@@ -187,13 +189,8 @@ export class CrossPromotionPlanPlacementStore {
     if (row.status === 'CANCELLED') {
       throw new BadRequestException('Cancelled promotions cannot be edited');
     }
-    if (revision === undefined && row.status === 'RESCHEDULING' && !row.lastError) {
-      const interruptedBefore = new Date(Date.now() - RESCHEDULING_TIMEOUT_MS);
-      if (row.updatedAt >= interruptedBefore) {
-        throw new BadRequestException(
-          'This promotion is already being rescheduled',
-        );
-      }
+    if (revision === undefined && row.status === 'RESCHEDULING') {
+      throw new BadRequestException('This promotion is already being rescheduled');
     }
     const placements = json<ScheduledPlacement[]>(row.placementPostIds, []);
     if (!placements.length) return placements;
@@ -222,13 +219,15 @@ export class CrossPromotionPlanPlacementStore {
         workspaceId,
         OR: [
           { status: { in: ['DRAFT', 'SCHEDULED', 'ACTIVE'] } },
-          {
-            status: 'RESCHEDULING',
-            OR: [
-              { lastError: { not: null } },
-              { updatedAt: { lt: interruptedBefore } },
-            ],
-          },
+          ...(replacement
+            ? [{
+                status: 'RESCHEDULING' as const,
+                OR: [
+                  { lastError: { not: null } },
+                  { updatedAt: { lt: interruptedBefore } },
+                ],
+              }]
+            : []),
         ],
       },
       data: {

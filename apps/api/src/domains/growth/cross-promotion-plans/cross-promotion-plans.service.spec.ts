@@ -234,7 +234,7 @@ describe('CrossPromotionPlansService', () => {
           return [];
         const [eligibleStatuses, interrupted] = where.OR;
         const eligible = eligibleStatuses.status.in.includes(plan.status) ||
-          (interrupted.status === plan.status &&
+          (interrupted?.status === plan.status &&
             (plan.lastError !== interrupted.OR[0].lastError.not ||
               plan.updatedAt < interrupted.OR[1].updatedAt.lt));
         if (!eligible) return [];
@@ -289,6 +289,11 @@ describe('CrossPromotionPlansService', () => {
       lastError: 'Deletion uncertain',
       placementPostIds: [previousLink],
     });
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(plan as never);
+    await expect(service.placementsForReschedule('user-1', plan.id))
+      .rejects.toThrow('This promotion is already being rescheduled');
+    await expect(service.claimRescheduling('user-1', plan.id))
+      .rejects.toThrow('already being changed');
     await expect(service.claimRescheduling('user-1', plan.id, edited)).resolves.toBeGreaterThan(second);
   });
 

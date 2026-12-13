@@ -86,11 +86,13 @@ Telegram rate limits cannot be represented as exact zero-latency acceptance.
 
 A full-plan reschedule saves the edited title, content and schedule in the same
 write that claims the plan. It retains the old placement links until cleanup is
-confirmed. If cleanup is interrupted, the editor can reopen the saved edit and
-retry cleanup. Once cleanup is confirmed, each managed post is created in the
-same transaction that links it to the plan, so another interruption leaves a
-draft that can resume without recreating already scheduled posts. Claim revision
-checks prevent an older run from overwriting the result of a takeover.
+confirmed. Retry an interrupted change from the editor with a full reschedule.
+Individual post and channel actions cannot take over that cleanup. Once cleanup
+is confirmed, each managed post is created in the same transaction that links it
+to the plan. A handled scheduling error leaves a draft that can resume without
+recreating already scheduled posts. If the process stops abruptly, reopen the
+editor and repeat the full reschedule. Claim revision checks prevent an older
+run from overwriting a takeover.
 
 On a test database and private test channel, edit an existing VP with a fresh
 title, text and schedule. Reject deletion after one old post has been deleted
