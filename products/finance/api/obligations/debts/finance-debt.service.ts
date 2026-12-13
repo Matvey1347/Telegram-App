@@ -35,6 +35,11 @@ import {
 } from '@consumer-finance/api/obligations/finance-obligation-view';
 import { convertFinanceExpense } from '@consumer-finance/api/ledger/finance-convertible-expense';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
+import { lockFinanceImport } from '@consumer-finance/api/portability/finance-portability-settlements';
+import {
+  removeFinanceGrowthExpense,
+  removeFinanceDebtAndAllocations,
+} from './finance-debt-growth-removal';
 
 @Injectable()
 export class FinanceDebtService {
@@ -370,60 +375,46 @@ export class FinanceDebtService {
   }
 
   async remove(profileId: string, id: string) {
-    const result = await this.prisma.$transaction(async (tx) => {
-      const debt = await tx.financeDebt.findFirst({
-        where: { id, profileId },
-        select: {
-          id: true,
-          originTransactionId: true,
-          settlementTransactionId: true,
-          version: true,
-          settlementReceipts: { select: { id: true }, take: 1 },
-          growths: { select: { id: true }, take: 1 },
-          originTransaction: { select: { debtGrowths: { select: { id: true }, take: 1 } } },
-        },
-      });
-      if (!debt) throw new NotFoundException('Finance debt not found');
-      if (debt.growths?.length || debt.originTransaction?.debtGrowths.length)
-        throw new ConflictException('Debt or its transaction has linked growth');
-      if (debt.settlementReceipts?.length)
-        throw new ConflictException(
-          'Debt with settlement history cannot be deleted',
-        );
-
-      const otherOriginatedDebts = debt.originTransactionId
-        ? await tx.financeDebt.count({
-            where: {
-              originTransactionId: debt.originTransactionId,
-              id: { not: debt.id },
-            },
-          })
-        : 0;
-      const removed = await tx.financeDebt.deleteMany({
-        where: { id: debt.id, profileId, version: debt.version, growths: { none: {} },
-          OR: [{ originTransactionId: null }, { originTransaction: { is: { debtGrowths: { none: {} } } } }], },
-      });
-      if (removed.count !== 1)
-        throw new ConflictException('Finance debt changed concurrently');
-
-      const transactionIds = [
-        debt.settlementTransactionId,
-        otherOriginatedDebts === 0 ? debt.originTransactionId : null,
-      ].filter((transactionId): transactionId is string =>
-        Boolean(transactionId),
+    await this.prisma.$transaction(async (tx) => {
+      await lockFinanceImport(tx, profileId);
+      await removeFinanceDebtAndAllocations(tx, profileId, id, (debtId) =>
+        this.refreshDebtReminder(tx, profileId, debtId),
       );
-      if (transactionIds.length) {
-        const removedTransactions = await tx.financeTransaction.updateMany({
-          where: { id: { in: transactionIds }, profileId, deletedAt: null, debtGrowths: { none: {} } },
-          data: { deletedAt: new Date() },
-        });
-        if (removedTransactions.count !== transactionIds.length)
-          throw new ConflictException('Debt transaction is missing or has linked growth');
-      }
-      return { deleted: true as const };
     });
     await this.delivery.reschedule();
-    return result;
+    return { deleted: true as const };
+  }
+
+  async removeSharedExpense(
+    profileId: string,
+    debtId: string,
+    transactionId: string,
+  ) {
+    await this.prisma.$transaction(async (tx) => {
+      await lockFinanceImport(tx, profileId);
+      await removeFinanceGrowthExpense(
+        tx, profileId, transactionId,
+        (id) => this.refreshDebtReminder(tx, profileId, id),
+        debtId,
+      );
+    });
+    await this.delivery.reschedule();
+    return { deleted: true as const };
+  }
+
+  private async refreshDebtReminder(
+    tx: Prisma.TransactionClient,
+    profileId: string,
+    debtId: string,
+  ) {
+    const canceled = await this.delivery.cancelPendingInTransaction(tx, { financeDebtId: debtId });
+    if (canceled) {
+      const remaining = await tx.financeDebt.findUniqueOrThrow({
+        where: { id: debtId },
+        select: financeDebtSelect,
+      });
+      await this.schedule(tx, await financeObligationProfile(tx, profileId), remaining);
+    }
   }
 
   settle(profileId: string, id: string, input: FinanceDebtSettlementDto) {

@@ -834,6 +834,66 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     ).toBe(1);
   });
 
+  it.each(['originated', 'grown', 'expense'] as const)(
+    'keeps a shared expense and its allocation consistent through %s removal',
+    async (removal) => {
+      const { profile, account, debt } = await fixture('OWED_TO_ME');
+      const { debts, ledger } = service(db);
+      const { transaction, debts: [participant] } = await debts.createSharedExpense(profile.id, {
+        accountId: account.id,
+        amount: '100',
+        occurredAt: '2026-01-02T12:00:00.000Z',
+        participants: [{ name: 'Participant', amount: '30', dueDate: '2027-01-01' }],
+      });
+      // Seed the extra allocation until assigning a real debt is enabled.
+      if (removal === 'expense')
+        await db.financeDebt.delete({ where: { id: participant.id } });
+      const ownShare = removal === 'expense' ? 80 : 50;
+      await db.$transaction([
+        db.financeTransaction.update({
+          where: { id: transaction.id },
+          data: { economicAmount: ownShare, economicAmountInValuationCurrency: ownShare },
+        }),
+        db.financeDebt.update({
+          where: { id: debt.id },
+          data: { amount: { increment: 20 }, version: { increment: 1 } },
+        }),
+        db.financeDebtGrowth.create({
+          data: { profileId: profile.id, debtId: debt.id, transactionId: transaction.id, amount: 20 },
+        }),
+      ]);
+
+      await expect(ledger.removeTransaction(profile.id, transaction.id)).rejects.toBeInstanceOf(ConflictException);
+      if (removal === 'expense') {
+        const context = await ledger.profileContext(profile.id);
+        await expect(ledger.updateTransaction(context, transaction.id, {
+          accountId: account.id,
+          amount: '100',
+          type: 'EXPENSE',
+          occurredAt: '2026-01-02T12:00:00.000Z',
+        })).rejects.toBeInstanceOf(ConflictException);
+        await expect(debts.removeSharedExpense(randomUUID(), debt.id, transaction.id))
+          .rejects.toMatchObject({ status: 404 });
+      }
+      const remove = removal === 'expense'
+        ? debts.removeSharedExpense(profile.id, debt.id, transaction.id)
+        : debts.remove(profile.id, removal === 'originated' ? participant.id : debt.id);
+      await expect(remove).resolves.toEqual({ deleted: true });
+      expect(await db.financeDebtGrowth.count({ where: { profileId: profile.id } })).toBe(0);
+      const payment = await db.financeTransaction.findUnique({ where: { id: transaction.id } });
+      if (removal !== 'grown') {
+        expect(payment).toBeNull();
+        const remaining = await db.financeDebt.findUniqueOrThrow({ where: { id: debt.id } });
+        expect(remaining.amount.toString()).toBe('1000');
+      } else {
+        expect(payment?.amount.toString()).toBe('100');
+        expect(payment?.economicAmount.toString()).toBe('70');
+        expect(payment?.economicAmountInValuationCurrency?.toString()).toBe('70');
+        expect(await db.financeDebt.count({ where: { id: participant.id } })).toBe(1);
+      }
+    },
+  );
+
   it('round-trips debt growth through replace and rollback without crossing profiles', async () => {
     const source = await fixture();
     const target = await fixture();
