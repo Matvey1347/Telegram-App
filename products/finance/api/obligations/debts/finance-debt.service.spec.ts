@@ -727,6 +727,7 @@ describe('FinanceDebtService', () => {
           amount: new Prisma.Decimal(50),
           balanceBefore: new Prisma.Decimal(50),
           balanceAfter: new Prisma.Decimal(0),
+          debtVersion: 2,
           response: result,
         }),
       });
