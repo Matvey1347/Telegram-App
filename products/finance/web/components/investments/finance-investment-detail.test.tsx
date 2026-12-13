@@ -140,11 +140,15 @@ describe("FinanceInvestmentActionModal amounts", () => {
     for (const invalid of ["12.", "1e3", "-12.5"]) {
       fireEvent.change(amount, { target: { value: invalid } });
       expect(save).toBeDisabled();
+      if (action !== "VALUATION") {
+        expect(within(dialog).getByText("Enter a positive amount with digits after any decimal separator.")).toBeInTheDocument();
+      }
       fireEvent.submit(form);
     }
     expect(onSubmit).not.toHaveBeenCalled();
 
     fireEvent.change(amount, { target: { value: input } });
+    expect(within(dialog).queryByText("Enter a positive amount with digits after any decimal separator.")).not.toBeInTheDocument();
     expect(save).toBeEnabled();
     fireEvent.click(save);
     expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining(expected));
