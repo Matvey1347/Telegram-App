@@ -44,13 +44,14 @@ describe('financeTransactionView', () => {
     expect(result.recurringPaymentId).toBeNull();
   });
   describe('splits', () => {
-    const view = (items: { categoryId: string | null; totalAmount: number }[], extra = {}) =>
+    const view = (items: { categoryId: string | null; totalAmount: number; currency?: string }[], extra = {}) =>
       financeTransactionView({
         ...transaction,
         recurringPaymentOccurrence: null,
         amount: new Prisma.Decimal(100),
         items: items.map((item) => ({
           categoryId: item.categoryId,
+          currency: item.currency ?? 'PLN',
           totalAmount: new Prisma.Decimal(item.totalAmount),
         })),
         ...extra,
@@ -85,6 +86,11 @@ describe('financeTransactionView', () => {
       ['a single item', [{ categoryId: 'a', totalAmount: 100 }], {}],
       ['parts that do not add up', [{ categoryId: 'a', totalAmount: 60 }, { categoryId: 'b', totalAmount: 30 }], {}],
       ['items without any category', [{ categoryId: null, totalAmount: 50 }, { categoryId: null, totalAmount: 50 }], {}],
+      ['a different item currency', [{ categoryId: 'a', totalAmount: 50, currency: 'USD' }, { categoryId: 'b', totalAmount: 50 }], {}],
+      ['a zero item', [{ categoryId: 'a', totalAmount: 0 }, { categoryId: 'b', totalAmount: 100 }], {}],
+      ['a negative item', [{ categoryId: 'a', totalAmount: -10 }, { categoryId: 'b', totalAmount: 110 }], {}],
+      ['a non-positive transaction', [{ categoryId: 'a', totalAmount: 50 }, { categoryId: 'b', totalAmount: -50 }], { amount: new Prisma.Decimal(0) }],
+      ['income', [{ categoryId: 'a', totalAmount: 50 }, { categoryId: 'b', totalAmount: 50 }], { type: 'INCOME' }],
       ['a non-ordinary purpose', [{ categoryId: 'a', totalAmount: 50 }, { categoryId: 'b', totalAmount: 50 }], { purpose: 'DEBT_REPAYMENT' }],
     ])('omits splits for %s', (_name, items, extra) => {
       expect(view(items, extra).splits).toBeUndefined();
