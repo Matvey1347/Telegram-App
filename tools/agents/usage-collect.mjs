@@ -169,11 +169,12 @@ export function codexSessions(sessionDir, sinceMs) {
     let model = null;
     let priority = false;
     let usd = 0;
-    let lastTotal = -1;
+    let lastPricedTotal = -1;
+    const priced = { input: 0, cacheRead: 0, output: 0 };
     for (const { value: j } of jsonLines(file)) {
       const p = j.payload ?? {};
       if (j.type === "turn_context" && p.model) model = p.model;
-      if (p.thread_settings) {
+      if (j.type === "event_msg" && p.type === "thread_settings_applied" && p.thread_settings) {
         model = p.thread_settings.model ?? model;
         priority = p.thread_settings.service_tier === "priority";
       }
@@ -189,11 +190,21 @@ export function codexSessions(sessionDir, sinceMs) {
       // than the flat rate on the session's final totals. A repeated token_count
       // event (same running total) is not a new request.
       const turn = p.info?.last_token_usage;
-      if (usage && turn && usage.total_tokens !== lastTotal) {
-        const cached = turn.cached_input_tokens ?? 0;
-        usd += priceUsd(model, { input: Math.max(0, (turn.input_tokens ?? 0) - cached), cacheRead: cached, output: turn.output_tokens ?? 0 }, { longContext: (turn.input_tokens ?? 0) > LONG_CONTEXT_TOKENS, priority });
+      if (turn && Number.isFinite(usage?.total_tokens) && usage.total_tokens > lastPricedTotal) {
+        const cacheRead = turn.cached_input_tokens ?? 0;
+        const input = Math.max(0, (turn.input_tokens ?? 0) - cacheRead);
+        const output = turn.output_tokens ?? 0;
+        const cost = priceUsd(model, { input, cacheRead, output }, {
+          longContext: input + cacheRead > LONG_CONTEXT_TOKENS, priority,
+        });
+        if (cost > 0) {
+          usd += cost;
+          priced.input += input;
+          priced.cacheRead += cacheRead;
+          priced.output += output;
+          lastPricedTotal = usage.total_tokens;
+        }
       }
-      if (usage) lastTotal = usage.total_tokens;
       const rl = p.rate_limits;
       if (rl && account && isSubscriptionLimit(rl.limit_id) && newer(j.timestamp, accounts[account]?.observedAt)) {
         const windows = codexWindows(rl.primary, rl.secondary, "used_percent", "window_minutes", "resets_at");
@@ -210,13 +221,19 @@ export function codexSessions(sessionDir, sinceMs) {
     if (total) {
       const cached = total.cached_input_tokens ?? 0;
       const input = Math.max(0, (total.input_tokens ?? 0) - cached);
+      const output = total.output_tokens ?? 0;
+      // Logs may omit individual requests. Estimate only the uncovered tokens;
+      // their per-request context lengths cannot be recovered from session totals.
+      const cost = priced.input <= input && priced.cacheRead <= cached && priced.output <= output
+        ? usd + priceUsd(model, { input: input - priced.input, cacheRead: cached - priced.cacheRead, output: output - priced.output }, { priority })
+        : priceUsd(model, { input, cacheRead: cached, output }, { priority });
       const w = WEIGHTS.codex;
       spend.push({
         provider: "codex",
         account,
         cwd,
         model: normalizeModel(model),
-        usd: usd || priceUsd(model, { input, cacheRead: cached, output: total.output_tokens ?? 0 }, { priority }),
+        usd: cost,
         at: last ?? first,
         tokens: input + cached + (total.output_tokens ?? 0),
         inputTokens: input + cached,

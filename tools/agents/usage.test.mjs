@@ -333,20 +333,31 @@ test("Codex session cost applies long-context and priority tiers per request", (
   } } }));
   resetRatesForTests();
   loadRates(rateFile);
-  const usage = (total, input, output) => ({ type: "event_msg", timestamp: "2026-12-11T09:05:00Z", payload: { type: "token_count", info: {
-    total_token_usage: { total_tokens: total, input_tokens: total, cached_input_tokens: 0, output_tokens: 0 },
-    last_token_usage: { input_tokens: input, cached_input_tokens: 0, output_tokens: output } } } });
-  const lines = [
-    { type: "session_meta", timestamp: "2026-12-11T09:00:00Z", payload: { cwd: "/w" } },
+  const usage = (totalInput, totalOutput, input, output) => ({
+    type: "event_msg", timestamp: "2026-12-11T09:05:00Z",
+    payload: { type: "token_count", info: {
+      total_token_usage: { total_tokens: totalInput + totalOutput, input_tokens: totalInput, output_tokens: totalOutput },
+      ...(input == null ? {} : { last_token_usage: { input_tokens: input, output_tokens: output } }),
+    } },
+  });
+  const start = cwd => [
+    { type: "session_meta", timestamp: "2026-12-11T09:00:00Z", payload: { cwd } },
     { type: "event_msg", payload: { type: "thread_settings_applied", thread_settings: { model: "tier-model", service_tier: "priority" } } },
-    usage(100, 100, 1),
-    usage(100, 100, 1), // repeated running total: not a new request
-    usage(300100, 300000, 1), // above 272k input tokens
   ];
-  writeFileSync(join(day, "rollout-a.jsonl"), lines.map((l) => JSON.stringify(l)).join("\n"));
+  const fixtures = {
+    "/full": [usage(100, 1, 100, 1), usage(100, 1, 100, 1), usage(300100, 2, 300000, 1)],
+    "/missing": [usage(100, 1), usage(200, 2, 100, 1)],
+    "/late": [usage(300000, 1), usage(300000, 1, 300000, 1), usage(300000, 1, 300000, 1)],
+  };
+  for (const [cwd, events] of Object.entries(fixtures)) {
+    const lines = [...start(cwd), ...events];
+    writeFileSync(join(day, `rollout-${cwd.slice(1)}.jsonl`), lines.map((l) => JSON.stringify(l)).join("\n"));
+  }
   try {
-    // priority 100*2 + 1*20, then long-context priority 300000*4 + 1*30
-    assert.equal(codexSessions(home, 0).spend[0].usd, 220 + 1_200_030);
+    const costs = Object.fromEntries(codexSessions(home, 0).spend.map(s => [s.cwd, s.usd]));
+    assert.equal(costs["/full"], 220 + 1_200_030);
+    assert.equal(costs["/missing"], 440);
+    assert.equal(costs["/late"], 1_200_030);
   } finally {
     resetRatesForTests();
   }
