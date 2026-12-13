@@ -486,7 +486,9 @@ text, media count and time window. Two cases kept really published posts
   has no real message ID and is scheduled within 90 s before to 1 s after the
   candidate message. The other post may own that message, which would otherwise
   be exposed to the wrong post's `deleteAt`. The time check requires a stored
-  `scheduledAt` for the other post. Both checks use one query per channel per pass
+  `scheduledAt` for the other post. Explicit verification retains a missing
+  import when the history still contains a possible match. Both checks use one
+  query per channel per pass
   (`loadChannelPeers`), updated in memory as posts are linked. Deletion,
   rescheduling, explicit sync and recovery keep the
   strict rule: several matches are never resolved.

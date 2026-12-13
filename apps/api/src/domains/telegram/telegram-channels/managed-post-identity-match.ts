@@ -134,7 +134,7 @@ export function unclaimedMatch<T extends IdentityMatch>(
 ): T | null {
   if (!match || match.matchedMessage.date === null) return match;
   const publishedAt = new Date(match.matchedMessage.date).getTime();
-  const expected = normalize(post.text ?? '');
+  let expected: string | undefined;
   for (const peer of peers.values()) {
     if (peer.id === post.id || !peer.scheduledAt) continue;
     if (
@@ -145,6 +145,7 @@ export function unclaimedMatch<T extends IdentityMatch>(
     }
     const delay = publishedAt - peer.scheduledAt.getTime();
     if (delay < -OWN_SLOT_EARLY_MS || delay > OWN_SLOT_LATE_MS) continue;
+    expected ??= normalize(post.text ?? '');
     if (normalize(peer.text ?? '') === expected) return null;
   }
   return match;
