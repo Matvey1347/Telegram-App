@@ -93,13 +93,12 @@ function statusParts(list) {
 function stagePath(tasks, current) {
   const cell = (s) => {
     const list = tasks.filter((t) => String(t.stage) === String(s));
-    const done = list.filter((t) => t.status === "done").length;
     const active = String(s) === String(current);
     const border = active ? C.green : C.border;
     return `<td width="46%" valign="top" style="border:1px solid ${border};border-radius:12px;padding:12px 14px">
 <div style="${txt(12, active ? C.green : C.muted, 700, "text-transform:uppercase;letter-spacing:.5px")}">${STAGE_VIEW[s].name}${active ? " · сейчас" : ""}</div>
 <div style="${txt(15, active ? C.text : C.soft, 600)};margin-top:4px">${STAGE_VIEW[s].goal}</div>
-<div style="${txt(13, C.muted)};margin-top:4px">готово ${done} из ${list.length}</div>
+<div style="${txt(13, C.muted)};margin-top:4px">Задач этапа: ${list.length}</div>
 ${bar(statusParts(list), 8)}</td>`;
   };
   return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${cell(1)}<td width="8%" align="center" style="${txt(22, C.muted)}">→</td>${cell(2)}</tr></table>`;

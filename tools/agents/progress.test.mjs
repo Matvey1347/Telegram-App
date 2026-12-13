@@ -43,7 +43,8 @@ test("digest counts per project and per stage", () => {
   assert.match(subject, /Этап 1: готово 1\/3, в работе 1/);
   assert.match(html, /Все задачи<\/td><td align="right"[^>]*>1\/4</);
   assert.doesNotMatch(html, /Nexeloq<\/td><td align="right"/);
-  assert.match(html, /готово 1 из 3/);
+  assert.match(html, /Задач этапа: 3/);
+  assert.doesNotMatch(html, /готово 1 из 3/);
   assert.match(html, /Данных о лимитах нет/);
 });
 
