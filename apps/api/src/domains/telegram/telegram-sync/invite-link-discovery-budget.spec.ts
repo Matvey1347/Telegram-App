@@ -30,6 +30,7 @@ describe('InviteLinkDiscoveryBudget', () => {
       () => now,
     );
     expect(budget.select('w', ['a'])).toEqual(['a']);
+    budget.markRun('w');
     now += 60_000;
     expect(budget.select('w', ['a'])).toEqual([]);
     expect(budget.select('other', ['a'])).toEqual(['a']);

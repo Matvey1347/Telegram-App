@@ -40,7 +40,6 @@ export class InviteLinkDiscoveryBudget {
     ) {
       return [];
     }
-    this.lastRunAt.set(key, this.now());
     if (channels.length <= cap) return channels;
     const runs = this.runCount.get(key) ?? 0;
     this.runCount.set(key, runs + 1);
@@ -49,6 +48,11 @@ export class InviteLinkDiscoveryBudget {
       { length: cap },
       (_, index) => channels[(start + index) % channels.length],
     );
+  }
+
+  /** Marks that a run of `key` actually read from Telegram. */
+  markRun(key: string) {
+    this.lastRunAt.set(key, this.now());
   }
 
   /** Whether the account is still inside a FLOOD_WAIT period. */

@@ -142,6 +142,7 @@ export class TelegramInviteLinksAutoSyncService {
           accountId,
         );
         await this.budget.pace();
+        this.budget.markRun(workspaceId);
         const remote = await this.mtprotoClient.getAllChannelInviteLinks({
           ...this.access.accountCredentials(account),
           channel: this.access.mtprotoChannelReference(channel),
