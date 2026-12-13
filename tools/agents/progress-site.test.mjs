@@ -17,7 +17,7 @@ const snapshot = {
     { number: 144, date: "2026-12-12", title: "R2: Исправление редактора" },
   ],
   spend: {
-    t3: { sinceDay: "2026-11-12", untilDay: "2026-12-12", readAt: "2026-12-12T00:00:00Z", byProvider: { codex: { usd: 99, unpricedRecords: 2 } } },
+    t3: { sinceDay: "2026-11-13", untilDay: "2026-12-12", readAt: "2026-12-12T00:00:00Z", byProvider: { codex: { usd: 99.57, unpricedRecords: 2 } } },
     perTask: {
       1: { usd: 10, usdClaude: 10, usdCodex: 0, usdReview: 2, claude: 1, codex: 0, models: { "claude-opus-5-5": 6, "claude-sonnet-5-5": 4 }, sessions: 2, firstAt: null, lastAt: null },
       2: { usd: 5, usdClaude: 5, usdCodex: 0, usdReview: 0, claude: 1, codex: 0, models: { "claude-sonnet-5-5": 4, "gpt-6.2-sol": 1 }, sessions: 1, firstAt: null, lastAt: null },
@@ -57,7 +57,6 @@ test("overview shows done-of-total and no stage goal line", async () => {
   assert.doesNotMatch(view, /Расход в T3 Code за 30 дней/);
   assert.match(view, /Влито в main<span class="r"[^>]*>8 из 11<\/span>[^]*pull\/160[^]*pull\/153/);
   assert.doesNotMatch(view, /pull\/144/);
-  assert.match(view, /открытые PR здесь не учитываются/);
   assert.match(await render("#task-2"), /Влито в main[^]*pull\/144/);
   assert.match(view, /href="#status-overview-in_progress"/);
   assert.match(await render("#status-overview-in_progress"), /class="back" href="#overview"/);
@@ -167,11 +166,11 @@ test("limits show the two windows, source, expired reset and unknown quota", asy
 
 test("spend tab shows T3 window, providers and unpriced records apart from project logs", async () => {
   const view = await render("#spend");
-  assert.match(view, /Расход в T3 Code за 30 дней[^]*12 нояб\. 2026 г\. — 12 дек\. 2026 г\./);
-  assert.match(view, /<td>Codex<\/td><td class="n">\$99<\/td><td class="n">2<\/td>/);
+  assert.match(view, /Расход в T3 Code за 30 дней[^]*13 нояб\. 2026 г\. — 12 дек\. 2026 г\./);
+  assert.match(view, /<td>Codex<\/td><td class="n">\$99,57<\/td><td class="n">2<\/td>/);
   assert.match(view, /Записей без тарифа[^]*>2</);
-  assert.match(view, /нижняя оценка/);
-  assert.match(view, /суммы сознательно не вычитаются/);
+  assert.match(view, /нижнюю оценку/);
+  assert.match(view, /Журналы проекта ниже охватывают задачи и координацию Nexeloq и Groshly/);
   const bare = JSON.parse(JSON.stringify(snapshot));
   bare.spend.t3 = null;
   assert.match(await render("#spend", "#view", "innerHTML", bare), /нет данных T3 Code/);

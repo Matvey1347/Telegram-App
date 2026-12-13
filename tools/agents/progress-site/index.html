@@ -99,24 +99,24 @@ const bar=l=>{const c=count(l),n=l.length||1;return `<div class="bar">${ORDER.ma
 const rows=(l,key)=>{const c=count(l);return ORDER.map(s=>{const u=l.filter(t=>t.status===s).reduce((a,t)=>a+(sp(t.id)?.usd||0),0);return `<a class="row" href="#status-${key}-${s}"><span class="dot" style="background:${ST[s][1]}"></span>${ST[s][0]}<b>${c[s]}</b><span class="muted small" style="min-width:70px;text-align:right">${usd(u)}</span><span class="chev">›</span></a>`}).join("")};
 const sp=id=>SNAP.spend.perTask[id]||null;
 const share=(part,whole)=>Number.isFinite(part)&&Number.isFinite(whole)&&whole>0?Math.round(part/whole*100)+"%":"—";
-const day=iso=>iso?new Date(iso).toLocaleDateString("ru-RU",{day:"numeric",month:"short",year:"numeric"}):"—";
+const day=iso=>iso?new Date(iso).toLocaleDateString("ru-RU",{day:"numeric",month:"short",year:"numeric",timeZone:"UTC"}):"—";
 const PROVIDER={codex:"Codex",claude:"Claude"};
 function t3Card(){
   const t=SNAP.spend.t3;
   if(!t?.byProvider)return `<div class="card"><h2>Расход в T3 Code</h2><p class="muted">В этом снимке нет данных T3 Code.</p></div>`;
   const list=Object.entries(t.byProvider),total=list.reduce((a,[,r])=>a+(r.usd||0),0),unpriced=list.reduce((a,[,r])=>a+(r.unpricedRecords||0),0);
-  const body=list.sort((a,b)=>b[1].usd-a[1].usd).map(([p,r])=>`<tr><td>${esc(PROVIDER[p]??p)}</td><td class="n">${usd(r.usd)}</td><td class="n">${r.unpricedRecords??0}</td></tr>`).join("");
-  return `<div class="card"><h2>Расход в T3 Code за 30 дней</h2><div class="kpis"><div class="kpi"><div class="muted">Период</div><div class="big" style="font-size:16px">${day(t.sinceDay)} — ${day(t.untilDay)}</div></div><div class="kpi"><div class="muted">Эквивалент API</div><div class="big">${usd(total)}</div></div><div class="kpi"><div class="muted">Записей без тарифа</div><div class="big">${unpriced}</div></div><div class="kpi"><div class="muted">Отчёт считан</div><div class="big" style="font-size:16px">${fmt(t.readAt)}</div></div></div>
+  const body=list.sort((a,b)=>b[1].usd-a[1].usd).map(([p,r])=>`<tr><td>${esc(PROVIDER[p]??p)}</td><td class="n">${usd(r.usd,true)}</td><td class="n">${esc(r.unpricedRecords??0)}</td></tr>`).join("");
+  return `<div class="card"><h2>Расход в T3 Code за 30 дней</h2><div class="kpis"><div class="kpi"><div class="muted">Период (UTC)</div><div class="big" style="font-size:16px">${day(t.sinceDay)} — ${day(t.untilDay)}</div></div><div class="kpi"><div class="muted">Эквивалент API</div><div class="big">${usd(total,true)}</div></div><div class="kpi"><div class="muted">Записей без тарифа</div><div class="big">${unpriced}</div></div><div class="kpi"><div class="muted">Отчёт считан</div><div class="big" style="font-size:16px">${fmt(t.readAt)}</div></div></div>
   <table style="margin-top:12px"><tr><th>Провайдер</th><th class="n">Эквивалент API</th><th class="n">Без тарифа</th></tr>${body}</table>
-  <p class="muted small">Охват T3 Code: все проекты и треды на этом Mac за 30 дней по отчёту T3.${unpriced?" Записи без тарифа в сумму не входят, поэтому сумма — нижняя оценка.":""} Это другой охват, чем у журналов проекта ниже (${projectCoverage()}); суммы сознательно не вычитаются друг из друга.</p></div>`;
+  <p class="muted small">Отчёт T3 Code включает все проекты и треды на этом Mac за указанный период.${unpriced?" При наличии записей без тарифа сумма показывает нижнюю оценку.":""} ${projectCoverage()}</p></div>`;
 }
 function projectCoverage(){
   const ts=[...Object.values(SNAP.spend.perTask),SNAP.spend.coordination].filter(Boolean),a=ts.map(r=>r.firstAt).filter(Boolean).sort()[0],b=ts.map(r=>r.lastAt).filter(Boolean).sort().at(-1);
-  return `задачи очереди и координация по ветке worktree${a&&b?`, активность ${day(a)} — ${day(b)}`:""}, период не совпадает с окном T3`;
+  return `Журналы проекта ниже охватывают задачи и координацию Nexeloq и Groshly${a&&b?` за ${day(a)} — ${day(b)}`:""}.`;
 }
 function mergedCard(){
   const m=SNAP.merges??[],shown=m.slice(0,8);
-  return `<div class="card"><h2>Влито в main${m.length?`<span class="r" style="color:var(--text)">${shown.length} из ${m.length}</span>`:""}</h2>${shown.length?mergeLinks(shown)+`<div class="muted small">Только PR, слитые в main (слияния из истории main); открытые PR здесь не учитываются.</div>`:`<p class="muted">В этом снимке нет влитых PR.</p>`}</div>`;
+  return `<div class="card"><h2>Влито в main${m.length?`<span class="r" style="color:var(--text)">${shown.length} из ${m.length}</span>`:""}</h2>${shown.length?mergeLinks(shown):`<p class="muted">В этом снимке нет влитых PR.</p>`}</div>`;
 }
 const short=m=>String(m).replace(/^claude-/,"").replace(/^gpt-/,"gpt ");
 const modelProvider=m=>/^claude-/i.test(m)?"Claude":/^(?:gpt-|codex(?:-|$)|o[134](?:-|$))/i.test(m)?"Codex":"";
