@@ -63,11 +63,17 @@ export function usageAggregateQuery(
         AND "createdAt" >= ${min} AND "createdAt" < ${tomorrow} ${dimensionFilter(query)}
       ${finance ? financeReceipts(workspaceId, query, min, tomorrow, stalePending) : Prisma.empty}
     ), filtered AS (SELECT * FROM cube WHERE TRUE ${query.status ? Prisma.sql`AND "status" = ${query.status}` : Prisma.empty}),
-    selected AS (SELECT * FROM filtered WHERE "day" >= ${range.from} AND "day" < ${range.end}),
+    selected AS (
+      SELECT *, CASE WHEN "category" = 'FINANCE_BOT' THEN 'FINANCE_BOT'
+        WHEN "aiPostingChannelId" <> '' OR starts_with("category", 'TELEGRAM_POSTING_')
+        THEN 'CHANNELS' ELSE 'OTHER' END AS product,
+        CASE WHEN "aiPostingMode" IN ('TEST', 'AUTOMATIC') THEN "aiPostingMode" ELSE 'OTHER' END AS mode
+      FROM filtered WHERE "day" >= ${range.from} AND "day" < ${range.end}
+    ),
     posting AS (
-      SELECT "aiPostingChannelId", "aiPostingMode", ${sums}
-      FROM selected WHERE "aiPostingChannelId" <> ''
-      GROUP BY "aiPostingChannelId", "aiPostingMode"
+      SELECT "aiPostingChannelId", mode, ${sums}
+      FROM selected WHERE product = 'CHANNELS'
+      GROUP BY GROUPING SETS ((mode), ("aiPostingChannelId", mode))
     )
 
     SELECT 'summary' AS "kind", p.name AS "key", NULL::text AS "provider", ${sums}, NULL::text AS "label"
@@ -78,15 +84,15 @@ export function usageAggregateQuery(
     UNION ALL SELECT 'timeline', TO_CHAR("day", 'YYYY-MM-DD'), NULL::text, ${sums}, NULL::text FROM selected GROUP BY "day"
     UNION ALL SELECT 'feature', "category", NULL::text, ${sums}, NULL::text FROM selected GROUP BY "category"
     UNION ALL SELECT 'model', "model", "provider", ${sums}, NULL::text FROM selected GROUP BY "model", "provider"
-    UNION ALL SELECT 'product', CASE WHEN "category" = 'FINANCE_BOT' THEN 'FINANCE_BOT'
-      WHEN "aiPostingChannelId" <> '' OR category LIKE 'TELEGRAM_POSTING_%'
-      THEN 'CHANNELS' ELSE 'OTHER' END, NULL, ${sums}, NULL FROM selected GROUP BY 2
+    UNION ALL SELECT 'product', product, NULL, ${sums}, NULL FROM selected GROUP BY product
     UNION ALL SELECT 'execution', CASE WHEN "source" IN ('LOCAL_SYNCED', 'LOCAL_UNSYNCED')
       THEN 'LOCAL' ELSE 'PRODUCTION' END, NULL, ${sums}, NULL FROM selected GROUP BY 2
-    UNION ALL SELECT 'posting', p."aiPostingChannelId", p."aiPostingMode",
+    UNION ALL SELECT CASE WHEN p."aiPostingChannelId" IS NULL THEN 'postingMode' ELSE 'posting' END,
+      COALESCE(p."aiPostingChannelId", ''), p.mode,
       ${Prisma.join([...COUNTERS, 'knownCost', ...TOKENS].map((key) => Prisma.raw(`p."${key}"`)))},
       c.title
-      FROM posting p LEFT JOIN "TelegramChannel" c ON c."workspaceId" = ${workspaceId} AND c.id = p."aiPostingChannelId"`;
+      FROM posting p LEFT JOIN "TelegramChannel" c ON c."workspaceId" = ${workspaceId} AND c.id = p."aiPostingChannelId"
+      WHERE p."aiPostingChannelId" IS DISTINCT FROM ''`;
 }
 
 /** Consumer Finance receipts shaped as cube rows. A missing cost stays unpriced. */

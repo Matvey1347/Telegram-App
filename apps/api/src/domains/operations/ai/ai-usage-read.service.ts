@@ -110,6 +110,12 @@ export class AiUsageReadService {
       },
     }) : [];
     const channelIcons = new Map(channels.map((channel) => [channel.id, iconToResolvedEmoji(channel.presentationIcon)]));
+    const postingTotals = (row: UsageAggregateRow) => ({
+      ...usageTotals(row),
+      mode: row.provider as NonNullable<
+        AiUsageDashboard['byPostingMode']
+      >[number]['mode'],
+    });
     const summary = (key: string) =>
       usageTotals(
         rows.find((row) => row.kind === 'summary' && row.key === key),
@@ -167,12 +173,14 @@ export class AiUsageReadService {
         source: row.key as 'LOCAL' | 'PRODUCTION',
         ...usageTotals(row),
       })),
+      byPostingMode: rows
+        .filter(({ kind }) => kind === 'postingMode')
+        .map(postingTotals),
       byPostingChannel: posting.map((row) => ({
         channelId: row.key,
         title: row.label ?? 'Unknown channel',
         iconPresentation: channelIcons.get(row.key) ?? null,
-        mode: row.provider === 'TEST' || row.provider === 'AUTOMATIC' ? row.provider : 'OTHER',
-        ...usageTotals(row),
+        ...postingTotals(row),
       })),
       budgets: usageBudgets(
         now,
