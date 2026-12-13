@@ -247,16 +247,18 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         amount: original?.amount ?? String(draft.amount),
         description: draft.title,
         occurredAt: original?.occurredAt ?? occurredAt,
-        participants: shares.map((row) => ({
-          // A row assigned to an existing debt has no typed name. Its share is
-          // recorded as a separate debt for the same person.
-          name:
-            debts.find((debt) => debt.id === row.debtId)?.name ??
-            row.person ??
-            "",
-          amount: String(row.amount),
-          dueDate: draft.date || new Date().toISOString().slice(0, 10),
-        })),
+        participants: shares.map((row) => {
+          const debtId = editing?.id || row.debtId === "new" ? undefined : row.debtId;
+          const debt = debtId ? debts.find((item) => item.id === debtId) : undefined;
+          if (debtId && debt?.status !== "OPEN")
+            throw new Error("The selected debt is no longer available");
+          return {
+            ...(debtId ? { debtId } : {}),
+            name: debt?.name ?? row.person ?? "",
+            amount: String(row.amount),
+            dueDate: draft.date || new Date().toISOString().slice(0, 10),
+          };
+        }),
       };
       if (editing?.id)
         await consumerFinanceObligationsApi.convertSharedExpense(botId, editing.id, payload);
@@ -432,12 +434,18 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
   const deleteLedgerEntry = async ({
     id,
     type,
+    growthDebtId,
   }: {
     id: string;
     type: string;
+    growthDebtId?: string;
   }) => {
     if (type === "transfer") {
       await consumerFinanceLedgerApi.deleteTransfer(botId, id);
+      return refreshSnapshot();
+    }
+    if (growthDebtId) {
+      await consumerFinanceObligationsApi.deleteSharedExpense(botId, growthDebtId, id);
       return refreshSnapshot();
     }
     await consumerFinanceLedgerApi.deleteTransaction(botId, id);

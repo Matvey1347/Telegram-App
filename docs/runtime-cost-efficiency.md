@@ -406,7 +406,9 @@ new idle Neon queries or Railway worker.
 The AI usage overview groups the existing daily cube by channel, posting mode
 and execution source in one statement. Finance bot receipts are a separate
 product segment, and their estimates are excluded from workspace AI budget
-balances. The channel breakdown loads only when expanded and is bounded to
+balances. The same SQL groups channel spend across posting modes, including
+legacy costs without a channel, and adds at most three rows to the overview.
+The channel analytics endpoint loads when expanded and is bounded to
 90 days using workspace and channel indexes. It does not fetch per-channel
 details from the overview. At 100 channels there is one grouped overview read
 and one channel read only for an opened panel. No new polling, provider calls,

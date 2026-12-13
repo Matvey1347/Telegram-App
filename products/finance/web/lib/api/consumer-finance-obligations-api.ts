@@ -92,6 +92,11 @@ export const consumerFinanceObligationsApi = {
         consumerRequest(),
       )
     ).data,
+  deleteSharedExpense: (botId: string, debtId: string, transactionId: string) =>
+    consumerFinanceHttp.delete(
+      `${consumerFinanceRoot(botId)}/debts/${debtId}/shared-expenses/${transactionId}`,
+      consumerRequest(),
+    ),
   regularPayments: async (
     botId: string,
     query: ConsumerFinanceRegularPaymentQuery,

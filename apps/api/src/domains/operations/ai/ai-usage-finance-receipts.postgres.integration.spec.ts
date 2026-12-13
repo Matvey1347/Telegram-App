@@ -267,4 +267,114 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
       expect(result.summary.selected.requests).toBe(query.category ? 1 : 0);
     }
   });
+
+  it('reconciles channel and mode costs in the selected workspace and period', async () => {
+    const tag = crypto.randomUUID();
+    const [first, second, foreign] = await Promise.all(
+      [workspaceId, workspaceId, otherWorkspaceId].map((owner, index) =>
+        db.telegramChannel.create({
+          data: { workspaceId: owner, title: `${tag}-${index}` },
+        }),
+      ),
+    );
+    const day = new Date(new Date().toISOString().slice(0, 10));
+    const yesterday = new Date(day.getTime() - 86_400_000);
+    const base = {
+      workspaceId,
+      day,
+      category: 'TELEGRAM_POSTING_IMAGE',
+      provider: 'openai',
+      model: tag,
+      status: 'SUCCEEDED',
+      requests: 1,
+      pricedRequests: 1,
+    };
+    try {
+      await db.aiUsageDaily.createMany({
+        data: [
+          {
+            ...base,
+            aiPostingChannelId: first.id,
+            aiPostingMode: 'TEST',
+            knownCost: '0.1',
+          },
+          {
+            ...base,
+            aiPostingChannelId: second.id,
+            aiPostingMode: 'TEST',
+            knownCost: '0.2',
+          },
+          {
+            ...base,
+            aiPostingChannelId: first.id,
+            aiPostingMode: 'AUTOMATIC',
+            knownCost: '0.3',
+          },
+          {
+            ...base,
+            aiPostingChannelId: first.id,
+            aiPostingMode: 'NONE',
+            knownCost: '0.01',
+          },
+          { ...base, knownCost: '0.04' },
+          {
+            ...base,
+            workspaceId: otherWorkspaceId,
+            aiPostingChannelId: foreign.id,
+            aiPostingMode: 'TEST',
+            knownCost: '9',
+          },
+          {
+            ...base,
+            day: yesterday,
+            aiPostingChannelId: first.id,
+            aiPostingMode: 'TEST',
+            knownCost: '8',
+          },
+        ],
+      });
+      const date = day.toISOString().slice(0, 10);
+      const result = await dashboard({ from: date, to: date });
+      expect(result.byPostingMode).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({
+            mode: 'TEST',
+            requests: 2,
+            knownCost: '0.300000000000',
+          }),
+          expect.objectContaining({
+            mode: 'AUTOMATIC',
+            requests: 1,
+            knownCost: '0.300000000000',
+          }),
+          expect.objectContaining({
+            mode: 'OTHER',
+            requests: 2,
+            knownCost: '0.050000000000',
+          }),
+        ]),
+      );
+      expect(result.byPostingMode).toHaveLength(3);
+      expect(result.byPostingChannel).toHaveLength(4);
+      expect(result.byPostingChannel).toContainEqual(
+        expect.objectContaining({
+          channelId: first.id,
+          title: first.title,
+          mode: 'TEST',
+          knownCost: '0.100000000000',
+        }),
+      );
+      expect(result.byProduct).toContainEqual(
+        expect.objectContaining({
+          product: 'CHANNELS',
+          knownCost: '0.650000000000',
+        }),
+      );
+    } finally {
+      await db.aiUsageDaily.deleteMany({ where: { model: tag } });
+      await db.telegramChannel.deleteMany({
+        where: { id: { in: [first.id, second.id, foreign.id] } },
+      });
+    }
+  });
 });

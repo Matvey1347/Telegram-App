@@ -6,6 +6,17 @@ import { DashboardMixChart } from "../dashboard/dashboard-mix-chart";
 import { aiDisplayMoney } from "./ai-format";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
+type PostingUsage = NonNullable<AiUsageDashboard["byPostingMode"]>[number];
+
+function postingModeRows(rows: PostingUsage[]): PostingUsage[] {
+  if (!rows.length) return [];
+  return (["TEST", "AUTOMATIC", "OTHER"] as const).flatMap((mode) => {
+    const row = rows.find((item) => item.mode === mode);
+    if (row) return [row];
+    return mode === "OTHER" ? [] : [{ mode, requests: 0, knownCost: "0", unpricedRequests: 0 }];
+  });
+}
+
 function sumChannelCosts(costs: string[]) {
   const scale = BigInt(1_000_000_000_000);
   const sum = costs.reduce((total, cost) => {
@@ -28,6 +39,18 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
     AUTOMATIC: t("Autopilot", "Автопилот"),
     OTHER: t("Other / unclassified", "Прочее / без режима"),
   };
+  const summaryModes = postingModeRows(data.byPostingMode ?? []);
+  const requestCount = (requests: number) => t(`${requests} requests`, `${requests} запр.`);
+  const unpriced = (count: number) => t(`${count} unpriced`, `${count} без цены`);
+  const modeRow = (row: PostingUsage) => (
+    <div key={row.mode} className="flex flex-wrap items-center justify-between gap-x-3 py-2">
+      <dt>{modes[row.mode]} <span className="text-xs text-neutral-400">· {requestCount(row.requests)}</span></dt>
+      <dd className="font-medium tabular-nums">
+        {aiDisplayMoney(row.knownCost)}
+        {row.unpricedRequests > 0 && <span className="ml-2 text-xs text-amber-300">{unpriced(row.unpricedRequests)}</span>}
+      </dd>
+    </div>
+  );
   const products = data.byProduct ?? [];
   const channels = new Map<string, NonNullable<AiUsageDashboard["byPostingChannel"]>>();
   for (const row of data.byPostingChannel ?? []) {
@@ -43,13 +66,15 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
       <div className="space-y-3">
         <DashboardMixChart
           title={t("AI spend by product", "Расходы AI по продуктам")}
-          format={(amount) => aiDisplayMoney(String(amount))}
+          format={(amount) => aiDisplayMoney(amount.toFixed(12))}
           percent={percent}
           segments={Object.entries(productLabels).map(([key, [label, Icon, color]]) => {
             const row = products.find(({ product }) => product === key);
             return {
               key, label, Icon, color, value: Number(row?.knownCost ?? 0),
-              detail: row ? t(`${row.requests} requests`, `${row.requests} запр.`) : t("No receipts", "Нет операций"),
+              detail: row
+                ? <>{requestCount(row.requests)}{row.unpricedRequests > 0 && <> · {unpriced(row.unpricedRequests)}</>}</>
+                : t("No receipts", "Нет операций"),
             };
           })}
         />
@@ -66,6 +91,16 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
       </div>
       <div className="min-w-0">
         <h3 className="font-semibold">{t("Channel AI spend", "Расходы AI по каналам")}</h3>
+        <p className="mt-1 text-xs text-neutral-400">
+          {t(
+            "One draft can use several paid requests for planning, text, review and images, even if it is never published.",
+            "Подготовка черновика может включать несколько платных запросов на план, текст, проверку и изображение, даже если пост не опубликован.",
+          )}
+        </p>
+        {summaryModes.length > 0 && <section aria-label={t("All channels by mode", "Все каналы по режимам")} className="mt-3 rounded-lg border border-neutral-800 px-3">
+          <h4 className="pt-2 text-sm font-medium">{t("All channels by mode", "Все каналы по режимам")}</h4>
+          <dl className="divide-y divide-neutral-800 text-sm">{summaryModes.map(modeRow)}</dl>
+        </section>}
         {sortedChannels.length ? <div className="mt-2 space-y-2">
           {sortedChannels.map((rows) => {
             const [channel] = rows;
@@ -78,13 +113,7 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
                 <ChevronDown size={15} aria-hidden="true" className="shrink-0 text-neutral-400 group-open:rotate-180" />
               </summary>
               <dl className="divide-y divide-neutral-800 border-t border-neutral-800 px-3 text-sm">
-                {rows.map((row) => <div key={row.mode} className="flex flex-wrap items-center justify-between gap-x-3 py-2">
-                  <dt>{modes[row.mode]} <span className="text-xs text-neutral-400">· {t(`${row.requests} requests`, `${row.requests} запр.`)}</span></dt>
-                  <dd className="font-medium tabular-nums">
-                    {aiDisplayMoney(row.knownCost)}
-                    {row.unpricedRequests > 0 && <span className="ml-2 text-xs text-amber-300">{t(`${row.unpricedRequests} unpriced`, `${row.unpricedRequests} без цены`)}</span>}
-                  </dd>
-                </div>)}
+                {postingModeRows(rows).map(modeRow)}
               </dl>
             </details>;
           })}

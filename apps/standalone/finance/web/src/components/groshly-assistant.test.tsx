@@ -124,6 +124,41 @@ describe("Groshly AI", () => {
     expect(within(header as HTMLElement).queryByRole("button", { name: "Back" })).toBeNull();
   });
 
+  it("shows a GPT-style chat header with a chats drawer and a new-chat button", async () => {
+    chats.mockResolvedValue({ items: [{ id: "c1", title: "Budget notes", mode: "GENERAL" }], nextCursor: null });
+    const { container } = openPage();
+    await screen.findByRole("textbox", { name: "Write a message…" }, { timeout: 3000 });
+    const header = container.querySelector(".groshly-chat-header") as HTMLElement;
+    expect(within(header).getByRole("heading", { name: "Groshly AI" })).toBeInTheDocument();
+    const toggle = within(header).getByRole("button", { name: "Chats" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(container.querySelector(".groshly-chat-sidebar")).toHaveAttribute("data-open", "true");
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(container.querySelector(".groshly-chat-sidebar")).toHaveAttribute("data-open", "false");
+    fireEvent.click(toggle);
+    fireEvent.click(container.querySelector(".groshly-chat-backdrop")!);
+    expect(container.querySelector(".groshly-chat-sidebar")).toHaveAttribute("data-open", "false");
+    fireEvent.click(toggle);
+    fireEvent.click(await screen.findByRole("button", { name: "Budget notes" }));
+    expect(container.querySelector(".groshly-chat-sidebar")).toHaveAttribute("data-open", "false");
+    expect(new URLSearchParams(window.location.search).get("chat")).toBe("c1");
+  });
+
+  it("closes the row actions menu on Escape and outside press", async () => {
+    chats.mockResolvedValue({ items: [{ id: "c1", title: "Budget notes", mode: "GENERAL" }], nextCursor: null });
+    openPage();
+    const more = await screen.findByRole("button", { name: "Chat actions" });
+    fireEvent.click(more);
+    expect(screen.getByRole("menu")).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    fireEvent.click(more);
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
   it("does not reserve tab-bar space under the composer on mobile", () => {
     const css = readFileSync("src/groshly/assistant.css", "utf8");
     const match = css.match(/^\s*\.app-shell \.app-main\.page-ai \{ bottom: ([^;]+);/m);
@@ -490,16 +525,18 @@ describe("Groshly AI", () => {
     expect(createChat).toHaveBeenCalledWith("fixture-bot", { title: newChat.title, mode: "GENERAL", chatId: expect.any(String) }, expect.any(AbortSignal));
     expect(message).toHaveBeenCalledWith("fixture-bot", expect.objectContaining({ chatId: newChat.id, turnId: expect.any(String) }), expect.anything());
 
-    fireEvent.click(await screen.findByRole("button", { name: "Rename chat" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Chat actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Rename chat" }));
     fireEvent.change(screen.getByRole("textbox", { name: "Chat name" }), { target: { value: "Monthly budget" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("button", { name: "Monthly budget" })).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "New chat" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "New chat" })[0]);
     expect(new URLSearchParams(window.location.search).has("chat")).toBe(false);
     expect(composer).not.toBeInTheDocument();
     expect(createChat).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole("button", { name: "Delete chat" }));
+    fireEvent.click(screen.getByRole("button", { name: "Chat actions" }));
+    fireEvent.click(screen.getByRole("menuitem", { name: "Delete chat" }));
     fireEvent.click(screen.getAllByRole("button", { name: "Delete chat" }).at(-1)!);
     await waitFor(() => expect(deleteChat).toHaveBeenCalledWith("fixture-bot", newChat.id));
     await waitFor(() => expect(screen.queryByRole("button", { name: "Monthly budget" })).not.toBeInTheDocument());
