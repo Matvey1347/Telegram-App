@@ -21,6 +21,12 @@ const runners = [
 export function affectedFiles(graph, paths, root) {
   const files = new Map(graph.nodes.filter(node => node.source_file)
     .map(node => [node.id, relative(root, resolve(root, node.source_file))]));
+  const covered = new Set(files.values());
+  const uncovered = paths.filter(path => /\.(?:[cm]?[jt]sx?|prisma)$/.test(path) &&
+    !/\.(?:test|spec)\.[cm]?[jt]sx?$/.test(path) && !covered.has(path));
+  if (uncovered.length) {
+    throw new Error(`Incomplete test graph for: ${uncovered.join(", ")}. Update Graphify or run the full relevant suites.`);
+  }
   const dependents = new Map();
   for (const edge of graph.links) {
     if (!relations.has(edge.relation)) continue;

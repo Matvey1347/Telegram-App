@@ -65,3 +65,11 @@ test("runner paths are relative to the test host and shell quoted", async () => 
     "pnpm --filter @telegram-system/finance-web exec vitest run './../../../../products/finance/web/new test.test.tsx'",
   ]);
 });
+
+test("an unindexed changed source stops test selection even with a changed test", async () => {
+  const { affectedFiles } = await import("./affected-tests.mjs");
+  assert.throws(() => affectedFiles({ nodes: [], links: [] }, [
+    "apps/api/src/new-service.ts",
+    "apps/api/src/new-service.spec.ts",
+  ], process.cwd()), /Incomplete test graph for: apps\/api\/src\/new-service\.ts/);
+});
