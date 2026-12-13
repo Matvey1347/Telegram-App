@@ -24,6 +24,14 @@ import { FinanceAssetSummaryService } from '@consumer-finance/api/assets/finance
 const MAX_BREAKDOWN_ROWS = 400;
 const MAX_LEGACY_CURRENCIES = 100;
 
+// Subtract adjacent cumulative shares in the storage precision (Decimal(65,30)).
+// Integer division of scaled numerics keeps the last cumulative share exact.
+function categoryShare(amount: Prisma.Sql) {
+  return Prisma.sql`
+    (div(${amount} * 1e30 * part."runningTotal", t."amount")
+      - div(${amount} * 1e30 * (part."runningTotal" - part."totalAmount"), t."amount")) * 1e-30`;
+}
+
 @Injectable()
 export class FinanceAnalyticsService {
   constructor(
@@ -157,16 +165,51 @@ export class FinanceAnalyticsService {
             AND t."occurredAt" < ${to}
           GROUP BY 1, t."type", t."purpose"`),
       this.prisma.$queryRaw<FinanceAnalyticsCategoryRow[]>(Prisma.sql`
-          SELECT t."type", t."purpose", t."categoryId", c."name" AS "categoryName",
-            c."key" AS "categoryKey", ${amountColumns}
+          SELECT t."type", t."purpose", allocation."categoryId",
+            c."name" AS "categoryName", c."key" AS "categoryKey",
+            SUM(allocation."economicAmount") FILTER (
+              WHERE t."currency" = ${profile.defaultCurrency}
+            ) AS "nativeAmount",
+            SUM(allocation."economicAmountInValuationCurrency") FILTER (
+              WHERE t."currency" <> ${profile.defaultCurrency}
+            ) AS "valuedAmount"
           FROM "FinanceTransaction" t
-          LEFT JOIN "FinanceCategory" c ON c.id = t."categoryId"
+          LEFT JOIN LATERAL (
+            SELECT "categoryId", "totalAmount", "runningTotal"
+            FROM (
+              SELECT i."categoryId", i."totalAmount",
+                SUM(i."totalAmount") OVER () AS "total",
+                COUNT(*) OVER () AS "itemCount",
+                BOOL_OR(i."categoryId" IS NOT NULL) OVER () AS "hasCategory",
+                BOOL_AND(i."currency" = t."currency" AND i."totalAmount" > 0) OVER () AS "validAmounts",
+                SUM(i."totalAmount") OVER (ORDER BY i."createdAt", i.id) AS "runningTotal"
+              FROM "FinanceTransactionItem" i
+              WHERE i."transactionId" = t.id
+                AND t."type" = 'EXPENSE' AND t."amount" > 0
+            ) items
+            WHERE items."total" = t."amount" AND items."itemCount" >= 2
+              AND items."hasCategory" AND items."validAmounts"
+          ) part ON TRUE
+          CROSS JOIN LATERAL (
+            SELECT CASE WHEN part."totalAmount" IS NOT NULL THEN part."categoryId" ELSE t."categoryId" END AS "categoryId",
+              CASE WHEN part."totalAmount" IS NOT NULL THEN
+                ${categoryShare(Prisma.sql`t."economicAmount"`)}
+                ELSE t."economicAmount" END AS "economicAmount",
+              CASE WHEN part."totalAmount" IS NOT NULL THEN
+                ${categoryShare(Prisma.sql`t."economicAmountInValuationCurrency"`)}
+                ELSE t."economicAmountInValuationCurrency" END AS "economicAmountInValuationCurrency"
+          ) allocation
+          LEFT JOIN "FinanceCategory" c ON c.id = allocation."categoryId"
+            AND c."profileId" = t."profileId"
           WHERE t."profileId" = ${profile.id}
             AND t."deletedAt" IS NULL
             AND t."purpose" = 'ORDINARY'
+            AND t."valuationCurrency" = 'USD'
+            AND t."amountInValuationCurrency" IS NOT NULL
             AND t."occurredAt" >= ${from} AND t."occurredAt" < ${to}
-          GROUP BY t."type", t."purpose", t."categoryId", c."name", c."key"
-          ORDER BY COALESCE(SUM(t."amountInValuationCurrency"), 0) DESC
+          GROUP BY t."type", t."purpose", allocation."categoryId", c."name", c."key"
+          ORDER BY COALESCE(SUM(allocation."economicAmountInValuationCurrency"), 0) DESC,
+            allocation."categoryId"
           LIMIT ${MAX_BREAKDOWN_ROWS}`),
       this.prisma.$queryRaw<FinanceAnalyticsAccountRow[]>(Prisma.sql`
           SELECT t."type", t."purpose", t."accountId", a."name" AS "accountName",
