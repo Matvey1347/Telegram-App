@@ -185,11 +185,11 @@ test("Plus order, account isolation, fresh quotas and Warsaw boundaries", () => 
   assert.match(check({ ...reading, observedAt: "2026-12-13T22:00:00Z" }), /не подтверждён/);
   assert.match(check({ ...reading, fiveHourResetsAt: now.toISOString() }), /не подтверждён/);
   assert.match(check({ ...reading, weeklyPct: 80 }), /резерв 20%/);
-  const bogdan = (fiveHourPct, weeklyPct = 79) => checkPolicy({ ...input, instance: "bogdan",
+  const bogdan = (fiveHourPct, weeklyPct = 69) => checkPolicy({ ...input, instance: "bogdan",
     usage: { codexQuotaReads: { bogdan: { ...reading, fiveHourPct, weeklyPct } } } });
   assert.match(bogdan(80), /20% окна 5 ч/);
-  assert.match(bogdan(79, 80), /недельный резерв 20%/);
-  assert.equal(bogdan(79, 79), null);
+  assert.match(bogdan(79, 70), /недельный резерв 30%/);
+  assert.equal(bogdan(79, 69), null);
   assert.match(check(reading, { instance: "alias" }), /не используется/);
   assert.match(check(reading, { instance: "unmapped" }), /не используется/);
   assert.equal(check(reading, { instance: "codex_pro" }), null);
