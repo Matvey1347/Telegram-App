@@ -58,8 +58,8 @@ export function brief(lane, task, sha) {
 }
 
 function sh(cmd, args, opts = {}) {
-  const env = { ...process.env, PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
-  return execFileSync(cmd, args, { env, encoding: "utf8", ...opts });
+  const env = { ...process.env, PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ""}` };
+  return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", ...opts });
 }
 
 export async function tick({ dryRun = false } = {}) {
