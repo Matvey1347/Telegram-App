@@ -371,6 +371,7 @@ export async function writeFinanceImport(input: {
         debtId: obligations.debtIds.get(row.debtRef)!,
         transactionId: transactionIds.get(row.transactionRef)!,
         amount: new Prisma.Decimal(row.amount),
+        debtVersion: row.debtVersion,
         createdAt: new Date(row.createdAt),
       })),
     });

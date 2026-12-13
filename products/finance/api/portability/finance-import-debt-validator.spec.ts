@@ -109,6 +109,77 @@ function expectPath(value: unknown, path: string) {
 }
 
 describe('finance import v2 debt settlement history', () => {
+  function documentWithGrowth() {
+    const input = document();
+    const { data } = input;
+    Object.assign(data.debts[0], {
+      direction: 'OWED_TO_ME',
+      originTransactionRef: null,
+      version: 5,
+    });
+    for (const payment of data.transactions.slice(1)) {
+      payment.type = 'INCOME';
+      payment.purpose = 'REIMBURSEMENT';
+    }
+    Object.assign(data.transactions[0], {
+      type: 'EXPENSE',
+      purpose: 'ORDINARY',
+      amount: '220',
+      economicAmount: '20',
+    });
+    Object.assign(data.debtSettlementHistory[0], {
+      debtVersion: 5,
+      balanceBefore: '900',
+      amount: '950',
+    });
+    data.transactions[2].amount = '950';
+    delete data.debtSettlementHistory[0].valuation;
+    const growth = {
+      ref: 'growth',
+      debtRef: 'principal-debt',
+      transactionRef: 'borrowed-funds',
+      amount: '200',
+      createdAt: finalPaymentAt,
+      debtVersion: 4,
+    };
+    return {
+      input: { ...input, data: { ...data, debtGrowths: [growth] } },
+      growth,
+    };
+  }
+
+  it('accepts growth between a legacy receipt and a backdated versioned receipt', () => {
+    const { input } = documentWithGrowth();
+    expect(validateFinanceImportDocument(input)).toBe(input);
+  });
+
+  it('counts growth after the last receipt in the open balance', () => {
+    const { input } = documentWithGrowth();
+    input.data.transactions.pop();
+    input.data.debtSettlementHistory.shift();
+    Object.assign(input.data.debts[0], {
+      status: 'OPEN',
+      amount: '900',
+      settlementTransactionRef: null,
+      settledAt: null,
+    });
+    expect(validateFinanceImportDocument(input)).toBe(input);
+    input.data.debts[0].amount = '700';
+    expectPath(input, 'data.debts[0].amount');
+  });
+
+  it('rejects a growth whose amount cannot explain the next receipt', () => {
+    const { input, growth } = documentWithGrowth();
+    growth.amount = '100';
+    expectPath(input, 'data.debtSettlementHistory[0].balanceBefore');
+  });
+
+  it('rejects a shared version for growth and settlement on the same debt', () => {
+    const { input, growth } = documentWithGrowth();
+    growth.debtVersion = 5;
+    expectPath(input, 'data.debtSettlementHistory[0].debtVersion');
+  });
+
   it.each(['ADD', 'REPLACE'])(
     'accepts a backdated final overpayment on another account in %s mode',
     (mode) => {
