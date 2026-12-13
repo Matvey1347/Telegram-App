@@ -10,7 +10,7 @@ import {
   TelegramAdNetworkAnalyticsQueryDto,
   TelegramAdRevenueScenarioDto,
 } from './dto';
-import { decimal, decimalToString } from './domain/decimal';
+import { decimal, decimalToString, exactSum } from './domain/decimal';
 import {
   summarizeAdSalesInventory,
   TelegramAdSalesInventoryReader,
@@ -740,12 +740,14 @@ export async function inventoryDetails(
       status: item.status,
       scheduledAt: item.scheduledAt.toISOString(),
       paidAmount: decimalToString(
-        item.paymentAllocations.reduce(
-          (sum, allocation) =>
-            allocation.payment.status === TelegramAdSalePaymentStatus.VOIDED
-              ? sum
-              : sum.add(decimal(allocation.amount)),
-          decimal(0),
+        exactSum(
+          item.paymentAllocations
+            .filter(
+              (allocation) =>
+                allocation.payment.status !==
+                TelegramAdSalePaymentStatus.VOIDED,
+            )
+            .map((allocation) => allocation.amount),
         ),
       ),
       expectedViews: item.expectedViews,

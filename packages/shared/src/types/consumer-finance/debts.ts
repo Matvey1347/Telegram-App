@@ -37,11 +37,17 @@ export type ConsumerFinanceSharedExpenseInput = {
   accountId: string;
   categoryId?: string;
   amount: string;
-  ownShare: string;
+  /**
+   * Optional cross-check. The server derives the own share as the paid amount
+   * minus the participant shares and rejects a different value.
+   */
+  ownShare?: string;
   description?: string;
   occurredAt: string;
   necessity?: "UNSPECIFIED" | "REQUIRED" | "DISCRETIONARY";
   participants: Array<{
+    /** Existing receivable to increase by this participant's share. */
+    debtId?: string;
     name: string;
     amount: string;
     /** Profile-local calendar date in YYYY-MM-DD format. */

@@ -29,7 +29,7 @@ export function findLinkedInvestmentTransaction(
   id: string,
 ) {
   return prisma.financeTransaction.findFirst({
-    where: { id, profileId, deletedAt: null, investmentCashFlow: { isNot: null } },
+    where: { id, profileId, deletedAt: null, investmentCashFlow: { isNot: null }, debtGrowths: { none: {} } },
     select: {
       id: true,
       profileId: true,

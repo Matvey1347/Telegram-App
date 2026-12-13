@@ -392,6 +392,7 @@ export class FinanceLedgerService {
             },
           },
           originatedDebts: { select: { id: true }, take: 1 },
+          debtGrowths: { select: { id: true }, take: 1 },
         },
       });
       if (!existing)
@@ -400,7 +401,7 @@ export class FinanceLedgerService {
         assertFinanceTransactionMutable(existing);
         return this.createReplacement(tx, profile, existing, dto);
       }
-      if (existing.debtSettlement || existing.debtSettlementReceipt || existing.recurringPaymentOccurrence || existing.originatedDebts.length)
+      if (existing.debtSettlement || existing.debtSettlementReceipt || existing.recurringPaymentOccurrence || existing.originatedDebts.length || existing.debtGrowths.length)
         throw new BadRequestException('Transaction has other linked records');
       if (dto.type !== existing.type || dto.categoryId)
         throw new BadRequestException('Investment cash flow type and category cannot be changed');
@@ -569,6 +570,7 @@ export class FinanceLedgerService {
         recurringPaymentOccurrence: { is: null },
         investmentCashFlow: { is: null },
         originatedDebts: { none: {} },
+        debtGrowths: { none: {} },
       },
       data: { deletedAt: new Date() },
     });
@@ -652,6 +654,7 @@ export class FinanceLedgerService {
         items: {
           select: {
             id: true,
+            categoryId: true,
             displayName: true,
             normalizedName: true,
             quantity: true,

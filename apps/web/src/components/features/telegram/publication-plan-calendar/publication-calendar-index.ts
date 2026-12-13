@@ -63,11 +63,34 @@ function relevantEvents(events: TelegramPublicationPlanCalendarEvent[]) {
   const unique = new Map<string, TelegramPublicationPlanCalendarEvent>();
   for (const event of events) {
     if (event.kind === "CONTENT") continue;
-    unique.set(event.kind === "VP" ? event.id : `${event.kind}:${event.title}`, event);
+    // Ads are deduplicated per channel: collapsing one ad across channels would
+    // drop the channel of the others and hide a real same-channel conflict.
+    unique.set(event.kind === "VP" ? event.id : `${event.kind}:${event.channelId}:${event.title}`, event);
   }
   return [...unique.values()];
 }
 
+/**
+ * A slot is only double-booked when one channel carries more than one
+ * publication at that time. The same slot time shared by different channels
+ * (a single plan is assigned to many channels) is not a conflict.
+ */
+export function conflictingSlotEvents(
+  events: TelegramPublicationPlanCalendarEvent[],
+) {
+  const byChannel = new Map<string, TelegramPublicationPlanCalendarEvent[]>();
+  for (const event of events) {
+    const channelEvents = byChannel.get(event.channelId) ?? [];
+    channelEvents.push(event);
+    byChannel.set(event.channelId, channelEvents);
+  }
+  return [...byChannel.values()].filter((items) => items.length > 1).flat();
+}
+
+/**
+ * Boundary: the API returns one VP event per publication (its earliest
+ * placement), so VP conflicts are detected per that event's channel only.
+ */
 export function indexPublicationCalendarItems(
   slots: PublicationCalendarSlotRow[],
   events: TelegramPublicationPlanCalendarEvent[],

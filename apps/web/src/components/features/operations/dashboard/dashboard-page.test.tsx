@@ -7,7 +7,7 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { DashboardComparison } from "@telegram-system/shared";
 import {
   getDashboardSummary,
@@ -18,7 +18,8 @@ import {
   completeDashboardTheory,
   type DashboardSummary,
 } from "@/lib/api";
-import { DashboardOverview, DashboardPage } from "./dashboard-page";
+import DashboardRoute from "@/app/(internal)/page";
+import { DashboardOverview } from "./dashboard-page";
 import {
   currentCalendarMonthPeriod,
   currentCalendarWeekPeriod,
@@ -26,6 +27,9 @@ import {
 
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
+}));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
 }));
 vi.mock("@/lib/api", () => ({
   getDashboardSummary: vi.fn(),
@@ -101,7 +105,15 @@ const comparison: DashboardComparison = {
     months: [],
   },
 };
+// The fixtures use November 2026 periods; the page derives its current period
+// from "now". Pin it (Date only) so the suite does not depend on CI's clock.
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-02T12:00:00.000Z"));
   vi.resetAllMocks();
   display.currency = undefined;
   display.rates = undefined;
@@ -122,7 +134,7 @@ function page() {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <DashboardPage />
+      <DashboardRoute />
     </QueryClientProvider>,
   );
 }
@@ -158,6 +170,33 @@ describe("dashboard", () => {
     for (const title of ["Confirmed placements", "Scheduled placements", "Unallocated cash", "Cash requiring review", "Money received", "Net operating cash flow"])
       expect(screen.getByText(title)).toBeVisible();
     expect(screen.getByText("By actual transaction dates, not placement dates. Excludes investments, transfers, and balance adjustments.")).toBeVisible();
+  });
+
+  it("renders the thick sales mix ring for the selected period on the dashboard route", async () => {
+    vi.mocked(getDashboardComparison).mockImplementation(async (period) => ({
+      ...comparison,
+      periods: comparison.periods.map((entry, index) =>
+        index === 0 && period.dateFrom === currentCalendarWeekPeriod().dateFrom
+          ? { ...entry, sales: null }
+          : entry,
+      ),
+    }));
+    page();
+    const ring = await screen.findByRole("region", {
+      name: "Where the ad was sold",
+    });
+    expect(within(ring).getByText("60%")).toBeVisible();
+    expect(within(ring).getByText("40%")).toBeVisible();
+    expect(ring.querySelectorAll('path[data-segment][stroke-width="26"]')).toHaveLength(2);
+    expect(screen.queryByText("Other expense categories")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Current week" }));
+    await waitFor(() => {
+      expect(screen.queryByRole("region", {
+        name: "Where the ad was sold",
+      })).not.toBeInTheDocument();
+    });
+    expect(await screen.findByRole("row", { name: /Repeat clients/ })).toBeVisible();
   });
 
   it("uses full calendar periods and loads all three comparison periods together", async () => {

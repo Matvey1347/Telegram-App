@@ -572,6 +572,41 @@ describe('TelegramAdSalesCheckoutService', () => {
     });
   });
 
+  it('keeps the checkout remainder exact: prices [4e-19, 100], paid 100', async () => {
+    const { service, tx } = setup();
+    const dto = checkoutDto();
+    dto.payment.amount = 100;
+    dto.placements = [
+      { ...dto.placements[0], agreedPrice: 4e-19 },
+      {
+        ...dto.placements[0],
+        agreedPrice: 100,
+        scheduledAt: '2026-08-26T16:00:00.000Z',
+      },
+    ];
+    tx.telegramAdSalePlacement.create
+      .mockResolvedValueOnce({
+        id: 'placement-1',
+        telegramChannelId: 'channel-1',
+        agreedPrice: new Prisma.Decimal('4e-19'),
+      })
+      .mockResolvedValueOnce({
+        id: 'placement-2',
+        telegramChannelId: 'channel-1',
+        agreedPrice: new Prisma.Decimal(100),
+      });
+    await service.create('user-1', dto);
+    const [[{ data }]] = tx.telegramAdSalePayment.create.mock.calls as Array<
+      [{ data: { allocations: { create: Array<{ amount: Prisma.Decimal }> } } }]
+    >;
+    const created = data.allocations.create;
+    // A 20-digit remainder (100 - 4e-19 = 100) gave [4e-19, 100], over the receipt.
+    expect(created.map((allocation) => allocation.amount.toFixed())).toEqual([
+      '0.0000000000000000004',
+      '99.9999999999999999996',
+    ]);
+  });
+
   it('atomically creates the reserved sale, finance transaction and payment', async () => {
     const { service, prisma, tx, expectedSale } = setup();
 

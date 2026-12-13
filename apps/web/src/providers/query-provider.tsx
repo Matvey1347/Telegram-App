@@ -125,6 +125,7 @@ const workspaceScopedQueryKeys = new Set<string>([
   "icons",
   "icon",
   "trash",
+  "workspace-jobs",
 ]);
 
 export const QUERY_PERSIST_STORAGE_KEY = "telegram-system-react-query-cache";

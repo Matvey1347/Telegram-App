@@ -82,6 +82,7 @@ function occurrence(overrides: Record<string, unknown> = {}) {
 describe("FinanceRegularPaymentConfirmationService", () => {
   it.each([
     ["900", true],
+    ["0.01", true],
     [undefined, false],
   ] as const)(
     "confirms amount %s atomically and reports future update=%s",
@@ -155,6 +156,7 @@ describe("FinanceRegularPaymentConfirmationService", () => {
       });
 
       expect(result).toMatchObject({
+        regularPayment: { amount: "1000" },
         duplicate: false,
         futureAmountUpdateRequired,
         occurrence: {
@@ -376,7 +378,7 @@ describe("FinanceRegularPaymentConfirmationService", () => {
     const advanced = regular({
       nextOccurrenceAt: new Date("2026-09-30T00:00:00.000Z"),
     });
-    const storedOccurrence = occurrence({ futureAmountAppliedAt: new Date() });
+    const storedOccurrence = occurrence();
     const transaction = {
       id: "transaction-1",
       accountId: account.id,
@@ -438,10 +440,13 @@ describe("FinanceRegularPaymentConfirmationService", () => {
       service.confirm("profile-1", "regular-1", {
         expectedOccurrenceAt: expected.toISOString(),
         expectedVersion: 3,
+        amount: "900",
       }),
     ).resolves.toMatchObject({
       duplicate: true,
-      futureAmountUpdateRequired: false,
+      futureAmountUpdateRequired: true,
+      regularPayment: { amount: "1000" },
+      occurrence: { paidAmount: "900" },
       transaction: { id: "transaction-1" },
     });
     expect(ledger.prepareTransactionRateSource).not.toHaveBeenCalled();

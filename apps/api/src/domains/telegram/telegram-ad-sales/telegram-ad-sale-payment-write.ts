@@ -4,7 +4,12 @@ import {
   TelegramAdSalePaymentStatus,
   TransactionType,
 } from '@prisma/client';
-import { decimal } from './domain/decimal';
+import {
+  MONEY_FRACTION_DIGITS,
+  decimal,
+  exactSum,
+  fitsMoneyColumn,
+} from './domain/decimal';
 
 export function assertConsistentCashPayment(
   payment: Prisma.TelegramAdSalePaymentGetPayload<{
@@ -186,7 +191,33 @@ export async function verifyPaymentAccount(
     throw new ConflictException('Payment account changed; reload and retry');
 }
 
-type AllocationInput = { placementId: string; amount: number };
+// Stored shares stay Decimal end to end; a JSON number cannot carry every stored digit.
+type AllocationInput = {
+  placementId: string;
+  amount: number | Prisma.Decimal;
+};
+
+/**
+ * Checkout's automatic split: each placement up to its price, in order. The
+ * remainder is exact; a 20-digit one (100 - 4e-19 = 100) would over-allocate.
+ */
+export function splitPaymentAcrossPlacements(
+  amount: Prisma.Decimal.Value,
+  placements: Array<{ id: string; agreedPrice: Prisma.Decimal }>,
+) {
+  const allocations: Array<{ placementId: string; amount: Prisma.Decimal }> =
+    [];
+  for (const placement of placements) {
+    const remaining = exactSum([
+      amount,
+      ...allocations.map((allocation) => allocation.amount.neg()),
+    ]);
+    const allocated = Prisma.Decimal.min(remaining, placement.agreedPrice);
+    if (allocated.gt(0))
+      allocations.push({ placementId: placement.id, amount: allocated });
+  }
+  return allocations;
+}
 type PlacementSummary = {
   id: string;
   telegramChannelId: string;
@@ -201,9 +232,7 @@ export function fullyAllocatedChannel(
 ) {
   if (
     !allocations.length ||
-    !allocations
-      .reduce((sum, allocation) => sum.plus(allocation.amount), decimal(0))
-      .equals(amount)
+    !exactSum(allocations.map((allocation) => allocation.amount)).equals(amount)
   )
     return null;
   const allocatedIds = new Set(
@@ -240,8 +269,18 @@ type PaymentPlacement = PlacementSummary & {
   }[];
 };
 
+/** Rejects amounts the money columns would round (see fitsMoneyColumn). */
+export function assertFitsMoneyColumns(values: Iterable<Prisma.Decimal.Value>) {
+  for (const value of values) {
+    if (!fitsMoneyColumn(value))
+      throw new BadRequestException(
+        `Amounts can have at most ${MONEY_FRACTION_DIGITS} digits after the decimal point`,
+      );
+  }
+}
+
 export function validatePaymentAllocations(
-  amount: number,
+  amount: number | Prisma.Decimal,
   allocations: AllocationInput[],
   placements: PaymentPlacement[],
   isLegacyFreeSale: boolean,
@@ -252,14 +291,13 @@ export function validatePaymentAllocations(
     placements.map((placement) => [placement.id, placement]),
   );
   const seen = new Set<string>();
-  let total = decimal(0);
   for (const allocation of allocations) {
     const placement = placementsById.get(allocation.placementId);
     if (
       !placement ||
       seen.has(placement.id) ||
-      !Number.isFinite(allocation.amount) ||
-      allocation.amount < 0
+      !decimal(allocation.amount).isFinite() ||
+      decimal(allocation.amount).lt(0)
     ) {
       throw new BadRequestException(
         'One or more allocations refer to invalid placements or amounts',
@@ -279,25 +317,26 @@ export function validatePaymentAllocations(
       );
     }
     seen.add(placement.id);
-    total = total.plus(allocation.amount);
+    const others = placement.paymentAllocations
+      .filter(
+        (existing) =>
+          existing.telegramAdSalePaymentId !== paymentId &&
+          existing.payment.status !== TelegramAdSalePaymentStatus.VOIDED,
+      )
+      .map((existing) => existing.amount);
     if (
       !isLegacyFreeSale &&
-      placement.paymentAllocations
-        .reduce(
-          (sum, existing) =>
-            existing.telegramAdSalePaymentId === paymentId ||
-            existing.payment.status === TelegramAdSalePaymentStatus.VOIDED
-              ? sum
-              : sum.plus(existing.amount),
-          decimal(0),
-        )
-        .plus(allocation.amount)
-        .gt(placement.agreedPrice)
+      exactSum([...others, allocation.amount]).gt(placement.agreedPrice)
     ) {
       throw new BadRequestException('Allocation exceeds placement agreedPrice');
     }
   }
-  if (total.gt(amount)) {
+  // Limits hold for what is stored only if nothing is rounded on the way in.
+  assertFitsMoneyColumns([
+    amount,
+    ...allocations.map((allocation) => allocation.amount),
+  ]);
+  if (exactSum(allocations.map((allocation) => allocation.amount)).gt(amount)) {
     throw new BadRequestException(
       'Allocation total cannot exceed payment amount',
     );
@@ -369,9 +408,7 @@ export async function assertPlacementFinancialEdit(
   }
   if (
     validatePrice &&
-    allocations
-      .reduce((sum, allocation) => sum.plus(allocation.amount), decimal(0))
-      .gt(nextPrice)
+    exactSum(allocations.map((allocation) => allocation.amount)).gt(nextPrice)
   ) {
     throw new BadRequestException(
       'Agreed placement price cannot be lower than active payment allocations',

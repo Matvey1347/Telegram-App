@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
@@ -49,6 +50,9 @@ export function FinanceDebtEditor({
   );
   const [name, setName] = useState(editing?.name ?? "");
   const [amount, setAmount] = useState(editing?.amount ?? "");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [accountId, setAccountId] = useState(editing?.accountId ?? "");
   const [dueDate, setDueDate] = useState(
     editing ? financeCalendarDate(editing.dueAt, editing.scheduleTimezone) : "",
@@ -64,11 +68,11 @@ export function FinanceDebtEditor({
       : (rows[0]?.id ?? "");
   const selectedAccount = rows.find((account) => account.id === selectedAccountId);
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: (savedAmount: string) => {
       const input = {
         direction,
         name: name.trim(),
-        amount,
+        amount: savedAmount,
         accountId: selectedAccountId,
         dueDate,
         note: note.trim() || null,
@@ -90,7 +94,6 @@ export function FinanceDebtEditor({
     );
   const valid =
     !!name.trim() &&
-    Number(amount) > 0 &&
     !!selectedAccountId &&
     /^\d{4}-\d{2}-\d{2}$/.test(dueDate);
   return (
@@ -100,7 +103,13 @@ export function FinanceDebtEditor({
       closeLabel={t.close}
       title={editing ? t.editDebt : t.addDebt}
     >
-      <div className="space-y-3">
+      <form className="space-y-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!valid || !normalizedAmount || save.isPending) return;
+          save.mutate(normalizedAmount);
+        }}
+      >
         <FormField label={t.direction}>
           <Select
             uiLocale={locale}
@@ -120,9 +129,10 @@ export function FinanceDebtEditor({
             onChange={(event) => setName(event.target.value)}
           />
         </FormField>
-        <FormField label={t.amount}>
+        <FormField label={t.amount} error={amountError}>
           <Input
             inputMode="decimal"
+            aria-invalid={!!amountError}
             suffix={selectedAccount?.currency}
             value={amount}
             onChange={(event) => setAmount(event.target.value)}
@@ -178,8 +188,8 @@ export function FinanceDebtEditor({
         </FormField>
         <Button
           className="w-full sm:col-span-2"
-          disabled={!valid || save.isPending}
-          onClick={() => save.mutate()}
+          type="submit"
+          disabled={!valid || !normalizedAmount || save.isPending}
         >
           {save.isPending ? t.saving : t.save}
         </Button>
@@ -194,7 +204,7 @@ export function FinanceDebtEditor({
             <ErrorState text={t.debtSaveError} />
           </div>
         ) : null}
-      </div>
+      </form>
     </Modal>
   );
 }

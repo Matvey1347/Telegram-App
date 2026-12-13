@@ -1,6 +1,9 @@
 "use client";
 
-import { formatDate as formatDisplayDate, formatDateTime } from "@/lib/date-format";
+import {
+  formatDate as formatDisplayDate,
+  formatDateTime,
+} from "@/lib/date-format";
 
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
@@ -14,7 +17,7 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import { X } from "lucide-react";
+import { Modal } from "@/components/ui/modal";
 import { adCampaignsApi, type AdCampaign } from "@/lib/api";
 
 function formatNumber(value: unknown, decimals = 0) {
@@ -31,7 +34,8 @@ function formatDate(value?: string | null) {
 }
 
 function modeLabel(value?: string | null) {
-  if (value === "BOOTSTRAPPED_CUMULATIVE") return "Reconstructed from existing data";
+  if (value === "BOOTSTRAPPED_CUMULATIVE")
+    return "Reconstructed from existing data";
   if (value === "EXACT_DELTA") return "Exact";
   return "-";
 }
@@ -50,74 +54,61 @@ export function CampaignAdmissionViewAnalyticsModal({
   });
   const batches = data?.batches || [];
   const summary = data?.latestBatch ?? null;
-  const chartData = useMemo(
-    () => {
-      const byTime = new Map<
-        string,
-        {
-          collectedAt: string;
-          timestamp: number;
-          avgViewsTotal: number;
-          avgViewsCount: number;
-          uplift: number;
-          incremental: number;
-        }
-      >();
-      for (const batch of batches) {
-        for (const point of batch.points || []) {
-          const timestamp = new Date(point.collectedAt).getTime();
-          if (!Number.isFinite(timestamp)) continue;
-          const key = new Date(timestamp).toISOString();
-          const row =
-            byTime.get(key) ?? {
-              collectedAt: formatDisplayDate(timestamp),
-              timestamp,
-              avgViewsTotal: 0,
-              avgViewsCount: 0,
-              uplift: 0,
-              incremental: 0,
-            };
-          if (point.avgViews != null && Number.isFinite(Number(point.avgViews))) {
-            row.avgViewsTotal += Number(point.avgViews);
-            row.avgViewsCount += 1;
-          }
-          row.uplift += Math.max(0, Number(point.cumulativeAvgViewsUplift || 0));
-          row.incremental += Math.max(0, Number(point.incrementalAvgViewsUplift || 0));
-          byTime.set(key, row);
-        }
+  const chartData = useMemo(() => {
+    const byTime = new Map<
+      string,
+      {
+        collectedAt: string;
+        timestamp: number;
+        avgViewsTotal: number;
+        avgViewsCount: number;
+        uplift: number;
+        incremental: number;
       }
-      return [...byTime.values()]
-        .sort((a, b) => a.timestamp - b.timestamp)
-        .map((row) => ({
-          collectedAt: row.collectedAt,
-          avgViews: row.avgViewsCount ? row.avgViewsTotal / row.avgViewsCount : null,
-          uplift: row.uplift,
-          incremental: row.incremental,
-        }));
-    },
-    [batches],
-  );
+    >();
+    for (const batch of batches) {
+      for (const point of batch.points || []) {
+        const timestamp = new Date(point.collectedAt).getTime();
+        if (!Number.isFinite(timestamp)) continue;
+        const key = new Date(timestamp).toISOString();
+        const row = byTime.get(key) ?? {
+          collectedAt: formatDisplayDate(timestamp),
+          timestamp,
+          avgViewsTotal: 0,
+          avgViewsCount: 0,
+          uplift: 0,
+          incremental: 0,
+        };
+        if (point.avgViews != null && Number.isFinite(Number(point.avgViews))) {
+          row.avgViewsTotal += Number(point.avgViews);
+          row.avgViewsCount += 1;
+        }
+        row.uplift += Math.max(0, Number(point.cumulativeAvgViewsUplift || 0));
+        row.incremental += Math.max(
+          0,
+          Number(point.incrementalAvgViewsUplift || 0),
+        );
+        byTime.set(key, row);
+      }
+    }
+    return [...byTime.values()]
+      .sort((a, b) => a.timestamp - b.timestamp)
+      .map((row) => ({
+        collectedAt: row.collectedAt,
+        avgViews: row.avgViewsCount
+          ? row.avgViewsTotal / row.avgViewsCount
+          : null,
+        uplift: row.uplift,
+        incremental: row.incremental,
+      }));
+  }, [batches]);
 
   if (!campaign) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <div className="max-h-[90vh] w-full max-w-5xl overflow-auto rounded-lg border border-slate-800 bg-slate-950 p-5 text-slate-100 shadow-2xl">
-        <div className="mb-4 flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-lg font-semibold">View uplift</h2>
-            <p className="text-sm text-slate-400">{campaign.title}</p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            title="Close"
-            className="cursor-pointer rounded-lg border border-neutral-700 p-2 text-neutral-200 hover:bg-neutral-800"
-          >
-            <X size={16} />
-          </button>
-        </div>
+    <Modal open onClose={onClose} title="View uplift" size="xl">
+      <div className="text-slate-100">
+        <p className="mb-4 text-sm text-slate-400">{campaign.title}</p>
 
         {isLoading ? (
           <p className="text-sm text-slate-400">Loading...</p>
@@ -140,7 +131,10 @@ export function CampaignAdmissionViewAnalyticsModal({
                     label="Last collected"
                     value={formatDate(summary.lastCollectedAt)}
                   />
-                  <Info label="Baseline method" value={summary.baselineMethod} />
+                  <Info
+                    label="Baseline method"
+                    value={summary.baselineMethod}
+                  />
                   <Info
                     label="Baseline avg views"
                     value={formatNumber(summary.baselineAvgViews)}
@@ -191,7 +185,11 @@ export function CampaignAdmissionViewAnalyticsModal({
                   <ResponsiveContainer width="100%" height="100%">
                     <ComposedChart data={chartData}>
                       <CartesianGrid stroke="#1f2937" strokeDasharray="3 3" />
-                      <XAxis dataKey="collectedAt" stroke="#94a3b8" fontSize={12} />
+                      <XAxis
+                        dataKey="collectedAt"
+                        stroke="#94a3b8"
+                        fontSize={12}
+                      />
                       <YAxis stroke="#94a3b8" fontSize={12} />
                       <Tooltip
                         contentStyle={{
@@ -262,7 +260,7 @@ export function CampaignAdmissionViewAnalyticsModal({
           </div>
         )}
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -276,11 +274,13 @@ function admissionDataQualityMessage(reason?: string | null) {
     missing_pre_admission_post_metrics:
       "Not enough historical post measurements.",
   };
-  return reason
-    .split("; ")
-    .map((item) => messages[item] ?? null)
-    .filter(Boolean)
-    .join(" ") || null;
+  return (
+    reason
+      .split("; ")
+      .map((item) => messages[item] ?? null)
+      .filter(Boolean)
+      .join(" ") || null
+  );
 }
 
 function Info({ label, value }: { label: string; value: string }) {

@@ -320,7 +320,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
       deletedAt: null,
       account: null,
       category: null,
-      _count: { items: 0 },
+      items: [],
     }));
     const prisma: any = {
       financeAccount: {
@@ -363,7 +363,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
       deletedAt: null,
       account: null,
       category: null,
-      _count: { items: 0 },
+      items: [],
     }));
     const prisma: any = {
       financeAccount: {
@@ -620,6 +620,17 @@ describe('FinanceLedgerService tenant and money rules', () => {
     );
   });
 
+  it('rejects editing and deleting a transaction linked to debt growth', async () => {
+    const linked = { debtSettlement: null, debtSettlementReceipt: null, recurringPaymentOccurrence: null,
+      investmentCashFlow: null, originatedDebts: [], debtGrowths: [{ id: 'growth' }] };
+    const prisma: any = { financeTransaction: { findFirst: jest.fn().mockResolvedValueOnce(null).mockResolvedValue(linked), updateMany: jest.fn().mockResolvedValue({ count: 0 }) } };
+    prisma.$transaction = (fn: any) => fn({ financeTransaction: { findFirst: jest.fn().mockResolvedValue(linked) } });
+    const ledger = new FinanceLedgerService(prisma);
+    await expect(ledger.updateTransaction({ id: 'profile-a', defaultCurrency: 'USD' }, 'tx', { accountId: 'account-a', type: 'EXPENSE', amount: '10', occurredAt: new Date().toISOString() })).rejects.toBeInstanceOf(ConflictException);
+    await expect(ledger.removeTransaction('profile-a', 'tx')).rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.financeTransaction.updateMany).toHaveBeenCalledWith(expect.objectContaining({ where: expect.objectContaining({ debtGrowths: { none: {} } }) }));
+  });
+
   it('synchronizes a standalone debt origin from 1500 to 2000 without assigning a category', async () => {
     const occurredAt = new Date('2026-10-01T12:00:00.000Z');
     const tx: any = {
@@ -691,7 +702,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
               type: 'EXPENSE',
               emoji: null,
             },
-            _count: { items: 0 },
+            items: [],
           }),
         ),
       },

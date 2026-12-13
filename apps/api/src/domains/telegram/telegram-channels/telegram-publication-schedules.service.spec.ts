@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TelegramPublicationSchedulesService } from './telegram-publication-schedules.service';
 
@@ -8,6 +9,7 @@ describe('TelegramPublicationSchedulesService', () => {
     telegramChannelPublicationScheduleAssignment: { findMany: jest.fn() },
     telegramPublicationSchedule: { findFirst: jest.fn() },
     telegramManagedPost: { findMany: jest.fn().mockResolvedValue([]) },
+    telegramPost: { findMany: jest.fn().mockResolvedValue([]) },
     telegramAdSalePlacement: { findMany: jest.fn().mockResolvedValue([]) },
     crossPromotionPlan: { findMany: jest.fn().mockResolvedValue([]) },
     icon: { findMany: jest.fn().mockResolvedValue([]) },
@@ -245,7 +247,7 @@ describe('TelegramPublicationSchedulesService', () => {
     );
     prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({
       id: 'schedule-1',
-      workspace: { timezone: 'UTC' },
+      workspace: { timezone: 'UTC', primaryCurrency: 'PLN' },
       slots: [],
     });
     prisma.telegramManagedPost.findMany.mockResolvedValue([]);
@@ -257,6 +259,13 @@ describe('TelegramPublicationSchedulesService', () => {
         scheduledAt: new Date('2026-10-24T07:10:00.000Z'),
         sale: {
           title: 'Autumn launch',
+          settlementCurrency: 'PLN',
+          externalAgreedAmount: null,
+          financeSkipped: false,
+          placements: [
+            { agreedPrice: new Prisma.Decimal('120.25'), currency: 'PLN' },
+            { agreedPrice: new Prisma.Decimal('40.50'), currency: 'PLN' },
+          ],
           advertiserName: 'Advertiser',
           advertiser: {
             avatarIcon: null,
@@ -275,6 +284,7 @@ describe('TelegramPublicationSchedulesService', () => {
       expect.objectContaining({
         kind: 'AD',
         adSaleId: 'sale-1',
+        dealAmount: { amount: '160.75', currency: 'PLN' },
         avatarUrl: 'https://example.com/avatar.jpg',
       }),
     ]);
@@ -293,6 +303,60 @@ describe('TelegramPublicationSchedulesService', () => {
     );
     expect(occurrencesSpy).not.toHaveBeenCalled();
     occurrencesSpy.mockRestore();
+  });
+
+  it('flags calendar events on test channels so they can be marked as test', async () => {
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue(
+      [
+        {
+          channelId: 'channel-test',
+          selectionMode: 'FULL',
+          selectedSlots: [],
+          channel: { isTest: true },
+        },
+        {
+          channelId: 'channel-live',
+          selectionMode: 'FULL',
+          selectedSlots: [],
+          channel: { isTest: false },
+        },
+      ],
+    );
+    prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({
+      id: 'schedule-1',
+      workspace: { timezone: 'UTC' },
+      slots: [],
+    });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([]);
+    const placement = (id: string, telegramChannelId: string) => ({
+      id,
+      telegramAdSaleId: 'sale-1',
+      telegramChannelId,
+      scheduledAt: new Date('2026-10-24T07:10:00.000Z'),
+      sale: {
+        title: 'Autumn launch',
+        advertiserName: 'Advertiser',
+        advertiser: { avatarIcon: null, crmPeers: [] },
+      },
+    });
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([
+      placement('placement-test', 'channel-test'),
+      placement('placement-live', 'channel-live'),
+    ]);
+
+    const calendar = await service.calendar('user-1', {
+      scheduleId: 'schedule-1',
+      from: '2026-10-24T00:00:00.000Z',
+      to: '2026-10-25T00:00:00.000Z',
+    });
+
+    const byId = Object.fromEntries(
+      calendar.events.map((event) => [event.id, event.channelIsTest]),
+    );
+    expect(byId).toEqual({
+      'placement-test': true,
+      'placement-live': false,
+    });
   });
 
   it('resolves the default calendar schedule without waiting for a schedule id', async () => {
@@ -345,6 +409,66 @@ describe('TelegramPublicationSchedulesService', () => {
     expect(
       prisma.telegramChannelPublicationScheduleAssignment.findMany,
     ).not.toHaveBeenCalled();
+  });
+
+  it('sums observed VP placements once, using the maximum album message and preserving unknown', async () => {
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([
+      { channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] },
+      { channelId: 'channel-2', selectionMode: 'FULL', selectedSlots: [] },
+    ]);
+    prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({
+      id: 'schedule-1', workspace: { timezone: 'UTC' }, slots: [],
+    });
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([]);
+    prisma.crossPromotionPlan.findMany.mockResolvedValue([{
+      id: 'vp-1', title: 'Promotion', advertiser: null,
+      scheduledAt: new Date('2020-01-01T10:00:00Z'),
+      publisherChannelIds: ['channel-1', 'channel-2'],
+      publicationPost: { publisherPublications: [{ id: 'pub-1', placements: [
+        { telegramChannelId: 'channel-1', scheduledAt: '2020-01-01T10:00:00Z' },
+        { telegramChannelId: 'channel-2', scheduledAt: '2020-01-01T11:00:00Z' },
+      ] }, { id: 'pub-2', placements: [
+        { telegramChannelId: 'channel-1', scheduledAt: '2020-01-01T12:00:00Z' },
+      ] }] },
+      placementPostIds: [
+        { publicationId: 'pub-1', telegramChannelId: 'channel-1', managedPostId: 'm1' },
+        { publicationId: 'pub-1', telegramChannelId: 'channel-2', managedPostId: 'm2' },
+        { publicationId: 'pub-2', telegramChannelId: 'channel-1', managedPostId: 'm3' },
+      ],
+    }]);
+    prisma.telegramManagedPost.findMany.mockResolvedValue([
+      { id: 'm1', telegramChannelId: 'channel-1', telegramMessageIds: ['a', 'b'], scheduledAt: null },
+      { id: 'm2', telegramChannelId: 'channel-2', telegramMessageIds: ['c'], scheduledAt: new Date('2020-01-01T11:00:00Z') },
+      { id: 'm3', telegramChannelId: 'channel-1', telegramMessageIds: ['d'], scheduledAt: new Date('2020-01-01T12:00:00Z') },
+    ]);
+    prisma.telegramPost.findMany.mockResolvedValue([
+      { telegramChannelId: 'channel-1', telegramMessageId: 'a', viewsCount: 1200 },
+      { telegramChannelId: 'channel-1', telegramMessageId: 'b', viewsCount: 1100 },
+      { telegramChannelId: 'channel-2', telegramMessageId: 'c', viewsCount: 300 },
+      { telegramChannelId: 'channel-1', telegramMessageId: 'd', viewsCount: null },
+    ]);
+    const calendar = await service.calendar('user-1', {
+      scheduleId: 'schedule-1', from: '2020-01-01T00:00:00Z', to: '2020-01-02T00:00:00Z',
+    });
+    expect(calendar.events.map((event) => event.observedViews)).toEqual([1500, undefined]);
+    expect(prisma.telegramPost.findMany).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramPost.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ workspaceId: 'workspace-1' }),
+    }));
+
+    // One ordinary publication and one oversized album must not leave the
+    // former visible as if the response's observation were complete.
+    prisma.telegramPost.findMany.mockClear();
+    prisma.telegramManagedPost.findMany.mockResolvedValue([
+      { id: 'm1', telegramChannelId: 'channel-1', telegramMessageIds: ['a'], scheduledAt: null },
+      { id: 'm2', telegramChannelId: 'channel-2', telegramMessageIds: Array.from({ length: 1000 }, (_, i) => `album-${i}`), scheduledAt: new Date('2020-01-01T11:00:00Z') },
+      { id: 'm3', telegramChannelId: 'channel-1', telegramMessageIds: ['d'], scheduledAt: new Date('2020-01-01T12:00:00Z') },
+    ]);
+    const oversized = await service.calendar('user-1', {
+      scheduleId: 'schedule-1', from: '2020-01-01T00:00:00Z', to: '2020-01-02T00:00:00Z',
+    });
+    expect(oversized.events.map((event) => event.observedViews)).toEqual([undefined, undefined]);
+    expect(prisma.telegramPost.findMany).not.toHaveBeenCalled();
   });
 
   it('uses the future per-publisher VP placement instead of the plan anchor date', async () => {

@@ -91,12 +91,15 @@ export class MutualPromotionCommandService {
         refreshed.joinedWithinPeriod != null
       ) {
         await this.prisma.mutualPromotionFolderParticipant.updateMany({
-          where: { id: participant.id, baselineCapturedAt: null, inviteJoinedAtStart: null },
+          where: {
+            id: participant.id,
+            baselineCapturedAt: null,
+            inviteJoinedAtStart: null,
+          },
           data: {
             inviteJoinedAtStart: Math.max(
               0,
-              refreshed.currentJoinedCount -
-                refreshed.joinedWithinPeriod,
+              refreshed.currentJoinedCount - refreshed.joinedWithinPeriod,
             ),
             baselineCapturedAt: participant.folder.startsAt,
           },
@@ -301,7 +304,8 @@ export class MutualPromotionCommandService {
       });
       if (invalidPosts) {
         throw new BadRequestException(
-          'Every post time must stay inside the folder interval',
+          `${invalidPosts} scheduled post(s) fall outside the new folder interval. ` +
+            'Choose an interval that still covers every post time, or widen it, move the posts, then narrow it.',
         );
       }
     });

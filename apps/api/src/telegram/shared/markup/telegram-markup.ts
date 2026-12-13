@@ -352,6 +352,10 @@ export function telegramHtmlToGramJsAlbumHtml(html: string) {
   );
 }
 
+/**
+ * GramJS escapes apostrophes as `&#x27;`. `&amp;` is decoded last so a literal
+ * `&amp;#x27;` in a post is decoded exactly once.
+ */
 export function telegramHtmlToManagedMarkup(html: string) {
   return html
     .replace(
@@ -395,5 +399,6 @@ export function telegramHtmlToManagedMarkup(html: string) {
     .replace(/&lt;/g, '<')
     .replace(/&gt;/g, '>')
     .replace(/&quot;/g, '"')
+    .replace(/&(?:#x27|#39|apos);/gi, "'")
     .replace(/&amp;/g, '&');
 }

@@ -22,7 +22,7 @@ import {
 const DAY = 86400000;
 const enabled = { publicationNotificationsEnabled: true } as const;
 
-function morningAfter(today: string, timezone: string) {
+export function morningAfter(today: string, timezone: string) {
   const tomorrow = new Date(Date.parse(today + 'T00:00:00Z') + DAY)
     .toISOString()
     .slice(0, 10);

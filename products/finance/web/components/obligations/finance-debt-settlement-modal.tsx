@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { ConsumerFinanceDebt } from "@telegram-system/shared";
@@ -66,6 +67,9 @@ export function FinanceDebtSettlementModal({
     (account) => account.id === selectedAccountId,
   );
   const [amount, setAmount] = useState(debt.amount);
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [settlementDate, setSettlementDate] = useState(() =>
     new Date().toISOString().slice(0, 10),
   );
@@ -74,19 +78,16 @@ export function FinanceDebtSettlementModal({
     setAccountId(debt.accountId);
     setAmount(debt.amount);
   }, [command, debt.accountId, debt.amount, debt.id]);
-  const submit = async () => {
+  const valid =
+    !accounts.isLoading &&
+    !accounts.isError &&
+    !!selectedAccountId &&
+    !!settlementDate;
+  const submit = async (intent: DebtSettlementIntent | null) => {
+    if (pending) return;
     setFailed(false);
     try {
-      await onCreate(
-        command
-          ? null
-          : {
-              id: debt.id,
-              accountId: selectedAccountId,
-              amount,
-              settlementDate,
-            },
-      );
+      await onCreate(intent);
       onClose();
     } catch {
       setFailed(true);
@@ -111,13 +112,25 @@ export function FinanceDebtSettlementModal({
           <Button
             className="w-full"
             disabled={pending}
-            onClick={() => void submit()}
+            onClick={() => void submit(null)}
           >
             {pending ? t.saving : t.retrySettlement}
           </Button>
         </div>
       ) : (
-        <div className="grid gap-3 sm:grid-cols-2">
+        <form
+          className="grid gap-3 sm:grid-cols-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!valid || !normalizedAmount) return;
+            void submit({
+              id: debt.id,
+              accountId: selectedAccountId,
+              amount: normalizedAmount,
+              settlementDate,
+            });
+          }}
+        >
           <FormField label={t.operationType}>
             <Select uiLocale={locale} value="DEBT_SETTLEMENT" disabled>
               <option value="DEBT_SETTLEMENT">{t.debtRepayment}</option>
@@ -156,10 +169,11 @@ export function FinanceDebtSettlementModal({
               ))}
             </Select>
           </FormField>
-          <FormField label={t.amount}>
+          <FormField label={t.amount} error={amountError}>
             <Input
               autoFocus
               inputMode="decimal"
+              aria-invalid={!!amountError}
               aria-label={t.amount}
               suffix={selectedAccount?.currency}
               value={amount}
@@ -177,7 +191,9 @@ export function FinanceDebtSettlementModal({
           {accounts.isError ? (
             <div className="sm:col-span-2">
               <ErrorState text={t.accountLoadError} />
-              <Button onClick={() => void accounts.refetch()}>{t.retry}</Button>
+              <Button type="button" onClick={() => void accounts.refetch()}>
+                {t.retry}
+              </Button>
             </div>
           ) : !accounts.isLoading && !accountOptions.length ? (
             <div className="sm:col-span-2">
@@ -188,19 +204,17 @@ export function FinanceDebtSettlementModal({
             {t.settleDescription} {t.settlementCurrencyRequired}
           </p>
           <div className="flex justify-end gap-2 sm:col-span-2">
-            <Button variant="cancel" disabled={pending} onClick={onClose}>
+            <Button
+              type="button"
+              variant="cancel"
+              disabled={pending}
+              onClick={onClose}
+            >
               {t.cancel}
             </Button>
             <Button
-              disabled={
-                pending ||
-                accounts.isLoading ||
-                accounts.isError ||
-                !selectedAccountId ||
-                !settlementDate ||
-                !(Number(amount) > 0)
-              }
-              onClick={() => void submit()}
+              type="submit"
+              disabled={pending || !valid || !normalizedAmount}
             >
               {pending ? t.saving : t.createTransaction}
             </Button>
@@ -210,7 +224,7 @@ export function FinanceDebtSettlementModal({
               <ErrorState text={t.debtSettleError} />
             </div>
           ) : null}
-        </div>
+        </form>
       )}
     </Modal>
   );

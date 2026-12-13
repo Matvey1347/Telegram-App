@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ComponentProps, type FormEvent } from "react";
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Archive, ArchiveRestore, MessageSquarePlus, Pencil, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, MessageSquarePlus, MoreHorizontal, Pencil, PanelLeft, SquarePen, Trash2 } from "lucide-react";
 import type { ConsumerFinanceAssistantChat, ConsumerFinanceAssistantTurn } from "@telegram-system/shared";
 import { FinanceAssistantDrawer } from "./finance-assistant-drawer";
 import { GroshlyAssistantError } from "./groshly-assistant-feedback";
@@ -17,6 +17,8 @@ type ChatAction = { id: string } & (
   | { kind: "move"; archived: boolean }
   | { kind: "delete" }
 );
+
+const isNarrow = () => typeof window !== "undefined" && window.matchMedia?.("(max-width: 1023px)").matches === true;
 
 function chatIdFromUrl() {
   return typeof window === "undefined" ? "" : new URLSearchParams(window.location.search).get("chat") ?? "";
@@ -33,6 +35,7 @@ export function GroshlyAssistantChats(props: Props) {
   const [editing, setEditing] = useState<{ id: string; title: string } | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
   const listKey = keys.assistantChatList(botId, profileId, archived);
   const rootKey = keys.assistantChats(botId, profileId);
   const chats = useInfiniteQuery({
@@ -65,8 +68,26 @@ export function GroshlyAssistantChats(props: Props) {
     setSelection((state) => ({ id, fresh: false, version: state.version + 1 }));
     setEditing(null);
     setConfirmDelete(null);
+    setMenuFor(null);
     setMobileOpen(false);
   };
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      setMenuFor(null);
+      setMobileOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+  useEffect(() => {
+    if (!menuFor) return;
+    const onDown = (event: PointerEvent) => {
+      if (!(event.target as Element).closest?.(".groshly-chat-row")) setMenuFor(null);
+    };
+    document.addEventListener("pointerdown", onDown);
+    return () => document.removeEventListener("pointerdown", onDown);
+  }, [menuFor]);
   useEffect(() => {
     const onPop = () => {
       const id = chatIdFromUrl();
@@ -123,8 +144,13 @@ export function GroshlyAssistantChats(props: Props) {
 
   return (
     <div className="groshly-assistant-chats">
-      <button className="groshly-chat-mobile-toggle" type="button" onClick={() => setMobileOpen(!mobileOpen)} aria-expanded={mobileOpen}>{copy.chats}</button>
-      <aside className="groshly-chat-sidebar" data-open={mobileOpen} aria-label={copy.chats}>
+      <header className="groshly-chat-header">
+        <button type="button" className="groshly-chat-header-button" onClick={() => setMobileOpen(!mobileOpen)} aria-expanded={mobileOpen} aria-label={copy.chats}><PanelLeft size={20} aria-hidden /></button>
+        <h2 className="groshly-chat-header-title">{current?.title ?? assistant.title}</h2>
+        <button type="button" className="groshly-chat-header-button" onClick={() => select("")} aria-label={copy.create}><SquarePen size={19} aria-hidden /></button>
+      </header>
+      {mobileOpen && <button type="button" className="groshly-chat-backdrop" aria-label={copy.cancel} onClick={() => setMobileOpen(false)} />}
+      <aside className="groshly-chat-sidebar" data-open={mobileOpen} inert={!mobileOpen && isNarrow() ? true : undefined} aria-label={copy.chats}>
         <div className="groshly-chat-toolbar">
           <button type="button" onClick={() => select("")}><MessageSquarePlus size={17} aria-hidden />{copy.create}</button>
           <button type="button" aria-pressed={archived} onClick={switchArchive}><Archive size={16} aria-hidden />{copy.archive}</button>
@@ -136,9 +162,14 @@ export function GroshlyAssistantChats(props: Props) {
           {rows.map((chat) => (
             <div key={chat.id} className="groshly-chat-row" data-selected={chat.id === selection.id}>
               <button type="button" className="groshly-chat-select" aria-current={chat.id === selection.id ? "true" : undefined} onClick={() => select(chat.id)} title={chat.title}>{chat.title}</button>
-              <button type="button" aria-label={copy.rename} disabled={manage.isPending} onClick={() => { manage.reset(); setConfirmDelete(null); setEditing(chat); }}><Pencil size={15} /></button>
-              <button type="button" aria-label={archived ? copy.restore : copy.move} disabled={manage.isPending} onClick={() => manage.mutate({ kind: "move", id: chat.id, archived: !archived })}>{archived ? <ArchiveRestore size={15} /> : <Archive size={15} />}</button>
-              <button type="button" aria-label={copy.remove} disabled={manage.isPending} onClick={() => { manage.reset(); setEditing(null); setConfirmDelete(chat.id); }}><Trash2 size={15} /></button>
+              <button type="button" className="groshly-chat-more" aria-label={copy.menu} aria-expanded={menuFor === chat.id} onClick={() => setMenuFor(menuFor === chat.id ? null : chat.id)}><MoreHorizontal size={16} aria-hidden /></button>
+              {menuFor === chat.id && (
+                <div className="groshly-chat-menu" role="menu">
+                  <button type="button" role="menuitem" disabled={manage.isPending} onClick={() => { manage.reset(); setConfirmDelete(null); setMenuFor(null); setEditing(chat); }}><Pencil size={15} aria-hidden />{copy.rename}</button>
+                  <button type="button" role="menuitem" disabled={manage.isPending} onClick={() => { setMenuFor(null); manage.mutate({ kind: "move", id: chat.id, archived: !archived }); }}>{archived ? <ArchiveRestore size={15} aria-hidden /> : <Archive size={15} aria-hidden />}{archived ? copy.restore : copy.move}</button>
+                  <button type="button" role="menuitem" className="danger" disabled={manage.isPending} onClick={() => { manage.reset(); setEditing(null); setMenuFor(null); setConfirmDelete(chat.id); }}><Trash2 size={15} aria-hidden />{copy.remove}</button>
+                </div>
+              )}
             </div>
           ))}
           {chats.hasNextPage && <button type="button" disabled={chats.isFetchingNextPage} onClick={() => void chats.fetchNextPage()}>{copy.moreChats}</button>}
@@ -162,7 +193,7 @@ export function GroshlyAssistantChats(props: Props) {
       <section className="groshly-chat-content">
         {selection.id && !current && !selection.fresh ? (
           detail.isError
-            ? <GroshlyAssistantError message={copy.loadError} retryLabel={copy.create} onRetry={() => select("", true)} />
+            ? <GroshlyAssistantError message={copy.loadError} retryLabel={assistant.retry} onRetry={() => void detail.refetch()} />
             : <p role="status">{copy.loading}</p>
         ) : <ChatTranscript key={selection.version} {...props} chat={current} fresh={selection.fresh} createConversation={createConversation} />}
       </section>

@@ -79,6 +79,18 @@ Opening the inbox alone does not import history. Scrolling
 back requests older Telegram messages when it reaches an unverified cursor.
 There is no background polling or per-channel work.
 
+## Server jobs
+
+One provider follows the signed-in user's durable server jobs
+(`docs/architecture/SERVER_JOBS.md`). It reads the list when the shell loads
+and on a return to the tab more than 30 seconds after the previous read, and
+polls a job only while that job is unfinished and the tab is visible, at the
+interval the server returns. With no unfinished job there is no request and no
+timer. Of two answers about one job the one with the later `updatedAt` stays
+in the cache. When a job ends, the provider acknowledges it and then
+invalidates only the query keys its kind names, bypassing the server response
+cache. Sections use `useWorkspaceJob` and never poll or store jobs themselves.
+
 ## Anti-patterns
 
 Do not add `onSuccess: () => invalidateQueries({ queryKey: domainRoot })` when
@@ -112,11 +124,16 @@ asset is unavailable.
 
 ### CRM saved message templates
 
-Opening the shortcut picker warms up to four matching saved-template sources.
-Hovering or focusing another choice warms that choice. Insertion and the System
-Bot preview reuse the same in-memory source query, keyed by saved-template ID.
-The source stays fresh for one minute and existing channel/template mutations
-invalidate it. Opening a chat without using the picker makes no source requests.
+The shortcut picker reads only the template list (cached by the shared query
+key). Hovering, focusing or opening the picker makes no source requests. Choosing
+a template, or sending it as a System Bot preview, makes exactly one
+`POST /telegram-channel-message-templates/source` with the template ID. The
+server reads the saved template and builds the channel/invite-link source from
+it in one query and returns both (`template` plus `channels`), so the rendered
+text always comes from one template version. The result is not stored in the
+query cache and nothing is prefetched, so parallel sends never share or cancel
+each other and a stale link cannot be reused. The POST is read-only and does not
+clear the server response cache.
 
 ### CRM archive and priority statuses
 

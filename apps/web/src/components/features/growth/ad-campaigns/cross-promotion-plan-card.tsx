@@ -1,14 +1,17 @@
 "use client";
 
-import { CalendarClock, Eye, Pencil, RefreshCw, Send, Trash2, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { CalendarClock, CalendarDays, Eye, Pencil, RefreshCw, Send, Trash2, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramChannelAvatarList } from "@/components/features/telegram/telegram/telegram-channel-avatar-list";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { CardActionsMenu, CardMenuAction } from "@/components/ui/card-actions-menu";
+import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 import { formatDateTime } from "@/lib/date-format";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { movablePublications } from "./cross-promotion-publication-time-move";
 import { PromotionTypeBadge } from "./cross-promotion-create-steps";
 import { MutualPromotionFolderStatusBadge } from "./mutual-promotion/mutual-promotion-folder-status-badge";
 
@@ -21,6 +24,7 @@ export function CrossPromotionPlanCard({
   sendingToBot,
   onOpenPromo,
   onRefreshInviteLinks,
+  onMoveTime,
   refreshingInviteLinks = false,
 }: {
   plan: CrossPromotionPlan;
@@ -31,9 +35,11 @@ export function CrossPromotionPlanCard({
   sendingToBot?: boolean;
   onOpenPromo?: (promoId: string) => void;
   onRefreshInviteLinks?: (plan: CrossPromotionPlan) => void;
+  onMoveTime?: (plan: CrossPromotionPlan) => void;
   refreshingInviteLinks?: boolean;
 }) {
   const workspaceTimezone = useWorkspaceTimezone();
+  const [renderedAt] = useState(() => Date.now());
   const i18n = useOptionalI18n();
   const ownPromotion = plan.kind === "OWN_CHANNELS";
   const publishingChannels = plan.publisherResults.map((channel) => ({
@@ -113,7 +119,7 @@ export function CrossPromotionPlanCard({
                   onClick={() => onEdit(plan)}
                 />
               ) : null}
-              {plan.status === "DRAFT" && plan.lastError && onResume ? (
+              {plan.status === "DRAFT" && plan.lastError && onResume && !plan.activeJob ? (
                 <CardMenuAction
                   label="Continue scheduling"
                   icon={<RefreshCw size={16} />}
@@ -126,6 +132,13 @@ export function CrossPromotionPlanCard({
                   disabled={sendingToBot}
                   icon={<Send size={16} />}
                   onClick={() => onSendToBot(plan)}
+                />
+              ) : null}
+              {onMoveTime && movablePublications(plan, renderedAt).length ? (
+                <CardMenuAction
+                  label="Move publication time"
+                  icon={<CalendarDays size={16} />}
+                  onClick={() => onMoveTime(plan)}
                 />
               ) : null}
               {onRefreshInviteLinks ? (
@@ -164,7 +177,9 @@ export function CrossPromotionPlanCard({
         ) : null}
       </div>
 
-      {plan.status === "DRAFT" ? (
+      {plan.activeJob ? (
+        <WorkspaceJobProgress summary={plan.activeJob} className="pointer-events-none relative mx-4 mt-3" />
+      ) : plan.status === "DRAFT" ? (
         <div
           className={`pointer-events-none relative mx-4 mt-3 rounded-lg border p-3 text-xs ${plan.lastError ? "border-rose-900/70 bg-rose-950/20 text-rose-200" : "border-blue-900/70 bg-blue-950/20 text-blue-100"}`}
         >

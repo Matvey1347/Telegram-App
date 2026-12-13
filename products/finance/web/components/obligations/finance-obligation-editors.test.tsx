@@ -113,6 +113,15 @@ describe("consumer finance obligation editors", () => {
         onClose={vi.fn()}
         onCreateNew={vi.fn()}
         onSettle={onSettle}
+        onChooseSettlement={vi.fn()}
+        loading={false}
+        loadError={false}
+        onRetry={vi.fn()}
+        loadingMore={false}
+        pendingSettlement={null}
+        retryingSettlement={false}
+        settlementFailed={false}
+        onRetrySettlement={vi.fn()}
       />,
     );
 
@@ -160,13 +169,20 @@ describe("consumer finance obligation editors", () => {
     fireEvent.change(dialog.querySelector("textarea")!, {
       target: { value: "Dinner" },
     });
+    for (const invalid of ["12.", "1e3", "0"]) {
+      fireEvent.change(inputs[1]!, { target: { value: invalid } });
+      expect(inputs[1]).toHaveAttribute("aria-invalid", "true");
+      fireEvent.submit(dialog.querySelector("form")!);
+      expect(api.createDebt).not.toHaveBeenCalled();
+    }
+    fireEvent.change(inputs[1]!, { target: { value: "12,500001" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() => expect(api.createDebt).toHaveBeenCalledOnce());
     expect(api.createDebt).toHaveBeenCalledWith("bot", {
       direction: "I_OWE",
       name: "Alex",
-      amount: "42",
+      amount: "12.500001",
       accountId: "cash",
       recordTransaction: true,
       dueDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
@@ -302,6 +318,13 @@ describe("consumer finance obligation editors", () => {
     fireEvent.change(dialog.querySelector("textarea")!, {
       target: { value: "Flat" },
     });
+    for (const invalid of ["12.", "1e3", "0"]) {
+      fireEvent.change(inputs[1]!, { target: { value: invalid } });
+      expect(inputs[1]).toHaveAttribute("aria-invalid", "true");
+      fireEvent.submit(dialog.querySelector("form")!);
+      expect(api.createRegularPayment).not.toHaveBeenCalled();
+    }
+    fireEvent.change(inputs[1]!, { target: { value: "12,500001" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Save" }));
 
     await waitFor(() =>
@@ -309,8 +332,8 @@ describe("consumer finance obligation editors", () => {
     );
     expect(api.createRegularPayment).toHaveBeenCalledWith("bot", {
       name: "Rent",
-      emoji: "🔁",
-      amount: "100",
+      emoji: "🏠",
+      amount: "12.500001",
       accountId: "cash",
       categoryId: null,
       recurrence: "WEEKLY",

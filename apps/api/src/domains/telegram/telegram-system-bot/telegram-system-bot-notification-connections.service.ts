@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { randomBytes } from 'crypto';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramSystemBotConfigService } from './telegram-system-bot-config.service';
 import { TelegramSystemBotNotificationAvatarService } from './telegram-system-bot-notification-avatar.service';
 
@@ -89,8 +90,12 @@ export class TelegramSystemBotNotificationConnectionsService {
         telegramNotificationChatTitle: chatTitle?.slice(0, 255) ?? null,
         telegramNotificationLinkTokenHash: null,
         telegramNotificationLinkExpiresAt: null,
+        // Arms the daily publication check for the newly linked group.
+        publicationCheckDueAt: new Date(),
       },
     });
+    if (linked.count === 1)
+      notifyScheduledTaskDueWorkChanged('telegram.channel_reminders.due');
     return linked.count === 1;
   }
 
@@ -103,6 +108,7 @@ export class TelegramSystemBotNotificationConnectionsService {
         telegramNotificationChatTitle: null,
         telegramNotificationLinkTokenHash: null,
         telegramNotificationLinkExpiresAt: null,
+        publicationCheckDueAt: null,
       },
     });
     return { success: true };

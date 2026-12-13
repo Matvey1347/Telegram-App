@@ -27,6 +27,7 @@ import { financeCategoriesCopy } from "@consumer-finance/web/components/i18n/cat
 import { localizeFinanceCategory } from "@consumer-finance/web/components/catalog/finance-category-i18n";
 import { FinanceConfirmModal } from "@consumer-finance/web/components/shared/finance-confirm-modal";
 import { IconPicker } from "@consumer-finance/web/components/ui/finance-icon-picker";
+import { useAutoEmoji } from "@consumer-finance/web/lib/use-auto-emoji";
 import {
   categoryDescendantIds,
   FinanceCategoryTree,
@@ -218,11 +219,13 @@ function CategoryEditor({
   const [necessity, setNecessity] = useState<ConsumerFinanceExpenseNecessity>(
     editing?.necessity ?? "DISCRETIONARY",
   );
-  const [iconSource, setIconSource] = useState<string | null>(
-    editing?.iconPresentation.type === "image"
-      ? `image:${editing.iconPresentation.url}`
-      : (editing?.iconPresentation.value ?? "🏷️"),
-  );
+  const [iconSource, setIconSource] = useAutoEmoji<string | null>(name, {
+    auto: !editing,
+    initial:
+      editing?.iconPresentation.type === "image"
+        ? `image:${editing.iconPresentation.url}`
+        : (editing?.iconPresentation.value ?? "🏷️"),
+  });
   const mutation = useMutation({
     mutationFn: () =>
       editing
@@ -245,6 +248,7 @@ function CategoryEditor({
       setOpen(false);
       setName("");
       setParentId("");
+      setIconSource(undefined); // next create suggests an icon again
     },
   });
   const descendants = editing

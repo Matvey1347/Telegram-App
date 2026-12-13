@@ -154,6 +154,7 @@ function setup() {
       ]),
     },
     $executeRaw: jest.fn().mockResolvedValue(1),
+    workspaceJob: { findMany: jest.fn().mockResolvedValue([]) },
     crossPromotionPlan: {
       findMany: jest.fn().mockResolvedValue([]),
       findFirst: jest
@@ -184,6 +185,7 @@ function setup() {
           Promise.resolve({ ...row, status: 'COMPLETED', ...data }),
         ),
       updateMany: jest.fn(),
+      updateManyAndReturn: jest.fn(),
       delete: jest.fn().mockResolvedValue({ id: 'plan-1' }),
     },
   };
@@ -210,6 +212,90 @@ function setup() {
 
 describe('CrossPromotionPlansService', () => {
   afterEach(() => jest.restoreAllMocks());
+
+  it('preserves the newer edited draft when the first reschedule fails after a takeover', async () => {
+    const { service, prisma, row } = setup();
+    const previousLink = {
+      managedPostId: 'old-post',
+      telegramChannelId: 'publisher-1',
+    };
+    const plan = {
+      ...row,
+      status: 'SCHEDULED',
+      lastError: null as string | null,
+      revision: 0,
+      updatedAt: new Date('2026-09-10T08:00:00.000Z'),
+      placementPostIds: [previousLink],
+    };
+    const now = jest.spyOn(Date, 'now').mockReturnValue(plan.updatedAt.getTime());
+    prisma.crossPromotionPlan.updateManyAndReturn.mockImplementation(
+      ({ where, data }) => {
+        if (where.workspaceId !== plan.workspaceId || where.id !== plan.id)
+          return [];
+        const [eligibleStatuses, interrupted] = where.OR;
+        const eligible = eligibleStatuses.status.in.includes(plan.status) ||
+          (interrupted?.status === plan.status &&
+            (plan.lastError !== interrupted.OR[0].lastError.not ||
+              plan.updatedAt < interrupted.OR[1].updatedAt.lt));
+        if (!eligible) return [];
+        Object.assign(plan, data, {
+          revision: plan.revision + 1,
+          updatedAt: new Date(Date.now()),
+        });
+        return [{ revision: plan.revision }];
+      },
+    );
+    prisma.crossPromotionPlan.updateMany.mockImplementation(({ where, data }) => {
+      if (
+        where.workspaceId !== plan.workspaceId ||
+        where.id !== plan.id ||
+        where.status !== plan.status ||
+        (where.revision !== undefined && where.revision !== plan.revision)
+      )
+        return { count: 0 };
+      Object.assign(plan, data, { revision: plan.revision + 1 });
+      return { count: 1 };
+    });
+    const first = await service.claimRescheduling('user-1', plan.id, payload);
+    await expect(service.claimRescheduling('user-1', plan.id)).rejects.toThrow(
+      'already being changed',
+    );
+    now.mockReturnValue(Date.now() + 5 * 60_000 + 1);
+    const edited = {
+      ...payload,
+      title: 'Edited title',
+      publicationPost: { ...payload.publicationPost, text: 'Edited content' },
+      scheduledAt: '2026-09-16T08:00:00.000Z',
+    };
+    const second = await service.claimRescheduling('user-1', plan.id, edited);
+
+    expect(plan).toMatchObject({
+      status: 'RESCHEDULING',
+      revision: second,
+      title: edited.title,
+      publicationPost: edited.publicationPost,
+      scheduledAt: new Date(edited.scheduledAt),
+      placementPostIds: [previousLink],
+    });
+    await expect(service.markRescheduling('user-1', plan.id, 'Late failure', {
+      revision: first,
+    })).rejects.toBeInstanceOf(NotFoundException);
+    await service.markRescheduling('user-1', plan.id, 'Deletion uncertain', {
+      revision: second, cleanupPending: true,
+    });
+    expect(plan).toMatchObject({
+      status: 'RESCHEDULING',
+      publicationPost: edited.publicationPost,
+      lastError: 'Deletion uncertain',
+      placementPostIds: [previousLink],
+    });
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(plan as never);
+    await expect(service.placementsForReschedule('user-1', plan.id))
+      .rejects.toThrow('This promotion is already being rescheduled');
+    await expect(service.claimRescheduling('user-1', plan.id))
+      .rejects.toThrow('already being changed');
+    await expect(service.claimRescheduling('user-1', plan.id, edited)).resolves.toBeGreaterThan(second);
+  });
 
   it('rejects a repeat placement before creating another plan', async () => {
     const { service, prisma } = setup();

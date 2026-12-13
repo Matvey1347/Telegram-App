@@ -1,5 +1,5 @@
 import { type Prisma } from '@prisma/client';
-import { decimal, decimalToString } from './domain/decimal';
+import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { AdSalesAnalyticsDataset } from './telegram-ad-sales-analytics-dataset-reader';
 import {
   AdSalesInventorySlot,
@@ -179,9 +179,10 @@ export function buildAdSalesRevenueSeries(params: {
     point.agreedRevenue = point.agreedRevenue.add(
       decimal(placement.agreedPrice),
     );
-    point.paidRevenue = point.paidRevenue.add(
+    point.paidRevenue = exactSum([
+      point.paidRevenue,
       sumAdSalesPaidAllocations([placement], params),
-    );
+    ]);
     point.outstandingRevenue = point.outstandingRevenue.add(
       outstandingAdSalesPlacement(placement),
     );
