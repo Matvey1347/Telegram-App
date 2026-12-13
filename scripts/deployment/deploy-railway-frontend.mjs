@@ -27,7 +27,7 @@ try {
   // The target web service manages its own build and start settings.
   execFileSync('git', [
     'archive', `--output=${archive}`, commit, '--', '.',
-    ':(exclude)Dockerfile', ':(exclude)railway.json',
+    ':(exclude)Dockerfile', ':(exclude)railway.json', ':(exclude).codex/**',
   ], { stdio: 'inherit' });
   execFileSync('tar', ['-xf', archive, '-C', source], { stdio: 'inherit' });
   execFileSync('npx', [
