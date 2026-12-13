@@ -176,7 +176,14 @@ async function task(id){const t=SNAP.tasks.find(x=>x.id===id);if(!t)return `<div
 async function render(){const h=(location.hash||"#overview").slice(1);const m=/^task-(\d+)$/.exec(h),sv=/^status-(\w+)-(\w+)$/.exec(h);
   tabs(sv?(/^s\d$/.test(sv[1])?"overview":"tasks"):m||PROJ[h]?"tasks":h);
   $("#view").innerHTML=sv&&ST[sv[2]]?statusView(sv[1],sv[2]):m?await task(+m[1]):h==="models"?models():h==="tasks"||PROJ[h]?tasksView(h):h==="spend"?spend():h==="limits"?limits():h==="history"?await history():overview();window.scrollTo(0,0)}
-async function pick(file,hash){SNAP=await load(file);$("#snap").value=file;$("#stamp").textContent="Снимок от "+fmt(SNAP.at);if(hash)location.hash=hash;render()}
+async function pick(file,hash){
+  SNAP=await load(file);$("#snap").value=file;
+  const latest=INDEX.at(-1), age=Math.max(0,Math.floor((Date.now()-Date.parse(latest.at))/3600000));
+  const current=file===latest.file?"":`Архивный снимок от ${fmt(SNAP.at)} · `;
+  const source=SNAP.mainCommit?` · main ${SNAP.mainCommit.slice(0,7)}`:"";
+  $("#stamp").textContent=`${current}Последний опубликованный снимок от ${fmt(latest.at)} · возраст ${age} ч${source}. Данные обновляются после публикации сайта.`;
+  if(hash)location.hash=hash;render()
+}
 (async()=>{INDEX=await (await fetch("data/index.json")).json();if(!INDEX.length){$("#view").innerHTML='<div class="card">Снимков пока нет.</div>';return}
   $("#snap").innerHTML=[...INDEX].reverse().map(p=>`<option value="${p.file}">${fmt(p.at)}</option>`).join("");$("#snap").onchange=e=>pick(e.target.value);
   window.onhashchange=render;await pick(INDEX[INDEX.length-1].file)})();

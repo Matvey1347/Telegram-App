@@ -25,7 +25,7 @@ const snapshot = {
   },
 };
 
-async function render(hash) {
+async function render(hash, selector = "#view", property = "innerHTML") {
   const nodes = {};
   const el = (id) => (nodes[id] ??= { innerHTML: "", textContent: "", value: "" });
   const sandbox = {
@@ -39,7 +39,7 @@ async function render(hash) {
   vm.createContext(sandbox);
   vm.runInContext(script, sandbox);
   for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
-  return el("#view").innerHTML;
+  return el(selector)[property];
 }
 
 test("overview shows done-of-total and no stage goal line", async () => {
@@ -94,4 +94,10 @@ test("tasks view lists both projects together with project badge and origin", as
   assert.match(view, /создана координатором/);
   assert.doesNotMatch(view, /Этап 2 · AI/);
   assert.match(await render("#groshly"), /Задача 3/);
+});
+
+test("the header identifies published snapshot freshness", async () => {
+  const stamp = await render("#overview", "#stamp", "textContent");
+  assert.match(stamp, /Последний опубликованный снимок от .*возраст \d+ ч/);
+  assert.match(stamp, /Данные обновляются после публикации сайта/);
 });
