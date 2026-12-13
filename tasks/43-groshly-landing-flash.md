@@ -3,7 +3,7 @@ id: 43
 title: Groshly: лендинг мелькает у залогиненного
 project: groshly
 stage: 1
-status: accepting
+status: done
 order: 64
 depends: []
 links: PR #43
