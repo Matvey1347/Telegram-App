@@ -639,7 +639,7 @@ describe('ScheduledTasksService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
-  it('lets a task finish after nine seconds before the shutdown drain returns', async () => {
+  it('lets an eleven-second task finish before the shutdown drain returns', async () => {
     const { service, runner, config, prisma } = setup();
     let finish!: () => void;
     runner.executeScheduledOccurrence.mockImplementation(
@@ -654,7 +654,7 @@ describe('ScheduledTasksService', () => {
     const pending = service.drainForShutdown().then(() => {
       destroyed = true;
     });
-    await jest.advanceTimersByTimeAsync(9_000);
+    await jest.advanceTimersByTimeAsync(11_000);
     expect(destroyed).toBe(false);
     finish();
     await pending;
@@ -667,7 +667,7 @@ describe('ScheduledTasksService', () => {
     prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
     await service.tick();
     const pending = service.drainForShutdown();
-    await jest.advanceTimersByTimeAsync(10_000);
+    await jest.advanceTimersByTimeAsync(20_000);
     await pending;
     expect(prisma.scheduledTaskConfig.updateMany).not.toHaveBeenCalled();
   });

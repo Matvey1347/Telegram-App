@@ -851,7 +851,10 @@ describe('WorkspaceJobRunner', () => {
         WorkspaceJobRunner,
         ResponseCacheService,
         OperationsShutdownService,
-        { provide: ScheduledTasksService, useValue: { drainForShutdown: jest.fn() } },
+        {
+          provide: ScheduledTasksService,
+          useValue: { drainForShutdown: jest.fn() },
+        },
       ],
     })
       .overrideProvider(PrismaService)
@@ -882,7 +885,7 @@ describe('WorkspaceJobRunner', () => {
     const scheduler = {
       drainForShutdown: jest.fn(async () => {
         seen.push('scheduler');
-        await new Promise<void>((resolve) => setTimeout(resolve, 1_000));
+        await new Promise<void>((resolve) => setTimeout(resolve, 11_000));
         claim = null;
       }),
     };
@@ -909,14 +912,14 @@ describe('WorkspaceJobRunner', () => {
     await settle();
     const drain = jest.spyOn(runner, 'drainForShutdown');
     const closing = app.close();
-    await jest.advanceTimersByTimeAsync(9_000);
+    await jest.advanceTimersByTimeAsync(11_000);
     expect(scheduler.drainForShutdown).toHaveBeenCalledTimes(1);
     expect(drain).toHaveBeenCalledTimes(1);
     expect(claim).toBeNull();
     expect(seen).toEqual(['scheduler']);
     expect(job.status).toBe('RUNNING');
     expect(job.leaseToken).toBeTruthy();
-    await jest.advanceTimersByTimeAsync(11_000);
+    await jest.advanceTimersByTimeAsync(9_000);
     await closing;
     expect(seen).toEqual(['scheduler', 'disconnect']);
     expect(job.status).toBe('RUNNING');
@@ -924,5 +927,4 @@ describe('WorkspaceJobRunner', () => {
     step.open();
     await settle();
   });
-
 });

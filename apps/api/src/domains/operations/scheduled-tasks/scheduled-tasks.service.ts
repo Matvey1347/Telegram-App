@@ -35,7 +35,7 @@ import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
 // Both drains run concurrently within the supervisor shutdown budget.
-const SHUTDOWN_WAIT_MS = 10_000;
+const SHUTDOWN_WAIT_MS = 20_000;
 
 @Injectable()
 export class ScheduledTasksService

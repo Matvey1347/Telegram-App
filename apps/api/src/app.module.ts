@@ -102,7 +102,10 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     WorkspaceJobsModule,
   ],
   controllers: [AppController],
-  providers: [OperationsShutdownService, { provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor }],
+  providers: [
+    OperationsShutdownService,
+    { provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
