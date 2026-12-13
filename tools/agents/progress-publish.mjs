@@ -11,7 +11,7 @@ const data = join(resolve(site), 'data');
 const index = JSON.parse(await readFile(join(data, 'index.json'), 'utf8'));
 if (!Array.isArray(index) || index.length > 10000) throw new Error('invalid index');
 for (const item of index) {
-  if (!/^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z\.json$/.test(item.file)) throw new Error('invalid filename');
+  if (!/^\d{4}-\d\d-\d\dT\d\d-\d\d(?:-\d\d\.\d{3}Z)?\.json$/.test(item.file)) throw new Error('invalid filename');
   const bytes = await readFile(join(data, item.file));
   if (bytes.length > 4 * 1024 * 1024) throw new Error('snapshot too large');
   const response = await fetch(new URL('/publish', origin), { method: 'POST', headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' }, body: bytes, redirect: 'error' });
