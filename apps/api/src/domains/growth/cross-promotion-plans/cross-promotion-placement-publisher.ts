@@ -1,3 +1,4 @@
+import type { Prisma } from '@prisma/client';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
 import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
@@ -29,6 +30,11 @@ export class CrossPromotionPlacementPublisher {
     validate = true,
     onPlacementSaved?: (placement: ScheduledPost) => Promise<void>,
     pendingPostIds: ReadonlySet<string> = new Set(),
+    /** Links a post in the transaction that creates it (see createManagedPost). */
+    linkInTransaction?: (
+      placements: ScheduledPost[],
+      tx: Prisma.TransactionClient,
+    ) => Promise<void>,
   ) {
     if (validate) await this.plans.validateForScheduling(userId, dto);
     const savedByPlacement = new Map(
@@ -53,16 +59,30 @@ export class CrossPromotionPlacementPublisher {
       signal.throwIfAborted();
       if (!savedPost) {
         const group = await this.systemPostGroups.ensureMutualPromotionGroup(userId, channelId);
-        const post = await this.telegramChannels.createManagedPost(
-          userId, channelId, managedPostPayload(dto, publication.post, placement), { groupId: group.id },
-        );
-        savedPost = {
-          telegramChannelId: channelId, managedPostId: post.id, postGroupId: group.id,
+        const link = (postId: string): ScheduledPost => ({
+          telegramChannelId: channelId, managedPostId: postId, postGroupId: group.id,
           ...(publicationId ? { publicationId } : {}),
-        };
+        });
+        let linked: ScheduledPost | undefined;
+        const post = await this.telegramChannels.createManagedPost(
+          userId, channelId, managedPostPayload(dto, publication.post, placement),
+          {
+            groupId: group.id,
+            // The post and its link are one write: a failed link leaves no
+            // draft behind, so a repeated request cannot orphan or duplicate it.
+            ...(linkInTransaction && {
+              onCreated: async (tx: Prisma.TransactionClient, postId: string) => {
+                const next = link(postId);
+                await linkInTransaction([...createdPosts, next], tx);
+                linked = next;
+              },
+            }),
+          },
+        );
+        savedPost = linked ?? link(post.id);
         createdPosts.push(savedPost);
         savedByPlacement.set(key, savedPost);
-        await onPlacementSaved?.(savedPost);
+        if (!linked) await onPlacementSaved?.(savedPost);
       }
       await this.telegramChannels.scheduleManagedPost(
         userId, channelId, savedPost.managedPostId,

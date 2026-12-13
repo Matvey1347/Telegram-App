@@ -91,11 +91,15 @@ export class CrossPromotionPlanSchedulingService {
         total,
         signal,
         true,
-        async () => {
-          await this.plans.savePlacements(userId, plan.id, {
-            placements: createdPosts,
-            lastError: null,
-          });
+        undefined,
+        undefined,
+        async (placements, tx) => {
+          await this.plans.savePlacements(
+            userId,
+            plan.id,
+            { placements, lastError: null },
+            tx,
+          );
         },
       );
 

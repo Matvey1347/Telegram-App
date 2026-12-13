@@ -110,11 +110,24 @@ function setup() {
       .fn()
       .mockResolvedValue({ ...plan, status: 'SCHEDULED' }),
   };
+  // Posts that outlive their creating transaction, like rows in the database.
+  const posts: string[] = [];
   const telegram = {
-    createManagedPost: jest
-      .fn()
-      .mockResolvedValueOnce({ id: 'post-1' })
-      .mockResolvedValueOnce({ id: 'post-2' }),
+    createManagedPost: jest.fn(
+      async (
+        _userId: string,
+        _channelId: string,
+        _dto: unknown,
+        options: {
+          onCreated?: (tx: object, postId: string) => Promise<void>;
+        } = {},
+      ) => {
+        const id = `post-${posts.length + 1}`;
+        await options.onCreated?.({}, id);
+        posts.push(id);
+        return { id };
+      },
+    ),
     scheduleManagedPost: jest.fn().mockResolvedValue({}),
     publishManagedPostNow: jest.fn().mockResolvedValue({}),
     deleteManagedPost: jest.fn().mockResolvedValue({}),
@@ -146,6 +159,7 @@ function setup() {
     telegram,
     systemPostGroups,
     remoteDeletion,
+    posts,
   };
 }
 
@@ -215,26 +229,33 @@ describe('CrossPromotionPlanSchedulingService', () => {
         ],
         deleteAfterHours: 48,
       },
-      { groupId: 'group-1' },
+      { groupId: 'group-1', onCreated: expect.any(Function) },
     );
     expect(plans.create.mock.invocationCallOrder[0]).toBeLessThan(
       telegram.createManagedPost.mock.invocationCallOrder[0],
     );
-    expect(plans.savePlacements).toHaveBeenCalledWith('user-1', 'plan-1', {
-      placements: [
-        {
-          telegramChannelId: 'channel-1',
-          managedPostId: 'post-1',
-          postGroupId: 'group-1',
-        },
-        {
-          telegramChannelId: 'channel-2',
-          managedPostId: 'post-2',
-          postGroupId: 'group-2',
-        },
-      ],
-      lastError: null,
-    });
+    // Each link is written inside the transaction that creates its post.
+    expect(plans.savePlacements).toHaveBeenNthCalledWith(
+      2,
+      'user-1',
+      'plan-1',
+      {
+        placements: [
+          {
+            telegramChannelId: 'channel-1',
+            managedPostId: 'post-1',
+            postGroupId: 'group-1',
+          },
+          {
+            telegramChannelId: 'channel-2',
+            managedPostId: 'post-2',
+            postGroupId: 'group-2',
+          },
+        ],
+        lastError: null,
+      },
+      expect.anything(),
+    );
     expect(progress).toHaveBeenCalledWith(
       expect.objectContaining({ phase: 'SCHEDULING', success: true }),
       2,
@@ -851,6 +872,87 @@ describe('CrossPromotionPlanSchedulingService', () => {
 
     expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
     expect(plans.remove).not.toHaveBeenCalled();
+  });
+
+  it('rolls the post back when its link cannot be written and creates one linked post on retry', async () => {
+    const { service, plans, telegram, systemPostGroups, posts } = setup();
+    systemPostGroups.ensureMutualPromotionGroup
+      .mockReset()
+      .mockImplementation(async (_user: string, channelId: string) => ({
+        id: `group-of-${channelId}`,
+      }));
+    plans.savePlacements.mockRejectedValueOnce(new Error('connection lost'));
+
+    await expect(
+      service.createAndSchedule(
+        'user-1',
+        payload,
+        jest.fn(),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('connection lost');
+
+    // No orphan draft, nothing sent to Telegram.
+    expect(posts).toEqual([]);
+    expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+
+    // The failed request keeps the plan; repeating it adds no second post.
+    await service.createAndSchedule(
+      'user-1',
+      payload,
+      jest.fn(),
+      new AbortController().signal,
+    );
+    expect(posts).toEqual(['post-1', 'post-2']);
+    expect(telegram.scheduleManagedPost).toHaveBeenCalledTimes(2);
+  });
+
+  it('links each post in its creating transaction and makes no Telegram call inside it', async () => {
+    const { service, plans, telegram } = setup();
+    let inTransaction = false;
+    const tx = {};
+    telegram.createManagedPost.mockImplementation(
+      async (_u, _c, _d, options) => {
+        inTransaction = true;
+        try {
+          await options?.onCreated?.(tx, 'post-1');
+        } finally {
+          inTransaction = false;
+        }
+        return { id: 'post-1' };
+      },
+    );
+    const outside = jest.fn(() => {
+      expect(inTransaction).toBe(false);
+      return Promise.resolve({});
+    });
+    telegram.scheduleManagedPost.mockImplementation(outside);
+    plans.savePlacements.mockImplementation(
+      (_user: string, _id: string, _dto: unknown, client?: object) => {
+        // The link joins the creating transaction; later saves do not.
+        expect(inTransaction).toBe(client === tx);
+        return Promise.resolve({ id: 'plan-1' });
+      },
+    );
+
+    await service.createAndSchedule(
+      'user-1',
+      { ...payload, publisherChannelIds: ['channel-1'], publicationPost: {
+        ...payload.publicationPost,
+        publisherPlacements: payload.publicationPost.publisherPlacements.slice(0, 1),
+      } },
+      jest.fn(),
+      new AbortController().signal,
+    );
+
+    expect(plans.savePlacements).toHaveBeenCalledWith(
+      'user-1',
+      'plan-1',
+      expect.anything(),
+      tx,
+    );
+    expect(outside).toHaveBeenCalledTimes(1);
   });
 
   it('resumes only channels without a saved managed post', async () => {

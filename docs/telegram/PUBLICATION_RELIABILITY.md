@@ -98,6 +98,21 @@ run while the second holds the claim, then reject the second schedule. The plan
 should be a draft containing the second edit with its placement evidence
 retained.
 
+## A VP post and its link are one write (task 80)
+
+A managed post made for a VP placement and the link that records it on the
+plan commit together, in the transaction `createManagedPost` already opens
+(`onCreated`). The server job `cross_promotion.schedule` and the synchronous
+create route (`createAndSchedule`) both use it. A failed link write leaves no
+draft; a repeated request creates exactly one linked post. Nothing in that
+transaction calls Telegram: scheduling and sending still happen after the
+commit, so claims, deadlines and transport are unchanged. Resume and replace
+keep their own checkpoint writes and are a separate slice.
+
+Local QA with a test workspace and stubbed Telegram transport: make the link
+write fail once during a synchronous create. The workspace has no new draft
+post; repeating the request leaves one linked post per channel.
+
 ## Migration and verification
 
 The additive migration creates operation journals and per-post claim/retry
