@@ -143,4 +143,41 @@ describe('TelegramWorkspaceSyncTasksService automatic selections', () => {
     );
     expect(result.summary).toContain('selection skipped 1');
   });
+
+  it('keeps recently completed live placements eligible within the workspace', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-12-14T12:00:00Z'));
+    try {
+      prisma.telegramChannel.findMany.mockResolvedValueOnce([]);
+      await service.syncPostMetricsForWorkspace('workspace-1');
+
+      const selection: unknown = prisma.telegramChannel.findMany.mock.calls[0][0];
+      expect(selection).toMatchObject({
+        select: {
+          _count: {
+            select: {
+              adSalePlacements: {
+                where: {
+                  workspaceId: 'workspace-1',
+                  deletedAt: null,
+                  OR: [
+                    { status: 'PUBLISHED' },
+                    {
+                      status: 'COMPLETED',
+                      publishedAt: {
+                        gte: new Date('2026-12-07T12:00:00Z'),
+                        lte: new Date('2026-12-14T12:00:00Z'),
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          },
+        },
+      });
+      expect(channels.syncPostsMetricsForWorkspace).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
