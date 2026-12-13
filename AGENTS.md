@@ -167,7 +167,7 @@ Telegram outages or claim a fix is live until its deployed version is verified.
 
 ## Production publication test cleanup
 
-Use an authorized test channel and a unique fixture marker. Record the IDs of
+Test on the owner's main business workspace on production (do not ask for test workspaces). Use an authorized test channel and a unique fixture marker; mark every created record as test and delete it right after the task's check. Record the IDs of
 every test ad, VP, placement, Telegram message and invite link as they are
 created. Remove the test records and remote artifacts through the normal
 application flows, then verify that they are gone before handing off. This is mandatory after every

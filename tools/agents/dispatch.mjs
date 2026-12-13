@@ -12,14 +12,14 @@ import { join } from "node:path";
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
-export const LIMITS = { total: 8, verify: 3, finish: 2, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
+export const LIMITS = { total: 12, verify: 5, finish: 3, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
   finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново: найди, что сделано, доведи до зелёного CI и мержа.",
   verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
 };
-const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2.`;
+const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Проверки на проде делай на главном business workspace владельца (тестовые workspace и БД не запрашивай): все созданные для теста данные помечай как тестовые (уникальный маркер), записывай их ID и сразу после завершения проверки этой задачи удаляй обычными потоками приложения и проверяй, что их нет. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2.`;
 
 export function plan({ tasks, threads, state = {}, now = Date.now(), load = 0, freeMemPct = 100, limits = LIMITS }) {
   if (load > limits.maxLoad) return { launch: [], reason: "load" };
@@ -34,6 +34,10 @@ export function plan({ tasks, threads, state = {}, now = Date.now(), load = 0, f
     finish: tasks.filter((t) => t.status === "in_progress" && free(t, "finish")),
     build: tasks.filter((t) => t.status === "queued" && (t.depends ?? []).every((d) => okIds.has(d)) && free(t, "build")),
   };
+  // Stage order: "fix what is broken" (1) first; later stages only start when no stage-1 task is ready.
+  for (const lane of ["finish", "build"]) lanes[lane].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || (a.order ?? 0) - (b.order ?? 0));
+  const stage1Ready = lanes.build.some((x) => x.stage === 1) || lanes.finish.some((x) => x.stage === 1);
+  if (stage1Ready) { lanes.build = lanes.build.filter((x) => x.stage === 1 || x.project === "groshly"); }
   const used = live.length - live.filter((t) => /Координатор/.test(t.title)).length;
   let room = limits.total - used;
   const out = [];
