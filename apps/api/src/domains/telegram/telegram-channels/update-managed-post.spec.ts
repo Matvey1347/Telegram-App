@@ -390,14 +390,18 @@ describe('TelegramChannelsService updateManagedPost', () => {
     });
     service['resolveInternalPostLinksForPublish'] = jest
       .fn()
-      .mockImplementation(async (_workspace, _post, text) => text);
-    service['renderManagedPostText'] = jest.fn().mockImplementation((text) => ({
-      html: text,
-      captionHtml: text,
-      followupHtmlParts: [],
-      textHtmlParts: [text],
-      publishMode: 'TEXT_ONLY',
-    }));
+      .mockImplementation((_workspace: string, _post: string, text: string) =>
+        Promise.resolve(text),
+      );
+    service['renderManagedPostText'] = jest
+      .fn()
+      .mockImplementation((text: string) => ({
+        html: text,
+        captionHtml: text,
+        followupHtmlParts: [],
+        textHtmlParts: [text],
+        publishMode: 'TEXT_ONLY',
+      }));
 
     await service.updateManagedPost('user', 'channel', 'post-1', {
       title: 'Pinned',

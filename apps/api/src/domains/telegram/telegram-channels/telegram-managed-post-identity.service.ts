@@ -593,9 +593,11 @@ export class TelegramManagedPostIdentityService {
             true,
             claimedMessageIds(peers, post.id),
           );
-        const match = richMatch ?? unclaimedMatch(peers, post, found, (text) =>
-          this.normalizedPlainText(text),
-        );
+        const match =
+          richMatch ??
+          unclaimedMatch(peers, post, found, (text) =>
+            this.normalizedPlainText(text),
+          );
         if (
           match &&
           post.telegramLinkSource !== TelegramManagedPostLinkSource.MANUAL

@@ -29,12 +29,20 @@ type PeerRow = {
   telegramMessageIds: string[];
 };
 
+type PeerFilter = {
+  telegramMessageIds?: {
+    hasSome?: string[];
+    isEmpty?: boolean;
+    equals?: string[];
+  };
+  status?: { not: string };
+  OR?: PeerFilter[];
+  scheduledAt?: { gte: Date; lte: Date };
+};
+
 /** Evaluates the peer query of `loadChannelPeers` against in-memory rows. */
-function queryPeers(
-  rows: PeerRow[],
-  where: { OR: Array<Record<string, any>> },
-): PeerRow[] {
-  const matches = (row: PeerRow, clause: Record<string, any>) => {
+function queryPeers(rows: PeerRow[], where: { OR: PeerFilter[] }): PeerRow[] {
+  const matches = (row: PeerRow, clause: PeerFilter): boolean => {
     const ids = clause.telegramMessageIds;
     if (
       ids?.hasSome &&
@@ -48,10 +56,7 @@ function queryPeers(
     )
       return false;
     if (clause.status?.not === row.status) return false;
-    if (
-      clause.OR &&
-      !clause.OR.some((option: Record<string, unknown>) => matches(row, option))
-    )
+    if (clause.OR && !clause.OR.some((option) => matches(row, option)))
       return false;
     if (clause.scheduledAt) {
       const at = row.scheduledAt?.getTime();
@@ -84,34 +89,36 @@ function reconcileOverdue(params: {
   const peerQuery = jest.fn();
   const findMany = jest
     .fn()
-    .mockImplementation((args: { where: any; select?: object }) => {
-      if (args.select) {
-        peerQuery(args);
-        return Promise.resolve(queryPeers(params.peers ?? [], args.where));
-      }
-      return Promise.resolve([
-        {
-          id: 'overdue-post',
-          workspaceId: 'workspace',
-          telegramChannelId: 'channel',
-          status: 'SCHEDULED',
-          origin: 'SYSTEM',
-          imageUrls: [],
-          mediaItems: [],
-          publishMode: null,
-          publishedAt: null,
-          deleteAfterHours: null,
-          telegramScheduledMessageIds: ['41'],
-          telegramMessageIds: [],
-          telegramMessageUrls: [],
-          telegramLinkSource: 'AUTO',
-          telegramIdVerificationStatus: 'MISSING',
-          telegramIdLastCheckedAt: new Date(Date.now() - 31 * 60_000),
-          telegramChannel: { telegramChatId: '-1000000000001' },
-          ...params.post,
-        },
-      ]);
-    });
+    .mockImplementation(
+      (args: { where: { OR: PeerFilter[] }; select?: object }) => {
+        if (args.select) {
+          peerQuery(args);
+          return Promise.resolve(queryPeers(params.peers ?? [], args.where));
+        }
+        return Promise.resolve([
+          {
+            id: 'overdue-post',
+            workspaceId: 'workspace',
+            telegramChannelId: 'channel',
+            status: 'SCHEDULED',
+            origin: 'SYSTEM',
+            imageUrls: [],
+            mediaItems: [],
+            publishMode: null,
+            publishedAt: null,
+            deleteAfterHours: null,
+            telegramScheduledMessageIds: ['41'],
+            telegramMessageIds: [],
+            telegramMessageUrls: [],
+            telegramLinkSource: 'AUTO',
+            telegramIdVerificationStatus: 'MISSING',
+            telegramIdLastCheckedAt: new Date(Date.now() - 31 * 60_000),
+            telegramChannel: { telegramChatId: '-1000000000001' },
+            ...params.post,
+          },
+        ]);
+      },
+    );
   const identity = new TelegramManagedPostIdentityService({
     telegramManagedPost: { findMany, updateMany },
   } as never);
