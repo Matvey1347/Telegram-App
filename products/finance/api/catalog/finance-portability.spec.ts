@@ -115,6 +115,7 @@ describe('exportFinanceData', () => {
       },
       financeRecurringPayment: empty(),
       financeDebtSettlementReceipt: empty(),
+      financeDebtGrowth: empty(),
       financeDataExportReceipt: {
         create: jest.fn().mockResolvedValue({ id: 'export-1' }),
         findMany: jest.fn().mockResolvedValue([]),
@@ -183,6 +184,50 @@ describe('exportFinanceData', () => {
       },
     });
     expect(models.financeDebtSettlementReceipt.findMany).not.toHaveBeenCalled();
+  });
+
+  it('exports profile-scoped growth references and exact amounts', async () => {
+    const { models, prisma } = fixture();
+    models.financeDebtGrowth.findMany.mockResolvedValueOnce([
+      {
+        id: 'growth',
+        debtId: 'debt-1',
+        transactionId: 'transaction-origin',
+        amount: new Prisma.Decimal('0.123456789123456789'),
+        createdAt: new Date('2026-09-07T10:00:00Z'),
+      },
+    ]);
+    const document = await exportFinanceData(prisma as never, 'profile-1');
+    expect(models.financeDebtGrowth.findMany).toHaveBeenCalledWith({
+      where: { profileId: 'profile-1' },
+    });
+    expect(document.version === 2 && document.data.debtGrowths).toEqual([
+      {
+        ref: 'growth',
+        debtRef: 'debt-1',
+        transactionRef: 'transaction-origin',
+        amount: '0.123456789123456789',
+        createdAt: '2026-09-07T10:00:00.000Z',
+      },
+    ]);
+    expect(validateFinanceImportDocument(document)).toBe(document);
+  });
+
+  it('refuses to export growth linked to a transaction missing from the snapshot', async () => {
+    const { models, prisma } = fixture();
+    models.financeDebtGrowth.findMany.mockResolvedValueOnce([
+      {
+        id: 'growth',
+        debtId: 'debt-1',
+        transactionId: 'missing',
+        amount: new Prisma.Decimal(1),
+        createdAt: new Date('2026-09-07T10:00:00Z'),
+      },
+    ]);
+    await expect(
+      exportFinanceData(prisma as never, 'profile-1'),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(models.financeDataExportReceipt.create).not.toHaveBeenCalled();
   });
 
   it('exports debts with v2 links and accepts legacy settled debts without receipts', async () => {
