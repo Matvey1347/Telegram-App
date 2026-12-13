@@ -8,6 +8,8 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { loadMainTasks } from "./progress.mjs";
+import { overBudget } from "./token-budget.mjs";
 import { checkPolicy } from "./limits-policy.mjs";
 import { collect, readConfig, saveUsageState } from "./usage-collect.mjs";
 
@@ -323,14 +325,23 @@ function parseArgs(argv) {
 // Fresh limit percentages from the local agent logs; a read failure only
 // means the percent reserves cannot be checked, never that routing stops.
 function currentUsage() {
+  let tasks = [];
   try {
-    const usage = collect({ config: readConfig(dirname(STATE_FILE)) });
+    tasks = loadMainTasks();
+  } catch (error) {
+    console.error(`tasks not read (${error.message}); budget flags skipped`);
+  }
+  let usage;
+  try {
+    usage = collect({ tasks, config: readConfig(dirname(STATE_FILE)) });
     saveUsageState(usage, dirname(STATE_FILE));
-    return usage;
   } catch (error) {
     console.error(`usage not read (${error.message}); percent reserves not checked`);
     return { accounts: [] };
   }
+  for (const flag of overBudget(tasks, usage.perTask))
+    console.error(`over budget #${flag.id} ${flag.title}: ${flag.reason}`);
+  return usage;
 }
 
 function status() {

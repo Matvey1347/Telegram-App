@@ -111,3 +111,22 @@ test("the header identifies published snapshot freshness", async () => {
   assert.match(stamp, /Последний опубликованный снимок от .*возраст \d+ ч/);
   assert.match(stamp, /Данные обновляются после публикации сайта/);
 });
+
+test("budget tab reads the snapshot report and supports older snapshots", async () => {
+  const { buildSnapshot } = await import("./snapshot.mjs");
+  assert.match(await render("#budget"), /нет данных о бюджете/);
+  const tasks = snapshot.tasks.map((t) => t.id === 2 ? { ...t, tokenBudget: "1k" } : t);
+  snapshot.budget = buildSnapshot({ tasks, state: { perTask: {
+    1: { tokens: 1000, inputTokens: 800, outputTokens: 200, usd: 2, lastAt: "2026-12-10T00:00:00Z" },
+    2: { tokens: 2000 },
+  } } }).budget;
+  try {
+    const view = await render("#budget");
+    assert.match(view, /2026-12-07/);
+    assert.match(view, /80% \/ 20%/);
+    assert.match(view, /#2 Задача 2/);
+    assert.match(view, /2k tokens &gt; budget 1k/);
+  } finally {
+    delete snapshot.budget;
+  }
+});
