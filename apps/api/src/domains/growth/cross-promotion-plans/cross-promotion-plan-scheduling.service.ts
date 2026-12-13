@@ -209,7 +209,8 @@ export class CrossPromotionPlanSchedulingService {
     );
     await this.plans.validateForScheduling(userId, dto);
     const previous = await this.plans.placementsForReschedule(userId, id);
-    await this.plans.claimRescheduling(userId, id);
+    let revision = await this.plans.claimRescheduling(userId, id);
+    let recoveryDraft: CreateCrossPromotionPlanDto | undefined;
     try {
       const context = await this.plans.removalContext(userId, id);
       await this.replacement.deletePublishedWithProgress({
@@ -225,6 +226,8 @@ export class CrossPromotionPlanSchedulingService {
         context.remotePostIds,
         signal,
       );
+      // Remote placements may retain publication evidence after deletion.
+      if (previous.length && !context.remotePostIds.length) recoveryDraft = dto;
       await this.placementPublisher.schedulePosts(
         userId,
         dto,
@@ -233,14 +236,22 @@ export class CrossPromotionPlanSchedulingService {
         total,
         signal,
         false,
-        (placement) =>
-          this.plans.appendReschedulingPlacement(userId, id, placement),
+        async (placement) => {
+          revision = await this.plans.appendReschedulingPlacement(
+            userId,
+            id,
+            placement,
+            revision,
+          );
+        },
       );
       const saved = await this.plans.replaceScheduled(
         userId,
         id,
         dto,
         createdPosts,
+        'SCHEDULED',
+        revision,
       );
       onProgress(
         { phase: 'SAVING', message: 'Promotion updated', success: true },
@@ -257,6 +268,7 @@ export class CrossPromotionPlanSchedulingService {
         total,
         error,
         'Rescheduling failed',
+        { revision, recoveryDraft },
       );
       throw error;
     }

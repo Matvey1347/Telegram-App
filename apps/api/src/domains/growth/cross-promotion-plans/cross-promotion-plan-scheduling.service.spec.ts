@@ -86,8 +86,10 @@ function setup() {
       },
     ]),
     markRescheduling: jest.fn().mockResolvedValue(undefined),
-    claimRescheduling: jest.fn().mockResolvedValue(undefined),
-    appendReschedulingPlacement: jest.fn().mockResolvedValue(undefined),
+    claimRescheduling: jest.fn().mockResolvedValue(1),
+    appendReschedulingPlacement: jest
+      .fn()
+      .mockImplementation(async (_user, _id, _post, revision: number) => revision + 1),
     resumeSchedulingContext: jest.fn().mockResolvedValue({
       dto: payload,
       placements: [
@@ -734,6 +736,8 @@ describe('CrossPromotionPlanSchedulingService', () => {
         managedPostId: `post-${telegramChannelId}`,
         postGroupId: 'mutual-group',
       })),
+      'SCHEDULED',
+      6,
     );
   });
 
@@ -913,11 +917,18 @@ describe('CrossPromotionPlanSchedulingService', () => {
           postGroupId: 'group-2',
         },
       ],
+      'SCHEDULED',
+      3,
     );
   });
 
   it('keeps a failed edit as a truthful draft without deleting shared system groups', async () => {
     const { service, plans, telegram, systemPostGroups } = setup();
+    const edited = {
+      ...payload,
+      title: 'Edited promotion',
+      publicationPost: { ...payload.publicationPost, text: 'Replacement text' },
+    };
     telegram.scheduleManagedPost.mockRejectedValueOnce(
       new Error('Telegram rejected edited schedule'),
     );
@@ -926,7 +937,7 @@ describe('CrossPromotionPlanSchedulingService', () => {
       service.replaceAndSchedule(
         'user-1',
         'plan-1',
-        payload,
+        edited,
         jest.fn(),
         new AbortController().signal,
       ),
@@ -944,6 +955,38 @@ describe('CrossPromotionPlanSchedulingService', () => {
       'user-1',
       'plan-1',
       'Telegram rejected edited schedule',
+      { revision: 2, recoveryDraft: edited },
+    );
+  });
+
+  it('keeps publication evidence when Telegram cannot confirm deletion', async () => {
+    const { service, plans, telegram, remoteDeletion } = setup();
+    plans.removalContext.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      remotePostIds: ['old-post'],
+    });
+    remoteDeletion.deletePublishedManagedPosts.mockResolvedValue({
+      failed: 1,
+      results: [{ success: false, error: 'Deletion outcome is unknown' }],
+    });
+
+    await expect(
+      service.replaceAndSchedule(
+        'user-1',
+        'plan-1',
+        payload,
+        jest.fn(),
+        new AbortController().signal,
+      ),
+    ).rejects.toThrow('Deletion outcome is unknown');
+
+    expect(telegram.scheduleManagedPost).not.toHaveBeenCalled();
+    expect(telegram.deleteManagedPost).not.toHaveBeenCalled();
+    expect(plans.markRescheduling).toHaveBeenCalledWith(
+      'user-1',
+      'plan-1',
+      'Deletion outcome is unknown',
+      { revision: 1 },
     );
   });
 });
