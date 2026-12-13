@@ -158,7 +158,7 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       toId: string;
       type: string;
     };
-    editing?: { id: string } | null;
+    editing?: { id: string; accountId?: string; sourceAmount?: string; sourceOccurredAt?: string } | null;
     recurring?: {
       id: string;
       expectedOccurrenceAt: string;
@@ -234,12 +234,16 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         )?.debts.items ?? [];
       // The own share is not sent: the server derives it exactly, and a float
       // subtraction here (1000 - 666.66) used to make it reject the payment.
+      const source = editing?.id ? (queryClient.getQueryData<ConsumerFinanceHistoryPage>(historyKey) ?? history?.data)?.items.find(item => item.id === editing.id) : undefined;
+      const original = source ? { accountId: source.accountId, amount: source.amount, occurredAt: source.occurredAt } : editing ? { accountId: editing.accountId, amount: editing.sourceAmount, occurredAt: editing.sourceOccurredAt } : undefined;
+      if (editing && (!original?.accountId || !original.amount || !original.occurredAt))
+        throw new Error("SHARED_EXPENSE_SOURCE_UNAVAILABLE");
       const payload = {
-        accountId: draft.accountId,
+        accountId: original?.accountId ?? draft.accountId,
         categoryId: draft.categoryId || undefined,
-        amount: String(draft.amount),
+        amount: original?.amount ?? String(draft.amount),
         description: draft.title,
-        occurredAt,
+        occurredAt: original?.occurredAt ?? occurredAt,
         participants: shares.map((row) => ({
           // A row assigned to an existing debt has no typed name. Its share is
           // recorded as a separate debt for the same person.

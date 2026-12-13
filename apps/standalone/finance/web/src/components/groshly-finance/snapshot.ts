@@ -162,6 +162,8 @@ export function groshlySnapshot({
         purpose: transaction.purpose,
         debtSettlementDebtId: transaction.debtSettlementDebtId,
         amount: Number(transaction.amount),
+        sourceAmount: transaction.amount,
+        sourceOccurredAt: transaction.occurredAt,
         economicAmount: Number(
           transaction.economicAmount ?? transaction.amount,
         ),
