@@ -230,36 +230,33 @@ export class CrossPromotionPlansService {
     return this.placements.savePlacements(workspaceId, id, dto, tx);
   }
 
-  async placementsForReschedule(
-    userId: string,
-    id: string,
-    expectedStatus?: 'ACTIVE',
-  ) {
-    const workspaceId = await this.workspace(userId);
+  async placementsForReschedule(userId: string, id: string, revision?: number) {
     return this.placements.placementsForReschedule(
-      workspaceId,
+      await this.workspace(userId),
       id,
-      expectedStatus,
+      revision,
     );
   }
 
-  async claimRescheduling(userId: string, id: string) {
-    const workspaceId = await this.workspace(userId);
-    return this.placements.claimRescheduling(workspaceId, id);
-  }
-
-  async appendReschedulingPlacement(
+  async claimRescheduling(
     userId: string,
     id: string,
-    placement: ScheduledPlacement,
-    revision: number,
+    replacement?: CreateCrossPromotionPlanDto,
   ) {
-    const workspaceId = await this.workspace(userId);
-    return this.placements.appendReschedulingPlacement(
-      workspaceId,
-      id,
-      placement,
-      revision,
+    return this.placements.claimRescheduling(
+      await this.workspace(userId), id, replacement,
+    );
+  }
+
+  async saveReschedulingPlacements(
+    userId: string,
+    id: string,
+    placements: ScheduledPlacement[],
+    revision: number,
+    tx?: Prisma.TransactionClient,
+  ) {
+    return this.placements.saveReschedulingPlacements(
+      await this.workspace(userId), id, placements, revision, tx,
     );
   }
 
@@ -684,7 +681,7 @@ export class CrossPromotionPlansService {
     userId: string,
     id: string,
     lastError: string | null,
-    claim?: { revision: number; recoveryDraft?: CreateCrossPromotionPlanDto },
+    claim?: { revision: number; cleanupPending?: boolean },
   ) {
     const workspaceId = await this.workspace(userId);
     return this.placements.markRescheduling(workspaceId, id, lastError, claim);
@@ -761,10 +758,10 @@ export class CrossPromotionPlansService {
     return { id: row.id };
   }
 
-  async removalContext(userId: string, id: string) {
+  async removalContext(userId: string, id: string, revision?: number) {
     const workspaceId = await this.workspace(userId);
     const row = await this.prisma.crossPromotionPlan.findFirst({
-      where: { id, workspaceId },
+      where: { id, workspaceId, ...(revision !== undefined && { status: 'RESCHEDULING', revision }) },
       select: { id: true, placementPostIds: true },
     });
     if (!row) throw new NotFoundException('Cross-promotion plan not found');
