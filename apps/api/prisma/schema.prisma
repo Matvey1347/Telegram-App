@@ -5422,12 +5422,15 @@ model FinanceDebtGrowth {
   debtId        String
   transactionId String
   amount        Decimal
+  /// Debt version after this growth; null in legacy backups.
+  debtVersion    Int?
   createdAt     DateTime           @default(now())
   profile       FinanceProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
   debt          FinanceDebt        @relation(fields: [profileId, debtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
   transaction   FinanceTransaction @relation(fields: [profileId, transactionId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([debtId, transactionId])
+  @@unique([debtId, debtVersion])
   @@index([profileId, transactionId])
   @@index([profileId, debtId])
 }

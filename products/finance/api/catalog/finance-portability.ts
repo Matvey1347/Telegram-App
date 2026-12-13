@@ -264,6 +264,7 @@ export async function financeDataSnapshot(
         debtRef: row.debtId,
         transactionRef: row.transactionId,
         amount: decimal(row.amount),
+        ...(row.debtVersion == null ? {} : { debtVersion: row.debtVersion }),
         createdAt: row.createdAt.toISOString(),
       })),
     },

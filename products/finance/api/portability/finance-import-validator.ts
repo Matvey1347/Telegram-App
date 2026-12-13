@@ -114,6 +114,7 @@ export function validateFinanceImportDocument(
           'debtRef',
           'transactionRef',
           'amount',
+          'debtVersion',
           'createdAt',
         ])
       : [];
@@ -230,6 +231,7 @@ export function validateFinanceImportDocument(
     version,
     debts: data.debts,
     settlements,
+    growths,
     accountRefs,
     accountByRef,
     transactionRefs,

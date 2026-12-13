@@ -798,26 +798,41 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     },
   );
 
-  it('round-trips debt growth through replace and rollback without crossing profiles', async () => {
-    const source = await fixture();
+  it('round-trips growth and settlements through replace and rollback without crossing profiles', async () => {
+    const source = await fixture('OWED_TO_ME');
     const target = await fixture();
     const service = portability(db, { usd: 1, gbp: 1 });
+    await service.debts.settle(source.profile.id, source.debt.id, {
+      clientCommandId: randomUUID(),
+      amount: '300',
+    });
     const expense = await service.debts.createSharedExpense(source.profile.id, {
       accountId: source.account.id,
       amount: '20',
-      ownShare: '10',
+      ownShare: '9',
       occurredAt: '2026-01-02T12:00:00.000Z',
       participants: [
         { name: 'Participant', amount: '10', dueDate: '2027-01-01' },
+        { name: 'Synthetic growth', amount: '1', dueDate: '2027-01-01' },
       ],
+    });
+    await db.financeDebt.delete({ where: { id: expense.debts[1].id } });
+    await db.financeDebt.update({
+      where: { id: source.debt.id },
+      data: { amount: { increment: 1 }, version: { increment: 1 } },
     });
     await db.financeDebtGrowth.create({
       data: {
         profileId: source.profile.id,
         debtId: source.debt.id,
         transactionId: expense.transaction.id,
-        amount: '0.123456789123456789',
+        amount: '1',
+        debtVersion: 3,
       },
+    });
+    await service.debts.settle(source.profile.id, source.debt.id, {
+      clientCommandId: randomUUID(),
+      amount: '200',
     });
     const document = await exportFinanceData(db as never, source.profile.id);
     if (document.version !== 2) throw new Error('Expected v2');
@@ -825,7 +840,8 @@ integration('Debt settlement in isolated PostgreSQL', () => {
       expect.objectContaining({
         debtRef: source.debt.id,
         transactionRef: expense.transaction.id,
-        amount: '0.123456789123456789',
+        amount: '1',
+        debtVersion: 3,
       }),
     ]);
     const payload = { ...document, mode: 'REPLACE' as const };
@@ -852,7 +868,14 @@ integration('Debt settlement in isolated PostgreSQL', () => {
       where: { profileId: target.profile.id },
       include: { debt: true, transaction: true },
     });
-    expect(imported.amount.toString()).toBe('0.123456789123456789');
+    expect(imported.amount.toString()).toBe('1');
+    expect(imported.debtVersion).toBe(3);
+    expect(imported.debt.amount.toString()).toBe('501');
+    await expect(db.financeDebtSettlementReceipt.findMany({
+      where: { debtId: imported.debtId, profileId: target.profile.id },
+      orderBy: { debtVersion: 'asc' },
+      select: { debtVersion: true },
+    })).resolves.toEqual([{ debtVersion: 2 }, { debtVersion: 4 }]);
     expect(imported.debtId).not.toBe(source.debt.id);
     expect(imported.transactionId).not.toBe(expense.transaction.id);
     expect(imported.debt.profileId).toBe(target.profile.id);

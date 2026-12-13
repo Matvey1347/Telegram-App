@@ -272,6 +272,7 @@ export type ConsumerFinanceImportDebtSettlement = RefRow & {
   currency: string;
   balanceBefore: string;
   balanceAfter: string;
+  debtVersion?: number;
   occurredAt: string;
   createdAt: string;
   valuation?: {
@@ -304,6 +305,7 @@ export type ConsumerFinanceImportDocumentV2 = Omit<
         debtRef: string;
         transactionRef: string;
         amount: string;
+        debtVersion?: number;
         createdAt: string;
       }
     >;
