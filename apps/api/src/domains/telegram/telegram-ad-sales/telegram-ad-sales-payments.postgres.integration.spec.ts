@@ -1,5 +1,10 @@
 import { randomUUID } from 'node:crypto';
-import { ConflictException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  ValidationPipe,
+} from '@nestjs/common';
+import { CreateTelegramAdSalePaymentDto } from './dto';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Prisma, PrismaClient } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
@@ -184,6 +189,20 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
         allocations: [{ placementId: placement.id, amount: 100 }],
         idempotencyKey: marker,
       };
+      const overflow = { ...dto, amount: 1e35, allocations: [] };
+      await expect(
+        new ValidationPipe({ transform: true }).transform(overflow, {
+          type: 'body',
+          metatype: CreateTelegramAdSalePaymentDto,
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        createPayment(operationSet(db), user.id, sale.id, overflow),
+      ).rejects.toBeInstanceOf(BadRequestException);
+      expect(
+        await db.telegramAdSalePayment.count({ where: { workspaceId } }),
+      ).toBe(0);
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(0);
       const created: unknown[] = await Promise.all([
         createPayment(operationSet(db, creationGate), user.id, sale.id, dto),
         createPayment(

@@ -274,7 +274,9 @@ export function assertFitsMoneyColumns(values: Iterable<Prisma.Decimal.Value>) {
   for (const value of values) {
     if (!fitsMoneyColumn(value))
       throw new BadRequestException(
-        `Amounts can have at most ${MONEY_FRACTION_DIGITS} digits after the decimal point`,
+        decimal(value).abs().gte('1e35')
+          ? 'Amounts must have at most 35 integer digits'
+          : `Amounts can have at most ${MONEY_FRACTION_DIGITS} digits after the decimal point`,
       );
   }
 }

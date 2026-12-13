@@ -37,6 +37,13 @@ const pay = (amount: number, shares: number[]) =>
 
 describe('money values must fit DECIMAL(65,30) as sent', () => {
   it('allows at most 30 digits after the decimal point', () => {
+    expect(
+      fitsMoneyColumn(
+        '99999999999999999999999999999999999.999999999999999999999999999999',
+      ),
+    ).toBe(true);
+    expect(fitsMoneyColumn('1e35')).toBe(false);
+    expect(fitsMoneyColumn('-1e35')).toBe(false);
     expect(fitsMoneyColumn(1e-30)).toBe(true);
     expect(fitsMoneyColumn('99.999999999999999999999999999999')).toBe(true);
     expect(fitsMoneyColumn(5e-31)).toBe(false);
@@ -76,6 +83,9 @@ describe('money values must fit DECIMAL(65,30) as sent', () => {
       );
     const failed = async (errors: ReturnType<typeof validate>) =>
       JSON.stringify(await errors).includes('fitsMoneyColumn');
+    expect(await failed(payment(1e35, 0))).toBe(true);
+    expect(await failed(payment(100, 1e35))).toBe(true);
+    expect(await failed(price(1e35))).toBe(true);
     expect(await failed(payment(100, 5e-31))).toBe(true);
     expect(await failed(payment(5e-31, 0))).toBe(true);
     expect(await failed(price(5e-31))).toBe(true);

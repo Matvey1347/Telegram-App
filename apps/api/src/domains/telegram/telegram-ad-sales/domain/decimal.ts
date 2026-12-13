@@ -26,7 +26,12 @@ export const MONEY_FRACTION_DIGITS = 30;
  * not hold for the stored one: such values are rejected, never rounded.
  */
 export function fitsMoneyColumn(value: Prisma.Decimal.Value) {
-  return decimal(value).decimalPlaces() <= MONEY_FRACTION_DIGITS;
+  const amount = decimal(value);
+  return (
+    amount.isFinite() &&
+    amount.abs().lt('1e35') &&
+    amount.decimalPlaces() <= MONEY_FRACTION_DIGITS
+  );
 }
 
 export function decimalOrNull(
