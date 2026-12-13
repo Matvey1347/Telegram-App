@@ -3,7 +3,6 @@ import type { DashboardTrafficKind } from "@telegram-system/shared";
 import {
   ArrowRightLeft,
   Bot,
-  BriefcaseBusiness,
   CircleHelp,
   Folder,
   Handshake,
@@ -24,6 +23,7 @@ import {
   DashboardMixChart,
   type DashboardMixSegment,
 } from "./dashboard-mix-chart";
+import { DashboardSalesDestinationChart } from "./dashboard-sales-destination-chart";
 import { DashboardTrafficRates } from "./dashboard-traffic-rates";
 import { Card } from "@/components/ui/primitives";
 import type { DashboardSummary } from "@/lib/api-types/operations/dashboard";
@@ -215,27 +215,9 @@ export function DashboardInsights({
                 ),
               ]}
             />
-            <DashboardMixChart
-              percent={percent}
-              title={t("Where the ad was sold", "Куда продали рекламу")}
-              format={count}
-              segments={[
-                segment(
-                  t(
-                    "Deals including external channels",
-                    "Сделки с размещением в чужих каналах",
-                  ),
-                  salesMix.external,
-                  1,
-                  Radio,
-                ),
-                segment(
-                  t("Other deals", "Остальные сделки"),
-                  salesMix.total - salesMix.external,
-                  0,
-                  BriefcaseBusiness,
-                ),
-              ]}
+            <DashboardSalesDestinationChart
+              external={salesMix.external}
+              internal={salesMix.total - salesMix.external}
             />
             {salesMix.revenueBySeller && (
               <DashboardMixChart

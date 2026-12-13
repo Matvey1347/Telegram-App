@@ -24,6 +24,7 @@ import { AiModule } from '../../operations/ai/ai.module';
 import { TelegramChannelRemindersController } from './telegram-channel-reminders.controller';
 import { TelegramChannelRemindersService } from './telegram-channel-reminders.service';
 import { TelegramChannelRemindersDueService } from './telegram-channel-reminders-due.service';
+import { TelegramOverduePostAlertService } from './telegram-overdue-post-alert.service';
 import { TelegramChannelPublicationCheckDueService } from './telegram-channel-publication-check-due.service';
 import { TelegramChannelsController } from './telegram-channels.controller';
 import { TelegramChannelPostGroupsController } from './telegram-channel-post-groups.controller';
@@ -220,6 +221,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramAiPostingRhythmService,
     TelegramChannelRemindersService,
     TelegramChannelRemindersDueService,
+    TelegramOverduePostAlertService,
     TelegramChannelPublicationCheckDueService,
     TelegramPublicationSchedulesService,
     TelegramContentHypothesesService,
@@ -330,6 +332,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
   exports: [
     ChannelAvatarEmojiProcessorService,
     TelegramChannelRemindersDueService,
+    TelegramOverduePostAlertService,
     TelegramChannelPublicationCheckDueService,
     TelegramChannelsService,
     TelegramChannelAnalyticsService,

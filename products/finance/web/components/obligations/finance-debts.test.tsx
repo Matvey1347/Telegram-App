@@ -105,13 +105,22 @@ describe("FinanceDebts", () => {
     const dialog = screen.getByRole("dialog");
     const create = within(dialog).getByRole("button", { name: "Create transaction" });
     await waitFor(() => expect(create).toBeEnabled());
+    const amount = within(dialog).getByRole("textbox", { name: "Amount" }) as HTMLInputElement;
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(amount).toHaveAttribute("aria-invalid", "true");
+      expect(screen.getByText(/enter a positive amount/i)).toBeInTheDocument();
+      fireEvent.submit(amount.form!);
+      expect(api.settleDebt).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: "12,500" } });
     fireEvent.click(create);
 
     await waitFor(() =>
       expect(api.settleDebt).toHaveBeenCalledWith("bot", "debt-1", {
         clientCommandId: expect.any(String),
         accountId: "cash",
-        amount: "42",
+        amount: "12.500",
         settlementDate: expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),
       }),
     );

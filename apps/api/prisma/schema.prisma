@@ -4185,6 +4185,7 @@ model CrossPromotionPlan {
 
   workspace  Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   advertiser TelegramAdvertiser? @relation(fields: [advertiserId], references: [id], onDelete: SetNull)
+  holds      CrossPromotionPlanHold[]
 
   @@index([workspaceId, kind, scheduledAt], map: "CrossPromotionPlan_workspace_kind_date_idx")
   @@index([workspaceId, status, scheduledAt], map: "CrossPromotionPlan_workspace_status_date_idx")
@@ -4192,6 +4193,21 @@ model CrossPromotionPlan {
   @@index([workspaceId, advertiserId, scheduledAt], map: "CrossPromotionPlan_workspace_advertiser_date_idx")
   @@index([publisherChannelIds], type: Gin, map: "CrossPromotionPlan_publisher_channel_ids_gin_idx")
   @@index([targets], type: Gin, map: "CrossPromotionPlan_targets_gin_idx")
+}
+
+/// A request outside a job that is changing the plan right now. A job for a
+/// saved plan is not admitted while one holds. A row lives for one request;
+/// `heldUntil` frees the plan when the process that wrote it is gone.
+/// See docs/architecture/SERVER_JOBS.md.
+model CrossPromotionPlanHold {
+  id        String   @id @default(cuid())
+  planId    String
+  heldUntil DateTime
+  createdAt DateTime @default(now())
+
+  plan CrossPromotionPlan @relation(fields: [planId], references: [id], onDelete: Cascade)
+
+  @@index([planId])
 }
 
 model MutualPromotionFolderParticipant {
@@ -6274,6 +6290,7 @@ model TelegramManagedPost {
   publicationSlot         TelegramPublicationScheduleSlot?       @relation(fields: [publicationSlotId], references: [id], onDelete: SetNull)
   contentHypotheses       TelegramManagedPostContentHypothesis[]
   aiPostingGeneration     TelegramAiPostingGeneration?
+  overdueAlert            TelegramManagedPostOverdueAlert?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -6303,6 +6320,23 @@ model TelegramManagedPost {
   @@index([workspaceId, telegramChannelId, publicationSlotId], map: "TelegramManagedPost_workspaceId_telegramChannelId_publicationSl")
   @@index([telegramIdVerificationStatus, status, telegramIdLastCheckedAt], map: "TelegramManagedPost_due_identity_idx")
   @@index([workspaceId, telegramChannelId, origin, status, scheduledAt], map: "TelegramManagedPost_workspaceId_telegramChannelId_origin_status")
+}
+
+/// One row per post reported to the owner as not published on time. The row is
+/// reserved (claimedAt) before the send and confirmed (sentAt) after it, so two
+/// instances or a failed write cannot send twice. reasonKey is the cause class.
+model TelegramManagedPostOverdueAlert {
+  postId      String    @id
+  workspaceId String
+  reasonKey   String
+  claimedAt   DateTime  @default(now())
+  sentAt      DateTime?
+  retryAt     DateTime?
+
+  managedPost TelegramManagedPost @relation(fields: [postId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([retryAt])
 }
 
 model TelegramManagedPostScheduleAdmission {

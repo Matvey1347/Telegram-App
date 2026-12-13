@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeftRight, ArrowUp, Plus, Receipt, X } from "lucide-react";
+import { ArrowDown, ArrowLeftRight, ArrowUp, Plus, X } from "lucide-react";
 import type { FinanceCoreCopy } from "@consumer-finance/web/components/i18n/core";
 import type { ConsumerFinanceAction } from "@consumer-finance/web/components/app/consumer-finance-navigation";
 
@@ -19,7 +19,7 @@ export function ConsumerFinanceActionLauncher({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
   const actions = [
-    { id: "expense", label: copy.expense, Icon: Receipt },
+    { id: "expense", label: copy.expense, Icon: ArrowDown },
     { id: "income", label: copy.income, Icon: ArrowUp },
     { id: "transfer", label: copy.transfers, Icon: ArrowLeftRight },
   ] as const;

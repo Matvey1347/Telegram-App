@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import { useState } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { ArrowUpDown, Plus, RotateCcw } from "lucide-react";
@@ -52,7 +53,13 @@ export function FinanceTransferEditor({
   const [fromAccountId, setFrom] = useState(editing?.fromAccountId ?? "");
   const [toAccountId, setTo] = useState(editing?.toAccountId ?? "");
   const [amount, setAmount] = useState(editing?.fromAmount ?? "");
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [toAmount, setToAmount] = useState(editing?.toAmount ?? "");
+  const normalizedToAmount = normalizePositiveFinanceAmount(toAmount);
+  const toAmountError =
+    toAmount && !normalizedToAmount ? t.invalidPositiveAmount : undefined;
   const [description, setDescription] = useState(editing?.description ?? "");
   const [occurredAt, setOccurredAt] = useState(
     editing
@@ -76,6 +83,12 @@ export function FinanceTransferEditor({
   // Different currencies: an empty received amount means "use the server rate";
   // a typed value is the owner's actual amount and is never overwritten.
   const crossCurrency = !!from && !!to && from.currency !== to.currency;
+  const valid =
+    !!from &&
+    !!to &&
+    !same &&
+    (normalizedToAmount !== null || (crossCurrency && !toAmount)) &&
+    !!occurredAt;
   const swapAccounts = () => {
     if (!from || !to) return;
     const nextFrom = to;
@@ -86,12 +99,12 @@ export function FinanceTransferEditor({
     setToAmount(nextFrom.currency === nextTo.currency ? amount : "");
   };
   const mutation = useMutation({
-    mutationFn: () => {
+    mutationFn: (sentAmount: string) => {
       const payload: ConsumerFinanceTransferInput = {
         fromAccountId: fromAccountId || from?.id || "",
         toAccountId,
-        amount,
-        ...(toAmount ? { toAmount } : {}),
+        amount: sentAmount,
+        ...(normalizedToAmount ? { toAmount: normalizedToAmount } : {}),
         description: description.trim() || undefined,
         occurredAt: financeOccurredAtForDate(
           occurredAt,
@@ -139,7 +152,14 @@ export function FinanceTransferEditor({
         }}
         title={editing ? t.editTransfer : t.addTransfer}
       >
-        <div className="grid grid-cols-2 gap-3">
+        <form
+          className="grid grid-cols-2 gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (!valid || !normalizedAmount || mutation.isPending) return;
+            mutation.mutate(normalizedAmount);
+          }}
+        >
           <FormField label={t.fromAccount}>
             <Select
               uiLocale={locale}
@@ -194,6 +214,7 @@ export function FinanceTransferEditor({
           </FormField>
           <div className="col-span-2 flex justify-center">
             <Button
+              type="button"
               variant="secondary"
               aria-label={t.swapAccounts}
               title={t.swapAccounts}
@@ -203,9 +224,10 @@ export function FinanceTransferEditor({
               <ArrowUpDown size={16} />
             </Button>
           </div>
-          <FormField label={t.sentAmount} required>
+          <FormField label={t.sentAmount} error={amountError} required>
             <Input
               inputMode="decimal"
+              aria-invalid={!!amountError}
               suffix={from?.currency}
               value={amount}
               onChange={(event) => {
@@ -219,9 +241,10 @@ export function FinanceTransferEditor({
               }}
             />
           </FormField>
-          <FormField label={t.receivedAmount} required={!crossCurrency}>
+          <FormField label={t.receivedAmount} error={toAmountError} required={!crossCurrency}>
             <Input
               inputMode="decimal"
+              aria-invalid={!!toAmountError}
               suffix={to?.currency}
               disabled={!to}
               placeholder={crossCurrency ? t.automaticAmount : undefined}
@@ -259,6 +282,7 @@ export function FinanceTransferEditor({
           ) : null}
           {onCreateTransaction ? (
             <Button
+              type="button"
               variant="secondary"
               className="col-span-2"
               onClick={() => {
@@ -271,18 +295,8 @@ export function FinanceTransferEditor({
           ) : null}
           <Button
             className="w-full col-span-2"
-            disabled={
-              !from ||
-              !to ||
-              same ||
-              Number(amount) <= 0 ||
-              (crossCurrency
-                ? !!toAmount && Number(toAmount) <= 0
-                : Number(toAmount) <= 0) ||
-              !occurredAt ||
-              mutation.isPending
-            }
-            onClick={() => mutation.mutate()}
+            type="submit"
+            disabled={!valid || !normalizedAmount || mutation.isPending}
           >
             {mutation.isPending ? t.saving : t.saveTransfer}
           </Button>
@@ -291,7 +305,7 @@ export function FinanceTransferEditor({
               {t.transferSaveError}
             </p>
           ) : null}
-        </div>
+        </form>
       </Modal>
     </>
   );

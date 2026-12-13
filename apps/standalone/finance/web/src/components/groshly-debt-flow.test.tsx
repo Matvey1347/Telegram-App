@@ -29,7 +29,7 @@ describe("Groshly debt creation", () => {
     data.lang = "en";
     let finish!: (value: ReturnType<typeof initial>) => void;
     const onSaveDebt = vi.fn((input: { values: { recordTransaction?: boolean } }) => {
-      expect(input.values).toBeDefined();
+      expect(input.values).toMatchObject({ amount: "12.5" });
       return new Promise<ReturnType<typeof initial>>((resolve) => { finish = resolve; });
     });
     render(<TestApp initialData={data} onSaveDebt={onSaveDebt} />);
@@ -37,7 +37,16 @@ describe("Groshly debt creation", () => {
     fireEvent.click(screen.getByRole("button", { name: /all debts/i }));
     fireEvent.click(screen.getByRole("button", { name: "New debt" }));
     fireEvent.change(screen.getByPlaceholderText("e.g. Alex"), { target: { value: "Item" } });
-    fireEvent.change(screen.getByLabelText("AMOUNT"), { target: { value: "42" } });
+    const amount = screen.getByLabelText("AMOUNT");
+    const save = screen.getByRole("button", { name: "Save" });
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(amount).toHaveValue(invalid);
+      expect(amount).toHaveAccessibleDescription(/enter a complete amount/i);
+      fireEvent.click(save);
+      expect(onSaveDebt).not.toHaveBeenCalled();
+    }
+    fireEvent.change(amount, { target: { value: "12,5" } });
     fireEvent.click(screen.getByRole("switch", { name: "Record in account" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 

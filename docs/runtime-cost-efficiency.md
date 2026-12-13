@@ -622,3 +622,18 @@ dashboard summary key family. No idle polling or gallery-wide refetch is
 introduced. Client promo classification is indexed and does not require new
 background work; removed create/edit invite validation eliminates one lookup
 per submission. Existing snapshot retention is unchanged.
+
+## Overdue publication report (R89)
+
+`telegram.managed_posts.overdue_alert` is a due-driven task, not an interval
+poll. Its next wake is `min(scheduledAt + 10 min)` over unreported, unpublished
+posts of non-test channels with a linked owner group (partial use of the
+`(status, scheduledAt)` index), or the retry time of a refused report. With no
+such post it does not wake and issues no query. It is rearmed after each
+`publish_due` / `reconcile_due` run. One wake per post that missed its time (a
+normal post wakes it once, finds nothing, and the next due is recomputed). It
+reads stored states only: no Telegram call, no write to posts. Writes happen
+only when a report is sent (one row per post, reserved before the send and
+confirmed after), at most 50 posts and 30 s per pass, 10 s per send. The
+100-channel estimate is bounded by posts per day, not by channels, and an
+unchanged state writes nothing. Retention: rows cascade with their post.

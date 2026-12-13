@@ -182,7 +182,7 @@ describe("FinanceTransactionEditor", () => {
       accountId: "a",
       type: "EXPENSE",
       purpose: "ORDINARY",
-      amount: "12.34",
+      amount: "12.5",
       currency: "USD",
       occurredAt: "2026-08-21T12:00:00.000Z",
     };
@@ -213,14 +213,18 @@ describe("FinanceTransactionEditor", () => {
         />
       </QueryClientProvider>,
     );
-    fireEvent.change(
-      view.container.querySelector('input[inputmode="decimal"]')!,
-      { target: { value: "12.34" } },
-    );
-    expect(
-      screen.getByRole("button", { name: "Save transaction" }),
-    ).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    const amount = view.container.querySelector('input[inputmode="decimal"]')!;
+    const save = screen.getByRole("button", { name: "Save transaction" });
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(save).toBeDisabled();
+      fireEvent.click(save);
+    }
+    expect(consumerFinanceApi.createTransaction).not.toHaveBeenCalled();
+
+    fireEvent.change(amount, { target: { value: " 12,5 " } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
 
     await waitFor(() =>
       expect(consumerFinanceApi.createTransaction).toHaveBeenCalledWith(
@@ -228,7 +232,7 @@ describe("FinanceTransactionEditor", () => {
         expect.objectContaining({
           accountId: "a",
           type: "EXPENSE",
-          amount: "12.34",
+          amount: "12.5",
         }),
       ),
     );

@@ -15,13 +15,6 @@ describe("ConsumerFinanceActionLauncher", () => {
     expect(onAction).toHaveBeenCalledWith("expense");
   });
 
-  it("uses a receipt icon for the expense action instead of a generic down arrow", () => {
-    render(<ConsumerFinanceActionLauncher copy={financeCoreCopy("ru")} onAction={vi.fn()} />);
-    const expenseButton = screen.getByRole("button", { name: "Расход" });
-    expect(expenseButton.querySelector("svg")).toHaveClass("lucide-receipt");
-    expect(expenseButton.querySelector("svg")).not.toHaveClass("lucide-arrow-down");
-  });
-
   it("closes the compact action menu when the user clicks outside it", () => {
     render(
       <ConsumerFinanceActionLauncher
