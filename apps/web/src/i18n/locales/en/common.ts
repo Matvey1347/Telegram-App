@@ -402,6 +402,7 @@ const common = {
   "common.search": "Search",
   "common.loading": "Loading…",
   "common.refresh": "Refresh",
+  "common.test": "Test",
   "common.open": "Open",
   "common.remove": "Remove",
   "common.import": "Import",

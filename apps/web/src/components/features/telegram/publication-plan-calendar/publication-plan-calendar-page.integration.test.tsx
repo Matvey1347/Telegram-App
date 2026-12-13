@@ -161,18 +161,14 @@ describe("PublicationPlanCalendarPage slot events", () => {
     expect(within(liveTile).queryByText("Test")).toBeNull();
   });
 
-  it("marks individual publications in a slot shared by test and live channels", async () => {
+  it("gives test and live placements separate tiles at the same slot time", async () => {
     await renderWith([
       { ...ad("test", "channel-a", "Test channel ad"), channelIsTest: true },
       { ...ad("live", "channel-b", "Live channel ad"), channelIsTest: false },
     ]);
 
-    const slot = await screen.findByRole("button", { name: /18:10/ });
-    expect(within(slot).queryByText("Test")).toBeNull();
-    fireEvent.click(slot);
-
-    const testAd = await screen.findByRole("button", { name: /Test channel ad/ });
-    const liveAd = await screen.findByRole("button", { name: /Live channel ad/ });
+    const testAd = await screen.findByRole("button", { name: /18:10 Test channel ad/ });
+    const liveAd = await screen.findByRole("button", { name: /18:10 Live channel ad/ });
     expect(within(testAd).getByText("Test")).toBeTruthy();
     expect(within(liveAd).queryByText("Test")).toBeNull();
   });

@@ -3,23 +3,22 @@
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
+import { CalendarTestBadge } from "@/components/features/telegram/telegram/calendar-test-badge";
 import { formatCompactMoney } from "@/lib/features/finance/money";
 import { Button, Modal } from "@/components/ui/primitives";
 import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calendar-index";
 
 export function EventMarker({
   event,
-  showTestBadge = event.channelIsTest,
   showDealAmount = true,
 }: {
   event: TelegramPublicationPlanCalendarEvent;
-  showTestBadge?: boolean;
   showDealAmount?: boolean;
 }) {
   const dealAmount = showDealAmount && event.kind === "AD" ? event.dealAmount : undefined;
   const label = event.kind === "AD" ? "Advertising" : "VP";
   return (
-    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-neutral-200">
+    <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-semibold text-neutral-200">
       {event.avatarUrl ? (
         <TelegramEntityAvatar
           imageUrl={event.avatarUrl}
@@ -43,14 +42,7 @@ export function EventMarker({
             : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(event.observedViews / 1000)} тыс.
         </span>
       ) : null}
-      {showTestBadge ? (
-        <span
-          data-testid="calendar-test-badge"
-          className="rounded border border-amber-600/70 bg-amber-950/40 px-1 text-[9px] uppercase tracking-wide text-amber-200"
-        >
-          Test
-        </span>
-      ) : null}
+      {event.channelIsTest ? <CalendarTestBadge /> : null}
     </span>
   );
 }
