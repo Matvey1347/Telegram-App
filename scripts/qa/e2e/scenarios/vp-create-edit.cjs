@@ -7,7 +7,7 @@ const postInput = (page) => page.getByPlaceholder('Write or edit the Telegram po
 module.exports = {
   // No ad products: avoids per-channel format pickers the VP form would require.
   slug: 'vp', fixtures: { adProducts: false },
-  name: 'VP: create a draft on a channel, reopen it with the saved values',
+  name: 'VP: reject an incomplete edit and restore the saved draft after reload',
   async run(ctx) {
     const { page } = ctx;
     const title = 'VP ' + ctx.marker;
@@ -39,6 +39,25 @@ module.exports = {
     await eventually(() => titleInput(page).inputValue(), (value) => value === title, 'draft title restored');
     assert.equal(await postInput(page).inputValue(), text);
     await page.getByText(ctx.channels[0].title, { exact: true }).first().waitFor();
-    assert.equal((await plans(ctx)).length, 1, 'reopening must not create a second plan');
+
+    await titleInput(page).fill(title + ' edited');
+    await postInput(page).fill('');
+    await page.getByRole('button', { name: 'Update', exact: true }).click();
+    await page.getByText('Fix the highlighted fields before saving.', { exact: true }).waitFor();
+
+    // Drop the read cache so reopening uses the server's copy of the draft.
+    await page.evaluate(() => localStorage.removeItem('telegram-system-react-query-cache'));
+    await page.reload();
+    await page.getByRole('tab', { name: /^Draft/ }).click();
+    await page.getByRole('button', { name: 'Open promotion ' + title, exact: true }).click();
+    await eventually(() => titleInput(page).inputValue(), (value) => value === title, 'original draft restored after reload');
+    assert.equal(await postInput(page).inputValue(), text);
+
+    const [persisted, duplicate] = await plans(ctx);
+    assert.equal(duplicate, undefined, 'the rejected edit must not create a second plan');
+    assert.equal(persisted.id, created.id);
+    assert.equal(persisted.revision, created.revision, 'the rejected edit must not write the draft');
+    assert.equal(persisted.status, 'DRAFT');
+    assert.deepEqual(persisted.placementPostIds, []);
   },
 };
