@@ -1,0 +1,99 @@
+#!/usr/bin/env node
+// Development-only dispatcher, no model calls. Keeps four independent lanes
+// full so progress does not depend on one coordinator thread: verify (tasks on
+// prod waiting for an agent check), finish (in_progress with no live thread),
+// build (queued with all dependencies met) and a reserved Groshly lane.
+// Usage: dispatch.mjs [--once|--watch] [--dry-run]
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { homedir, loadavg } from "node:os";
+import { join } from "node:path";
+
+const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
+const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
+const STATE = join(STATE_DIR, "dispatch-state.json");
+export const LIMITS = { total: 8, verify: 3, finish: 2, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20 };
+const LIVE = ["running", "starting", "waiting", "limited"];
+const PREFACE = {
+  build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
+  finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново: найди, что сделано, доведи до зелёного CI и мержа.",
+  verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
+};
+const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2.`;
+
+export function plan({ tasks, threads, state = {}, now = Date.now(), load = 0, limits = LIMITS }) {
+  if (load > limits.maxLoad) return { launch: [], reason: "load" };
+  const live = threads.filter((t) => LIVE.includes(t.status) && !t.settled);
+  const liveIds = new Set(live.map((t) => /^(?:R|V)(\d+)\b/.exec(t.title)?.[1]).filter(Boolean).map(Number));
+  const cool = (id, lane) => now - (state[`${lane}:${id}`] ?? 0) < limits.cooldownMs;
+  const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
+  const free = (t, lane) => !liveIds.has(t.id) && !cool(t.id, lane);
+  const lanes = {
+    verify: tasks.filter((t) => t.status === "accepting" && free(t, "verify")),
+    finish: tasks.filter((t) => t.status === "in_progress" && free(t, "finish")),
+    build: tasks.filter((t) => t.status === "queued" && (t.depends ?? []).every((d) => okIds.has(d)) && free(t, "build")),
+  };
+  const used = live.length - live.filter((t) => /Координатор/.test(t.title)).length;
+  let room = limits.total - used;
+  const out = [];
+  const take = (lane, n, filter = () => true) => {
+    for (const t of lanes[lane].filter(filter)) {
+      if (n <= 0 || room <= 0) break;
+      if (out.some((o) => o.task.id === t.id)) continue;
+      out.push({ lane, task: t }); n--; room--;
+    }
+  };
+  const liveGro = live.filter((t) => tasks.find((x) => x.id === Number(/^(?:R|V)(\d+)/.exec(t.title)?.[1]))?.project === "groshly").length;
+  const g = (t) => t.project === "groshly";
+  for (const lane of ["finish", "build", "verify"]) take(lane, Math.max(0, limits.groshlyMin - liveGro - out.filter((o) => g(o.task)).length), g);
+  take("verify", limits.verify - live.filter((t) => /^V\d+/.test(t.title)).length);
+  take("finish", limits.finish - live.filter((t) => /^R\d+/.test(t.title) && tasks.find((x) => x.id === Number(/^R(\d+)/.exec(t.title)[1]))?.status === "in_progress").length);
+  take("build", room);
+  take("finish", room);
+  return { launch: out, reason: "ok", live: used };
+}
+
+export function brief(lane, task, sha) {
+  return `${COMMON}\n\nРежим: ${lane}. ${PREFACE[lane]}${lane === "verify" ? ` Версия на проде: main ${sha}.` : ""}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
+}
+
+function sh(cmd, args, opts = {}) {
+  const env = { ...process.env, PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:${process.env.PATH}` };
+  return execFileSync(cmd, args, { env, encoding: "utf8", ...opts });
+}
+
+export async function tick({ dryRun = false } = {}) {
+  const { loadMainTasks } = await import("./progress.mjs");
+  const tasks = loadMainTasks();
+  const threads = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]))
+    .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
+  const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
+  const verdict = plan({ tasks, threads, state, load: loadavg()[0] });
+  const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
+  const log = [];
+  for (const { lane, task } of verdict.launch) {
+    const entry = `${lane}:${task.id}`;
+    log.push(entry);
+    if (dryRun) continue;
+    const dir = join(STATE_DIR, "briefs");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${lane}-${task.id}.md`);
+    writeFileSync(file, brief(lane, task, sha));
+    const critical = /публикац|расписан|финанс|миграц|деньг/i.test(`${task.title} ${task.body ?? ""}`);
+    const args = ["tools/agents/delegate.mjs", "run", "--tier", lane === "verify" ? "standard" : critical ? "critical" : "standard",
+      ...(lane === "verify" ? ["--kind", "verify"] : lane === "build" ? ["--kind", "backend"] : []),
+      "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
+      "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
+    try { sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }); state[entry] = Date.now(); }
+    catch (e) { console.error(`launch ${entry} failed: ${String(e.stderr || e.message).slice(0, 200)}`); }
+  }
+  if (!dryRun) writeFileSync(STATE, JSON.stringify(state));
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason: verdict.reason, live: verdict.live, launched: log }));
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  const dryRun = process.argv.includes("--dry-run");
+  if (process.argv.includes("--watch")) {
+    for (;;) { try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
+  } else await tick({ dryRun });
+}
