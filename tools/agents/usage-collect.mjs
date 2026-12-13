@@ -18,7 +18,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSy
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { readCodexQuota } from "./codex-quota-read.mjs";
-import { DIMA_NIGHT } from "./limits-policy.mjs";
+import { BOGDAN_RESERVES, DIMA_NIGHT } from "./limits-policy.mjs";
 import { normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
@@ -357,7 +357,7 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
     const account = instance && out.find((a) => a.id === config.codexInstanceAccounts?.[instance]);
     if (role === "dima" && !instance) continue;
     const reserve = role === "bogdan"
-      ? { minFreeWeeklyPct: 20, minFreeFiveHourPct: 20, blocked: !instance || route.bogdanAccessConfirmed !== true }
+      ? { ...BOGDAN_RESERVES, blocked: !instance || route.bogdanAccessConfirmed !== true }
       : { minFreeWeeklyPct: 20, evening: DIMA_NIGHT };
     if (account) Object.assign(account, { label, ...reserve });
     else out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });

@@ -11,6 +11,7 @@ export const DEFAULT_MIN_FREE_WEEKLY_PCT = 10;
 export const DEFAULT_FABLE_MAX_WEEKLY_PCT = 45;
 // 22:00 in Europe/Warsaw on 14 December 2026.
 const PLUS_PERMISSION_END = Date.parse("2026-12-14T21:00:00Z");
+export const BOGDAN_RESERVES = { minFreeWeeklyPct: 30, minFreeFiveHourPct: 20 };
 export const DIMA_NIGHT = { from: "20:00", to: "02:00", timeZone: "Europe/Warsaw", minFreeFiveHourPct: 50 };
 
 export function enabledProviderInstances(settings, config) {
@@ -76,8 +77,9 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
           Date.parse(reading[`${window}ResetsAt`]) > now.getTime()))
       return `${name}: резерв Plus не подтверждён свежим чтением`;
     if (isBogdan) {
-      if (reading.fiveHourPct >= 80) return `${name}: резерв 20% окна 5 ч`;
-      if (reading.weeklyPct >= 80) return `${name}: недельный резерв 20%`;
+      const { minFreeFiveHourPct, minFreeWeeklyPct } = BOGDAN_RESERVES;
+      if (reading.fiveHourPct >= 100 - minFreeFiveHourPct) return `${name}: резерв ${minFreeFiveHourPct}% окна 5 ч`;
+      if (reading.weeklyPct >= 100 - minFreeWeeklyPct) return `${name}: недельный резерв ${minFreeWeeklyPct}%`;
       return null;
     }
   } else {
