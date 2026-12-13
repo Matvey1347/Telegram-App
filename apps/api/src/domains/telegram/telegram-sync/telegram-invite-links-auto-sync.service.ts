@@ -113,7 +113,7 @@ export class TelegramInviteLinksAutoSyncService {
     if (!eligible.length) {
       notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
     }
-    const channels = this.budget.select(eligible);
+    const channels = this.budget.select(workspaceId, eligible);
     let maps: InviteAttributionMaps | undefined;
     const counts = {
       complete: 0,

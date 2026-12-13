@@ -18,6 +18,8 @@ export const INVITE_DISCOVERY_LIMITS = {
 export class InviteLinkDiscoveryBudget {
   private readonly floodUntil = new Map<string, number>();
   private lastCallAt = 0;
+  private readonly lastRunAt = new Map<string, number>();
+  private readonly runCount = new Map<string, number>();
 
   constructor(
     readonly limits = INVITE_DISCOVERY_LIMITS,
@@ -27,11 +29,22 @@ export class InviteLinkDiscoveryBudget {
   ) {}
 
   /** Channels for this run; every channel is covered within ceil(n/cap) runs. */
-  select<T>(channels: T[]) {
+  select<T>(key: string, channels: T[]) {
     const cap = this.limits.maxChannelsPerRun;
+    // A run sooner than one window after the previous one (an edited
+    // schedule) reads nothing, so the daily read budget holds at any cadence.
+    const last = this.lastRunAt.get(key);
+    if (
+      last !== undefined &&
+      this.now() - last < this.limits.rotationWindowMs / 2
+    ) {
+      return [];
+    }
+    this.lastRunAt.set(key, this.now());
     if (channels.length <= cap) return channels;
-    const window = Math.floor(this.now() / this.limits.rotationWindowMs);
-    const start = (window * cap) % channels.length;
+    const runs = this.runCount.get(key) ?? 0;
+    this.runCount.set(key, runs + 1);
+    const start = (runs * cap) % channels.length;
     return Array.from(
       { length: cap },
       (_, index) => channels[(start + index) % channels.length],
@@ -49,9 +62,15 @@ export class InviteLinkDiscoveryBudget {
 
   /** Waits so that two reads are at least `minCallGapMs` apart. */
   async pace() {
-    const wait = this.lastCallAt + this.limits.minCallGapMs - this.now();
-    if (this.lastCallAt && wait > 0) await this.sleep(wait);
-    this.lastCallAt = this.now();
+    // Reserve the slot before sleeping so concurrent callers queue behind it.
+    const slot = Math.max(
+      this.now(),
+      this.lastCallAt + this.limits.minCallGapMs,
+    );
+    const first = !this.lastCallAt;
+    this.lastCallAt = first ? this.now() : slot;
+    const wait = slot - this.now();
+    if (!first && wait > 0) await this.sleep(wait);
   }
 
   /** Records a FLOOD_WAIT from an error or warning; returns whether it was one. */
@@ -62,6 +81,8 @@ export class InviteLinkDiscoveryBudget {
     );
     if (!seconds) return false;
     this.floodUntil.set(accountId, this.now() + seconds * 1000);
+    // The run was cut short, so a retry after the wait is not a repeat run.
+    this.lastRunAt.clear();
     return true;
   }
 }
