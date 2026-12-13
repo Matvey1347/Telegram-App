@@ -1,0 +1,5 @@
+{
+  "$schema": "https://railway.com/railway.schema.json",
+  "build": { "builder": "DOCKERFILE", "dockerfilePath": "deploy/progress/Dockerfile", "watchPatterns": ["/deploy/progress/**", "/tools/agents/progress-host.mjs", "/tools/agents/progress-site/**", "/apps/web/public/brand/nexeloq-pwa-192.png", "/apps/web/public/brand/groshly-icon.png"] },
+  "deploy": { "healthcheckPath": "/health", "restartPolicyType": "ON_FAILURE", "restartPolicyMaxRetries": 3 }
+}
