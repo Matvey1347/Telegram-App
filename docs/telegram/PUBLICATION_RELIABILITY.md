@@ -469,7 +469,9 @@ text, media count and time window. Two cases kept really published posts
   it (`telegramHtmlToManagedMarkup`), and the comparison folds `&#x27;`, `&#39;`
   and `&apos;` on both sides, so rows imported earlier match as they are. Their
   stored text still holds the entity: a still-scheduled import is rewritten by
-  the next scheduled-post import, a published one keeps it until a data fix.
+  the next scheduled-post import. Saving a published import with the legacy
+  `&#x27;` in its stored text decodes that entity before the Telegram edit and
+  saves the decoded text.
 - **Recurring caption.** When several posts share one visible text, each of
   them matches the others' messages. Automatic reconciliation and the
   verification buttons (both pass `ownSlot = true` to
@@ -477,14 +479,14 @@ text, media count and time window. Two cases kept really published posts
   second before to 90 seconds after the post's own slot (production p99 is
   48 s). Messages that already identify another post of the channel are
   dropped before that choice (`claimedMessageIds`), so a neighbour holding its
-  message cannot keep the post ambiguous. The choice is refused
-  (`unclaimedMatch`) when another post of the channel with the same visible
-  text, still `SCHEDULED`/`PUBLISHING` and holding no message yet, is scheduled
-  within 90 s before to 1 s after the chosen message: that post may own it and
-  has not been reconciled, and a wrong link would make `deleteAt` remove its
-  message. Other texts, drafts, failed posts and posts that already hold a
-  message never block. A rival with no `scheduledAt` cannot be placed in time
-  and is not detected. Both checks use one query per channel per pass
+  message cannot keep the post ambiguous; when the only content match is
+  already held by another post it is refused too. The placeholder id `0`
+  identifies no message. Content-based confirmation also refuses even a sole
+  match (`unclaimedMatch`) when another non-draft post with the same visible text
+  has no real message ID and is scheduled within 90 s before to 1 s after the
+  candidate message. The other post may own that message, which would otherwise
+  be exposed to the wrong post's `deleteAt`. The time check requires a stored
+  `scheduledAt` for the other post. Both checks use one query per channel per pass
   (`loadChannelPeers`), updated in memory as posts are linked. Deletion,
   rescheduling, explicit sync and recovery keep the
   strict rule: several matches are never resolved.
