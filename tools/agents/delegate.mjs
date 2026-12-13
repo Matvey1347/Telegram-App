@@ -9,7 +9,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { checkPolicy, enabledProviderInstances } from "./limits-policy.mjs";
-import { collect, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
+import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
 const T3_BIN = process.env.T3CODE_CLI_PATH ?? "t3";
@@ -304,9 +304,9 @@ function parseArgs(argv) {
 }
 
 // If collection fails, keep the last observations for established accounts.
-function currentUsage(config) {
+async function currentUsage(config) {
   try {
-    const usage = collect({ config, t3Home: T3_HOME });
+    const usage = await collectWithQuotaReads({ config, t3Home: T3_HOME });
     saveUsageState(usage, dirname(STATE_FILE));
     return usage;
   } catch {
@@ -315,11 +315,11 @@ function currentUsage(config) {
   }
 }
 
-function status() {
+async function status() {
   const state = loadState();
   const config = readConfig(dirname(STATE_FILE));
   const instances = providerInstances(config);
-  const usage = currentUsage(config);
+  const usage = await currentUsage(config);
   for (const [family, ids] of Object.entries(instances)) {
     for (const id of ids) {
       const until = state.exhausted[id];
@@ -334,7 +334,7 @@ function status() {
   }
 }
 
-function main() {
+async function main() {
   const [command, ...argv] = process.argv.slice(2);
   if (command === "status") return status();
   if (command === "reset") {
@@ -377,7 +377,7 @@ function main() {
   const state = loadState();
   const config = readConfig(dirname(STATE_FILE));
   const instances = providerInstances(config);
-  const usage = currentUsage(config);
+  const usage = await currentUsage(config);
   let attempts = 0;
   for (const candidate of routeCandidates(opts)) {
     for (const instance of instances[candidate.family]) {
@@ -397,7 +397,8 @@ function main() {
       // A failed attempt may already have claimed the branch name, so every
       // later attempt gets its own suffix instead of failing on a duplicate.
       if (!providerInstances(config)[candidate.family].includes(instance) ||
-          checkPolicy({ instance, family: candidate.family, model: candidate.model, config, usage })) continue;
+          checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
+            usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config) : usage })) continue;
       attempts += 1;
       const branch =
         opts.branch && attempts > 1
@@ -439,5 +440,5 @@ if (
     );
     process.exit(69);
   }
-  main();
+  await main();
 }

@@ -11,7 +11,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
-import { USAGE_FILE, collect, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
+import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const STATUSES = {
@@ -340,7 +340,7 @@ export function summarizeModels(tasks, perTask) {
   return Object.fromEntries(Object.entries(out).sort((a, b) => b[1].usd - a[1].usd));
 }
 
-function main([cmd, ...rest]) {
+async function main([cmd, ...rest]) {
   const o = args(rest);
   // Same main SHA for every command that builds numbers (site, digest, spend).
   const sha = ["digest", "site", "collect", "models", "usage"].includes(cmd) ? mainSha() : "";
@@ -350,7 +350,7 @@ function main([cmd, ...rest]) {
     let notes = "";
     try { notes = readFileSync(join(ROOT, "tasks", "optimizer.md"), "utf8").replace(/^#.*\n/, "").trim(); } catch {}
     const tasks = loadMainTasks(sha || TASKS_REF());
-    const state = o["no-collect"] ? readUsageState() : collect({ tasks, config: readConfig() });
+    const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
     if (state && !o["no-collect"]) saveUsageState(state);
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
@@ -372,7 +372,7 @@ function main([cmd, ...rest]) {
     if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(sha || TASKS_REF()), state: readUsageState(), merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha }));
     publish({ dir, deploy: !o["no-deploy"] });
   } else if (cmd === "collect") {
-    const state = collect({ tasks: loadMainTasks(), config: readConfig() });
+    const state = await collectWithQuotaReads({ tasks: loadMainTasks(), config: readConfig() });
     saveUsageState(state);
     console.log(JSON.stringify(state, null, 2));
   } else if (cmd === "roadmap") {
@@ -405,7 +405,7 @@ function main([cmd, ...rest]) {
   } else if (cmd === "cost") {
     // Coordination/development ratio; --create writes a "saving" task when a limit is breached.
     const tasks = loadTasks();
-    const state = o["no-collect"] ? readUsageState() : collect({ tasks, config: readConfig() });
+    const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
     const { ratio, flags } = costFlags(tasks, state);
     console.log([ratio.line, ...flags.slice(1)].join("\n"));
     const task = o.create ? proposeSavingTask(tasks, state) : null;
@@ -423,4 +423,4 @@ function main([cmd, ...rest]) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) main(process.argv.slice(2));
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main(process.argv.slice(2));

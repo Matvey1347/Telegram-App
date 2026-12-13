@@ -25,14 +25,14 @@ const snapshot = {
   },
 };
 
-async function render(hash, selector = "#view", property = "innerHTML") {
+async function render(hash, selector = "#view", property = "innerHTML", data = snapshot) {
   const nodes = {};
   const el = (id) => (nodes[id] ??= { innerHTML: "", textContent: "", value: "" });
   const sandbox = {
     document: { querySelector: (s) => el(s) },
     location: { hash },
     window: { scrollTo() {} },
-    fetch: async (u) => ({ json: async () => (u.endsWith("index.json") ? [{ file: "a.json", at: snapshot.at, usd: 15 }] : snapshot) }),
+    fetch: async (u) => ({ json: async () => (u.endsWith("index.json") ? [{ file: "a.json", at: snapshot.at, usd: 15 }] : data) }),
     console,
   };
   sandbox.window.location = sandbox.location;
@@ -100,4 +100,19 @@ test("the header identifies published snapshot freshness", async () => {
   const stamp = await render("#overview", "#stamp", "textContent");
   assert.match(stamp, /Последний опубликованный снимок от .*возраст \d+ ч/);
   assert.match(stamp, /Данные обновляются после публикации сайта/);
+});
+
+test("limits show the two windows, source, expired reset and unknown quota", async () => {
+  const { buildSnapshot } = await import("./snapshot.mjs");
+  const account = { label: "Codex Plus · Богдан", id: "local-only-account", blocked: true,
+    weeklyPct: 76, weeklyResetsAt: "2000-01-01T00:00:00Z", quotaSource: "codex-app-server-read",
+    observedAt: "1999-12-31T23:59:00Z", weeklyReserveLabel: "$20 · требуется подтверждение", minFreeFiveHourPct: 20,
+    codexHome: "/local-only-directory", instances: ["local-only-profile"] };
+  const data = buildSnapshot({ tasks: snapshot.tasks, state: { accounts: [account] } });
+  assert.doesNotMatch(JSON.stringify(data), /local-only/);
+  const view = await render("#limits", "#view", "innerHTML", data);
+  assert.match(view, /Богдан[^]*codex-app-server-read/);
+  assert.match(view, /Неделя[^]*76%[^]*сброс прошёл/);
+  assert.match(view, /5 часов[^]*неизвестно/);
+  assert.match(view, /\$20[^]*5 ч 20%/);
 });

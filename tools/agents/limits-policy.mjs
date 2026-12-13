@@ -1,3 +1,5 @@
+import { CODEX_READ_SOURCE, isProPlan, QUOTA_MAX_AGE_MS } from "./codex-quota-read.mjs";
+
 // Development-only: the owner's rules for which subscription account an agent
 // may start work on. Machine-local policy lives in
 // ~/.config/nexeloq-agents/config.json ("accounts", "codexInstanceAccounts");
@@ -9,7 +11,7 @@ export const DEFAULT_MIN_FREE_WEEKLY_PCT = 10;
 export const DEFAULT_FABLE_MAX_WEEKLY_PCT = 45;
 // 22:00 in Europe/Warsaw on 14 December 2026.
 const PLUS_PERMISSION_END = Date.parse("2026-12-14T21:00:00Z");
-const MAX_PLUS_OBSERVATION_AGE_MS = 60 * 60 * 1000;
+export const DIMA_NIGHT = { from: "20:00", to: "02:00", timeZone: "Europe/Warsaw", minFreeFiveHourPct: 50 };
 
 export function enabledProviderInstances(settings, config) {
   const out = { claude: [], codex: [] };
@@ -19,7 +21,7 @@ export function enabledProviderInstances(settings, config) {
     if (profile.driver === "codex") out.codex.push(id);
   }
   const route = config.temporaryCodexPlus;
-  const first = [route?.plusInstance, route?.proInstance, ...(config.codexFirst ?? [])];
+  const first = [route?.bogdanInstance, route?.plusInstance, route?.proInstance, ...(config.codexFirst ?? [])];
   const rank = (id) => first.includes(id) ? first.indexOf(id) : first.length;
   out.codex.sort((a, b) => rank(a) - rank(b));
   return out;
@@ -37,7 +39,7 @@ const minutes = (hhmm) => {
 
 // The evening reserve protects a 5-hour window that is still running at the
 // start of the evening, so it applies from five hours before `from` to `to`.
-export function inEveningGuard(evening, now = new Date()) {
+export function inEveningGuard(evening, now = new Date(), leadMinutes = 300) {
   if (!evening) return false;
   const day = 24 * 60;
   const t = evening.timeZone
@@ -45,7 +47,7 @@ export function inEveningGuard(evening, now = new Date()) {
       timeZone: evening.timeZone, hour: "2-digit", minute: "2-digit", hourCycle: "h23",
     }).format(now))
     : now.getHours() * 60 + now.getMinutes();
-  const start = (minutes(evening.from) - 5 * 60 + day) % day;
+  const start = (minutes(evening.from) - leadMinutes + day) % day;
   const end = minutes(evening.to);
   return start <= end ? t >= start && t < end : t >= start || t < end;
 }
@@ -57,24 +59,41 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
   const name = policy.label ?? accountId ?? instance;
   const accountReading = usage.accounts?.find((a) => a.id === accountId);
   const route = config.temporaryCodexPlus;
-  const isTemporaryPlus = family === "codex" && Boolean(route?.plusInstance && route.plusInstance === instance);
+  const isDima = family === "codex" && route?.plusInstance === instance;
+  const isBogdan = family === "codex" && route?.bogdanInstance === instance;
   let reading = accountReading;
-  if (isTemporaryPlus) {
+  if (isDima || isBogdan) {
     const proAccount = accountForInstance(route.proInstance, family, config);
-    if (policy.blocked || route.accessConfirmed !== true || !accountId || !proAccount || proAccount === accountId || !(now.getTime() < PLUS_PERMISSION_END))
+    const otherPlus = accountForInstance(isDima ? route.bogdanInstance : route.plusInstance, family, config);
+    const confirmed = isDima ? route.accessConfirmed === true && now.getTime() < PLUS_PERMISSION_END : route.bogdanAccessConfirmed === true;
+    if (policy.blocked || !confirmed || !accountId || !proAccount || proAccount === accountId || otherPlus === accountId)
       return `${name}: нет действующего подтверждения доступа к Plus`;
-    reading = usage.codexInstanceQuotas?.[instance];
+    reading = usage.codexQuotaReads?.[instance];
     const age = now.getTime() - Date.parse(reading?.observedAt);
-    if (reading?.plan !== "plus" || !(age >= 0 && age <= MAX_PLUS_OBSERVATION_AGE_MS) ||
+    if (reading?.quotaSource !== CODEX_READ_SOURCE || reading.error || reading.denied || reading.plan !== "plus" ||
+        !(age >= 0 && age <= QUOTA_MAX_AGE_MS) ||
         !["weekly", "fiveHour"].every((window) => Number.isFinite(reading[`${window}Pct`]) &&
           Date.parse(reading[`${window}ResetsAt`]) > now.getTime()))
-      return `${name}: резерв Plus не подтверждён последним наблюдением T3`;
-  } else if (policy.blocked || (family === "codex" &&
-      (usage.codexInstanceQuotas?.[instance]?.plan ?? accountReading?.plan) === "plus")) {
-    return `${name}: аккаунт не используется по правилу владельца`;
+      return `${name}: резерв Plus не подтверждён свежим чтением`;
+    if (isBogdan) {
+      if (reading.fiveHourPct >= 80) return `${name}: резерв 20% окна 5 ч`;
+      return `${name}: недельный резерв $20 не подтверждён`;
+    }
+  } else {
+    if (policy.blocked) return `${name}: аккаунт не используется по правилу владельца`;
+    if (family === "codex") {
+      const direct = usage.codexQuotaReads?.[instance];
+      const plan = direct?.plan ?? usage.codexInstanceQuotas?.[instance]?.plan ?? accountReading?.plan;
+      const plusAccounts = [route?.plusInstance, route?.bogdanInstance].filter(Boolean)
+        .map((id) => accountForInstance(id, family, config));
+      const knownPro = isProPlan(plan) || (plan == null && instance === route?.proInstance);
+      if (!accountId || plusAccounts.includes(accountId) || !knownPro ||
+          direct?.denied || (config.codexQuotaBindings?.[instance] && (!direct || direct.error)))
+        return `${name}: аккаунт не используется по правилу владельца`;
+    }
   }
   if (!reading) return null;
-  const minFree = isTemporaryPlus
+  const minFree = isDima
     ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
     : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
   if (reading.weeklyPct !== undefined && reading.weeklyPct >= 100 - minFree) {
@@ -89,12 +108,8 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
   if (reading.fiveHourPct >= 100 &&
       !(Date.parse(reading.fiveHourResetsAt) <= now.getTime()))
     return `${name}: 5-часовой лимит исчерпан`;
-  const ev = isTemporaryPlus ? {
-    from: "20:00", to: "22:00", ...policy.evening,
-    timeZone: "Europe/Warsaw",
-    minFreeFiveHourPct: Math.max(30, policy.evening?.minFreeFiveHourPct ?? 0),
-  } : policy.evening;
-  if (ev && reading.fiveHourPct !== undefined && inEveningGuard(ev, now)) {
+  const ev = isDima ? DIMA_NIGHT : policy.evening;
+  if (ev && reading.fiveHourPct !== undefined && inEveningGuard(ev, now, isDima ? 0 : 300)) {
     const resets = reading.fiveHourResetsAt && Date.parse(reading.fiveHourResetsAt) <= now.getTime();
     if (!resets && reading.fiveHourPct >= 100 - ev.minFreeFiveHourPct)
       return `${name}: 5 ч ${reading.fiveHourPct}%, вечерний резерв ${ev.minFreeFiveHourPct}%`;

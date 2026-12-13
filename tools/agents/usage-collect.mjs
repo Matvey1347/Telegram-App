@@ -17,6 +17,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { readCodexQuota } from "./codex-quota-read.mjs";
+import { DIMA_NIGHT } from "./limits-policy.mjs";
 import { normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
@@ -323,7 +325,7 @@ export function attribute({ accounts, spend, tasks }) {
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
-export function buildAccounts({ t3, codex, config }) {
+export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
   const policy = config.accounts ?? {};
   const out = [];
   const claudePolicy = policy.claude ?? {};
@@ -339,9 +341,26 @@ export function buildAccounts({ t3, codex, config }) {
       const r = t3.codexByInstance[i];
       if (r && newer(r.observedAt, live.observedAt)) live = r;
     }
-    const latest = newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions;
+    const route = config.temporaryCodexPlus;
+    const preferred = [route?.bogdanInstance, route?.plusInstance, route?.proInstance].find((i) => instances.includes(i));
+    const direct = preferred ? codexQuotaReads[preferred] :
+      instances.map((i) => codexQuotaReads[i]).find(Boolean);
+    const latest = direct ?? (newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions);
     const p = policy[id] ?? {};
-    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...latest, id, quotaState: latest.observedAt ? "last_observation" : "unknown", instances });
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...latest, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
+  }
+  const route = config.temporaryCodexPlus;
+  for (const [role, instance, label] of [
+    ["bogdan", route?.bogdanInstance, "Codex Plus · Богдан"],
+    ["dima", route?.plusInstance, "Codex Plus · Дмитрий"],
+  ]) {
+    const account = instance && out.find((a) => a.id === config.codexInstanceAccounts?.[instance]);
+    if (role === "dima" && !instance) continue;
+    const reserve = role === "bogdan"
+      ? { weeklyReserveLabel: "$20 · требуется подтверждение", minFreeFiveHourPct: 20, blocked: true }
+      : { minFreeWeeklyPct: 20, evening: DIMA_NIGHT };
+    if (account) Object.assign(account, { label, ...reserve });
+    else out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });
   }
   return out;
 }
@@ -367,14 +386,35 @@ export function readT3Spend(home = HOME) {
   }
 }
 
-export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = join(home, ".t3"), config = readConfig() } = {}) {
+export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = join(home, ".t3"), config = readConfig(), codexQuotaReads = {} } = {}) {
   // Dollars are kept for the whole history the agents left on disk.
   const since = now - 120 * 24 * 3600 * 1000;
   const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
   const codex = codexSessions(join(home, ".codex", "sessions"), since);
   const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
-  const accounts = buildAccounts({ t3, codex, config });
-  return { at: new Date(now).toISOString(), accounts, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), ...attribute({ accounts, spend, tasks }) };
+  const accounts = buildAccounts({ t3, codex, config, codexQuotaReads });
+  return { at: new Date(now).toISOString(), accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), ...attribute({ accounts: accounts.filter((a) => a.id), spend, tasks }) };
+}
+
+// A fresh read is opt-in per exact profile. A failed read is retained as an
+// observation, so cached percentages cannot masquerade as current usage.
+export async function collectWithQuotaReads(options = {}) {
+  const { config = readConfig(), t3Home = join(HOME, ".t3") } = options;
+  let profiles = {};
+  try {
+    profiles = JSON.parse(readFileSync(join(t3Home, "userdata", "settings.json"), "utf8")).providerInstances ?? {};
+  } catch {}
+  const route = config.temporaryCodexPlus;
+  const ids = new Set([route?.bogdanInstance, route?.plusInstance, route?.proInstance,
+    ...Object.keys(config.codexQuotaBindings ?? {})].filter(Boolean));
+  const reads = await Promise.all([...ids].map(async (id) => {
+    const { limit, ...reading } = await readCodexQuota({
+      profile: profiles[id], binding: config.codexQuotaBindings?.[id], accountId: config.codexInstanceAccounts?.[id],
+    });
+    return [id, limit ? { ...reading, plan: limit.planType,
+      ...codexWindows(limit.primary, limit.secondary, "usedPercent", "windowDurationMins", "resetsAt") } : reading];
+  }));
+  return collect({ ...options, config, t3Home, codexQuotaReads: Object.fromEntries(reads) });
 }
 
 export function readUsageState(file = USAGE_FILE) {

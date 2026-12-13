@@ -140,10 +140,10 @@ ${bar(statusParts(list))}${rows(summary)}${divider}${rows(items)}`);
 const fmtDate = (iso) =>
   iso ? new Date(iso).toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
 
-function limitRow(a, dayDelta) {
+function limitRow(a, dayDelta, now) {
   const minFree = a.minFreeWeeklyPct ?? 10;
   const used = a.weeklyPct;
-  const stale = a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) < Date.now();
+  const stale = a.weeklyResetsAt && Date.parse(a.weeklyResetsAt) <= now.getTime();
   const color = a.blocked ? C.gray : a.skippedUntil ? C.red : used === undefined ? C.gray : used >= 100 - minFree ? C.red : used >= 70 ? C.amber : C.green;
   const fill = stale || used === undefined ? 0 : Math.min(100, used);
   const parts = [
@@ -151,18 +151,23 @@ function limitRow(a, dayDelta) {
     { value: Math.max(0, 100 - minFree - fill), color: C.track },
     { value: minFree, color: "#5a3a3a" },
   ];
-  const seen = a.observedAt ? ` · данные от ${fmtDate(a.observedAt)}` : "";
-  const fable = a.fableWeeklyPct !== undefined ? ` · Fable ${a.fableWeeklyPct}% из ${a.fableMaxWeeklyPct ?? 45}%` : "";
-  const numbers = `неделя ${used ?? "?"}%${a.fiveHourPct !== undefined ? ` · 5 ч ${a.fiveHourPct}%` : ""}${fable}`;
-  const note = a.blocked
-    ? `Не используем: ${numbers}${seen}. Владельцу аккаунта оставляем ≥${minFree}% недели${a.evening ? ` и вечером ${a.evening.from}–${a.evening.to} ≥${a.evening.minFreeFiveHourPct}% 5-часового окна` : ""}.`
-    : a.skippedUntil && !stale
-    ? `Лимит исчерпан, ждём сброса ${fmtDate(a.skippedUntil)}. Последние данные: ${numbers}${seen}.`
-    : stale
-    ? `Неделя сброшена ${fmtDate(a.weeklyResetsAt)}, свежих данных ещё нет.`
-    : `Неделя ${used ?? "?"}%${a.fiveHourPct !== undefined ? ` · 5 ч ${a.fiveHourPct}%` : ""}${fable}${dayDelta !== undefined ? ` · за сутки +${r1(dayDelta)} п.п.` : ""} · сброс ${fmtDate(a.weeklyResetsAt)}`;
+  const nowMs = now.getTime();
+  const age = nowMs - Date.parse(a.observedAt);
+  const window = (key, label) => {
+    const pct = a[`${key}Pct`];
+    const reset = a[`${key}ResetsAt`];
+    const status = Date.parse(reset) <= nowMs ? "сброс прошёл" : !Number.isFinite(pct) ? "неизвестно"
+      : age >= 0 && age <= 3_600_000 ? "свежее" : "устарело";
+    return `${label} ${pct === undefined ? "—" : pct + "%"} · ${status} · сброс ${fmtDate(reset)}`;
+  };
+  const windows = [window("weekly", "Неделя"), window("fiveHour", "5 ч")];
+  if (a.fableWeeklyPct !== undefined) windows.push(window("fableWeekly", "Fable"));
+  const reserve = a.weeklyReserveLabel ?? `${minFree}%`;
+  const fiveHour = a.evening ? ` · 5 ч ${a.evening.minFreeFiveHourPct}% с ${a.evening.from} до ${a.evening.to}`
+    : a.minFreeFiveHourPct ? ` · 5 ч ${a.minFreeFiveHourPct}%` : "";
+  const note = `${windows.join(" / ")} · резерв недели ${reserve}${fiveHour} · источник ${a.quotaSource ?? "неизвестен"} · данные от ${fmtDate(a.observedAt)}${a.error ? " · чтение не подтверждено" : ""}${dayDelta !== undefined ? ` · за сутки +${r1(dayDelta)} п.п.` : ""}`;
   return `<tr><td style="padding:10px 0 0 0;${txt(15, C.text, 600)}">${esc(a.label)}</td><td align="right" style="padding:10px 0 0 0;${txt(15, color, 700)};white-space:nowrap">${a.blocked ? "не трогаем" : stale ? "обновился" : a.skippedUntil ? "ждём сброса" : `${used ?? "?"}%`}</td></tr>
-<tr><td colspan="2">${bar(parts, 10).replace("margin:16px 0 10px", "margin:6px 0 4px")}<div style="${txt(12, C.muted)}">${note}</div></td></tr>`;
+<tr><td colspan="2">${bar(parts, 10).replace("margin:16px 0 10px", "margin:6px 0 4px")}<div style="${txt(12, C.muted)}">${esc(note)}</div></td></tr>`;
 }
 
 function dayDeltas(history, accounts, now) {
@@ -181,7 +186,7 @@ function dayDeltas(history, accounts, now) {
 function limitsCard(tasks, state, history, now) {
   if (!state) return card(`${title("Лимиты")}<div style="${txt(14, C.muted)};margin-top:10px">Данных о лимитах нет: запусти progress.mjs collect.</div>`);
   const deltas = dayDeltas(history, state.accounts, now);
-  const limits = state.accounts.map((a) => limitRow(a, deltas[a.id])).join("");
+  const limits = state.accounts.map((a) => limitRow(a, deltas[a.id], now)).join("");
   return card(`<div style="${txt(16, C.text, 700)}">Лимиты подписок</div>
 <div style="${txt(12, C.muted)};margin-top:4px">Подписки фиксированные; тёмно-красный хвост — резерв, туда агенты не заходят.</div>
 ${rows(limits)}`);
