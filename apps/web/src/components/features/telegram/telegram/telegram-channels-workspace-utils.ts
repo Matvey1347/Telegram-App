@@ -3,8 +3,10 @@ import {
   type ImportedTelegramSource,
   type TelegramChannel,
 } from "@/lib/api";
+import { ApiStreamError } from "@/lib/http/api-progress";
 
 export function requestErrorMessage(error: unknown, fallback: string) {
+  if (error instanceof ApiStreamError) return error.message || fallback;
   const responseError = error as { response?: { data?: { message?: string } } };
   return responseError?.response?.data?.message || fallback;
 }
