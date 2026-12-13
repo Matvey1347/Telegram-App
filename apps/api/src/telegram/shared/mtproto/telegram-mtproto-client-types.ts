@@ -49,6 +49,7 @@ export type TelegramManagedPostHistory = {
   published: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
   recentPublishedComplete: boolean;
   recentPublished: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
+  scheduledLookupComplete: boolean;
   scheduled: Array<TelegramScheduledMessage & { isScheduled: boolean }>;
 };
 

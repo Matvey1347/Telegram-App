@@ -475,7 +475,22 @@ Rollout: every promoted post runs the existing transition (dependant repair,
 VP deliveries or ad placements; on 2026-12-12 production had none of the first
 three and one placement in a test channel.
 
-Not covered here: a lone far match is still accepted inside the 6 h / 24 h
-window, so a lost post can take the message of a same-text neighbour. A post
-whose scheduled message was removed from Telegram's queue stays
-`SCHEDULED`/`MISSING` with no terminal state or alert.
+A lone far match inside the 6 h / 24 h window can still match a publication
+with the same text. R94 settles an ordinary native schedule as
+`FAILED / NATIVE_SCHEDULE_MISSING` once the deadline is at least 15 minutes
+past and the original sender's lookup and complete publication history show
+neither the scheduled IDs nor possible matching content. The transition retains
+the accepted time and scheduled IDs for diagnosis. Partial reads, uncertain
+deliveries, active claims and pending moves stay eligible for reconciliation.
+Explicit managed-post sync leaves scheduled LOCAL posts alone.
+
+After stored-peer resolution, MTProto operations use the peer from the entity
+returned for the connected session. A stored access hash can resolve the
+channel and still be rejected by scheduled queue RPCs for a different account.
+
+The existing R89 task reports the new cause through its normal 24-hour horizon
+and deduplication. Reconciliation reuses its bounded reads and wakes the report
+task once per pass that settles any missed slots. At 100 channels, each proven
+miss adds one conditional post update and ends that post's recurring identity
+checks. Idle scheduling, Telegram requests, retention and process count are
+unchanged.

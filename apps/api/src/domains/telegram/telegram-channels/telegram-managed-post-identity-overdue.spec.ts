@@ -61,6 +61,12 @@ function queryPeers(
 function reconcileOverdue(params: {
   post: Record<string, unknown>;
   recentPublished: ManagedPostIdentityMessage[];
+  evidence?: {
+    scheduled: Array<{ id: string }>;
+    scheduledLookupComplete: boolean;
+    recentPublishedComplete: boolean;
+    senderId: string;
+  };
   /** Other posts of the channel, as stored. */
   peers?: PeerRow[];
 }) {
@@ -104,6 +110,7 @@ function reconcileOverdue(params: {
     loadRemote: jest.fn().mockResolvedValue({
       published: [],
       recentPublished: params.recentPublished,
+      ...params.evidence,
     }),
     repairDependants: jest.fn().mockResolvedValue(undefined),
   });
@@ -241,6 +248,45 @@ describe('overdue scheduled post identity', () => {
       scheduleMode: 'TELEGRAM_NATIVE',
       scheduledAt: slots[1],
     };
+
+    it.each([
+      ['complete original sender evidence', {}, 'FAILED'],
+      ['incomplete history', { recentPublishedComplete: false }, undefined],
+      [
+        'incomplete queue lookup',
+        { scheduledLookupComplete: false },
+        undefined,
+      ],
+      ['different sender', { senderId: 'other' }, undefined],
+      ['remaining schedule', { scheduled: [{ id: '41' }] }, undefined],
+    ])(
+      'finalizes a missed slot only with %s',
+      async (_label, overrides, status) => {
+        const { run, lastWrite } = reconcileOverdue({
+          post: {
+            ...overduePost,
+            sourceType: 'MTPROTO',
+            sourceId: 'sender',
+          },
+          recentPublished: [],
+          evidence: {
+            scheduled: [],
+            scheduledLookupComplete: true,
+            recentPublishedComplete: true,
+            senderId: 'sender',
+            ...overrides,
+          },
+        });
+        await run;
+        expect(lastWrite().status).toBe(status);
+        if (status) {
+          expect(lastWrite()).toMatchObject({
+            lastError: 'NATIVE_SCHEDULE_MISSING',
+            telegramRemoteStatus: 'MISSING',
+          });
+        }
+      },
+    );
 
     it('promotes the overdue post to PUBLISHED with the message of its slot', async () => {
       const { run, peerQuery, lastWrite } = reconcileOverdue({

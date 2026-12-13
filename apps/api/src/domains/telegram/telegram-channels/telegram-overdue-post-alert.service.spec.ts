@@ -175,6 +175,21 @@ describe('TelegramOverduePostAlertService', () => {
     expect(bot.sendToWorkspace).toHaveBeenCalledTimes(2);
   });
 
+  it('wakes again to report a confirmed missing native schedule once', async () => {
+    const posts = [post()];
+    const { service, sends } = setup(posts);
+    await service.processOverdue(now);
+    expect(await service.nextDueAt(now)).toBeNull();
+    Object.assign(posts[0], {
+      status: 'FAILED',
+      lastError: 'NATIVE_SCHEDULE_MISSING',
+    });
+    expect(await service.nextDueAt(now)).not.toBeNull();
+    expect(await service.processOverdue(now)).toMatchObject({ checked: 1, sent: 1 });
+    expect(sends[1]).toContain('Данные проверки: NATIVE_SCHEDULE_MISSING');
+    expect(await service.nextDueAt(now)).toBeNull();
+  });
+
   it('two instances racing for one post send once', async () => {
     const one = setup([post()]);
     const two = new TelegramOverduePostAlertService(
