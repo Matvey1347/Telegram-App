@@ -5,7 +5,7 @@ import { CODEX_READ_SOURCE, isProPlan, QUOTA_MAX_AGE_MS } from "./codex-quota-re
 // ~/.config/nexeloq-agents/config.json ("accounts", "codexInstanceAccounts");
 // percentages come from usage-collect.mjs. Rules: docs/agents/PROGRESS_AND_USAGE.md.
 
-// Every account keeps at least this share of its weekly limit free.
+// Default for accounts without an owner-specific reserve.
 export const DEFAULT_MIN_FREE_WEEKLY_PCT = 10;
 // Fable may use at most half of the Max weekly limit; we stop a little earlier.
 export const DEFAULT_FABLE_MAX_WEEKLY_PCT = 45;
@@ -96,8 +96,9 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
     }
   }
   if (!reading) return null;
-  const minFree = isDima
-    ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
+  const minFree = family === "claude" ? 0
+    : isDima ? Math.max(20, policy.minFreeWeeklyPct ?? 0)
+    : instance === route?.proInstance ? 10
     : policy.minFreeWeeklyPct ?? DEFAULT_MIN_FREE_WEEKLY_PCT;
   if (reading.weeklyPct !== undefined && reading.weeklyPct >= 100 - minFree) {
     const resets = reading.weeklyResetsAt && Date.parse(reading.weeklyResetsAt) <= now.getTime();

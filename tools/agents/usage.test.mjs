@@ -30,7 +30,18 @@ test("weekly reserve stops new work at 90% and frees it after the reset", () => 
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(89, future) }), null);
   assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(90, future) }), /резерв 10%/);
   assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config, usage: at(95, "2000-01-01T00:00:00Z") }), null);
-  assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", config, usage: { accounts: [{ id: "claude", weeklyPct: 92, weeklyResetsAt: future }] } }), /резерв/);
+  assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", config, usage: { accounts: [{ id: "claude", weeklyPct: 99, weeklyResetsAt: future }] } }), null);
+  assert.match(checkPolicy({ instance: "claudeAgent", family: "claude", config, usage: { accounts: [{ id: "claude", weeklyPct: 100, weeklyResetsAt: future }] } }), /резерв 0%/);
+});
+
+
+test("owner reserves override local values for Claude and designated Pro", () => {
+  const routing = { ...config, temporaryCodexPlus: { proInstance: "codex_pro" },
+    accounts: { claude: { minFreeWeeklyPct: 30 }, [OWNER]: { minFreeWeeklyPct: 40 } } };
+  const usage = (id, pct) => ({ accounts: [{ id, plan: "pro", weeklyPct: pct, weeklyResetsAt: future }] });
+  assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", config: routing, usage: usage("claude", 99) }), null);
+  assert.equal(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: usage(OWNER, 89) }), null);
+  assert.match(checkPolicy({ instance: "codex_pro", family: "codex", config: routing, usage: usage(OWNER, 90) }), /резерв 10%/);
 });
 
 test("evening reserve covers the 5-hour window that runs into 20:00-22:00", () => {
@@ -190,6 +201,10 @@ test("Plus order, account isolation, fresh quotas and Warsaw boundaries", () => 
   assert.match(bogdan(80), /20% окна 5 ч/);
   assert.match(bogdan(79, 70), /недельный резерв 30%/);
   assert.equal(bogdan(79, 69), null);
+  const bogdanCheck = (quota) => checkPolicy({ ...input, instance: "bogdan",
+    usage: { codexQuotaReads: { bogdan: quota } } });
+  assert.match(bogdanCheck({ ...reading, weeklyPct: 70, weeklyResetsAt: now.toISOString() }), /не подтверждён/);
+  assert.equal(bogdanCheck({ ...reading, weeklyPct: 0, weeklyResetsAt: future }), null);
   assert.match(check(reading, { instance: "alias" }), /не используется/);
   assert.match(check(reading, { instance: "unmapped" }), /не используется/);
   assert.equal(check(reading, { instance: "codex_pro" }), null);
