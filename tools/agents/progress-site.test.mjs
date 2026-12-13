@@ -11,7 +11,7 @@ const task = (id, status, stage, project, extra = {}) => ({ id, title: `Зада
 const snapshot = {
   at: "2026-12-12T00:00:00.000Z",
   tasks: [task(1, "done", 1, "nexeloq"), task(2, "in_progress", 1, "nexeloq"), task(3, "queued", 1, "groshly"), task(4, "queued", 2, "nexeloq")],
-  accounts: [],
+  accounts: [{ label: "Codex Plus", weeklyPct: null, fiveHourPct: 0, minFreeWeeklyPct: 20 }],
   merges: [
     ...Array.from({ length: 10 }, (_, n) => ({ number: 160 - n, date: "2026-12-12", title: `PR ${160 - n}` })),
     { number: 144, date: "2026-12-12", title: "R2: Исправление редактора" },
@@ -44,14 +44,17 @@ async function render(hash, selector = "#view", property = "innerHTML") {
 
 test("overview shows done-of-total and no stage goal line", async () => {
   const view = await render("#overview");
-  assert.match(view, /готово 1 из 3/);
+  assert.match(view, /Текущее состояние<span class="r">готово 1 из 4/);
+  assert.match(view, /brand\/claude\.svg/);
+  assert.match(view, /brand\/codex\.svg/);
   assert.doesNotMatch(view, /Цель этапа/);
   assert.doesNotMatch(html, /Nexeloq · Groshly/);
   assert.match(view, /Codex · gpt 6\.2-sol/);
   assert.match(view, /Недавно в main[^]*pull\/160/);
   assert.doesNotMatch(view, /pull\/144/);
   assert.match(await render("#task-2"), /Влито в main[^]*pull\/144/);
-  assert.match(view, /href="#status-s1-in_progress"/);
+  assert.match(view, /href="#status-overview-in_progress"/);
+  assert.match(await render("#status-overview-in_progress"), /class="back" href="#overview"/);
 });
 
 test("status view lists tasks with models and money, models rail scrolls", async () => {
@@ -74,9 +77,9 @@ test("site and digest built from one snapshot show the same total and status cou
   const text = (h) => h.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
   const site = text(await render("#overview"));
   const mail = text(renderOwnerDigest({ tasks: snapshot.tasks, state: { perTask: snapshot.spend.perTask, accounts: [] } }).html);
-  assert.match(site, /Всего задач: 4/);
+  assert.match(site, /Текущее состояние готово 1 из 4/);
   assert.match(mail, /Всего задач двух проектов: 4/);
-  for (const [label, n] of [["Проверено на проде", 1], ["В работе", 1], ["Ожидают реализации", 1]]) {
+  for (const [label, n] of [["Проверено на проде", 1], ["В работе", 1], ["Ожидают реализации", 2]]) {
     assert.match(site, new RegExp(`${label} ${n}\\b`));
     assert.match(mail, new RegExp(`${label} ${n}\\b`));
   }
@@ -94,6 +97,13 @@ test("tasks view lists both projects together with project badge and origin", as
   assert.match(view, /создана координатором/);
   assert.doesNotMatch(view, /Этап 2 · AI/);
   assert.match(await render("#groshly"), /Задача 3/);
+});
+
+test("limits distinguish unavailable measurements from measured zero", async () => {
+  const view = await render("#limits");
+  assert.match(view, /Неделя · нет данных · резерв 20%/);
+  assert.match(view, /5 часов · использовано 0%/);
+  assert.match(view, /Измерение не получено/);
 });
 
 test("the header identifies published snapshot freshness", async () => {

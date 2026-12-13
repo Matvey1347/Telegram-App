@@ -21,6 +21,9 @@ test("snapshots accumulate into a site index with spend per snapshot", () => {
   saveSnapshot(s1, join(dir, "snaps"));
   saveSnapshot(s2, join(dir, "snaps"));
   const { snapshots } = buildSite({ snapDir: join(dir, "snaps"), out: join(dir, "site") });
+  for (const asset of ["claude.svg", "codex.svg"]) {
+    assert.match(readFileSync(join(dir, "site", "brand", asset), "utf8"), /^<svg/);
+  }
   assert.equal(snapshots, 2);
   const index = JSON.parse(readFileSync(join(dir, "site", "data", "index.json"), "utf8"));
   assert.deepEqual(index.map((i) => i.usd), [10, 25]);
