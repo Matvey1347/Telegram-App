@@ -13,6 +13,7 @@ import { createHmac, randomUUID } from "node:crypto";
 import { writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isGuardEligibleTestChannel } from "./acceptance-preflight.mjs";
 
 const require = createRequire(
   new URL("../../apps/api/package.json", import.meta.url),
@@ -139,11 +140,7 @@ try {
   );
   for (const channel of channels) {
     requireThat(
-      ["Test", "Test 2", "Test2", "Test4"].includes(channel.title) &&
-        !channel.username &&
-        channel.telegramChatId &&
-        channel.currentSubscribersCount !== null &&
-        channel.currentSubscribersCount <= 5,
+      isGuardEligibleTestChannel({ ...channel, hasTelegramChat: Boolean(channel.telegramChatId) }),
       "Private test-channel guard failed",
     );
   }
