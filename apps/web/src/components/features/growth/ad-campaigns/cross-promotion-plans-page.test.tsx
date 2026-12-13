@@ -15,12 +15,15 @@ vi.mock("next/navigation", () => ({
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
+const pushToast = vi.hoisted(() => vi.fn());
 vi.mock("@/providers/toast-provider", () => ({
-  useAppToast: () => ({ startOperation: vi.fn(), pushToast: vi.fn() }),
+  useAppToast: () => ({ startOperation: vi.fn(), pushToast }),
 }));
 const scheduleJob = vi.hoisted(() => vi.fn());
+const resumeJob = vi.hoisted(() => vi.fn());
 vi.mock("./use-cross-promotion-schedule-job", () => ({
   useCrossPromotionScheduleJob: () => scheduleJob,
+  useCrossPromotionResumeJob: () => resumeJob,
 }));
 const submitted = { title: "Spring", publisherChannelIds: ["mine"] };
 vi.mock("./cross-promotion-plan-modal", () => ({
@@ -64,14 +67,16 @@ vi.mock("./promo-form-modal", () => ({
   PromoFormModal: () => null,
 }));
 vi.mock("./cross-promotion-plan-card", () => ({
-  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit }: {
+  CrossPromotionPlanCard: ({ plan, onSendToBot, onEdit, onResume }: {
     plan: CrossPromotionPlan;
     onSendToBot: (plan: CrossPromotionPlan) => void;
     onEdit: (plan: CrossPromotionPlan) => void;
+    onResume?: (plan: CrossPromotionPlan) => void;
   }) => (
     <>
       <button onClick={() => onSendToBot(plan)} aria-label="Send confirmation to bot">{plan.title}</button>
       <button onClick={() => onEdit(plan)}>Edit {plan.id}</button>
+      <button onClick={() => onResume?.(plan)}>Continue {plan.id}</button>
     </>
   ),
 }));
@@ -141,6 +146,72 @@ describe("CrossPromotionPlansPage query loading", () => {
 
     await waitFor(() => expect(stream).toHaveBeenCalledWith("saved-draft", submitted, expect.any(Function)));
     expect(scheduleJob).toHaveBeenCalledTimes(1);
+  });
+
+  it("continues a saved draft as a server job, so closing the page does not stop it", async () => {
+    const draft = { id: "saved-draft", kind: "DIRECT_MUTUAL", status: "DRAFT", title: "Draft" } as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([draft]);
+    resumeJob.mockResolvedValue({ id: "job-2" });
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("tab", { name: /Draft/i }));
+    await user.click(await screen.findByRole("button", { name: "Continue saved-draft" }));
+
+    await waitFor(() => expect(resumeJob).toHaveBeenCalledExactlyOnceWith("saved-draft"));
+    // The list is read again: the card shows the job at work on the plan.
+    await waitFor(() => expect(crossPromotionPlansApi.listAll).toHaveBeenCalledTimes(2));
+    expect(pushToast).not.toHaveBeenCalled();
+  });
+
+  // Until the list is read again the card still offers the button: a second
+  // request would be refused as "another job is running".
+  it("sends one request for a draft however often the button is pressed meanwhile", async () => {
+    const draft = { id: "saved-draft", kind: "DIRECT_MUTUAL", status: "DRAFT", title: "Draft" } as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([draft]);
+    let accept: (job: { id: string }) => void = () => undefined;
+    resumeJob.mockReturnValue(new Promise((resolve) => { accept = resolve; }));
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("tab", { name: /Draft/i }));
+    const button = await screen.findByRole("button", { name: "Continue saved-draft" });
+
+    await user.click(button);
+    await waitFor(() => expect(resumeJob).toHaveBeenCalledTimes(1));
+    await user.click(button);
+    accept({ id: "job-2" });
+
+    await waitFor(() => expect(crossPromotionPlansApi.listAll).toHaveBeenCalledTimes(2));
+    expect(resumeJob).toHaveBeenCalledTimes(1);
+  });
+
+  it("tells why the server did not take a saved draft", async () => {
+    const draft = { id: "saved-draft", kind: "DIRECT_MUTUAL", status: "DRAFT", title: "Draft" } as CrossPromotionPlan;
+    vi.mocked(crossPromotionPlansApi.listAll).mockResolvedValue([draft]);
+    resumeJob.mockRejectedValue(new Error("The promotion is being changed right now, try again in a moment"));
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CrossPromotionPlansPage kind="DIRECT_MUTUAL" sectionTabs={null} />
+      </QueryClientProvider>,
+    );
+    await user.click(await screen.findByRole("tab", { name: /Draft/i }));
+    await user.click(await screen.findByRole("button", { name: "Continue saved-draft" }));
+
+    await waitFor(() =>
+      expect(pushToast).toHaveBeenCalledExactlyOnceWith(
+        "The promotion is being changed right now, try again in a moment",
+        "error",
+      ),
+    );
+    await waitFor(() => expect(crossPromotionPlansApi.listAll).toHaveBeenCalledTimes(2));
   });
 
   it("keeps the form open when the server does not accept the job", async () => {

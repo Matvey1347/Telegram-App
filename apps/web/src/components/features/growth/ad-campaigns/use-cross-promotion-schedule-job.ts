@@ -2,7 +2,11 @@
 
 import { useCallback, useRef } from "react";
 import axios from "axios";
-import type { CreateCrossPromotionPlanPayload } from "@telegram-system/shared";
+import {
+  WORKSPACE_JOB_ACTIVE_STATUSES,
+  type CreateCrossPromotionPlanPayload,
+  type WorkspaceJobAdmission,
+} from "@telegram-system/shared";
 import { crossPromotionPlansApi } from "@/lib/features/growth/cross-promotion-plans-api";
 import { apiErrorMessage } from "@/lib/http/api-client";
 import { createRequestCorrelationId } from "@/lib/http/transport";
@@ -15,33 +19,71 @@ const refused = (error: unknown) =>
   Number(error.response?.status) < 500;
 
 /**
- * Hands a new mutual promotion to the server as a job: the posts are created
- * there whether or not this page stays open, and the shared job layer shows
- * the progress. See docs/architecture/SERVER_JOBS.md.
+ * Hands work to the server as a job and the job to the shared job layer, which
+ * shows the progress whether or not this page stays open. `request` names
+ * what is asked. See docs/architecture/SERVER_JOBS.md.
  */
-export function useCrossPromotionScheduleJob() {
+function useJobAdmission() {
   const { track } = useWorkspaceJobs();
-  // Keys of submits whose answer has not arrived, by form. A repeat of the
-  // same form gets the job of the first attempt instead of a second plan; a
-  // changed form is another request. Never stored: a key lives one submit.
+  // Keys of requests whose answer has not arrived. A repeat of the same
+  // request gets the job of the first attempt instead of a second one; a
+  // changed request is another request. Never stored: a key lives one submit.
   const unanswered = useRef(new Map<string, string>());
 
   return useCallback(
-    async (payload: CreateCrossPromotionPlanPayload) => {
-      const form = JSON.stringify(payload);
-      const key = unanswered.current.get(form) ?? createRequestCorrelationId();
-      unanswered.current.set(form, key);
+    async (
+      request: string,
+      admit: (idempotencyKey: string) => Promise<WorkspaceJobAdmission>,
+    ) => {
+      const key =
+        unanswered.current.get(request) ?? createRequestCorrelationId();
+      unanswered.current.set(request, key);
       try {
-        const { job } = await crossPromotionPlansApi.scheduleJob(payload, key);
-        unanswered.current.delete(form);
+        const { job } = await admit(key);
+        unanswered.current.delete(request);
         track(job);
         return job;
       } catch (error) {
-        if (refused(error)) unanswered.current.delete(form);
-        // The form shows this text: the server's reason, not the transport's.
+        if (refused(error)) unanswered.current.delete(request);
+        // Shown to the person: the server's reason, not the transport's.
         throw new Error(apiErrorMessage(error), { cause: error });
       }
     },
     [track],
+  );
+}
+
+/** Creates the posts of a new mutual promotion as a job. */
+export function useCrossPromotionScheduleJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    (payload: CreateCrossPromotionPlanPayload) =>
+      admit(JSON.stringify(payload), (key) =>
+        crossPromotionPlansApi.scheduleJob(payload, key),
+      ),
+    [admit],
+  );
+}
+
+/** Creates the posts a saved draft still lacks as a job. */
+export function useCrossPromotionResumeJob() {
+  const admit = useJobAdmission();
+  return useCallback(
+    (planId: string) =>
+      admit(planId, async (key) => {
+        const admission = await crossPromotionPlansApi.resumeJob(planId, key);
+        const ended = !WORKSPACE_JOB_ACTIVE_STATUSES.some(
+          (status) => status === admission.job.status,
+        );
+        // The answer to an earlier press was lost and its job has ended
+        // since. This press asks for a new attempt, not for that job again.
+        return admission.replayed && ended
+          ? crossPromotionPlansApi.resumeJob(
+              planId,
+              createRequestCorrelationId(),
+            )
+          : admission;
+      }),
+    [admit],
   );
 }
