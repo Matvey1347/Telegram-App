@@ -67,6 +67,7 @@ export class ScheduledTasksService
           `Scheduled task wake failed: ${sanitizeOperationalError(error)}`,
         ),
       () => [...this.inFlight],
+      () => this.registry.definitions().map((definition) => definition.key),
     );
   }
 
