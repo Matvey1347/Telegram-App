@@ -19,6 +19,14 @@ describe("EventMarker test-channel flag", () => {
       expect(screen.getByLabelText("Latest synced views")).toHaveTextContent(label);
     },
   );
+  it("shows requests and subscribers only once observed", () => {
+    const { rerender } = render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />);
+    expect(screen.queryByText(/заявок/)).toBeNull();
+    expect(screen.queryByText(/подп\./)).toBeNull();
+    rerender(<EventMarker event={{ ...baseEvent, kind: "VP", observedRequests: 12, observedSubscribers: 9 }} />);
+    expect(screen.getByText("12 заявок")).toBeTruthy();
+    expect(screen.getByText("9 подп.")).toBeTruthy();
+  });
   it("hides views when no measurement exists", () => {
     render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />);
     expect(screen.queryByLabelText("Latest synced views")).toBeNull();
