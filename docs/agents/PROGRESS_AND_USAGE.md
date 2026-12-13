@@ -96,13 +96,20 @@ node tools/agents/progress.mjs usage   # JSON для агента-оптимиз
 
 ### Автоматический сбор (`tools/agents/usage-collect.mjs`)
 
-Сборщик только читает локальные файлы на Mac владельца, сеть не трогает:
+Сборщик читает локальные наблюдения. Codex App Server поддерживает `account/rateLimits/read` для своей авторизованной сессии, но отдельный процесс CLI не удостоверяет профиль T3. Для Claude используется телеметрия Claude Code. Сборщик не запускает новые сессии и не меняет авторизацию:
 
 | Источник | Что берём |
 |---|---|
 | `~/.t3/userdata/logs/provider/events*.log` | Claude `rate_limit_event`: проценты 5-часового и 7-дневного окна; Codex `account/rateLimits/updated` по инстансу T3 |
 | `~/.codex/sessions/**.jsonl` | `rate_limits` и токены по аккаунту ChatGPT (`creator_account_id`) и рабочей папке |
 | `~/.claude/projects/*/*.jsonl` | токены Claude по рабочей папке |
+
+У каждой подписки `quotaState` равен `last_observation` или `unknown`.
+Для наблюдения сохраняются `quotaSource`, `observedAt` и время сброса каждого
+известного окна. Проценты отражают последнее измерение, даже если окно
+уже закончилось. Пропущенные окна остаются без процента. Codex использует только
+базовый лимит подписки, без дополнительных лимитов моделей. Для проверки Plus
+`codexInstanceQuotas` хранит наблюдения отдельно по инстансам T3.
 
 Задача определяется по папке worktree (`r1-…`, `claude-review-r3e`, `rv-r100o` = R10,
 `rv-o27` = PR #27 → задача по `links`). Токены переводятся в п.п. недели своего
@@ -126,11 +133,24 @@ node tools/agents/progress.mjs digest --deploys d.json --out /tmp/digest.html
     "<account-id>": { "label": "Codex Plus · Дмитрий", "blocked": true, "minFreeWeeklyPct": 20,
                       "evening": { "from": "20:00", "to": "22:00", "minFreeFiveHourPct": 30 } }
   },
-  "codexInstanceAccounts": { "<t3-instance>": "<account-id>" }
+  "codexInstanceAccounts": { "<plus-instance>": "<plus-account-id>", "<pro-instance>": "<pro-account-id>" },
+  "temporaryCodexPlus": {
+    "plusInstance": "<plus-instance>",
+    "proInstance": "<pro-instance>",
+    "accessConfirmed": false
+  }
 }
 ```
 
-- `blocked` — аккаунт не используется совсем (сейчас аккаунт Дмитрия Урывского).
+- `blocked` исключает аккаунт. Для временного маршрута укажите два разных
+  аккаунта уже настроенных инстансов T3. Только после подтверждения доступа к
+  Дима Plus снимите его `blocked` и установите `accessConfirmed: true`.
+  Достаточный резерв означает больше 20% свободной недели и больше 30%
+  свободного 5-часового окна с 15:00 до 22:00 по Варшаве. Для обоих окон
+  требуется наблюдение Plus от этого инстанса T3 за последний час, с будущими
+  датами сброса. Разрешение истекает 14 декабря 2026 года в 22:00 по Варшаве.
+  Если Plus пропущен, следующим кандидатом становится включённый Матвей Pro
+  при соблюдении его резерва. Маршрутизатор берёт только включённые инстансы T3.
 - `minFreeWeeklyPct` — сколько недели оставлять свободным (по умолчанию 10%).
 - `evening` — 5-часовой резерв на вечер; проверяется с `from − 5 ч` до `to`,
   чтобы окно, которое тянется в вечер, тоже оставило запас.

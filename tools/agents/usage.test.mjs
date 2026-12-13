@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { optimizationPlan } from "./digest-html.mjs";
-import { checkPolicy, inEveningGuard } from "./limits-policy.mjs";
+import { checkPolicy, enabledProviderInstances, inEveningGuard } from "./limits-policy.mjs";
 import { attribute, classifyCwd, collect, readT3Spend } from "./usage-collect.mjs";
 
 const DIMA = "acc-dima";
@@ -146,4 +146,63 @@ test("Fable stops at its own weekly cap while other Claude models continue", () 
   assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", model: "claude-opus-5-5", usage }), null);
   const reset = { accounts: [{ ...usage.accounts[0], fableWeeklyResetsAt: "2000-01-01T00:00:00Z" }] };
   assert.equal(checkPolicy({ instance: "claudeAgent", family: "claude", model: "claude-fable-5-2", usage: reset }), null);
+});
+
+test("temporary Plus requires an enabled profile, a confirmed grant and recent reserves before Warsaw cutoff", () => {
+  const grant = { plusInstance: "codex_2", proInstance: "codex_pro", accessConfirmed: true };
+  const routing = { ...config, temporaryCodexPlus: grant, accounts: { [DIMA]: { blocked: false } } };
+  const profile = { driver: "codex", enabled: true };
+  const instances = (enabled) => enabledProviderInstances({ providerInstances: {
+    codex: { ...profile, enabled: false }, codex_pro: profile, codex_2: { ...profile, enabled },
+  } }, routing).codex;
+  assert.deepEqual(instances(false), ["codex_pro"]);
+  assert.deepEqual(instances(true), ["codex_2", "codex_pro"]);
+  const now = new Date("2026-12-14T20:59:59Z");
+  const reading = {
+    plan: "plus", observedAt: "2026-12-14T20:30:00Z",
+    weeklyPct: 79, weeklyResetsAt: future, fiveHourPct: 69, fiveHourResetsAt: future,
+  };
+  const policy = { instance: "codex_2", family: "codex", config: routing, now };
+  const check = (windows, overrides = {}) => checkPolicy({
+    ...policy, usage: { codexInstanceQuotas: { codex_2: windows } }, ...overrides,
+  });
+  assert.equal(check(reading), null);
+  assert.match(check(reading, { now: new Date("2026-12-14T21:00:00Z") }), /доступа/);
+  assert.match(check(reading, { config: { ...routing, temporaryCodexPlus: { ...grant, accessConfirmed: false } } }), /доступа/);
+  assert.match(check(undefined), /не подтверждён/);
+  assert.match(check({ ...reading, weeklyPct: undefined }), /не подтверждён/);
+  assert.match(check({ ...reading, observedAt: "2026-12-14T19:00:00Z" }), /не подтверждён/);
+  assert.match(check({ ...reading, fiveHourResetsAt: "2026-12-14T20:50:00Z" }), /не подтверждён/);
+  assert.match(check({ ...reading, weeklyPct: 80 }), /резерв 20%/);
+  assert.match(check({ ...reading, fiveHourPct: 70 }), /резерв 30%/);
+});
+
+test("quota collection skips other Codex limit buckets and leaves omitted Claude windows unknown", () => {
+  const home = mkdtempSync(join(tmpdir(), "quota-"));
+  const logs = join(home, ".t3", "userdata", "logs", "provider");
+  mkdirSync(logs, { recursive: true });
+  const timestamp = (hour) => `2026-12-13T0${hour}:00:00Z`;
+  const line = (hour, payload) => `[${timestamp(hour)}] ${JSON.stringify({
+    providerSessionId: "provider-instance:codex_pro", event: { payload },
+  })}`;
+  const codex = (hour, limitId, windowDurationMins, usedPercent) => line(hour, {
+    method: "account/rateLimits/updated",
+    params: { rateLimits: { limitId, planType: "pro", primary: { windowDurationMins, usedPercent } } },
+  });
+  writeFileSync(join(logs, "events.test.log"), [
+    codex(0, "codex", 10080, 31),
+    codex(1, "premium", 10080, 99),
+    codex(2, "codex", 1440, 99),
+    line(3, { type: "rate_limit_event", rate_limit_info: { unifiedWindows: { five_hour: { utilization: 0 } } } }),
+  ].join("\n"));
+  const result = collect({ home, config });
+  const [claude, pro, plus] = ["claude", OWNER, DIMA].map((id) => result.accounts.find((account) => account.id === id));
+  assert.equal(claude.weeklyPct, undefined);
+  assert.equal(claude.fiveHourPct, 0);
+  assert.equal(claude.quotaState, "last_observation");
+  assert.equal(pro.weeklyPct, 31);
+  assert.equal(pro.quotaSource, "codex-t3-rate-limit-event");
+  assert.equal(pro.observedAt, timestamp(0));
+  assert.equal(plus.quotaState, "unknown");
+  assert.equal(plus.weeklyPct, undefined);
 });
