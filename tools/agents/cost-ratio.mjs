@@ -55,7 +55,7 @@ export function costActions(tasks, state) {
   }
   const ready = tasks.filter(task => task.status === "accepting");
   if (ready.length) {
-    actions.push(`На приёмке ${ready.length} задач. Сгруппировать проверки по тестовому воркспейсу и переиспользовать вход и данные; закрывать задачи по результатам сценариев.`);
+    actions.push(`В очереди приёмки: ${ready.length}. Сгруппировать проверки по тестовому воркспейсу и переиспользовать вход и данные; закрывать задачи по результатам сценариев.`);
   }
   return actions;
 }

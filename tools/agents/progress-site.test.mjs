@@ -12,7 +12,10 @@ const snapshot = {
   at: "2026-12-12T00:00:00.000Z",
   tasks: [task(1, "done", 1, "nexeloq"), task(2, "in_progress", 1, "nexeloq"), task(3, "queued", 1, "groshly"), task(4, "queued", 2, "nexeloq")],
   accounts: [],
-  merges: [{ number: 144, date: "2026-12-12", title: "R2: Исправление редактора" }],
+  merges: [
+    ...Array.from({ length: 10 }, (_, n) => ({ number: 160 - n, date: "2026-12-12", title: `PR ${160 - n}` })),
+    { number: 144, date: "2026-12-12", title: "R2: Исправление редактора" },
+  ],
   spend: {
     perTask: {
       1: { usd: 10, usdClaude: 10, usdCodex: 0, usdReview: 2, claude: 1, codex: 0, models: { "claude-opus-5-5": 6, "claude-sonnet-5-5": 4 }, sessions: 2, firstAt: null, lastAt: null },
@@ -45,7 +48,8 @@ test("overview shows done-of-total and no stage goal line", async () => {
   assert.doesNotMatch(view, /Цель этапа/);
   assert.doesNotMatch(html, /Nexeloq · Groshly/);
   assert.match(view, /Codex · gpt 6\.2-sol/);
-  assert.match(view, /Недавно в main[^]*pull\/144/);
+  assert.match(view, /Недавно в main[^]*pull\/160/);
+  assert.doesNotMatch(view, /pull\/144/);
   assert.match(await render("#task-2"), /Влито в main[^]*pull\/144/);
   assert.match(view, /href="#status-s1-in_progress"/);
 });

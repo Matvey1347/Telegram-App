@@ -128,7 +128,7 @@ function mergeLinks(merges){
   return merges.map(({number,title,date})=>`<a class="row" href="https://github.com/Matvey1347/Telegram-App/pull/${Number(number)}"><span>#${Number(number)} ${esc(title)}</span><span class="muted small">${esc(date)}</span><span class="chev">›</span></a>`).join("");
 }
 function recentDelivery(){
-  const merges=SNAP.merges??[];
+  const merges=(SNAP.merges??[]).slice(0,8);
   if(!merges.length)return "";
   return `<div class="card"><h2>Недавно в main</h2>${mergeLinks(merges)}</div>`;
 }

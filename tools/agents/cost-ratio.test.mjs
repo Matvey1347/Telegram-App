@@ -38,7 +38,7 @@ test("optimization identifies the largest active spend and the acceptance queue"
   const actions = costActions(tasks, usage);
   assert.match(actions[0], /claude-opus-5-5.*\$80/);
   assert.match(actions[1], /#2.*\$20.*R75/);
-  assert.match(actions[2], /На приёмке 1 задач/);
+  assert.match(actions[2], /В очереди приёмки: 1/);
 });
 
 test("digest and site snapshot carry the ratio line", () => {

@@ -93,9 +93,9 @@ export function mainSha(ref = TASKS_REF()) {
   try { return gitRun(["rev-parse", ref]).trim(); } catch { return ""; }
 }
 
-export function recentMerges(ref = TASKS_REF(), root = ROOT) {
+export function mergedPullRequests(ref = TASKS_REF(), root = ROOT) {
   try {
-    const fields = gitRun(["log", "--first-parent", "--merges", "-z", "-8", "--format=%cs%x00%s%x00%b", ref], root).split("\0");
+    const fields = gitRun(["log", "--first-parent", "--merges", "-z", "--format=%cs%x00%s%x00%b", ref], root).split("\0");
     const merges = [];
     for (let i = 0; i + 2 < fields.length; i += 3) {
       const [date, subject, body] = fields.slice(i, i + 3);
@@ -260,7 +260,7 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
     tasks ??= loadMainTasks(); // only after the throttle: ~100 git calls are not paid on every request
     const state = collect({ tasks, config: readConfig() });
     saveUsageState(state);
-    const snap = buildSnapshot({ tasks, state, merges: recentMerges(sha || TASKS_REF()) });
+    const snap = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()) });
     // Skip the deploy when nothing a viewer can see changed, and cap deploys per day (Vercel Hobby: 100 for the team).
     const sig = siteSignature(snap);
     const sigFile = join(dir, "site-last-signature");
@@ -328,11 +328,11 @@ function main([cmd, ...rest]) {
       writeFileSync(o.out.replace(/\.html?$/, "") + ".attachments.json", JSON.stringify(attachments));
     }
     // Every digest run adds one snapshot to the history site; --publish deploys it.
-    if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan, merges: recentMerges() }));
+    if (!o["no-snapshot"]) saveSnapshot(buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests() }));
     if (o.publish) publish();
     console.log(o.out ? subject : html);
   } else if (cmd === "site") {
-    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(), state: readUsageState(), merges: recentMerges() }));
+    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(), state: readUsageState(), merges: mergedPullRequests() }));
     publish(!o["no-deploy"]);
   } else if (cmd === "collect") {
     const state = collect({ tasks: loadMainTasks(), config: readConfig() });
