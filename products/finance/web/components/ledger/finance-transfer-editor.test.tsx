@@ -318,11 +318,16 @@ describe("FinanceTransferEditor", () => {
       accounts: [account("a", "Cash"), eur("b", "Euro")],
     });
     pick(/Euro.*EUR/);
-    fireEvent.change(screen.getAllByRole("textbox")[0], {
-      target: { value: "200" },
-    });
+    const sent = screen.getAllByRole("textbox")[0] as HTMLInputElement;
+    for (const invalid of ["12.", "1e3", "0"]) {
+      fireEvent.change(sent, { target: { value: invalid } });
+      expect(sent).toHaveAttribute("aria-invalid", "true");
+      fireEvent.submit(sent.form!);
+      expect(apiMocks.createTransfer).not.toHaveBeenCalled();
+    }
+    fireEvent.change(sent, { target: { value: "200" } });
     const amount = screen.getAllByRole("textbox")[1] as HTMLInputElement;
-    for (const invalid of ["12.", "1e3"]) {
+    for (const invalid of ["12.", "1e3", "0"]) {
       fireEvent.change(amount, { target: { value: invalid } });
       expect(amount).toHaveAttribute("aria-invalid", "true");
       expect(screen.getByText(/enter a positive amount/i)).toBeInTheDocument();
