@@ -4,7 +4,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 
 export const WATCH_INTERVAL_S = 300; // 5 minutes: polling of the git ref, work only on change
 export const LAUNCHD_LABEL = "com.nexeloq.progress-watch";
@@ -37,7 +37,7 @@ export function launchdPlist({ node, script, root, home = homedir() }) {
 <plist version="1.0"><dict>
 <key>Label</key><string>${LAUNCHD_LABEL}</string>
 <key>ProgramArguments</key><array>${args}</array>
-<key>EnvironmentVariables</key><dict><key>NEXELOQ_PUBLISHER_ROOT</key><string>${esc(root)}</string><key>HOME</key><string>${esc(home)}</string><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+<key>EnvironmentVariables</key><dict><key>NEXELOQ_PUBLISHER_ROOT</key><string>${esc(root)}</string><key>HOME</key><string>${esc(home)}</string><key>PATH</key><string>${esc([dirname(node), "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"].join(":"))}</string></dict>
 <key>WorkingDirectory</key><string>${esc(root)}</string>
 <key>StartInterval</key><integer>${WATCH_INTERVAL_S}</integer>
 <key>RunAtLoad</key><true/>
