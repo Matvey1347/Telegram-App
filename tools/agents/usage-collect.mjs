@@ -17,6 +17,8 @@
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join } from "node:path";
+import { readCodexQuota } from "./codex-quota-read.mjs";
+import { DIMA_NIGHT } from "./limits-policy.mjs";
 import { normalizeModel, priceUsd } from "./pricing.mjs";
 
 const HOME = homedir();
@@ -79,8 +81,15 @@ const recent = (sinceMs) => (p) => {
   }
 };
 
-const pct = (x) => (x === undefined || x === null ? undefined : Math.round(x * 10) / 10);
-const secToIso = (s) => (s ? new Date(s * 1000).toISOString() : undefined);
+const pct = (x) => Number.isFinite(x) && x >= 0 ? x : undefined;
+const secToIso = (s) => Number.isFinite(s) && s > 0 && s < 8.64e12
+  ? new Date(s * 1000).toISOString() : undefined;
+const utilizationPct = (window) => {
+  const value = pct(window?.utilization);
+  return value === undefined ? undefined : value * 100;
+};
+const newer = (at, prior) => Number.isFinite(Date.parse(at)) &&
+  (!prior || Date.parse(at) > Date.parse(prior));
 
 // Latest limit reading per Claude account and per Codex T3 instance.
 export function limitsFromT3Logs(logDir) {
@@ -89,36 +98,38 @@ export function limitsFromT3Logs(logDir) {
   for (const file of walk(logDir, (p) => /events.*\.log(\.\d+)?$/.test(p))) {
     for (const { prefix, value } of jsonLines(file)) {
       const at = /\[([^\]]+)\]/.exec(prefix)?.[1] ?? "";
-      const text = JSON.stringify(value);
-      if (text.includes('"rate_limit_event"')) {
-        const info = findKey(value, "rate_limit_info");
+      const event = value.event?.payload;
+      if (event?.type === "rate_limit_event") {
+        const info = event.rate_limit_info;
         const w = info?.unifiedWindows;
-        if (w && at > (claude.observedAt ?? "")) {
-          Object.assign(claude, {
-            observedAt: at,
-            fiveHourPct: pct((w.five_hour?.utilization ?? 0) * 100),
-            fiveHourResetsAt: secToIso(w.five_hour?.resetsAt),
-            weeklyPct: pct((w.seven_day?.utilization ?? 0) * 100),
-            weeklyResetsAt: secToIso(w.seven_day?.resetsAt),
-            status: info.status,
-          });
-          // Max shows Fable as its own weekly bar (capped share of the weekly limit).
-          const fableKey = Object.keys(w).find((k) => /fable/i.test(k));
-          if (fableKey)
-            Object.assign(claude, {
-              fableWeeklyPct: pct((w[fableKey].utilization ?? 0) * 100),
-              fableWeeklyResetsAt: secToIso(w[fableKey].resetsAt),
-            });
-        }
-      } else if (text.includes("rateLimits")) {
-        const rl = findKey(value, "rateLimits");
-        const inst = /provider-instance:([^:"]+)/.exec(text)?.[1];
-        if (!rl?.primary || !inst) continue;
-        if (at <= (codexByInstance[inst]?.observedAt ?? "")) continue;
+        if (!w || !newer(at, claude.observedAt)) continue;
+        const fable = Object.entries(w).find(([key]) => /fable/i.test(key))?.[1];
+        const fiveHourPct = utilizationPct(w.five_hour);
+        const weeklyPct = utilizationPct(w.seven_day);
+        const fableWeeklyPct = utilizationPct(fable);
+        if ([fiveHourPct, weeklyPct, fableWeeklyPct].every((usage) => usage === undefined)) continue;
+        Object.assign(claude, {
+          observedAt: at,
+          quotaSource: "claude-rate-limit-event",
+          fiveHourPct,
+          fiveHourResetsAt: secToIso(w.five_hour?.resetsAt),
+          weeklyPct,
+          weeklyResetsAt: secToIso(w.seven_day?.resetsAt),
+          fableWeeklyPct,
+          fableWeeklyResetsAt: secToIso(fable?.resetsAt),
+          status: info.status,
+        });
+      } else if (event?.method === "account/rateLimits/updated") {
+        const rl = event.params?.rateLimits;
+        const inst = /provider-instance:([^:"]+)/.exec(value.providerSessionId ?? "")?.[1];
+        if (!inst || !isSubscriptionLimit(rl?.limitId) || !newer(at, codexByInstance[inst]?.observedAt)) continue;
+        const windows = codexWindows(rl?.primary, rl?.secondary, "usedPercent", "windowDurationMins", "resetsAt");
+        if (!Object.keys(windows).length) continue;
         codexByInstance[inst] = {
           observedAt: at,
+          quotaSource: "codex-t3-rate-limit-event",
           plan: rl.planType ?? undefined,
-          ...codexWindows(rl.primary, rl.secondary, "usedPercent", "windowDurationMins", "resetsAt"),
+          ...windows,
         };
       }
     }
@@ -126,15 +137,7 @@ export function limitsFromT3Logs(logDir) {
   return { claude, codexByInstance };
 }
 
-function findKey(obj, key, depth = 0) {
-  if (!obj || typeof obj !== "object" || depth > 8) return undefined;
-  if (key in obj) return obj[key];
-  for (const v of Object.values(obj)) {
-    const hit = findKey(v, key, depth + 1);
-    if (hit !== undefined) return hit;
-  }
-  return undefined;
-}
+const isSubscriptionLimit = (id) => id == null || id === "codex";
 
 // Codex reports two windows; the 300-minute one is the 5-hour limit and the
 // 10080-minute one is the week. A plan without a 5-hour window reports only
@@ -144,8 +147,10 @@ function codexWindows(primary, secondary, usedKey, minsKey, resetKey) {
   for (const w of [primary, secondary]) {
     if (!w) continue;
     const mins = w[minsKey];
-    const target = mins && mins <= 600 ? "fiveHour" : "weekly";
-    out[`${target}Pct`] = pct(w[usedKey]);
+    const target = { 300: "fiveHour", 10080: "weekly" }[mins];
+    const used = pct(w[usedKey]);
+    if (!target || used === undefined) continue;
+    out[`${target}Pct`] = used;
     out[`${target}ResetsAt`] = secToIso(w[resetKey]);
   }
   return out;
@@ -174,15 +179,16 @@ export function codexSessions(sessionDir, sinceMs) {
       const usage = p.info?.total_token_usage;
       if (usage) total = usage;
       const rl = p.rate_limits;
-      if (rl?.primary && account) {
-        const a = (accounts[account] ??= { id: account });
-        if ((j.timestamp ?? "") > (a.observedAt ?? "")) {
-          Object.assign(a, {
-            observedAt: j.timestamp,
-            plan: rl.plan_type ?? a.plan,
-            ...codexWindows(rl.primary, rl.secondary, "used_percent", "window_minutes", "resets_at"),
-          });
-        }
+      if (rl && account && isSubscriptionLimit(rl.limit_id) && newer(j.timestamp, accounts[account]?.observedAt)) {
+        const windows = codexWindows(rl.primary, rl.secondary, "used_percent", "window_minutes", "resets_at");
+        if (!Object.keys(windows).length) continue;
+        accounts[account] = {
+          id: account,
+          observedAt: j.timestamp,
+          quotaSource: "codex-session-rate-limit",
+          plan: rl.plan_type ?? undefined,
+          ...windows,
+        };
       }
     }
     if (total) {
@@ -327,11 +333,11 @@ export function attribute({ accounts, spend, tasks }) {
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
-export function buildAccounts({ t3, codex, config }) {
+export function buildAccounts({ t3, codex, config, codexQuotaReads = {} }) {
   const policy = config.accounts ?? {};
   const out = [];
   const claudePolicy = policy.claude ?? {};
-  out.push({ id: "claude", provider: "claude", label: claudePolicy.label ?? "Claude Max", ...claudePolicy, ...t3.claude, instances: ["claudeAgent"] });
+  out.push({ id: "claude", provider: "claude", label: claudePolicy.label ?? "Claude Max", ...claudePolicy, ...t3.claude, quotaState: t3.claude.observedAt ? "last_observation" : "unknown", instances: ["claudeAgent"] });
   const instanceAccount = config.codexInstanceAccounts ?? {};
   const ids = new Set([...Object.keys(codex.accounts), ...Object.values(instanceAccount)]);
   for (const id of ids) {
@@ -341,11 +347,28 @@ export function buildAccounts({ t3, codex, config }) {
     let live = {};
     for (const i of instances) {
       const r = t3.codexByInstance[i];
-      if (r && r.observedAt > (live.observedAt ?? "")) live = r;
+      if (r && newer(r.observedAt, live.observedAt)) live = r;
     }
-    const latest = (live.observedAt ?? "") > (fromSessions.observedAt ?? "") ? { ...fromSessions, ...live } : fromSessions;
+    const route = config.temporaryCodexPlus;
+    const preferred = [route?.bogdanInstance, route?.plusInstance, route?.proInstance].find((i) => instances.includes(i));
+    const direct = preferred ? codexQuotaReads[preferred] :
+      instances.map((i) => codexQuotaReads[i]).find(Boolean);
+    const latest = direct ?? (newer(live.observedAt, fromSessions.observedAt) ? live : fromSessions);
     const p = policy[id] ?? {};
-    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...latest, id, instances });
+    out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, ...latest, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
+  }
+  const route = config.temporaryCodexPlus;
+  for (const [role, instance, label] of [
+    ["bogdan", route?.bogdanInstance, "Codex Plus · Богдан"],
+    ["dima", route?.plusInstance, "Codex Plus · Дмитрий"],
+  ]) {
+    const account = instance && out.find((a) => a.id === config.codexInstanceAccounts?.[instance]);
+    if (role === "dima" && !instance) continue;
+    const reserve = role === "bogdan"
+      ? { minFreeWeeklyPct: 20, minFreeFiveHourPct: 20, blocked: !instance || route.bogdanAccessConfirmed !== true }
+      : { minFreeWeeklyPct: 20, evening: DIMA_NIGHT };
+    if (account) Object.assign(account, { label, ...reserve });
+    else out.push({ label, provider: "codex", quotaState: "unknown", ...reserve });
   }
   return out;
 }
@@ -371,14 +394,35 @@ export function readT3Spend(home = HOME) {
   }
 }
 
-export function collect({ tasks = [], now = Date.now(), home = HOME, config = readConfig() } = {}) {
+export function collect({ tasks = [], now = Date.now(), home = HOME, t3Home = join(home, ".t3"), config = readConfig(), codexQuotaReads = {} } = {}) {
   // Dollars are kept for the whole history the agents left on disk.
   const since = now - 120 * 24 * 3600 * 1000;
-  const t3 = limitsFromT3Logs(join(home, ".t3", "userdata", "logs", "provider"));
+  const t3 = limitsFromT3Logs(join(t3Home, "userdata", "logs", "provider"));
   const codex = codexSessions(join(home, ".codex", "sessions"), since);
   const spend = [...codex.spend, ...claudeSessions(join(home, ".claude", "projects"), since)];
-  const accounts = buildAccounts({ t3, codex, config });
-  return { at: new Date(now).toISOString(), accounts, t3Spend: readT3Spend(home), ...attribute({ accounts, spend, tasks }) };
+  const accounts = buildAccounts({ t3, codex, config, codexQuotaReads });
+  return { at: new Date(now).toISOString(), accounts, codexQuotaReads, codexInstanceQuotas: t3.codexByInstance, t3Spend: readT3Spend(home), ...attribute({ accounts: accounts.filter((a) => a.id), spend, tasks }) };
+}
+
+// A fresh read is opt-in per exact profile. A failed read is retained as an
+// observation, so cached percentages cannot masquerade as current usage.
+export async function collectWithQuotaReads(options = {}) {
+  const { config = readConfig(), t3Home = join(HOME, ".t3") } = options;
+  let profiles = {};
+  try {
+    profiles = JSON.parse(readFileSync(join(t3Home, "userdata", "settings.json"), "utf8")).providerInstances ?? {};
+  } catch {}
+  const route = config.temporaryCodexPlus;
+  const ids = new Set([route?.bogdanInstance, route?.plusInstance, route?.proInstance,
+    ...Object.keys(config.codexQuotaBindings ?? {})].filter(Boolean));
+  const reads = await Promise.all([...ids].map(async (id) => {
+    const { limit, ...reading } = await readCodexQuota({
+      profile: profiles[id], binding: config.codexQuotaBindings?.[id], accountId: config.codexInstanceAccounts?.[id],
+    });
+    return [id, limit ? { ...reading, plan: limit.planType,
+      ...codexWindows(limit.primary, limit.secondary, "usedPercent", "windowDurationMins", "resetsAt") } : reading];
+  }));
+  return collect({ ...options, config, t3Home, codexQuotaReads: Object.fromEntries(reads) });
 }
 
 export function readUsageState(file = USAGE_FILE) {

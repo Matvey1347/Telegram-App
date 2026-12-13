@@ -10,8 +10,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { loadMainTasks } from "./progress.mjs";
 import { overBudget } from "./token-budget.mjs";
-import { checkPolicy } from "./limits-policy.mjs";
-import { collect, readConfig, saveUsageState } from "./usage-collect.mjs";
+import { checkPolicy, enabledProviderInstances } from "./limits-policy.mjs";
+import { collectWithQuotaReads, readConfig, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
 // Inside a T3 thread the CLI may be off PATH; T3 exports its location.
 const T3_BIN = process.env.T3CODE_CLI_PATH ?? "t3";
@@ -27,7 +27,6 @@ const COOLDOWN_MS = { claude: 60 * 60 * 1000, codex: 5 * 60 * 60 * 1000 };
 // Machine-local order of Codex accounts: the ones listed in
 // NEXELOQ_CODEX_FIRST (comma separated) or in config.json "codexFirst" are
 // tried before the rest, so the account with a 5-hour window is spent first.
-const CONFIG_FILE = join(dirname(STATE_FILE), "config.json");
 const START_PROBE_MS = 150 * 1000;
 
 const CLAUDE = (model, effort) => ({
@@ -109,26 +108,10 @@ function saveState(state) {
   });
 }
 
-// Provider instances come from the local T3 settings, so a second Codex
-// account is used automatically when the first one is out of usage.
-function providerInstances() {
+function providerInstances(config) {
   const settings = readJson(join(T3_HOME, "userdata", "settings.json"), {});
-  const out = { claude: [], codex: [] };
-  for (const [id, inst] of Object.entries(settings.providerInstances ?? {})) {
-    if (inst.enabled === false) continue;
-    if (inst.driver === "claudeAgent") out.claude.push(id);
-    if (inst.driver === "codex") out.codex.push(id);
-  }
-  const first = (
-    process.env.NEXELOQ_CODEX_FIRST?.split(",") ??
-    readJson(CONFIG_FILE, {}).codexFirst ??
-    []
-  ).map((id) => id.trim());
-  const rank = (id) => (first.includes(id) ? first.indexOf(id) : first.length);
-  out.codex.sort((a, b) => rank(a) - rank(b));
-  if (out.claude.length === 0) out.claude.push("claudeAgent");
-  if (out.codex.length === 0) out.codex.push("codex");
-  return out;
+  const first = process.env.NEXELOQ_CODEX_FIRST?.split(",").map((id) => id.trim());
+  return enabledProviderInstances(settings, { ...config, codexFirst: first ?? config.codexFirst });
 }
 
 function isExhausted(state, instance, now = Date.now()) {
@@ -322,9 +305,8 @@ function parseArgs(argv) {
   return opts;
 }
 
-// Fresh limit percentages from the local agent logs; a read failure only
-// means the percent reserves cannot be checked, never that routing stops.
-function currentUsage() {
+// If collection fails, keep the last observations for established accounts.
+async function currentUsage(config) {
   let tasks = [];
   try {
     tasks = loadMainTasks();
@@ -333,22 +315,22 @@ function currentUsage() {
   }
   let usage;
   try {
-    usage = collect({ tasks, config: readConfig(dirname(STATE_FILE)) });
+    usage = await collectWithQuotaReads({ tasks, config, t3Home: T3_HOME });
     saveUsageState(usage, dirname(STATE_FILE));
-  } catch (error) {
-    console.error(`usage not read (${error.message}); percent reserves not checked`);
-    return { accounts: [] };
+  } catch {
+    console.error("Quota collection failed; using last saved account observations");
+    return { accounts: readUsageState(join(dirname(STATE_FILE), "usage-state.json"))?.accounts ?? [] };
   }
   for (const flag of overBudget(tasks, usage.perTask))
     console.error(`over budget #${flag.id} ${flag.title}: ${flag.reason}`);
   return usage;
 }
 
-function status() {
+async function status() {
   const state = loadState();
-  const instances = providerInstances();
   const config = readConfig(dirname(STATE_FILE));
-  const usage = currentUsage();
+  const instances = providerInstances(config);
+  const usage = await currentUsage(config);
   for (const [family, ids] of Object.entries(instances)) {
     for (const id of ids) {
       const until = state.exhausted[id];
@@ -363,7 +345,7 @@ function status() {
   }
 }
 
-function main() {
+async function main() {
   const [command, ...argv] = process.argv.slice(2);
   if (command === "status") return status();
   if (command === "reset") {
@@ -404,9 +386,9 @@ function main() {
     process.exit(69);
   }
   const state = loadState();
-  const instances = providerInstances();
   const config = readConfig(dirname(STATE_FILE));
-  const usage = currentUsage();
+  const instances = providerInstances(config);
+  const usage = await currentUsage(config);
   let attempts = 0;
   for (const candidate of routeCandidates(opts)) {
     for (const instance of instances[candidate.family]) {
@@ -425,6 +407,9 @@ function main() {
       refreshGraph();
       // A failed attempt may already have claimed the branch name, so every
       // later attempt gets its own suffix instead of failing on a duplicate.
+      if (!providerInstances(config)[candidate.family].includes(instance) ||
+          checkPolicy({ instance, family: candidate.family, model: candidate.model, config,
+            usage: config.codexQuotaBindings?.[instance] ? await currentUsage(config) : usage })) continue;
       attempts += 1;
       const branch =
         opts.branch && attempts > 1
@@ -466,5 +451,5 @@ if (
     );
     process.exit(69);
   }
-  main();
+  await main();
 }

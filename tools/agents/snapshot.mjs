@@ -21,12 +21,24 @@ export const LOGOS = {
   groshly: "https://www.nexeloq.com/brand/groshly-icon.png",
 };
 
+const accountDisplayFields = [
+  "label", "provider", "blocked", "skippedUntil", "weeklyPct", "fiveHourPct", "fableWeeklyPct",
+  "weeklyResetsAt", "fiveHourResetsAt", "fableWeeklyResetsAt", "observedAt", "quotaSource", "quotaState",
+  "error", "minFreeWeeklyPct", "minFreeFiveHourPct", "weeklyReserveLabel", "fableMaxWeeklyPct",
+];
+const displayAccounts = (accounts = []) => accounts.map((account) => ({
+  ...Object.fromEntries(accountDisplayFields.filter((key) => Object.hasOwn(account, key)).map((key) => [key, account[key]])),
+  ...(account.evening && { evening: {
+    from: account.evening.from, to: account.evening.to, minFreeFiveHourPct: account.evening.minFreeFiveHourPct,
+  } }),
+}));
+
 export function buildSnapshot({ tasks, state, deploys, plan, merges = [], mainCommit, now = new Date() }) {
   return {
     at: now.toISOString(),
     mainCommit,
     tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
-    accounts: state?.accounts ?? [],
+    accounts: displayAccounts(state?.accounts),
     spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null },
     budget: summarizeBudget(tasks, state?.perTask ?? {}),
     deploys: deploys ?? null,
@@ -56,7 +68,7 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
   const index = [];
   for (const f of files) {
     const snap = JSON.parse(readFileSync(join(snapDir, f), "utf8"));
-    writeFileSync(join(data, f), JSON.stringify(snap));
+    writeFileSync(join(data, f), JSON.stringify({ ...snap, accounts: displayAccounts(snap.accounts) }));
     index.push({ file: f, at: snap.at, ...summary(snap) });
   }
   index.sort((a, b) => a.at.localeCompare(b.at));
