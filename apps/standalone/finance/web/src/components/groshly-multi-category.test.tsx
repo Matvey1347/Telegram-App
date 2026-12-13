@@ -59,11 +59,12 @@ describe("Groshly expense category multiselect", () => {
     data.categories = data.categories.map((category) =>
       category.id === "c2" ? { ...category, name: "Archived category", nameEn: "Archived category", archivedAt: "2026-01-01" } : category,
     );
-    data.transactions = [{
+    const expense = {
       ...data.transactions[0],
       title: "Saved split expense",
       splits: [{ categoryId: "c4" }, { categoryId: "c2" }],
-    }] as typeof data.transactions;
+    };
+    data.transactions = [expense];
     const save = vi.fn().mockResolvedValue(data);
     render(<App initialData={data} onSaveLedgerEntry={save} />);
     fireEvent.click(screen.getByText("Saved split expense"));
