@@ -10,7 +10,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { LOCAL_SITE_DIR, SITE_URL, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
+import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
+import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -223,7 +224,9 @@ function recordPublication(dir, state) {
 }
 
 function publish({ dir, deploy = true, signature, mainCommit } = {}) {
-  const { out, snapshots, latest } = buildSite(deploy ? {} : { out: LOCAL_SITE_DIR });
+  // Only the designated checkout deploys; a local build never touches the published snapshots.
+  if (deploy && !isPublisherCheckout(ROOT)) return "not-publisher";
+  const { out, snapshots, latest } = buildSite(deploy ? {} : { out: LOCAL_SITE_DIR, snapDir: LOCAL_SNAP_DIR });
   console.error(`site: ${snapshots} snapshots in ${out}`);
   if (!deploy) return "built";
   const previous = readPublication(dir);
@@ -267,6 +270,7 @@ export function siteSignature({ tasks, spend, merges = [] }) {
 // executor report, so the site follows the work instead of a 4-hour timer.
 // Throttled (15 min, 5 min when forced) and single-flight so bursts cost one deploy.
 export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false, deploy = true } = {}) {
+  if (deploy && !isPublisherCheckout(ROOT)) return "not-publisher";
   const dir = join(process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents"));
   const stamp = join(dir, deploy ? "site-last-publish" : "site-last-local-build");
   const lock = join(dir, "site-publish.lock");
@@ -311,7 +315,7 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
       writeFileSync(attempt, snap.at);
       return "daily-cap";
     }
-    if (!keepPending) saveSnapshot(snap);
+    if (!keepPending) saveSnapshot(snap, deploy ? SNAP_DIR : LOCAL_SNAP_DIR);
     if (deploy) writeFileSync(attempt, snap.at);
     const result = publish({ dir, deploy, signature: sig, mainCommit: sha });
     if (result === "published" || result === "built") writeFileSync(stamp, snap.at);
@@ -378,8 +382,8 @@ async function main([cmd, ...rest]) {
     }
     console.log(o.out ? subject : html);
   } else if (cmd === "site") {
-    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(sha || TASKS_REF()), state: readUsageState(), merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha }));
-    publish({ dir, deploy: !o["no-deploy"] });
+    if (o.snapshot) saveSnapshot(buildSnapshot({ tasks: loadMainTasks(sha || TASKS_REF()), state: readUsageState(), merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha }), o["no-deploy"] ? LOCAL_SNAP_DIR : SNAP_DIR);
+    console.error(`site: ${publish({ dir, deploy: !o["no-deploy"] })}`);
   } else if (cmd === "collect") {
     const state = await collectWithQuotaReads({ tasks: loadMainTasks(), config: readConfig() });
     saveUsageState(state);
@@ -402,10 +406,29 @@ async function main([cmd, ...rest]) {
   } else if (cmd === "publish") {
     console.error(`site: ${publishNow({ force: !!o.force, deploy: !o["no-deploy"] })}`);
   } else if (cmd === "watch") {
-    // Event-driven refresh without a manual run: a main merge moves the SHA, publishNow throttles to 5 minutes.
-    const tick = () => { try { console.error(`site: ${publishNow({ deploy: !o["no-deploy"] })}`); } catch (e) { console.error(`watch: ${e.message}`); } };
+    // Polls the origin/main ref every 5 minutes (a git fetch is the only idle work); collection
+    // and deploy happen only when the SHA moved or a failed publication is pending.
+    const shaFile = join(dir, "site-last-main-sha");
+    const tick = () => {
+      try {
+        const handledSha = existsSync(shaFile) ? readFileSync(shaFile, "utf8") : "";
+        console.error(`site: ${watchTick({ sha: mainSha(), handledSha, pending: readPublication(dir).pending, publish: () => publishNow({ deploy: !o["no-deploy"] }) })}`);
+      } catch (e) { console.error(`watch: ${e.message}`); }
+    };
     tick();
-    setInterval(tick, 5 * 60_000);
+    if (!o.once) setInterval(tick, 5 * 60_000);
+  } else if (cmd === "watch-install" || cmd === "watch-uninstall") {
+    // One-time dev-only launchd agent on the publisher checkout; no logs, no daemon, no new service.
+    const plist = join(homedir(), "Library", "LaunchAgents", `${LAUNCHD_LABEL}.plist`);
+    const domain = `gui/${process.getuid()}`;
+    const launchctl = (...a) => { try { execFileSync("launchctl", a, { stdio: "ignore" }); } catch {} };
+    launchctl("bootout", `${domain}/${LAUNCHD_LABEL}`);
+    if (cmd === "watch-uninstall") { try { unlinkSync(plist); } catch {} return; }
+    if (!isPublisherCheckout(ROOT)) throw new Error("install the watcher from the publisher checkout (primary checkout or NEXELOQ_PUBLISHER_ROOT)");
+    mkdirSync(dirname(plist), { recursive: true });
+    writeFileSync(plist, launchdPlist({ node: process.execPath, script: join(ROOT, "tools", "agents", "progress.mjs"), root: ROOT }));
+    launchctl("bootstrap", domain, plist);
+    console.error(`watcher installed: ${plist}`);
   } else if (cmd === "models") {
     // Spend per model on queue tasks, in API-price equivalent dollars.
     const tasks = loadMainTasks();
@@ -432,7 +455,7 @@ async function main([cmd, ...rest]) {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--no-deploy]");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
   }
 }
 

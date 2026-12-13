@@ -156,7 +156,7 @@ echo 'https://fixture.vercel.app'
 `, { mode: 0o700 });
   const main = spawnSync("git", ["rev-parse", "--verify", "origin/main"], { encoding: "utf8" });
   const sha = (main.status === 0 ? main.stdout : execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })).trim();
-  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_PUBLISHER_ROOT: fileURLToPath(new URL("../..", import.meta.url)), NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
   const run = (args, limit = "0") => {
     const result = spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8", env: { ...env, TEST_VERCEL_LIMIT: limit } });
     assert.equal(result.status, 0, result.stderr);
@@ -215,6 +215,7 @@ echo 'https://fixture.vercel.app'
   assert.match(run(["site", "--no-deploy"]).stderr, /site-local/);
   assert.equal(read("site/data/index.json"), productionIndex);
   assert.match(run(["publish", "--no-deploy"]).stderr, /throttled/);
-  assert.equal(history().length, 2);
+  // Local --no-deploy builds keep their snapshots apart: the published history is not written over.
+  assert.equal(history().length, 1);
   assert.equal(release().publishedAt, latest.at);
 });

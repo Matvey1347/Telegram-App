@@ -1,0 +1,48 @@
+// Development-only: who may deploy the owner's progress site, and when the watcher
+// has anything to do. Never imported by application runtime.
+// Publisher = the primary (non-worktree) checkout, or the one named by NEXELOQ_PUBLISHER_ROOT.
+import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { homedir } from "node:os";
+import { join, resolve } from "node:path";
+
+export const WATCH_INTERVAL_S = 300; // 5 minutes: polling of the git ref, work only on change
+export const LAUNCHD_LABEL = "com.nexeloq.progress-watch";
+
+const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
+const git = (root, args) => execFileSync("git", ["-C", root, ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+
+export function isPublisherCheckout(root, env = process.env) {
+  if (env.NEXELOQ_PUBLISHER_ROOT) return real(env.NEXELOQ_PUBLISHER_ROOT) === real(root);
+  try {
+    // A linked worktree has its own git dir; the primary checkout's equals the common one.
+    return real(join(root, git(root, ["rev-parse", "--git-dir"]))) === real(join(root, git(root, ["rev-parse", "--git-common-dir"])));
+  } catch { return false; }
+}
+
+// One watcher tick. The ref poll is the only work when nothing moved: no collection, no deploy.
+// New SHAs coalesce (publish always uses the latest); pending (failed/capped) is retried.
+export function watchTick({ sha, handledSha, pending, publish }) {
+  if (!sha) return "offline";
+  if (sha === handledSha && !pending) return "idle";
+  return publish();
+}
+
+export function launchdPlist({ node, script, root, home = homedir() }) {
+  const esc = (s) => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
+  const args = [node, script, "watch", "--once"].map((a) => `<string>${esc(a)}</string>`).join("");
+  // No log files: output goes to /dev/null so nothing is collected on disk.
+  return `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>${LAUNCHD_LABEL}</string>
+<key>ProgramArguments</key><array>${args}</array>
+<key>EnvironmentVariables</key><dict><key>NEXELOQ_PUBLISHER_ROOT</key><string>${esc(root)}</string><key>HOME</key><string>${esc(home)}</string><key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string></dict>
+<key>WorkingDirectory</key><string>${esc(root)}</string>
+<key>StartInterval</key><integer>${WATCH_INTERVAL_S}</integer>
+<key>RunAtLoad</key><true/>
+<key>StandardOutPath</key><string>/dev/null</string>
+<key>StandardErrorPath</key><string>/dev/null</string>
+</dict></plist>
+`;
+}
