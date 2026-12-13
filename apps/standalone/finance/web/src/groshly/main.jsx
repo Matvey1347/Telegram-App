@@ -561,14 +561,15 @@ function TransactionForm({kind,editing,prefill,embedded=false,recurringMode=fals
   (debt.currency||data.accounts.find(a=>a.id===debt.accountId)?.currency)===from?.currency
  )),[data.debts,data.accounts,from?.currency]);
  const eligibleDebtIds=useMemo(()=>new Set(eligibleDebts.map(debt=>debt.id)),[eligibleDebts]);
- useEffect(()=>{
+ const [previousDebtIds,setPreviousDebtIds]=useState(eligibleDebtIds);
+ if(previousDebtIds!==eligibleDebtIds){
+  setPreviousDebtIds(eligibleDebtIds);
   const isStale=row=>row.debtId&&row.debtId!=='new'&&!eligibleDebtIds.has(row.debtId);
-  setF(current=>{
-   if(!current.sharedRows?.some(isStale))return current;
-   const sharedRows=current.sharedRows.map(row=>isStale(row)?{...row,debtId:'new',person:''}:row);
-   return {...current,sharedRows};
-  });
- },[eligibleDebtIds]);
+  if(f.sharedRows?.some(isStale)){
+   const sharedRows=f.sharedRows.map(row=>isStale(row)?{...row,debtId:'new',person:''}:row);
+   setF({...f,sharedRows});
+  }
+ }
  const availableCategories=data.categories.filter(c=>c.type===f.type&&!c.archivedAt);const categoryOptions=availableCategories.map(c=>({value:c.id,icon:c.emoji,label:`${data.lang==='en'&&c.nameEn?c.nameEn:c.name}`}));const selectedCategoryAvailable=availableCategories.some(c=>c.id===f.categoryId);const sharedTotal=(f.sharedRows||[]).reduce((sum,r)=>sum+(parseMoneyInput(r.amount)||0),0);const sharedValid=!f.sharedEnabled||((f.sharedRows?.length||0)>0&&f.sharedRows.every(r=>parseMoneyInput(r.amount)>0&&(r.debtId&&r.debtId!=='new'?eligibleDebtIds.has(r.debtId):r.person?.trim()))&&sharedTotal<=parseMoneyInput(f.amount)+0.000001);const valid=parseMoneyInput(f.amount)>0&&!!from&&(!needsCategory(f)||(!!f.categoryId&&selectedCategoryAvailable))&&(!transfer||f.fromId!==f.toId)&&sharedValid;const patchShare=(key,change)=>setF(p=>{if(change.amount!==undefined){const others=p.sharedRows.reduce((sum,r)=>sum+(r.id===key?0:(parseMoneyInput(r.amount)||0)),0),max=Math.max(0,Math.round(((parseMoneyInput(p.amount)||0)-others)*100)/100),requested=parseMoneyInput(change.amount);if(Number.isFinite(requested)&&requested>max){change={...change,amount:String(max)};setShareNotice(t('Частка не може перевищувати залишок суми витрати','Share cannot exceed the remaining expense amount'))}else setShareNotice('')}return {...p,sharedRows:p.sharedRows.map(r=>r.id===key?{...r,...change}:r)}});
  if(kind==='transfer')return <TransferComposer editing={editing} t={t} data={data} onBack={onBack} onEmoji={onEmoji} fmt={fmt} cv={cv} onSave={onSave}/>;
  return <>{!embedded&&<FormHeading onBack={onBack} t={t}>{editing?t('Редагувати операцію','Edit transaction'):transfer?t('Переказ','Transfer'):f.type==='income'?t('Новий дохід','New income'):t('Нова витрата','New expense')}</FormHeading>}<NameEmojiField label={t('Назва','Title')} value={f.title} onChange={v=>set('title',v)} emoji={f.emoji||'✨'} onEmoji={()=>onEmoji(v=>set('emoji',v))} placeholder={t('Наприклад, кава','e.g. Coffee')}/><MoneyEntry label={t('СУМА','AMOUNT')} currency={from?.currency||data.currency} value={f.amount} onChange={v=>set('amount',v)}/><div className="form-grid">
