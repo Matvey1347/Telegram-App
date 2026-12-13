@@ -311,6 +311,11 @@ export async function readTelegramPublicationCalendar(
       }),
     );
   });
+  const publicationGroupKey = (
+    planId: string,
+    publicationId: string,
+    channelId: string,
+  ) => `${planId}:${publicationId}:${testChannelIdSet.has(channelId)}`;
   // Read only persisted observations for linked publisher deliveries. Group albums
   // as one placement (maximum message count), then sum observed placements.
   const links = vpPlacements.flatMap(({ plan, publicationId, channelId, scheduledAt, unambiguous }) => {
@@ -321,7 +326,7 @@ export async function readTelegramPublicationCalendar(
       const matchesPublication = link.publicationId === publicationId ||
         (publicationId === 'legacy-publisher-publication' && link.publicationId == null);
       return matchesPublication && link.telegramChannelId === channelId && typeof link.managedPostId === 'string'
-        ? [{ key: `${plan.id}:${publicationId}`, channelId, scheduledAt, unambiguous, managedPostId: link.managedPostId }]
+        ? [{ key: publicationGroupKey(plan.id, publicationId, channelId), channelId, scheduledAt, unambiguous, managedPostId: link.managedPostId }]
         : [];
     });
   });
@@ -380,8 +385,8 @@ export async function readTelegramPublicationCalendar(
       })
     : [];
   const iconsById = new Map(icons.map((icon) => [icon.id, icon]));
-  // A publication is one calendar event even when its channel deliveries use
-  // different times. The earliest delivery is the operationally relevant slot.
+  // Show the earliest delivery in each channel group so test placements and
+  // their observations stay separate from live placements.
   const vpEventsByPublication = new Map<
     string,
     TelegramPublicationPlanCalendarEvent
@@ -393,9 +398,9 @@ export async function readTelegramPublicationCalendar(
     scheduledAt,
     iconId,
   } of vpPlacements) {
-    const key = `${plan.id}:${publicationId}`;
+    const key = publicationGroupKey(plan.id, publicationId, channelId);
     const event: TelegramPublicationPlanCalendarEvent = {
-      id: `${key}:${channelId}:${scheduledAt.toISOString()}`,
+      id: `${plan.id}:${publicationId}:${channelId}:${scheduledAt.toISOString()}`,
       channelId,
       scheduledAt: scheduledAt.toISOString(),
       title: plan.title,

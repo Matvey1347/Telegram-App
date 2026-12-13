@@ -29,7 +29,10 @@ export class TelegramManagedPostCalendarService {
   ): Promise<TelegramManagedPostCalendarResult> {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
-    await this.telegramChannelCatalogService.findOne(userId, channelId);
+    const channel = (await this.telegramChannelCatalogService.findOne(
+      userId,
+      channelId,
+    )) as { isTest?: boolean };
     const from = new Date(query.from);
     const to = new Date(query.to);
     if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime())) {
@@ -113,6 +116,7 @@ export class TelegramManagedPostCalendarService {
     return {
       from: fromIso,
       to: toIso,
+      channelIsTest: channel?.isTest === true,
       items: items.map((item) => ({
         id: item.id,
         telegramChannelId: item.telegramChannelId,
