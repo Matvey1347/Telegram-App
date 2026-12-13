@@ -28,6 +28,7 @@ import {
 } from '@consumer-finance/api/obligations/finance-obligation-context';
 import { financeObligationDate } from '@consumer-finance/api/obligations/finance-obligation-date';
 import { settleFinanceDebt } from './finance-debt-settlement';
+import { growFinanceReceivable } from './finance-debt-growth';
 import { financeSharedExpenseOwnShare } from './finance-shared-expense-split';
 import {
   financeDebtSelect,
@@ -188,6 +189,9 @@ export class FinanceDebtService {
       name: this.name(participant.name),
       amountValue: new Prisma.Decimal(participant.amount),
     }));
+    const debtIds = participants.flatMap(({ debtId }) => (debtId ? [debtId] : []));
+    if (new Set(debtIds).size !== debtIds.length)
+      throw new BadRequestException('A debt can only receive one share per expense');
 
     const [profile, account] = await Promise.all([
       this.ledger.profileContext(profileId),
@@ -201,6 +205,7 @@ export class FinanceDebtService {
       { currency: account.currency, occurredAt: input.occurredAt },
     ]);
     const result = await this.prisma.$transaction(async (tx) => {
+      if (debtIds.length) await lockFinanceImport(tx, profileId);
       const obligationProfile = await financeObligationProfile(tx, profileId);
       const transactionInput = {
         accountId: input.accountId,
@@ -227,31 +232,54 @@ export class FinanceDebtService {
         writeContext,
       );
       const debts: Array<ReturnType<typeof financeDebtView>> = [];
+      const debtGrowths: NonNullable<typeof transaction.debtGrowths> = [];
       const scheduledAt: Date[] = [];
       for (const participant of participants) {
-        const debt = await tx.financeDebt.create({
-          data: {
-            profileId,
-            accountId: account.id,
-            direction: 'OWED_TO_ME',
-            name: participant.name,
-            amount: participant.amountValue,
-            currency: account.currency,
-            dueAt: financeObligationDate(
-              participant.dueDate,
-              obligationProfile.timezone,
-            ),
-            scheduleTimezone: obligationProfile.timezone,
-            note: input.description?.trim() || null,
-            originTransactionId: transaction.id,
-          },
-          select: financeDebtSelect,
-        });
+        const debt = participant.debtId
+          ? await growFinanceReceivable(tx, {
+              profileId,
+              debtId: participant.debtId,
+              transactionId: transaction.id,
+              currency: transaction.currency,
+              amount: participant.amountValue,
+            })
+          : await tx.financeDebt.create({
+              data: {
+                profileId,
+                accountId: account.id,
+                direction: 'OWED_TO_ME',
+                name: participant.name,
+                amount: participant.amountValue,
+                currency: transaction.currency,
+                dueAt: financeObligationDate(
+                  participant.dueDate,
+                  obligationProfile.timezone,
+                ),
+                scheduleTimezone: obligationProfile.timezone,
+                note: input.description?.trim() || null,
+                originTransactionId: transaction.id,
+              },
+              select: financeDebtSelect,
+            });
+        if (participant.debtId) {
+          await this.delivery.cancelPendingInTransaction(tx, {
+            financeDebtId: debt.id,
+          });
+          debtGrowths.push({
+            debtId: debt.id,
+            name: debt.name,
+            amount: participant.amountValue.toString(),
+          });
+        }
         const schedule = await this.schedule(tx, obligationProfile, debt);
         if (schedule) scheduledAt.push(schedule);
         debts.push(financeDebtView(debt, obligationProfile.timezone));
       }
-      return { transaction, debts, scheduledAt };
+      return {
+        transaction: debtGrowths.length ? { ...transaction, debtGrowths } : transaction,
+        debts,
+        scheduledAt,
+      };
     });
     const nextSchedule = result.scheduledAt.sort(
       (left, right) => left.getTime() - right.getTime(),

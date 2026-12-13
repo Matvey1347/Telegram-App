@@ -32,6 +32,11 @@ export const financeTransactionSelect = {
     select: { id: true, name: true, key: true, type: true, emoji: true },
   },
   debtSettlementReceipt: { select: { debtId: true } },
+  debtGrowths: {
+    select: { debtId: true, amount: true, debt: { select: { name: true } } },
+    orderBy: { debtId: 'asc' },
+    take: 20,
+  },
   recurringPaymentOccurrence: {
     select: { recurringPaymentId: true },
   },
@@ -71,6 +76,11 @@ export function financeTransactionSplits(row: FinanceTransactionViewRow) {
 }
 
 export function financeTransactionView(row: FinanceTransactionViewRow) {
+  const debtGrowths = row.debtGrowths?.map(({ debtId, amount, debt }) => ({
+    debtId,
+    name: debt.name,
+    amount: amount.toString(),
+  }));
   return {
     id: row.id,
     accountId: row.accountId,
@@ -88,6 +98,7 @@ export function financeTransactionView(row: FinanceTransactionViewRow) {
     source: row.source,
     recurringPaymentId: row.recurringPaymentOccurrence?.recurringPaymentId ?? null,
     debtSettlementDebtId: row.debtSettlementReceipt?.debtId ?? null,
+    ...(debtGrowths?.length ? { debtGrowths } : {}),
     itemCount: row.items?.length ?? 0,
     splits: financeTransactionSplits(row),
     account: row.account

@@ -10,6 +10,7 @@ const App = GroshlyApp as ComponentType<{
   onChangeRegularPayment?: (input: { id: string; action: string }) => Promise<ReturnType<typeof initial>>;
   onSaveInvestmentMovement?: (input: { id: string; mode: string; amount: number; accountId: string; occurredAt: string; idempotencyKey: string }) => Promise<ReturnType<typeof initial>>;
   onOpenInvestment?: (id: string) => Promise<unknown>;
+  onDeleteLedgerEntry?: (entry: { id: string; type: string; growthDebtId?: string }) => Promise<ReturnType<typeof initial>>;
 }>;
 
 beforeEach(() => {
@@ -26,6 +27,26 @@ function snapshot() {
 }
 
 describe("Groshly special transactions", () => {
+  it.each(["closed", "deleted"])("clears a debt %s while editing a shared expense", (state) => {
+    const data = snapshot();
+    const account = data.accounts[0];
+    const debt = { id: "receivable", name: "Dinner debt", direction: "owed", accountId: account.id, remaining: 100 };
+    data.debts = [debt] as never;
+    data.splitExpenses = true;
+    const view = render(<App initialData={data} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add expense/ }));
+    fireEvent.click(screen.getByRole("switch"));
+    const picker = screen.getByRole("button", { name: "Choose existing debt or create one" });
+    fireEvent.click(picker);
+    fireEvent.click(screen.getByRole("button", { name: /Dinner debt/ }));
+    expect(picker).toHaveTextContent("Dinner debt");
+
+    view.rerender(<App initialData={{ ...data, debts: (state === "closed" ? [{ ...debt, remaining: 0 }] : []) as never }} />);
+    expect(picker).toHaveTextContent("Create new debt");
+    expect(screen.getByPlaceholderText("e.g. Alex")).toHaveValue("");
+  });
+
   it("shows a receipt for Add expense and opens the expense form", () => {
     render(<App initialData={snapshot()} />);
     fireEvent.click(screen.getByRole("button", { name: "Create" }));
@@ -357,6 +378,23 @@ describe("Groshly special transactions", () => {
     expect(screen.getByText(/Recorded repayment history is protected/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Delete" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+  });
+
+  it("shows a linked growth share and removes the expense through its debt", async () => {
+    const data = snapshot();
+    data.transactions = [{
+      id: "shared", type: "expense", purpose: "ORDINARY", amount: 100,
+      economicAmount: 50, title: "Shared dinner", accountId: "a1", date: today(), currency: "UAH",
+      growthDebtId: "linked", shares: [{ debtId: "linked", person: "Alex balance", amount: "20" }],
+    }] as never;
+    const remove = vi.fn().mockResolvedValue(data);
+    render(<App initialData={data} onDeleteLedgerEntry={remove} />);
+    fireEvent.click(screen.getByRole("button", { name: /Activity/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Shared dinner/ }));
+    expect(screen.getByText("Alex balance")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Delete shared expense" }));
+    await waitFor(() => expect(remove).toHaveBeenCalledWith({ id: "shared", type: "expense", growthDebtId: "linked" }));
   });
 
   it("shows that a partial repayment is partial, its debt, spending and remaining debt", () => {
