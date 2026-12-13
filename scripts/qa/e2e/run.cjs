@@ -21,7 +21,12 @@ async function main() {
       ctx = await openScenario(scenario.slug, scenario.fixtures);
       await scenario.run(ctx);
     } catch (error) {
-      outcome = { name: scenario.name, status: 'FAIL', message: String(error.message).slice(0, 700) };
+      const message = String(error.message);
+      const summary =
+        message.length <= 2400
+          ? message
+          : message.slice(0, 320) + '\n…\n' + message.slice(-2000);
+      outcome = { name: scenario.name, status: 'FAIL', message: summary };
       if (process.env.E2E_DEBUG && ctx) console.error((await ctx.page.locator('body').innerText().catch(() => '')).slice(-3000));
     }
     try { await ctx?.cleanup(); } catch (error) { outcome = { ...outcome, status: 'FAIL', cleanup: String(error.message) }; }
