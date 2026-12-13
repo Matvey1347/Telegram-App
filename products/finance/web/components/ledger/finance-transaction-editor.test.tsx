@@ -3,12 +3,14 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   ConsumerFinanceAccount,
+  ConsumerFinanceInvestment,
   ConsumerFinanceRegularPayment,
   ConsumerFinanceTransaction,
 } from "@telegram-system/shared";
 import { consumerFinanceApi } from "@consumer-finance/web/lib/api/consumer-finance-api";
 import { FinanceTransactionEditor } from "@consumer-finance/web/components/ledger/finance-transaction-editor";
 import { reconcileConsumerRegularPaymentPages } from "@consumer-finance/web/lib/cache/consumer-finance-obligations-cache";
+import { consumerFinanceInvestmentsApi } from "@consumer-finance/web/lib/api/consumer-finance-investments-api";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
@@ -16,6 +18,9 @@ vi.mock("@consumer-finance/web/lib/api/consumer-finance-api", () => ({
     createTransaction: vi.fn(),
     updateTransaction: vi.fn(),
   },
+}));
+vi.mock("@consumer-finance/web/lib/api/consumer-finance-investments-api", () => ({
+  consumerFinanceInvestmentsApi: { list: vi.fn(), addCashFlow: vi.fn() },
 }));
 vi.mock("@consumer-finance/web/lib/api/consumer-finance-obligations-api", () => ({
   consumerFinanceObligationsApi: {
@@ -177,7 +182,7 @@ describe("FinanceTransactionEditor", () => {
       accountId: "a",
       type: "EXPENSE",
       purpose: "ORDINARY",
-      amount: "12.34",
+      amount: "12.5",
       currency: "USD",
       occurredAt: "2026-08-21T12:00:00.000Z",
     };
@@ -208,14 +213,18 @@ describe("FinanceTransactionEditor", () => {
         />
       </QueryClientProvider>,
     );
-    fireEvent.change(
-      view.container.querySelector('input[inputmode="decimal"]')!,
-      { target: { value: "12.34" } },
-    );
-    expect(
-      screen.getByRole("button", { name: "Save transaction" }),
-    ).toBeEnabled();
-    fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+    const amount = view.container.querySelector('input[inputmode="decimal"]')!;
+    const save = screen.getByRole("button", { name: "Save transaction" });
+    for (const invalid of ["12.", "1e3"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(save).toBeDisabled();
+      fireEvent.click(save);
+    }
+    expect(consumerFinanceApi.createTransaction).not.toHaveBeenCalled();
+
+    fireEvent.change(amount, { target: { value: " 12,5 " } });
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
 
     await waitFor(() =>
       expect(consumerFinanceApi.createTransaction).toHaveBeenCalledWith(
@@ -223,7 +232,7 @@ describe("FinanceTransactionEditor", () => {
         expect.objectContaining({
           accountId: "a",
           type: "EXPENSE",
-          amount: "12.34",
+          amount: "12.5",
         }),
       ),
     );
@@ -678,6 +687,111 @@ describe("FinanceTransactionEditor", () => {
       const onSaved = vi.fn();
       renderEditor(onSaved);
       await pickPayment();
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
+      expect(onSaved).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("quick investment contribution", () => {
+    const account: ConsumerFinanceAccount = {
+      id: "a",
+      name: "Cash",
+      iconPresentation: { type: "unicode", value: "💵" },
+      type: "CASH",
+      currency: "USD",
+      openingBalance: "0",
+      balance: "0",
+      defaultCurrency: "USD",
+    };
+    const eurAccount = { ...account, id: "e", name: "Euro", currency: "EUR" };
+    const investment = {
+      id: "inv-1",
+      name: "Index fund",
+      currency: "USD",
+      status: "ACTIVE",
+    } as ConsumerFinanceInvestment;
+    const transaction: ConsumerFinanceTransaction = {
+      id: "tx-9",
+      accountId: "a",
+      type: "EXPENSE",
+      purpose: "INVESTMENT_CONTRIBUTION",
+      amount: "100",
+      currency: "USD",
+      occurredAt: "2026-12-12T00:00:00.000Z",
+    };
+    const renderEditor = (onSaved = vi.fn()) => {
+      vi.mocked(consumerFinanceInvestmentsApi.list).mockResolvedValue({
+        items: [investment],
+        nextCursor: null,
+      });
+      render(
+        <QueryClientProvider client={new QueryClient()}>
+          <FinanceTransactionEditor
+            botId="bot"
+            accounts={[eurAccount, account]}
+            categories={[]}
+            editing={null}
+            locale="en"
+            timezone="UTC"
+            initiallyOpenType="EXPENSE"
+            onClose={vi.fn()}
+            onSaved={onSaved}
+          />
+        </QueryClientProvider>,
+      );
+      fireEvent.click(screen.getByRole("button", { name: /My expense/ }));
+      fireEvent.click(screen.getByRole("option", { name: /Investment contribution/ }));
+    };
+    const pickInvestment = async () => {
+      await waitFor(() =>
+        expect(screen.getByRole("button", { name: /Choose an investment/ })).toBeEnabled(),
+      );
+      fireEvent.click(screen.getByRole("button", { name: /Choose an investment/ }));
+      fireEvent.click(await screen.findByRole("option", { name: /Index fund/ }));
+    };
+
+    it("adds a contribution cash flow in the investment currency", async () => {
+      vi.mocked(consumerFinanceInvestmentsApi.addCashFlow).mockResolvedValue({
+        investment,
+        transaction,
+      });
+      const onSaved = vi.fn();
+      renderEditor(onSaved);
+      await pickInvestment();
+      fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "100" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
+      await waitFor(() => expect(onSaved).toHaveBeenCalledWith(transaction));
+      expect(consumerFinanceInvestmentsApi.addCashFlow).toHaveBeenCalledWith(
+        "bot",
+        "inv-1",
+        expect.objectContaining({
+          kind: "CONTRIBUTION",
+          accountId: "a",
+          amount: "100",
+          idempotencyKey: expect.any(String),
+        }),
+      );
+      expect(consumerFinanceApi.createTransaction).not.toHaveBeenCalled();
+    });
+
+    it("requires an investment and a positive amount", async () => {
+      renderEditor();
+      const save = screen.getByRole("button", { name: "Save transaction" });
+      expect(save).toBeDisabled();
+      await pickInvestment();
+      expect(save).toBeDisabled(); // amount still empty
+      fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "0" } });
+      expect(save).toBeDisabled();
+      expect(consumerFinanceInvestmentsApi.addCashFlow).not.toHaveBeenCalled();
+    });
+
+    it("keeps the modal open and shows an error when the contribution fails", async () => {
+      vi.mocked(consumerFinanceInvestmentsApi.addCashFlow).mockRejectedValue(new Error("x"));
+      const onSaved = vi.fn();
+      renderEditor(onSaved);
+      await pickInvestment();
+      fireEvent.change(screen.getAllByRole("textbox")[0], { target: { value: "50" } });
       fireEvent.click(screen.getByRole("button", { name: "Save transaction" }));
       expect(await screen.findByText(/Could not save/)).toBeInTheDocument();
       expect(onSaved).not.toHaveBeenCalled();

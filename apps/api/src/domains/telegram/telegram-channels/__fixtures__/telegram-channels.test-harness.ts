@@ -73,6 +73,7 @@ import { TelegramManagedPostSyntheticReadService } from '../telegram-managed-pos
 import { TelegramManagedPostReconciliationService } from '../telegram-managed-post-reconciliation.service';
 import { TelegramManagedPostRemoteDeleteExecutor } from '../telegram-managed-post-remote-delete-executor.service';
 import { TelegramManagedPostRemoteDeletionService } from '../telegram-managed-post-remote-deletion.service';
+import { TelegramManagedPostScheduleIntentService } from '../telegram-managed-post-schedule-intent.service';
 import { TelegramManagedPostRemoteSyncService } from '../telegram-managed-post-remote-sync.service';
 import { TelegramManagedPostRemoteLoaderService } from '../telegram-managed-post-remote-loader.service';
 import { TelegramManagedPostRevisionStore } from '../telegram-managed-post-revision.store';
@@ -115,6 +116,7 @@ const narrowProviders: ProviderType[] = [
   TelegramManagedPostPublisherService,
   TelegramManagedPostRemoteDeleteExecutor,
   TelegramManagedPostRemoteDeletionService,
+  TelegramManagedPostScheduleIntentService,
   TelegramManagedPostReconciliationService,
   TelegramRemoteScheduledPostImportService,
   TelegramManagedPostRemoteSyncService,

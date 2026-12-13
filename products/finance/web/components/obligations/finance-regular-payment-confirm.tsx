@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import type {
@@ -53,6 +54,9 @@ export function FinanceRegularPaymentConfirm({
 }) {
   const t = financeRegularPaymentsCopy(locale);
   const [amount, setAmount] = useState(payment.amount);
+  const normalizedAmount = normalizePositiveFinanceAmount(amount);
+  const amountError =
+    amount && !normalizedAmount ? t.invalidPositiveAmount : undefined;
   const [accountId, setAccountId] = useState(payment.accountId);
   const [categoryId, setCategoryId] = useState(payment.categoryId ?? "");
   const [description, setDescription] = useState(payment.name);
@@ -81,11 +85,11 @@ export function FinanceRegularPaymentConfirm({
   const [confirmation, setConfirmation] =
     useState<ConsumerFinanceRegularPaymentConfirmation | null>(null);
   const confirm = useMutation({
-    mutationFn: () =>
+    mutationFn: (paidAmount: string) =>
       consumerFinanceObligationsApi.confirmRegularPayment(botId, payment.id, {
         expectedOccurrenceAt,
         expectedVersion,
-        amount,
+        amount: paidAmount,
         ...(accountId !== payment.accountId ? { accountId } : {}),
         ...(categoryId !== (payment.categoryId ?? "")
           ? { categoryId: categoryId || null }
@@ -151,6 +155,8 @@ export function FinanceRegularPaymentConfirm({
         ) : null}
       </Modal>
     );
+  const canConfirm =
+    !!account && !confirm.isPending && !accounts.isError && !categories.isError;
   return (
     <Modal
       open
@@ -158,127 +164,141 @@ export function FinanceRegularPaymentConfirm({
       closeLabel={t.close}
       title={t.confirmPayment}
     >
-      <p className="text-sm text-neutral-300">{t.confirmTransactionHelp}</p>
-      {accounts.isError || categories.isError ? (
-        <ErrorState text={t.referenceLoadError} />
-      ) : (
-        <div className="mt-3 grid grid-cols-2 gap-3">
-          <FormField label={t.paidAmount} required>
-            <Input
-              autoFocus
-              inputMode="decimal"
-              suffix={account?.currency}
-              value={amount}
-              onChange={(event) => setAmount(event.target.value)}
-            />
-          </FormField>
-          <FormField label={t.account} required>
-            <Select
-              uiLocale={locale}
-              value={accountId}
-              onChange={(event) => setAccountId(event.target.value)}
-            >
-              {activeAccounts.map((item) => (
-                <option
-                  key={item.id}
-                  value={item.id}
-                  data-icon-emoji={financeAccountSelectEmoji(item)}
-                  data-option-meta={item.currency}
-                >
-                  {item.name}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          <FormField label={t.category}>
-            <Select
-              uiLocale={locale}
-              value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-            >
-              <option value="">{t.noCategory}</option>
-              {visibleCategories.map((item) => (
-                <option
-                  key={item.id}
-                  value={item.id}
-                  data-icon-emoji={
-                    item.iconPresentation.type === "unicode"
-                      ? item.iconPresentation.value
-                      : undefined
-                  }
-                >
-                  {localizeFinanceCategory(item.name, item.key, locale)}
-                </option>
-              ))}
-            </Select>
-          </FormField>
-          <FormField label={t.paymentName} required>
-            <div className="relative">
-              <IconPicker
-                botId={botId}
-                uiLocale={locale}
-                source={iconSource}
-                onChange={setIconSource}
-                ariaLabel={t.paymentName}
-                bare
-                className="absolute left-2 top-1/2 h-8 w-8 -translate-y-1/2 rounded-md hover:bg-neutral-800"
-              />
+      <form
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!canConfirm || !normalizedAmount) return;
+          confirm.mutate(normalizedAmount);
+        }}
+      >
+        <p className="text-sm text-neutral-300">{t.confirmTransactionHelp}</p>
+        {accounts.isError || categories.isError ? (
+          <ErrorState text={t.referenceLoadError} />
+        ) : (
+          <div className="mt-3 grid grid-cols-2 gap-3">
+            <FormField label={t.paidAmount} error={amountError} required>
               <Input
-                className="pl-10"
-                value={description}
-                onChange={(event) => setDescription(event.target.value)}
+                autoFocus
+                inputMode="decimal"
+                aria-invalid={!!amountError}
+                suffix={account?.currency}
+                value={amount}
+                onChange={(event) => setAmount(event.target.value)}
               />
-            </div>
-          </FormField>
-          <FormField label={t.paymentDate} required className="col-span-2">
-            <DateInput
-              lang={locale}
-              value={occurredAt}
-              onChange={(event) => setOccurredAt(event.target.value)}
-            />
-          </FormField>
-          {isEarlyPayment ? (
-            <div className="col-span-2 rounded-lg border border-neutral-700 bg-neutral-800/50 px-3 py-2">
-              <div className="flex min-h-10 items-center justify-between gap-3">
-                <div>
-                  <p className="text-sm font-medium">{t.preserveSchedule}</p>
-                  <p className="mt-0.5 text-xs text-neutral-400">
-                    {t.preserveScheduleHelp}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={preserveSchedule}
-                  aria-label={t.preserveSchedule}
-                  onClick={() => setPreserveSchedule((value) => !value)}
-                  className={`relative h-8 w-14 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${preserveSchedule ? "border-sky-400 bg-sky-500" : "border-neutral-600 bg-neutral-700"}`}
-                >
-                  <span
-                    className={`absolute left-1 top-1 size-6 rounded-full bg-white shadow-md transition-transform ${preserveSchedule ? "translate-x-6" : "translate-x-0"}`}
-                  />
-                </button>
+            </FormField>
+            <FormField label={t.account} required>
+              <Select
+                uiLocale={locale}
+                value={accountId}
+                onChange={(event) => setAccountId(event.target.value)}
+              >
+                {activeAccounts.map((item) => (
+                  <option
+                    key={item.id}
+                    value={item.id}
+                    data-icon-emoji={financeAccountSelectEmoji(item)}
+                    data-option-meta={item.currency}
+                  >
+                    {item.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label={t.category}>
+              <Select
+                uiLocale={locale}
+                value={categoryId}
+                onChange={(event) => setCategoryId(event.target.value)}
+              >
+                <option value="">{t.noCategory}</option>
+                {visibleCategories.map((item) => (
+                  <option
+                    key={item.id}
+                    value={item.id}
+                    data-icon-emoji={
+                      item.iconPresentation.type === "unicode"
+                        ? item.iconPresentation.value
+                        : undefined
+                    }
+                  >
+                    {localizeFinanceCategory(item.name, item.key, locale)}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label={t.paymentName} required>
+              <div className="relative">
+                <IconPicker
+                  botId={botId}
+                  uiLocale={locale}
+                  source={iconSource}
+                  onChange={setIconSource}
+                  ariaLabel={t.paymentName}
+                  bare
+                  className="absolute left-2 top-1/2 h-8 w-8 -translate-y-1/2 rounded-md hover:bg-neutral-800"
+                />
+                <Input
+                  className="pl-10"
+                  value={description}
+                  onChange={(event) => setDescription(event.target.value)}
+                />
               </div>
-            </div>
-          ) : null}
+            </FormField>
+            <FormField label={t.paymentDate} required className="col-span-2">
+              <DateInput
+                lang={locale}
+                value={occurredAt}
+                onChange={(event) => setOccurredAt(event.target.value)}
+              />
+            </FormField>
+            {isEarlyPayment ? (
+              <div className="col-span-2 rounded-lg border border-neutral-700 bg-neutral-800/50 px-3 py-2">
+                <div className="flex min-h-10 items-center justify-between gap-3">
+                  <div>
+                    <p className="text-sm font-medium">{t.preserveSchedule}</p>
+                    <p className="mt-0.5 text-xs text-neutral-400">
+                      {t.preserveScheduleHelp}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={preserveSchedule}
+                    aria-label={t.preserveSchedule}
+                    onClick={() => setPreserveSchedule((value) => !value)}
+                    className={`relative h-8 w-14 shrink-0 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-sky-400 ${preserveSchedule ? "border-sky-400 bg-sky-500" : "border-neutral-600 bg-neutral-700"}`}
+                  >
+                    <span
+                      className={`absolute left-1 top-1 size-6 rounded-full bg-white shadow-md transition-transform ${preserveSchedule ? "translate-x-6" : "translate-x-0"}`}
+                    />
+                  </button>
+                </div>
+              </div>
+            ) : null}
+          </div>
+        )}
+        <div className="mt-4 flex justify-end gap-2">
+          <Button
+            type="button"
+            variant="cancel"
+            disabled={confirm.isPending}
+            onClick={onClose}
+          >
+            {t.cancel}
+          </Button>
+          <Button
+            type="submit"
+            disabled={!canConfirm || !normalizedAmount}
+          >
+            {t.confirmPayment}
+          </Button>
         </div>
-      )}
-      <div className="mt-4 flex justify-end gap-2">
-        <Button variant="cancel" disabled={confirm.isPending} onClick={onClose}>
-          {t.cancel}
-        </Button>
-        <Button
-          disabled={confirm.isPending || !account || !(Number(amount) > 0)}
-          onClick={() => confirm.mutate()}
-        >
-          {t.confirmPayment}
-        </Button>
-      </div>
-      {confirm.isError ? (
-        <div className="mt-3">
-          <ErrorState text={t.actionError} />
-        </div>
-      ) : null}
+        {confirm.isError ? (
+          <div className="mt-3">
+            <ErrorState text={t.actionError} />
+          </div>
+        ) : null}
+      </form>
     </Modal>
   );
 }

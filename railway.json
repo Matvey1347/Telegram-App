@@ -22,6 +22,7 @@
     "preDeployCommand": "pnpm --filter api run db:deploy:safe",
     "startCommand": "node scripts/deployment/start-railway.mjs",
     "healthcheckPath": "/api/health",
+    "drainingSeconds": 30,
     "restartPolicyType": "ON_FAILURE",
     "restartPolicyMaxRetries": 10
   }

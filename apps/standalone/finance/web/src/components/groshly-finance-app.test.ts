@@ -68,6 +68,24 @@ describe("groshlySnapshot", () => {
     expect(snapshot.recurring.map((item) => item.id)).toEqual(["active", "paused"]);
   });
 
+  it.each([
+    ["REQUIRED", "essential"],
+    ["DISCRETIONARY", "desired"],
+    ["UNSPECIFIED", "optional"],
+  ] as const)(
+    "shows a %s regular payment with the editor's %s expense kind and its local calendar date",
+    (necessity, kind) => {
+      const payment = { id: "one", name: "Plan", amount: "10", accountId: "account-1", recurrence: "MONTHLY", scheduleTimezone: "Europe/Warsaw", nextOccurrenceAt: "2027-01-14T23:00:00.000Z", status: "ACTIVE", version: 1, necessity };
+      const obligations = {
+        regularPayments: { items: [payment], nextCursor: null },
+        debts: { items: [], nextCursor: null },
+        investments: { items: [], nextCursor: null },
+      } as unknown as NonNullable<Parameters<typeof groshlySnapshot>[0]["obligations"]>;
+      const snapshot = groshlySnapshot({ ...base, obligations }) as { recurring: Array<{ necessity: string; next: string }> };
+      expect(snapshot.recurring[0]).toMatchObject({ necessity: kind, next: "2027-01-15" });
+    },
+  );
+
   it("uses the last confirmed rates after reopening the PWA", () => {
     writeFinanceRateCache({ rates: { UAH: 1, PLN: 11.2, USD: 42, EUR: 49 }, rateDate: "2026-10-28" });
     const snapshot = groshlySnapshot(base) as { rates: Record<string, number>; rateSource: string };
@@ -376,6 +394,69 @@ describe("Groshly ledger actions", () => {
     }
   });
 
+  it("sends one expense chosen for several categories as equally split items", async () => {
+    const create = vi
+      .spyOn(consumerFinanceLedgerApi, "createTransaction")
+      .mockRejectedValueOnce(new Error("stop after payload"));
+    const account = base.accounts[0];
+    const model = {
+      financeData: { data: { ...base, authenticated: true } },
+      queryClient: new QueryClient(),
+    } as unknown as GroshlyReadModel;
+    const draft = {
+      accountId: account.id, fromId: account.id, toId: "", type: "expense",
+      amount: "100", title: "Market", date: "2026-10-26", categoryId: "cat-a",
+    };
+    try {
+      const { saveLedgerEntry } = groshlyLedgerActions("test-bot", model);
+      await expect(
+        saveLedgerEntry({ draft: { ...draft, extraCategoryIds: ["cat-b", "cat-c"] } }),
+      ).rejects.toThrow("stop after payload");
+      const payload = create.mock.calls[0]?.[1];
+      expect(payload).toMatchObject({ amount: "100", categoryId: "cat-a" });
+      expect(payload?.items?.map((i) => [i.categoryId, i.totalAmount, i.currency])).toEqual([
+        ["cat-a", "33.34", account.currency],
+        ["cat-b", "33.33", account.currency],
+        ["cat-c", "33.33", account.currency],
+      ]);
+      create.mockRejectedValueOnce(new Error("stop after payload"));
+      await expect(saveLedgerEntry({ draft })).rejects.toThrow();
+      expect(create.mock.calls[1]?.[1]).not.toHaveProperty("items");
+    } finally {
+      create.mockRestore();
+    }
+  });
+
+  it("clears the parts when an edited split expense is reduced to one category", async () => {
+    const update = vi
+      .spyOn(consumerFinanceLedgerApi, "updateTransaction")
+      .mockRejectedValue(new Error("stop after payload"));
+    const account = base.accounts[0];
+    const model = {
+      financeData: { data: { ...base, authenticated: true } },
+      queryClient: new QueryClient(),
+    } as unknown as GroshlyReadModel;
+    const draft = {
+      accountId: account.id, fromId: account.id, toId: "", type: "expense",
+      amount: "90", title: "Market", date: "2026-10-26", categoryId: "cat-a",
+    };
+    try {
+      const { saveLedgerEntry } = groshlyLedgerActions("test-bot", model);
+      await expect(
+        saveLedgerEntry({ draft: { ...draft, hadSplits: true, extraCategoryIds: [] }, editing: { id: "tx-1" } }),
+      ).rejects.toThrow();
+      expect(update.mock.calls[0]?.[2]).toMatchObject({ items: [] });
+      await expect(
+        saveLedgerEntry({ draft: { ...draft, extraCategoryIds: ["cat-b", "cat-c"] }, editing: { id: "tx-1" } }),
+      ).rejects.toThrow();
+      expect(update.mock.calls[1]?.[2]?.items?.map((i) => i.totalAmount)).toEqual(["30.00", "30.00", "30.00"]);
+      await expect(saveLedgerEntry({ draft, editing: { id: "tx-1" } })).rejects.toThrow();
+      expect(update.mock.calls[2]?.[2]).not.toHaveProperty("items");
+    } finally {
+      update.mockRestore();
+    }
+  });
+
   it("saves a shared expense for a new person and a person picked from existing debts", async () => {
     const create = vi
       .spyOn(consumerFinanceObligationsApi, "createSharedExpense")
@@ -392,23 +473,28 @@ describe("Groshly ledger actions", () => {
 
     try {
       const { saveLedgerEntry } = groshlyLedgerActions("test-bot", model);
-      const snapshot = await saveLedgerEntry({
-        draft: {
-          accountId: "account-1",
-          fromId: "account-1",
-          toId: "",
-          type: "expense",
-          amount: "1000",
-          title: "Dinner",
-          date: "2026-10-26",
-          sharedEnabled: true,
-          sharedRows: [
-            { amount: "333.33", debtId: "new", person: "Ana" },
-            // Picking an existing debt leaves the typed name empty.
-            { amount: "333.33", debtId: "debt-bob", person: "" },
-          ],
-        },
-      });
+      const draft = {
+        accountId: "account-1",
+        fromId: "account-1",
+        toId: "",
+        type: "expense",
+        amount: "1000",
+        title: "Dinner",
+        date: "2026-10-26",
+        sharedEnabled: true,
+        sharedRows: [
+          { amount: "333,33", debtId: "new", person: "Ana" },
+          // Picking an existing debt leaves the typed name empty.
+          { amount: "333.33", debtId: "debt-bob", person: "" },
+        ],
+      };
+      for (const amount of ["12.", "1e3"]) {
+        await expect(saveLedgerEntry({
+          draft: { ...draft, sharedRows: [...draft.sharedRows, { amount, person: "Other" }] },
+        })).rejects.toThrow("Enter a complete positive amount for each participant");
+        expect(create).not.toHaveBeenCalled();
+      }
+      const snapshot = await saveLedgerEntry({ draft });
 
       expect(snapshot).toBe("refreshed");
       const payload = create.mock.calls[0]?.[1];

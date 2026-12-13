@@ -1,6 +1,12 @@
 import { financeCoreCopy, type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
 const copy = {
   en: {
+    payInvestment: "Investment contribution",
+    investment: "Investment",
+    chooseInvestment: "Choose an investment",
+    loadingInvestments: "Loading investments…",
+    investmentsLoadError: "Investments could not be loaded.",
+    noInvestments: "No active investments yet.",
     payRegularPayment: "Pay a regular payment",
     regularPayment: "Regular payment",
     chooseRegularPayment: "Choose a payment",
@@ -73,6 +79,12 @@ const copy = {
     investmentReturn: "Investment return",
   },
   uk: {
+    payInvestment: "Внесок в інвестицію",
+    investment: "Інвестиція",
+    chooseInvestment: "Оберіть інвестицію",
+    loadingInvestments: "Завантажуємо інвестиції…",
+    investmentsLoadError: "Не вдалося завантажити інвестиції.",
+    noInvestments: "Активних інвестицій ще немає.",
     payRegularPayment: "Оплата регулярного платежу",
     regularPayment: "Регулярний платіж",
     chooseRegularPayment: "Оберіть платіж",
@@ -145,6 +157,12 @@ const copy = {
     investmentReturn: "Повернення інвестиції",
   },
   ru: {
+    payInvestment: "Взнос в инвестицию",
+    investment: "Инвестиция",
+    chooseInvestment: "Выберите инвестицию",
+    loadingInvestments: "Загружаем инвестиции…",
+    investmentsLoadError: "Не удалось загрузить инвестиции.",
+    noInvestments: "Активных инвестиций пока нет.",
     payRegularPayment: "Оплата регулярного платежа",
     regularPayment: "Регулярный платёж",
     chooseRegularPayment: "Выберите платёж",

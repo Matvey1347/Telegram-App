@@ -97,7 +97,10 @@ vi.mock("@consumer-finance/web/components/ledger/finance-transfers", () => ({
   },
 }));
 vi.mock("@consumer-finance/web/components/obligations/finance-debts", () => ({
-  FinanceDebts: () => <div>Debts screen</div>,
+  FinanceDebts: ({ onQuickCreateClose }: { onQuickCreateClose?: () => void }) =>
+    onQuickCreateClose ? (
+      <button onClick={onQuickCreateClose}>Quick debt creation</button>
+    ) : <div>Debts screen</div>,
 }));
 vi.mock("@consumer-finance/web/components/obligations/finance-regular-payments", () => ({
   FinanceRegularPayments: () => <div>Regular payments screen</div>,
@@ -304,6 +307,29 @@ describe("ConsumerFinanceScreens request budget", () => {
     expect(await screen.findByText(label)).toBeInTheDocument();
     expect(mocks.dashboard).not.toHaveBeenCalled();
     expect(mocks.accounts).not.toHaveBeenCalled();
+  });
+
+  it("routes the global debt action to the debt creation and settlement flow", async () => {
+    const client = new QueryClient();
+    const onActionClose = vi.fn();
+    const onScreenChange = vi.fn();
+    render(
+      <QueryClientProvider client={client}>
+        <ConsumerFinanceScreens
+          botId="bot-1"
+          profile={profile}
+          screen="budget"
+          surface="browser"
+          openEntityAction="debt"
+          onActionClose={onActionClose}
+          onScreenChange={onScreenChange}
+        />
+      </QueryClientProvider>,
+    );
+
+    fireEvent.click(await screen.findByRole("button", { name: "Quick debt creation" }));
+    expect(onActionClose).toHaveBeenCalledOnce();
+    expect(onScreenChange).not.toHaveBeenCalled();
   });
 
   it("delegates a deep-linked id to the lazy investment detail", async () => {

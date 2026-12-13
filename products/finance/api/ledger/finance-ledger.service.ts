@@ -652,6 +652,7 @@ export class FinanceLedgerService {
         items: {
           select: {
             id: true,
+            categoryId: true,
             displayName: true,
             normalizedName: true,
             quantity: true,

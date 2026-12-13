@@ -9,6 +9,8 @@ import type {
   ConsumerFinanceStartup,
 } from "@telegram-system/shared";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
+import { parseMoneyInput } from "../../groshly/money-input";
+import { splitAmountEqually } from "./category-split";
 import { groshlySnapshot } from "./snapshot";
 import type { GroshlyReadModel } from "./use-read-model";
 
@@ -137,6 +139,10 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       accountId: string;
       amount: string | number;
       categoryId?: string | null;
+      /** Extra categories of one expense; the amount is split equally. */
+      extraCategoryIds?: string[];
+      /** The edited expense was split; a single category must clear its items. */
+      hadSplits?: boolean;
       date?: string;
       emoji?: string | null;
       fromId: string;
@@ -210,14 +216,16 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
           botId,
           payload,
         );
-    } else if (
-      draft.sharedEnabled &&
-      Array.isArray(draft.sharedRows) &&
-      draft.sharedRows.length
-    ) {
+    } else if (draft.sharedEnabled) {
       if (editing?.id)
         throw new Error("Shared expense edits are not supported");
-      const shares = draft.sharedRows.filter((row) => Number(row.amount) > 0);
+      const shares = (draft.sharedRows ?? []).map((row) => ({
+        ...row,
+        amount: parseMoneyInput(row.amount),
+      }));
+      if (!shares.length || shares.some((row) => !(row.amount > 0))) {
+        throw new Error("Enter a complete positive amount for each participant");
+      }
       const debts =
         (
           queryClient.getQueryData<NonNullable<typeof obligations.data>>(
@@ -244,9 +252,31 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         })),
       });
     } else {
+      const splits =
+        draft.type === "expense" && draft.categoryId
+          ? splitAmountEqually(draft.amount, [
+              draft.categoryId,
+              ...(draft.extraCategoryIds ?? []),
+            ])
+          : [];
+      const accountCurrency =
+        financeData.data.accounts.find((row) => row.id === draft.accountId)
+          ?.currency ?? "";
       const payload = {
         accountId: draft.accountId,
         categoryId: draft.categoryId || undefined,
+        ...(splits.length > 1
+          ? {
+              items: splits.map((split) => ({
+                displayName: draft.title || "—",
+                totalAmount: split.amount,
+                currency: accountCurrency,
+                categoryId: split.categoryId,
+              })),
+            }
+          : draft.hadSplits && editing?.id
+            ? { items: [] }
+            : {}),
         type:
           draft.type === "income" ? ("INCOME" as const) : ("EXPENSE" as const),
         amount: String(draft.amount),

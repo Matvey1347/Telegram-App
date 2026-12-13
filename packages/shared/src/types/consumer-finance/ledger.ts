@@ -100,6 +100,8 @@ export type ConsumerFinanceTransaction = {
   /** Source debt for a receipt-linked settlement, including partial installments. */
   debtSettlementDebtId?: string | null;
   itemCount?: number;
+  /** Equal category parts of one expense; present only when they add up to `amount`. */
+  splits?: { categoryId: string | null; amount: string }[];
   account?: ConsumerFinanceAccountSummary;
   category?: ConsumerFinanceCategorySummary | null;
 };

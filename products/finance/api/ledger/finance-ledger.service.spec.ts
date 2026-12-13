@@ -320,7 +320,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
       deletedAt: null,
       account: null,
       category: null,
-      _count: { items: 0 },
+      items: [],
     }));
     const prisma: any = {
       financeAccount: {
@@ -363,7 +363,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
       deletedAt: null,
       account: null,
       category: null,
-      _count: { items: 0 },
+      items: [],
     }));
     const prisma: any = {
       financeAccount: {
@@ -691,7 +691,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
               type: 'EXPENSE',
               emoji: null,
             },
-            _count: { items: 0 },
+            items: [],
           }),
         ),
       },

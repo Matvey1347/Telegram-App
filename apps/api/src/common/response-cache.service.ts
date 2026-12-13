@@ -79,6 +79,11 @@ export class ResponseCacheService {
     }
   }
 
+  /** Every cached read of the workspace, whoever of its members made it. */
+  clearWorkspace(workspaceId: string) {
+    this.clearWorkspacePath(workspaceId, '');
+  }
+
   private prune() {
     const now = Date.now();
     for (const [key, entry] of this.entries) {

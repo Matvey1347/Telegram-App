@@ -17,6 +17,7 @@ import { CurrencyAmount } from "@/components/ui/currency-amount";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 import { DashboardRequestPriceInput } from "./dashboard-request-price-input";
+import { DashboardSalesDestinationChart } from "./dashboard-sales-destination-chart";
 
 type Metric = {
   key: keyof DashboardComparisonMetrics;
@@ -234,6 +235,7 @@ export function DashboardComparison({
         (period) => getMetrics(period)?.[metric.key] ?? null,
       ),
     }));
+  const selectedPeriodSales = data.periods[0]?.sales;
   const salesFields = [
     ["sold", "Продано реклам", "Ads sold", false],
     ["internal", "Внутренние размещения", "Internal placements", false],
@@ -319,6 +321,12 @@ export function DashboardComparison({
             <ShoppingCart size={18} className="text-sky-300" />
             {ru ? "Продажи рекламы" : "Advertising sales"}
           </h2>
+          {selectedPeriodSales && (
+            <DashboardSalesDestinationChart
+              external={selectedPeriodSales.external}
+              internal={selectedPeriodSales.internal}
+            />
+          )}
           <ComparisonTable
             rows={salesFields.map(([key, labelRu, labelEn, money]) => ({
               key,
