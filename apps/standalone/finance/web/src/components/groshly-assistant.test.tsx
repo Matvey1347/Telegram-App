@@ -443,6 +443,28 @@ describe("Groshly AI", () => {
     expect(screen.queryByText("Coffee yesterday")).not.toBeInTheDocument();
   });
 
+  it("retries opening the same saved chat after a temporary detail error", async () => {
+    const savedChat = { id: "older-chat", title: "Budget notes", mode: "GENERAL" };
+    window.history.replaceState(null, "", "/app/ai?chat=" + savedChat.id);
+    chat.mockRejectedValueOnce(new Error("Service unavailable")).mockResolvedValue(savedChat);
+    turns.mockResolvedValue({
+      items: [{ id: "budget-turn", userText: "Review my budget", assistantText: "Set a monthly limit.", replyTo: null }],
+      nextCursor: null,
+    });
+
+    openPage();
+    const error = await screen.findByRole("alert");
+    expect(turns).not.toHaveBeenCalled();
+    fireEvent.click(within(error).getByRole("button", { name: "Try again" }));
+
+    expect(await screen.findByText("Set a monthly limit.")).toBeVisible();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(chat.mock.calls.map(([, id]) => id)).toEqual([savedChat.id, savedChat.id]);
+    expect(new URLSearchParams(window.location.search).get("chat")).toBe(savedChat.id);
+    expect(createChat).not.toHaveBeenCalled();
+    expect(message).not.toHaveBeenCalled();
+  });
+
   it("creates a chat on first send, puts its ID in the URL and allows renaming and deleting it", async () => {
     const newChat = { id: "budget-chat", title: "How can I plan a budget?", mode: "GENERAL" };
     chats.mockResolvedValue({ items: [], nextCursor: null });
