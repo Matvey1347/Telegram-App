@@ -34,6 +34,7 @@ import { TelegramMtprotoBroadcastStatistics } from './telegram-mtproto-broadcast
 import { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admin-reader';
 import { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
 import { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
+import { editTelegramScheduledMessagesDate } from './telegram-mtproto-scheduled-move';
 export type { TelegramInviteLinksResult } from './telegram-invite-links.types';
 export type { TelegramAccountProfile } from './telegram-mtproto-account-profile';
 export type {
@@ -672,6 +673,12 @@ export class TelegramMtprotoClient {
 
   private downloadPublishImage(url: string, index: number) {
     return this.publicationTransport.downloadPublishImage(url, index);
+  }
+
+  editScheduledMessagesDate(
+    params: Parameters<typeof editTelegramScheduledMessagesDate>[1],
+  ) {
+    return editTelegramScheduledMessagesDate(this, params);
   }
 
   async deleteScheduledPost(params: {

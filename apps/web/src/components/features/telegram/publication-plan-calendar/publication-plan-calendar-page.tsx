@@ -13,26 +13,24 @@ import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shar
 import { useQuery } from "@tanstack/react-query";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
-import { IconAvatar } from "@/components/icons/icon-avatar";
-import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import {
   ErrorState,
-  Button,
   CustomSelect,
   DateRangeInput,
   EmptyState,
   LoadingState,
-  Modal,
   PageHeader,
 } from "@/components/ui/primitives";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { EventMarker, PublicationCalendarSlotModal } from "./publication-calendar-slot-modal";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 import {
   calendarDateKey,
   calendarDisplayTime,
+  conflictingSlotEvents,
   indexPublicationCalendarItems,
   type PublicationCalendarSlotRow,
 } from "./publication-calendar-index";
@@ -107,29 +105,6 @@ function eventTone(event: TelegramPublicationPlanCalendarEvent) {
   return event.kind === "AD"
     ? "border-emerald-700/80 bg-emerald-950/30 text-emerald-50 hover:border-emerald-500"
     : "border-violet-700/80 bg-violet-950/30 text-violet-50 hover:border-violet-500";
-}
-
-function EventMarker({
-  event,
-}: {
-  event: TelegramPublicationPlanCalendarEvent;
-}) {
-  const label = event.kind === "AD" ? "Advertising" : "VP";
-  return (
-    <span className="inline-flex shrink-0 items-center gap-1 text-[10px] font-semibold text-neutral-200">
-      {event.avatarUrl ? (
-        <TelegramEntityAvatar
-          imageUrl={event.avatarUrl}
-          kind="person"
-          alt={label}
-          size="xs"
-        />
-      ) : (
-        <IconAvatar icon={event.avatarPresentation} label={label} size="xs" />
-      )}
-      <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
-    </span>
-  );
 }
 
 export function PublicationPlanCalendarPage() {
@@ -437,14 +412,15 @@ export function PublicationPlanCalendarPage() {
                             const events = dayItems?.eventsBySlot.get(
                               `${slot.slotId}:${slot.scheduledAt}`,
                             ) ?? [];
-                            const conflict = events.length > 1;
+                            const conflicting = conflictingSlotEvents(events);
+                            const conflict = conflicting.length > 0;
                             return (
                               <button
                                 key={`${slot.slotId}:${slot.scheduledAt}`}
                                 type="button"
                                 disabled={!events.length}
                                 onClick={() => {
-                                  if (conflict) setConflictEvents(events);
+                                  if (events.length > 1) setConflictEvents(events);
                                   else if (events[0]) openEvent(events[0]);
                                 }}
                                 className={`flex w-full items-center gap-1.5 rounded-md border px-1.5 py-1 text-left text-[10px] font-medium ${conflict ? "border-rose-700 bg-rose-950/30 text-rose-100" : events.length ? eventTone(events[0]) : "border-neutral-800 bg-neutral-950/70 text-neutral-400"}`}
@@ -473,36 +449,12 @@ export function PublicationPlanCalendarPage() {
           </div>
         </section>
       ) : null}
-      <Modal
-        open={conflictEvents.length > 0}
+      <PublicationCalendarSlotModal
+        events={conflictEvents}
+        timezone={timezone}
         onClose={() => setConflictEvents([])}
-        title="Slot conflict"
-        size="sm"
-      >
-        <p className="text-sm text-neutral-300">
-          More than one publication is booked for this slot. Open one to
-          reschedule it.
-        </p>
-        <div className="mt-4 space-y-2">
-          {conflictEvents.map((event) => (
-            <Button
-              key={event.id}
-              type="button"
-              variant="secondary"
-              className="flex w-full items-center justify-between gap-3"
-              onClick={() => openEvent(event)}
-            >
-              <span className="flex min-w-0 items-center gap-2">
-                <EventMarker event={event} />
-                <span className="truncate">{event.title}</span>
-              </span>
-              <span className="shrink-0 text-xs text-neutral-400">
-                {calendarDisplayTime(event.scheduledAt, timezone)}
-              </span>
-            </Button>
-          ))}
-        </div>
-      </Modal>
+        onOpenEvent={openEvent}
+      />
       <PublicationCalendarEventEditor
         event={editorEvent}
         onClose={() => setEditorEvent(null)}

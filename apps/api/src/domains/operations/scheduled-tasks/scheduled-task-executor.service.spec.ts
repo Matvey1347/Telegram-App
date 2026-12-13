@@ -1,4 +1,5 @@
 import { TelegramCrmChatReceipts } from '../../telegram/telegram-crm/telegram-crm-chat-receipts.service';
+import { WorkspaceJobRetentionService } from '../workspace-jobs/workspace-job-retention.service';
 import { TelegramLeadRetentionService } from '../../telegram/telegram-crm/lead-discovery/lead-retention.service';
 import { TelegramCrmAiDraftRetentionService } from '../../telegram/telegram-crm/telegram-crm-ai-draft-retention.service';
 import { AiUsageRetentionService } from '../ai/ai-usage-retention.service';
@@ -14,6 +15,8 @@ import { TelegramAdPlacementLifecycleService } from '../../telegram/telegram-ad-
 import { TelegramCrmInitialSyncService } from '../../telegram/telegram-crm/telegram-crm-initial-sync.service';
 import { MutualPromotionLifecycleService } from '../../growth/mutual-promotion-folders/mutual-promotion-lifecycle.service';
 import { CrossPromotionPlanLifecycleService } from '../../growth/cross-promotion-plans/cross-promotion-plan-lifecycle.service';
+import { TelegramChannelRemindersDueService } from '../../telegram/telegram-channels/telegram-channel-reminders-due.service';
+import { TelegramChannelPublicationCheckDueService } from '../../telegram/telegram-channels/telegram-channel-publication-check-due.service';
 
 describe('scheduled task registry executors', () => {
   function setup() {
@@ -88,6 +91,14 @@ describe('scheduled task registry executors', () => {
         retried: 1,
       }),
     };
+    const coverage = {
+      processDueActions: jest.fn().mockResolvedValue({ processed: 2 }),
+    };
+    const publicationCheck = {
+      processDueActions: jest
+        .fn()
+        .mockResolvedValue({ processed: 3, sent: 4, rejected: 1 }),
+    };
     const services = new Map<unknown, unknown>([
       [TelegramWorkspaceFullSyncService, fullSync],
       [OperationalHistoryRetentionService, retention],
@@ -95,6 +106,10 @@ describe('scheduled task registry executors', () => {
       [TelegramCrmAiDraftRetentionService, draftRetention],
       [TelegramLeadRetentionService, leadRetention],
       [TelegramCrmChatReceipts, { cleanup: jest.fn().mockResolvedValue(4) }],
+      [
+        WorkspaceJobRetentionService,
+        { cleanup: jest.fn().mockResolvedValue({ deleted: 12, orphaned: 1 }) },
+      ],
       [CurrenciesService, {}],
       [TelegramAdSalesService, {}],
       [ApplicationLogsService, {}],
@@ -103,6 +118,8 @@ describe('scheduled task registry executors', () => {
       [TelegramCrmInitialSyncService, crmSync],
       [MutualPromotionLifecycleService, mutualPromotion],
       [CrossPromotionPlanLifecycleService, directPromotion],
+      [TelegramChannelRemindersDueService, coverage],
+      [TelegramChannelPublicationCheckDueService, publicationCheck],
     ]);
     const moduleRef = {
       resolve: jest.fn((token: unknown) =>
@@ -123,8 +140,28 @@ describe('scheduled task registry executors', () => {
       crmSync,
       mutualPromotion,
       directPromotion,
+      coverage,
+      publicationCheck,
     };
   }
+
+  it('runs the daily publication check even when coverage reminders fail', async () => {
+    const { executor, coverage, publicationCheck } = setup();
+    const run = () => executor.executors['telegram.channel_reminders.due']();
+    expect((await run()).summary).toBe(
+      'Processed 2 channel reminder assignments and 3 daily publication checks (4 messages sent, 1 refused by Telegram).',
+    );
+    coverage.processDueActions.mockRejectedValueOnce(
+      new Error('coverage failed'),
+    );
+    await expect(run()).rejects.toThrow('coverage failed');
+    expect(publicationCheck.processDueActions).toHaveBeenCalledTimes(2);
+    publicationCheck.processDueActions.mockRejectedValueOnce(
+      new Error('check failed'),
+    );
+    await expect(run()).rejects.toThrow('check failed');
+    expect(coverage.processDueActions).toHaveBeenCalledTimes(3);
+  });
 
   it('runs canonical workspace full sync with a scheduled actor', async () => {
     const { executor, fullSync } = setup();
@@ -245,6 +282,9 @@ describe('scheduled task registry executors', () => {
     );
     expect(result.summary).toContain(
       '5 operations, 6 daily counters, and 7 budget periods',
+    );
+    expect(result.summary).toContain(
+      '12 finished workspace jobs and ended 1 of unsupported kinds',
     );
   });
 

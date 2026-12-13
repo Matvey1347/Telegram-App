@@ -87,8 +87,26 @@ export class ScheduledTaskRunnerService {
             },
           });
       return await this.executeClaimed(definition, config, run, scheduledFor);
+    } catch (error) {
+      // The claim must not outlive a failed run (closed pool, lost write):
+      // other owners would otherwise wait out the whole claim TTL.
+      await this.releaseClaim(config.id);
+      throw error;
     } finally {
-      await this.locks.release(config.lockKey, this.ownerId);
+      await this.locks.release(config.lockKey, this.ownerId).catch(() => {});
+    }
+  }
+
+  private async releaseClaim(configId: string) {
+    try {
+      await this.prisma.scheduledTaskConfig.updateMany({
+        where: { id: configId, scheduledClaimOwner: this.ownerId },
+        data: { scheduledClaimOwner: null, scheduledClaimExpiresAt: null },
+      });
+    } catch (error) {
+      this.logger.warn(
+        `Scheduled task claim release failed: ${sanitizeOperationalError(error)}`,
+      );
     }
   }
 

@@ -206,7 +206,7 @@ describe("Groshly category preview without server", () => {
   it("still saves locally when onSaveCategory is absent", () => {
     const data = setup();
     render(<TestApp initialData={data} previewScreen="categories" />);
-    openNewCategory("Local");
-    expect(screen.getByText("Local")).toBeInTheDocument();
+    openNewCategory("фруктики");
+    expect(screen.getByRole("button", { name: /🍎.*фруктики/ })).toBeInTheDocument();
   });
 });

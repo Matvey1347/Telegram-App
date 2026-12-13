@@ -2,7 +2,7 @@
 id: 57
 title: Защита агентов от prompt injection и подтверждения
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 103
 depends: [9]

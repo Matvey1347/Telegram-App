@@ -1,9 +1,9 @@
 import type { TelegramAdSale } from "@telegram-system/shared";
 import { CurrencyAmountInput } from "@/components/ui/currency-amount-input";
-import { formatFinanceAmount } from "@/lib/features/finance/money";
 import { formatDate } from "@/lib/date-format";
 import { toNumber } from "@/lib/features/growth/telegram-ad-sales";
 import type { PaymentDraft } from "./ad-sales-sale-detail-editors";
+import { kept, sum, text } from "@/lib/features/growth/payment-money";
 
 export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange }: {
   payment: PaymentDraft;
@@ -12,12 +12,31 @@ export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange
   onChange: (allocations: NonNullable<PaymentDraft["allocations"]>) => void;
 }) {
   const allocations = payment.allocations ?? [];
-  const amount = toNumber(payment.amount);
-  const remaining = amount - allocations.reduce((sum, allocation) => sum + toNumber(allocation.amount), 0);
+  const original = sale.payments?.find((item) => item.id === payment.id);
+  // Exact, as the server keeps and sums it: a remainder of any size is shown, never rounded to 0.00.
+  const storedShares = new Map((original?.allocations ?? []).map((allocation) => [allocation.telegramAdSalePlacementId, allocation.amount]));
+  const amount = kept(original?.amount, payment.amount);
+  const allocated = sum(allocations.map((allocation) => kept(storedShares.get(allocation.placementId), allocation.amount)));
+  const exceeds = allocated > amount;
+  const gap = `${text(exceeds ? allocated - amount : amount - allocated)} ${payment.currency}`;
+  const stored = new Map((original?.allocations ?? [])
+    .map((allocation) => [allocation.telegramAdSalePlacementId, toNumber(allocation.amount)]));
+  const draft = new Map(allocations.map((allocation) => [allocation.placementId, toNumber(allocation.amount)]));
+  // Exact values: the money format can hide fractional changes (e.g. fractions of JPY).
+  const showChange = (before: number, after: number) => `${before} → ${after} ${payment.currency}`;
+  const pendingChanges = sale.placements.filter((placement) => (stored.get(placement.id) ?? 0) !== (draft.get(placement.id) ?? 0));
   return (
+    <div className="space-y-2">
+    {pendingChanges.length > 0 && (
+      <p role="status" className="text-xs text-amber-300">
+        Allocation changes to save: {pendingChanges.map((placement) =>
+          `${channelTitles.get(placement.telegramChannelId) ?? "Telegram channel"} · ${formatDate(placement.publishedAt ?? placement.scheduledAt, undefined, placement.timezone)}: ${showChange(stored.get(placement.id) ?? 0, draft.get(placement.id) ?? 0)}`,
+        ).join("; ")}.
+      </p>
+    )}
     <details className="rounded-lg border border-neutral-800 p-3 text-sm">
       <summary className="cursor-pointer font-medium">Revenue allocations · {allocations.filter((allocation) => toNumber(allocation.amount) > 0).length} placements</summary>
-      <p className="mt-2 text-xs text-neutral-400">Allocation changes are explicit. Any unallocated cash remains on the account but is not attributed to a placement.</p>
+      <p className="mt-2 text-xs text-neutral-400">Changing the payment amount adjusts these allocations until you edit them here. Any unallocated cash remains on the account but is not attributed to a placement.</p>
       <div className="mt-3 space-y-3">
         {sale.placements.map((placement) => {
           const channel = channelTitles.get(placement.telegramChannelId) ?? "Telegram channel";
@@ -39,11 +58,10 @@ export function PaymentAllocationEditor({ payment, sale, channelTitles, onChange
           );
         })}
       </div>
-      <p className={`mt-3 text-xs ${remaining < 0 ? "text-rose-300" : "text-neutral-400"}`}>
-        {remaining < 0
-          ? `Allocated amount exceeds payment by ${formatFinanceAmount(-remaining, payment.currency)}.`
-          : `Unallocated cash: ${formatFinanceAmount(remaining, payment.currency)}.`}
+      <p className={`mt-3 text-xs ${exceeds ? "text-rose-300" : "text-neutral-400"}`}>
+        {exceeds ? `Allocated amount exceeds payment by ${gap}.` : `Unallocated cash: ${gap}.`}
       </p>
     </details>
+    </div>
   );
 }

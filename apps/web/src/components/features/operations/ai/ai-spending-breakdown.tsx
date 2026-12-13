@@ -54,7 +54,7 @@ export function AiSpendingBreakdown({ data }: { data: AiUsageDashboard }) {
           })}
         />
         <p className="text-xs text-neutral-400">
-          {t("Finance bot costs are estimated from recorded usage and shown separately from workspace AI spending limits.", "Стоимость запросов финансового бота оценивается по записям использования и показана отдельно от лимитов AI рабочего пространства.")}
+          {t("Finance bot costs are estimated from recorded usage and included in the totals above. Workspace AI spending limits do not apply to them.", "Стоимость запросов финансового бота оценивается по записям использования и входит в итоги выше. Лимиты AI рабочего пространства на неё не действуют.")}
         </p>
         <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-400">
           {data.byExecution?.map((row) => (

@@ -3,7 +3,7 @@ id: 3
 title: Финансы сделки
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 30
 depends: [0, 2]
 links: PR #26, #37

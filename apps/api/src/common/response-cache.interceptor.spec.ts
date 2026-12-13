@@ -74,6 +74,8 @@ describe('ResponseCacheInterceptor', () => {
 
   it.each([
     '/telegram-channels/channel-1/ai-posting/test-runs',
+    '/workspace-jobs?scope=active',
+    '/api/workspace-jobs/job-1',
     '/api/telegram-channels/channel-1/ai-posting/test-runs/run-1/progress',
     '/telegram-crm/conversations/conversation-1/messages?pageSize=50',
     '/api/telegram-crm/conversations/conversation-1/messages?pageSize=50',

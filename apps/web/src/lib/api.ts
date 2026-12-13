@@ -24,6 +24,7 @@ export type { SyncOperationResult } from "@telegram-system/shared";
 import { createApplicationLogsApi } from "./features/operations/application-logs-api";
 import { createDashboardApi } from "./features/dashboard/dashboard-api";
 import { createTrashApi } from "./features/operations/trash-api";
+import { createWorkspaceJobsApi } from "./features/operations/workspace-jobs-api";
 import { createFinanceApi } from "./features/finance/finance-api";
 import { createTelegramChannelHelpers } from "./features/telegram/telegram-channel-helpers-api";
 import { createTelegramChannelsApi } from "./features/telegram/telegram-channels-api";
@@ -351,6 +352,11 @@ export const scheduledTasksApi = createScheduledTasksApi(api);
 
 export type { TrashItem } from "./features/operations/trash-api";
 export const trashApi = createTrashApi(api);
+
+export const workspaceJobsApi = createWorkspaceJobsApi(
+  api,
+  silentFeedbackConfig,
+);
 
 const dashboardApi = createDashboardApi(api);
 export const getDashboardSummary = dashboardApi.getSummary;

@@ -16,9 +16,14 @@ export type DashboardMixSegment = {
   detail?: ReactNode;
 };
 
+// Ring geometry in a 144 viewBox: the stroke is centred on RADIUS, so
+// RADIUS + STROKE / 2 must stay within 72 to avoid clipping.
+export const RING_STROKE = 26;
+const RING_RADIUS = 56;
+
 function ringPoint(percent: number) {
   const angle = (percent / 100) * 2 * Math.PI;
-  return `${72 + 60 * Math.cos(angle)} ${72 + 60 * Math.sin(angle)}`;
+  return `${72 + RING_RADIUS * Math.cos(angle)} ${72 + RING_RADIUS * Math.sin(angle)}`;
 }
 
 export function DashboardMixChart({
@@ -69,9 +74,9 @@ export function DashboardMixChart({
           <circle
             cx="72"
             cy="72"
-            r="60"
+            r={RING_RADIUS}
             fill="none"
-            strokeWidth="13"
+            strokeWidth={RING_STROKE}
             className="stroke-neutral-800"
           />
           {arcs.map(({ id, color, start, span }) => {
@@ -79,25 +84,25 @@ export function DashboardMixChart({
               "data-segment": id,
               fill: "none",
               stroke: color,
-              strokeWidth: 13,
+              strokeWidth: RING_STROKE,
               opacity: highlighted && highlighted !== id ? 0.38 : 1,
               className: "cursor-pointer transition-opacity",
               onPointerEnter: () => setHighlighted(id),
               onPointerLeave: () => setHighlighted(null),
             };
             return span >= 100 ? (
-              <circle key={id} {...props} cx="72" cy="72" r="60" />
+              <circle key={id} {...props} cx="72" cy="72" r={RING_RADIUS} />
             ) : (
               <path
                 key={id}
                 {...props}
                 strokeLinecap="butt"
-                d={`M ${ringPoint(start)} A 60 60 0 ${span > 50 ? 1 : 0} 1 ${ringPoint(start + span)}`}
+                d={`M ${ringPoint(start)} A ${RING_RADIUS} ${RING_RADIUS} 0 ${span > 50 ? 1 : 0} 1 ${ringPoint(start + span)}`}
               />
             );
           })}
         </svg>
-        <div className="pointer-events-none absolute inset-[19%] flex flex-col items-center justify-center gap-0.5 text-center">
+        <div className="pointer-events-none absolute inset-[26%] flex flex-col items-center justify-center gap-0.5 text-center">
           {active ? (
             <>
               {active.iconPresentation ? (

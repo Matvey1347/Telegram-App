@@ -2,7 +2,7 @@
 id: 50
 title: Поиск клиентов в Telegram и доведение сделки
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 135
 depends: [9, 62]

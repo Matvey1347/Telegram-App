@@ -12,7 +12,7 @@ import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { buildStableTelegramPostUrl } from '@api/telegram/shared/imports/telegram-post-url';
-import { decimal, decimalToString } from './domain/decimal';
+import { decimal, decimalToString, exactSum } from './domain/decimal';
 import { calculateAdPlacementDeleteAt } from './domain/sales-text';
 import { TelegramAdSalesQueryDto } from './dto';
 import { buildTelegramAdSaleListWhere } from './telegram-ad-sales-sale-list-query';
@@ -448,12 +448,14 @@ export class TelegramAdSalesSaleReadService {
         )
         .find(Boolean) ??
       null;
-    const paid = placement.paymentAllocations
-      .filter(
-        (allocation) =>
-          allocation.payment.status !== TelegramAdSalePaymentStatus.VOIDED,
-      )
-      .reduce((sum, allocation) => sum.add(allocation.amount), decimal(0));
+    const paid = exactSum(
+      placement.paymentAllocations
+        .filter(
+          (allocation) =>
+            allocation.payment.status !== TelegramAdSalePaymentStatus.VOIDED,
+        )
+        .map((allocation) => allocation.amount),
+    );
     const unpaid = placement.agreedPrice.sub(paid);
     const underpricing = placement.minimumPrice.gt(placement.agreedPrice)
       ? placement.minimumPrice.sub(placement.agreedPrice)

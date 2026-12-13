@@ -621,4 +621,37 @@ describe('ScheduledTasksService', () => {
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
+
+  it('lets a running task finish before onModuleDestroy returns', async () => {
+    const { service, runner, config, prisma } = setup();
+    let finish!: () => void;
+    runner.executeScheduledOccurrence.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(null);
+        }),
+    );
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
+    await service.tick();
+    let destroyed = false;
+    const pending = service.onModuleDestroy().then(() => {
+      destroyed = true;
+    });
+    await jest.advanceTimersByTimeAsync(1_000);
+    expect(destroyed).toBe(false);
+    finish();
+    await pending;
+    expect(destroyed).toBe(true);
+  });
+
+  it('stops waiting after the shutdown window without releasing a live task', async () => {
+    const { service, runner, config, prisma } = setup();
+    runner.executeScheduledOccurrence.mockReturnValue(new Promise(() => {}));
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
+    await service.tick();
+    const pending = service.onModuleDestroy();
+    await jest.advanceTimersByTimeAsync(8_000);
+    await pending;
+    expect(prisma.scheduledTaskConfig.updateMany).not.toHaveBeenCalled();
+  });
 });

@@ -42,7 +42,7 @@ import {
 import { TelegramSystemBotPostContentService } from './telegram-system-bot-post-content.service';
 import { TelegramSystemBotPostFlowOptions } from './telegram-system-bot-post-flow.options';
 import { resolveTelegramSystemBotAdSaleTargets } from './telegram-system-bot-ad-sale-flow.options';
-import { resolveSystemBotWorkspaceProvider } from './telegram-system-bot-workspace-provider';
+import { resolveForWorkspace } from '../../../common/workspace-scoped-provider';
 
 export type { TelegramSystemBotCapturedPostContent } from './telegram-system-bot-post-flow.types';
 
@@ -552,7 +552,7 @@ export class TelegramSystemBotPostFlowService {
     }
     let committing = claimed;
     try {
-      const command = await resolveSystemBotWorkspaceProvider(
+      const command = await resolveForWorkspace(
         this.moduleRef,
         TelegramManagedPostCommandService,
         scope.workspaceId,
@@ -580,7 +580,7 @@ export class TelegramSystemBotPostFlowService {
         });
       }
       if (payload.action !== 'DRAFT') {
-        const publication = await resolveSystemBotWorkspaceProvider(
+        const publication = await resolveForWorkspace(
           this.moduleRef,
           TelegramManagedPostPublicationService,
           scope.workspaceId,
@@ -653,7 +653,7 @@ export class TelegramSystemBotPostFlowService {
       );
     }
     try {
-      const command = await resolveSystemBotWorkspaceProvider(
+      const command = await resolveForWorkspace(
         this.moduleRef,
         TelegramPostBatchCommandService,
         scope.workspaceId,

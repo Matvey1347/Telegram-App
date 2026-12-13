@@ -3,10 +3,10 @@ id: 45
 title: Groshly: расход на несколько категорий
 project: groshly
 stage: 1
-status: queued
+status: in_progress
 order: 66
 depends: []
-links: 
+links: PR #111 (часть 1), часть 2 — разбивка в аналитике, истории и редактировании
 estimate: 3
 ---
 При создании расхода можно выбрать несколько категорий, сумма делится поровну между ними.

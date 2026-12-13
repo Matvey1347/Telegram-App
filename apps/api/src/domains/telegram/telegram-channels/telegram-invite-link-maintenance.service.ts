@@ -183,6 +183,20 @@ export class TelegramInviteLinkMaintenanceService {
         updated.mutualPromotionInviteLinkIds = next;
     }
 
+    // Move template pins first: if this fails the channel still lists the old
+    // link, so the next refresh sees it as inactive again and retries.
+    // A link used by two roles can get two different replacements; such a pin
+    // is ambiguous and is left untouched.
+    const replaced = new Map<string, string>();
+    const ambiguous = new Set<string>();
+    for (const item of results) {
+      if (item.status !== 'replaced' || !item.newLinkId) continue;
+      const known = replaced.get(item.oldLinkId);
+      if (known && known !== item.newLinkId) ambiguous.add(item.oldLinkId);
+      else replaced.set(item.oldLinkId, item.newLinkId);
+    }
+    for (const id of ambiguous) replaced.delete(id);
+    await this.remapTemplateOverrides(workspaceId, channelId, replaced);
     if (Object.keys(updated).length)
       await this.prisma.telegramChannel.update({
         where: { id: channelId },
@@ -199,5 +213,40 @@ export class TelegramInviteLinkMaintenanceService {
       assignments: updated,
       results,
     };
+  }
+
+  /**
+   * A saved message template may pin a per-channel invite link. When that link
+   * is replaced, the pin must follow it; otherwise Telegram keeps receiving the
+   * dead link while the channel settings already show the new one.
+   */
+  private async remapTemplateOverrides(
+    workspaceId: string,
+    channelId: string,
+    replaced: Map<string, string>,
+  ) {
+    if (!replaced.size) return;
+    const templates = await this.prisma.telegramChannelMessageTemplate.findMany(
+      {
+        where: { workspaceId },
+        select: { id: true, inviteLinkOverrides: true },
+      },
+    );
+    for (const template of templates) {
+      const overrides = template.inviteLinkOverrides;
+      if (
+        !overrides ||
+        typeof overrides !== 'object' ||
+        Array.isArray(overrides)
+      )
+        continue;
+      const pinned = (overrides as Record<string, string>)[channelId];
+      const next = pinned ? replaced.get(pinned) : undefined;
+      if (!next) continue;
+      await this.prisma.telegramChannelMessageTemplate.update({
+        where: { id: template.id },
+        data: { inviteLinkOverrides: { ...overrides, [channelId]: next } },
+      });
+    }
   }
 }

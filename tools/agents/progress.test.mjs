@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { loadTasks, parseTask, publishNow, renderDigest, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { ORIGINS, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -39,8 +41,8 @@ test("digest counts per project and per stage", () => {
   ];
   const { subject, html } = renderDigest({ tasks, usage: [], now: new Date("2026-12-11T18:00:00Z") });
   assert.match(subject, /Этап 1: готово 1\/3, в работе 1/);
-  assert.match(html, /Nexeloq<\/td><td align="right"[^>]*>1\/3</);
-  assert.match(html, /Groshly<\/td><td align="right"[^>]*>0\/1</);
+  assert.match(html, /Все задачи<\/td><td align="right"[^>]*>1\/4</);
+  assert.doesNotMatch(html, /Nexeloq<\/td><td align="right"/);
   assert.match(html, /готово 1 из 3/);
   assert.match(html, /Данных о лимитах нет/);
 });
@@ -75,6 +77,18 @@ test("summarizeModels totals spend per model and per closed task", () => {
   assert.equal(m.opus.byStatus.done, 6);
 });
 
+test("site signature changes with displayed model spend rather than log metadata", () => {
+  const coordination = { usd: 20, models: { "gpt-6.2-sol": 20 }, tokens: 100, lastAt: "first" };
+  const t3 = { sinceDay: "2026-11-13", untilDay: "2026-12-12", readAt: "first", byProvider: {} };
+  const snap = { tasks: [], spend: { perTask: {}, coordination, t3 } };
+  const original = siteSignature(snap);
+  coordination.tokens++;
+  coordination.lastAt = t3.readAt = "second";
+  assert.equal(siteSignature(snap), original);
+  coordination.models["gpt-6.2-sol"] += 0.01;
+  assert.notEqual(siteSignature(snap), original);
+});
+
 test("site refresh is throttled and single-flight", () => {
   const dir = mkdtempSync(join(tmpdir(), "nexeloq-site-"));
   process.env.NEXELOQ_AGENT_STATE = dir;
@@ -86,4 +100,115 @@ test("site refresh is throttled and single-flight", () => {
   } finally {
     delete process.env.NEXELOQ_AGENT_STATE;
   }
+});
+
+test("origin defaults to owner and rejects unknown values", () => {
+  assert.equal(parseTask(task({ id: 1 })).origin, "owner");
+  assert.equal(parseTask(task({ id: 2, origin: "coordinator" })).origin, "coordinator");
+  assert.throws(() => parseTask(task({ id: 3, origin: "robot" })), /unknown origin/);
+  assert.equal(ORIGINS.agent, "найдено исполнителем");
+});
+
+test("site, digest and spend read tasks from the main ref, not the current worktree", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-main-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  mkdirSync(join(dir, "tasks"));
+  writeFileSync(join(dir, "tasks", "1-a.md"), task({ id: 1 }));
+  git("add", ".");
+  git("commit", "-q", "-m", "main");
+  // An executor worktree has an extra, unmerged task: it must not reach the site or the email.
+  writeFileSync(join(dir, "tasks", "2-b.md"), task({ id: 2 }));
+  assert.deepEqual(loadMainTasks("main", dir).map((t) => t.id), [1]);
+  assert.equal(loadTasks(join(dir, "tasks")).length, 2);
+});
+
+test("main tasks: missing ref falls back to local main and a bad task file is skipped", () => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-fb-"));
+  const git = (...a) => execFileSync("git", ["-C", dir, ...a], { stdio: "pipe" });
+  git("init", "-q", "-b", "main");
+  git("config", "user.email", "t@example.com");
+  git("config", "user.name", "t");
+  mkdirSync(join(dir, "tasks"));
+  writeFileSync(join(dir, "tasks", "1-a.md"), task({ id: 1 }));
+  writeFileSync(join(dir, "tasks", "2-bad.md"), task({ id: 2, origin: "robot" }));
+  git("add", ".");
+  git("commit", "-q", "-m", "main");
+  assert.deepEqual(loadMainTasks("origin/main", dir).map((t) => t.id), [1]);
+  assert.throws(() => loadMainTasks("origin/none", mkdtempSync(join(tmpdir(), "nexeloq-empty-"))), /no tasks/);
+});
+
+test("a capped or failed deployment keeps the main snapshot pending until a release succeeds", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-release-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const cli = new URL("./progress.mjs", import.meta.url);
+  const publisher = join(dir, "npx");
+  writeFileSync(publisher, `#!/bin/sh
+[ "$2" = "vercel@latest" ] || exit 99
+if [ "$TEST_VERCEL_LIMIT" = "1" ]; then
+  echo 'Error: api-deployments-free-per-day' >&2
+  exit 1
+fi
+echo 'https://fixture.vercel.app'
+`, { mode: 0o700 });
+  const main = spawnSync("git", ["rev-parse", "--verify", "origin/main"], { encoding: "utf8" });
+  const sha = (main.status === 0 ? main.stdout : execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" })).trim();
+  const env = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  const run = (args, limit = "0") => {
+    const result = spawnSync(process.execPath, [fileURLToPath(cli), ...args], { encoding: "utf8", env: { ...env, TEST_VERCEL_LIMIT: limit } });
+    assert.equal(result.status, 0, result.stderr);
+    return result;
+  };
+  const file = (name) => join(dir, name);
+  const read = (name) => readFileSync(file(name), "utf8");
+  const release = () => JSON.parse(read("site-publication.json"));
+  const previous = "2026-01-01T00:00:00.000Z";
+  const oldMain = "previous-main";
+  const statuses = ["done", "accepting", "in_progress", "queued"];
+  const expected = loadMainTasks(sha);
+  const today = new Date().toISOString().slice(0, 10);
+  writeFileSync(file("site-publication.json"), JSON.stringify({ publishedAt: previous }));
+  writeFileSync(file("site-last-main-sha"), oldMain);
+  writeFileSync(file("site-deploys-today"), `${today} 60`);
+
+  assert.match(run(["publish"]).stderr, /daily-cap/);
+  assert.equal(release().pending.reason, "daily-cap");
+  const history = () => readdirSync(file("snapshots")).map((name) => JSON.parse(read(`snapshots/${name}`)));
+  assert.equal(history()[0].mainCommit, sha);
+  writeFileSync(file("site-deploys-today"), `${today} 1`);
+  utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
+
+  assert.match(run(["publish"], "1").stderr, /vercel-limit/);
+  const failed = release();
+  assert.equal(failed.publishedAt, previous);
+  assert.equal(failed.pending.reason, "vercel-limit");
+  assert.ok(history().some((snapshot) => snapshot.at === failed.pending.at));
+  assert.equal(read("site-last-main-sha"), oldMain);
+  assert.equal(read("site-deploys-today"), `${today} 1`);
+  assert.equal(existsSync(file("site-last-publish")), false);
+  assert.match(run(["digest", "--no-collect", "--no-snapshot"]).stdout, /Исчерпан дневной лимит деплоев команды Vercel/);
+
+  utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
+  assert.match(run(["publish"], "1").stderr, /vercel-limit/);
+  assert.equal(release().pending.at, failed.pending.at);
+  assert.equal(history().length, 1);
+  assert.match(run(["publish"], "1").stderr, /throttled/);
+  utimesSync(file("site-last-attempt"), new Date(0), new Date(0));
+  assert.match(run(["publish"]).stderr, /site: published/);
+  assert.equal(read("site-last-main-sha"), sha);
+  assert.equal(read("site-deploys-today"), `${today} 2`);
+  const index = JSON.parse(read("site/data/index.json"));
+  const latest = index.at(-1);
+  assert.deepEqual(release(), { publishedAt: latest.at, publishedMainCommit: sha });
+  assert.equal(latest.total, expected.length);
+  for (const status of statuses) assert.equal(latest[status], expected.filter((task) => task.status === status).length);
+  assert.equal(JSON.parse(read(`site/data/${latest.file}`)).mainCommit, sha);
+  assert.ok(index.some((entry) => entry.at === failed.pending.at));
+  utimesSync(file("site-last-publish"), new Date(0), new Date(0));
+  assert.match(run(["publish", "--no-deploy"]).stderr, /site: built/);
+  assert.match(run(["publish", "--no-deploy"]).stderr, /throttled/);
+  assert.equal(history().length, 2);
+  assert.equal(release().publishedAt, latest.at);
 });

@@ -25,6 +25,7 @@ import {
 } from "@consumer-finance/api/obligations/finance-obligation-view";
 import { FinanceRegularPaymentDeliveryService } from "@consumer-finance/api/obligations/regular-payments/finance-regular-payment-delivery.service";
 import { financeRegularPaymentRevisionData } from "@consumer-finance/api/obligations/regular-payments/finance-regular-payment-write";
+import { financePositiveAmount } from "@consumer-finance/api/ledger/finance-positive-amount";
 
 @Injectable()
 export class FinanceRegularPaymentConfirmationService {
@@ -115,11 +116,10 @@ export class FinanceRegularPaymentConfirmationService {
           throw new ConflictException("Regular payment version has changed");
         if (regularPayment.status !== "ACTIVE")
           throw new ConflictException("Regular payment is not active");
-        const paidAmount = input.amount
-          ? new Prisma.Decimal(input.amount)
-          : regularPayment.amount;
-        if (!paidAmount.isFinite() || !paidAmount.isPositive())
-          throw new BadRequestException("Paid amount must be positive");
+        const paidAmount = financePositiveAmount(
+          input.amount || regularPayment.amount,
+          "Paid amount must be positive",
+        );
         if (!rates)
           throw new ConflictException("Regular payment occurrence has changed");
         const transactionInput = {

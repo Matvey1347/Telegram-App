@@ -17,6 +17,8 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { writeMaps } from "./domain-maps.mjs";
 
+import { printAffectedTests } from "./affected-tests.mjs";
+
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, "..", "..");
 const STATE = process.env.NEXELOQ_AGENT_STATE ?? join(homedir(), ".config", "nexeloq-agents");
@@ -87,7 +89,7 @@ export function seed(dir) {
   return { status: updated.status === 0 ? "seeded" : "seeded-stale", graph: out, refresh: result.status, maps: maps.count ?? 0 };
 }
 
-const [command, arg] = process.argv.slice(2);
+const [command, arg, ...rest] = process.argv.slice(2);
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (command === "refresh") {
     console.log(JSON.stringify(refresh({ force: arg === "--force" })));
@@ -98,8 +100,15 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(JSON.stringify({ canonical: stamp?.sha ?? null, at: stamp?.at ?? null, origin: originSha() }));
   } else if (command === "maps") {
     console.log(JSON.stringify(writeMaps(resolve(arg ?? process.cwd()))));
+  } else if (command === "tests") {
+    try {
+      printAffectedTests(repo, arg === undefined ? [] : [arg, ...rest]);
+    } catch (error) {
+      console.error(error.message);
+      process.exitCode = 1;
+    }
   } else {
-    console.log("graph.mjs refresh [--force] | seed [dir] | maps [dir] | status\nRules: docs/agents/MULTI_AGENT.md, section «Граф и расход токенов»");
+    console.log("graph.mjs refresh [--force] | seed [dir] | maps [dir] | status | tests [--diff [base or range] | files...]\nRules: docs/agents/MULTI_AGENT.md, section «Граф и расход токенов»");
     process.exitCode = command ? 1 : 0;
   }
 }

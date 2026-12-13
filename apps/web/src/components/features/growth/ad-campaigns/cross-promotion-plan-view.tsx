@@ -249,7 +249,7 @@ export function CrossPromotionPlanView({
   };
   const actions = (
     <CrossPromotionPlanActions
-      status={initial?.status}
+      initial={initial}
       mode={mode}
       saving={saving}
       savingDraft={savingDraft}

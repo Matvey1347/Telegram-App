@@ -1,0 +1,112 @@
+import { BadRequestException } from '@nestjs/common';
+import { TelegramAdSalePaymentStatus } from '@prisma/client';
+import { decimal } from './domain/decimal';
+import {
+  fullyAllocatedChannel,
+  validatePaymentAllocations,
+} from './telegram-ad-sale-payment-write';
+
+function threeChannelPlacements(prices = [100, 100, 100]) {
+  return prices.map((price, index) => ({
+    id: `placement-${index + 1}`,
+    telegramChannelId: `channel-${index + 1}`,
+    status: 'RESERVED',
+    publishedAt: null,
+    agreedPrice: decimal(price),
+    currency: 'USD',
+    // Allocations stored for the payment being edited (300 = 100 per channel).
+    paymentAllocations: [
+      {
+        telegramAdSalePaymentId: 'payment-1',
+        amount: decimal(100),
+        currency: 'USD',
+        payment: { status: TelegramAdSalePaymentStatus.ACTIVE },
+      },
+    ],
+  }));
+}
+
+describe('multi-channel deal payment writes', () => {
+  it('accepts a changed amount re-split across three channels and keeps no single direct channel', () => {
+    const placements = threeChannelPlacements();
+    const allocations = [
+      { placementId: 'placement-1', amount: 100 },
+      { placementId: 'placement-2', amount: 100 },
+      { placementId: 'placement-3', amount: 40 },
+    ];
+
+    expect(() =>
+      validatePaymentAllocations(
+        240,
+        allocations,
+        placements,
+        false,
+        'USD',
+        'payment-1',
+      ),
+    ).not.toThrow();
+    expect(fullyAllocatedChannel(240, allocations, placements)).toBeNull();
+  });
+
+  it('allows a higher amount with unallocated cash but never above an agreed placement price', () => {
+    const placements = threeChannelPlacements();
+    const allocations = [
+      { placementId: 'placement-1', amount: 100 },
+      { placementId: 'placement-2', amount: 100 },
+      { placementId: 'placement-3', amount: 100 },
+    ];
+    expect(() =>
+      validatePaymentAllocations(
+        450,
+        allocations,
+        placements,
+        false,
+        'USD',
+        'payment-1',
+      ),
+    ).not.toThrow();
+    expect(fullyAllocatedChannel(450, allocations, placements)).toBeNull();
+    expect(() =>
+      validatePaymentAllocations(
+        450,
+        [...allocations.slice(1), { placementId: 'placement-1', amount: 250 }],
+        placements,
+        false,
+        'USD',
+        'payment-1',
+      ),
+    ).toThrow(new BadRequestException('Allocation exceeds placement agreedPrice'));
+  });
+
+  it('rejects stale allocations that exceed a lowered amount', () => {
+    expect(() =>
+      validatePaymentAllocations(
+        240,
+        threeChannelPlacements().map(({ id }) => ({ placementId: id, amount: 100 })),
+        threeChannelPlacements(),
+        false,
+        'USD',
+        'payment-1',
+      ),
+    ).toThrow(
+      new BadRequestException('Allocation total cannot exceed payment amount'),
+    );
+  });
+
+  it('derives the direct channel only for a fully allocated single-channel payment', () => {
+    const placements = threeChannelPlacements().map((placement) => ({
+      ...placement,
+      telegramChannelId: 'channel-1',
+    }));
+    expect(
+      fullyAllocatedChannel(
+        200,
+        [
+          { placementId: 'placement-1', amount: 100 },
+          { placementId: 'placement-2', amount: 100 },
+        ],
+        placements,
+      ),
+    ).toBe('channel-1');
+  });
+});

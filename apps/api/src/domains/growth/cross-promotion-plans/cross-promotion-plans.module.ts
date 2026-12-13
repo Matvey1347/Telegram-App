@@ -8,10 +8,19 @@ import { CrossPromotionPlanLifecycleService } from './cross-promotion-plan-lifec
 import { TelegramSystemBotModule } from '../../telegram/telegram-system-bot/telegram-system-bot.module';
 import { CrossPromotionPlanBotNotificationService } from './cross-promotion-plan-bot-notification.service';
 import { CrossPromotionPlanDraftService } from './cross-promotion-plan-draft.service';
+import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.service';
 import { CrossPromotionPublicationPostResolverService } from './cross-promotion-publication-post-resolver.service';
+import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
+import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
+import { CrossPromotionScheduleJob } from './cross-promotion-schedule-job';
+import { WorkspaceJobsModule } from '../../operations/workspace-jobs/workspace-jobs.module';
 
 @Module({
-  imports: [TelegramChannelsModule, forwardRef(() => TelegramSystemBotModule)],
+  imports: [
+    TelegramChannelsModule,
+    forwardRef(() => TelegramSystemBotModule),
+    WorkspaceJobsModule,
+  ],
   controllers: [CrossPromotionPlansController],
   providers: [
     CrossPromotionPlansService,
@@ -20,7 +29,11 @@ import { CrossPromotionPublicationPostResolverService } from './cross-promotion-
     CrossPromotionPlanLifecycleService,
     CrossPromotionPlanBotNotificationService,
     CrossPromotionPlanDraftService,
+    CrossPromotionPlanHoldService,
     CrossPromotionPublicationPostResolverService,
+    CrossPromotionPublicationTimeMoveService,
+    CrossPromotionScheduleAdmissionService,
+    CrossPromotionScheduleJob,
   ],
   exports: [CrossPromotionPlanLifecycleService],
 })

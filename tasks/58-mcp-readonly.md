@@ -2,7 +2,7 @@
 id: 58
 title: MCP-сервер Nexeloq для агентов (только чтение)
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 107
 depends: [9]

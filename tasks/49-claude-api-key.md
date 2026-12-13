@@ -2,7 +2,7 @@
 id: 49
 title: API-ключ Claude для AI-агентов продукта
 project: nexeloq
-stage: 2
+stage: 3
 status: queued
 order: 105
 depends: [9]

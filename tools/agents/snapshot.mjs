@@ -6,6 +6,7 @@ import { execFileSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { costActions, costFlags } from "./cost-ratio.mjs";
 import { STATE_DIR } from "./usage-collect.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -19,20 +20,22 @@ export const LOGOS = {
   groshly: "https://www.nexeloq.com/brand/groshly-icon.png",
 };
 
-export function buildSnapshot({ tasks, state, deploys, plan, now = new Date() }) {
+export function buildSnapshot({ tasks, state, deploys, plan, merges = [], mainCommit, now = new Date() }) {
   return {
     at: now.toISOString(),
-    tasks: tasks.map(({ id, title, project, stage, status, links, estimate, depends, body }) => ({ id, title, project, stage, status, links, estimate, depends, body })),
+    mainCommit,
+    tasks: tasks.map(({ id, title, project, stage, status, origin = "owner", links, estimate, depends, body }) => ({ id, title, project, stage, status, origin, links, estimate, depends, body })),
     accounts: state?.accounts ?? [],
-    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null },
+    spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, t3: state?.t3Spend ?? null },
     deploys: deploys ?? null,
-    plan: plan ?? [],
+    merges,
+    plan: [...(state ? [...costFlags(tasks, state).flags, ...costActions(tasks, state)] : []), ...(plan ?? [])],
   };
 }
 
 export function saveSnapshot(snap, dir = SNAP_DIR) {
   mkdirSync(dir, { recursive: true });
-  const name = `${snap.at.slice(0, 16).replace(":", "-")}.json`;
+  const name = `${snap.at.replaceAll(":", "-")}.json`;
   writeFileSync(join(dir, name), `${JSON.stringify(snap)}\n`, { mode: 0o600 });
   return name;
 }
@@ -54,6 +57,7 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
     writeFileSync(join(data, f), JSON.stringify(snap));
     index.push({ file: f, at: snap.at, ...summary(snap) });
   }
+  index.sort((a, b) => a.at.localeCompare(b.at));
   writeFileSync(join(data, "index.json"), JSON.stringify(index));
   copyFileSync(join(HERE, "progress-site", "index.html"), join(out, "index.html"));
   writeFileSync(join(out, "vercel.json"), JSON.stringify({ cleanUrls: true, headers: [{ source: "/(.*)", headers: [{ key: "X-Robots-Tag", value: "noindex" }] }] }));
@@ -63,7 +67,10 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
   mkdirSync(join(out, "brand"), { recursive: true });
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "nexeloq-pwa-192.png"), join(out, "brand", "nexeloq.png"));
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "groshly-icon.png"), join(out, "brand", "groshly.png"));
-  return { out, snapshots: files.length };
+  for (const asset of ["claude.svg", "codex.svg"]) {
+    copyFileSync(join(HERE, "progress-site", "brand", asset), join(out, "brand", asset));
+  }
+  return { out, snapshots: files.length, latest: index.at(-1) };
 }
 
 // Uses the Vercel CLI login already on this Mac; the token never leaves it.

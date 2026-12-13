@@ -39,4 +39,8 @@ describe('corsOrigins', () => {
   it('allows the manifest hash required by the unified import stream', () => {
     expect(apiCorsAllowedHeaders).toContain('X-Manifest-Hash');
   });
+
+  it('allows the idempotency key that every job admission requires', () => {
+    expect(apiCorsAllowedHeaders).toContain('Idempotency-Key');
+  });
 });

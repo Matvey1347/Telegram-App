@@ -20,6 +20,30 @@ describe('DueTaskSchedule', () => {
   beforeEach(() => jest.setSystemTime(now));
   afterAll(() => jest.useRealTimers());
 
+  it('wakes reconciliation at the planned read-back of a move request', async () => {
+    const { schedule, prisma } = setup();
+    const planned = new Date(now.getTime() + 90_000);
+    prisma.telegramManagedPost.findFirst.mockImplementation(
+      (query: { where: { scheduleCheckAt?: unknown } }) =>
+        Promise.resolve(
+          query.where.scheduleCheckAt ? { scheduleCheckAt: planned } : null,
+        ),
+    );
+
+    await expect(
+      schedule.nextDueAt('telegram.managed_posts.reconcile_due'),
+    ).resolves.toEqual(planned);
+    // A failed or being-sent post is looked at again in case it returns.
+    type Query = { where: { scheduleCheckAt?: unknown } };
+    const calls = prisma.telegramManagedPost.findFirst.mock.calls as [Query][];
+    const query = calls.find(([q]) => q.where.scheduleCheckAt)?.[0];
+    expect(query?.where).toEqual({
+      status: { in: ['SCHEDULED', 'PUBLISHING', 'FAILED'] },
+      scheduleTargetAt: { not: null },
+      scheduleCheckAt: { not: null },
+    });
+  });
+
   it('backs off repeated no-progress work instead of returning zero delay', () => {
     const { schedule } = setup();
     const staleDue = new Date(now.getTime() - 60_000);

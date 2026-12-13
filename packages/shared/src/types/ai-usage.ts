@@ -37,7 +37,8 @@ export type AiUsageDashboard = {
   workspaceId: string; currency: "USD"; from: string; to: string; asOf: string;
   summary: { today: AiUsageTotals; sevenDays: AiUsageTotals; thirtyDays: AiUsageTotals; month: AiUsageTotals; selected: AiUsageTotals };
   timeline: Array<{ date: string } & AiUsageTotals>;
-  byFeature: Array<{ category: AiCategory } & AiUsageTotals>;
+  /** FINANCE_BOT is the consumer Finance bot's own receipts; it has no workspace category config or budget. */
+  byFeature: Array<{ category: AiCategory | "FINANCE_BOT" } & AiUsageTotals>;
   byModel: Array<{ model: string; provider: AiProvider } & AiUsageTotals>;
   byProduct?: Array<{ product: "CHANNELS" | "FINANCE_BOT" | "OTHER"; requests: number; knownCost: string; unpricedRequests: number }>;
   byExecution?: Array<{ source: "LOCAL" | "PRODUCTION"; requests: number; knownCost: string }>;

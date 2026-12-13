@@ -47,34 +47,38 @@ const CODEX_FIRST_KINDS = new Set([
   "refactor",
   "migration",
 ]);
-export function routeCandidates({ tier, kind, author, prefer }) {
+export function routeCandidates({ tier, kind, author, prefer, critical }) {
+  // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
+  // for planning/architecture, publication and finance risk (tier "critical"
+  // or review with critical=true). docs/agents/MULTI_AGENT.md.
   let list;
+  const sonnet = (effort) => CLAUDE("claude-sonnet-5-5", effort);
   if (tier === "quick")
-    list = [
-      CLAUDE("claude-haiku-5-5", "low"),
-      CODEX("low"),
-      CLAUDE("claude-sonnet-5-5", "low"),
-    ];
-  else if (tier === "complex")
-    // Fable has its own capped weekly share on Max; Opus takes over when it is spent.
+    list = [CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
+  else if (tier === "critical")
     list = [
       CLAUDE("claude-fable-5-2", "high"),
       CLAUDE("claude-opus-5-5", "high"),
       CODEX("high"),
-      CLAUDE("claude-sonnet-5-5", "high"),
+      sonnet("high"),
     ];
+  else if (tier === "complex")
+    list = [CODEX("high"), sonnet("high")];
   else if (tier === "review") {
-    // Cross-review: the reviewer comes from the other provider than the author.
-    const claudeReviewer = CLAUDE("claude-opus-5-5", "high");
+    // Cross-review: other provider than the author when possible; the Claude
+    // reviewer is Sonnet unless the change is critical.
+    const claudeReviewer = critical
+      ? CLAUDE("claude-opus-5-5", "high")
+      : sonnet("medium");
+    const codexReviewer = CODEX(critical ? "high" : "medium");
     list =
       author === "claude"
-        ? [CODEX("high"), claudeReviewer]
-        : [claudeReviewer, CODEX("high")];
+        ? [codexReviewer, claudeReviewer]
+        : [claudeReviewer, codexReviewer];
   } else {
-    const sonnet = CLAUDE("claude-sonnet-5-5", "medium");
     list = CODEX_FIRST_KINDS.has(kind)
-      ? [CODEX("medium"), sonnet]
-      : [sonnet, CODEX("medium")];
+      ? [CODEX("medium"), sonnet("medium")]
+      : [sonnet("medium"), CODEX("medium")];
   }
   if (prefer)
     list = [
@@ -138,6 +142,34 @@ function t3(args, input) {
   });
 }
 
+// The verifier brief lives in docs/agents/MULTI_AGENT.md (single source) between
+// markers; `--kind verify` prepends it so the executor verifies on production
+// by the acceptance scenario and never edits code.
+const BRIEF_FILE = join(
+  dirname(fileURLToPath(import.meta.url)),
+  "..",
+  "..",
+  "docs",
+  "agents",
+  "MULTI_AGENT.md",
+);
+export function extractVerifyBrief(markdown) {
+  const m = markdown.match(
+    /<!-- verify-brief:start -->\n([\s\S]*?)\n<!-- verify-brief:end -->/,
+  );
+  return m ? m[1].trim() : null;
+}
+export function withVerifyBrief(
+  message,
+  kind,
+  readDoc = () => readFileSync(BRIEF_FILE, "utf8"),
+) {
+  if (kind !== "verify") return message;
+  const brief = extractVerifyBrief(readDoc());
+  if (!brief) throw new Error("Verifier brief not found in MULTI_AGENT.md");
+  return `${brief}\n\n---\nЗадача для проверки:\n${message}`;
+}
+
 function parseJson(text) {
   try {
     return JSON.parse(text);
@@ -175,17 +207,19 @@ function probeStart(threadId) {
 const GRAPH_SCRIPT = join(dirname(fileURLToPath(import.meta.url)), "graph.mjs");
 export const WORKFLOW = `Порядок работы (обязателен):
 0. Граф и экономия токенов (владелец требует тратить как можно меньше токенов). До первого grep или чтения
-   исходников выполни: node ${GRAPH_SCRIPT} seed   (граф origin/main, ~10 с). Дальше любой вопрос о коде
+   исходников выполни: node ${GRAPH_SCRIPT} seed   (граф origin/main, ~10 с).
    Затем прочитай карту нужного домена graphify-out/maps/<домен>.md (точки входа, сервисы, тесты, Prisma-модели,
-   соседи, инварианты, ~100 строк) ДО поиска; ищи граф-командами только то, чего в карте нет. Любой вопрос о коде
+   соседи, инварианты, ~100 строк) до поиска. Любой вопрос о коде
    начинай с graphify query "<вопрос>" / graphify explain "<символ>" / graphify path "A" "B" /
    graphify affected "<символ>" (какие тесты и модули затронуты); читай только найденные строки, не файлы целиком.
    После правок: graphify update . . Если увидел, что структура кода мешает (файл-гигант, дубль, неясная граница),
    не обходи её: напиши в отчёте координатору, какую перестройку предлагаешь и сколько токенов она сэкономит.
 1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md
    и сценарием приёмки; если задача больше ~300 строк, раздели на PR и делай первый.
-2. Реализуй маленькими шагами, после каждого шага запускай тесты затронутой части.
-3. Перед PR: регрессионный тест на баг, lint/typecheck/тесты, ручная проверка сценария приёмки
+2. Реализуй маленькими шагами. После каждого шага получи команды затронутых тестов через
+   node ${GRAPH_SCRIPT} tests --diff origin/main и выполни их через node tools/agents/quiet.mjs <команда>.
+3. Перед PR: один полный прогон применимых lint/typecheck/тестов через quiet.mjs, регрессионный тест на баг,
+   ручная проверка сценария приёмки
    на тестовой базе. Для AI-функций: прогон evals, если они есть. Результаты проверок — в описании PR.
 4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.`;
 const REVIEW_GRAPH = `Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
@@ -245,7 +279,11 @@ function attempt(candidate, instance, opts) {
   if (opts.worktree) args.push("--worktree", opts.worktree);
   if (opts.branch) args.push("--branch", opts.branch);
   if (opts.wait) args.push("--wait");
-  const res = t3(args, withReportBack(opts.kind === "review" || opts.tier === "review" ? `${opts.message}\n\n---\n${REVIEW_GRAPH}` : withWorkflow(opts.message), opts));
+  const base = opts.kind === "review" || opts.tier === "review" ? `${opts.message}
+
+---
+${REVIEW_GRAPH}` : withWorkflow(opts.message);
+  const res = t3(args, withReportBack(withVerifyBrief(base, opts.kind), opts));
   const out = parseJson(res.stdout) ?? {};
   if (!opts.wait && out.threadId) Object.assign(out, probeStart(out.threadId));
   const error = out.error ?? (res.status !== 0 ? `${res.stderr}`.trim() : null);
@@ -277,6 +315,7 @@ function parseArgs(argv) {
     else if (a === "--wait") opts.wait = true;
     else if (a === "--dry-run") opts.dryRun = true;
     else if (a === "--no-report") opts.noReport = true;
+    else if (a === "--critical") opts.critical = true;
     else rest.push(a);
   }
   if (!opts.message) opts.message = rest.join(" ").trim();
@@ -332,7 +371,7 @@ function main() {
   }
   if (command === "run" && (argv.includes("--help") || argv.includes("-h"))) {
     console.log(
-      "delegate.mjs run --tier quick|standard|complex|review [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
+      "delegate.mjs run --tier quick|standard|complex|critical|review [--critical] [--kind backend|tests|refactor|migration|ui] [--author claude|codex] [--prefer claude|codex] --branch <name> --title <title> --task-file <file> [--worktree <ref>|--here] [--wait] [--dry-run] [--no-report]\nRules: docs/agents/MULTI_AGENT.md",
     );
     return;
   }
@@ -343,6 +382,10 @@ function main() {
     process.exit(64);
   }
   const opts = parseArgs(argv);
+  if (opts.kind === "verify" && opts.tier !== "standard") {
+    console.error("--kind verify always runs on the standard tier.");
+    process.exit(64);
+  }
   if (!opts.message) {
     console.error("Task text is required (argument or --task-file).");
     process.exit(64);
@@ -375,7 +418,9 @@ function main() {
       // later attempt gets its own suffix instead of failing on a duplicate.
       attempts += 1;
       const branch =
-        opts.branch && attempts > 1 ? `${opts.branch}-${attempts}` : opts.branch;
+        opts.branch && attempts > 1
+          ? `${opts.branch}-${attempts}`
+          : opts.branch;
       const result = attempt(candidate, instance, { ...opts, branch });
       if (result.error && LIMIT_PATTERN.test(result.error)) {
         state.exhausted[instance] = Date.now() + COOLDOWN_MS[candidate.family];

@@ -22,15 +22,16 @@ import { LOGOS, SITE_URL } from "./snapshot.mjs";
 const FONT = "-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif";
 
 export const STATUS_VIEW = {
-  done: { label: "Готово, принято", color: C.green },
-  accepting: { label: "На проде, ждёт приёмки", color: C.blue },
+  done: { label: "Проверено на проде", color: C.green },
+  accepting: { label: "На проде, идёт проверка агентом", color: C.blue },
   in_progress: { label: "В работе", color: C.amber },
   queued: { label: "Ожидают реализации", color: C.gray },
 };
 const ORDER = ["done", "accepting", "in_progress", "queued"];
 const STAGE_VIEW = {
-  1: { name: "Этап 1", goal: "Довести базовый функционал" },
-  2: { name: "Этап 2", goal: "AI-автоматизация" },
+  1: { name: "Этап 1", goal: "Починить то, что уже сломано" },
+  2: { name: "Этап 2", goal: "Новый функционал" },
+  3: { name: "Этап 3", goal: "AI-автоматизация" },
 };
 const PROJECT_VIEW = { nexeloq: "Nexeloq", groshly: "Groshly" };
 // Gmail send tools drop remote images, so the digest command switches logos to
@@ -104,19 +105,21 @@ ${bar(statusParts(list), 8)}</td>`;
   return `<table width="100%" cellspacing="0" cellpadding="0"><tr>${cell(1)}<td width="8%" align="center" style="${txt(22, C.muted)}">→</td>${cell(2)}</tr></table>`;
 }
 
-function stateCard(tasks, stage) {
-  const list = tasks.filter((t) => String(t.stage) === String(stage));
-  const c = countBy(list);
+function stateCard(tasks) {
+  const c = countBy(tasks);
   const body = ORDER.map((s) => dotRow(STATUS_VIEW[s].color, STATUS_VIEW[s].label, c[s])).join("");
-  const next = STAGE_VIEW[Number(stage) + 1];
-  return card(`${title(`Текущее состояние · ${STAGE_VIEW[stage].name}`)}
-${bar(statusParts(list))}${rows(body)}${divider}
-${title(`<span style="font-size:17px">Цель этапа</span>`, `${list.length}/${list.length}`)}
-<div style="${txt(14, C.muted)};margin-top:8px">${STAGE_VIEW[stage].goal}: каждая задача на проде и принята владельцем (сейчас ${c.done}/${list.length}).${next ? ` Затем ${next.name}: ${next.goal}.` : ""}</div>`);
+  return card(`${title("Текущее состояние", `готово ${c.done} из ${tasks.length}`)}
+${bar(statusParts(tasks))}${rows(body)}${divider}
+<div style="${txt(14, C.muted)}">Всего задач двух проектов: ${tasks.length}.</div>`);
 }
 
-function projectCard(project, tasks, spendByTask) {
-  const list = tasks.filter((t) => t.project === project);
+// Who created a non-owner task: "создана координатором" / "найдено исполнителем".
+const ORIGIN_NOTE = { coordinator: "создана координатором", agent: "найдено исполнителем" };
+const originNote = (t) => (ORIGIN_NOTE[t.origin] ? ` · ${ORIGIN_NOTE[t.origin]}` : "");
+
+// One list of every task of both projects; the project is a logo and a name on each row.
+function allTasksCard(tasks, spendByTask) {
+  const list = tasks;
   if (!list.length) return "";
   const c = countBy(list);
   const summary = ORDER.filter((s) => c[s]).map((s) => dotRow(STATUS_VIEW[s].color, STATUS_VIEW[s].label, c[s])).join("");
@@ -124,10 +127,10 @@ function projectCard(project, tasks, spendByTask) {
     .map((t) => {
       const sp = spendByTask?.[t.id];
       const spend = sp?.usd >= 0.01 ? ` · ${usd(sp.usd)}` : "";
-      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.soft)}<div style="${txt(12, C.muted)}">${STAGE_VIEW[t.stage].name} · ${STATUS_VIEW[t.status].label.toLowerCase()}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
+      return `<tr><td width="18" valign="top" style="padding:4px 0;font-size:11px;color:${STATUS_VIEW[t.status].color}">●</td><td style="padding:4px 0;${txt(14, C.soft)}">${logo(t.project, 14)}${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.soft)}<div style="${txt(12, C.muted)}">${PROJECT_VIEW[t.project]} · ${STAGE_VIEW[t.stage].name} · ${STATUS_VIEW[t.status].label.toLowerCase()}${originNote(t)}${t.links ? ` · ${esc(t.links)}` : ""}${spend}</div></td></tr>`;
     })
     .join("");
-  return card(`${title(`${logo(project, 26)}${PROJECT_VIEW[project]}`, `${c.done}/${list.length}`)}
+  return card(`${title("Все задачи", `${c.done}/${list.length}`)}
 ${bar(statusParts(list))}${rows(summary)}${divider}${rows(items)}`);
 }
 
@@ -199,7 +202,7 @@ function spendCard(tasks, state) {
         .join(" · ");
       const review = r.usd ? Math.round((r.usdReview / r.usd) * 100) : 0;
       const limit = r.claude + r.codex >= 0.1 ? ` · лимит недели ${r1(r.claude + r.codex)} п.п.` : "";
-      return `<tr><td width="30" valign="top" style="padding:8px 0">${logo(t.project, 20)}</td><td style="padding:8px 0;${txt(15, C.soft)}">${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.text)}<div style="${txt(12, C.muted)};margin-top:2px">${who || "—"}</div><div style="${txt(12, C.muted)}">${STATUS_VIEW[t.status].label.toLowerCase()} · сессий ${r.sessions} · ревью ${review}%${limit}</div></td><td align="right" valign="top" style="padding:8px 0;${txt(17, C.text, 700)};white-space:nowrap">${usd(r.usd)}</td></tr>`;
+      return `<tr><td width="30" valign="top" style="padding:8px 0">${logo(t.project, 20)}</td><td style="padding:8px 0;${txt(15, C.soft)}">${link(`task-${t.id}`, `#${t.id} ${esc(t.title)}`, C.text)}<div style="${txt(12, C.muted)};margin-top:2px">${who || "—"}</div><div style="${txt(12, C.muted)}">${STATUS_VIEW[t.status].label.toLowerCase()}${originNote(t)} · сессий ${r.sessions} · ревью ${review}%${limit}</div></td><td align="right" valign="top" style="padding:8px 0;${txt(17, C.text, 700)};white-space:nowrap">${usd(r.usd)}</td></tr>`;
     })
     .join("");
   return card(`${title("Расходы по задачам", usd(onTasks + coord))}
@@ -253,9 +256,23 @@ function deploysCard(deploys) {
   return card(`${title("Деплои")}${rows(row("Nexeloq", deploys.nexeloq) + row("Groshly", deploys.groshly))}${notes}`);
 }
 
-export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS }) {
+function publicationNote(publication, now) {
+  if (!publication) return "";
+  const { publishedAt, pending } = publication;
+  const hours = Math.max(0, Math.floor((now - new Date(publishedAt)) / 3_600_000));
+  const latest = publishedAt ? `Снимок на сайте от ${fmtDate(publishedAt)} · возраст ${hours} ч.` : "Дата последнего опубликованного снимка неизвестна.";
+  const reasons = {
+    pending: "Ожидает публикации",
+    "daily-cap": "Достигнут дневной лимит публикаций сайта",
+    "vercel-limit": "Исчерпан дневной лимит деплоев команды Vercel",
+    "deploy-failed": "Ошибка деплоя Vercel",
+  };
+  return `${latest}${pending ? ` ${reasons[pending.reason]}. Локальный снимок от ${fmtDate(pending.at)} ожидает публикации.` : ""}`;
+}
+
+export function renderOwnerDigest({ tasks, state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos = LOGOS, publication, mainCommit }) {
   logoSrc = logos;
-  const current = tasks.some((t) => t.stage === 1 && t.status !== "done") ? 1 : 2;
+  const current = [1, 2, 3].find((s) => tasks.some((t) => t.stage === s && t.status !== "done")) ?? 3;
   const stageList = tasks.filter((t) => t.stage === current);
   const c = countBy(stageList);
   const claude = state?.accounts?.find((a) => a.id === "claude");
@@ -264,18 +281,17 @@ export function renderOwnerDigest({ tasks, state = null, history = [], deploys =
   const plan = optimizationPlan({ tasks, state, now });
   // Gmail strips interactive CSS, so the tabs open the same view on the history site.
   const pill = (hash, inner) => `<td style="padding:0 6px 6px 0"><a href="${SITE_URL}#${hash}" style="display:inline-block;padding:7px 12px;border:1px solid ${C.border};border-radius:999px;${txt(13, C.soft)};text-decoration:none;white-space:nowrap">${inner}</a></td>`;
-  const tabs = `<table cellspacing="0" cellpadding="0"><tr>${pill("overview", "Обзор")}${pill("nexeloq", `${logo("nexeloq", 14)}Nexeloq`)}${pill("groshly", `${logo("groshly", 14)}Groshly`)}${pill("spend", "Расходы")}${pill("history", "История")}</tr></table>`;
+  const tabs = `<table cellspacing="0" cellpadding="0"><tr>${pill("overview", "Обзор")}${pill("tasks", "Задачи")}${pill("spend", "Расходы")}${pill("history", "История")}</tr></table>`;
   const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark"><meta name="supported-color-schemes" content="dark"></head>
 <body style="margin:0;padding:0;background:${C.page}" bgcolor="${C.page}">
 <table width="100%" cellspacing="0" cellpadding="0" bgcolor="${C.page}" style="background:${C.page}"><tr><td align="center" style="padding:20px 12px;font-family:${FONT};line-height:1.35">
 <table role="presentation" width="640" cellpadding="0" cellspacing="0" style="max-width:640px;width:100%">
-<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:4px">Прогресс разработки · ${esc(stamp)}</div></td></tr>
+<tr><td style="padding:0 4px 12px 4px"><div style="${txt(24, C.text, 700)}">${logo("nexeloq", 30)}${logo("groshly", 30)}Nexeloq · Groshly</div><div style="${txt(13, C.muted)};margin-top:4px">Прогресс разработки · ${esc(stamp)}${mainCommit ? ` · main ${esc(mainCommit.slice(0, 7))}` : ""}</div>${publication ? `<div style="${txt(13, C.muted)};margin-top:4px">${esc(publicationNote(publication, now))}</div>` : ""}</td></tr>
 <tr><td style="padding:0 0 16px 0">${tabs}</td></tr>
 ${card(`${title("Путь")}<div style="height:12px"></div>${stagePath(tasks, current)}`)}
-${stateCard(tasks, current)}
+${stateCard(tasks)}
 ${spendCard(tasks, state)}
-${projectCard("nexeloq", tasks, state?.perTask)}
-${projectCard("groshly", tasks, state?.perTask)}
+${allTasksCard(tasks, state?.perTask)}
 ${planCard(plan, optimizerNotes)}
 ${deploysCard(deploys)}
 ${limitsCard(tasks, state, history, now)}

@@ -16,6 +16,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { FitsMoneyColumn } from './telegram-ad-sales-dto-money';
 
 const normalizeCurrency = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim().toUpperCase() : value;
@@ -44,7 +45,11 @@ export class TelegramAdSalesBulkTargetDto {
 }
 
 export class TelegramAdSalesBulkDefaultsDto extends TelegramAdSalesBulkAdvertiserDto {
-  @Type(() => Number) @IsNumber() @Min(0) agreedPrice!: number;
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  agreedPrice!: number;
   @Matches(/^([01]\d|2[0-3]):[0-5]\d$/) time!: string;
   @IsString() timezone!: string;
   @IsOptional() @IsString() productId?: string | null;
@@ -98,9 +103,12 @@ export class TelegramAdSalesBulkRowDto {
   @ValidateNested()
   @Type(() => TelegramAdSalesBulkAdvertiserDto)
   advertiserOverride?: TelegramAdSalesBulkAdvertiserDto | null;
-  @IsOptional() @Type(() => Number) @IsNumber() @Min(0) agreedPriceOverride?:
-    | number
-    | null;
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
+  @FitsMoneyColumn()
+  @Min(0)
+  agreedPriceOverride?: number | null;
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(500)

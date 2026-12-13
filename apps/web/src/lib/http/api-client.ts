@@ -146,6 +146,10 @@ function errorFeedback(error: unknown, fallback?: string) {
       : undefined;
   return { message, details, code, correlationId };
 }
+/** The text of a failed request for a form that shows the error itself. */
+export function apiErrorMessage(error: unknown) {
+  return errorFeedback(error).message;
+}
 type FeedbackAwareConfig = AxiosRequestConfig & {
   feedback?: ApiFeedbackConfig;
 };
