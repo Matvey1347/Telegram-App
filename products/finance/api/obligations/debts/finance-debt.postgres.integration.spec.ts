@@ -292,6 +292,14 @@ integration('Debt settlement in isolated PostgreSQL', () => {
       receipt.balanceAfter.toString(),
     ]).toEqual(['300', '1000', '700']);
     expect(receipt.transactionId).toBe(original.transaction.id);
+    expect(receipt.debtVersion).toBe(2);
+    expect(
+      (await db.financeDebtSettlementReceipt.findMany({
+        where: { debtId: debt.id },
+        orderBy: { debtVersion: 'asc' },
+        select: { debtVersion: true },
+      })).map((row) => row.debtVersion),
+    ).toEqual([2, 3, 4]);
     expect(receipt.response).toEqual(original);
   });
 
@@ -452,6 +460,7 @@ integration('Debt settlement in isolated PostgreSQL', () => {
         data: {
           ...data,
           profileId: foreign.profile.id,
+          debtVersion: null,
           clientCommandId: randomUUID(),
           response: receipt.response as Prisma.InputJsonValue,
         },

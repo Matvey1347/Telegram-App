@@ -5399,6 +5399,8 @@ model FinanceDebtSettlementReceipt {
   currency           String             @db.VarChar(3)
   balanceBefore      Decimal
   balanceAfter       Decimal
+  /// Debt version after this settlement; null for legacy writers and imports.
+  debtVersion        Int?
   occurredAt         DateTime
   response           Json
   createdAt          DateTime           @default(now())
@@ -5408,6 +5410,7 @@ model FinanceDebtSettlementReceipt {
 
   @@unique([profileId, clientCommandId])
   @@unique([profileId, transactionId])
+  @@unique([debtId, debtVersion])
   @@index([profileId, debtId])
 }
 
