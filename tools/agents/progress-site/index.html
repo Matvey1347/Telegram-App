@@ -169,19 +169,25 @@ function spend(){const ts=SNAP.tasks.map(t=>({t,s:sp(t.id)})).filter(x=>x.s).sor
   const tr=ts.map(({t,s})=>`<tr class="click" onclick="location.hash='task-${t.id}'"><td><img src="${PROJ[t.project][1]}" style="width:16px;height:16px;border-radius:4px;vertical-align:-3px"> #${t.id} ${esc(t.title)}<div class="muted small">${ORG[t.origin]?ORG[t.origin]+" · ":""}${Object.entries(s.models).sort((a,b)=>b[1]-a[1]).map(([m,v])=>`${esc(modelLabel(m))} ${usd(v)}`).join(" · ")}</div></td><td class="n">${usd(s.usd)}</td><td class="n">${usd(s.usdClaude)}</td><td class="n">${usd(s.usdCodex)}</td><td class="n">${s.usd?Math.round(s.usdReview/s.usd*100):0}%</td><td class="n">${pp(s.claude+s.codex)}</td></tr>`).join("");
   const extra=[["Координация и служебные треды",SNAP.spend.coordination],["Другие проекты на этом Mac",SNAP.spend.otherProjects]].filter(x=>x[1]).map(([n,s])=>`<tr><td class="muted">${n}</td><td class="n">${usd(s.usd)}</td><td class="n">${usd(s.usdClaude)}</td><td class="n">${usd(s.usdCodex)}</td><td class="n">—</td><td class="n">${pp(s.claude+s.codex)}</td></tr>`).join("");
   return `<div class="card"><h2>Расходы по задачам</h2><table><tr><th>Задача и модели</th><th class="n">Всего</th><th class="n">Claude</th><th class="n">Codex</th><th class="n">Ревью</th><th class="n">Лимит недели</th></tr>${tr}${extra}</table><p class="muted small">Доллары: эквивалент цен API за все токены по задаче с начала логов. «Лимит недели» — сколько процентных пунктов недельного лимита своего аккаунта задача заняла в текущем недельном окне. Задача определяется по ветке worktree.</p></div>`}
-function limitWindow(label,used,reset,reserve){
-  const known=Number.isFinite(used);
-  const pct=known?Math.min(100,Math.max(0,used)):0;
-  return `<div class="muted small">${label} · ${known?"использовано "+pct+"%":"нет данных"}${reset?" · сброс "+fmt(reset):""}${reserve?" · резерв "+reserve+"%":""}</div>
-  ${known?`<div class="bar limit-bar" aria-hidden="true"><i style="width:${pct}%;background:var(--blue)"></i>${reserve?`<b style="left:${100-reserve}%"></b>`:""}</div>`:""}`;
+function quotaWindow(a,key,label,now){
+  const used=a[key+"Pct"], reset=a[key+"ResetsAt"], age=now-Date.parse(a.observedAt);
+  const known=Number.isFinite(used), ended=Date.parse(reset)<=now;
+  const status=ended?"сброс прошёл · ждём новое наблюдение":
+    !known?"неизвестно":!(age>=0&&age<=3600000)?"устарело":"свежее";
+  const fill=Math.max(0,Math.min(100,used));
+  const reserve=key==="weekly"?a.minFreeWeeklyPct??10:key==="fiveHour"?a.minFreeFiveHourPct:0;
+  return `<div class="row"><span>${label}</span><b>${known?used+"%":"—"}</b><span class="muted small">${status} · сброс ${fmt(reset)}</span></div>
+    ${known&&!ended?`<div class="bar limit-bar" aria-hidden="true"><i style="width:${fill}%;background:var(--blue)"></i>${reserve?`<b style="left:${100-reserve}%"></b>`:""}</div>`:""}`;
 }
 function limits(){
-  const accounts=SNAP.accounts??[];
-  return `<div class="card"><h2>Лимиты подписок</h2>${accounts.length?accounts.map(a=>`<section style="margin:12px 0">
-  <div class="row"><strong>${esc(a.label)}</strong><span class="muted">${a.blocked?"Запуск отключён":a.skippedUntil?"Пауза до "+fmt(a.skippedUntil):""}</span></div>
-  ${limitWindow("Неделя",a.weeklyPct,a.weeklyResetsAt,a.minFreeWeeklyPct??10)}
-  ${limitWindow("5 часов",a.fiveHourPct,a.fiveHourResetsAt)}
-  <div class="muted small">${a.observedAt?"Последнее измерение "+fmt(a.observedAt):"Измерение не получено"}${a.evening?` · резерв окна ${a.evening.minFreeFiveHourPct}% с ${esc(a.evening.from)} до ${esc(a.evening.to)}`:""}</div></section>`).join(""):"<p class='muted'>Данные подписок пока не получены.</p>"}</div>`;
+  const now=Date.now();
+  return `<div class="card"><h2>Лимиты подписок</h2>${SNAP.accounts.map(a=>`<div style="margin:12px 0">
+    <div class="row"><b>${esc(a.label)}</b><span class="muted small">${a.blocked?"не используем · ":""}${a.error?"чтение не подтверждено · ":""}источник ${esc(a.quotaSource??"неизвестен")} · ${a.observedAt?fmt(a.observedAt):"Измерение не получено"}</span></div>
+    ${quotaWindow(a,"weekly","Неделя",now)}${quotaWindow(a,"fiveHour","5 часов",now)}
+    ${a.fableWeeklyPct!=null?quotaWindow(a,"fableWeekly","Fable · неделя",now):""}
+    <div class="muted small">Резерв недели ${esc(a.weeklyReserveLabel??((a.minFreeWeeklyPct??10)+"%"))}
+      ${a.minFreeFiveHourPct?" · 5 ч "+a.minFreeFiveHourPct+"%":""}
+      ${a.evening?` · 5 ч ${a.evening.minFreeFiveHourPct}% с ${esc(a.evening.from)} до ${esc(a.evening.to)}`:""}</div></div>`).join("")}</div>`;
 }
 async function history(){const pts=INDEX;const max=Math.max(1,...pts.map(p=>p.usd));
   return `<div class="card"><h2>История</h2><div class="muted small">Расход на задачи по снимкам (эквивалент API)</div><div class="spark">${pts.map(p=>`<i title="${fmt(p.at)}: ${usd(p.usd)}" style="height:${p.usd/max*100}%"></i>`).join("")}</div>
