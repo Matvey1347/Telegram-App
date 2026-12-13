@@ -536,7 +536,7 @@ describe('FinanceLedgerService tenant and money rules', () => {
       },
       financeMerchantMapping: { upsert: jest.fn() },
     };
-    const prisma: any = { $transaction: jest.fn((callback) => callback(tx)) };
+    const prisma: any = { financeTransaction: { findFirst: jest.fn().mockResolvedValue(null) }, $transaction: jest.fn((callback) => callback(tx)) };
     const result = await new FinanceLedgerService(prisma).updateTransaction(
       { id: 'profile-a', defaultCurrency: 'USD', workspaceId: 'workspace-a' },
       'transaction-a',
@@ -621,6 +621,26 @@ describe('FinanceLedgerService tenant and money rules', () => {
         }),
       }),
     );
+  });
+
+  it('takes the investment advisory lock before the transaction row lock', async () => {
+    const events: string[] = [];
+    const link = { id: 'flow', investmentId: 'investment', kind: 'CONTRIBUTION' };
+    const tx: any = {
+      $executeRaw: jest.fn(async () => { events.push('advisory'); }),
+      $queryRaw: jest.fn(async () => { events.push('row'); }),
+      financeTransaction: { findFirst: jest.fn().mockResolvedValue({
+        id: 'tx', type: 'EXPENSE', investmentCashFlow: link,
+        debtSettlement: null, debtSettlementReceipt: null, recurringPaymentOccurrence: null,
+        originatedDebts: [], debtGrowths: [],
+      }) },
+    };
+    const prisma: any = { financeTransaction: { findFirst: jest.fn().mockResolvedValue({ investmentCashFlow: link }) }, $transaction: (fn: any) => fn(tx) };
+    await expect(new FinanceLedgerService(prisma).updateTransaction(
+      { id: 'profile-a', defaultCurrency: 'USD' }, 'tx',
+      { accountId: 'account-a', type: 'INCOME', amount: '10', occurredAt: new Date().toISOString() },
+    )).rejects.toBeInstanceOf(BadRequestException);
+    expect(events).toEqual(['advisory', 'row']);
   });
 
   it('rejects editing and deleting a transaction linked to debt growth', async () => {
