@@ -148,7 +148,7 @@ export function CampaignMultiValueSelect({
           onOpen?.();
           setOpen(true);
         }}
-        className="flex min-h-11 w-full min-w-0 flex-wrap items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-2 text-left text-sm text-white"
+        className="flex min-h-9 w-full min-w-0 flex-wrap items-center gap-2 rounded-lg border border-neutral-700 bg-neutral-900 px-3 py-1 text-left text-sm text-white"
       >
         {selected.length ? (
           selected.map((option) => (
