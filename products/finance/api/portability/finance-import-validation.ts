@@ -170,6 +170,7 @@ export const debtSettlementHistoryFields = [
   'currency',
   'balanceBefore',
   'balanceAfter',
+  'debtVersion',
   'occurredAt',
   'createdAt',
   'valuation',

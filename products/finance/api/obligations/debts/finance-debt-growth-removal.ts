@@ -18,7 +18,10 @@ export async function removeFinanceDebtAndAllocations(
       version: true,
       amount: true,
       settlementReceipts: { select: { id: true }, take: 1 },
-      growths: { select: { transactionId: true, amount: true } },
+      growths: {
+        where: { transactionId: { not: null } },
+        select: { transactionId: true, amount: true },
+      },
       originTransaction: {
         select: { debtGrowths: { select: { id: true }, take: 1 } },
       },
@@ -43,7 +46,7 @@ export async function removeFinanceDebtAndAllocations(
     await restoreFinanceExpenseShare(
       tx,
       profileId,
-      growth.transactionId,
+      growth.transactionId!,
       growth.amount,
     );
   if (growths.length)
@@ -132,24 +135,34 @@ export async function removeFinanceGrowthExpense(
 ) {
   const growths = await tx.financeDebtGrowth.findMany({
     where: { profileId, transactionId },
-    select: { debtId: true, amount: true },
+    select: { id: true, debtId: true, amount: true, debtVersion: true },
     orderBy: { debtId: 'asc' },
   });
   if (linkedDebtId && !growths.some(({ debtId }) => debtId === linkedDebtId))
     throw new NotFoundException('Shared expense is not linked to this debt');
-  for (const { debtId, amount } of growths) {
-    const updated = await tx.financeDebt.updateMany({
+  for (const { id, debtId, amount, debtVersion } of growths) {
+    const [updated] = await tx.financeDebt.updateManyAndReturn({
       where: {
         id: debtId,
         profileId,
         status: 'OPEN',
         amount: { gt: amount },
-        settlementReceipts: { none: {} },
+        ...(debtVersion == null ? { settlementReceipts: { none: {} } } : {}),
       },
       data: { amount: { decrement: amount }, version: { increment: 1 } },
+      select: { version: true },
     });
-    if (updated.count !== 1)
+    if (!updated)
       throw new ConflictException('Shared expense growth cannot be reversed');
+    if (debtVersion != null && await tx.financeDebtSettlementReceipt.findFirst({
+      where: { profileId, debtId, debtVersion: { gte: debtVersion } },
+      select: { id: true },
+    })) {
+      await tx.financeDebtGrowth.update({
+        where: { id },
+        data: { transactionId: null, reversedDebtVersion: updated.version },
+      });
+    }
     await refreshReminder(debtId);
   }
   await tx.financeDebtGrowth.deleteMany({

@@ -369,8 +369,10 @@ export async function writeFinanceImport(input: {
       data: document.data.debtGrowths.map((row) => ({
         profileId,
         debtId: obligations.debtIds.get(row.debtRef)!,
-        transactionId: transactionIds.get(row.transactionRef)!,
+        transactionId: row.transactionRef === null ? null : transactionIds.get(row.transactionRef)!,
         amount: new Prisma.Decimal(row.amount),
+        debtVersion: row.debtVersion,
+        reversedDebtVersion: row.reversedDebtVersion,
         createdAt: new Date(row.createdAt),
       })),
     });
