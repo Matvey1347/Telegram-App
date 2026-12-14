@@ -35,6 +35,7 @@ type QuietCrudFactory = <T>(path: string) => {
 };
 
 export type TransactionQuery = {
+  displayCurrency?: string;
   assignedMemberId?: string;
   dateFrom?: string;
   dateTo?: string;

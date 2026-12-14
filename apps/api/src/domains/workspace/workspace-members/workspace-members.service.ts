@@ -11,6 +11,7 @@ import {
   WorkspaceRole,
 } from '@prisma/client';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { CreateWorkspaceMemberDto, UpdateWorkspaceMemberDto } from './dto';
 import { toWorkspaceMemberResponse } from './workspace-member-response';
@@ -72,6 +73,7 @@ export class WorkspaceMembersService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspaceService: WorkspaceService,
+    private readonly currencyConversionService: CurrencyConversionService = new CurrencyConversionService(prisma),
   ) {}
 
   private async requireManager(userId: string) {
@@ -351,7 +353,7 @@ export class WorkspaceMembersService {
     return rows.map((row) => toWorkspaceMemberResponse(row, userId));
   }
 
-  async memberInvestments(userId: string, memberId: string) {
+  async memberInvestments(userId: string, memberId: string, displayCurrency?: string) {
     const membership =
       await this.workspaceService.resolveWorkspaceMembershipForUser(userId);
     if (membership.role !== WorkspaceRole.owner && membership.id !== memberId) {
@@ -368,6 +370,9 @@ export class WorkspaceMembersService {
       this.prisma,
       membership.workspaceId,
       memberId,
+      displayCurrency
+        ? { currency: displayCurrency, conversion: this.currencyConversionService }
+        : undefined,
     );
   }
 

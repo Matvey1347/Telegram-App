@@ -54,10 +54,12 @@ the whole loaded collection.
 The page header’s display currency preference is saved per browser user and workspace. It starts at
 the workspace accounting currency. Changing it recomputes read-only amounts
 from cached native balances and the shared latest rates. Read-only rows
-show the original amount first and its equivalent below when currencies
-differ. The Accounts total is shown in the selected currency. Account and
-transaction forms use their original currencies. The display preference
-does not send a settings mutation or refetch the ledger. Dashboard and Members
+in the transaction list show the server valuation above the original amount when
+currencies differ. The list key includes the display currency. The server values
+one page at the transaction dates with a single rate batch and marks any missing
+rate on the original amount. The Accounts total is shown in the selected currency.
+Account and transaction forms use their original currencies. The display preference
+is browser-local. Dashboard and Members
 present one currency per amount, using the selected currency throughout. Member
 salary inputs convert to the workspace accounting currency before submission.
 

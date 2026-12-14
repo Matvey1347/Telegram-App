@@ -11,6 +11,7 @@ import {
 } from '../../../common/pagination/pagination.utils';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueDatedMoney } from '../../../common/value-dated-money';
 import {
   CreateTransactionDto,
   TransactionQueryDto,
@@ -142,12 +143,27 @@ export class TransactionsService {
       }),
       this.prisma.transaction.count({ where }),
     ]);
-    const enrichedItems = await this.purchaseChannels.attach(
-      workspaceId,
-      items,
-    );
+    const [enrichedItems, displayAmounts] = await Promise.all([
+      this.purchaseChannels.attach(workspaceId, items),
+      query.displayCurrency
+        ? valueDatedMoney(
+            this.currencyConversionService,
+            workspaceId,
+            query.displayCurrency,
+            items.map(({ id, amount, currency, date }) => ({
+              id,
+              amount: amount.toString(),
+              currency,
+              date,
+            })),
+          )
+        : undefined,
+    ]);
     return createPaginatedResponse(
-      enrichedItems.map(presentTransaction),
+      enrichedItems.map((item) => ({
+        ...presentTransaction(item),
+        displayAmount: displayAmounts?.get(item.id),
+      })),
       totalItems,
       pagination,
     );
