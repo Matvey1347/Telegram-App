@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import ExcelJS from 'exceljs';
 import type { valueWorkbookCrm } from './telegram-channel-workbook-crm-money';
+import type { valueWorkbookOverview } from './telegram-channel-workbook-overview-money';
 import { TelegramChannelWorkbookDataService } from './telegram-channel-workbook-data.service';
 import { TelegramChannelWorkbookSheetWriter } from './telegram-channel-workbook-sheet.writer';
 import {
@@ -20,6 +21,7 @@ export class TelegramChannelWorkbookWriter {
     data: WorkbookData,
     requestedSections?: TelegramChannelExportSection[],
     crm?: Awaited<ReturnType<typeof valueWorkbookCrm>>,
+    overview?: Awaited<ReturnType<typeof valueWorkbookOverview>>,
   ) {
     const selectedSections = new Set(
       (requestedSections || TELEGRAM_CHANNEL_EXPORT_SECTIONS).filter(
@@ -108,12 +110,7 @@ export class TelegramChannelWorkbookWriter {
       ['Active subscribers window', channel.activeSubscribersWindow],
       ['Subscriber base quality', channel.subscriberBaseQuality],
       ['Data quality notes', channel.dataQualityNotes],
-      ['Target CPA from', channel.targetCpaFrom],
-      ['Target CPA to', channel.targetCpa],
-      ['Acceptable CPA from', channel.acceptableCpaFrom],
-      ['Acceptable CPA to', channel.acceptableCpa],
-      ['Stop CPA from', channel.stopCpaFrom],
-      ['Stop CPA to', channel.stopCpa],
+      ...(overview?.settings ?? []),
       ['Last public sync', channel.lastPublicSyncedAt],
       ['Created at', channel.createdAt],
       ['Updated at', channel.updatedAt],
@@ -122,7 +119,7 @@ export class TelegramChannelWorkbookWriter {
       ...Object.entries(audience).map(
         ([key, value]) => [`audience.${key}`, value] as [string, unknown],
       ),
-      ...Object.entries(financialSummary).map(
+      ...Object.entries(overview?.financial ?? financialSummary).map(
         ([key, value]) => [`finance.${key}`, value] as [string, unknown],
       ),
     ]);

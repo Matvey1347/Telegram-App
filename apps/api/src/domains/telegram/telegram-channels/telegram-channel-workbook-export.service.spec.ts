@@ -101,3 +101,49 @@ it('exports CRM payment and placement values without adding different currencies
     Amount: 492, Currency: 'UAH', 'Allocated to channel': 287, 'Allocation currency': 'UAH',
   });
 });
+
+it('exports overview thresholds and financial summaries with currency and rate warnings', async () => {
+  const channel = {
+    title: 'Business', adminLinks: [], dataSources: [], sourceAccesses: [],
+    kpiCurrency: 'USD', targetCpa: new Prisma.Decimal(2),
+  };
+  const prepareRateSource = jest.fn().mockResolvedValue({
+    getRate: (from: string) => from === 'USD' ? 41 : null,
+  });
+  const service = new TelegramChannelWorkbookExportService(
+    { telegramChannel: { findFirst: async () => channel } } as never,
+    { workspace: async () => 'workspace' } as never,
+    { load: async () => ({
+      channel, audience: {}, posts: [], postSnapshots: [], dailyStats: [], statsPoints: [],
+      statsSnapshots: [], audienceSnapshots: [], inviteLinks: [], inviteLinkSnapshots: [],
+      promos: [], mutualPromotionParticipants: [], transactions: [], campaigns: [], adSales: [],
+      financialSummary: {
+        currency: 'USD', totalAdSpend: 18, avgCpa: 0.5,
+        assetEconomics: {
+          currency: 'EUR', revenue: 10, formatPricing: { currency: 'EUR', cpm: 3, h24: { estimatedPrice: 6 } },
+        },
+      },
+    }) } as never,
+    new TelegramChannelWorkbookWriter(new TelegramChannelWorkbookSheetWriter()),
+    { prepareRateSource } as never,
+  );
+
+  const { buffer } = await service.exportChannelWorkbook('user', 'channel', ['channel_profile', 'channel_stats'], 'UAH');
+  const workbook = new ExcelJS.Workbook();
+  await workbook.xlsx.load(buffer as never);
+  const keyValues = (name: string) => {
+    const values: Record<string, unknown> = {};
+    workbook.getWorksheet(name)!.eachRow((row, index) => {
+      if (index > 1) values[row.getCell(1).text] = row.getCell(2).value;
+    });
+    return values;
+  };
+  expect(keyValues('Channel Settings')).toMatchObject({ 'Target CPA to': 82, 'KPI currency': 'UAH' });
+  const summary = keyValues('Calculated Metrics');
+  expect(summary).toMatchObject({ 'finance.currency': 'UAH', 'finance.totalAdSpend': 738, 'finance.avgCpa': 20.5 });
+  expect(JSON.parse(String(summary['finance.assetEconomics']))).toMatchObject({
+    currency: 'EUR', revenue: 10, rateNote: 'Exchange rate unavailable',
+    formatPricing: { currency: 'EUR', cpm: 3, h24: { estimatedPrice: 6 } },
+  });
+  expect(prepareRateSource).toHaveBeenCalledTimes(1);
+});
