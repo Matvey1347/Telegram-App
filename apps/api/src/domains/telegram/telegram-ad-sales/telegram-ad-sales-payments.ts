@@ -17,6 +17,7 @@ import { decimal } from './domain/decimal';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 import {
   assertConsistentCashPayment,
+  assertConvertedMoneyFits,
   assertExpectedEditVersion,
   assertPaymentReplayMatches,
   fullyAllocatedChannel,
@@ -98,6 +99,11 @@ export async function createPayment(
     isLegacyFreeSale,
     dto.currency,
   );
+
+  assertConvertedMoneyFits([
+    decimal(dto.amount).times(rate),
+    ...allocations.map((allocation) => decimal(allocation.amount).times(rate)),
+  ]);
 
   const payment = await operations.prisma
     .$transaction(
@@ -344,6 +350,18 @@ export async function updatePayment(
     preserveHistoricalValue && payment.amount.equals(amount)
       ? payment.amountInPrimaryCurrency
       : decimal(amount).times(rate);
+  assertConvertedMoneyFits([
+    primaryAmount,
+    ...allocations.map((allocation) =>
+      preserveHistoricalValue
+        ? (payment.allocations.find(
+            (existing) =>
+              existing.telegramAdSalePlacementId === allocation.placementId &&
+              existing.amount.equals(allocation.amount),
+          )?.amountInPrimaryCurrency ?? decimal(allocation.amount).times(rate))
+        : decimal(allocation.amount).times(rate),
+    ),
+  ]);
   const updated = await operations.prisma
     .$transaction(
       async (tx) => {

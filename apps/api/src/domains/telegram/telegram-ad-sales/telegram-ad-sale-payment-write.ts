@@ -281,6 +281,19 @@ export function assertFitsMoneyColumns(values: Iterable<Prisma.Decimal.Value>) {
   }
 }
 
+/** PostgreSQL rounds converted values to the column scale before checking precision. */
+export function assertConvertedMoneyFits(
+  values: Iterable<Prisma.Decimal.Value>,
+) {
+  for (const value of values) {
+    const rounded = decimal(value).toDecimalPlaces(MONEY_FRACTION_DIGITS);
+    if (!rounded.isFinite() || rounded.abs().gte('1e35'))
+      throw new BadRequestException(
+        'Converted amounts must have at most 35 integer digits',
+      );
+  }
+}
+
 export function validatePaymentAllocations(
   amount: number | Prisma.Decimal,
   allocations: AllocationInput[],

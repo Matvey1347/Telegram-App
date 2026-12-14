@@ -199,6 +199,20 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
       await expect(
         createPayment(operationSet(db), user.id, sale.id, overflow),
       ).rejects.toBeInstanceOf(BadRequestException);
+      await expect(
+        createPayment(
+          {
+            ...operationSet(db),
+            resolveRateToPrimary: () =>
+              Promise.resolve({ primaryCurrency: 'USD', rate: 3 }),
+          },
+          user.id,
+          sale.id,
+          { ...dto, amount: 5e34, allocations: [] },
+        ),
+      ).rejects.toThrow(
+        'Converted amounts must have at most 35 integer digits',
+      );
       expect(
         await db.telegramAdSalePayment.count({ where: { workspaceId } }),
       ).toBe(0);
@@ -226,6 +240,35 @@ integration('Ad sale payment concurrency in PostgreSQL', () => {
           where: { workspaceId },
         }),
       ).toBe(1);
+
+      await expect(
+        updatePayment(
+          {
+            ...operationSet(db),
+            resolveRateToPrimary: () =>
+              Promise.resolve({ primaryCurrency: 'USD', rate: 3 }),
+          },
+          user.id,
+          sale.id,
+          payment.id,
+          {
+            amount: 5e34,
+            allocations: [],
+            paidAt: new Date(paidAt.getTime() + 86400000).toISOString(),
+            expectedUpdatedAt: payment.updatedAt.toISOString(),
+          },
+        ),
+      ).rejects.toThrow(
+        'Converted amounts must have at most 35 integer digits',
+      );
+      expect(
+        (
+          await db.telegramAdSalePayment.findUniqueOrThrow({
+            where: { id: payment.id },
+          })
+        ).amount.equals(100),
+      ).toBe(true);
+      expect(await db.transaction.count({ where: { workspaceId } })).toBe(1);
 
       // A repeated key with changed intent must not pretend the original
       // payment recorded the second amount.
