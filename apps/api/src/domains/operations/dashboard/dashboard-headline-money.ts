@@ -64,14 +64,22 @@ export async function valueDashboardHeadline(
   const investments = summary.investmentBreakdownForPeriod;
   const expenses = summary.expensesBreakdownForPeriod;
   const contributions = investments?.flatMap(({ origin, movements }) =>
-    movements.filter(({ movementType }) => movementType === 'CONTRIBUTION')
-      .map(({ amountInPrimaryCurrency }) => ({ origin, amountInPrimaryCurrency })),
+    movements
+      .filter(({ movementType }) => movementType === 'CONTRIBUTION')
+      .map(({ amountInPrimaryCurrency }) => ({
+        origin,
+        amountInPrimaryCurrency,
+      })),
   );
-  const capital = (reinvested: boolean) => contributions?.reduce(
-    (total, { origin, amountInPrimaryCurrency }) =>
-      total + ((origin === 'REINVESTMENT') === reinvested ? amountInPrimaryCurrency : 0),
-    0,
-  ) ?? 0;
+  const capital = (reinvested: boolean) =>
+    contributions?.reduce(
+      (total, { origin, amountInPrimaryCurrency }) =>
+        total +
+        ((origin === 'REINVESTMENT') === reinvested
+          ? amountInPrimaryCurrency
+          : 0),
+      0,
+    ) ?? 0;
   const hasAggregates =
     summary.revenuePerActiveSubscriber != null ||
     summary.incomeBreakdownForPeriod ||
@@ -134,12 +142,15 @@ export async function valueDashboardHeadline(
       expenses: aggregate(flow.expenses),
       net: aggregate(flow.net),
     },
-    financeMix: investments && expenses && {
-      investments: aggregate(capital(false)),
-      reinvestments: aggregate(summary.reinvestedEarningsForPeriod ?? capital(true)),
-      channelExpenses: aggregate(expenses.channels),
-      otherExpenses: aggregate(expenses.other),
-    },
+    financeMix: investments &&
+      expenses && {
+        investments: aggregate(capital(false)),
+        reinvestments: aggregate(
+          summary.reinvestedEarningsForPeriod ?? capital(true),
+        ),
+        channelExpenses: aggregate(expenses.channels),
+        otherExpenses: aggregate(expenses.other),
+      },
     accountBalance:
       balances &&
       sumDisplayMoney(

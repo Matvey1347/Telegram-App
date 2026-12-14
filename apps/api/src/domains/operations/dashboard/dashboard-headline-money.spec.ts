@@ -56,13 +56,15 @@ describe('dashboard headline money', () => {
       {
         ...summary,
         accountBalances: [],
-        investmentBreakdownForPeriod: [{
-          origin: 'EXTERNAL',
-          movements: [
-            { movementType: 'CONTRIBUTION', amountInPrimaryCurrency: 400 },
-            { movementType: 'WITHDRAWAL', amountInPrimaryCurrency: -80 },
-          ],
-        }],
+        investmentBreakdownForPeriod: [
+          {
+            origin: 'EXTERNAL',
+            movements: [
+              { movementType: 'CONTRIBUTION', amountInPrimaryCurrency: 400 },
+              { movementType: 'WITHDRAWAL', amountInPrimaryCurrency: -80 },
+            ],
+          },
+        ],
         reinvestedEarningsForPeriod: 80,
         expensesBreakdownForPeriod: { channels: 200, other: 120 },
       },
