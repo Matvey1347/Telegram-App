@@ -23,11 +23,13 @@ export async function removeFinanceDebtAndAllocations(
         select: { transactionId: true, amount: true },
       },
       originTransaction: {
-        select: { debtGrowths: { select: { id: true }, take: 1 } },
+        select: { debtGrowths: { select: { id: true }, take: 1 }, refunds: { select: { id: true }, take: 1 } },
       },
     },
   });
   if (!debt) throw new NotFoundException('Finance debt not found');
+  if (debt.originTransaction?.refunds?.length)
+    throw new ConflictException('Remove the linked reimbursement through its shared expense');
   if (debt.settlementReceipts?.length)
     throw new ConflictException(
       'Debt with settlement history cannot be deleted',

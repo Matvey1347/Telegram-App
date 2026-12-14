@@ -42,6 +42,17 @@ export const financeTransactionSelect = {
     orderBy: { debtId: 'asc' },
     take: 20,
   },
+  refundOfId: true,
+  refunds: {
+    where: { deletedAt: null },
+    select: {
+      id: true, accountId: true, currency: true, amount: true,
+      refundParticipant: true, refundAmountInExpenseCurrency: true,
+      account: { select: { name: true } },
+    },
+    orderBy: { id: 'asc' },
+    take: 20,
+  },
   recurringPaymentOccurrence: {
     select: { recurringPaymentId: true },
   },
@@ -106,6 +117,12 @@ export function financeTransactionView(row: FinanceTransactionViewRow) {
     debtSettlementDebtId: row.debtSettlementReceipt?.debtId ?? null,
     ...(originatedDebtId ? { originatedDebtId } : {}),
     ...(debtGrowths?.length ? { debtGrowths } : {}),
+    ...(row.refundOfId ? { refundOfId: row.refundOfId } : {}),
+    ...(row.refunds?.length ? { refunds: row.refunds.map((refund) => ({
+      id: refund.id, name: refund.refundParticipant!, accountId: refund.accountId,
+      accountName: refund.account.name, currency: refund.currency, amount: refund.amount.toString(),
+      amountInExpenseCurrency: refund.refundAmountInExpenseCurrency!.toFixed(),
+    })) } : {}),
     itemCount: row.items?.length ?? 0,
     splits: financeTransactionSplits(row),
     account: row.account
