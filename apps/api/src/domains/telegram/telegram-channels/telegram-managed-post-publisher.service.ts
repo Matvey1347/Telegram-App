@@ -33,15 +33,8 @@ import { PrismaService } from '../../../prisma/prisma.service';
 import { normalizeTelegramPostMediaItems } from '@telegram-system/shared';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { parseTelegramHtml } from '@api/telegram/shared/markup/telegram-html-parser';
-import {
-  normalizeTelegramPostButtonRows,
-  toTelegramBotInlineKeyboard,
-} from '@api/telegram/shared/markup/telegram-inline-keyboard';
-import {
-  requiresNativeTelegramRichMessage,
-  telegramHtmlToMtprotoHtml,
-  telegramMarkupToHtml,
-} from '@api/telegram/shared/markup/telegram-markup';
+import { normalizeTelegramPostButtonRows } from '@api/telegram/shared/markup/telegram-inline-keyboard';
+import { telegramMarkupToHtml } from '@api/telegram/shared/markup/telegram-markup';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import {
   TELEGRAM_PRODUCTION_SYSTEM_BOT_SOURCE_ID,
@@ -57,13 +50,9 @@ import {
   telegramPostsNotFound,
   telegramPostPublishErrorCode,
 } from './telegram-posts.errors';
-import {
-  managedPostRequiresBotApi,
-  selectManagedPostPublishingSource,
-} from './managed-post-publishing-source';
+import { resolveManagedPostPublisherSource } from './telegram-managed-post-publisher-source';
 import { TelegramChannelAccessService } from './telegram-channel-access.service';
 import {
-  BotMessageEntity,
   TELEGRAM_CAPTION_LIMIT,
   TELEGRAM_TEXT_MESSAGE_LIMIT,
 } from './telegram-channels.internal';
@@ -72,12 +61,7 @@ import { TelegramManagedPostMediaStorageService } from './telegram-managed-post-
 import { TelegramManagedPostPremiumEmojiRepairService } from './telegram-managed-post-premium-emoji-repair.service';
 import { TelegramManagedPostRevisionStore } from './telegram-managed-post-revision.store';
 import { TelegramPostGroupsService } from './telegram-post-groups.service';
-import {
-  deliverTelegramManagedPostViaBot,
-  includeReplyMarkupInBotDelivery,
-  type TelegramBotDeliveryOperation,
-} from './telegram-managed-post-bot-delivery';
-import { telegramBotMediaDelivery } from './telegram-managed-post-media-delivery';
+import { publishManagedPostViaBot } from './telegram-managed-post-publisher-bot';
 
 @Injectable()
 export class TelegramManagedPostPublisherService {
@@ -149,7 +133,11 @@ export class TelegramManagedPostPublisherService {
     );
     const operator = productionOperatorRequest.getStore();
     const actor = operator?.acknowledgedActor;
-    let sources = actor ? initialSources.filter((item) => item.sourceId === actor.id && item.sourceType === actor.type) : initialSources;
+    const eligibleInitialSources = actor
+      ? initialSources.filter(
+          (item) => item.sourceId === actor.id && item.sourceType === actor.type,
+        )
+      : initialSources;
     if (!post.text?.trim() && !mediaItems.length)
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_CONTENT_REQUIRED',
@@ -162,81 +150,18 @@ export class TelegramManagedPostPublisherService {
       actorUserId,
     );
     const buttonRows = normalizeTelegramPostButtonRows(post.buttonRows);
-    if (requireTelegramNativeSchedule && buttonRows.length) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_NOT_SCHEDULED',
-        'Posts with inline buttons must use local scheduled delivery',
-      );
-    }
-    const requiresRichMessage = requiresNativeTelegramRichMessage(
-      post.text || '',
-    );
-    const requiresBotApi = requireTelegramNativeSchedule
-      ? false
-      : managedPostRequiresBotApi({
-          hasInlineButtons: Boolean(buttonRows.length),
-          requiresRichMessage,
-        });
-    const replacement = rescheduleContext.getStore();
-    const eligibleSources = replacement?.replacementFor === post.id
-      ? sources.filter((candidate) =>
-          candidate.sourceId === (replacement.verifiedReplacementSourceId ?? post.sourceId) &&
-          candidate.sourceType === TelegramSourceType.MTPROTO)
-      : sources;
-    const scheduleSources = requireTelegramNativeSchedule
-      ? eligibleSources.filter((candidate) => candidate.permissions.canDeleteMessages)
-      : eligibleSources;
-    let source = selectManagedPostPublishingSource(scheduleSources, {
-      existingScheduledSourceId: scheduleAt && post.status === 'SCHEDULED' ? post.sourceId : null,
-      requiresBotApi,
+    const { source, sources } = await resolveManagedPostPublisherSource({
+      sourceAccess: this.sourceAccessService,
+      channelAccess: this.telegramChannelAccessService,
+      workspaceId,
+      channelId,
+      channel,
+      post,
+      sources: eligibleInitialSources,
+      hasInlineButtons: Boolean(buttonRows.length),
+      scheduleAt,
+      requireTelegramNativeSchedule,
     });
-    if (requiresBotApi && !source) {
-      await this.telegramChannelAccessService.refreshSystemBotPublishingAccess(workspaceId, channel);
-      sources = await this.sourceAccessService.sourcesForChannel(
-        workspaceId,
-        channelId,
-      );
-      source = selectManagedPostPublishingSource(sources, {
-        requiresBotApi: true,
-      });
-    }
-    if (requiresBotApi && !source) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-        requiresRichMessage
-          ? 'Native Telegram rich content (including pull quotes) requires an active workspace bot with posting permission for this channel.'
-          : buttonRows.length
-            ? 'Publishing inline buttons requires an active workspace bot with posting permission for this channel.'
-            : 'Advertising posts require an active workspace bot with posting permission so inline buttons can be added later.',
-      );
-    }
-    if (
-      (post.status === TelegramManagedPostStatus.FAILED ||
-        post.status === TelegramManagedPostStatus.PUBLISHING) &&
-      post.telegramMessageIds.length
-    ) {
-      const journaledSource = sources.find(
-        (candidate) =>
-          candidate.sourceType === TelegramSourceType.BOT &&
-          candidate.sourceId === post.sourceId &&
-          candidate.permissions.canPostMessages,
-      );
-      if (!journaledSource) {
-        throw telegramPostsBadRequest(
-          'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-          'The bot that started this delivery is no longer available. Restore its channel access before retrying.',
-        );
-      }
-      source = journaledSource;
-    }
-    if (!source || (requireTelegramNativeSchedule && source.sourceType !== TelegramSourceType.MTPROTO)) {
-      throw telegramPostsBadRequest(
-        'TELEGRAM_POST_PUBLISH_SOURCE_UNAVAILABLE',
-        requireTelegramNativeSchedule
-          ? 'A connected Telegram user account with publishing and deletion permission is required to schedule this post in Telegram'
-          : 'No connected source has posting permission',
-      );
-    }
     if (scheduleAt && source.sourceType !== TelegramSourceType.MTPROTO) {
       // LOCAL can schedule production-bot work without reading the production token.
       // The production runtime validates the token before accepting its own schedules.
@@ -385,19 +310,20 @@ export class TelegramManagedPostPublisherService {
               captionLengthMax: TELEGRAM_CAPTION_LIMIT,
               messageLengthMax: TELEGRAM_TEXT_MESSAGE_LIMIT,
             };
+      const render =
+        this.telegramManagedPostPresentationService.renderManagedPostText(
+          resolvedText,
+          mediaItems,
+          renderLimits,
+          longTextMode,
+        );
       const {
         html,
-        richHtml,
         captionHtml,
         followupHtmlParts,
         textHtmlParts,
         publishMode,
-      } = this.telegramManagedPostPresentationService.renderManagedPostText(
-        resolvedText,
-        mediaItems,
-        renderLimits,
-        longTextMode,
-      );
+      } = render;
       let ids: string[];
       if (source.sourceType === TelegramSourceType.MTPROTO) {
         const account =
@@ -466,147 +392,21 @@ export class TelegramManagedPostPublisherService {
               (messageIds) => messageIds,
             );
       } else {
-        const token = await this.telegramChannelAccessService.botTokenForSource(
+        ids = await publishManagedPostViaBot({
+          prisma: this.prisma,
+          channelAccess: this.telegramChannelAccessService,
+          botApi: this.botApiClient,
+          presentation: this.telegramManagedPostPresentationService,
+          sendOperation,
           workspaceId,
-          source.sourceId,
-        );
-        const chatId = this.telegramChannelAccessService.botChatId(channel);
-        if (!chatId) {
-          throw telegramPostsBadRequest(
-            'TELEGRAM_POST_TELEGRAM_REFERENCE_MISSING',
-            'Channel has no Telegram chat id',
-          );
-        }
-        const call = <T>(method: string, body: Record<string, unknown>) =>
-          this.botApiClient.call<T>(token, method, {
-            chat_id: chatId,
-            ...body,
-          });
-        const toBotFormattedText = (html: string) => {
-          const [text, entities] = parseTelegramHtml(
-            telegramHtmlToMtprotoHtml(html),
-          );
-          return {
-            text,
-            entities: entities
-              .map((entity) =>
-                this.telegramManagedPostPresentationService.toBotMessageEntity(
-                  entity,
-                ),
-              )
-              .filter((entity): entity is BotMessageEntity => Boolean(entity)),
-          };
-        };
-        const operations: TelegramBotDeliveryOperation[] = [];
-        const inlineKeyboard = buttonRows.length
-          ? toTelegramBotInlineKeyboard(buttonRows)
-          : undefined;
-        let replyMarkupIncludedOnMedia = false;
-        if (richHtml) {
-          operations.push({
-            method: 'sendRichMessage',
-            body: {
-              rich_message: { html: richHtml },
-            },
-            expectedMessageCount: 1,
-            messageIds: (result) => [
-              String((result as { message_id: number }).message_id),
-            ],
-          });
-        } else if (mediaItems.length) {
-          const caption = toBotFormattedText(captionHtml);
-          const delivery = telegramBotMediaDelivery(
-            mediaItems,
-            caption,
-            inlineKeyboard,
-          );
-          replyMarkupIncludedOnMedia = Boolean(
-            inlineKeyboard && delivery.expectedMessageCount === 1,
-          );
-          operations.push({
-            ...delivery,
-            messageIds: (result) =>
-              delivery.method === 'sendMediaGroup'
-                ? (result as Array<{ message_id: number }>).map((message) =>
-                    String(message.message_id),
-                  )
-                : [String((result as { message_id: number }).message_id)],
-          });
-          for (const followupHtml of followupHtmlParts) {
-            const followup = toBotFormattedText(followupHtml);
-            operations.push({
-              method: 'sendMessage',
-              body: {
-                text: followup.text,
-                entities: followup.entities,
-              },
-              expectedMessageCount: 1,
-              messageIds: (result) => [
-                String((result as { message_id: number }).message_id),
-              ],
-            });
-          }
-        } else {
-          for (const textHtml of textHtmlParts) {
-            const message = toBotFormattedText(textHtml);
-            operations.push({
-              method: 'sendMessage',
-              body: { text: message.text, entities: message.entities },
-              expectedMessageCount: 1,
-              messageIds: (result) => [
-                String((result as { message_id: number }).message_id),
-              ],
-            });
-          }
-        }
-        const journaledMessageIds =
-          !actor && ['FAILED', 'PUBLISHING'].includes(post.status) ? post.telegramMessageIds : [];
-        const replyMarkupIncludedOnSend =
-          replyMarkupIncludedOnMedia ||
-          includeReplyMarkupInBotDelivery(operations, inlineKeyboard);
-        const finalOperationAlreadyJournaled =
-          journaledMessageIds.length >=
-          operations.reduce(
-            (count, operation) => count + operation.expectedMessageCount,
-            0,
-          );
-        ids = await deliverTelegramManagedPostViaBot({
-          operations,
-          executeOperation: (operation, ordinal) =>
-            sendOperation(
-              ordinal,
-              {
-                method: operation.method,
-                body: { chat_id: chatId, ...operation.body },
-              },
-              () => call(operation.method, operation.body),
-              operation.messageIds,
-            ),
-          journaledMessageIds,
-          call,
-          persist: async (messageIds) => {
-            await this.prisma.telegramManagedPost.update({
-              where: managedPostPublicationProjectionWhere(post),
-              data: {
-                telegramMessageIds: messageIds,
-                telegramRemoteStatus: TelegramManagedPostRemoteStatus.UNKNOWN,
-                sourceType: source.sourceType,
-                sourceId: source.sourceId,
-              },
-            });
-          },
-          ...(buttonRows.length &&
-          (!replyMarkupIncludedOnSend || (!operator && finalOperationAlreadyJournaled))
-            ? {
-                applyReplyMarkup: async (lastMessageId: string) => {
-                  await this.botApiClient.editMessageReplyMarkup(token, {
-                    chat_id: chatId,
-                    message_id: Number(lastMessageId),
-                    reply_markup: inlineKeyboard,
-                  });
-                },
-              }
-            : {}),
+          channel,
+          post,
+          source,
+          buttonRows,
+          mediaItems,
+          render,
+          hasAcknowledgedActor: Boolean(actor),
+          isOperatorRequest: Boolean(operator),
         });
         repairEmoji = () =>
           this.telegramManagedPostPremiumEmojiRepairService.restoreCustomEmojiAfterBotDelivery(
