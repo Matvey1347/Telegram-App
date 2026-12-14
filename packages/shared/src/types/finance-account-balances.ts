@@ -1,2 +1,2 @@
-/** Ledger balances grouped by their original account currency. */
-export type FinanceAccountBalances = Array<{ currency: string; balance: number }>;
+/** Ledger balances grouped by currency, with original amounts kept if valuation fails. */
+export type FinanceAccountBalances = Array<{ currency: string; balance: number; rateUnavailable?: boolean }>;
