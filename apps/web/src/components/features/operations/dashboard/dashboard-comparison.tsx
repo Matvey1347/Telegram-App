@@ -13,7 +13,7 @@ import {
   ShoppingCart,
 } from "lucide-react";
 import { Card, FormField, Select } from "@/components/ui/primitives";
-import { CurrencyAmount } from "@/components/ui/currency-amount";
+import { formatFinanceAmount } from "@/lib/features/finance/money";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
 import { DashboardRequestPriceInput } from "./dashboard-request-price-input";
@@ -75,18 +75,9 @@ function ComparisonTable({
     money?: boolean,
     signed = false,
   ): ReactNode =>
-    money ? (
-      <CurrencyAmount
-        amount={amount}
-        currency={currency}
-        fallbackCurrency={currency}
-        displayOnly
-        signDisplay={signed ? "exceptZero" : "auto"}
-        className="tabular-nums"
-      />
-    ) : (
-      count(amount, signed)
-    );
+    money && amount !== null
+      ? formatFinanceAmount(amount, currency, signed ? "exceptZero" : "auto")
+      : count(amount, signed);
   return (
     <div className="overflow-x-auto rounded-lg border border-neutral-800">
       <table className="w-full min-w-[560px] text-sm">
@@ -198,7 +189,9 @@ export function DashboardComparison({
   canEditPrice?: boolean;
   onSavePrice: (price: DashboardRequestPrice) => Promise<DashboardRequestPrice>;
 }) {
-  const ru = useOptionalI18n()?.locale === "ru";
+  const i18n = useOptionalI18n();
+  const ru = i18n?.locale === "ru";
+  const accountingCurrency = data.accountingCurrency ?? data.currency;
   const russian = Boolean(ru);
   const [channelId, setChannelId] = useState("");
   const channels = [
@@ -259,13 +252,18 @@ export function DashboardComparison({
             </p>
           </div>
           <DashboardRequestPriceInput
-            key={savedPrice?.currency ?? data.currency}
+            key={savedPrice?.currency ?? accountingCurrency}
             price={savedPrice}
-            currency={data.currency}
+            currency={accountingCurrency}
             enabled={canEditPrice}
             save={onSavePrice}
           />
         </div>
+        {data.rateUnavailable && (
+          <p role="status" className="text-sm text-neutral-400">
+            {i18n?.t("ads.exchangeRateUnavailable") ?? "Exchange rate unavailable"}
+          </p>
+        )}
         <h3 className="font-semibold text-neutral-200">
           {ru ? "Все каналы" : "All channels"}
         </h3>

@@ -56,8 +56,8 @@ export const telegramAdSalesKeys = {
 };
 
 export const dashboardKeys = {
-  comparison: (dateFrom: string, dateTo: string) =>
-    ["dashboard-summary", "comparison", dateFrom, dateTo, "v2"] as const,
+  comparison: (dateFrom: string, dateTo: string, displayCurrency?: string) =>
+    ["dashboard-summary", "comparison", dateFrom, dateTo, "v2", ...(displayCurrency ? [displayCurrency] : [])] as const,
   theoryEvidence: (dateFrom: string, dateTo: string) =>
     ["dashboard-summary", "theory-evidence", dateFrom, dateTo, "v1"] as const,
   theories: () => ["dashboard-theories"] as const,

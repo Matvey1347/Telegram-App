@@ -162,6 +162,7 @@ export class CurrencyConversionService {
   async prepareRateSource(
     workspaceId: string,
     date?: Date,
+    options: { refreshMissing?: boolean } = {},
   ): Promise<PreparedCurrencyRateSource> {
     // One latest row per directed pair bounds memory by the configured
     // currency graph rather than by the workspace's full rate history.
@@ -174,7 +175,7 @@ export class CurrencyConversionService {
       ORDER BY "baseCurrency", "targetCurrency", "date" DESC
     `);
     let source = preparedRateSource(await loadRows(), date);
-    if (!this.externalRates) return source;
+    if (!this.externalRates || options.refreshMissing === false) return source;
 
     const attemptedPairs = new Set<string>();
     const getRateMetadata = async (

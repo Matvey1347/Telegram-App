@@ -86,6 +86,10 @@ entry for the selected contact. Payment edits invalidate the contact's currency
 variants. When a historical read exceeds its group limit, the response keeps
 the native subtotals and marks the ones that could not be valued.
 
+The dashboard headline and comparison keys include the display currency.
+The server reads stored rates for their display totals. The comparison price
+editor continues to submit the workspace accounting currency.
+
 The Accounts total reads all visible accounts for the selected tab, independent
 of card pagination. One compact account read and up to three grouped ledger
 reads return one balance per native currency. Account and ledger mutations

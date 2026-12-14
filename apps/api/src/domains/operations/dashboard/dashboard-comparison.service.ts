@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import type {
   DashboardComparison,
   DashboardComparisonMetrics,
@@ -67,7 +68,7 @@ export class DashboardComparisonService {
 
   async comparison(
     userId: string,
-    input: { dateFrom?: string; dateTo?: string },
+    input: { dateFrom?: string; dateTo?: string; displayCurrency?: string },
   ): Promise<DashboardComparison> {
     const context = await this.authorization.require(userId, 'dashboard.view');
     const workspaceId = context.workspaceId;
@@ -108,6 +109,11 @@ export class DashboardComparisonService {
     const calendarNow = dashboardWallClock(now, timezone);
     const ranges = comparisonRanges(input, calendarNow);
     const currency = workspace.primaryCurrency;
+    let preparedRates: ReturnType<CurrencyConversionService['prepareRateSource']> | undefined;
+    const rates = () =>
+      (preparedRates ??= this.conversion.prepareRateSource(workspaceId, undefined, {
+        refreshMissing: false,
+      }));
     let price: number | null = null;
     if (
       canReadChannelBreakEven(access) &&
@@ -118,9 +124,7 @@ export class DashboardComparisonService {
       price =
         workspace.dashboardRequestPriceCurrency === currency
           ? amount
-          : await (
-              await this.conversion.prepareRateSource(workspaceId)
-            ).convertCurrency(
+          : await (await rates()).convertCurrency(
               amount,
               workspace.dashboardRequestPriceCurrency,
               currency,
@@ -161,7 +165,36 @@ export class DashboardComparisonService {
           },
           months: [],
         };
-    return { currency, periods, postcardTheory };
+    const result = { currency, periods, postcardTheory };
+    const target = input.displayCurrency;
+    if (!target || target === currency || !access.finance) return result;
+    const rate = await (await rates()).getRate(currency, target);
+    if (rate === null) return { ...result, rateUnavailable: true };
+    const convert = (amount: number | null) =>
+      amount === null ? null : new Prisma.Decimal(amount).mul(rate).toNumber();
+    const valueMetrics = (metrics: DashboardComparisonMetrics) => ({
+      ...metrics,
+      earned: convert(metrics.earned),
+      requestPrice: convert(metrics.requestPrice),
+      breakEvenInvestment: convert(metrics.breakEvenInvestment),
+    });
+    return {
+      ...result,
+      currency: target,
+      accountingCurrency: currency,
+      periods: periods.map((period) => ({
+        ...period,
+        overall: valueMetrics(period.overall),
+        channels: period.channels.map((channel) => ({
+          ...channel,
+          metrics: valueMetrics(channel.metrics),
+        })),
+        sales: period.sales && {
+          ...period.sales,
+          averageCheck: convert(period.sales.averageCheck),
+        },
+      })),
+    };
   }
 
   async theoryEvidence(
