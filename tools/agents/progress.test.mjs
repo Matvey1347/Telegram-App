@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { ORIGINS, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
+import { ORIGINS, keepPublishedT3, loadMainTasks, loadTasks, parseTask, publishNow, renderDigest, siteSignature, summarizeModels, summarizeUsage, syncRoadmap } from "./progress.mjs";
 
 const task = (fields) =>
   `---\n${Object.entries({ id: 1, title: "T", project: "nexeloq", stage: 1, status: "queued", order: 1, ...fields })
@@ -90,6 +90,15 @@ test("site signature changes with displayed model spend rather than log metadata
   assert.equal(siteSignature(snap), original);
   coordination.models["gpt-6.2-sol"] += 0.01;
   assert.notEqual(siteSignature(snap), original);
+});
+
+test("a missing T3 report keeps the published 30-day reconciliation with its dates", () => {
+  const kept = { sinceDay: "2026-11-13", untilDay: "2026-12-12", readAt: "first", timeZone: "Europe/Warsaw", byProvider: { codex: { usd: 5, unpricedRecords: 0 } } };
+  const published = () => ({ spend: { t3: kept } });
+  assert.equal(keepPublishedT3({ spend: { perTask: {}, t3: null } }, published).spend.t3, kept);
+  const fresh = { byProvider: {} };
+  assert.equal(keepPublishedT3({ spend: { t3: fresh } }, published).spend.t3, fresh);
+  assert.equal(keepPublishedT3({ spend: { t3: null } }, () => null).spend.t3, null);
 });
 
 test("site refresh is throttled and single-flight", () => {

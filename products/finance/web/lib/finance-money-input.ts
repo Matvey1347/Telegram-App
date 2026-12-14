@@ -1,3 +1,8 @@
+/** Normalize an input draft while allowing incomplete amounts before submission. */
+export function normalizeFinanceMoneyInput(value: string) {
+  return value.replace(/\s/g, "").replace(/,/g, ".");
+}
+
 /** Normalize a complete signed decimal while preserving its precision. */
 export function normalizeFinanceDecimal(value: string): string | null {
   const amount = value.replace(",", ".");

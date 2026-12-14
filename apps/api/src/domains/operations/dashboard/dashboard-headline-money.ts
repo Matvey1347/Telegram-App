@@ -12,6 +12,12 @@ type Headline = DashboardAdvertisingRevenue & {
   secondaryCurrency: string;
   revenuePerActiveSubscriber?: number | null;
   incomeBreakdownForPeriod?: { channels: number };
+  expensesBreakdownForPeriod?: { channels: number; other: number };
+  investmentBreakdownForPeriod?: {
+    origin: string;
+    movements: { movementType: string; amountInPrimaryCurrency: number }[];
+  }[];
+  reinvestedEarningsForPeriod?: number;
   accountBalances?: {
     currency: string;
     balance: number;
@@ -55,12 +61,32 @@ export async function valueDashboardHeadline(
   };
   const recognition = summary.advertisingRevenueRecognitionForPeriod;
   const flow = summary.cashFlowForPeriod;
+  const investments = summary.investmentBreakdownForPeriod;
+  const expenses = summary.expensesBreakdownForPeriod;
+  const contributions = investments?.flatMap(({ origin, movements }) =>
+    movements
+      .filter(({ movementType }) => movementType === 'CONTRIBUTION')
+      .map(({ amountInPrimaryCurrency }) => ({
+        origin,
+        amountInPrimaryCurrency,
+      })),
+  );
+  const capital = (reinvested: boolean) =>
+    contributions?.reduce(
+      (total, { origin, amountInPrimaryCurrency }) =>
+        total +
+        ((origin === 'REINVESTMENT') === reinvested
+          ? amountInPrimaryCurrency
+          : 0),
+      0,
+    ) ?? 0;
   const hasAggregates =
     summary.revenuePerActiveSubscriber != null ||
     summary.incomeBreakdownForPeriod ||
     summary.advertisingRevenueForPeriod != null ||
     recognition ||
-    flow;
+    flow ||
+    (investments && expenses);
   const rate = hasAggregates
     ? await rateFor(summary.primaryCurrency)
     : undefined;
@@ -116,6 +142,15 @@ export async function valueDashboardHeadline(
       expenses: aggregate(flow.expenses),
       net: aggregate(flow.net),
     },
+    financeMix: investments &&
+      expenses && {
+        investments: aggregate(capital(false)),
+        reinvestments: aggregate(
+          summary.reinvestedEarningsForPeriod ?? capital(true),
+        ),
+        channelExpenses: aggregate(expenses.channels),
+        otherExpenses: aggregate(expenses.other),
+      },
     accountBalance:
       balances &&
       sumDisplayMoney(

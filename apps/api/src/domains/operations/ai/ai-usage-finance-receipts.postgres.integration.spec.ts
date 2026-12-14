@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { PrismaClient } from '@prisma/client';
 import type { AiUsageFilter } from '@telegram-system/shared';
 import { AiUsageReadService } from './ai-usage-read.service';
+import { priceAiUsage } from '../../telegram/telegram-bots/core/ai-usage-cost';
 
 const connectionString = process.env.AI_USAGE_TEST_DATABASE_URL;
 const integration = connectionString ? describe : describe.skip;
@@ -219,6 +220,42 @@ integration('Finance bot receipts in the admin AI usage dashboard', () => {
         }),
       ]),
     );
+  });
+
+  it('records complete cached usage as priced and incomplete usage as unknown', async () => {
+    const before = (await dashboard()).summary.selected;
+    const ids: string[] = [];
+    try {
+      for (const usage of [
+        { inputTokens: 1000, cachedInputTokens: 200, outputTokens: 100 },
+        { inputTokens: 1000, cachedInputTokens: 200 },
+        { inputTokens: 1.5, outputTokens: 100 },
+      ]) {
+        const row = await db.aiUsageEvent.create({
+          data: {
+            ...receipt,
+            workspaceId,
+            status: 'SUCCEEDED',
+            ...priceAiUsage(receipt.model, usage),
+          },
+        });
+        ids.push(row.id);
+      }
+      const after = (await dashboard()).summary.selected;
+      expect(after.pricedRequests - before.pricedRequests).toBe(1);
+      expect(after.unpricedRequests - before.unpricedRequests).toBe(2);
+      const rows = await db.aiUsageEvent.findMany({
+        where: { id: { in: ids } },
+      });
+      expect(
+        ids.map((id) => rows.find((row) => row.id === id)?.estimatedCostMicros),
+      ).toEqual([405, null, null]);
+    } finally {
+      await db.aiUsageEvent.deleteMany({ where: { id: { in: ids } } });
+      expect(await db.aiUsageEvent.count({ where: { id: { in: ids } } })).toBe(
+        0,
+      );
+    }
   });
 
   it('keeps a provider error and an abandoned request unknown, and a never-sent one out of both', async () => {

@@ -3,10 +3,10 @@ id: 119
 title: Экономия: снизить расход на координацию
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 0
 depends: []
-links: R103 оптимизатор расходов
+links: R103 оптимизатор расходов; #418 диспетчер без дублей; #409; оптимизатор 138
 estimate: 2
 ---
 Порог оптимизатора превышен (R103).
