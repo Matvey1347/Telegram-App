@@ -162,7 +162,13 @@ export class ScheduledTasksService
    * pool from publication. A holder slower than the step limit hands the
    * slot on (and keeps running), so one stalled lane cannot block the rest.
    */
-  private async withMaintenanceSlot<T>(work: () => Promise<T>) {
+  private async withMaintenanceSlot<T>(
+    work: () => Promise<T>,
+    // A deadline refresh after a draining occurrence must still run: its
+    // runner already cleared nextScheduledRunAt, so dropping it leaves the
+    // lane dormant for the replacement process.
+    allowDuringShutdown = false,
+  ) {
     if (this.maintenanceBusy) {
       const turn = new Promise<void>((resolve) =>
         this.maintenanceQueue.push(resolve),
@@ -170,7 +176,7 @@ export class ScheduledTasksService
       this.maintenanceHandoff?.();
       await turn;
     }
-    if (this.shuttingDown) {
+    if (this.shuttingDown && !allowDuringShutdown) {
       // Pass the baton on, but never start new database work after shutdown.
       const next = this.maintenanceQueue.shift();
       if (next) next();
@@ -564,8 +570,9 @@ export class ScheduledTasksService
 
   private async refreshDueDrivenTask(taskKey: string, attempted = false) {
     if (!isPublicationDueKey(taskKey)) {
-      return this.withMaintenanceSlot(() =>
-        this.refreshDueDeadline(taskKey, attempted),
+      return this.withMaintenanceSlot(
+        () => this.refreshDueDeadline(taskKey, attempted),
+        true,
       );
     }
     return this.refreshDueDeadline(taskKey, attempted);
