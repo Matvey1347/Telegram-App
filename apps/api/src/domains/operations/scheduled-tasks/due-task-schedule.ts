@@ -27,7 +27,6 @@ const MAINTENANCE_STATEMENT_TIMEOUT_MS = 15_000;
 const PUBLICATION_LANE_KEYS = new Set([
   'mutual_promotion.publish_due',
   'telegram.managed_posts.publish_due',
-  'mutual_promotion.lifecycle',
   'telegram.post_batches.lifecycle',
 ]);
 export const isPublicationDueKey = (taskKey: string) =>

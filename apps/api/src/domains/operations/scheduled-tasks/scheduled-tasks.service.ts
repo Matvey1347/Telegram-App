@@ -37,6 +37,8 @@ const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
 // Both drains run concurrently within the supervisor shutdown budget.
 const SHUTDOWN_WAIT_MS = 20_000;
 
+const MAX_LIVE_MAINTENANCE = 2;
+
 @Injectable()
 export class ScheduledTasksService
   implements OnModuleInit, OnApplicationShutdown
@@ -50,6 +52,8 @@ export class ScheduledTasksService
   private readonly reportedUnknownKeys = new Set<string>();
   private readonly maintenanceQueue: Array<() => void> = [];
   private maintenanceBusy = false;
+  /** Maintenance works still running, including ones already handed off. */
+  private maintenanceLive = 0;
   private maintenanceHandoff?: () => void;
   private readonly running = new Set<Promise<void>>();
   private shuttingDown = false;
@@ -190,14 +194,22 @@ export class ScheduledTasksService
     // Only a holder that keeps others waiting gets a hand-off deadline.
     const armHandoff = () => {
       if (released || timer) return;
-      timer = setTimeout(release, this.startupStepLimitMs);
+      timer = setTimeout(() => {
+        timer = undefined;
+        // A stalled work already handed off keeps its connection; never admit
+        // more than two live maintenance works, so the pool bound holds.
+        if (this.maintenanceLive >= MAX_LIVE_MAINTENANCE) armHandoff();
+        else release();
+      }, this.startupStepLimitMs);
       timer.unref?.();
     };
     this.maintenanceHandoff = armHandoff;
     if (this.maintenanceQueue.length) armHandoff();
+    this.maintenanceLive += 1;
     try {
       return await work();
     } finally {
+      this.maintenanceLive -= 1;
       release();
     }
   }

@@ -403,13 +403,13 @@ describe('isPublicationDueKey', () => {
     'telegram.managed_posts.publish_due',
     'mutual_promotion.publish_due',
     'telegram.post_batches.lifecycle',
-    'mutual_promotion.lifecycle',
   ])('%s runs in the publication lane', (key) => {
     expect(isPublicationDueKey(key)).toBe(true);
   });
 
   it.each([
     'operations.notifications.publish_due',
+    'mutual_promotion.lifecycle',
     'telegram.managed_posts.reconcile_due',
     'telegram_ad_sales.due_deletions',
   ])('%s is maintenance', (key) => {
