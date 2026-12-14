@@ -100,13 +100,16 @@ export async function readCalendarVpInflow(
       if (joined != null) {
         let value: number | null = link.joinedObserved !== false && link.joinedObservedAt
           ? link.joinedCount : null;
-        if (value != null && boundary != null) {
+        if (value != null && boundary != null && boundary <= Date.now()) {
+          // Historical plan: only a snapshot around its own end is valid; the
+          // live counter also contains later campaigns on the same link.
           const own = snapshots.filter((snap) => snap.inviteLinkId === id);
           const atEnd = own
-            .filter((snap) => snap.syncedAt.getTime() >= boundary)
+            .filter((snap) => snap.syncedAt.getTime() >= boundary
+              && snap.syncedAt.getTime() <= boundary + SAMPLE_LAG_MS)
             .sort((a, b) => a.syncedAt.getTime() - b.syncedAt.getTime())[0]
             ?? own.find((snap) => snap.syncedAt.getTime() <= boundary);
-          if (atEnd) value = atEnd.joinedCount;
+          value = atEnd ? atEnd.joinedCount : null;
         }
         joined = value == null ? null
           : joined + Math.max(0, value - Number(base?.joinedCount ?? 0));

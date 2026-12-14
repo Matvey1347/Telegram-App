@@ -65,4 +65,23 @@ describe('readCalendarVpInflow', () => {
     ]);
     expect((await readCalendarVpInflow(prisma, 'w', [plan('p', ['a', 'b'])])).has('p')).toBe(false);
   });
+
+  it('hides joined for an ended plan without a snapshot instead of using the live counter', async () => {
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 90, requestedCount: 0, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+    ]);
+    const result = await readCalendarVpInflow(prisma, 'w', [{ ...plan('p', ['a']), trackingEndsAt: new Date('2026-02-01T00:00:00Z') }]);
+    expect(result.get('p')?.joined ?? null).toBeNull();
+  });
+
+  it('ignores snapshots beyond the plan\'s own sampling allowance', async () => {
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 90, requestedCount: 0, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+    ], [], [{ inviteLinkId: 'a', syncedAt: new Date('2026-03-01T00:00:00Z'), joinedCount: 70 }]);
+    const old = { ...plan('p', ['a']), trackingEndsAt: new Date('2026-02-01T00:00:00Z') };
+    const later = { ...plan('q', ['a']), trackingEndsAt: new Date('2026-03-01T00:00:00Z') };
+    const result = await readCalendarVpInflow(prisma, 'w', [old, later]);
+    expect(result.get('p')?.joined ?? null).toBeNull();
+    expect(result.get('q')?.joined).toBe(70);
+  });
 });
