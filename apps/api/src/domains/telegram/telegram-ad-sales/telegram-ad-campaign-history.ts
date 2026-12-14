@@ -44,7 +44,7 @@ export function readCampaignHistory(
     FROM tracked t
     JOIN "TelegramPost" p ON p.id = t."postId"
     LEFT JOIN LATERAL (
-      SELECT jsonb_agg(jsonb_build_object('at', h.at AT TIME ZONE 'UTC', 'views', h.views) ORDER BY h.at) AS series
+      SELECT jsonb_agg(jsonb_build_object('at', to_char(h.at, 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'views', h.views) ORDER BY h.at) AS series
       FROM (
         SELECT DISTINCT ON (date_trunc('hour', s."collectedAt"))
           s."collectedAt" AS at, s."viewsCount" AS views
