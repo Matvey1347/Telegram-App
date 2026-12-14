@@ -1,4 +1,4 @@
-import type { TransactionAdSalePayment } from "@telegram-system/shared";
+import type { DisplayMoney, TransactionAdSalePayment } from "@telegram-system/shared";
 import type {
   EntityAssignment,
   Icon,
@@ -50,6 +50,7 @@ export type Transaction = EntityAssignment & {
   type: TransactionType;
   amount: number;
   currency: Currency;
+  displayAmount?: DisplayMoney;
   exchangeRateToPrimary: number;
   amountInPrimaryCurrency: number;
   category: string;

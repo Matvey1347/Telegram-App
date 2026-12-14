@@ -36,6 +36,8 @@ export const accountKeys = {
   balanceTotals: () => ["accounts", "balance-totals"] as const,
   investments: () => ["investments"] as const,
   transactions: () => ["transactions"] as const,
+  transactionPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.transactions(), "overview", "linked-ad-sales-v1", filters, displayCurrency] as const,
 };
 
 export const memberFinanceKeys = {
