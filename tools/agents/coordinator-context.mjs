@@ -11,6 +11,7 @@ const DAY_MS = 24 * 3600 * 1000;
 export function overLimitCoordinators(spend, { limit = COORDINATOR_CONTEXT_LIMIT, now = Date.now(), activeMs = DAY_MS } = {}) {
   const out = [];
   for (const s of spend) {
+    if (s.latestContext === false) continue;
     if (!s.context || s.context <= limit) continue;
     if (!s.at || now - Date.parse(s.at) > activeMs) continue;
     if (classifyCwd(s.cwd).role !== "coordination") continue;
