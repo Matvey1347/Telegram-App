@@ -92,6 +92,10 @@ test("a second tick waits while the lock is held, a stale lock is replaced", asy
   let inner;
   await withLock(file, async () => { inner = withLock(file, () => "second"); });
   assert.deepEqual(inner, { locked: true });
-  write(file, "1");
-  assert.equal(await withLock(file, () => "ran", { now: Date.now() + 60 * 60_000 }), "ran");
+  write(file, "999999:x");
+  assert.equal(await withLock(file, () => "ran", { isAlive: () => false }), "ran", "dead owner's lock is replaced");
+  write(file, "1:x");
+  assert.deepEqual(withLock(file, () => "no", { isAlive: () => true }), { locked: true }, "a live owner keeps its lock at any age");
+  await withLock(join(dir, "own"), () => write(join(dir, "own"), "other:token"));
+  assert.equal((await import("node:fs")).readFileSync(join(dir, "own"), "utf8"), "other:token", "never removes another tick's lock");
 });

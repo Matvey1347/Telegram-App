@@ -9,7 +9,7 @@
 // exponentially.
 // Usage: dispatch.mjs [--once|--watch] [--dry-run]
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
 
@@ -125,10 +125,14 @@ function freeMemPct() {
 }
 
 // One tick at a time across processes (the LaunchAgent loop and manual runs).
-export function withLock(file, fn, { staleMs = 30 * 60_000, now = Date.now() } = {}) {
-  try { if (now - statSync(file).mtimeMs > staleMs) rmSync(file, { force: true }); } catch {}
-  try { writeFileSync(file, String(process.pid), { flag: "wx" }); } catch { return { locked: true }; }
-  return Promise.resolve().then(fn).finally(() => rmSync(file, { force: true }));
+// A lock is stale only when its owner process is gone, never by age, and a
+// tick removes the lock only while it still holds its own token.
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+export function withLock(file, fn, { isAlive = alive } = {}) {
+  try { const pid = Number(readFileSync(file, "utf8").split(":")[0]); if (!pid || !isAlive(pid)) rmSync(file, { force: true }); } catch {}
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
+  try { writeFileSync(file, token, { flag: "wx" }); } catch { return { locked: true }; }
+  return Promise.resolve().then(fn).finally(() => { try { if (readFileSync(file, "utf8") === token) rmSync(file, { force: true }); } catch {} });
 }
 
 export async function tick(opts = {}) {
