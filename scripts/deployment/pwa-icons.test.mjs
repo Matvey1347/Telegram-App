@@ -43,3 +43,9 @@ test("Progress site declares favicon, apple icon and manifest in the page head",
   assert.match(html, /<link rel="manifest" href="manifest\.webmanifest">/);
   assert.equal(png("tools/agents/progress-site/brand/progress-64.png").width, 64);
 });
+
+test("Nexeloq does not ship an app-router favicon.ico that Chrome on iOS prefers over the apple-touch icon", () => {
+  assert.throws(() => read("apps/web/src/app/favicon.ico"));
+  assert.ok(read("apps/web/public/favicon.ico").length > 0);
+  assert.match(text("apps/web/src/app/layout.tsx"), /sizes: '180x180'/);
+});
