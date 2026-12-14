@@ -129,6 +129,10 @@ describe("SaleDetailsModal", () => {
     expect(
       screen.getByText("Choose the placement you want to edit."),
     ).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Campaign tracking" })).toHaveAttribute(
+      "href",
+      `/ad-sales/campaigns/${saleId}`,
+    );
     expect(
       screen.getByText("Format 2/48"),
     ).toBeTruthy();
@@ -1385,8 +1389,9 @@ describe("SaleDetailsModal", () => {
   });
 });
 
+const saleId = "sale-1";
 const sale = {
-  id: "sale-1",
+  id: saleId,
   advertiserName: "@astrakarmaved",
   advertiserTelegram: "@astrakarmaved",
   advertiserTelegramSnapshot: "@astrakarmaved",
