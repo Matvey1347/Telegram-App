@@ -3,10 +3,10 @@ id: 138
 title: Оптимизатор: постоянный тред рядом с координатором, следит за расходом и флоу
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 0
 depends: []
-links: просьба владельца 2026-12-14; основа R103; связано с 119, 137
+links: просьба владельца 2026-12-14; PR #433; основа R103; связано с 119, 137
 estimate: 2
 origin: owner
 ---
