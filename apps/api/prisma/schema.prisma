@@ -1743,6 +1743,7 @@ model TelegramChannel {
   niche                        String?
   currentSubscribersCount      Int?
   pendingJoinRequestsCount     Int                            @default(0)
+  pendingJoinRequestsVerified  Boolean                        @default(false)
   activeSubscribersWindow      Int                            @default(5)
   knownFakeSubscribersCount    Int                            @default(0)
   ownViewsPerPost              Int                            @default(0)
@@ -2822,6 +2823,8 @@ model TelegramAdSalePlacement {
   managedPostId              String?
   attachmentIdempotencyKey   String?
   telegramPostId             String?
+  creativeKey                String?
+  creativeSnapshot           Json?
   publishedAt                DateTime?
   plannedDeleteAt            DateTime?
   deletedAt                  DateTime?

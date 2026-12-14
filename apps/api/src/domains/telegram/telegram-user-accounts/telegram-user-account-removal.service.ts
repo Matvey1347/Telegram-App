@@ -6,6 +6,7 @@ import {
 import { TelegramSourceType } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { safeTelegramUserAccount } from './telegram-user-account-login-state';
 import { TelegramAccountRuntimeNotifier } from '../../../common/telegram-account-runtime-notifier.service';
 
@@ -78,6 +79,7 @@ export class TelegramUserAccountRemovalService {
       accountId,
       reason: 'removed',
     });
+    notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
     return safeTelegramUserAccount(row);
   }
 }

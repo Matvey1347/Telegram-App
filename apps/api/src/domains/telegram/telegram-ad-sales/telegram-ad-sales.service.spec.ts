@@ -2198,6 +2198,7 @@ describe('TelegramAdSalesService', () => {
       telegramIdVerificationStatus: 'VERIFIED',
       publishedAt: new Date('2026-08-01T18:00:00.000Z'),
       telegramMessageIds: ['42'],
+      text: '**Offer**',
     });
     prisma.telegramPost.findFirst.mockResolvedValue({
       id: 'post-1',
@@ -2229,6 +2230,7 @@ describe('TelegramAdSalesService', () => {
         where: { id: 'placement-1' },
         data: expect.objectContaining({
           managedPostId: 'managed-post-1',
+          creativeSnapshot: { preview: 'Offer', mediaKind: null },
           status: TelegramAdPlacementStatus.PUBLISHED,
           telegramPostId: 'post-1',
           publishedAt: new Date('2026-08-01T18:00:00.000Z'),

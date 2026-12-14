@@ -1,6 +1,7 @@
 import type { PublicationConfirmationDelivery } from "@telegram-system/shared";
 import type { AxiosInstance, AxiosRequestConfig } from "axios";
 import type {
+  AdCampaignTracking,
   TelegramAdAvailabilityResponse,
   TelegramAdPriceQuote,
   TelegramAdPriceSnapshot,
@@ -105,6 +106,11 @@ export function createTelegramAdSalesApi({
       ).data,
     getSale: async (id: string) =>
       (await api.get<TelegramAdSale>(`/telegram-ad-sales/${id}`)).data,
+    getCampaignTracking: async (saleId: string, signal?: AbortSignal) =>
+      (await api.get<AdCampaignTracking>(
+        `/telegram-ad-sales/sales/${encodeURIComponent(saleId)}/campaign-tracking`,
+        { signal },
+      )).data,
     listDrafts: async () =>
       (await api.get<TelegramAdSaleDraft[]>("/telegram-ad-sales/drafts")).data,
     createDraft: async (payload: {

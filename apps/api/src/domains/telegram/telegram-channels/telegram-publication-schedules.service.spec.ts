@@ -456,6 +456,24 @@ describe('TelegramPublicationSchedulesService', () => {
       where: expect.objectContaining({ workspaceId: 'workspace-1' }),
     }));
 
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([
+      { channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [], channel: { isTest: false } },
+      { channelId: 'channel-2', selectionMode: 'FULL', selectedSlots: [], channel: { isTest: true } },
+    ]);
+    const mixed = await service.calendar('user-1', {
+      scheduleId: 'schedule-1', from: '2020-01-01T00:00:00Z', to: '2020-01-02T00:00:00Z',
+    });
+    expect(mixed.events).toMatchObject([
+      { channelId: 'channel-1', channelIsTest: false, observedViews: 1200 },
+      { channelId: 'channel-2', channelIsTest: true, observedViews: 300 },
+      { channelId: 'channel-1', channelIsTest: false, observedViews: undefined },
+    ]);
+
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([
+      { channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] },
+      { channelId: 'channel-2', selectionMode: 'FULL', selectedSlots: [] },
+    ]);
+
     // One ordinary publication and one oversized album must not leave the
     // former visible as if the response's observation were complete.
     prisma.telegramPost.findMany.mockClear();

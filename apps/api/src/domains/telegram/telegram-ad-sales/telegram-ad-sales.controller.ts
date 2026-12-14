@@ -28,6 +28,7 @@ import { TelegramAdSalesService } from './telegram-ad-sales.service';
 import { TelegramAdSaleBotNotificationService } from './telegram-ad-sale-bot-notification.service';
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 
 @UseGuards(JwtAuthGuard)
 @Controller('telegram-ad-sales')
@@ -40,6 +41,7 @@ export class TelegramAdSalesController {
     private readonly botConfirmation: TelegramAdSaleBotNotificationService,
     private readonly streamResponse: StreamResponseService,
     private readonly access: TelegramAdSalesHttpAuthorizationService,
+    private readonly campaignTracking: TelegramAdCampaignTrackingService,
   ) {}
 
   @Get(':saleId/bot-notification-preview')
@@ -97,6 +99,15 @@ export class TelegramAdSalesController {
   async getSale(@CurrentUser() user: JwtUser, @Param('id') id: string) {
     await this.access.requireSale(user.sub, id, 'view');
     return this.service.getSale(user.sub, id) as unknown;
+  }
+
+  @Get('sales/:saleId/campaign-tracking')
+  async getCampaignTracking(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+  ) {
+    const workspaceId = await this.access.requireSale(user.sub, saleId, 'view');
+    return this.campaignTracking.getCampaign(workspaceId, saleId);
   }
 
   @Post()

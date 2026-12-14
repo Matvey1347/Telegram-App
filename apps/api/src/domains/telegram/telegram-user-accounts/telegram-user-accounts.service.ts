@@ -14,6 +14,7 @@ import {
 } from '@prisma/client';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { TokenEncryptionService } from '../../../common/security/token-encryption.service';
+import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
@@ -605,7 +606,7 @@ export class TelegramUserAccountsService {
     const sync = reconcilePeers
       ? reconcileWorkspaceAccountDialogs
       : syncTelegramUserAccountDialogs;
-    return sync(
+    const result = await sync(
       {
         prisma: this.prisma,
         mtprotoClient: this.mtprotoClient,
@@ -617,6 +618,10 @@ export class TelegramUserAccountsService {
       id,
       onProgress,
     );
+    // Admin links and source access changed (for every reconciled peer):
+    // re-evaluate automatic sync tasks once per user action.
+    notifyScheduledTaskDueWorkChanged(`workspace-auto-sync:${workspaceId}`);
+    return result;
   }
 
   async importChannels(

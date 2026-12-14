@@ -1,6 +1,7 @@
 "use client";
 
-import { CalendarClock, Eye, Pencil, RefreshCw, Send, Trash2, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
+import { useState } from "react";
+import { CalendarClock, CalendarDays, Eye, Pencil, RefreshCw, Send, Trash2, UserPlus, UsersRound, type LucideIcon } from "lucide-react";
 import type { CrossPromotionPlan } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramChannelAvatarList } from "@/components/features/telegram/telegram/telegram-channel-avatar-list";
@@ -10,6 +11,7 @@ import { WorkspaceJobProgress } from "@/components/ui/workspace-job-progress";
 import { formatDateTime } from "@/lib/date-format";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { movablePublications } from "./cross-promotion-publication-time-move";
 import { PromotionTypeBadge } from "./cross-promotion-create-steps";
 import { MutualPromotionFolderStatusBadge } from "./mutual-promotion/mutual-promotion-folder-status-badge";
 
@@ -22,6 +24,7 @@ export function CrossPromotionPlanCard({
   sendingToBot,
   onOpenPromo,
   onRefreshInviteLinks,
+  onMoveTime,
   refreshingInviteLinks = false,
 }: {
   plan: CrossPromotionPlan;
@@ -32,9 +35,11 @@ export function CrossPromotionPlanCard({
   sendingToBot?: boolean;
   onOpenPromo?: (promoId: string) => void;
   onRefreshInviteLinks?: (plan: CrossPromotionPlan) => void;
+  onMoveTime?: (plan: CrossPromotionPlan) => void;
   refreshingInviteLinks?: boolean;
 }) {
   const workspaceTimezone = useWorkspaceTimezone();
+  const [renderedAt] = useState(() => Date.now());
   const i18n = useOptionalI18n();
   const ownPromotion = plan.kind === "OWN_CHANNELS";
   const publishingChannels = plan.publisherResults.map((channel) => ({
@@ -127,6 +132,13 @@ export function CrossPromotionPlanCard({
                   disabled={sendingToBot}
                   icon={<Send size={16} />}
                   onClick={() => onSendToBot(plan)}
+                />
+              ) : null}
+              {onMoveTime && movablePublications(plan, renderedAt).length ? (
+                <CardMenuAction
+                  label="Move publication time"
+                  icon={<CalendarDays size={16} />}
+                  onClick={() => onMoveTime(plan)}
                 />
               ) : null}
               {onRefreshInviteLinks ? (
