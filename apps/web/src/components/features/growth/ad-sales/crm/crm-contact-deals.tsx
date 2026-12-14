@@ -7,7 +7,7 @@ import {
 } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import type { CrmContactDetail } from "@telegram-system/shared";
 import { SalesTab } from "../ad-sales-sales-tab";
 import { telegramAdSalesApi, telegramChannelsApi } from "@/lib/api";
@@ -23,7 +23,7 @@ export function CrmContactDeals({ contact }: { contact: CrmContactDetail }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(25);
   const [search, setSearch] = useState("");
-  const { currency: displayCurrency } = useFinanceDisplay();
+  const displayCurrency = useFinanceValuationCurrency();
   const params = {
     displayCurrency,
     advertiserId: contact.id,
