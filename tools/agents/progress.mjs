@@ -487,7 +487,7 @@ async function main([cmd, ...rest]) {
   } else if (cmd === "context") {
     // Coordinator thread context limit (R103): exit 1 when a thread must be recreated.
     const { coordinatorContext } = await import("./coordinator-context.mjs");
-    const r = coordinatorContext({ projectsDir: join(process.env.HOME ?? "", ".claude", "projects"), limit: o.limit ? Number(o.limit) : undefined });
+    const r = coordinatorContext({ projectsDir: join(process.env.HOME ?? "", ".claude", "projects"), sessionsDir: join(process.env.HOME ?? "", ".codex", "sessions"), limit: o.limit ? Number(o.limit) : undefined });
     console.log(r.line);
     if (r.over.length) process.exitCode = 1;
   } else if (cmd === "budget") {

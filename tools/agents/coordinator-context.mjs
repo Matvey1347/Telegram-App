@@ -1,7 +1,7 @@
 // Development-only: hard context limit for coordinator threads (R103 item 3).
 // A coordinator thread whose latest prompt exceeds the limit must write
 // COORDINATOR_HANDOFF.md and ask for a fresh thread. Never runs in production.
-import { claudeSessions, classifyCwd } from "./usage-collect.mjs";
+import { claudeSessions, codexSessions, classifyCwd } from "./usage-collect.mjs";
 
 export const COORDINATOR_CONTEXT_LIMIT = 200_000; // tokens in the last prompt
 const DAY_MS = 24 * 3600 * 1000;
@@ -12,9 +12,10 @@ export function overLimitCoordinators(spend, { limit = COORDINATOR_CONTEXT_LIMIT
   const out = [];
   for (const s of spend) {
     if (!s.context || s.context <= limit) continue;
-    if (!s.at || now - Date.parse(s.at) > activeMs) continue;
+    const at = s.provider === "codex" ? s.contextAt : s.at;
+    if (!at || !Number.isFinite(Date.parse(at)) || now - Date.parse(at) > activeMs) continue;
     if (classifyCwd(s.cwd).role !== "coordination") continue;
-    out.push({ cwd: s.cwd, model: s.model, context: s.context, at: s.at });
+    out.push({ cwd: s.cwd, model: s.model, context: s.context, at });
   }
   return out.sort((a, b) => b.context - a.context);
 }
@@ -25,8 +26,9 @@ export function contextLine(over, limit = COORDINATOR_CONTEXT_LIMIT) {
   return `Контекст координатора ${Math.round(top.context / 1000)}k > ${Math.round(limit / 1000)}k: подготовить docs/agents/COORDINATOR_HANDOFF.md и пересоздать тред (${over.length}).`;
 }
 
-export function coordinatorContext({ projectsDir, limit, now = Date.now() }) {
+export function coordinatorContext({ projectsDir, sessionsDir, limit, now = Date.now() }) {
   const spend = claudeSessions(projectsDir, now - DAY_MS);
+  if (sessionsDir) spend.push(...codexSessions(sessionsDir, now - DAY_MS).spend);
   const over = overLimitCoordinators(spend, { limit, now });
   return { over, line: contextLine(over, limit) };
 }
