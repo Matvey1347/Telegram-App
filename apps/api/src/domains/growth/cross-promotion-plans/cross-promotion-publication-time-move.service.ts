@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import type {
+  CrossPromotionChannelPlacementInput,
   CrossPromotionPlacementPost,
   CrossPromotionPublicationChannelMove,
 } from '@telegram-system/shared';
@@ -159,7 +160,8 @@ export class CrossPromotionPublicationTimeMoveService {
 
   /**
    * The plan shows the new time for the accepted channels still at `from`.
-   * The deletion moves with it, so the post stays up as long as planned.
+   * The deletion moves with it, so the post stays up as long as planned, and
+   * the plan's own time and lifecycle wake follow.
    */
   private async recordTimes(
     workspaceId: string,
@@ -173,34 +175,44 @@ export class CrossPromotionPublicationTimeMoveService {
       });
       if (!channels.size) return this.readService.shape(workspaceId, row);
       const post = row.publicationPost as CrossPromotionPlacementPost;
-      const publicationPost = {
-        ...post,
-        publisherPublications: post.publisherPublications?.map((item) =>
-          item.id !== publicationId
-            ? item
-            : {
-                ...item,
-                placements: item.placements.map((placement) =>
-                  channels.has(placement.telegramChannelId) &&
-                  +new Date(placement.scheduledAt) === +from
-                    ? {
-                        ...placement,
-                        scheduledAt: to.toISOString(),
-                        deleteAt: placement.deleteAt
-                          ? new Date(
-                              Date.parse(placement.deleteAt) + (+to - +from),
-                            ).toISOString()
-                          : placement.deleteAt,
-                      }
-                    : placement,
-                ),
-              },
-        ),
-      };
+      const shift = (placement: CrossPromotionChannelPlacementInput) =>
+        channels.has(placement.telegramChannelId) &&
+        +new Date(placement.scheduledAt) === +from
+          ? {
+              ...placement,
+              scheduledAt: to.toISOString(),
+              deleteAt: placement.deleteAt
+                ? new Date(
+                    Date.parse(placement.deleteAt) + (+to - +from),
+                  ).toISOString()
+                : placement.deleteAt,
+            }
+          : placement;
+      const publisherPublications = post.publisherPublications?.map((item) =>
+        item.id !== publicationId
+          ? item
+          : { ...item, placements: item.placements.map(shift) },
+      );
+      const times = (publisherPublications ?? [])
+        .flatMap((item) => item.placements)
+        .map((placement) => Date.parse(placement.scheduledAt))
+        .filter(Number.isFinite);
       const written = await this.prisma.crossPromotionPlan.updateMany({
         where: { id: planId, workspaceId, updatedAt: row.updatedAt },
         data: {
-          publicationPost,
+          publicationPost: {
+            ...post,
+            publisherPublications,
+            // The legacy mirror stays in step with the publications.
+            ...(post.publisherPlacements && {
+              publisherPlacements: post.publisherPlacements.map(shift),
+            }),
+          },
+          // The lifecycle only looks at a plan once its nextDueAt has come:
+          // a post moved earlier must wake it at the new time, so the
+          // publication is confirmed and deleted on the new schedule.
+          nextDueAt: row.nextDueAt && row.nextDueAt < to ? row.nextDueAt : to,
+          ...(times.length && { scheduledAt: new Date(Math.min(...times)) }),
         },
       });
       if (written.count === 1) {

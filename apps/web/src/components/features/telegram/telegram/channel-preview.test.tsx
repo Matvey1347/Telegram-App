@@ -1,8 +1,28 @@
 import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
+import { I18nProvider } from "@/providers/i18n-provider";
 import { ChannelPreview } from "./channel-preview";
 
 describe("ChannelPreview", () => {
+  it.each([
+    [null, "Нет данных"],
+    [0, "0"],
+  ] as const)("shows request count %s as %s", (pendingJoinRequests, label) => {
+    render(
+      <I18nProvider initialLocale="ru">
+        <ChannelPreview
+          channel={{
+            title: "Channel",
+            preview: { bookingSchedule: { pendingJoinRequests } },
+          }}
+        />
+      </I18nProvider>,
+    );
+
+    expect(screen.getByLabelText("Pending join requests").parentElement)
+      .toHaveTextContent(new RegExp(`^${label}$`));
+  });
+
   it("shows the view and reaction rates beside the subscriber count", () => {
     render(
       <ChannelPreview

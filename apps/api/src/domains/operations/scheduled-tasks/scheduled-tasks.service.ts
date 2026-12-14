@@ -5,7 +5,6 @@ import {
   Injectable,
   Logger,
   OnApplicationShutdown,
-  OnModuleDestroy,
   NotFoundException,
   OnModuleInit,
 } from '@nestjs/common';
@@ -35,12 +34,12 @@ import { ScheduledTaskDomainDueResolverService } from './scheduled-task-domain-d
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
-// Shares the 25s process budget with the workspace job runner's own wait.
-const SHUTDOWN_WAIT_MS = 8_000;
+// Both drains run concurrently within the supervisor shutdown budget.
+const SHUTDOWN_WAIT_MS = 20_000;
 
 @Injectable()
 export class ScheduledTasksService
-  implements OnModuleInit, OnModuleDestroy, OnApplicationShutdown
+  implements OnModuleInit, OnApplicationShutdown
 {
   private readonly logger = new Logger(ScheduledTasksService.name);
   private readonly automaticEligibility: ScheduledTaskAutomaticEligibility;
@@ -90,11 +89,10 @@ export class ScheduledTasksService
   }
 
   /**
-   * Must be the destroy hook: Nest runs every `onModuleDestroy` before the
-   * global Prisma module disconnects. Running tasks get a bounded window to
-   * finish and clear their own claims.
+   * Called by the composition root before Prisma disconnects. Running tasks
+   * get a bounded window to finish and clear their own claims.
    */
-  async onModuleDestroy() {
+  async drainForShutdown() {
     this.stop();
     let giveUp: NodeJS.Timeout | undefined;
     await Promise.race([
@@ -235,6 +233,11 @@ export class ScheduledTasksService
     if (!definition.scheduleEditable && payload.schedule) {
       throw new ForbiddenException('This task schedule is read-only');
     }
+    if (payload.enabled && definition.isAvailable?.() === false) {
+      throw new ForbiddenException(
+        'This task is switched off for this deployment',
+      );
+    }
     const config = await this.configFor(definition, membership.workspaceId);
     const changesCadence =
       payload.schedule !== undefined ||
@@ -314,6 +317,11 @@ export class ScheduledTasksService
     if (definition.scope !== 'WORKSPACE_OPERATION') {
       throw new ForbiddenException(
         'System maintenance tasks cannot be run from workspace settings',
+      );
+    }
+    if (definition.isAvailable?.() === false) {
+      throw new ForbiddenException(
+        'This task is switched off for this deployment',
       );
     }
     const config = await this.configFor(definition, membership.workspaceId);
@@ -445,6 +453,8 @@ export class ScheduledTasksService
     const lockKey = lockKeyFor(definition.key, workspaceId);
     const schedule = scheduleWithTimezone(definition.defaultSchedule, timezone);
     const now = new Date();
+    // A gated task is created disarmed; eligibility arms it once available.
+    const available = definition.isAvailable?.() ?? true;
     await this.prisma.scheduledTaskConfig.upsert({
       where: { lockKey },
       create: {
@@ -452,14 +462,16 @@ export class ScheduledTasksService
         taskKey: definition.key,
         scope: definition.scope,
         lockKey,
-        enabled: true,
+        enabled: available,
+        autoDisarmed: !available,
         schedule,
         notificationChannel: 'SYSTEM_TELEGRAM_BOT',
         notifyOnSuccess: false,
         notifyOnFailure: false,
-        nextScheduledRunAt: definition.dueDriven
-          ? null
-          : computeNextRunAt(schedule, now),
+        nextScheduledRunAt:
+          definition.dueDriven || !available
+            ? null
+            : computeNextRunAt(schedule, now),
       },
       update: {},
     });

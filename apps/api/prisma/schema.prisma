@@ -1743,6 +1743,7 @@ model TelegramChannel {
   niche                        String?
   currentSubscribersCount      Int?
   pendingJoinRequestsCount     Int                            @default(0)
+  pendingJoinRequestsVerified  Boolean                        @default(false)
   activeSubscribersWindow      Int                            @default(5)
   knownFakeSubscribersCount    Int                            @default(0)
   ownViewsPerPost              Int                            @default(0)
@@ -2822,6 +2823,8 @@ model TelegramAdSalePlacement {
   managedPostId              String?
   attachmentIdempotencyKey   String?
   telegramPostId             String?
+  creativeKey                String?
+  creativeSnapshot           Json?
   publishedAt                DateTime?
   plannedDeleteAt            DateTime?
   deletedAt                  DateTime?
@@ -5399,6 +5402,8 @@ model FinanceDebtSettlementReceipt {
   currency           String             @db.VarChar(3)
   balanceBefore      Decimal
   balanceAfter       Decimal
+  /// Debt version after this settlement; null for legacy writers and imports.
+  debtVersion        Int?
   occurredAt         DateTime
   response           Json
   createdAt          DateTime           @default(now())
@@ -5408,23 +5413,29 @@ model FinanceDebtSettlementReceipt {
 
   @@unique([profileId, clientCommandId])
   @@unique([profileId, transactionId])
+  @@unique([debtId, debtVersion])
   @@index([profileId, debtId])
 }
 
 /// Records that one shared-expense transaction increased an existing debt by `amount`.
-/// Inert until the growth lifecycle (edit/delete/import/export) is enabled.
 model FinanceDebtGrowth {
-  id            String             @id @default(cuid())
-  profileId     String
-  debtId        String
-  transactionId String
-  amount        Decimal
-  createdAt     DateTime           @default(now())
-  profile       FinanceProfile     @relation(fields: [profileId], references: [id], onDelete: Cascade)
-  debt          FinanceDebt        @relation(fields: [profileId, debtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
-  transaction   FinanceTransaction @relation(fields: [profileId, transactionId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+  id                  String              @id @default(cuid())
+  profileId           String
+  debtId              String
+  transactionId       String?
+  amount              Decimal
+  /// Debt version after this growth; null in legacy backups.
+  debtVersion         Int?
+  /// Preserves the timeline when an expense is removed after a receipt.
+  reversedDebtVersion Int?
+  createdAt           DateTime            @default(now())
+  profile             FinanceProfile      @relation(fields: [profileId], references: [id], onDelete: Cascade)
+  debt                FinanceDebt         @relation(fields: [profileId, debtId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
+  transaction         FinanceTransaction? @relation(fields: [profileId, transactionId], references: [profileId, id], onDelete: NoAction, onUpdate: NoAction)
 
   @@unique([debtId, transactionId])
+  @@unique([debtId, debtVersion])
+  @@unique([debtId, reversedDebtVersion])
   @@index([profileId, transactionId])
   @@index([profileId, debtId])
 }

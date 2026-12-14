@@ -49,5 +49,6 @@ export class TelegramAdSalesHttpAuthorizationService {
       select: { id: true },
     });
     if (!sale) throw new NotFoundException('Telegram ad sale not found');
+    return access.workspaceId;
   }
 }

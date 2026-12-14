@@ -88,8 +88,8 @@ export function conflictingSlotEvents(
 }
 
 /**
- * Boundary: the API returns one VP event per publication (its earliest
- * placement), so VP conflicts are detected per that event's channel only.
+ * VP conflicts are detected on the earliest displayed channel in each
+ * publication's test or live group.
  */
 export function indexPublicationCalendarItems(
   slots: PublicationCalendarSlotRow[],

@@ -11,6 +11,12 @@ import {
   text,
   timezone,
 } from '@consumer-finance/api/portability/finance-import-validation';
+import {
+  type DebtImportGrowth,
+  type DebtImportSettlement,
+  readDebtEventVersion,
+  validateDebtPrincipalHistory,
+} from './finance-import-debt-history';
 
 const ExactDecimal = Prisma.Decimal.clone({ precision: 65 });
 const DECIMAL = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/iu;
@@ -25,13 +31,6 @@ const VALUATION_FIELDS = [
 ];
 
 type ValidatedDebt = { row: AnyRow; path: string; amount: Prisma.Decimal };
-type ValidatedSettlement = {
-  transactionRef: string;
-  path: string;
-  balanceBefore: Prisma.Decimal;
-  balanceAfter: Prisma.Decimal;
-  occurredAt: number;
-};
 
 function storedDecimal(value: unknown, path: string, allowZero = false) {
   decimal(value, path, allowZero);
@@ -202,6 +201,7 @@ export function validateFinanceImportDebts(input: {
   version: 1 | 2;
   debts: AnyRow[];
   settlements: AnyRow[];
+  growths: AnyRow[];
   accountRefs: ReadonlySet<string>;
   accountByRef: ReadonlyMap<string, AnyRow>;
   transactionRefs: ReadonlySet<string>;
@@ -211,6 +211,7 @@ export function validateFinanceImportDebts(input: {
     version,
     debts,
     settlements,
+    growths,
     accountRefs,
     accountByRef,
     transactionRefs,
@@ -308,8 +309,71 @@ export function validateFinanceImportDebts(input: {
   }
 
   const debtRefs = new Set(debtsByRef.keys());
+  const growthsByDebt = new Map<string, DebtImportGrowth[]>();
+  const allocated = new Map<string, Prisma.Decimal>();
+  growths.forEach((row, index) => {
+    const path = `data.debtGrowths[${index}]`;
+    const debtRef = String(row.debtRef);
+    const debt = debtsByRef.get(debtRef)!;
+    const debtVersion = readDebtEventVersion(
+      row.debtVersion,
+      debt.row.version,
+      `${path}.debtVersion`,
+    );
+    const reversedVersion = readDebtEventVersion(
+      row.reversedDebtVersion,
+      debt.row.version,
+      `${path}.reversedDebtVersion`,
+    );
+    if (
+      reversedVersion !== undefined &&
+      (debtVersion === undefined ||
+        reversedVersion <= debtVersion ||
+        row.transactionRef !== null)
+    )
+      fail(
+        `${path}.reversedDebtVersion`,
+        'Reversal must follow growth and have no expense link',
+      );
+    if (debtVersion === undefined) return;
+    const amount = storedDecimal(row.amount, `${path}.amount`);
+    const history = growthsByDebt.get(debtRef) ?? [];
+    history.push({ path, amount, debtVersion });
+    growthsByDebt.set(debtRef, history);
+    if (reversedVersion !== undefined) {
+      history.push({
+        path,
+        amount: amount.neg(),
+        debtVersion: reversedVersion,
+        reverses: debtVersion,
+      });
+      return;
+    }
+    const transactionRef = String(row.transactionRef);
+    const transaction = transactionByRef.get(transactionRef)!;
+    if (
+      debt.row.direction !== 'OWED_TO_ME' ||
+      transaction.type !== 'EXPENSE' ||
+      (transaction.purpose ?? 'ORDINARY') !== 'ORDINARY' ||
+      accountByRef.get(String(transaction.accountRef))?.currency !==
+        accountByRef.get(String(debt.row.accountRef))?.currency ||
+      transactionRef === debt.row.originTransactionRef ||
+      transaction.recurringPaymentRef != null
+    )
+      fail(
+        `${path}.transactionRef`,
+        'Growth must link a shared expense in the debt account currency',
+      );
+    const share = (
+      allocated.get(transactionRef) ??
+      new ExactDecimal(String(transaction.economicAmount ?? transaction.amount))
+    ).plus(amount);
+    if (share.gt(String(transaction.amount)))
+      fail(`${path}.amount`, 'Debt allocations exceed the shared expense');
+    allocated.set(transactionRef, share);
+  });
   const settlementTransactions = new Set<string>();
-  const historyByDebt = new Map<string, ValidatedSettlement[]>();
+  const historyByDebt = new Map<string, DebtImportSettlement[]>();
   settlements.forEach((row, index) => {
     const path = `data.debtSettlementHistory[${index}]`;
     requireRef(row.debtRef, `${path}.debtRef`, debtRefs);
@@ -385,6 +449,11 @@ export function validateFinanceImportDebts(input: {
       balanceBefore,
       balanceAfter,
       occurredAt,
+      debtVersion: readDebtEventVersion(
+        row.debtVersion,
+        debt.row.version,
+        `${path}.debtVersion`,
+      ),
     };
     const history = historyByDebt.get(debtRef);
     if (history) history.push(settlement);
@@ -393,8 +462,16 @@ export function validateFinanceImportDebts(input: {
 
   for (const [debtRef, debt] of debtsByRef) {
     const transactionRef = debt.row.settlementTransactionRef;
-    const history = historyByDebt.get(debtRef);
-    if (!history) {
+    const history = historyByDebt.get(debtRef) ?? [];
+    const growthHistory = growthsByDebt.get(debtRef) ?? [];
+    if (!history.length) {
+      if (growthHistory.length)
+        validateDebtPrincipalHistory(
+          [],
+          growthHistory,
+          debt.amount,
+          `${debt.path}.amount`,
+        );
       if (typeof transactionRef === 'string')
         validateUnreceiptedFinalSettlement(
           debt,
@@ -403,22 +480,12 @@ export function validateFinanceImportDebts(input: {
         );
       continue;
     }
-    // Business dates can be backdated and createdAt reflects transaction
-    // start, so only the strictly decreasing principal defines the sequence.
-    history.sort((left, right) => right.balanceBefore.cmp(left.balanceBefore));
-    for (let index = 1; index < history.length; index += 1) {
-      if (!history[index - 1].balanceAfter.eq(history[index].balanceBefore))
-        fail(
-          `${history[index].path}.balanceBefore`,
-          'Settlement history is not a continuous principal sequence',
-        );
-    }
-    const final = history[history.length - 1];
-    if (!final.balanceAfter.eq(debt.amount))
-      fail(
-        `${debt.path}.amount`,
-        'Debt balance must match its settlement history',
-      );
+    const final = validateDebtPrincipalHistory(
+      history,
+      growthHistory,
+      debt.amount,
+      `${debt.path}.amount`,
+    )!;
     if (
       debt.row.status === 'SETTLED' &&
       (!final.balanceAfter.isZero() ||

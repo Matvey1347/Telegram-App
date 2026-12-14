@@ -4,6 +4,7 @@ import type { TelegramChannelAdFormatPricing } from "./telegram-channel-analytic
 import type {
   TelegramChannelAudienceTrend,
   TelegramChannelTrafficAttributionPreview,
+  TelegramPendingJoinRequestsCount,
 } from "@telegram-system/shared";
 
 export type { TelegramChannelNetworkOption } from "@telegram-system/shared";
@@ -17,7 +18,7 @@ export type TelegramChannelNetworkSummary = {
   currency?: string | null;
   channelsCount: number;
   totalSubscribers: number;
-  pendingJoinRequestsCount?: number;
+  pendingJoinRequestsCount?: TelegramPendingJoinRequestsCount;
   activeSubscribersEstimate: number;
   paidActiveSubscribersEstimate: number;
   viewRate: number | null;
@@ -64,7 +65,7 @@ export type TelegramChannelNetworkMember = {
   photoUrl?: string | null;
   accessMode?: TelegramChannelAccessMode;
   subscribersCount?: number | null;
-  pendingJoinRequestsCount?: number | null;
+  pendingJoinRequestsCount?: TelegramPendingJoinRequestsCount;
   currentSubscribersCount?: number | null;
   activeSubscribersEstimate?: number | null;
 };
@@ -77,7 +78,7 @@ export type TelegramChannelNetworkChannelSummary = {
   username?: string | null;
   photoUrl?: string | null;
   subscribersCount?: number | null;
-  pendingJoinRequestsCount?: number | null;
+  pendingJoinRequestsCount?: TelegramPendingJoinRequestsCount;
   currentSubscribersCount?: number | null;
   activeSubscribersEstimate?: number | null;
   paidActiveSubscribersEstimate?: number | null;

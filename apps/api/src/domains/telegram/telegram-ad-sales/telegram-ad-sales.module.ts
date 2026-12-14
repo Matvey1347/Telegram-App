@@ -38,6 +38,7 @@ import { TelegramAdSalesDraftsService } from './telegram-ad-sales-drafts.service
 import { TelegramAdSalesDraftsController } from './telegram-ad-sales-drafts.controller';
 
 import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-http-authorization.service';
+import { TelegramAdCampaignTrackingService } from './telegram-ad-campaign-tracking.service';
 
 @Module({
   imports: [
@@ -59,6 +60,7 @@ import { TelegramAdSalesHttpAuthorizationService } from './telegram-ad-sales-htt
     TelegramAdSalesController,
   ],
   providers: [
+    TelegramAdCampaignTrackingService,
     TelegramAdSalesHttpAuthorizationService,
     TelegramAdSalesService,
     TelegramAdSalesWorkspaceSettingsService,

@@ -163,6 +163,17 @@ describe('publication notification settings', () => {
     const { service, prisma } = setup();
     const preview = await service.preview('user', 'one');
     expect(preview.autopilot[0].text).toBe('One');
+    expect(preview.autopilot).toContainEqual(
+      expect.objectContaining({
+        text: 'Общее планирование · $0.01',
+        icon: expect.objectContaining({
+          telegramCustomEmojiId: expect.stringMatching(/^\d+$/u),
+          telegramCustomEmojiAssetUrl: expect.stringContaining(
+            'data:image/svg+xml,',
+          ),
+        }),
+      }),
+    );
     expect(preview.autopilotError.at(-1)?.text).toBe('Ошибки · 6');
     expect(preview.autopilotError.map(({ text }) => text)).toEqual(expect.arrayContaining([
       'Готовые публикации · $0.16', 'Публикации с ошибками · $0.05', 'Всего · $0.22',

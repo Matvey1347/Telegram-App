@@ -94,6 +94,39 @@ describe('TelegramManagedPostRemoteDeletionService', () => {
     expect(mtproto.deletePublishedMessages).not.toHaveBeenCalled();
   });
 
+  it('does not confirm rollback if the managed post changed during Telegram deletion', async () => {
+    const row = post('post-1', ['11', '12']);
+    const updatedAt = new Date();
+    const expectedVersion = { postId: row.id, updatedAt };
+    const versionScope = {
+      id: { in: [row.id] },
+      workspaceId: 'workspace-1',
+      AND: { id: row.id, updatedAt },
+    };
+    prisma.telegramManagedPost.findMany.mockResolvedValue([row]);
+    prisma.telegramManagedPost.updateMany.mockResolvedValueOnce({ count: 0 });
+    sourceAccess.sourcesForChannel.mockResolvedValue([
+      source('bot-1', TelegramSourceType.BOT),
+    ]);
+
+    const result = await service.deletePublishedManagedPosts({
+      workspaceId: 'workspace-1',
+      managedPostIds: [row.id],
+      expectedVersion,
+    });
+
+    expect(botApi.call).toHaveBeenCalledTimes(1);
+    expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: versionScope }),
+    );
+    expect(prisma.telegramManagedPost.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: versionScope }),
+    );
+    expect(result.results).toEqual([
+      expect.objectContaining({ postId: row.id, success: false }),
+    ]);
+  });
+
   it('batches posts through their original capable bot and retains their rows', async () => {
     prisma.telegramManagedPost.findMany.mockResolvedValue([
       post('post-1', ['11', '12']),

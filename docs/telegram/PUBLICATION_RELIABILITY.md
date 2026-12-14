@@ -211,7 +211,12 @@ after another; each channel moves on its own, and a refusal of one never undoes
 another. The plan then shows `to` for the accepted channels (a conditional
 write on the plan's `updatedAt`, read again up to three times), and their
 planned deletion moves by the same amount, so a post stays up as long as
-planned. The plan is written whatever ends the loop: an unexpected error
+planned. The same write keeps the plan's own time (`scheduledAt`, the
+earliest publisher placement) and the legacy `publisherPlacements` mirror in
+step, and pulls `nextDueAt` forward to `to` when that is earlier: the
+lifecycle only looks at a plan once `nextDueAt` has come, so a post moved
+earlier is confirmed and deleted on its new schedule, not at the old time.
+The plan is written whatever ends the loop: an unexpected error
 (not an HTTP refusal) reads the post back; a stored intent for `to` counts
 as accepted (`PENDING` with the error), anything else as `REFUSED`. If even
 that read fails, the channels accepted so far are recorded before the error
@@ -412,6 +417,18 @@ The remaining cases where it goes out at an unintended time:
   Telegram holds. Checked on the authorized test channel before moves are
   switched on: the allowlists stay limited to the authorized test channel
   and its workspace until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
+  Run on 2026-12-12 (test plan on "Test 2", since cleaned up): the message ID
+  was kept (scheduled 9), the read-back showed the new time, and a time
+  inside the margin was refused with 400. Delivery was confirmed only by the
+  app's identity match, not in Telegram itself.
+- **Late release after a date edit (open risk).** In the same run, Telegram
+  released the moved post at 13:05:09 for a new time of 13:00:00 (+5 min).
+  An unmoved control post in the same channel went out at 13:55:22 for
+  13:55:00 (+22 s), and the app's own identity check at 13:03:31 had not yet
+  found the moved post, so the delay was Telegram's, not a read of ours. It
+  stayed well ahead of the old time, and nothing went out twice. Until it is
+  understood, a moved post may go out up to about five minutes after its new
+  time; the allowlists stay in place (R1b3b is not started).
 
 No pass cancels, deletes or resends a message, so no pass loses or duplicates
 one; in W3 the album's messages go out at different chosen times.
@@ -433,10 +450,10 @@ a build without the columns.
   service variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`; same value). On
   SIGTERM the supervisor gives children `CHILD_SHUTDOWN_TIMEOUT_MS` = 25 s
   (`scripts/deployment/shutdown-timing.mjs`) before SIGKILL, ahead of Railway's 30 s.
-- Scope: this only lets shutdown hooks finish (e.g. workspace jobs wait up to
-  20 s). It does not protect sends that no hook waits for, and is not a delivery
-  guarantee; remaining budget after the job wait is about 5 s for CRM lease
-  release, Prisma and HTTP close.
+- The API starts the scheduled task and workspace job drains together. Each
+  can wait up to 20 s before Prisma closes. Finished runs clear their claims;
+  runs still active at the deadline retain their leases for recovery. About
+  5 s remain for CRM lease release, Prisma and HTTP close.
 - Keep the supervisor timeout below the draining window; the regression test
   `shutdown-timing.test.mjs` enforces it against `railway.json`.
 
@@ -452,23 +469,25 @@ text, media count and time window. Two cases kept really published posts
   it (`telegramHtmlToManagedMarkup`), and the comparison folds `&#x27;`, `&#39;`
   and `&apos;` on both sides, so rows imported earlier match as they are. Their
   stored text still holds the entity: a still-scheduled import is rewritten by
-  the next scheduled-post import, a published one keeps it until a data fix.
+  the next scheduled-post import. Saving a published import with the legacy
+  `&#x27;` in its stored text decodes that entity before the Telegram edit and
+  saves the decoded text.
 - **Recurring caption.** When several posts share one visible text, each of
   them matches the others' messages. Automatic reconciliation and the
   verification buttons (both pass `ownSlot = true` to
-  `findPublishedIdentity`) then take the single publication released from one
+  `selectPublishedIdentityMatch`) then consider the single publication released from one
   second before to 90 seconds after the post's own slot (production p99 is
   48 s). Messages that already identify another post of the channel are
-  dropped before that choice (`claimedMessageIds`), so a neighbour holding its
-  message cannot keep the post ambiguous. The choice is refused
-  (`unclaimedMatch`) when another post of the channel with the same visible
-  text, still `SCHEDULED`/`PUBLISHING` and holding no message yet, is scheduled
-  within 90 s before to 1 s after the chosen message: that post may own it and
-  has not been reconciled, and a wrong link would make `deleteAt` remove its
-  message. Other texts, drafts, failed posts and posts that already hold a
-  message never block. A rival with no `scheduledAt` cannot be placed in time
-  and is not detected. Both checks use one query per channel per pass
-  (`loadChannelPeers`), updated in memory as posts are linked. Deletion,
+  dropped before that choice (`claimedMessageIds`), including a sole match.
+  The placeholder ID `0` identifies no message. A slot choice is refused
+  when any other non-draft post has a stored `scheduledAt` within 90 s before
+  to 1 s after the candidate message. For a sole content match the same
+  window checks for non-draft peers with the same visible text and no real
+  Telegram ID. A peer may own the message, and a wrong link would allow
+  the post's `deleteAt` to remove it. Explicit verification retains a missing
+  import when the history still contains a possible match. Both checks use
+  one query per channel per pass (`loadChannelPeers`), updated in memory as
+  posts are linked. Deletion,
   rescheduling, explicit sync and recovery keep the
   strict rule: several matches are never resolved.
 

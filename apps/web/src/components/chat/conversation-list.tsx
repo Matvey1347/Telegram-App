@@ -5,6 +5,7 @@ import { IconAvatar } from "@/components/icons/icon-avatar";
 import { BellOff } from "lucide-react";
 import { Button, ErrorState } from "@/components/ui/primitives";
 import { useChatLongPress } from "./use-chat-long-press";
+import { ConversationSwipeRow, type ConversationSwipeActions } from "./conversation-swipe-row";
 import type { ChatConversation } from "./types";
 
 const ROW_HEIGHT = 88;
@@ -46,6 +47,7 @@ export function ConversationList({
   onSelect,
   onContextMenu,
   onPreview,
+  swipeActions,
   emptyText = "No conversations found.",
   loading = false,
   error = false,
@@ -63,6 +65,8 @@ export function ConversationList({
   onSelect: (id: string) => void;
   onContextMenu?: (id: string, point: { x: number; y: number }) => void;
   onPreview?: (id: string) => void;
+  /** Rows with actions can be swiped; return undefined to keep a row plain. */
+  swipeActions?: (id: string) => ConversationSwipeActions | undefined;
   emptyText?: string;
   loading?: boolean;
   error?: boolean;
@@ -77,10 +81,12 @@ export function ConversationList({
 }) {
   const rowHeight = compact ? 64 : ROW_HEIGHT;
   const scrollRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const listId = useId();
   const longPress = useChatLongPress();
   const [viewport, setViewport] = useState({ top: 0, height: INITIAL_HEIGHT });
   const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [swipedId, setSwipedId] = useState<string | null>(null);
   const requestingMore = useRef(false);
   useEffect(() => { if (!loadingMore) requestingMore.current = false; }, [loadingMore, items.length]);
   const activeIndex = Math.max(
@@ -115,7 +121,24 @@ export function ConversationList({
     return () => window.clearTimeout(timer);
   }, [preloadPages, error, hasMore, loadingMore, onLoadMore, items.length]);
 
+  const changeSwipe = (nextId: string | null) => {
+    const listbox = listRef.current;
+    const focused = listbox?.ownerDocument.activeElement;
+    if (focused && listbox?.contains(focused) && focused.closest("[data-swipe-panel]")) {
+      listbox.focus({ preventScroll: true });
+    }
+    setSwipedId(nextId);
+  };
+
   const navigate = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key === "Escape" && swipedId) {
+      event.preventDefault();
+      event.stopPropagation();
+      event.currentTarget.focus({ preventScroll: true });
+      changeSwipe(null);
+      return;
+    }
+    if ((event.target as Element).closest("[data-swipe-panel]")) return;
     if (!items.length) return;
     if (event.key === "ContextMenu" || (event.shiftKey && event.key === "F10")) {
       if (onContextMenu) { event.preventDefault(); const rect = event.currentTarget.querySelector(`[id="${listId}-${activeIndex}"]`)?.getBoundingClientRect(); onContextMenu(items[activeIndex].id, { x: rect?.left ?? 0, y: rect?.top ?? 0 }); }
@@ -150,6 +173,7 @@ export function ConversationList({
       onScroll={(event) => {
         const element = event.currentTarget;
         setViewport({ top: element.scrollTop, height: element.clientHeight || INITIAL_HEIGHT });
+        if (swipedId) changeSwipe(null);
         if (hasMore && !error && onLoadMore && !loadingMore && !requestingMore.current && element.scrollHeight - element.scrollTop - element.clientHeight < (preloadPages ? Math.max(1400, element.clientHeight * 2) : 120)) {
           requestingMore.current = true;
           onLoadMore();
@@ -166,6 +190,7 @@ export function ConversationList({
       {!loading && !error && !items.length ? <p role="status" className="px-4 py-12 text-center text-sm text-neutral-400">{emptyText}</p> : null}
       {items.length ? (
         <div
+          ref={listRef}
           role="listbox"
           aria-label="Conversation list"
           aria-activedescendant={activeIndex >= start && activeIndex < end ? `${listId}-${activeIndex}` : undefined}
@@ -177,7 +202,8 @@ export function ConversationList({
           <div style={{ transform: `translateY(${start * rowHeight}px)` }}>
             {items.slice(start, end).map((item, offset) => {
               const index = start + offset;
-              return (
+              const actions = swipeActions?.(item.id);
+              const row = (
                 <button
                   id={`${listId}-${index}`}
                   key={item.id}
@@ -225,6 +251,8 @@ export function ConversationList({
                   </span>
                 </button>
               );
+              return actions ? <ConversationSwipeRow key={item.id} height={rowHeight} actions={actions}
+                open={swipedId === item.id} onOpenChange={(open) => changeSwipe(open ? item.id : null)}>{row}</ConversationSwipeRow> : row;
             })}
           </div>
         </div>

@@ -1,4 +1,4 @@
-import type { TelegramManagedPostStatus } from '@prisma/client';
+import { TelegramManagedPostStatus } from '@prisma/client';
 import type { PrismaService } from '../../../prisma/prisma.service';
 
 type IdentityMatch = {
@@ -12,15 +12,13 @@ type IdentityMatch = {
  */
 const OWN_SLOT_EARLY_MS = 1_000;
 const OWN_SLOT_LATE_MS = 90_000;
-/** Statuses of a post that can still be released by Telegram. */
-const RIVAL_STATUSES: TelegramManagedPostStatus[] = ['SCHEDULED', 'PUBLISHING'];
+const NO_MESSAGE_ID = '0';
 
 /**
  * Picks the one publication that identifies a post among content matches.
  * Several matches are ambiguous and never guessed. Only when `ownSlot` is set
- * (automatic confirmation) is the single publication released at the post's
- * own slot taken: posts sharing one visible text, such as a recurring caption,
- * otherwise match each other's messages forever.
+ * by reconciliation or a verification button can the post's own slot resolve
+ * multiple content matches.
  */
 export function selectPublishedIdentityMatch<T extends IdentityMatch>(
   matches: T[],
@@ -29,20 +27,24 @@ export function selectPublishedIdentityMatch<T extends IdentityMatch>(
   claimed: ReadonlySet<string> = new Set(),
 ): (T & { bySlot?: true }) | null {
   const byPublishedMessage = new Map<string, T>();
+  const contentMessageIds = new Set<string>();
   for (const match of matches) {
+    if (match.messageIds.includes(NO_MESSAGE_ID)) continue;
+    contentMessageIds.add(match.matchedMessage.id);
+    if (match.messageIds.some((id) => claimed.has(id))) continue;
     const current = byPublishedMessage.get(match.matchedMessage.id);
     if (!current || match.messageIds.length < current.messageIds.length) {
       byPublishedMessage.set(match.matchedMessage.id, match);
     }
   }
   const unique = [...byPublishedMessage.values()];
-  if (unique.length <= 1) return unique[0] ?? null;
+  if (!unique.length) return null;
+  // Keep the slot requirement if the history had another content match,
+  // even when that message is already claimed.
+  if (contentMessageIds.size === 1) return unique[0];
   if (!ownSlot || !scheduledAt) return null;
   const slotAt = scheduledAt.getTime();
-  const atOwnSlot = unique.filter(({ messageIds, matchedMessage }) => {
-    // A message already identifying another post is not a candidate, so it
-    // cannot keep this post ambiguous either.
-    if (messageIds.some((id) => claimed.has(id))) return false;
+  const atOwnSlot = unique.filter(({ matchedMessage }) => {
     if (matchedMessage.date === null) return false;
     const delay = new Date(matchedMessage.date).getTime() - slotAt;
     return delay >= -OWN_SLOT_EARLY_MS && delay <= OWN_SLOT_LATE_MS;
@@ -61,8 +63,8 @@ export type ChannelPeer = {
 
 /**
  * One query per channel: the posts holding any of the remote messages, plus
- * the not yet reconciled ones scheduled inside the release window of those
- * messages. Reconciliation then decides in memory, without a query per post.
+ * the non-draft posts scheduled inside the release window of those messages.
+ * Reconciliation then decides in memory, without a query per post.
  */
 export async function loadChannelPeers(
   prisma: PrismaService,
@@ -81,8 +83,7 @@ export async function loadChannelPeers(
         ...(times.length
           ? [
               {
-                telegramMessageIds: { isEmpty: true },
-                status: { in: RIVAL_STATUSES },
+                status: { not: TelegramManagedPostStatus.DRAFT },
                 scheduledAt: {
                   gte: new Date(Math.min(...times) - OWN_SLOT_LATE_MS),
                   lte: new Date(Math.max(...times) + OWN_SLOT_EARLY_MS),
@@ -110,45 +111,40 @@ export function claimedMessageIds(
 ): Set<string> {
   const claimed = new Set<string>();
   for (const peer of peers.values()) {
-    if (peer.id !== selfId)
-      peer.telegramMessageIds.forEach((id) => claimed.add(id));
+    if (peer.id === selfId) continue;
+    for (const id of peer.telegramMessageIds) {
+      if (id !== NO_MESSAGE_ID) claimed.add(id);
+    }
   }
   return claimed;
 }
 
 /**
- * A publication chosen by slot is refused when a not yet reconciled post of
- * the channel with the same visible text was scheduled within the release
- * window before that message: it may own it, and a wrong link would make
- * `deleteAt` remove its message. Other texts, drafts, failed posts and posts
- * that already hold a message do not block. A rival without `scheduledAt`
- * cannot be placed in time and is not detected.
+ * A slot tie-breaker requires a clear release window. A single content match
+ * can also belong to a same-text peer that has yet to get a real message ID.
  */
-export function unclaimedMatch<
-  T extends {
-    messageIds: string[];
-    bySlot?: true;
-    matchedMessage: { date: string | null };
-  },
->(
+export function unclaimedMatch<T extends IdentityMatch & { bySlot?: true }>(
   peers: ReadonlyMap<string, ChannelPeer>,
   post: { id: string; text: string | null },
   match: T | null,
   normalize: (text: string) => string,
 ): T | null {
-  if (!match?.bySlot || match.matchedMessage.date === null) return match;
+  if (!match || match.matchedMessage.date === null) return match;
   const publishedAt = new Date(match.matchedMessage.date).getTime();
-  const expected = normalize(post.text ?? '');
+  let expected: string | undefined;
   for (const peer of peers.values()) {
-    if (peer.id === post.id || !peer.scheduledAt) continue;
     if (
-      peer.telegramMessageIds.length ||
-      !RIVAL_STATUSES.includes(peer.status as TelegramManagedPostStatus)
+      peer.id === post.id ||
+      !peer.scheduledAt ||
+      peer.status === TelegramManagedPostStatus.DRAFT
     ) {
       continue;
     }
     const delay = publishedAt - peer.scheduledAt.getTime();
     if (delay < -OWN_SLOT_EARLY_MS || delay > OWN_SLOT_LATE_MS) continue;
+    if (match.bySlot) return null;
+    if (peer.telegramMessageIds.some((id) => id !== NO_MESSAGE_ID)) continue;
+    expected ??= normalize(post.text ?? '');
     if (normalize(peer.text ?? '') === expected) return null;
   }
   return match;

@@ -117,7 +117,10 @@ describe('TelegramChannelCatalogService.selectOptions', () => {
 });
 
 describe('TelegramChannelCatalogService.findAll', () => {
-  it('returns schedule completion in the existing channel-card read model', async () => {
+  it.each([
+    [false, null],
+    [true, 0],
+  ])('reads request count (verified=%s)', async (verified, requests) => {
     const prisma = {
       telegramChannel: {
         findMany: jest.fn().mockResolvedValue([
@@ -127,6 +130,7 @@ describe('TelegramChannelCatalogService.findAll', () => {
             currentSubscribersCount: 100,
             activeSubscribersWindow: 10,
             pendingJoinRequestsCount: 0,
+            pendingJoinRequestsVerified: verified,
             adminLinks: [],
             sourceAccesses: [],
             audienceSnapshots: [],
@@ -173,6 +177,10 @@ describe('TelegramChannelCatalogService.findAll', () => {
       (result.items[0] as { preview: { hasPublicationSchedule: boolean } })
         ?.preview.hasPublicationSchedule,
     ).toBe(true);
+    expect(result.items[0]).toHaveProperty(
+      'preview.bookingSchedule.pendingJoinRequests',
+      requests,
+    );
     expect(result.items[0]).not.toHaveProperty('publicationScheduleAssignment');
   });
 });

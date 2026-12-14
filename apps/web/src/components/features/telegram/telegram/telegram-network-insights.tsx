@@ -167,10 +167,11 @@ export function NetworkTrafficAttributionSummary({
   // Missing historical request counters use the agreed zero baseline. The
   // Network's current request total must still include every channel.
   const startRequests = requests?.previous ?? 0;
-  const currentRequests = requests?.current ?? 0;
-  const requestChange = currentRequests - startRequests;
+  const currentRequests = requests?.current ?? null;
+  const requestChange =
+    currentRequests == null ? null : currentRequests - startRequests;
   const startTotal =
-    subscribers && startRequests != null
+    subscribers
       ? subscribers.previous + startRequests
       : null;
   const currentTotal =
@@ -234,7 +235,7 @@ export function NetworkTrafficAttributionSummary({
                 {number(subscribers.previous)}
               </span>
               <span className="text-right text-neutral-200">
-                {startRequests == null ? "—" : number(startRequests)}
+                {number(startRequests)}
               </span>
               <span className="text-right text-neutral-200">
                 {startTotal == null ? "—" : number(startTotal)}
@@ -258,10 +259,9 @@ export function NetworkTrafficAttributionSummary({
                 {number(subscribers.absoluteChange)}
               </strong>
               <strong
-                className={`text-right ${requestChange > 0 ? "text-emerald-300" : requestChange < 0 ? "text-rose-300" : "text-neutral-300"}`}
+                className={`text-right ${!requestChange ? "text-neutral-300" : requestChange > 0 ? "text-emerald-300" : "text-rose-300"}`}
               >
-                {requestChange > 0 ? "+" : ""}
-                {number(requestChange)}
+                {requestChange == null ? "—" : `${requestChange > 0 ? "+" : ""}${number(requestChange)}`}
               </strong>
               <strong
                 className={`text-right ${currentTotal != null && startTotal != null && currentTotal - startTotal > 0 ? "text-emerald-300" : currentTotal != null && startTotal != null && currentTotal - startTotal < 0 ? "text-rose-300" : "text-neutral-300"}`}
