@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { adCampaignValuationDate } from '../../growth/ad-campaign-valuation-date';
+import { valueWorkbookCrm } from './telegram-channel-workbook-crm-money';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import {
   telegramChannelWorkbookInclude,
@@ -44,23 +45,29 @@ export class TelegramChannelWorkbookExportService {
     );
     const requested = selectedSections?.length ? selectedSections : undefined;
     const data = await this.data.load(workspaceId, channel);
-    if (!requested || requested.includes('ads') || requested.includes('finance')) {
-      const currency = displayCurrency ?? (await this.prisma.workspace.findUniqueOrThrow({
+    const exportAds = !requested || requested.includes('ads');
+    const exportFinance = !requested || requested.includes('finance');
+    const exportCrm = !requested || requested.includes('crm');
+    const primaryCurrency = exportCrm || (!displayCurrency && (exportAds || exportFinance))
+      ? (await this.prisma.workspace.findUniqueOrThrow({
         where: { id: workspaceId },
         select: { primaryCurrency: true },
-      })).primaryCurrency;
-      if (!requested || requested.includes('ads')) {
-        data.campaigns = await valueWorkbookRows(
-          this.conversion, workspaceId, currency, data.campaigns, (row) => adCampaignValuationDate(row),
-          ['price', 'cpa', 'cpm', 'activeCpa', 'cappedActiveCpa'],
-        );
-      }
-      if (!requested || requested.includes('finance')) {
-        data.transactions = await valueWorkbookRows(
-          this.conversion, workspaceId, currency, data.transactions, (row) => row.date, ['amount'],
-        );
-      }
+      })).primaryCurrency : undefined;
+    const currency = displayCurrency ?? primaryCurrency;
+    if (currency && exportAds) {
+      data.campaigns = await valueWorkbookRows(
+        this.conversion, workspaceId, currency, data.campaigns, (row) => adCampaignValuationDate(row),
+        ['price', 'cpa', 'cpm', 'activeCpa', 'cappedActiveCpa'],
+      );
     }
-    return this.writer.build(data, requested);
+    if (currency && exportFinance) {
+      data.transactions = await valueWorkbookRows(
+        this.conversion, workspaceId, currency, data.transactions, (row) => row.date, ['amount'],
+      );
+    }
+    const crm = currency && primaryCurrency && exportCrm
+      ? await valueWorkbookCrm(this.conversion, workspaceId, primaryCurrency, currency, data.adSales)
+      : undefined;
+    return this.writer.build(data, requested, crm);
   }
 }
