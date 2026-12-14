@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { dirname, resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@consumer-finance/web/provider/consumer-finance-provider", () => ({}));
@@ -26,8 +27,20 @@ describe("Groshly installation metadata", () => {
     expect(botMetadata.manifest).toBe("/finance/test%20bot/manifest.webmanifest");
   });
 
+  it("selects the correct Apple icon for each environment", async () => {
+    for (const development of [false, true]) {
+      vi.resetModules();
+      vi.doMock("@finance-web/config/public-env", () => ({ publicFinanceWebEnvironment: { isDevelopment: development } }));
+      const { financeMetadataIcons } = await import("@finance-web/lib/finance-brand-icon");
+      const icon = financeMetadataIcons("dark").apple[0];
+      expect(icon.url).toBe(development ? "/brand/groshly-dev-apple-touch.png" : "/brand/groshly-apple-touch.png");
+      expect(readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../public", `.${icon.url}`)).length).toBeGreaterThan(0);
+    }
+    vi.doUnmock("@finance-web/config/public-env");
+  });
+
   it.each(["groshly-apple-touch.png", "groshly-dev-apple-touch.png"])("ships %s as opaque 180px PNG", (name) => {
-    const png = readFileSync(join(process.cwd(), "public/brand", name));
+    const png = readFileSync(resolve(dirname(fileURLToPath(import.meta.url)), "../../public/brand", name));
     expect(png.readUInt32BE(16)).toBe(180);
     expect(png.readUInt32BE(20)).toBe(180);
     expect(png[25]).toBe(2);
