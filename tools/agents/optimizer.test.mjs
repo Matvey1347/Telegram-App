@@ -24,6 +24,8 @@ test("report flags coordination over 25%, duplicate PRs, stopped threads and a s
 
 test("a healthy pipeline only gets a heartbeat every 6 hours, never more than hourly", () => {
   const calm = buildReport({ usage: usage(10, 100) });
+  assert.equal(buildReport({ usage: { ...usage(10, 100), accounts: [{ label: "Claude Max", weeklyPct: 93 }] } }).actionable, true, "a limit alone is actionable");
+  assert.equal(buildReport({ usage: usage(10, 100), exhausted: { codex_2: 2e12 }, now: 1e12 }).actionable, true);
   assert.equal(calm.actionable, false);
   const now = 100 * QUIET_MS;
   assert.equal(shouldSend({ report: calm, lastSentAt: now - 60 * 60_000, now }), false);

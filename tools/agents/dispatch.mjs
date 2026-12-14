@@ -129,14 +129,23 @@ async function openPullRequests(get) {
 // threads past maxAge cost GitHub calls; a stop is a message the agent gets as
 // its next turn, and it counts as an attempt for the task's backoff.
 async function enforceBudget(get, raw, state, dryRun) {
-  const old = raw.filter((t) => !t.settledAt && Date.now() - Date.parse(t.createdAt) > BUDGET.maxAgeMs && !state[`stop:${t.threadId}`]);
+  const old = raw.filter((t) => !t.settledAt && /^(?:R|V)\d+\b/.test(t.title) && Date.now() - Date.parse(t.createdAt) > BUDGET.maxAgeMs && !state[`stop:${t.threadId}`]);
+  const repo = (await get("")).full_name.toLowerCase();
+  const own = (t) => (t.pullRequests ?? []).filter((p) => String(p.repository ?? "").toLowerCase() === repo).map((p) => p.number);
   const prs = new Map();
-  for (const n of new Set(old.flatMap((t) => (t.pullRequests ?? []).map((p) => p.number)))) {
-    const pr = await get(`/pulls/${n}`);
-    const runs = pr.state === "open" ? await get(`/commits/${pr.head.sha}/check-runs?per_page=100`) : { check_runs: [] };
-    prs.set(n, { updatedAt: pr.updated_at, mergedAt: pr.merged_at, ciPending: runs.check_runs.some((c) => c.status !== "completed") });
+  for (const n of new Set(old.flatMap(own))) {
+    try {
+      const pr = await get(`/pulls/${n}`);
+      let ciPending = false;
+      if (pr.state === "open") {
+        // Pending until every workflow run of the head has completed; no run yet also counts as pending.
+        const runs = (await get(`/actions/runs?head_sha=${pr.head.sha}&per_page=100`)).workflow_runs ?? [];
+        ciPending = runs.length === 0 || runs.some((r) => r.status !== "completed");
+      }
+      prs.set(n, { updatedAt: pr.updated_at, mergedAt: pr.merged_at, ciPending });
+    } catch (e) { prs.set(n, { ciPending: true }); console.error(`budget: PR ${n} unreadable, thread kept (${String(e.message).slice(0, 60)})`); }
   }
-  const stale = staleThreads({ threads: old.map((t) => ({ id: t.threadId, title: t.title, status: t.status, createdAt: t.createdAt, prs: (t.pullRequests ?? []).map((p) => p.number) })), prs });
+  const stale = staleThreads({ threads: old.map((t) => ({ id: t.threadId, title: t.title, status: t.status, createdAt: t.createdAt, prs: own(t) })), prs });
   for (const t of stale) {
     if (dryRun) continue;
     try { sh("t3", ["thread", "send", t.id, STOP_MESSAGE(t.idleMin)]); state[`stop:${t.id}`] = Date.now(); } catch (e) { console.error(`stop ${t.id} failed: ${String(e.message).slice(0, 120)}`); }

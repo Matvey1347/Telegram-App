@@ -36,7 +36,7 @@ export function buildReport({ usage = {}, prs = [], ciQueued = 0, ciSuperseded =
   if (ciQueued > 10 || ciSuperseded) lines.push(`CI: в очереди ${ciQueued}, устаревших прогонов ${ciSuperseded}.`);
   if (limitTicks) lines.push(`Тиков без запуска из-за лимитов: ${limitTicks}.`);
   if (out.length || lowWeekly.length) lines.push(`Лимиты: ${[...out, ...lowWeekly].join(", ")}.`);
-  const actionable = ratio.exceeded || dupes.length > 0 || stopped.length > 0 || ciQueued > 10 || ciSuperseded > 0 || limitTicks > 0;
+  const actionable = ratio.exceeded || dupes.length > 0 || stopped.length > 0 || ciQueued > 10 || ciSuperseded > 0 || limitTicks > 0 || out.length > 0 || lowWeekly.length > 0;
   return { actionable, text: lines.join("\n") };
 }
 
