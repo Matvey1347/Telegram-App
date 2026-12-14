@@ -147,10 +147,27 @@ function taskRow(t){const s=sp(t.id);return `<div class="task" onclick="location
 function mergeLinks(merges){
   return merges.map(({number,title,date})=>`<a class="row" href="https://github.com/Matvey1347/Telegram-App/pull/${Number(number)}"><span>#${Number(number)} ${esc(title)}</span><span class="muted small">${esc(date)}</span><span class="chev">›</span></a>`).join("");
 }
+function forecast(){
+  const q=(a,p)=>{a=[...a].sort((x,y)=>x-y);return a.length?a[Math.min(a.length-1,Math.floor(a.length*p))]:0};
+  const closed=SNAP.tasks.filter(t=>t.status==="done"||t.status==="accepting").map(t=>sp(t.id)?.usd||0).filter(x=>x>0);
+  const unit=closed.length?closed.reduce((a,b)=>a+b,0)/closed.length:0,p25=q(closed,.5),p75=q(closed,.9);
+  const taskUsd=Object.values(SNAP.spend.perTask).reduce((a,r)=>a+r.usd,0),coordRatio=taskUsd?(SNAP.spend.coordination?.usd||0)/taskUsd:0;
+  const stages={},total={low:0,high:0,withCoord:0};
+  for(const s of [1,2,3]){
+    const open=SNAP.tasks.filter(t=>t.stage===s&&(t.status==="queued"||t.status==="in_progress"));
+    const rem=u=>open.reduce((a,t)=>a+(t.status==="queued"?u:Math.max(u*.3,u-(sp(t.id)?.usd||0))),0);
+    const spent=SNAP.tasks.filter(t=>t.stage===s).reduce((a,t)=>a+(sp(t.id)?.usd||0),0);
+    const low=rem(p25),high=rem(p75),mid=rem(unit);
+    stages[s]={spent,low,high,withCoord:mid*(1+coordRatio)};total.low+=low;total.high+=high;total.withCoord+=mid*(1+coordRatio);
+  }
+  return {unit,p25,p75,coordRatio,stages,total};
+}
 function overview(){
   const cur=[1,2,3].find(s=>SNAP.tasks.some(t=>t.stage===s&&t.status!=="done"))??3,list=SNAP.tasks,c=count(list);
   const total=Object.values(SNAP.spend.perTask).reduce((a,r)=>a+r.usd,0)+(SNAP.spend.coordination?.usd||0);
-  return `<div class="card"><h2>Путь</h2><div class="grid">${[1,2,3].map(s=>{const l=SNAP.tasks.filter(t=>t.stage===s);return `<div class="stage ${s===cur?"on":""}"><div class="k">${STAGE[s][0]}${s===cur?" · сейчас":""}</div><div style="font-weight:600;margin-top:4px">${STAGE[s][1]}</div>${bar(l)}</div>`}).join("")}</div></div>
+  const F=forecast();
+  return `<div class="card"><h2>Путь: по порядку, каждый этап до зелёного</h2><div class="grid">${[1,2,3].map(s=>{const l=SNAP.tasks.filter(t=>t.stage===s),c=count(l),f=F.stages[s];return `<div class="stage ${s===cur?"on":""}"><div class="k">${STAGE[s][0]}${s===cur?" · сейчас":""}</div><div style="font-weight:600;margin-top:4px">${STAGE[s][1]} · ${l.length} задач</div>${bar(l)}<div class="muted small" style="margin-top:6px">готово ${c.done} · на проде ${c.accepting} · в работе ${c.in_progress} · ждут ${c.queued}</div><div class="muted small">потрачено ${usd(f.spent)} · осталось ≈ ${usd(f.low)}–${usd(f.high)} (с координацией ≈ ${usd(f.withCoord)})</div></div>`}).join("")}</div>
+  <p class="muted small">Прогноз = число незакрытых задач × стоимость закрытой (в среднем ${usd(F.unit)}; половина закрытых дешевле ${usd(F.p25)}, самые дорогие ${usd(F.p75)}), минус уже потраченное. Координация ${Math.round(F.coordRatio*100)}% от стоимости задач добавлена отдельно. Всего до зелёного ≈ ${usd(F.total.withCoord)}.</p></div>
   <div class="card"><h2>Текущее состояние<span class="r">готово ${c.done} из ${list.length}</span></h2>${bar(list)}${rows(list,"overview")}<div class="muted small">Nexeloq и Groshly · все этапы</div></div>
   <!-- local-executor-fallback -->
   <div class="card"><h2>Расходы по моделям</h2>${rail(projectModelStats(),total)}<a href="#models" class="small">Все модели ›</a></div>
@@ -182,7 +199,7 @@ function quotaWindow(a,key,label,now){
     !known?"неизвестно":!(age>=0&&age<=3600000)?"устарело":reset===undefined?"свежее · сброс не передан":"свежее";
   const fill=Math.max(0,Math.min(100,used));
   const reserve=key==="weekly"?a.minFreeWeeklyPct??10:key==="fiveHour"?a.minFreeFiveHourPct:0;
-  return `<div class="row"><span>${label}</span><b>${known?used+"%":"—"}</b><span class="muted small">${status} · сброс ${fmt(reset)}</span></div>
+  return `<div class="row"><span>${label}</span><b>${known?Math.round(used)+"%":"—"}</b><span class="muted small">${status} · сброс ${fmt(reset)}</span></div>
     ${status.startsWith("свежее")?`<div class="bar limit-bar" aria-hidden="true"><i style="width:${fill}%;background:var(--blue)"></i>${reserve?`<b style="left:${100-reserve}%"></b>`:""}</div>`:""}`;
 }
 function budget(){const B=SNAP.budget;if(!B)return `<div class="card"><h2>Бюджет токенов</h2><p class="muted">В этом снимке нет данных о бюджете.</p></div>`;
@@ -195,7 +212,7 @@ function limits(){
   const now=Date.now();
   return `<div class="card"><h2>Лимиты подписок</h2>${SNAP.accounts.map(a=>`<div style="margin:12px 0">
     <div class="row"><b>${esc(a.label)}</b><span class="muted small">${a.blocked?"не используем · ":""}${a.error?"чтение не подтверждено · ":""}источник ${esc(a.quotaSource??"неизвестен")} · ${a.observedAt?fmt(a.observedAt):"Измерение не получено"}</span></div>
-    ${quotaWindow(a,"weekly","Неделя",now)}${quotaWindow(a,"fiveHour","5 часов",now)}
+    ${quotaWindow(a,"weekly","Неделя",now)}${a.noFiveHour?`<div class="muted small">У этого тарифа нет 5-часового окна, только недельное.</div>`:quotaWindow(a,"fiveHour","5 часов",now)}
     ${a.fableWeeklyPct!=null?quotaWindow(a,"fableWeekly","Fable · неделя",now):""}
     <div class="muted small">Резерв недели ${esc(a.weeklyReserveLabel??((a.minFreeWeeklyPct??10)+"%"))}
       ${a.minFreeFiveHourPct?" · 5 ч "+a.minFreeFiveHourPct+"%":""}

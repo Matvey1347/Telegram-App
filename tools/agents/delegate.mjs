@@ -46,6 +46,9 @@ const CODEX_FIRST_KINDS = new Set([
   "tests",
   "refactor",
   "migration",
+  // Owner 2026-12-14: Terra with a precise brief is cheap and good enough for
+  // production verification; Sonnet stays the fallback when Codex is out.
+  "verify",
 ]);
 export function routeCandidates({ tier, kind, author, prefer, critical }) {
   // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
