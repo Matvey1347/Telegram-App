@@ -34,6 +34,7 @@ import {
   financeDebtSelect,
   financeDebtView,
 } from '@consumer-finance/api/obligations/finance-obligation-view';
+import { convertFinanceExpense } from '@consumer-finance/api/ledger/finance-convertible-expense';
 import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
 import { lockFinanceImport } from '@consumer-finance/api/portability/finance-portability-settlements';
 import {
@@ -180,33 +181,59 @@ export class FinanceDebtService {
   async createSharedExpense(
     profileId: string,
     input: FinanceSharedExpenseInputDto,
+    transactionId?: string,
   ) {
     // Derived exactly on the server; a client-side float never decides
     // whether the payment adds up.
-    const ownShare = financeSharedExpenseOwnShare(input);
+    let ownShare: string;
+    try {
+      ownShare = financeSharedExpenseOwnShare(input);
+    } catch (error) {
+      if (!transactionId) throw error;
+      return this.prisma.$transaction(async (tx) => {
+        await this.ledger.lockTransaction(tx, profileId, transactionId);
+        const existing = await tx.financeTransaction.findFirst({
+          where: { id: transactionId, profileId, deletedAt: null },
+          select: { originatedDebts: { select: { id: true }, take: 1 } },
+        });
+        if (!existing) throw new NotFoundException('Finance transaction not found');
+        if (existing.originatedDebts.length) throw new ConflictException('Expense was already shared with different details');
+        throw error;
+      });
+    }
     const participants = input.participants.map((participant) => ({
       ...participant,
       name: this.name(participant.name),
       amountValue: new Prisma.Decimal(participant.amount),
     }));
     const debtIds = participants.flatMap(({ debtId }) => (debtId ? [debtId] : []));
+    if (transactionId && debtIds.length)
+      throw new BadRequestException('Converting an existing expense requires new debts');
     if (new Set(debtIds).size !== debtIds.length)
       throw new BadRequestException('A debt can only receive one share per expense');
 
+    const origin = transactionId ? await this.prisma.financeTransaction.findFirst({
+      where: { id: transactionId, profileId, deletedAt: null }, select: { accountId: true },
+    }) : null;
+    if (transactionId && !origin) throw new NotFoundException('Finance transaction not found');
     const [profile, account] = await Promise.all([
       this.ledger.profileContext(profileId),
       this.prisma.financeAccount.findFirst({
-        where: { id: input.accountId, profileId, archivedAt: null },
+        where: { id: origin?.accountId ?? input.accountId, profileId, ...(transactionId ? {} : { archivedAt: null }) },
         select: { id: true, currency: true },
       }),
     ]);
     if (!account) throw new NotFoundException('Finance account not found');
-    const rates = await this.ledger.prepareTransactionRateSource(profile, [
+    const rates = transactionId ? undefined : await this.ledger.prepareTransactionRateSource(profile, [
       { currency: account.currency, occurredAt: input.occurredAt },
     ]);
     const result = await this.prisma.$transaction(async (tx) => {
       if (debtIds.length) await lockFinanceImport(tx, profileId);
+      if (transactionId) await this.ledger.lockTransaction(tx, profileId, transactionId);
       const obligationProfile = await financeObligationProfile(tx, profileId);
+      const converted = transactionId ? await convertFinanceExpense(tx, profileId, transactionId, input, ownShare, obligationProfile.timezone) : null;
+      if (converted && account.id !== input.accountId) throw new ConflictException('Expense account changed');
+      if (converted?.debts) return { transaction: converted.transaction, debts: converted.debts, scheduledAt: [] as Date[] };
       const transactionInput = {
         accountId: input.accountId,
         categoryId: input.categoryId,
@@ -217,19 +244,9 @@ export class FinanceDebtService {
         description: input.description,
         occurredAt: input.occurredAt,
       };
-      const writeContext = await this.ledger.prepareTransactionWriteContext(
-        tx,
-        profileId,
-        [transactionInput],
-        rates,
-      );
-      const transaction = await this.ledger.createTransactionInTransaction(
-        tx,
-        profile,
-        transactionInput,
-        'MINI_APP',
-        undefined,
-        writeContext,
+      const transaction = converted?.transaction ?? await this.ledger.createTransactionInTransaction(
+        tx, profile, transactionInput, 'MINI_APP', undefined,
+        await this.ledger.prepareTransactionWriteContext(tx, profileId, [transactionInput], rates!),
       );
       const debts: Array<ReturnType<typeof financeDebtView>> = [];
       const debtGrowths: NonNullable<typeof transaction.debtGrowths> = [];
@@ -256,7 +273,7 @@ export class FinanceDebtService {
                   obligationProfile.timezone,
                 ),
                 scheduleTimezone: obligationProfile.timezone,
-                note: input.description?.trim() || null,
+                note: converted ? converted.description : input.description?.trim() || null,
                 originTransactionId: transaction.id,
               },
               select: financeDebtSelect,

@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -211,7 +212,6 @@ export class FinanceLedgerService {
       resolveWorkspaceId: (profileId) => this.workspaceId(profileId),
     });
   }
-
   async prepareTransactionWriteContext(
     tx: Prisma.TransactionClient,
     profileId: string,
@@ -225,7 +225,6 @@ export class FinanceLedgerService {
       rates,
     });
   }
-
   async createTransaction(
     profile: FinanceProfileContext,
     dto: CreateFinanceTransactionDto,
@@ -236,7 +235,6 @@ export class FinanceLedgerService {
       this.createTransactionInTransaction(tx, profile, dto, source, id),
     );
   }
-
   async createTransactionInTransaction(
     tx: Prisma.TransactionClient,
     profile: FinanceProfileContext,
@@ -360,13 +358,16 @@ export class FinanceLedgerService {
       );
     return financeTransactionView(created);
   }
-
   async updateTransaction(
     profile: FinanceProfileContext,
     id: string,
     dto: UpdateFinanceTransactionDto,
   ) {
+    const linked = await findLinkedInvestmentTransaction(this.prisma, profile.id, id);
     return this.prisma.$transaction(async (tx) => {
+      if (linked?.investmentCashFlow)
+        await lockLinkedInvestment(tx, profile.id, linked.investmentCashFlow.investmentId);
+      await this.lockTransaction(tx, profile.id, id);
       const existing = await tx.financeTransaction.findFirst({
         where: { id, profileId: profile.id, deletedAt: null },
         select: {
@@ -405,7 +406,8 @@ export class FinanceLedgerService {
         throw new BadRequestException('Transaction has other linked records');
       if (dto.type !== existing.type || dto.categoryId)
         throw new BadRequestException('Investment cash flow type and category cannot be changed');
-      await lockLinkedInvestment(tx, profile.id, existing.investmentCashFlow.investmentId);
+      if (!linked?.investmentCashFlow || linked.investmentCashFlow.investmentId !== existing.investmentCashFlow.investmentId)
+        throw new ConflictException('Investment link changed; retry the edit');
       const current = await refreshLinkedInvestmentTransaction(tx, existing);
       const updated = await this.createReplacement(
         tx,
@@ -420,7 +422,9 @@ export class FinanceLedgerService {
       return updated;
     });
   }
-
+  async lockTransaction(tx: Prisma.TransactionClient, profileId: string, id: string) {
+    await tx.$queryRaw`SELECT id FROM "FinanceTransaction" WHERE id = ${id} AND "profileId" = ${profileId} FOR UPDATE`;
+  }
   async syncDebtOriginInTransaction(
     tx: Prisma.TransactionClient,
     profile: FinanceProfileContext,
@@ -553,26 +557,28 @@ export class FinanceLedgerService {
     );
     return financeTransactionView(updated);
   }
-
   async removeTransaction(profileId: string, id: string) {
     const linked = await findLinkedInvestmentTransaction(this.prisma, profileId, id);
     if (linked?.investmentCashFlow)
       return this.prisma.$transaction((tx) =>
         removeLinkedInvestmentTransaction(tx, linked),
       );
-    const result = await this.prisma.financeTransaction.updateMany({
-      where: {
-        id,
-        profileId,
-        deletedAt: null,
-        debtSettlement: { is: null },
-        debtSettlementReceipt: { is: null },
-        recurringPaymentOccurrence: { is: null },
-        investmentCashFlow: { is: null },
-        originatedDebts: { none: {} },
-        debtGrowths: { none: {} },
-      },
-      data: { deletedAt: new Date() },
+    const result = await this.prisma.$transaction(async (tx) => {
+      await this.lockTransaction(tx, profileId, id);
+      return tx.financeTransaction.updateMany({
+        where: {
+          id,
+          profileId,
+          deletedAt: null,
+          debtSettlement: { is: null },
+          debtSettlementReceipt: { is: null },
+          recurringPaymentOccurrence: { is: null },
+          investmentCashFlow: { is: null },
+          originatedDebts: { none: {} },
+          debtGrowths: { none: {} },
+        },
+        data: { deletedAt: new Date() },
+      });
     });
     await assertFinanceTransactionRemoved(
       this.prisma,
@@ -582,7 +588,6 @@ export class FinanceLedgerService {
     );
     return { deleted: true };
   }
-
   async undo(profileId: string, id: string) {
     const investment = await this.prisma.financeTransaction.findFirst({
       where: { id, profileId },
@@ -616,7 +621,6 @@ export class FinanceLedgerService {
       'Undo window has expired or transaction does not exist',
     );
   }
-
   async history(
     profileId: string,
     query: FinanceHistoryQueryDto,
