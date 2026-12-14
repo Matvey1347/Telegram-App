@@ -304,6 +304,14 @@ export const telegramAccountKeys = {
   botChannels: (botId: string) => ["telegram-bots", botId, "channels"] as const,
 };
 
+export const adHypothesisKeys = {
+  all: ["ad-hypotheses"] as const,
+  list: (filters: object, displayCurrency?: string) =>
+    [...adHypothesisKeys.all, "list", filters, displayCurrency] as const,
+  detail: (hypothesisId: string | undefined, displayCurrency?: string) =>
+    [...adHypothesisKeys.all, "detail", hypothesisId, displayCurrency] as const,
+};
+
 export const adCampaignKeys = {
   root: ["ad-campaigns"] as const,
   list: () => ["ad-campaigns"] as const,

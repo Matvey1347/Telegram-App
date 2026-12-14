@@ -1,6 +1,6 @@
 "use client";
 
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { type AdCampaignSort } from "@/components/features/growth/ad-campaigns/ad-campaign-sort-menu";
 import {
   adCampaignsApi,
@@ -12,8 +12,8 @@ import {
   type AdCampaign,
 } from "@/lib/api";
 import { currenciesApi } from "@/lib/api";
-import { adCampaignKeys, networkKeys, telegramChannelKeys } from "@/lib/query-keys";
-import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import { adCampaignKeys, adHypothesisKeys, networkKeys, telegramChannelKeys } from "@/lib/query-keys";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { type AdCampaignsViewMode } from "@/components/features/growth/ad-campaigns/ad-campaign-route-state";
 import { usePagination } from "@/hooks/use-pagination";
 import { promoLibraryFilter, type PromoLibraryTab } from "./promo-library-tabs";
@@ -89,7 +89,7 @@ export function useAdsWorkspaceReads({
     queryKey: networkKeys.list(),
     queryFn: telegramChannelNetworksApi.list,
   });
-  const { currency: displayCurrency } = useFinanceDisplay();
+  const displayCurrency = useFinanceValuationCurrency();
   const { data, isLoading, isFetching, error } = useQuery({
     queryKey: adCampaignKeys.page({
       viewMode,
@@ -121,9 +121,7 @@ export function useAdsWorkspaceReads({
     isLoading: hypothesesLoading,
     error: hypothesesError,
   } = useQuery({
-    queryKey: [
-      "ad-hypotheses",
-      "list",
+    queryKey: adHypothesisKeys.list(
       {
         viewMode,
         page: hypothesesPagination.page,
@@ -131,16 +129,19 @@ export function useAdsWorkspaceReads({
         search: deferredSearch,
         channelScopeFilter,
       },
-    ],
+      displayCurrency,
+    ),
     queryFn: () =>
       adHypothesesApi.listPage({
         page: hypothesesPagination.page,
         pageSize: hypothesesPagination.pageSize,
         search: deferredSearch || undefined,
         telegramChannelIds: channelScopeFilter || undefined,
+        displayCurrency,
       }),
     enabled: viewMode === "hypotheses",
-    placeholderData: keepPreviousData,
+    placeholderData: (previous, query) =>
+      query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
   const {
     data: promosPage,
