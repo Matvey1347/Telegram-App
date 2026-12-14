@@ -1,5 +1,6 @@
 import { render, screen } from "@testing-library/react";
 import type { ReactNode } from "react";
+import type { CrmAnalyticsSummary } from "@telegram-system/shared";
 import { describe, expect, it, vi } from "vitest";
 import { CrmAnalytics } from "./crm-analytics";
 
@@ -13,7 +14,7 @@ const analytics = vi.hoisted(() => ({
     averagePaidOrderValue: "449.45",
     currency: "UAH",
     points: [],
-  },
+  } as CrmAnalyticsSummary,
 }));
 
 vi.mock("@tanstack/react-query", () => ({
@@ -53,5 +54,14 @@ describe("CrmAnalytics", () => {
     expect(
       screen.getByText("Recorded payments divided by paid orders"),
     ).toBeVisible();
+  });
+
+  it("renders the server-valued average in the selected currency", () => {
+    analytics.data.displayAveragePaidOrderValue = { amount: "10", currency: "USD" };
+    render(<CrmAnalytics />);
+
+    expect(screen.getByText("10.00 $")).toBeVisible();
+    expect(screen.queryByText("449.45 UAH")).not.toBeInTheDocument();
+    delete analytics.data.displayAveragePaidOrderValue;
   });
 });

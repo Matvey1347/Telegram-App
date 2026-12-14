@@ -36,6 +36,12 @@ const CRM_CONTACT_SEGMENT_VALUES = ['ALL', 'TAGGED', 'UNTAGGED'] as const;
 const trimNullable = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() || null : value;
 
+export class CrmAnalyticsQueryDto {
+  @IsOptional()
+  @Matches(/^[A-Z]{3}$/)
+  displayCurrency?: string;
+}
+
 export class CrmContactsQueryDto extends PaginationQueryDto {
   @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
   @IsOptional() @IsString() @MaxLength(120) search?: string;

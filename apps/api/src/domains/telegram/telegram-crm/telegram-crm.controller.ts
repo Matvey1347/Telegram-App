@@ -26,6 +26,7 @@ import {
   AttachCrmConversationDto,
   CreateCrmTagDto,
   CreateCrmConversationDto,
+  CrmAnalyticsQueryDto,
   CrmContactsQueryDto,
   CrmConversationsQueryDto,
   CrmMessagesQueryDto,
@@ -96,8 +97,8 @@ export class TelegramCrmController {
   }
 
   @Get('analytics')
-  analytics(@CurrentUser() user: JwtUser) {
-    return this.contactAnalytics.analytics(user.sub);
+  analytics(@CurrentUser() user: JwtUser, @Query() query: CrmAnalyticsQueryDto) {
+    return this.contactAnalytics.analytics(user.sub, query.displayCurrency);
   }
 
   @Post('tags')

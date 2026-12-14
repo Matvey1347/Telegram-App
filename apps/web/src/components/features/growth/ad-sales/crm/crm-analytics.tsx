@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import type { ReactNode } from "react";
 import {
   Area,
   AreaChart,
@@ -18,6 +19,8 @@ import {
 } from "@/components/ui/primitives";
 import { telegramCrmApi } from "@/lib/features/growth/telegram-crm-api";
 import { telegramCrmKeys } from "@/lib/features/growth/telegram-crm-query";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 
 function Metric({
   label,
@@ -25,7 +28,7 @@ function Metric({
   hint,
 }: {
   label: string;
-  value: string | number;
+  value: ReactNode;
   hint: string;
 }) {
   return (
@@ -38,9 +41,10 @@ function Metric({
 }
 
 export function CrmAnalytics() {
+  const displayCurrency = useFinanceValuationCurrency();
   const query = useQuery({
-    queryKey: telegramCrmKeys.analytics(),
-    queryFn: ({ signal }) => telegramCrmApi.getAnalytics(signal),
+    queryKey: telegramCrmKeys.analytics(displayCurrency),
+    queryFn: ({ signal }) => telegramCrmApi.getAnalytics(displayCurrency, signal),
     staleTime: 2 * 60_000,
     refetchOnWindowFocus: false,
   });
@@ -85,7 +89,9 @@ export function CrmAnalytics() {
         />
         <Metric
           label="Average paid per order"
-          value={`${data.averagePaidOrderValue} ${data.currency}`}
+          value={data.displayAveragePaidOrderValue ? (
+            <DisplayMoneyAmount compact={false} money={data.displayAveragePaidOrderValue} />
+          ) : `${data.averagePaidOrderValue} ${data.currency}`}
           hint="Recorded payments divided by paid orders"
         />
       </div>

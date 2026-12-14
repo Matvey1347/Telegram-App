@@ -348,6 +348,7 @@ export type CrmAnalyticsSummary = {
   conversionRate: number;
   averagePaidOrderValue: string;
   currency: string;
+  displayAveragePaidOrderValue?: DisplayMoney;
   points: CrmAnalyticsPoint[];
 };
 
