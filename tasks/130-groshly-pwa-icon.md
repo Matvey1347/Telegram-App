@@ -3,10 +3,10 @@ id: 130
 title: Groshly: иконка при установке на экран «Домой» (PWA)
 project: groshly
 stage: 1
-status: queued
+status: in_progress
 order: 5
 depends: []
-links: R43 (запуск Groshly), R46 (иконки); найдено владельцем 2026-12-14
+links: https://github.com/Matvey1347/Telegram-App/issues/370; R43 (запуск Groshly), R46 (иконки); найдено владельцем 2026-12-14
 estimate: 3
 origin: owner
 ---
