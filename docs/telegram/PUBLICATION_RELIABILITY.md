@@ -384,10 +384,15 @@ message is one `sender.send` (no library retry after FLOOD_WAIT or 5xx). Right
 before every send the 20-second budget (monotonic clock) and the cutoff of
 every observed time are checked; past either nothing more is sent. At most one
 move per account is in flight; a request that never settles gives its borrow
-back after 5 minutes. A 4xx answer is a definite refusal
-(`TelegramScheduledMoveRefused`); anything else is an unknown outcome, resolved
-by the next read. Residual: a physical disconnect that hangs on the last
-borrower keeps the account's session reserved (pool property, issue #41).
+back after 5 minutes. A 4xx answer refuses that edit
+(`TelegramScheduledMoveRefused`); earlier album edits may have succeeded. The
+next read checks every stored message ID, respecting any flood wait. The
+Teleproto dependency is pinned because single-attempt edits use `_sender.send`.
+
+The pool waits up to 5 seconds for the last borrower's transport to close.
+Publication returns its send outcome immediately while cleanup continues. If
+shutdown stalls, the pool refuses further borrows of that session until
+physical shutdown is confirmed. Other sessions can continue independently.
 
 **Invariant.** The post goes out exactly once, at a time the user chose.
 Which of those times is not guaranteed when Telegram cannot be reached before
