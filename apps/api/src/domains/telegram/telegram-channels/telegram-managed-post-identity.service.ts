@@ -33,6 +33,7 @@ import {
   markMissedNativeSchedule,
   type NativeScheduleEvidence,
 } from './managed-post-missed-native-schedule';
+import { NATIVE_SCHEDULE_MISSING_GRACE_MS } from './telegram-managed-post-rescheduler-repair';
 import {
   selectPublishedIdentityMatch,
   claimedMessageIds,
@@ -661,7 +662,8 @@ export class TelegramManagedPostIdentityService {
             params.explicit ||
             Boolean(
               post.scheduledAt &&
-              checkedAt.getTime() - post.scheduledAt.getTime() >= 15 * 60_000,
+              checkedAt.getTime() - post.scheduledAt.getTime() >=
+                NATIVE_SCHEDULE_MISSING_GRACE_MS,
             );
           if (
             !params.explicit &&
