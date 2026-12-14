@@ -21,6 +21,7 @@ export const STATUSES = {
   accepting: { label: "на проде, идёт проверка агентом", color: "#4a90d9" },
   in_progress: { label: "в работе", color: "#e0a526" },
   queued: { label: "в очереди", color: "#c9ced6" },
+  blocked: { label: "заблокировано: 2 раунда ревью без мержа или блокер", color: "#e05a4f" },
 };
 export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
 export const STAGES = { 1: "Этап 1 · починка существующего", 2: "Этап 2 · новый функционал", 3: "Этап 3 · AI-автоматизация" };
