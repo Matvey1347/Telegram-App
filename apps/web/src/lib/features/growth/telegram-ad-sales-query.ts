@@ -154,7 +154,7 @@ function invalidateCrmPurchasesForSale(client: QueryClient, saleId: string, next
   for (const [key, data] of client.getQueriesData<InfiniteData<CrmPurchasesPage>>({ queryKey: telegramCrmKeys.purchasesRoot() })) {
     if (typeof key[2] === "string" && data?.pages.some(page => page.items.some(sale => sale.id === saleId))) contactIds.add(key[2]);
   }
-  return Promise.all([...contactIds].map(id => client.invalidateQueries({ queryKey: telegramCrmKeys.purchases(id), exact: true })));
+  return Promise.all([...contactIds].map(id => client.invalidateQueries({ queryKey: telegramCrmKeys.purchases(id) })));
 }
 
 /** Reconciles only pages whose membership is knowable from the cached row. */
@@ -346,7 +346,7 @@ export async function invalidateTelegramAdSaleCheckoutFailure(
     }),
     client.invalidateQueries({ queryKey: telegramCrmKeys.analytics() }),
     ...(checkout.advertiserId
-      ? [client.invalidateQueries({ queryKey: telegramCrmKeys.purchases(checkout.advertiserId), exact: true })]
+      ? [client.invalidateQueries({ queryKey: telegramCrmKeys.purchases(checkout.advertiserId) })]
       : []),
   ]);
 }

@@ -4,18 +4,20 @@ import type {
   CrmCurrencyAmount,
   CrmPurchaseSummary,
 } from '@telegram-system/shared';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 
 export type PurchaseScope = {
   workspaceId: string;
   contactId: string;
   assignedMemberId?: string;
 };
-export type PurchaseAmountRow = {
+export type PurchaseAmountRow = CrmCurrencyAmount & {
   saleId: string | null;
   kind: 'received' | 'agreed';
-  currency: string;
-  amount: string;
+  asOf?: Date | null;
 };
+type PurchaseDisplay = { currency: string; conversion: CurrencyConversionService };
 const PAGE_AMOUNT_ROWS = 5000;
 const SUMMARY_AMOUNT_ROWS = 500;
 
@@ -38,32 +40,54 @@ export async function purchaseAmounts(
   tx: Prisma.TransactionClient,
   scope: PurchaseScope,
   ids?: readonly string[],
+  display?: PurchaseDisplay,
 ) {
   if (ids && !ids.length) return [];
   const maxRows = ids ? PAGE_AMOUNT_ROWS : SUMMARY_AMOUNT_ROWS;
   const groupedId = ids ? Prisma.sql`sale."id"` : Prisma.sql`NULL::text`;
+  const paidAt = display
+    ? Prisma.sql`CASE WHEN UPPER(TRIM(payment."currency")) <> ${display.currency} THEN payment."paidAt" END`
+    : Prisma.sql`NULL::timestamp`;
+  const paymentGroupings = display
+    ? Prisma.sql`1, 3, 5`
+    : Prisma.sql`${ids ? Prisma.sql`sale."id",` : Prisma.empty} UPPER(TRIM(payment."currency"))`;
   const rows = await tx.$queryRaw<PurchaseAmountRow[]>(Prisma.sql`
     SELECT ${groupedId} AS "saleId", 'received'::text AS kind,
-      UPPER(TRIM(payment."currency")) AS currency, SUM(payment."amount")::text AS amount
+      UPPER(TRIM(payment."currency")) AS currency, SUM(payment."amount")::text AS amount,
+      ${paidAt} AS "asOf"
     FROM "TelegramAdSale" sale JOIN "TelegramAdSalePayment" payment
       ON payment."telegramAdSaleId" = sale."id" AND payment."workspaceId" = sale."workspaceId"
     WHERE ${predicate(scope, ids)} AND payment."status" <> 'VOIDED'::"TelegramAdSalePaymentStatus"
-    GROUP BY ${ids ? Prisma.sql`sale."id",` : Prisma.empty} UPPER(TRIM(payment."currency"))
+    GROUP BY ${paymentGroupings}
     UNION ALL
     SELECT ${groupedId} AS "saleId", 'agreed'::text AS kind,
-      UPPER(TRIM(placement."currency")) AS currency, SUM(placement."agreedPrice")::text AS amount
+      UPPER(TRIM(placement."currency")) AS currency, SUM(placement."agreedPrice")::text AS amount,
+      NULL::timestamp AS "asOf"
     FROM "TelegramAdSale" sale JOIN "TelegramAdSalePlacement" placement
       ON placement."telegramAdSaleId" = sale."id" AND placement."workspaceId" = sale."workspaceId"
     WHERE ${predicate(scope, ids)}
       ${ids ? Prisma.empty : Prisma.sql`AND sale."status" NOT IN ('DRAFT'::"TelegramAdSaleStatus", 'CANCELLED'::"TelegramAdSaleStatus")`}
     GROUP BY ${ids ? Prisma.sql`sale."id",` : Prisma.empty} UPPER(TRIM(placement."currency"))
-    LIMIT ${maxRows + 1}
+    ${display ? Prisma.empty : Prisma.sql`LIMIT ${maxRows + 1}`}
   `);
-  if (rows.length > maxRows)
+  if (!display && rows.length > maxRows)
     throw new BadRequestException(
       'Too many currency groups; narrow purchase history or repair currency data',
     );
-  return rows;
+  if (!display) return rows;
+  const dated = rows.flatMap(({ asOf, amount, currency }, index) =>
+    asOf ? [{ id: String(index), amount, currency, date: asOf }] : [],
+  );
+  const amounts = await valueDatedMoney(
+    {
+      prepareHistoricalRateSources: (workspaceId, dates) =>
+        display.conversion.prepareHistoricalRateSources(workspaceId, dates, tx),
+    },
+    scope.workspaceId,
+    display.currency,
+    dated,
+  );
+  return rows.map((row, index) => ({ ...row, ...amounts.get(String(index)) }));
 }
 
 export function amountsFor(
@@ -71,19 +95,14 @@ export function amountsFor(
   kind: PurchaseAmountRow['kind'],
   saleId: string | null,
 ): CrmCurrencyAmount[] {
-  return rows
-    .filter((row) => row.kind === kind && row.saleId === saleId)
-    .map(({ currency, amount }) => ({
-      currency,
-      amount: new Prisma.Decimal(amount).toFixed(),
-    }))
-    .sort((a, b) => a.currency.localeCompare(b.currency));
+  return sumDisplayMoney(rows.filter((row) => row.kind === kind && row.saleId === saleId));
 }
 
 /** Constant-size aggregate result even when the linked purchase history grows. */
 export async function purchaseSummary(
   tx: Prisma.TransactionClient,
   scope: PurchaseScope,
+  display?: PurchaseDisplay,
 ): Promise<CrmPurchaseSummary> {
   const [stats, amounts] = await Promise.all([
     tx.$queryRaw<
@@ -105,7 +124,7 @@ export async function purchaseSummary(
         FROM "TelegramAdSale" sale WHERE ${predicate(scope)}
       ) AS purchases
     `),
-    purchaseAmounts(tx, scope),
+    purchaseAmounts(tx, scope, undefined, display),
   ]);
   return {
     dealCount: stats[0]?.dealCount ?? 0,

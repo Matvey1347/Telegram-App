@@ -3,6 +3,7 @@
 import { useState, type ReactNode } from "react";
 import { Pencil } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import {
   Button,
@@ -150,7 +151,7 @@ function ClientCard({
         <div className="mt-3 grid grid-cols-2 gap-3 border-t border-neutral-900 pt-3 text-sm sm:grid-cols-4">
           <Metric
             label="Revenue"
-            value={<NativeMoney amounts={client.revenueByCurrency} />}
+            value={<ClientRevenue amounts={client.revenueByCurrency} />}
           />
           <Metric
             label="Orders"
@@ -423,7 +424,7 @@ function Metric({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function NativeMoney({
+function ClientRevenue({
   amounts,
 }: {
   amounts: TelegramAdCrmAdvertiserListItem["revenueByCurrency"];
@@ -433,20 +434,11 @@ function NativeMoney({
     <span className="flex flex-col gap-0.5 tabular-nums">
       {amounts.map((item) => (
         <span key={item.currency}>
-          {formatAmount(item.amount)} {item.currency.toUpperCase()}
+          <DisplayMoneyAmount money={item} />
         </span>
       ))}
     </span>
   );
-}
-
-function formatAmount(value: string) {
-  const amount = Number(value);
-  if (!Number.isFinite(amount)) return value;
-  return new Intl.NumberFormat(undefined, {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
-  }).format(amount);
 }
 
 function InfoRow({ label, value }: { label: string; value: string }) {

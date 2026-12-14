@@ -22,6 +22,7 @@ export function createTelegramAdCrmApi(
   return {
     listCrmAdvertisers: async (
       params?: PaginationParams & {
+        displayCurrency?: string;
         search?: string;
         status?: string;
         lifecycleStage?: string;

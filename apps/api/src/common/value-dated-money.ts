@@ -5,7 +5,7 @@ import type { CurrencyConversionService } from './currency-conversion.service';
 type DatedMoney = { id: string; amount: string; currency: string; date: Date };
 
 export async function valueDatedMoney(
-  conversion: CurrencyConversionService,
+  conversion: Pick<CurrencyConversionService, 'prepareHistoricalRateSources'>,
   workspaceId: string,
   target: string,
   amounts: DatedMoney[],

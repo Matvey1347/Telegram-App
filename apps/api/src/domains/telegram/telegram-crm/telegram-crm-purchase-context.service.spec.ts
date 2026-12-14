@@ -38,6 +38,10 @@ function setup(rows = [sale('sale-c')]) {
         .mockResolvedValue(rows),
     },
     $queryRaw: jest.fn((query: Prisma.Sql): Promise<unknown[]> => {
+      if (query.sql.includes('FROM "ExchangeRate"'))
+        return Promise.resolve([
+          { asOf: stamp, baseCurrency: 'USD', targetCurrency: 'UAH', rate: new Prisma.Decimal(40), date: stamp },
+        ]);
       if (query.sql.includes('AS "dealCount"'))
         return Promise.resolve([
           { dealCount: 1000000, purchaseCount: 12345, lastPurchaseAt: stamp },
@@ -49,6 +53,7 @@ function setup(rows = [sale('sale-c')]) {
           kind: 'received',
           currency: 'USD',
           amount: '20.000000000000000001',
+          asOf: stamp,
         },
         {
           saleId: grouped ? 'sale-c' : null,
@@ -177,6 +182,29 @@ describe('CRM compact purchase context', () => {
       expect(query.sql).not.toContain('settlementCurrency');
       expect(query.sql).not.toContain('advertiserTelegram');
     }
+  });
+
+  it('values receipts at their payment dates on the contact page and in the lifetime total', async () => {
+    const { service, tx } = setup();
+    const result = await service.list('user-a', 'contact-a', { displayCurrency: 'UAH' });
+
+    expect(result.summary?.receivedByCurrency).toEqual([{ currency: 'UAH', amount: '1600' }]);
+    expect(result.items[0].receivedByCurrency).toEqual([{ currency: 'UAH', amount: '1600' }]);
+    expect(tx.$queryRaw.mock.calls.filter(([query]) => query.sql.includes('FROM "ExchangeRate"'))).toHaveLength(2);
+  });
+
+  it('keeps the original subtotal when a receipt has no rate at its payment date', async () => {
+    const { service, tx } = setup();
+    const queryPurchases = tx.$queryRaw.getMockImplementation()!;
+    tx.$queryRaw.mockImplementation((query) =>
+      query.sql.includes('FROM "ExchangeRate"') ? Promise.resolve([]) : queryPurchases(query),
+    );
+    const result = await service.list('user-a', 'contact-a', { displayCurrency: 'UAH' });
+
+    expect(result.summary?.receivedByCurrency).toEqual([
+      { currency: 'UAH', amount: '800' },
+      { currency: 'USD', amount: '20.000000000000000001', rateUnavailable: true },
+    ]);
   });
 
   it('bounds large histories, uses keysets with tied dates, and skips summary aggregates on subsequent pages', async () => {
