@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import {
   currenciesApi,
   telegramChannelNetworksApi,
@@ -30,6 +31,8 @@ export function useTelegramChannelsWorkspaceReads({
   messageTemplatesOpen: boolean;
   exportOpen: boolean;
 }) {
+  const displayCurrency = useFinanceValuationCurrency();
+  const networkCurrency = tab === "networks" ? displayCurrency : undefined;
   const {
     data: channelsResponse,
     isLoading: channelsLoading,
@@ -67,8 +70,8 @@ export function useTelegramChannelsWorkspaceReads({
     isLoading: networksLoading,
     error: networksError,
   } = useQuery({
-    queryKey: networkKeys.list(),
-    queryFn: telegramChannelNetworksApi.list,
+    queryKey: networkKeys.list(networkCurrency),
+    queryFn: () => networkCurrency ? telegramChannelNetworksApi.listForDisplay(networkCurrency) : telegramChannelNetworksApi.list(),
     enabled: tab === "networks" || messageTemplatesOpen || exportOpen,
     // Network cards aggregate channel finance and traffic. Refresh on the
     // daily boundary or when a relevant mutation invalidates this key.
