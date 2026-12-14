@@ -10,6 +10,13 @@ RUN corepack enable
 
 COPY . .
 
+# Public web build inputs. Railway passes service variables to ARGs that are
+# declared here; the defaults keep the combined API image on its same-origin
+# proxy, while the standalone Nexeloq Web service sets them to call the API
+# directly (NEXT_PUBLIC_* values are inlined at build time).
+ARG NEXT_PUBLIC_API_URL=/api
+ARG RAILWAY_API_PROXY=true
+
 RUN apt-get update \
     && apt-get install -y --no-install-recommends python3 make g++ \
     && npm_config_nodedir=/usr/local pnpm install --frozen-lockfile \
@@ -21,7 +28,7 @@ RUN DATABASE_URL='postgresql://build:build@localhost:5432/build' \
     pnpm --filter api exec prisma generate \
     && pnpm --filter @telegram-system/shared build \
     && pnpm --filter api build \
-    && NEXT_PUBLIC_API_URL=/api RAILWAY_API_PROXY=true pnpm --filter web build \
+    && NEXT_PUBLIC_API_URL="$NEXT_PUBLIC_API_URL" RAILWAY_API_PROXY="$RAILWAY_API_PROXY" pnpm --filter web build \
     && pnpm --filter finance-api prisma:generate \
     && pnpm --filter finance-api build \
     && test -f apps/standalone/finance/api/dist/main.js
