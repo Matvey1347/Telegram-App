@@ -81,8 +81,12 @@ export function FinanceTransactionRow({
         </div>
       </div>
       <div className={`font-semibold ${transaction.type === "income" ? "text-emerald-300" : "text-rose-300"}`}>
-        <DisplayMoneyAmount money={display} compact={false} />
-        {display.currency !== original.currency && (
+        {readOnly && !transaction.displayAmount ? (
+          <CurrencyAmount displayOnly amount={original.amount} currency={original.currency} />
+        ) : (
+          <DisplayMoneyAmount money={display} compact={false} />
+        )}
+        {!readOnly && display.currency !== original.currency && (
           <div className="text-xs font-normal text-neutral-400">
             <DisplayMoneyAmount money={original} compact={false} />
           </div>

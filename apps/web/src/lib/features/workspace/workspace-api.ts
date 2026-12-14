@@ -177,10 +177,11 @@ export function createWorkspaceApi({
           "/workspace-members/select",
         )
       ).data,
-    investments: async (memberId: string) =>
+    investments: async (memberId: string, displayCurrency?: string) =>
       (
         await api.get<Transaction[]>(
           `/workspace-members/${memberId}/investments`,
+          { params: { displayCurrency } },
         )
       ).data,
     investmentsSummary: async () =>

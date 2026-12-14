@@ -44,8 +44,8 @@ export const memberFinanceKeys = {
   all: () => ["member-finance"] as const,
   summaries: () => ["member-finance", "summaries"] as const,
   detail: (memberId: string) => ["member-finance", "detail", memberId] as const,
-  investmentTransactions: (memberId: string) =>
-    ["member-finance", "investment-transactions", memberId] as const,
+  investmentTransactions: (memberId: string, displayCurrency?: string) =>
+    ["member-finance", "investment-transactions", memberId, ...(displayCurrency ? [displayCurrency] : [])] as const,
 };
 
 export const telegramAdSalesKeys = {
