@@ -328,10 +328,10 @@ export function createTelegramChannelsApi({
           error?: string;
         }
       >("/telegram-channels/import-batch-stream", { inputs }, onProgress),
-    export: async (id: string, sections: string[]) =>
+    export: async (id: string, sections: string[], displayCurrency?: string) =>
       (
         await api.get<Blob>(`/telegram-channels/${id}/export`, {
-          params: { sections: sections.join(",") },
+          params: { sections: sections.join(","), displayCurrency },
           responseType: "blob",
         })
       ).data,

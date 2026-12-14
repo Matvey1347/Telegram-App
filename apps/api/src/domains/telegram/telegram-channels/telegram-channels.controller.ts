@@ -521,12 +521,14 @@ export class TelegramChannelsController {
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
     @Query('sections') sections: string | undefined,
+    @Query('displayCurrency') displayCurrency: string | undefined,
     @Res() response: Response,
   ) {
     const { buffer, filename } = await this.service.exportChannelWorkbook(
       user.sub,
       id,
       sections?.split(',').filter(Boolean),
+      displayCurrency,
     );
     response.setHeader(
       'Content-Type',
