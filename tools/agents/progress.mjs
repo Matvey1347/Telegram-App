@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
+import { costFlags, optimizerReport, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
@@ -477,6 +477,13 @@ async function main([cmd, ...rest]) {
       writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
       console.log(`created tasks/${task.file}`);
     }
+  } else if (cmd === "optimizer-report") {
+    // Weekly/event report (R103): prints, or with --write saves tasks/optimizer.md for the digest.
+    const tasks = loadTasks();
+    const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
+    const { text } = optimizerReport(tasks, state);
+    if (o.write) writeFileSync(join(ROOT, "tasks", "optimizer.md"), text);
+    console.log(text);
   } else if (cmd === "context") {
     // Coordinator thread context limit (R103): exit 1 when a thread must be recreated.
     const { coordinatorContext } = await import("./coordinator-context.mjs");
