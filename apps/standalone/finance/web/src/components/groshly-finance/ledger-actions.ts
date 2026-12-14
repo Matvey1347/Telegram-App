@@ -243,7 +243,8 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         description: draft.title,
         occurredAt,
         necessity: draft.necessity === "essential" ? "REQUIRED" as const
-          : draft.necessity === "desired" ? "DISCRETIONARY" as const : undefined,
+          : draft.necessity === "desired" ? "DISCRETIONARY" as const
+            : draft.necessity ? "UNSPECIFIED" as const : undefined,
         participants: shares.map((row) => {
           const debtId = row.debtId === "new" ? undefined : row.debtId;
           const debt = debtId ? debts.find((item) => item.id === debtId) : undefined;
