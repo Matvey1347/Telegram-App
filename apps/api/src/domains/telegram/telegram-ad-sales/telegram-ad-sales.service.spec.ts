@@ -617,7 +617,7 @@ describe('TelegramAdSalesService', () => {
     ['UAH', null, { amount: '18', currency: 'USD', rateUnavailable: true }],
   ])('values a USD deal displayed in %s with dated rate %s', async (currency, rate, expected) => {
     const { service, prisma, currencyConversionService } = createService();
-    const sale = makeSale({ externalAgreedAmount: decimal(18) });
+    const sale = makeSale({ externalAgreedAmount: decimal(18), placements: [] });
     prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
     currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(
       new Map([[sale.createdAt.toISOString(), { getRate: jest.fn().mockResolvedValue(rate) }]]),
@@ -635,6 +635,37 @@ describe('TelegramAdSalesService', () => {
     } else {
       expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledWith(sale.workspaceId, [sale.createdAt]);
     }
+  });
+
+  it('values placement and payment displays on their respective dates and keeps missing-rate amounts', async () => {
+    const { service, prisma, currencyConversionService } = createService();
+    const payment = makePayment();
+    const sale = makeSale({
+      placements: [
+        makePlacement({ agreedPrice: decimal(18) }),
+        makePlacement({ id: 'eur-placement', currency: 'EUR', agreedPrice: decimal(5) }),
+      ],
+      payments: [payment],
+    });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(new Map([
+      [sale.createdAt.toISOString(), { getRate: (from: string) => from === 'USD' ? 40 : null }],
+      [payment.paidAt.toISOString(), { getRate: () => 41 }],
+    ]));
+
+    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, 'UAH');
+
+    expect(result.displayAgreedByCurrency).toEqual([
+      { amount: '5', currency: 'EUR', rateUnavailable: true },
+      { amount: '720', currency: 'UAH' },
+    ]);
+    expect(result.displayPlacementAmounts).toEqual({
+      'placement-1': [{ amount: '4920', currency: 'UAH' }],
+      'eur-placement': [{ amount: '5', currency: 'EUR', rateUnavailable: true }],
+    });
+    expect(result.displayPaymentAmounts).toEqual({ 'payment-1': { amount: '4920', currency: 'UAH' } });
+    expect(result.payments[0].amount).toBe('120');
+    expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledTimes(1);
   });
 
   it('hydrates deal-detail metrics from the same managed post as the sale list', async () => {

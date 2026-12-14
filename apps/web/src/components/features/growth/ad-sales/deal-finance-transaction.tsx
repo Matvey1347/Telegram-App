@@ -1,10 +1,11 @@
 "use client";
 
 import type { TelegramAdSale } from "@telegram-system/shared";
+import { Fragment } from "react";
 import { CreditCard, Trash2 } from "lucide-react";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { IconButton } from "@/components/ui/primitives";
 import type { Account } from "@/lib/api";
-import { formatCompactMoney } from "@/lib/features/finance/money";
 import {
   PaymentEditor,
   type PaymentDraft,
@@ -40,9 +41,6 @@ export function DealFinanceTransaction({
   channelTitles: Map<string, string>;
 }) {
   const matchingAccounts = accounts.filter((account) => account.currency === sale.settlementCurrency);
-  const linkedPaymentLabel = payments.length
-    ? `${payments.map((payment) => formatCompactMoney(payment.amount, payment.currency)).join(" · ")} linked`
-    : "No finance transaction linked";
   return (
     <section className="rounded-xl border border-neutral-800 bg-neutral-950/45 p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -50,7 +48,15 @@ export function DealFinanceTransaction({
           <CreditCard size={20} className="text-neutral-400" />
           <div>
             <h4 className="font-medium text-white">Finance transaction</h4>
-            <p className="text-sm text-neutral-500">{linkedPaymentLabel}</p>
+            <p className="text-sm text-neutral-500">
+              {payments.map((payment, index) => (
+                <Fragment key={payment.id}>
+                  {index > 0 ? " · " : null}
+                  <DisplayMoneyAmount money={sale.displayPaymentAmounts?.[payment.id] ?? payment} />
+                </Fragment>
+              ))}
+              {payments.length ? " linked" : "No finance transaction linked"}
+            </p>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-2">

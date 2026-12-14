@@ -23,7 +23,7 @@ import {
 } from './telegram-ad-sales-lifecycle-records';
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
 import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
-import { valueDatedMoney } from '../../../common/value-dated-money';
+import { valueSaleDetailMoney } from './telegram-ad-sale-display-money';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function listSales(
@@ -58,15 +58,7 @@ export async function getSaleForDisplay(
       where: { id: workspaceId },
       select: { primaryCurrency: true },
     })).primaryCurrency;
-  const amounts = await valueDatedMoney(conversion, workspaceId, target, [
-    {
-      id,
-      date: row.createdAt,
-      amount: sale.totalAgreedAmount ?? '0',
-      currency: row.settlementCurrency,
-    },
-  ]);
-  return { ...sale, displayAgreedAmount: amounts.get(id) };
+  return { ...sale, ...(await valueSaleDetailMoney(conversion, workspaceId, target, row)) };
 }
 
 export async function createSale(
