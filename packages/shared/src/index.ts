@@ -9,6 +9,7 @@ export * from "./types/operations-notifications";
 export * from "./types/application-logs";
 export * from "./types/scheduled-tasks";
 export * from "./types/telegram-publication-schedules";
+export * from "./types/display-money";
 export * from "./types/telegram-content-hypotheses";
 export * from "./types/telegram-unified-import";
 export * from "./types/telegram-bot-platform";

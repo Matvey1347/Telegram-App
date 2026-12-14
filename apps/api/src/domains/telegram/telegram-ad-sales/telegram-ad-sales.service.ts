@@ -563,6 +563,16 @@ export class TelegramAdSalesService {
   getSale(userId: string, id: string) {
     return saleRecords.getSale(this.operations, userId, id);
   }
+
+  getSaleForDisplay(workspaceId: string, id: string, currency?: string) {
+    return saleRecords.getSaleForDisplay(
+      this.operations,
+      this.currencyConversionService,
+      workspaceId,
+      id,
+      currency,
+    );
+  }
   createSale(userId: string, dto: CreateTelegramAdSaleDto) {
     return saleRecords.createSale(this.operations, userId, dto);
   }

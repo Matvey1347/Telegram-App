@@ -218,6 +218,10 @@ export class TelegramAdAvailabilityQueryDto {
   @IsOptional() @IsString() cacheBust?: string;
 }
 
+export class TelegramAdSaleDisplayQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
+}
+
 export class TelegramAdSalesQueryDto extends PaginationQueryDto {
   @IsOptional() @IsEnum(TelegramAdSaleStatus) status?: TelegramAdSaleStatus;
   @IsOptional() @IsString() advertiserId?: string;
