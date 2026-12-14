@@ -309,11 +309,12 @@ const seedProductChannelId = adSaleSeedSlot?.channelId;
       from: calendarAvailabilityRange.from.toISOString(),
       to: calendarAvailabilityRange.to.toISOString(),
       channelIds: [...calendarChannelIds].sort(),
+      displayCurrency,
       // Availability is cached server-side. Bump the calendar read contract so
       // open clients cannot retain the pre-Received-total placement response.
       cacheBust: "calendar-received-totals-v3",
     }),
-    [calendarAvailabilityRange, calendarChannelIds],
+    [calendarAvailabilityRange, calendarChannelIds, displayCurrency],
   );
   const calendarAvailabilityQuery = useQuery({
     queryKey: telegramAdSalesKeys.availability(calendarAvailabilityParams),

@@ -208,6 +208,9 @@ export class TelegramAdAvailabilityQueryDto {
   @IsDateString() from!: string;
   @IsDateString() to!: string;
   @IsOptional()
+  @Matches(/^[A-Z]{3}$/)
+  displayCurrency?: string;
+  @IsOptional()
   @IsArray()
   @ArrayMaxSize(50)
   @IsString({ each: true })
