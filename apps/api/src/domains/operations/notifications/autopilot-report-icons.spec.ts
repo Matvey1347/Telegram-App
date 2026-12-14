@@ -1,3 +1,4 @@
+import type { ResolvedEmoji } from '@telegram-system/shared';
 import {
   autopilotReportIcon,
   type AutopilotReportIcon,
@@ -15,10 +16,13 @@ const keys: AutopilotReportIcon[] = [
   'error',
 ];
 
+const customEmojiId = (icon: ResolvedEmoji) =>
+  icon.type === 'unicode' ? icon.telegramCustomEmojiId : undefined;
+
 describe('autopilotReportIcon', () => {
   it('gives every report glyph its own custom emoji id with a unicode fallback', () => {
     const icons = keys.map((key) => autopilotReportIcon(key));
-    const ids = icons.map((icon) => icon.telegramCustomEmojiId);
+    const ids = icons.map(customEmojiId);
     expect(ids.every((id) => /^\d{15,}$/.test(id ?? ''))).toBe(true);
     expect(new Set(ids).size).toBe(keys.length);
     expect(icons.every((icon) => icon.type === 'unicode' && icon.value)).toBe(
@@ -38,9 +42,7 @@ describe('autopilotReportIcon', () => {
       '5836871004919440868',
       '5834482066799993604',
     ];
-    const ids = keys.map(
-      (key) => autopilotReportIcon(key).telegramCustomEmojiId,
-    );
+    const ids = keys.map((key) => customEmojiId(autopilotReportIcon(key)));
     expect(ids.filter((id) => retired.includes(id ?? ''))).toEqual([]);
   });
 });
