@@ -564,6 +564,9 @@ export type TelegramAdSale = {
   placementsCount?: number;
   totalAgreedAmount?: string | null;
   displayAgreedAmount?: DisplayMoney;
+  displayAgreedByCurrency?: DisplayMoney[];
+  displayPlacementAmounts?: Record<string, DisplayMoney[]>;
+  displayPaymentAmounts?: Record<string, DisplayMoney>;
   totalRecommendedAmount?: string | null;
   totalMinimumAmount?: string | null;
   totalPaidAmount?: string | null;

@@ -1,6 +1,7 @@
 "use client";
 
 import type { DisplayMoney } from "@telegram-system/shared";
+import { Fragment } from "react";
 import { formatCompactMoney, formatFinanceAmount } from "@/lib/features/finance/money";
 import { useOptionalI18n } from "@/providers/i18n-provider";
 
@@ -18,4 +19,13 @@ export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMo
       ) : null}
     </>
   );
+}
+
+export function DisplayMoneyAmounts({ amounts }: { amounts: DisplayMoney[] }) {
+  return amounts.map((money, index) => (
+    <Fragment key={money.currency}>
+      {index > 0 ? " + " : null}
+      <DisplayMoneyAmount money={money} />
+    </Fragment>
+  ));
 }
