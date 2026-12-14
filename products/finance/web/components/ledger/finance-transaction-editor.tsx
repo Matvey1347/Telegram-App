@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { isAxiosError } from "axios";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { splitConsumerFinanceSharedExpense } from "@telegram-system/shared";
 import type {
@@ -13,6 +14,7 @@ import type {
   ConsumerFinanceTransactionInput,
   ConsumerFinanceTransactionPurpose,
   ConsumerFinanceExpenseNecessity,
+  ConsumerFinanceExpenseParticipant,
 } from "@telegram-system/shared";
 import {
   Button,
@@ -41,6 +43,7 @@ import {
 } from "@consumer-finance/web/components/ledger/finance-quick-investment";
 import { confirmQuickRegularPayment, quickRegularPaymentError, QuickRegularPaymentPicker, useQuickRegularPaymentResult } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
 
+import { FinanceSharedExpenseParticipants } from "./finance-shared-expense-participants";
 import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 
 type TransactionMeaning =
@@ -94,7 +97,7 @@ export function FinanceTransactionEditor({
   );
   const [amount, setAmount] = useState(editing?.amount ?? "");
   const [meaning, setMeaning] = useState<TransactionMeaning>(
-    editing?.purpose ?? "ORDINARY",
+    editing?.sharedParticipants?.length && !onSaveDraft ? "SHARED_EXPENSE" : editing?.purpose ?? "ORDINARY",
   );
   const linkedInvestment = Boolean(editing?.purpose.startsWith("INVESTMENT_"));
   const purpose =
@@ -120,9 +123,9 @@ export function FinanceTransactionEditor({
       ? financeCalendarDate(editing.occurredAt, timezone)
       : financeToday(timezone),
   );
-  const [participants, setParticipants] = useState([
-    { name: "", amount: "", dueDate: financeToday(timezone) },
-  ]);
+  const [participants, setParticipants] = useState<ConsumerFinanceExpenseParticipant[]>(
+    editing?.sharedParticipants ?? [{ name: "", amount: "", dueDate: financeToday(timezone) }],
+  );
   const activeAccounts = accounts.filter(
     (item) =>
       (!item.archivedAt || item.id === accountId) &&
@@ -148,7 +151,7 @@ export function FinanceTransactionEditor({
   // own share like 333.34000000000003, which the API rejected.
   const split = splitConsumerFinanceSharedExpense(
     amount,
-    participants.map((participant) => participant.amount),
+    participants.map((participant) => normalizeMoneyInput(participant.amount)),
   );
   const sharedValid =
     meaning !== "SHARED_EXPENSE" ||
@@ -156,7 +159,11 @@ export function FinanceTransactionEditor({
       participants.every(
         (participant) =>
           !!participant.name.trim() &&
-          /^\d{4}-\d{2}-\d{2}$/.test(participant.dueDate),
+          (participant.debtId || /^\d{4}-\d{2}-\d{2}$/.test(participant.dueDate ?? occurredAt)) &&
+          (!participant.refund || (
+            accounts.some(item => item.id === participant.refund?.accountId && !item.archivedAt) &&
+            !!normalizePositiveFinanceAmount(normalizeMoneyInput(participant.refund.amount))
+          )),
       ));
   const normalizedAmount = normalizePositiveFinanceAmount(normalizeMoneyInput(amount));
   const archivedPaymentAccount = payingRegular && !!account?.archivedAt;
@@ -202,19 +209,28 @@ export function FinanceTransactionEditor({
       }
       if (!editing && payingRegular && regularPayment)
         return confirmQuickRegularPayment(botId, regularPayment, payload);
-      if (!editing && meaning === "SHARED_EXPENSE") {
-        return consumerFinanceObligationsApi
-          .createSharedExpense(botId, {
-            accountId: payload.accountId,
-            categoryId: payload.categoryId,
-            amount: normalizedAmount,
-            ownShare: split?.ownShare,
-            description: payload.description,
-            occurredAt: payload.occurredAt,
-            necessity: payload.necessity,
-            participants,
-          })
-          .then((result) => result.transaction);
+      if (meaning === "SHARED_EXPENSE") {
+        const input = {
+          accountId: payload.accountId,
+          categoryId: payload.categoryId,
+          amount: normalizedAmount,
+          ownShare: split?.ownShare,
+          description: payload.description,
+          occurredAt: payload.occurredAt,
+          necessity: payload.necessity,
+          participants: participants.map((participant) => ({
+            ...participant,
+            dueDate: participant.dueDate ?? occurredAt,
+            amount: normalizeMoneyInput(participant.amount),
+            ...(participant.refund ? {
+              refund: { ...participant.refund, amount: normalizeMoneyInput(participant.refund.amount) },
+            } : {}),
+          })),
+        };
+        const save = editing
+          ? consumerFinanceObligationsApi.updateSharedExpense(botId, editing.id, input)
+          : consumerFinanceObligationsApi.createSharedExpense(botId, input);
+        return save.then(result => result.transaction);
       }
       if (onSaveDraft && editing)
         return onSaveDraft({
@@ -237,7 +253,9 @@ export function FinanceTransactionEditor({
         onSaved(item);
       }
       if (payingInvestment) setInvestment(null);
-      if (!editing && meaning === "SHARED_EXPENSE") {
+      if (meaning === "SHARED_EXPENSE") {
+        void client.invalidateQueries({ queryKey: consumerFinanceKeys.transactionLists(botId) });
+        if (editing) void client.invalidateQueries({ queryKey: consumerFinanceKeys.transaction(botId, editing.id) });
         void client.invalidateQueries({
           queryKey: consumerFinanceKeys.debtsRoot(botId),
         });
@@ -250,13 +268,17 @@ export function FinanceTransactionEditor({
         setDescription("");
         setCategoryId("");
         setOccurredAt(financeToday(timezone));
+        setParticipants([{ name: "", amount: "", dueDate: financeToday(timezone) }]);
       }
     },
   });
   if (quickPayment.prompt) return quickPayment.prompt;
-  const saveError = quickRegularPaymentError(
-    mutation.error, payingRegular, archivedPaymentAccount,
-  );
+  const message = isAxiosError<{ message?: unknown }>(mutation.error) ? mutation.error.response?.data?.message : undefined;
+  const refundError = meaning === "SHARED_EXPENSE" && typeof message === "string"
+    ? /exchange rate/i.test(message) ? "refundRateUnavailable"
+      : /Refund exceeds/.test(message) ? "refundAmountInvalid" : undefined
+    : undefined;
+  const saveError = refundError ?? quickRegularPaymentError(mutation.error, payingRegular, archivedPaymentAccount);
   return (
     <Modal
       open={open || !!editing}
@@ -353,9 +375,10 @@ export function FinanceTransactionEditor({
           <Select
             uiLocale={locale}
             value={meaning}
+            disabled={!!editing?.sharedParticipants?.length}
             onChange={(event) => {
               setMeaning(event.target.value as TransactionMeaning);
-              if (event.target.value !== "ORDINARY") {
+              if (!["ORDINARY", "SHARED_EXPENSE"].includes(event.target.value)) {
                 setCategoryId("");
               }
             }}
@@ -369,7 +392,7 @@ export function FinanceTransactionEditor({
             {type === "INCOME" ? (
               <option value="PASS_THROUGH" data-icon-emoji="🤝">{t.passThrough}</option>
             ) : null}
-            {type === "EXPENSE" && !editing ? (
+            {type === "EXPENSE" && !onSaveDraft && !editing?.itemCount ? (
               <option value="SHARED_EXPENSE" data-icon-emoji="👥">{t.sharedExpense}</option>
             ) : null}
             {type === "EXPENSE" && !editing && !onSaveDraft ? (
@@ -407,92 +430,11 @@ export function FinanceTransactionEditor({
           />
         ) : null}
         {meaning === "SHARED_EXPENSE" ? (
-          <div className="col-span-2 space-y-3 rounded-xl border border-sky-900/70 bg-sky-950/20 p-3">
-            <p className="text-xs text-sky-200">{t.sharedExpenseHelp}</p>
-            {participants.map((participant, index) => (
-              <div
-                className="grid grid-cols-2 gap-2"
-                key={index}
-              >
-                <Input
-                  aria-label={t.participantName}
-                  placeholder={t.participantName}
-                  value={participant.name}
-                  onChange={(event) =>
-                    setParticipants((current) =>
-                      current.map((item, itemIndex) =>
-                        itemIndex === index
-                          ? { ...item, name: event.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                />
-                <Input
-                  aria-label={t.participantDebt}
-                  inputMode="decimal"
-                  suffix={account?.currency}
-                  placeholder={t.participantDebt}
-                  value={participant.amount}
-                  onChange={(event) =>
-                    setParticipants((current) =>
-                      current.map((item, itemIndex) =>
-                        itemIndex === index
-                          ? {
-                              ...item,
-                              amount: normalizeMoneyInput(event.target.value),
-                            }
-                          : item,
-                      ),
-                    )
-                  }
-                />
-                <DateInput
-                  className="col-span-2"
-                  aria-label={t.returnBy}
-                  lang={locale}
-                  value={participant.dueDate}
-                  onChange={(event) =>
-                    setParticipants((current) =>
-                      current.map((item, itemIndex) =>
-                        itemIndex === index
-                          ? { ...item, dueDate: event.target.value }
-                          : item,
-                      ),
-                    )
-                  }
-                />
-                {participants.length > 1 && index > 0 ? (
-                  <Button
-                    className="col-span-2 w-full"
-                    variant="danger"
-                    onClick={() =>
-                      setParticipants((current) =>
-                        current.filter((_, itemIndex) => itemIndex !== index),
-                      )
-                    }
-                  >
-                    {t.removeParticipant}
-                  </Button>
-                ) : null}
-              </div>
-            ))}
-            <Button
-              className="w-full"
-              onClick={() =>
-                setParticipants((current) => [
-                  ...current,
-                  { name: "", amount: "", dueDate: occurredAt },
-                ])
-              }
-            >
-              {t.addParticipant}
-            </Button>
-            <p className="text-xs text-neutral-400">
-              {t.allocated}:{" "}
-              {participantTotal.toFixed(2)} / {moneyValue(amount).toFixed(2)} {account?.currency}
-            </p>
-          </div>
+          <FinanceSharedExpenseParticipants
+            botId={botId} accounts={accounts} account={account} participants={participants}
+            locale={locale} date={occurredAt} allocated={participantTotal.toFixed(2)}
+            total={moneyValue(amount).toFixed(2)} onChange={setParticipants}
+          />
         ) : null}
         {type === "EXPENSE" && purpose === "ORDINARY" && !payingRegular ? (
           <FinanceNecessityToggle
