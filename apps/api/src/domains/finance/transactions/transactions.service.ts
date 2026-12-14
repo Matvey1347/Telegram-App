@@ -32,6 +32,7 @@ import {
 } from './transaction-channel-link';
 import { TransactionInvestmentSyncService } from './transaction-investment-sync.service';
 import {
+  getTransactionAdSalePayment,
   presentTransaction,
   transactionReadInclude,
   transactionAdSaleLinkInclude,
@@ -143,6 +144,7 @@ export class TransactionsService {
       }),
       this.prisma.transaction.count({ where }),
     ]);
+    const linkedPayments = query.displayCurrency ? items.map(getTransactionAdSalePayment) : undefined;
     const [enrichedItems, displayAmounts] = await Promise.all([
       this.purchaseChannels.attach(workspaceId, items),
       query.displayCurrency
@@ -150,20 +152,37 @@ export class TransactionsService {
             this.currencyConversionService,
             workspaceId,
             query.displayCurrency,
-            items.map(({ id, amount, currency, date }) => ({
-              id,
-              amount: amount.toString(),
-              currency,
-              date,
-            })),
+            items.flatMap(({ id, amount, currency, date }, index) => {
+              const payment = linkedPayments?.[index];
+              const rows = [{ id, amount: amount.toString(), currency, date }];
+              if (!payment) return rows;
+              const paidAt = new Date(payment.paidAt);
+              return [
+                ...rows,
+                ...payment.allocations.map((allocation) => ({
+                  id: `${id}:allocation:${allocation.placementId}`,
+                  amount: String(allocation.amount), currency: allocation.currency, date: paidAt,
+                })),
+                ...(payment.unallocatedAmount > 0 ? [{
+                  id: `${id}:unallocated`, amount: String(payment.unallocatedAmount), currency, date,
+                }] : []),
+              ];
+            }),
           )
         : undefined,
     ]);
     return createPaginatedResponse(
-      enrichedItems.map((item) => ({
-        ...presentTransaction(item),
-        displayAmount: displayAmounts?.get(item.id),
-      })),
+      enrichedItems.map((item, index) => {
+        const presented = presentTransaction(item, linkedPayments?.[index]);
+        const payment = presented.adSalePayment;
+        if (payment && displayAmounts) {
+          payment.displayUnallocatedAmount = displayAmounts.get(`${item.id}:unallocated`);
+          payment.allocations.forEach((allocation) => {
+            allocation.displayAmount = displayAmounts.get(`${item.id}:allocation:${allocation.placementId}`);
+          });
+        }
+        return { ...presented, displayAmount: displayAmounts?.get(item.id) };
+      }),
       totalItems,
       pagination,
     );
