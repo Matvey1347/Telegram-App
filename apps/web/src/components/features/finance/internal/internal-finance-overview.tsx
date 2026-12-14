@@ -137,9 +137,11 @@ export function InternalFinanceOverview() {
   });
   const transactions = useFinanceTransactionPage(transactionFilters.query, displayCurrency);
   const transfers = useQuery({
-    queryKey: ["transfers", "overview", transferQuery],
-    queryFn: () => transfersApi.listPage(transferQuery),
-    placeholderData: keepPreviousData,
+    queryKey: accountKeys.transferPage(transferQuery, displayCurrency),
+    queryFn: () => transfersApi.listPage({ ...transferQuery, displayCurrency }),
+    enabled: Boolean(displayCurrency),
+    placeholderData: (previous, query) =>
+      query?.queryKey.at(-1) === displayCurrency ? previous : undefined,
   });
   const categoryList = useQuery({
     queryKey: ["transaction-categories-admin", "overview"],
@@ -262,7 +264,7 @@ export function InternalFinanceOverview() {
       } else if (variables.target.kind === "transfer") {
         await Promise.all([
           qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: ["transfers"] }),
+          qc.invalidateQueries({ queryKey: accountKeys.transfers() }),
           invalidateFinanceDashboardSummary(qc),
         ]);
       } else {
@@ -312,7 +314,7 @@ export function InternalFinanceOverview() {
       } else if (target.kind === "transfer") {
         await Promise.all([
           qc.invalidateQueries({ queryKey: accountKeys.accounts() }),
-          qc.invalidateQueries({ queryKey: ["transfers"] }),
+          qc.invalidateQueries({ queryKey: accountKeys.transfers() }),
           invalidateFinanceDashboardSummary(qc),
         ]);
       } else {

@@ -92,6 +92,8 @@ export type Transfer = EntityAssignment & {
   toAmount: number;
   fromCurrency: Currency;
   toCurrency: Currency;
+  displayWithdrawal?: DisplayMoney;
+  displayReceipt?: DisplayMoney;
   exchangeRate?: number;
   transferLossAmount?: number;
   date: string;

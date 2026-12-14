@@ -107,6 +107,8 @@ describe("internal finance overview list rows", () => {
       date: "2026-09-10T10:00:00.000Z",
       fromAccount,
       toAccount,
+      displayWithdrawal: { amount: "-300", currency: "UAH" },
+      displayReceipt: { amount: "280", currency: "UAH" },
     } as Transfer;
 
     render(
@@ -139,5 +141,8 @@ describe("internal finance overview list rows", () => {
     );
     expect(arrow.querySelectorAll("svg")).toHaveLength(4);
     expect(arrow.querySelector(".md\\:flex svg")).toHaveClass("flex-1");
+    expect(screen.getByText("-300.00 ₴")).toBeInTheDocument();
+    expect(screen.getByText("280.00 ₴")).toBeInTheDocument();
+    expect(screen.queryByText(/\bzł\b/i)).not.toBeInTheDocument();
   });
 });

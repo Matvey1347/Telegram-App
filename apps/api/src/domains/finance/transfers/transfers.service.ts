@@ -1,5 +1,7 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueDatedMoney } from '../../../common/value-dated-money';
 import {
   createPaginatedResponse,
   normalizePagination,
@@ -22,6 +24,7 @@ export class TransfersService {
     private prisma: PrismaService,
     private workspaceService: WorkspaceService,
     private authorization: WorkspaceAuthorizationService,
+    private conversion: CurrencyConversionService,
   ) {}
 
   private rateKey(fromCurrency: string, toCurrency: string) {
@@ -163,8 +166,20 @@ export class TransfersService {
       }),
       this.prisma.transfer.count({ where }),
     ]);
-    const items = await this.withLosses(workspaceId, transfers);
-    return createPaginatedResponse(items, totalItems, pagination);
+    const [items, values] = await Promise.all([
+      this.withLosses(workspaceId, transfers),
+      query.displayCurrency ? valueDatedMoney(this.conversion, workspaceId, query.displayCurrency,
+        transfers.flatMap((row) => [
+          { id: `${row.id}:from`, date: row.date, amount: row.fromAmount.negated().toString(), currency: row.fromCurrency },
+          { id: `${row.id}:to`, date: row.date, amount: row.toAmount.toString(), currency: row.toCurrency },
+        ]),
+      ) : undefined,
+    ]);
+    return createPaginatedResponse(values ? items.map((item) => ({
+      ...item,
+      displayWithdrawal: values.get(`${item.id}:from`),
+      displayReceipt: values.get(`${item.id}:to`),
+    })) : items, totalItems, pagination);
   }
   async findOne(userId: string, id: string) {
     const access = await this.authorization.require(userId, 'finance.view');
