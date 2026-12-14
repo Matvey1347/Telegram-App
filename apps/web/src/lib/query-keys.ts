@@ -49,8 +49,8 @@ export const accountKeys = {
 
 export const memberFinanceKeys = {
   all: () => ["member-finance"] as const,
-  summaries: () => ["member-finance", "summaries"] as const,
-  detail: (memberId: string) => ["member-finance", "detail", memberId] as const,
+  summaries: (displayCurrency?: string) => ["member-finance", "summaries", ...(displayCurrency ? [displayCurrency] : [])] as const,
+  detail: (memberId: string, displayCurrency?: string) => ["member-finance", "detail", memberId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   investmentTransactions: (memberId: string, displayCurrency?: string) =>
     ["member-finance", "investment-transactions", memberId, ...(displayCurrency ? [displayCurrency] : [])] as const,
 };
