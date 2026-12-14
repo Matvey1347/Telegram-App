@@ -84,4 +84,25 @@ describe('readCalendarVpInflow', () => {
     expect(result.get('p')?.joined ?? null).toBeNull();
     expect(result.get('q')?.joined).toBe(70);
   });
+
+  it('bounds requests of an ended plan to its own interval', async () => {
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 90, requestedCount: 50, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+    ], [['a', 80]], [
+      { inviteLinkId: 'a', syncedAt: new Date('2026-01-31T00:00:00Z'), joinedCount: 20, requestedCount: 12 },
+      { inviteLinkId: 'a', syncedAt: new Date('2026-03-01T00:00:00Z'), joinedCount: 90, requestedCount: 80 },
+    ]);
+    const result = await readCalendarVpInflow(prisma, 'w', [{ ...plan('p', ['a']), trackingEndsAt: new Date('2026-02-01T00:00:00Z') }]);
+    expect(result.get('p')?.requests).toBe(12);
+  });
+
+  it('hides historical metrics when the snapshot history was truncated', async () => {
+    const snaps = Array.from({ length: 5000 }, () =>
+      ({ inviteLinkId: 'a', syncedAt: new Date('2026-03-01T00:00:00Z'), joinedCount: 90, requestedCount: 80 }));
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 90, requestedCount: 50, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+    ], [], snaps);
+    const result = await readCalendarVpInflow(prisma, 'w', [{ ...plan('p', ['a']), trackingEndsAt: new Date('2026-02-01T00:00:00Z') }]);
+    expect(result.has('p')).toBe(false);
+  });
 });

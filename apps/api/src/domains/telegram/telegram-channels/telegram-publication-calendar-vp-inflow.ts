@@ -14,6 +14,7 @@ type PlanTargets = {
 };
 
 const SAMPLE_LAG_MS = 30 * 3_600_000;
+const SNAPSHOT_CAP = 5000;
 
 const MAX_LINKS = 500;
 
@@ -68,13 +69,16 @@ export async function readCalendarVpInflow(
             syncedAt: { lte: new Date(Math.max(...boundaries) + SAMPLE_LAG_MS) },
           },
           orderBy: { syncedAt: 'desc' },
-          take: 5000,
-          select: { inviteLinkId: true, syncedAt: true, joinedCount: true },
+          take: SNAPSHOT_CAP,
+          select: { inviteLinkId: true, syncedAt: true, joinedCount: true, requestedCount: true },
         })
       : Promise.resolve(
-          [] as Array<{ inviteLinkId: string; syncedAt: Date; joinedCount: number }>,
+          [] as Array<{ inviteLinkId: string; syncedAt: Date; joinedCount: number; requestedCount: number }>,
         ),
   ]);
+  // A capped history may have lost a link's earliest rows: historical values
+  // are then unknown, never guessed.
+  const truncated = snapshots.length >= SNAPSHOT_CAP;
   const linkById = new Map(links.map((link) => [link.id, link]));
   for (const plan of plans) {
     const ids = linkIdsByPlan.get(plan.id);
@@ -91,24 +95,36 @@ export async function readCalendarVpInflow(
       // A metric is shown only when every target observed it: a partial sum
       // would look complete.
       if (!link) { requests = null; joined = null; break; }
+      const endMs = boundary ?? 0;
+      const ended = boundary != null && boundary <= Date.now();
+      const own = ended ? snapshots.filter((snap) => snap.inviteLinkId === id) : [];
       if (requests != null) {
-        const peak = link.requestedObserved !== false && link.requestedObservedAt
-          ? observedRequestPeak(peaks.get(id), link.requestedCount) : null;
+        let peak: number | null = null;
+        if (link.requestedObserved !== false && link.requestedObservedAt) {
+          if (!ended) peak = observedRequestPeak(peaks.get(id), link.requestedCount);
+          else if (!truncated) {
+            // Bound to the plan's own interval: later campaigns on a reused
+            // link must not change a finished VP.
+            const seen = own
+              .filter((snap) => snap.syncedAt.getTime() <= endMs + SAMPLE_LAG_MS)
+              .flatMap((snap) => (snap.requestedCount == null ? [] : [snap.requestedCount]));
+            peak = seen.length ? Math.max(...seen) : null;
+          }
+        }
         requests = peak == null ? null
           : requests + Math.max(0, peak - Number(base?.requestedCount ?? 0));
       }
       if (joined != null) {
         let value: number | null = link.joinedObserved !== false && link.joinedObservedAt
           ? link.joinedCount : null;
-        if (value != null && boundary != null && boundary <= Date.now()) {
+        if (value != null && ended) {
           // Historical plan: only a snapshot around its own end is valid; the
           // live counter also contains later campaigns on the same link.
-          const own = snapshots.filter((snap) => snap.inviteLinkId === id);
-          const atEnd = own
-            .filter((snap) => snap.syncedAt.getTime() >= boundary
-              && snap.syncedAt.getTime() <= boundary + SAMPLE_LAG_MS)
+          const atEnd = truncated ? undefined : own
+            .filter((snap) => snap.syncedAt.getTime() >= endMs
+              && snap.syncedAt.getTime() <= endMs + SAMPLE_LAG_MS)
             .sort((a, b) => a.syncedAt.getTime() - b.syncedAt.getTime())[0]
-            ?? own.find((snap) => snap.syncedAt.getTime() <= boundary);
+            ?? own.find((snap) => snap.syncedAt.getTime() <= endMs);
           value = atEnd ? atEnd.joinedCount : null;
         }
         joined = value == null ? null
