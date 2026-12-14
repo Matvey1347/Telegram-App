@@ -231,6 +231,7 @@ export async function readTelegramPublicationCalendar(
         placementPostIds: true,
         targets: true,
         baselineTargetCounters: true,
+        trackingEndsAt: true,
         advertiser: {
           select: {
             avatarIcon: {

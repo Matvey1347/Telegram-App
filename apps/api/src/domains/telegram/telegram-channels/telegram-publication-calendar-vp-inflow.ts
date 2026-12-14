@@ -1,4 +1,8 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
+import {
+  loadPromotionInviteLinkPeaks,
+  observedRequestPeak,
+} from '../../growth/promotion-invite-link-peaks';
 
 export type CalendarVpInflow = { requests: number | null; joined: number | null };
 
@@ -6,7 +10,10 @@ type PlanTargets = {
   id: string;
   targets: unknown;
   baselineTargetCounters: unknown;
+  trackingEndsAt?: Date | string | null;
 };
+
+const SAMPLE_LAG_MS = 30 * 3_600_000;
 
 const MAX_LINKS = 500;
 
@@ -37,36 +44,71 @@ export async function readCalendarVpInflow(
   const linkIds = [...new Set([...linkIdsByPlan.values()].flat())];
   const result = new Map<string, CalendarVpInflow>();
   if (!linkIds.length || linkIds.length > MAX_LINKS) return result;
-  const links = await prisma.telegramInviteLink.findMany({
-    where: { workspaceId, id: { in: linkIds } },
-    select: {
-      id: true,
-      joinedCount: true,
-      requestedCount: true,
-      joinedObserved: true,
-      requestedObserved: true,
-      joinedObservedAt: true,
-      requestedObservedAt: true,
-    },
-  });
+  const boundaries = plans.flatMap((plan) =>
+    plan.trackingEndsAt ? [new Date(plan.trackingEndsAt).getTime()] : []);
+  const [links, peaks, snapshots] = await Promise.all([
+    prisma.telegramInviteLink.findMany({
+      where: { workspaceId, id: { in: linkIds } },
+      select: {
+        id: true,
+        joinedCount: true,
+        requestedCount: true,
+        joinedObserved: true,
+        requestedObserved: true,
+        joinedObservedAt: true,
+        requestedObservedAt: true,
+      },
+    }),
+    loadPromotionInviteLinkPeaks(prisma, workspaceId, linkIds),
+    boundaries.length
+      ? prisma.telegramInviteLinkSnapshot.findMany({
+          where: {
+            workspaceId,
+            inviteLinkId: { in: linkIds },
+            syncedAt: { lte: new Date(Math.max(...boundaries) + SAMPLE_LAG_MS) },
+          },
+          orderBy: { syncedAt: 'desc' },
+          take: 5000,
+          select: { inviteLinkId: true, syncedAt: true, joinedCount: true },
+        })
+      : Promise.resolve([]),
+  ]);
   const linkById = new Map(links.map((link) => [link.id, link]));
   for (const plan of plans) {
     const ids = linkIdsByPlan.get(plan.id);
     if (!ids) continue;
     const baselines = new Map(
       rows(plan.baselineTargetCounters).map((row) => [row.inviteLinkId, row]));
-    let requests: number | null = null;
-    let joined: number | null = null;
+    const boundary = plan.trackingEndsAt
+      ? new Date(plan.trackingEndsAt).getTime() : null;
+    let requests: number | null = 0;
+    let joined: number | null = 0;
     for (const id of ids) {
       const link = linkById.get(id);
       const base = baselines.get(id);
-      if (!link) continue;
-      if (link.requestedObserved !== false && link.requestedObservedAt)
-        requests = (requests ?? 0) + Math.max(0,
-          link.requestedCount - Number(base?.requestedCount ?? 0));
-      if (link.joinedObserved !== false && link.joinedObservedAt)
-        joined = (joined ?? 0) + Math.max(0,
-          link.joinedCount - Number(base?.joinedCount ?? 0));
+      // A metric is shown only when every target observed it: a partial sum
+      // would look complete.
+      if (!link) { requests = null; joined = null; break; }
+      if (requests != null) {
+        const peak = link.requestedObserved !== false && link.requestedObservedAt
+          ? observedRequestPeak(peaks.get(id), link.requestedCount) : null;
+        requests = peak == null ? null
+          : requests + Math.max(0, peak - Number(base?.requestedCount ?? 0));
+      }
+      if (joined != null) {
+        let value: number | null = link.joinedObserved !== false && link.joinedObservedAt
+          ? link.joinedCount : null;
+        if (value != null && boundary != null) {
+          const own = snapshots.filter((snap) => snap.inviteLinkId === id);
+          const atEnd = own
+            .filter((snap) => snap.syncedAt.getTime() >= boundary)
+            .sort((a, b) => a.syncedAt.getTime() - b.syncedAt.getTime())[0]
+            ?? own.find((snap) => snap.syncedAt.getTime() <= boundary);
+          if (atEnd) value = atEnd.joinedCount;
+        }
+        joined = value == null ? null
+          : joined + Math.max(0, value - Number(base?.joinedCount ?? 0));
+      }
     }
     if (requests != null || joined != null) result.set(plan.id, { requests, joined });
   }

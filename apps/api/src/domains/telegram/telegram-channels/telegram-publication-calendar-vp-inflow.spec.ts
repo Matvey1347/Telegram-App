@@ -1,9 +1,15 @@
 import { readCalendarVpInflow } from './telegram-publication-calendar-vp-inflow';
 
 const observed = new Date('2026-01-01T00:00:00Z');
-function prismaWith(links: unknown[]) {
+function prismaWith(links: unknown[], peaks: Array<[string, number]> = [], snaps: unknown[] = []) {
   const findMany = jest.fn().mockResolvedValue(links);
-  return { prisma: { telegramInviteLink: { findMany } } as never, findMany };
+  const groupBy = jest.fn().mockResolvedValue(
+    peaks.map(([inviteLinkId, v]) => ({ inviteLinkId, _max: { requestedCount: v } })));
+  const snapFind = jest.fn().mockResolvedValue(snaps);
+  return {
+    prisma: { telegramInviteLink: { findMany }, telegramInviteLinkSnapshot: { groupBy, findMany: snapFind } } as never,
+    findMany,
+  };
 }
 const plan = (id: string, linkIds: string[], base: Array<[string, number, number]> = []) => ({
   id,
@@ -34,5 +40,29 @@ describe('readCalendarVpInflow', () => {
     const { prisma, findMany } = prismaWith([]);
     expect((await readCalendarVpInflow(prisma, 'w', [plan('p', [])])).size).toBe(0);
     expect(findMany).not.toHaveBeenCalled();
+  });
+
+  it('keeps arrived requests after they were admitted (peak, not current pending)', async () => {
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 10, requestedCount: 0, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+    ], [['a', 10]]);
+    expect((await readCalendarVpInflow(prisma, 'w', [plan('p', ['a'])])).get('p')?.requests).toBe(10);
+  });
+
+  it('uses the link snapshot at tracking end, not later campaigns on the same link', async () => {
+    const end = new Date('2026-02-01T00:00:00Z');
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 90, requestedCount: 0, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+    ], [], [{ inviteLinkId: 'a', syncedAt: new Date('2026-02-01T01:00:00Z'), joinedCount: 25 }]);
+    const result = await readCalendarVpInflow(prisma, 'w', [{ ...plan('p', ['a'], [['a', 5, 0]]), trackingEndsAt: end }]);
+    expect(result.get('p')?.joined).toBe(20);
+  });
+
+  it('hides a metric when any target is unobserved instead of a partial total', async () => {
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 0, requestedCount: 0, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+      { id: 'b', joinedCount: 0, requestedCount: 0, joinedObserved: null, requestedObserved: null, joinedObservedAt: null, requestedObservedAt: null },
+    ]);
+    expect((await readCalendarVpInflow(prisma, 'w', [plan('p', ['a', 'b'])])).has('p')).toBe(false);
   });
 });
