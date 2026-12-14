@@ -33,7 +33,6 @@ import {
 } from './dashboard-ad-sale-recognition';
 import { valueDashboardTransactions } from './dashboard-transaction-valuation';
 import {
-  buildDashboardCategoryBreakdown,
   buildDashboardCashFlowBreakdown,
   isDashboardAdvertisingRevenueTransaction,
   isDashboardBalanceAdjustmentTransaction,
@@ -541,15 +540,6 @@ export class DashboardService {
       activeSubscribersEstimate,
       anomalousChannelsCount,
       dailyTrend,
-      categoryBreakdown: buildDashboardCategoryBreakdown(
-        [
-          ...periodRevenueTransactions,
-          ...periodExpenseTransactions,
-          ...periodInvestmentTransactions,
-          ...excludedBalanceAdjustmentTransactions,
-        ],
-        access?.sales !== false,
-      ),
       accountBalances: accountRows
         .map((row) => ({
           id: row.account.id,
