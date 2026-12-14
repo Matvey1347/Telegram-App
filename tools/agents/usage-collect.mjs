@@ -270,6 +270,7 @@ export function claudeSessions(projectsDir, sinceMs) {
       };
       const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
       row.at = j.timestamp ?? row.at;
+      row.context = parts.input + parts.cacheWrite + parts.cacheRead;
       row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
       row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
       row.outputTokens += parts.output;
