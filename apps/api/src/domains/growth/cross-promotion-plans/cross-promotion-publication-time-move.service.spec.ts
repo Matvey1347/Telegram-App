@@ -137,6 +137,21 @@ function setup(status = 'SCHEDULED') {
 }
 
 describe('CrossPromotionPublicationTimeMoveService', () => {
+  it('does not move another workspace plan', async () => {
+    const { service, prisma, moves } = setup();
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(null);
+
+    await expect(
+      service.move('user-1', 'plan-1', 'pub-1', { from, to }),
+    ).rejects.toThrow('Cross-promotion plan not found');
+    expect(prisma.crossPromotionPlan.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'plan-1', workspaceId: 'ws-test-2' },
+      }),
+    );
+    expect(moves.request).not.toHaveBeenCalled();
+  });
+
   it('moves the planned deletion with the time, keeping the hours up', async () => {
     const { deletions, move } = setup();
 
