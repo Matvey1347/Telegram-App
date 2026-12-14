@@ -42,11 +42,19 @@ describe('readCalendarVpInflow', () => {
     expect(findMany).not.toHaveBeenCalled();
   });
 
-  it('keeps arrived requests after they were admitted (peak, not current pending)', async () => {
+  it('does not credit an active plan with an earlier campaign\'s peak on a reused link', async () => {
     const { prisma } = prismaWith([
       { id: 'a', joinedCount: 10, requestedCount: 0, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
-    ], [['a', 10]]);
-    expect((await readCalendarVpInflow(prisma, 'w', [plan('p', ['a'])])).get('p')?.requests).toBe(10);
+    ], [['a', 80]]);
+    expect((await readCalendarVpInflow(prisma, 'w', [plan('p', ['a'], [['a', 10, 0]])])).get('p')?.requests).toBe(0);
+  });
+
+  it('hides joined when the only snapshot predates the plan', async () => {
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 90, requestedCount: 0, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+    ], [], [{ inviteLinkId: 'a', syncedAt: new Date('2026-01-10T00:00:00Z'), joinedCount: 0, requestedCount: 0 }]);
+    const result = await readCalendarVpInflow(prisma, 'w', [{ ...plan('p', ['a']), scheduledAt: new Date('2026-01-30T00:00:00Z'), trackingEndsAt: new Date('2026-02-01T00:00:00Z') }]);
+    expect(result.get('p')?.joined ?? null).toBeNull();
   });
 
   it('uses the link snapshot at tracking end, not later campaigns on the same link', async () => {
