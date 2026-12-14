@@ -4,7 +4,7 @@ import type {
   MutualPromotionFolderParticipantStats,
   MutualPromotionParticipantRole,
 } from "@telegram-system/shared";
-import { formatMoney } from "@/lib/features/finance/money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 
 function Count({
   value,
@@ -41,7 +41,18 @@ export function MutualPromotionParticipantAttribution({
         value={<Count value={stats.acquiredCount} prefix="+" />}
         detail={
           role === "PAID"
-            ? `${stats.subscriberPrice == null ? "—" : formatMoney(stats.subscriberPrice, stats.currency)} / attributed arrival`
+            ? <>
+                {stats.subscriberPrice != null && stats.currency ? (
+                  <DisplayMoneyAmount
+                    compact={false}
+                    money={{
+                      amount: String(stats.subscriberPrice),
+                      currency: stats.currency,
+                      rateUnavailable: stats.rateUnavailable,
+                    }}
+                  />
+                ) : "—"}{" / attributed arrival"}
+              </>
             : undefined
         }
       />
@@ -72,7 +83,7 @@ function AttributionMetric({
   icon: ReactNode;
   label: string;
   value: ReactNode;
-  detail?: string;
+  detail?: ReactNode;
 }) {
   return (
     <div className="min-w-0 rounded-lg bg-neutral-900/50 p-2">

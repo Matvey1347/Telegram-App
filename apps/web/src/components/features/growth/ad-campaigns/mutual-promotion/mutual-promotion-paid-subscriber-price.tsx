@@ -1,5 +1,6 @@
 import type { MutualPromotionFolderListItem } from "@telegram-system/shared";
 import { Tooltip } from "@/components/ui/primitives";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { formatCompactMoney } from "@/lib/features/finance/money";
 
 type Channel = MutualPromotionFolderListItem["channels"][number];
@@ -11,7 +12,7 @@ export function MutualPromotionPaidSubscriberPrice({
   channel: Channel;
 }) {
   const price = channel.stats.subscriberPrice;
-  if (channel.role !== "PAID" || price == null) return <>—</>;
+  if (channel.role !== "PAID" || price == null || !channel.stats.currency) return <>—</>;
 
   const displayPrice = formatCompactMoney(price, channel.stats.currency);
   const tone = paidSubscriberKpiTone(channel);
@@ -31,7 +32,13 @@ export function MutualPromotionPaidSubscriberPrice({
         className={`cursor-help truncate font-semibold tabular-nums underline decoration-dotted underline-offset-2 ${toneClass}`}
         aria-label={`${displayPrice}. Attributed arrival KPI: ${kpiToneLabel(tone)}`}
       >
-        {displayPrice}
+        <DisplayMoneyAmount
+          money={{
+            amount: String(price),
+            currency: channel.stats.currency,
+            rateUnavailable: channel.stats.rateUnavailable,
+          }}
+        />
       </button>
     </Tooltip>
   );
@@ -56,6 +63,7 @@ function PaidSubscriberKpiTooltip({
   return (
     <div className="w-72 space-y-2">
       <div className="font-semibold text-white">KPI ({kpi.currency})</div>
+      {kpi.rateUnavailable ? <p className="text-amber-300">Exchange rate unavailable</p> : null}
       <div className="flex flex-wrap gap-1.5">
         <KpiChip tone="target" label={`target ${target}`} />
         <KpiChip tone="ok" label={`ok ${acceptable}`} />

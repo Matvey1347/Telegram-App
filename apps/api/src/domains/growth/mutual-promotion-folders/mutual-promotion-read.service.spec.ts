@@ -5,8 +5,9 @@ import { MutualPromotionStatisticsService } from './mutual-promotion-statistics.
 describe('MutualPromotionReadService', () => {
   afterEach(() => jest.useRealTimers());
 
-  it('includes compact channel summaries in the folder list', async () => {
+  it.each([undefined, 'USD', 'EUR'])('includes compact channel summaries in %s', async (displayCurrency) => {
     jest.useFakeTimers().setSystemTime(new Date('2026-09-09T08:00:00.000Z'));
+    const paidAt = new Date('2026-09-07T08:00:00.000Z');
     const prisma = {
       telegramInviteLinkSnapshot: { groupBy: jest.fn().mockResolvedValue([{ inviteLinkId: 'link-1', _max: { requestedCount: 14 } }]) },
       mutualPromotionFolder: {
@@ -52,6 +53,7 @@ describe('MutualPromotionReadService', () => {
                   id: 'transaction-1',
                   accountId: 'account-1',
                   amount: 50,
+                  date: paidAt,
                   currency: 'UAH',
                   amountInPrimaryCurrency: 50,
                   account: { name: 'Main' },
@@ -67,6 +69,9 @@ describe('MutualPromotionReadService', () => {
           .mockResolvedValueOnce(3),
       },
     };
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(new Map([
+      [paidAt.toISOString(), { getRate: (_from: string, to: string) => to === 'USD' ? 0.025 : null }],
+    ]));
     const service = new MutualPromotionReadService(
       prisma as never,
       {
@@ -74,9 +79,12 @@ describe('MutualPromotionReadService', () => {
       } as never,
       new MutualPromotionStatisticsService(),
       {} as never,
+      { prepareHistoricalRateSources } as never,
     );
 
-    const result = await service.list('user-1', { page: 1, pageSize: 10 });
+    const result = await service.list('user-1', { page: 1, pageSize: 10, displayCurrency });
+    const currency = displayCurrency === 'USD' ? 'USD' : 'UAH';
+    const missingRate = displayCurrency === 'EUR' ? { rateUnavailable: true } : {};
 
     expect(result.items[0].channels).toEqual([
       {
@@ -86,12 +94,13 @@ describe('MutualPromotionReadService', () => {
         photoUrl: 'https://example.com/channel.jpg',
         role: 'PAID',
         kpi: {
-          currency: 'UAH',
+          currency,
+          ...missingRate,
           targetFrom: null,
-          targetTo: 9,
+          targetTo: currency === 'USD' ? 0.225 : 9,
           acceptableFrom: null,
           acceptableTo: null,
-          stopFrom: 12,
+          stopFrom: currency === 'USD' ? 0.3 : 12,
           stopTo: null,
         },
         stats: expect.objectContaining({
@@ -102,11 +111,17 @@ describe('MutualPromotionReadService', () => {
           joinedCount: 5,
           unsubscribedCount: null,
           audienceDelta: null,
-          subscriberPrice: 10,
-          currency: 'UAH',
+          subscriberPrice: currency === 'USD' ? 0.25 : 10,
+          currency,
+          ...missingRate,
         }),
       },
     ]);
+    if (displayCurrency) {
+      expect(prepareHistoricalRateSources).toHaveBeenCalledWith('workspace-1', [paidAt, paidAt, paidAt]);
+    } else {
+      expect(prepareHistoricalRateSources).not.toHaveBeenCalled();
+    }
     expect(prisma.mutualPromotionFolder.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
         where: {
