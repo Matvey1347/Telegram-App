@@ -61,7 +61,6 @@ export type CreateCrossPromotionPlanPayload = {
   partnerTelegramUsername?: string | null;
   title: string;
   publisherChannelIds: string[];
-  partnerChannelIds: string[];
   targets: CrossPromotionTargetInput[];
   publicationPost: CrossPromotionPlacementPost;
   scheduledAt: string;
@@ -82,6 +81,8 @@ export type CrossPromotionSchedulingProgress = {
 
 export type CrossPromotionPlan = CreateCrossPromotionPlanPayload & {
   id: string;
+  /** Historical partner channels retained for existing promotions. */
+  partnerChannelIds: string[];
   nextDueAt?: string | null;
   iconPresentation: ResolvedEmoji | null;
   advertiser?: {

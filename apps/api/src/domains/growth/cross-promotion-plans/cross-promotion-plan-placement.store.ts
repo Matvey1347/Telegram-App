@@ -453,7 +453,6 @@ export class CrossPromotionPlanPlacementStore {
         partnerTelegramUsername: true,
         title: true,
         publisherChannelIds: true,
-        partnerChannelIds: true,
         targets: true,
         publicationPost: true,
         scheduledAt: true,
@@ -481,7 +480,6 @@ export class CrossPromotionPlanPlacementStore {
         partnerTelegramUsername: row.partnerTelegramUsername,
         title: row.title,
         publisherChannelIds: row.publisherChannelIds,
-        partnerChannelIds: row.partnerChannelIds,
         targets: json<CrossPromotionTargetInput[]>(row.targets, []),
         publicationPost:
           row.publicationPost as CreateCrossPromotionPlanDto['publicationPost'],
