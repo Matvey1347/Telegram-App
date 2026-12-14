@@ -172,6 +172,7 @@ export function createTelegramChannelsApi({
       lifecycle: "active" | "test" | "archive" = "active",
       owned?: boolean,
       fresh = false,
+      displayCurrency?: string,
     ) =>
       (
         await api.get<TelegramChannelListResponse>("/telegram-channels", {
@@ -180,6 +181,7 @@ export function createTelegramChannelsApi({
             archived: lifecycle === "archive",
             test: lifecycle === "test",
             owned,
+            displayCurrency,
             page: 1, pageSize: 100,
           },
         })

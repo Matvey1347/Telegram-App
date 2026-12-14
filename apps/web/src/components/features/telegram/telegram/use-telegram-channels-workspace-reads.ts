@@ -32,6 +32,7 @@ export function useTelegramChannelsWorkspaceReads({
   exportOpen: boolean;
 }) {
   const displayCurrency = useFinanceValuationCurrency();
+  const channelCurrency = tab === "channels" ? displayCurrency : undefined;
   const networkCurrency = tab === "networks" ? displayCurrency : undefined;
   const {
     data: channelsResponse,
@@ -42,11 +43,12 @@ export function useTelegramChannelsWorkspaceReads({
       ...telegramChannelKeys.lifecycleList(
         lifecycleTab,
         true,
+        channelCurrency,
       ),
       CHANNEL_CARD_READ_MODEL_VERSION,
     ],
     queryFn: () =>
-      telegramChannelsApi.listWithCounts(lifecycleTab, true, true),
+      telegramChannelsApi.listWithCounts(lifecycleTab, true, true, channelCurrency),
     // Keep rendering persisted cards while the active list is refreshed.
     staleTime: 60_000,
     refetchOnMount: "always",

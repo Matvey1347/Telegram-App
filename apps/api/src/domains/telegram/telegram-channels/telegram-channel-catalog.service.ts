@@ -433,8 +433,20 @@ export class TelegramChannelCatalogService {
         },
       };
     });
+    const displayCards = query.displayCurrency
+      ? await this.telegramChannelFinancialReadService.displayCards(
+          workspaceId, query.displayCurrency, channels.map((channel) => ({
+            assetEconomics: financialSummaryByChannel.get(channel.id)?.assetEconomics,
+            adBaseCpm: channel.adBaseCpm,
+            adBaseCurrency: channel.adBaseCurrency,
+          })),
+        )
+      : undefined;
+    const displayedItems = displayCards
+      ? items.map((item, index) => ({ ...item, preview: { ...item.preview, ...displayCards[index] } }))
+      : items;
     return {
-      ...createPaginatedResponse(items, totalItems, pagination),
+      ...createPaginatedResponse(displayedItems, totalItems, pagination),
       counts: { active: activeCount, test: testCount, archived: archivedCount },
     };
   }

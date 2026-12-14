@@ -561,6 +561,22 @@ describe("ChannelEconomicsSummary", () => {
     expect(screen.queryByText("Not enough data")).not.toBeInTheDocument();
   });
 
+  it("uses server-valued card economics and marks a native CPM with no rate", () => {
+    render(<ChannelEconomicsSummary channel={{
+      id: "channel", title: "Channel", adBaseCpm: 3, adBaseCurrency: "EUR",
+      preview: {
+        financialSummary: { assetEconomics: { currency: "UAH", invested: 1_000, revenue: 800 } },
+        displayAssetEconomics: { currency: "USD", invested: 25, revenue: 20 },
+        displayAdBaseCpm: { amount: "3", currency: "EUR", rateUnavailable: true },
+      },
+    } as TelegramChannel} />);
+
+    expect(screen.getByText("20 USD")).toBeVisible();
+    expect(screen.queryByText("800 UAH")).not.toBeInTheDocument();
+    expect(screen.getByText(/3\.00 €/)).toBeVisible();
+    expect(screen.getByText("Exchange rate unavailable")).toBeVisible();
+  });
+
   it("explains how many mature post samples are missing for a new channel", () => {
     render(
       <ChannelEconomicsSummary
