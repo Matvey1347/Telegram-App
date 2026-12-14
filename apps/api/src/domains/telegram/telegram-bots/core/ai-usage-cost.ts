@@ -22,20 +22,40 @@ export type AiTokenUsage = {
 };
 
 export function priceAiUsage(model: string, usage: AiTokenUsage) {
+  const validCount = (value: number | undefined): value is number =>
+    value !== undefined &&
+    Number.isSafeInteger(value) &&
+    value >= 0 &&
+    value <= 2147483647;
+  const safeUsage = Object.fromEntries(
+    Object.entries(usage).map(([key, value]) => [
+      key,
+      validCount(value) ? value : null,
+    ]),
+  ) as { [K in keyof AiTokenUsage]?: number | null };
   const price = prices[model];
   if (!price)
     return {
-      ...usage,
+      ...safeUsage,
       pricingVersion: null,
       estimatedCostMicros: null,
       inputPriceMicrosPerMillion: null,
       cachedInputPriceMicrosPerMillion: null,
       outputPriceMicrosPerMillion: null,
     };
-  const hasUsage = Object.values(usage).some((value) => value != null);
-  if (!hasUsage) {
+  const audio = model === AI_MODEL_POLICY.VOICE_TRANSCRIPTION;
+  const input = audio ? usage.inputAudioTokens : usage.inputTokens;
+  const output = audio ? usage.outputAudioTokens : usage.outputTokens;
+  const cached =
+    usage.cachedInputTokens === undefined ? 0 : usage.cachedInputTokens;
+  if (
+    !validCount(input) ||
+    !validCount(output) ||
+    !validCount(cached) ||
+    cached > input
+  ) {
     return {
-      ...usage,
+      ...safeUsage,
       pricingVersion: PRICING_VERSION,
       estimatedCostMicros: null,
       inputPriceMicrosPerMillion: price.input,
@@ -43,10 +63,8 @@ export function priceAiUsage(model: string, usage: AiTokenUsage) {
       outputPriceMicrosPerMillion: price.output,
     };
   }
-  const cached = Math.min(usage.cachedInputTokens || 0, usage.inputTokens || 0);
-  const regularInput = Math.max(0, (usage.inputTokens || 0) - cached);
-  const billableInput = usage.inputAudioTokens ?? regularInput;
-  const billableOutput = usage.outputAudioTokens ?? (usage.outputTokens || 0);
+  const billableInput = input - cached;
+  const billableOutput = output;
   const estimatedCostMicros = Math.round(
     (billableInput * price.input +
       cached * price.cached +
@@ -54,7 +72,7 @@ export function priceAiUsage(model: string, usage: AiTokenUsage) {
       1_000_000,
   );
   return {
-    ...usage,
+    ...safeUsage,
     pricingVersion: PRICING_VERSION,
     estimatedCostMicros,
     inputPriceMicrosPerMillion: price.input,
