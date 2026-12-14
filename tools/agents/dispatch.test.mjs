@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { plan } from "./dispatch.mjs";
+import { LIMITS, backoffMs, launchOutcome, plan, prTaskId } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -29,4 +29,44 @@ test("stops on low free memory and after repeated attempts on the same task", ()
   const now = 10_000_000_000;
   const out = plan({ tasks, threads: [], now, state: { "n:verify:1": 3 } }).launch.map((l) => l.task.id);
   assert.deepEqual(out, [2]);
+});
+
+test("a task with an open PR is never built or verified again, only one finish run continues it", () => {
+  const tasks = [t(119, "queued"), t(59, "accepting"), t(96, "in_progress"), t(5, "queued")];
+  const prs = [{ head: "r119-build-mxnraoib" }, { head: "r119-build-mxn1k7zl" }, { head: "v59-verify-retry" }, { head: "t3/task-96-x" }];
+  const { launch } = plan({ tasks, threads: [], prs, load: 1 });
+  const by = (id) => launch.filter((l) => l.task.id === id).map((l) => l.lane);
+  assert.deepEqual(by(119), ["finish"]);
+  assert.deepEqual(by(59), ["finish"]);
+  assert.deepEqual(by(96), ["finish"]);
+  assert.deepEqual(by(5), ["build"]);
+  const busy = plan({ tasks, threads: [{ title: "R119 · x", status: "running" }], prs, load: 1 }).launch;
+  assert.ok(!busy.some((l) => l.task.id === 119), "live thread blocks every lane");
+});
+
+test("open PR task ids come from r/v/task- heads or an R/V title", () => {
+  assert.equal(prTaskId({ head: "r133-crm-currency" }), 133);
+  assert.equal(prTaskId({ head: "t3/r100-t3-spend" }), 100);
+  assert.equal(prTaskId({ head: "task-135-in-progress" }), 135);
+  assert.equal(prTaskId({ head: "claude/project-thread-ma5pir", title: "R137 · Скиллы" }), 137);
+  assert.equal(prTaskId({ head: "docs/prod-testing-rules", title: "docs: rules" }), null);
+});
+
+test("attempts back off exponentially across lanes", () => {
+  const tasks = [t(1, "in_progress")];
+  const now = 10_000_000_000;
+  const after = (ms, n) => plan({ tasks, threads: [], now, state: { "build:1": now - ms, "n:build:1": n }, load: 1 }).launch.length;
+  assert.equal(backoffMs(1), LIMITS.cooldownMs);
+  assert.equal(backoffMs(2), 2 * LIMITS.cooldownMs);
+  assert.equal(after(LIMITS.cooldownMs + 1, 1), 1);
+  assert.equal(after(LIMITS.cooldownMs + 1, 2), 0, "second retry waits twice as long");
+  assert.equal(after(2 * LIMITS.cooldownMs + 1, 2), 1);
+});
+
+test("a launch counts only when delegate reports a started thread", () => {
+  assert.deepEqual(launchOutcome(() => 'starting\n{\n  "provider": "codex_2",\n  "threadId": "mcp:abc"\n}\n'), { started: true, threadId: "mcp:abc" });
+  assert.equal(launchOutcome(() => "{}").started, false);
+  const limits = Object.assign(new Error("exit 75"), { status: 75, stderr: "Every provider is out of usage." });
+  assert.deepEqual(launchOutcome(() => { throw limits; }), { started: false, reason: "limits" });
+  assert.equal(launchOutcome(() => { throw Object.assign(new Error("x"), { status: 1, stderr: "boom" }); }).reason, "boom");
 });

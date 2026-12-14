@@ -3,6 +3,10 @@
 // full so progress does not depend on one coordinator thread: verify (tasks on
 // prod waiting for an agent check), finish (in_progress with no live thread),
 // build (queued with all dependencies met) and a reserved Groshly lane.
+// One task never gets two threads or PRs: a task with an open PR or a live
+// thread is only continued by a single finish run. A launch counts only when
+// delegate.mjs reports a started thread; repeated attempts back off
+// exponentially.
 // Usage: dispatch.mjs [--once|--watch] [--dry-run]
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
@@ -16,23 +20,37 @@ export const LIMITS = { total: 12, verify: 5, finish: 3, groshlyMin: 2, cooldown
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
-  finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново: найди, что сделано, доведи до зелёного CI и мержа.",
+  finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него.",
   verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
 };
 const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Проверки на проде делай на главном business workspace владельца (тестовые workspace и БД не запрашивай): все созданные для теста данные помечай как тестовые (уникальный маркер), записывай их ID и сразу после завершения проверки этой задачи удаляй обычными потоками приложения и проверяй, что их нет. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2.`;
 
-export function plan({ tasks, threads, state = {}, now = Date.now(), load = 0, freeMemPct = 100, limits = LIMITS }) {
+// Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
+// a prefix such as t3/), or a title starting with R<id>/V<id>.
+export function prTaskId(pr) {
+  const head = /^(?:[\w.-]+\/)?(?:r|v|task-)(\d+)-/i.exec(pr.head ?? "")?.[1];
+  return Number(head ?? /^(?:R|V)(\d+)\b/.exec(pr.title ?? "")?.[1]) || null;
+}
+
+// Wait after the n-th attempt: cooldown, then doubled per further attempt.
+export const backoffMs = (n, limits = LIMITS) => (n <= 0 ? 0 : limits.cooldownMs * 2 ** (n - 1));
+
+export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), load = 0, freeMemPct = 100, limits = LIMITS }) {
   if (load > limits.maxLoad) return { launch: [], reason: "load" };
   if (freeMemPct < limits.minFreeMemPct) return { launch: [], reason: "memory" };
   const live = threads.filter((t) => LIVE.includes(t.status) && !t.settled);
   const liveIds = new Set(live.map((t) => /^(?:R|V)(\d+)\b/.exec(t.title)?.[1]).filter(Boolean).map(Number));
-  const cool = (id, lane) => now - (state[`${lane}:${id}`] ?? 0) < limits.cooldownMs || (state[`n:${lane}:${id}`] ?? 0) >= limits.maxAttempts;
+  const prIds = new Set(prs.map(prTaskId).filter(Boolean));
+  const last = (id) => Math.max(...["build", "finish", "verify"].map((l) => state[`${l}:${id}`] ?? 0));
+  const tries = (id) => Math.max(last(id) ? 1 : 0, ...["build", "finish", "verify"].map((l) => state[`n:${l}:${id}`] ?? 0));
+  const cool = (id) => now - last(id) < backoffMs(tries(id), limits) || tries(id) >= limits.maxAttempts;
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
-  const free = (t, lane) => !liveIds.has(t.id) && !cool(t.id, lane);
+  const free = (t) => !liveIds.has(t.id) && !cool(t.id);
+  const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
   const lanes = {
-    verify: tasks.filter((t) => t.status === "accepting" && free(t, "verify")),
-    finish: tasks.filter((t) => t.status === "in_progress" && free(t, "finish")),
-    build: tasks.filter((t) => t.status === "queued" && (t.depends ?? []).every((d) => okIds.has(d)) && free(t, "build")),
+    verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && free(t)),
+    finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free(t)),
+    build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free(t)),
   };
   // Stage order: "fix what is broken" (1) first; later stages only start when no stage-1 task is ready.
   for (const lane of ["finish", "build"]) lanes[lane].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || (a.order ?? 0) - (b.order ?? 0));
@@ -67,6 +85,38 @@ function sh(cmd, args, opts = {}) {
   return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", ...opts });
 }
 
+// delegate.mjs prints the started thread as JSON on stdout and exits 75 when
+// every provider is out of usage; anything else did not start a thread.
+export function launchOutcome(run) {
+  try {
+    const out = run();
+    const json = /\{[\s\S]*\}/.exec(out ?? "")?.[0];
+    const parsed = json ? JSON.parse(json) : {};
+    return parsed.threadId && !parsed.error ? { started: true, threadId: parsed.threadId } : { started: false, reason: "no-thread" };
+  } catch (e) {
+    if (e.status === 75) return { started: false, reason: "limits" };
+    return { started: false, reason: String(e.stderr || e.message).trim().slice(0, 200) };
+  }
+}
+
+// Open PRs through the GitHub API with the git credential helper's token,
+// read inside this process and never printed.
+async function openPullRequests() {
+  const cred = sh("git", ["credential", "fill"], { input: "protocol=https\nhost=github.com\n\n" });
+  const token = /^password=(.*)$/m.exec(cred)?.[1];
+  const repo = /github\.com[/:]([^/]+\/[^/.]+)/.exec(sh("git", ["remote", "get-url", "origin"]))?.[1];
+  if (!token || !repo) throw new Error("no GitHub credential or remote");
+  const all = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await fetch(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=100&page=${page}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" } });
+    if (!r.ok) throw new Error(`GitHub ${r.status}`);
+    const body = await r.json();
+    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title })));
+    if (body.length < 100) break;
+  }
+  return all;
+}
+
 // Real memory pressure, not swap: macOS keeps stale swap pages after a peak and
 // never returns them, so swap size says nothing about current headroom.
 function freeMemPct() {
@@ -79,9 +129,16 @@ export async function tick({ dryRun = false } = {}) {
   const threads = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]))
     .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
   const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
-  const verdict = plan({ tasks, threads, state, load: loadavg()[0], freeMemPct: freeMemPct() });
+  let prs;
+  try { prs = await openPullRequests(); } catch (e) {
+    console.log(JSON.stringify({ at: new Date().toISOString(), reason: "github", error: String(e.message).slice(0, 120), launched: [] }));
+    return;
+  }
+  const verdict = plan({ tasks, threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
   const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
   const log = [];
+  const started = [];
+  let reason = verdict.reason;
   for (const { lane, task } of verdict.launch) {
     const entry = `${lane}:${task.id}`;
     log.push(entry);
@@ -95,11 +152,13 @@ export async function tick({ dryRun = false } = {}) {
       ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
-    try { sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }); state[entry] = Date.now(); state[`n:${entry}`] = (state[`n:${entry}`] ?? 0) + 1; }
-    catch (e) { console.error(`launch ${entry} failed: ${String(e.stderr || e.message).slice(0, 200)}`); }
+    const outcome = launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
+    if (outcome.started) { state[entry] = Date.now(); state[`n:${entry}`] = (state[`n:${entry}`] ?? 0) + 1; started.push(entry); }
+    else console.error(`launch ${entry} not started: ${outcome.reason}`);
+    if (outcome.reason === "limits") { reason = "limits"; break; }
   }
   if (!dryRun) writeFileSync(STATE, JSON.stringify(state));
-  console.log(JSON.stringify({ at: new Date().toISOString(), reason: verdict.reason, live: verdict.live, launched: log }));
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, planned: log, launched: dryRun ? log : started }));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
