@@ -896,6 +896,41 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     },
   );
 
+  it('round-trips an expense, a foreign cash refund and its remaining debt', async () => {
+    const source = await fixture();
+    const target = await fixture();
+    const { importer, debts } = portability(db, { usd: 1, gbp: 4 });
+    const { ledger } = service(db);
+    await db.financeAccount.update({ where: { id: source.account.id }, data: { currency: 'PLN' } });
+    const cash = await db.financeAccount.create({
+      data: { profileId: source.profile.id, name: 'Euro cash', currency: 'EUR', type: 'CASH' },
+    });
+    const { transaction } = await debts.createSharedExpense(source.profile.id, {
+      accountId: source.account.id, amount: '120', occurredAt: '2026-01-02T12:00:00.000Z',
+      description: `QA ${randomUUID()}`,
+      participants: [{ name: 'Ana', amount: '31', dueDate: '2027-01-01', refund: { accountId: cash.id, amount: '7.5' } }],
+    });
+    const document = await exportFinanceData(db as never, source.profile.id);
+    const corrupted = structuredClone(document);
+    corrupted.data.transactions!.find((item) => item.refund)!.refund!.expenseRef = randomUUID();
+    await expect(importer.import(target.profile.id, corrupted, () => undefined, new AbortController().signal))
+      .rejects.toMatchObject({ status: 400 });
+    await importer.import(target.profile.id, document, () => undefined, new AbortController().signal);
+    const imported = await db.financeTransaction.findFirstOrThrow({
+      where: { profileId: target.profile.id, description: transaction.description, type: 'EXPENSE' },
+    });
+    const detail = await ledger.detail(target.profile.id, imported.id);
+    expect(detail).toMatchObject({
+      amount: '120', economicAmount: '89',
+      sharedParticipants: [{ name: 'Ana', amount: '31', refund: { amount: '7.5' } }],
+      refunds: [{ currency: 'EUR', accountName: 'Euro cash', amount: '7.5', amountInExpenseCurrency: '30' }],
+    });
+    const refundAccount = detail.refunds![0].accountId;
+    expect(await ledger.account(target.profile.id, refundAccount)).toMatchObject({ balance: '7.5' });
+    await debts.removeSharedExpenseTransaction(target.profile.id, imported.id);
+    expect(await ledger.account(target.profile.id, refundAccount)).toMatchObject({ balance: '0' });
+  });
+
   it.each(['active', 'reversed', 'removed-before-receipt'])('handles %s growth through removal and portability', async (state) => {
     const source = await fixture('OWED_TO_ME');
     const target = await fixture();
