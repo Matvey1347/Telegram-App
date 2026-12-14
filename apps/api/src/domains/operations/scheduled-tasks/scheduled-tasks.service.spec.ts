@@ -816,4 +816,39 @@ describe('ScheduledTasksService', () => {
     await pending;
     expect(prisma.scheduledTaskConfig.updateMany).not.toHaveBeenCalled();
   });
+  it('never runs more than two maintenance works, even after hand-off deadlines', async () => {
+    const { service } = setup();
+    type Slot = <T>(work: () => Promise<T>) => Promise<T>;
+    const slot = (
+      service as unknown as { withMaintenanceSlot: Slot }
+    ).withMaintenanceSlot.bind(service);
+    const releases: Array<() => void> = [];
+    const started: number[] = [];
+    const job = (n: number) =>
+      slot(
+        () =>
+          new Promise<void>((resolve) => {
+            started.push(n);
+            releases.push(resolve);
+          }),
+      );
+    const all = [job(1), job(2), job(3)];
+    await jest.advanceTimersByTimeAsync(0);
+    expect(started).toEqual([1]);
+    // Job 1 stalls past the limit: job 2 takes over, job 3 keeps waiting.
+    await jest.advanceTimersByTimeAsync(service.startupStepLimitMs);
+    expect(started).toEqual([1, 2]);
+    await jest.advanceTimersByTimeAsync(5 * service.startupStepLimitMs);
+    expect(started).toEqual([1, 2]);
+    // Only once one live work has settled can the next hand-off admit job 3.
+    releases[0]();
+    await jest.advanceTimersByTimeAsync(0);
+    expect(started).toEqual([1, 2]);
+    await jest.advanceTimersByTimeAsync(service.startupStepLimitMs);
+    expect(started).toEqual([1, 2, 3]);
+    releases[1]();
+    releases[2]();
+    await Promise.all(all);
+    service.onApplicationShutdown();
+  });
 });
