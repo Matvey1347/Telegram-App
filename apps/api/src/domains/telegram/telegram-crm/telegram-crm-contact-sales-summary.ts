@@ -1,3 +1,6 @@
+import type { DisplayMoney } from '@telegram-system/shared';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import {
   Prisma,
   TelegramAdSalePaymentStatus,
@@ -16,7 +19,7 @@ export type CrmContactSalesSummary = {
   paidSalesCount: number;
   completedSalesCount: number;
   totalPlacementsCount: number;
-  revenueByCurrency: Array<{ currency: string; amount: string }>;
+  revenueByCurrency: DisplayMoney[];
   purchasedChannels: Array<{
     id: string;
     title: string;
@@ -62,6 +65,7 @@ export async function loadCrmContactSalesSummaries(
   prisma: PrismaService,
   workspaceId: string,
   contacts: ContactIdentity[],
+  display?: { target: string; conversion: CurrencyConversionService },
 ) {
   const summaries = new Map<string, CrmContactSalesSummary>();
   if (!contacts.length) return summaries;
@@ -144,12 +148,27 @@ export async function loadCrmContactSalesSummaries(
       payments: {
         where: { status: { not: TelegramAdSalePaymentStatus.VOIDED } },
         select: {
+          id: true,
           amount: true,
           currency: true,
+          paidAt: true,
         },
       },
     },
   });
+  const valuedPayments = display
+    ? await valueDatedMoney(
+        display.conversion,
+        workspaceId,
+        display.target,
+        sales.flatMap((sale) => sale.payments.map((payment) => ({
+          id: payment.id,
+          amount: payment.amount.toString(),
+          currency: payment.currency.trim().toUpperCase(),
+          date: payment.paidAt,
+        }))),
+      )
+    : undefined;
   const audienceNetworks = prisma.telegramChannelNetwork
     ? await prisma.telegramChannelNetwork.findMany({
         where: {
@@ -221,10 +240,13 @@ export async function loadCrmContactSalesSummaries(
     if (hasReceivedPayment || sale.status === TelegramAdSaleStatus.COMPLETED) {
       summary.paidSalesCount += 1;
     }
-    summary.revenueByCurrency = mergeRevenue(
-      summary.revenueByCurrency,
-      sale.payments,
-    );
+    summary.revenueByCurrency = sumDisplayMoney([
+      ...summary.revenueByCurrency,
+      ...sale.payments.map((payment) => valuedPayments?.get(payment.id) ?? {
+        amount: payment.amount.toString(),
+        currency: payment.currency.trim().toUpperCase(),
+      }),
+    ]);
     summaries.set(contactId, summary);
   }
   for (const summary of summaries.values()) {
@@ -279,23 +301,4 @@ function uniqueContactIdsByUsername(contacts: ContactIdentity[]) {
   }
   for (const username of ambiguous) result.delete(username);
   return result;
-}
-
-function mergeRevenue(
-  current: CrmContactSalesSummary['revenueByCurrency'],
-  payments: Array<{ amount: Prisma.Decimal; currency: string }>,
-) {
-  const totals = new Map(
-    current.map((item) => [item.currency, new Prisma.Decimal(item.amount)]),
-  );
-  for (const payment of payments) {
-    const currency = payment.currency.trim().toUpperCase();
-    totals.set(
-      currency,
-      (totals.get(currency) ?? new Prisma.Decimal(0)).add(payment.amount),
-    );
-  }
-  return [...totals.entries()]
-    .sort(([left], [right]) => left.localeCompare(right))
-    .map(([currency, amount]) => ({ currency, amount: amount.toFixed() }));
 }
