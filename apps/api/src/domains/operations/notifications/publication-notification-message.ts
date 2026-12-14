@@ -1,5 +1,9 @@
 import type { PublicationNotificationChannel, PublicationNotificationLine, PublicationNotificationPart, ResolvedEmoji } from '@telegram-system/shared';
 import { iconToResolvedEmoji, type ResolvedEmojiIconSource } from '../../../common/icons/resolved-emoji';
+import {
+  autopilotReportIcon,
+  type AutopilotReportIcon,
+} from './autopilot-report-icons';
 
 const iconSelect = { id: true, type: true, name: true, emoji: true, imageUrl: true } as const;
 
@@ -68,35 +72,85 @@ export function autopilotReportLines(
   channel: PublicationNotificationChannel & { href?: string },
   metrics?: AutopilotReportMetrics,
 ): PublicationNotificationLine[] {
-  const heading = { text: channel.title, href: channel.href, icon: channel.iconPresentation, strong: true };
-  if (!metrics) return [heading, { icon: unicode('⚠️'), text: 'Сбой автопилота' }];
+  const heading = {
+    text: channel.title,
+    href: channel.href,
+    icon: channel.iconPresentation,
+    strong: true,
+  };
+  const failure = {
+    icon: autopilotReportIcon('error'),
+    text: 'Сбой автопилота',
+    strong: true,
+  };
+  if (!metrics) return [heading, failure];
   const costs = metrics.costBreakdown;
   const money = (amount: string | null | undefined, unknown = 0) =>
-    amount == null ? 'уточняется' :
-      `$${amount}${unknown ? ' · есть неподтверждённые расходы' : ''}`;
-  const costLine = (label: string, amount: string | null | undefined, unknown?: number, icon?: string) => ({
-    ...(icon && { icon: unicode(icon) }),
+    amount == null
+      ? 'уточняется'
+      : `$${amount}${unknown ? ' · есть неподтверждённые расходы' : ''}`;
+  const costLine = (
+    icon: AutopilotReportIcon,
+    label: string,
+    amount: string | null | undefined,
+    unknown?: number,
+  ): PublicationNotificationLine => ({
+    icon: autopilotReportIcon(icon),
     text: `${label} · ${money(amount, unknown)}`,
     indent: true,
   });
   return [
     heading,
-    ...(metrics.coverageDays === null ? [{ icon: unicode('⚠️'), text: 'Сбой автопилота' }] : [
-      { icon: unicode('📝'), text: `Черновики · +${metrics.generated}` },
-      { icon: unicode('📅'), text: `В расписании · +${metrics.scheduled}` },
-      { icon: unicode('📦'), text: `Запас · ${metrics.readyDrafts} черн. · ${metrics.coverageDays} дн.` },
-    ]),
-    ...(metrics.errorCount ? [
-      { text: '' },
-      { icon: unicode('💳'), text: 'Расходы', strong: true },
-      costLine('Готовые публикации', costs?.successful, costs?.unknownByBucket.successful, '✅'),
-      costLine('Публикации с ошибками', costs?.failed, costs?.unknownByBucket.failed, '❌'),
-      ...(costs && (Number(costs.shared) || costs.unknownByBucket.shared)
-        ? [costLine('Общее планирование', costs.shared, costs.unknownByBucket.shared, '🧩')] : []),
-      { ...costLine('Всего', metrics.totalCost, metrics.unknownCosts), strong: true },
-    ] :
-      metrics.totalCost || metrics.unknownCosts ? [{ icon: unicode('💳'), text: money(metrics.totalCost, metrics.unknownCosts) }] : []),
-    ...(metrics.errorCount ? [{ icon: unicode('⚠️'), text: `Ошибки · ${metrics.errorCount}` }] : []),
+    ...(metrics.coverageDays === null
+      ? [failure]
+      : [
+          {
+            icon: autopilotReportIcon('draft'),
+            text: `Черновики · +${metrics.generated}`,
+          },
+          {
+            icon: autopilotReportIcon('schedule'),
+            text: `В расписании · +${metrics.scheduled}`,
+          },
+          {
+            icon: autopilotReportIcon('stock'),
+            text: `Запас · ${metrics.readyDrafts} черн. · ${metrics.coverageDays} дн.`,
+          },
+        ]),
+    { text: '' },
+    { icon: autopilotReportIcon('costs'), text: 'Расходы', strong: true },
+    costLine(
+      'successful',
+      'Готовые публикации',
+      costs?.successful,
+      costs?.unknownByBucket.successful,
+    ),
+    costLine(
+      'failed',
+      'Публикации с ошибками',
+      costs?.failed,
+      costs?.unknownByBucket.failed,
+    ),
+    costLine(
+      'planning',
+      'Общее планирование',
+      costs?.shared,
+      costs?.unknownByBucket.shared,
+    ),
+    {
+      ...costLine('total', 'Всего', metrics.totalCost, metrics.unknownCosts),
+      strong: true,
+    },
+    ...(metrics.errorCount
+      ? [
+          { text: '' },
+          {
+            icon: autopilotReportIcon('error'),
+            text: `Ошибки · ${metrics.errorCount}`,
+            strong: true,
+          },
+        ]
+      : []),
   ];
 }
 

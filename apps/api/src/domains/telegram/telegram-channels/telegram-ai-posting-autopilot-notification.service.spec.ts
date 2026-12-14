@@ -72,7 +72,9 @@ describe('TelegramAiPostingAutopilotNotificationService', () => {
     expect(report.metadata.telegramHtml).toContain(
       '<a href="https://t.me/editorial_channel">Editorial</a>',
     );
-    expect(report.metadata.telegramHtml).toContain('⚠️ Ошибки · 1');
+    expect(report.metadata.telegramHtml).toMatch(
+      /<tg-emoji emoji-id="\d+">⚠️<\/tg-emoji> <b>Ошибки · 1<\/b>/u,
+    );
     for (const line of ['Готовые публикации · $0.003', 'Публикации с ошибками · $0.007', 'Всего · $0.01']) {
       expect(report.body).toContain(line);
       expect(report.metadata.telegramHtml).toContain(line);
