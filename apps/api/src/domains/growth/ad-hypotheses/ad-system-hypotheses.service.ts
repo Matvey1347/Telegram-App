@@ -1,7 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
-import type { DisplayMoney } from '@telegram-system/shared';
+import type { AdCampaignResultMoney } from '@telegram-system/shared';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
-import { valueDatedMoney } from '../../../common/value-dated-money';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { withWorkspaceMemberAvatar } from '../../../common/workspace-member-presentation';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -11,8 +10,9 @@ import {
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
 import { parseAdsChannelIds } from '../ads-channel-scope';
-import { adCampaignValuationDate } from '../ad-campaign-valuation-date';
-import type { HypothesisValuation } from './ad-hypothesis-summary';
+import { loadCampaignListHistorySummaries } from '../ad-campaigns/ad-campaign-list-history-summary';
+import { valueCampaignResults, type CampaignMoneyInput } from '../ad-campaigns/ad-campaign-result-money';
+import { campaignAttributed, type HypothesisValuation } from './ad-hypothesis-summary';
 import { AD_HYPOTHESIS_LIST_SELECT } from './ad-hypothesis-read-selects';
 import { AdHypothesisQueryDto } from './dto/ad-hypothesis-query.dto';
 import {
@@ -27,10 +27,10 @@ export type SystemHypothesisInputs = {
   campaigns: any[];
 };
 
-type CampaignSpend = Parameters<typeof adCampaignValuationDate>[0] & {
+type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & {
   id: string;
-  currency: string;
   price: { toString(): string };
+  inviteLinks: Parameters<typeof loadCampaignListHistorySummaries>[2][number]['inviteLinks'];
 };
 
 @Injectable()
@@ -45,27 +45,32 @@ export class AdSystemHypothesesService {
     currency: string | undefined,
     campaigns: CampaignSpend[],
     known?: HypothesisValuation,
+    includeHistory = false,
   ): Promise<HypothesisValuation | undefined> {
     if (!currency) return undefined;
-    const spends = new Map(known?.spends);
+    const results = new Map(known?.results);
     const unique = [...new Map(campaigns.map((row) => [row.id, row])).values()]
-      .filter(({ id }) => !spends.has(id));
+      .filter(({ id }) => !results.has(id));
     const batchSize = 500;
     for (let offset = 0; offset < unique.length; offset += batchSize) {
-      const amounts = await valueDatedMoney(
+      const batch = unique.slice(offset, offset + batchSize);
+      const history = includeHistory
+        ? await loadCampaignListHistorySummaries(this.prisma, workspaceId, batch)
+        : undefined;
+      const amounts = await valueCampaignResults(
         this.conversion,
         workspaceId,
         currency,
-        unique.slice(offset, offset + batchSize).map((campaign) => ({
-          id: campaign.id,
-          amount: campaign.price.toString(),
-          currency: campaign.currency,
-          date: adCampaignValuationDate(campaign),
+        batch.map((campaign) => ({
+          ...campaign,
+          costAmount: Number(campaign.price),
+          analytics: { attributedCount: campaignAttributed(campaign) },
+          inviteLinkHistorySummary: history?.get(campaign.id),
         })),
       );
-      for (const [id, money] of amounts) spends.set(id, money);
+      batch.forEach(({ id }, index) => results.set(id, amounts[index]));
     }
-    return { currency, spends };
+    return { currency, results };
   }
 
   async resolveInviteLinkHistoryScope(
@@ -208,7 +213,7 @@ export class AdSystemHypothesesService {
   async listPage(
     workspaceId: string,
     query: AdHypothesisQueryDto,
-    summarizeCampaign: (campaign: any, spend?: DisplayMoney) => any,
+    summarizeCampaign: (campaign: any, result?: AdCampaignResultMoney) => any,
     aggregateSummary: (summaries: any[], channel?: any, displayCurrency?: string) => any,
     enrichManualHypothesis: (hypothesis: any, valuation?: HypothesisValuation) => any,
   ) {
@@ -222,7 +227,7 @@ export class AdSystemHypothesesService {
     const systemRows = buildSystemHypothesisRows(
       input,
       query,
-      (campaign) => summarizeCampaign(campaign, systemValuation?.spends.get(campaign.id)),
+      (campaign) => summarizeCampaign(campaign, systemValuation?.results.get(campaign.id)),
       (summaries, channel) => aggregateSummary(summaries, channel, systemValuation?.currency),
     ).filter((row) => row.summary.campaignsCount > 0);
     const visibleSystemRows = systemRows.slice(

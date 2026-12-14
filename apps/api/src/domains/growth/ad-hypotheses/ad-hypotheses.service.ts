@@ -119,6 +119,8 @@ export class AdHypothesesService {
       workspaceId,
       displayCurrency,
       (hypothesis.campaigns ?? []).map(({ adCampaign }) => adCampaign),
+      undefined,
+      true,
     );
     return enrichHypothesis(hypothesis, true, valuation);
   }

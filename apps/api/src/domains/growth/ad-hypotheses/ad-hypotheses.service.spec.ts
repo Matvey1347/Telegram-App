@@ -4,6 +4,7 @@ import { AdSystemHypothesesService } from './ad-system-hypotheses.service';
 describe('AdHypothesesService', () => {
   const resolveWorkspaceIdForUser = jest.fn();
   const findMany = jest.fn();
+  const findFirst = jest.fn();
   const count = jest.fn();
   const transaction = jest.fn();
   const channelFindMany = jest.fn();
@@ -13,10 +14,12 @@ describe('AdHypothesesService', () => {
   const campaignFindMany = jest.fn();
   const snapshotFindMany = jest.fn();
   const prepareHistoricalRateSources = jest.fn();
+  const queryRaw = jest.fn();
 
   const prisma = {
     adHypothesis: {
       findMany,
+      findFirst,
       count,
     },
     telegramChannel: { findMany: channelFindMany, findFirst: channelFindFirst },
@@ -27,6 +30,7 @@ describe('AdHypothesesService', () => {
     adCampaign: { findMany: campaignFindMany },
     telegramInviteLinkSnapshot: { findMany: snapshotFindMany },
     $transaction: transaction,
+    $queryRaw: queryRaw,
   };
 
   const workspaceService = {
@@ -103,6 +107,39 @@ describe('AdHypothesesService', () => {
         ? [{ currency: 'UAH', amount: '62' }, { currency: 'USD', amount: '18', rateUnavailable: true }]
         : [{ currency: 'UAH', amount: '800' }],
     });
+  });
+
+  it('classifies the average CPA and shows campaign KPI and peak in the selected currency', async () => {
+    const placementDate = new Date('2026-07-26T08:00:00Z');
+    const telegramChannel = { id: 'channel', kpiCurrency: 'USD', targetCpa: 1, stopCpa: 3 };
+    const campaign = (id: string, price: number, joinedCount: number) => ({
+      id, price, priceInPrimaryCurrency: price, currency: 'USD',
+      joinedCount, placementDate, telegramChannel,
+      inviteLinks: [{ id: `${id}-link`, joinedCount, requestedCount: 0 }],
+    });
+    const hypothesis = {
+      id: 'hypothesis', telegramChannel,
+      campaigns: [campaign('cheap-1', 1, 1), campaign('cheap-2', 1, 1), campaign('expensive', 100, 10)]
+        .map((adCampaign) => ({ adCampaign })),
+    };
+    findMany.mockResolvedValueOnce([hypothesis]);
+    findFirst.mockResolvedValueOnce(hypothesis);
+    queryRaw.mockResolvedValueOnce([{
+      adCampaignId: 'expensive', peakJoinedCount: 20,
+      peakRequestedCount: 0, peakTotalAttributed: 20,
+    }]);
+    prepareHistoricalRateSources.mockResolvedValue(new Map([
+      [placementDate.toISOString(), { getRate: () => 40 }],
+    ]));
+
+    const list = await service.list('user-1', { displayCurrency: 'UAH' });
+    expect(list.items[0].summary).toMatchObject({ avgCpaDisplay: 340, kpiStatus: 'bad' });
+    const detail = await service.getById('user-1', 'hypothesis', 'UAH');
+    expect(detail.summary).toMatchObject({ avgCpaDisplay: 340, kpiStatus: 'bad' });
+    expect(detail).toHaveProperty('campaigns.2.resultMoney', expect.objectContaining({
+      currency: 'UAH', cpa: 400, peakCpa: 200,
+      kpi: expect.objectContaining({ targetCpa: 40, stopCpaFrom: 120, status: 'bad' }),
+    }));
   });
 
   it('lists hypotheses without wrapping read queries in a Prisma transaction', async () => {
