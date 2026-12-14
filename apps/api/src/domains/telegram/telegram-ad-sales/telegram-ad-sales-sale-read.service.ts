@@ -10,7 +10,7 @@ import {
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
-import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
