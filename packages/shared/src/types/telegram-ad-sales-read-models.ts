@@ -6,6 +6,7 @@ import type {
   TelegramAdSalePlacement,
 } from "./telegram-ad-sales";
 import type { PaginatedResponse } from "../pagination";
+import type { DisplayMoney } from "./display-money";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
 export type AdCampaignTrackingPoint = { at: string; views: number };
@@ -75,6 +76,7 @@ export type TelegramAdSaleListItem = Omit<
   TelegramAdSale,
   "payments" | "advertiser" | "placements"
 > & {
+  displayReceived?: DisplayMoney[];
   /** Latest active payment, kept compact so list rows show its real currency. */
   paymentSummary?: Pick<TelegramAdSalePayment, "amount" | "currency"> | null;
   advertiserSummary?: {

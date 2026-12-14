@@ -5,7 +5,7 @@ import type { CurrencyConversionService } from './currency-conversion.service';
 type DatedMoney = { id: string; amount: string; currency: string; date: Date };
 
 export async function valueDatedMoney(
-  conversion: CurrencyConversionService,
+  conversion: Pick<CurrencyConversionService, 'prepareHistoricalRateSources'>,
   workspaceId: string,
   target: string,
   amounts: DatedMoney[],
@@ -40,4 +40,20 @@ export async function valueDatedMoney(
     }),
   );
   return new Map<string, DisplayMoney>(values);
+}
+
+export function sumDisplayMoney(amounts: DisplayMoney[]) {
+  const totals = new Map<string, DisplayMoney>();
+  for (const money of amounts) {
+    const { amount, currency } = money;
+    const previous = totals.get(currency);
+    const total = new Prisma.Decimal(previous?.amount ?? '0').add(amount);
+    const rateUnavailable = previous?.rateUnavailable || money.rateUnavailable;
+    totals.set(currency, {
+      currency,
+      amount: total.toFixed(),
+      ...(rateUnavailable ? { rateUnavailable } : {}),
+    });
+  }
+  return [...totals.values()].sort((left, right) => left.currency.localeCompare(right.currency));
 }

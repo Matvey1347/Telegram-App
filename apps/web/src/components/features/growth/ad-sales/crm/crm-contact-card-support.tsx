@@ -7,6 +7,7 @@ import type {
   CrmMemberSummary,
 } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { formatDateTime } from "@/lib/date-format";
 import { MasonryGrid, Skeleton } from "@/components/ui/primitives";
 
@@ -24,20 +25,11 @@ export function CrmContactRevenue({
     <span className="flex flex-col gap-0.5 tabular-nums">
       {amounts.map((item) => (
         <span key={item.currency}>
-          {formatAmount(item.amount)} {item.currency}
+          <DisplayMoneyAmount money={item} />
         </span>
       ))}
     </span>
   );
-}
-
-function formatAmount(value: string) {
-  const amount = Number(value);
-  return Number.isFinite(amount)
-    ? new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(
-        amount,
-      )
-    : value;
 }
 
 export function CrmCardPreviewPopover({

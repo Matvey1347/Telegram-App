@@ -112,6 +112,8 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     const delivery = {
       cancelPendingInTransaction: jest.fn().mockResolvedValue(0),
       reschedule: jest.fn().mockResolvedValue(undefined),
+      enqueueInTransaction: jest.fn(async ({ scheduledAt }: { scheduledAt: Date }) => ({ scheduledAt })),
+      notify: jest.fn(),
     };
     const ledger = new FinanceLedgerService(client as never);
     return {
@@ -119,7 +121,7 @@ integration('Debt settlement in isolated PostgreSQL', () => {
         client as never,
         ledger,
         delivery as never,
-        {} as never,
+        new FinanceObligationTelegramPresenter(),
       ),
       ledger,
       delivery,
@@ -739,6 +741,98 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     expect(
       await db.financeTransaction.count({ where: { profileId: profile.id } }),
     ).toBe(1);
+  });
+
+  it('credits and removes reimbursement balances together with a shared expense', async () => {
+    const { profile, account, debt } = await fixture('OWED_TO_ME');
+    const foreign = await fixture();
+    const cash = await db.financeAccount.create({ data: {
+      profileId: profile.id, name: 'Cash', currency: 'USD', type: 'CASH',
+    } });
+    const { debts, ledger } = service(db);
+    const input = {
+      accountId: account.id, amount: '120', occurredAt: '2026-09-12T12:00:00.000Z',
+      description: `QA ${randomUUID()}`, participants: [
+        { name: 'One', amount: '35', dueDate: '2027-01-01', refund: { accountId: cash.id, amount: '30' } },
+        { name: debt.name, debtId: debt.id, amount: '10', dueDate: '2027-01-01' },
+      ],
+    };
+    await expect(debts.createSharedExpense(profile.id, { ...input, participants: [{
+      ...input.participants[0], refund: { accountId: foreign.account.id, amount: '30' },
+    }] })).rejects.toMatchObject({ status: 404 });
+    await db.financeAccount.update({ where: { id: cash.id }, data: { archivedAt: new Date() } });
+    await expect(debts.createSharedExpense(profile.id, input)).rejects.toMatchObject({ status: 404 });
+    await db.financeAccount.update({ where: { id: cash.id }, data: { archivedAt: null } });
+    const { transaction } = await debts.createSharedExpense(profile.id, input);
+    const receipt = transaction.refunds![0];
+    expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '30' });
+    expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '-120' });
+    expect(await ledger.detail(profile.id, transaction.id)).toMatchObject({
+      amount: '120', economicAmount: '75', refunds: [{ ...receipt, accountName: 'Cash' }],
+      sharedParticipants: expect.arrayContaining([
+        expect.objectContaining({ name: 'One', amount: '35', dueDate: '2027-01-01', refund: { accountId: cash.id, amount: '30' } }),
+        { name: debt.name, debtId: debt.id, amount: '10' },
+      ]),
+    });
+    await expect(ledger.removeTransaction(profile.id, receipt.id)).rejects.toBeInstanceOf(ConflictException);
+    const updated = {
+      ...input, participants: [
+        { ...input.participants[0], refund: { accountId: account.id, amount: '25' } },
+        input.participants[1],
+      ],
+    };
+    await expect(debts.createSharedExpense(profile.id, {
+      ...updated, categoryId: randomUUID(),
+    }, transaction.id)).rejects.toMatchObject({ status: 404 });
+    expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '30' });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await debts.createSharedExpense(profile.id, updated, transaction.id);
+      expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '0' });
+      expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '-95' });
+      expect(await ledger.detail(profile.id, transaction.id)).toMatchObject({
+        economicAmount: '75', refunds: [{ accountId: account.id, amount: '25' }],
+      });
+      expect(await db.financeTransaction.count({ where: { profileId: profile.id } })).toBe(2);
+    }
+    await debts.removeSharedExpenseTransaction(profile.id, transaction.id);
+    await debts.removeSharedExpenseTransaction(profile.id, transaction.id);
+    expect(await db.financeTransaction.count({ where: { profileId: profile.id } })).toBe(0);
+    expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '0' });
+    expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '0' });
+    expect(await db.financeDebt.findMany({ where: { profileId: profile.id } })).toMatchObject([
+      { id: debt.id, amount: new Prisma.Decimal(1000) },
+    ]);
+  });
+
+  it('keeps the overdue debt address and does not enqueue a new reminder on repeated expense edits', async () => {
+    const { profile, account, debt } = await fixture('OWED_TO_ME');
+    await db.telegramBotUser.update({
+      where: { id: profile.telegramBotUserId }, data: { telegramChatId: '12345' },
+    });
+    await db.financeDebt.update({ where: { id: debt.id }, data: { dueAt: new Date('2020-01-01') } });
+    const { debts, delivery, ledger } = service(db);
+    const input = {
+      accountId: account.id, amount: '120', occurredAt: '2026-09-12T12:00:00.000Z',
+      description: `QA ${randomUUID()}`,
+      participants: [
+        { name: 'Ana', amount: '35', dueDate: '2020-01-01', refund: { accountId: account.id, amount: '30' } },
+        { name: debt.name, debtId: debt.id, amount: '10' },
+      ],
+    };
+    const created = await debts.createSharedExpense(profile.id, input);
+    const existing = created.debts.find(item => item.originTransactionId === created.transaction.id)!;
+    expect(delivery.enqueueInTransaction).toHaveBeenCalledTimes(2);
+    delivery.enqueueInTransaction.mockClear();
+    const edited = { ...input, description: `QA ${randomUUID()}`, participants: [
+      { ...input.participants[0], name: 'Anna', originatedDebtId: existing.id }, input.participants[1],
+    ] };
+    for (let attempt = 0; attempt < 2; attempt++)
+      await debts.createSharedExpense(profile.id, edited, created.transaction.id);
+    expect(delivery.enqueueInTransaction).not.toHaveBeenCalled();
+    expect(await db.financeDebt.findUnique({ where: { id: existing.id } })).toMatchObject({
+      name: 'Anna', amount: new Prisma.Decimal(5), originTransactionId: created.transaction.id,
+    });
+    expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '-90' });
   });
 
   it.each(['originated', 'grown', 'expense'] as const)(

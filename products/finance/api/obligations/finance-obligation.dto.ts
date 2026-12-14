@@ -49,11 +49,19 @@ export class FinanceDebtSettlementDto {
   @IsOptional() @IsString() @Matches(DATE_ONLY) settlementDate?: string;
 }
 
+class FinanceExpenseRefundDto {
+  @IsString() @Matches(/\S/u) accountId!: string;
+  @IsNumberString() amount!: string;
+}
+
 export class FinanceSharedExpenseParticipantDto {
   @IsOptional() @IsString() @MaxLength(120) @Matches(/\S/u) debtId?: string;
+  @IsOptional() @IsString() @MaxLength(120) @Matches(/\S/u) originatedDebtId?: string;
   @IsString() @MinLength(1) @MaxLength(120) @Matches(/\S/u) name!: string;
   @IsNumberString() amount!: string;
-  @IsString() @Matches(DATE_ONLY) dueDate!: string;
+  @IsOptional() @IsString() @Matches(DATE_ONLY) dueDate?: string;
+  @IsOptional() @ValidateNested() @Type(() => FinanceExpenseRefundDto)
+  refund?: FinanceExpenseRefundDto;
 }
 
 export class FinanceSharedExpenseInputDto {

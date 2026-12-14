@@ -71,6 +71,19 @@ in their read keys. Both use the deal's creation date and persisted historical
 rates for agreed prices. Calendar events reuse one rate batch for the range and
 one valuation per deal. Deal edits invalidate the cached currency variants.
 
+The deals list and CRM contact cards also key their monetary reads by display
+currency. Paid totals value active payments on their payment date in one batch
+per result page. Rates missing from a batch preserve the affected native
+subtotal and carry a warning. A raw edit response does not replace converted
+list cells; its affected currency variants are refetched.
+
+The Clients table and CRM inbox purchase history use the same dated payment
+valuation. Each purchase page and its first-page lifetime total group payments
+before loading their historical rates. A currency switch uses a separate cache
+entry for the selected contact. Payment edits invalidate the contact's currency
+variants. When a historical read exceeds its group limit, the response keeps
+the native subtotals and marks the ones that could not be valued.
+
 The Accounts total reads all visible accounts for the selected tab, independent
 of card pagination. One compact account read and up to three grouped ledger
 reads return one balance per native currency. Account and ledger mutations

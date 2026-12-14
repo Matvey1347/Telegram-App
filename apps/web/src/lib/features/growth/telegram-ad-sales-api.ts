@@ -96,6 +96,7 @@ export function createTelegramAdSalesApi({
         status?: string;
         advertiserId?: string;
         search?: string;
+        displayCurrency?: string;
       },
       signal?: AbortSignal,
     ) =>

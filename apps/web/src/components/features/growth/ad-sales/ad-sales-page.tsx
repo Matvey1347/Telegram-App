@@ -24,7 +24,7 @@ import { buildAdCalendarSlots, channelLocalDateKey, expandNetworkChannelIds } fr
 import { invalidateTelegramAdSaleCheckoutFailure, invalidateTelegramAdSaleReads, invalidateTelegramAdSalesDerivedQueries, reconcileTelegramAdSaleCache, shouldLoadAdSalesWorkspaceTimezone, telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { revealCreatedPlacementChannels } from "@/lib/features/growth/ad-sales-preferences-hydration";
 import { useAppToast } from "@/providers/toast-provider";
-import { useFinanceDisplay } from "@/providers/finance-display-provider";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { CrmWorkspace } from "./crm/crm-workspace";
 import { CrmNavigation } from "./crm/crm-navigation";
 import { resolveAdSalesSurface } from "./crm/crm-routes";
@@ -48,7 +48,7 @@ export function AdSalesPage() {
 }
 
 function LegacyAdSalesPage() {
-  const { currency: displayCurrency } = useFinanceDisplay();
+  const displayCurrency = useFinanceValuationCurrency();
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const requestedChannelId = searchParams.get("channelId")?.trim() || null;
@@ -177,6 +177,7 @@ const { data: settings } = useQuery({
       page: salesPage,
       pageSize: salesPageSize,
       search: deferredSaleSearch,
+      displayCurrency,
     }),
     queryFn: ({ signal }) =>
       telegramAdSalesApi.listSalesPage(
@@ -184,6 +185,7 @@ const { data: settings } = useQuery({
           page: salesPage,
           pageSize: salesPageSize,
           search: deferredSaleSearch || undefined,
+          displayCurrency,
         },
         signal,
       ),
