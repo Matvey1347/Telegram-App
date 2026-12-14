@@ -42,8 +42,8 @@ export const telegramAdSalesKeys = {
   list: (params?: AdSalesListParams) =>
     [...telegramAdSalesKeys.listRoot(), params ?? {}] as const,
   detailRoot: () => ["telegram-ad-sale"] as const,
-  detail: (saleId: string) =>
-    [...telegramAdSalesKeys.detailRoot(), saleId] as const,
+  detail: (saleId: string, displayCurrency?: string) =>
+    [...telegramAdSalesKeys.detailRoot(), saleId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   crmRoot: () => ["telegram-ad-sales", "crm"] as const,
   crmAdvertisersRoot: () =>
     [...telegramAdSalesKeys.crmRoot(), "advertisers"] as const,
@@ -146,8 +146,9 @@ export type TelegramAdSaleCacheChange =
 /** Financial/placement changes invalidate only linked CRM purchase projections. */
 function invalidateCrmPurchasesForSale(client: QueryClient, saleId: string, nextContactId?: string | null) {
   const contactIds = new Set<string>();
-  const previous = client.getQueryData<TelegramAdSale>(telegramAdSalesKeys.detail(saleId));
-  if (previous?.advertiserId) contactIds.add(previous.advertiserId);
+  for (const [, previous] of client.getQueriesData<TelegramAdSale>({ queryKey: telegramAdSalesKeys.detail(saleId) })) {
+    if (previous?.advertiserId) contactIds.add(previous.advertiserId);
+  }
   if (nextContactId) contactIds.add(nextContactId);
   for (const [key, data] of client.getQueriesData<InfiniteData<CrmPurchasesPage>>({ queryKey: telegramCrmKeys.purchasesRoot() })) {
     if (typeof key[2] === "string" && data?.pages.some(page => page.items.some(sale => sale.id === saleId))) contactIds.add(key[2]);
@@ -165,7 +166,6 @@ export function reconcileTelegramAdSaleCache(
     queryClient.removeQueries({ queryKey: sharedAdSalesKeys.campaignTrackingRoot(change.saleId) });
     queryClient.removeQueries({
       queryKey: telegramAdSalesKeys.detail(change.saleId),
-      exact: true,
     });
   } else {
     void queryClient.invalidateQueries({ queryKey: sharedAdSalesKeys.campaignTrackingRoot(change.sale.id) });
@@ -173,6 +173,10 @@ export function reconcileTelegramAdSaleCache(
       telegramAdSalesKeys.detail(change.sale.id),
       change.sale,
     );
+    void queryClient.invalidateQueries({
+      queryKey: telegramAdSalesKeys.detail(change.sale.id),
+      predicate: ({ queryKey }) => queryKey.length > telegramAdSalesKeys.detail(change.sale.id).length,
+    });
   }
 
   for (const [queryKey, current] of queryClient.getQueriesData<
@@ -251,7 +255,6 @@ export async function invalidateTelegramAdSaleReads(
       ? [
           queryClient.invalidateQueries({
             queryKey: telegramAdSalesKeys.detail(options.saleId),
-            exact: true,
           }),
           queryClient.invalidateQueries({
             queryKey: sharedAdSalesKeys.campaignTrackingRoot(options.saleId),

@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Res,
   UseGuards,
 } from '@nestjs/common';
@@ -20,6 +21,7 @@ import {
   TelegramAdSalesBulkCreateDto,
   UpdateTelegramAdSaleDto,
   TelegramAdSaleEditWorkflowDto,
+  TelegramAdSaleDisplayQueryDto,
 } from './dto';
 import { TelegramAdSalesBulkService } from './telegram-ad-sales-bulk.service';
 import { TelegramAdSalesCheckoutService } from './telegram-ad-sales-checkout.service';
@@ -96,9 +98,17 @@ export class TelegramAdSalesController {
   }
 
   @Get(':id')
-  async getSale(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    await this.access.requireSale(user.sub, id, 'view');
-    return this.service.getSale(user.sub, id) as unknown;
+  async getSale(
+    @CurrentUser() user: JwtUser,
+    @Param('id') id: string,
+    @Query() query: TelegramAdSaleDisplayQueryDto,
+  ) {
+    const workspaceId = await this.access.requireSale(user.sub, id, 'view');
+    return this.service.getSaleForDisplay(
+      workspaceId,
+      id,
+      query.displayCurrency,
+    ) as unknown;
   }
 
   @Get('sales/:saleId/campaign-tracking')

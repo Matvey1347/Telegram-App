@@ -104,8 +104,8 @@ export function createTelegramAdSalesApi({
           signal,
         })
       ).data,
-    getSale: async (id: string) =>
-      (await api.get<TelegramAdSale>(`/telegram-ad-sales/${id}`)).data,
+    getSale: async (id: string, displayCurrency?: string) =>
+      (await api.get<TelegramAdSale>(`/telegram-ad-sales/${id}`, { params: { displayCurrency } })).data,
     getCampaignTracking: async (saleId: string, signal?: AbortSignal) =>
       (await api.get<AdCampaignTracking>(
         `/telegram-ad-sales/sales/${encodeURIComponent(saleId)}/campaign-tracking`,

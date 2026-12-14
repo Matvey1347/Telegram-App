@@ -13,6 +13,13 @@ const baseEvent: TelegramPublicationPlanCalendarEvent = {
 };
 
 describe("EventMarker test-channel flag", () => {
+  it("shows the native amount with a warning when the historical rate is missing", () => {
+    render(<EventMarker event={{ ...baseEvent, dealAmount: {
+      amount: "18", currency: "USD", rateUnavailable: true,
+    } }} />);
+    expect(screen.getByText("Exchange rate unavailable").parentElement).toHaveTextContent("18 USD");
+  });
+
   it.each([[1200, "1,2 тыс."], [7000, "7 тыс."], [24000, "24 тыс."], [0, "0 тыс."], [1, "<0,1 тыс."]])(
     "shows observed VP views %i", (views, label) => {
       render(<EventMarker event={{ ...baseEvent, kind: "VP", observedViews: views }} />);
