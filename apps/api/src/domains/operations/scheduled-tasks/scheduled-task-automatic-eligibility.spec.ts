@@ -16,6 +16,7 @@ describe('ScheduledTaskAutomaticEligibility', () => {
               ? [
                   {
                     id: 'crm-config',
+                    updatedAt: new Date('2026-12-01T00:00:00.000Z'),
                     schedule: {
                       frequency: 'DAILY',
                       time: '06:00',
@@ -43,9 +44,15 @@ describe('ScheduledTaskAutomaticEligibility', () => {
         crmSyncEnabled: true,
       },
     });
-    expect(prisma.scheduledTaskConfig.update).toHaveBeenCalledWith(
+    // Re-enabled only if still auto-disarmed as in the snapshot.
+    expect(prisma.scheduledTaskConfig.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: { id: 'crm-config' },
+        where: {
+          id: 'crm-config',
+          enabled: false,
+          autoDisarmed: true,
+          updatedAt: new Date('2026-12-01T00:00:00.000Z'),
+        },
         data: expect.objectContaining({ enabled: true, autoDisarmed: false }),
       }),
     );
@@ -149,14 +156,14 @@ describe('ScheduledTaskAutomaticEligibility', () => {
       }
       const disarmed = (
         prisma.scheduledTaskConfig.updateMany.mock.calls as [
-          { where: { taskKey: { in: string[] } } },
+          { where: { taskKey?: { in: string[] } } },
         ][]
-      ).flatMap(([args]) => args.where.taskKey.in);
+      ).flatMap(([args]) => args.where.taskKey?.in ?? []);
       expect(disarmed.includes('telegram.invite_links.sync')).toBe(
         verb === 'disarms',
       );
-      const rearmed = prisma.scheduledTaskConfig.update.mock.calls.some(
-        ([args]: [{ where: { id: string }; data: { enabled: boolean } }]) =>
+      const rearmed = prisma.scheduledTaskConfig.updateMany.mock.calls.some(
+        ([args]: [{ where: { id?: string }; data: { enabled: boolean } }]) =>
           args.where.id === 'invite-config' && args.data.enabled,
       );
       expect(rearmed).toBe(verb === 'arms');
