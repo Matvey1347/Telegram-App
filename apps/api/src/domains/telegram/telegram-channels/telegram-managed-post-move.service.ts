@@ -1,5 +1,12 @@
-import { ConflictException, Injectable, InternalServerErrorException } from '@nestjs/common';
-import { TelegramManagedPostRemoteStatus, TelegramManagedPostStatus } from '@prisma/client';
+import {
+  ConflictException,
+  Injectable,
+  InternalServerErrorException,
+} from '@nestjs/common';
+import {
+  TelegramManagedPostRemoteStatus,
+  TelegramManagedPostStatus,
+} from '@prisma/client';
 import type { BulkActionResultItem } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
@@ -412,9 +419,13 @@ export class TelegramManagedPostMoveService {
     const deleteWhere = options?.rollback
       ? await this.rollbackDeletionWhere(post)
       : { status: post.status };
-    const deleteClaim = deleteWhere.status === 'SCHEDULED'
-      ? await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(workspaceId, post)
-      : undefined;
+    const deleteClaim =
+      deleteWhere.status === 'SCHEDULED'
+        ? await this.telegramManagedPostPublicationService.cancelScheduledManagedPost(
+            workspaceId,
+            post,
+          )
+        : undefined;
     return this.prisma.$transaction(async (tx) => {
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
@@ -424,8 +435,11 @@ export class TelegramManagedPostMoveService {
       );
       const deleted = await tx.telegramManagedPost.delete({
         where: {
-          id: postId, workspaceId, telegramChannelId: channelId,
-          ...deleteWhere, deliveryClaimOwner: deleteClaim ?? null,
+          id: postId,
+          workspaceId,
+          telegramChannelId: channelId,
+          ...deleteWhere,
+          deliveryClaimOwner: deleteClaim ?? null,
         },
       });
       if (post.groupId) {
@@ -448,9 +462,16 @@ export class TelegramManagedPostMoveService {
     telegramMessageIds: string[];
     telegramScheduledMessageIds: string[];
   }) {
-    const { status, telegramMessageIds, telegramScheduledMessageIds, telegramRemoteStatus } = post;
+    const {
+      status,
+      telegramMessageIds,
+      telegramScheduledMessageIds,
+      telegramRemoteStatus,
+    } = post;
     if (status === 'PUBLISHING' || telegramRemoteStatus === 'UNKNOWN') {
-      throw new ConflictException('Telegram publication outcome requires reconciliation');
+      throw new ConflictException(
+        'Telegram publication outcome requires reconciliation',
+      );
     }
 
     const identity = {
@@ -459,15 +480,22 @@ export class TelegramManagedPostMoveService {
     };
     if (status === 'PUBLISHED' || telegramMessageIds.length) {
       if (post.deliveryClaimOwner) {
-        throw new ConflictException('Telegram publication outcome requires reconciliation');
+        throw new ConflictException(
+          'Telegram publication outcome requires reconciliation',
+        );
       }
       if (telegramRemoteStatus === 'AUTO_DELETED') {
         return { ...identity, status, telegramRemoteStatus };
       }
-      if (!telegramMessageIds.length || telegramMessageIds.some(
-        (id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)),
-      )) {
-        throw new ConflictException('Telegram publication identity requires reconciliation');
+      if (
+        !telegramMessageIds.length ||
+        telegramMessageIds.some(
+          (id) => !/^[1-9]\d*$/.test(id) || !Number.isSafeInteger(Number(id)),
+        )
+      ) {
+        throw new ConflictException(
+          'Telegram publication identity requires reconciliation',
+        );
       }
       const overlap = await this.prisma.telegramManagedPost.findFirst({
         where: {
@@ -478,15 +506,26 @@ export class TelegramManagedPostMoveService {
         },
         select: { id: true },
       });
-      if (overlap) throw new ConflictException('Telegram message IDs are shared by multiple posts');
-      const { results } = await this.remoteDeletion.deletePublishedManagedPosts({
-        workspaceId: post.workspaceId,
-        managedPostIds: [post.id],
-      });
-      if (!results.some((result) => result.postId === post.id && result.success)) {
+      if (overlap)
+        throw new ConflictException(
+          'Telegram message IDs are shared by multiple posts',
+        );
+      const { results } = await this.remoteDeletion.deletePublishedManagedPosts(
+        {
+          workspaceId: post.workspaceId,
+          managedPostIds: [post.id],
+        },
+      );
+      if (
+        !results.some((result) => result.postId === post.id && result.success)
+      ) {
         throw new ConflictException('Telegram deletion could not be confirmed');
       }
-      return { ...identity, status: 'PUBLISHED' as const, telegramRemoteStatus: 'AUTO_DELETED' as const };
+      return {
+        ...identity,
+        status: 'PUBLISHED' as const,
+        telegramRemoteStatus: 'AUTO_DELETED' as const,
+      };
     }
 
     if (status !== 'SCHEDULED' && telegramScheduledMessageIds.length) {
