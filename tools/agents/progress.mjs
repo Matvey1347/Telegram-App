@@ -21,6 +21,7 @@ export const STATUSES = {
   accepting: { label: "на проде, идёт проверка агентом", color: "#4a90d9" },
   in_progress: { label: "в работе", color: "#e0a526" },
   queued: { label: "в очереди", color: "#c9ced6" },
+  blocked: { label: "заблокировано: 2 раунда ревью без мержа или блокер", color: "#e05a4f" },
 };
 export const PROJECTS = { nexeloq: "Nexeloq", groshly: "Groshly" };
 export const STAGES = { 1: "Этап 1 · починка существующего", 2: "Этап 2 · новый функционал", 3: "Этап 3 · AI-автоматизация" };
@@ -255,6 +256,15 @@ ${e.message}`)
   return "published";
 }
 
+// A short or unusable T3 report must not erase the last valid 30-day
+// reconciliation: keep the published one with its own dates and read time.
+export function keepPublishedT3(snap, readPublished) {
+  if (snap.spend?.t3?.byProvider) return snap;
+  const kept = readPublished()?.spend?.t3;
+  if (kept?.byProvider) snap.spend = { ...snap.spend, t3: kept };
+  return snap;
+}
+
 export function siteSignature({ tasks, spend, merges = [] }) {
   const cents = (usd) => Math.round((usd ?? 0) * 100);
   const totals = (row) => row && [
@@ -268,7 +278,7 @@ export function siteSignature({ tasks, spend, merges = [] }) {
     Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
     totals(spend.coordination),
     totals(spend.otherProjects),
-    t3 && [t3.sinceDay, t3.untilDay, Object.entries(t3.byProvider).sort()
+    t3 && [t3.sinceDay, t3.untilDay, t3.timeZone ?? null, Object.entries(t3.byProvider).sort()
       .map(([provider, row]) => [provider, cents(row.usd), row.unpricedRecords])],
   ]);
 }
@@ -304,6 +314,7 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
       snapshot = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha });
     }
     const snap = snapshot;
+    keepPublishedT3(snap, () => readPublishedSnapshot(previous));
     const localSigFile = join(dir, "site-last-local-signature");
     const { at: _at, ...localData } = snap;
     const localSig = JSON.stringify(localData);
