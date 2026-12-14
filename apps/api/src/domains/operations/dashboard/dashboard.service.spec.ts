@@ -2,7 +2,7 @@ import { DashboardService } from './dashboard.service';
 import { dashboardIsoDay } from './dashboard-period';
 
 describe('DashboardService', () => {
-  it('preserves the dashboard contract while sharing one mixed-currency graph', async () => {
+  it.each([0.9, null])('values dashboard campaign spend at the placement date (rate %s)', async (rate) => {
     const from = new Date('2026-01-01T00:00:00Z');
     const to = new Date('2026-01-02T23:59:59.999Z');
     const channel = {
@@ -35,13 +35,13 @@ describe('DashboardService', () => {
       joinedCount: 2,
       price: 200,
       priceInPrimaryCurrency: 200,
-      currency: 'USD',
+      currency: 'EUR',
       telegramChannel: {
         id: 'channel-1',
         title: 'Channel',
         username: 'channel',
         photoUrl: null,
-        kpiCurrency: 'USD',
+        kpiCurrency: 'EUR',
         targetCpaFrom: null,
         targetCpa: 40,
         acceptableCpaFrom: null,
@@ -189,6 +189,9 @@ describe('DashboardService', () => {
     );
     const conversion = {
       prepareRateSource: jest.fn().mockResolvedValue({ convertCurrency }),
+      prepareHistoricalRateSources: jest.fn().mockResolvedValue(new Map([
+        [campaign.placementDate.toISOString(), { getRate: jest.fn().mockResolvedValue(rate) }],
+      ])),
     };
     const workspace = {
       resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
@@ -212,6 +215,11 @@ describe('DashboardService', () => {
     ]);
     expect(conversion.prepareRateSource).toHaveBeenCalledTimes(1);
     expect(convertCurrency).toHaveBeenCalledTimes(2);
+    expect(conversion.prepareHistoricalRateSources).toHaveBeenCalledWith(
+      'workspace-1',
+      [campaign.placementDate],
+    );
+    const spend = rate === null ? null : 180;
     expect(result).toEqual(
       expect.objectContaining({
         period: {
@@ -233,6 +241,12 @@ describe('DashboardService', () => {
         operatingProfitAllTime: 200,
         remainingToBreakEven: 300,
         totalJoinedFromAds: 7,
+        adSpendForPeriod: spend,
+        adSpendForPeriodByCurrency: [
+          rate === null
+            ? { amount: '200', currency: 'EUR', rateUnavailable: true }
+            : { amount: '180', currency: 'USD' },
+        ],
         campaignsCount: 3,
         periodCampaignsCount: 1,
         campaignStatusCounts: { completed: 2, active: 1 },
@@ -246,8 +260,8 @@ describe('DashboardService', () => {
       expect.objectContaining({
         revenue: 300,
         allTimeRevenue: 400,
-        spend: 200,
-        net: 100,
+        spend,
+        net: spend === null ? null : 120,
         remainingToBreakEven: 100,
       }),
     );
@@ -257,8 +271,9 @@ describe('DashboardService', () => {
     expect(result.dailyTrend.at(-1)?.cumulativeProfitAfterInvestments).toBe(
       -1155,
     );
-    expect(result.bestCampaigns[0]).toEqual(
-      expect.objectContaining({ joinedCount: 7, cpa: 200 / 7 }),
+    expect(result.dailyTrend.at(-1)?.adSpend).toBe(spend);
+    expect(result.bestCampaigns.map(({ cpa }) => cpa)).toEqual(
+      spend === null ? [] : [spend / 7],
     );
   });
 

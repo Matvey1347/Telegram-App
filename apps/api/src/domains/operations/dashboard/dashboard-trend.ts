@@ -8,7 +8,7 @@ import {
 type AmountRow = { date: Date; amountInPrimaryCurrency: unknown };
 type CampaignRow = {
   date: Date;
-  priceInPrimaryCurrency: unknown;
+  priceInPrimaryCurrency: number | null;
   joinedCount: number;
 };
 
@@ -38,7 +38,7 @@ export function buildDashboardTrend(input: {
       profit: 0,
       investments: 0,
       cumulativeProfitAfterInvestments: 0,
-      adSpend: 0,
+      adSpend: 0 as number | null,
       joined: 0,
     };
   });
@@ -66,7 +66,11 @@ export function buildDashboardTrend(input: {
   for (const campaign of input.campaigns) {
     const row = rowFor(campaign.date);
     if (!row) continue;
-    row.adSpend += Number(campaign.priceInPrimaryCurrency ?? 0);
+    if (campaign.priceInPrimaryCurrency === null) {
+      row.adSpend = null;
+    } else if (row.adSpend !== null) {
+      row.adSpend += campaign.priceInPrimaryCurrency;
+    }
     row.joined += campaign.joinedCount;
   }
 
