@@ -337,10 +337,10 @@ export const mutualPromotionFolderKeys = {
   all: ["mutual-promotion-folders"] as const,
   inviteOptionsRoot: () =>
     ["mutual-promotion-folders", "invite-options"] as const,
-  list: (params?: { page?: number; pageSize?: number; status?: string }) =>
+  list: (params?: { page?: number; pageSize?: number; status?: string; displayCurrency?: string }) =>
     ["mutual-promotion-folders", "list", params ?? {}] as const,
-  detail: (folderId: string) =>
-    ["mutual-promotion-folders", "detail", folderId] as const,
+  detail: (folderId: string, displayCurrency?: string) =>
+    ["mutual-promotion-folders", "detail", folderId, ...(displayCurrency ? [displayCurrency] : [])] as const,
   inviteOptions: (input: {
     folderId?: string;
     channelIds: string[];
