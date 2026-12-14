@@ -49,6 +49,11 @@ assert.equal(financeWeb.build.builder, "RAILPACK");
 assert.match(financeWeb.build.buildCommand, /NEXT_PUBLIC_FINANCE_API_URL=\/api pnpm --filter @telegram-system\/finance-web build/);
 assert.equal(financeWeb.deploy.startCommand, "pnpm --filter @telegram-system/finance-web start");
 assert.equal(financeWeb.deploy.healthcheckPath, "/health");
+// Groshly Web is built from its own Dockerfile so the root (API) Dockerfile is never picked up.
+const financeWebDockerfile = read("apps/standalone/finance/web/Dockerfile");
+assert.match(financeWebDockerfile, /^ARG NEXT_PUBLIC_FINANCE_API_URL=\/api$/m);
+assert.match(financeWebDockerfile, /pnpm --filter @telegram-system\/finance-web build/);
+assert.match(financeWebDockerfile, /next start --port \$\{PORT:-3000\}/);
 
 assert.equal(nexeloqWeb.build.builder, "RAILPACK");
 assert.match(nexeloqWeb.build.buildCommand, /pnpm --filter web build/);
