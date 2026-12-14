@@ -394,7 +394,19 @@ export class TelegramChannelNetworksService {
     );
   }
 
-  async list(userId: string, query: { page?: number; pageSize?: number } = {}) {
+  private async valueNetworks(
+    workspaceId: string,
+    networks: ReturnType<typeof presentChannelNetwork>[],
+    displayCurrency?: string,
+  ) {
+    if (!displayCurrency) return networks;
+    const summaries = networks.flatMap(({ summary, channelSummaries }) => [summary, ...(channelSummaries ?? [])]);
+    const values = await this.financialReadService.displaySnapshots(workspaceId, displayCurrency, summaries);
+    summaries.forEach((summary, index) => Object.assign(summary, values[index]));
+    return networks;
+  }
+
+  async list(userId: string, query: { page?: number; pageSize?: number; displayCurrency?: string } = {}) {
     const workspaceId = await this.workspace(userId);
     const pagination = normalizePagination(query);
     const includeSystem = pagination.skip === 0;
@@ -483,19 +495,23 @@ export class TelegramChannelNetworksService {
         ),
       ),
     ]);
+    const valuedNetworks = await this.valueNetworks(
+      workspaceId,
+      system && (systemInput?.channels.length ?? 0) > 0 ? [system, ...customItems] : customItems,
+      query.displayCurrency,
+    );
     return createPaginatedResponse(
-      system && (systemInput?.channels.length ?? 0) > 0
-        ? [system, ...customItems]
-        : customItems,
+      valuedNetworks,
       totalItems + (system && (systemInput?.channels.length ?? 0) > 0 ? 1 : 0),
       pagination,
     );
   }
 
-  async getById(userId: string, networkId: string) {
+  async getById(userId: string, networkId: string, displayCurrency?: string) {
     const workspaceId = await this.workspace(userId);
     if (networkId === SYSTEM_ALL_NETWORK_ID) {
-      return this.systemNetwork(workspaceId);
+      const network = await this.systemNetwork(workspaceId);
+      return (await this.valueNetworks(workspaceId, [network], displayCurrency))[0];
     }
     const network = await this.prisma.telegramChannelNetwork.findFirst({
       where: { id: networkId, workspaceId },
@@ -515,7 +531,8 @@ export class TelegramChannelNetworksService {
     });
     if (!network)
       throw new NotFoundException('Telegram channel network not found');
-    return this.enrichNetwork(network);
+    const enriched = await this.enrichNetwork(network);
+    return (await this.valueNetworks(workspaceId, [enriched], displayCurrency))[0];
   }
 
   async create(userId: string, dto: CreateTelegramChannelNetworkDto) {

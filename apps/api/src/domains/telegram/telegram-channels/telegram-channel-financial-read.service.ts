@@ -9,6 +9,7 @@ import {
 } from './telegram-channel-ad-sale-revenue';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { valueCurrentMoney, valueDatedMoney } from '../../../common/value-dated-money';
+import { valueChannelSummarySnapshots } from './telegram-channel-financial-summary-display';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
 import type { TelegramChannelFinancialPreviewInput } from './telegram-channel-financial-read.types';
@@ -25,6 +26,10 @@ export class TelegramChannelFinancialReadService {
     private readonly currencyConversionService: CurrencyConversionService,
     private readonly adPricingReadService: TelegramChannelAdPricingReadService,
   ) {}
+
+  displaySnapshots(workspaceId: string, currency: string, summaries: Record<string, unknown>[]) {
+    return valueChannelSummarySnapshots(this.currencyConversionService, workspaceId, currency, summaries);
+  }
 
   async displaySummary(
     workspaceId: string,

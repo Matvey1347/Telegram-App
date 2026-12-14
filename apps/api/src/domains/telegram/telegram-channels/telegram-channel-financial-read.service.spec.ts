@@ -2,6 +2,36 @@ import { linkedChannelPayment } from './telegram-channel-ad-sale-revenue.test-fi
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 
 describe('TelegramChannelFinancialReadService', () => {
+  it('values multiple network summaries and their price windows with one stored rate lookup', async () => {
+    const getRate = jest.fn().mockImplementation((from: string) => from === 'USD' ? 41 : null);
+    const prepareRateSource = jest.fn().mockResolvedValue({ getRate });
+    const service = new TelegramChannelFinancialReadService({} as never, { prepareRateSource } as never, {} as never);
+    const snapshots = [
+      {
+        currency: 'USD', totalAdSpend: 18, avgCpa: 0.5,
+        assetEconomics: {
+          currency: 'USD', revenue: 20,
+          formatPricing: { currency: 'USD', cpm: 3, h24: { estimatedPrice: 6, expectedViews: 2000 } },
+        },
+      },
+      { currency: 'EUR', totalAdSpend: 10, campaignsCount: 2 },
+    ];
+
+    await expect(service.displaySnapshots('workspace', 'UAH', snapshots)).resolves.toEqual([
+      {
+        currency: 'UAH', totalAdSpend: 738, avgCpa: 20.5,
+        assetEconomics: {
+          currency: 'UAH', revenue: 820,
+          formatPricing: { currency: 'UAH', cpm: 123, h24: { estimatedPrice: 246, expectedViews: 2000 } },
+        },
+      },
+      { currency: 'EUR', totalAdSpend: 10, campaignsCount: 2, rateNote: 'Exchange rate unavailable' },
+    ]);
+    expect(snapshots[0].assetEconomics?.formatPricing.h24.estimatedPrice).toBe(6);
+    expect(prepareRateSource).toHaveBeenCalledTimes(1);
+    expect(getRate.mock.calls).toEqual([['USD', 'UAH'], ['EUR', 'UAH']]);
+  });
+
   it('values the overview and keeps a marked original purchase when its dated rate is missing', async () => {
     const date = new Date('2026-07-26T08:00:00Z');
     const conversion = {

@@ -359,10 +359,10 @@ export const mutualPromotionFolderKeys = {
 };
 
 export const networkKeys = {
-  list: () => ["telegram-channel-networks"] as const,
+  list: (displayCurrency?: string) => ["telegram-channel-networks", ...(displayCurrency ? ["display", displayCurrency] : [])] as const,
   options: () => ["telegram-channel-networks", "options"] as const,
-  detail: (networkId: string) =>
-    ["telegram-channel-network", networkId] as const,
+  detail: (networkId: string, displayCurrency?: string) =>
+    ["telegram-channel-network", networkId, ...(displayCurrency ? [displayCurrency] : [])] as const,
 };
 
 export const scheduledTaskKeys = {

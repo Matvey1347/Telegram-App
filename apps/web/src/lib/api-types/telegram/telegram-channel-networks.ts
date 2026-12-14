@@ -15,6 +15,7 @@ export type TelegramChannelNetworkKpiStatus =
   | "bad"
   | "unknown";
 export type TelegramChannelNetworkSummary = {
+  rateNote?: string;
   currency?: string | null;
   channelsCount: number;
   totalSubscribers: number;
@@ -37,6 +38,7 @@ export type TelegramChannelNetworkSummary = {
   trafficAttribution?: TelegramChannelTrafficAttributionPreview | null;
 };
 export type TelegramChannelNetworkAssetEconomics = {
+  rateNote?: string;
   currency: string | null;
   invested: number | null;
   purchasePrice: number | null;
@@ -49,6 +51,7 @@ export type TelegramChannelNetworkAssetEconomics = {
   estimatedAdsRemaining: number | null;
   conversionUnavailable: boolean;
   formatPricing?: {
+    rateNote?: string;
     currency: string;
     cpm: number | null;
     h24: TelegramChannelAdFormatPricing;
@@ -70,6 +73,7 @@ export type TelegramChannelNetworkMember = {
   activeSubscribersEstimate?: number | null;
 };
 export type TelegramChannelNetworkChannelSummary = {
+  rateNote?: string;
   currency?: string | null;
   channelId: string;
   id: string;
