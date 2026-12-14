@@ -252,6 +252,9 @@ export function claudeSessions(projectsDir, sinceMs) {
     const seen = new Set();
     let cwd = null;
     const byModel = new Map();
+    let latestContextModel = null;
+    let latestContextAt = -Infinity;
+    let latestContext = null;
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
       const u = j.message?.usage;
@@ -270,7 +273,12 @@ export function claudeSessions(projectsDir, sinceMs) {
       };
       const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
       row.at = j.timestamp ?? row.at;
-      row.context = parts.input + parts.cacheWrite + parts.cacheRead;
+      const contextAt = Date.parse(j.timestamp);
+      if (Number.isFinite(contextAt) && contextAt >= latestContextAt) {
+        latestContextAt = contextAt;
+        latestContextModel = model;
+        latestContext = parts.input + parts.cacheWrite + parts.cacheRead;
+      }
       row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
       row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
       row.outputTokens += parts.output;
@@ -278,8 +286,10 @@ export function claudeSessions(projectsDir, sinceMs) {
       row.usd += priceUsd(model, parts);
       byModel.set(model, row);
     }
-    for (const [model, r] of byModel)
+    for (const [model, r] of byModel) {
+      if (model === latestContextModel) r.context = latestContext;
       if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, model, ...r });
+    }
   }
   return spend;
 }
