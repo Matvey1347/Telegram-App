@@ -8,6 +8,7 @@ const config = (file) => JSON.parse(read(file));
 const root = config("railway.json");
 const financeApi = config("apps/standalone/finance/api/railway.json");
 const financeWeb = config("apps/standalone/finance/web/railway.json");
+const nexeloqWeb = config("apps/web/railway.json");
 
 function dockerBuild(service, path, requiredSteps) {
   assert.equal(service.build.builder, "DOCKERFILE");
@@ -46,6 +47,13 @@ assert.equal(financeWeb.build.builder, "RAILPACK");
 assert.match(financeWeb.build.buildCommand, /NEXT_PUBLIC_FINANCE_API_URL=\/api pnpm --filter @telegram-system\/finance-web build/);
 assert.equal(financeWeb.deploy.startCommand, "pnpm --filter @telegram-system/finance-web start");
 assert.equal(financeWeb.deploy.healthcheckPath, "/health");
+
+assert.equal(nexeloqWeb.build.builder, "RAILPACK");
+assert.match(nexeloqWeb.build.buildCommand, /pnpm --filter web build/);
+assert.doesNotMatch(nexeloqWeb.build.buildCommand, /RAILWAY_API_PROXY/);
+assert.equal(nexeloqWeb.deploy.startCommand, "pnpm --filter web start");
+assert.equal(nexeloqWeb.deploy.healthcheckPath, "/health");
+assert.ok(!nexeloqWeb.build.watchPatterns.some((p) => p.startsWith("apps/api")));
 
 const artifacts = {
   shared: "packages/shared/dist/telegram-table-markup.js",
