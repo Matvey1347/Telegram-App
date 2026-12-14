@@ -26,13 +26,16 @@ RUN apt-get update \
 # Railway currently builds every service from this shared root image (a root
 # railway.json overrides per-service Dockerfile settings). BUILD_TARGET selects
 # the build: "all" (default) builds API, web and Finance API; "finance-web"
-# builds only the standalone Groshly web app.
+# builds only the standalone Groshly web app; "progress" skips all builds (private
+# progress host, started with `node tools/agents/progress-host.mjs`).
 ARG BUILD_TARGET=all
 ARG NEXT_PUBLIC_FINANCE_API_URL=/api
 # Next bakes the /api rewrite target at build time.
 ARG FINANCE_API_PROXY_URL=
 
-RUN if [ "$BUILD_TARGET" = "finance-web" ]; then \
+RUN if [ "$BUILD_TARGET" = "progress" ]; then \
+      echo "progress host: no application build"; \
+    elif [ "$BUILD_TARGET" = "finance-web" ]; then \
       pnpm --filter @telegram-system/shared build \
       && NEXT_PUBLIC_FINANCE_API_URL="$NEXT_PUBLIC_FINANCE_API_URL" FINANCE_API_PROXY_URL="$FINANCE_API_PROXY_URL" pnpm --filter @telegram-system/finance-web build \
       && test -f apps/standalone/finance/web/.next/BUILD_ID; \
