@@ -225,15 +225,6 @@ Responses:
 - 200 `{ plan, channels }`: every channel accepted (`MOVED` or `PENDING`);
 - 400: the time is not more than ten minutes ahead (nothing was requested
   beyond the first channel) or the body is not ISO;
-- 403 "Moves are not enabled yet": the workspace is not in
-  `MANAGED_POST_MOVES_WORKSPACE_IDS`, or a channel of the publication at
-  `from` is not in `MANAGED_POST_MOVES_CHANNEL_IDS` (both: exact IDs
-  separated by commas, no spaces; unset, empty or malformed enables nobody;
-  read through `managedPostMoveAllowlist` in `config/deployment-config.ts`).
-  The channel list matters because the test channel shares its workspace
-  with production channels. Nothing is requested before this check. R1b3b
-  removes this check after the W4 protocol
-  ([VP_MOVE_W4_PROTOCOL.md](VP_MOVE_W4_PROTOCOL.md)) and the owner's decision;
 - 404: plan or publication not found;
 - 409: the plan is being rescheduled or cancelled, no channel is at `from`
   any more (reload), or Telegram refused at least one channel. A refusal's
@@ -414,9 +405,9 @@ The remaining cases where it goes out at an unintended time:
   at one of the chosen times.
 - **W4.** Telegram changed the message IDs on edit. Nothing is observed for
   the stored IDs, no time is recorded, and the post goes out at the time
-  Telegram holds. Checked on the authorized test channel before moves are
-  switched on: the allowlists stay limited to the authorized test channel
-  and its workspace until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
+  Telegram holds. Checked on the authorized test channel by the
+  [W4 protocol](VP_MOVE_W4_PROTOCOL.md); the workspace and channel allowlists
+  were removed in R1b3b, so moves are open to every workspace.
   Run on 2026-12-12 (test plan on "Test 2", since cleaned up): the message ID
   was kept (scheduled 9), the read-back showed the new time, and a time
   inside the margin was refused with 400. Delivery was confirmed only by the
@@ -428,7 +419,7 @@ The remaining cases where it goes out at an unintended time:
   found the moved post, so the delay was Telegram's, not a read of ours. It
   stayed well ahead of the old time, and nothing went out twice. Until it is
   understood, a moved post may go out up to about five minutes after its new
-  time; the allowlists stay in place (R1b3b is not started).
+  time (a Telegram property; the app cannot shorten it).
 
 No pass cancels, deletes or resends a message, so no pass loses or duplicates
 one; in W3 the album's messages go out at different chosen times.

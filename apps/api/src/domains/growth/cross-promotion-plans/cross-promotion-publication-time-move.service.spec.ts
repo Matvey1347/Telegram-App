@@ -1,8 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  ForbiddenException,
-} from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 
 const from = new Date('2026-12-20T10:00:00.000Z');
@@ -141,57 +137,20 @@ function setup(status = 'SCHEDULED') {
 }
 
 describe('CrossPromotionPublicationTimeMoveService', () => {
-  beforeEach(() => {
-    process.env.MANAGED_POST_MOVES_WORKSPACE_IDS = 'ws-test-2';
-    process.env.MANAGED_POST_MOVES_CHANNEL_IDS = 'ch-a,ch-b';
+  it('does not move another workspace plan', async () => {
+    const { service, prisma, moves } = setup();
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(null as never);
+
+    await expect(
+      service.move('user-1', 'plan-1', 'pub-1', { from, to }),
+    ).rejects.toThrow('Cross-promotion plan not found');
+    expect(prisma.crossPromotionPlan.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { id: 'plan-1', workspaceId: 'ws-test-2' },
+      }),
+    );
+    expect(moves.request).not.toHaveBeenCalled();
   });
-  afterEach(() => {
-    delete process.env.MANAGED_POST_MOVES_WORKSPACE_IDS;
-    delete process.env.MANAGED_POST_MOVES_CHANNEL_IDS;
-  });
-
-  it.each([
-    ['unset', undefined],
-    ['empty', ''],
-    ['another workspace', 'ws-other'],
-    ['malformed', 'ws-test-2, ws-other'],
-  ])(
-    'refuses every move while the workspace is not allowed (%s)',
-    async (_, value) => {
-      if (value === undefined)
-        delete process.env.MANAGED_POST_MOVES_WORKSPACE_IDS;
-      else process.env.MANAGED_POST_MOVES_WORKSPACE_IDS = value;
-      const { moves, prisma, move } = setup();
-
-      await expect(move()).rejects.toThrow(ForbiddenException);
-      await expect(move()).rejects.toThrow('Moves are not enabled yet');
-      expect(prisma.crossPromotionPlan.findFirst).not.toHaveBeenCalled();
-      expect(moves.request).not.toHaveBeenCalled();
-    },
-  );
-
-  it.each([
-    ['unset', undefined],
-    ['another channel of the workspace only', 'ch-a'],
-    ['malformed', 'ch-a, ch-b'],
-  ])(
-    'refuses the move unless every channel at that time is allowed (%s)',
-    async (_, value) => {
-      if (value === undefined)
-        delete process.env.MANAGED_POST_MOVES_CHANNEL_IDS;
-      else process.env.MANAGED_POST_MOVES_CHANNEL_IDS = value;
-      const { moves, prisma, times, move } = setup();
-
-      await expect(move()).rejects.toThrow('Moves are not enabled yet');
-      expect(moves.request).not.toHaveBeenCalled();
-      expect(prisma.crossPromotionPlan.updateMany).not.toHaveBeenCalled();
-      expect(times()[0]).toEqual([
-        from.toISOString(),
-        from.toISOString(),
-        later,
-      ]);
-    },
-  );
 
   it('moves the planned deletion with the time, keeping the hours up', async () => {
     const { deletions, move } = setup();
