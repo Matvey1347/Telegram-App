@@ -1,7 +1,6 @@
 import type { Prisma } from '@prisma/client';
 import { TelegramChannelsService } from '../../telegram/telegram-channels/telegram-channels.service';
 import { TelegramSystemPostGroupsService } from '../../telegram/telegram-channels/telegram-system-post-groups.service';
-import { TelegramManagedPostRemoteDeletionService } from '../../telegram/telegram-channels/telegram-managed-post-remote-deletion.service';
 import { rollbackPlacements } from './cross-promotion-placement-rollback';
 import { CreateCrossPromotionPlanDto } from './dto';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
@@ -17,7 +16,6 @@ export class CrossPromotionPlacementPublisher {
     private readonly plans: CrossPromotionPlansService,
     private readonly telegramChannels: TelegramChannelsService,
     private readonly systemPostGroups: TelegramSystemPostGroupsService,
-    private readonly remoteDeletion: TelegramManagedPostRemoteDeletionService,
   ) {}
 
   async schedulePosts(
@@ -161,10 +159,7 @@ export class CrossPromotionPlacementPublisher {
     total: number,
   ) {
     const retained = await rollbackPlacements(
-      {
-        telegramChannels: this.telegramChannels,
-        remoteDeletion: this.remoteDeletion,
-      },
+      this.telegramChannels,
       userId,
       posts,
     );
@@ -173,7 +168,7 @@ export class CrossPromotionPlacementPublisher {
         {
           phase: 'ROLLING_BACK',
           message: retained.length
-            ? `Scheduling failed; ${retained.length} posts could not be removed from Telegram and were kept for retry`
+            ? `Scheduling failed; ${retained.length} posts could not be removed and were kept in Telegram Posts for manual cleanup`
             : 'Scheduling failed; created posts were rolled back',
           success: false,
         },
