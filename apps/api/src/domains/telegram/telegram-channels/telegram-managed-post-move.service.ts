@@ -458,6 +458,7 @@ export class TelegramManagedPostMoveService {
     telegramChannelId: string;
     status: TelegramManagedPostStatus;
     deliveryClaimOwner: string | null;
+    updatedAt: Date;
     telegramRemoteStatus: TelegramManagedPostRemoteStatus;
     telegramMessageIds: string[];
     telegramScheduledMessageIds: string[];
@@ -514,6 +515,7 @@ export class TelegramManagedPostMoveService {
         {
           workspaceId: post.workspaceId,
           managedPostIds: [post.id],
+          expectedVersion: { postId: post.id, updatedAt: post.updatedAt },
         },
       );
       if (

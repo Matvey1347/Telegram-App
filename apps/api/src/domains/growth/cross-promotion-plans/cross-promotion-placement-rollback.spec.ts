@@ -2,6 +2,8 @@ import { TelegramManagedPostMoveService } from '../../telegram/telegram-channels
 import type { ScheduledPost } from './cross-promotion-placement-input';
 import { CrossPromotionPlacementPublisher } from './cross-promotion-placement-publisher';
 
+const updatedAt = new Date();
+
 type State = {
   status: string;
   telegramRemoteStatus?: string;
@@ -20,6 +22,7 @@ function setup(states: Record<string, State>) {
           workspaceId: 'w',
           telegramChannelId: `c-${id}`,
           deliveryClaimOwner: null,
+        updatedAt,
           telegramRemoteStatus: 'NONE',
           telegramScheduledMessageIds: [],
           ...states[id],
@@ -96,6 +99,7 @@ describe('CrossPromotionPlacementPublisher.rollback', () => {
     expect(remoteDeletion.deletePublishedManagedPosts).toHaveBeenCalledWith({
       workspaceId: 'w',
       managedPostIds: ['a'],
+      expectedVersion: { postId: 'a', updatedAt },
     });
   });
 
