@@ -146,6 +146,8 @@ export type DashboardPostcardEvidence = {
 
 export type DashboardComparison = {
   currency: string;
+  accountingCurrency?: string;
+  rateUnavailable?: boolean;
   periods: DashboardComparisonPeriod[];
   postcardTheory: {
     selected: DashboardPostcardEvidence;

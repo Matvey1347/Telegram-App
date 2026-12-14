@@ -21,6 +21,9 @@ describe('dashboard headline money', () => {
       prepareRateSource,
     } as never);
     expect(prepareRateSource).toHaveBeenCalledTimes(1);
+    expect(prepareRateSource).toHaveBeenCalledWith('workspace', undefined, {
+      refreshMissing: false,
+    });
     expect(result).toMatchObject({
       advertisingRevenue: { amount: '51.5', currency: 'USD' },
       revenuePerActiveSubscriber: { amount: '3.075', currency: 'USD' },

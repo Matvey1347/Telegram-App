@@ -59,8 +59,8 @@ function DashboardPageContent() {
     staleTime: 15 * 60_000,
   });
   const comparison = useQuery({
-    queryKey: dashboardKeys.comparison(period.dateFrom, period.dateTo),
-    queryFn: () => getDashboardComparison(period),
+    queryKey: dashboardKeys.comparison(period.dateFrom, period.dateTo, displayCurrency),
+    queryFn: () => getDashboardComparison(displayCurrency ? { ...period, displayCurrency } : period),
     enabled: valid,
     placeholderData: () => undefined,
     staleTime: 15 * 60_000,

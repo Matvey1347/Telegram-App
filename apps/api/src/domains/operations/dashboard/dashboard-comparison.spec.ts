@@ -7,6 +7,51 @@ import {
 import { DashboardComparisonService } from './dashboard-comparison.service';
 
 describe('dashboard comparison', () => {
+  it.each([0.025, null])('returns server-valued revenue or a flagged source amount (rate %s)', async (rate) => {
+    const prisma = {
+      workspace: { findUniqueOrThrow: jest.fn().mockResolvedValue({ primaryCurrency: 'UAH' }) },
+      transaction: {
+        findMany: jest.fn().mockResolvedValue([{
+          id: 'existing-ad-revenue',
+          workspaceId: 'workspace',
+          date: new Date('2026-10-04T12:00:00Z'),
+          type: 'income',
+          amount: 800,
+          currency: 'UAH',
+          amountInPrimaryCurrency: 800,
+          categoryRef: { key: 'channel_advertising_revenue' },
+        }]),
+      },
+    };
+    const prepareRateSource = jest.fn().mockResolvedValue({ getRate: jest.fn().mockResolvedValue(rate) });
+    const service = new DashboardComparisonService(
+      prisma as never,
+      {
+        require: jest.fn().mockResolvedValue({
+          workspaceId: 'workspace',
+          featureIds: ['dashboard', 'finance'],
+          permissionKeys: ['dashboard.view', 'finance.view'],
+          isOwner: false,
+        }),
+      } as never,
+      { prepareRateSource } as never,
+      {} as never,
+      {} as never,
+    );
+    const result = await service.comparison('user', {
+      dateFrom: '2026-10-01',
+      dateTo: '2026-10-07',
+      displayCurrency: 'USD',
+    });
+    expect(prepareRateSource).toHaveBeenCalledTimes(1);
+    expect(result.periods[0].overall.earned).toBe(rate === null ? 800 : 20);
+    if (rate === null) {
+      expect(result).toMatchObject({ currency: 'UAH', rateUnavailable: true });
+    } else {
+      expect(result).toMatchObject({ currency: 'USD', accountingCurrency: 'UAH' });
+    }
+  });
+
   it('uses three disjoint periods of identical inclusive length across a month boundary', () => {
     const result = comparisonRanges(
       { dateFrom: '2026-12-01', dateTo: '2026-12-07' },

@@ -13,10 +13,9 @@ export class DashboardController {
   constructor(private service: DashboardService, private readonly comparisons: DashboardComparisonService) {}
   @Get('comparison') comparison(
     @CurrentUser() user: JwtUser,
-    @Query('dateFrom') dateFrom?: string,
-    @Query('dateTo') dateTo?: string,
+    @Query() query: DashboardPeriodQueryDto,
   ) {
-    return this.comparisons.comparison(user.sub, { dateFrom, dateTo });
+    return this.comparisons.comparison(user.sub, query);
   }
   @Get('theory-evidence') theoryEvidence(
     @CurrentUser() user: JwtUser,

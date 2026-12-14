@@ -48,7 +48,9 @@ export async function valueDashboardHeadline(
   const rateFor = async (currency: string) => {
     if (currency === target) return 1;
     return (
-      await (source ??= conversion.prepareRateSource(workspaceId))
+      await (source ??= conversion.prepareRateSource(workspaceId, undefined, {
+        refreshMissing: false,
+      }))
     ).getRate(currency, target);
   };
   const recognition = summary.advertisingRevenueRecognitionForPeriod;

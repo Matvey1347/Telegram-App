@@ -183,6 +183,10 @@ describe("dashboard", () => {
       ...currentCalendarMonthPeriod(),
       displayCurrency: "USD",
     });
+    await waitFor(() => expect(getDashboardComparison).toHaveBeenLastCalledWith({
+      ...currentCalendarMonthPeriod(),
+      displayCurrency: "USD",
+    }));
   });
   it("distinguishes confirmed and scheduled placement revenue from actual cash movement", () => {
     render(<DashboardOverview data={{
