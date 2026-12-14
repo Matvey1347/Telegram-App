@@ -55,7 +55,7 @@ test("overview shows done-of-total and no stage goal line", async () => {
   assert.doesNotMatch(html, /Nexeloq · Groshly/);
   assert.match(view, /Codex · gpt 6\.2-sol/);
   assert.doesNotMatch(view, /Расход в T3 Code за 30 дней/);
-  assert.match(view, /Влито в main<span class="r"[^>]*>8 из 11<\/span>[^]*pull\/160[^]*pull\/153/);
+  assert.doesNotMatch(view, /Влито в main/);
   assert.doesNotMatch(view, /pull\/144/);
   assert.match(await render("#task-2"), /Влито в main[^]*pull\/144/);
   assert.match(view, /href="#status-overview-in_progress"/);
@@ -179,7 +179,7 @@ test("spend tab shows T3 window, providers and unpriced records apart from proje
 test("overview merged list tolerates snapshots without merges", async () => {
   const bare = JSON.parse(JSON.stringify(snapshot));
   delete bare.merges;
-  assert.match(await render("#overview", "#view", "innerHTML", bare), /нет влитых PR/);
+  assert.doesNotMatch(await render("#overview", "#view", "innerHTML", bare), /Влито в main/);
 });
 
 test("task card shows review share next to each model sum and no false zero", async () => {

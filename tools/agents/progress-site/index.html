@@ -120,10 +120,6 @@ function projectCoverage(){
   const ts=[...Object.values(SNAP.spend.perTask),SNAP.spend.coordination].filter(Boolean),a=ts.map(r=>r.firstAt).filter(Boolean).sort()[0],b=ts.map(r=>r.lastAt).filter(Boolean).sort().at(-1);
   return `Журналы проекта ниже охватывают задачи и координацию Nexeloq и Groshly${a&&b?` за ${day(a)} — ${day(b)}`:""}.`;
 }
-function mergedCard(){
-  const m=SNAP.merges??[],shown=m.slice(0,8);
-  return `<div class="card"><h2>Влито в main${m.length?`<span class="r" style="color:var(--text)">${shown.length} из ${m.length}</span>`:""}</h2>${shown.length?mergeLinks(shown):`<p class="muted">В этом снимке нет влитых PR.</p>`}</div>`;
-}
 const short=m=>String(m).replace(/^claude-/,"").replace(/^gpt-/,"gpt ");
 const modelProvider=m=>/^claude-/i.test(m)?"Claude":/^(?:gpt-|codex(?:-|$)|o[134](?:-|$))/i.test(m)?"Codex":"";
 const modelLabel=m=>[modelProvider(m),short(m)].filter(Boolean).join(" · ");
@@ -156,7 +152,6 @@ function overview(){
   const total=Object.values(SNAP.spend.perTask).reduce((a,r)=>a+r.usd,0)+(SNAP.spend.coordination?.usd||0);
   return `<div class="card"><h2>Путь</h2><div class="grid">${[1,2,3].map(s=>{const l=SNAP.tasks.filter(t=>t.stage===s);return `<div class="stage ${s===cur?"on":""}"><div class="k">${STAGE[s][0]}${s===cur?" · сейчас":""}</div><div style="font-weight:600;margin-top:4px">${STAGE[s][1]}</div>${bar(l)}</div>`}).join("")}</div></div>
   <div class="card"><h2>Текущее состояние<span class="r">готово ${c.done} из ${list.length}</span></h2>${bar(list)}${rows(list,"overview")}<div class="muted small">Nexeloq и Groshly · все этапы</div></div>
-  ${mergedCard()}
   <!-- local-executor-fallback -->
   <div class="card"><h2>Расходы по моделям</h2>${rail(projectModelStats(),total)}<a href="#models" class="small">Все модели ›</a></div>
   <div class="card"><h2>Расходы по журналам проекта</h2><div class="kpis"><div class="kpi"><div class="muted">Всего, эквивалент API</div><div class="big">${usd(total)}</div></div><div class="kpi"><div class="muted">На задачи</div><div class="big">${usd(total-(SNAP.spend.coordination?.usd||0))}</div></div><div class="kpi"><div class="muted">Координация</div><div class="big">${usd(SNAP.spend.coordination?.usd)}</div></div><div class="kpi"><div class="muted">Снимков в истории</div><div class="big">${INDEX.length}</div></div></div><p class="muted small">Подписки фиксированные; доллары показывают, сколько стоили бы те же токены по ценам API. Охват этих журналов отличается от отчёта T3 Code за 30 дней; сверка и разбивка по провайдерам — во вкладке «Расходы».</p></div>
