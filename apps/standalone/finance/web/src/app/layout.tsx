@@ -32,7 +32,7 @@ export const metadata: Metadata = {
   icons: {
     icon: lightFavicon,
     shortcut: lightFavicon,
-    apple: lightFavicon,
+    apple: publicFinanceWebEnvironment.isDevelopment ? lightFavicon : "/brand/groshly-icon-v2-180.png",
   },
 };
 

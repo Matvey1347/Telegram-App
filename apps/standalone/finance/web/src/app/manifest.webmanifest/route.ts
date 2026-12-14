@@ -3,8 +3,8 @@ import { isFinanceDevelopment } from "@finance-web/config/server-env";
 
 function buildFinanceManifest(): MetadataRoute.Manifest {
   const development = isFinanceDevelopment();
-  const icon = development ? "/brand/groshly-dev-icon.png" : "/brand/groshly-icon.png";
-  const smallIcon = development ? "/brand/groshly-dev-icon-192.png" : "/brand/groshly-icon-192.png";
+  const icon = development ? "/brand/groshly-dev-icon.png" : "/brand/groshly-icon-v2-512.png";
+  const smallIcon = development ? "/brand/groshly-dev-icon-192.png" : "/brand/groshly-icon-v2-192.png";
   return {
     id: "/?app=finance",
     name: "Groshly",
