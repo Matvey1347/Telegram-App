@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
@@ -60,7 +61,7 @@ import {
 import { FinanceAssetSummaryService } from '@consumer-finance/api/assets/finance-asset-summary.service';
 import { financeLedgerStats } from '@consumer-finance/api/ledger/finance-ledger-stats';
 import { prepareFinanceDebtOriginReplacement, type FinanceDebtOriginSyncInput } from '@consumer-finance/api/ledger/finance-debt-origin-sync';
-import { assertFinancePurposeDirection } from '@consumer-finance/api/ledger/finance-transaction-purpose';
+import { assertFinancePurposeDirection, resolveFinanceEconomicAmount } from '@consumer-finance/api/ledger/finance-transaction-purpose';
 @Injectable()
 export class FinanceLedgerService {
   constructor(
@@ -247,12 +248,18 @@ export class FinanceLedgerService {
     options?: {
       suppressMerchantMapping?: boolean;
       purpose?: FinanceTransactionPurpose;
-      refund?: { refundOfId: string; refundParticipant: string; refundAmountInExpenseCurrency: Prisma.Decimal };
+      refund?: {
+        refundOfId: string;
+        refundParticipant: string;
+        refundDebtId?: string;
+        refundShare: Prisma.Decimal;
+        refundAmountInExpenseCurrency: Prisma.Decimal;
+      };
     },
   ) {
     const amount = this.positive(dto.amount, 'amount');
     const purpose = options?.purpose ?? dto.purpose ?? 'ORDINARY';
-    const economicAmount = this.resolveEconomicAmount(
+    const economicAmount = resolveFinanceEconomicAmount(
       amount,
       dto.economicAmount,
       purpose,
@@ -380,6 +387,7 @@ export class FinanceLedgerService {
           currency: true,
           occurredAt: true,
           type: true,
+          updatedAt: true,
           amountInValuationCurrency: true,
           debtSettlement: { select: { id: true } },
           debtSettlementReceipt: { select: { id: true } },
@@ -443,6 +451,7 @@ export class FinanceLedgerService {
       accountId: string;
       categoryId: string | null;
       merchantDisplay: string | null;
+      updatedAt?: Date;
     },
     dto: UpdateFinanceTransactionDto,
     purposeOverride?: FinanceTransactionPurpose,
@@ -450,7 +459,7 @@ export class FinanceLedgerService {
   ) {
     const amount = this.positive(dto.amount, 'amount');
     const purpose = purposeOverride ?? dto.purpose ?? 'ORDINARY';
-    const economicAmount = this.resolveEconomicAmount(
+    const economicAmount = resolveFinanceEconomicAmount(
       amount,
       dto.economicAmount,
       purpose,
@@ -513,7 +522,7 @@ export class FinanceLedgerService {
         ? undefined
         : await this.items(tx, profile.id, dto.type, dto.items);
     const updated = await tx.financeTransaction.update({
-      where: { id: existing.id },
+      where: { id: existing.id, profileId: profile.id, deletedAt: null, updatedAt: existing.updatedAt },
       data: {
         accountId: account.id,
         categoryId: category?.id || null,
@@ -547,6 +556,10 @@ export class FinanceLedgerService {
             }),
       },
       select: financeTransactionSelect,
+    }).catch((error: unknown) => {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
+        throw new ConflictException('Finance transaction changed concurrently');
+      throw error;
     });
     const merchantMappingKey = merchantDisplay || description;
     if (!suppressMerchantMapping) await writeFinanceMerchantMapping(
@@ -768,31 +781,4 @@ export class FinanceLedgerService {
       throw new BadRequestException(`${field} must be a positive decimal`);
     }
   }
-
-  private resolveEconomicAmount(
-    amount: Prisma.Decimal,
-    value: string | undefined,
-    purpose: FinanceTransactionPurpose,
-  ) {
-    if (purpose !== FinanceTransactionPurpose.ORDINARY) {
-      if (value !== undefined && !new Prisma.Decimal(value).isZero())
-        throw new BadRequestException(
-          'Balance-only transactions cannot have an economic amount',
-        );
-      return new Prisma.Decimal(0);
-    }
-    const economicAmount =
-      value === undefined ? amount : new Prisma.Decimal(value || '');
-    if (
-      !economicAmount.isFinite() ||
-      economicAmount.isNegative() ||
-      economicAmount.gt(amount)
-    )
-      throw new BadRequestException(
-        'Economic amount must be between zero and the cash amount',
-      );
-    return economicAmount;
-  }
-
-
 }

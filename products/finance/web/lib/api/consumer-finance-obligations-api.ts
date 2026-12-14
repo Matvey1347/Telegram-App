@@ -7,7 +7,7 @@ import type {
   ConsumerFinanceDebtSettlement,
   ConsumerFinanceDebtSettlementInput,
   ConsumerFinanceSharedExpense,
-  ConsumerFinanceSharedExpenseInput,
+  ConsumerFinanceRefundableExpenseInput,
   ConsumerFinanceRegularPayment,
   ConsumerFinanceRegularPaymentConfirmation,
   ConsumerFinanceRegularPaymentConfirmInput,
@@ -71,7 +71,7 @@ export const consumerFinanceObligationsApi = {
     ).data,
   createSharedExpense: async (
     botId: string,
-    input: ConsumerFinanceSharedExpenseInput,
+    input: ConsumerFinanceRefundableExpenseInput,
   ) =>
     (
       await consumerFinanceHttp.post<ConsumerFinanceSharedExpense>(
@@ -80,6 +80,22 @@ export const consumerFinanceObligationsApi = {
         consumerRequest(),
       )
     ).data,
+  updateSharedExpense: async (
+    botId: string,
+    transactionId: string,
+    input: ConsumerFinanceRefundableExpenseInput,
+  ) => (
+    await consumerFinanceHttp.patch<ConsumerFinanceSharedExpense>(
+      `${consumerFinanceRoot(botId)}/debts/shared-expense/${transactionId}`,
+      input,
+      consumerRequest(),
+    )
+  ).data,
+  deleteSharedExpenseTransaction: (botId: string, transactionId: string) =>
+    consumerFinanceHttp.delete(
+      `${consumerFinanceRoot(botId)}/debts/shared-expense/${transactionId}`,
+      consumerRequest(),
+    ),
   deleteSharedExpense: (botId: string, debtId: string, transactionId: string) =>
     consumerFinanceHttp.delete(
       `${consumerFinanceRoot(botId)}/debts/${debtId}/shared-expenses/${transactionId}`,

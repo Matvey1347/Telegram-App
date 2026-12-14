@@ -767,10 +767,33 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '-120' });
     expect(await ledger.detail(profile.id, transaction.id)).toMatchObject({
       amount: '120', economicAmount: '75', refunds: [{ ...receipt, accountName: 'Cash' }],
+      sharedParticipants: expect.arrayContaining([
+        { name: 'One', amount: '35', dueDate: '2027-01-01', refund: { accountId: cash.id, amount: '30' } },
+        { name: debt.name, debtId: debt.id, amount: '10' },
+      ]),
     });
     await expect(ledger.removeTransaction(profile.id, receipt.id)).rejects.toBeInstanceOf(ConflictException);
-    await debts.removeRefundedExpense(profile.id, transaction.id);
-    await debts.removeRefundedExpense(profile.id, transaction.id);
+    const updated = {
+      ...input, participants: [
+        { ...input.participants[0], refund: { accountId: account.id, amount: '25' } },
+        input.participants[1],
+      ],
+    };
+    await expect(debts.createSharedExpense(profile.id, {
+      ...updated, categoryId: randomUUID(),
+    }, transaction.id)).rejects.toMatchObject({ status: 404 });
+    expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '30' });
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await debts.createSharedExpense(profile.id, updated, transaction.id);
+      expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '0' });
+      expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '-95' });
+      expect(await ledger.detail(profile.id, transaction.id)).toMatchObject({
+        economicAmount: '75', refunds: [{ accountId: account.id, amount: '25' }],
+      });
+      expect(await db.financeTransaction.count({ where: { profileId: profile.id } })).toBe(2);
+    }
+    await debts.removeSharedExpenseTransaction(profile.id, transaction.id);
+    await debts.removeSharedExpenseTransaction(profile.id, transaction.id);
     expect(await db.financeTransaction.count({ where: { profileId: profile.id } })).toBe(0);
     expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '0' });
     expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '0' });

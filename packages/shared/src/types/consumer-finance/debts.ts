@@ -56,12 +56,15 @@ export type ConsumerFinanceSharedExpenseInput = {
   }>;
 };
 
-export type ConsumerFinanceRefundableExpenseInput = Omit<ConsumerFinanceSharedExpenseInput, 'participants'> & {
-  participants: (Omit<ConsumerFinanceSharedExpenseInput['participants'][number], 'dueDate'> & {
+export type ConsumerFinanceExpenseParticipant =
+  Omit<ConsumerFinanceSharedExpenseInput["participants"][number], "dueDate"> & {
     dueDate?: string;
     /** Money already received, in the receiving account's currency. */
     refund?: { accountId: string; amount: string };
-  })[];
+  };
+
+export type ConsumerFinanceRefundableExpenseInput = Omit<ConsumerFinanceSharedExpenseInput, "participants"> & {
+  participants: ConsumerFinanceExpenseParticipant[];
 };
 
 export type ConsumerFinanceSharedExpense = {

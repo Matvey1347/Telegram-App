@@ -184,6 +184,7 @@ export class FinanceDebtService {
   async createSharedExpense(
     profileId: string,
     input: ConsumerFinanceRefundableExpenseInput,
+    transactionId?: string,
   ) {
     // Derived exactly on the server; a client-side float never decides
     // whether the payment adds up.
@@ -242,10 +243,14 @@ export class FinanceDebtService {
     const debtIds = participants.flatMap(({ debtId, amountValue }) => (debtId && amountValue.gt(0) ? [debtId] : []));
     if (new Set(debtIds).size !== debtIds.length)
       throw new BadRequestException('A debt can only receive one share per expense');
+    if (participants.some(({ amountValue, debtId, dueDate }) => amountValue.gt(0) && !debtId && !dueDate))
+      throw new BadRequestException('A due date is required for the unpaid share');
     const receipts = participants.flatMap(({ receipt }) => receipt ? [receipt.input] : []);
 
     const result = await this.prisma.$transaction(async (tx) => {
-      if (debtIds.length || receipts.length) await lockFinanceImport(tx, profileId);
+      if (transactionId || debtIds.length || receipts.length) await lockFinanceImport(tx, profileId);
+      if (transactionId && !await this.removeSharedExpenseInTransaction(tx, profileId, transactionId, true))
+        throw new NotFoundException('Shared expense not found');
       if (receipts.length) {
         for (const id of [...currencies.keys()].sort())
           await acquirePostgresTransactionLock(tx, financeAccountAllocationLockKey(profileId, id));
@@ -279,7 +284,7 @@ export class FinanceDebtService {
         profile,
         transactionInput,
         'MINI_APP',
-        undefined,
+        transactionId,
         writeContext,
       );
       const debts: Array<ReturnType<typeof financeDebtView>> = [];
@@ -288,20 +293,7 @@ export class FinanceDebtService {
       const scheduledAt: Date[] = [];
       for (const participant of participants) {
         const { receipt, name } = participant;
-        if (receipt) {
-          const credit = await this.ledger.createTransactionInTransaction(
-            tx, profile, receipt.input, 'MINI_APP', undefined, writeContext,
-            {
-              suppressMerchantMapping: true,
-              refund: { refundOfId: transaction.id, refundParticipant: name, refundAmountInExpenseCurrency: receipt.received },
-            },
-          );
-          refunds.push({ id: credit.id, name, accountId: receipt.input.accountId,
-            accountName: credit.account?.name ?? '', currency: receipt.currency,
-            amount: receipt.input.amount, amountInExpenseCurrency: receipt.received.toFixed() });
-        }
-        if (participant.amountValue.isZero()) continue;
-        const debt = participant.debtId
+        const debt = participant.amountValue.isZero() ? null : participant.debtId
           ? await growFinanceReceivable(tx, {
               profileId,
               debtId: participant.debtId,
@@ -327,6 +319,23 @@ export class FinanceDebtService {
               },
               select: financeDebtSelect,
             });
+        if (receipt) {
+          const credit = await this.ledger.createTransactionInTransaction(
+            tx, profile, receipt.input, 'MINI_APP', undefined, writeContext,
+            {
+              suppressMerchantMapping: true,
+              refund: {
+                refundOfId: transaction.id, refundParticipant: name, refundDebtId: debt?.id,
+                refundShare: new ExactDecimal(participant.amount),
+                refundAmountInExpenseCurrency: receipt.received,
+              },
+            },
+          );
+          refunds.push({ id: credit.id, name, accountId: receipt.input.accountId,
+            accountName: credit.account?.name ?? '', currency: receipt.currency,
+            amount: receipt.input.amount, amountInExpenseCurrency: receipt.received.toFixed() });
+        }
+        if (!debt) continue;
         if (participant.debtId) {
           await this.delivery.cancelPendingInTransaction(tx, {
             financeDebtId: debt.id,
@@ -358,7 +367,8 @@ export class FinanceDebtService {
     const nextSchedule = result.scheduledAt.sort(
       (left, right) => left.getTime() - right.getTime(),
     )[0];
-    if (nextSchedule) this.delivery.notify(nextSchedule);
+    if (transactionId) await this.delivery.reschedule();
+    else if (nextSchedule) this.delivery.notify(nextSchedule);
     return { transaction: result.transaction, debts: result.debts };
   }
 
@@ -489,32 +499,42 @@ export class FinanceDebtService {
     return { deleted: true as const };
   }
 
-  async removeRefundedExpense(profileId: string, transactionId: string) {
+  async removeSharedExpenseTransaction(profileId: string, transactionId: string) {
     const changed = await this.prisma.$transaction(async (tx) => {
       await lockFinanceImport(tx, profileId);
-      const expense = await tx.financeTransaction.findFirst({
-        where: { id: transactionId, profileId, deletedAt: null, refunds: { some: {} } },
-        select: { originatedDebts: { select: { id: true } } },
-      });
-      if (!expense) return false;
-      if (expense.originatedDebts.length) {
-        const removed = await tx.financeDebt.deleteMany({
-          where: {
-            profileId, originTransactionId: transactionId, status: 'OPEN',
-            growths: { none: {} }, settlementReceipts: { none: {} },
-          },
-        });
-        if (removed.count !== expense.originatedDebts.length)
-          throw new ConflictException('Shared expense has debts with later activity');
-      }
-      // The expense and its cash receipts are removed together by the profile-scoped FK.
-      await removeFinanceGrowthExpense(tx, profileId, transactionId, (id) =>
-        this.refreshDebtReminder(tx, profileId, id),
-      );
-      return true;
+      return this.removeSharedExpenseInTransaction(tx, profileId, transactionId);
     });
     if (changed) await this.delivery.reschedule();
     return { deleted: true as const };
+  }
+
+  private async removeSharedExpenseInTransaction(
+    tx: Prisma.TransactionClient, profileId: string, transactionId: string, allowOrdinaryExpense = false,
+  ) {
+    const expense = await tx.financeTransaction.findFirst({
+      where: {
+        id: transactionId, profileId, deletedAt: null, type: 'EXPENSE', purpose: 'ORDINARY',
+        ...(allowOrdinaryExpense ? { items: { none: {} } } : {
+          OR: [{ refunds: { some: {} } }, { originatedDebts: { some: {} } }, { debtGrowths: { some: {} } }],
+        }),
+      },
+      select: { _count: { select: { originatedDebts: true } } },
+    });
+    if (!expense) return false;
+    if (expense._count.originatedDebts) {
+      const { count } = await tx.financeDebt.deleteMany({
+        where: {
+          profileId, originTransactionId: transactionId, status: 'OPEN',
+          growths: { none: {} }, settlementReceipts: { none: {} },
+        },
+      });
+      if (count !== expense._count.originatedDebts)
+        throw new ConflictException('Shared expense has debts with later activity');
+    }
+    await removeFinanceGrowthExpense(tx, profileId, transactionId, (id) =>
+      this.refreshDebtReminder(tx, profileId, id),
+    );
+    return true;
   }
 
   private async refreshDebtReminder(

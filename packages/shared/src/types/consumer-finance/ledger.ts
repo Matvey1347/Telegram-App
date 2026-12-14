@@ -102,6 +102,7 @@ export type ConsumerFinanceTransaction = {
   originatedDebtId?: string;
   debtGrowths?: { debtId: string; name: string; amount: string }[];
   refundOfId?: string;
+  sharedParticipants?: import("./debts").ConsumerFinanceExpenseParticipant[];
   refunds?: {
     id: string;
     name: string;
