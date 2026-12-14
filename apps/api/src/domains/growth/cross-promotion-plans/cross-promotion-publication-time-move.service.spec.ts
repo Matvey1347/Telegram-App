@@ -139,7 +139,7 @@ function setup(status = 'SCHEDULED') {
 describe('CrossPromotionPublicationTimeMoveService', () => {
   it('does not move another workspace plan', async () => {
     const { service, prisma, moves } = setup();
-    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(null);
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(null as never);
 
     await expect(
       service.move('user-1', 'plan-1', 'pub-1', { from, to }),
