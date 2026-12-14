@@ -49,6 +49,8 @@ import {
   isCrmLocalTag,
 } from "./crm-tag-presentation";
 
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
+
 export { CrmContactCard } from "./crm-contact-card";
 
 export function CrmContactList({
@@ -169,16 +171,19 @@ export function CrmContactList({
   const currentMemberId = members.data?.find(
     (member) => member.isCurrentUser,
   )?.id;
+  const { currency } = useFinanceDisplay();
+  const displayCurrency = currency ?? me.data?.workspace.primaryCurrency;
   const params = useMemo<CrmContactsParams>(
     () => ({
       page: 1,
       pageSize: 100,
+      displayCurrency,
       search: deferredSearch || undefined,
       archived: false,
       tagIds: tagIds.length ? tagIds : undefined,
       ...(segment === "ALL" ? {} : { segment }),
     }),
-    [deferredSearch, segment, tagIds],
+    [deferredSearch, displayCurrency, segment, tagIds],
   );
   const query = useQuery({
     queryKey: telegramCrmKeys.contactList(params),

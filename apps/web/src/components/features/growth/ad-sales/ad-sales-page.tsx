@@ -177,6 +177,7 @@ const { data: settings } = useQuery({
       page: salesPage,
       pageSize: salesPageSize,
       search: deferredSaleSearch,
+      displayCurrency,
     }),
     queryFn: ({ signal }) =>
       telegramAdSalesApi.listSalesPage(
@@ -184,6 +185,7 @@ const { data: settings } = useQuery({
           page: salesPage,
           pageSize: salesPageSize,
           search: deferredSaleSearch || undefined,
+          displayCurrency,
         },
         signal,
       ),

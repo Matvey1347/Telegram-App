@@ -25,6 +25,7 @@ type AdSalesListParams = {
   status?: string;
   advertiserId?: string;
   search?: string;
+  displayCurrency?: string;
   [key: string]: unknown;
 };
 
@@ -198,6 +199,10 @@ export function reconcileTelegramAdSaleCache(
     }
 
     const matches = saleMatchesList(change.sale, params);
+    if (params.displayCurrency && (existingIndex >= 0 || (matches && change.type === "create"))) {
+      void queryClient.invalidateQueries({ queryKey, exact: true });
+      continue;
+    }
     if (existingIndex >= 0) {
       queryClient.setQueryData(queryKey, {
         ...current,
