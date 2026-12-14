@@ -66,6 +66,11 @@ page query key. The server values the page with one batch of dated rates,
 including CPA and KPI thresholds. The original amount is shown with a rate
 warning if spend cannot be valued on its date.
 
+Deal details and the publication calendar include the selected display currency
+in their read keys. Both use the deal's creation date and persisted historical
+rates for agreed prices. Calendar events reuse one rate batch for the range and
+one valuation per deal. Deal edits invalidate the cached currency variants.
+
 The Accounts total reads all visible accounts for the selected tab, independent
 of card pagination. One compact account read and up to three grouped ledger
 reads return one balance per native currency. Account and ledger mutations

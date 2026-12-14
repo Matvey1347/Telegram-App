@@ -4,7 +4,7 @@ import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shar
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { CalendarTestBadge } from "@/components/features/telegram/telegram/calendar-test-badge";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/primitives";
 import { formatObservedCount, formatViewsInThousands } from "./publication-calendar-metrics";
 import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calendar-index";
@@ -33,7 +33,7 @@ export function EventMarker({
       <span>{event.kind === "AD" ? "Ad" : "VP"}</span>
       {dealAmount ? (
         <span className="whitespace-nowrap tabular-nums">
-          {formatCompactMoney(dealAmount.amount, dealAmount.currency)}
+          <DisplayMoneyAmount money={dealAmount} />
         </span>
       ) : null}
       {event.kind === "VP" && event.observedViews != null ? (

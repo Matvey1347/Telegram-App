@@ -6,6 +6,8 @@ import type {
   TelegramPublicationSlotOccurrence,
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueDatedMoney } from '../../../common/value-dated-money';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { readCalendarVpInflow } from './telegram-publication-calendar-vp-inflow';
 import type { TelegramPublicationPlanCalendarQueryDto } from './telegram-publication-schedules.dto';
@@ -18,6 +20,7 @@ import {
 
 export async function readTelegramPublicationCalendar(
   prisma: PrismaService,
+  currencyConversion: CurrencyConversionService,
   workspaceId: string,
   query: TelegramPublicationPlanCalendarQueryDto,
 ): Promise<TelegramPublicationPlanCalendar> {
@@ -183,6 +186,7 @@ export async function readTelegramPublicationCalendar(
           select: {
             title: true,
             advertiserName: true,
+            createdAt: true,
             settlementCurrency: true,
             externalAgreedAmount: true,
             financeSkipped: true,
@@ -428,39 +432,29 @@ export async function readTelegramPublicationCalendar(
     if (!earliest || event.scheduledAt < earliest.scheduledAt)
       vpEventsByPublication.set(key, event);
   }
-  const currency = schedule.workspace?.primaryCurrency;
-  const dealAmounts = new Map<
-    string,
-    NonNullable<TelegramPublicationPlanCalendarEvent['dealAmount']> | undefined
-  >();
+  const currency = query.displayCurrency ?? schedule.workspace?.primaryCurrency;
+  const deals = new Map<string, (typeof placements)[number]['sale']>();
   for (const { sale, telegramAdSaleId } of placements) {
-    if (dealAmounts.has(telegramAdSaleId)) continue;
-    let amount = sale.externalAgreedAmount;
-    if (
-      currency &&
-      sale.settlementCurrency === currency &&
-      !sale.financeSkipped
-    ) {
-      if (
-        amount == null &&
-        sale.placements.every((item) => item.currency === currency)
-      ) {
-        amount = sale.placements.reduce<Prisma.Decimal | null>(
-          (total, item) => total?.add(item.agreedPrice) ?? item.agreedPrice,
-          null,
-        );
-      }
-      dealAmounts.set(
-        telegramAdSaleId,
-        amount == null ? undefined : { amount: amount.toString(), currency },
-      );
-    } else {
-      dealAmounts.set(telegramAdSaleId, undefined);
-    }
+    if (!sale.financeSkipped) deals.set(telegramAdSaleId, sale);
   }
+  const dealAmounts = currency
+    ? await valueDatedMoney(currencyConversion, workspaceId, currency, [...deals].flatMap(([id, sale]) => {
+        const amount = sale.externalAgreedAmount ?? (
+          sale.placements.every((item) => item.currency === sale.settlementCurrency)
+            ? sale.placements.reduce<Prisma.Decimal | null>(
+                (total, item) => total?.add(item.agreedPrice) ?? item.agreedPrice,
+                null,
+              )
+            : null
+        );
+        return amount == null ? [] : [{
+          id, amount: amount.toString(), currency: sale.settlementCurrency, date: sale.createdAt,
+        }];
+      }))
+    : undefined;
   const rawEvents: TelegramPublicationPlanCalendarEvent[] = [
     ...placements.map((placement) => {
-      const dealAmount = dealAmounts.get(placement.telegramAdSaleId);
+      const dealAmount = dealAmounts?.get(placement.telegramAdSaleId);
       return {
         id: placement.id,
         channelId: placement.telegramChannelId,

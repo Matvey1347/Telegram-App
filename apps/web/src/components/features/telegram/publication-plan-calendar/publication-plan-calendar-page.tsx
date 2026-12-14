@@ -25,6 +25,7 @@ import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { telegramPublicationScheduleKeys } from "@/lib/query-keys";
 import { zonedDateTimeToUtc } from "@/lib/features/growth/telegram-ad-sales";
 import { useWorkspaceTimezone } from "@/hooks/use-workspace-timezone";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import { EventMarker, PublicationCalendarSlotModal } from "./publication-calendar-slot-modal";
 import { PublicationCalendarEventEditor } from "./publication-calendar-event-editor";
 import {
@@ -108,6 +109,11 @@ function eventTone(event: TelegramPublicationPlanCalendarEvent) {
 }
 
 export function PublicationPlanCalendarPage() {
+  return <AppShell><PublicationPlanCalendar /></AppShell>;
+}
+
+function PublicationPlanCalendar() {
+  const { currency: displayCurrency } = useFinanceDisplay();
   const timezone = useWorkspaceTimezone();
   const [view, setView] = useState<CalendarView>("month");
   const [cursor, setCursor] = useState(() => new Date());
@@ -153,15 +159,16 @@ export function PublicationPlanCalendarPage() {
       ).toISOString(),
     };
   }, [cursor, range, timezone, view]);
+  const calendarParams = displayCurrency ? { ...requestRange, displayCurrency } : requestRange;
   const calendarQuery = useQuery({
     queryKey: telegramPublicationScheduleKeys.calendar(
       calendarRequestScheduleId,
-      requestRange,
+      calendarParams,
     ),
     queryFn: () =>
       telegramPublicationSchedulesApi.calendar(
         explicitScheduleId,
-        requestRange,
+        calendarParams,
       ),
     // Resolve the default schedule on the server while the selector list loads,
     // avoiding a list → calendar request waterfall on a cold visit.
@@ -233,7 +240,7 @@ export function PublicationPlanCalendarPage() {
   const today = calendarDateKey(new Date().toISOString(), timezone);
 
   return (
-    <AppShell>
+    <>
       <PageTabHead title="Publication calendar" emoji="🗓️" color="#2563eb" />
       <PageHeader
         title="Publication calendar"
@@ -462,7 +469,8 @@ export function PublicationPlanCalendarPage() {
       <PublicationCalendarEventEditor
         event={editorEvent}
         onClose={() => setEditorEvent(null)}
+        displayCurrency={displayCurrency}
       />
-    </AppShell>
+    </>
   );
 }

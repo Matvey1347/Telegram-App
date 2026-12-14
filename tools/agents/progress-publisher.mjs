@@ -2,9 +2,10 @@
 // has anything to do. Never imported by application runtime.
 // Publisher = the primary (non-worktree) checkout, or the one named by NEXELOQ_PUBLISHER_ROOT.
 import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
+import { readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 
 export const WATCH_INTERVAL_S = 300; // 5 minutes: polling of the git ref, work only on change
 export const LAUNCHD_LABEL = "com.nexeloq.progress-watch";
@@ -45,4 +46,24 @@ export function launchdPlist({ node, script, root, home = homedir() }) {
 <key>StandardErrorPath</key><string>/dev/null</string>
 </dict></plist>
 `;
+}
+
+// Private Railway host (progress.nexeloq.com) is fed by the same publisher that deploys Vercel.
+// Best effort: a host outage never blocks the Vercel deploy; the next change retries identical bytes.
+export function progressHostPublisher({ env = process.env, home = homedir(), read = readFileSync, run = execFileSync } = {}) {
+  const origin = env.PROGRESS_HOST_URL ?? "https://progress.nexeloq.com";
+  let secret = env.PROGRESS_PUBLISH_SECRET;
+  if (!secret) {
+    try { secret = read(join(home, ".config", "nexeloq-agents", "railway-frontends", "progress-publish.secret"), "utf8").trim(); } catch { /* not configured */ }
+  }
+  return (siteDir, last = 3) => {
+    if (!secret) return "no-secret";
+    try {
+      run(process.execPath, [join(dirname(fileURLToPath(import.meta.url)), "progress-publish.mjs"), siteDir, origin, String(last)],
+        { env: { ...env, PROGRESS_PUBLISH_SECRET: secret }, stdio: ["ignore", "ignore", "pipe"] });
+      return "host-published";
+    } catch (e) {
+      return `host-failed: ${String(e.stderr ?? e.message).split("\n")[0].slice(0, 120)}`;
+    }
+  };
 }
