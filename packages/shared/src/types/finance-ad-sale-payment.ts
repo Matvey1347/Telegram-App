@@ -1,4 +1,5 @@
 import type { TelegramAdPlacementStatus } from "./telegram-ad-sales-status";
+import type { DisplayMoney } from "./display-money";
 
 /** Linked ad payment presentation. Transaction.date remains the actual cash-ledger date. */
 export interface TransactionAdSalePayment {
@@ -22,6 +23,8 @@ export interface TransactionAdSalePayment {
     status: TelegramAdPlacementStatus;
     amount: number;
     currency: string;
+    displayAmount?: DisplayMoney;
   }[];
   unallocatedAmount: number;
+  displayUnallocatedAmount?: DisplayMoney;
 }

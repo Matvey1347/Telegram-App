@@ -8,7 +8,7 @@ import { invalidateFinanceDashboardSummary } from "@/lib/features/finance/financ
 import { useState } from "react";
 import type { Transaction } from "@/lib/api";
 import { formatDate } from "@/lib/date-format";
-import { formatFinanceAmount } from "@/lib/features/finance/money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, FormField, Input, Modal } from "@/components/ui/primitives";
 
 type LinkedPayment = NonNullable<Transaction["adSalePayment"]>;
@@ -95,7 +95,9 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
           </p>
           <dl className="mt-2 grid grid-cols-2 gap-2 text-xs">
             <dt className="text-neutral-400">Amount</dt>
-            <dd className="text-right tabular-nums">{formatFinanceAmount(Number(transaction.amount), transaction.currency)}</dd>
+            <dd className="text-right tabular-nums">
+              <DisplayMoneyAmount compact={false} money={transaction.displayAmount ?? { amount: String(transaction.amount), currency: transaction.currency }} />
+            </dd>
             <dt className="text-neutral-400">Account</dt>
             <dd className="break-words text-right">{transaction.account?.name ?? "—"}</dd>
             <dt className="text-neutral-400">Payment date</dt>
@@ -124,7 +126,9 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
                       }
                     </p>
                   </div>
-                  <span className="shrink-0 tabular-nums">{formatFinanceAmount(allocation.amount, allocation.currency)}</span>
+                  <span className="shrink-0 tabular-nums">
+                    <DisplayMoneyAmount compact={false} money={allocation.displayAmount ?? { amount: String(allocation.amount), currency: allocation.currency }} />
+                  </span>
                 </li>
               ))}
             </ul>
@@ -132,7 +136,10 @@ export function LinkedAdSaleTransactionModal({ transaction, timezone, onClose, o
             <p className="text-sm text-neutral-400">External advertising: recognized on the actual payment date, without channel allocations.</p>
           ) : <p className="text-sm text-neutral-400">No allocated placements.</p>}
           {payment.unallocatedAmount > 0 && (
-            <p className="text-xs text-amber-300">Unrecognized cash: {formatFinanceAmount(payment.unallocatedAmount, transaction.currency)}. Includes unallocated or excluded amounts; not recognized as advertising revenue.</p>
+            <p className="text-xs text-amber-300">Unrecognized cash: {" "}
+              <DisplayMoneyAmount compact={false} money={payment.displayUnallocatedAmount ?? { amount: String(payment.unallocatedAmount), currency: transaction.currency }} />
+              . Includes unallocated or excluded amounts; not recognized as advertising revenue.
+            </p>
           )}
         </section>
         <FormField label="Description">
