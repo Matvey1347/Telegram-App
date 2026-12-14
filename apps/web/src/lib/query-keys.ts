@@ -38,6 +38,9 @@ export const accountKeys = {
   transactions: () => ["transactions"] as const,
   transactionPage: (filters: object, displayCurrency?: string) =>
     [...accountKeys.transactions(), "overview", "linked-ad-sales-v1", filters, displayCurrency] as const,
+  transfers: () => ["transfers"] as const,
+  transferPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.transfers(), "overview", filters, displayCurrency] as const,
 };
 
 export const memberFinanceKeys = {

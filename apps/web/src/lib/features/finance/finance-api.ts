@@ -52,6 +52,7 @@ export type AccountQuery = {
 };
 
 export type TransferQuery = {
+  displayCurrency?: string;
   assignedMemberId?: string;
   dateFrom?: string;
   dateTo?: string;
