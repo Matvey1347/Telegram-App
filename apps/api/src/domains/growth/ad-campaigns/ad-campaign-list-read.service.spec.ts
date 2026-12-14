@@ -1,6 +1,55 @@
+import { Prisma } from '@prisma/client';
 import { AdCampaignListReadService } from './ad-campaign-list-read.service';
 
 describe('AdCampaignListReadService', () => {
+  it.each([
+    ['cost_desc', 1, 'usd', 738],
+    ['cost_asc', 1, 'uah', 700],
+    ['cost_desc', 3, 'cad', 15],
+  ] as const)('sorts %s by dated spend before reading page %s', async (sort, page, id, spend) => {
+    const placed = new Date('2026-08-15T00:00:00Z');
+    const started = new Date('2026-08-14T00:00:00Z');
+    const created = new Date('2026-08-01T00:00:00Z');
+    const rows = [
+      { id: 'usd', price: new Prisma.Decimal(18), priceInPrimaryCurrency: 540, currency: 'USD' },
+      { id: 'uah', price: new Prisma.Decimal(700), priceInPrimaryCurrency: 700, currency: 'UAH' },
+      { id: 'cad', price: new Prisma.Decimal(15), priceInPrimaryCurrency: 1200, currency: 'CAD' },
+    ].map((row) => ({
+      ...row,
+      placementDate: placed,
+      startedAt: started,
+      createdAt: created,
+      telegramChannel: {},
+      inviteLinks: [],
+      inviteLinkWindows: [],
+      promos: [],
+      advertisingTelegramChannels: [],
+      advertisingChannels: [],
+    }));
+    const findMany = jest.fn(({ where }: { where: { id: { in: string[] } } }) =>
+      Promise.resolve(rows.filter((row) => where.id.in.includes(row.id))),
+    );
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(
+      new Map([[placed.toISOString(), { getRate: (currency: string) => currency === 'USD' ? 41 : null }]]),
+    );
+    const service = new AdCampaignListReadService(
+      { adCampaign: { findMany }, $queryRaw: jest.fn().mockResolvedValueOnce(rows).mockResolvedValue([]) } as never,
+      { resolveWorkspaceIdForUser: () => 'workspace' } as never,
+      { prepareHistoricalRateSources } as never,
+    );
+
+    const result = await service.findAll('user', { sort, page, pageSize: 1, displayCurrency: 'UAH' });
+
+    expect(result.pagination.totalItems).toBe(3);
+    expect(result.items).toMatchObject([
+      { id, resultMoney: { spend, rateUnavailable: id === 'cad' } },
+    ]);
+    expect(prepareHistoricalRateSources).toHaveBeenNthCalledWith(1, 'workspace', [placed, placed]);
+    expect(findMany).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { workspaceId: 'workspace', id: { in: [id] } } }),
+    );
+  });
+
   it.each([
     ['UAH', 41, 738, 8.2, 4.1, false],
     ['USD', 1, 18, 0.2, 0.1, false],
