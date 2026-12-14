@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, optimizerReport, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
+import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -236,6 +236,7 @@ function publish({ dir, deploy = true, signature, mainCommit } = {}) {
   const { out, snapshots, latest } = buildSite(deploy ? {} : { out: LOCAL_SITE_DIR, snapDir: LOCAL_SNAP_DIR });
   console.error(`site: ${snapshots} snapshots in ${out}`);
   if (!deploy) return "built";
+  console.error(`progress host: ${progressHostPublisher()(out)}`);
   const previous = readPublication(dir);
   const pending = { at: latest?.at, reason: "pending", signature, mainCommit };
   recordPublication(dir, { ...previous, pending });
