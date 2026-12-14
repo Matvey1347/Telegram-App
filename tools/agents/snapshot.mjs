@@ -26,7 +26,7 @@ export const LOGOS = {
 const accountDisplayFields = [
   "label", "provider", "blocked", "skippedUntil", "weeklyPct", "fiveHourPct", "fableWeeklyPct",
   "weeklyResetsAt", "fiveHourResetsAt", "fableWeeklyResetsAt", "observedAt", "quotaSource", "quotaState",
-  "error", "minFreeWeeklyPct", "minFreeFiveHourPct", "weeklyReserveLabel", "fableMaxWeeklyPct",
+  "error", "minFreeWeeklyPct", "minFreeFiveHourPct", "weeklyReserveLabel", "fableMaxWeeklyPct", "noFiveHour",
 ];
 const displayAccounts = (accounts = []) => accounts.map((account) => ({
   ...Object.fromEntries(accountDisplayFields.filter((key) => Object.hasOwn(account, key)).map((key) => [key, account[key]])),

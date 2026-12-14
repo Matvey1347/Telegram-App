@@ -362,3 +362,23 @@ test("Codex session cost applies long-context and priority tiers per request", (
     resetRatesForTests();
   }
 });
+
+test("manual quota from the usage page wins only while newer than automatic readings", async () => {
+  const { withManualQuota } = await import("./usage-collect.mjs");
+  const manual = { weeklyPct: 12, weeklyResetsAt: "2026-12-19T07:00:00.000Z", observedAt: "2026-12-13T13:00:00.000Z" };
+  const stale = { weeklyPct: 73, fiveHourPct: 40, observedAt: "2026-12-07T22:00:00.000Z" };
+  const fixed = withManualQuota(stale, manual);
+  assert.equal(fixed.weeklyPct, 12);
+  assert.equal(fixed.fiveHourPct, undefined);
+  const fresh = { weeklyPct: 14, observedAt: "2026-12-13T14:00:00.000Z" };
+  assert.equal(withManualQuota(fresh, manual), fresh);
+});
+
+test("codexPlusOpen lets Plus accounts run like any other account within their reserve", async () => {
+  const { checkPolicy } = await import("./limits-policy.mjs");
+  const config = { codexPlusOpen: true, codexInstanceAccounts: { codex_4: "plus1" }, accounts: { plus1: { label: "Plus", minFreeWeeklyPct: 5 } } };
+  const now = new Date("2026-12-13T22:00:00Z");
+  const usage = (weeklyPct) => ({ accounts: [{ id: "plus1", weeklyPct, weeklyResetsAt: "2026-12-20T00:00:00Z", observedAt: now.toISOString(), plan: "plus" }], codexInstanceQuotas: { codex_4: { plan: "plus" } } });
+  assert.equal(checkPolicy({ family: "codex", instance: "codex_4", model: "gpt", usage: usage(20), config, now }), null);
+  assert.match(checkPolicy({ family: "codex", instance: "codex_4", model: "gpt", usage: usage(97), config, now }) ?? "", /резерв/);
+});

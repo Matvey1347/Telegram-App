@@ -375,6 +375,17 @@ export function attribute({ accounts, spend, tasks }) {
 }
 
 // Account list with the owner's policy attached (config.json "accounts").
+// A reading typed in from the provider's own usage page (config
+// accounts.<id>.manualQuota) wins only while newer than every automatic one.
+// Plans with no 5-hour window (Codex Pro) set noFiveHour.
+export function withManualQuota(latest, manual) {
+  if (!manual || !Number.isFinite(manual.weeklyPct) || !manual.observedAt) return latest;
+  if (latest.observedAt && !latest.error && !newer(manual.observedAt, latest.observedAt)) return latest;
+  const { fiveHourPct, fiveHourResetsAt, error, ...rest } = latest;
+  return { ...rest, weeklyPct: manual.weeklyPct, weeklyResetsAt: manual.weeklyResetsAt ?? rest.weeklyResetsAt,
+    observedAt: manual.observedAt, quotaSource: manual.source ?? "owner-usage-page" };
+}
+
 export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = new Date() }) {
   const policy = config.accounts ?? {};
   const out = [];
@@ -401,10 +412,11 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
       .sort((a, b) => Date.parse(b.observedAt) - Date.parse(a.observedAt));
     const freshWeekly = candidates.filter((reading) => quotaWindowCurrent(reading, "weekly", now));
     const freshOther = candidates.filter((reading) => quotaWindowCurrent(reading, "fiveHour", now));
-    const latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
+    let latest = freshWeekly[0] ?? freshOther[0] ?? candidates[0] ?? fromSessions;
     const hold = currentWeeklyReading(candidates, now);
     const weeklyHold = hold && { weeklyPct: hold.weeklyPct, weeklyResetsAt: hold.weeklyResetsAt, observedAt: hold.observedAt };
     const p = policy[id] ?? {};
+    latest = withManualQuota(latest, p.manualQuota);
     out.push({ id, provider: "codex", label: p.label ?? `Codex ${latest.plan ?? ""}`.trim(), ...p, weeklyReserveLabel: preferred === route?.proInstance && preferred ? undefined : p.weeklyReserveLabel, minFreeWeeklyPct: effectiveWeeklyReserve({ family: "codex", instance: preferred, policy: p, config }), ...latest, weeklyHold: weeklyHold ?? null, id, quotaState: latest.observedAt && !latest.error ? "last_observation" : "unknown", instances });
   }
   const route = config.temporaryCodexPlus;
