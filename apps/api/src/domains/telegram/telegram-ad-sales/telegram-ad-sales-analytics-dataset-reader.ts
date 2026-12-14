@@ -161,6 +161,7 @@ export class TelegramAdSalesAnalyticsDatasetReader {
     type RecognizedAllocation = {
       amount: Prisma.Decimal;
       amountInPrimaryCurrency: Prisma.Decimal;
+      paidAt: Date;
       payment: { status: import('@prisma/client').TelegramAdSalePaymentStatus };
     };
     const allocationsByPlacement = new Map<string, RecognizedAllocation[]>();
@@ -202,6 +203,7 @@ export class TelegramAdSalesAnalyticsDatasetReader {
             amountInPrimaryCurrency: allocation.amount.mul(
               payment.exchangeRateToPrimary,
             ),
+            paidAt: payment.paidAt,
             payment: { status: 'ACTIVE' },
           });
         }
@@ -215,6 +217,7 @@ export class TelegramAdSalesAnalyticsDatasetReader {
           amountInPrimaryCurrency: new Prisma.Decimal(
             slice.amountInPrimaryCurrency,
           ),
+          paidAt: payment.paidAt,
           payment: { status: 'ACTIVE' },
         });
       }
