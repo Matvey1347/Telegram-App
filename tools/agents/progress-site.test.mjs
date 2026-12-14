@@ -171,6 +171,10 @@ test("spend tab shows T3 window, providers and unpriced records apart from proje
   assert.match(view, /Записей без тарифа[^]*>2</);
   assert.match(view, /нижнюю оценку/);
   assert.match(view, /Журналы проекта ниже охватывают задачи и координацию Nexeloq и Groshly/);
+  assert.doesNotMatch(view, /Период \(/);
+  const zoned = JSON.parse(JSON.stringify(snapshot));
+  zoned.spend.t3.timeZone = "Europe/Warsaw";
+  assert.match(await render("#spend", "#view", "innerHTML", zoned), /Период \(Europe\/Warsaw\)/);
   const bare = JSON.parse(JSON.stringify(snapshot));
   bare.spend.t3 = null;
   assert.match(await render("#spend", "#view", "innerHTML", bare), /нет данных T3 Code/);

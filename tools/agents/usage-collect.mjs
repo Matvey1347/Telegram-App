@@ -423,22 +423,39 @@ export function buildAccounts({ t3, codex, config, codexQuotaReads = {}, now = n
   return out;
 }
 
+const DAY_MS = 86_400_000;
+const isDay = (v) => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(v));
+
+// One usable 30-day report out of a cached summary. Exactly 30 days (the T3
+// default) is taken whole. A broader report is cut to its last 30 calendar days
+// ending at untilDay using its dated daily buckets; undated or too short
+// reports yield nothing rather than an invented or prorated figure.
+function thirtyDaySummary(summary) {
+  const { sinceDay, untilDay, buckets } = summary ?? {};
+  if (!Array.isArray(buckets) || !isDay(sinceDay) || !isDay(untilDay)) return null;
+  const span = Date.parse(untilDay) - Date.parse(sinceDay);
+  if (span < 29 * DAY_MS) return null;
+  if (span === 29 * DAY_MS) return { sinceDay, buckets };
+  const from = new Date(Date.parse(untilDay) - 29 * DAY_MS).toISOString().slice(0, 10);
+  if (!buckets.every((b) => isDay(b?.day))) return null;
+  return { sinceDay: from, buckets: buckets.filter((b) => b.day >= from && b.day <= untilDay) };
+}
+
 export function readT3Spend(home = HOME) {
   try {
     const { entries } = JSON.parse(readFileSync(join(home, ".t3", "userdata", "usage-summary-cache-v1.json"), "utf8"));
-    const summary = entries.map(({ summary }) => summary)
-      .filter(({ sinceDay, untilDay, buckets }) => Array.isArray(buckets) &&
-        Date.parse(untilDay) - Date.parse(sinceDay) === 29 * 86_400_000)
-      .sort((a, b) => b.readAt.localeCompare(a.readAt))[0];
-    if (!summary?.buckets.length) return null;
+    const usable = entries.map(({ summary }) => ({ summary, window: thirtyDaySummary(summary) }))
+      .filter(({ summary, window }) => window?.buckets.length && typeof summary.readAt === "string")
+      .sort((x, y) => y.summary.readAt.localeCompare(x.summary.readAt))[0];
+    if (!usable) return null;
     const byProvider = {};
-    for (const { provider, costUsd, unpricedRecords } of summary.buckets) {
+    for (const { provider, costUsd, unpricedRecords } of usable.window.buckets) {
       const row = (byProvider[provider] ??= { usd: 0, unpricedRecords: 0 });
       row.usd += costUsd ?? 0;
       row.unpricedRecords += unpricedRecords ?? 0;
     }
-    const { sinceDay, untilDay, readAt } = summary;
-    return { sinceDay, untilDay, readAt, byProvider };
+    const { untilDay, readAt, timeZone } = usable.summary;
+    return { sinceDay: usable.window.sinceDay, untilDay, readAt, ...(typeof timeZone === "string" && timeZone && { timeZone }), byProvider };
   } catch {
     return null;
   }
