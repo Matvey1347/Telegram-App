@@ -3,6 +3,7 @@ import { CurrencyConversionService } from '../../../common/currency-conversion.s
 import { PrismaService } from '../../../prisma/prisma.service';
 import { adCampaignValuationDate } from '../../growth/ad-campaign-valuation-date';
 import { valueWorkbookCrm } from './telegram-channel-workbook-crm-money';
+import { valueWorkbookOverview } from './telegram-channel-workbook-overview-money';
 import { TelegramChannelsSupportService } from './telegram-channels-support.service';
 import {
   telegramChannelWorkbookInclude,
@@ -48,7 +49,9 @@ export class TelegramChannelWorkbookExportService {
     const exportAds = !requested || requested.includes('ads');
     const exportFinance = !requested || requested.includes('finance');
     const exportCrm = !requested || requested.includes('crm');
-    const primaryCurrency = exportCrm || (!displayCurrency && (exportAds || exportFinance))
+    const exportSettings = !requested || requested.includes('channel_profile');
+    const exportStats = !requested || requested.includes('channel_stats');
+    const primaryCurrency = exportCrm || (!displayCurrency && (exportAds || exportFinance || exportSettings || exportStats))
       ? (await this.prisma.workspace.findUniqueOrThrow({
         where: { id: workspaceId },
         select: { primaryCurrency: true },
@@ -68,6 +71,10 @@ export class TelegramChannelWorkbookExportService {
     const crm = currency && primaryCurrency && exportCrm
       ? await valueWorkbookCrm(this.conversion, workspaceId, primaryCurrency, currency, data.adSales)
       : undefined;
-    return this.writer.build(data, requested, crm);
+    const overview = currency && (exportSettings || exportStats) ? await valueWorkbookOverview(
+      this.conversion, workspaceId, currency, exportSettings ? channel : undefined,
+      exportStats ? data.financialSummary : undefined,
+    ) : undefined;
+    return this.writer.build(data, requested, crm, overview);
   }
 }
