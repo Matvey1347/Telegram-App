@@ -1,5 +1,5 @@
 /* eslint-disable @typescript-eslint/no-unsafe-assignment */
-import { DueTaskSchedule } from './due-task-schedule';
+import { DueTaskSchedule, isPublicationDueKey } from './due-task-schedule';
 
 const now = new Date('2026-08-18T08:00:00.000Z');
 
@@ -395,5 +395,24 @@ describe('DueTaskSchedule', () => {
     await expect(
       schedule.nextDueAt('telegram.managed_posts.publish_due'),
     ).resolves.toEqual(scheduledAt);
+  });
+});
+
+describe('isPublicationDueKey', () => {
+  it.each([
+    'telegram.managed_posts.publish_due',
+    'mutual_promotion.publish_due',
+    'telegram.post_batches.lifecycle',
+    'mutual_promotion.lifecycle',
+  ])('%s runs in the publication lane', (key) => {
+    expect(isPublicationDueKey(key)).toBe(true);
+  });
+
+  it.each([
+    'operations.notifications.publish_due',
+    'telegram.managed_posts.reconcile_due',
+    'telegram_ad_sales.due_deletions',
+  ])('%s is maintenance', (key) => {
+    expect(isPublicationDueKey(key)).toBe(false);
   });
 });

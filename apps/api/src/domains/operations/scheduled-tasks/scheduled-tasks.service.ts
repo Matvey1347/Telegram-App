@@ -117,12 +117,40 @@ export class ScheduledTasksService
     }
     void this.startupStep(
       'system task defaults',
-      this.withMaintenanceSlot(() => this.materializeSystemDefaults()),
+      this.retryMaintenance('system task defaults', () =>
+        this.materializeSystemDefaults(),
+      ),
     );
     void this.startupStep(
       'automatic task recovery',
-      this.withMaintenanceSlot(() => this.automaticEligibility.recover()),
+      this.retryMaintenance('automatic task recovery', () =>
+        this.automaticEligibility.recover(),
+      ),
     );
+  }
+
+  /** Delay before a failed startup maintenance step is attempted again. */
+  startupRetryMs = 60_000;
+
+  /**
+   * Runs a maintenance step in the slot. A transient failure is retried with
+   * a fixed delay until it succeeds or the service shuts down, so missing
+   * defaults or auto-disarmed workspaces never wait for another restart.
+   */
+  private async retryMaintenance(name: string, work: () => Promise<unknown>) {
+    try {
+      return await this.withMaintenanceSlot(work);
+    } catch (error) {
+      if (this.shuttingDown) return;
+      this.logger.warn(
+        `Startup ${name} will retry in ${this.startupRetryMs} ms: ${sanitizeOperationalError(error)}`,
+      );
+      const timer = setTimeout(() => {
+        void this.startupStep(name, this.retryMaintenance(name, work));
+      }, this.startupRetryMs);
+      timer.unref?.();
+      throw error;
+    }
   }
 
   /**
@@ -137,6 +165,13 @@ export class ScheduledTasksService
       );
       this.maintenanceHandoff?.();
       await turn;
+    }
+    if (this.shuttingDown) {
+      // Pass the baton on, but never start new database work after shutdown.
+      const next = this.maintenanceQueue.shift();
+      if (next) next();
+      else this.maintenanceBusy = false;
+      throw new Error('Scheduler is shutting down');
     }
     this.maintenanceBusy = true;
     let released = false;

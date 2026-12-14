@@ -20,8 +20,18 @@ const NO_PROGRESS_MIN_BACKOFF_MS = 5_000;
 const MAINTENANCE_LOCK_TIMEOUT_MS = 5_000;
 const MAINTENANCE_STATEMENT_TIMEOUT_MS = 15_000;
 
+/**
+ * Lanes that send posts at their deadline. They run outside the maintenance
+ * slot; every other key (including notifications) is maintenance.
+ */
+const PUBLICATION_LANE_KEYS = new Set([
+  'mutual_promotion.publish_due',
+  'telegram.managed_posts.publish_due',
+  'mutual_promotion.lifecycle',
+  'telegram.post_batches.lifecycle',
+]);
 export const isPublicationDueKey = (taskKey: string) =>
-  taskKey.endsWith('.publish_due');
+  PUBLICATION_LANE_KEYS.has(taskKey);
 const NO_PROGRESS_MAX_BACKOFF_MS = 15 * 60_000;
 
 export class DueTaskSchedule {
@@ -170,8 +180,13 @@ export class DueTaskSchedule {
    * queue there) with lock and statement limits, so a blocked table cannot
    * take the pool from publication or hold a connection indefinitely.
    */
-  private resolveDueAt(taskKey: string) {
+  private async resolveDueAt(taskKey: string) {
     if (isPublicationDueKey(taskKey)) return this.nextDueAt(taskKey);
+    // The domain resolver uses the shared pool, so it runs before (not inside)
+    // the bounded transaction: the wrapper never holds a second connection
+    // while it waits. Only the built-in reads below get SQL timeouts.
+    const domainDueAt = await this.domainDueResolver?.nextDueAt(taskKey);
+    if (domainDueAt !== undefined) return domainDueAt;
     return this.prisma.$transaction(
       async (tx) => {
         await tx.$executeRawUnsafe(
@@ -180,7 +195,7 @@ export class DueTaskSchedule {
         await tx.$executeRawUnsafe(
           `SET LOCAL statement_timeout = ${MAINTENANCE_STATEMENT_TIMEOUT_MS}`,
         );
-        return this.nextDueAt(taskKey, tx as unknown as PrismaService);
+        return this.nextDueAt(taskKey, tx as unknown as PrismaService, true);
       },
       { timeout: MAINTENANCE_STATEMENT_TIMEOUT_MS + 5_000 },
     );
@@ -189,9 +204,12 @@ export class DueTaskSchedule {
   async nextDueAt(
     taskKey: string,
     db: PrismaService = this.prisma,
+    skipDomain = false,
   ): Promise<Date | null> {
-    const domainDueAt = await this.domainDueResolver?.nextDueAt(taskKey);
-    if (domainDueAt !== undefined) return domainDueAt;
+    if (!skipDomain) {
+      const domainDueAt = await this.domainDueResolver?.nextDueAt(taskKey);
+      if (domainDueAt !== undefined) return domainDueAt;
+    }
     const now = new Date();
     switch (taskKey) {
       case 'telegram.managed_posts.publish_due':
