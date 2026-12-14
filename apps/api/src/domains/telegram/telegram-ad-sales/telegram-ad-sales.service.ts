@@ -135,6 +135,7 @@ export class TelegramAdSalesService {
     this.saleReadService = new TelegramAdSalesSaleReadService(
       prisma,
       workspaceService,
+      currencyConversionService,
     );
     this.availabilityReader = new TelegramAdSalesAvailabilityReader(
       prisma,
