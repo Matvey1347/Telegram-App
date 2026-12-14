@@ -168,6 +168,7 @@ describe('MutualPromotionReadService', () => {
       { resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1') } as never,
       new MutualPromotionStatisticsService(),
       {} as never,
+      {} as never,
     );
 
     const result = await service.list('user-1', { status: 'COMPLETED', page: 2, pageSize: 2 });
@@ -245,6 +246,7 @@ describe('MutualPromotionReadService', () => {
         resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
       } as never,
       new MutualPromotionStatisticsService(),
+      {} as never,
       {} as never,
     );
 

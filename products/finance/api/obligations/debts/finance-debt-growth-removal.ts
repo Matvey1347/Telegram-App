@@ -128,7 +128,7 @@ async function restoreFinanceExpenseShare(
     throw new ConflictException('Shared expense allocation is inconsistent');
 }
 
-export async function removeFinanceGrowthExpense(
+export async function reverseFinanceExpenseGrowths(
   tx: Prisma.TransactionClient,
   profileId: string,
   transactionId: string,
@@ -170,6 +170,16 @@ export async function removeFinanceGrowthExpense(
   await tx.financeDebtGrowth.deleteMany({
     where: { profileId, transactionId },
   });
+}
+
+export async function removeFinanceGrowthExpense(
+  tx: Prisma.TransactionClient,
+  profileId: string,
+  transactionId: string,
+  refreshReminder: (debtId: string) => Promise<void>,
+  linkedDebtId?: string,
+) {
+  await reverseFinanceExpenseGrowths(tx, profileId, transactionId, refreshReminder, linkedDebtId);
   // A ledger undo cannot restore the removed allocations or their debt balances.
   const removed = await tx.financeTransaction.deleteMany({
     where: {

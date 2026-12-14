@@ -226,6 +226,34 @@ describe("dashboard", () => {
     expect(await screen.findByRole("row", { name: /Repeat clients/ })).toBeVisible();
   });
 
+  it("renders the capital and spending rings from the selected headline on the dashboard route", async () => {
+    vi.mocked(getDashboardSummary).mockResolvedValueOnce({
+      ...summary,
+      displayMoney: {
+        financeMix: {
+          investments: { amount: "75", currency: "USD" },
+          reinvestments: { amount: "25", currency: "USD" },
+          channelExpenses: { amount: "60", currency: "USD" },
+          otherExpenses: { amount: "40", currency: "USD" },
+        },
+      },
+    });
+    page();
+    const capital = await screen.findByRole("region", { name: "Capital contributions" });
+    const spending = screen.getByRole("region", { name: "All spending" });
+    for (const ring of [capital, spending]) {
+      expect(ring.querySelectorAll('path[data-segment][stroke-width="26"]')).toHaveLength(2);
+    }
+    expect(within(capital).getByText("75%")).toBeVisible();
+    expect(within(spending).getByText("60%")).toBeVisible();
+    expect(screen.queryByText(/expense categories/i)).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Current week" }));
+    expect(await screen.findByRole("heading", { name: "Advertising sales revenue" })).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Capital contributions" })).toBeNull();
+    expect(screen.queryByRole("region", { name: "All spending" })).toBeNull();
+  });
+
   it("uses full calendar periods and loads all three comparison periods together", async () => {
     expect(currentCalendarMonthPeriod(new Date(2026, 1, 12, 15))).toEqual({
       dateFrom: "2026-02-01",

@@ -56,6 +56,27 @@ export class FinanceDebtController {
     return this.debts.createSharedExpense(session.profileId, input);
   }
 
+  @Patch('shared-expense/:transactionId')
+  updateSharedExpense(
+    @Param('botId') botId: string,
+    @Param('transactionId') transactionId: string,
+    @Req() request: Request,
+    @Body() input: FinanceSharedExpenseInputDto,
+  ) {
+    const session = this.requests.authenticate(botId, request);
+    return this.debts.createSharedExpense(session.profileId, input, transactionId);
+  }
+
+  @Delete('shared-expense/:transactionId')
+  deleteSharedExpenseTransaction(
+    @Param('botId') botId: string,
+    @Param('transactionId') transactionId: string,
+    @Req() request: Request,
+  ) {
+    const session = this.requests.authenticate(botId, request);
+    return this.debts.removeSharedExpenseTransaction(session.profileId, transactionId);
+  }
+
   @Patch(':id')
   update(
     @Param('botId') botId: string,

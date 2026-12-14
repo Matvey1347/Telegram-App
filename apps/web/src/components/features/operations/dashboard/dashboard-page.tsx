@@ -31,6 +31,7 @@ import {
   type DashboardPeriod,
 } from "./dashboard-period";
 import { DashboardComparison } from "./dashboard-comparison";
+import { DashboardFinanceRings } from "./dashboard-insights";
 import { DashboardTheories } from "./dashboard-theories";
 
 type RangeMode = "week" | "month" | "custom";
@@ -132,6 +133,9 @@ function DashboardPageContent() {
           />
         )}
         <DashboardOverview data={summary.data} />
+        {summary.data?.displayMoney?.financeMix && (
+          <DashboardFinanceRings mix={summary.data.displayMoney.financeMix} />
+        )}
         <DashboardTheories
           evidence={comparison.data?.postcardTheory}
           period={period}
