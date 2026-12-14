@@ -44,17 +44,12 @@ import {
 import { confirmQuickRegularPayment, quickRegularPaymentError, QuickRegularPaymentPicker, useQuickRegularPaymentResult } from "@consumer-finance/web/components/ledger/finance-quick-regular-payment";
 
 import { FinanceSharedExpenseParticipants } from "./finance-shared-expense-participants";
-import { normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
+import { normalizeFinanceMoneyInput as normalizeMoneyInput, normalizePositiveFinanceAmount } from "@consumer-finance/web/lib/finance-money-input";
 
 type TransactionMeaning =
   | ConsumerFinanceTransactionPurpose
   | "SHARED_EXPENSE"
   | "REGULAR_PAYMENT";
-
-function normalizeMoneyInput(value: string) {
-  // Pasted amounts carry spaces ("1 000,50 "), which the API rejects.
-  return value.replace(/\s/g, "").replace(/,/g, ".");
-}
 
 function moneyValue(value: string) {
   const parsed = Number(normalizeMoneyInput(value));

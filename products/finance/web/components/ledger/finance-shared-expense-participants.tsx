@@ -8,6 +8,7 @@ import { financeAccountSelectEmoji } from "@consumer-finance/web/components/acco
 import { Button, DateInput, Input, Select } from "@consumer-finance/web/components/ui";
 import { consumerFinanceObligationsApi } from "@consumer-finance/web/lib/api/consumer-finance-obligations-api";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
+import { normalizeFinanceMoneyInput } from "@consumer-finance/web/lib/finance-money-input";
 
 export function FinanceSharedExpenseParticipants({
   botId, accounts, account, participants, date, locale, allocated, total, onChange,
@@ -47,7 +48,7 @@ export function FinanceSharedExpenseParticipants({
             <Input aria-label={t.participantName} placeholder={t.participantName}
               value={participant.name} onChange={(event) => change(index, { name: event.target.value })} />
             <Input aria-label={shareLabel} placeholder={shareLabel} inputMode="decimal" suffix={account?.currency}
-              value={participant.amount} onChange={(event) => change(index, { amount: event.target.value })} />
+              value={participant.amount} onChange={(event) => change(index, { amount: normalizeFinanceMoneyInput(event.target.value) })} />
             <Select className="col-span-2" aria-label={t.repaymentMethod} uiLocale={locale} value={selected}
               onChange={(event) => {
                 if (event.target.value === "refund") {
@@ -74,7 +75,7 @@ export function FinanceSharedExpenseParticipants({
               </Select>
               <Input aria-label={t.receivedAmount} placeholder={t.receivedAmount} inputMode="decimal"
                 suffix={destination?.currency} value={refund.amount}
-                onChange={(event) => change(index, { refund: { ...refund, amount: event.target.value } })} />
+                onChange={(event) => change(index, { refund: { ...refund, amount: normalizeFinanceMoneyInput(event.target.value) } })} />
             </> : null}
             {!participant.debtId ? (
               <DateInput className="col-span-2" aria-label={t.returnBy} lang={locale}
