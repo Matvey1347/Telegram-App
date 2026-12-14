@@ -1,0 +1,187 @@
+#!/usr/bin/env node
+// Development-only dispatcher, no model calls. Keeps four independent lanes
+// full so progress does not depend on one coordinator thread: verify (tasks on
+// prod waiting for an agent check), finish (in_progress with no live thread),
+// build (queued with all dependencies met) and a reserved Groshly lane.
+// One task never gets two threads or PRs: a task with an open PR or a live
+// thread is only continued by a single finish run. A launch counts only when
+// delegate.mjs reports a started thread; repeated attempts back off
+// exponentially.
+// Usage: dispatch.mjs [--once|--watch] [--dry-run]
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { homedir, loadavg } from "node:os";
+import { join } from "node:path";
+
+const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
+const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
+const STATE = join(STATE_DIR, "dispatch-state.json");
+export const LIMITS = { total: 12, verify: 5, finish: 3, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
+const LIVE = ["running", "starting", "waiting", "limited"];
+const PREFACE = {
+  build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
+  finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него.",
+  verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
+};
+const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Проверки на проде делай на главном business workspace владельца (тестовые workspace и БД не запрашивай): все созданные для теста данные помечай как тестовые (уникальный маркер), записывай их ID и сразу после завершения проверки этой задачи удаляй обычными потоками приложения и проверяй, что их нет. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2.`;
+
+// Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
+// a prefix such as t3/), or a title starting with R<id>/V<id>.
+const TITLE_ID = /^(?:R|V|Task |Задача )(\d+)\b/;
+export function prTaskId(pr) {
+  const head = /^(?:[\w.-]+\/)?(?:r|v|task-|verify-)(\d+)-/i.exec(pr.head ?? "")?.[1];
+  return Number(head ?? TITLE_ID.exec(pr.title ?? "")?.[1]) || null;
+}
+
+// Wait after the n-th attempt: cooldown, then doubled per further attempt.
+export const backoffMs = (n, limits = LIMITS) => (n <= 0 ? 0 : limits.cooldownMs * 2 ** (n - 1));
+
+export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), load = 0, freeMemPct = 100, limits = LIMITS }) {
+  if (load > limits.maxLoad) return { launch: [], reason: "load" };
+  if (freeMemPct < limits.minFreeMemPct) return { launch: [], reason: "memory" };
+  const live = threads.filter((t) => LIVE.includes(t.status) && !t.settled);
+  const liveIds = new Set(live.map((t) => TITLE_ID.exec(t.title)?.[1]).filter(Boolean).map(Number));
+  const prIds = new Set(prs.map(prTaskId).filter(Boolean));
+  const last = (id) => Math.max(...["build", "finish", "verify"].map((l) => state[`${l}:${id}`] ?? 0));
+  const tries = (id) => Math.max(last(id) ? 1 : 0, ["build", "finish", "verify"].reduce((n, l) => n + (state[`n:${l}:${id}`] ?? 0), 0));
+  const cool = (id) => now - last(id) < backoffMs(tries(id), limits) || tries(id) >= limits.maxAttempts;
+  const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
+  const free = (t) => !liveIds.has(t.id) && !cool(t.id);
+  const open = (t) => prIds.has(t.id) && ["queued", "in_progress", "accepting"].includes(t.status);
+  const lanes = {
+    verify: tasks.filter((t) => t.status === "accepting" && !prIds.has(t.id) && free(t)),
+    finish: tasks.filter((t) => (t.status === "in_progress" || open(t)) && free(t)),
+    build: tasks.filter((t) => t.status === "queued" && !prIds.has(t.id) && (t.depends ?? []).every((d) => okIds.has(d)) && free(t)),
+  };
+  // Stage order: "fix what is broken" (1) first; later stages only start when no stage-1 task is ready.
+  for (const lane of ["finish", "build"]) lanes[lane].sort((a, b) => (a.stage ?? 9) - (b.stage ?? 9) || (a.order ?? 0) - (b.order ?? 0));
+  const stage1Ready = lanes.build.some((x) => x.stage === 1) || lanes.finish.some((x) => x.stage === 1);
+  if (stage1Ready) { lanes.build = lanes.build.filter((x) => x.stage === 1 || x.project === "groshly"); }
+  const used = live.length - live.filter((t) => /Координатор/.test(t.title)).length;
+  let room = limits.total - used;
+  const out = [];
+  const take = (lane, n, filter = () => true) => {
+    for (const t of lanes[lane].filter(filter)) {
+      if (n <= 0 || room <= 0) break;
+      if (out.some((o) => o.task.id === t.id)) continue;
+      out.push({ lane, task: t }); n--; room--;
+    }
+  };
+  const liveGro = live.filter((t) => tasks.find((x) => x.id === Number(/^(?:R|V)(\d+)/.exec(t.title)?.[1]))?.project === "groshly").length;
+  const g = (t) => t.project === "groshly";
+  for (const lane of ["finish", "build", "verify"]) take(lane, Math.max(0, limits.groshlyMin - liveGro - out.filter((o) => g(o.task)).length), g);
+  take("verify", limits.verify - live.filter((t) => /^V\d+/.test(t.title)).length);
+  take("finish", limits.finish - live.filter((t) => /^R\d+/.test(t.title) && tasks.find((x) => x.id === Number(/^R(\d+)/.exec(t.title)[1]))?.status === "in_progress").length);
+  take("build", room);
+  take("finish", room);
+  return { launch: out, reason: "ok", live: used };
+}
+
+export function brief(lane, task, sha) {
+  return `${COMMON}\n\nРежим: ${lane}. ${PREFACE[lane]}${lane === "verify" ? ` Версия на проде: main ${sha}.` : ""}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
+}
+
+function sh(cmd, args, opts = {}) {
+  const env = { ...process.env, PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ""}` };
+  return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", ...opts });
+}
+
+// delegate.mjs prints the started thread as JSON on stdout and exits 75 when
+// every provider is out of usage; anything else did not start a thread.
+export function launchOutcome(run) {
+  try {
+    const out = run();
+    const json = /\{[\s\S]*\}/.exec(out ?? "")?.[0];
+    const parsed = json ? JSON.parse(json) : {};
+    return parsed.threadId && !parsed.error ? { started: true, threadId: parsed.threadId } : { started: false, reason: "no-thread" };
+  } catch (e) {
+    if (e.status === 75) return { started: false, reason: "limits" };
+    return { started: false, reason: String(e.stderr || e.message).trim().slice(0, 200) };
+  }
+}
+
+// Open PRs through the GitHub API with the git credential helper's token,
+// read inside this process and never printed.
+async function openPullRequests() {
+  const cred = sh("git", ["credential", "fill"], { input: "protocol=https\nhost=github.com\n\n" });
+  const token = /^password=(.*)$/m.exec(cred)?.[1];
+  const repo = /github\.com[/:]([^/]+\/[^/.]+)/.exec(sh("git", ["remote", "get-url", "origin"]))?.[1];
+  if (!token || !repo) throw new Error("no GitHub credential or remote");
+  const all = [];
+  for (let page = 1; page <= 5; page++) {
+    const r = await fetch(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=100&page=${page}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" } });
+    if (!r.ok) throw new Error(`GitHub ${r.status}`);
+    const body = await r.json();
+    all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title })));
+    if (body.length < 100) break;
+  }
+  return all;
+}
+
+// Real memory pressure, not swap: macOS keeps stale swap pages after a peak and
+// never returns them, so swap size says nothing about current headroom.
+function freeMemPct() {
+  try { return Number(/free percentage: (\d+)%/.exec(sh("memory_pressure", []))?.[1] ?? 100); } catch { return 100; }
+}
+
+// One tick at a time across processes (the LaunchAgent loop and manual runs).
+// A lock is stale only when its owner process is gone, never by age, and a
+// tick removes the lock only while it still holds its own token.
+const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === "EPERM"; } };
+export function withLock(file, fn, { isAlive = alive } = {}) {
+  try { const pid = Number(readFileSync(file, "utf8").split(":")[0]); if (!pid || !isAlive(pid)) rmSync(file, { force: true }); } catch {}
+  const token = `${process.pid}:${Date.now()}:${Math.random()}`;
+  try { writeFileSync(file, token, { flag: "wx" }); } catch { return { locked: true }; }
+  return Promise.resolve().then(fn).finally(() => { try { if (readFileSync(file, "utf8") === token) rmSync(file, { force: true }); } catch {} });
+}
+
+export async function tick(opts = {}) {
+  mkdirSync(STATE_DIR, { recursive: true });
+  const res = await withLock(join(STATE_DIR, "dispatch.lock"), () => tickUnlocked(opts));
+  if (res?.locked) console.log(JSON.stringify({ at: new Date().toISOString(), reason: "locked", launched: [] }));
+}
+
+async function tickUnlocked({ dryRun = false } = {}) {
+  const { loadMainTasks } = await import("./progress.mjs");
+  const tasks = loadMainTasks();
+  const threads = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]))
+    .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
+  const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
+  let prs;
+  try { prs = await openPullRequests(); } catch (e) {
+    console.log(JSON.stringify({ at: new Date().toISOString(), reason: "github", error: String(e.message).slice(0, 120), launched: [] }));
+    return;
+  }
+  const verdict = plan({ tasks, threads, prs, state, load: loadavg()[0], freeMemPct: freeMemPct() });
+  const sha = sh("git", ["rev-parse", "--short", "origin/main"]).trim();
+  const log = [];
+  const started = [];
+  let reason = verdict.reason;
+  for (const { lane, task } of verdict.launch) {
+    const entry = `${lane}:${task.id}`;
+    log.push(entry);
+    if (dryRun) continue;
+    const dir = join(STATE_DIR, "briefs");
+    mkdirSync(dir, { recursive: true });
+    const file = join(dir, `${lane}-${task.id}.md`);
+    writeFileSync(file, brief(lane, task, sha));
+    const critical = /публикац|расписан|финанс|миграц|деньг/i.test(`${task.title} ${task.body ?? ""}`);
+    const args = ["tools/agents/delegate.mjs", "run", "--tier", lane === "verify" ? "standard" : critical ? "critical" : "standard",
+      ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]),
+      "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
+      "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
+    const outcome = launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
+    if (outcome.started) { state[entry] = Date.now(); state[`n:${entry}`] = (state[`n:${entry}`] ?? 0) + 1; started.push(entry); }
+    else console.error(`launch ${entry} not started: ${outcome.reason}`);
+    if (outcome.reason === "limits") { reason = "limits"; break; }
+  }
+  if (!dryRun) writeFileSync(STATE, JSON.stringify(state));
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, planned: log, launched: dryRun ? log : started }));
+}
+
+if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {
+  const dryRun = process.argv.includes("--dry-run");
+  if (process.argv.includes("--watch")) {
+    for (;;) { try { await tick({ dryRun }); } catch (e) { console.error(e.message); } await new Promise((r) => setTimeout(r, 5 * 60_000)); }
+  } else await tick({ dryRun });
+}

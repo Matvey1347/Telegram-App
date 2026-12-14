@@ -13,6 +13,7 @@ import { STATE_DIR } from "./usage-collect.mjs";
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(HERE, "..", "..");
 export const SNAP_DIR = join(STATE_DIR, "snapshots");
+export const LOCAL_SNAP_DIR = join(STATE_DIR, "snapshots-local");
 export const SITE_DIR = join(STATE_DIR, "site");
 export const LOCAL_SITE_DIR = join(STATE_DIR, "site-local");
 export const SITE_URL = process.env.NEXELOQ_PROGRESS_URL ?? "https://nexeloq-progress.vercel.app";
@@ -25,7 +26,7 @@ export const LOGOS = {
 const accountDisplayFields = [
   "label", "provider", "blocked", "skippedUntil", "weeklyPct", "fiveHourPct", "fableWeeklyPct",
   "weeklyResetsAt", "fiveHourResetsAt", "fableWeeklyResetsAt", "observedAt", "quotaSource", "quotaState",
-  "error", "minFreeWeeklyPct", "minFreeFiveHourPct", "weeklyReserveLabel", "fableMaxWeeklyPct",
+  "error", "minFreeWeeklyPct", "minFreeFiveHourPct", "weeklyReserveLabel", "fableMaxWeeklyPct", "noFiveHour",
 ];
 const displayAccounts = (accounts = []) => accounts.map((account) => ({
   ...Object.fromEntries(accountDisplayFields.filter((key) => Object.hasOwn(account, key)).map((key) => [key, account[key]])),
@@ -84,7 +85,8 @@ export function buildSite({ snapDir = SNAP_DIR, out = SITE_DIR } = {}) {
   mkdirSync(join(out, "brand"), { recursive: true });
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "nexeloq-pwa-192.png"), join(out, "brand", "nexeloq.png"));
   copyFileSync(join(ROOT, "apps", "web", "public", "brand", "groshly-icon.png"), join(out, "brand", "groshly.png"));
-  for (const asset of ["claude.svg", "codex.svg"]) {
+  copyFileSync(join(HERE, "progress-site", "manifest.webmanifest"), join(out, "manifest.webmanifest"));
+  for (const asset of ["claude.svg", "codex.svg", "progress-64.png", "progress-180.png", "progress-192.png", "progress-512.png"]) {
     copyFileSync(join(HERE, "progress-site", "brand", asset), join(out, "brand", asset));
   }
   return { out, snapshots: files.length, latest: index.at(-1) };

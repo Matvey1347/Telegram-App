@@ -126,6 +126,13 @@ export type ConsumerFinanceImportTransaction = RefRow & {
   occurredAt: string;
   description?: string | null;
   merchantDisplay?: string | null;
+  refund?: {
+    expenseRef: string;
+    participant: string;
+    debtRef?: string;
+    amountInExpenseCurrency: string;
+    share?: string;
+  };
   items?: Array<{
     displayName: string;
     quantity?: string | null;

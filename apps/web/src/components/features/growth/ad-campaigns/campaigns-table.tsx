@@ -432,11 +432,9 @@ export function AdCampaignsTable({
         const primaryCostPerJoined =
           attributed > 0 ? primaryCost / attributed : null;
         const metrics = campaignMetrics(campaign);
-        const kpiStatus = effectiveCampaignKpiStatus(
-          campaign,
-          costPerJoined,
-          rates,
-        );
+        const kpiStatus = campaign.resultMoney
+          ? campaign.resultMoney.kpi?.status ?? "unknown"
+          : effectiveCampaignKpiStatus(campaign, costPerJoined, rates);
         return {
           campaign,
           joined,

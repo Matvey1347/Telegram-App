@@ -58,3 +58,26 @@ test("breach proposes one saving task, not a second while one is open", () => {
   assert.equal(proposeSavingTask(tasks, state(10, 100)), null);
   assert.equal(proposeSavingTask([...tasks, task(8, { title: p.title })], state(100, 100)), null);
 });
+
+test("optimizer report lists top 5 sources and proposals; empty state is explicit", async () => {
+  const { optimizerReport } = await import("./cost-ratio.mjs");
+  const tasks = Array.from({ length: 7 }, (_, i) => task(i + 1, { status: "in_progress" }));
+  const st = { coordination: { usd: 300, models: { opus: 250, haiku: 50 } }, perTask: Object.fromEntries(tasks.map((t) => [t.id, { usd: t.id * 10 }])) };
+  const r = optimizerReport(tasks, st, { now: new Date("2026-12-14T00:00:00Z") });
+  assert.equal(r.sources.length, 5);
+  assert.equal(r.sources[0].name, "координация · opus");
+  assert.match(r.text, /^# Отчёт оптимизатора 2026-12-14/);
+  assert.match(r.text, /Координация \d+% от разработки/);
+  assert.match(optimizerReport([], null).text, /Нет данных о расходах/);
+});
+
+test("optimizer.md report is not parsed as a task", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { loadTasks } = await import("./progress.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "tasks-"));
+  writeFileSync(join(dir, "1-a.md"), "---\nid: 1\ntitle: A\nproject: nexeloq\nstage: 1\nstatus: queued\norder: 1\n---\nx\n");
+  writeFileSync(join(dir, "optimizer.md"), "# Отчёт\nбез front matter\n");
+  assert.equal(loadTasks(dir).length, 1);
+});

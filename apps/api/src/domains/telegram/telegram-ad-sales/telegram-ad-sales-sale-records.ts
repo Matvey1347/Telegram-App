@@ -22,6 +22,8 @@ import {
   isDedicatedSaleCancellation,
 } from './telegram-ad-sales-lifecycle-records';
 import { rethrowPaymentWriteConflict } from './telegram-ad-sale-payment-write';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueDatedMoney } from '../../../common/value-dated-money';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function listSales(
@@ -39,6 +41,32 @@ export async function getSale(
 ) {
   const workspaceId = await operations.workspace(userId);
   return operations.mapSale(await operations.getSaleDetails(workspaceId, id));
+}
+
+export async function getSaleForDisplay(
+  operations: Pick<TelegramAdSalesOperations, 'getSaleDetails' | 'mapSale' | 'prisma'>,
+  conversion: CurrencyConversionService,
+  workspaceId: string,
+  id: string,
+  displayCurrency?: string,
+) {
+  const row = await operations.getSaleDetails(workspaceId, id);
+  const sale = operations.mapSale(row);
+  const target =
+    displayCurrency ??
+    (await operations.prisma.workspace.findUniqueOrThrow({
+      where: { id: workspaceId },
+      select: { primaryCurrency: true },
+    })).primaryCurrency;
+  const amounts = await valueDatedMoney(conversion, workspaceId, target, [
+    {
+      id,
+      date: row.createdAt,
+      amount: sale.totalAgreedAmount ?? '0',
+      currency: row.settlementCurrency,
+    },
+  ]);
+  return { ...sale, displayAgreedAmount: amounts.get(id) };
 }
 
 export async function createSale(

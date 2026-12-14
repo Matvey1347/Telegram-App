@@ -1,3 +1,7 @@
+> **Historical (R1b3b).** The allowlist variables were removed from the code, so
+> setting or clearing them no longer changes anything. Moves are open to every
+> workspace; to disable them, redeploy the previous release.
+
 # W4 protocol: moving a scheduled VP publication on "Test 2"
 
 This protocol decides whether moves of scheduled VP

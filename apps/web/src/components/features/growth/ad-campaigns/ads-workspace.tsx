@@ -13,7 +13,6 @@ import { PromoPreviewModal } from "@/components/features/growth/ad-campaigns/pro
 import { PromoFormModal } from "@/components/features/growth/ad-campaigns/promo-form-modal";
 import { usePromoDeepLink } from "@/components/features/growth/ad-campaigns/use-promo-deep-link";
 import { type AdCampaignSort } from "@/components/features/growth/ad-campaigns/ad-campaign-sort-menu";
-import { AppShell } from "@/components/layout/app-shell";
 import { adCampaignsApi, adHypothesesApi, promosApi, type AdHypothesis, type Promo } from "@/lib/api";
 import { adCampaignKeys, telegramChannelKeys } from "@/lib/query-keys";
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
@@ -241,7 +240,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
   };
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title={sectionHeader.title}
         subtitle={sectionHeader.subtitle}
@@ -733,7 +732,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
         }}
         label="Delete"
       />
-    </AppShell>
+    </>
   );
 }
 function getErrorMessage(error: unknown, fallback: string) {

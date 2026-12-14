@@ -119,18 +119,30 @@ describe("WorkspaceMemberFinance", () => {
     expect(await screen.findByText("Initial investment")).toBeInTheDocument();
     expect(screen.getAllByText("📈")).not.toHaveLength(0);
     expect(screen.getByText("💳")).toBeInTheDocument();
-    expect(workspaceMembersApi.investments).toHaveBeenCalledWith("member-1");
+    expect(workspaceMembersApi.investments).toHaveBeenCalledWith("member-1", "UAH");
     expect(screen.queryByRole("button", { name: "Pay salary" })).toBeNull();
   });
 
   it("shows one currency in the Members ledger and converts salary input at submission", async () => {
     display.currency = "USD";
     display.rates = [{ baseCurrency: "UAH", targetCurrency: "USD", rate: 0.025 }];
+    vi.mocked(workspaceMembersApi.investments).mockResolvedValue([
+      {
+        id: "foreign-investment",
+        type: "income",
+        amount: 300,
+        currency: "UAH",
+        category: "Investment",
+        date: "2026-09-11T10:00:00.000Z",
+        displayAmount: { amount: "8.1", currency: "USD" },
+      },
+    ] as never);
     const invest = vi.spyOn(memberFinanceApi, "investSalary").mockResolvedValue({} as never);
     const user = userEvent.setup();
     renderFinance(true);
     await user.click(screen.getByRole("button", { name: /Commission payable/ }));
-    expect(await screen.findByText("7.50 $")).toBeInTheDocument();
+    expect(await screen.findByText("8.10 $")).toBeInTheDocument();
+    expect(workspaceMembersApi.investments).toHaveBeenCalledWith("member-1", "USD");
     expect(screen.queryByText(/₴/)).toBeNull();
     await user.click(screen.getByRole("button", { name: "Invest salary" }));
     await user.type(screen.getByRole("spinbutton", { name: "Amount, USD" }), "1.25");

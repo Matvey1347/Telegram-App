@@ -1,7 +1,6 @@
 import {
   BadRequestException,
   ConflictException,
-  ForbiddenException,
   HttpException,
   Injectable,
   NotFoundException,
@@ -13,7 +12,6 @@ import type {
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
-import { managedPostMoveAllowlist } from '../../../config/deployment-config';
 import { notifyScheduledTaskDueWorkChanged } from '../../../common/scheduled-task-wake-notifier';
 import { TelegramManagedPostMoveRequestService } from '../../telegram/telegram-channels/telegram-managed-post-move-request.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
@@ -48,10 +46,6 @@ export class CrossPromotionPublicationTimeMoveService {
     input: { from: Date; to: Date },
   ) {
     const workspaceId = await this.workspaces.resolveWorkspaceIdForUser(userId);
-    // Until the W4 check on the authorized test channel (R1b3b removes it).
-    const allowed = managedPostMoveAllowlist();
-    if (!allowed.workspaceIds.has(workspaceId))
-      throw new ForbiddenException('Moves are not enabled yet');
     // Telegram keeps whole seconds; the plan records what is requested.
     const to = new Date(Math.floor(input.to.getTime() / 1000) * 1000);
     const { from } = input;
@@ -81,10 +75,6 @@ export class CrossPromotionPublicationTimeMoveService {
       throw new ConflictException(
         'The publication is no longer at this time; reload and try again.',
       );
-    // Every channel must be allowed: Test 2 shares its workspace with real
-    // channels.
-    if (posts.some((post) => !allowed.channelIds.has(post.telegramChannelId)))
-      throw new ForbiddenException('Moves are not enabled yet');
 
     const results: CrossPromotionPublicationChannelMove[] = [];
     let shaped: Awaited<ReturnType<typeof this.recordTimes>> | undefined;

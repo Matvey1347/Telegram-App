@@ -21,7 +21,7 @@ function scheduledPost(id = 'post-1') {
     origin: 'SYSTEM',
     remoteImportKey: `remote-${id}` as string | null,
     jsonImportKey: null,
-    status: TelegramManagedPostStatus.SCHEDULED,
+    status: TelegramManagedPostStatus.SCHEDULED as TelegramManagedPostStatus,
     scheduledAt: new Date('2026-09-01T08:00:00.000Z'),
     scheduleMode: 'TELEGRAM_NATIVE',
     publishedAt: null,
@@ -70,6 +70,9 @@ function harness(options?: {
     data: Record<string, unknown>;
   }> = [];
   const tx = {
+    telegramManagedPostNativeRecovery: {
+      deleteMany: jest.fn().mockResolvedValue({ count: 0 }),
+    },
     telegramManagedPost: {
       updateMany: jest
         .fn()
@@ -480,16 +483,105 @@ describe('TelegramManagedPostScheduledResetService', () => {
     expect(publication.publishManagedPost).not.toHaveBeenCalled();
   });
 
-  it('does not draft an overdue post just because bounded history contains no match', async () => {
-    const { service, mtproto, publication, updateInputs } = harness();
-    mtproto.getScheduledHistory.mockResolvedValue([]);
+  it('does not draft an overdue post which is still in the sender queue', async () => {
+    const { service, publication, updateInputs } = harness();
     const result = await service.rescheduleChannelScheduledPosts(
       'user-1',
       'channel-1',
     );
     expect(result.failedCount).toBe(1);
-    expect(result.results?.[0].message).toContain('Reconcile publication');
-    expect(publication.returnManagedPostToDraft).not.toHaveBeenCalled();
+    expect(result.results?.[0].message).toContain('remains scheduled');
+    expect(publication.publishManagedPost).not.toHaveBeenCalled();
+    expect(updateInputs).toEqual([]);
+  });
+
+  it.each([
+    TelegramManagedPostStatus.SCHEDULED,
+    TelegramManagedPostStatus.FAILED,
+  ])(
+    'returns a confirmed missed native post in %s to drafts without a Telegram mutation',
+    async (status) => {
+      const post = {
+        ...scheduledPost(),
+        status,
+        ...(status === 'FAILED'
+          ? {
+              lastError: 'NATIVE_SCHEDULE_MISSING',
+              telegramRemoteStatus: TelegramManagedPostRemoteStatus.MISSING,
+              telegramMessageIds: [],
+              telegramMessageUrls: [],
+            }
+          : {}),
+      };
+      const { service, mtproto, updateInputs, publication, findManyInputs } =
+        harness({ posts: [post] });
+      mtproto.getScheduledHistory.mockResolvedValue([]);
+      const plan = await service.listChannelRescheduleCandidates(
+        'user-1',
+        'channel-1',
+      );
+      expect(findManyInputs[0]).toMatchObject({
+        where: {
+          workspaceId: post.workspaceId,
+          telegramChannelId: post.telegramChannelId,
+          OR: [
+            { status: 'SCHEDULED' },
+            {
+              status: 'FAILED',
+              lastError: 'NATIVE_SCHEDULE_MISSING',
+              telegramRemoteStatus: 'MISSING',
+            },
+          ],
+        },
+      });
+      const result = await service.rescheduleChannelScheduledPosts(
+        'user-1',
+        'channel-1',
+        undefined,
+        plan.postIds,
+      );
+      expect(result).toMatchObject({ returnedToDraftCount: 1, failedCount: 0 });
+      expect(updateInputs).toHaveLength(1);
+      expect(updateInputs[0]).toMatchObject({
+        where: { id: post.id, workspaceId: post.workspaceId, status },
+        data: {
+          status: 'DRAFT',
+          scheduledAt: null,
+          telegramScheduledMessageIds: [],
+          deliveryClaimOwner: null,
+        },
+      });
+      expect(publication.publishManagedPost).not.toHaveBeenCalled();
+      expect(mtproto.deleteScheduledPost).not.toHaveBeenCalled();
+    },
+  );
+
+  it('keeps a recently due native post scheduled while Telegram may still publish it', async () => {
+    const post = { ...scheduledPost(), scheduledAt: new Date(Date.now() - 60_000) };
+    const { service, mtproto, updateInputs } = harness({ posts: [post] });
+    mtproto.getScheduledHistory.mockResolvedValue([]);
+    const result = await service.rescheduleChannelScheduledPosts('user-1', 'channel-1');
+    expect(result.results?.[0].message).toContain('15 minutes');
+    expect(updateInputs).toEqual([]);
+  });
+
+  it('keeps a missed album actionable when history contains a possible published item', async () => {
+    const post = {
+      ...scheduledPost(),
+      imageUrls: ['https://example.invalid/fixture.jpg'],
+    };
+    const { service, mtproto, updateInputs } = harness({ posts: [post] });
+    mtproto.getScheduledHistory.mockResolvedValue([]);
+    mtproto.getManagedPostMessages.mockResolvedValue({
+      published: [],
+      scheduled: [],
+      recentPublishedComplete: true,
+      recentPublished: [
+        { id: '597', text: '', hasMedia: true, date: post.scheduledAt.toISOString() },
+      ],
+    } as never);
+    const result = await service.rescheduleChannelScheduledPosts('user-1', 'channel-1');
+    expect(result.results?.[0].message).toContain('An album may already be published');
     expect(updateInputs).toEqual([]);
   });
 

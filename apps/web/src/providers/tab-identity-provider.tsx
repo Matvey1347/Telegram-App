@@ -35,8 +35,10 @@ type TabIdentityContextValue = {
 
 const TabIdentityContext = createContext<TabIdentityContextValue | null>(null);
 
-const ICON_REL_SELECTOR =
-  'link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]';
+// apple-touch-icon is deliberately excluded: iOS "Add to Home Screen" reads it and
+// cannot use the SVG/emoji or small favicons this provider swaps in, so it falls back
+// to a letter icon. The static PNG from the document metadata must stay untouched.
+const ICON_REL_SELECTOR = 'link[rel="icon"], link[rel="shortcut icon"]';
 const SUCCESSFUL_FAVICON_KEY_PREFIX = "tab-identity:favicon-ok:";
 const TAB_IDENTITY_CACHE_KEY_PREFIX = "tab-identity:route:";
 const faviconSupportCache = new Map<string, boolean>();
@@ -163,7 +165,6 @@ function ensureIconLinks(createdLinksRef: MutableRefObject<HTMLLinkElement[]>) {
 
   ensureRel("icon");
   ensureRel("shortcut icon");
-  ensureRel("apple-touch-icon");
 
   return links;
 }

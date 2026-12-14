@@ -444,4 +444,33 @@ describe("CrossPromotionPlanCard", () => {
     if (!screen.queryByText("Delete")) openMenu();
     expect(screen.getByText("Continue scheduling")).toBeInTheDocument();
   });
+
+  it("offers the time move only for a publication still ten minutes away", () => {
+    const soon = new Date(Date.now() + 5 * 60_000).toISOString();
+    const later = new Date(Date.now() + 90 * 60_000).toISOString();
+    const withTime = (scheduledAt: string): CrossPromotionPlan => ({
+      ...plan,
+      publicationPost: {
+        ...plan.publicationPost,
+        publisherPublications: [
+          { id: "pub-1", post: plan.publicationPost, placements: [{ telegramChannelId: "mine-1", scheduledAt }] },
+        ],
+      },
+    });
+    const openMenu = () =>
+      fireEvent.click(screen.getByRole("button", { name: `Actions for ${plan.title}` }));
+    const onMoveTime = vi.fn();
+    const { unmount } = render(
+      <CrossPromotionPlanCard plan={withTime(soon)} onEdit={vi.fn()} onDelete={vi.fn()} onMoveTime={onMoveTime} />,
+    );
+    if (!screen.queryByText("Delete")) openMenu();
+    expect(screen.queryByText("Move publication time")).not.toBeInTheDocument();
+    unmount();
+    render(
+      <CrossPromotionPlanCard plan={withTime(later)} onEdit={vi.fn()} onDelete={vi.fn()} onMoveTime={onMoveTime} />,
+    );
+    if (!screen.queryByText("Delete")) openMenu();
+    fireEvent.click(screen.getByText("Move publication time"));
+    expect(onMoveTime).toHaveBeenCalledWith(expect.objectContaining({ id: "plan-1" }));
+  });
 });

@@ -1,0 +1,66 @@
+import type { ResolvedEmoji } from '@telegram-system/shared';
+
+// https://t.me/addemoji/nexeloq_ai_report_v1_by_nexeloq_bot
+// Each glyph shares a 100 × 100 Telegram canvas.
+const artwork = {
+  draft: [
+    '📝',
+    '#5043B8',
+    'M33 25h23l12 12v37H33z M56 25v13h12 M42 49h17 M42 59h17',
+  ],
+  schedule: [
+    '📅',
+    '#255AAA',
+    'M30 33h40v38H30z M40 26v14 M60 26v14 M30 46h40 M43 57h3 M55 57h3',
+  ],
+  stock: [
+    '📦',
+    '#4356A5',
+    'M29 40l21-12 21 12v23L50 75 29 63z M29 40l21 12 21-12 M50 52v23',
+  ],
+  costs: ['💳', '#6B4099', 'M28 34h44v32H28z M28 45h44 M37 56h11'],
+  successful: ['✅', '#187653', 'M35 51l10 10 21-22'],
+  failed: ['❌', '#AB3654', 'M38 38l24 24 M62 38L38 62'],
+  planning: [
+    '🧩',
+    '#6550A9',
+    'M32 36h36 M32 50h36 M32 64h36 M43 31v10 M57 45v10 M47 59v10',
+  ],
+  total: [
+    '🧾',
+    '#394369',
+    'M36 28h28v44l-7-5-7 5-7-5-7 5z M44 41h12 M44 52h12',
+  ],
+  error: ['⚠️', '#A45224', 'M50 28l24 41H26z M50 44v9 M50 61h.1'],
+} as const;
+
+export type AutopilotReportIcon = keyof typeof artwork;
+
+const documentIds: Record<AutopilotReportIcon, string> = {
+  draft: '5834537802590593586',
+  schedule: '5834571775781905363',
+  stock: '5834787473334478007',
+  costs: '5834750764248997556',
+  successful: '5834678995345482162',
+  failed: '5837148885008523037',
+  planning: '5834548363915176492',
+  total: '5836810772298080408',
+  error: '5834795539283059232',
+};
+
+export function autopilotReportIcon(key: AutopilotReportIcon): ResolvedEmoji {
+  const [value, fill, path] = artwork[key];
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100" viewBox="0 0 100 100">',
+    `<circle cx="50" cy="50" r="46" fill="${fill}"/>`,
+    `<path d="${path}" fill="none" stroke="#fff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>`,
+    '</svg>',
+  ].join('');
+  return {
+    type: 'unicode',
+    value,
+    telegramCustomEmojiId: documentIds[key],
+    telegramCustomEmojiKind: 'STATIC',
+    telegramCustomEmojiAssetUrl: `data:image/svg+xml,${encodeURIComponent(svg)}`,
+  };
+}

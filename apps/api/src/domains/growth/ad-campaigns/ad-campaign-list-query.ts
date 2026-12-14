@@ -144,10 +144,6 @@ function orderSql(sort: AdCampaignQueryDto['sort']) {
   if (sort === 'date_asc') {
     return Prisma.sql`COALESCE(campaign."placementDate", campaign."startedAt", campaign."createdAt") ASC, campaign."id" ASC`;
   }
-  if (sort === 'cost_desc' || sort === 'cost_asc') {
-    const direction = sort === 'cost_asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
-    return Prisma.sql`campaign."priceInPrimaryCurrency" ${direction}, campaign."id" ${direction}`;
-  }
   if (sort === 'joined_desc' || sort === 'joined_asc') {
     const direction =
       sort === 'joined_asc' ? Prisma.sql`ASC` : Prisma.sql`DESC`;
@@ -161,12 +157,7 @@ function orderSql(sort: AdCampaignQueryDto['sort']) {
   return Prisma.sql`COALESCE(campaign."placementDate", campaign."startedAt", campaign."createdAt") DESC, campaign."id" DESC`;
 }
 
-export function buildAdCampaignPageIdQuery(
-  workspaceId: string,
-  query: AdCampaignQueryDto,
-  skip: number,
-  take: number,
-) {
+function campaignFiltersSql(workspaceId: string, query: AdCampaignQueryDto) {
   const bounds = dateBounds(query);
   const conditions: Prisma.Sql[] = [
     Prisma.sql`campaign."workspaceId" = ${workspaceId}`,
@@ -204,10 +195,31 @@ export function buildAdCampaignPageIdQuery(
   }
   const search = query.search?.trim();
   if (search) conditions.push(searchSql(workspaceId, search));
+  return Prisma.join(conditions, ' AND ');
+}
+
+export function buildAdCampaignCostCandidatesQuery(
+  workspaceId: string,
+  query: AdCampaignQueryDto,
+) {
+  return Prisma.sql`
+    SELECT campaign."id", campaign."price", campaign."currency",
+      campaign."placementDate", campaign."startedAt", campaign."createdAt"
+    FROM "AdCampaign" campaign
+    WHERE ${campaignFiltersSql(workspaceId, query)}
+  `;
+}
+
+export function buildAdCampaignPageIdQuery(
+  workspaceId: string,
+  query: AdCampaignQueryDto,
+  skip: number,
+  take: number,
+) {
   return Prisma.sql`
     SELECT campaign."id"
     FROM "AdCampaign" campaign
-    WHERE ${Prisma.join(conditions, ' AND ')}
+    WHERE ${campaignFiltersSql(workspaceId, query)}
     ORDER BY ${orderSql(query.sort)}
     OFFSET ${skip}
     LIMIT ${take}

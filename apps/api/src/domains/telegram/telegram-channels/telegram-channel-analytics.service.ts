@@ -8,6 +8,7 @@ import {
   type DataQuality,
 } from '../../../common/analytics/data-quality';
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
+import { observedPendingJoinRequests } from './telegram-channel-pending-join-requests';
 
 @Injectable()
 export class TelegramChannelAnalyticsService {
@@ -165,7 +166,7 @@ export class TelegramChannelAnalyticsService {
         workspaceId: channel.workspaceId,
         telegramChannelId: channel.id,
         subscribersCount: analytics.subscribersCount,
-        pendingJoinRequestsCount: channel.pendingJoinRequestsCount,
+        pendingJoinRequestsCount: observedPendingJoinRequests(channel),
         activeSubscribersEstimate: analytics.activeSubscribersEstimate,
         viewRate: analytics.viewRate,
         avgViewsRaw: analytics.avgViewsRaw,

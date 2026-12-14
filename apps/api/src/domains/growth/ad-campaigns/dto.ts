@@ -8,6 +8,7 @@ import {
   IsNumber,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
@@ -210,6 +211,7 @@ export class UpdateAdCampaignDto extends RetiredCampaignTrackingFields {
 }
 
 export class AdCampaignQueryDto extends PaginationQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
   @IsOptional() @IsString() assignedMemberId?: string;
   @IsOptional() @IsString() telegramChannelId?: string;
   @IsOptional() @IsString() @MaxLength(10_000) telegramChannelIds?: string;

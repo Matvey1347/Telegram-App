@@ -1,11 +1,9 @@
-import { financeBrandIcon } from "@finance-web/lib/finance-brand-icon";
+import { financeMetadataIcons } from "@finance-web/lib/finance-brand-icon";
 import { FinanceRootApp } from "@finance-web/components/finance-root-app";
 
 export const metadata = {
   title: "Groshly — особисті фінанси",
-  icons: {
-    icon: `${financeBrandIcon("light")}?theme=light&v=2`,
-  },
+  icons: financeMetadataIcons("light"),
 };
 
 export default function FinanceApplicationPage() {

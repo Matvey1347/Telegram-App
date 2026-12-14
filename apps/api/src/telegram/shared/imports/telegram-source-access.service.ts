@@ -327,6 +327,7 @@ export class TelegramSourceAccessService {
               ? null
               : accountById.get(row.sourceId)?.photoUrl || null,
           role: row.role,
+          publishingOrder: row.publishingOrder ?? null,
           permissions,
           rawPermissions: row.rawPermissions,
           lastCheckedAt: row.lastCheckedAt,

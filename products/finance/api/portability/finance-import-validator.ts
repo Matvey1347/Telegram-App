@@ -23,6 +23,7 @@ import {
   validateReferenceGraph,
 } from '@consumer-finance/api/portability/finance-import-validation';
 import { validateFinanceImportLedger } from '@consumer-finance/api/portability/finance-import-ledger-validator';
+import { validateFinanceImportRefunds } from './finance-import-refund-validator';
 
 const FORMAT = 'telegram-system.consumer-finance';
 const MAX_TOTAL_ROWS = 5_000;
@@ -172,6 +173,7 @@ export function validateFinanceImportDocument(
     growthPairs.add(pair);
   }
   const transferRefs = refs(data, 'transfers');
+  validateFinanceImportRefunds(data.transactions, data.debts, growths, accountByRef, transactionByRef);
   const goalRefs = refs(data, 'savingsGoals');
   const investmentRefs = refs(data, 'investments');
   const regularPaymentRefs = refs(data, 'regularPayments');

@@ -51,9 +51,11 @@ type PastSlotAssignment = {
 export function PublicationCalendarEventEditor({
   event,
   onClose,
+  displayCurrency,
 }: {
   event: TelegramPublicationPlanCalendarEvent | null;
   onClose: () => void;
+  displayCurrency?: string;
 }) {
   const queryClient = useQueryClient();
   const isAd = event?.kind === "AD";
@@ -84,8 +86,8 @@ export function PublicationCalendarEventEditor({
   });
   const saleId = isAd ? (event?.adSaleId ?? null) : null;
   const saleQuery = useQuery({
-    queryKey: telegramAdSalesKeys.detail(saleId ?? "none"),
-    queryFn: () => telegramAdSalesApi.getSale(saleId!),
+    queryKey: telegramAdSalesKeys.detail(saleId ?? "none", displayCurrency),
+    queryFn: () => telegramAdSalesApi.getSale(saleId!, displayCurrency),
     enabled: Boolean(saleId),
     retry: false,
   });

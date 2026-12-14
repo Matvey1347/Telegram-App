@@ -116,6 +116,24 @@ describe("telegram overview cards", () => {
     pushToast.mockReset();
   });
 
+  it.each([
+    [null, "No data"],
+    [0, "0"],
+  ] as const)("shows network request count %s as %s", (pendingJoinRequestsCount, label) => {
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <TelegramNetworkCards
+          networks={[{ ...network, summary: { ...network.summary, pendingJoinRequestsCount } }]}
+          onEdit={vi.fn()}
+          onDelete={vi.fn()}
+        />
+      </QueryClientProvider>,
+    );
+
+    expect(screen.getByLabelText("Pending join requests").previousElementSibling)
+      .toHaveTextContent(new RegExp(`^${label}$`));
+  });
+
   it("sorts networks from the largest audience to the smallest", () => {
     const networks = [
       { ...network, id: "small", name: "Small", summary: { ...network.summary, totalSubscribers: 100 } },

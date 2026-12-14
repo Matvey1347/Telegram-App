@@ -91,6 +91,7 @@ export function createMarketingApi({
       (await api.post<string[]>(`/ad-campaigns/${id}/invite-link-windows/refresh`, {}, quietMutationConfig)).data,
     listPage: async (
       params?: PaginationParams & {
+        displayCurrency?: string;
         telegramChannelId?: string;
         telegramChannelIds?: string;
         search?: string;

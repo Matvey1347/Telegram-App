@@ -1,5 +1,9 @@
 import type { ScheduledTaskSchedule } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
+import {
+  inviteLinkAutoSyncChannelWhere,
+  inviteLinkDiscoveryEnabled,
+} from '../../telegram/telegram-sync/telegram-invite-links-auto-sync.service';
 import { computeNextRunAt } from './schedule-utils';
 
 const CHANNEL_AUTO_SYNC_KEYS = [
@@ -9,6 +13,8 @@ const CHANNEL_AUTO_SYNC_KEYS = [
   'telegram.daily_analytics.sync',
 ];
 const CRM_SYNC_KEY = 'telegram.crm.sync';
+// Armed only when a channel matches the invite job's own selection.
+const INVITE_LINKS_SYNC_KEY = 'telegram.invite_links.sync';
 
 export class ScheduledTaskAutomaticEligibility {
   constructor(private readonly prisma: PrismaService) {}
@@ -16,37 +22,51 @@ export class ScheduledTaskAutomaticEligibility {
   async recover() {
     const configs = await this.prisma.scheduledTaskConfig.findMany({
       where: {
-        taskKey: { in: [...CHANNEL_AUTO_SYNC_KEYS, CRM_SYNC_KEY] },
+        taskKey: {
+          in: [...CHANNEL_AUTO_SYNC_KEYS, INVITE_LINKS_SYNC_KEY, CRM_SYNC_KEY],
+        },
         workspaceId: { not: null },
       },
       select: { workspaceId: true },
       distinct: ['workspaceId'],
     });
-    await Promise.all(
-      configs.flatMap((config) =>
-        config.workspaceId ? [this.refreshWorkspace(config.workspaceId)] : [],
-      ),
-    );
+    // One workspace at a time: startup recovery must never take more than a
+    // couple of pool connections from publication.
+    for (const { workspaceId } of configs) {
+      if (workspaceId) await this.refreshWorkspace(workspaceId);
+    }
   }
 
   async refreshWorkspace(workspaceId: string) {
-    const [eligibleChannels, eligibleCrmAccounts] = await Promise.all([
-      this.prisma.telegramChannel.count({
-        where: { workspaceId, isActive: true, autoSyncEnabled: true },
-      }),
-      this.prisma.telegramUserAccountIntegration.count({
-        where: {
-          workspaceId,
-          isActive: true,
-          status: 'connected',
-          crmSyncEnabled: true,
-        },
-      }),
-    ]);
+    const [eligibleChannels, inviteChannels, eligibleCrmAccounts] =
+      await Promise.all([
+        this.prisma.telegramChannel.count({
+          where: { workspaceId, isActive: true, autoSyncEnabled: true },
+        }),
+        // While the rollout flag is off the task is always disarmed.
+        inviteLinkDiscoveryEnabled()
+          ? inviteLinkAutoSyncChannelWhere(this.prisma, workspaceId).then(
+              (where) => this.prisma.telegramChannel.count({ where }),
+            )
+          : 0,
+        this.prisma.telegramUserAccountIntegration.count({
+          where: {
+            workspaceId,
+            isActive: true,
+            status: 'connected',
+            crmSyncEnabled: true,
+          },
+        }),
+      ]);
     await this.refreshKeys(
       workspaceId,
       CHANNEL_AUTO_SYNC_KEYS,
       eligibleChannels > 0,
+    );
+    await this.refreshKeys(
+      workspaceId,
+      [INVITE_LINKS_SYNC_KEY],
+      inviteChannels > 0,
     );
     await this.refreshKeys(
       workspaceId,
@@ -68,23 +88,30 @@ export class ScheduledTaskAutomaticEligibility {
           enabled: false,
           autoDisarmed: true,
         },
-        select: { id: true, schedule: true },
+        select: { id: true, schedule: true, updatedAt: true },
+        orderBy: { taskKey: 'asc' },
       });
-      await Promise.all(
-        configs.map((config) =>
-          this.prisma.scheduledTaskConfig.update({
-            where: { id: config.id },
-            data: {
-              enabled: true,
-              autoDisarmed: false,
-              nextScheduledRunAt: computeNextRunAt(
-                config.schedule as ScheduledTaskSchedule,
-                new Date(),
-              ),
-            },
-          }),
-        ),
-      );
+      // One update at a time: recovery must not fan out over the pool. The
+      // update is conditional on the snapshot, so a manual disable made in
+      // the meantime is kept.
+      for (const config of configs) {
+        await this.prisma.scheduledTaskConfig.updateMany({
+          where: {
+            id: config.id,
+            enabled: false,
+            autoDisarmed: true,
+            updatedAt: config.updatedAt,
+          },
+          data: {
+            enabled: true,
+            autoDisarmed: false,
+            nextScheduledRunAt: computeNextRunAt(
+              config.schedule as ScheduledTaskSchedule,
+              new Date(),
+            ),
+          },
+        });
+      }
       return;
     }
     await this.prisma.scheduledTaskConfig.updateMany({

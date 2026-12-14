@@ -106,6 +106,7 @@ describe("SalesTab", () => {
         },
       },
       totalPaidAmount: "100",
+      displayReceived: [{ amount: "4300", currency: "UAH" }],
       payments: [
         {
           id: "payment-1",
@@ -217,12 +218,12 @@ describe("SalesTab", () => {
     expect(screen.getByText("Booking only")).toBeTruthy();
     expect(screen.queryByText("0/1 posts linked")).toBeNull();
     expect(screen.queryByText("20/08/2026")).toBeNull();
-    expect(buyer.getByText("4,100.00 UAH")).toBeTruthy();
+    expect(buyer.getByText("4,300 UAH")).toBeTruthy();
     expect(buyer.getByLabelText("Views: 2000")).toBeTruthy();
     expect(buyer.getByLabelText("Reactions: 75")).toBeTruthy();
     expect(buyer.getByLabelText("Comments: 10")).toBeTruthy();
     expect(buyer.getByLabelText("Forwards: 30")).toBeTruthy();
-    expect(screen.queryByText(/USD/)).toBeNull();
+    expect(screen.queryByText(/USD|4,100/)).toBeNull();
     expect(screen.queryByText("Untitled Sale")).toBeNull();
     expect(screen.queryByText("Payment status")).toBeNull();
     expect(screen.queryByText("Fulfillment status")).toBeNull();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { CalendarDays, ExternalLink } from "lucide-react";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -20,10 +21,10 @@ import { AdSaleDealPlacementActions } from "./ad-sale-deal-placement-actions";
 import type { AdSaleApplyAllChanges } from "./ad-sale-deal-placement-actions";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 import { DealFinanceTransaction } from "./deal-finance-transaction";
-import { nativeAdSalePayment } from "./ad-sale-native-payment";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function DealDetailsSkeleton() {
   return (
@@ -123,7 +124,11 @@ export function DealOverview(props: {
   saving: boolean;
   error: string;
 }) {
-  const dealValue = nativeAdSalePayment(props.sale);
+  const dealValue = props.sale.displayAgreedAmount ?? {
+    amount: props.sale.totalAgreedAmount ?? "0",
+    currency: props.sale.settlementCurrency,
+  };
+  const i18n = useOptionalI18n();
   const [now, setNow] = useState(() => Date.now());
   const [deletingPublications, setDeletingPublications] = useState(false);
   useEffect(() => {
@@ -188,16 +193,18 @@ export function DealOverview(props: {
             {!props.sale.externalChannelOwner && <p className="text-sm text-neutral-500">
               Choose the placement you want to edit.
             </p>}
+            {props.sale.placements.length > 0 && (
+              <Link href={`/ad-sales/campaigns/${encodeURIComponent(props.sale.id)}`} prefetch={false} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center text-sm font-medium text-sky-300 hover:underline">
+                {i18n?.t("adTracking.title") ?? "Campaign tracking"}
+              </Link>
+            )}
           </div>
           <div className="text-left sm:text-right">
             <span className="block text-[10px] font-medium uppercase tracking-wider text-neutral-600">
               Deal value
             </span>
             <span className="mt-0.5 block text-sm font-medium text-neutral-300">
-              {formatCompactMoney(
-                dealValue?.amount ?? 0,
-                dealValue?.currency ?? props.sale.settlementCurrency,
-              )}
+              <DisplayMoneyAmount money={dealValue} />
             </span>
             <AdSalePostMetrics className="mt-1 justify-end" sale={props.sale} />
           </div>

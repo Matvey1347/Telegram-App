@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+import { isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
+
+const cli = fileURLToPath(new URL("./progress.mjs", import.meta.url));
+const repo = fileURLToPath(new URL("../..", import.meta.url));
+
+test("only the primary checkout may publish; a linked worktree may not", (t) => {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), "nexeloq-pub-")));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const git = (...a) => execFileSync("git", ["-C", join(dir, "main"), ...a], { stdio: "pipe" });
+  execFileSync("git", ["init", "-q", join(dir, "main")]);
+  git("-c", "user.email=t@t", "-c", "user.name=t", "commit", "-q", "--allow-empty", "-m", "init");
+  git("worktree", "add", "-q", join(dir, "wt"));
+  assert.equal(isPublisherCheckout(join(dir, "main"), {}), true);
+  assert.equal(isPublisherCheckout(join(dir, "wt"), {}), false);
+  assert.equal(isPublisherCheckout(join(dir, "wt"), { NEXELOQ_PUBLISHER_ROOT: join(dir, "wt") }), true);
+  assert.equal(isPublisherCheckout(join(dir, "main"), { NEXELOQ_PUBLISHER_ROOT: join(dir, "wt") }), false);
+});
+
+test("watch tick: unchanged SHA is idle, moved SHA and pending publish, offline skips", () => {
+  let runs = 0;
+  const publish = () => { runs++; return "published"; };
+  assert.equal(watchTick({ sha: "a", handledSha: "a", pending: undefined, publish }), "idle");
+  assert.equal(watchTick({ sha: "", handledSha: "a", pending: undefined, publish }), "offline");
+  assert.equal(runs, 0);
+  assert.equal(watchTick({ sha: "b", handledSha: "a", pending: undefined, publish }), "published");
+  assert.equal(watchTick({ sha: "b", handledSha: "b", pending: { reason: "deploy-failed" }, publish }), "published");
+  assert.equal(runs, 2);
+});
+
+test("launchd plist polls every 5 minutes, runs once per start and keeps no logs", () => {
+  const plist = launchdPlist({ node: "/n/node", script: "/r/tools/agents/progress.mjs", root: "/r", home: "/h" });
+  assert.match(plist, /<integer>300<\/integer>/);
+  assert.match(plist, /<string>watch<\/string><string>--once<\/string>/);
+  assert.match(plist, /StandardOutPath<\/key><string>\/dev\/null/);
+  assert.doesNotMatch(plist, /TOKEN|SECRET|KeepAlive/);
+});
+
+test("launchd PATH starts with the node directory and keeps the system directories", () => {
+  const plist = launchdPlist({ node: "/h/.nvm/versions/node/v22/bin/node", script: "/r/p.mjs", root: "/r", home: "/h" });
+  const path = plist.match(/<key>PATH<\/key><string>([^<]*)<\/string>/)[1].split(":");
+  assert.equal(path[0], "/h/.nvm/versions/node/v22/bin");
+  assert.deepEqual(path.slice(1), ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]);
+});
+
+test("deploy runs only from the publisher; unchanged SHA does not collect or deploy", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "nexeloq-pubcli-"));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const calls = join(dir, "vercel-calls");
+  writeFileSync(join(dir, "npx"), `#!/bin/sh\necho "$@" >> "${calls}"\necho https://fixture.vercel.app\n`, { mode: 0o700 });
+  const sha = execFileSync("git", ["-C", repo, "rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  const base = { ...process.env, HOME: dir, NEXELOQ_AGENT_STATE: dir, NEXELOQ_TASKS_REF: sha, PATH: `${dir}:${process.env.PATH}` };
+  delete base.NEXELOQ_PUBLISHER_ROOT;
+  const run = (args, extra = {}) => spawnSync(process.execPath, [cli, ...args], { encoding: "utf8", env: { ...base, ...extra } });
+  const worktree = execFileSync("git", ["-C", repo, "rev-parse", "--git-dir"], { encoding: "utf8" }).trim() !== execFileSync("git", ["-C", repo, "rev-parse", "--git-common-dir"], { encoding: "utf8" }).trim();
+  if (worktree) {
+    assert.match(run(["site", "--snapshot"]).stderr, /not-publisher/);
+    assert.match(run(["publish"]).stderr, /not-publisher/);
+    assert.match(run(["digest", "--no-collect", "--publish"]).stderr, /not-publisher/);
+    assert.equal(existsSync(calls), false);
+    assert.equal(existsSync(join(dir, "snapshots")), false);
+  }
+  assert.match(run(["site"], { NEXELOQ_PUBLISHER_ROOT: repo }).stderr, /site deployed/);
+  assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1);
+  // Handled SHA and nothing pending: the watcher only checks the ref.
+  writeFileSync(join(dir, "site-last-main-sha"), sha);
+  const idle = run(["watch", "--once"], { NEXELOQ_PUBLISHER_ROOT: repo });
+  assert.match(idle.stderr, /site: idle/);
+  assert.equal(readFileSync(calls, "utf8").trim().split("\n").length, 1);
+  assert.match(run(["watch", "--once", "--no-deploy"]).stderr, /site: built/);
+  assert.equal(existsSync(join(dir, "site-local", "data", "index.json")), true);
+});
+
+test("progress host publisher pushes the newest snapshots, never throws and skips without a secret", async () => {
+  const { progressHostPublisher } = await import("./progress-publisher.mjs");
+  const calls = [];
+  const run = (_node, args, opts) => { calls.push({ args, secret: opts.env.PROGRESS_PUBLISH_SECRET }); };
+  assert.equal(progressHostPublisher({ env: {}, read: () => { throw new Error("none"); }, run })("/site"), "no-secret");
+  assert.equal(calls.length, 0);
+  const push = progressHostPublisher({ env: {}, read: () => "s3cret\n", run });
+  assert.equal(push("/site", 2), "host-published");
+  assert.deepEqual(calls[0].args.slice(1), ["/site", "https://progress.nexeloq.com", "2"]);
+  assert.equal(calls[0].secret, "s3cret");
+  const failing = progressHostPublisher({ env: { PROGRESS_PUBLISH_SECRET: "x" }, run: () => { throw Object.assign(new Error("boom"), { stderr: "publish failed: HTTP 502\nstack" }); } });
+  assert.equal(failing("/site"), "host-failed: publish failed: HTTP 502");
+});

@@ -36,18 +36,23 @@ export const accountKeys = {
   balanceTotals: () => ["accounts", "balance-totals"] as const,
   investments: () => ["investments"] as const,
   transactions: () => ["transactions"] as const,
+  transactionPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.transactions(), "overview", "linked-ad-sales-v1", filters, displayCurrency] as const,
 };
 
 export const memberFinanceKeys = {
   all: () => ["member-finance"] as const,
   summaries: () => ["member-finance", "summaries"] as const,
   detail: (memberId: string) => ["member-finance", "detail", memberId] as const,
-  investmentTransactions: (memberId: string) =>
-    ["member-finance", "investment-transactions", memberId] as const,
+  investmentTransactions: (memberId: string, displayCurrency?: string) =>
+    ["member-finance", "investment-transactions", memberId, ...(displayCurrency ? [displayCurrency] : [])] as const,
 };
 
 export const telegramAdSalesKeys = {
   workspaceSettings: () => ["telegram-ad-sales", "workspace-settings"] as const,
+  campaignTrackingRoot: (saleId: string) => ["telegram-ad-sales", "campaign-tracking", saleId] as const,
+  campaignTracking: (saleId: string, workspaceId: string | undefined) =>
+    [...telegramAdSalesKeys.campaignTrackingRoot(saleId), workspaceId] as const,
 };
 
 export const dashboardKeys = {
@@ -273,7 +278,7 @@ export const telegramPublicationScheduleKeys = {
     ] as const,
   calendarRoot: () =>
     [...telegramPublicationScheduleKeys.all(), "calendar"] as const,
-  calendar: (scheduleId: string, range: { from: string; to: string }) =>
+  calendar: (scheduleId: string, range: { from: string; to: string; displayCurrency?: string }) =>
     [
       ...telegramPublicationScheduleKeys.calendarRoot(),
       scheduleId,
@@ -300,6 +305,8 @@ export const telegramAccountKeys = {
 export const adCampaignKeys = {
   root: ["ad-campaigns"] as const,
   list: () => ["ad-campaigns"] as const,
+  page: (params: Readonly<Record<string, unknown>>) =>
+    ["ad-campaigns", "list", params] as const,
   admissionViewAnalytics: (campaignId?: string) =>
     ["ad-campaign-admission-view-analytics", campaignId] as const,
   inviteLinkWindows: (campaignId?: string) => ["ad-campaign-invite-windows", campaignId] as const,

@@ -1,0 +1,101 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { mkdtempSync, writeFileSync as write } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LIMITS, backoffMs, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
+
+const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
+
+test("fills verify, finish, build and Groshly lanes without exceeding the total", () => {
+  const tasks = [t(1, "accepting"), t(2, "accepting"), t(3, "accepting"), t(4, "accepting"), t(5, "in_progress"), t(6, "in_progress"), t(7, "in_progress"),
+    t(8, "queued"), t(9, "queued", { depends: [99] }), t(10, "queued", { project: "groshly" }), t(11, "queued", { project: "groshly" }), t(12, "queued", { project: "groshly" })];
+  const { launch } = plan({ tasks, threads: [], load: 1 });
+  assert.ok(launch.length >= 8 && launch.length <= 12);
+  assert.ok(launch.filter((l) => l.task.project === "groshly").length >= 2);
+  assert.ok(!launch.some((l) => l.task.id === 9), "blocked task must not start");
+  assert.ok(launch.filter((l) => l.lane === "verify").length <= 5);
+});
+
+test("skips tasks with a live thread or a recent launch, and stops under load", () => {
+  const tasks = [t(1, "accepting"), t(2, "accepting"), t(3, "queued")];
+  const threads = [{ title: "V1 · task 1", status: "running", settled: false }];
+  const now = 10_000_000_000;
+  const out = plan({ tasks, threads, now, state: { "verify:2": now - 1000 }, load: 1 }).launch.map((l) => l.task.id);
+  assert.deepEqual(out, [3]);
+  assert.equal(plan({ tasks, threads: [], load: 50 }).reason, "load");
+});
+
+test("stops on low free memory and after repeated attempts on the same task", () => {
+  const tasks = [t(1, "accepting"), t(2, "queued")];
+  assert.equal(plan({ tasks, threads: [], freeMemPct: 5 }).reason, "memory");
+  const now = 10_000_000_000;
+  const out = plan({ tasks, threads: [], now, state: { "n:verify:1": 3 } }).launch.map((l) => l.task.id);
+  assert.deepEqual(out, [2]);
+});
+
+test("a task with an open PR is never built or verified again, only one finish run continues it", () => {
+  const tasks = [t(119, "queued"), t(59, "accepting"), t(96, "in_progress"), t(5, "queued")];
+  const prs = [{ head: "r119-build-mxnraoib" }, { head: "r119-build-mxn1k7zl" }, { head: "v59-verify-retry" }, { head: "t3/task-96-x" }];
+  const { launch } = plan({ tasks, threads: [], prs, load: 1 });
+  const by = (id) => launch.filter((l) => l.task.id === id).map((l) => l.lane);
+  assert.deepEqual(by(119), ["finish"]);
+  assert.deepEqual(by(59), ["finish"]);
+  assert.deepEqual(by(96), ["finish"]);
+  assert.deepEqual(by(5), ["build"]);
+  const busy = plan({ tasks, threads: [{ title: "R119 · x", status: "running" }], prs, load: 1 }).launch;
+  assert.ok(!busy.some((l) => l.task.id === 119), "live thread blocks every lane");
+});
+
+test("open PR task ids come from r/v/task- heads or an R/V title", () => {
+  assert.equal(prTaskId({ head: "r133-crm-currency" }), 133);
+  assert.equal(prTaskId({ head: "t3/r100-t3-spend" }), 100);
+  assert.equal(prTaskId({ head: "task-135-in-progress" }), 135);
+  assert.equal(prTaskId({ head: "claude/project-thread-ma5pir", title: "R137 · Скиллы" }), 137);
+  assert.equal(prTaskId({ head: "docs/prod-testing-rules", title: "docs: rules" }), null);
+});
+
+test("attempts back off exponentially across lanes", () => {
+  const tasks = [t(1, "in_progress")];
+  const now = 10_000_000_000;
+  const after = (ms, n) => plan({ tasks, threads: [], now, state: { "build:1": now - ms, "n:build:1": n }, load: 1 }).launch.length;
+  assert.equal(backoffMs(1), LIMITS.cooldownMs);
+  assert.equal(backoffMs(2), 2 * LIMITS.cooldownMs);
+  assert.equal(after(LIMITS.cooldownMs + 1, 1), 1);
+  assert.equal(after(LIMITS.cooldownMs + 1, 2), 0, "second retry waits twice as long");
+  assert.equal(after(2 * LIMITS.cooldownMs + 1, 2), 1);
+});
+
+test("a launch counts only when delegate reports a started thread", () => {
+  assert.deepEqual(launchOutcome(() => 'starting\n{\n  "provider": "codex_2",\n  "threadId": "mcp:abc"\n}\n'), { started: true, threadId: "mcp:abc" });
+  assert.equal(launchOutcome(() => "{}").started, false);
+  const limits = Object.assign(new Error("exit 75"), { status: 75, stderr: "Every provider is out of usage." });
+  assert.deepEqual(launchOutcome(() => { throw limits; }), { started: false, reason: "limits" });
+  assert.equal(launchOutcome(() => { throw Object.assign(new Error("x"), { status: 1, stderr: "boom" }); }).reason, "boom");
+});
+
+test("other naming forms still map to the task, and attempts add up across lanes", () => {
+  assert.equal(prTaskId({ head: "verify-85-done" }), 85);
+  assert.equal(prTaskId({ head: "docs/x", title: "Task 26: verified" }), 26);
+  assert.equal(prTaskId({ head: "docs/y", title: "Задача 41: проверено" }), 41);
+  const tasks = [t(7, "in_progress"), t(8, "in_progress")];
+  const busy = plan({ tasks, threads: [{ title: "Задача 8 · доводка", status: "running" }], load: 1 }).launch.map((l) => l.task.id);
+  assert.deepEqual(busy, [7]);
+  const now = 10_000_000_000;
+  const state = { "build:7": now - 10 * LIMITS.cooldownMs, "n:build:7": 2, "n:finish:7": 1 };
+  assert.equal(plan({ tasks: [tasks[0]], threads: [], now, state, load: 1 }).launch.length, 0, "3 attempts over lanes stop the task");
+});
+
+test("a second tick waits while the lock is held, a stale lock is replaced", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dispatch-lock-"));
+  const file = join(dir, "lock");
+  let inner;
+  await withLock(file, async () => { inner = withLock(file, () => "second"); });
+  assert.deepEqual(inner, { locked: true });
+  write(file, "999999:x");
+  assert.equal(await withLock(file, () => "ran", { isAlive: () => false }), "ran", "dead owner's lock is replaced");
+  write(file, "1:x");
+  assert.deepEqual(withLock(file, () => "no", { isAlive: () => true }), { locked: true }, "a live owner keeps its lock at any age");
+  await withLock(join(dir, "own"), () => write(join(dir, "own"), "other:token"));
+  assert.equal((await import("node:fs")).readFileSync(join(dir, "own"), "utf8"), "other:token", "never removes another tick's lock");
+});

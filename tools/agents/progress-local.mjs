@@ -4,12 +4,12 @@ import { spawn } from "node:child_process";
 import { createServer } from "node:http";
 import { mkdirSync, readFileSync, watch } from "node:fs";
 import { join } from "node:path";
-import { buildSite, LOCAL_SITE_DIR, SNAP_DIR } from "./snapshot.mjs";
+import { buildSite, LOCAL_SITE_DIR, LOCAL_SNAP_DIR } from "./snapshot.mjs";
 import { STATE_DIR } from "./usage-collect.mjs";
 import { readPublication } from "./progress.mjs";
 import { publicationNote } from "./digest-html.mjs";
 
-export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = SNAP_DIR, stateDir = STATE_DIR } = {}) {
+export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = LOCAL_SNAP_DIR, stateDir = STATE_DIR } = {}) {
   mkdirSync(snapDir, { recursive: true });
   buildSite({ snapDir, out: siteDir });
   const clients = new Set();
@@ -33,7 +33,7 @@ export function createLocalServer({ siteDir = LOCAL_SITE_DIR, snapDir = SNAP_DIR
       return;
     }
     const path = req.url === "/" ? "index.html" : req.url?.slice(1);
-    if (!/^(index\.html|data\/[\w.-]+\.json|brand\/[\w.-]+\.(png|svg))$/.test(path ?? "")) { res.writeHead(404).end(); return; }
+    if (!/^(index\.html|manifest\.webmanifest|data\/[\w.-]+\.json|brand\/[\w.-]+\.(png|svg))$/.test(path ?? "")) { res.writeHead(404).end(); return; }
     try {
       let body = readFileSync(join(siteDir, path));
       if (path === "index.html") {
@@ -48,7 +48,7 @@ const events = new EventSource('/events');
 events.onmessage = () => { const select = document.querySelector('#snap'); sessionStorage.setItem('progress-snapshot', select.value === select.options[0]?.value ? '' : select.value); location.reload(); };
 </script></body>`));
       }
-      res.writeHead(200, { "Content-Type": path.endsWith(".html") ? "text/html; charset=utf-8" : path.endsWith(".json") ? "application/json" : path.endsWith(".svg") ? "image/svg+xml" : "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+      res.writeHead(200, { "Content-Type": path.endsWith(".html") ? "text/html; charset=utf-8" : path.endsWith(".webmanifest") ? "application/manifest+json" : path.endsWith(".json") ? "application/json" : path.endsWith(".svg") ? "image/svg+xml" : "image/png", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
       res.end(body);
     } catch { res.writeHead(404).end(); }
   });

@@ -118,7 +118,9 @@ export function checkPolicy({ instance, family, model = "", config = {}, usage =
     }
   } else {
     if (policy.blocked) return `${name}: аккаунт не используется по правилу владельца`;
-    if (family === "codex") {
+    // Owner lifted the Plus restriction on 2026-12-13 (config.codexPlusOpen): Plus accounts are used
+    // like any other account, limited only by their weekly/5h reserves.
+    if (family === "codex" && config.codexPlusOpen !== true) {
       const direct = usage.codexQuotaReads?.[instance];
       const plan = direct?.plan ?? usage.codexInstanceQuotas?.[instance]?.plan ?? accountReading?.plan;
       const plusAccounts = [route?.plusInstance, route?.bogdanInstance].filter(Boolean)

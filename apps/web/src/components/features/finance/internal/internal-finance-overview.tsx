@@ -11,7 +11,6 @@ import {
   useQueryClient,
 } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Plus } from "lucide-react";
-import { AppShell } from "@/components/layout/app-shell";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import {
   accountKeys,
@@ -19,7 +18,8 @@ import {
   telegramChannelKeys,
 } from "@/lib/query-keys";
 import { invalidateTelegramChannelCardSummaries } from "@/lib/features/telegram/telegram-query-invalidation";
-import { financeOverviewQuery } from "@/lib/features/finance/finance-overview-query";
+import { financeOverviewQuery, useFinanceTransactionPage } from "@/lib/features/finance/finance-overview-query";
+import { useFinanceDisplay } from "@/providers/finance-display-provider";
 import {
   accountsApi,
   currenciesApi,
@@ -85,7 +85,9 @@ import {
 type PageState = FinancePageState;
 export function InternalFinanceOverview() {
   const qc = useQueryClient();
-  const timezone = useAuth().workspace?.timezone;
+  const { workspace } = useAuth();
+  const displayCurrency = useFinanceDisplay().currency ?? workspace?.primaryCurrency;
+  const timezone = workspace?.timezone;
   const { startOperation } = useAppToast();
   const [period, setPeriod] = useState({ from: "", to: "" });
   const [categoryType, setCategoryType] = useState<TransactionType>("expense");
@@ -133,11 +135,7 @@ export function InternalFinanceOverview() {
     queryFn: currenciesApi.getSettings,
     enabled: editor?.kind === "account",
   });
-  const transactions = useQuery({
-    queryKey: [...accountKeys.transactions(), "overview", "linked-ad-sales-v1", transactionFilters.query],
-    queryFn: () => transactionsApi.listPage(transactionFilters.query),
-    placeholderData: keepPreviousData,
-  });
+  const transactions = useFinanceTransactionPage(transactionFilters.query, displayCurrency);
   const transfers = useQuery({
     queryKey: ["transfers", "overview", transferQuery],
     queryFn: () => transfersApi.listPage(transferQuery),
@@ -383,7 +381,7 @@ export function InternalFinanceOverview() {
   };
 
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Finance"
         subtitle="Manage accounts, transactions, categories and transfers in one place"
@@ -687,7 +685,7 @@ export function InternalFinanceOverview() {
         onClose={() => setDeleting(null)}
         onConfirm={() => (deleting ? remove.mutateAsync(deleting) : undefined)}
       />
-    </AppShell>
+    </>
   );
 }
 

@@ -89,7 +89,7 @@ export function createTelegramPublicationSchedulesApi(
       ).data,
     calendar: async (
       scheduleId: string | undefined,
-      params: { from: string; to: string },
+      params: { from: string; to: string; displayCurrency?: string },
     ) =>
       (
         await api.get<TelegramPublicationPlanCalendar>(

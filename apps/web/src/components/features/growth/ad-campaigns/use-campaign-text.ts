@@ -13,6 +13,7 @@ const keys: Record<string, TranslationKey> = {
   "Joined": "ads.joined",
   "Pending": "ads.pending",
   "Peak": "ads.peak",
+  "Exchange rate unavailable": "ads.exchangeRateUnavailable",
   "Drop from peak": "ads.drop_from_peak",
   "KPI hit": "ads.kpi_hit",
   "KPI ok": "ads.kpi_ok",

@@ -1,4 +1,4 @@
-import { financeBrandIcon } from "@finance-web/lib/finance-brand-icon";
+import { financeMetadataIcons } from "@finance-web/lib/finance-brand-icon";
 import { publicFinanceWebEnvironment } from "@finance-web/config/public-env";
 import type { Metadata, Viewport } from "next";
 import { TelegramWebAppSdk } from "@consumer-finance/web/components/telegram/telegram-web-app-sdk";
@@ -16,24 +16,20 @@ import "@consumer-finance/web/components/app/consumer-finance-landing-updates.cs
 import "@consumer-finance/web/components/app/consumer-finance-landing-pricing.css";
 import "@consumer-finance/web/components/app/consumer-finance-landing-polish.css";
 
-const lightFavicon = `${financeBrandIcon("light")}?theme=light&v=2`;
-
 export const metadata: Metadata = {
   title: "Groshly — особисті фінанси в Telegram і браузері",
   description:
     "Контролюйте рахунки, витрати, борги й аналітику в Groshly. Увійдіть або зареєструйтеся через Telegram.",
   applicationName: "Groshly",
+  appleWebApp: { title: "Groshly" },
   openGraph: {
     title: "Groshly — ваші гроші зрозуміло",
     description:
       "Рахунки, витрати, борги й аналітика в одному місці. Вхід через Telegram.",
     type: "website",
   },
-  icons: {
-    icon: lightFavicon,
-    shortcut: lightFavicon,
-    apple: lightFavicon,
-  },
+  manifest: "/manifest.webmanifest",
+  icons: financeMetadataIcons("light"),
 };
 
 export const viewport: Viewport = {

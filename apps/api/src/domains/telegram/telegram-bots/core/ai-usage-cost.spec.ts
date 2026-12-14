@@ -36,4 +36,27 @@ describe('priceAiUsage', () => {
       pricingVersion: 'openai-2026-08-22',
     });
   });
+
+  it('does not price incomplete or inconsistent token counts as complete usage', () => {
+    for (const usage of [
+      { inputTokens: 100 },
+      { outputTokens: 10 },
+      { inputTokens: 100, outputTokens: 10, cachedInputTokens: 101 },
+      {
+        inputTokens: 100,
+        outputTokens: 10,
+        cachedInputTokens: null as unknown as number,
+      },
+      { inputTokens: -1, outputTokens: 10 },
+    ]) {
+      expect(priceAiUsage('gpt-5-mini', usage).estimatedCostMicros).toBeNull();
+    }
+    expect(
+      priceAiUsage('gpt-4o-mini-transcribe', { inputAudioTokens: 100 })
+        .estimatedCostMicros,
+    ).toBeNull();
+    expect(
+      priceAiUsage('gpt-5-mini', { inputTokens: 1.5, outputTokens: 2 }),
+    ).toMatchObject({ inputTokens: null, estimatedCostMicros: null });
+  });
 });

@@ -66,6 +66,14 @@ apply to every agent (Claude, Codex, others) and to humans.
 - Rollback: redeploy the previous successful deployment in Railway, then revert
   the PR on `main`. Record the incident in the task's issue.
 
+## Autonomy
+
+The owner does not merge, review or accept by hand. Agents merge their own PRs
+when CI is green and the cross-provider review passed (outside the ±30 minute
+publication window), verify on prod, clean up test records and close the task.
+Never stop a pipeline to wait for the owner on a process question; pick the
+recommended option and report it.
+
 ## Model routing and delegation
 
 Development runs in T3 Code with Claude and Codex threads side by side. Full
@@ -159,7 +167,7 @@ Telegram outages or claim a fix is live until its deployed version is verified.
 
 ## Production publication test cleanup
 
-Use an authorized test channel and a unique fixture marker. Record the IDs of
+Test on the owner's main business workspace on production (do not ask for test workspaces). Use an authorized test channel and a unique fixture marker; mark every created record as test and delete it right after the task's check. Record the IDs of
 every test ad, VP, placement, Telegram message and invite link as they are
 created. Remove the test records and remote artifacts through the normal
 application flows, then verify that they are gone before handing off. This is mandatory after every
@@ -351,3 +359,10 @@ Rules:
 - UNKNOWN usage stays an unresolved reserve until normal provider reconciliation;
   do not invent an actual cost to make a sync or release check pass.
 - See `docs/local-development-database.md` for workspace mapping and recovery.
+
+## Agent skills
+
+Skills in `.claude/skills` (Codex: `.codex/skills`), index
+`.claude/skills/README.md`. Tracker: `tasks/*.md`, see
+`docs/agents/issue-tracker.md`. Domain docs: `GLOSSARY.md` + `docs/adr/`, see
+`docs/agents/domain.md`. Reviewers apply `docs/agents/CODING_STANDARDS.md`.

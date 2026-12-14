@@ -1,4 +1,5 @@
 import type { PaginatedResponse } from "../pagination";
+import type { DisplayMoney } from "./display-money";
 import type { ResolvedEmoji } from "./resolved-emoji";
 import type { TelegramAdPlacementStatus } from "./telegram-ad-sales-status";
 import type { TelegramPostButtonRows } from "./telegram-post-buttons";
@@ -562,6 +563,7 @@ export type TelegramAdSale = {
   payments?: TelegramAdSalePayment[];
   placementsCount?: number;
   totalAgreedAmount?: string | null;
+  displayAgreedAmount?: DisplayMoney;
   totalRecommendedAmount?: string | null;
   totalMinimumAmount?: string | null;
   totalPaidAmount?: string | null;
