@@ -32,7 +32,10 @@ export class CreateCrossPromotionPlanDto {
   @IsString({ each: true })
   publisherChannelIds!: string[];
   // Temporary rollout compatibility for older web clients; never persisted from input.
-  @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @IsString({ each: true })
   partnerChannelIds?: string[];
   @IsArray()
   @ArrayMaxSize(100)
