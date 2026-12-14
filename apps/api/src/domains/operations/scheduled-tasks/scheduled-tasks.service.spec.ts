@@ -851,4 +851,25 @@ describe('ScheduledTasksService', () => {
     await Promise.all(all);
     service.onApplicationShutdown();
   });
+  it('still refreshes a maintenance deadline while draining after shutdown', async () => {
+    const { service } = setup();
+    const refresh = jest.fn().mockResolvedValue(true);
+    (
+      service as unknown as { dueSchedule: { refresh: jest.Mock } }
+    ).dueSchedule.refresh = refresh;
+    service.onApplicationShutdown();
+    const internals = service as unknown as {
+      refreshDueDrivenTask(key: string): Promise<unknown>;
+      withMaintenanceSlot(work: () => Promise<unknown>): Promise<unknown>;
+    };
+    await internals.refreshDueDrivenTask('telegram_ad_sales.due_deletions');
+    expect(refresh).toHaveBeenCalledWith(
+      'telegram_ad_sales.due_deletions',
+      false,
+    );
+    // New startup maintenance is still refused after shutdown.
+    await expect(
+      internals.withMaintenanceSlot(async () => undefined),
+    ).rejects.toThrow('shutting down');
+  });
 });
