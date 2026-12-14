@@ -3,7 +3,7 @@ id: 132
 title: Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте
 project: groshly
 stage: 2
-status: queued
+status: in_progress
 order: 7
 depends: []
 links: R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14
