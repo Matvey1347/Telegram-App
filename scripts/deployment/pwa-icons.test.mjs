@@ -49,3 +49,9 @@ test("Nexeloq does not ship an app-router favicon.ico that Chrome on iOS prefers
   assert.ok(read("apps/web/public/favicon.ico").length > 0);
   assert.match(text("apps/web/src/app/layout.tsx"), /sizes: '180x180'/);
 });
+
+test("Nexeloq rel=icon is a large PNG like Groshly, not a 64px favicon that iOS may pick for the home-screen icon", () => {
+  const layout = read("apps/web/src/app/layout.tsx").toString();
+  assert.doesNotMatch(layout, /favicon-prod\.png/);
+  assert.match(layout, /icon: \[\{ url: '\/brand\/nexeloq-icon-v2-192\.png'/);
+});
