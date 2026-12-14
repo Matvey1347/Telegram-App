@@ -2,6 +2,25 @@ import { linkedChannelPayment } from './telegram-channel-ad-sale-revenue.test-fi
 import { TelegramChannelFinancialReadService } from './telegram-channel-financial-read.service';
 
 describe('TelegramChannelFinancialReadService', () => {
+  it('values the overview and keeps a marked original purchase when its dated rate is missing', async () => {
+    const date = new Date('2026-07-26T08:00:00Z');
+    const conversion = {
+      prepareRateSource: jest.fn().mockResolvedValue({ getRate: () => 41 }),
+      prepareHistoricalRateSources: jest.fn().mockResolvedValue(new Map()),
+    };
+    const service = new TelegramChannelFinancialReadService({} as never, conversion as never, {} as never);
+
+    await expect(service.displaySummary('workspace', {
+      currency: 'USD', totalAdSpend: 18, avgCpa: 0.5,
+    }, 'UAH', { id: 'purchase', amount: 10, currency: 'EUR', date })).resolves.toEqual({
+      totalAdSpend: { amount: '738', currency: 'UAH' },
+      avgCpa: { amount: '20.5', currency: 'UAH' },
+      acquisitionCost: { amount: '10', currency: 'EUR', rateUnavailable: true },
+    });
+    expect(conversion.prepareRateSource).toHaveBeenCalledWith('workspace', undefined, { refreshMissing: false });
+    expect(conversion.prepareHistoricalRateSources).toHaveBeenCalledWith('workspace', [date]);
+  });
+
   it('loads every financial, pricing, and currency source once for repeated 100-channel derivations', async () => {
     const prisma = {
       adCampaign: { findMany: jest.fn().mockResolvedValue([]) },

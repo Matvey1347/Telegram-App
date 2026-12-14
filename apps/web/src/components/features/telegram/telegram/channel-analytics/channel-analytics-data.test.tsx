@@ -8,6 +8,7 @@ import { useChannelAnalyticsQueries } from "./use-channel-analytics-queries";
 import { useChannelAnalyticsReport } from "./use-channel-analytics-report";
 
 const api = vi.hoisted(() => ({
+  display: "UAH",
   analytics: vi.fn(),
   detail: vi.fn(),
   audience: vi.fn(),
@@ -21,6 +22,8 @@ const api = vi.hoisted(() => ({
   clearProgress: vi.fn(),
   pushToast: vi.fn(),
 }));
+
+vi.mock("@/providers/finance-display-provider", () => ({ useFinanceValuationCurrency: () => api.display }));
 
 vi.mock("@/lib/api", () => ({
   adCampaignsApi: { listPage: api.campaigns },
@@ -78,7 +81,16 @@ function configureChannel() {
 describe("channel analytics data", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    api.display = "UAH";
     localStorage.clear();
+  });
+
+  it("refetches the same channel's financial overview when the header currency changes", async () => {
+    const view = configureChannel();
+    await waitFor(() => expect(api.financialSummary).toHaveBeenCalledWith(view.id, "UAH"));
+    api.display = "USD";
+    view.rerender();
+    await waitFor(() => expect(api.financialSummary).toHaveBeenCalledWith(view.id, "USD"));
   });
 
   it("shows summary metrics and waits for a section to open before fetching its rows", async () => {

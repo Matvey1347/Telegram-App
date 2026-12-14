@@ -396,10 +396,10 @@ export function createTelegramChannelsApi({
           { params: { range } },
         )
       ).data,
-    financialSummary: async (id: string) =>
+    financialSummary: async (id: string, displayCurrency?: string) =>
       (
         await api.get<TelegramChannelFinancialSummary>(
-          `/telegram-channels/${id}/financial-summary`,
+          `/telegram-channels/${id}/financial-summary`, { params: { displayCurrency } },
         )
       ).data,
     ...createTelegramManagedPostsApi({
