@@ -100,6 +100,7 @@ function sharedParticipants(row: FinanceTransactionViewRow) {
   for (const debt of row.originatedDebts ?? []) {
     if (!debt.dueAt) continue;
     participants.set(debt.id, {
+      originatedDebtId: debt.id,
       name: debt.name, amount: debt.amount.toFixed(),
       dueDate: financeLocalCalendarDate(debt.dueAt, debt.scheduleTimezone),
     });

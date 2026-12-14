@@ -59,6 +59,8 @@ export type ConsumerFinanceSharedExpenseInput = {
 export type ConsumerFinanceExpenseParticipant =
   Omit<ConsumerFinanceSharedExpenseInput["participants"][number], "dueDate"> & {
     dueDate?: string;
+    /** Existing participant debt originally created by this expense. */
+    originatedDebtId?: string;
     /** Money already received, in the receiving account's currency. */
     refund?: { accountId: string; amount: string };
   };

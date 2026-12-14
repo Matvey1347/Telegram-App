@@ -157,6 +157,19 @@ describe("telegram-ad-sales cache reconciliation", () => {
     client.clear();
   });
 
+  it("refreshes the paid totals of a currency-specific list after a sale edit", () => {
+    const client = new QueryClient();
+    const key = telegramAdSalesKeys.list({ page: 1, displayCurrency: "UAH" });
+    const row = { ...sale("sale-1"), displayReceived: [{ amount: "738", currency: "UAH" }] };
+    client.setQueryData(key, page([row], 1));
+
+    reconcileTelegramAdSaleCache(client, { type: "update", sale: sale("sale-1", "CONFIRMED") });
+
+    expect(client.getQueryData(key)).toEqual(page([row], 1));
+    expect(client.getQueryState(key)?.isInvalidated).toBe(true);
+    client.clear();
+  });
+
   it("respects advertiser filters for create and update membership", () => {
     const queryClient = new QueryClient();
     const advertiserOne = telegramAdSalesKeys.list({ page: 1, advertiserId: "advertiser-1" });
