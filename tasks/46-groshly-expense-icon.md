@@ -4,7 +4,7 @@ title: Groshly: иконка кнопки создания расхода
 project: groshly
 stage: 1
 status: queued
-order: 67
+order: 3
 depends: []
 links: 
 estimate: 1
