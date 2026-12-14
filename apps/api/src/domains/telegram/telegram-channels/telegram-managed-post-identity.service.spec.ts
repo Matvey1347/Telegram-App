@@ -594,6 +594,36 @@ describe('TelegramManagedPostIdentityService', () => {
     expect(result).toMatchObject({ checked: 1, verified: 1, missing: 0 });
   });
 
+  it('isolates automatic remote failures while surfacing explicit failures', async () => {
+    const identity = new TelegramManagedPostIdentityService({
+      telegramManagedPost: {
+        findMany: jest
+          .fn()
+          .mockResolvedValue([
+            {
+              id: 'post',
+              telegramChannelId: 'channel',
+              telegramIdVerificationStatus: 'UNVERIFIED',
+            },
+          ]),
+        updateMany: jest.fn().mockResolvedValue({ count: 1 }),
+      },
+    } as never);
+    const failure = new Error('remote unavailable');
+    const params = {
+      workspaceId: 'workspace',
+      loadRemote: jest.fn().mockRejectedValue(failure),
+      repairDependants: jest.fn(),
+    };
+    await expect(identity.reconcile(params)).resolves.toMatchObject({
+      checked: 0,
+      skipped: 1,
+    });
+    await expect(
+      identity.reconcile({ ...params, explicit: true }),
+    ).rejects.toThrow(failure);
+  });
+
   it('prioritizes unverified work in the existing bounded automatic batch', async () => {
     const findMany = jest.fn().mockResolvedValue([]);
     const identity = new TelegramManagedPostIdentityService({
