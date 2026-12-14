@@ -101,7 +101,7 @@ export class MutualPromotionReadService {
     private readonly workspaceService: WorkspaceService,
     private readonly statistics: MutualPromotionStatisticsService,
     private readonly attributionHistory: MutualPromotionAttributionHistoryService,
-    private readonly conversion = new CurrencyConversionService(prisma),
+    private readonly conversion: CurrencyConversionService,
   ) {}
 
   private async workspace(userId: string) {

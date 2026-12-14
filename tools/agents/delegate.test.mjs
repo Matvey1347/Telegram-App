@@ -42,9 +42,10 @@ test("missing and empty plans fail before a thread can start", () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test("verify kind routes to the standard tier, Claude Sonnet first", () => {
+test("verify kind routes to the standard tier, Codex Terra first with Sonnet fallback", () => {
   const list = routeCandidates({ tier: "standard", kind: "verify" });
-  assert.equal(list[0].model, "claude-sonnet-5-5");
+  assert.equal(list[0].model, "gpt-6.1-terra");
+  assert.equal(list[1].model, "claude-sonnet-5-5");
   assert.ok(list.every((c) => !c.model.includes("opus")));
 });
 

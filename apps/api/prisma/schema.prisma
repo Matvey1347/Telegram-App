@@ -5237,6 +5237,8 @@ model FinanceTransaction {
   debtGrowths                       FinanceDebtGrowth[]
   refundOfId                        String?
   refundParticipant                 String?
+  refundDebtId                      String?
+  refundShare                       Decimal?
   refundAmountInExpenseCurrency     Decimal?
   refundOf                          FinanceTransaction?                @relation("FinanceExpenseRefunds", fields: [profileId, refundOfId], references: [profileId, id], onDelete: Cascade, onUpdate: NoAction)
   refunds                           FinanceTransaction[]               @relation("FinanceExpenseRefunds")

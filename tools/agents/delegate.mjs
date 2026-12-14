@@ -46,6 +46,9 @@ const CODEX_FIRST_KINDS = new Set([
   "tests",
   "refactor",
   "migration",
+  // Owner 2026-12-14: Terra with a precise brief is cheap and good enough for
+  // production verification; Sonnet stays the fallback when Codex is out.
+  "verify",
 ]);
 export function routeCandidates({ tier, kind, author, prefer, critical }) {
   // Cost policy (owner, 2026-12-12): cheap models by default; Opus/Fable only
@@ -205,13 +208,19 @@ export const WORKFLOW = `Порядок работы (обязателен):
    не обходи её: напиши в отчёте координатору, какую перестройку предлагаешь и сколько токенов она сэкономит.
 1. Сначала план: какие файлы меняешь, шаги, какие тесты докажут результат. Сверь его с AGENTS.md
    и сценарием приёмки; если задача больше ~300 строк, раздели на PR и делай первый.
-2. Реализуй маленькими шагами. После каждого шага получи команды затронутых тестов через
+2. Реализуй по скиллу tdd (.claude/skills/tdd, Codex: .codex/skills/tdd): на согласованном в плане шве
+   сначала падающий тест, затем код, затем рефактор; маленькими шагами. После каждого шага получи команды затронутых тестов через
    node ${GRAPH_SCRIPT} tests --diff origin/main и выполни их через node tools/agents/quiet.mjs <команда>.
 3. Перед PR: один полный прогон применимых lint/typecheck/тестов через quiet.mjs, регрессионный тест на баг,
    ручная проверка сценария приёмки
    на тестовой базе. Для AI-функций: прогон evals, если они есть. Результаты проверок — в описании PR.
-4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.`;
-const REVIEW_GRAPH = `Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
+4. Если тестировал на проде: удали созданные тобой тестовые ВП, рекламу и размещения и проверь, что их нет.
+5. Ревью: один запуск delegate.mjs run --tier review --author <твой провайдер>, не больше 2 раундов на PR.
+   После второго раунда: CI зелёный и нет жёстких нарушений -> мерж; иначе status: blocked в файле задачи с причиной.`;
+const REVIEW_GRAPH = `Ревью по скиллу code-review (.claude/skills/code-review, Codex: .codex/skills/code-review), две оси отдельно:
+Standards = docs/agents/CODING_STANDARDS.md (жёсткие нарушения отдельно от суждений), Spec = файл задачи tasks/<номер>-*.md.
+Это раунд 1 или 2 из максимум 2: в отчёте только жёсткие нарушения как блокеры, суждения не блокируют мерж.
+Граф (экономия токенов): сначала node ${GRAPH_SCRIPT} seed, затем graphify query/explain/affected вместо чтения файлов целиком; читай только изменённые строки PR и найденные графом зависимости.`;
 const withWorkflow = (message, planned = false) => `${message}
 
 ---

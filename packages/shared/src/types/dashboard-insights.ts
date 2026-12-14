@@ -30,6 +30,12 @@ export type DashboardHeadlineMoney = {
     ambiguousCash: DisplayMoney;
   };
   cashFlow?: { income: DisplayMoney; expenses: DisplayMoney; net: DisplayMoney };
+  financeMix?: {
+    investments: DisplayMoney;
+    reinvestments: DisplayMoney;
+    channelExpenses: DisplayMoney;
+    otherExpenses: DisplayMoney;
+  };
   accountBalance?: DisplayMoney[];
 };
 

@@ -55,6 +55,7 @@ export const sectionFields: Record<ImportSection, readonly string[]> = {
     'occurredAt',
     'description',
     'merchantDisplay',
+    'refund',
     'items',
   ],
   transfers: [
