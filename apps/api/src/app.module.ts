@@ -39,6 +39,7 @@ import { ApplicationLogsModule } from './domains/operations/application-logs/app
 import { StreamModule } from './common/stream/stream.module';
 import { TelegramAdSalesModule } from './domains/telegram/telegram-ad-sales/telegram-ad-sales.module';
 import { ScheduledTasksModule } from './domains/operations/scheduled-tasks/scheduled-tasks.module';
+import { OperationsShutdownService } from './domains/operations/operations-shutdown.service';
 import { TelegramSystemBotModule } from './domains/telegram/telegram-system-bot/telegram-system-bot.module';
 import { BotBillingModule } from './domains/telegram/bot-billing/bot-billing.module';
 import { TelegramCustomEmojiModule } from './domains/telegram/telegram-custom-emoji/telegram-custom-emoji.module';
@@ -101,7 +102,10 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     WorkspaceJobsModule,
   ],
   controllers: [AppController],
-  providers: [{ provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor }],
+  providers: [
+    OperationsShutdownService,
+    { provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {
