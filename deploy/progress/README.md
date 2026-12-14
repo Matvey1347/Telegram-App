@@ -60,3 +60,9 @@ requiring Railway API credentials on the publisher.
 email and password against `PROGRESS_LOGIN_API_URL` (default `https://api.nexeloq.com/api/auth/login`),
 never stores the password, and issues a signed HttpOnly session cookie (30 days) only for
 the listed emails. Basic auth (`progress` / `PROGRESS_VIEW_SECRET`) keeps working for scripts.
+
+The publisher (`progress.mjs publish` / `watch`) also pushes the newest snapshots
+to this host after every site build, best effort and independent of the Vercel
+deploy (`progressHostPublisher`). The secret comes from `PROGRESS_PUBLISH_SECRET`
+or the local `railway-frontends/progress-publish.secret`; without it the push is
+skipped. Override the origin with `PROGRESS_HOST_URL`.

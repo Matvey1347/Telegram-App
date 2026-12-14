@@ -76,3 +76,17 @@ test("deploy runs only from the publisher; unchanged SHA does not collect or dep
   assert.match(run(["watch", "--once", "--no-deploy"]).stderr, /site: built/);
   assert.equal(existsSync(join(dir, "site-local", "data", "index.json")), true);
 });
+
+test("progress host publisher pushes the newest snapshots, never throws and skips without a secret", async () => {
+  const { progressHostPublisher } = await import("./progress-publisher.mjs");
+  const calls = [];
+  const run = (_node, args, opts) => { calls.push({ args, secret: opts.env.PROGRESS_PUBLISH_SECRET }); };
+  assert.equal(progressHostPublisher({ env: {}, read: () => { throw new Error("none"); }, run })("/site"), "no-secret");
+  assert.equal(calls.length, 0);
+  const push = progressHostPublisher({ env: {}, read: () => "s3cret\n", run });
+  assert.equal(push("/site", 2), "host-published");
+  assert.deepEqual(calls[0].args.slice(1), ["/site", "https://progress.nexeloq.com", "2"]);
+  assert.equal(calls[0].secret, "s3cret");
+  const failing = progressHostPublisher({ env: { PROGRESS_PUBLISH_SECRET: "x" }, run: () => { throw Object.assign(new Error("boom"), { stderr: "publish failed: HTTP 502\nstack" }); } });
+  assert.equal(failing("/site"), "host-failed: publish failed: HTTP 502");
+});
