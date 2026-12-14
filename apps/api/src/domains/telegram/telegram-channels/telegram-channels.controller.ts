@@ -24,6 +24,7 @@ import {
   ManagedPostLinkTargetsQueryDto,
   ManagedPostsCalendarQueryDto,
   TelegramChannelSelectQueryDto,
+  TelegramChannelDisplayQueryDto,
   TelegramChannelInviteLinksQueryDto,
   TelegramChannelListQueryDto,
   TelegramChannelPostsQueryDto,
@@ -506,8 +507,9 @@ export class TelegramChannelsController {
   @Get(':id/financial-summary') financialSummary(
     @CurrentUser() user: JwtUser,
     @Param('id') id: string,
+    @Query() query: TelegramChannelDisplayQueryDto,
   ) {
-    return this.service.financialSummary(user.sub, id);
+    return this.service.financialSummary(user.sub, id, query.displayCurrency);
   }
 
   @Get(':id/traffic-attribution') trafficAttribution(

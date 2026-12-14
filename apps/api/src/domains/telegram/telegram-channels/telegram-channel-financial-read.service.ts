@@ -8,6 +8,7 @@ import {
   valueChannelAdSaleRevenue,
 } from './telegram-channel-ad-sale-revenue';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
+import { valueCurrentMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramChannelAdPricingReadService } from './telegram-channel-ad-pricing-read.service';
 import type { TelegramChannelFinancialPreviewInput } from './telegram-channel-financial-read.types';
@@ -24,6 +25,28 @@ export class TelegramChannelFinancialReadService {
     private readonly currencyConversionService: CurrencyConversionService,
     private readonly adPricingReadService: TelegramChannelAdPricingReadService,
   ) {}
+
+  async displaySummary(
+    workspaceId: string,
+    summary: Record<string, unknown>,
+    currency: string,
+    purchase?: { id: string; date: Date; currency: string; amount: { toString(): string } } | null,
+  ) {
+    const source = String(summary.currency ?? currency);
+    const fields = ['acquisitionCost', 'totalSpend', 'totalAdSpend', 'avgCpa', 'activeCpa'];
+    const available = fields.filter((field) => summary[field] != null);
+    const values = await valueCurrentMoney(this.currencyConversionService, workspaceId, currency,
+      available.map((field) => ({ amount: String(summary[field]), currency: source })),
+    );
+    const display = Object.fromEntries(available.map((field, index) => [field, values[index]]));
+    if (purchase && !display.acquisitionCost) {
+      const amounts = await valueDatedMoney(this.currencyConversionService, workspaceId, currency, [
+        { ...purchase, amount: purchase.amount.toString() },
+      ]);
+      display.acquisitionCost = amounts.get(purchase.id)!;
+    }
+    return display;
+  }
 
   public async buildChannelFinancialSummaryPreview(
     workspaceId: string,
