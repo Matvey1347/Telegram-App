@@ -105,5 +105,12 @@ export function groshlyEmojiForDefault(
   plainEmoji: string,
 ): ResolvedEmoji | null {
   const key = DEFAULT_GLYPH_BY_PLAIN_EMOJI[plainEmoji];
-  return key ? { ...groshlyEmoji(key), value: plainEmoji } : null;
+  return key
+    ? {
+        type: 'unicode',
+        value: plainEmoji,
+        telegramCustomEmojiId: GROSHLY_EMOJI[key][1],
+        telegramCustomEmojiKind: 'STATIC',
+      }
+    : null;
 }
