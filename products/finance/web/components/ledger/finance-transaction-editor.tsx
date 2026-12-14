@@ -91,8 +91,9 @@ export function FinanceTransactionEditor({
     editing?.type ?? initiallyOpenType ?? "EXPENSE",
   );
   const [amount, setAmount] = useState(editing?.amount ?? "");
+  const editingShared = Boolean(editing?.sharedParticipants?.length);
   const [meaning, setMeaning] = useState<TransactionMeaning>(
-    editing?.sharedParticipants?.length && !onSaveDraft ? "SHARED_EXPENSE" : editing?.purpose ?? "ORDINARY",
+    editingShared && !onSaveDraft ? "SHARED_EXPENSE" : editing?.purpose ?? "ORDINARY",
   );
   const linkedInvestment = Boolean(editing?.purpose.startsWith("INVESTMENT_"));
   const purpose =
@@ -290,7 +291,7 @@ export function FinanceTransactionEditor({
           <Select
             uiLocale={locale}
             value={type}
-            disabled={linkedInvestment || Boolean(onSaveDraft)}
+            disabled={linkedInvestment || editingShared || Boolean(onSaveDraft)}
             onChange={(event) => {
               if (event.target.value === "TRANSFER") {
                 onClose();
@@ -370,7 +371,7 @@ export function FinanceTransactionEditor({
           <Select
             uiLocale={locale}
             value={meaning}
-            disabled={!!editing?.sharedParticipants?.length}
+            disabled={editingShared}
             onChange={(event) => {
               setMeaning(event.target.value as TransactionMeaning);
               if (!["ORDINARY", "SHARED_EXPENSE"].includes(event.target.value)) {
@@ -387,7 +388,7 @@ export function FinanceTransactionEditor({
             {type === "INCOME" ? (
               <option value="PASS_THROUGH" data-icon-emoji="🤝">{t.passThrough}</option>
             ) : null}
-            {type === "EXPENSE" && !onSaveDraft && !editing?.itemCount ? (
+            {type === "EXPENSE" && !onSaveDraft && !editing?.itemCount && !editing?.recurringPaymentId && !editing?.debtSettlementDebtId ? (
               <option value="SHARED_EXPENSE" data-icon-emoji="👥">{t.sharedExpense}</option>
             ) : null}
             {type === "EXPENSE" && !editing && !onSaveDraft ? (

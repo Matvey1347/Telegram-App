@@ -55,6 +55,7 @@ describe("FinanceTransactionEditor", () => {
           categories={[]} onSaved={vi.fn()} onClose={vi.fn()} />
       </QueryClientProvider>,
     );
+    expect(screen.getByRole("button", { name: "Expense" })).toBeDisabled();
     expect(screen.getByRole("button", { name: /EUR cash/ })).toBeVisible();
     const received = screen.getByLabelText("Received amount");
     expect(received).toHaveValue("7.5");
