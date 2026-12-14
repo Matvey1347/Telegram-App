@@ -3,7 +3,7 @@ id: 10
 title: Автосбор инвайт-ссылок и их статистика
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 75
 depends: [0]
 links: PR #33, #24
