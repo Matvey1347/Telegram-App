@@ -38,6 +38,7 @@ import type {
   TelegramAdSalesListResult,
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
+import type { TelegramManagedPost } from "../../api-types/telegram/telegram-posts";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
 
@@ -500,7 +501,7 @@ export function createTelegramAdSalesApi({
       silent = false,
     ) =>
       (
-        await api.post(
+        await api.post<TelegramManagedPost>(
           `/telegram-ad-sales/${saleId}/placements/${placementId}/managed-post`,
           payload,
           silent ? silentFeedbackConfig : undefined,

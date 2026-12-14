@@ -169,13 +169,8 @@ export function reconcileTelegramAdSaleCache(
     });
   } else {
     void queryClient.invalidateQueries({ queryKey: sharedAdSalesKeys.campaignTrackingRoot(change.sale.id) });
-    queryClient.setQueryData(
-      telegramAdSalesKeys.detail(change.sale.id),
-      change.sale,
-    );
     void queryClient.invalidateQueries({
       queryKey: telegramAdSalesKeys.detail(change.sale.id),
-      predicate: ({ queryKey }) => queryKey.length > telegramAdSalesKeys.detail(change.sale.id).length,
     });
   }
 
