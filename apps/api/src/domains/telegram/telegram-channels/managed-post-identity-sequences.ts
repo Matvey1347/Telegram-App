@@ -1,5 +1,8 @@
 import { TelegramManagedPostOrigin } from '@prisma/client';
-import { normalizeTelegramPlainText } from './telegram-managed-post-identity-text';
+import {
+  normalizeManagedPostMarkup,
+  normalizeTelegramPlainText,
+} from './telegram-managed-post-identity-text';
 import type {
   IdentityCandidate,
   ManagedPostIdentityMessage,
@@ -9,6 +12,25 @@ export type SequenceMatch = {
   messageIds: string[];
   matchedMessage: ManagedPostIdentityMessage;
 };
+
+const PUBLICATION_MATCH_WINDOW_MS = 6 * 60 * 60 * 1000;
+
+export function publishedIdentityMatches(
+  post: IdentityCandidate,
+  recentPublished: ManagedPostIdentityMessage[],
+): SequenceMatch[] {
+  const expected = normalizeManagedPostMarkup(post.text ?? '');
+  if (!expected) return [];
+  const ordered = [...recentPublished].sort(
+    (left, right) => Number(left.id) - Number(right.id),
+  );
+  return collectSequenceMatches(
+    post,
+    ordered,
+    expected,
+    PUBLICATION_MATCH_WINDOW_MS,
+  );
+}
 
 /**
  * Every run of consecutive published messages whose visible text, media and

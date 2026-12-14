@@ -28,7 +28,7 @@ import {
   managedPostIdentityReadyWhere,
 } from '../../operations/scheduled-tasks/due-work-predicates';
 import { removeConfirmedMissingTelegramImport } from './confirmed-missing-telegram-import';
-import { collectSequenceMatches } from './managed-post-identity-sequences';
+import { publishedIdentityMatches } from './managed-post-identity-sequences';
 import {
   markMissedNativeSchedule,
   type NativeScheduleEvidence,
@@ -74,7 +74,6 @@ type ManagedPostIdentityReconcileSummary = {
 
 @Injectable()
 export class TelegramManagedPostIdentityService {
-  private readonly publicationMatchWindowMs = 6 * 60 * 60 * 1000;
   readonly dependentRepairPendingNote =
     MANAGED_POST_DEPENDENT_REPAIR_PENDING_NOTE;
 
@@ -90,19 +89,8 @@ export class TelegramManagedPostIdentityService {
     ownSlot = false,
     claimed?: ReadonlySet<string>,
   ) {
-    const expected = this.normalizedPlainText(post.text || '');
-    if (!expected) return null;
-    const ordered = [...recentPublished].sort(
-      (left, right) => Number(left.id) - Number(right.id),
-    );
-    const matches = collectSequenceMatches(
-      post,
-      ordered,
-      expected,
-      this.publicationMatchWindowMs,
-    );
     return selectPublishedIdentityMatch(
-      matches,
+      publishedIdentityMatches(post, recentPublished),
       post.scheduledAt,
       ownSlot,
       claimed,
@@ -576,26 +564,35 @@ export class TelegramManagedPostIdentityService {
                 matchedMessage: richMessages[0]!,
               }
             : null;
-        const found =
+        const scheduledAt = post.scheduledAt ?? post.publishedAt;
+        const candidates = richMatch
+          ? []
+          : publishedIdentityMatches(
+              {
+                text: post.text,
+                imageCount: normalizeTelegramPostMediaItems(
+                  post.mediaItems,
+                  post.imageUrls,
+                ).length,
+                publishMode: post.publishMode,
+                scheduledAt,
+                origin: post.origin,
+              },
+              remote.recentPublished,
+            );
+        const match =
           richMatch ??
-          this.findPublishedIdentity(
-            {
-              text: post.text,
-              imageCount: normalizeTelegramPostMediaItems(
-                post.mediaItems,
-                post.imageUrls,
-              ).length,
-              publishMode: post.publishMode,
-              scheduledAt: post.scheduledAt ?? post.publishedAt,
-              origin: post.origin,
-            },
-            remote.recentPublished,
-            true,
-            claimedMessageIds(peers, post.id),
+          unclaimedMatch(
+            peers,
+            post,
+            selectPublishedIdentityMatch(
+              candidates,
+              scheduledAt,
+              true,
+              claimedMessageIds(peers, post.id),
+            ),
+            (text) => this.normalizedPlainText(text),
           );
-        const match = unclaimedMatch(peers, post, found, (text) =>
-          this.normalizedPlainText(text),
-        );
         if (
           match &&
           post.telegramLinkSource !== TelegramManagedPostLinkSource.MANUAL
@@ -638,9 +635,10 @@ export class TelegramManagedPostIdentityService {
         }
         if (!match) {
           if (
-            // An automatic bounded history check cannot prove absence of an
-            // imported schedule. Retain it for explicit evidence-based repair.
+            // Keep the import if Telegram history has a possible publication,
+            // even when a claim or rival prevents attaching its message.
             params.explicit &&
+            candidates.length === 0 &&
             post.origin === TelegramManagedPostOrigin.TELEGRAM &&
             post.remoteImportKey &&
             post.status === TelegramManagedPostStatus.SCHEDULED &&
@@ -668,7 +666,7 @@ export class TelegramManagedPostIdentityService {
           if (
             !params.explicit &&
             graceExpired &&
-            !found &&
+            candidates.length === 0 &&
             (await markMissedNativeSchedule(
               this.prisma,
               post,
