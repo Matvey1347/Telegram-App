@@ -1,5 +1,4 @@
 import {
-  buildDashboardCategoryBreakdown,
   buildDashboardCashFlowBreakdown,
   isDashboardRevenueTransaction,
   isDashboardAdvertisingRevenueTransaction,
@@ -69,36 +68,7 @@ describe('dashboard financial metrics', () => {
     expect(breakdown.income.other).toBe(100);
     expect(breakdown.expenses).toEqual({ channels: 500, other: 40 });
     expect(breakdown.excludedBalanceAdjustments).toBe(6_203);
-    expect(
-      buildDashboardCategoryBreakdown([
-        channelRevenue,
-        botRevenue,
-        channelExpense,
-        otherExpense,
-      ]).map(({ name, bucket }) => ({ name, bucket })),
-    ).toEqual([
-      { name: 'Channel Advertising Revenue', bucket: 'channels' },
-      { name: 'Advertising', bucket: 'channels' },
-      { name: 'Bot subscriptions', bucket: 'other' },
-      { name: 'AI Tokens', bucket: 'other' },
-    ]);
-    const advertising = buildDashboardCategoryBreakdown([channelExpense])[0];
-    expect(advertising).toMatchObject({
-      name: 'Advertising',
-      flow: 'expense',
-      excludedFromCashFlow: false,
-      transactions: [
-        {
-          id: 'expense-1',
-          description: 'Campaign payment',
-          date: '2026-09-08T12:00:00.000Z',
-          amount: 250,
-          currency: 'UAH',
-          amountInPrimaryCurrency: 500,
-          account: { id: 'account-1', name: 'Ukraine Card' },
-        },
-      ],
-    });
+
   });
 
   it('counts posted ad proceeds and legacy ad income without unrelated revenue or voided receipts', () => {

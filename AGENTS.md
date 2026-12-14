@@ -159,6 +159,14 @@ Telegram outages or claim a fix is live until its deployed version is verified.
 
 ## Production publication test cleanup
 
+Global rule: tests and acceptance on production run only in the owner's test
+workspace and on dedicated test channels (private, titles from the preflight
+list). Never create, publish, schedule or edit anything in live (боевых)
+channels, ads or VP for testing. If no test channel exists, stop and report the
+blocker. Test logins live in the git-ignored `.env.users`; never print them.
+Everything an agent creates during a test must be deleted afterwards and the
+deletion verified.
+
 Use an authorized test channel and a unique fixture marker. Record the IDs of
 every test ad, VP, placement, Telegram message and invite link as they are
 created. Remove the test records and remote artifacts through the normal

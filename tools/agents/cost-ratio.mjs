@@ -72,3 +72,24 @@ export function proposeSavingTask(tasks, state, opts) {
   const text = `---\nid: ${id}\ntitle: ${title}\nproject: nexeloq\nstage: 1\nstatus: queued\norder: 0\ndepends: []\nlinks: R103 оптимизатор расходов\nestimate: 2\n---\n${body}\n`;
   return { id, title, file: `${id}-saving-cost.md`, text };
 }
+
+// Optimizer report (R103 PR4): top-5 spend sources, ratio line and proposals.
+// Sources are coordinator models and queue tasks, in API-equivalent dollars.
+export function optimizerReport(tasks, state, { now = new Date() } = {}) {
+  const sources = [
+    ...Object.entries(state?.coordination?.models ?? {}).map(([name, amount]) => ({ name: `координация · ${name}`, usd: amount })),
+    ...tasks.map((t) => ({ name: `#${t.id} ${t.title}`, usd: state?.perTask?.[t.id]?.usd ?? 0 })),
+  ].filter((s) => s.usd > 0).sort((a, b) => b.usd - a.usd).slice(0, 5);
+  const { ratio, flags } = costFlags(tasks, state);
+  const lines = [
+    `# Отчёт оптимизатора ${now.toISOString().slice(0, 10)}`,
+    ratio.line,
+    "",
+    "Топ-5 источников расхода (API-эквивалент):",
+    ...(sources.length ? sources.map((s, i) => `${i + 1}. ${s.name} — ${usd(s.usd)}`) : ["Нет данных о расходах."]),
+    "",
+    "Предложения:",
+    ...[...flags.slice(1), ...costActions(tasks, state)].map((l) => `- ${l}`),
+  ];
+  return { sources, text: `${lines.join("\n")}\n` };
+}

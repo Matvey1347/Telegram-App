@@ -42,6 +42,13 @@ test("launchd plist polls every 5 minutes, runs once per start and keeps no logs
   assert.doesNotMatch(plist, /TOKEN|SECRET|KeepAlive/);
 });
 
+test("launchd PATH starts with the node directory and keeps the system directories", () => {
+  const plist = launchdPlist({ node: "/h/.nvm/versions/node/v22/bin/node", script: "/r/p.mjs", root: "/r", home: "/h" });
+  const path = plist.match(/<key>PATH<\/key><string>([^<]*)<\/string>/)[1].split(":");
+  assert.equal(path[0], "/h/.nvm/versions/node/v22/bin");
+  assert.deepEqual(path.slice(1), ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin"]);
+});
+
 test("deploy runs only from the publisher; unchanged SHA does not collect or deploy", (t) => {
   const dir = mkdtempSync(join(tmpdir(), "nexeloq-pubcli-"));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

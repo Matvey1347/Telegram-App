@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync,
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { costFlags, proposeSavingTask } from "./cost-ratio.mjs";
+import { costFlags, optimizerReport, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
@@ -53,7 +53,7 @@ export function parseTask(text, file = "?") {
 
 export function loadTasks(dir = join(ROOT, "tasks")) {
   const tasks = readdirSync(dir)
-    .filter((f) => f.endsWith(".md") && f !== "README.md")
+    .filter((f) => f.endsWith(".md") && f !== "README.md" && f !== "optimizer.md")
     .map((f) => parseTask(readFileSync(join(dir, f), "utf8"), f));
   const ids = new Set();
   for (const t of tasks) {
@@ -477,6 +477,19 @@ async function main([cmd, ...rest]) {
       writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
       console.log(`created tasks/${task.file}`);
     }
+  } else if (cmd === "optimizer-report") {
+    // Weekly/event report (R103): prints, or with --write saves tasks/optimizer.md for the digest.
+    const tasks = loadTasks();
+    const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
+    const { text } = optimizerReport(tasks, state);
+    if (o.write) writeFileSync(join(ROOT, "tasks", "optimizer.md"), text);
+    console.log(text);
+  } else if (cmd === "context") {
+    // Coordinator thread context limit (R103): exit 1 when a thread must be recreated.
+    const { coordinatorContext } = await import("./coordinator-context.mjs");
+    const r = coordinatorContext({ projectsDir: join(process.env.HOME ?? "", ".claude", "projects"), limit: o.limit ? Number(o.limit) : undefined });
+    console.log(r.line);
+    if (r.over.length) process.exitCode = 1;
   } else if (cmd === "budget") {
     const tasks = loadMainTasks();
     const { perTask } = collect({ tasks, config: readConfig() });
@@ -485,7 +498,7 @@ async function main([cmd, ...rest]) {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
   }
 }
 

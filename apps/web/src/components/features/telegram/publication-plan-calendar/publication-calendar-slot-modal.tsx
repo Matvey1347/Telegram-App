@@ -6,6 +6,7 @@ import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/te
 import { CalendarTestBadge } from "@/components/features/telegram/telegram/calendar-test-badge";
 import { formatCompactMoney } from "@/lib/features/finance/money";
 import { Button, Modal } from "@/components/ui/primitives";
+import { formatObservedCount, formatViewsInThousands } from "./publication-calendar-metrics";
 import { calendarDisplayTime, conflictingSlotEvents } from "./publication-calendar-index";
 
 export function EventMarker({
@@ -37,9 +38,17 @@ export function EventMarker({
       ) : null}
       {event.kind === "VP" && event.observedViews != null ? (
         <span className="whitespace-nowrap tabular-nums" aria-label="Latest synced views" title="Latest synced views for available displayed placements">
-          {event.observedViews > 0 && event.observedViews < 50
-            ? "<0,1"
-            : new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 }).format(event.observedViews / 1000)} тыс.
+          {formatViewsInThousands(event.observedViews)}
+        </span>
+      ) : null}
+      {event.kind === "VP" && event.observedRequests != null ? (
+        <span className="whitespace-nowrap tabular-nums" title="Join requests on tracked links since the plan baseline">
+          {formatObservedCount(event.observedRequests)} заявок
+        </span>
+      ) : null}
+      {event.kind === "VP" && event.observedSubscribers != null ? (
+        <span className="whitespace-nowrap tabular-nums" title="Subscribers after requests were admitted">
+          {formatObservedCount(event.observedSubscribers)} подп.
         </span>
       ) : null}
       {event.channelIsTest ? <CalendarTestBadge /> : null}

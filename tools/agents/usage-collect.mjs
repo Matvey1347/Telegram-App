@@ -252,6 +252,8 @@ export function claudeSessions(projectsDir, sinceMs) {
     const seen = new Set();
     let cwd = null;
     const byModel = new Map();
+    let latestModel = null;
+    let latestAt = null;
     for (const { value: j } of jsonLines(file)) {
       if (j.cwd) cwd = j.cwd;
       const u = j.message?.usage;
@@ -262,6 +264,10 @@ export function claudeSessions(projectsDir, sinceMs) {
       if (j.timestamp && Date.parse(j.timestamp) < sinceMs) continue;
       const model = normalizeModel(j.message.model);
       if (model === "<synthetic>") continue;
+      if (newer(j.timestamp, latestAt)) {
+        latestAt = j.timestamp;
+        latestModel = model;
+      }
       const parts = {
         input: u.input_tokens ?? 0,
         cacheWrite: u.cache_creation_input_tokens ?? 0,
@@ -269,7 +275,10 @@ export function claudeSessions(projectsDir, sinceMs) {
         output: u.output_tokens ?? 0,
       };
       const row = byModel.get(model) ?? { at: null, tokens: 0, inputTokens: 0, outputTokens: 0, weighted: 0, usd: 0 };
-      row.at = j.timestamp ?? row.at;
+      if (newer(j.timestamp, row.at)) {
+        row.at = j.timestamp;
+        row.context = parts.input + parts.cacheWrite + parts.cacheRead;
+      }
       row.tokens += parts.input + parts.cacheWrite + parts.cacheRead + parts.output;
       row.inputTokens += parts.input + parts.cacheWrite + parts.cacheRead;
       row.outputTokens += parts.output;
@@ -278,7 +287,7 @@ export function claudeSessions(projectsDir, sinceMs) {
       byModel.set(model, row);
     }
     for (const [model, r] of byModel)
-      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, model, ...r });
+      if (r.tokens) spend.push({ provider: "claude", account: "claude", cwd, model, ...r, latestContext: model === latestModel });
   }
   return spend;
 }

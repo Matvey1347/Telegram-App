@@ -7,6 +7,7 @@ import type {
 } from '@telegram-system/shared';
 import type { PrismaService } from '../../../prisma/prisma.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { readCalendarVpInflow } from './telegram-publication-calendar-vp-inflow';
 import type { TelegramPublicationPlanCalendarQueryDto } from './telegram-publication-schedules.dto';
 import {
   publicationScheduleLocalDateFormatter,
@@ -228,6 +229,9 @@ export async function readTelegramPublicationCalendar(
         publisherChannelIds: true,
         publicationPost: true,
         placementPostIds: true,
+        targets: true,
+        baselineTargetCounters: true,
+        trackingEndsAt: true,
         advertiser: {
           select: {
             avatarIcon: {
@@ -373,6 +377,9 @@ export async function readTelegramPublicationCalendar(
     if (values.length) viewsByPublication.set(link.key,
       (viewsByPublication.get(link.key) ?? 0) + Math.max(...values));
   }
+  const pastPlans = crossPromotions.filter((plan) =>
+    vpPlacements.some((item) => item.plan.id === plan.id && item.scheduledAt.getTime() <= Date.now()));
+  const inflowByPlan = await readCalendarVpInflow(prisma, workspaceId, pastPlans);
   const vpIconIds = vpPlacements.flatMap(({ iconId }) =>
     typeof iconId === 'string' ? [iconId] : [],
   );
@@ -408,6 +415,8 @@ export async function readTelegramPublicationCalendar(
       slotId: null,
       crossPromotionPlanId: plan.id,
       observedViews: viewsByPublication.get(key),
+      observedRequests: inflowByPlan.get(plan.id)?.requests ?? undefined,
+      observedSubscribers: inflowByPlan.get(plan.id)?.joined ?? undefined,
       channelIsTest: testChannelIdSet.has(channelId),
       avatarPresentation: iconToResolvedEmoji(
         plan.advertiser?.avatarIcon ??

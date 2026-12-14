@@ -204,6 +204,7 @@ describe('DashboardService', () => {
       dateTo: '2026-01-02',
     });
 
+    expect(result).not.toHaveProperty('categoryBreakdown');
     expect(workspace.resolveWorkspaceIdForUser).toHaveBeenCalledWith('user-1');
     expect(reads.load).toHaveBeenCalledWith('workspace-1', from, to);
     expect(reads.loadSelectedInviteLinks).toHaveBeenCalledWith('workspace-1', [

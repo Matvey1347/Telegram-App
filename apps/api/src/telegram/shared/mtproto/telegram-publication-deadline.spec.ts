@@ -3,8 +3,44 @@ import {
   withTelegramPublicationDeadline,
   withTelegramReadDeadline,
 } from './telegram-publication-deadline';
+import { TelegramMtprotoSessionPool } from './telegram-mtproto-session-pool';
 
 describe('publication transport cancellation', () => {
+  it('returns accepted publications while the last borrower is still destroying its transport', async () => {
+    jest.useFakeTimers();
+    try {
+      const destroy = jest
+        .fn()
+        .mockResolvedValue(undefined)
+        .mockImplementationOnce(() => new Promise<void>(() => undefined));
+      const pool = new TelegramMtprotoSessionPool<object>(destroy);
+      const publish = (session: string) =>
+        withTelegramPublicationDeadline({
+          timeoutMs: 30_000,
+          create: (signal) =>
+            pool.acquire(session, 'app', () => Promise.resolve({}), signal),
+          close: async (client) => {
+            await pool.close(client);
+          },
+          run: () => Promise.resolve(`accepted-${session}`),
+        });
+      const accepted = jest.fn();
+      const first = publish('first-session').then(accepted);
+      await jest.advanceTimersByTimeAsync(0);
+      expect(destroy).toHaveBeenCalledTimes(1);
+      expect(accepted).toHaveBeenCalledWith('accepted-first-session');
+
+      await expect(publish('next-session')).resolves.toBe(
+        'accepted-next-session',
+      );
+      await first;
+      await jest.advanceTimersByTimeAsync(5_000);
+      expect(destroy).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('honors owner-scope cancellation before creating read or mutation transports', async () => {
     const controller = new AbortController();
     controller.abort();

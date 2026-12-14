@@ -26,6 +26,24 @@ remote operation was not identified. Restart restored service, not the defect.
   observed Telegram confirmation instead of being blindly sent a second time.
 - Scheduled and stale-recovery deadlines are queried separately; an old
   PUBLISHING record must not hide a newer SCHEDULED deadline.
+- At startup the first wake is armed from the persisted deadlines before any
+  other work. Every due-deadline lane then starts on its own, so a stalled lane
+  never delays another. Publication lanes (`*.publish_due`) run outside any
+  queue and resolve from the due posts themselves; a missing publication config
+  is recreated on its own (also on a due-work signal), independent of the other
+  system defaults. A failure is retried by the recovery wake.
+- Maintenance database work (other due deadlines, system defaults, automatic
+  task recovery) shares one slot, so it cannot take the pool from publication.
+  A maintenance deadline is read in one short transaction on one connection
+  with `lock_timeout` 5 s and `statement_timeout` 15 s. A holder that keeps
+  others waiting longer than 60 seconds hands the slot on. Recovery refreshes
+  workspaces and re-enables configs one row at a time, each re-enable
+  conditional on the auto-disarmed snapshot, so a manual disable is kept.
+- Whenever a startup step settles, even late, its outcome is logged once and
+  the wake is re-armed. A step is never restarted.
+- Only task keys known to the running build are wake deadlines. A config with
+  an unknown key (rolled-back build, manual SQL) is skipped and logged once per
+  key instead of re-arming the timer at 0 ms.
 
 ## Required regression gates
 
@@ -225,15 +243,6 @@ Responses:
 - 200 `{ plan, channels }`: every channel accepted (`MOVED` or `PENDING`);
 - 400: the time is not more than ten minutes ahead (nothing was requested
   beyond the first channel) or the body is not ISO;
-- 403 "Moves are not enabled yet": the workspace is not in
-  `MANAGED_POST_MOVES_WORKSPACE_IDS`, or a channel of the publication at
-  `from` is not in `MANAGED_POST_MOVES_CHANNEL_IDS` (both: exact IDs
-  separated by commas, no spaces; unset, empty or malformed enables nobody;
-  read through `managedPostMoveAllowlist` in `config/deployment-config.ts`).
-  The channel list matters because the test channel shares its workspace
-  with production channels. Nothing is requested before this check. R1b3b
-  removes this check after the W4 protocol
-  ([VP_MOVE_W4_PROTOCOL.md](VP_MOVE_W4_PROTOCOL.md)) and the owner's decision;
 - 404: plan or publication not found;
 - 409: the plan is being rescheduled or cancelled, no channel is at `from`
   any more (reload), or Telegram refused at least one channel. A refusal's
@@ -393,10 +402,15 @@ message is one `sender.send` (no library retry after FLOOD_WAIT or 5xx). Right
 before every send the 20-second budget (monotonic clock) and the cutoff of
 every observed time are checked; past either nothing more is sent. At most one
 move per account is in flight; a request that never settles gives its borrow
-back after 5 minutes. A 4xx answer is a definite refusal
-(`TelegramScheduledMoveRefused`); anything else is an unknown outcome, resolved
-by the next read. Residual: a physical disconnect that hangs on the last
-borrower keeps the account's session reserved (pool property, issue #41).
+back after 5 minutes. A 4xx answer refuses that edit
+(`TelegramScheduledMoveRefused`); earlier album edits may have succeeded. The
+next read checks every stored message ID, respecting any flood wait. The
+Teleproto dependency is pinned because single-attempt edits use `_sender.send`.
+
+The pool waits up to 5 seconds for the last borrower's transport to close.
+Publication returns its send outcome immediately while cleanup continues. If
+shutdown stalls, the pool refuses further borrows of that session until
+physical shutdown is confirmed. Other sessions can continue independently.
 
 **Invariant.** The post goes out exactly once, at a time the user chose.
 Which of those times is not guaranteed when Telegram cannot be reached before
@@ -414,9 +428,9 @@ The remaining cases where it goes out at an unintended time:
   at one of the chosen times.
 - **W4.** Telegram changed the message IDs on edit. Nothing is observed for
   the stored IDs, no time is recorded, and the post goes out at the time
-  Telegram holds. Checked on the authorized test channel before moves are
-  switched on: the allowlists stay limited to the authorized test channel
-  and its workspace until the [W4 protocol](VP_MOVE_W4_PROTOCOL.md) passes.
+  Telegram holds. Checked on the authorized test channel by the
+  [W4 protocol](VP_MOVE_W4_PROTOCOL.md); the workspace and channel allowlists
+  were removed in R1b3b, so moves are open to every workspace.
   Run on 2026-12-12 (test plan on "Test 2", since cleaned up): the message ID
   was kept (scheduled 9), the read-back showed the new time, and a time
   inside the margin was refused with 400. Delivery was confirmed only by the
@@ -428,7 +442,7 @@ The remaining cases where it goes out at an unintended time:
   found the moved post, so the delay was Telegram's, not a read of ours. It
   stayed well ahead of the old time, and nothing went out twice. Until it is
   understood, a moved post may go out up to about five minutes after its new
-  time; the allowlists stay in place (R1b3b is not started).
+  time (a Telegram property; the app cannot shorten it).
 
 No pass cancels, deletes or resends a message, so no pass loses or duplicates
 one; in W3 the album's messages go out at different chosen times.

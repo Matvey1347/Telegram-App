@@ -51,7 +51,7 @@ export async function markScheduledPostPublished(
         id: post.id,
         workspaceId,
         telegramChannelId: channelId,
-        status: TelegramManagedPostStatus.SCHEDULED,
+        status: post.status,
         ...(deps.owner
           ? {
               deliveryClaimOwner: deps.owner,
@@ -93,6 +93,7 @@ export async function returnScheduledPostToDraft(
   channelId: string,
   post: ManagedPostRevisionSource,
 ) {
+  const native = post.scheduleMode !== 'LOCAL';
   await deps.prisma.$transaction(async (tx) => {
     await deps.revisions.createManagedPostRevision(
       tx,
@@ -105,7 +106,10 @@ export async function returnScheduledPostToDraft(
         id: post.id,
         workspaceId,
         telegramChannelId: channelId,
-        status: TelegramManagedPostStatus.SCHEDULED,
+        status: post.status,
+        scheduleTargetAt: null,
+        sendOperations: { none: {} },
+        ...(native ? { scheduleAdmission: { is: null } } : {}),
         ...(deps.owner
           ? {
               deliveryClaimOwner: deps.owner,
@@ -116,8 +120,11 @@ export async function returnScheduledPostToDraft(
       data: {
         status: TelegramManagedPostStatus.DRAFT,
         telegramRemoteStatus: TelegramManagedPostRemoteStatus.NONE,
+        deliveryClaimOwner: null,
+        deliveryClaimExpiresAt: null,
         scheduledAt: null,
         scheduleMode: null,
+        publicationSlotId: null,
         publishedAt: null,
         telegramScheduledMessageIds: [],
         telegramMessageIds: [],
@@ -141,6 +148,15 @@ export async function returnScheduledPostToDraft(
       throw new Error(
         'Post ownership changed before draft transition; refresh and retry',
       );
+    if (native)
+      await tx.telegramManagedPostNativeRecovery.deleteMany({
+        where: {
+          postId: post.id,
+          workspaceId,
+          channelId,
+          status: { in: ['ACKED', 'PREPARED', 'REJECTED'] },
+        },
+      });
     if (post.groupId)
       await deps.groups.normalizePostGroupNumbering(tx, post.groupId);
   });

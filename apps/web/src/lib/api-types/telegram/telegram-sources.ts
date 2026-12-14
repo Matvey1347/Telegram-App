@@ -109,6 +109,7 @@ export type TelegramChannelSourceAccess = TelegramInviteLinkAccountPreference & 
   messageLengthMax?: number;
   premiumCheckedAt?: string | null;
   role: TelegramChannelSourceRole;
+  publishingOrder?: number | null;
   permissions: TelegramSourcePermissions;
   rawPermissions?: unknown;
   lastCheckedAt?: string | null;

@@ -94,6 +94,10 @@ export type TelegramPublicationPlanCalendarEvent = {
   dealAmount?: { amount: string; currency: string };
   /** Sum of available observations for the displayed publication placements. */
   observedViews?: number;
+  /** Join requests that arrived on the plan's tracked links; absent until observed. */
+  observedRequests?: number;
+  /** Subscribers who joined after requests were admitted; absent until observed. */
+  observedSubscribers?: number;
   crossPromotionPlanId?: string | null;
   /** The event's channel is a test channel (`TelegramChannel.isTest`). */
   channelIsTest?: boolean;

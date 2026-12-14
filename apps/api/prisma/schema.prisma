@@ -1290,6 +1290,8 @@ model TelegramChannelSourceAccess {
   sourceId             String
   sourceType           TelegramSourceType
   role                 TelegramChannelSourceRole @default(UNKNOWN)
+  /// Position in the channel's bot publisher list. Null means unassigned.
+  publishingOrder      Int?
   canPostMessages      Boolean                   @default(false)
   canEditMessages      Boolean                   @default(false)
   canDeleteMessages    Boolean                   @default(false)
@@ -1305,6 +1307,7 @@ model TelegramChannelSourceAccess {
   channel   TelegramChannel @relation(fields: [channelId], references: [id], onDelete: Cascade)
 
   @@unique([channelId, sourceId, sourceType])
+  @@unique([channelId, publishingOrder])
   @@index([workspaceId, channelId])
   @@index([workspaceId, sourceId, sourceType])
 }

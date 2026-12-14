@@ -1,6 +1,7 @@
 export * from "./constants/currencies";
 export * from "./constants/transaction-types";
 export * from "./constants/campaign-statuses";
+export * from "./ad-campaign-result-money";
 export * from "./types/post-groups";
 export * from "./types/operations";
 export * from "./types/workspace-jobs";

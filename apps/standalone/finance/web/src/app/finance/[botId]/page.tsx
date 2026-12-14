@@ -1,4 +1,4 @@
-import { financeBrandIcon } from "@finance-web/lib/finance-brand-icon";
+import { financeMetadataIcons } from "@finance-web/lib/finance-brand-icon";
 import { FinanceRootApp } from "@finance-web/components/finance-root-app";
 import type { Metadata } from "next";
 
@@ -9,9 +9,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { botId } = await params;
   const encodedBotId = encodeURIComponent(botId);
-  const favicon = `${financeBrandIcon("light")}?theme=light&v=2`;
   return {
-    icons: { icon: favicon, shortcut: favicon, apple: favicon },
+    icons: financeMetadataIcons("light"),
     manifest: `/finance/${encodedBotId}/manifest.webmanifest`,
   };
 }
