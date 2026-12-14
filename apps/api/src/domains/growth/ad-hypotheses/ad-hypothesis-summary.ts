@@ -4,9 +4,15 @@ import {
   effectiveCampaignPendingSubscribers,
 } from '../../../common/analytics/channel-financial-summary';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import type { DisplayMoney } from '@telegram-system/shared';
+import { sumDisplayMoney } from '../../../common/value-dated-money';
 import { withWorkspaceMemberAvatar } from '../../../common/workspace-member-presentation';
 
 type KpiStatus = 'good' | 'acceptable' | 'bad' | 'unknown';
+export type HypothesisValuation = {
+  currency: string;
+  spends: ReadonlyMap<string, DisplayMoney>;
+};
 
 function decimal(value: unknown) {
   const parsed = Number(value ?? 0);
@@ -181,7 +187,7 @@ function decision(status: KpiStatus) {
   return 'Not enough data yet.';
 }
 
-export function campaignSummary(campaign: any) {
+export function campaignSummary(campaign: any, displaySpend?: DisplayMoney) {
   const spend = decimal(campaign.priceInPrimaryCurrency);
   const nativeSpend = decimal(campaign.price ?? campaign.costAmount);
   const joinedSubscribers = campaignJoined(campaign);
@@ -208,6 +214,7 @@ export function campaignSummary(campaign: any) {
     currency: campaign.currency,
     spend,
     nativeSpend,
+    displaySpend,
     joinedSubscribers,
     pendingSubscribers,
     attributedSubscribers,
@@ -240,6 +247,7 @@ export function campaignSummary(campaign: any) {
 export function aggregateSummary(
   campaignSummaries: ReturnType<typeof campaignSummary>[],
   hypothesisChannel?: any,
+  targetCurrency?: string,
 ) {
   const totalSpend = campaignSummaries.reduce(
     (sum, campaign) => sum + campaign.spend,
@@ -267,8 +275,17 @@ export function aggregateSummary(
       Math.abs(right.primarySpend) - Math.abs(left.primarySpend) ||
       leftCurrency.localeCompare(rightCurrency),
   )[0];
-  const displayCurrency = dominantSpend?.[0] ?? null;
-  const totalSpendDisplay = dominantSpend?.[1].nativeSpend ?? null;
+  const displaySpendByCurrency = targetCurrency
+    ? campaignSummaries.length === 0
+      ? [{ amount: '0', currency: targetCurrency } satisfies DisplayMoney]
+      : sumDisplayMoney(campaignSummaries.flatMap(({ displaySpend }) => displaySpend ? [displaySpend] : []))
+    : undefined;
+  const displayCurrency = targetCurrency ?? dominantSpend?.[0] ?? null;
+  const totalSpendDisplay = displaySpendByCurrency
+    ? displaySpendByCurrency.some(({ rateUnavailable }) => rateUnavailable)
+      ? null
+      : Number(displaySpendByCurrency[0]?.amount ?? 0)
+    : dominantSpend?.[1].nativeSpend ?? null;
   const totalJoinedSubscribers = campaignSummaries.reduce(
     (sum, campaign) => sum + campaign.joinedSubscribers,
     0,
@@ -311,16 +328,15 @@ export function aggregateSummary(
     totalAttributedSubscribers > 0 && totalSpendDisplay != null
       ? totalSpendDisplay / totalAttributedSubscribers
       : null;
-  const kpiStatus = hypothesisKpiStatus(
-    campaignSummaries,
-    avgCpaDisplay ?? avgCpa,
-    hypothesisChannel,
-  );
+  const kpiStatus = targetCurrency
+    ? aggregateKpiStatus(campaignSummaries.map((campaign) => campaign.kpiStatus))
+    : hypothesisKpiStatus(campaignSummaries, avgCpaDisplay ?? avgCpa, hypothesisChannel);
   return {
     campaignsCount: campaignSummaries.length,
     totalSpend,
     displayCurrency,
     totalSpendDisplay,
+    displaySpendByCurrency,
     totalJoinedSubscribers,
     totalPendingSubscribers,
     totalAttributedSubscribers,
@@ -350,7 +366,11 @@ export function aggregateSummary(
   };
 }
 
-export function enrichHypothesis(hypothesis: any, detailed = false) {
+export function enrichHypothesis(
+  hypothesis: any,
+  detailed = false,
+  valuation?: HypothesisValuation,
+) {
   const campaignRows = (hypothesis.campaigns || []).map((link: any) => ({
     ...link.adCampaign,
     promos: Array.isArray(link.adCampaign?.promos)
@@ -359,12 +379,13 @@ export function enrichHypothesis(hypothesis: any, detailed = false) {
           .filter(Boolean)
       : [],
   }));
-  const campaignSummaries = campaignRows.map((campaign: any) =>
-    campaignSummary(campaign),
+  const campaignSummaries: ReturnType<typeof campaignSummary>[] = campaignRows.map((campaign: any) =>
+    campaignSummary(campaign, valuation?.spends.get(campaign.id)),
   );
   const summary = aggregateSummary(
     campaignSummaries,
     hypothesis.telegramChannel,
+    valuation?.currency,
   );
   const base = {
     id: hypothesis.id,
@@ -397,7 +418,22 @@ export function enrichHypothesis(hypothesis: any, detailed = false) {
   if (!detailed) return base;
   return {
     ...base,
-    campaigns: campaignRows,
+    campaigns: campaignRows.map((campaign: any, index: number) => {
+      const { displaySpend, attributedSubscribers } = campaignSummaries[index];
+      if (!displaySpend) return campaign;
+      const spend = Number(displaySpend.amount);
+      return {
+        ...campaign,
+        resultMoney: {
+          ...displaySpend,
+          rateUnavailable: Boolean(displaySpend.rateUnavailable),
+          spend,
+          cpa: attributedSubscribers > 0 ? spend / attributedSubscribers : null,
+          peakCpa: null,
+          kpi: null,
+        },
+      };
+    }),
     campaignSummaries,
   };
 }

@@ -14,7 +14,8 @@ import { PromoFormModal } from "@/components/features/growth/ad-campaigns/promo-
 import { usePromoDeepLink } from "@/components/features/growth/ad-campaigns/use-promo-deep-link";
 import { type AdCampaignSort } from "@/components/features/growth/ad-campaigns/ad-campaign-sort-menu";
 import { adCampaignsApi, adHypothesesApi, promosApi, type AdHypothesis, type Promo } from "@/lib/api";
-import { adCampaignKeys, telegramChannelKeys } from "@/lib/query-keys";
+import { adCampaignKeys, adHypothesisKeys, telegramChannelKeys } from "@/lib/query-keys";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useAdCampaignMutations } from "@/components/features/growth/ad-campaigns/use-ad-campaign-mutations";
 import { useCampaignInviteLinkRefresh } from "@/components/features/growth/ad-campaigns/use-campaign-invite-link-refresh";
 import { ErrorState, Button, ConfirmDeleteModal, EmptyState, PageHeader } from "@/components/ui/primitives";
@@ -46,6 +47,7 @@ export function AdCampaignsPage({
   filtersOpen: boolean; filterPresentation: ReturnType<typeof useAdsFilterPresentation>;
 }) {
   const { t } = useI18n();
+  const displayCurrency = useFinanceValuationCurrency();
   const qc = useQueryClient();
   const searchParams = useSearchParams();
   const { pushToast, startOperation } = useAppToast();
@@ -132,21 +134,21 @@ const requestedPromoId = searchParams.get("promoId") || "";
   const createHypothesisMutation = useMutation({
     mutationFn: adHypothesesApi.create,
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["ad-hypotheses"] });
+      qc.invalidateQueries({ queryKey: adHypothesisKeys.all });
       qc.invalidateQueries({ queryKey: ["ad-campaigns"] });
     },
   });
   const updateHypothesisMutation = useMutation({
     mutationFn: ({ id, payload }: any) => adHypothesesApi.update(id, payload),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["ad-hypotheses"] });
+      qc.invalidateQueries({ queryKey: adHypothesisKeys.all });
       qc.invalidateQueries({ queryKey: ["ad-campaigns"] });
     },
   });
   const deleteHypothesisMutation = useMutation({
     mutationFn: (id: string) => adHypothesesApi.remove(id),
     onSuccess: () => {
-      qc.invalidateQueries({ queryKey: ["ad-hypotheses"] });
+      qc.invalidateQueries({ queryKey: adHypothesisKeys.all });
       qc.invalidateQueries({ queryKey: ["ad-campaigns"] });
     },
   });
@@ -166,7 +168,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
       void qc.invalidateQueries({
         queryKey: telegramChannelKeys.trafficAttributions(),
       });
-      qc.invalidateQueries({ queryKey: ["ad-hypotheses"] });
+      qc.invalidateQueries({ queryKey: adHypothesisKeys.all });
       pushToast(
         "Hypothesis analytics flag updated for all linked campaigns.",
         "success",
@@ -362,7 +364,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             setHypothesisFormOpen(true);
             setEditingHypothesisLoading(true);
             try {
-              const detail = await adHypothesesApi.get(hypothesis.id);
+              const detail = await adHypothesesApi.get(hypothesis.id, displayCurrency);
               if (editingHypothesisRequest.current === requestId) {
                 setEditingHypothesis(detail);
               }
@@ -382,16 +384,7 @@ const requestedPromoId = searchParams.get("promoId") || "";
             }
           }}
           onDelete={setDeletingHypothesis}
-          onOpenCampaigns={async (hypothesis) => {
-            try {
-              setPreviewHypothesis(await adHypothesesApi.get(hypothesis.id));
-            } catch (error) {
-              pushToast(
-                getErrorMessage(error, "Failed to load hypothesis."),
-                "error",
-              );
-            }
-          }}
+          onOpenCampaigns={setPreviewHypothesis}
           onOpenHistory={setHistoryHypothesis}
           onToggleExclude={(hypothesis, excludeFromAnalytics) =>
             excludeHypothesisMutation.mutate({
@@ -584,7 +577,6 @@ const requestedPromoId = searchParams.get("promoId") || "";
             campaign={campaign}
             checked={checked}
             moneySettings={moneySettings}
-            rates={rates}
             onToggle={onToggle}
           />
         )}
