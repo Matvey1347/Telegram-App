@@ -3,10 +3,15 @@ id: 7
 title: Публикация через бота, резервный бот и MTProto
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 70
 depends: [1, 2]
-links: план PR #96 (docs/telegram/BOT_PUBLISHING_PLAN.md, задача 90); сама публикация через бота не реализована
+links: план PR #96 (docs/telegram/BOT_PUBLISHING_PLAN.md, задача 90)
 estimate: 15
 ---
 docs/ROADMAP.md, раздел 7.
+
+Первый PR хранит порядок ботов в существующем реестре прав канала и отдаёт
+его через API источников. Позиция 1 предназначена для основного бота,
+следующие позиции для резервных. Выбор отправителя и переключение между
+транспортами остаются следующими срезами задачи №7.
