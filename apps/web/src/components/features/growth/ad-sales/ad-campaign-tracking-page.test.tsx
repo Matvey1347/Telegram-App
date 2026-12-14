@@ -29,6 +29,19 @@ vi.mock("@/providers/i18n-provider", () => {
   };
   return { useI18n: () => i18n, useOptionalI18n: () => i18n };
 });
+vi.mock("recharts", () => ({
+  ResponsiveContainer: ({ children }: { children: ReactNode }) => children,
+  LineChart: ({ data }: { data: { views: number }[] }) => (
+    <output aria-label="Chart data">
+      {data.map(({ views }) => views).join(", ")}
+    </output>
+  ),
+  Line: () => null,
+  Tooltip: () => null,
+  XAxis: () => null,
+  YAxis: () => null,
+}));
+
 const at = "2026-03-05T12:00:00.000Z";
 const report: AdCampaignTracking = {
   saleId: "sale-51",
@@ -73,16 +86,36 @@ function renderReport() {
 
 beforeEach(() => getCampaignTracking.mockReset());
 
-it("shows the campaign totals, channels, creative and published Telegram link", async () => {
+it("shows the campaign and publication series without requesting another report", async () => {
   getCampaignTracking.mockResolvedValue(report);
   renderReport();
   expect(await screen.findByText("Example Company")).toBeInTheDocument();
   expect(screen.getAllByText("Spring catalogue")).toHaveLength(2);
+  expect(screen.getAllByText("1,200")).toHaveLength(4);
   expect(
     screen.getByRole("link", { name: "Open in Telegram" }),
   ).toHaveAttribute("href", report.placements[0].postUrl);
-  expect(screen.getAllByText("1,200")).toHaveLength(4);
+  expect(screen.getByLabelText("Chart data")).toHaveTextContent("1000");
+  fireEvent.click(screen.getByRole("button", { name: "Chart series" }));
+  fireEvent.click(screen.getByRole("option", { name: /Morning news/ }));
+  expect(screen.getByLabelText("Chart data")).toHaveTextContent("950");
   expect(getCampaignTracking).toHaveBeenCalledTimes(1);
+});
+
+it("keeps published placements visible when views history is unavailable", async () => {
+  getCampaignTracking.mockResolvedValue({
+    ...report,
+    timeline: [],
+    placements: [{ ...report.placements[0], series: [] }],
+  });
+  renderReport();
+  expect(await screen.findByText("No views history yet.")).toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: "Open in Telegram" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Chart series" }),
+  ).not.toBeInTheDocument();
 });
 
 it("offers retry and keeps unknown views distinct from an empty campaign", async () => {
