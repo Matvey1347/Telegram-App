@@ -105,7 +105,7 @@ importers:
         specifier: ^22.4.0
         version: 22.4.0(@types/node@24.12.4)
       telegram:
-        specifier: npm:teleproto@^1.228.5
+        specifier: npm:teleproto@1.228.5
         version: teleproto@1.228.5
       web-push:
         specifier: ^3.6.7
