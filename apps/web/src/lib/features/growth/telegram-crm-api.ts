@@ -38,6 +38,7 @@ import { silentFeedbackConfig } from "@/lib/http/api-client";
 import { api } from "@/lib/api";
 
 export type CrmContactsParams = {
+  displayCurrency?: string;
   page?: number;
   pageSize?: number;
   search?: string;

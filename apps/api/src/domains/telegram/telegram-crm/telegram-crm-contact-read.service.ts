@@ -21,6 +21,7 @@ import {
   createPaginatedResponse,
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
@@ -61,6 +62,7 @@ export class TelegramCrmContactReadService {
     private readonly prisma: PrismaService,
     private readonly authorization: WorkspaceAuthorizationService,
     @Optional() private readonly systemTags?: TelegramCrmSystemTagsService,
+    @Optional() private readonly currencyConversion?: CurrencyConversionService,
   ) {}
 
   async list(
@@ -175,6 +177,9 @@ export class TelegramCrmContactReadService {
             companyName: row.companyName,
             telegramUsername: row.telegramUsername,
           })),
+        query.displayCurrency && this.currencyConversion
+          ? { target: query.displayCurrency, conversion: this.currencyConversion }
+          : undefined,
       ),
       loadCrmReplySummaries(this.prisma, access.workspaceId, rows),
       this.listTagFacets(access.workspaceId, facetWhere),
