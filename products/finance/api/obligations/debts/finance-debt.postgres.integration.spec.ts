@@ -741,6 +741,44 @@ integration('Debt settlement in isolated PostgreSQL', () => {
     ).toBe(1);
   });
 
+  it('credits and removes reimbursement balances together with a shared expense', async () => {
+    const { profile, account, debt } = await fixture('OWED_TO_ME');
+    const foreign = await fixture();
+    const cash = await db.financeAccount.create({ data: {
+      profileId: profile.id, name: 'Cash', currency: 'USD', type: 'CASH',
+    } });
+    const { debts, ledger } = service(db);
+    const input = {
+      accountId: account.id, amount: '120', occurredAt: '2026-09-12T12:00:00.000Z',
+      description: `QA ${randomUUID()}`, participants: [
+        { name: 'One', amount: '35', dueDate: '2027-01-01', refund: { accountId: cash.id, amount: '30' } },
+        { name: debt.name, debtId: debt.id, amount: '10', dueDate: '2027-01-01' },
+      ],
+    };
+    await expect(debts.createSharedExpense(profile.id, { ...input, participants: [{
+      ...input.participants[0], refund: { accountId: foreign.account.id, amount: '30' },
+    }] })).rejects.toMatchObject({ status: 404 });
+    await db.financeAccount.update({ where: { id: cash.id }, data: { archivedAt: new Date() } });
+    await expect(debts.createSharedExpense(profile.id, input)).rejects.toMatchObject({ status: 404 });
+    await db.financeAccount.update({ where: { id: cash.id }, data: { archivedAt: null } });
+    const { transaction } = await debts.createSharedExpense(profile.id, input);
+    const receipt = transaction.refunds![0];
+    expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '30' });
+    expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '-120' });
+    expect(await ledger.detail(profile.id, transaction.id)).toMatchObject({
+      amount: '120', economicAmount: '75', refunds: [{ ...receipt, accountName: 'Cash' }],
+    });
+    await expect(ledger.removeTransaction(profile.id, receipt.id)).rejects.toBeInstanceOf(ConflictException);
+    await debts.removeRefundedExpense(profile.id, transaction.id);
+    await debts.removeRefundedExpense(profile.id, transaction.id);
+    expect(await db.financeTransaction.count({ where: { profileId: profile.id } })).toBe(0);
+    expect(await ledger.account(profile.id, account.id)).toMatchObject({ balance: '0' });
+    expect(await ledger.account(profile.id, cash.id)).toMatchObject({ balance: '0' });
+    expect(await db.financeDebt.findMany({ where: { profileId: profile.id } })).toMatchObject([
+      { id: debt.id, amount: new Prisma.Decimal(1000) },
+    ]);
+  });
+
   it.each(['originated', 'grown', 'expense'] as const)(
     'keeps a shared expense and its allocation consistent through %s removal',
     async (removal) => {

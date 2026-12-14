@@ -202,7 +202,7 @@ export class FinanceLedgerService {
 
   prepareTransactionRateSource(
     profile: FinanceProfileContext,
-    operations: Array<{ currency: string; occurredAt: string }>,
+    operations: Parameters<typeof prepareFinanceTransactionRates>[0]['operations'],
   ) {
     return prepareFinanceTransactionRates({
       profile,
@@ -247,6 +247,7 @@ export class FinanceLedgerService {
     options?: {
       suppressMerchantMapping?: boolean;
       purpose?: FinanceTransactionPurpose;
+      refund?: { refundOfId: string; refundParticipant: string; refundAmountInExpenseCurrency: Prisma.Decimal };
     },
   ) {
     const amount = this.positive(dto.amount, 'amount');
@@ -320,6 +321,7 @@ export class FinanceLedgerService {
     const created = await tx.financeTransaction.create({
       data: {
         ...(id ? { id } : {}),
+        ...options?.refund,
         profileId: profile.id,
         accountId: account.id,
         categoryId: category?.id || null,
@@ -393,6 +395,8 @@ export class FinanceLedgerService {
           },
           originatedDebts: { select: { id: true }, take: 1 },
           debtGrowths: { select: { id: true }, take: 1 },
+          refundOfId: true,
+          refunds: { select: { id: true }, take: 1 },
         },
       });
       if (!existing)
@@ -571,6 +575,8 @@ export class FinanceLedgerService {
         investmentCashFlow: { is: null },
         originatedDebts: { none: {} },
         debtGrowths: { none: {} },
+        refundOfId: null,
+        refunds: { none: {} },
       },
       data: { deletedAt: new Date() },
     });

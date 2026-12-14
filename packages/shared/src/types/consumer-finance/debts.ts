@@ -49,10 +49,19 @@ export type ConsumerFinanceSharedExpenseInput = {
     /** Existing receivable to increase by this participant's share. */
     debtId?: string;
     name: string;
+    /** Full participant share in the expense account's currency. */
     amount: string;
     /** Profile-local calendar date in YYYY-MM-DD format. */
     dueDate: string;
   }>;
+};
+
+export type ConsumerFinanceRefundableExpenseInput = Omit<ConsumerFinanceSharedExpenseInput, 'participants'> & {
+  participants: (Omit<ConsumerFinanceSharedExpenseInput['participants'][number], 'dueDate'> & {
+    dueDate?: string;
+    /** Money already received, in the receiving account's currency. */
+    refund?: { accountId: string; amount: string };
+  })[];
 };
 
 export type ConsumerFinanceSharedExpense = {
