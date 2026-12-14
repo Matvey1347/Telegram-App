@@ -49,4 +49,34 @@ describe('dashboard headline money', () => {
       { amount: '738', currency: 'UAH' },
     ]);
   });
+
+  it('values the finance rings on the headline rate and excludes withdrawals', async () => {
+    const getRate = jest.fn().mockResolvedValue(0.025);
+    const result = await valueDashboardHeadline(
+      {
+        ...summary,
+        accountBalances: [],
+        investmentBreakdownForPeriod: [{
+          origin: 'EXTERNAL',
+          movements: [
+            { movementType: 'CONTRIBUTION', amountInPrimaryCurrency: 400 },
+            { movementType: 'WITHDRAWAL', amountInPrimaryCurrency: -80 },
+          ],
+        }],
+        reinvestedEarningsForPeriod: 80,
+        expensesBreakdownForPeriod: { channels: 200, other: 120 },
+      },
+      'workspace',
+      'USD',
+      { prepareRateSource: jest.fn().mockResolvedValue({ getRate }) } as never,
+    );
+
+    expect(result.financeMix).toEqual({
+      investments: { amount: '10', currency: 'USD' },
+      reinvestments: { amount: '2', currency: 'USD' },
+      channelExpenses: { amount: '5', currency: 'USD' },
+      otherExpenses: { amount: '3', currency: 'USD' },
+    });
+    expect(getRate).toHaveBeenCalledTimes(1);
+  });
 });
