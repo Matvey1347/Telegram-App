@@ -9,6 +9,7 @@ export function GET() {
     {
       status: "ok",
       service: "nexeloq-web",
+      version: process.env.RAILWAY_GIT_COMMIT_SHA ?? null,
     },
     { headers: { "Cache-Control": "no-store" } },
   );

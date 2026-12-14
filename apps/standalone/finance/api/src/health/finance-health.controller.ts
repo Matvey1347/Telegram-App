@@ -7,7 +7,11 @@ export class FinanceHealthController {
 
   @Get()
   health() {
-    return { status: 'ok', service: 'finance-api' };
+    return {
+      status: 'ok',
+      service: 'finance-api',
+      version: process.env.RAILWAY_GIT_COMMIT_SHA ?? null,
+    };
   }
 
   @Get('ready')
