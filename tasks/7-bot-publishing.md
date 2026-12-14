@@ -6,7 +6,7 @@ stage: 1
 status: in_progress
 order: 70
 depends: [1, 2]
-links: план PR #96 (docs/telegram/BOT_PUBLISHING_PLAN.md, задача 90)
+links: план PR #96 (docs/telegram/BOT_PUBLISHING_PLAN.md, задача 90); реестр прав и порядка ботов PR #357
 estimate: 15
 ---
 docs/ROADMAP.md, раздел 7.
