@@ -593,6 +593,7 @@ function existingSharedRows(editing,data){
    amount:row.amount,
    person:row.name,
    dueDate:row.dueDate,
+   originatedDebtId:row.originatedDebtId,
    debtId:row.refund?'refund':row.debtId||'new',
    refundAccountId:row.refund?.accountId,
    refundDebtId:row.refund?row.debtId:undefined,

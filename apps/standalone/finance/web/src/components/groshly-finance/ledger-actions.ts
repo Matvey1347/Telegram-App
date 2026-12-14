@@ -153,6 +153,7 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         amount: string | number;
         person?: string;
         debtId?: string;
+        originatedDebtId?: string;
         dueDate?: string;
         refundAccountId?: string;
         refundAmount?: string;
@@ -250,6 +251,7 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
             throw new Error("The selected debt is no longer available");
           return {
             ...(debtId ? { debtId } : {}),
+            ...(row.originatedDebtId ? { originatedDebtId: row.originatedDebtId } : {}),
             name: debt?.name ?? row.person ?? "",
             amount: String(row.amount),
             dueDate: row.dueDate || occurredAt.slice(0, 10),
