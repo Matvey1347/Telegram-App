@@ -1,8 +1,4 @@
 import type { PrismaService } from '../../../prisma/prisma.service';
-import {
-  loadPromotionInviteLinkPeaks,
-  observedRequestPeak,
-} from '../../growth/promotion-invite-link-peaks';
 
 export type CalendarVpInflow = { requests: number | null; joined: number | null };
 
@@ -48,7 +44,7 @@ export async function readCalendarVpInflow(
   if (!linkIds.length || linkIds.length > MAX_LINKS) return result;
   const boundaries = plans.flatMap((plan) =>
     plan.trackingEndsAt ? [new Date(plan.trackingEndsAt).getTime()] : []);
-  const [links, peaks, snapshots] = await Promise.all([
+  const [links, snapshots] = await Promise.all([
     prisma.telegramInviteLink.findMany({
       where: { workspaceId, id: { in: linkIds } },
       select: {
@@ -61,7 +57,6 @@ export async function readCalendarVpInflow(
         requestedObservedAt: true,
       },
     }),
-    loadPromotionInviteLinkPeaks(prisma, workspaceId, linkIds),
     boundaries.length
       ? prisma.telegramInviteLinkSnapshot.findMany({
           where: {
@@ -103,7 +98,9 @@ export async function readCalendarVpInflow(
       if (requests != null) {
         let peak: number | null = null;
         if (link.requestedObserved !== false && link.requestedObservedAt) {
-          if (!ended) peak = observedRequestPeak(peaks.get(id), link.requestedCount);
+          // Active plan: current counter, as plan results do. The all-time peak
+          // would credit a reused link's earlier campaigns to this plan.
+          if (!ended) peak = link.requestedCount;
           else if (!truncated) {
             // Bound to the plan's own interval: later campaigns on a reused
             // link must not change a finished VP.
@@ -127,7 +124,7 @@ export async function readCalendarVpInflow(
             .filter((snap) => snap.syncedAt.getTime() >= endMs
               && snap.syncedAt.getTime() <= endMs + SAMPLE_LAG_MS)
             .sort((a, b) => a.syncedAt.getTime() - b.syncedAt.getTime())[0]
-            ?? own.find((snap) => snap.syncedAt.getTime() <= endMs);
+            ?? own.find((snap) => snap.syncedAt.getTime() <= endMs && snap.syncedAt.getTime() >= startMs);
           value = atEnd ? atEnd.joinedCount : null;
         }
         joined = value == null ? null

@@ -42,7 +42,7 @@ export function EventMarker({
         </span>
       ) : null}
       {event.kind === "VP" && event.observedRequests != null ? (
-        <span className="whitespace-nowrap tabular-nums" title="Join requests received">
+        <span className="whitespace-nowrap tabular-nums" title="Join requests on tracked links since the plan baseline">
           {formatObservedCount(event.observedRequests)} заявок
         </span>
       ) : null}
