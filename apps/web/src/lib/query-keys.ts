@@ -303,6 +303,8 @@ export const telegramAccountKeys = {
 export const adCampaignKeys = {
   root: ["ad-campaigns"] as const,
   list: () => ["ad-campaigns"] as const,
+  page: (params: Readonly<Record<string, unknown>>) =>
+    ["ad-campaigns", "list", params] as const,
   admissionViewAnalytics: (campaignId?: string) =>
     ["ad-campaign-admission-view-analytics", campaignId] as const,
   inviteLinkWindows: (campaignId?: string) => ["ad-campaign-invite-windows", campaignId] as const,

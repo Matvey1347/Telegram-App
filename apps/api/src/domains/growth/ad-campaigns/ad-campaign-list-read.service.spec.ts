@@ -1,6 +1,64 @@
 import { AdCampaignListReadService } from './ad-campaign-list-read.service';
 
 describe('AdCampaignListReadService', () => {
+  it.each([
+    ['UAH', 41, 738, 8.2, 4.1, false],
+    ['USD', 1, 18, 0.2, 0.1, false],
+    ['UAH', null, 18, 0.2, 0.1, true],
+  ] as const)(
+    'values USD results for a %s display with rate %s',
+    async (displayCurrency, rate, spend, cpa, peakCpa, rateUnavailable) => {
+      const date = new Date('2026-07-14T12:00:00Z');
+      const row = {
+        id: 'campaign',
+        price: 18,
+        currency: 'USD',
+        createdAt: date,
+        telegramChannel: { kpiCurrency: 'USD', targetCpa: 0.3 },
+        inviteLinks: [{ id: 'link', joinedCount: 90, requestedCount: 0 }],
+        inviteLinkWindows: [],
+        promos: [],
+        advertisingTelegramChannels: [],
+        advertisingChannels: [],
+      };
+      const source = { getRate: () => Promise.resolve(rate) };
+      const loadRates = jest
+        .fn()
+        .mockResolvedValue(new Map([[date.toISOString(), source]]));
+      const service = new AdCampaignListReadService(
+        {
+          workspace: { findUniqueOrThrow: () => ({ primaryCurrency: 'UAH' }) },
+          adCampaign: { findMany: () => [row], count: () => 1 },
+          $queryRaw: () => [{ adCampaignId: row.id, peakTotalAttributed: 180 }],
+        } as never,
+        {
+          resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+        } as never,
+        { prepareHistoricalRateSources: loadRates } as never,
+      );
+      const query =
+        displayCurrency === 'USD' ? { displayCurrency, page: 1 } : {};
+      const result = await service.findAll('user-1', query);
+      expect(result.items[0]).toMatchObject({
+        price: 18,
+        currency: 'USD',
+        resultMoney: {
+          currency: rateUnavailable ? 'USD' : displayCurrency,
+          rateUnavailable,
+          spend,
+          cpa,
+          peakCpa,
+          kpi: rateUnavailable
+            ? null
+            : { status: 'good', targetCpa: 0.3 * (rate ?? 1) },
+        },
+      });
+      expect(loadRates).toHaveBeenCalledTimes(
+        displayCurrency === 'UAH' ? 1 : 0,
+      );
+    },
+  );
+
   it('uses a compact, workspace-scoped list read with bounded operations', async () => {
     type ListQuery = {
       where: { workspaceId: string };

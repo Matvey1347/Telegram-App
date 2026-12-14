@@ -35,6 +35,27 @@ function renderTable(campaigns: AdCampaign[], showActions = false) {
 }
 
 describe("AdCampaignsTable admission view analytics", () => {
+  it("shows server-valued spend, CPA and peak in UAH, with a marked native fallback", () => {
+    const valuedCampaign = (currency: string, rateUnavailable = false) => ({
+      ...campaign({ price: 18, joinedCount: 90 }),
+      resultMoney: {
+        currency, rateUnavailable, spend: currency === "UAH" ? 738 : 18,
+        cpa: currency === "UAH" ? 8.2 : 0.2,
+        peakCpa: currency === "UAH" ? 4.1 : 0.1,
+        kpi: null,
+      },
+    });
+    const { unmount } = renderTable([valuedCampaign("UAH")]);
+    expect(screen.getByText("738.00 UAH")).toBeInTheDocument();
+    expect(screen.getByText("8.20 UAH")).toBeInTheDocument();
+    expect(screen.getByText("Peak 4.10 UAH")).toBeInTheDocument();
+    expect(screen.queryByText("18.00 USD")).not.toBeInTheDocument();
+    unmount();
+    renderTable([valuedCampaign("USD", true)]);
+    expect(screen.getByText("18.00 USD")).toBeInTheDocument();
+    expect(screen.getByText("Exchange rate unavailable")).toBeInTheDocument();
+  });
+
   it("keeps the performance card sized to its metrics instead of filling the table cell", () => {
     renderTable([campaign()]);
 
