@@ -1,4 +1,6 @@
 import { Injectable, NotFoundException } from '@nestjs/common';
+import type { AdCampaignResultMoney } from '@telegram-system/shared';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import { withWorkspaceMemberAvatar } from '../../../common/workspace-member-presentation';
 import { WorkspaceService } from '../../../common/workspace.service';
@@ -8,6 +10,9 @@ import {
   normalizePagination,
 } from '../../../common/pagination/pagination.utils';
 import { parseAdsChannelIds } from '../ads-channel-scope';
+import { loadCampaignListHistorySummaries } from '../ad-campaigns/ad-campaign-list-history-summary';
+import { valueCampaignResults, type CampaignMoneyInput } from '../ad-campaigns/ad-campaign-result-money';
+import { campaignAttributed, type HypothesisValuation } from './ad-hypothesis-summary';
 import { AD_HYPOTHESIS_LIST_SELECT } from './ad-hypothesis-read-selects';
 import { AdHypothesisQueryDto } from './dto/ad-hypothesis-query.dto';
 import {
@@ -22,9 +27,51 @@ export type SystemHypothesisInputs = {
   campaigns: any[];
 };
 
+type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & {
+  id: string;
+  price: { toString(): string };
+  inviteLinks: Parameters<typeof loadCampaignListHistorySummaries>[2][number]['inviteLinks'];
+};
+
 @Injectable()
 export class AdSystemHypothesesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly conversion: CurrencyConversionService = new CurrencyConversionService(prisma),
+  ) {}
+
+  async valueCampaigns(
+    workspaceId: string,
+    currency: string | undefined,
+    campaigns: CampaignSpend[],
+    known?: HypothesisValuation,
+    includeHistory = false,
+  ): Promise<HypothesisValuation | undefined> {
+    if (!currency) return undefined;
+    const results = new Map(known?.results);
+    const unique = [...new Map(campaigns.map((row) => [row.id, row])).values()]
+      .filter(({ id }) => !results.has(id));
+    const batchSize = 500;
+    for (let offset = 0; offset < unique.length; offset += batchSize) {
+      const batch = unique.slice(offset, offset + batchSize);
+      const history = includeHistory
+        ? await loadCampaignListHistorySummaries(this.prisma, workspaceId, batch)
+        : undefined;
+      const amounts = await valueCampaignResults(
+        this.conversion,
+        workspaceId,
+        currency,
+        batch.map((campaign) => ({
+          ...campaign,
+          costAmount: Number(campaign.price),
+          analytics: { attributedCount: campaignAttributed(campaign) },
+          inviteLinkHistorySummary: history?.get(campaign.id),
+        })),
+      );
+      batch.forEach(({ id }, index) => results.set(id, amounts[index]));
+    }
+    return { currency, results };
+  }
 
   async resolveInviteLinkHistoryScope(
     workspaceId: string,
@@ -166,20 +213,22 @@ export class AdSystemHypothesesService {
   async listPage(
     workspaceId: string,
     query: AdHypothesisQueryDto,
-    summarizeCampaign: (campaign: any) => any,
-    aggregateSummary: (summaries: any[], channel?: any) => any,
-    enrichManualHypothesis: (hypothesis: any) => any,
+    summarizeCampaign: (campaign: any, result?: AdCampaignResultMoney) => any,
+    aggregateSummary: (summaries: any[], channel?: any, displayCurrency?: string) => any,
+    enrichManualHypothesis: (hypothesis: any, valuation?: HypothesisValuation) => any,
   ) {
     const pagination = normalizePagination(query);
     const where = buildAdHypothesisListWhere(workspaceId, query);
     // System hypotheses are generated for scopes, not explicitly created by a
     // user. A scope without campaigns has no hypothesis to evaluate and only
     // obscures the real rows in the Ads view.
+    const input = await this.load(workspaceId, query);
+    const systemValuation = await this.valueCampaigns(workspaceId, query.displayCurrency, input.campaigns);
     const systemRows = buildSystemHypothesisRows(
-      await this.load(workspaceId, query),
+      input,
       query,
-      summarizeCampaign,
-      aggregateSummary,
+      (campaign) => summarizeCampaign(campaign, systemValuation?.results.get(campaign.id)),
+      (summaries, channel) => aggregateSummary(summaries, channel, systemValuation?.currency),
     ).filter((row) => row.summary.campaignsCount > 0);
     const visibleSystemRows = systemRows.slice(
       pagination.skip,
@@ -197,8 +246,16 @@ export class AdSystemHypothesesService {
       }),
       this.prisma.adHypothesis.count({ where }),
     ]);
+    const manualValuation = await this.valueCampaigns(
+      workspaceId,
+      query.displayCurrency,
+      query.displayCurrency
+        ? manualRows.flatMap((row) => row.campaigns.map(({ adCampaign }) => adCampaign))
+        : [],
+      systemValuation,
+    );
     return createPaginatedResponse(
-      [...visibleSystemRows, ...manualRows.map(enrichManualHypothesis)],
+      [...visibleSystemRows, ...manualRows.map((row) => enrichManualHypothesis(row, manualValuation))],
       manualTotal + systemRows.length,
       pagination,
     );

@@ -1,3 +1,4 @@
+import type { DisplayMoney } from "@telegram-system/shared";
 import type { Currency, Icon, ResolvedEmoji, WorkspaceMember } from "../core";
 import type { AdCampaign, AdCampaignKpiStatus } from "./ad-campaigns";
 import type { TelegramChannel } from "../telegram/telegram-channels";
@@ -51,6 +52,7 @@ export type AdHypothesisSummary = {
   totalSpend: number;
   displayCurrency?: string | null;
   totalSpendDisplay?: number | null;
+  displaySpendByCurrency?: DisplayMoney[];
   totalJoinedSubscribers: number;
   totalPendingSubscribers: number;
   totalAttributedSubscribers: number;

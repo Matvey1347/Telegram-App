@@ -102,20 +102,27 @@ export class AdHypothesesService {
     return this.systemHypothesesService.listPage(
       workspaceId,
       query,
-      (campaign) => campaignSummary(campaign),
-      (summaries, channel) => aggregateSummary(summaries, channel),
-      (hypothesis) => enrichHypothesis(hypothesis, false),
+      campaignSummary,
+      aggregateSummary,
+      (hypothesis, valuation) => enrichHypothesis(hypothesis, false, valuation),
     );
   }
 
-  async getById(userId: string, hypothesisId: string) {
+  async getById(userId: string, hypothesisId: string, displayCurrency?: string) {
     const workspaceId = await this.workspace(userId);
-    const hypothesis = await (this.prisma.adHypothesis as any).findFirst({
+    const hypothesis = await this.prisma.adHypothesis.findFirst({
       where: { id: hypothesisId, workspaceId },
       include: this.includeHypothesisCampaigns(),
     });
     if (!hypothesis) throw new NotFoundException('Ad hypothesis not found');
-    return enrichHypothesis(hypothesis, true);
+    const valuation = await this.systemHypothesesService.valueCampaigns(
+      workspaceId,
+      displayCurrency,
+      (hypothesis.campaigns ?? []).map(({ adCampaign }) => adCampaign),
+      undefined,
+      true,
+    );
+    return enrichHypothesis(hypothesis, true, valuation);
   }
 
   async create(userId: string, dto: CreateAdHypothesisDto) {
@@ -263,8 +270,8 @@ export class AdHypothesesService {
     return { success: true };
   }
 
-  async getHypothesisSummary(userId: string, hypothesisId: string) {
-    const hypothesis = await this.getById(userId, hypothesisId);
+  async getHypothesisSummary(userId: string, hypothesisId: string, displayCurrency?: string) {
+    const hypothesis = await this.getById(userId, hypothesisId, displayCurrency);
     return hypothesis.summary;
   }
 

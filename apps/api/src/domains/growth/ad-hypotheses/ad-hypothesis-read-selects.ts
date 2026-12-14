@@ -94,6 +94,9 @@ export const AD_HYPOTHESIS_LIST_SELECT = {
           currency: true,
           price: true,
           priceInPrimaryCurrency: true,
+          placementDate: true,
+          startedAt: true,
+          createdAt: true,
           joinedCount: true,
           newSubscribers: true,
           leftCount: true,
@@ -112,6 +115,8 @@ export const AD_HYPOTHESIS_LIST_SELECT = {
               title: true,
               username: true,
               photoUrl: true,
+              kpiCurrency: true,
+              adBaseCurrency: true,
               targetCpaFrom: true,
               targetCpa: true,
               acceptableCpaFrom: true,
@@ -120,7 +125,7 @@ export const AD_HYPOTHESIS_LIST_SELECT = {
               stopCpa: true,
             },
           },
-          inviteLinks: { select: { joinedCount: true, requestedCount: true } },
+          inviteLinks: { select: { id: true, joinedCount: true, requestedCount: true } },
           advertisingTelegramChannels: {
             select: {
               telegramChannel: { select: { title: true, username: true } },
