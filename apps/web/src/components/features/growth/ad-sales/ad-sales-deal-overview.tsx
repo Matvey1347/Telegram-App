@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import type { TelegramAdProduct, TelegramAdSale } from "@telegram-system/shared";
 import { CalendarDays, ExternalLink } from "lucide-react";
 import { MemberSelect } from "@/components/features/workspace/member-select";
@@ -24,6 +25,7 @@ import { nativeAdSalePayment } from "./ad-sale-native-payment";
 import { formatCompactMoney } from "@/lib/features/finance/money";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
+import { useOptionalI18n } from "@/providers/i18n-provider";
 
 export function DealDetailsSkeleton() {
   return (
@@ -124,6 +126,7 @@ export function DealOverview(props: {
   error: string;
 }) {
   const dealValue = nativeAdSalePayment(props.sale);
+  const i18n = useOptionalI18n();
   const [now, setNow] = useState(() => Date.now());
   const [deletingPublications, setDeletingPublications] = useState(false);
   useEffect(() => {
@@ -188,6 +191,11 @@ export function DealOverview(props: {
             {!props.sale.externalChannelOwner && <p className="text-sm text-neutral-500">
               Choose the placement you want to edit.
             </p>}
+            {props.sale.placements.length > 0 && (
+              <Link href={`/ad-sales/campaigns/${encodeURIComponent(props.sale.id)}`} prefetch={false} target="_blank" rel="noopener" className="inline-flex min-h-10 items-center text-sm font-medium text-sky-300 hover:underline">
+                {i18n?.t("adTracking.title") ?? "Campaign tracking"}
+              </Link>
+            )}
           </div>
           <div className="text-left sm:text-right">
             <span className="block text-[10px] font-medium uppercase tracking-wider text-neutral-600">

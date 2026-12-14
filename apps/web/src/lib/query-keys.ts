@@ -48,6 +48,9 @@ export const memberFinanceKeys = {
 
 export const telegramAdSalesKeys = {
   workspaceSettings: () => ["telegram-ad-sales", "workspace-settings"] as const,
+  campaignTrackingRoot: (saleId: string) => ["telegram-ad-sales", "campaign-tracking", saleId] as const,
+  campaignTracking: (saleId: string, workspaceId: string | undefined) =>
+    [...telegramAdSalesKeys.campaignTrackingRoot(saleId), workspaceId] as const,
 };
 
 export const dashboardKeys = {

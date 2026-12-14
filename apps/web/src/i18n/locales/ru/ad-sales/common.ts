@@ -1,6 +1,20 @@
 import type en from "@/i18n/locales/en/ad-sales/common";
 
 const messages = {
+  "adTracking.title": "Отслеживание кампании",
+  "adTracking.back": "Назад к сделке",
+  "adTracking.views": "Просмотры",
+  "adTracking.published": "Вышедшие размещения",
+  "adTracking.coverage": "Есть просмотры у {measured} из {published} публикаций",
+  "adTracking.channels": "Каналы",
+  "adTracking.creatives": "Креативы",
+  "adTracking.placements": "Публикации",
+  "adTracking.noPlacements": "Публикаций пока нет.",
+  "adTracking.noCreatives": "Нет данных о креативах.",
+  "adTracking.telegram": "Открыть в Telegram",
+  "adTracking.media": "Медиа",
+  "adTracking.final": "Финал",
+  "adTracking.error": "Не удалось загрузить отчёт по кампании.",
   "ads.campaign": "Кампания",
   "ads.performance": "Результаты",
   "ads.actions": "Действия",
