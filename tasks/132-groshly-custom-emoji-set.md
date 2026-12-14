@@ -3,10 +3,10 @@ id: 132
 title: Groshly: собственный набор кастомных эмодзи в стиле Groshly и использование в боте
 project: groshly
 stage: 2
-status: in_progress
+status: accepting
 order: 7
 depends: []
-links: R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14
+links: R46 (иконки), R47 (авто-эмодзи); просьба владельца 2026-12-14; PR #389, #391
 estimate: 8
 origin: owner
 ---
