@@ -450,10 +450,10 @@ a build without the columns.
   service variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS=30`; same value). On
   SIGTERM the supervisor gives children `CHILD_SHUTDOWN_TIMEOUT_MS` = 25 s
   (`scripts/deployment/shutdown-timing.mjs`) before SIGKILL, ahead of Railway's 30 s.
-- Scope: this only lets shutdown hooks finish (e.g. workspace jobs wait up to
-  20 s). It does not protect sends that no hook waits for, and is not a delivery
-  guarantee; remaining budget after the job wait is about 5 s for CRM lease
-  release, Prisma and HTTP close.
+- The API starts the scheduled task and workspace job drains together. Each
+  can wait up to 20 s before Prisma closes. Finished runs clear their claims;
+  runs still active at the deadline retain their leases for recovery. About
+  5 s remain for CRM lease release, Prisma and HTTP close.
 - Keep the supervisor timeout below the draining window; the regression test
   `shutdown-timing.test.mjs` enforces it against `railway.json`.
 
