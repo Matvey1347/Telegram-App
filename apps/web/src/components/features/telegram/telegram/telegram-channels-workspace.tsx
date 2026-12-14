@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
 import { AppShell } from "@/components/layout/app-shell";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { sortChannelsByScale } from "@/components/features/telegram/telegram/channel-economics-summary";
 import { TelegramChannelCatalogCard } from "@/components/features/telegram/telegram/telegram-channel-catalog-card";
 import {
@@ -71,6 +72,11 @@ const TelegramChannelExportModal = dynamic(
 );
 const TELEGRAM_TAB_STORAGE_KEY = "telegram-channels:last-tab";
 export function TelegramChannelsWorkspace() {
+  return <AppShell><TelegramChannelsContent /></AppShell>;
+}
+
+function TelegramChannelsContent() {
+  const displayCurrency = useFinanceValuationCurrency();
   const searchParams = useSearchParams();
   const { pushToast } = useAppToast();
   const [importOpen, setImportOpen] = useState(false);
@@ -182,7 +188,7 @@ export function TelegramChannelsWorkspace() {
     setExporting(true);
     try {
       for (const channel of selectedChannels) {
-        const blob = await telegramChannelsApi.export(channel.id, sections);
+        const blob = await telegramChannelsApi.export(channel.id, sections, displayCurrency);
         const baseName = safeTelegramChannelExportName(
           channel.username || channel.title,
         );
@@ -219,7 +225,7 @@ export function TelegramChannelsWorkspace() {
     />
   );
   return (
-    <AppShell>
+    <>
       <PageHeader
         title="Telegram"
         subtitle="Channels, networks and Telegram accounts"
@@ -459,6 +465,6 @@ export function TelegramChannelsWorkspace() {
         }}
         label="Delete analysis"
       />
-    </AppShell>
+    </>
   );
 }
