@@ -53,7 +53,7 @@ export function parseTask(text, file = "?") {
 
 export function loadTasks(dir = join(ROOT, "tasks")) {
   const tasks = readdirSync(dir)
-    .filter((f) => f.endsWith(".md") && f !== "README.md")
+    .filter((f) => f.endsWith(".md") && f !== "README.md" && f !== "optimizer.md")
     .map((f) => parseTask(readFileSync(join(dir, f), "utf8"), f));
   const ids = new Set();
   for (const t of tasks) {

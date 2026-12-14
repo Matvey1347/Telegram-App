@@ -70,3 +70,14 @@ test("optimizer report lists top 5 sources and proposals; empty state is explici
   assert.match(r.text, /Координация \d+% от разработки/);
   assert.match(optimizerReport([], null).text, /Нет данных о расходах/);
 });
+
+test("optimizer.md report is not parsed as a task", async () => {
+  const { mkdtempSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const { loadTasks } = await import("./progress.mjs");
+  const dir = mkdtempSync(join(tmpdir(), "tasks-"));
+  writeFileSync(join(dir, "1-a.md"), "---\nid: 1\ntitle: A\nproject: nexeloq\nstage: 1\nstatus: queued\norder: 1\n---\nx\n");
+  writeFileSync(join(dir, "optimizer.md"), "# Отчёт\nбез front matter\n");
+  assert.equal(loadTasks(dir).length, 1);
+});
