@@ -65,6 +65,7 @@ export const dashboardKeys = {
     rangeMode?: string,
     dateFrom?: string | null,
     dateTo?: string | null,
+    displayCurrency?: string,
   ) =>
     rangeMode
       ? ([
@@ -74,6 +75,7 @@ export const dashboardKeys = {
           dateTo ?? null,
           // The persisted report now uses channel subscriber totals and VP arrivals.
           "v6",
+          ...(displayCurrency ? [displayCurrency] : []),
         ] as const)
       : (["dashboard-summary"] as const),
 };

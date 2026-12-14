@@ -1,4 +1,5 @@
 import type { ResolvedEmoji } from "./resolved-emoji";
+import type { DisplayMoney } from "./display-money";
 import type { TelegramChannelTrafficSourceKind } from "./telegram-channel-traffic-attribution";
 
 export type DashboardRetainedEarnings = {
@@ -16,6 +17,20 @@ export type DashboardAdvertisingRevenue = {
   };
   /** Actual ledger movements rather than placement-date recognition. */
   cashFlowForPeriod?: { income: number; expenses: number; net: number };
+};
+
+export type DashboardHeadlineMoney = {
+  revenuePerActiveSubscriber?: DisplayMoney;
+  channelRevenue?: DisplayMoney;
+  advertisingRevenue?: DisplayMoney;
+  advertisingRecognition?: {
+    confirmed: DisplayMoney;
+    scheduled: DisplayMoney;
+    unallocatedCash: DisplayMoney;
+    ambiguousCash: DisplayMoney;
+  };
+  cashFlow?: { income: DisplayMoney; expenses: DisplayMoney; net: DisplayMoney };
+  accountBalance?: DisplayMoney[];
 };
 
 export type DashboardTrafficKind = Exclude<

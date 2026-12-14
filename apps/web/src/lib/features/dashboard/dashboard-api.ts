@@ -40,7 +40,7 @@ export function createDashboardApi(api: AxiosInstance) {
     setRequestPrice: async (price: DashboardRequestPrice) =>
       (await api.put<DashboardRequestPrice>("/dashboard/request-price", price))
         .data,
-    getSummary: async (params?: { dateFrom?: string; dateTo?: string }) =>
+    getSummary: async (params?: { dateFrom?: string; dateTo?: string; displayCurrency?: string }) =>
       (await api.get<DashboardSummary>("/dashboard/headline", { params })).data,
   };
 }
