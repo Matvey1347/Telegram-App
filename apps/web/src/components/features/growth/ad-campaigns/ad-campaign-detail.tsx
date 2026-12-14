@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCw } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { PageTabHead } from "@/components/layout/page-tab-head";
-import { MoneyStack } from "@/components/ui/money-stack";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import {
   ErrorState,
   Button,
@@ -13,7 +13,9 @@ import {
   LoadingState,
   PageHeader,
 } from "@/components/ui/primitives";
-import { adCampaignsApi, currenciesApi } from "@/lib/api";
+import { adCampaignsApi } from "@/lib/api";
+import { adCampaignKeys } from "@/lib/query-keys";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 import { useAppToast } from "@/providers/toast-provider";
 
 import {
@@ -39,30 +41,26 @@ function errorMessage(error: unknown, fallback: string) {
 }
 
 export function AdCampaignDetail({ id }: { id: string }) {
+  return <AppShell><AdCampaignDetailContent id={id} /></AppShell>;
+}
+
+function AdCampaignDetailContent({ id }: { id: string }) {
   const queryClient = useQueryClient();
   const { pushToast } = useAppToast();
-
-  const { data: currencySettings } = useQuery({
-    queryKey: ["currency-settings"],
-    queryFn: currenciesApi.getSettings,
-  });
-  const { data: currencyRates } = useQuery({
-    queryKey: ["currency-rates-latest"],
-    queryFn: currenciesApi.listLatestRates,
-  });
+  const displayCurrency = useFinanceValuationCurrency();
   const {
     data: campaign,
     isLoading,
     error,
   } = useQuery({
-    queryKey: ["ad-campaign", id],
-    queryFn: () => adCampaignsApi.get(id),
+    queryKey: adCampaignKeys.detail(id, displayCurrency),
+    queryFn: () => adCampaignsApi.get(id, displayCurrency),
+    enabled: Boolean(displayCurrency),
   });
   const recalcMutation = useMutation({
     mutationFn: () => adCampaignsApi.recalculateAnalytics(id),
-    onSuccess: (next) => {
-      queryClient.setQueryData(["ad-campaign", id], next);
-      queryClient.invalidateQueries({ queryKey: ["ad-campaigns"] });
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: adCampaignKeys.root });
       pushToast("Campaign analytics recalculated.", "success");
     },
     onError: (err) =>
@@ -70,7 +68,7 @@ export function AdCampaignDetail({ id }: { id: string }) {
   });
 
   return (
-    <AppShell>
+    <>
       {campaign ? (
         <PageTabHead
           title={`Campaign · ${displayCampaignTitle(campaign, "utc")} · Telegram System`}
@@ -88,7 +86,7 @@ export function AdCampaignDetail({ id }: { id: string }) {
           </Link>
         }
       />
-      {isLoading ? <LoadingState /> : null}
+      {isLoading || !displayCurrency ? <LoadingState /> : null}
       {error ? (
         <ErrorState text="Failed to load campaign." />
       ) : null}
@@ -124,25 +122,18 @@ export function AdCampaignDetail({ id }: { id: string }) {
                 <InfoPill
                   label="Cost"
                   value={
-                    <MoneyStack
-                      amount={Number(campaign.price || 0)}
-                      currency={campaign.currency}
-                      settings={currencySettings}
-                      rates={currencyRates}
-                      amountInPrimary={campaign.priceInPrimaryCurrency}
-                      mainClassName="font-semibold text-white"
-                      subClassName="text-xs text-slate-500"
-                    />
+                    <DisplayMoneyAmount compact={false} money={{
+                      amount: String(campaign.resultMoney?.spend ?? campaign.price ?? 0),
+                      currency: campaign.resultMoney?.currency ?? campaign.currency,
+                      rateUnavailable: campaign.resultMoney?.rateUnavailable,
+                    }} />
                   }
                 />
               </div>
             </div>
           </Card>
 
-          <AnalyticsPanel
-            campaign={campaign}
-            currency={currencySettings?.primaryCurrency || campaign.currency}
-          />
+          <AnalyticsPanel campaign={campaign} />
           <AdmissionViewAnalyticsPanel campaign={campaign} />
 
           <section className="grid gap-3 lg:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
@@ -279,6 +270,6 @@ export function AdCampaignDetail({ id }: { id: string }) {
           </section>
         </div>
       ) : null}
-    </AppShell>
+    </>
   );
 }

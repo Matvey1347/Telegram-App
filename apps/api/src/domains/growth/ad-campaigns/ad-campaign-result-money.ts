@@ -7,6 +7,7 @@ type KpiValue = Prisma.Decimal | number | null;
 export type CampaignMoneyInput = Parameters<typeof adCampaignValuationDate>[0] & {
   currency: string;
   costAmount: number;
+  activeCpa?: KpiValue;
   analytics: { attributedCount?: number | null };
   inviteLinkHistorySummary?: { peakTotalAttributed: number } | null;
   telegramChannel?: {
@@ -79,6 +80,7 @@ export async function valueCampaignResults(
         rateUnavailable: spendRate == null,
         spend,
         cpa,
+        ...(item.activeCpa != null ? { activeCpa: Number(item.activeCpa) * (spendRate ?? 1) } : {}),
         peakCpa,
         kpi,
       };

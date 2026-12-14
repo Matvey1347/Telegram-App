@@ -322,6 +322,8 @@ export const adHypothesisKeys = {
 export const adCampaignKeys = {
   root: ["ad-campaigns"] as const,
   list: () => ["ad-campaigns"] as const,
+  detail: (campaignId: string, displayCurrency?: string) =>
+    ["ad-campaigns", "detail", campaignId, displayCurrency] as const,
   page: (params: Readonly<Record<string, unknown>>) =>
     ["ad-campaigns", "list", params] as const,
   admissionViewAnalytics: (campaignId?: string) =>

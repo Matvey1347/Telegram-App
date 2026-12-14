@@ -31,6 +31,7 @@ type CampaignSpend = Omit<CampaignMoneyInput, 'costAmount' | 'analytics'> & {
   id: string;
   price: { toString(): string };
   inviteLinks: Parameters<typeof loadCampaignListHistorySummaries>[2][number]['inviteLinks'];
+  _count?: { inviteLinkWindows: number };
 };
 
 @Injectable()
@@ -55,7 +56,7 @@ export class AdSystemHypothesesService {
     for (let offset = 0; offset < unique.length; offset += batchSize) {
       const batch = unique.slice(offset, offset + batchSize);
       const history = includeHistory
-        ? await loadCampaignListHistorySummaries(this.prisma, workspaceId, batch)
+        ? await loadCampaignListHistorySummaries(this.prisma, workspaceId, batch.filter((row) => !row._count?.inviteLinkWindows))
         : undefined;
       const amounts = await valueCampaignResults(
         this.conversion,
