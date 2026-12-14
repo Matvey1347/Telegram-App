@@ -1,3 +1,5 @@
+import { deployedCommit } from "@/config/deployment-version";
+
 export const dynamic = "force-dynamic";
 
 /**
@@ -9,7 +11,7 @@ export function GET() {
     {
       status: "ok",
       service: "nexeloq-web",
-      version: process.env.RAILWAY_GIT_COMMIT_SHA ?? null,
+      version: deployedCommit(),
     },
     { headers: { "Cache-Control": "no-store" } },
   );

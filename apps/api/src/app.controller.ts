@@ -1,4 +1,5 @@
 import { Controller, Get } from '@nestjs/common';
+import { deployedCommit } from './config/deployment-version';
 
 @Controller()
 export class AppController {
@@ -7,7 +8,7 @@ export class AppController {
     return {
       status: 'ok',
       service: 'telegram-system-api',
-      version: process.env.RAILWAY_GIT_COMMIT_SHA ?? null,
+      version: deployedCommit(),
       timestamp: new Date().toISOString(),
     };
   }
