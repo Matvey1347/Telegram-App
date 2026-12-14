@@ -152,7 +152,9 @@ function setup(overrides?: { account?: unknown }) {
     responseCache as never,
     salesService as never,
   );
-  return { service, prisma, tx, expectedSale, salesService };
+  return {
+    service, prisma, tx, expectedSale, salesService, currencyConversionService,
+  };
 }
 
 describe('TelegramAdSalesCheckoutService', () => {
@@ -812,6 +814,19 @@ describe('TelegramAdSalesCheckoutService', () => {
       service.create('user-1', checkoutDto()),
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('rejects payment conversion overflow before writing', async () => {
+    const { service, prisma, tx, currencyConversionService } = setup();
+    const dto = checkoutDto();
+    dto.payment.amount = 5e34;
+    currencyConversionService.getRate.mockResolvedValue(3);
+    await expect(service.create('user-1', dto)).rejects.toThrow(
+      'Converted amounts must have at most 35 integer digits',
+    );
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+    expect(tx.transaction.create).not.toHaveBeenCalled();
+    expect(tx.telegramAdSalePayment.create).not.toHaveBeenCalled();
   });
 
   it('rejects paid checkout with inconsistent placement currency before any sale or payment write', async () => {

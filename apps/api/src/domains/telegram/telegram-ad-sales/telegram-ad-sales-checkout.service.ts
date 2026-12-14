@@ -1,4 +1,5 @@
 import {
+  assertConvertedMoneyFits,
   assertFitsMoneyColumns,
   fullyAllocatedChannel,
   rethrowPaymentWriteConflict,
@@ -506,6 +507,8 @@ export class TelegramAdSalesCheckoutService {
         `No exchange rate from ${payment.currency} to ${workspace.primaryCurrency}`,
       );
     }
+    if (payment && rate)
+      assertConvertedMoneyFits([decimal(payment.amount).times(rate)]);
     if (payment) {
       await this.financeCategoriesService.ensureSystemCategories(workspaceId);
     }
@@ -683,6 +686,9 @@ export class TelegramAdSalesCheckoutService {
             const allocations = splitPaymentAcrossPlacements(
               payment.amount,
               createdPlacements,
+            );
+            assertConvertedMoneyFits(
+              allocations.map((item) => decimal(item.amount).times(rate)),
             );
             const transaction = await tx.transaction.create({
               data: {
