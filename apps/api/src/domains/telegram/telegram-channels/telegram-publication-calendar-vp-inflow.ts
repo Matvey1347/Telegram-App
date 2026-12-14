@@ -71,7 +71,9 @@ export async function readCalendarVpInflow(
           take: 5000,
           select: { inviteLinkId: true, syncedAt: true, joinedCount: true },
         })
-      : Promise.resolve([]),
+      : Promise.resolve(
+          [] as Array<{ inviteLinkId: string; syncedAt: Date; joinedCount: number }>,
+        ),
   ]);
   const linkById = new Map(links.map((link) => [link.id, link]));
   for (const plan of plans) {
