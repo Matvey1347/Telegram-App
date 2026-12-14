@@ -68,12 +68,21 @@ export async function purchaseAmounts(
     WHERE ${predicate(scope, ids)}
       ${ids ? Prisma.empty : Prisma.sql`AND sale."status" NOT IN ('DRAFT'::"TelegramAdSaleStatus", 'CANCELLED'::"TelegramAdSaleStatus")`}
     GROUP BY ${ids ? Prisma.sql`sale."id",` : Prisma.empty} UPPER(TRIM(placement."currency"))
-    ${display ? Prisma.empty : Prisma.sql`LIMIT ${maxRows + 1}`}
+    LIMIT ${maxRows + 1}
   `);
-  if (!display && rows.length > maxRows)
+  if (rows.length > maxRows) {
+    if (display) {
+      const native = await purchaseAmounts(tx, scope, ids);
+      return native.map((row) =>
+        row.kind === 'received' && row.currency !== display.currency
+          ? { ...row, rateUnavailable: true }
+          : row,
+      );
+    }
     throw new BadRequestException(
       'Too many currency groups; narrow purchase history or repair currency data',
     );
+  }
   if (!display) return rows;
   const dated = rows.flatMap(({ asOf, amount, currency }, index) =>
     asOf ? [{ id: String(index), amount, currency, date: asOf }] : [],

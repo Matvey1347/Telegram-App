@@ -81,7 +81,8 @@ The Clients table and CRM inbox purchase history use the same dated payment
 valuation. Each purchase page and its first-page lifetime total group payments
 before loading their historical rates. A currency switch uses a separate cache
 entry for the selected contact. Payment edits invalidate the contact's currency
-variants.
+variants. When a historical read exceeds its group limit, the response keeps
+the native subtotals and marks the ones that could not be valued.
 
 The Accounts total reads all visible accounts for the selected tab, independent
 of card pagination. One compact account read and up to three grouped ledger

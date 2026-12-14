@@ -207,6 +207,28 @@ describe('CRM compact purchase context', () => {
     ]);
   });
 
+  it('keeps the native lifetime subtotals when historical payment groups exceed the read limit', async () => {
+    const { service, tx } = setup();
+    const queryPurchases = tx.$queryRaw.getMockImplementation()!;
+    tx.$queryRaw.mockImplementation((query) => {
+      if (query.sql.includes('SELECT NULL::text AS "saleId"') && query.values.includes('UAH')) {
+        expect(query.sql).toContain('LIMIT');
+        expect(query.values.at(-1)).toBe(501);
+        return Promise.resolve(Array.from({ length: 501 }, () => ({})));
+      }
+      return queryPurchases(query);
+    });
+
+    const result = await service.list('user-a', 'contact-a', { displayCurrency: 'UAH' });
+
+    expect(result.summary?.receivedByCurrency).toEqual([
+      { currency: 'UAH', amount: '800' },
+      { currency: 'USD', amount: '20.000000000000000001', rateUnavailable: true },
+    ]);
+    expect(result.items[0].receivedByCurrency).toEqual([{ currency: 'UAH', amount: '1600' }]);
+    expect(tx.$queryRaw.mock.calls.filter(([query]) => query.sql.includes('FROM "ExchangeRate"'))).toHaveLength(1);
+  });
+
   it('bounds large histories, uses keysets with tied dates, and skips summary aggregates on subsequent pages', async () => {
     const { service, tx } = setup([
       sale('sale-c'),
