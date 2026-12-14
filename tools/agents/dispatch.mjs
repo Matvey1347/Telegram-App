@@ -11,6 +11,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
+import { BUDGET, STOP_MESSAGE, staleThreads } from "./thread-budget.mjs";
 import { join } from "node:path";
 
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
@@ -102,20 +103,45 @@ export function launchOutcome(run) {
 
 // Open PRs through the GitHub API with the git credential helper's token,
 // read inside this process and never printed.
-async function openPullRequests() {
+function github() {
   const cred = sh("git", ["credential", "fill"], { input: "protocol=https\nhost=github.com\n\n" });
   const token = /^password=(.*)$/m.exec(cred)?.[1];
   const repo = /github\.com[/:]([^/]+\/[^/.]+)/.exec(sh("git", ["remote", "get-url", "origin"]))?.[1];
   if (!token || !repo) throw new Error("no GitHub credential or remote");
+  return async (path) => {
+    const r = await fetch(`https://api.github.com/repos/${repo}${path}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" } });
+    if (!r.ok) throw new Error(`GitHub ${r.status}`);
+    return r.json();
+  };
+}
+
+async function openPullRequests(get) {
   const all = [];
   for (let page = 1; page <= 5; page++) {
-    const r = await fetch(`https://api.github.com/repos/${repo}/pulls?state=open&per_page=100&page=${page}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json" } });
-    if (!r.ok) throw new Error(`GitHub ${r.status}`);
-    const body = await r.json();
+    const body = await get(`/pulls?state=open&per_page=100&page=${page}`);
     all.push(...body.map((p) => ({ number: p.number, head: p.head.ref, title: p.title })));
     if (body.length < 100) break;
   }
   return all;
+}
+
+// Stops dispatcher threads over their time budget (thread-budget.mjs). Only
+// threads past maxAge cost GitHub calls; a stop is a message the agent gets as
+// its next turn, and it counts as an attempt for the task's backoff.
+async function enforceBudget(get, raw, state, dryRun) {
+  const old = raw.filter((t) => !t.settledAt && Date.now() - Date.parse(t.createdAt) > BUDGET.maxAgeMs && !state[`stop:${t.threadId}`]);
+  const prs = new Map();
+  for (const n of new Set(old.flatMap((t) => (t.pullRequests ?? []).map((p) => p.number)))) {
+    const pr = await get(`/pulls/${n}`);
+    const runs = pr.state === "open" ? await get(`/commits/${pr.head.sha}/check-runs?per_page=100`) : { check_runs: [] };
+    prs.set(n, { updatedAt: pr.updated_at, mergedAt: pr.merged_at, ciPending: runs.check_runs.some((c) => c.status !== "completed") });
+  }
+  const stale = staleThreads({ threads: old.map((t) => ({ id: t.threadId, title: t.title, status: t.status, createdAt: t.createdAt, prs: (t.pullRequests ?? []).map((p) => p.number) })), prs });
+  for (const t of stale) {
+    if (dryRun) continue;
+    try { sh("t3", ["thread", "send", t.id, STOP_MESSAGE(t.idleMin)]); state[`stop:${t.id}`] = Date.now(); } catch (e) { console.error(`stop ${t.id} failed: ${String(e.message).slice(0, 120)}`); }
+  }
+  return stale.map((t) => `${t.title.slice(0, 8).trim()} ${t.idleMin}m`);
 }
 
 // Real memory pressure, not swap: macOS keeps stale swap pages after a peak and
@@ -144,11 +170,15 @@ export async function tick(opts = {}) {
 async function tickUnlocked({ dryRun = false } = {}) {
   const { loadMainTasks } = await import("./progress.mjs");
   const tasks = loadMainTasks();
-  const threads = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]))
-    .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
+  const raw = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]));
   const state = existsSync(STATE) ? JSON.parse(readFileSync(STATE, "utf8")) : {};
+  // A stopped thread stays live until it settles, so its task is not relaunched meanwhile.
+  let stopped = [];
+  try { stopped = await enforceBudget(github(), raw, state, dryRun); } catch (e) { console.error(`budget: ${String(e.message).slice(0, 120)}`); }
+  const threads = raw
+    .map((t) => ({ title: t.title, status: t.status, settled: Boolean(t.settledAt) }));
   let prs;
-  try { prs = await openPullRequests(); } catch (e) {
+  try { prs = await openPullRequests(github()); } catch (e) {
     console.log(JSON.stringify({ at: new Date().toISOString(), reason: "github", error: String(e.message).slice(0, 120), launched: [] }));
     return;
   }
@@ -176,7 +206,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     if (outcome.reason === "limits") { reason = "limits"; break; }
   }
   if (!dryRun) writeFileSync(STATE, JSON.stringify(state));
-  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, planned: log, launched: dryRun ? log : started }));
+  console.log(JSON.stringify({ at: new Date().toISOString(), reason, live: verdict.live, stopped, planned: log, launched: dryRun ? log : started }));
 }
 
 if (process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href) {

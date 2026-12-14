@@ -3,10 +3,10 @@ id: 137
 title: Флоу агентов: скиллы (grill, to-tickets, implement, review, retro, handoff), стандарты ревью, глоссарий
 project: nexeloq
 stage: 1
-status: in_progress
+status: accepting
 order: 0
 depends: []
-links: одобрение владельца 2026-12-14 (документ «Флоу разработки Nexeloq: что взять из скиллов Matt Pocock»); связано с 119
+links: одобрение владельца 2026-12-14 (документ «Флоу разработки Nexeloq: что взять из скиллов Matt Pocock»); связано с 119; #414 #418 и PR флоу (AGENTS.md, ревью, handoff)
 estimate: 3
 origin: owner
 ---

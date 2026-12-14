@@ -1,6 +1,6 @@
 # Coding standards (read by the reviewer, not by the implementer)
 
-Implementers read `AGENTS.md` and the files it points to. This file is for the
+Implementers read `AGENTS.md` and the files it points to (full rules: `docs/agents/ENGINEERING_RULES.md`). This file is for the
 `/code-review` Standards axis. Mechanical rules belong in checks
 (`pnpm architecture:check`, lint, typecheck, tests), not here; skip anything
 a check already enforces.
@@ -10,7 +10,7 @@ Hard rules (cite them as violations):
 1. **One shared layer.** Behaviour that must work "across the site" is
    implemented once (providers, `lib`, shared components, `telegram/shared`),
    never patched page by page. Duplicates of an existing selector, picker,
-   modal, query hook or API type are violations (`AGENTS.md` → Reuse).
+   modal, query hook or API type are violations (`docs/agents/ENGINEERING_RULES.md` → Reuse before creation).
 2. **Contracts move together.** Prisma schema + migration + shared type +
    API DTO + web client in the same change; no long-lived second contract.
 3. **Read models.** Collection endpoints use explicit selects/mappers, not
