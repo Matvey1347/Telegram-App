@@ -53,6 +53,7 @@ assert.equal(financeWeb.deploy.healthcheckPath, "/health");
 const rootDockerfile = read("Dockerfile");
 assert.match(rootDockerfile, /^ARG BUILD_TARGET=all$/m);
 assert.match(rootDockerfile, /^ARG NEXT_PUBLIC_FINANCE_API_URL=\/api$/m);
+assert.match(rootDockerfile, /^ARG FINANCE_API_PROXY_URL=$/m);
 assert.match(rootDockerfile, /BUILD_TARGET" = "finance-web".*pnpm --filter @telegram-system\/finance-web build/s);
 
 assert.equal(nexeloqWeb.build.builder, "RAILPACK");

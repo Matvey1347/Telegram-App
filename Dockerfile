@@ -29,10 +29,12 @@ RUN apt-get update \
 # builds only the standalone Groshly web app.
 ARG BUILD_TARGET=all
 ARG NEXT_PUBLIC_FINANCE_API_URL=/api
+# Next bakes the /api rewrite target at build time.
+ARG FINANCE_API_PROXY_URL=
 
 RUN if [ "$BUILD_TARGET" = "finance-web" ]; then \
       pnpm --filter @telegram-system/shared build \
-      && NEXT_PUBLIC_FINANCE_API_URL="$NEXT_PUBLIC_FINANCE_API_URL" pnpm --filter @telegram-system/finance-web build \
+      && NEXT_PUBLIC_FINANCE_API_URL="$NEXT_PUBLIC_FINANCE_API_URL" FINANCE_API_PROXY_URL="$FINANCE_API_PROXY_URL" pnpm --filter @telegram-system/finance-web build \
       && test -f apps/standalone/finance/web/.next/BUILD_ID; \
     else \
       DATABASE_URL='postgresql://build:build@localhost:5432/build' \
