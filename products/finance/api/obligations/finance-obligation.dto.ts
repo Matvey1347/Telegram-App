@@ -56,6 +56,7 @@ class FinanceExpenseRefundDto {
 
 export class FinanceSharedExpenseParticipantDto {
   @IsOptional() @IsString() @MaxLength(120) @Matches(/\S/u) debtId?: string;
+  @IsOptional() @IsString() @MaxLength(120) @Matches(/\S/u) originatedDebtId?: string;
   @IsString() @MinLength(1) @MaxLength(120) @Matches(/\S/u) name!: string;
   @IsNumberString() amount!: string;
   @IsOptional() @IsString() @Matches(DATE_ONLY) dueDate?: string;

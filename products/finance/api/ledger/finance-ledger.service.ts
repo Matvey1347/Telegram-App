@@ -247,6 +247,7 @@ export class FinanceLedgerService {
     writeContext?: FinanceTransactionWriteContext,
     options?: {
       suppressMerchantMapping?: boolean;
+      replaceExpense?: { id: string; updatedAt: Date };
       purpose?: FinanceTransactionPurpose;
       refund?: {
         refundOfId: string;
@@ -325,40 +326,47 @@ export class FinanceLedgerService {
       dto.items,
       writeContext?.categories,
     );
-    const created = await tx.financeTransaction.create({
-      data: {
-        ...(id ? { id } : {}),
-        ...options?.refund,
-        profileId: profile.id,
-        accountId: account.id,
-        categoryId: category?.id || null,
-        type: dto.type,
-        purpose,
-        amount,
-        economicAmount,
-        currency,
-        // These retain their original meaning: a snapshot in the profile's
-        // default currency at write time. USD valuations live only below.
-        exchangeRateToDefault: defaultSnapshot.rate,
-        amountInDefaultCurrency: amount.mul(defaultSnapshot.rate),
-        valuationCurrency: 'USD',
-        amountInValuationCurrency: amount.mul(valuation.rate),
-        economicAmountInValuationCurrency: economicAmount.mul(valuation.rate),
-        exchangeRateToValuation: valuation.rate,
-        valuationRateAt: valuation.rateAt,
-        occurredAt,
-        description,
-        merchantDisplay,
-        merchantNormalized:
-          merchantDisplay || description
-            ? this.normalizeMerchant(merchantDisplay || description || '')
-            : null,
-        source,
-        necessity,
-        items: items.length ? { create: items } : undefined,
-      },
-      select: financeTransactionSelect,
-    });
+    const data = {
+      ...(id ? { id } : {}),
+      ...options?.refund,
+      profileId: profile.id,
+      accountId: account.id,
+      categoryId: category?.id || null,
+      type: dto.type,
+      purpose,
+      amount,
+      economicAmount,
+      currency,
+      // These retain their original meaning: a snapshot in the profile's
+      // default currency at write time. USD valuations live only below.
+      exchangeRateToDefault: defaultSnapshot.rate,
+      amountInDefaultCurrency: amount.mul(defaultSnapshot.rate),
+      valuationCurrency: 'USD',
+      amountInValuationCurrency: amount.mul(valuation.rate),
+      economicAmountInValuationCurrency: economicAmount.mul(valuation.rate),
+      exchangeRateToValuation: valuation.rate,
+      valuationRateAt: valuation.rateAt,
+      occurredAt,
+      description,
+      merchantDisplay,
+      merchantNormalized:
+        merchantDisplay || description
+          ? this.normalizeMerchant(merchantDisplay || description || '')
+          : null,
+      source,
+      necessity,
+      items: items.length ? { create: items } : undefined,
+    } satisfies Prisma.FinanceTransactionUncheckedCreateInput;
+    const created = options?.replaceExpense
+      ? await tx.financeTransaction.update({
+          where: { ...options.replaceExpense, profileId: profile.id, deletedAt: null },
+          data, select: financeTransactionSelect,
+        }).catch((error: unknown) => {
+          if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2025')
+            throw new ConflictException('Finance transaction changed concurrently');
+          throw error;
+        })
+      : await tx.financeTransaction.create({ data, select: financeTransactionSelect });
     const merchantMappingKey = merchantDisplay || description;
     if (!options?.suppressMerchantMapping)
       await writeFinanceMerchantMapping(

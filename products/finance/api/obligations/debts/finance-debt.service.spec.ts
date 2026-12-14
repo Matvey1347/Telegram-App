@@ -139,6 +139,7 @@ describe('FinanceDebtService', () => {
       'MINI_APP',
       undefined,
       writeContext,
+      undefined,
     );
     expect(tx.financeDebt.create).toHaveBeenCalledTimes(3);
   });
