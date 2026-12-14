@@ -45,3 +45,27 @@ test('protects all content and persists immutable validated history', async () =
     assert.equal(JSON.parse(await readFile(join(dir, 'index.json'), 'utf8')).length, 2);
   } finally { await new Promise(resolve => host.server.close(resolve)); await rm(dir, { recursive: true, force: true }); }
 });
+test('email sign-in verifies against the Nexeloq API and only for allowed emails', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'progress-login-')); const calls = [];
+  const fetchImpl = async (url, opts) => { const b = JSON.parse(opts.body); calls.push(b.email); return { ok: b.password === 'right-password', status: b.password === 'right-password' ? 200 : 401 }; };
+  const server = createProgressHost({ viewSecret: view, publishSecret: publish, dataDir: dir, loginApiUrl: 'https://api.example.test/login', allowedEmails: 'Owner@Example.com', fetchImpl });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const url = `http://127.0.0.1:${server.address().port}`;
+  const login = (email, password) => fetch(url + '/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, password }) });
+  try {
+    const page = await fetch(url + '/', { redirect: 'manual', headers: { accept: 'text/html' } });
+    assert.equal(page.status, 302); assert.equal(page.headers.get('location'), '/login');
+    assert.equal((await fetch(url + '/', { redirect: 'manual' })).status, 401);
+    assert.match(await (await fetch(url + '/login')).text(), /type="password"/);
+    assert.equal((await login('owner@example.com', 'wrong')).status, 401);
+    assert.equal((await login('stranger@example.com', 'right-password')).status, 401);
+    assert.deepEqual(calls, ['owner@example.com']);
+    const ok = await login(' OWNER@example.com ', 'right-password');
+    assert.equal(ok.status, 204);
+    const cookie = ok.headers.get('set-cookie'); assert.match(cookie, /HttpOnly/); assert.match(cookie, /Secure/);
+    assert.equal((await fetch(url + '/', { headers: { cookie: cookie.split(';')[0] } })).status, 200);
+    assert.equal((await fetch(url + '/', { headers: { cookie: cookie.split(';')[0].slice(0, -2) + 'xx' } })).status, 401);
+    for (let i = 0; i < 8; i++) await login('owner@example.com', 'wrong');
+    assert.equal((await login('owner@example.com', 'right-password')).status, 429);
+  } finally { await new Promise(resolve => server.close(resolve)); await rm(dir, { recursive: true, force: true }); }
+});

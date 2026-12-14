@@ -53,3 +53,10 @@ publication uses at most one 4 MiB snapshot in memory, and an index bounded to
 approach would require a separately controlled write mechanism and coordinated
 atomic promotion; the authenticated endpoint provides these checks without
 requiring Railway API credentials on the publisher.
+
+## Sign-in with Nexeloq accounts
+
+`PROGRESS_ALLOWED_EMAILS` (comma separated) enables the `/login` page. The host checks
+email and password against `PROGRESS_LOGIN_API_URL` (default `https://api.nexeloq.com/api/auth/login`),
+never stores the password, and issues a signed HttpOnly session cookie (30 days) only for
+the listed emails. Basic auth (`progress` / `PROGRESS_VIEW_SECRET`) keeps working for scripts.

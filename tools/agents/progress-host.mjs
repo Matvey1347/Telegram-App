@@ -5,6 +5,7 @@ import { constants } from 'node:fs';
 import { access, chown, link, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { join, resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createLoginGuard, hasSession, sessionCookie } from './progress-login.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, '../..');
@@ -53,9 +54,10 @@ async function body(req) {
   for await (const chunk of req) { size += chunk.length; if (size > MAX_BODY) throw new Error('too large'); chunks.push(chunk); }
   return Buffer.concat(chunks);
 }
-export function createProgressHost({ viewSecret, publishSecret, dataDir }) {
+export function createProgressHost({ viewSecret, publishSecret, dataDir, loginApiUrl, allowedEmails, fetchImpl }) {
   if (!configured(viewSecret) || !configured(publishSecret) || same(viewSecret, publishSecret) || !dataDir || !dataDir.startsWith('/')) throw new Error('configure distinct secrets (at least 32 bytes) and an absolute data directory');
   let busy = false;
+  const login = createLoginGuard({ apiUrl: loginApiUrl, allowedEmails, fetchImpl });
   return createServer(async (req, res) => {
     res.setHeader('Cache-Control', 'no-store'); res.setHeader('X-Robots-Tag', 'noindex, nofollow'); res.setHeader('X-Content-Type-Options', 'nosniff');
     const end = (status, value = '') => { res.writeHead(status); res.end(value); };
@@ -85,8 +87,26 @@ export function createProgressHost({ viewSecret, publishSecret, dataDir }) {
           return end(204);
         } finally { busy = false; }
       }
+      const session = login.enabled && hasSession(viewSecret, req.headers.cookie, login.allowed);
+      if (req.url === '/login' && req.method === 'GET') {
+        if (!login.enabled) return end(404);
+        if (session) { res.setHeader('Location', '/'); return end(302); }
+        res.setHeader('Content-Type', 'text/html; charset=utf-8'); return end(200, await readFile(join(here, 'progress-site/login.html')));
+      }
+      if (req.url === '/login' && req.method === 'POST') {
+        if (!login.enabled) return end(404);
+        const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').at(-1).trim();
+        const credentials = JSON.parse((await body(req)).toString('utf8'));
+        const result = await login.verify(forwarded || req.socket.remoteAddress || '', credentials?.email, credentials?.password);
+        res.setHeader('Content-Type', 'application/json');
+        if (result === 'invalid' || result === 'rate' || result === 'unavailable') return end(result === 'invalid' ? 401 : result === 'rate' ? 429 : 503, JSON.stringify({ error: result }));
+        res.setHeader('Set-Cookie', sessionCookie(viewSecret, result)); return end(204);
+      }
       const credentials = `Basic ${Buffer.from(`progress:${viewSecret}`).toString('base64')}`;
-      if (!same(req.headers.authorization ?? '', credentials)) { res.setHeader('WWW-Authenticate', 'Basic realm="Progress", charset="UTF-8"'); return end(401); }
+      if (!session && !same(req.headers.authorization ?? '', credentials)) {
+        if (login.enabled && req.method === 'GET' && (req.headers.accept ?? '').includes('text/html')) { res.setHeader('Location', '/login'); return end(302); }
+        res.setHeader('WWW-Authenticate', 'Basic realm="Progress", charset="UTF-8"'); return end(401);
+      }
       if (req.method !== 'GET' && req.method !== 'HEAD') return end(405);
       let file, type;
       if (assets.has(req.url)) [file, type] = assets.get(req.url);
@@ -102,7 +122,7 @@ export function createProgressHost({ viewSecret, publishSecret, dataDir }) {
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   const dataDir = process.env.PROGRESS_DATA_DIR;
-  const server = createProgressHost({ viewSecret: process.env.PROGRESS_VIEW_SECRET, publishSecret: process.env.PROGRESS_PUBLISH_SECRET, dataDir });
+  const server = createProgressHost({ viewSecret: process.env.PROGRESS_VIEW_SECRET, publishSecret: process.env.PROGRESS_PUBLISH_SECRET, dataDir, loginApiUrl: process.env.PROGRESS_LOGIN_API_URL || 'https://api.nexeloq.com/api/auth/login', allowedEmails: process.env.PROGRESS_ALLOWED_EMAILS });
   await mkdir(dataDir, { recursive: true, mode: 0o700 });
   if (process.getuid?.() === 0) {
     // Railway mounts the volume as root; only prepare the configured directory.
