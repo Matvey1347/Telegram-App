@@ -1,6 +1,6 @@
 import type { ResolvedEmoji } from '@telegram-system/shared';
 
-// https://t.me/addemoji/nexeloqaireportsv1_by_nexeloq_bot
+// https://t.me/addemoji/nexeloq_ai_report_v1_by_nexeloq_bot
 // Each glyph shares a 100 × 100 Telegram canvas.
 const artwork = {
   draft: [
@@ -37,15 +37,15 @@ const artwork = {
 export type AutopilotReportIcon = keyof typeof artwork;
 
 const documentIds: Record<AutopilotReportIcon, string> = {
-  draft: '5834940880976356514',
-  schedule: '5836684826677092058',
-  stock: '5834552637407635781',
-  costs: '5834814870930859627',
-  successful: '5836852003984122445',
-  failed: '5836897934364386563',
-  planning: '5834954530382422718',
-  total: '5836871004919440868',
-  error: '5834482066799993604',
+  draft: '5834537802590593586',
+  schedule: '5834571775781905363',
+  stock: '5834787473334478007',
+  costs: '5834750764248997556',
+  successful: '5834678995345482162',
+  failed: '5837148885008523037',
+  planning: '5834548363915176492',
+  total: '5836810772298080408',
+  error: '5834795539283059232',
 };
 
 export function autopilotReportIcon(key: AutopilotReportIcon): ResolvedEmoji {
