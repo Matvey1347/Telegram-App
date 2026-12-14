@@ -34,6 +34,8 @@ import { ScheduledTaskDomainDueResolverService } from './scheduled-task-domain-d
 import { isLocalTelegramBotRuntime } from '../../../config/deployment-config';
 
 const SCHEDULER_RECOVERY_BACKOFF_MS = 30_000;
+// Both drains run concurrently within the supervisor shutdown budget.
+const SHUTDOWN_WAIT_MS = 20_000;
 
 @Injectable()
 export class ScheduledTasksService
@@ -49,6 +51,7 @@ export class ScheduledTasksService
   private readonly maintenanceQueue: Array<() => void> = [];
   private maintenanceBusy = false;
   private maintenanceHandoff?: () => void;
+  private readonly running = new Set<Promise<void>>();
   private shuttingDown = false;
 
   constructor(
@@ -205,7 +208,34 @@ export class ScheduledTasksService
     }
   }
 
+  /**
+   * Called by the composition root before Prisma disconnects. Running tasks
+   * get a bounded window to finish and clear their own claims.
+   */
+  async drainForShutdown() {
+    this.stop();
+    let giveUp: NodeJS.Timeout | undefined;
+    await Promise.race([
+      Promise.allSettled([...this.running]),
+      new Promise((resolve) => {
+        giveUp = setTimeout(resolve, SHUTDOWN_WAIT_MS);
+      }),
+    ]);
+    clearTimeout(giveUp);
+    if (this.running.size) {
+      // Never hand back a live occurrence: the next owner would run it twice.
+      // It keeps its claim; the TTL (or its own completion) clears it.
+      this.logger.warn(
+        `SCHEDULED_TASK_SHUTDOWN_TIMEOUT ${this.running.size} still running`,
+      );
+    }
+  }
+
   onApplicationShutdown() {
+    this.stop();
+  }
+
+  private stop() {
     this.shuttingDown = true;
     this.wakeTimer.destroy();
     scheduledTaskWakeNotifier.off('changed', this.onDueWorkChanged);
@@ -240,7 +270,10 @@ export class ScheduledTasksService
         // Keep the durable runner/lease until real completion. An unrelated
         // blocked task must never hold the timer for the next publication.
         this.inFlight.add(config.id);
-        void this.runIndependentOccurrence(definition, config);
+        const done = this.runIndependentOccurrence(definition, config).finally(
+          () => this.running.delete(done),
+        );
+        this.running.add(done);
       }
       await this.scheduleNextWake();
     } catch (error) {
@@ -319,6 +352,11 @@ export class ScheduledTasksService
     }
     if (!definition.scheduleEditable && payload.schedule) {
       throw new ForbiddenException('This task schedule is read-only');
+    }
+    if (payload.enabled && definition.isAvailable?.() === false) {
+      throw new ForbiddenException(
+        'This task is switched off for this deployment',
+      );
     }
     const config = await this.configFor(definition, membership.workspaceId);
     const changesCadence =
@@ -399,6 +437,11 @@ export class ScheduledTasksService
     if (definition.scope !== 'WORKSPACE_OPERATION') {
       throw new ForbiddenException(
         'System maintenance tasks cannot be run from workspace settings',
+      );
+    }
+    if (definition.isAvailable?.() === false) {
+      throw new ForbiddenException(
+        'This task is switched off for this deployment',
       );
     }
     const config = await this.configFor(definition, membership.workspaceId);
@@ -541,6 +584,8 @@ export class ScheduledTasksService
     const lockKey = lockKeyFor(definition.key, workspaceId);
     const schedule = scheduleWithTimezone(definition.defaultSchedule, timezone);
     const now = new Date();
+    // A gated task is created disarmed; eligibility arms it once available.
+    const available = definition.isAvailable?.() ?? true;
     await this.prisma.scheduledTaskConfig.upsert({
       where: { lockKey },
       create: {
@@ -548,14 +593,16 @@ export class ScheduledTasksService
         taskKey: definition.key,
         scope: definition.scope,
         lockKey,
-        enabled: true,
+        enabled: available,
+        autoDisarmed: !available,
         schedule,
         notificationChannel: 'SYSTEM_TELEGRAM_BOT',
         notifyOnSuccess: false,
         notifyOnFailure: false,
-        nextScheduledRunAt: definition.dueDriven
-          ? null
-          : computeNextRunAt(schedule, now),
+        nextScheduledRunAt:
+          definition.dueDriven || !available
+            ? null
+            : computeNextRunAt(schedule, now),
       },
       update: {},
     });

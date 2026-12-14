@@ -1,6 +1,8 @@
 import {
+  assertFitsMoneyColumns,
   fullyAllocatedChannel,
   rethrowPaymentWriteConflict,
+  splitPaymentAcrossPlacements,
   verifyPaymentAccount,
 } from './telegram-ad-sale-payment-write';
 import {
@@ -489,6 +491,7 @@ export class TelegramAdSalesCheckoutService {
     }
 
     const agreedPrices = checkoutAgreedPrices(dto);
+    if (payment) assertFitsMoneyColumns([payment.amount]);
 
     const rate = payment
       ? await this.currencyConversionService.getRate(
@@ -677,23 +680,10 @@ export class TelegramAdSalesCheckoutService {
             if (!account || !rate || !category || !paidAt) {
               throw new BadRequestException('Payment context is incomplete');
             }
-            let remaining = decimal(payment.amount);
-            const allocations: Array<{
-              placementId: string;
-              amount: Prisma.Decimal;
-            }> = [];
-            for (const placement of createdPlacements) {
-              const allocated = Prisma.Decimal.min(
-                remaining,
-                placement.agreedPrice,
-              );
-              if (allocated.gt(0))
-                allocations.push({
-                  placementId: placement.id,
-                  amount: allocated,
-                });
-              remaining = remaining.minus(allocated);
-            }
+            const allocations = splitPaymentAcrossPlacements(
+              payment.amount,
+              createdPlacements,
+            );
             const transaction = await tx.transaction.create({
               data: {
                 workspaceId,

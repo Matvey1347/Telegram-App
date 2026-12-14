@@ -9,8 +9,12 @@ import {
   type ResolvedEmojiIconSource,
 } from '../../../common/icons/resolved-emoji';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { loadActiveJobSummaries } from '../../operations/workspace-jobs/workspace-job-subject-summaries';
 import { loadPromotionInviteLinkPeaks, observedRequestPeak } from '../promotion-invite-link-peaks';
-import { publisherPlacements } from './cross-promotion-plan-input';
+import {
+  publisherPlacements,
+  RESCHEDULING_TIMEOUT_MS,
+} from './cross-promotion-plan-input';
 import { promotionAvatarThumbnails, promotionAvatarUrl } from '../promotion-avatar-thumbnails';
 
 // Permanent Telegram posts can outlive the campaign shown in the promotion inbox.
@@ -144,6 +148,7 @@ export class CrossPromotionPlanReadService {
       managedPosts,
       advertisers,
       icons,
+      activeJobs,
     ] = await Promise.all([
       this.prisma.telegramChannel.findMany({
         where: { workspaceId, id: { in: channelIds } },
@@ -277,6 +282,12 @@ export class CrossPromotionPlanReadService {
             },
           })
         : Promise.resolve([] as ResolvedEmojiIconSource[]),
+      loadActiveJobSummaries(
+        this.prisma,
+        workspaceId,
+        'CROSS_PROMOTION_PLAN',
+        rows.map((row) => row.id),
+      ),
     ]);
     const telegramPostKeys = managedPosts.flatMap((post) =>
       post.telegramMessageIds.map((telegramMessageId) => ({
@@ -465,6 +476,10 @@ export class CrossPromotionPlanReadService {
         row.status === 'DRAFT' &&
         row.scheduledAt.getTime() <= now &&
         baselines.length > 0;
+      const interruptedReschedule =
+        row.status === 'RESCHEDULING' &&
+        (Boolean(row.lastError) ||
+          row.updatedAt.getTime() < now - RESCHEDULING_TIMEOUT_MS);
       const linkAtEnd = (id: string, boundaryAt: number | null = boundary) => {
         if (boundaryAt == null) return null;
         const snapshots = linkSnapshots.filter(
@@ -497,14 +512,17 @@ export class CrossPromotionPlanReadService {
             );
       return {
         ...row,
-        status: historicalDraft || trackingEnded
+        status: interruptedReschedule ? 'DRAFT' : historicalDraft || trackingEnded
           ? 'COMPLETED'
           : row.status === 'ACTIVE' && !hasLiveOwnPlacement && !partnerPlacements.length
             ? 'DRAFT'
             : isTrackedPlacement
               ? (hasActivePlacement ? 'ACTIVE' : 'SCHEDULED')
               : row.status,
-        lastError: historicalDraft ? null : row.lastError,
+        lastError: interruptedReschedule
+          ? row.lastError ?? 'Scheduling was interrupted. Open the promotion and schedule it again.'
+          : historicalDraft ? null : row.lastError,
+        activeJob: activeJobs.get(row.id) ?? null,
         advertiser: row.advertiserId
           ? (advertiserById.get(row.advertiserId) ?? null)
           : null,

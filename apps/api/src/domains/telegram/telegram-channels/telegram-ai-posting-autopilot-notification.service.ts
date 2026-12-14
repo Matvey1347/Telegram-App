@@ -124,7 +124,11 @@ export class TelegramAiPostingAutopilotNotificationService {
           : 'PLANNING_OR_PUBLICATION_FAILURE';
     const channel = await this.reportChannel(workspaceId, channelId);
     const receipt = await readAutopilotRunCosts(this.prisma, workspaceId, channelId, runId).catch(() => null);
-    const totalCost = receipt ? Object.values(receipt.costs).reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0)).toString() : null;
+    const costs = Object.values(receipt?.costs ?? {});
+    const totalCost =
+      costs.length || (receipt && !receipt.unknownCosts)
+        ? costs.reduce((sum, cost) => sum.plus(cost), new Prisma.Decimal(0)).toString()
+        : null;
     const lines = autopilotReportLines(channel, {
       generated: 0, scheduled: 0, coverageDays: null, readyDrafts: 0, errorCount: 1,
       totalCost, unknownCosts: receipt?.unknownCosts, costBreakdown: receipt?.costBreakdown,

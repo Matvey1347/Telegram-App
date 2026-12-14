@@ -69,6 +69,7 @@ describe('ScheduledTasksService', () => {
       telegramChannel: { count: jest.fn().mockResolvedValue(1) },
       telegramUserAccountIntegration: {
         count: jest.fn().mockResolvedValue(0),
+        findMany: jest.fn().mockResolvedValue([]),
       },
       telegramManagedPost: { findFirst: jest.fn().mockResolvedValue(null) },
       telegramAdSalePlacement: { findFirst: jest.fn().mockResolvedValue(null) },
@@ -553,6 +554,23 @@ describe('ScheduledTasksService', () => {
     );
   });
 
+  it('only considers registered task keys for ready and claimed wake deadlines', async () => {
+    const { service, prisma } = setup({ enabled: false });
+    await service.updateForMembership(
+      { workspaceId: 'workspace-1', role: WorkspaceRole.admin },
+      'workspace.task',
+      { enabled: true },
+    );
+    const calls = prisma.scheduledTaskConfig.findFirst.mock.calls;
+    expect(calls).toHaveLength(2);
+    for (const [query] of calls) {
+      expect(query.where.taskKey.in).toEqual(
+        expect.arrayContaining(['workspace.task', 'system.task']),
+      );
+      expect(query.where.taskKey.in).not.toContain('unknown.task');
+    }
+  });
+
   it('does not write an unchanged due timestamp', async () => {
     const { service, prisma, config } = setup();
     const internals = service as unknown as {
@@ -718,6 +736,43 @@ describe('ScheduledTasksService', () => {
     ).rejects.toBeInstanceOf(ForbiddenException);
   });
 
+  it('keeps a task behind a switched-off rollout gate disarmed and unrunnable', async () => {
+    const { service, prisma, runner, definition } = setup({ enabled: false });
+    Object.assign(definition, { isAvailable: () => false });
+    const admin = { workspaceId: 'workspace-1', role: WorkspaceRole.admin };
+
+    await service.listForMembership(admin);
+    // New configs are created disabled, so a build without the task never
+    // meets an enabled row for it.
+    expect(prisma.scheduledTaskConfig.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: { lockKey: 'workspace.task:workspace:workspace-1' },
+        create: expect.objectContaining({
+          enabled: false,
+          autoDisarmed: true,
+          nextScheduledRunAt: null,
+        }),
+      }),
+    );
+    await expect(
+      service.updateForMembership(admin, definition.key, { enabled: true }),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(
+      service.runNowForMembership(admin, definition.key),
+    ).rejects.toBeInstanceOf(ForbiddenException);
+    const enabledWrites = (
+      prisma.scheduledTaskConfig.updateMany.mock.calls as [
+        { data: { enabled?: boolean } },
+      ][]
+    ).filter(([args]) => args.data.enabled === true);
+    expect(enabledWrites).toEqual([]);
+    expect(runner.executeManual).not.toHaveBeenCalled();
+    // Switching it off stays possible.
+    await service.updateForMembership(admin, definition.key, {
+      enabled: false,
+    });
+  });
+
   it('does not expose system maintenance tasks through workspace settings', async () => {
     const { service } = setup();
     await expect(
@@ -727,5 +782,38 @@ describe('ScheduledTasksService', () => {
         { enabled: false },
       ),
     ).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
+  it('lets an eleven-second task finish before the shutdown drain returns', async () => {
+    const { service, runner, config, prisma } = setup();
+    let finish!: () => void;
+    runner.executeScheduledOccurrence.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = () => resolve(null);
+        }),
+    );
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
+    await service.tick();
+    let destroyed = false;
+    const pending = service.drainForShutdown().then(() => {
+      destroyed = true;
+    });
+    await jest.advanceTimersByTimeAsync(11_000);
+    expect(destroyed).toBe(false);
+    finish();
+    await pending;
+    expect(destroyed).toBe(true);
+  });
+
+  it('stops waiting after the shutdown window without releasing a live task', async () => {
+    const { service, runner, config, prisma } = setup();
+    runner.executeScheduledOccurrence.mockReturnValue(new Promise(() => {}));
+    prisma.scheduledTaskConfig.findMany.mockResolvedValue([config]);
+    await service.tick();
+    const pending = service.drainForShutdown();
+    await jest.advanceTimersByTimeAsync(20_000);
+    await pending;
+    expect(prisma.scheduledTaskConfig.updateMany).not.toHaveBeenCalled();
   });
 });

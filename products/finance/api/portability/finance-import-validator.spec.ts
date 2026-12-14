@@ -422,3 +422,46 @@ describe('validateFinanceImportDocument', () => {
     expect(validateFinanceImportDocument(document)).toBe(document);
   });
 });
+
+describe('debt growth portability', () => {
+  const growth = () => ({
+    ref: 'growth',
+    debtRef: 'alex-debt',
+    transactionRef: 'coffee-1',
+    amount: '0.123456789123456789',
+    createdAt: '2026-09-08T10:00:00Z',
+  });
+  const document = () => ({
+    ...completeDocument(),
+    version: 2,
+    data: { ...completeDocument().data, debtGrowths: [growth()] },
+  });
+  it('accepts precise growth amounts and older v2 files without growths', () => {
+    const input = document();
+    expect(validateFinanceImportDocument(input)).toBe(input);
+    delete (input.data as { debtGrowths?: unknown }).debtGrowths;
+    expect(validateFinanceImportDocument(input)).toBe(input);
+  });
+  it.each([
+    { debtRef: 'unknown' },
+    { transactionRef: 'unknown' },
+    { amount: '0' },
+    { amount: '-1' },
+    { amount: 'NaN' },
+    { amount: '0.0000000000000000000000000000001' },
+    { amount: '1e35' },
+  ])('rejects invalid growth %o', (change) => {
+    const input = document();
+    Object.assign(input.data.debtGrowths[0], change);
+    expect(() => validateFinanceImportDocument(input)).toThrow(
+      BadRequestException,
+    );
+  });
+  it('rejects duplicate debt and transaction pairs', () => {
+    const input = document();
+    input.data.debtGrowths.push({ ...growth(), ref: 'another' });
+    expect(() => validateFinanceImportDocument(input)).toThrow(
+      BadRequestException,
+    );
+  });
+});

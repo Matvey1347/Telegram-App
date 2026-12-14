@@ -250,12 +250,34 @@ export async function updatePayment(
     throw new BadRequestException('Cannot update a voided payment');
   }
   assertExpectedEditVersion(payment.updatedAt, dto.expectedUpdatedAt);
+  // Stored amounts stay Decimal. A value the client echoes back as the JSON
+  // number it was given (99.9999999999999999996 arrives as 100) is the stored one.
+  const echoed = (stored: Prisma.Decimal, sent: number) =>
+    stored.equals(sent) || Number(stored) === sent;
+  const amount =
+    dto.amount === undefined || echoed(payment.amount, dto.amount)
+      ? payment.amount
+      : dto.amount;
+  const allocations =
+    dto.allocations?.map((allocation) => ({
+      placementId: allocation.placementId,
+      amount:
+        payment.allocations.find(
+          (existing) =>
+            existing.telegramAdSalePlacementId === allocation.placementId &&
+            echoed(existing.amount, allocation.amount),
+        )?.amount ?? allocation.amount,
+    })) ??
+    payment.allocations.map((allocation) => ({
+      placementId: allocation.telegramAdSalePlacementId,
+      amount: allocation.amount,
+    }));
   const unchangedAllocations =
     dto.allocations === undefined ||
-    (dto.allocations.length === payment.allocations.length &&
-      new Set(dto.allocations.map((allocation) => allocation.placementId))
-        .size === dto.allocations.length &&
-      dto.allocations.every((allocation) =>
+    (allocations.length === payment.allocations.length &&
+      new Set(allocations.map((allocation) => allocation.placementId)).size ===
+        allocations.length &&
+      allocations.every((allocation) =>
         payment.allocations.some(
           (existing) =>
             existing.telegramAdSalePlacementId === allocation.placementId &&
@@ -264,7 +286,7 @@ export async function updatePayment(
       ));
   const financialChanges =
     (dto.accountId !== undefined && dto.accountId !== payment.accountId) ||
-    (dto.amount !== undefined && !payment.amount.equals(dto.amount)) ||
+    !payment.amount.equals(amount) ||
     (dto.currency !== undefined && dto.currency !== payment.currency) ||
     (dto.paidAt !== undefined &&
       new Date(dto.paidAt).getTime() !== payment.paidAt.getTime()) ||
@@ -283,7 +305,6 @@ export async function updatePayment(
   });
   if (!account) throw new NotFoundException('Account not found');
 
-  const amount = dto.amount ?? Number(payment.amount);
   const currency = dto.currency ?? payment.currency;
   if (currency !== sale.settlementCurrency) {
     throw new BadRequestException(
@@ -296,12 +317,6 @@ export async function updatePayment(
     );
   }
   const paidAt = dto.paidAt ? new Date(dto.paidAt) : payment.paidAt;
-  const allocations =
-    dto.allocations ??
-    payment.allocations.map((allocation) => ({
-      placementId: allocation.telegramAdSalePlacementId,
-      amount: Number(allocation.amount),
-    }));
   const isLegacyFreeSale =
     sale.financeSkipped &&
     sale.placements.length > 0 &&

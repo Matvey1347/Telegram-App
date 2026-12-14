@@ -415,6 +415,49 @@ describe('MutualPromotionCommandService', () => {
     expect(tx.mutualPromotionFolder.update).not.toHaveBeenCalled();
   });
 
+  it('explains which rule rejects a draft interval edit that leaves scheduled posts outside it', async () => {
+    const tx = {
+      mutualPromotionFolderParticipant: {
+        findMany: jest.fn().mockResolvedValue([]),
+        deleteMany: jest.fn(),
+      },
+      transaction: { findFirst: jest.fn(), deleteMany: jest.fn() },
+      mutualPromotionFolder: { update: jest.fn() },
+      mutualPromotionFolderPost: { count: jest.fn().mockResolvedValue(2) },
+    };
+    const validation = {
+      parseInterval: jest.fn().mockReturnValue({ startsAt, endsAt }),
+      lockFolder: jest.fn(),
+      requireFolder: jest.fn().mockResolvedValue({ status: 'DRAFT' }),
+      requireDraft: jest.fn(),
+      lockInviteLinks: jest.fn(),
+      validateParticipants: jest.fn(),
+    };
+    const service = new MutualPromotionCommandService(
+      { $transaction: jest.fn((callback) => callback(tx)) } as never,
+      {
+        resolveWorkspaceIdForUser: jest.fn().mockResolvedValue('workspace-1'),
+      } as never,
+      { createForFolder: jest.fn() } as never,
+      {} as never,
+      validation as never,
+      {} as never,
+      {} as never,
+      { require: jest.fn() } as never,
+    );
+
+    await expect(
+      service.update('user-1', 'folder-1', {
+        title: 'Shifted draft',
+        startsAt: startsAt.toISOString(),
+        endsAt: endsAt.toISOString(),
+        participants: [],
+      }),
+    ).rejects.toThrow(
+      /2 scheduled post\(s\) fall outside the new folder interval/,
+    );
+  });
+
   it('serializes the folder and consumes one completed System Bot import', async () => {
     const { service, tx, validation } = setup();
 

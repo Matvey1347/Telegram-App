@@ -8,6 +8,7 @@ export const apiCorsAllowedHeaders = [
   'X-Bypass-Response-Cache',
   'X-Manifest-Hash',
   'X-Replace-Active-Import',
+  'Idempotency-Key',
   'Cache-Control',
   'Pragma',
   'Range',

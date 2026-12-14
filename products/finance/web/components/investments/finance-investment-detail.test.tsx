@@ -1,3 +1,4 @@
+import { FinanceInvestmentActionModal } from "@consumer-finance/web/components/investments/finance-investment-action-modal";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   fireEvent,
@@ -95,6 +96,63 @@ beforeEach(() => {
     );
   api.addValuation.mockReset();
   api.archive.mockReset();
+});
+
+describe("FinanceInvestmentActionModal amounts", () => {
+  it.each([
+    ["CONTRIBUTION", "12,5", { amount: "12.5", accountId: "cash" }],
+    ["RETURN", "12,500000000000000001", { amount: "12.500000000000000001" }],
+    ["VALUATION", "12,5", { value: "12.5" }],
+    ["VALUATION", "0", { value: "0" }],
+    ["VALUATION", "-0,00", { value: "0.00" }],
+    ["CLOSE", "12,5", { amount: "12.5", accountId: "cash" }],
+    ["CLOSE", "", { amount: undefined, accountId: undefined }],
+  ] as const)("validates %s before submitting %j", (action, input, expected) => {
+    const onSubmit = vi.fn();
+    render(
+      <FinanceInvestmentActionModal
+        open
+        action={action}
+        investment={investment}
+        accounts={[{
+          id: "cash",
+          name: "Cash",
+          type: "CASH",
+          currency: "USD",
+          openingBalance: "0",
+          balance: "20",
+          defaultCurrency: "USD",
+          iconPresentation: { type: "unicode", value: "💵" },
+        }]}
+        valuations={[]}
+        locale="en"
+        pending={false}
+        error={false}
+        onClose={vi.fn()}
+        onSubmit={onSubmit}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    const amount = dialog.querySelector('input[inputmode="decimal"]')!;
+    const save = dialog.querySelector('button[type="submit"]')!;
+    const form = dialog.querySelector("form")!;
+
+    for (const invalid of ["12.", "1e3", "-12.5"]) {
+      fireEvent.change(amount, { target: { value: invalid } });
+      expect(save).toBeDisabled();
+      if (action !== "VALUATION") {
+        expect(within(dialog).getByText("Enter a positive amount with digits after any decimal separator.")).toBeInTheDocument();
+      }
+      fireEvent.submit(form);
+    }
+    expect(onSubmit).not.toHaveBeenCalled();
+
+    fireEvent.change(amount, { target: { value: input } });
+    expect(within(dialog).queryByText("Enter a positive amount with digits after any decimal separator.")).not.toBeInTheDocument();
+    expect(save).toBeEnabled();
+    fireEvent.click(save);
+    expect(onSubmit).toHaveBeenCalledWith(expect.objectContaining(expected));
+  });
 });
 
 describe("FinanceInvestmentDetailScreen histories", () => {

@@ -34,6 +34,7 @@ import {
   financeRegularPaymentRevisionData,
   type FinanceRegularPaymentRow,
 } from '@consumer-finance/api/obligations/regular-payments/finance-regular-payment-write';
+import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
 
 type RegularValues = {
   name: string;
@@ -251,9 +252,10 @@ export class FinanceRegularPaymentService {
     const name = input.name.trim();
     if (!name)
       throw new BadRequestException('Regular payment name is required');
-    const amount = new Prisma.Decimal(input.amount);
-    if (!amount.isFinite() || !amount.isPositive())
-      throw new BadRequestException('Regular payment amount must be positive');
+    const amount = financePositiveAmount(
+      input.amount,
+      'Regular payment amount must be positive',
+    );
     const [account, category] = await Promise.all([
       tx.financeAccount.findFirst({
         where: {

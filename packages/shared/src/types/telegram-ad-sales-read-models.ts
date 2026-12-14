@@ -8,6 +8,40 @@ import type {
 import type { PaginatedResponse } from "../pagination";
 import type { ResolvedEmoji } from "./resolved-emoji";
 
+export type AdCampaignTrackingPoint = { at: string; views: number };
+
+export type AdCampaignTracking = {
+  saleId: string;
+  advertiser: { id: string | null; name: string; companyName: string | null };
+  totals: { views: number | null; placements: number; published: number };
+  timeline: AdCampaignTrackingPoint[];
+  channels: Array<{
+    channelId: string;
+    title: string;
+    views: number | null;
+    placements: number;
+  }>;
+  creatives: Array<{
+    key: string;
+    preview: string;
+    mediaKind: string | null;
+    views: number | null;
+    placements: number;
+  }>;
+  placements: Array<{
+    id: string;
+    channelId: string;
+    status: TelegramAdSalePlacement["status"];
+    publishedAt: string | null;
+    deletedAt: string | null;
+    creativeKey: string | null;
+    views: number | null;
+    viewsFinal: boolean;
+    postUrl: string | null;
+    series: AdCampaignTrackingPoint[];
+  }>;
+};
+
 /**
  * Supports the product's 100-channel, three-month quote surface in one request
  * while keeping request validation and backend work explicitly bounded.

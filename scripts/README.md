@@ -6,7 +6,7 @@ running pnpm so Corepack selects the repository's pinned version.
 
 | Directory | Responsibilities and entry points |
 | --- | --- |
-| [dev](dev/) | Product launchers, port/readiness checks, supervisor, local DB guard and the production-operator gateway. Use `pnpm dev:local`, `pnpm dev:all`, `pnpm dev:stop` or the [development workflows](../docs/setup/LOCAL_PRODUCTION_WORKFLOWS.md). |
+| [dev](dev/) | Product launchers, port/readiness checks, supervisor, local DB guard and the production-operator gateway, and `pinned-node.mjs` (runs `pnpm --filter api test` under the `.nvmrc` Node major: Node 24 segfaults jest `--runInBand`, issue #84). Use `pnpm dev:local`, `pnpm dev:all`, `pnpm dev:stop` or the [development workflows](../docs/setup/LOCAL_PRODUCTION_WORKFLOWS.md). |
 | [deployment](deployment/) | Railway process supervisor, memory diagnostics and build artifact checks. CI invokes `pnpm test:deployment` and checks artifacts in the jobs that built them. |
 | [db](db/) | Local snapshot workflow and CRM migration audit. Snapshot refresh requires its existing confirmation and AI synchronization guards. |
 | [production](production/) | Explicit, scoped production operator commands and the publication smoke entry point. Follow the [production workflows](../docs/production-codex-workflow.md). |

@@ -32,17 +32,61 @@ export const financeTransactionSelect = {
     select: { id: true, name: true, key: true, type: true, emoji: true },
   },
   debtSettlementReceipt: { select: { debtId: true } },
+  originatedDebts: {
+    select: { id: true },
+    orderBy: [{ status: 'asc' }, { id: 'asc' }],
+    take: 1,
+  },
+  debtGrowths: {
+    select: { debtId: true, amount: true, debt: { select: { name: true } } },
+    orderBy: { debtId: 'asc' },
+    take: 20,
+  },
   recurringPaymentOccurrence: {
     select: { recurringPaymentId: true },
   },
-  _count: { select: { items: true } },
+  items: {
+    select: { categoryId: true, totalAmount: true, currency: true },
+    orderBy: { createdAt: 'asc' },
+  },
 } satisfies Prisma.FinanceTransactionSelect;
 
 type FinanceTransactionViewRow = Prisma.FinanceTransactionGetPayload<{
   select: typeof financeTransactionSelect;
 }>;
 
+/**
+ * Category parts of a multi-category expense. Only emitted when the item
+ * totals add up to the operation amount, so analytics can never drift from it.
+ */
+export function financeTransactionSplits(row: FinanceTransactionViewRow) {
+  const items = row.items ?? [];
+  if (
+    items.length < 2 ||
+    row.type !== 'EXPENSE' ||
+    row.purpose !== 'ORDINARY' ||
+    !row.amount.gt(0) ||
+    items.some((item) => item.currency !== row.currency || !item.totalAmount.gt(0))
+  ) return undefined;
+  if (!items.some((item) => item.categoryId)) return undefined;
+  const total = items.reduce(
+    (sum, item) => sum.add(item.totalAmount),
+    new Prisma.Decimal(0),
+  );
+  if (!total.equals(row.amount)) return undefined;
+  return items.map((item) => ({
+    categoryId: item.categoryId,
+    amount: item.totalAmount.toString(),
+  }));
+}
+
 export function financeTransactionView(row: FinanceTransactionViewRow) {
+  const originatedDebtId = row.originatedDebts?.[0]?.id;
+  const debtGrowths = row.debtGrowths?.map(({ debtId, amount, debt }) => ({
+    debtId,
+    name: debt.name,
+    amount: amount.toString(),
+  }));
   return {
     id: row.id,
     accountId: row.accountId,
@@ -60,7 +104,10 @@ export function financeTransactionView(row: FinanceTransactionViewRow) {
     source: row.source,
     recurringPaymentId: row.recurringPaymentOccurrence?.recurringPaymentId ?? null,
     debtSettlementDebtId: row.debtSettlementReceipt?.debtId ?? null,
-    itemCount: row._count?.items ?? 0,
+    ...(originatedDebtId ? { originatedDebtId } : {}),
+    ...(debtGrowths?.length ? { debtGrowths } : {}),
+    itemCount: row.items?.length ?? 0,
+    splits: financeTransactionSplits(row),
     account: row.account
       ? {
           id: row.account.id,

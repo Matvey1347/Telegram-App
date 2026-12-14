@@ -5,6 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ErrorState, Button, FormField, Modal, Select } from "@/components/ui/primitives";
 import { telegramChannelsApi } from "@/lib/api";
 import { telegramChannelKeys } from "@/lib/query-keys";
+import { telegramMessageTemplateKeys } from "@/lib/features/telegram/telegram-channel-message-templates-api";
 
 type Result = Awaited<
   ReturnType<typeof telegramChannelsApi.refreshInactiveInviteLinks>
@@ -64,6 +65,7 @@ export function TelegramInviteLinkMaintenanceModal({
         }),
         client.invalidateQueries({ queryKey: telegramChannelKeys.lists() }),
         client.invalidateQueries({ queryKey: telegramChannelKeys.cardLists() }),
+        client.invalidateQueries({ queryKey: telegramMessageTemplateKeys.all }),
       ]);
     },
   });

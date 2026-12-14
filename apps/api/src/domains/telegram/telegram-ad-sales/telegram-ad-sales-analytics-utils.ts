@@ -1,7 +1,7 @@
 import { BadRequestException } from '@nestjs/common';
 import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
 import { TelegramAdAnalyticsQueryDto } from './dto';
-import { decimal } from './domain/decimal';
+import { decimal, exactSum } from './domain/decimal';
 import { zonedDateTimeToUtc } from './domain/timezone';
 
 export function resolveAdSalesAnalyticsRange(
@@ -157,29 +157,25 @@ export function sumAdSalesPaidAllocations(
   }>,
   range?: { from: Date; to: Date },
 ) {
-  return placements
-    .filter((placement) => {
-      if (!range) return true;
-      const date = placement.publishedAt ?? placement.scheduledAt;
-      return date != null && date >= range.from && date <= range.to;
-    })
-    .reduce(
-      (sum, placement) =>
-        sum.add(
-          (
-            (range
-              ? placement.recognizedAllocations
-              : placement.paymentAllocations) ?? []
-          ).reduce(
-            (inner, allocation) =>
-              allocation.payment?.status === TelegramAdSalePaymentStatus.VOIDED
-                ? inner
-                : inner.add(decimal(allocation.amount)),
-            decimal(0),
-          ),
-        ),
-      decimal(0),
-    );
+  return exactSum(
+    placements
+      .filter((placement) => {
+        if (!range) return true;
+        const date = placement.publishedAt ?? placement.scheduledAt;
+        return date != null && date >= range.from && date <= range.to;
+      })
+      .flatMap(
+        (placement) =>
+          (range
+            ? placement.recognizedAllocations
+            : placement.paymentAllocations) ?? [],
+      )
+      .filter(
+        (allocation) =>
+          allocation.payment?.status !== TelegramAdSalePaymentStatus.VOIDED,
+      )
+      .map((allocation) => allocation.amount),
+  );
 }
 
 export function commonAdSalesCurrency(

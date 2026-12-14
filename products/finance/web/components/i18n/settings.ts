@@ -1,4 +1,7 @@
-import { financeCoreCopy, type FinanceLocale } from "@consumer-finance/web/components/i18n/core";
+import {
+  financeCoreCopy,
+  type FinanceLocale,
+} from "@consumer-finance/web/components/i18n/core";
 
 const copy = {
   en: {
@@ -80,6 +83,7 @@ const copy = {
       reminders: "Reminders",
       debts: "Debts",
       debtSettlementHistory: "Debt settlements",
+      debtGrowths: "Debt increases",
       regularPayments: "Regular payments",
       savingsGoals: "Savings goals",
       savingsMovements: "Savings movements",
@@ -172,6 +176,7 @@ const copy = {
       reminders: "Нагадування",
       debts: "Борги",
       debtSettlementHistory: "Погашення боргів",
+      debtGrowths: "Збільшення боргів",
       regularPayments: "Регулярні платежі",
       savingsGoals: "Цілі заощаджень",
       savingsMovements: "Рух заощаджень",
@@ -265,6 +270,7 @@ const copy = {
       reminders: "Напоминания",
       debts: "Долги",
       debtSettlementHistory: "Погашения долгов",
+      debtGrowths: "Увеличения долгов",
       regularPayments: "Регулярные платежи",
       savingsGoals: "Цели накоплений",
       savingsMovements: "Движение накоплений",

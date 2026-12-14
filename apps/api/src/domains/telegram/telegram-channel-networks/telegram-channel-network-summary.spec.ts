@@ -62,6 +62,25 @@ function channel(
 }
 
 describe('aggregateChannelNetworkSummary', () => {
+  it.each<[Array<number | null>, number | null]>([
+    [[], null],
+    [[null], null],
+    [[0], 0],
+    [[12, null], null],
+    [[0, 12], 12],
+  ])(
+    'reports a network request total for counters %j as %s',
+    (counts, expected) => {
+      const summary = aggregateChannelNetworkSummary(
+        counts.map((pendingJoinRequestsCount) =>
+          channel({ pendingJoinRequestsCount }),
+        ),
+      );
+
+      expect(summary.pendingJoinRequestsCount).toBe(expected);
+    },
+  );
+
   it('aggregates attributed CPA, investment, revenue, payback and ad prices', () => {
     const summary = aggregateChannelNetworkSummary([
       channel(),
@@ -310,7 +329,14 @@ describe('aggregateChannelNetworkSummary', () => {
       previous: 384,
       current: 1_390,
       absoluteChange: 1_006,
-      percentChange: expect.any(Number),
+      percentChange: (1_006 / 384) * 100,
     });
+
+    const partial = aggregateChannelNetworkSummary([
+      channel({ audienceTrend: trend, pendingJoinRequestsCount: 626 }),
+      channel({ audienceTrend: trend, pendingJoinRequestsCount: null }),
+    ]);
+
+    expect(partial.audienceTrend?.metrics.pendingJoinRequests).toBeNull();
   });
 });

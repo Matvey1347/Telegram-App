@@ -9,16 +9,16 @@ import {
   type TelegramAiPostingReferenceAnalysisInput,
 } from "@telegram-system/shared";
 import { useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { IconPicker } from "@/components/icons/icon-picker";
 import {
   Button,
   FormField,
-  IconButton,
   Input,
   Textarea,
 } from "@/components/ui/primitives";
+import { Modal } from "@/components/ui/modal";
 import { TelegramPostMediaUpload } from "../telegram/telegram-post-media-upload";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { api } from "@/lib/api";
@@ -179,15 +179,12 @@ export function AiPostingMediaPreferenceEditor({
                   <IconAvatar
                     icon={{ type: "unicode", value: preference.emoji || "🎨" }}
                     label={preference.name}
-                    size="sm"
-                    className="!size-9 !rounded-lg !bg-neutral-800 text-lg"
+                              className="!size-9 !rounded-lg !bg-neutral-800 text-lg"
                     bordered={false}
                   />
                 )}
                 <div className="min-w-0 flex-1">
-                  <p className={settingsCardTitle}>
-                    {preference.name}
-                  </p>
+                  <p className={settingsCardTitle}>{preference.name}</p>
                   <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                     <span className="inline-flex rounded bg-neutral-800 px-1.5 py-0.5 text-[10px] text-neutral-300">
                       {preference.purpose === "SEARCH"
@@ -210,7 +207,11 @@ export function AiPostingMediaPreferenceEditor({
                 onEdit={() => open({ ...preference })}
                 deleteLabel={`Удалить предпочтение ${index + 1}`}
                 deleteTitle="Удалить предпочтение"
-                onDelete={() => onChange(preferences.filter((item) => item.id !== preference.id))}
+                onDelete={() =>
+                  onChange(
+                    preferences.filter((item) => item.id !== preference.id),
+                  )
+                }
               />
             </div>
           ))}
@@ -218,38 +219,36 @@ export function AiPostingMediaPreferenceEditor({
       )}
 
       {draft ? (
-        <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/70 p-2 sm:p-4"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !uploading) open(null);
+        <Modal
+          open
+          onClose={() => {
+            if (!uploading) open(null);
           }}
-        >
-          <section
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="media-preference-dialog-title"
-            className="max-h-[calc(100dvh-1rem)] w-full min-w-0 max-w-2xl space-y-4 overflow-y-auto rounded-xl border border-neutral-700 bg-neutral-900 p-3 shadow-2xl sm:max-h-[calc(100dvh-2rem)] sm:p-5"
-          >
-            <header className="flex items-center justify-between gap-3">
-              <h3
-                id="media-preference-dialog-title"
-                className="text-lg font-semibold text-white"
-              >
-                {isEditing
-                  ? "Редактировать предпочтение"
-                  : "Добавить предпочтение"}
-              </h3>
-              <IconButton
+          title={
+            isEditing ? "Редактировать предпочтение" : "Добавить предпочтение"
+          }
+          closeLabel="Закрыть"
+          footer={
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
                 type="button"
-                aria-label="Закрыть"
-                title="Закрыть"
+                variant="secondary"
                 disabled={uploading}
                 onClick={() => open(null)}
               >
-                <X size={16} />
-              </IconButton>
-            </header>
+                Отмена
+              </Button>
+              <Button
+                type="button"
+                disabled={!draft.name.trim() || uploading || analyzing}
+                onClick={save}
+              >
+                {isEditing ? "Сохранить" : "Добавить"}
+              </Button>
+            </div>
+          }
+        >
+          <div className="space-y-4 pt-1">
             <div className="grid gap-3 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-end">
               <div>
                 <label className="mb-1 block text-sm text-neutral-300">
@@ -430,25 +429,8 @@ export function AiPostingMediaPreferenceEditor({
                 </Button>
               )}
             </div>
-            <footer className="flex flex-wrap justify-end gap-2 border-t border-neutral-800 pt-4">
-              <Button
-                type="button"
-                variant="secondary"
-                disabled={uploading}
-                onClick={() => open(null)}
-              >
-                Отмена
-              </Button>
-              <Button
-                type="button"
-                disabled={!draft.name.trim() || uploading || analyzing}
-                onClick={save}
-              >
-                {isEditing ? "Сохранить" : "Добавить"}
-              </Button>
-            </footer>
-          </section>
-        </div>
+          </div>
+        </Modal>
       ) : null}
     </section>
   );

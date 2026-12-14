@@ -29,11 +29,11 @@
     "lint": "pnpm --recursive lint",
     "typecheck": "pnpm --filter @telegram-system/shared typecheck && pnpm --filter api typecheck && pnpm --filter web typecheck && pnpm --filter finance-api prisma:generate && pnpm --filter finance-api typecheck && pnpm --filter @telegram-system/finance-web typecheck",
     "test": "pnpm test:api && pnpm test:web && pnpm test:finance",
-    "test:deployment": "node --test scripts/dev/*.test.mjs scripts/deployment/*.test.mjs && node scripts/deployment/check-railway-build.mjs",
+    "test:deployment": "node --test scripts/dev/*.test.mjs scripts/deployment/*.test.mjs scripts/production/*.test.mjs && node scripts/deployment/check-railway-build.mjs",
     "env:check": "node scripts/quality/check-env-profile.mjs",
     "i18n:check": "node scripts/quality/check-i18n.mjs",
     "architecture:check": "node --test scripts/quality/architecture-policy.test.mjs && node scripts/quality/check-architecture.mjs",
-    "test:api": "pnpm --filter api exec jest --runInBand",
+    "test:api": "pnpm --filter api exec node ../../scripts/dev/pinned-node.mjs jest --runInBand",
     "test:web": "pnpm --filter web exec vitest run",
     "test:finance": "pnpm --filter finance-api test && pnpm --filter @telegram-system/finance-web exec vitest run",
     "check": "pnpm db:generate && pnpm architecture:check && pnpm i18n:check && pnpm lint && pnpm typecheck && pnpm test && pnpm build",
@@ -54,9 +54,11 @@
     "release:check": "pnpm ai:sync:check && node scripts/quality/check-changed.mjs --release",
     "production:ads": "node scripts/production/production-ads.mjs",
     "production:recovery": "node scripts/production/production-recovery.mjs",
+    "production:acceptance-preflight": "node scripts/production/acceptance-preflight.mjs",
     "archive": "python3 scripts/build/source-archive.py",
     "avatar-emoji": "pnpm --filter api avatar-emoji",
-    "test:tooling": "node --test scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs && python3 scripts/build/source-archive.test.py"
+    "test:e2e": "node scripts/qa/e2e/stack.mjs",
+    "test:tooling": "node --test tools/agents/*.test.mjs scripts/ai/*.test.mjs scripts/qa/lead-review/*.test.* scripts/qa/crm-ai/*.test.mjs && python3 scripts/build/source-archive.test.py"
   },
   "packageManager": "pnpm@9.0.0",
   "devDependencies": {

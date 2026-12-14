@@ -109,6 +109,32 @@ describe('publication notification settings', () => {
     );
   });
 
+  it('keeps test channels out of the settings list and the preview', async () => {
+    const { service, prisma } = setup();
+    const rows = [
+      { id: 'test', title: 'Test channel', isTest: true },
+      { id: 'one', title: 'One', isTest: false },
+    ];
+    const matches = (row: { isTest: boolean }, where: { isTest?: boolean }) =>
+      where.isTest === undefined || row.isTest === where.isTest;
+    prisma.telegramChannel.findMany.mockImplementation(
+      ({ where }: { where: { isTest?: boolean } }) =>
+        Promise.resolve(rows.filter((row) => matches(row, where))),
+    );
+    prisma.telegramChannel.findFirst.mockImplementation(
+      ({ where }: { where: { id: string; isTest?: boolean } }) =>
+        Promise.resolve(
+          rows.find((row) => row.id === where.id && matches(row, where)) ??
+            null,
+        ),
+    );
+    const settings = await service.settings('user');
+    expect(settings.channels.map(({ title }) => title)).toEqual(['One']);
+    await expect(service.preview('user', 'test')).rejects.toThrow(
+      'Channel is unavailable',
+    );
+  });
+
   it('rejects an exclusion or preview belonging to another workspace', async () => {
     const { service, prisma } = setup();
     await expect(
@@ -137,6 +163,17 @@ describe('publication notification settings', () => {
     const { service, prisma } = setup();
     const preview = await service.preview('user', 'one');
     expect(preview.autopilot[0].text).toBe('One');
+    expect(preview.autopilot).toContainEqual(
+      expect.objectContaining({
+        text: 'Общее планирование · $0.01',
+        icon: expect.objectContaining({
+          telegramCustomEmojiId: expect.stringMatching(/^\d+$/u),
+          telegramCustomEmojiAssetUrl: expect.stringContaining(
+            'data:image/svg+xml,',
+          ),
+        }),
+      }),
+    );
     expect(preview.autopilotError.at(-1)?.text).toBe('Ошибки · 6');
     expect(preview.autopilotError.map(({ text }) => text)).toEqual(expect.arrayContaining([
       'Готовые публикации · $0.16', 'Публикации с ошибками · $0.05', 'Всего · $0.22',

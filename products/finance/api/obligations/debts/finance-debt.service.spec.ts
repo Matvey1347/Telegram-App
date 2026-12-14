@@ -1,4 +1,4 @@
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { FinanceDebtService } from '@consumer-finance/api/obligations/debts/finance-debt.service';
 
@@ -189,11 +189,13 @@ describe('FinanceDebtService', () => {
 
   it('removes a debt and its exclusive ledger transactions atomically', async () => {
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
       financeDebt: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'debt-1',
           version: 1,
           settlementReceipts: [],
+          growths: [],
           originTransactionId: 'origin-transaction',
           settlementTransactionId: 'settlement-transaction',
         }),
@@ -217,13 +219,14 @@ describe('FinanceDebtService', () => {
       deleted: true,
     });
     expect(tx.financeDebt.deleteMany).toHaveBeenCalledWith({
-      where: { id: 'debt-1', profileId: 'profile-1', version: 1 },
+      where: expect.objectContaining({ id: 'debt-1', profileId: 'profile-1', version: 1, growths: { none: {} } }),
     });
     expect(tx.financeTransaction.updateMany).toHaveBeenCalledWith({
       where: {
         id: { in: ['settlement-transaction', 'origin-transaction'] },
         profileId: 'profile-1',
         deletedAt: null,
+        debtGrowths: { none: {} },
       },
       data: { deletedAt: expect.any(Date) },
     });
@@ -232,11 +235,13 @@ describe('FinanceDebtService', () => {
 
   it('keeps a shared-expense transaction when another debt still originates from it', async () => {
     const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
       financeDebt: {
         findFirst: jest.fn().mockResolvedValue({
           id: 'debt-1',
           version: 1,
           settlementReceipts: [],
+          growths: [],
           originTransactionId: 'shared-transaction',
           settlementTransactionId: null,
         }),
@@ -418,6 +423,38 @@ describe('FinanceDebtService', () => {
     expect(ledger.prepareTransactionRateSource).not.toHaveBeenCalled();
     expect(ledger.createTransactionInTransaction).not.toHaveBeenCalled();
     expect(delivery.enqueueInTransaction).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    [{ amount: '60' }, 'amount'],
+    [{ direction: 'OWED_TO_ME' }, 'direction'],
+    [{ accountId: 'other-account' }, 'account'],
+  ])('rejects a linked growth debt change: %s', async (change) => {
+    const tx = {
+      financeDebt: { findFirst: jest.fn().mockResolvedValue(debtRow({ growths: [{ id: 'growth' }] })), updateMany: jest.fn() },
+      financeProfile: { findUnique: jest.fn().mockResolvedValue(obligationProfile()) },
+      financeAccount: { findFirst: jest.fn().mockResolvedValue({ id: change.accountId || account.id, currency: 'EUR' }) },
+    };
+    const service = new FinanceDebtService({ $transaction: (fn: any) => fn(tx) } as never, {} as never, {} as never, {} as never);
+    await expect(service.update('profile-1', 'debt-1', { ...inputDebt(), ...change } as any)).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.financeDebt.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('preserves debt growth when the debt has settlement history', async () => {
+    const tx = {
+      $executeRaw: jest.fn().mockResolvedValue(1),
+      financeDebt: {
+        findFirst: jest.fn().mockResolvedValue({
+          id: 'debt-1',
+          settlementReceipts: [{ id: 'settlement' }],
+          growths: [{ transactionId: 'growth-expense' }],
+        }),
+        deleteMany: jest.fn(),
+      },
+    };
+    const service = new FinanceDebtService({ $transaction: (fn: any) => fn(tx) } as never, {} as never, {} as never, {} as never);
+    await expect(service.remove('profile-1', 'debt-1')).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.financeDebt.deleteMany).not.toHaveBeenCalled();
   });
 
   it('performs zero writes and creates no delivery for a no-op edit', async () => {
@@ -690,6 +727,7 @@ describe('FinanceDebtService', () => {
           amount: new Prisma.Decimal(50),
           balanceBefore: new Prisma.Decimal(50),
           balanceAfter: new Prisma.Decimal(0),
+          debtVersion: 2,
           response: result,
         }),
       });

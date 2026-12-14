@@ -55,6 +55,7 @@ export async function readFinanceSettlementHistory(
       currency: true,
       balanceBefore: true,
       balanceAfter: true,
+      debtVersion: true,
       occurredAt: true,
       createdAt: true,
       transaction: {
@@ -78,6 +79,7 @@ export async function readFinanceSettlementHistory(
     currency: row.currency,
     balanceBefore: row.balanceBefore.toString(),
     balanceAfter: row.balanceAfter.toString(),
+    ...(row.debtVersion == null ? {} : { debtVersion: row.debtVersion }),
     occurredAt: row.occurredAt.toISOString(),
     createdAt: row.createdAt.toISOString(),
     valuation: {
@@ -187,6 +189,7 @@ export async function writeFinanceSettlementHistory(input: {
         currency: entry.currency,
         balanceBefore: entry.balanceBefore,
         balanceAfter: entry.balanceAfter,
+        debtVersion: entry.debtVersion,
         occurredAt: new Date(entry.occurredAt),
         createdAt: new Date(entry.createdAt),
       };

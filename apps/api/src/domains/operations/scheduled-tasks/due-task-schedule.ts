@@ -11,6 +11,7 @@ import {
   adPlacementLifecycleReadyWhere,
   managedPostIdentityCandidateWhere,
   managedPostIdentityReadyWhere,
+  managedPostScheduleIntentWhere,
 } from './due-work-predicates';
 import { Prisma } from '@prisma/client';
 
@@ -256,6 +257,7 @@ export class DueTaskSchedule {
       futureIdentity,
       unverifiedBackoff,
       missingBackoff,
+      scheduleIntent,
     ] = await Promise.all([
       db.telegramManagedPost.findFirst({
         where: managedPostIdentityReadyWhere(now),
@@ -327,6 +329,12 @@ export class DueTaskSchedule {
           telegramIdVerificationStatus: true,
         },
       }),
+      // A move request is read back from Telegram at its planned time.
+      this.prisma.telegramManagedPost.findFirst({
+        where: managedPostScheduleIntentWhere,
+        orderBy: { scheduleCheckAt: 'asc' },
+        select: { scheduleCheckAt: true },
+      }),
     ]);
     const readyAt = ready
       ? ready.telegramIdLastCheckedAt
@@ -360,6 +368,7 @@ export class DueTaskSchedule {
       unverifiedBackoffAt,
       missingBackoffAt,
       autoDelete?.deleteAt ?? null,
+      scheduleIntent?.scheduleCheckAt ?? null,
     ]);
   }
 

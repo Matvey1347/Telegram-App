@@ -116,7 +116,9 @@ export class ResponseCacheInterceptor implements NestInterceptor {
       /^\/(?:api\/)?telegram-channel-message-templates\/[^/?]+(?:\?|$)/.test(url) ||
       /^\/(?:api\/)?telegram-channels\/[^/]+\/ai-posting\/test-runs(?:[/?]|$)/.test(url) ||
       /^\/(?:api\/)?operations\/ai(?:\?|\/|$)/.test(url) ||
-      /^\/(?:api\/)?operations\/notifications(?:\?|\/|$)/.test(url)
+      /^\/(?:api\/)?operations\/notifications(?:\?|\/|$)/.test(url) ||
+      // Progress is written by the job runner, not by a request of this user.
+      /^\/(?:api\/)?workspace-jobs(?:\?|\/|$)/.test(url)
     ) {
       return true;
     }

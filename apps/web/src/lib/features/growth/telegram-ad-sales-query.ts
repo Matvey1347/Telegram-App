@@ -12,6 +12,7 @@ import {
   dashboardKeys,
   memberFinanceKeys,
   networkKeys,
+  telegramAdSalesKeys as sharedAdSalesKeys,
   telegramChannelKeys,
   telegramPostKeys,
   telegramPublicationScheduleKeys,
@@ -161,11 +162,13 @@ export function reconcileTelegramAdSaleCache(
 ) {
   void invalidateCrmPurchasesForSale(queryClient, change.type === "delete" ? change.saleId : change.sale.id, change.type === "delete" ? undefined : change.sale.advertiserId);
   if (change.type === "delete") {
+    queryClient.removeQueries({ queryKey: sharedAdSalesKeys.campaignTrackingRoot(change.saleId) });
     queryClient.removeQueries({
       queryKey: telegramAdSalesKeys.detail(change.saleId),
       exact: true,
     });
   } else {
+    void queryClient.invalidateQueries({ queryKey: sharedAdSalesKeys.campaignTrackingRoot(change.sale.id) });
     queryClient.setQueryData(
       telegramAdSalesKeys.detail(change.sale.id),
       change.sale,
@@ -249,6 +252,9 @@ export async function invalidateTelegramAdSaleReads(
           queryClient.invalidateQueries({
             queryKey: telegramAdSalesKeys.detail(options.saleId),
             exact: true,
+          }),
+          queryClient.invalidateQueries({
+            queryKey: sharedAdSalesKeys.campaignTrackingRoot(options.saleId),
           }),
         ]
       : []),

@@ -39,10 +39,12 @@ import { ApplicationLogsModule } from './domains/operations/application-logs/app
 import { StreamModule } from './common/stream/stream.module';
 import { TelegramAdSalesModule } from './domains/telegram/telegram-ad-sales/telegram-ad-sales.module';
 import { ScheduledTasksModule } from './domains/operations/scheduled-tasks/scheduled-tasks.module';
+import { OperationsShutdownService } from './domains/operations/operations-shutdown.service';
 import { TelegramSystemBotModule } from './domains/telegram/telegram-system-bot/telegram-system-bot.module';
 import { BotBillingModule } from './domains/telegram/bot-billing/bot-billing.module';
 import { TelegramCustomEmojiModule } from './domains/telegram/telegram-custom-emoji/telegram-custom-emoji.module';
 import { TrashModule } from './domains/operations/trash/trash.module';
+import { WorkspaceJobsModule } from './domains/operations/workspace-jobs/workspace-jobs.module';
 import { TelegramCrmModule } from './domains/telegram/telegram-crm/telegram-crm.module';
 import { OperationsNotificationsModule } from './domains/operations/notifications/operations-notifications.module';
 import { MemberFinanceModule } from './domains/finance/member-finance/member-finance.module';
@@ -97,9 +99,13 @@ import { TelegramChannelMessageTemplatesModule } from './domains/telegram/telegr
     BotBillingModule,
     TelegramCustomEmojiModule,
     TrashModule,
+    WorkspaceJobsModule,
   ],
   controllers: [AppController],
-  providers: [{ provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor }],
+  providers: [
+    OperationsShutdownService,
+    { provide: APP_INTERCEPTOR, useClass: ResponseCacheInterceptor },
+  ],
 })
 export class AppModule implements NestModule {
   configure(consumer: MiddlewareConsumer) {

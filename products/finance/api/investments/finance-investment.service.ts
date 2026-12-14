@@ -4,7 +4,6 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '@api/common/currency-conversion.service';
 import { PrismaService } from '@api/prisma/prisma.service';
 import {
@@ -29,6 +28,7 @@ import {
 } from '@consumer-finance/api/investments/finance-investment-view';
 import { FinanceInvestmentValuationService } from '@consumer-finance/api/investments/finance-investment-valuation.service';
 import { FinanceInvestmentCashFlowService } from '@consumer-finance/api/investments/finance-investment-cash-flow.service';
+import { financePositiveAmount } from '@consumer-finance/api/ledger/finance-positive-amount';
 
 type InvestmentWriteRow = {
   currency: string;
@@ -422,10 +422,7 @@ export class FinanceInvestmentService {
   }
 
   private positive(value: string, field: string) {
-    const amount = new Prisma.Decimal(value);
-    if (!amount.isFinite() || !amount.isPositive())
-      throw new BadRequestException(`${field} must be positive`);
-    return amount;
+    return financePositiveAmount(value, `${field} must be positive`);
   }
 
   private note(value?: string | null) {

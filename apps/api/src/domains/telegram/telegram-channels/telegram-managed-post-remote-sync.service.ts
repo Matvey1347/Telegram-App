@@ -74,6 +74,8 @@ export class TelegramManagedPostRemoteSyncService {
     let current = 0;
     for (const post of posts) {
       current += 1;
+      if (post.status === 'SCHEDULED' && post.scheduleMode === 'LOCAL')
+        continue;
       const scheduledPostIds =
         post.status === TelegramManagedPostStatus.SCHEDULED
           ? [...(post.telegramScheduledMessageIds ?? [])]

@@ -1,8 +1,9 @@
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { managedPostDeliveryContext } from './telegram-managed-post-delivery-context';
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { ConflictException, Injectable, Logger } from '@nestjs/common';
 import {
+  Prisma,
   TelegramManagedPostIdVerificationStatus,
   TelegramManagedPostLinkSource,
   TelegramManagedPostRemoteStatus,
@@ -12,6 +13,7 @@ import {
 import { PrismaService } from '../../../prisma/prisma.service';
 import { TelegramBotApiClient } from '@api/telegram/shared/bot/telegram-bot-api.client';
 import { TelegramMtprotoClient } from '@api/telegram/shared/mtproto/telegram-mtproto.client';
+import { telegramReadFailureClass } from '@api/telegram/shared/mtproto/telegram-read-failure-class';
 import { TelegramSourceAccessService } from '@api/telegram/shared/imports/telegram-source-access.service';
 import {
   PublishTelegramManagedPostDto,
@@ -32,9 +34,18 @@ import { requireNonBatchManagedPosts } from './telegram-managed-post-ownership';
 import { nativeScheduleContentMatches } from './telegram-managed-post-rescheduler-repair';
 import type { TelegramManagedPost } from '@prisma/client';
 import { publicationScheduleTimeAtInstant } from './telegram-publication-schedule-times';
+import {
+  missingNativeDraftGuard,
+  missingDraftNote,
+  verifyMissingNativeDraft,
+} from './telegram-managed-post-missing-draft';
 
 @Injectable()
 export class TelegramManagedPostPublicationService {
+  private readonly logger = new Logger(
+    TelegramManagedPostPublicationService.name,
+  );
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mtprotoClient: TelegramMtprotoClient,
@@ -353,6 +364,35 @@ export class TelegramManagedPostPublicationService {
     return publicationScheduleTimeAtInstant(scheduledAt, timezone) === time;
   }
 
+  /**
+   * Read-only reconciliation of a native schedule whose instant has passed.
+   * Never sends, schedules or deletes anything: it only reports whether the
+   * stored scheduled message IDs are still queued at Telegram.
+   */
+  public async inspectPastNativeSchedule(
+    workspaceId: string,
+    post: Pick<TelegramManagedPost, 'telegramChannelId' | 'sourceId' | 'telegramScheduledMessageIds'> & {
+      telegramChannel: { username: string | null; telegramChatId: string | null };
+    },
+  ): Promise<'STILL_SCHEDULED' | 'NOT_IN_QUEUE'> {
+    if (!post.sourceId) throw new Error('Scheduled post has no MTProto source');
+    const channel = this.telegramChannelAccessService.mtprotoChannelReference(post.telegramChannel);
+    const account = await this.telegramChannelAccessService.connectedAccount(
+      workspaceId,
+      post.telegramChannelId,
+      post.sourceId,
+    );
+    const queue = await this.mtprotoClient.getScheduledHistory({
+      ...this.telegramChannelAccessService.accountCredentials(account),
+      channel,
+      requireDeletionAccess: false,
+    });
+    const queued = new Set(queue.map((message) => message.id));
+    return post.telegramScheduledMessageIds.some((id) => queued.has(id))
+      ? 'STILL_SCHEDULED'
+      : 'NOT_IN_QUEUE';
+  }
+
   public async cancelScheduledManagedPost(
     workspaceId: string,
     post: Pick<TelegramManagedPost, 'id' | 'telegramChannelId' | 'sourceType' | 'sourceId' |
@@ -442,9 +482,22 @@ export class TelegramManagedPostPublicationService {
         post.sourceId,
       );
       const credentials = this.telegramChannelAccessService.accountCredentials(account);
-      const queue = await this.mtprotoClient.getScheduledHistory({
-        ...credentials, channel: channelReference, requireDeletionAccess: true,
-      });
+      let queue: Awaited<
+        ReturnType<TelegramMtprotoClient['getScheduledHistory']>
+      >;
+      try {
+        queue = await this.mtprotoClient.getScheduledHistory({
+          ...credentials,
+          channel: channelReference,
+          requireDeletionAccess: true,
+        });
+      } catch (error) {
+        // The class only: the exception text can carry session material.
+        this.logger.warn(
+          `Sender queue read failed before cancellation: channel=${post.telegramChannelId} account=${post.sourceId} class=${telegramReadFailureClass(error)}`,
+        );
+        throw error;
+      }
       const planned = Math.floor(scheduleAt.getTime() / 1000);
       if (!nativeScheduleContentMatches(post, queue) ||
           !post.telegramScheduledMessageIds.every((id) => {
@@ -479,6 +532,7 @@ export class TelegramManagedPostPublicationService {
     userId: string,
     channelId: string,
     postId: string,
+    onlyIfMissing = false,
   ) {
     const workspaceId =
       await this.telegramChannelsSupportService.workspace(userId);
@@ -492,7 +546,16 @@ export class TelegramManagedPostPublicationService {
       include: { telegramChannel: true },
     });
     if (!post) throw managedPostNotFound();
-    if (post.status !== TelegramManagedPostStatus.SCHEDULED) {
+    if (onlyIfMissing && post.status === 'DRAFT' && post.lastTelegramSyncNote === missingDraftNote) {
+      const canonical = await this.prisma.telegramManagedPost.findUnique({
+        where: { id: postId, workspaceId, telegramChannelId: channelId },
+        include: this.managedPostInclude,
+      });
+      if (!canonical) throw managedPostNotFound();
+      const [hydrated] = await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons([canonical]);
+      return hydrated;
+    }
+    if (post.status !== 'SCHEDULED' && !(onlyIfMissing && post.status === 'FAILED')) {
       throw telegramPostsBadRequest(
         'TELEGRAM_POST_NOT_SCHEDULED',
         'Only scheduled posts can be returned to draft',
@@ -504,13 +567,29 @@ export class TelegramManagedPostPublicationService {
         'Posts created in Telegram cannot be returned to draft from the editor',
       );
     }
-    const cancellation = await this.cancelScheduledManagedPost(workspaceId, post);
+    if (onlyIfMissing) {
+      await verifyMissingNativeDraft(post, this.telegramChannelAccessService, this.mtprotoClient);
+    }
+    const cancellation = onlyIfMissing
+      ? undefined
+      : await this.cancelScheduledManagedPost(workspaceId, post);
     const draftPost = await this.prisma.$transaction(async (tx) => {
+      const guard = onlyIfMissing ? await missingNativeDraftGuard(tx, post) : {};
+      const beforeDraft = onlyIfMissing && post.publicationSlotId
+        ? {
+            ...post,
+            lastTelegramSyncNote: [
+              post.lastTelegramSyncNote,
+              `Previous publication slot ID ${post.publicationSlotId}.`,
+            ].filter(Boolean).join('\n'),
+          }
+        : post;
       await this.telegramManagedPostRevisionStore.createManagedPostRevision(
         tx,
-        post,
-        'before_return_to_draft',
+        beforeDraft,
+        onlyIfMissing ? 'before_return_missing_native_to_draft' : 'before_return_to_draft',
         userId,
+        ...(onlyIfMissing ? [true] as const : []),
       );
       const updated = await tx.telegramManagedPost.update({
         where: {
@@ -519,6 +598,7 @@ export class TelegramManagedPostPublicationService {
           telegramScheduledMessageIds: { equals: post.telegramScheduledMessageIds },
           ...(cancellation ? {} : { updatedAt: post.updatedAt }),
           deliveryClaimOwner: cancellation ?? null,
+          ...guard,
         },
         data: {
           status: TelegramManagedPostStatus.DRAFT,
@@ -542,12 +622,14 @@ export class TelegramManagedPostPublicationService {
           publishMode: null,
           lastError: null,
           lastTelegramSyncedAt: new Date(),
-          lastTelegramSyncNote:
-            'Scheduled Telegram post was cancelled and returned to draft from the editor.',
+          lastTelegramSyncNote: onlyIfMissing
+            ? missingDraftNote
+            : 'Scheduled Telegram post was cancelled and returned to draft from the editor.',
+          ...(onlyIfMissing ? { statusPosition: null } : {}),
         },
         include: this.managedPostInclude,
       });
-      if (post.groupId) {
+      if (!onlyIfMissing && post.groupId) {
         await this.telegramPostGroupsService.normalizePostGroupNumbering(
           tx,
           post.groupId,
@@ -559,6 +641,11 @@ export class TelegramManagedPostPublicationService {
       });
       if (!canonical) throw managedPostNotFound();
       return canonical;
+    }, onlyIfMissing ? { isolationLevel: Prisma.TransactionIsolationLevel.Serializable } : undefined).catch((error: unknown) => {
+      if (onlyIfMissing && error instanceof Prisma.PrismaClientKnownRequestError && ['P2025', 'P2034'].includes(error.code)) {
+        throw new ConflictException('The schedule revision or delivery state changed before it could be returned to draft.');
+      }
+      throw error;
     });
     const [hydrated] =
       await this.telegramManagedPostGroupPresentationService.attachManagedPostIcons(

@@ -48,6 +48,9 @@ export const memberFinanceKeys = {
 
 export const telegramAdSalesKeys = {
   workspaceSettings: () => ["telegram-ad-sales", "workspace-settings"] as const,
+  campaignTrackingRoot: (saleId: string) => ["telegram-ad-sales", "campaign-tracking", saleId] as const,
+  campaignTracking: (saleId: string, workspaceId: string | undefined) =>
+    [...telegramAdSalesKeys.campaignTrackingRoot(saleId), workspaceId] as const,
 };
 
 export const dashboardKeys = {
@@ -412,6 +415,12 @@ export const botAdsKeys = {
     ["bot-ads", workspaceId, botId, environment, "promos"] as const,
   links: (workspaceId: string, botId: string, environment: string) =>
     ["bot-ads", workspaceId, botId, environment, "links"] as const,
+};
+
+export const workspaceJobKeys = {
+  all: ["workspace-jobs"] as const,
+  active: () => ["workspace-jobs", "active"] as const,
+  detail: (id: string) => ["workspace-jobs", "detail", id] as const,
 };
 
 export const publicationNotificationKeys = {

@@ -17,6 +17,7 @@ const IMPORT_SECTIONS = [
   'reminders',
   'debts',
   'debtSettlementHistory',
+  'debtGrowths',
   'regularPayments',
   'savingsGoals',
   'savingsMovements',
@@ -37,11 +38,9 @@ export function financeDocumentCounts(
 ): ConsumerFinanceImportResult['counts'] {
   const counts: ConsumerFinanceImportResult['counts'] = {};
   for (const section of IMPORT_SECTIONS) {
-    if (section === 'debtSettlementHistory') {
+    if (section === 'debtSettlementHistory' || section === 'debtGrowths') {
       const count =
-        document.version === 2
-          ? (document.data.debtSettlementHistory?.length ?? 0)
-          : 0;
+        document.version === 2 ? (document.data[section]?.length ?? 0) : 0;
       if (count) counts[section] = count;
       continue;
     }

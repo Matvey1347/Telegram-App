@@ -2,7 +2,7 @@
 import { TelegramManagedPostCalendarService } from './telegram-managed-post-calendar.service';
 
 describe('TelegramManagedPostCalendarService', () => {
-  it('checks the response cache before source reads and performs no writes', async () => {
+  it.each([true, false])('caches calendar isTest=%s', async (isTest) => {
     const cache = new Map<string, unknown>();
     const responseCache = {
       getOrSet: jest.fn(
@@ -29,7 +29,7 @@ describe('TelegramManagedPostCalendarService', () => {
       invalidateTelegramChannelReadCache: jest.fn(),
     };
     const catalog = {
-      findOne: jest.fn().mockResolvedValue({ id: 'channel-1' }),
+      findOne: jest.fn().mockResolvedValue({ id: 'channel-1', isTest }),
     };
     const service = new TelegramManagedPostCalendarService(
       prisma as any,
@@ -53,6 +53,7 @@ describe('TelegramManagedPostCalendarService', () => {
       query,
     );
 
+    expect(first.channelIsTest).toBe(isTest);
     expect(second).toEqual(first);
     expect(prisma.telegramManagedPost.findMany).toHaveBeenCalledTimes(1);
     expect(prisma.telegramManagedPost.count).toHaveBeenCalledTimes(1);

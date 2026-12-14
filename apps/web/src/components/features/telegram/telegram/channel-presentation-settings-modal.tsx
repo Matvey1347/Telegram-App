@@ -20,6 +20,7 @@ import {
 import { useAppToast } from "@/providers/toast-provider";
 import type { ChannelSettingsDraft } from "./channel-settings-draft";
 import { useTelegramInviteLinkOptions } from "@/lib/features/telegram/use-telegram-invite-link-options";
+import { telegramMessageTemplateKeys } from "@/lib/features/telegram/telegram-channel-message-templates-api";
 import { useRegisterTelegramInviteLink } from "@/lib/features/telegram/use-register-telegram-invite-link";
 import { ChannelInviteLinkSelectField } from "./channel-invite-link-select-field";
 import { TelegramInviteLinkMaintenanceModal } from "./telegram-invite-link-maintenance-modal";
@@ -235,6 +236,10 @@ export function ChannelPresentationSettingsModal({
         // A campaign tracks the channel's selected system bot link.  Refetch
         // open campaign cards immediately after that role changes.
         queryClient.invalidateQueries({ queryKey: adCampaignKeys.list() }),
+        // Saved messages read each channel's invite links from this source.
+        queryClient.invalidateQueries({
+          queryKey: telegramMessageTemplateKeys.sources(),
+        }),
       ]);
       pushToast("Channel appearance saved", "success");
       onClose();

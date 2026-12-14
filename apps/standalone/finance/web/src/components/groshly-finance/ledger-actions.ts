@@ -9,6 +9,8 @@ import type {
   ConsumerFinanceStartup,
 } from "@telegram-system/shared";
 import { consumerFinanceKeys } from "@consumer-finance/web/lib/query/consumer-finance-query-keys";
+import { parseMoneyInput } from "../../groshly/money-input";
+import { splitAmountEqually } from "./category-split";
 import { groshlySnapshot } from "./snapshot";
 import type { GroshlyReadModel } from "./use-read-model";
 
@@ -137,13 +139,21 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
       accountId: string;
       amount: string | number;
       categoryId?: string | null;
+      /** Extra categories of one expense; the amount is split equally. */
+      extraCategoryIds?: string[];
+      /** The edited expense was split; a single category must clear its items. */
+      hadSplits?: boolean;
       date?: string;
       emoji?: string | null;
       fromId: string;
       necessity?: string;
       receivedAmount?: string | number;
       sharedEnabled?: boolean;
-      sharedRows?: { amount: string | number; person: string }[];
+      sharedRows?: {
+        amount: string | number;
+        person?: string;
+        debtId?: string;
+      }[];
       title: string;
       toId: string;
       type: string;
@@ -206,37 +216,69 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
           botId,
           payload,
         );
-    } else if (
-      draft.sharedEnabled &&
-      Array.isArray(draft.sharedRows) &&
-      draft.sharedRows.length
-    ) {
+    } else if (draft.sharedEnabled) {
       if (editing?.id)
         throw new Error("Shared expense edits are not supported");
-      const shares = draft.sharedRows.filter((row) => Number(row.amount) > 0);
+      const shares = (draft.sharedRows ?? []).map((row) => ({
+        ...row,
+        amount: parseMoneyInput(row.amount),
+      }));
+      if (!shares.length || shares.some((row) => !(row.amount > 0))) {
+        throw new Error("Enter a complete positive amount for each participant");
+      }
+      const debts =
+        (
+          queryClient.getQueryData<NonNullable<typeof obligations.data>>(
+            obligationsKey,
+          ) ?? obligations.data
+        )?.debts.items ?? [];
+      // The own share is not sent: the server derives it exactly, and a float
+      // subtraction here (1000 - 666.66) used to make it reject the payment.
       await consumerFinanceObligationsApi.createSharedExpense(botId, {
         accountId: draft.accountId,
         categoryId: draft.categoryId || undefined,
         amount: String(draft.amount),
-        ownShare: String(
-          Math.max(
-            0,
-            Number(draft.amount) -
-              shares.reduce((sum, row) => sum + Number(row.amount), 0),
-          ),
-        ),
         description: draft.title,
         occurredAt,
-        participants: shares.map((row) => ({
-          name: row.person,
-          amount: String(row.amount),
-          dueDate: draft.date || new Date().toISOString().slice(0, 10),
-        })),
+        participants: shares.map((row) => {
+          const debtId = row.debtId === "new" ? undefined : row.debtId;
+          const debt = debtId ? debts.find((item) => item.id === debtId) : undefined;
+          if (debtId && debt?.status !== "OPEN")
+            throw new Error("The selected debt is no longer available");
+          return {
+            ...(debtId ? { debtId } : {}),
+            name: debt?.name ?? row.person ?? "",
+            amount: String(row.amount),
+            dueDate: draft.date || new Date().toISOString().slice(0, 10),
+          };
+        }),
       });
     } else {
+      const splits =
+        draft.type === "expense" && draft.categoryId
+          ? splitAmountEqually(draft.amount, [
+              draft.categoryId,
+              ...(draft.extraCategoryIds ?? []),
+            ])
+          : [];
+      const accountCurrency =
+        financeData.data.accounts.find((row) => row.id === draft.accountId)
+          ?.currency ?? "";
       const payload = {
         accountId: draft.accountId,
         categoryId: draft.categoryId || undefined,
+        ...(splits.length > 1
+          ? {
+              items: splits.map((split) => ({
+                displayName: draft.title || "—",
+                totalAmount: split.amount,
+                currency: accountCurrency,
+                categoryId: split.categoryId,
+              })),
+            }
+          : draft.hadSplits && editing?.id
+            ? { items: [] }
+            : {}),
         type:
           draft.type === "income" ? ("INCOME" as const) : ("EXPENSE" as const),
         amount: String(draft.amount),
@@ -374,12 +416,18 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
   const deleteLedgerEntry = async ({
     id,
     type,
+    growthDebtId,
   }: {
     id: string;
     type: string;
+    growthDebtId?: string;
   }) => {
     if (type === "transfer") {
       await consumerFinanceLedgerApi.deleteTransfer(botId, id);
+      return refreshSnapshot();
+    }
+    if (growthDebtId) {
+      await consumerFinanceObligationsApi.deleteSharedExpense(botId, growthDebtId, id);
       return refreshSnapshot();
     }
     await consumerFinanceLedgerApi.deleteTransaction(botId, id);
