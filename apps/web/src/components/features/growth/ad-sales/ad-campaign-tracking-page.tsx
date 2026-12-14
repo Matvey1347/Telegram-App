@@ -1,8 +1,20 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import type { AdCampaignTracking } from "@telegram-system/shared";
+import type {
+  AdCampaignTracking,
+  AdCampaignTrackingPoint,
+} from "@telegram-system/shared";
+import {
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import { AppShell } from "@/components/layout/app-shell";
 import {
   Card,
@@ -11,9 +23,10 @@ import {
   ErrorState,
   LoadingState,
   PageHeader,
+  Select,
 } from "@/components/ui/primitives";
 import { telegramAdSalesApi } from "@/lib/api";
-import { formatDateTime } from "@/lib/date-format";
+import { formatDate, formatDateTime } from "@/lib/date-format";
 import { telegramAdSalesKeys } from "@/lib/query-keys";
 import { useAppShellWorkspace } from "@/providers/app-shell-workspace";
 import { useI18n } from "@/providers/i18n-provider";
@@ -55,7 +68,7 @@ export function AdCampaignTrackingReport({ saleId }: { saleId: string }) {
         action={
           <Link
             href={`/ad-sales/sales?saleId=${encodeURIComponent(saleId)}`}
-            className="min-h-10 items-center rounded-lg border border-neutral-700 px-3 text-sm hover:bg-neutral-800"
+            className="inline-flex min-h-10 items-center rounded-lg border border-neutral-700 px-3 text-sm hover:bg-neutral-800"
           >
             {t("adTracking.back")}
           </Link>
@@ -83,10 +96,13 @@ function CampaignTrackingBody({
   timezone?: string;
 }) {
   const { t, locale } = useI18n();
+  const [selectedId, setSelectedId] = useState("");
   const number = new Intl.NumberFormat(locale);
   const views = (value: number | null) =>
     value === null ? "—" : number.format(value);
   const published = report.placements.filter(({ publishedAt }) => publishedAt);
+  const selectable = published.filter(({ series }) => series.length > 0);
+  const selected = selectable.find(({ id }) => id === selectedId);
   const channels = new Map(
     report.channels.map(({ channelId, title }) => [channelId, title]),
   );
@@ -96,6 +112,7 @@ function CampaignTrackingBody({
       preview || t("adTracking.media"),
     ]),
   );
+  const series = selected?.series ?? report.timeline;
   const measured = published.filter(({ views }) => views !== null).length;
 
   return (
@@ -131,6 +148,39 @@ function CampaignTrackingBody({
         <EmptyState text={t("adTracking.noPlacements")} />
       ) : (
         <>
+          <Card>
+            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+              <h3 className="text-lg font-semibold">
+                {t("adTracking.timeline")}
+              </h3>
+              {selectable.length > 0 && (
+                <Select
+                  className="w-full sm:w-64"
+                  aria-label={t("adTracking.series")}
+                  value={selected?.id ?? ""}
+                  onChange={(event) => setSelectedId(event.target.value)}
+                >
+                  <option value="">{t("adTracking.campaign")}</option>
+                  {selectable.map((row) => (
+                    <option
+                      value={row.id}
+                      key={row.id}
+                    >{`${channels.get(row.channelId) ?? "—"} · ${formatDateTime(row.publishedAt!, locale, timezone)}`}</option>
+                  ))}
+                </Select>
+              )}
+            </div>
+            {series.length ? (
+              <TrackingChart
+                series={series}
+                name={t("adTracking.views")}
+                locale={locale}
+                timezone={timezone}
+              />
+            ) : (
+              <EmptyState text={t("adTracking.noTimeline")} />
+            )}
+          </Card>
           <div className="grid min-w-0 gap-3 lg:grid-cols-2">
             <EntityCard className="min-w-0" title={t("adTracking.channels")}>
               <dl className="divide-y divide-neutral-800">
@@ -218,5 +268,79 @@ function CampaignTrackingBody({
         </>
       )}
     </div>
+  );
+}
+
+function TrackingChart({
+  series,
+  name,
+  locale,
+  timezone,
+}: {
+  series: AdCampaignTrackingPoint[];
+  name: string;
+  locale: string;
+  timezone?: string;
+}) {
+  const first = series[0].at;
+  const last = series[series.length - 1].at;
+  const sameDay =
+    formatDate(first, locale, timezone) === formatDate(last, locale, timezone);
+  const time = new Intl.DateTimeFormat(locale, {
+    hour: "2-digit",
+    minute: "2-digit",
+    timeZone: timezone,
+  });
+  const axisCount = new Intl.NumberFormat(locale, { notation: "compact" });
+  const count = new Intl.NumberFormat(locale);
+  return (
+    <figure className="h-60 min-w-0" aria-label={name}>
+      <ResponsiveContainer width="100%" height="100%">
+        <LineChart
+          data={series.map((point) => ({
+            ...point,
+            timestamp: Date.parse(point.at),
+          }))}
+        >
+          <XAxis
+            dataKey="timestamp"
+            type="number"
+            domain={["dataMin", "dataMax"]}
+            minTickGap={30}
+            tick={{ fill: "#a3a3a3", fontSize: 12 }}
+            tickFormatter={(value: number) =>
+              sameDay ? time.format(value) : formatDate(value, locale, timezone)
+            }
+          />
+          <YAxis
+            allowDecimals={false}
+            width={54}
+            tick={{ fill: "#a3a3a3", fontSize: 12 }}
+            tickFormatter={(value: number) => axisCount.format(value)}
+          />
+          <Tooltip
+            labelFormatter={(value) =>
+              formatDateTime(Number(value), locale, timezone)
+            }
+            formatter={(value) => count.format(Number(value))}
+            contentStyle={{
+              background: "#171717",
+              borderColor: "#404040",
+              borderRadius: 8,
+              color: "#f5f5f5",
+            }}
+          />
+          <Line
+            dataKey="views"
+            name={name}
+            type="stepAfter"
+            stroke="#38bdf8"
+            strokeWidth={2}
+            dot={series.length === 1}
+            isAnimationActive={false}
+          />
+        </LineChart>
+      </ResponsiveContainer>
+    </figure>
   );
 }
