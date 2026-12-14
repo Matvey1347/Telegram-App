@@ -109,13 +109,14 @@ describe('AdHypothesesService', () => {
     });
   });
 
-  it('classifies the average CPA and shows campaign KPI and peak in the selected currency', async () => {
+  it.each([false, true])('classifies average CPA and values campaign KPI (invite window: %s)', async (windowed) => {
     const placementDate = new Date('2026-07-26T08:00:00Z');
     const telegramChannel = { id: 'channel', kpiCurrency: 'USD', targetCpa: 1, stopCpa: 3 };
     const campaign = (id: string, price: number, joinedCount: number) => ({
       id, price, priceInPrimaryCurrency: price, currency: 'USD',
       joinedCount, placementDate, telegramChannel,
       inviteLinks: [{ id: `${id}-link`, joinedCount, requestedCount: 0 }],
+      _count: { inviteLinkWindows: windowed ? 1 : 0 },
     });
     const hypothesis = {
       id: 'hypothesis', telegramChannel,
@@ -137,9 +138,10 @@ describe('AdHypothesesService', () => {
     const detail = await service.getById('user-1', 'hypothesis', 'UAH');
     expect(detail.summary).toMatchObject({ avgCpaDisplay: 340, kpiStatus: 'bad' });
     expect(detail).toHaveProperty('campaigns.2.resultMoney', expect.objectContaining({
-      currency: 'UAH', cpa: 400, peakCpa: 200,
+      currency: 'UAH', cpa: 400, peakCpa: windowed ? null : 200,
       kpi: expect.objectContaining({ targetCpa: 40, stopCpaFrom: 120, status: 'bad' }),
     }));
+    expect(queryRaw).toHaveBeenCalledTimes(windowed ? 0 : 1);
   });
 
   it('lists hypotheses without wrapping read queries in a Prisma transaction', async () => {

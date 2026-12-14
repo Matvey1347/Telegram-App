@@ -36,12 +36,12 @@ export class AdCampaignDetailRead {
 
   private async shapeCampaign(
     row: any,
+    analytics: Awaited<ReturnType<typeof campaignDetailMetrics>>['analytics'],
     preloadedInviteLinkHistory?: CampaignInviteLinkHistoryPayload | null,
     admissionViewAnalytics?: ReturnType<
       typeof shapeAdmissionViewAnalytics
     > | null,
   ) {
-    const analytics = await campaignDetailMetrics(this.prisma, row);
     const linkedPromos = normalizeSelectionIds([
       row.promo?.id,
       ...(Array.isArray(row.promos)
@@ -232,8 +232,10 @@ export class AdCampaignDetailRead {
         30,
         new Map([[row.id, campaignJoinedCount]]),
       );
+    const { analytics, hasInviteWindows } = await campaignDetailMetrics(this.prisma, row);
     const campaign = await this.shapeCampaign(
       row,
+      analytics,
       buildCampaignInviteLinkHistoryPayload(
         {
           id: row.id,
@@ -251,14 +253,14 @@ export class AdCampaignDetailRead {
     );
     if (!displayCurrency) return campaign;
 
-    const history = await loadCampaignListHistorySummaries(this.prisma, workspaceId, [row]);
+    const history = hasInviteWindows ? undefined : await loadCampaignListHistorySummaries(this.prisma, workspaceId, [row]);
     const activeCpa = row.cappedActiveCpa ?? row.activeCpa;
     const [resultMoney] = await valueCampaignResults(this.conversion, workspaceId, displayCurrency, [{
       ...row,
       costAmount: campaign.costAmount,
       analytics: campaign.analytics,
       activeCpa: activeCpa == null ? null : Number(activeCpa),
-      inviteLinkHistorySummary: history.get(row.id),
+      inviteLinkHistorySummary: history?.get(row.id),
     }]);
     return { ...campaign, resultMoney };
   }

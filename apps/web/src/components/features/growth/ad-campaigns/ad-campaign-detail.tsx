@@ -86,7 +86,7 @@ function AdCampaignDetailContent({ id }: { id: string }) {
           </Link>
         }
       />
-      {isLoading ? <LoadingState /> : null}
+      {isLoading || !displayCurrency ? <LoadingState /> : null}
       {error ? (
         <ErrorState text="Failed to load campaign." />
       ) : null}
