@@ -222,9 +222,10 @@ export class FinanceDebtService {
       if (amount.decimalPlaces() > 30 || amount.gte('1e35'))
         throw new BadRequestException('Refund amount is outside the supported precision');
       const rate = rates.resolve(currency, account.currency, new Date(input.occurredAt)).rate;
-      const converted = new ExactDecimal(amount.toFixed()).mul(rate);
-      const received = converted.toDecimalPlaces(30);
-      if (received.lte(0) || converted.gt(share))
+      const received = currency === account.currency
+        ? new ExactDecimal(amount.toFixed())
+        : new ExactDecimal(amount.toFixed()).mul(rate).toDecimalPlaces(2);
+      if (received.lte(0) || received.gt(share))
         throw new BadRequestException('Refund exceeds the participant share or is too small to record');
       return {
         ...debt,

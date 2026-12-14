@@ -126,6 +126,25 @@ describe('shared expense with cash reimbursement', () => {
   });
 
   it.each([
+    ['0.24998', '120', true],
+    ['0.25002', '120', true],
+    ['0.25002', '120.03', false],
+  ])('validates a foreign refund at the expense precision (%s × %s)', async (rate, amount, fits) => {
+    const { share } = harness('PLN', rate);
+    const save = share({ amount: '120', participants: [{
+      name: 'Ana', amount: '30', refund: { accountId: 'cash', amount },
+    }] });
+    if (!fits) {
+      await expect(save).rejects.toThrow('Refund exceeds');
+      return;
+    }
+    await expect(save).resolves.toMatchObject({
+      debts: [],
+      transaction: { economicAmount: '90', refunds: [{ amountInExpenseCurrency: '30' }] },
+    });
+  });
+
+  it.each([
     ['cash', 'EUR', '0', 'positive'],
     ['cash', 'EUR', '-1', 'positive'],
     ['cash', 'EUR', '30.01', 'exceeds'],
