@@ -1,4 +1,5 @@
 import type { ResolvedEmoji } from "../resolved-emoji";
+import type { ConsumerFinanceExpenseParticipant } from "./debts";
 
 export type ConsumerFinanceAccountType = "CASH" | "CARD" | "SAVINGS" | "OTHER";
 export type ConsumerFinanceTransactionType = "INCOME" | "EXPENSE";
@@ -102,7 +103,7 @@ export type ConsumerFinanceTransaction = {
   originatedDebtId?: string;
   debtGrowths?: { debtId: string; name: string; amount: string }[];
   refundOfId?: string;
-  sharedParticipants?: import("./debts").ConsumerFinanceExpenseParticipant[];
+  sharedParticipants?: ConsumerFinanceExpenseParticipant[];
   refunds?: {
     id: string;
     name: string;

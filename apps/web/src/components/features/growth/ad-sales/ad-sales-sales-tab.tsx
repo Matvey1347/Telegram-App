@@ -6,6 +6,7 @@ import { Bot, MoreVertical, Pencil, Trash2 } from "lucide-react";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
 import { AdSaleOriginPreview } from "./ad-sale-origin";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { NativeMoney } from "@/components/ui/native-money";
 import { Pagination } from "@/components/ui/pagination";
 import {
@@ -270,6 +271,12 @@ export function SalesTab(props: {
                           <span className="text-sm font-semibold text-emerald-300">
                             Free
                           </span>
+                        ) : sale.displayReceived ? (
+                          sale.displayReceived.map((money) => (
+                            <span key={money.currency} className="block whitespace-nowrap font-semibold text-white">
+                              <DisplayMoneyAmount money={money} />
+                            </span>
+                          ))
                         ) : (
                           <NativeMoney
                             amount={receivedPayment.amount}

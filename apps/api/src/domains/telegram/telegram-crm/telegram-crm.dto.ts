@@ -37,6 +37,7 @@ const trimNullable = ({ value }: { value: unknown }) =>
   typeof value === 'string' ? value.trim() || null : value;
 
 export class CrmContactsQueryDto extends PaginationQueryDto {
+  @IsOptional() @Matches(/^[A-Z]{3}$/) displayCurrency?: string;
   @IsOptional() @IsString() @MaxLength(120) search?: string;
   @IsOptional() @IsIn(CRM_CONTACT_STAGES) stage?: CrmContactStage;
   @IsOptional() @IsString() ownerMemberId?: string;

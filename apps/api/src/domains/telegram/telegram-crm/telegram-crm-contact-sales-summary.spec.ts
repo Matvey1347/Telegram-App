@@ -25,6 +25,44 @@ describe('loadCrmContactSalesSummaries', () => {
       }),
     ).toBe(false);
   });
+  it('sums dated payments in the display currency and preserves payments without a rate', async () => {
+    const paidAt = new Date('2026-08-28T12:00:00.000Z');
+    const contacts = [{ id: 'contact', displayName: 'Buyer', companyName: null, telegramUsername: null }];
+    const findMany = jest.fn().mockResolvedValue([
+      {
+        advertiserId: 'contact',
+        createdAt: paidAt,
+        status: 'COMPLETED',
+        placements: [],
+        payments: [
+          { id: 'usd-payment', amount: new Prisma.Decimal(18), currency: 'USD', paidAt },
+          { id: 'uah-payment', amount: new Prisma.Decimal(62), currency: 'UAH', paidAt },
+          { id: 'eur-payment', amount: new Prisma.Decimal(5), currency: 'EUR', paidAt },
+        ],
+      },
+    ]);
+    const rates = {
+      getRate: jest.fn(async (from: string) => await Promise.resolve(from === 'USD' ? 41 : null)),
+    };
+    const prepareHistoricalRateSources = jest.fn().mockResolvedValue(
+      new Map([[paidAt.toISOString(), rates]]),
+    );
+
+    const result = await loadCrmContactSalesSummaries(
+      { telegramAdSale: { findMany } } as never,
+      'workspace',
+      contacts,
+      { target: 'UAH', conversion: { prepareHistoricalRateSources } as never },
+    );
+
+    expect(result.get('contact')?.revenueByCurrency).toEqual([
+      { currency: 'EUR', amount: '5', rateUnavailable: true },
+      { currency: 'UAH', amount: '800' },
+    ]);
+    expect(prepareHistoricalRateSources).toHaveBeenCalledTimes(1);
+    expect(rates.getRate).toHaveBeenCalledWith('USD', 'UAH');
+  });
+
   it('links legacy username Deals and preserves their real payment currencies', async () => {
     const findMany = jest.fn().mockResolvedValue([
       {
