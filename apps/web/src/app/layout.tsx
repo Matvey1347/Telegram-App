@@ -16,9 +16,9 @@ export const metadata: Metadata = {
     title: 'Nexeloq',
   },
   icons: {
-    icon: '/brand/favicon-prod.png',
-    shortcut: '/brand/favicon-prod.png',
-    apple: '/brand/nexeloq-apple-touch.png',
+    icon: '/brand/favicon-prod.png?v=2',
+    shortcut: '/brand/favicon-prod.png?v=2',
+    apple: '/brand/nexeloq-icon-v2-180.png',
   },
 };
 
