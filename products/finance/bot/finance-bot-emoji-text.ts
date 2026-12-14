@@ -3,13 +3,13 @@
  * into `{ text, entities }` with `renderEmojiText`. When the custom emoji is
  * unavailable (no id, or `enabled` is false) the plain emoji stays in the text.
  */
-const OPEN = "";
-const MID = "";
-const CLOSE = "";
-const MARK = new RegExp(`${OPEN}([^${MID}]*)${MID}([^${CLOSE}]*)${CLOSE}`, "g");
+const OPEN = '';
+const MID = '';
+const CLOSE = '';
+const MARK = new RegExp(`${OPEN}([^${MID}]*)${MID}([^${CLOSE}]*)${CLOSE}`, 'g');
 
 export type FinanceBotCustomEmojiEntity = {
-  type: "custom_emoji";
+  type: 'custom_emoji';
   offset: number;
   length: number;
   custom_emoji_id: string;
@@ -22,8 +22,8 @@ export function emojiMark(
     | undefined,
   fallback: string,
 ) {
-  const plain = icon?.type === "unicode" ? icon.value || fallback : fallback;
-  const id = icon?.type === "unicode" ? (icon.telegramCustomEmojiId ?? "") : "";
+  const plain = icon?.type === 'unicode' ? icon.value || fallback : fallback;
+  const id = icon?.type === 'unicode' ? (icon.telegramCustomEmojiId ?? '') : '';
   return `${OPEN}${id}${MID}${plain}${CLOSE}`;
 }
 
@@ -32,14 +32,14 @@ export function renderEmojiText(
   enabled = true,
 ): { text: string; entities?: FinanceBotCustomEmojiEntity[] } {
   const entities: FinanceBotCustomEmojiEntity[] = [];
-  let text = "";
+  let text = '';
   let last = 0;
   for (const match of marked.matchAll(MARK)) {
     text += marked.slice(last, match.index);
     const [whole, id, plain] = match;
     if (enabled && id && plain) {
       entities.push({
-        type: "custom_emoji",
+        type: 'custom_emoji',
         offset: text.length,
         length: plain.length,
         custom_emoji_id: id,
