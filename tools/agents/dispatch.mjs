@@ -9,7 +9,7 @@
 // exponentially.
 // Usage: dispatch.mjs [--once|--watch] [--dry-run]
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, loadavg } from "node:os";
 import { join } from "node:path";
 
@@ -27,9 +27,10 @@ const COMMON = `Ты исполнитель. Работай по AGENTS.md и do
 
 // Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
 // a prefix such as t3/), or a title starting with R<id>/V<id>.
+const TITLE_ID = /^(?:R|V|Task |Задача )(\d+)\b/;
 export function prTaskId(pr) {
-  const head = /^(?:[\w.-]+\/)?(?:r|v|task-)(\d+)-/i.exec(pr.head ?? "")?.[1];
-  return Number(head ?? /^(?:R|V)(\d+)\b/.exec(pr.title ?? "")?.[1]) || null;
+  const head = /^(?:[\w.-]+\/)?(?:r|v|task-|verify-)(\d+)-/i.exec(pr.head ?? "")?.[1];
+  return Number(head ?? TITLE_ID.exec(pr.title ?? "")?.[1]) || null;
 }
 
 // Wait after the n-th attempt: cooldown, then doubled per further attempt.
@@ -39,10 +40,10 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
   if (load > limits.maxLoad) return { launch: [], reason: "load" };
   if (freeMemPct < limits.minFreeMemPct) return { launch: [], reason: "memory" };
   const live = threads.filter((t) => LIVE.includes(t.status) && !t.settled);
-  const liveIds = new Set(live.map((t) => /^(?:R|V)(\d+)\b/.exec(t.title)?.[1]).filter(Boolean).map(Number));
+  const liveIds = new Set(live.map((t) => TITLE_ID.exec(t.title)?.[1]).filter(Boolean).map(Number));
   const prIds = new Set(prs.map(prTaskId).filter(Boolean));
   const last = (id) => Math.max(...["build", "finish", "verify"].map((l) => state[`${l}:${id}`] ?? 0));
-  const tries = (id) => Math.max(last(id) ? 1 : 0, ...["build", "finish", "verify"].map((l) => state[`n:${l}:${id}`] ?? 0));
+  const tries = (id) => Math.max(last(id) ? 1 : 0, ["build", "finish", "verify"].reduce((n, l) => n + (state[`n:${l}:${id}`] ?? 0), 0));
   const cool = (id) => now - last(id) < backoffMs(tries(id), limits) || tries(id) >= limits.maxAttempts;
   const okIds = new Set(tasks.filter((t) => t.status === "done" || t.status === "accepting").map((t) => t.id));
   const free = (t) => !liveIds.has(t.id) && !cool(t.id);
@@ -123,7 +124,20 @@ function freeMemPct() {
   try { return Number(/free percentage: (\d+)%/.exec(sh("memory_pressure", []))?.[1] ?? 100); } catch { return 100; }
 }
 
-export async function tick({ dryRun = false } = {}) {
+// One tick at a time across processes (the LaunchAgent loop and manual runs).
+export function withLock(file, fn, { staleMs = 30 * 60_000, now = Date.now() } = {}) {
+  try { if (now - statSync(file).mtimeMs > staleMs) rmSync(file, { force: true }); } catch {}
+  try { writeFileSync(file, String(process.pid), { flag: "wx" }); } catch { return { locked: true }; }
+  return Promise.resolve().then(fn).finally(() => rmSync(file, { force: true }));
+}
+
+export async function tick(opts = {}) {
+  mkdirSync(STATE_DIR, { recursive: true });
+  const res = await withLock(join(STATE_DIR, "dispatch.lock"), () => tickUnlocked(opts));
+  if (res?.locked) console.log(JSON.stringify({ at: new Date().toISOString(), reason: "locked", launched: [] }));
+}
+
+async function tickUnlocked({ dryRun = false } = {}) {
   const { loadMainTasks } = await import("./progress.mjs");
   const tasks = loadMainTasks();
   const threads = JSON.parse(sh("t3", ["thread", "list", "--project", PROJECT, "--json"]))

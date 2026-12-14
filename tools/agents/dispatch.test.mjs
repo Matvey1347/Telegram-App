@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMITS, backoffMs, launchOutcome, plan, prTaskId } from "./dispatch.mjs";
+import { mkdtempSync, writeFileSync as write } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { LIMITS, backoffMs, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -69,4 +72,26 @@ test("a launch counts only when delegate reports a started thread", () => {
   const limits = Object.assign(new Error("exit 75"), { status: 75, stderr: "Every provider is out of usage." });
   assert.deepEqual(launchOutcome(() => { throw limits; }), { started: false, reason: "limits" });
   assert.equal(launchOutcome(() => { throw Object.assign(new Error("x"), { status: 1, stderr: "boom" }); }).reason, "boom");
+});
+
+test("other naming forms still map to the task, and attempts add up across lanes", () => {
+  assert.equal(prTaskId({ head: "verify-85-done" }), 85);
+  assert.equal(prTaskId({ head: "docs/x", title: "Task 26: verified" }), 26);
+  assert.equal(prTaskId({ head: "docs/y", title: "Задача 41: проверено" }), 41);
+  const tasks = [t(7, "in_progress"), t(8, "in_progress")];
+  const busy = plan({ tasks, threads: [{ title: "Задача 8 · доводка", status: "running" }], load: 1 }).launch.map((l) => l.task.id);
+  assert.deepEqual(busy, [7]);
+  const now = 10_000_000_000;
+  const state = { "build:7": now - 10 * LIMITS.cooldownMs, "n:build:7": 2, "n:finish:7": 1 };
+  assert.equal(plan({ tasks: [tasks[0]], threads: [], now, state, load: 1 }).launch.length, 0, "3 attempts over lanes stop the task");
+});
+
+test("a second tick waits while the lock is held, a stale lock is replaced", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "dispatch-lock-"));
+  const file = join(dir, "lock");
+  let inner;
+  await withLock(file, async () => { inner = withLock(file, () => "second"); });
+  assert.deepEqual(inner, { locked: true });
+  write(file, "1");
+  assert.equal(await withLock(file, () => "ran", { now: Date.now() + 60 * 60_000 }), "ran");
 });
