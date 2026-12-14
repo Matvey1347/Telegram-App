@@ -477,6 +477,12 @@ async function main([cmd, ...rest]) {
       writeFileSync(road, syncRoadmap(readFileSync(road, "utf8"), loadTasks()));
       console.log(`created tasks/${task.file}`);
     }
+  } else if (cmd === "context") {
+    // Coordinator thread context limit (R103): exit 1 when a thread must be recreated.
+    const { coordinatorContext } = await import("./coordinator-context.mjs");
+    const r = coordinatorContext({ projectsDir: join(process.env.HOME ?? "", ".claude", "projects"), limit: o.limit ? Number(o.limit) : undefined });
+    console.log(r.line);
+    if (r.over.length) process.exitCode = 1;
   } else if (cmd === "budget") {
     const tasks = loadMainTasks();
     const { perTask } = collect({ tasks, config: readConfig() });
@@ -485,7 +491,7 @@ async function main([cmd, ...rest]) {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
   }
 }
 
