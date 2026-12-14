@@ -1,10 +1,46 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
+  attempt,
   extractVerifyBrief,
+  parseArgs,
+  plannedCandidates,
   routeCandidates,
   withVerifyBrief,
 } from "./delegate.mjs";
+
+test("plan survives a separate checkout and restricts execution to cheap Claude models", () => {
+  const dir = mkdtempSync(join(tmpdir(), "delegate-plan-"));
+  try {
+    const path = join(dir, "plan.md");
+    writeFileSync(path, "Файлы: a.mjs\nШаги: изменить a\nТесты: a.test.mjs\nНе делать: b");
+    const opts = { ...parseArgs(["--plan", path, "--kind", "backend", "work"]), wait: true, noReport: true };
+    rmSync(dir, { recursive: true, force: true });
+    assert.deepEqual(plannedCandidates(opts).map(c => c.model), ["claude-haiku-5-5", "claude-sonnet-5-5"]);
+    let message;
+    attempt(plannedCandidates(opts)[0], "claude", opts, {}, (args, input) => {
+      message = input;
+      return { stdout: "{}", status: 0 };
+    });
+    assert.match(message, /Файлы: a\.mjs/);
+    assert.match(message, /Используй приложенный план/);
+    assert.doesNotMatch(message, /1\. Сначала план:/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("missing and empty plans fail before a thread can start", () => {
+  assert.throws(() => parseArgs(["--plan"]), /requires a file/);
+  assert.throws(() => parseArgs(["--plan", "/nonexistent/plan.md"]));
+  const dir = mkdtempSync(join(tmpdir(), "delegate-plan-"));
+  try {
+    const path = join(dir, "empty.md");
+    writeFileSync(path, " \n");
+    assert.throws(() => parseArgs(["--plan", path]), /empty/);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
 
 test("verify kind routes to the standard tier, Claude Sonnet first", () => {
   const list = routeCandidates({ tier: "standard", kind: "verify" });
