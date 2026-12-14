@@ -27,6 +27,7 @@ import { dashboardSpendingMix, summarizeDashboardTraffic } from './dashboard-ins
 import { DashboardReadService } from './dashboard-read.service';
 import { buildDashboardTrend } from './dashboard-trend';
 import { buildDashboardChannelPerformance } from './dashboard-channel-performance';
+import { valueDashboardHeadline } from './dashboard-headline-money';
 import {
   dashboardRecognitionRows,
   dashboardRecognitionRange,
@@ -71,7 +72,7 @@ export class DashboardService {
 
   async summary(
     userId: string,
-    input?: { dateFrom?: string; dateTo?: string },
+    input?: { dateFrom?: string; dateTo?: string; displayCurrency?: string },
     headlineOnly = false,
   ) {
     const authorization = this.authorization;
@@ -98,10 +99,20 @@ export class DashboardService {
       access,
       headlineOnly,
     );
-    return filterDashboardSurface({
+    const filtered = filterDashboardSurface({
       ...summary,
       canEditDashboardRequestPrice: context.isOwner || context.permissionKeys.includes('finance.manage'),
     }, access, context.featureIds);
+    if (!headlineOnly) return filtered;
+    return {
+      ...filtered,
+      displayMoney: await valueDashboardHeadline(
+        filtered,
+        context.workspaceId,
+        input?.displayCurrency ?? summary.primaryCurrency,
+        this.conversionService,
+      ),
+    };
   }
 
   async setRequestPrice(userId: string, price: DashboardRequestPrice) {

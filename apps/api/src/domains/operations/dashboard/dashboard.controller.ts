@@ -3,6 +3,7 @@ import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import { DashboardRequestPriceDto } from './dashboard-request-price.dto';
+import { DashboardPeriodQueryDto } from './dashboard-period-query.dto';
 import { DashboardComparisonService } from './dashboard-comparison.service';
 import { DashboardService } from './dashboard.service';
 
@@ -26,12 +27,11 @@ export class DashboardController {
   }
   @Get('headline') async headline(
     @CurrentUser() user: JwtUser,
-    @Query('dateFrom') dateFrom?: string,
-    @Query('dateTo') dateTo?: string,
+    @Query() query: DashboardPeriodQueryDto,
   ) {
     const summary = await this.service.summary(
       user.sub,
-      { dateFrom, dateTo },
+      query,
       true,
     );
     const keys = [
@@ -47,6 +47,7 @@ export class DashboardController {
       'accountBalances',
       'dashboardRequestPrice',
       'canEditDashboardRequestPrice',
+      'displayMoney',
     ] as const;
     return Object.fromEntries(
       keys
