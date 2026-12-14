@@ -28,10 +28,12 @@ dockerBuild(root, "Dockerfile", [
   "pnpm --filter api exec prisma generate",
   "pnpm --filter @telegram-system/shared build",
   "pnpm --filter api build",
-  "NEXT_PUBLIC_API_URL=/api RAILWAY_API_PROXY=true pnpm --filter web build",
+  'NEXT_PUBLIC_API_URL="$NEXT_PUBLIC_API_URL" RAILWAY_API_PROXY="$RAILWAY_API_PROXY" pnpm --filter web build',
   "pnpm --filter finance-api prisma:generate",
   "pnpm --filter finance-api build",
 ]);
+assert.match(read("Dockerfile"), /^ARG NEXT_PUBLIC_API_URL=\/api$/m);
+assert.match(read("Dockerfile"), /^ARG RAILWAY_API_PROXY=true$/m);
 assert.equal(root.deploy.preDeployCommand, "pnpm --filter api run db:deploy:safe");
 assert.equal(root.deploy.startCommand, "node scripts/deployment/start-railway.mjs");
 assert.equal(root.deploy.healthcheckPath, "/api/health");
