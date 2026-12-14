@@ -28,6 +28,7 @@ const messages = {
   "ads.joined": "Подписались",
   "ads.pending": "Заявки",
   "ads.peak": "Пик",
+  "ads.exchangeRateUnavailable": "Курс недоступен",
   "ads.drop_from_peak": "Снижение от пика",
   "ads.kpi_hit": "KPI достигнут",
   "ads.kpi_ok": "KPI допустимый",

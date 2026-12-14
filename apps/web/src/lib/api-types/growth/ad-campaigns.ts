@@ -1,4 +1,4 @@
-import type { CampaignInviteWindow } from "@telegram-system/shared";
+import type { AdCampaignResultMoney, CampaignInviteWindow } from "@telegram-system/shared";
 import type { Currency, Icon, ResolvedEmoji, WorkspaceMember } from "../core";
 import type { TelegramChannel } from "../telegram/telegram-channels";
 import type {
@@ -221,6 +221,7 @@ export type AdCampaign = AdCampaignAnalyticsFields & {
   advertisingChannels: CampaignAdvertisingSource[];
   price: number;
   costAmount?: number;
+  resultMoney?: AdCampaignResultMoney;
   exchangeRateToPrimary: number;
   priceInPrimaryCurrency: number;
   currency: Currency;

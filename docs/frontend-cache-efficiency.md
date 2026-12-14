@@ -61,6 +61,11 @@ does not send a settings mutation or refetch the ledger. Dashboard and Members
 present one currency per amount, using the selected currency throughout. Member
 salary inputs convert to the workspace accounting currency before submission.
 
+Advertising results include the selected display currency in the campaign
+page query key. The server values the page with one batch of dated rates,
+including CPA and KPI thresholds. The original amount is shown with a rate
+warning if spend cannot be valued on its date.
+
 The Accounts total reads all visible accounts for the selected tab, independent
 of card pagination. One compact account read and up to three grouped ledger
 reads return one balance per native currency. Account and ledger mutations
