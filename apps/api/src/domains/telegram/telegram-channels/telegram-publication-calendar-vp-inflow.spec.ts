@@ -92,7 +92,18 @@ describe('readCalendarVpInflow', () => {
       { inviteLinkId: 'a', syncedAt: new Date('2026-01-31T00:00:00Z'), joinedCount: 20, requestedCount: 12 },
       { inviteLinkId: 'a', syncedAt: new Date('2026-03-01T00:00:00Z'), joinedCount: 90, requestedCount: 80 },
     ]);
-    const result = await readCalendarVpInflow(prisma, 'w', [{ ...plan('p', ['a']), trackingEndsAt: new Date('2026-02-01T00:00:00Z') }]);
+    const result = await readCalendarVpInflow(prisma, 'w', [{ ...plan('p', ['a']), scheduledAt: new Date('2026-01-30T00:00:00Z'), trackingEndsAt: new Date('2026-02-01T00:00:00Z') }]);
+    expect(result.get('p')?.requests).toBe(12);
+  });
+
+  it('excludes request peaks from before the plan started', async () => {
+    const { prisma } = prismaWith([
+      { id: 'a', joinedCount: 90, requestedCount: 0, joinedObserved: true, requestedObserved: true, joinedObservedAt: observed, requestedObservedAt: observed },
+    ], [], [
+      { inviteLinkId: 'a', syncedAt: new Date('2026-01-10T00:00:00Z'), joinedCount: 5, requestedCount: 80 },
+      { inviteLinkId: 'a', syncedAt: new Date('2026-01-31T00:00:00Z'), joinedCount: 20, requestedCount: 12 },
+    ]);
+    const result = await readCalendarVpInflow(prisma, 'w', [{ ...plan('p', ['a']), scheduledAt: new Date('2026-01-30T00:00:00Z'), trackingEndsAt: new Date('2026-02-01T00:00:00Z') }]);
     expect(result.get('p')?.requests).toBe(12);
   });
 

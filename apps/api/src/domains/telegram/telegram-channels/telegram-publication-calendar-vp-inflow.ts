@@ -11,6 +11,7 @@ type PlanTargets = {
   targets: unknown;
   baselineTargetCounters: unknown;
   trackingEndsAt?: Date | string | null;
+  scheduledAt?: Date | string | null;
 };
 
 const SAMPLE_LAG_MS = 30 * 3_600_000;
@@ -87,6 +88,7 @@ export async function readCalendarVpInflow(
       rows(plan.baselineTargetCounters).map((row) => [row.inviteLinkId, row]));
     const boundary = plan.trackingEndsAt
       ? new Date(plan.trackingEndsAt).getTime() : null;
+    const startMs = plan.scheduledAt ? new Date(plan.scheduledAt).getTime() : 0;
     let requests: number | null = 0;
     let joined: number | null = 0;
     for (const id of ids) {
@@ -106,7 +108,8 @@ export async function readCalendarVpInflow(
             // Bound to the plan's own interval: later campaigns on a reused
             // link must not change a finished VP.
             const seen = own
-              .filter((snap) => snap.syncedAt.getTime() <= endMs + SAMPLE_LAG_MS)
+              .filter((snap) => snap.syncedAt.getTime() >= startMs
+                && snap.syncedAt.getTime() <= endMs + SAMPLE_LAG_MS)
               .flatMap((snap) => (snap.requestedCount == null ? [] : [snap.requestedCount]));
             peak = seen.length ? Math.max(...seen) : null;
           }
