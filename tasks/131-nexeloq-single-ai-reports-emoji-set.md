@@ -3,7 +3,7 @@ id: 131
 title: Nexeloq: оставить один набор эмодзи AI Reports (синий) и удалить второй
 project: nexeloq
 stage: 1
-status: queued
+status: in_progress
 order: 6
 depends: []
 links: R39 (иконки и emoji для отчётов); задача 39; найдено владельцем 2026-12-14
