@@ -365,3 +365,10 @@ Rules:
   do not invent an actual cost to make a sync or release check pass.
 - See `docs/local-development-database.md` for workspace mapping and recovery.
 
+
+## Agent skills
+
+Skills in `.claude/skills` (Codex: `.codex/skills`), index
+`.claude/skills/README.md`. Tracker: `tasks/*.md`, see
+`docs/agents/issue-tracker.md`. Domain docs: `GLOSSARY.md` + `docs/adr/`, see
+`docs/agents/domain.md`. Reviewers apply `docs/agents/CODING_STANDARDS.md`.

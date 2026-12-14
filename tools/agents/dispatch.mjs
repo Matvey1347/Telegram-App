@@ -140,7 +140,8 @@ async function enforceBudget(get, raw, state, dryRun) {
       if (pr.state === "open") {
         // Pending until every workflow run of the head has completed; no run yet also counts as pending.
         const runs = (await get(`/actions/runs?head_sha=${pr.head.sha}&per_page=100`)).workflow_runs ?? [];
-        ciPending = runs.length === 0 || runs.some((r) => r.status !== "completed");
+        const checks = (await get(`/commits/${pr.head.sha}/check-runs?per_page=100`)).check_runs ?? [];
+        ciPending = runs.length === 0 || runs.some((r) => r.status !== "completed") || checks.some((c) => c.status !== "completed");
       }
       prs.set(n, { updatedAt: pr.updated_at, mergedAt: pr.merged_at, ciPending });
     } catch (e) { prs.set(n, { ciPending: true }); console.error(`budget: PR ${n} unreadable, thread kept (${String(e.message).slice(0, 60)})`); }
