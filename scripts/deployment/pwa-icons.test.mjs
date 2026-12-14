@@ -16,7 +16,6 @@ function png(path) {
 
 const apps = [
   { name: "Nexeloq", dir: "apps/web/public/brand", prefix: "nexeloq-icon-v2", layout: "apps/web/src/app/layout.tsx", manifest: "apps/web/src/app/manifest.ts" },
-  { name: "Groshly", dir: "apps/standalone/finance/web/public/brand", prefix: "groshly-icon-v2", layout: "apps/standalone/finance/web/src/app/layout.tsx", manifest: "apps/standalone/finance/web/src/app/manifest.webmanifest/route.ts" },
   { name: "Progress", dir: "tools/agents/progress-site/brand", prefix: "progress", layout: "tools/agents/progress-site/index.html", manifest: "tools/agents/progress-site/manifest.webmanifest" },
 ];
 

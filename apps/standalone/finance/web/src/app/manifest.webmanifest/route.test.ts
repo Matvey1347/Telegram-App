@@ -12,13 +12,13 @@ describe("Finance PWA manifest", () => {
     expect(value.scope).toBe("/");
     expect(value.display).toBe("standalone");
     expect(value.name).toBe("Groshly");
-    expect(value.icons?.[0]?.src).toBe("/brand/groshly-icon-v2-192.png");
+    expect(value.icons?.[0]?.src).toBe("/brand/groshly-icon-192.png");
   });
 
   it("uses the marked icon only for local development", async () => {
     vi.stubEnv("NODE_ENV", "development");
     expect((await GET().json()).icons[0].src).toBe("/brand/groshly-dev-icon-192.png");
     vi.stubEnv("NODE_ENV", "production");
-    expect((await GET().json()).icons[0].src).toBe("/brand/groshly-icon-v2-192.png");
+    expect((await GET().json()).icons[0].src).toBe("/brand/groshly-icon-192.png");
   });
 });
