@@ -27,6 +27,38 @@ function snapshot() {
 }
 
 describe("Groshly special transactions", () => {
+  it("uses the chosen refund currency and preserves the form when a rate is unavailable", async () => {
+    const data = snapshot();
+    data.splitExpenses = true;
+    data.accounts = [
+      { ...data.accounts[0], id: "card", name: "PLN card", currency: "PLN" },
+      { ...data.accounts[0], id: "cash", name: "EUR cash", currency: "EUR" },
+    ];
+    const save = vi.fn().mockRejectedValue({ response: { data: { message: "An exchange rate is unavailable." } } });
+    render(<App initialData={data} onSaveLedgerEntry={save} />);
+    fireEvent.click(screen.getByRole("button", { name: "Create" }));
+    fireEvent.click(screen.getByRole("button", { name: /Add expense/ }));
+    fireEvent.change(screen.getByRole("textbox", { name: "AMOUNT" }), { target: { value: "120" } });
+    fireEvent.click(screen.getByRole("switch"));
+    fireEvent.change(screen.getByRole("textbox", { name: "SHARE" }), { target: { value: "30" } });
+    fireEvent.click(screen.getByRole("button", { name: "Choose existing debt or create one" }));
+    fireEvent.click(screen.getByRole("button", { name: /Received now/ }));
+    fireEvent.click(screen.getByRole("button", { name: "Choose a refund account" }));
+    fireEvent.click(screen.getByRole("button", { name: /EUR cash/ }));
+    const received = screen.getByRole("textbox", { name: "RECEIVED AMOUNT" });
+    fireEvent.change(received, { target: { value: "7.05" } });
+    fireEvent.change(screen.getByPlaceholderText("e.g. Alex"), { target: { value: "Ana" } });
+    fireEvent.click(screen.getByRole("button", { name: "Create transaction" }));
+    await screen.findByText("No exchange rate is available for the transaction date");
+    expect(received).toHaveValue("7.05");
+    expect(save).toHaveBeenCalledWith(expect.objectContaining({
+      draft: expect.objectContaining({
+        accountId: "card", amount: 120,
+        sharedRows: [expect.objectContaining({ person: "Ana", amount: "30", refundAccountId: "cash", refundAmount: "7.05" })],
+      }),
+    }));
+  });
+
   it.each(["closed", "deleted"])("clears a debt %s while editing a shared expense", (state) => {
     const data = snapshot();
     const account = data.accounts[0];

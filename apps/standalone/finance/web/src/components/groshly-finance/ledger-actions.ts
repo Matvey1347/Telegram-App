@@ -153,6 +153,9 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         amount: string | number;
         person?: string;
         debtId?: string;
+        dueDate?: string;
+        refundAccountId?: string;
+        refundAmount?: string;
       }[];
       title: string;
       toId: string;
@@ -217,8 +220,6 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
           payload,
         );
     } else if (draft.sharedEnabled) {
-      if (editing?.id)
-        throw new Error("Shared expense edits are not supported");
       const shares = (draft.sharedRows ?? []).map((row) => ({
         ...row,
         amount: parseMoneyInput(row.amount),
@@ -234,12 +235,14 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
         )?.debts.items ?? [];
       // The own share is not sent: the server derives it exactly, and a float
       // subtraction here (1000 - 666.66) used to make it reject the payment.
-      await consumerFinanceObligationsApi.createSharedExpense(botId, {
+      const payload = {
         accountId: draft.accountId,
         categoryId: draft.categoryId || undefined,
         amount: String(draft.amount),
         description: draft.title,
         occurredAt,
+        necessity: draft.necessity === "essential" ? "REQUIRED" as const
+          : draft.necessity === "desired" ? "DISCRETIONARY" as const : undefined,
         participants: shares.map((row) => {
           const debtId = row.debtId === "new" ? undefined : row.debtId;
           const debt = debtId ? debts.find((item) => item.id === debtId) : undefined;
@@ -249,10 +252,17 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
             ...(debtId ? { debtId } : {}),
             name: debt?.name ?? row.person ?? "",
             amount: String(row.amount),
-            dueDate: draft.date || new Date().toISOString().slice(0, 10),
+            dueDate: row.dueDate || occurredAt.slice(0, 10),
+            ...(row.refundAccountId ? {
+              refund: { accountId: row.refundAccountId, amount: String(parseMoneyInput(row.refundAmount ?? "")) },
+            } : {}),
           };
         }),
-      });
+      };
+      if (editing?.id)
+        await consumerFinanceObligationsApi.updateSharedExpense(botId, editing.id, payload);
+      else
+        await consumerFinanceObligationsApi.createSharedExpense(botId, payload);
     } else {
       const splits =
         draft.type === "expense" && draft.categoryId
@@ -417,13 +427,19 @@ export function groshlyLedgerActions(botId: string, model: GroshlyReadModel) {
     id,
     type,
     growthDebtId,
+    sharedExpense,
   }: {
     id: string;
     type: string;
     growthDebtId?: string;
+    sharedExpense?: boolean;
   }) => {
     if (type === "transfer") {
       await consumerFinanceLedgerApi.deleteTransfer(botId, id);
+      return refreshSnapshot();
+    }
+    if (sharedExpense) {
+      await consumerFinanceObligationsApi.deleteSharedExpenseTransaction(botId, id);
       return refreshSnapshot();
     }
     if (growthDebtId) {
