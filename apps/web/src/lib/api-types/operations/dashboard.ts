@@ -1,4 +1,4 @@
-import type { DashboardChannelBreakEven, DashboardAdvertisingRevenue, DashboardRequestPrice, DashboardRetainedEarnings, DashboardSalesMix, DashboardSpendingMix, DashboardTrafficSource } from "@telegram-system/shared";
+import type { DashboardChannelBreakEven, DashboardAdvertisingRevenue, DashboardRequestPrice, DashboardRetainedEarnings, DashboardSalesMix, DashboardSpendingMix, DashboardTrafficSource, DisplayMoney } from "@telegram-system/shared";
 import type { Currency, Icon, ResolvedEmoji } from "../core";
 import type { AdCampaign } from "../growth/ad-campaigns";
 
@@ -54,7 +54,8 @@ export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingR
   projectedPaybackMonths: number | null;
   revenueTransactionsCount: number;
   channelsWithRevenueCount: number;
-  adSpendForPeriod: number;
+  adSpendForPeriod: number | null;
+  adSpendForPeriodByCurrency?: DisplayMoney[];
   totalJoinedFromAds: number;
   averageCPA: number | null;
   campaignsCount: number;
@@ -73,7 +74,7 @@ export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingR
     profit: number;
     investments: number;
     cumulativeProfitAfterInvestments: number;
-    adSpend: number;
+    adSpend: number | null;
     joined: number;
   }>;
   accountBalances: Array<{
@@ -94,9 +95,9 @@ export type DashboardSummary = DashboardRetainedEarnings & DashboardAdvertisingR
     photoUrl?: string | null;
     revenue: number;
     allTimeRevenue: number;
-    spend: number;
+    spend: number | null;
     acquisitionCost: number;
-    net: number;
+    net: number | null;
     remainingToBreakEven: number;
     projectedPaybackMonths: number | null;
     joined: number;

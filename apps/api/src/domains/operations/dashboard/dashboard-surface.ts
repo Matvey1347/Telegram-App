@@ -96,6 +96,7 @@ const KEYS_BY_FEATURE = {
   ],
   advertising: [
     'adSpendForPeriod',
+    'adSpendForPeriodByCurrency',
     'totalJoinedFromAds',
     'averageCPA',
     'campaignsCount',

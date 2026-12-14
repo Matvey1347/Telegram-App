@@ -10,6 +10,7 @@ import type {
 } from '@telegram-system/shared';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
 import {
   TelegramPublicationOccurrenceQueryDto,
@@ -40,6 +41,7 @@ export class TelegramPublicationSchedulesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly workspace: WorkspaceService,
+    private readonly currencyConversion: CurrencyConversionService,
   ) {}
 
   private workspaceId(userId: string) {
@@ -596,6 +598,11 @@ export class TelegramPublicationSchedulesService {
     query: TelegramPublicationPlanCalendarQueryDto,
   ): Promise<TelegramPublicationPlanCalendar> {
     const workspaceId = await this.workspaceId(userId);
-    return readTelegramPublicationCalendar(this.prisma, workspaceId, query);
+    return readTelegramPublicationCalendar(
+      this.prisma,
+      this.currencyConversion,
+      workspaceId,
+      query,
+    );
   }
 }

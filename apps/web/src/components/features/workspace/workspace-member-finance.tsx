@@ -48,14 +48,15 @@ export function WorkspaceMemberFinance({
   const [amount, setAmount] = useState<{ text: string; currency: string } | null>(null);
   const display = useFinanceDisplay();
   const currency = summary?.primaryCurrency;
+  const investmentCurrency = display.currency ?? currency;
   const inputCurrency = display.currency ?? currency ?? "USD";
   const amountText = amount?.currency === inputCurrency ? amount.text : "";
   const converted = amountInDisplayCurrency(amountText || null, inputCurrency, currency ?? inputCurrency, display.rates);
   const enteredAmount = converted === null ? 0 : Math.round(converted * 100) / 100;
   const [accountId, setAccountId] = useState("");
   const investments = useQuery({
-    queryKey: memberFinanceKeys.investmentTransactions(member.id),
-    queryFn: () => workspaceMembersApi.investments(member.id),
+    queryKey: memberFinanceKeys.investmentTransactions(member.id, investmentCurrency),
+    queryFn: () => workspaceMembersApi.investments(member.id, investmentCurrency),
     enabled: open,
   });
   const reinvestments = useQuery({

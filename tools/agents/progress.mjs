@@ -10,7 +10,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, optimizerReport, proposeSavingTask } from "./cost-ratio.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
-import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, watchTick } from "./progress-publisher.mjs";
+import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
@@ -236,6 +236,7 @@ function publish({ dir, deploy = true, signature, mainCommit } = {}) {
   const { out, snapshots, latest } = buildSite(deploy ? {} : { out: LOCAL_SITE_DIR, snapDir: LOCAL_SNAP_DIR });
   console.error(`site: ${snapshots} snapshots in ${out}`);
   if (!deploy) return "built";
+  console.error(`progress host: ${progressHostPublisher()(out)}`);
   const previous = readPublication(dir);
   const pending = { at: latest?.at, reason: "pending", signature, mainCommit };
   recordPublication(dir, { ...previous, pending });
@@ -254,6 +255,15 @@ ${e.message}`)
   return "published";
 }
 
+// A short or unusable T3 report must not erase the last valid 30-day
+// reconciliation: keep the published one with its own dates and read time.
+export function keepPublishedT3(snap, readPublished) {
+  if (snap.spend?.t3?.byProvider) return snap;
+  const kept = readPublished()?.spend?.t3;
+  if (kept?.byProvider) snap.spend = { ...snap.spend, t3: kept };
+  return snap;
+}
+
 export function siteSignature({ tasks, spend, merges = [] }) {
   const cents = (usd) => Math.round((usd ?? 0) * 100);
   const totals = (row) => row && [
@@ -267,7 +277,7 @@ export function siteSignature({ tasks, spend, merges = [] }) {
     Object.entries(spend.perTask).sort().map(([id, row]) => [id, totals(row)]),
     totals(spend.coordination),
     totals(spend.otherProjects),
-    t3 && [t3.sinceDay, t3.untilDay, Object.entries(t3.byProvider).sort()
+    t3 && [t3.sinceDay, t3.untilDay, t3.timeZone ?? null, Object.entries(t3.byProvider).sort()
       .map(([provider, row]) => [provider, cents(row.usd), row.unpricedRecords])],
   ]);
 }
@@ -303,6 +313,7 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
       snapshot = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha });
     }
     const snap = snapshot;
+    keepPublishedT3(snap, () => readPublishedSnapshot(previous));
     const localSigFile = join(dir, "site-last-local-signature");
     const { at: _at, ...localData } = snap;
     const localSig = JSON.stringify(localData);

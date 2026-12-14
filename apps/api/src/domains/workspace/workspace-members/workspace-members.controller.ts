@@ -6,12 +6,13 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   UseGuards,
 } from '@nestjs/common';
 import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
-import { CreateWorkspaceMemberDto, UpdateWorkspaceMemberDto } from './dto';
+import { CreateWorkspaceMemberDto, UpdateWorkspaceMemberDto, WorkspaceMemberInvestmentQueryDto } from './dto';
 import { WorkspaceMembersService } from './workspace-members.service';
 
 @UseGuards(JwtAuthGuard)
@@ -38,8 +39,9 @@ export class WorkspaceMembersController {
   memberInvestments(
     @CurrentUser() user: JwtUser,
     @Param('memberId') memberId: string,
+    @Query() query: WorkspaceMemberInvestmentQueryDto,
   ) {
-    return this.service.memberInvestments(user.sub, memberId);
+    return this.service.memberInvestments(user.sub, memberId, query.displayCurrency);
   }
 
   @Post()

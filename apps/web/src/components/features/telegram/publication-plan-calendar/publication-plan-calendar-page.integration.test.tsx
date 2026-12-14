@@ -4,6 +4,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { telegramPublicationSchedulesApi } from "@/lib/api";
 import { PublicationPlanCalendarPage } from "./publication-plan-calendar-page";
+import { FinanceDisplayProvider, useFinanceDisplay } from "@/providers/finance-display-provider";
 
 vi.mock("@/components/layout/app-shell", () => ({
   AppShell: ({ children }: { children: ReactNode }) => <>{children}</>,
@@ -18,6 +19,7 @@ vi.mock("@/hooks/use-workspace-timezone", () => ({
   useWorkspaceTimezone: () => "UTC",
 }));
 vi.mock("@/lib/api", () => ({
+  currenciesApi: { listLatestRates: vi.fn() },
   telegramPublicationSchedulesApi: {
     list: vi.fn(),
     calendar: vi.fn(),
@@ -26,6 +28,11 @@ vi.mock("@/lib/api", () => ({
 
 const listMock = vi.mocked(telegramPublicationSchedulesApi.list);
 const calendarMock = vi.mocked(telegramPublicationSchedulesApi.calendar);
+
+function CurrencySwitch() {
+  const { setCurrency } = useFinanceDisplay();
+  return <button onClick={() => setCurrency("USD")}>Display USD</button>;
+}
 
 beforeEach(() => {
   listMock.mockReset();
@@ -93,6 +100,46 @@ describe("PublicationPlanCalendarPage slot events", () => {
     title,
     kind: "AD" as const,
     slotId: "slot-1810",
+  });
+
+  it("requests and shows a new valuation when the header currency changes", async () => {
+    const preferenceKey = "finance-display-currency:calendar-user:calendar-workspace";
+    localStorage.removeItem(preferenceKey);
+    listMock.mockResolvedValue([
+      { id: "plan-1", isDefault: true, assignedChannelsCount: 1, name: "Plan" },
+    ] as Awaited<ReturnType<typeof listMock>>);
+    calendarMock.mockImplementation(async (_schedule, params) => ({
+      scheduleId: "plan-1",
+      channelIds: ["channel-a"],
+      occurrencesByChannel: {},
+      events: [{
+        ...ad("booked", "channel-a", "Currency switch ad"),
+        slotId: null,
+        dealAmount: params.displayCurrency === "USD"
+          ? { amount: "18", currency: "USD" }
+          : { amount: "738", currency: "UAH" },
+      }],
+    }));
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const { unmount } = render(
+      <QueryClientProvider client={client}>
+        <FinanceDisplayProvider userId="calendar-user" workspaceId="calendar-workspace" primaryCurrency="UAH" canChoose loadRates={false}>
+          <CurrencySwitch />
+          <PublicationPlanCalendarPage />
+        </FinanceDisplayProvider>
+      </QueryClientProvider>,
+    );
+    try {
+      expect(await screen.findByText("738 UAH")).toBeVisible();
+      fireEvent.click(screen.getByRole("button", { name: "Display USD" }));
+      expect(await screen.findByText("18 USD")).toBeVisible();
+      expect(screen.queryByText("738 UAH")).not.toBeInTheDocument();
+      expect(calendarMock.mock.calls.map(([, params]) => params.displayCurrency)).toEqual(["UAH", "USD"]);
+    } finally {
+      unmount();
+      client.clear();
+      localStorage.removeItem(preferenceKey);
+    }
   });
 
   async function renderWith(events: Awaited<ReturnType<typeof calendarMock>>["events"]) {

@@ -377,6 +377,7 @@ function createService() {
   const currencyConversionService: any = {
     getRate: jest.fn().mockResolvedValue(1),
     convertCurrency: jest.fn(),
+    prepareHistoricalRateSources: jest.fn(),
   };
   const financeCategoriesService: any = {
     ensureSystemCategories: jest.fn().mockResolvedValue(undefined),
@@ -608,6 +609,32 @@ describe('TelegramAdSalesService', () => {
         where: { workspaceId: 'ws-1', advertiserId: 'advertiser-1' },
       }),
     );
+  });
+
+  it.each([
+    ['UAH', 41, { amount: '738', currency: 'UAH' }],
+    ['USD', null, { amount: '18', currency: 'USD' }],
+    ['UAH', null, { amount: '18', currency: 'USD', rateUnavailable: true }],
+  ])('values a USD deal displayed in %s with dated rate %s', async (currency, rate, expected) => {
+    const { service, prisma, currencyConversionService } = createService();
+    const sale = makeSale({ externalAgreedAmount: decimal(18) });
+    prisma.telegramAdSale.findFirst.mockResolvedValue(sale);
+    currencyConversionService.prepareHistoricalRateSources.mockResolvedValue(
+      new Map([[sale.createdAt.toISOString(), { getRate: jest.fn().mockResolvedValue(rate) }]]),
+    );
+
+    const result = await service.getSaleForDisplay(sale.workspaceId, sale.id, currency);
+
+    expect(result.displayAgreedAmount).toEqual(expected);
+    expect(result.totalAgreedAmount).toBe('18');
+    expect(prisma.telegramAdSale.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({ where: { id: sale.id, workspaceId: sale.workspaceId } }),
+    );
+    if (currency === 'USD') {
+      expect(currencyConversionService.prepareHistoricalRateSources).not.toHaveBeenCalled();
+    } else {
+      expect(currencyConversionService.prepareHistoricalRateSources).toHaveBeenCalledWith(sale.workspaceId, [sale.createdAt]);
+    }
   });
 
   it('hydrates deal-detail metrics from the same managed post as the sale list', async () => {

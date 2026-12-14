@@ -11,8 +11,10 @@ import {
 } from '../../../common/currency-conversion.service';
 import { resolveChannelKpiStatus } from '../../../common/analytics/channel-financial-summary';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
+import { sumDisplayMoney, valueDatedMoney } from '../../../common/value-dated-money';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { MemberFinanceReadService } from '../../finance/member-finance/member-finance-read.service';
+import { adCampaignValuationDate } from '../../growth/ad-campaign-valuation-date';
 import { WorkspaceAuthorizationService } from '../../workspace/workspace-authorization/workspace-authorization.service';
 import {
   dashboardDateRange,
@@ -50,10 +52,11 @@ const dec = (v: unknown) => Number(v ?? 0);
 type DashboardCampaign = Awaited<
   ReturnType<DashboardReadService['load']>
 >['periodCampaigns'][number];
-type DatedDashboardCampaign = Pick<
-  DashboardCampaign,
-  'placementDate' | 'startedAt' | 'createdAt'
->;
+function sumValuedCampaignSpend(campaigns: { priceInPrimaryCurrency: number | null }[]) {
+  if (campaigns.some(({ priceInPrimaryCurrency }) => priceInPrimaryCurrency === null))
+    return null;
+  return campaigns.reduce((sum, campaign) => sum + dec(campaign.priceInPrimaryCurrency), 0);
+}
 
 @Injectable()
 export class DashboardService {
@@ -211,9 +214,6 @@ export class DashboardService {
       periodExpenseTransactions,
       excludedBalanceAdjustmentTransactions,
     );
-    const campaignDate = (campaign: DatedDashboardCampaign) =>
-      campaign.placementDate ?? campaign.startedAt ?? campaign.createdAt;
-
     const income = periodRevenueTransactions.reduce(
       (a, t) => a + dec(t.amountInPrimaryCurrency),
       0,
@@ -277,17 +277,24 @@ export class DashboardService {
       projectedMonthlyProfit > 0
         ? remainingToBreakEven / projectedMonthlyProfit
         : null;
-    const adSpend = periodCampaignsRaw.reduce(
-      (a, c) => a + dec(c.priceInPrimaryCurrency),
-      0,
-    );
-    const selectedInviteLinkIds = periodCampaignsRaw
+    const reportCampaigns = headlineOnly ? [] : periodCampaignsRaw;
+    const selectedInviteLinkIds = reportCampaigns
       .map((campaign) => String(campaign.telegramInviteLinkId || '').trim())
       .filter(Boolean);
-    const selectedInviteLinks = await this.reads.loadSelectedInviteLinks(
-      workspaceId,
-      selectedInviteLinkIds,
-    );
+    const [selectedInviteLinks, displaySpends] = await Promise.all([
+      this.reads.loadSelectedInviteLinks(workspaceId, selectedInviteLinkIds),
+      valueDatedMoney(
+        this.conversionService,
+        workspaceId,
+        workspace.primaryCurrency,
+        reportCampaigns.map((campaign) => ({
+          id: campaign.id,
+          amount: campaign.price.toString(),
+          currency: campaign.currency,
+          date: adCampaignValuationDate(campaign),
+        })),
+      ),
+    ]);
     const selectedInviteLinksById = new Map(
       selectedInviteLinks.map((link) => [
         link.id,
@@ -316,16 +323,18 @@ export class DashboardService {
       );
     };
     const campaignsWithMtprotoMetrics = await Promise.all(
-      periodCampaignsRaw.map(async (campaign) => {
+      reportCampaigns.map(async (campaign) => {
+        const displaySpend = displaySpends.get(campaign.id);
+        const spend = displaySpend && !displaySpend.rateUnavailable
+          ? Number(displaySpend.amount)
+          : null;
         const joinedCount = campaignJoinedCount(campaign);
         const attributedCount = Math.max(
           joinedCount,
           sumInviteLinkAttributedSubscribers(campaign.inviteLinks),
         );
         const cpa =
-          attributedCount > 0
-            ? dec(campaign.priceInPrimaryCurrency) / attributedCount
-            : null;
+          attributedCount > 0 && spend !== null ? spend / attributedCount : null;
         const campaignCurrency = String(campaign.currency || '').toUpperCase();
         const kpiCurrency = String(
           campaign.telegramChannel?.kpiCurrency || campaignCurrency,
@@ -341,6 +350,8 @@ export class DashboardService {
             : null;
         return {
           ...campaign,
+          priceInPrimaryCurrency: spend,
+          displaySpend,
           joinedCount,
           attributedCount,
           leftCount: null,
@@ -410,7 +421,7 @@ export class DashboardService {
       expenses: periodExpenseTransactions.map(calendarRow),
       investments: periodInvestmentTransactions.map(calendarRow),
       campaigns: periodCampaigns.map((campaign) => ({
-        date: calendarDate(campaignDate(campaign)),
+        date: calendarDate(adCampaignValuationDate(campaign)),
         priceInPrimaryCurrency: campaign.priceInPrimaryCurrency,
         joinedCount: campaign.joinedCount,
       })),
@@ -449,7 +460,7 @@ export class DashboardService {
       {},
     );
     const campaignCosts = access?.finance
-      ? periodCampaignsRaw.filter((campaign) => !campaign.excludeFromAnalytics)
+      ? periodCampaigns.filter((campaign) => !campaign.excludeFromAnalytics)
       : [];
     const folderCosts = access?.finance
       ? periodExpenseTransactions.filter(
@@ -498,9 +509,7 @@ export class DashboardService {
         FOLDERS: folderCosts.length
           ? folderCosts.reduce((sum, transaction) => sum + dec(transaction.amountInPrimaryCurrency), 0)
           : null,
-        AD_CAMPAIGNS: campaignCosts.length
-          ? campaignCosts.reduce((sum, campaign) => sum + dec(campaign.priceInPrimaryCurrency), 0)
-          : null,
+        AD_CAMPAIGNS: campaignCosts.length ? sumValuedCampaignSpend(campaignCosts) : null,
       }),
       profitForPeriod: income - expenses,
       advertisingRevenueForPeriod: periodRevenueTransactions.reduce(
@@ -525,7 +534,8 @@ export class DashboardService {
           .map((transaction) => transaction.telegramChannelId)
           .filter(Boolean),
       ).size,
-      adSpendForPeriod: adSpend,
+      adSpendForPeriod: sumValuedCampaignSpend(periodCampaigns),
+      adSpendForPeriodByCurrency: sumDisplayMoney([...displaySpends.values()]),
       totalJoinedFromAds: totalJoined,
       averageCPA: cpas.length
         ? cpas.reduce((a, b) => a + b, 0) / cpas.length

@@ -21,8 +21,7 @@ import { AdSaleDealPlacementActions } from "./ad-sale-deal-placement-actions";
 import type { AdSaleApplyAllChanges } from "./ad-sale-deal-placement-actions";
 import type { RegisterPaymentPayload } from "./register-payment-form";
 import { DealFinanceTransaction } from "./deal-finance-transaction";
-import { nativeAdSalePayment } from "./ad-sale-native-payment";
-import { formatCompactMoney } from "@/lib/features/finance/money";
+import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { AdSalePlacementValue } from "./ad-sale-placement-value";
 import { SaveFooter, type PaymentDraft, type PlacementDraft } from "./ad-sales-sale-detail-editors";
 import { useOptionalI18n } from "@/providers/i18n-provider";
@@ -125,7 +124,10 @@ export function DealOverview(props: {
   saving: boolean;
   error: string;
 }) {
-  const dealValue = nativeAdSalePayment(props.sale);
+  const dealValue = props.sale.displayAgreedAmount ?? {
+    amount: props.sale.totalAgreedAmount ?? "0",
+    currency: props.sale.settlementCurrency,
+  };
   const i18n = useOptionalI18n();
   const [now, setNow] = useState(() => Date.now());
   const [deletingPublications, setDeletingPublications] = useState(false);
@@ -202,10 +204,7 @@ export function DealOverview(props: {
               Deal value
             </span>
             <span className="mt-0.5 block text-sm font-medium text-neutral-300">
-              {formatCompactMoney(
-                dealValue?.amount ?? 0,
-                dealValue?.currency ?? props.sale.settlementCurrency,
-              )}
+              <DisplayMoneyAmount money={dealValue} />
             </span>
             <AdSalePostMetrics className="mt-1 justify-end" sale={props.sale} />
           </div>

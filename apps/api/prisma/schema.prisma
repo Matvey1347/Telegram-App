@@ -5235,6 +5235,13 @@ model FinanceTransaction {
   debtSettlementReceipt             FinanceDebtSettlementReceipt?
   originatedDebts                   FinanceDebt[]                      @relation("FinanceDebtOrigin")
   debtGrowths                       FinanceDebtGrowth[]
+  refundOfId                        String?
+  refundParticipant                 String?
+  refundDebtId                      String?
+  refundShare                       Decimal?
+  refundAmountInExpenseCurrency     Decimal?
+  refundOf                          FinanceTransaction?                @relation("FinanceExpenseRefunds", fields: [profileId, refundOfId], references: [profileId, id], onDelete: Cascade, onUpdate: NoAction)
+  refunds                           FinanceTransaction[]               @relation("FinanceExpenseRefunds")
   recurringPaymentOccurrence        FinanceRecurringPaymentOccurrence?
   investmentCashFlow                FinanceInvestmentCashFlow?
 
@@ -5245,6 +5252,7 @@ model FinanceTransaction {
   @@index([profileId, categoryId, occurredAt])
   @@index([profileId, merchantNormalized, occurredAt])
   @@index([profileId, deletedAt])
+  @@index([profileId, refundOfId])
 }
 
 // Receipt/products are detail of one ledger purchase, never separate ledger rows.

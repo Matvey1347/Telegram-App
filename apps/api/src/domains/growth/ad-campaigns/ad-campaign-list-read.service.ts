@@ -13,6 +13,8 @@ import {
 } from '../../../common/pagination/pagination.utils';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { PrismaService } from '../../../prisma/prisma.service';
+import { adCampaignValuationDate } from '../ad-campaign-valuation-date';
+import { readAdCampaignCostPage } from './ad-campaign-cost-order';
 import { AdCampaignQueryDto } from './dto';
 import {
   buildAdCampaignListWhere,
@@ -169,23 +171,38 @@ export class AdCampaignListReadService {
       await this.workspaceService.resolveWorkspaceIdForUser(userId);
     const where = buildAdCampaignListWhere(workspaceId, query);
     const pagination = normalizePagination(query);
+    const costCurrency =
+      query.sort === 'cost_asc' || query.sort === 'cost_desc'
+        ? await this.resolveDisplayCurrency(workspaceId, query.displayCurrency)
+        : undefined;
     const exactPageOrder = Boolean(
       query.search?.trim() || query.dateFrom || query.dateTo || query.sort,
     );
     let rows: CampaignListRow[];
     let totalItems: number;
     if (exactPageOrder) {
-      const [pageIds, count] = await Promise.all([
-        this.prisma.$queryRaw<AdCampaignPageId[]>(
-          buildAdCampaignPageIdQuery(
-            workspaceId,
-            query,
-            pagination.skip,
-            pagination.take,
-          ),
-        ),
-        this.prisma.adCampaign.count({ where }),
-      ]);
+      const [pageIds, count]: readonly [AdCampaignPageId[], number] =
+        costCurrency
+          ? await readAdCampaignCostPage(
+              this.prisma,
+              this.currencyConversionService,
+              workspaceId,
+              costCurrency,
+              query,
+              pagination.skip,
+              pagination.take,
+            )
+          : await Promise.all([
+              this.prisma.$queryRaw<AdCampaignPageId[]>(
+                buildAdCampaignPageIdQuery(
+                  workspaceId,
+                  query,
+                  pagination.skip,
+                  pagination.take,
+                ),
+              ),
+              this.prisma.adCampaign.count({ where }),
+            ]);
       const unorderedRows = pageIds.length
         ? await this.prisma.adCampaign.findMany({
             where: { workspaceId, id: { in: pageIds.map(({ id }) => id) } },
@@ -218,9 +235,28 @@ export class AdCampaignListReadService {
       this.mapRow(row, legacyChannels, historySummaries),
     );
     const valued = items.length
-      ? await this.valueResults(workspaceId, items, query.displayCurrency)
+      ? await this.valueResults(
+          workspaceId,
+          items,
+          costCurrency ?? query.displayCurrency,
+        )
       : [];
     return createPaginatedResponse(valued, totalItems, pagination);
+  }
+
+  private async resolveDisplayCurrency(
+    workspaceId: string,
+    displayCurrency?: string,
+  ) {
+    return (
+      displayCurrency ??
+      (
+        await this.prisma.workspace.findUniqueOrThrow({
+          where: { id: workspaceId },
+          select: { primaryCurrency: true },
+        })
+      ).primaryCurrency
+    );
   }
 
   private async valueResults(
@@ -228,17 +264,13 @@ export class AdCampaignListReadService {
     items: Array<ReturnType<AdCampaignListReadService['mapRow']>>,
     displayCurrency?: string,
   ) {
-    const target =
-      displayCurrency ??
-      (
-        await this.prisma.workspace.findUniqueOrThrow({
-          where: { id: workspaceId },
-          select: { primaryCurrency: true },
-        })
-      ).primaryCurrency;
+    const target = await this.resolveDisplayCurrency(
+      workspaceId,
+      displayCurrency,
+    );
     const inputs = items.map((item) => ({
       item,
-      date: item.placementDate ?? item.startedAt ?? item.createdAt,
+      date: adCampaignValuationDate(item),
       kpiCurrency:
         item.telegramChannel.kpiCurrency ??
         item.telegramChannel.adBaseCurrency ??

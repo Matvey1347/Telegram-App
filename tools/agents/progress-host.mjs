@@ -80,10 +80,14 @@ export function createProgressHost({ viewSecret, publishSecret, dataDir, loginAp
           const path = join(dataDir, name);
           const tempSnapshot = join(dataDir, `snapshot.${process.pid}.tmp`);
           await writeFile(tempSnapshot, bytes, { mode: 0o600 });
+          // Answer only after cleanup: a 409 sent before unlink finished left
+          // `busy` set, so the publisher's next POST got a false 409.
+          let conflict = false;
           try {
             try { await link(tempSnapshot, path); }
-            catch (e) { if (e.code !== 'EEXIST') throw e; if (!same(await readFile(path), bytes)) return end(409); }
+            catch (e) { if (e.code !== 'EEXIST') throw e; conflict = !same(await readFile(path), bytes); }
           } finally { await unlink(tempSnapshot); }
+          if (conflict) return end(409);
           if (!prior) {
             index.push(entry); index.sort((a, b) => a.at.localeCompare(b.at));
             const temp = join(dataDir, `index.${process.pid}.tmp`);

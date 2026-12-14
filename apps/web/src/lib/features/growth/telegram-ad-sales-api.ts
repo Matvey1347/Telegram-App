@@ -38,6 +38,7 @@ import type {
   TelegramAdSalesListResult,
 } from "@telegram-system/shared";
 import type { PaginatedResponse, PaginationParams } from "../../api-types";
+import type { TelegramManagedPost } from "../../api-types/telegram/telegram-posts";
 
 import { createTelegramAdCrmApi } from "./telegram-ad-crm-api";
 
@@ -95,6 +96,7 @@ export function createTelegramAdSalesApi({
         status?: string;
         advertiserId?: string;
         search?: string;
+        displayCurrency?: string;
       },
       signal?: AbortSignal,
     ) =>
@@ -104,8 +106,8 @@ export function createTelegramAdSalesApi({
           signal,
         })
       ).data,
-    getSale: async (id: string) =>
-      (await api.get<TelegramAdSale>(`/telegram-ad-sales/${id}`)).data,
+    getSale: async (id: string, displayCurrency?: string) =>
+      (await api.get<TelegramAdSale>(`/telegram-ad-sales/${id}`, { params: { displayCurrency } })).data,
     getCampaignTracking: async (saleId: string, signal?: AbortSignal) =>
       (await api.get<AdCampaignTracking>(
         `/telegram-ad-sales/sales/${encodeURIComponent(saleId)}/campaign-tracking`,
@@ -500,7 +502,7 @@ export function createTelegramAdSalesApi({
       silent = false,
     ) =>
       (
-        await api.post(
+        await api.post<TelegramManagedPost>(
           `/telegram-ad-sales/${saleId}/placements/${placementId}/managed-post`,
           payload,
           silent ? silentFeedbackConfig : undefined,
