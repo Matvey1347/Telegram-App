@@ -22,6 +22,7 @@ import { AdCampaignInviteWindowsService } from './ad-campaign-invite-windows.ser
 import { SetAdCampaignInviteWindowsDto } from './ad-campaign-invite-windows.dto';
 import {
   AdCampaignAnalyticsInputDto,
+  AdCampaignDisplayQueryDto,
   CreateAdCampaignDto,
   AdCampaignQueryDto,
   UpdateAdCampaignDto,
@@ -57,8 +58,8 @@ export class AdCampaignsController {
 
 
   @Get(':id')
-  findOne(@CurrentUser() user: JwtUser, @Param('id') id: string) {
-    return this.service.findOne(user.sub, id);
+  findOne(@CurrentUser() user: JwtUser, @Param('id') id: string, @Query() query: AdCampaignDisplayQueryDto) {
+    return this.service.findOne(user.sub, id, query.displayCurrency);
   }
 
   @Get(':id/invite-link-history')

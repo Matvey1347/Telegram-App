@@ -80,7 +80,8 @@ export function createMarketingApi({
   };
   const campaignCrud = quietCrud<AdCampaign>("/ad-campaigns");
   const adCampaignsApi = {
-    get: campaignCrud.get,
+    get: async (id: string, displayCurrency?: string) =>
+      (await api.get<AdCampaign>(`/ad-campaigns/${id}`, { params: { displayCurrency } })).data,
     create: campaignCrud.create,
     update: campaignCrud.update,
     remove: campaignCrud.remove,

@@ -1,5 +1,8 @@
 import { NotFoundException } from '@nestjs/common';
 import { campaignDetailMetrics } from './ad-campaign-detail-metrics';
+import { loadCampaignListHistorySummaries } from './ad-campaign-list-history-summary';
+import { valueCampaignResults } from './ad-campaign-result-money';
+import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { WorkspaceService } from '../../../common/workspace.service';
 import { iconToResolvedEmoji } from '../../../common/icons/resolved-emoji';
@@ -28,6 +31,7 @@ export class AdCampaignDetailRead {
     private readonly prisma: PrismaService,
     private readonly promoStorage: AdCampaignPromoStorage,
     private readonly admission: AdCampaignAdmissionViewRead,
+    private readonly conversion = new CurrencyConversionService(prisma),
   ) {}
 
   private async shapeCampaign(
@@ -195,7 +199,7 @@ export class AdCampaignDetailRead {
     };
   }
 
-  async findOne(workspaceId: string, id: string) {
+  async findOne(workspaceId: string, id: string, displayCurrency?: string) {
     let row;
     try {
       row = await (this.prisma.adCampaign as any).findFirst({
@@ -228,7 +232,7 @@ export class AdCampaignDetailRead {
         30,
         new Map([[row.id, campaignJoinedCount]]),
       );
-    return this.shapeCampaign(
+    const campaign = await this.shapeCampaign(
       row,
       buildCampaignInviteLinkHistoryPayload(
         {
@@ -245,5 +249,17 @@ export class AdCampaignDetailRead {
       ),
       admissionViewAnalytics.get(row.id) ?? null,
     );
+    if (!displayCurrency) return campaign;
+
+    const history = await loadCampaignListHistorySummaries(this.prisma, workspaceId, [row]);
+    const activeCpa = row.cappedActiveCpa ?? row.activeCpa;
+    const [resultMoney] = await valueCampaignResults(this.conversion, workspaceId, displayCurrency, [{
+      ...row,
+      costAmount: campaign.costAmount,
+      analytics: campaign.analytics,
+      activeCpa: activeCpa == null ? null : Number(activeCpa),
+      inviteLinkHistorySummary: history.get(row.id),
+    }]);
+    return { ...campaign, resultMoney };
   }
 }
