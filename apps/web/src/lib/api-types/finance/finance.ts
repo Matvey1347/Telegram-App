@@ -25,6 +25,7 @@ export type Account = EntityAssignment & {
   initialBalance: number;
   balance?: number;
   calculatedBalance?: number | null;
+  displayBalance?: DisplayMoney;
   convertedBalance?: number | null;
   convertedCurrency?: Currency;
   transactionStats?: AccountTransactionStats;

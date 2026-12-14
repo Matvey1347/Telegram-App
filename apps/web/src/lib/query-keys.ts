@@ -34,6 +34,10 @@ export const accountKeys = {
   shell: () => ["account-shell"] as const,
   accounts: () => ["accounts"] as const,
   balanceTotals: () => ["accounts", "balance-totals"] as const,
+  accountPage: (filters: object, displayCurrency?: string) =>
+    [...accountKeys.accounts(), "overview", filters, displayCurrency] as const,
+  balanceTotal: (scope: string, displayCurrency?: string) =>
+    [...accountKeys.balanceTotals(), scope, displayCurrency] as const,
   investments: () => ["investments"] as const,
   transactions: () => ["transactions"] as const,
   transactionPage: (filters: object, displayCurrency?: string) =>

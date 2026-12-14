@@ -21,11 +21,11 @@ export function DisplayMoneyAmount({ money, compact = true }: { money: DisplayMo
   );
 }
 
-export function DisplayMoneyAmounts({ amounts }: { amounts: DisplayMoney[] }) {
+export function DisplayMoneyAmounts({ amounts, compact = true }: { amounts: DisplayMoney[]; compact?: boolean }) {
   return amounts.map((money, index) => (
     <Fragment key={money.currency}>
       {index > 0 ? " + " : null}
-      <DisplayMoneyAmount money={money} />
+      <DisplayMoneyAmount money={money} compact={compact} />
     </Fragment>
   ));
 }
