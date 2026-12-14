@@ -21,6 +21,10 @@ import {
   telegramBotActionRow,
   telegramBotEditButtonText,
 } from '@api/telegram/shared/bot/telegram-bot-action-buttons';
+import {
+  emojiMark,
+  renderEmojiText,
+} from './finance-bot-emoji-text';
 export { financeCategoryEmoji } from '@consumer-finance/api/catalog/finance-entity-emoji';
 
 function rowsOfTwo<T>(items: T[]) {
@@ -181,12 +185,12 @@ export class FinanceBotChatResponderService {
             .slice(0, 8)
             .map(
               (account) =>
-                `${unicodeEmoji(account.iconPresentation, '💰')} ${account.name}\n${account.balance} ${account.currency}`,
+                `${emojiMark(account.iconPresentation, '💰')} ${account.name}\n${account.balance} ${account.currency}`,
             )
             .join('\n\n')}`
         : t(locale, 'noAccounts');
       await this.interactive.send(context.token, chatId, {
-        text,
+        ...renderEmojiText(text),
         inlineButtons: [
           [
             {
@@ -252,14 +256,14 @@ export class FinanceBotChatResponderService {
           .filter((category) => category.type === type)
           .map(
             (category) =>
-              `${unicodeEmoji(category.iconPresentation, financeCategoryEmoji(category.name))} ${financeCategoryLabel(locale, category.key, category.name)}`,
+              `${emojiMark(category.iconPresentation, financeCategoryEmoji(category.name))} ${financeCategoryLabel(locale, category.key, category.name)}`,
           )
           .join(' · ');
       const text = active.length
         ? `${t(locale, 'categoriesTitle')}\n\n${t(locale, 'expenses')}\n${list('EXPENSE') || t(locale, 'none')}\n\n${t(locale, 'income')}\n${list('INCOME') || t(locale, 'none')}`
         : t(locale, 'noCategories');
       await this.interactive.send(context.token, chatId, {
-        text,
+        ...renderEmojiText(text),
         inlineButtons: [
           [
             {
