@@ -13,8 +13,9 @@ Short map for every agent session. Full rules: `docs/agents/ENGINEERING_RULES.md
   scheduling, transport, claims or publication run the regressions in
   `docs/telegram/PUBLICATION_RELIABILITY.md`.
   [Rule](docs/agents/ENGINEERING_RULES.md#critical-publication-business-rule)
-- **Prod tests:** owner's main business workspace, authorized test channel,
-  unique marker; record every created ID and delete it through the app right
+- **Prod tests:** only the Nexeloq test workspace `Test` and its test channels
+  (login and header: Production publication test cleanup); the working
+  workspace only if the owner said so for that task; unique marker; record every created ID and delete it through the app right
   after the check. **Groshly:** only the test admin account from `.env.users`;
   never create anything test in the owner's personal Groshly account. [Cleanup](docs/agents/ENGINEERING_RULES.md#production-publication-test-cleanup)
 - **One task = one issue = one branch from latest `main` = one PR**, about 300
