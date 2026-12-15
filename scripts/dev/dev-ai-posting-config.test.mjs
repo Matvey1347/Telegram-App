@@ -5,8 +5,9 @@ import {
   aiPostingEnvironment,
   blankedEnvironment,
   cleanBaseEnvironment,
-  envAllowlist,
+  ENV_FILE_CANDIDATES,
   isolatedDatabaseUrl,
+  localTestBucketEnvironment,
   localDatabaseTarget,
   resolveAiPostingPorts,
 } from "./dev-ai-posting-config.mjs";
@@ -79,16 +80,20 @@ test("the base environment carries no secrets", () => {
   assert.deepEqual(base, { PATH: "/bin", HOME: "/h" });
 });
 
-test("image storage keys pass only with the explicit B2 opt-in", () => {
-  const fileKeys = { B2_KEY_ID: "id", B2_APP_KEY: "key", B2_BUCKET_NAME: "bucket", B2_ENDPOINT: "https://b2", SMTP_PASSWORD: "s" };
+test("production B2 keys never pass; a dedicated test bucket maps to B2_* only when complete", () => {
+  const fileKeys = { B2_KEY_ID: "id", B2_APP_KEY: "key", B2_BUCKET_NAME: "bucket", B2_ENDPOINT: "https://b2" };
   const common = { ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/d", envFileContents: fileKeys, secrets: { jwt: "j", botEncryption: "e" } };
-  assert.deepEqual(envAllowlist({}).filter((key) => key.startsWith("B2_")), []);
-  const off = aiPostingEnvironment({ ...common, allowlist: envAllowlist({}) }).api;
+  const off = aiPostingEnvironment(common).api;
   assert.equal(off.B2_APP_KEY, "");
-  const on = aiPostingEnvironment({ ...common, allowlist: envAllowlist({ NEXELOQ_LOCAL_ALLOW_B2: "YES" }) }).api;
-  assert.equal(on.B2_APP_KEY, "key");
-  assert.equal(on.B2_BUCKET_NAME, "bucket");
-  assert.equal(on.SMTP_PASSWORD, "");
+  assert.deepEqual(localTestBucketEnvironment({ NEXELOQ_LOCAL_B2_KEY_ID: "a", NEXELOQ_LOCAL_B2_APP_KEY: "b" }), {});
+  const bucket = localTestBucketEnvironment({ NEXELOQ_LOCAL_B2_KEY_ID: "tid", NEXELOQ_LOCAL_B2_APP_KEY: "tkey", NEXELOQ_LOCAL_B2_BUCKET_NAME: "test-bucket", NEXELOQ_LOCAL_B2_ENDPOINT: "https://t" });
+  const on = aiPostingEnvironment({ ...common, testBucket: bucket }).api;
+  assert.equal(on.B2_BUCKET_NAME, "test-bucket");
+  assert.equal(on.B2_APP_KEY, "tkey");
+});
+
+test("every env file the API, Prisma or Next may load is covered by blanking", () => {
+  for (const file of [".env", "apps/api/.env", "apps/web/.env.local", "apps/web/.env.development.local"]) assert.ok(ENV_FILE_CANDIDATES.includes(file), file);
 });
 
 test("AI is enabled only inside the spending caps", () => {

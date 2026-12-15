@@ -22,12 +22,36 @@ export const AI_POSTING_ENV_ALLOWLIST = [
 ];
 
 /**
- * Generated images are stored in the B2 bucket named in the env file, which is
- * the real bucket. Passing it on is therefore an explicit opt-in
- * (NEXELOQ_LOCAL_ALLOW_B2=YES); without it text is generated and images fail
- * with AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING.
+ * Generated images need object storage. The production B2 credentials are never
+ * passed on; a dedicated TEST bucket can be supplied under separate names
+ * (NEXELOQ_LOCAL_B2_KEY_ID, _APP_KEY, _BUCKET_NAME, _ENDPOINT) and is mapped
+ * to B2_* for the API only. Without them images fail with
+ * AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING and text is still generated.
  */
-export const AI_POSTING_IMAGE_STORAGE_KEYS = ["B2_KEY_ID", "B2_APP_KEY", "B2_BUCKET_NAME", "B2_ENDPOINT"];
+export const LOCAL_TEST_BUCKET_KEYS = ["KEY_ID", "APP_KEY", "BUCKET_NAME", "ENDPOINT"];
+
+export function localTestBucketEnvironment(environment = process.env) {
+  const values = LOCAL_TEST_BUCKET_KEYS.map((key) => environment[`NEXELOQ_LOCAL_B2_${key}`]?.trim());
+  if (values.some((value) => !value)) return {};
+  return Object.fromEntries(LOCAL_TEST_BUCKET_KEYS.map((key, index) => [`B2_${key}`, values[index]]));
+}
+
+/**
+ * Every env file the API, Prisma or Next could load by themselves. Their keys
+ * are blanked in the children, because dotenv never overrides a variable that
+ * is already set (even to an empty string).
+ */
+export const ENV_FILE_CANDIDATES = [
+  ".env",
+  ".env.local",
+  "apps/api/.env",
+  "apps/api/.env.local",
+  "apps/web/.env",
+  "apps/web/.env.local",
+  "apps/web/.env.development",
+  "apps/web/.env.development.local",
+  "products/finance/.env.local",
+];
 
 /** Spending caps applied once through the AI configuration API (USD). */
 export const AI_POSTING_LIMITS = { dailyBudget: "2", monthlyBudget: "10", maxRequestCost: "0.5" };
@@ -99,12 +123,6 @@ export function readEnvFile(path) {
 }
 
 /** Keys the API would pick up from env files, set to "" so dotenv cannot fill them in. */
-export function envAllowlist(environment = process.env) {
-  return environment.NEXELOQ_LOCAL_ALLOW_B2 === "YES"
-    ? [...AI_POSTING_ENV_ALLOWLIST, ...AI_POSTING_IMAGE_STORAGE_KEYS]
-    : AI_POSTING_ENV_ALLOWLIST;
-}
-
 export function blankedEnvironment(envFileContents, allowlist = AI_POSTING_ENV_ALLOWLIST) {
   const allowed = new Set(allowlist);
   return Object.fromEntries(
@@ -118,13 +136,13 @@ export function aiPostingEnvironment({
   openAiKey,
   envFileContents = {},
   allowlist = AI_POSTING_ENV_ALLOWLIST,
+  testBucket = {},
   secrets = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") },
 }) {
   const apiOrigin = `http://localhost:${ports.api}`;
   const webOrigin = `http://localhost:${ports.web}`;
   const common = {
     ...blankedEnvironment(envFileContents, allowlist),
-    ...Object.fromEntries(allowlist.filter((key) => AI_POSTING_IMAGE_STORAGE_KEYS.includes(key) && envFileContents[key]).map((key) => [key, envFileContents[key]])),
     DATABASE_URL: databaseUrl,
     DATABASE_ENV: "local",
     NODE_ENV: "development",
@@ -153,8 +171,10 @@ export function aiPostingEnvironment({
       CRM_RUNTIME_PROXY_URL: "",
       INVITE_LINKS_DISCOVERY_ENABLED: "false",
       PRODUCTION_RECOVERY_ENABLED: "false",
+      ...testBucket,
     },
     web: {
+      ...blankedEnvironment(envFileContents, allowlist),
       NEXT_PUBLIC_API_URL: `${apiOrigin}/api`,
       NEXT_PUBLIC_DATABASE_ENV: "local",
     },
