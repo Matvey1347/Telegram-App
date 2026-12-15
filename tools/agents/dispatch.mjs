@@ -17,14 +17,20 @@ import { join } from "node:path";
 const PROJECT = "f4c3cccd-2e33-4f32-9d94-b3a3b71bc7d1";
 const STATE_DIR = join(homedir(), ".config", "nexeloq-agents");
 const STATE = join(STATE_DIR, "dispatch-state.json");
-export const LIMITS = { total: 12, verify: 5, finish: 3, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
+export const LIMITS = { total: 16, verify: 8, finish: 5, groshlyMin: 2, cooldownMs: 90 * 60_000, maxLoad: 20, maxAttempts: 3, minFreeMemPct: 12 };
+// Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
+// non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
+// critical work keep the Codex-first routing.
+// A retry (an earlier thread of this task already ran: failed, limited or stalled
+// on Codex) always goes to Claude so the task is not stuck behind a Codex limit.
+export const preferFor = (index, critical, attempts = 0) => (attempts > 0 || (!critical && index % 2 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
-  finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него.",
+  finish: "Задача уже начата (ищи ветку r<номер>-*, открытый PR и записи в tasks/). Не начинай заново и не открывай второй PR: найди, что сделано, доведи открытый PR до зелёного CI и мержа. Если открытых PR по задаче несколько, оставь один с наибольшим прогрессом, остальные закрой со ссылкой на него. Если открытых PR нет, но критерии приёмки не закрыты (в tasks/ и ROADMAP остались срезы), НЕ завершайся с отчётом «остались срезы»: возьми следующий непокрытый срез (ветка от свежего main, TDD, один PR до ~300 строк), доведи до зелёного CI и слияния; повторяй срез за срезом, пока критерии не выполнены, и тогда ставь status: accepting. Заканчивать без PR можно только если нужен ответ владельца, и тогда назови вопрос одной строкой.",
   verify: "Ты только проверяющий: код не правь. Проверь задачу на проде по сценарию приёмки, свои тестовые данные удали и убедись, что их нет, поставь status: done (или верни в in_progress с описанием бага).",
 };
-const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Проверки на проде делай на главном business workspace владельца (тестовые workspace и БД не запрашивай): все созданные для теста данные помечай как тестовые (уникальный маркер), записывай их ID и сразу после завершения проверки этой задачи удаляй обычными потоками приложения и проверяй, что их нет. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа.`;
+const COMMON = `Ты исполнитель. Работай по AGENTS.md и docs/agents/MULTI_AGENT.md, начни с \`node tools/agents/graph.mjs seed\` и запросов к графу. Владелец НЕ мержит и НЕ проверяет: после зелёного CI и ревью другим провайдером ты сам вливаешь PR (не в окне ±30 минут от публикаций: слоты UTC :10 в 07, 08, 10, 11, 15, 16, 18, свободно с xx:40 до следующего слота минус 30 минут; проверь select now() и не вливай в окне, жди), сам проверяешь по сценарию, чистишь тестовые данные, ставишь status и пересобираешь \`node tools/agents/progress.mjs roadmap\`. Проверки на проде делай на главном business workspace владельца (тестовые workspace и БД не запрашивай): все созданные для теста данные помечай как тестовые (уникальный маркер), записывай их ID и сразу после завершения проверки этой задачи удаляй обычными потоками приложения и проверяй, что их нет. Секреты не печатать. Отчёт одной строкой. Только затронутые тесты, jest с --maxWorkers=2. Автономный режим: скилл tdd требует согласовать швы тестирования с пользователем, здесь пользователя нет — запиши швы в план сам, считай их подтверждёнными и сразу пиши тест; никогда не останавливайся с вопросом и не жди ответа.`;
 
 // Task id of an open PR: head r<id>-*, v<id>-*, task-<id>-* (optionally under
 // a prefix such as t3/), or a title starting with R<id>/V<id>.
@@ -79,7 +85,7 @@ export function plan({ tasks, threads, prs = [], state = {}, now = Date.now(), l
 }
 
 export function brief(lane, task, sha) {
-  return `${COMMON}\n\nРежим: ${lane}. ${PREFACE[lane]}${lane === "verify" ? ` HEAD main: ${sha} (это не версия деплоя). Версию на проде бери из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health): приёмка допустима, если SHA деплоя содержит коммит с кодом этой задачи (git merge-base --is-ancestor <коммит PR> <SHA деплоя>); коммиты после него только с docs/tasks деплоя не требуют.` : ""}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
+  return `${COMMON}\n\nРежим: ${lane}. ${PREFACE[lane]}${lane === "verify" ? ` HEAD main: ${sha} (это не версия деплоя). Версию на проде бери из health (api.nexeloq.com/api/health, www.nexeloq.com/health, groshly.nexeloq.com/health): приёмка допустима, если SHA деплоя содержит коммит с кодом этой задачи (git merge-base --is-ancestor <коммит PR> <SHA деплоя>); коммиты после него только с docs/tasks деплоя не требуют. Для production:acceptance-preflight строки каналов уже выгружены координатором (SELECT-only, без чатов и токенов) в ~/.config/nexeloq-agents/preflight-channels.json: передай этот файл в --channels, доступ к БД не нужен и не запрашивай. Сейчас там один приватный тестовый канал «Test 2» (у «Test» есть публичный username и он guard не проходит): для сценариев на один канал ставь --required-channels 1, для сценария на два канала блокер «нужен второй приватный тестовый канал». Задачи Groshly без каналов: --required-channels 1 тоже допустим, проверяй версию деплоя и что открыта разрешённая рабочая область владельца.` : ""}\n\nЗАДАЧА:\n${task.raw ?? `#${task.id} ${task.title}\n${task.body ?? ""}`}\n`;
 }
 
 function sh(cmd, args, opts = {}) {
@@ -197,7 +203,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
   const log = [];
   const started = [];
   let reason = verdict.reason;
-  for (const { lane, task } of verdict.launch) {
+  for (const [index, { lane, task }] of verdict.launch.entries()) {
     const entry = `${lane}:${task.id}`;
     log.push(entry);
     if (dryRun) continue;
@@ -207,7 +213,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     writeFileSync(file, brief(lane, task, sha));
     const critical = /публикац|расписан|финанс|миграц|деньг/i.test(`${task.title} ${task.body ?? ""}`);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", lane === "verify" ? "standard" : critical ? "critical" : "standard",
-      ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]),
+      ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, state[`n:${entry}`] ?? 0),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
     const outcome = launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));
