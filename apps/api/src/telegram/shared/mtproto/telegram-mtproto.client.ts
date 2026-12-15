@@ -33,6 +33,7 @@ import { TelegramMtprotoChannelHistory } from './telegram-mtproto-channel-histor
 import { TelegramMtprotoBroadcastStatistics } from './telegram-mtproto-broadcast-statistics';
 import { TelegramMtprotoInviteAdminReader } from './telegram-mtproto-invite-admin-reader';
 import { TelegramMtprotoInviteLinks } from './telegram-mtproto-invite-links';
+import { readInviteMembershipEvents } from '../invites/telegram-invite-membership-reader';
 import { TelegramMtprotoPublicationTransport } from './telegram-mtproto-publication-transport';
 import { editTelegramScheduledMessagesDate } from './telegram-mtproto-scheduled-move';
 export type { TelegramInviteLinksResult } from './telegram-invite-links.types';
@@ -609,6 +610,30 @@ export class TelegramMtprotoClient {
     createdFrom?: Date | null;
   }) {
     return this.inviteLinks.getAllChannelInviteLinks(params);
+  }
+
+  /** Joins (also by approved request) and leaves from the channel admin log. */
+  async getChannelInviteMembershipEvents(params: {
+    apiId: string;
+    apiHash: string;
+    session: string;
+    channel: StoredTelegramChannelReference;
+  }) {
+    const client = await this.createClient(params);
+    try {
+      const resolved = await this.resolveStoredChannel(client, params.channel);
+      return await readInviteMembershipEvents(
+        (request) =>
+          this.withTimeout(
+            client.invoke(request),
+            this.telegramResolveTimeoutMs,
+            'Telegram admin log read',
+          ),
+        resolved.entity,
+      );
+    } finally {
+      await this.closeClient(client);
+    }
   }
 
   async getChannelInviteLink(params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteLink']>[0]) {

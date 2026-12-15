@@ -55,6 +55,7 @@ integration('Invite-link discovery with real PostgreSQL', () => {
             links: [remoteLink('known', 3, 12), remoteLink('fresh', 5, 7)],
             warnings: [],
           }),
+        getChannelInviteMembershipEvents: () => Promise.resolve([]),
       } as never,
       {
         buildInviteAttributionMaps: () =>
@@ -64,6 +65,7 @@ integration('Invite-link discovery with real PostgreSQL', () => {
             memberByUsername: new Map(),
           }),
       } as never,
+      { record: () => Promise.resolve() } as never,
     );
     Object.assign(instance, {
       budget: new InviteLinkDiscoveryBudget(

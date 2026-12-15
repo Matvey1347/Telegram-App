@@ -141,7 +141,9 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         .fn()
         .mockResolvedValue(remote([['known'], ['legacy'], ['fresh', true]])),
       getPublicChannelInfo: jest.fn(),
+      getChannelInviteMembershipEvents: jest.fn().mockResolvedValue([]),
     };
+    const membership = { record: jest.fn().mockResolvedValue(undefined) };
     const attribution = {
       buildInviteAttributionMaps: jest.fn().mockResolvedValue(emptyMaps),
     };
@@ -150,9 +152,10 @@ describe('TelegramInviteLinksAutoSyncService', () => {
       access as never,
       mtproto as never,
       attribution as never,
+      membership as never,
     );
     Object.assign(service, { budget });
-    return { prisma, access, mtproto, attribution, service, catalog };
+    return { prisma, access, mtproto, attribution, service, catalog, membership };
   }
   const row = (url: string, telegramChannelId = 'channel-a'): CatalogRow => ({
     url,
@@ -461,5 +464,28 @@ describe('TelegramInviteLinksAutoSyncService', () => {
         },
       },
     });
+  });
+
+  it('records admin-log joins and leaves of each channel after discovering links', async () => {
+    const { mtproto, membership, service } = setup([channel('channel-a')], []);
+    const events = [
+      { kind: 'join', eventId: '1', userId: '10', at: new Date(), link: 'https://t.me/+fresh' },
+    ];
+    mtproto.getChannelInviteMembershipEvents.mockResolvedValue(events);
+
+    await service.syncWorkspace('workspace-1');
+
+    expect(mtproto.getChannelInviteMembershipEvents).toHaveBeenCalledTimes(1);
+    expect(membership.record).toHaveBeenCalledWith('workspace-1', 'channel-a', events);
+  });
+
+  it('keeps the run successful when the admin log cannot be read', async () => {
+    const { mtproto, membership, service } = setup([channel('channel-a')], []);
+    mtproto.getChannelInviteMembershipEvents.mockRejectedValue(new Error('CHAT_ADMIN_REQUIRED'));
+
+    const result = await service.syncWorkspace('workspace-1');
+
+    expect(membership.record).not.toHaveBeenCalled();
+    expect(result.details).toMatchObject({ complete: 1, failed: 0 });
   });
 });
