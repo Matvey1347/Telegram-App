@@ -19,6 +19,7 @@ function fakePrisma() {
   const links = [
     { id: 'link-a', url: 'https://t.me/+AAA' },
     { id: 'link-b', url: 'https://t.me/+BBB' },
+    { id: 'link-legacy', url: 'https://t.me/joinchat/LEGACY' },
   ];
   const calls = { queries: 0 };
   const prisma = {
@@ -122,6 +123,14 @@ describe('TelegramInviteMembershipService', () => {
       ['link-a', true],
       ['link-b', false],
     ]);
+  });
+
+  it('matches a legacy joinchat catalog URL to the admin-log link', async () => {
+    const { prisma, rows } = fakePrisma();
+    const service = new TelegramInviteMembershipService(prisma as never);
+    await service.record('ws', 'ch', [join(1, '10', 'https://t.me/+LEGACY')]);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].inviteLinkId).toBe('link-legacy');
   });
 
   it('ignores joins on links the catalog does not have and leaves without a known join', async () => {

@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { buildCampaignFunnel, retainedAfterAdmission } from '../campaign-funnel';
 import { Prisma } from '@prisma/client';
 import { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { campaignInviteWindowMetrics } from './ad-campaign-invite-window-metrics';
@@ -403,6 +404,12 @@ export class AdCampaignListReadService {
             ? costAmount / attributedCount
             : null,
         costPerNetSubscriber: null,
+        funnel: buildCampaignFunnel({
+          cost: costAmount,
+          views: row.sourcePostViews ?? null,
+          requests: requestedCount,
+          subscribers: retainedAfterAdmission({ estimatedActive: null, joined: effectiveJoined }),
+        }),
         attributionSource: 'mtproto_invite_link_usage',
       },
     };
