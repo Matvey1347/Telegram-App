@@ -28,7 +28,7 @@ function fixture() {
       id: 'sale',
       workspaceId: 'ws',
       settlementCurrency: 'UAH',
-      advertiserId: null,
+      advertiserId: null as string | null,
       sellerMemberId: null as string | null,
       sellerCommissionEnabled: false,
       sellerCommissionRate: D(0),
@@ -79,7 +79,8 @@ function fixture() {
       { id: 'acc-usd', workspaceId: 'ws', currency: 'USD', isActive: true },
     ],
   };
-  const writes = jest.fn();
+  const order: string[] = [];
+  const writes = jest.fn(() => void order.push('write'));
   const patch = <T extends { id: string }>(rows: T[]) => ({
     update: ({ where, data }: { where: { id: string }; data: object }) => {
       writes();
@@ -88,7 +89,12 @@ function fixture() {
       );
     },
   });
+  const locks = jest.fn((sql: { values: unknown[] }) => {
+    order.push(`lock ${String(sql.values[0])}`);
+    return Promise.resolve(0);
+  });
   const tables = {
+    $executeRaw: locks,
     telegramAdSale: {
       findFirst: () =>
         Promise.resolve({
@@ -183,7 +189,7 @@ function fixture() {
       accountId?: string;
     },
   ) => changeSaleCurrency(operations as never, 'user', 'sale', dto);
-  return { db, client, writes, operations, payment, change };
+  return { db, client, tables, writes, order, operations, payment, change };
 }
 
 describe('changeSaleCurrency', () => {
@@ -195,10 +201,10 @@ describe('changeSaleCurrency', () => {
       settlementCurrency: 'USD',
     });
 
-    expect(client.$transaction).toHaveBeenCalledTimes(1);
-    expect(client.$transaction.mock.calls[0][1]).toEqual({
-      isolationLevel: 'Serializable',
-    });
+    expect(client.$transaction.mock.calls.map((call) => call[1])).toEqual([
+      { timeout: 20_000 },
+      { isolationLevel: 'Serializable' },
+    ]);
     const money = { ...db, accounts: undefined };
     expect(JSON.stringify(money)).not.toContain('UAH');
     expect(
@@ -230,6 +236,39 @@ describe('changeSaleCurrency', () => {
     expect(db.payments[0].updatedAt.getTime()).toBeGreaterThan(
       paidAt.getTime(),
     );
+  });
+
+  it('holds the member-finance and deal locks before it reads or writes, and re-values advertiser totals in the same transaction', async () => {
+    const { db, tables, order, operations, change } = fixture();
+    Object.assign(db.sale, { advertiserId: 'advertiser' });
+    operations.recalculateAdvertiserStats.mockImplementation(() => {
+      order.push('advertiser totals');
+      return Promise.resolve();
+    });
+
+    await change();
+
+    expect(order.slice(0, 3)).toEqual([
+      'lock member-finance:ws',
+      'lock ad-sale-currency:sale',
+      'write',
+    ]);
+    expect(order.at(-1)).toBe('advertiser totals');
+    // The transaction client is passed on, so the totals commit with the deal.
+    expect(operations.recalculateAdvertiserStats.mock.calls).toEqual([
+      ['ws', 'advertiser', tables],
+    ]);
+  });
+
+  it('refuses an account in another currency even for an unpaid deal', async () => {
+    const { db, writes, change } = fixture();
+    db.payments.length = 0;
+
+    await expect(
+      change({ currency: 'USD', accountId: 'acc-uah' }),
+    ).rejects.toThrow(/account in USD/);
+
+    expect(writes).not.toHaveBeenCalled();
   });
 
   it('writes nothing when the same change is requested again', async () => {

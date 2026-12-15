@@ -4,6 +4,8 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
+import type { PrismaService } from '../../../prisma/prisma.service';
 import type { ChangeTelegramAdSaleCurrencyDto } from './dto';
 import { decimal } from './domain/decimal';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
@@ -49,9 +51,30 @@ const moneyVersion = (state: MoneyState) =>
     state.payments.map(({ id, status, updatedAt }) => [id, status, updatedAt]),
   ]);
 
+const saleCurrencyLock = (saleId: string) => `ad-sale-currency:${saleId}`;
+
+/** Runs a write that inherits the deal currency. A re-denomination in flight
+ * commits first, so the write never stores the currency the deal just left. */
+export const withSaleCurrency = <T>(
+  prisma: Pick<PrismaService, '$transaction'>,
+  workspaceId: string,
+  saleId: string,
+  write: (tx: Prisma.TransactionClient, currency: string) => Promise<T>,
+) =>
+  prisma.$transaction(async (tx) => {
+    await acquirePostgresTransactionLock(tx, saleCurrencyLock(saleId));
+    const sale = await tx.telegramAdSale.findFirst({
+      where: { id: saleId, workspaceId },
+      select: { settlementCurrency: true },
+    });
+    if (!sale) throw new NotFoundException('Telegram ad sale not found');
+    return write(tx, sale.settlementCurrency);
+  });
+
 /** Results already paid out from this receipt's old valuation are stored, not
  * derived; re-valuing the receipt would silently contradict them. Read inside
- * the serializable transaction so a concurrent distribution cannot slip past. */
+ * the serializable transaction, which starts under the member-finance lock, so a
+ * concurrent distribution or payout cannot slip past. */
 async function assertNoSettledResult(
   tx: Prisma.TransactionClient,
   workspaceId: string,
@@ -147,25 +170,20 @@ export async function changeSaleCurrency(
       `This deal has ${active.length} payments. Its currency can change only with one payment: delete the extra payments, change the currency, then register them again in ${to}.`,
     );
   }
+  const account = dto.accountId
+    ? await operations.prisma.account.findFirst({
+        where: { id: dto.accountId, workspaceId, isActive: true, currency: to },
+        select: { id: true },
+      })
+    : null;
+  if (!account && (payment || dto.accountId)) {
+    throw new BadRequestException(
+      `Choose an active account in ${to} to hold this deal's payment.`,
+    );
+  }
   let receipt: { accountId: string; rate: Prisma.Decimal } | null = null;
-  if (payment) {
+  if (payment && account) {
     assertConsistentCashPayment(payment, workspaceId);
-    const account = dto.accountId
-      ? await operations.prisma.account.findFirst({
-          where: {
-            id: dto.accountId,
-            workspaceId,
-            isActive: true,
-            currency: to,
-          },
-          select: { id: true },
-        })
-      : null;
-    if (!account) {
-      throw new BadRequestException(
-        `Choose an active account in ${to} to hold this deal's payment.`,
-      );
-    }
     const { rate } = await operations.resolveRateToPrimary(
       workspaceId,
       to,
@@ -174,69 +192,80 @@ export async function changeSaleCurrency(
     receipt = { accountId: account.id, rate: decimal(rate) };
   }
 
-  await operations.prisma
-    .$transaction(
-      async (tx) => {
-        const current = await loadMoneyState(tx, workspaceId, saleId);
-        if (!current || moneyVersion(current) !== moneyVersion(state)) {
-          throw new ConflictException(
-            'Ad sale data changed since it was opened. Reload the deal and retry.',
-          );
-        }
-        if (payment) {
-          await assertNoSettledResult(
-            tx,
-            workspaceId,
-            current,
-            payment.paidAt,
-            to,
-          );
-        }
-        await tx.telegramAdSale.update({
-          where: { id: saleId, workspaceId },
-          data: { settlementCurrency: to },
-        });
-        await tx.telegramAdSalePlacement.updateMany({
-          where: { telegramAdSaleId: saleId, workspaceId },
-          data: { currency: to },
-        });
-        if (!payment || !receipt) return;
-        await verifyPaymentAccount(tx, workspaceId, receipt.accountId, to);
-        const valuation = {
-          currency: to,
-          amountInPrimaryCurrency: payment.amount.times(receipt.rate),
-          exchangeRateToPrimary: receipt.rate,
-        };
-        await tx.transaction.update({
-          where: { id: payment.transactionId!, workspaceId, deletedAt: null },
-          data: { accountId: receipt.accountId, ...valuation },
-        });
-        for (const allocation of payment.allocations) {
-          await tx.telegramAdSalePaymentAllocation.update({
-            where: { id: allocation.id, workspaceId },
-            data: {
-              currency: to,
-              amountInPrimaryCurrency: allocation.amount.times(receipt.rate),
-            },
-          });
-        }
-        await tx.telegramAdSalePayment.update({
-          where: paymentVersionWhere(payment),
+  const change = async (tx: Prisma.TransactionClient) => {
+    const current = await loadMoneyState(tx, workspaceId, saleId);
+    if (!current || moneyVersion(current) !== moneyVersion(state)) {
+      throw new ConflictException(
+        'Ad sale data changed since it was opened. Reload the deal and retry.',
+      );
+    }
+    if (payment) {
+      await assertNoSettledResult(tx, workspaceId, current, payment.paidAt, to);
+    }
+    await tx.telegramAdSale.update({
+      where: { id: saleId, workspaceId },
+      data: { settlementCurrency: to },
+    });
+    await tx.telegramAdSalePlacement.updateMany({
+      where: { telegramAdSaleId: saleId, workspaceId },
+      data: { currency: to },
+    });
+    if (payment && receipt) {
+      await verifyPaymentAccount(tx, workspaceId, receipt.accountId, to);
+      const valuation = {
+        currency: to,
+        amountInPrimaryCurrency: payment.amount.times(receipt.rate),
+        exchangeRateToPrimary: receipt.rate,
+      };
+      await tx.transaction.update({
+        where: { id: payment.transactionId!, workspaceId, deletedAt: null },
+        data: { accountId: receipt.accountId, ...valuation },
+      });
+      for (const allocation of payment.allocations) {
+        await tx.telegramAdSalePaymentAllocation.update({
+          where: { id: allocation.id, workspaceId },
           data: {
-            updatedAt: nextPaymentVersion(payment),
-            accountId: receipt.accountId,
-            ...valuation,
+            currency: to,
+            amountInPrimaryCurrency: allocation.amount.times(receipt.rate),
           },
         });
+      }
+      await tx.telegramAdSalePayment.update({
+        where: paymentVersionWhere(payment),
+        data: {
+          updatedAt: nextPaymentVersion(payment),
+          accountId: receipt.accountId,
+          ...valuation,
+        },
+      });
+    }
+    // Stored advertiser totals are valued in the primary currency: they commit
+    // with the change or not at all.
+    if (current.advertiserId) {
+      await operations.recalculateAdvertiserStats(
+        workspaceId,
+        current.advertiserId,
+        tx,
+      );
+    }
+  };
+  await operations.prisma
+    .$transaction(
+      async (locks) => {
+        // Held until the change has committed: profit distribution, commission
+        // payouts and new placements wait instead of reading the old valuation.
+        // The serializable snapshot starts only once both locks are ours.
+        await acquirePostgresTransactionLock(
+          locks,
+          `member-finance:${workspaceId}`, // MemberFinanceService.lockMemberFinance
+        );
+        await acquirePostgresTransactionLock(locks, saleCurrencyLock(saleId));
+        await operations.prisma.$transaction(change, {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+        });
       },
-      { isolationLevel: Prisma.TransactionIsolationLevel.Serializable },
+      { timeout: 20_000 },
     )
     .catch(rethrowPaymentWriteConflict);
-  if (state.advertiserId) {
-    await operations.recalculateAdvertiserStats(
-      workspaceId,
-      state.advertiserId,
-    );
-  }
   return operations.getSale(userId, saleId) as Promise<unknown>;
 }
