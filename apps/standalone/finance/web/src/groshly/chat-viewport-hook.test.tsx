@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import { useRef, useState } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 import { useChatViewport } from "./chat-viewport";
@@ -6,7 +6,7 @@ import { useChatViewport } from "./chat-viewport";
 afterEach(() => vi.unstubAllGlobals());
 
 it("updates the chat edge and safe area as the visual viewport opens and closes", () => {
-  const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0 });
+  const viewport = Object.assign(new EventTarget(), { height: 844, offsetTop: 0, scale: 1 });
   vi.stubGlobal("visualViewport", viewport);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({ bottom: 844 } as DOMRect);
   function Chat() {
@@ -17,7 +17,7 @@ it("updates the chat edge and safe area as the visual viewport opens and closes"
   }
   const view = render(<Chat />);
   const shell = screen.getByTestId("shell");
-  fireEvent.focusIn(screen.getByLabelText("Message"));
+  act(() => { screen.getByLabelText("Message").focus(); });
   viewport.height = 500;
   act(() => { viewport.dispatchEvent(new Event("resize")); });
   expect(shell.style.getPropertyValue("--chat-viewport-bottom")).toBe("344px");
@@ -26,6 +26,9 @@ it("updates the chat edge and safe area as the visual viewport opens and closes"
   act(() => { viewport.dispatchEvent(new Event("resize")); });
   expect(shell.style.getPropertyValue("--chat-viewport-bottom")).toBe("0px");
   expect(shell.style.getPropertyValue("--chat-safe-bottom")).toContain("safe-area-inset-bottom");
+  viewport.height = 800;
+  act(() => { viewport.dispatchEvent(new Event("resize")); });
+  expect(shell.style.getPropertyValue("--chat-safe-bottom")).toBe("0px");
   view.unmount();
   vi.restoreAllMocks();
 });

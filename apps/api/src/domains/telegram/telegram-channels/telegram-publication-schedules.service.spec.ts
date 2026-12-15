@@ -262,6 +262,8 @@ describe('TelegramPublicationSchedulesService', () => {
         telegramAdSaleId: 'sale-1',
         telegramChannelId: 'channel-1',
         scheduledAt: new Date('2026-10-24T07:10:00.000Z'),
+        agreedPrice: new Prisma.Decimal('120.25'),
+        currency: 'USD',
         sale: {
           title: 'Autumn launch',
           createdAt,
@@ -291,6 +293,7 @@ describe('TelegramPublicationSchedulesService', () => {
         kind: 'AD',
         adSaleId: 'sale-1',
         dealAmount: { amount: '643', currency: 'PLN' },
+        placementAmount: { amount: '481', currency: 'PLN' },
         avatarUrl: 'https://example.com/avatar.jpg',
       }),
     ]);
@@ -309,6 +312,44 @@ describe('TelegramPublicationSchedulesService', () => {
     );
     expect(occurrencesSpy).not.toHaveBeenCalled();
     occurrencesSpy.mockRestore();
+  });
+
+  it('prices each ad tile of a multi-channel sale by its own placement, not the whole deal', async () => {
+    const createdAt = new Date('2026-10-23T12:00:00.000Z');
+    currencyConversion.prepareHistoricalRateSources.mockResolvedValue(new Map([
+      [createdAt.toISOString(), { getRate: jest.fn().mockResolvedValue(1) }],
+    ]));
+    prisma.telegramChannelPublicationScheduleAssignment.findMany.mockResolvedValue([
+      { channelId: 'channel-1', selectionMode: 'FULL', selectedSlots: [] },
+      { channelId: 'channel-2', selectionMode: 'FULL', selectedSlots: [] },
+    ]);
+    prisma.telegramPublicationSchedule.findFirst.mockResolvedValue({
+      id: 'schedule-1',
+      workspace: { timezone: 'UTC', primaryCurrency: 'UAH' },
+      slots: [],
+    });
+    prisma.telegramManagedPost.findMany.mockResolvedValue([]);
+    const sale = {
+      title: null, createdAt, settlementCurrency: 'UAH', externalAgreedAmount: null,
+      financeSkipped: false, advertiserName: 'Advertiser', advertiser: null,
+      placements: [
+        { agreedPrice: new Prisma.Decimal('16.89'), currency: 'UAH' },
+        { agreedPrice: new Prisma.Decimal('109.11'), currency: 'UAH' },
+      ],
+    };
+    prisma.telegramAdSalePlacement.findMany.mockResolvedValue([
+      { id: 'p1', telegramAdSaleId: 'sale-1', telegramChannelId: 'channel-1', scheduledAt: new Date('2026-10-24T07:10:00.000Z'), agreedPrice: new Prisma.Decimal('16.89'), currency: 'UAH', sale },
+      { id: 'p2', telegramAdSaleId: 'sale-1', telegramChannelId: 'channel-2', scheduledAt: new Date('2026-10-24T07:10:00.000Z'), agreedPrice: new Prisma.Decimal('109.11'), currency: 'UAH', sale },
+    ]);
+
+    const calendar = await service.calendar('user-1', {
+      scheduleId: 'schedule-1',
+      from: '2026-10-24T00:00:00.000Z',
+      to: '2026-10-25T00:00:00.000Z',
+    });
+    const ads = calendar.events.filter((event) => event.kind === 'AD');
+    expect(ads.map((event) => event.placementAmount?.amount).sort()).toEqual(['109.11', '16.89']);
+    expect(ads.every((event) => event.dealAmount?.amount === '126')).toBe(true);
   });
 
   it('flags calendar events on test channels so they can be marked as test', async () => {

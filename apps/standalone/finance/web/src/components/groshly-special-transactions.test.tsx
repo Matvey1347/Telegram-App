@@ -229,6 +229,9 @@ describe("Groshly special transactions", () => {
     fireEvent.click(screen.getByRole("button", { name: /Test plan/ }));
     fireEvent.click(screen.getByRole("button", { name: "Pay now" }));
     const amount = screen.getByRole("textbox", { name: "AMOUNT" });
+    fireEvent.click(screen.getByRole("button", { name: "Choose category" }));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Food/ }));
     const button = screen.getByRole("button", { name: "Record payment" });
     for (const invalid of ["12.", "1e3"]) {
       fireEvent.change(amount, { target: { value: invalid } });
