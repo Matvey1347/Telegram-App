@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, brief, preferFor, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, isCritical, tierFor, preferFor, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -121,4 +121,13 @@ test("finish brief tells executors to take the next slice instead of stopping", 
   const text = brief("finish", { id: 7, title: "t", body: "b" }, "abc");
   assert.match(text, /следующий непокрытый срез/);
   assert.match(text, /слоты UTC :10/);
+});
+
+test("critical comes from the title only; trivial tasks use the quick tier", () => {
+  assert.equal(isCritical({ title: "Публикации: сверка", body: "" }), true);
+  assert.equal(isCritical({ title: "Иконки", body: "затрагивает публикации и финансы" }), false);
+  assert.equal(tierFor("build", { title: "Иконки", estimate: 1 }), "quick");
+  assert.equal(tierFor("build", { title: "Иконки", estimate: 3 }), "standard");
+  assert.equal(tierFor("build", { title: "Деньги", estimate: 1 }), "critical");
+  assert.equal(tierFor("verify", { title: "Деньги", estimate: 1 }), "standard");
 });
