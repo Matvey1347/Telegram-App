@@ -4,6 +4,7 @@ import {
   Delete,
   Patch,
   Get,
+  GoneException,
   Headers,
   HttpCode,
   Param,
@@ -37,6 +38,14 @@ import { CrossPromotionPlanHoldService } from './cross-promotion-plan-hold.servi
 import { CrossPromotionPublicationTimeMoveService } from './cross-promotion-publication-time-move.service';
 import { CrossPromotionScheduleAdmissionService } from './cross-promotion-schedule-admission.service';
 
+function retiredStreamRoute(replacement: string) {
+  return new GoneException({
+    code: 'CROSS_PROMOTION_STREAM_RETIRED',
+    message: 'This page is out of date. Refresh the page and try again.',
+    replacement,
+  });
+}
+
 @UseGuards(JwtAuthGuard)
 @Controller('cross-promotion-plans')
 export class CrossPromotionPlansController {
@@ -56,19 +65,10 @@ export class CrossPromotionPlansController {
     return this.service.list(user.sub, kind);
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post('schedule-stream')
-  createAndSchedule(
-    @CurrentUser() user: JwtUser,
-    @Body() dto: CreateCrossPromotionPlanDto,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.schedule_stream',
-      heartbeatIntervalMs: 15_000,
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.createAndSchedule(user.sub, dto, onProgress, signal),
-    });
+  retiredCreateStream() {
+    throw retiredStreamRoute('schedule-jobs');
   }
 
   /** Saves the plan and starts the job that creates its posts. */
@@ -315,20 +315,10 @@ export class CrossPromotionPlansController {
     });
   }
 
+  /** Retired by task 27: a tab opened before the job flow still calls it. */
   @Post(':id/resume-stream')
-  @UseInterceptors(CrossPromotionPlanHold)
-  resume(
-    @CurrentUser() user: JwtUser,
-    @Param('id') id: string,
-    @Res() res: Response,
-  ) {
-    return this.streamResponse.stream(res, {
-      eventPrefix: 'cross_promotion_plan.resume_stream',
-      heartbeatIntervalMs: 15_000,
-      persistLifecycleLogs: false,
-      action: (onProgress, signal) =>
-        this.scheduling.resume(user.sub, id, onProgress, signal),
-    });
+  retiredResumeStream() {
+    throw retiredStreamRoute(':id/resume-jobs');
   }
 
   @Post(':id/send-to-bot')

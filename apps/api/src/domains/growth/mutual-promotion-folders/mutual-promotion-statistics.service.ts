@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { buildCampaignFunnel } from '../campaign-funnel';
 import type {
   MutualPromotionFolderExpense,
   MutualPromotionFolderParticipantStats,
@@ -127,6 +128,8 @@ export class MutualPromotionStatisticsService {
         expense && retainedCount !== null && retainedCount > 0
           ? expense.amount / retainedCount
           : null,
+      requestPrice: expense ? buildCampaignFunnel({ cost: expense.amount, views: null, requests: requestedCount, subscribers: retainedCount }).costPerRequest : null,
+      funnel: buildCampaignFunnel({ cost: expense?.amount ?? null, views: null, requests: requestedCount, subscribers: retainedCount }),
       currency: expense?.currency ?? null,
       dataQuality:
         inviteBoundariesComplete &&

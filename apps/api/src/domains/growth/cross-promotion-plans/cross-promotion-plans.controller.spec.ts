@@ -72,7 +72,6 @@ describe('CrossPromotionPlansController', () => {
       'POST :id/publications/:publicationId/channels/:channelId/replace-schedule',
       'POST :id/publications/:publicationId/publish-now-stream',
       'POST :id/publish-now-stream',
-      'POST :id/resume-stream',
       'POST :id/schedule-stream',
     ]);
   });
@@ -85,6 +84,8 @@ describe('CrossPromotionPlansController', () => {
       'POST :id/refresh-invite-links',
       // Admission of a job: refused by the job layer while the plan is held.
       'POST :id/resume-jobs',
+      // Retired: answers 410 and touches nothing.
+      'POST :id/resume-stream',
       'POST :id/send-to-bot',
       // No plan yet.
       'POST drafts',
@@ -240,14 +241,34 @@ describe('CrossPromotionPlansController while a job holds a plan', () => {
     busy.set('plan-1', 'job-7');
 
     await http()
-      .post('/cross-promotion-plans/plan-1/resume-stream')
+      .post('/cross-promotion-plans/plan-1/schedule-stream')
       .expect('Content-Type', /json/)
       .expect(409, refusal('job-7'));
     expect(stream.stream).not.toHaveBeenCalled();
 
     await http()
-      .post('/cross-promotion-plans/plan-2/resume-stream')
+      .post('/cross-promotion-plans/plan-2/schedule-stream')
       .expect(200, { stream: true });
+  });
+
+  it('answers the retired create and resume streams with 410 and a refresh message, starting nothing', async () => {
+    for (const [path, replacement] of [
+      ['/cross-promotion-plans/schedule-stream', 'schedule-jobs'],
+      ['/cross-promotion-plans/plan-1/resume-stream', ':id/resume-jobs'],
+    ]) {
+      await http()
+        .post(path)
+        .expect(410)
+        .expect((res) => {
+          expect(res.body).toMatchObject({
+            code: 'CROSS_PROMOTION_STREAM_RETIRED',
+            replacement,
+          });
+          expect(res.body.message).toMatch(/refresh/i);
+        });
+    }
+    expect(stream.stream).not.toHaveBeenCalled();
+    expect(holds.rows).toEqual([]);
   });
 
   it('refuses a merge that would delete a plan held by a job', async () => {
