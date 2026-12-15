@@ -15,3 +15,7 @@ estimate: 8
 ## Прогресс
 - Шаг 1 готов: рейтинг и ~15 кандидатов с разрезом в `docs/agents/ARCHITECTURE_SPLIT_CANDIDATES.md`, скрипт `tools/agents/rank-split-candidates.mjs`.
 - Шаг 2: серия PR по одному файлу, начиная с кандидатов 2 и 7 (re-export), порядок в документе.
+
+## Ход выполнения
+- Шаг 1 влит (PR #484): `docs/agents/ARCHITECTURE_SPLIT_CANDIDATES.md`.
+- Шаг 2, срез 1: перечисления рекламодателя из `telegram-ad-sales.ts` вынесены в `telegram-ad-sales-advertiser-enums.ts` (реэкспорт, 699 → 611 строк).
