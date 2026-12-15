@@ -51,3 +51,11 @@ test("activityMap takes the latest of task-file commit and linked merged PR", ()
   assert.equal(map.has(2), false);
   assert.equal(summarizeHealth({ tasks, perTask: {}, now }).lines.length, 0);
 });
+
+test("task closed today after a long silence is still checked (status change counts)", () => {
+  const tasks = [task(1, "done", 1)];
+  const perTask = { 1: spend(3, "2026-11-01T00:00:00Z", "2026-11-02T00:00:00Z") };
+  assert.equal(taskHealth({ tasks, perTask, now }).length, 0);
+  const activity = new Map([[1, "2026-12-15T09:00:00Z"]]);
+  assert.deepEqual(taskHealth({ tasks, perTask, activity, now }).map((r) => r.id), [1]);
+});

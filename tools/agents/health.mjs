@@ -23,7 +23,9 @@ export function taskHealth({ tasks, perTask, activity = new Map(), now = new Dat
     const s = spendOf(perTask, t.id);
     const spent = pp(s);
     const open = OPEN.has(t.status);
-    const recent = CLOSED.has(t.status) && s?.lastAt && now - Date.parse(s.lastAt) <= RECENT_DAYS * 24 * HOUR;
+    // closed recently: by the last spend or by the status change (task file commit)
+    const closedAt = Math.max(Date.parse(s?.lastAt) || 0, Date.parse(activity.get?.(t.id)) || 0);
+    const recent = CLOSED.has(t.status) && closedAt && now - closedAt <= RECENT_DAYS * 24 * HOUR;
     if (!s || !spent || !(open || recent)) continue;
     const flags = [];
     const ratio = t.estimate ? spent / t.estimate : null;

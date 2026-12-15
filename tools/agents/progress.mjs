@@ -127,6 +127,15 @@ export function taskFileCommits(tasks, ref = TASKS_REF(), root = ROOT) {
       }
     }
   } catch {}
+  // Executor branches (any ref): commits titled "R<id> ..." are movement too.
+  try {
+    const log = gitRun(["log", "--all", "--since=14 days ago", "--format=%cI%x00%s"], root).split("\n");
+    for (const line of log) {
+      const [date, subject = ""] = line.split("\0");
+      const id = /^R(\d+)\b/.exec(subject)?.[1];
+      if (id && (!out[id] || date > out[id])) out[id] = date;
+    }
+  } catch {}
   return out;
 }
 
@@ -193,10 +202,10 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit, snapshotAt }) {
+export function renderDigest({ tasks, usage = [], state = null, activity, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit, snapshotAt }) {
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
-  const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, now }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
+  const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
   const notes = [optimizerNotes, ...cost, ...health, ...flags].filter(Boolean).join("\n");
   return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos, publication, mainCommit, snapshotAt });
 }
@@ -408,7 +417,8 @@ async function main([cmd, ...rest]) {
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
     const logos = o.out ? INLINE_LOGOS : undefined;
-    const { plan } = renderDigest({ tasks, state, now: new Date(at) });
+    const activity = activityMap(tasks, { fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), merges: mergedPullRequests(sha || TASKS_REF()) });
+    const { plan } = renderDigest({ tasks, state, activity, now: new Date(at) });
     const snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
     if (!o["no-snapshot"]) saveSnapshot(snap, LOCAL_SNAP_DIR);
     if (o.publish) console.error(`site: ${publishNow({ snapshot: o["no-snapshot"] ? null : snap, sha })}`);
