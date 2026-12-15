@@ -681,6 +681,24 @@ describe('TelegramManagedPostScheduleIntentService flood waits and the wake', ()
     expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
   });
 
+  it('convergeDue: several moves of one channel share the wake read', async () => {
+    const { service, post, prisma, mtproto, queue, to } = setup();
+    queue.set('11', iso(to)).set('12', iso(to));
+    // Three due moves of the channel in one wake, none needs an edit.
+    prisma.telegramManagedPost.findMany.mockResolvedValueOnce(
+      ['post-1', 'post-2', 'post-3'].map((id) => ({
+        id,
+        workspaceId: 'workspace-1',
+      })),
+    );
+
+    // Moves 2 and 3 are no longer due once the row is rechecked; they must
+    // not read either way. Telegram is read once for the channel.
+    await service.convergeDue();
+    expect(mtproto.getScheduledHistory).toHaveBeenCalledTimes(1);
+    expect(post.scheduleCheckAt).not.toEqual(now);
+  });
+
   it('does not keep a failed read for the next move of the wake', async () => {
     const { service, mtproto } = setup();
     const queues = new Map();
