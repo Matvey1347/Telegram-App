@@ -3,6 +3,7 @@ import {
   BadRequestException,
   Injectable,
 } from '@nestjs/common';
+import { assertTelegramTransportEnabled } from '../core/telegram-transport-guard';
 
 export type TelegramBotApiErrorKind = 'TRANSIENT' | 'PERMANENT' | 'BLOCKED';
 
@@ -141,6 +142,7 @@ export class TelegramBotApiClient {
    * fallback; updates remain owned by BotFather/Telegram.
    */
   async downloadUsernameProfilePhoto(username: string) {
+    assertTelegramTransportEnabled();
     const normalizedUsername = username.replace(/^@/, '').trim();
     if (!/^[a-zA-Z0-9_]{5,32}$/.test(normalizedUsername)) return null;
     const profileResponse = await fetch(
@@ -417,6 +419,7 @@ export class TelegramBotApiClient {
   }
 
   async downloadFile(token: string, filePath: string, maxBytes: number) {
+    assertTelegramTransportEnabled();
     const response = await fetch(
       `https://api.telegram.org/file/bot${token}/${filePath}`,
       { signal: AbortSignal.timeout(15_000) },
@@ -482,6 +485,7 @@ export class TelegramBotApiClient {
     httpMethod: 'GET' | 'POST' = 'POST',
     cancellation?: AbortSignal,
   ): Promise<TResult> {
+    assertTelegramTransportEnabled();
     const url = new URL(`https://api.telegram.org/bot${token}/${method}`);
     const timeout = AbortSignal.timeout(15_000);
     const signal = cancellation ? AbortSignal.any([timeout, cancellation]) : timeout;
@@ -512,6 +516,7 @@ export class TelegramBotApiClient {
     method: string,
     body: FormData,
   ) {
+    assertTelegramTransportEnabled();
     const response = await fetch(
       `https://api.telegram.org/bot${token}/${method}`,
       {
