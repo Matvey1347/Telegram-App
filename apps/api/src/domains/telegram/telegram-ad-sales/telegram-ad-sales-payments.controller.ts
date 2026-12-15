@@ -13,6 +13,7 @@ import { CurrentUser } from '../../../common/current-user.decorator';
 import type { JwtUser } from '../../../common/current-user.decorator';
 import { JwtAuthGuard } from '../../../common/jwt-auth.guard';
 import {
+  ChangeTelegramAdSaleCurrencyDto,
   CreateTelegramAdSalePaymentDto,
   DeleteTelegramAdSalePaymentQueryDto,
   UpdateTelegramAdSalePaymentDto,
@@ -60,6 +61,16 @@ export class TelegramAdSalesPaymentsController {
   ) {
     await this.access.requireSale(user.sub, saleId, 'edit', true);
     return this.service.updatePayment(user.sub, saleId, paymentId, dto);
+  }
+
+  @Post(':saleId/change-currency')
+  async changeSaleCurrency(
+    @CurrentUser() user: JwtUser,
+    @Param('saleId') saleId: string,
+    @Body() dto: ChangeTelegramAdSaleCurrencyDto,
+  ) {
+    await this.access.requireSale(user.sub, saleId, 'edit', true);
+    return this.service.changeSaleCurrency(user.sub, saleId, dto) as unknown;
   }
 
   @Post(':saleId/payments/:paymentId/void')

@@ -335,6 +335,7 @@ function createService() {
     telegramUserAccountIntegration: { findFirst: jest.fn() },
     telegramChannelAudienceSnapshot: { findFirst: jest.fn() },
     $queryRaw: jest.fn().mockResolvedValue([]),
+    $executeRaw: jest.fn().mockResolvedValue(0),
     $transaction: jest.fn(async (operation: any) =>
       typeof operation === 'function'
         ? operation(prisma)
@@ -2704,6 +2705,43 @@ describe('TelegramAdSalesService', () => {
     });
 
     expect(result.telegramChannelNetworkId).toBe('network-1');
+  });
+
+  it('gives a new placement the currency the deal has once a currency change in flight has committed', async () => {
+    const { service, prisma } = createService();
+    // Read before the change committed, then again under the deal's currency lock.
+    prisma.telegramAdSale.findFirst
+      .mockResolvedValueOnce(makeSale({ placements: [], settlementCurrency: 'UAH' }))
+      .mockResolvedValueOnce({ settlementCurrency: 'USD' });
+    prisma.telegramChannel.findFirst.mockResolvedValue({ id: 'channel-1', workspaceId: 'ws-1', timePosts: [] });
+    prisma.telegramAdSalePlacement.create.mockResolvedValue(makePlacement());
+
+    await service.addPlacement('user-1', 'sale-1', {
+      telegramChannelId: 'channel-1',
+      scheduledAt: '2026-08-02T10:00:00.000Z',
+      timezone: 'UTC',
+    });
+
+    expect(prisma.$executeRaw.mock.invocationCallOrder[0]).toBeLessThan(
+      prisma.telegramAdSalePlacement.create.mock.invocationCallOrder[0],
+    );
+    expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledWith(
+      expect.objectContaining({ data: expect.objectContaining({ currency: 'USD' }) }),
+    );
+
+    // A currency the client, snapshot or product still carries from before the change is refused.
+    prisma.telegramAdSale.findFirst
+      .mockResolvedValueOnce(makeSale({ placements: [], settlementCurrency: 'UAH' }))
+      .mockResolvedValueOnce({ settlementCurrency: 'USD' });
+    await expect(
+      service.addPlacement('user-1', 'sale-1', {
+        telegramChannelId: 'channel-1',
+        scheduledAt: '2026-08-03T10:00:00.000Z',
+        timezone: 'UTC',
+        currency: 'UAH',
+      }),
+    ).rejects.toThrow('Placement currency (UAH) must match the deal currency (USD)');
+    expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledTimes(1);
   });
 
   it('creates payment transactions with allocations', async () => {

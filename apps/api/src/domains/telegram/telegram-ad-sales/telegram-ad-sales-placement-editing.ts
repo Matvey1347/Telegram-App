@@ -26,6 +26,7 @@ import {
   assertPlacementFinancialEdit,
   rethrowPaymentWriteConflict,
 } from './telegram-ad-sale-payment-write';
+import { withSaleCurrency } from './telegram-ad-sales-currency-change';
 import type { TelegramAdSalesOperations } from './telegram-ad-sales.service';
 
 export async function addPlacement(
@@ -87,7 +88,7 @@ export async function addPlacement(
     : null;
   let placement;
   try {
-    placement = await operations.prisma.telegramAdSalePlacement.create({
+    placement = await withSaleCurrency(operations.prisma, workspaceId, sale.id, dto.currency ?? snapshot?.currency ?? product?.currency, (tx, currency) => tx.telegramAdSalePlacement.create({
       data: {
         workspaceId,
         telegramAdSaleId: sale.id,
@@ -110,14 +111,14 @@ export async function addPlacement(
           expectedViewsResult?.recommendedPrice ??
           decimalOrNull(product?.defaultFixedPrice) ??
           decimal(0),
-        currency: dto.currency ?? snapshot?.currency ?? product?.currency ?? sale.settlementCurrency,
+        currency,
         topDurationMinutesSnapshot: product?.topDurationMinutes ?? null,
         feedDurationHoursSnapshot: product?.feedDurationHours ?? null,
         deleteAfterHoursSnapshot: product?.deleteAfterHours ?? null,
         isPermanentSnapshot: product?.isPermanent ?? false,
         manualPriceReason: dto.manualPriceReason?.trim() || null,
       },
-    });
+    }));
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       throw new ConflictException('This ad opportunity is already booked');
