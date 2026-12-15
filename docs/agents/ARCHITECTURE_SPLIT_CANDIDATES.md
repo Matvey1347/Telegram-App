@@ -6,7 +6,7 @@ Generated 2026-12-15 by `node tools/agents/rank-split-candidates.mjs 22`
 
 ## Method
 
-- **score** = commits touching the file in 90 days x lines x (dependents + 1).
+- **score** = commits touching the file in 90 days x lines x dependents (exact product from the task).
   Dependents come from `graphify-out/graph.json`: distinct other files with an
   import, re-export, dynamic import, call, reference, inherit or implement edge
   into any node of the file.

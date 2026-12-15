@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // R76 step 1: rank production files over 500 lines.
-//   score  = churn(90d) x lines x (dependents + 1)   dependents from graphify-out/graph.json
+//   score  = churn(90d) x lines x dependents   dependents from graphify-out/graph.json
 //   tokens = estimated tokens agents spent Reading the file (Claude transcripts, 90d, chars/4)
 // Read-only. Usage: node tools/agents/rank-split-candidates.mjs [topN] [--by=score|tokens]
 // Needs `node tools/agents/graph.mjs seed` first (graphify-out/graph.json).
@@ -71,7 +71,7 @@ for (const dir of fs.existsSync(base) ? fs.readdirSync(base) : []) {
 
 const rows = over.map(([f, lines]) => {
   const c = churn.get(f) ?? 0, d = deps.get(f)?.size ?? 0;
-  return { f, lines, churn: c, dependents: d, tokens: tokens.get(f) ?? 0, score: c * lines * (d + 1) };
+  return { f, lines, churn: c, dependents: d, tokens: tokens.get(f) ?? 0, score: c * lines * d };
 }).sort((a, b) => (by === "tokens" ? b.tokens - a.tokens : b.score - a.score));
 console.log("score|tokens|lines|churn|dependents|file");
 for (const r of rows.slice(0, top)) console.log([r.score, r.tokens, r.lines, r.churn, r.dependents, r.f].join("|"));
