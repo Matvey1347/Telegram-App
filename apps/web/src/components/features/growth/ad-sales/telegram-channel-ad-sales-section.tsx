@@ -1,18 +1,23 @@
 "use client";
 
 import Link from "next/link";
+import type { ReactNode } from "react";
+import type { DisplayMoney } from "@telegram-system/shared";
 import { useQuery } from "@tanstack/react-query";
 import {
   EmptyState,
   ErrorState,
   LoadingState,
 } from "@/components/ui/primitives";
+import { DisplayMoneyAmount, DisplayMoneyAmounts } from "@/components/ui/display-money-amount";
 import { telegramAdSalesApi } from "@/lib/api";
 import { MetricPreviewLabel } from "@/lib/metric-preview-icons";
 import { telegramAdSalesKeys } from "@/lib/features/growth/telegram-ad-sales-query";
 import { formatDateTime } from "@/lib/date-format";
+import { useFinanceValuationCurrency } from "@/providers/finance-display-provider";
 
-function money(value: string | number | null | undefined) {
+function renderMoney(value: string | number | null | undefined, display?: DisplayMoney[]) {
+  if (display) return <DisplayMoneyAmounts compact={false} amounts={display} />;
   return Number(value ?? 0).toLocaleString(undefined, {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
@@ -29,14 +34,11 @@ export function TelegramChannelAdSalesSection({
 }: {
   channelId: string;
 }) {
+  const displayCurrency = useFinanceValuationCurrency();
+  const params = { rangeDays: 30, displayCurrency };
   const query = useQuery({
-    queryKey: telegramAdSalesKeys.channelAnalytics(channelId, {
-      rangeDays: 30,
-    }),
-    queryFn: () =>
-      telegramAdSalesApi.channelAnalytics(channelId, {
-        rangeDays: 30,
-      }),
+    queryKey: telegramAdSalesKeys.channelAnalytics(channelId, params),
+    queryFn: () => telegramAdSalesApi.channelAnalytics(channelId, params),
   });
 
   if (query.isLoading) return <LoadingState text="Loading ad-sales metrics…" />;
@@ -46,6 +48,7 @@ export function TelegramChannelAdSalesSection({
     return <EmptyState text="No ad-sales analytics for this channel yet." />;
 
   const analytics = query.data;
+  const display = analytics.displayMoney;
 
   return (
     <section
@@ -70,11 +73,11 @@ export function TelegramChannelAdSalesSection({
       <div className="grid grid-cols-[repeat(auto-fit,minmax(min(136px,100%),1fr))] gap-2">
         <SectionStat
           label="Recommended price"
-          value={money(analytics.pricing.currentRecommendedPrice)}
+          value={renderMoney(analytics.pricing.currentRecommendedPrice, display && [display.recommendedPrice])}
         />
         <SectionStat
           label="Paid revenue"
-          value={money(analytics.revenue.totalPaidRevenue)}
+          value={renderMoney(analytics.revenue.totalPaidRevenue, display?.paidRevenue)}
         />
         <SectionStat
           label="Placements"
@@ -86,11 +89,11 @@ export function TelegramChannelAdSalesSection({
         />
         <SectionStat
           label="Actual CPM"
-          value={money(analytics.performance.actualCpm)}
+          value={renderMoney(analytics.performance.actualCpm, display?.actualCpm)}
         />
         <SectionStat
           label="Underpricing"
-          value={money(analytics.pricing.underpricingAmount)}
+          value={renderMoney(analytics.pricing.underpricingAmount, display?.underpricing)}
         />
         <SectionStat
           label="Upcoming"
@@ -127,7 +130,9 @@ export function TelegramChannelAdSalesSection({
                       {formatDateTime(sale.scheduledAt)}
                     </td>
                     <td className="px-3 py-2">
-                      {money(sale.agreedPrice)} {sale.currency}
+                      {sale.displayAgreedPrice ? (
+                        <DisplayMoneyAmount compact={false} money={sale.displayAgreedPrice} />
+                      ) : <>{renderMoney(sale.agreedPrice)} {sale.currency}</>}
                     </td>
                     <td className="px-3 py-2">{sale.status}</td>
                   </tr>
@@ -161,7 +166,7 @@ export function TelegramChannelAdSalesSection({
           <div className={channelAdSalesTileClass}>
             <p className="text-xs text-slate-400">Outstanding revenue</p>
             <p className="mt-1 text-sm font-semibold text-slate-100">
-              {money(analytics.revenue.outstandingRevenue)}
+              {renderMoney(analytics.revenue.outstandingRevenue, display?.outstanding)}
             </p>
           </div>
         </div>
@@ -170,14 +175,14 @@ export function TelegramChannelAdSalesSection({
   );
 }
 
-function SectionStat({ label, value }: { label: string; value: string }) {
+function SectionStat({ label, value }: { label: string; value: ReactNode }) {
   return (
     <div className={channelAdSalesTileClass}>
       <MetricPreviewLabel
         label={label}
         className="truncate text-xs text-slate-400"
       />
-      <p className="mt-1 truncate text-sm font-semibold text-slate-100">
+      <p className="mt-1 break-words text-sm font-semibold text-slate-100">
         {value}
       </p>
     </div>

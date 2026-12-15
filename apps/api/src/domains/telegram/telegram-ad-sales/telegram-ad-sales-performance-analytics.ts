@@ -1,11 +1,13 @@
 import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { TELEGRAM_AD_ANALYTICS_MAX_SELECTED_CHANNELS } from '@telegram-system/shared';
 import { Prisma, TelegramAdSalePaymentStatus } from '@prisma/client';
+import type { CurrencyConversionService } from '../../../common/currency-conversion.service';
 import { createPaginatedResponse, normalizePagination } from '../../../common/pagination/pagination.utils';
 import {
   TelegramAdAlertsQueryDto,
   TelegramAdAnalyticsQueryDto,
   TelegramAdAnalyticsSeriesQueryDto,
+  TelegramAdChannelAnalyticsQueryDto,
   TelegramAdInventoryDetailsQueryDto,
   TelegramAdNetworkAnalyticsQueryDto,
   TelegramAdRevenueScenarioDto,
@@ -16,6 +18,7 @@ import {
   TelegramAdSalesInventoryReader,
 } from './telegram-ad-sales-inventory-reader';
 import { AdSalesAnalyticsDatasetParams } from './telegram-ad-sales-analytics-dataset-reader';
+import { valueAdSalesChannelMoney } from './telegram-ad-sales-channel-display-money';
 import {
   bucketAdSalesAnalyticsDate,
   endOfUtcDay as utcDayEnd,
@@ -142,7 +145,8 @@ export async function channelAnalytics(
   >,
   userId: string,
   channelId: string,
-  query: TelegramAdAnalyticsQueryDto,
+  query: TelegramAdChannelAnalyticsQueryDto,
+  conversion: CurrencyConversionService,
 ) {
   const workspaceId = await operations.workspace(userId);
   const { from, to, timezone } = operations.analyticsRange(query);
@@ -166,15 +170,19 @@ export async function channelAnalytics(
       take: 1,
     }),
   ]);
-  return buildAdSalesChannelAnalytics({
+  const latestPrice = priceHistory[0] ?? null;
+  const analytics = buildAdSalesChannelAnalytics({
     channel,
     dataset,
     inventorySlots,
-    latestPrice: priceHistory[0] ?? null,
+    latestPrice,
     from,
     to,
     timezone,
   });
+  return query.displayCurrency
+    ? valueAdSalesChannelMoney(conversion, workspaceId, query.displayCurrency, analytics, dataset.placements, latestPrice, { from, to })
+    : analytics;
 }
 
 export async function analyticsOverview(

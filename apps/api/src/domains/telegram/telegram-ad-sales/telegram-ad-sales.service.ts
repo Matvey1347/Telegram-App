@@ -28,6 +28,7 @@ import {
   AttachPlacementManagedPostDto,
   TelegramAdAlertsQueryDto,
   TelegramAdAnalyticsQueryDto,
+  TelegramAdChannelAnalyticsQueryDto,
   TelegramAdAnalyticsSeriesQueryDto,
   TelegramAdInventoryDetailsQueryDto,
   TelegramAdInventoryRebuildDto,
@@ -483,8 +484,8 @@ export class TelegramAdSalesService {
   analyticsSummary(userId: string, query: TelegramAdAnalyticsQueryDto) {
     return performanceAnalytics.analyticsSummary(this.operations, userId, query);
   }
-  channelAnalytics(userId: string, channelId: string, query: TelegramAdAnalyticsQueryDto) {
-    return performanceAnalytics.channelAnalytics(this.operations, userId, channelId, query);
+  channelAnalytics(userId: string, channelId: string, query: TelegramAdChannelAnalyticsQueryDto) {
+    return performanceAnalytics.channelAnalytics(this.operations, userId, channelId, query, this.currencyConversionService);
   }
   analyticsOverview(userId: string, query: TelegramAdAnalyticsSeriesQueryDto) {
     return performanceAnalytics.analyticsOverview(this.operations, userId, query);
