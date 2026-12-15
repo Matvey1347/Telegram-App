@@ -8,6 +8,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { costActions, costFlags } from "./cost-ratio.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
+import { activityMap, summarizeHealth } from "./health.mjs";
 import { STATE_DIR } from "./usage-collect.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -35,7 +36,7 @@ const displayAccounts = (accounts = []) => accounts.map((account) => ({
   } }),
 }));
 
-export function buildSnapshot({ tasks, state, deploys, plan, merges = [], mainCommit, now = new Date() }) {
+export function buildSnapshot({ tasks, state, deploys, plan, merges = [], fileCommits = {}, mainCommit, now = new Date() }) {
   return {
     at: now.toISOString(),
     mainCommit,
@@ -43,6 +44,7 @@ export function buildSnapshot({ tasks, state, deploys, plan, merges = [], mainCo
     accounts: displayAccounts(state?.accounts),
     spend: { perTask: state?.perTask ?? {}, coordination: state?.coordination ?? null, otherProjects: state?.otherProjects ?? null, optimizer: state?.optimizer ?? null, t3: state?.t3Spend ?? null },
     budget: summarizeBudget(tasks, state?.perTask ?? {}),
+    health: summarizeHealth({ tasks, perTask: state?.perTask ?? {}, activity: activityMap(tasks, { fileCommits, merges }), now }),
     deploys: deploys ?? null,
     merges,
     plan: [...(state ? [...costFlags(tasks, state).flags, ...costActions(tasks, state)] : []), ...(plan ?? [])],
