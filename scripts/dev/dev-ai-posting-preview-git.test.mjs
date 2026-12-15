@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { syncStateDirectory } from "./dev-ai-posting-config.mjs";
 import {
   classifyChanges,
   ensureClean,
@@ -119,4 +120,38 @@ test("a dirty preview worktree is refused and the lock serializes commands", asy
   ]);
   assert.equal(order.indexOf("a2") < order.indexOf("b1") || order.indexOf("b1") < order.indexOf("a1"), true);
   mkdirSync(join(dir, "x"));
+});
+
+test("a squash-merged branch that main changed afterwards no longer blocks main: the preview is rebuilt", () => {
+  const { agent, preview, branch } = fixture();
+  branch("feat-a", "a.txt", "v1\n");
+  const state = { refs: [{ kind: "branch", name: "feat-a" }] };
+  mergeRef(preview, fetchTarget(preview, state.refs[0]), "feat-a");
+  // Squash merge (no ancestry), a later main change to the same line, and the branch is deleted.
+  run(agent, "checkout", "-B", "work", "origin/main");
+  writeFileSync(join(agent, "a.txt"), "v1\n"); run(agent, "commit", "-am", "squash"); 
+  writeFileSync(join(agent, "a.txt"), "v2\n"); run(agent, "commit", "-am", "later"); run(agent, "push", "origin", "HEAD:main");
+  run(agent, "push", "origin", "--delete", "feat-a");
+  const result = refreshPreview(preview, state);
+  assert.deepEqual(result.state.refs, []);
+  assert.match(result.notes.join("\n"), /пересобрано/u);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "v2\n");
+  assert.equal(run(preview, "rev-parse", "HEAD"), run(preview, "rev-parse", "origin/main"));
+});
+
+test("an unreachable origin is an error, not a deleted branch", () => {
+  const { preview, branch } = fixture();
+  branch("feat-a", "a.txt", "v1\n");
+  run(preview, "remote", "set-url", "origin", join(tmpdir(), "no-such-origin.git"));
+  assert.throws(() => fetchTarget(preview, { kind: "branch", name: "feat-a" }), /недоступен/u);
+  assert.throws(() => fetchTarget(preview, { kind: "pr", number: 7 }), /недоступен/u);
+});
+
+test("sync state follows the preview worktree, elsewhere it stays in the working directory", () => {
+  const home = mkdtempSync(join(tmpdir(), "preview-home-"));
+  mkdirSync(join(home, "worktree"));
+  const environment = { NEXELOQ_LOCAL_PREVIEW_HOME: home };
+  assert.equal(syncStateDirectory(join(home, "worktree"), environment), home);
+  assert.equal(syncStateDirectory(tmpdir(), environment), ".");
+  assert.equal(syncStateDirectory(tmpdir(), { ...environment, NEXELOQ_LOCAL_STATE_DIR: "/x" }), "/x");
 });

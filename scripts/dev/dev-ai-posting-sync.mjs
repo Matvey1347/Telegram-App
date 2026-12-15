@@ -9,6 +9,7 @@ import {
   localDatabaseTarget,
   readEnvFile,
   resolveAiPostingPorts,
+  syncStateDirectory,
 } from "./dev-ai-posting-config.mjs";
 import { DB_CONTAINER, assertDockerDatabase, psql, psqlValue } from "./dev-ai-posting-docker.mjs";
 import {
@@ -28,7 +29,7 @@ import { findRegisteredDevLaunchers } from "./dev-launcher-ownership.mjs";
 // to it. See docs/local-ai-posting.md.
 export const OWNERSHIP_MARKER = "nexeloq-ai-posting-local";
 // The local preview (task 180) keeps these outside its worktree, in NEXELOQ_LOCAL_STATE_DIR.
-const stateDirectory = process.env.NEXELOQ_LOCAL_STATE_DIR || ".";
+const stateDirectory = syncStateDirectory(fileURLToPath(new URL("../../", import.meta.url)));
 export const SYNC_STATE_FILE = `${stateDirectory}/.env.ai-posting.sync.json`;
 export const SYNC_REQUEST_FILE = `${stateDirectory}/.env.ai-posting.sync-request.json`;
 

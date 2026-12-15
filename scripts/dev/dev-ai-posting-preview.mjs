@@ -1,10 +1,9 @@
 import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, existsSync, mkdirSync, openSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import process from "node:process";
 import { fileURLToPath } from "node:url";
-import { resolveAiPostingPorts } from "./dev-ai-posting-config.mjs";
+import { previewHome, resolveAiPostingPorts } from "./dev-ai-posting-config.mjs";
 import {
   PREVIEW_BRANCH,
   classifyChanges,
@@ -29,7 +28,7 @@ import { waitForHttpReady } from "./dev-service-readiness.mjs";
 // (pnpm dev:ai-posting, hot reload) runs from, so the owner sees the change on
 // localhost at once. It never touches the copy of production, `pnpm dev:stop`
 // or any worktree other than the preview one. docs/local-ai-posting.md.
-const HOME = process.env.NEXELOQ_LOCAL_PREVIEW_HOME || join(homedir(), ".config", "nexeloq-agents", "local-preview");
+const HOME = previewHome();
 const WORKTREE = join(HOME, "worktree");
 const STATE_FILE = join(HOME, "state.json");
 const SYNC_STATE = ".env.ai-posting.sync.json";
@@ -109,19 +108,26 @@ async function startStack({ restart }) {
   say(`стек готов: ${webUrl}`);
 }
 
-function afterChange(files) {
+/**
+ * Dependency installs and stack restarts are recorded as pending in the state
+ * before they run, so a failure is retried by the next preview command instead
+ * of being forgotten because the merge itself is already in place.
+ */
+async function settle(state, files) {
   const changes = classifyChanges(files);
-  if (changes.install) install();
-  return changes;
+  const pending = { install: Boolean(state.pending?.install || changes.install), restart: Boolean(state.pending?.restart || changes.install || changes.prisma) };
+  if (!pending.install && !pending.restart) return;
+  state.pending = pending;
+  writeState(STATE_FILE, state);
+  if (pending.install) install();
+  if (pending.restart && stackRunsFromPreview()) await startStack({ restart: true });
+  delete state.pending;
+  writeState(STATE_FILE, state);
 }
 
-async function report(label, files) {
-  const changes = afterChange(files);
-  if (changes.prisma || changes.install) {
-    if (stackRunsFromPreview()) await startStack({ restart: true });
-  }
-  const running = stackRunsFromPreview();
-  if (running) {
+async function report(label, files, state) {
+  await settle(state, files);
+  if (stackRunsFromPreview()) {
     console.log(`[preview] ✓ ${label}: ${files.length} файл(ов) влито в ${PREVIEW_BRANCH}; видно на ${webUrl} (горячая перезагрузка, перезапуск не нужен; API подхватит за 10-60 с)`);
   } else {
     console.log(`[preview] ✓ ${label}: влито в ${PREVIEW_BRANCH}, но локальный стек идёт не из превью. Один раз: pnpm dev:ai-posting:preview -- --start (остановит только лаунчер AI-постинга и поднимет его из превью), после этого ${webUrl}`);
@@ -135,18 +141,20 @@ async function main() {
     ensureWorktree();
     ensureClean(WORKTREE);
     const state = readState(STATE_FILE);
+    await settle(state, []);
     if (flag("--status")) {
       console.log(`[preview] worktree ${WORKTREE}, ветка ${PREVIEW_BRANCH} @ ${git(WORKTREE, ["rev-parse", "--short", "HEAD"]).out}; влито: ${state.refs.map(targetLabel).join(", ") || "ничего"}; стек из превью: ${stackRunsFromPreview() ? `да, ${webUrl}` : "нет"}`);
     } else if (flag("--reset")) {
       git(WORKTREE, ["fetch", "origin", "main"]);
       git(WORKTREE, ["reset", "--hard", "refs/remotes/origin/main"]);
-      writeState(STATE_FILE, { refs: [] });
-      await report("сброс к origin/main", git(WORKTREE, ["diff", "--name-only", "ORIG_HEAD", "HEAD"], { allowFail: true }).out.split("\n").filter(Boolean));
+      state.refs = [];
+      writeState(STATE_FILE, state);
+      await report("сброс к origin/main", git(WORKTREE, ["diff", "--name-only", "ORIG_HEAD", "HEAD"], { allowFail: true }).out.split("\n").filter(Boolean), state);
     } else if (flag("--refresh")) {
       const { state: next, files, notes } = refreshPreview(WORKTREE, state);
       writeState(STATE_FILE, next);
       for (const note of notes) console.log(`[preview] ! ${note}`);
-      if (files.length) await report("обновление с origin/main", files);
+      if (files.length) await report("обновление с origin/main", files, next);
       else say("без изменений");
     } else if (startOnly) {
       await startStack({ restart: true });
@@ -162,7 +170,7 @@ async function main() {
       if (!state.refs.some((tracked) => targetKey(tracked) === targetKey(target))) state.refs.push(target);
       writeState(STATE_FILE, state);
       if (result.status === "up-to-date") say(`${targetLabel(target)} уже в превью (или влита в main), стек: ${webUrl}`);
-      else await report(targetLabel(target), result.files);
+      else await report(targetLabel(target), result.files, state);
     }
   });
 }

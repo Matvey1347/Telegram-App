@@ -37,18 +37,26 @@ export function git(cwd, args, { allowFail = false } = {}) {
   if (result.status !== 0 && !allowFail) {
     throw new Error(`git ${args[0]} не удался: ${`${result.stderr ?? ""}${out}`.trim().split("\n").slice(-3).join(" ")}`);
   }
-  return { ok: result.status === 0, out };
+  return { ok: result.status === 0, out, code: result.status };
+}
+
+/** A failed fetch is "gone" only when origin answers and does not list the ref; no answer is an error. */
+function fetchRemoteRef(cwd, source, destination) {
+  if (git(cwd, ["fetch", "origin", `+${source}:${destination}`], { allowFail: true }).ok) return true;
+  const listing = git(cwd, ["ls-remote", "--exit-code", "origin", source], { allowFail: true });
+  if (!listing.ok && listing.code !== 2) throw new Error("origin недоступен (сеть?), состояние превью не менялось");
+  return false;
 }
 
 /** Fetches the target and returns the ref to merge, or null when it does not exist. */
 export function fetchTarget(cwd, target) {
   if (target.kind === "pr") {
     const ref = `refs/preview/pr-${target.number}`;
-    return git(cwd, ["fetch", "origin", `+refs/pull/${target.number}/head:${ref}`], { allowFail: true }).ok ? ref : null;
+    return fetchRemoteRef(cwd, `refs/pull/${target.number}/head`, ref) ? ref : null;
   }
   const remote = `refs/remotes/origin/${target.name}`;
   const local = `refs/heads/${target.name}`;
-  const hasRemote = git(cwd, ["fetch", "origin", `+refs/heads/${target.name}:${remote}`], { allowFail: true }).ok;
+  const hasRemote = fetchRemoteRef(cwd, `refs/heads/${target.name}`, remote);
   const hasLocal = git(cwd, ["rev-parse", "--verify", "--quiet", local], { allowFail: true }).ok;
   if (hasRemote && hasLocal) {
     // Unpushed commits of the agent win; otherwise the pushed state.
@@ -83,7 +91,7 @@ export function mergeRef(cwd, ref, label) {
 export function readState(file) {
   try {
     const state = JSON.parse(readFileSync(file, "utf8"));
-    return { refs: Array.isArray(state.refs) ? state.refs : [] };
+    return { refs: Array.isArray(state.refs) ? state.refs : [], ...(state.pending ? { pending: state.pending } : {}) };
   } catch {
     return { refs: [] };
   }
@@ -96,18 +104,29 @@ export function writeState(file, state) {
 /**
  * Catches the preview up: origin/main first, then the tip of every tracked
  * branch. Branches that are gone (merged and deleted) or no longer merge
- * cleanly are dropped from the list and reported.
+ * cleanly are dropped from the list and reported; an unreachable origin keeps
+ * everything as it is. When main cannot be merged on top of what the preview
+ * holds (typically a squash-merged branch whose later changes differ), the
+ * preview is rebuilt from origin/main plus the tracked branches.
  */
 export function refreshPreview(cwd, state) {
   git(cwd, ["fetch", "origin", "main"]);
-  const files = [];
   const notes = [];
-  const main = mergeRef(cwd, "refs/remotes/origin/main", "origin/main");
-  if (main.status === "conflict") notes.push(`origin/main не влился (конфликт: ${main.conflicts.join(", ")}); выполни --reset`);
-  files.push(...main.files);
+  const before = git(cwd, ["rev-parse", "HEAD"]).out;
+  if (mergeRef(cwd, "refs/remotes/origin/main", "origin/main").status === "conflict") {
+    git(cwd, ["reset", "--hard", "refs/remotes/origin/main"]);
+    notes.push("превью пересобрано с нуля из origin/main (старые слияния конфликтовали с main)");
+  }
   const kept = [];
   for (const target of state.refs) {
-    const ref = fetchTarget(cwd, target);
+    let ref;
+    try {
+      ref = fetchTarget(cwd, target);
+    } catch (error) {
+      notes.push(`${targetLabel(target)}: ${error.message}; ветка оставлена в списке`);
+      kept.push(target);
+      continue;
+    }
     if (!ref) {
       notes.push(`${targetLabel(target)}: ветки больше нет (влита в main?), убрана из превью`);
       continue;
@@ -117,10 +136,10 @@ export function refreshPreview(cwd, state) {
       notes.push(`${targetLabel(target)}: конфликт (${result.conflicts.join(", ")}), убрана из превью до исправления`);
       continue;
     }
-    files.push(...result.files);
     kept.push(target);
   }
-  return { state: { refs: kept }, files: [...new Set(files)], notes };
+  const files = git(cwd, ["diff", "--name-only", before, "HEAD"]).out.split("\n").filter(Boolean);
+  return { state: { ...state, refs: kept }, files, notes };
 }
 
 /** Serializes preview commands (an agent's merge and the launcher's periodic refresh). */
