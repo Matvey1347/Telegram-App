@@ -3,7 +3,7 @@ id: 195
 title: Удалить вкладку «Чат» в AI Posting и весь код под неё
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 195
 depends: []
 links: owner wish 2026-12-15; Публикации Telegram → AI Posting
