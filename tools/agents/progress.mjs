@@ -9,6 +9,7 @@ import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { costFlags, optimizerReport, proposeSavingTask } from "./cost-ratio.mjs";
+import { planEvidence, renderPlanEvidence } from "./plan-evidence.mjs";
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
@@ -504,6 +505,15 @@ async function main([cmd, ...rest]) {
     const tasks = loadMainTasks();
     const perTask = collect({ tasks, config: readConfig() }).perTask ?? {};
     console.log(JSON.stringify(summarizeModels(tasks, perTask), null, 2));
+  } else if (cmd === "plan-evidence") {
+    // R103 acceptance: plan author/model, executor models, spend vs median per task.
+    const ids = String(o.task ?? "").split(",").map(Number).filter(Number.isFinite);
+    if (!ids.length) { console.error("usage: progress.mjs plan-evidence --task N[,M] [--no-collect]"); process.exit(2); }
+    const tasks = loadTasks();
+    const state = o["no-collect"] ? readUsageState() : await collectWithQuotaReads({ tasks, config: readConfig() });
+    const results = planEvidence(tasks, state, ids, { planExists: (p) => existsSync(join(ROOT, p)) });
+    console.log(renderPlanEvidence(results));
+    if (!results.every((r) => r.ok)) process.exitCode = 1;
   } else if (cmd === "cost") {
     // Coordination/development ratio; --create writes a "saving" task when a limit is breached.
     const tasks = loadTasks();
@@ -545,7 +555,7 @@ async function main([cmd, ...rest]) {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | health [--no-collect] | cost [--create] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | health [--no-collect] | cost [--create] [--no-collect] | plan-evidence --task N[,M] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
   }
 }
 
