@@ -611,6 +611,10 @@ export class TelegramMtprotoClient {
     return this.inviteLinks.getAllChannelInviteLinks(params);
   }
 
+  async getChannelInviteMembershipEvents(params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteMembershipEvents']>[0]) {
+    return this.inviteLinks.getChannelInviteMembershipEvents(params);
+  }
+
   async getChannelInviteLink(params: Parameters<TelegramMtprotoInviteLinks['getChannelInviteLink']>[0]) {
     return this.inviteLinks.getChannelInviteLink(params);
   }
