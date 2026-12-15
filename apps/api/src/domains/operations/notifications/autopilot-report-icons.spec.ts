@@ -14,6 +14,9 @@ const keys: AutopilotReportIcon[] = [
   'planning',
   'total',
   'error',
+  'days',
+  'ok',
+  'alert',
 ];
 
 const customEmojiId = (icon: ResolvedEmoji) =>
