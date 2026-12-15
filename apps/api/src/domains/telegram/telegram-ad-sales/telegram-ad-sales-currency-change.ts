@@ -51,6 +51,10 @@ const moneyVersion = (state: MoneyState) =>
     state.payments.map(({ id, status, updatedAt }) => [id, status, updatedAt]),
   ]);
 
+const LOCK_WAIT_MS = 15_000;
+const CHANGE_WAIT_MS = 2_000;
+const CHANGE_MS = 5_000;
+
 const saleCurrencyLock = (saleId: string) => `ad-sale-currency:${saleId}`;
 
 /** Runs a write that inherits the deal currency. A re-denomination in flight
@@ -59,6 +63,7 @@ export const withSaleCurrency = <T>(
   prisma: Pick<PrismaService, '$transaction'>,
   workspaceId: string,
   saleId: string,
+  requested: string | undefined,
   write: (tx: Prisma.TransactionClient, currency: string) => Promise<T>,
 ) =>
   prisma.$transaction(async (tx) => {
@@ -68,6 +73,11 @@ export const withSaleCurrency = <T>(
       select: { settlementCurrency: true },
     });
     if (!sale) throw new NotFoundException('Telegram ad sale not found');
+    if (requested && requested !== sale.settlementCurrency) {
+      throw new BadRequestException(
+        `Placement currency (${requested}) must match the deal currency (${sale.settlementCurrency}). Reload the deal and retry.`,
+      );
+    }
     return write(tx, sale.settlementCurrency);
   });
 
@@ -249,6 +259,7 @@ export async function changeSaleCurrency(
       );
     }
   };
+  const startedAt = Date.now();
   await operations.prisma
     .$transaction(
       async (locks) => {
@@ -260,11 +271,21 @@ export async function changeSaleCurrency(
           `member-finance:${workspaceId}`, // MemberFinanceService.lockMemberFinance
         );
         await acquirePostgresTransactionLock(locks, saleCurrencyLock(saleId));
+        // The locks die with this outer transaction. The change starts only
+        // while its own deadline (CHANGE_MS after at most CHANGE_WAIT_MS) is
+        // sure to pass before the outer one can expire and release them.
+        if (Date.now() - startedAt > LOCK_WAIT_MS) {
+          throw new ConflictException(
+            'The deal is busy with another financial operation. Retry in a moment.',
+          );
+        }
         await operations.prisma.$transaction(change, {
           isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          maxWait: CHANGE_WAIT_MS,
+          timeout: CHANGE_MS,
         });
       },
-      { timeout: 20_000 },
+      { timeout: LOCK_WAIT_MS + CHANGE_WAIT_MS + CHANGE_MS + 5_000 },
     )
     .catch(rethrowPaymentWriteConflict);
   return operations.getSale(userId, saleId) as Promise<unknown>;

@@ -2728,6 +2728,20 @@ describe('TelegramAdSalesService', () => {
     expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledWith(
       expect.objectContaining({ data: expect.objectContaining({ currency: 'USD' }) }),
     );
+
+    // A currency the client, snapshot or product still carries from before the change is refused.
+    prisma.telegramAdSale.findFirst
+      .mockResolvedValueOnce(makeSale({ placements: [], settlementCurrency: 'UAH' }))
+      .mockResolvedValueOnce({ settlementCurrency: 'USD' });
+    await expect(
+      service.addPlacement('user-1', 'sale-1', {
+        telegramChannelId: 'channel-1',
+        scheduledAt: '2026-08-03T10:00:00.000Z',
+        timezone: 'UTC',
+        currency: 'UAH',
+      }),
+    ).rejects.toThrow('Placement currency (UAH) must match the deal currency (USD)');
+    expect(prisma.telegramAdSalePlacement.create).toHaveBeenCalledTimes(1);
   });
 
   it('creates payment transactions with allocations', async () => {
