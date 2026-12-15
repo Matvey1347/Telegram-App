@@ -8,14 +8,13 @@ import { toLocalDateKey } from "../telegram-posts-calendar-view";
 import { TelegramPostCalendarGrid } from "./telegram-post-calendar-grid";
 
 describe("TelegramPostCalendarGrid", () => {
-  it.each([true, false])("marks a populated day according to channelIsTest=%s", (channelIsTest) => {
+  it.each([true, false])("shows no Test marker even for a stale channelIsTest=%s response", (channelIsTest) => {
     const day = new Date(2026, 9, 24);
     const dayKey = toLocalDateKey(day);
     const queryClient = new QueryClient();
     const data: TelegramManagedPostCalendarResult = {
       from: day.toISOString(),
       to: day.toISOString(),
-      channelIsTest,
       items: [{
         id: "published-post",
         telegramChannelId: "channel",
@@ -32,9 +31,10 @@ describe("TelegramPostCalendarGrid", () => {
       }],
       summary: { scheduledInRange: 0, publishedInRange: 1, futureScheduledTotal: 0, lastScheduledAt: null },
     };
+    const response = { ...data, channelIsTest } as TelegramManagedPostCalendarResult;
     const calendarQuery = new QueryObserver<TelegramManagedPostCalendarResult>(queryClient, {
       queryKey: ["test-calendar"],
-      initialData: data,
+      initialData: response,
       enabled: false,
     });
     const model = {
@@ -58,7 +58,7 @@ describe("TelegramPostCalendarGrid", () => {
 
     const populated = screen.getByRole("button", { name: /24 .*publishedShort/ });
     const empty = screen.getByRole("button", { name: "25" });
-    expect(Boolean(within(populated).queryByText("Test"))).toBe(channelIsTest);
+    expect(within(populated).queryByText("Test")).toBeNull();
     expect(within(empty).queryByText("Test")).toBeNull();
   });
 });

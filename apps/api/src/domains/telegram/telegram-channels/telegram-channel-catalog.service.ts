@@ -120,7 +120,6 @@ export class TelegramChannelCatalogService {
       await this.telegramChannelsSupportService.workspace(userId);
     const pagination = normalizePagination(query);
     const archivedAt = query.archived ? { not: null } : null;
-    const isTest = query.archived ? false : query.test === true;
     if (query.owned === false) {
       throw new BadRequestException('The external channel catalog has been removed.');
     }
@@ -129,28 +128,18 @@ export class TelegramChannelCatalogService {
       workspaceId,
       isActive: true,
       archivedAt,
-      isTest,
       adminLinks: ownership,
     };
     const activeWhere = {
       workspaceId,
       isActive: true,
       archivedAt: null,
-      isTest: false,
       adminLinks: ownership,
     };
     const archivedWhere = {
       workspaceId,
       isActive: true,
       archivedAt: { not: null },
-      isTest: false,
-      adminLinks: ownership,
-    };
-    const testWhere = {
-      workspaceId,
-      isActive: true,
-      archivedAt: null,
-      isTest: true,
       adminLinks: ownership,
     };
     const loadChannels = () =>
@@ -217,17 +206,13 @@ export class TelegramChannelCatalogService {
         this.prisma.telegramChannel.count({
           where: archivedWhere,
         }),
-        this.prisma.telegramChannel.count({
-          where: testWhere,
-        }),
       ]);
     let channels: Awaited<ReturnType<typeof loadChannels>>[0];
     let totalItems;
     let activeCount;
     let archivedCount;
-    let testCount;
     try {
-      [channels, totalItems, activeCount, archivedCount, testCount] =
+      [channels, totalItems, activeCount, archivedCount] =
         await loadChannels();
     } catch (error) {
       if (
@@ -238,7 +223,7 @@ export class TelegramChannelCatalogService {
         throw error;
       this.telegramChannelSyncScopeColumnsAvailable = false;
       await this.telegramChannelSchemaCompatibilityService.ensureTelegramChannelSyncScopeColumnsAvailable();
-      [channels, totalItems, activeCount, archivedCount, testCount] =
+      [channels, totalItems, activeCount, archivedCount] =
         await loadChannels();
     }
 
@@ -247,7 +232,6 @@ export class TelegramChannelCatalogService {
         ...createPaginatedResponse([], totalItems, pagination),
         counts: {
           active: activeCount,
-          test: testCount,
           archived: archivedCount,
         },
       };
@@ -447,7 +431,7 @@ export class TelegramChannelCatalogService {
       : items;
     return {
       ...createPaginatedResponse(displayedItems, totalItems, pagination),
-      counts: { active: activeCount, test: testCount, archived: archivedCount },
+      counts: { active: activeCount, archived: archivedCount },
     };
   }
 
@@ -462,7 +446,6 @@ export class TelegramChannelCatalogService {
         workspaceId,
         isActive: true,
         archivedAt: null,
-        isTest: query.includeTest ? undefined : false,
         adminLinks: query.owned === true ? { some: {} } : undefined,
       },
       select: {

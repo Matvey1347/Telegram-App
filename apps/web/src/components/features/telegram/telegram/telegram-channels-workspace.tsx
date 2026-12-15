@@ -32,6 +32,7 @@ import {
 import { useAppToast } from "@/providers/toast-provider";
 import {
   parseTelegramChannelLifecycle as parseChannelLifecycleTab,
+  TELEGRAM_CHANNEL_LIFECYCLE_TABS,
   TELEGRAM_CHANNEL_TAB_LABELS,
   TELEGRAM_CHANNEL_TAB_OPTIONS,
   type TelegramChannelLifecycleFilter as ChannelLifecycleTab,
@@ -146,8 +147,6 @@ function TelegramChannelsContent() {
     deleteMutation,
     archiveMutation,
     restoreMutation,
-    moveToTestMutation,
-    moveToActiveMutation,
     createNetworkMutation,
     updateNetworkMutation,
     deleteNetworkMutation,
@@ -246,11 +245,9 @@ function TelegramChannelsContent() {
       {tab === "channels" ? (
         <>
           <div className="mb-3 flex gap-1 border-b border-neutral-800" aria-label="Channel status">
-            {([
-              ["active", "Active", channelCounts?.active],
-              ["test", "For Test", channelCounts?.test],
-              ["archive", "Archive", channelCounts?.archived],
-            ] as const).map(([status, label, count]) => (
+            {TELEGRAM_CHANNEL_LIFECYCLE_TABS.map(({ status, label, countKey }) => {
+              const count = channelCounts?.[countKey];
+              return (
               <button
                 key={status}
                 type="button"
@@ -260,7 +257,8 @@ function TelegramChannelsContent() {
               >
                 {label} ({count ?? 0})
               </button>
-            ))}
+              );
+            })}
           </div>
           {channelsInitialLoading ? <LoadingState /> : null}
           {channelsInitialError ? (
@@ -274,12 +272,6 @@ function TelegramChannelsContent() {
                 currencySettings={currencySettings}
                 onRestore={(channelId) => restoreMutation.mutate(channelId)}
                 onArchive={(channelId) => archiveMutation.mutate(channelId)}
-                onMoveToTest={(channelId) =>
-                  moveToTestMutation.mutate(channelId)
-                }
-                onMoveToActive={(channelId) =>
-                  moveToActiveMutation.mutate(channelId)
-                }
                 onDelete={setDeleting}
                 onSync={(target) => {
                   setSyncTargetChannel(target);

@@ -42,7 +42,6 @@ export function buildChannelBreakEven({
     id: string;
     title: string;
     photoUrl?: string | null;
-    isTest?: boolean;
   }[];
   promotionArrivals?: DashboardPromotionArrival[];
   revenue: Receipt[];
@@ -99,7 +98,6 @@ export function buildChannelBreakEven({
   }
 
   return channels
-    .filter(({ isTest }) => !isTest)
     .map(({ id, title, photoUrl }) => {
       const links = linksByChannel.get(id) ?? [];
       const change = subscriberChangeByChannel.get(id);

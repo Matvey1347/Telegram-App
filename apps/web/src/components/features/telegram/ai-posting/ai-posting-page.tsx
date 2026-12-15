@@ -212,7 +212,6 @@ export function AiPostingPage({
         telegramChannelKeys.select({
           canPostMessagesOnly: true,
           owned: true,
-          includeTest: true,
         }),
       )
       ?.find((channel) => channel.id === channelId)?.photoUrl ?? null;

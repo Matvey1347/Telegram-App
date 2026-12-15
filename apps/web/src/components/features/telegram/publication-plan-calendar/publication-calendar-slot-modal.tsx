@@ -3,7 +3,6 @@
 import type { TelegramPublicationPlanCalendarEvent } from "@telegram-system/shared";
 import { IconAvatar } from "@/components/icons/icon-avatar";
 import { TelegramEntityAvatar } from "@/components/features/telegram/telegram/telegram-entity-avatar";
-import { CalendarTestBadge } from "@/components/features/telegram/telegram/calendar-test-badge";
 import { DisplayMoneyAmount } from "@/components/ui/display-money-amount";
 import { Button, Modal } from "@/components/ui/primitives";
 import { formatObservedCount, formatViewsInThousands } from "./publication-calendar-metrics";
@@ -51,7 +50,6 @@ export function EventMarker({
           {formatObservedCount(event.observedSubscribers)} подп.
         </span>
       ) : null}
-      {event.channelIsTest ? <CalendarTestBadge /> : null}
     </span>
   );
 }

@@ -29,8 +29,6 @@ export function TelegramChannelCatalogCard({
   currencySettings,
   onRestore,
   onArchive,
-  onMoveToTest,
-  onMoveToActive,
   onDelete,
   onSync,
   onRefreshPublicData,
@@ -41,8 +39,6 @@ export function TelegramChannelCatalogCard({
   currencySettings?: CurrencySettings | null;
   onRestore: (channelId: string) => void;
   onArchive: (channelId: string) => void;
-  onMoveToTest: (channelId: string) => void;
-  onMoveToActive: (channelId: string) => void;
   onDelete: (channel: TelegramChannel) => void;
   onSync: (channel: TelegramChannel) => void;
   onRefreshPublicData: (username: string) => void;
@@ -75,12 +71,9 @@ export function TelegramChannelCatalogCard({
             channel={channel}
             currencySettings={currencySettings}
             archived={Boolean(channel.archivedAt)}
-            isTest={Boolean(channel.isTest)}
             canArchive={isOwned}
             onRestore={() => onRestore(channel.id)}
             onArchive={() => onArchive(channel.id)}
-            onMoveToTest={() => onMoveToTest(channel.id)}
-            onMoveToActive={() => onMoveToActive(channel.id)}
             onDelete={() => onDelete(channel)}
           >
             {isOwned ? (

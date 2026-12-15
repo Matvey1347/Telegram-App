@@ -102,8 +102,6 @@ export type TelegramPublicationPlanCalendarEvent = {
   /** Subscribers who joined after requests were admitted; absent until observed. */
   observedSubscribers?: number;
   crossPromotionPlanId?: string | null;
-  /** The event's channel is a test channel (`TelegramChannel.isTest`). */
-  channelIsTest?: boolean;
   avatarPresentation?: ResolvedEmoji | null;
   avatarUrl?: string | null;
 };

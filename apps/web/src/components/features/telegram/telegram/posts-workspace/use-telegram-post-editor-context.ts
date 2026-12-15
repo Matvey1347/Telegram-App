@@ -322,7 +322,6 @@ export function useTelegramPostEditorContext(input: Input) {
       queryClient.setQueryData<TelegramChannel[]>(
         telegramChannelKeys.select({
           canPostMessagesOnly: true,
-          includeTest: true,
         }),
         (current) =>
           current?.map((item) =>

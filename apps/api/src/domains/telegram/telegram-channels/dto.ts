@@ -298,7 +298,7 @@ export class ImportTelegramManagedPostsDto {
 export class TelegramChannelSelectQueryDto {
   @IsOptional() @Type(() => Boolean) @IsBoolean() canPostMessagesOnly?: boolean;
   @IsOptional() @Type(() => Boolean) @IsBoolean() owned?: boolean;
-  /** Post composition can deliberately target a workspace's test channels. */
+  /** Deprecated and ignored: accepted so cached clients keep working; remove after the next release. */
   @IsOptional() @Type(() => Boolean) @IsBoolean() includeTest?: boolean;
 }
 
@@ -400,6 +400,7 @@ export class TelegramChannelListQueryDto extends PaginationQueryDto {
         : value,
   )
   @IsBoolean()
+  /** Deprecated and ignored: the For Test tab is gone. Accepted so cached clients do not get a 400. */
   test?: boolean;
   @IsOptional()
   @Transform(({ value }) =>

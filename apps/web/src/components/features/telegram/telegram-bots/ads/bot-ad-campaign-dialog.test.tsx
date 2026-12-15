@@ -8,7 +8,7 @@ const seed = {};
 
 afterEach(() => localStorage.clear());
 
-it("labels test channels and restores an unfinished campaign from the standard picker", async () => {
+it("restores an unfinished campaign from the standard picker", async () => {
   const user = userEvent.setup();
   const onSave = vi.fn().mockResolvedValue(undefined);
   const show = () =>
@@ -21,7 +21,6 @@ it("labels test channels and restores an unfinished campaign from the standard p
             {
               id: "test",
               title: "Editorial sandbox",
-              isTest: true,
               avatarPresentation: null,
             },
           ]}
@@ -44,7 +43,6 @@ it("labels test channels and restores an unfinished campaign from the standard p
   const option = await screen.findByRole("button", {
     name: /Editorial sandbox/,
   });
-  expect(within(option).getByText("Test")).toBeVisible();
   await user.click(option);
   await user.click(target);
   await user.click(screen.getByRole("button", { name: "Save as draft" }));

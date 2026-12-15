@@ -198,8 +198,6 @@ export function useTelegramChannelsWorkspaceMutations({
   const {
     archiveMutation,
     restoreMutation,
-    moveToTestMutation,
-    moveToActiveMutation,
   } = useTelegramChannelLifecycleMutations();
   const createNetworkMutation = useMutation({
     mutationFn: telegramChannelNetworksApi.create,
@@ -341,8 +339,6 @@ export function useTelegramChannelsWorkspaceMutations({
     deleteMutation,
     archiveMutation,
     restoreMutation,
-    moveToTestMutation,
-    moveToActiveMutation,
     createNetworkMutation,
     updateNetworkMutation,
     deleteNetworkMutation,

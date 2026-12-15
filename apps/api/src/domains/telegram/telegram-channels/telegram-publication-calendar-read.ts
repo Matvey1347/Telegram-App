@@ -34,7 +34,6 @@ export async function readTelegramPublicationCalendar(
     channelId: string;
     selectionMode: string;
     selectedSlots: Array<{ slotId: string }>;
-    channel?: { isTest: boolean } | null;
   }>;
   let schedule: {
     id: string;
@@ -54,7 +53,6 @@ export async function readTelegramPublicationCalendar(
           channelId: true,
           selectionMode: true,
           selectedSlots: { select: { slotId: true } },
-          channel: { select: { isTest: true } },
         },
       }),
       prisma.telegramPublicationSchedule.findFirst({
@@ -92,8 +90,7 @@ export async function readTelegramPublicationCalendar(
             channelId: true,
             selectionMode: true,
             selectedSlots: { select: { slotId: true } },
-            channel: { select: { isTest: true } },
-          },
+            },
         },
       },
     });
@@ -102,12 +99,6 @@ export async function readTelegramPublicationCalendar(
   }
   const channelIds = assignments.map((assignment) => assignment.channelId);
   const channelIdSet = new Set(channelIds);
-  // Test channels are flagged on every event so the calendar can mark them without a second lookup.
-  const testChannelIdSet = new Set(
-    assignments
-      .filter((assignment) => assignment.channel?.isTest)
-      .map((assignment) => assignment.channelId),
-  );
   if (!schedule) {
     if (query.scheduleId)
       throw new NotFoundException('Publication schedule not found');
@@ -321,11 +312,8 @@ export async function readTelegramPublicationCalendar(
       }),
     );
   });
-  const publicationGroupKey = (
-    planId: string,
-    publicationId: string,
-    channelId: string,
-  ) => `${planId}:${publicationId}:${testChannelIdSet.has(channelId)}`;
+  const publicationGroupKey = (planId: string, publicationId: string) =>
+    `${planId}:${publicationId}`;
   // Read only persisted observations for linked publisher deliveries. Group albums
   // as one placement (maximum message count), then sum observed placements.
   const links = vpPlacements.flatMap(({ plan, publicationId, channelId, scheduledAt, unambiguous }) => {
@@ -336,7 +324,7 @@ export async function readTelegramPublicationCalendar(
       const matchesPublication = link.publicationId === publicationId ||
         (publicationId === 'legacy-publisher-publication' && link.publicationId == null);
       return matchesPublication && link.telegramChannelId === channelId && typeof link.managedPostId === 'string'
-        ? [{ key: publicationGroupKey(plan.id, publicationId, channelId), channelId, scheduledAt, unambiguous, managedPostId: link.managedPostId }]
+        ? [{ key: publicationGroupKey(plan.id, publicationId), channelId, scheduledAt, unambiguous, managedPostId: link.managedPostId }]
         : [];
     });
   });
@@ -411,7 +399,7 @@ export async function readTelegramPublicationCalendar(
     scheduledAt,
     iconId,
   } of vpPlacements) {
-    const key = publicationGroupKey(plan.id, publicationId, channelId);
+    const key = publicationGroupKey(plan.id, publicationId);
     const event: TelegramPublicationPlanCalendarEvent = {
       id: `${plan.id}:${publicationId}:${channelId}:${scheduledAt.toISOString()}`,
       channelId,
@@ -423,7 +411,6 @@ export async function readTelegramPublicationCalendar(
       observedViews: viewsByPublication.get(key),
       observedRequests: inflowByPlan.get(plan.id)?.requests ?? undefined,
       observedSubscribers: inflowByPlan.get(plan.id)?.joined ?? undefined,
-      channelIsTest: testChannelIdSet.has(channelId),
       avatarPresentation: iconToResolvedEmoji(
         plan.advertiser?.avatarIcon ??
           (typeof iconId === 'string' ? iconsById.get(iconId) : null),
@@ -478,7 +465,6 @@ export async function readTelegramPublicationCalendar(
         adSaleId: placement.telegramAdSaleId,
         dealAmount,
         placementAmount: placementAmounts?.get(placement.id),
-        channelIsTest: testChannelIdSet.has(placement.telegramChannelId),
         avatarPresentation: iconToResolvedEmoji(
           placement.sale.advertiser?.avatarIcon,
         ),

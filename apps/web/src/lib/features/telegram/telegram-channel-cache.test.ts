@@ -30,7 +30,7 @@ describe("telegram channel cache helpers", () => {
         hasNextPage: false,
         hasPreviousPage: false,
       },
-      counts: { active: 1, test: 0, archived: 0 },
+      counts: { active: 1, archived: 0 },
     });
 
     patchTelegramChannelCaches(client, {
@@ -40,7 +40,7 @@ describe("telegram channel cache helpers", () => {
 
     expect(client.getQueryData(key)).toMatchObject({
       items: [{ ...channel, autoSyncEnabled: false }],
-      counts: { active: 1, test: 0, archived: 0 },
+      counts: { active: 1, archived: 0 },
     });
     expect(client.getQueryState(networkKeys.list())?.isInvalidated).toBe(false);
   });
@@ -91,37 +91,33 @@ describe("telegram channel cache helpers", () => {
     expect(client.getQueryState(networkKeys.list())?.isInvalidated).toBe(true);
   });
 
+  const list = (
+    items: (typeof channel)[],
+    active: number,
+    archived: number,
+  ) => ({
+    items,
+    pagination: {
+      page: 1,
+      pageSize: 100,
+      totalItems: items.length,
+      totalPages: 1,
+      hasNextPage: false,
+      hasPreviousPage: false,
+    },
+    counts: { active, archived },
+  });
+
   it("moves an archived channel locally without invalidating either lifecycle list", () => {
     const client = new QueryClient();
     client.setQueryData(networkKeys.list(), []);
-    const list = (
-      items: (typeof channel)[],
-      active: number,
-      test: number,
-      archived: number,
-    ) => ({
-      items,
-      pagination: {
-        page: 1,
-        pageSize: 100,
-        totalItems: items.length,
-        totalPages: 1,
-        hasNextPage: false,
-        hasPreviousPage: false,
-      },
-      counts: { active, test, archived },
-    });
     client.setQueryData(
       telegramChannelKeys.lifecycleList("active", true),
-      list([channel], 1, 0, 0),
-    );
-    client.setQueryData(
-      telegramChannelKeys.lifecycleList("test", true),
-      list([], 1, 0, 0),
+      list([channel], 1, 0),
     );
     client.setQueryData(
       telegramChannelKeys.lifecycleList("archive", true),
-      list([], 1, 0, 0),
+      list([], 1, 0),
     );
 
     moveTelegramChannelBetweenLifecycleCaches(client, {
@@ -131,33 +127,34 @@ describe("telegram channel cache helpers", () => {
 
     expect(
       client.getQueryData(telegramChannelKeys.lifecycleList("active", true)),
-    ).toMatchObject({
-      items: [],
-      counts: { active: 0, test: 0, archived: 1 },
-    });
+    ).toMatchObject({ items: [], counts: { active: 0, archived: 1 } });
     expect(
       client.getQueryData(telegramChannelKeys.lifecycleList("archive", true)),
     ).toMatchObject({
       items: [{ id: channel.id, archivedAt: "2026-08-21T00:00:00.000Z" }],
-      counts: { active: 0, test: 0, archived: 1 },
+      counts: { active: 0, archived: 1 },
     });
     expect(client.getQueryState(networkKeys.list())?.isInvalidated).toBe(true);
   });
 
-  it("moves a channel into the test list while keeping archive separate", () => {
+  it("keeps a channel carrying a stale isTest flag in Active", () => {
     const client = new QueryClient();
-    const list = (items: (typeof channel)[], active: number, test: number, archived: number) => ({
-      items,
-      pagination: { page: 1, pageSize: 100, totalItems: items.length, totalPages: 1, hasNextPage: false, hasPreviousPage: false },
-      counts: { active, test, archived },
-    });
-    client.setQueryData(telegramChannelKeys.lifecycleList("active", true), list([channel], 1, 0, 0));
-    client.setQueryData(telegramChannelKeys.lifecycleList("test", true), list([], 1, 0, 0));
-    client.setQueryData(telegramChannelKeys.lifecycleList("archive", true), list([], 1, 0, 0));
+    client.setQueryData(
+      telegramChannelKeys.lifecycleList("active", true),
+      list([channel], 1, 0),
+    );
+    client.setQueryData(
+      telegramChannelKeys.lifecycleList("archive", true),
+      list([], 1, 0),
+    );
 
-    moveTelegramChannelBetweenLifecycleCaches(client, { ...channel, isTest: true });
+    moveTelegramChannelBetweenLifecycleCaches(client, {
+      ...channel,
+      isTest: true,
+    } as typeof channel);
 
-    expect(client.getQueryData(telegramChannelKeys.lifecycleList("active", true))).toMatchObject({ items: [], counts: { active: 0, test: 1, archived: 0 } });
-    expect(client.getQueryData(telegramChannelKeys.lifecycleList("test", true))).toMatchObject({ items: [{ id: channel.id, isTest: true }], counts: { active: 0, test: 1, archived: 0 } });
+    expect(
+      client.getQueryData(telegramChannelKeys.lifecycleList("active", true)),
+    ).toMatchObject({ items: [{ id: channel.id }], counts: { active: 1, archived: 0 } });
   });
 });

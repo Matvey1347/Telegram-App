@@ -12,7 +12,6 @@ import {
 import { formatDate } from "@/lib/date-format";
 import { ChevronRight, RefreshCw, Layers3 } from "lucide-react";
 import type { TelegramPostWorkspaceModel } from "./use-telegram-post-workspace";
-import { CalendarTestBadge } from "../calendar-test-badge";
 
 type Model = Pick<
   TelegramPostWorkspaceModel,
@@ -155,9 +154,6 @@ export function TelegramPostCalendarGrid({ model }: { model: Model }) {
                     item.existingPlacement?.status === "PUBLISHED" ||
                     item.existingPlacement?.status === "COMPLETED",
                 ).length;
-                const hasTestPublications = calendarData.data?.channelIsTest && (
-                  items.length > 0 || (showAdSalesOverlay && (adReservedCount > 0 || adSoldCount > 0))
-                );
                 const isCurrentMonth = sameMonth(day, calendarMonth);
                 const isToday = dateKey === toLocalDateKey(new Date());
                 const isSelected = dateKey === selectedCalendarDate;
@@ -188,9 +184,6 @@ export function TelegramPostCalendarGrid({ model }: { model: Model }) {
                         ) : null}
                       </div>
                       <div className="mt-0.5 space-y-1 sm:space-y-1.5">
-                        {hasTestPublications ? (
-                          <CalendarTestBadge />
-                        ) : null}
                         {scheduledCount ? (
                           <div className="whitespace-nowrap text-[9px] font-medium text-amber-300 sm:text-[10px]">
                             {t("telegram.posts.calendar.scheduledShort", {

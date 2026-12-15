@@ -109,32 +109,6 @@ describe('publication notification settings', () => {
     );
   });
 
-  it('keeps test channels out of the settings list and the preview', async () => {
-    const { service, prisma } = setup();
-    const rows = [
-      { id: 'test', title: 'Test channel', isTest: true },
-      { id: 'one', title: 'One', isTest: false },
-    ];
-    const matches = (row: { isTest: boolean }, where: { isTest?: boolean }) =>
-      where.isTest === undefined || row.isTest === where.isTest;
-    prisma.telegramChannel.findMany.mockImplementation(
-      ({ where }: { where: { isTest?: boolean } }) =>
-        Promise.resolve(rows.filter((row) => matches(row, where))),
-    );
-    prisma.telegramChannel.findFirst.mockImplementation(
-      ({ where }: { where: { id: string; isTest?: boolean } }) =>
-        Promise.resolve(
-          rows.find((row) => row.id === where.id && matches(row, where)) ??
-            null,
-        ),
-    );
-    const settings = await service.settings('user');
-    expect(settings.channels.map(({ title }) => title)).toEqual(['One']);
-    await expect(service.preview('user', 'test')).rejects.toThrow(
-      'Channel is unavailable',
-    );
-  });
-
   it('rejects an exclusion or preview belonging to another workspace', async () => {
     const { service, prisma } = setup();
     await expect(

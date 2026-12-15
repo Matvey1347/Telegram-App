@@ -46,23 +46,11 @@ describe("EventMarker test-channel flag", () => {
     expect(screen.queryByLabelText("Latest synced views")).toBeNull();
   });
 
-  it("marks events on a test channel with a Test badge", () => {
-    render(<EventMarker event={{ ...baseEvent, channelIsTest: true }} />);
-
-    expect(screen.getByTestId("calendar-test-badge")).toHaveTextContent("Test");
-  });
-
-  it("does not mark events on a live channel", () => {
-    render(<EventMarker event={{ ...baseEvent, channelIsTest: false }} />);
+  it("never shows a Test badge, even for a stale channelIsTest payload", () => {
+    render(<EventMarker event={{ ...baseEvent, channelIsTest: true } as typeof baseEvent} />);
 
     expect(screen.queryByTestId("calendar-test-badge")).toBeNull();
+    expect(screen.queryByText("Test")).toBeNull();
     expect(screen.getByText("Ad")).toBeInTheDocument();
-  });
-
-  it("keeps events without the flag unmarked for older payloads", () => {
-    render(<EventMarker event={{ ...baseEvent, kind: "VP" }} />);
-
-    expect(screen.queryByTestId("calendar-test-badge")).toBeNull();
-    expect(screen.getByText("VP")).toBeInTheDocument();
   });
 });

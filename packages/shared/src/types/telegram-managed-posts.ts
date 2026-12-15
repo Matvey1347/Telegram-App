@@ -213,7 +213,6 @@ export type TelegramManagedPostCalendarItem = {
 export type TelegramManagedPostCalendarResult = {
   from: string;
   to: string;
-  channelIsTest?: boolean;
   items: TelegramManagedPostCalendarItem[];
   summary: {
     scheduledInRange: number;
