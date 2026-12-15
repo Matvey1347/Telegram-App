@@ -4,10 +4,10 @@ title: Оценка и подключение инструментов, сниж
 project: nexeloq
 stage: 1
 origin: coordinator
-status: accepting
+status: blocked
 order: 5
 depends: [72]
-links: docs/agents/TOKEN_TOOLS.md
+links: docs/agents/TOKEN_TOOLS.md, PR #509; blocked: ревью другим провайдером не запускается (delegate.mjs run --tier review, codex_2 ошибка запуска, 2 попытки)
 estimate: 2
 ---
 Кроме графа проверить на трёх закрытых задачах, что даёт измеримую экономию без потери качества: дешёвые модели (Haiku) для поиска и сводок; сжатие вывода команд; ограничение размера чтения файлов; кэш docs; subagent для поиска в одном домене; повторное использование `graphify save-result` (обратная связь графа: полезные и тупиковые запросы). Результат: таблица «инструмент, экономия токенов, риск», подключаем победителей (WORKFLOW, delegate.mjs, docs), остальное отклоняем с причиной. Ветка от `t3/backlog-launch-coordination`, PR против неё. Выполнять после 73 (нужны измерения).
