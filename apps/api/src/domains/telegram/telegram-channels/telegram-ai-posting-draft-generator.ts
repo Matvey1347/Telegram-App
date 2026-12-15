@@ -216,7 +216,7 @@ export async function generateTelegramAiPostingDraft(
   let lengthRepair: { value: NonNullable<ReturnType<typeof parseTelegramAiPostingDraft>>; prompt: string } | null = null;
   const hasChannelStyle = typeof input.config.style === 'string' && Boolean(input.config.style.trim());
   let reviewAttempt = 0;
-  let remainingReviewRetries = 1;
+  const reviewedTexts = new Set<string>();
   const maxTextRequests = input.config.editorialSelection?.lengths?.length === 1 ? 3 : 2;
   for (; attempt < maxTextRequests; attempt++) {
     const assignedVote = emojiVoteRubric.test(input.config.editorialSelection?.rubric?.name ?? '');
@@ -525,6 +525,9 @@ export async function generateTelegramAiPostingDraft(
       history && `Recent subjects: ${history}`,
       `Required reader-facing language: ${lang}. Title: ${draft.title}\nProposed authored post text (without configured ending or hashtags): ${reviewText}`,
     ].filter(Boolean).join('\n');
+    if (reviewedTexts.has(reviewText))
+      throw new BadGatewayException(lastFailureCode);
+    reviewedTexts.add(reviewText);
     let verdict: Record<string, unknown> | null = null;
     while (!verdict) {
       try {
@@ -540,8 +543,7 @@ export async function generateTelegramAiPostingDraft(
       }
       const operation = input.operations.at(-1);
       if (operation?.stage === 'review') operation.editorialOutcome = 'INVALID';
-      if (remainingReviewRetries === 0) break;
-      remainingReviewRetries--;
+      break;
     }
     if (!verdict)
       throw new BadGatewayException('AI_POSTING_REVIEW_INVALID');

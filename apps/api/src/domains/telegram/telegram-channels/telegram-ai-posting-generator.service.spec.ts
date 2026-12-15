@@ -83,6 +83,22 @@ describe('TelegramAiPostingGeneratorService', () => {
     prisma.telegramAiPostingTestRun.updateMany.mockReset().mockResolvedValue({ count: 1 });
   });
 
+  it('does not review unchanged text twice after an editorial rejection', async () => {
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({ configuration: { language: 'en', imageMode: 'ai' }, configurationVersion: 1 });
+    sources.collect.mockResolvedValue({ editorialProfile: { language: 'English' }, history: [], existingPosts: [], sourceContexts: [], imageCandidates: [], sourceRefs: [] });
+    planningContext.read.mockResolvedValue({ schedule: null, hypotheses: [] });
+    gateway.execute.mockImplementation(({ category }) => ({
+      operation: { category, model: 'test', status: 'SUCCEEDED', actualCost: '0.01', pricingStatus: 'PRICED' },
+      result: { reply: category === 'TELEGRAM_POSTING_PLAN' ? JSON.stringify({ topics: ['A useful topic'] })
+        : category === 'TELEGRAM_POSTING_TEXT' ? JSON.stringify({ title: 'A useful topic', text: 'A useful original post.', imagePrompt: 'A scene' })
+          : '{"approved":false,"reasons":["revise"]}' },
+    }));
+    await expect(service.generate('user-1', 'channel-1', 1)).rejects.toMatchObject({
+      response: expect.objectContaining({ failures: expect.arrayContaining([expect.objectContaining({ code: 'AI_POSTING_REVIEW_REJECTED' })]) }),
+    });
+    expect(gateway.execute.mock.calls.filter(([request]) => request.category === 'TELEGRAM_POSTING_REVIEW')).toHaveLength(1);
+  });
+
   it('rotates neglected subspheres and configured lengths across repeated batches', () => {
     const config = {
       spheres: [
@@ -1186,7 +1202,7 @@ describe('TelegramAiPostingGeneratorService', () => {
     expect(textRequests[1][0].input).toContain('Revise the previous draft');
   });
 
-  it('retries malformed review JSON instead of dropping the publication', async () => {
+  it('stops after malformed review JSON instead of reviewing the same text twice', async () => {
     prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
       configuration: { imageMode: 'ai', formats: [], categories: [] },
       configurationVersion: 1,
@@ -1230,15 +1246,11 @@ describe('TelegramAiPostingGeneratorService', () => {
       readiness: 'READY',
     });
 
-    const result = await service.generate('user-1', 'channel-1', 1);
-
-    expect(result.generated).toHaveLength(1);
-    expect(result.generated[0].title).toBe('A title');
-    expect(result.generated[0].mediaReadiness).toBe('READY');
+    await expect(service.generate('user-1', 'channel-1', 1)).rejects.toBeInstanceOf(BadGatewayException);
     const calls = gateway.execute.mock.calls.map(([call]) => call);
     expect(calls.filter((call) => call.category === 'TELEGRAM_POSTING_TEXT')).toHaveLength(1);
     const checks = calls.filter((call) => call.category === 'TELEGRAM_POSTING_REVIEW');
-    expect(checks).toHaveLength(2);
+    expect(checks).toHaveLength(1);
     expect(checks.every((call) => call.postingReview && call.input.includes('A short caption'))).toBe(true);
   });
 
