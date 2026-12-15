@@ -1,4 +1,4 @@
-import { BadRequestException, NotFoundException } from '@nestjs/common';
+import { NotFoundException } from '@nestjs/common';
 import { CrossPromotionPlansService } from './cross-promotion-plans.service';
 import { CrossPromotionPlanReadService } from './cross-promotion-plan-read.service';
 import * as scheduledTaskWakeNotifier from '../../../common/scheduled-task-wake-notifier';
@@ -7,7 +7,6 @@ const payload = {
   kind: 'DIRECT_MUTUAL' as const,
   title: 'Mentor ↔ Partner',
   publisherChannelIds: ['publisher-1'],
-  partnerChannelIds: ['partner-1'],
   targets: [
     {
       telegramChannelId: 'target-1',
@@ -42,6 +41,7 @@ function setup() {
     createdAt: new Date(),
     updatedAt: new Date(),
     ...payload,
+    partnerChannelIds: ['partner-1'],
     scheduledAt: new Date(payload.scheduledAt),
   };
   const prisma = {
@@ -49,13 +49,19 @@ function setup() {
       findMany: jest
         .fn()
         .mockImplementation(
-          ({ select }: { select?: Record<string, unknown> }) => {
+          ({
+            select,
+            where,
+          }: {
+            select?: Record<string, unknown>;
+            where?: { id?: { in?: string[] } };
+          }) => {
             if (select?.adminLinks) {
               return [
                 { id: 'publisher-1', adminLinks: [{ id: 'admin-1' }] },
                 { id: 'partner-1', adminLinks: [] },
                 { id: 'target-1', adminLinks: [{ id: 'admin-2' }] },
-              ];
+              ].filter((channel) => where?.id?.in?.includes(channel.id));
             }
             if (select?.title) {
               return [
@@ -118,7 +124,10 @@ function setup() {
                 ],
         ),
     },
-    telegramInviteLinkSnapshot: { findMany: jest.fn().mockResolvedValue([]), groupBy: jest.fn().mockResolvedValue([]) },
+    telegramInviteLinkSnapshot: {
+      findMany: jest.fn().mockResolvedValue([]),
+      groupBy: jest.fn().mockResolvedValue([]),
+    },
     telegramChannelAudienceSnapshot: {
       findMany: jest.fn().mockResolvedValue([]),
     },
@@ -227,13 +236,16 @@ describe('CrossPromotionPlansService', () => {
       updatedAt: new Date('2026-09-10T08:00:00.000Z'),
       placementPostIds: [previousLink],
     };
-    const now = jest.spyOn(Date, 'now').mockReturnValue(plan.updatedAt.getTime());
+    const now = jest
+      .spyOn(Date, 'now')
+      .mockReturnValue(plan.updatedAt.getTime());
     prisma.crossPromotionPlan.updateManyAndReturn.mockImplementation(
       ({ where, data }) => {
         if (where.workspaceId !== plan.workspaceId || where.id !== plan.id)
           return [];
         const [eligibleStatuses, interrupted] = where.OR;
-        const eligible = eligibleStatuses.status.in.includes(plan.status) ||
+        const eligible =
+          eligibleStatuses.status.in.includes(plan.status) ||
           (interrupted?.status === plan.status &&
             (plan.lastError !== interrupted.OR[0].lastError.not ||
               plan.updatedAt < interrupted.OR[1].updatedAt.lt));
@@ -245,17 +257,19 @@ describe('CrossPromotionPlansService', () => {
         return [{ revision: plan.revision }];
       },
     );
-    prisma.crossPromotionPlan.updateMany.mockImplementation(({ where, data }) => {
-      if (
-        where.workspaceId !== plan.workspaceId ||
-        where.id !== plan.id ||
-        where.status !== plan.status ||
-        (where.revision !== undefined && where.revision !== plan.revision)
-      )
-        return { count: 0 };
-      Object.assign(plan, data, { revision: plan.revision + 1 });
-      return { count: 1 };
-    });
+    prisma.crossPromotionPlan.updateMany.mockImplementation(
+      ({ where, data }) => {
+        if (
+          where.workspaceId !== plan.workspaceId ||
+          where.id !== plan.id ||
+          where.status !== plan.status ||
+          (where.revision !== undefined && where.revision !== plan.revision)
+        )
+          return { count: 0 };
+        Object.assign(plan, data, { revision: plan.revision + 1 });
+        return { count: 1 };
+      },
+    );
     const first = await service.claimRescheduling('user-1', plan.id, payload);
     await expect(service.claimRescheduling('user-1', plan.id)).rejects.toThrow(
       'already being changed',
@@ -277,11 +291,14 @@ describe('CrossPromotionPlansService', () => {
       scheduledAt: new Date(edited.scheduledAt),
       placementPostIds: [previousLink],
     });
-    await expect(service.markRescheduling('user-1', plan.id, 'Late failure', {
-      revision: first,
-    })).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      service.markRescheduling('user-1', plan.id, 'Late failure', {
+        revision: first,
+      }),
+    ).rejects.toBeInstanceOf(NotFoundException);
     await service.markRescheduling('user-1', plan.id, 'Deletion uncertain', {
-      revision: second, cleanupPending: true,
+      revision: second,
+      cleanupPending: true,
     });
     expect(plan).toMatchObject({
       status: 'RESCHEDULING',
@@ -290,11 +307,15 @@ describe('CrossPromotionPlansService', () => {
       placementPostIds: [previousLink],
     });
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce(plan as never);
-    await expect(service.placementsForReschedule('user-1', plan.id))
-      .rejects.toThrow('This promotion is already being rescheduled');
-    await expect(service.claimRescheduling('user-1', plan.id))
-      .rejects.toThrow('already being changed');
-    await expect(service.claimRescheduling('user-1', plan.id, edited)).resolves.toBeGreaterThan(second);
+    await expect(
+      service.placementsForReschedule('user-1', plan.id),
+    ).rejects.toThrow('This promotion is already being rescheduled');
+    await expect(service.claimRescheduling('user-1', plan.id)).rejects.toThrow(
+      'already being changed',
+    );
+    await expect(
+      service.claimRescheduling('user-1', plan.id, edited),
+    ).resolves.toBeGreaterThan(second);
   });
 
   it('rejects a repeat placement before creating another plan', async () => {
@@ -367,7 +388,6 @@ describe('CrossPromotionPlansService', () => {
     await expect(
       service.validateForScheduling('user-1', {
         ...payload,
-        partnerChannelIds: [],
         targets: [],
       }),
     ).resolves.toBeUndefined();
@@ -448,6 +468,33 @@ describe('CrossPromotionPlansService', () => {
         }),
       }),
     );
+    expect(
+      prisma.crossPromotionPlan.update.mock.calls[0][0].data,
+    ).not.toHaveProperty('partnerChannelIds');
+  });
+
+  it('keeps historical partner channels when editing a legacy custom placement', async () => {
+    const { service, prisma } = setup();
+    prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
+      id: 'plan-1',
+      status: 'COMPLETED',
+      partnerChannelIds: ['legacy-partner'],
+      scheduledAt: new Date(payload.scheduledAt),
+    });
+    await service.updateCompleted('user-1', 'plan-1', {
+      ...payload,
+      partnerChannelIds: ['legacy-partner'],
+      targets: [
+        {
+          telegramChannelId: 'target-1',
+          promoId: null,
+          inviteLinkId: 'link-1',
+        },
+      ],
+    });
+    expect(
+      prisma.crossPromotionPlan.update.mock.calls[0][0].data,
+    ).not.toHaveProperty('partnerChannelIds');
   });
 
   it('rejects historical metadata activation for a draft with no publications', async () => {
@@ -604,9 +651,12 @@ describe('CrossPromotionPlansService', () => {
       { id: 'publisher-1', adminLinks: [{ id: 'admin-1' }] },
       { id: 'target-1', adminLinks: [] },
     ]);
-    await expect(
-      service.create('user-1', { ...payload, partnerChannelIds: [] }),
-    ).resolves.toEqual(expect.objectContaining({ id: 'plan-1' }));
+    await expect(service.create('user-1', payload)).resolves.toEqual(
+      expect.objectContaining({ id: 'plan-1' }),
+    );
+    expect(
+      prisma.crossPromotionPlan.create.mock.calls[0][0].data.partnerChannelIds,
+    ).toEqual([]);
   });
 
   it('links the mutual promotion to a workspace CRM client', async () => {
@@ -645,22 +695,6 @@ describe('CrossPromotionPlansService', () => {
         advertiserId: 'outside-advertiser',
       }),
     ).rejects.toBeInstanceOf(NotFoundException);
-  });
-
-  it('rejects a custom partner placement without an imported or composed promo post', async () => {
-    const { service } = setup();
-    await expect(
-      service.create('user-1', {
-        ...payload,
-        targets: [
-          {
-            telegramChannelId: 'target-1',
-            promoId: null,
-            inviteLinkId: 'link-1',
-          },
-        ],
-      }),
-    ).rejects.toBeInstanceOf(BadRequestException);
   });
 
   it('ends tracking for an earlier placement when the same channel is promoted again', async () => {
@@ -730,7 +764,9 @@ describe('CrossPromotionPlansService', () => {
       where: expect.objectContaining({
         workspaceId: 'workspace-1',
         id: { in: ['post-1'] },
-        NOT: expect.objectContaining({ OR: expect.arrayContaining([{ status: 'PUBLISHING' }]) }),
+        NOT: expect.objectContaining({
+          OR: expect.arrayContaining([{ status: 'PUBLISHING' }]),
+        }),
       }),
     });
   });
@@ -739,11 +775,17 @@ describe('CrossPromotionPlansService', () => {
     const { service, prisma } = setup();
     prisma.crossPromotionPlan.findFirst.mockResolvedValueOnce({
       id: 'plan-1',
-      placementPostIds: [{ telegramChannelId: 'publisher-1', managedPostId: 'post-1' }],
+      placementPostIds: [
+        { telegramChannelId: 'publisher-1', managedPostId: 'post-1' },
+      ],
     });
-    prisma.telegramManagedPost.findFirst.mockResolvedValueOnce({ id: 'post-1' });
+    prisma.telegramManagedPost.findFirst.mockResolvedValueOnce({
+      id: 'post-1',
+    });
 
-    await expect(service.remove('user-1', 'plan-1')).rejects.toThrow('still in progress');
+    await expect(service.remove('user-1', 'plan-1')).rejects.toThrow(
+      'still in progress',
+    );
     expect(prisma.crossPromotionPlan.delete).not.toHaveBeenCalled();
   });
 
