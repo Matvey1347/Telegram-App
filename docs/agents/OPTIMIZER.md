@@ -22,3 +22,10 @@ Dev-only. Задача 138, основа: задача 103 и `docs/agents/COST_
 Установка будильника (один раз на Mac): `tools/agents/launchd/com.nexeloq.optimizer.plist`
 скопировать в `~/Library/LaunchAgents/`, заменив `__NODE__`, `__REPO__` и `__HOME__`, затем
 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.nexeloq.optimizer.plist`.
+
+## Самопроверка и отчёт (задача 156)
+
+- Причина простоя 2026-12-15: `t3 thread list --json` больше 1 МБ, `execFileSync` падал с `ENOBUFS` до создания треда; в `optimizer.mjs` задан `maxBuffer` 64 МБ.
+- Диспетчер каждый тик проверяет `launchctl print gui/<uid>/com.nexeloq.optimizer` (`optimizer-service.mjs`), при необходимости делает `bootstrap` и пишет `optimizer: ok|bootstrapped|missing|down` в `dispatch.log`; `down` и `missing` попадают в отчёт.
+- Тред: живой «Оптимизатор» подхватывается по названию; завершённый (settled) или упавший заменяется новым в тот же запуск.
+- `actionable` без постоянного превышения доли координации: оно уходит, когда доля сдвинулась на 5 п.п., плюс дубли PR, зависшие треды, CI, лимиты (6 и более тиков из 12). В отчёт добавлены число долларов, которые надо убрать до 25%, и модель с максимумом расхода.
