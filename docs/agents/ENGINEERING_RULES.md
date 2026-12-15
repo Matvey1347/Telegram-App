@@ -180,6 +180,13 @@ test on production: an agent never leaves a test VP, ad or placement it
 created behind. If remote
 cleanup fails, retain the exact IDs for retry and report the outstanding items.
 
+**Groshly (owner decision 2026-12-15):** tests, acceptance runs and fixtures go
+only through the test admin account from `.env.users` (names only, never print
+credentials). Never create test transactions, debts, subscriptions or categories
+in the owner's personal Groshly account: they distort the owner's real balances
+and debts. If a test record ever lands there, delete it by marker (`ZZ-*`)
+through the app, record the IDs and check that balances and debts reconcile.
+
 ## Runtime cost efficiency
 
 - Read and apply `docs/runtime-cost-efficiency.md` before adding production timers, cron jobs, polling, logging, persistence, external calls, or frontend refetching.
