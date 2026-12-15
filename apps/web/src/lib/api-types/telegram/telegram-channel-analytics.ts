@@ -95,9 +95,11 @@ export type TelegramChannelFinancialSummary = {
     estimatedAdPrice: number | null;
     estimatedAdsRemaining: number | null;
     conversionUnavailable: boolean;
+    rateNote?: string;
     formatPricing?: {
       currency: string;
       cpm: number | null;
+      rateNote?: string;
       h24: TelegramChannelAdFormatPricing;
       h48: TelegramChannelAdFormatPricing;
       h72: TelegramChannelAdFormatPricing;

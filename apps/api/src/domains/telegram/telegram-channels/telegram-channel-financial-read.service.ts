@@ -31,6 +31,32 @@ export class TelegramChannelFinancialReadService {
     return valueChannelSummarySnapshots(this.currencyConversionService, workspaceId, currency, summaries);
   }
 
+  async displayCards(workspaceId: string, currency: string, cards: ReadonlyArray<{
+    assetEconomics?: unknown;
+    adBaseCpm: { toString(): string } | null;
+    adBaseCurrency: string;
+  }>) {
+    const baseCpm: Array<{ amount: string | number | null; currency: string; rateNote?: string }> = cards.map((card) => ({
+      amount: card.adBaseCpm?.toString() ?? null,
+      currency: card.adBaseCurrency,
+    }));
+    const snapshots = await valueChannelSummarySnapshots(
+      this.currencyConversionService, workspaceId, currency,
+      cards.map(({ assetEconomics }) => ({ assetEconomics })),
+      baseCpm.map((object) => ({ object, fields: ['amount'], labelCurrency: true })),
+    );
+    return snapshots.map(({ assetEconomics }, index) => {
+      const { amount, currency, rateNote } = baseCpm[index];
+      return {
+        displayAssetEconomics: assetEconomics,
+        displayAdBaseCpm: amount == null ? null : {
+          amount: String(amount), currency,
+          ...(rateNote ? { rateUnavailable: true } : {}),
+        },
+      };
+    });
+  }
+
   async displaySummary(
     workspaceId: string,
     summary: Record<string, unknown>,

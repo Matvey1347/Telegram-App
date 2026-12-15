@@ -384,6 +384,9 @@ export class TelegramChannelDisplayQueryDto {
 
 export class TelegramChannelListQueryDto extends PaginationQueryDto {
   @IsOptional()
+  @Matches(/^[A-Z]{3}$/)
+  displayCurrency?: string;
+  @IsOptional()
   @Transform(({ value }) =>
     value === true || value === 'true'
       ? true
