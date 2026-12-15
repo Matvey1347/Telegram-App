@@ -6851,6 +6851,7 @@ model AiOperation {
   cacheWriteTokens Int?
   reasoningTokens Int?
   totalTokens Int?
+  webSearchCalls Int?
   durationMs Int?
   audioDurationSeconds Decimal? @db.Decimal(12, 3)
   errorCategory String? @db.VarChar(64)

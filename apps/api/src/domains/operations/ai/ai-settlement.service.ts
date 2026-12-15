@@ -115,6 +115,7 @@ export class AiSettlementService {
           pricingStatus,
           actualCost,
           ...(outcome.usage ?? EMPTY_USAGE),
+          webSearchCalls: outcome.webSearchCalls ?? null,
           audioDurationSeconds: outcome.audioDurationSeconds ?? null,
           providerModel: outcome.providerModel,
           providerRequestId: outcome.providerRequestId,

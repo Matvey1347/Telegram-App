@@ -132,6 +132,11 @@ export function AiOperations({
                     <td className="max-w-52 break-all px-3 py-3">{v.model}</td>
                     <td className="px-3 py-3 text-right tabular-nums">
                       {v.inputTokens ?? "?"} / {v.outputTokens ?? "?"}
+                      {v.webSearchCalls != null ? (
+                        <p className="text-xs text-neutral-400">
+                          {t("Web searches")}: {v.webSearchCalls}
+                        </p>
+                      ) : null}
                     </td>
                     <td className="px-3 py-3 text-right tabular-nums">
                       {aiMoney(v.actualCost)}
