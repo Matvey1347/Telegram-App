@@ -783,4 +783,16 @@ describe('TelegramManagedPostIdentityService', () => {
       '"status":"PUBLISHED","lastTelegramSyncNote":"Published Telegram identity verified; dependent scheduled-link repair pending."',
     );
   });
+  it('rejects reconciliation when no database is available', async () => {
+    const identity = new TelegramManagedPostIdentityService();
+    const loadRemote = jest.fn();
+    await expect(
+      identity.reconcile({
+        workspaceId: 'workspace',
+        loadRemote,
+        repairDependants: jest.fn(),
+      }),
+    ).rejects.toThrow('Prisma is required for reconciliation');
+    expect(loadRemote).not.toHaveBeenCalled();
+  });
 });

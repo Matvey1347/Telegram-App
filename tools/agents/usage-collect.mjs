@@ -312,6 +312,9 @@ export function classifyCwd(cwd, { prToTask = {}, taskIds = null, repo = "Telegr
   const role = /review|^rv-|^ci-/.test(folder) ? "review" : "impl";
   const pr = /(?:^|-)o(\d+)/.exec(folder);
   if (pr && prToTask[pr[1]] !== undefined) return { task: prToTask[pr[1]], role };
+  // rv-37a-<epoch> (review of task 37) and plan-<slug>-27 (planning of task 27).
+  const bare = /^rv-(\d+)[a-z]?-\d{8,}$/.exec(folder) ?? /^plan-.+-(\d+)$/.exec(folder);
+  if (bare && (!taskIds || taskIds.has(Number(bare[1])))) return { task: Number(bare[1]), role };
   const r = /(?:^|-)r(\d+)/.exec(folder);
   if (!r) return { task: null, role: inRepo ? "coordination" : "other" };
   let digits = r[1];
