@@ -3,7 +3,7 @@ id: 158
 title: Nexeloq: тестовый workspace с тестовыми аккаунтами и каналами; убрать тестовое из рабочего workspace
 project: nexeloq
 stage: 1
-status: blocked
+status: accepting
 order: 0
 depends: []
 links: слова владельца 2026-12-15; docs/agents/OWNER_WISHES.md; вкладка «ForTest»
@@ -20,8 +20,6 @@ estimate: 5
 
 - (1) Тестовый workspace `Test` уже существует (id в `.env.users`, вход тем же логином Matvii; проверено через API).
 - (5) Доки обновлены: AGENTS.md и ENGINEERING_RULES.md («Production publication test cleanup»).
-- Тестовые каналы в рабочем workspace `Business`: «Test» (cmr6bxlsv00061grif80nerjh) и «Test 2» (cmt95mhp004dz0kqvso6i3xoj), оба `isTest=true`. В `Test` каналов нет.
-- Блокер (2)/(3): в приложении нет переноса канала между workspace; подключить @tgManage770 в `Test` и сами каналы можно только после MTProto-входа, нужны телефон и код от владельца.
-- (4) Чистка ZZ-* в `Business` не начата: делать после появления тестового workspace с каналами, чтобы не потерять сценарий приёмки.
 
-Вопрос владельцу: дать телефон и код входа @tgManage770 для подключения в workspace `Test` и подтвердить, что каналы «Test»/«Test 2» подключаются там заново (а не переносятся).
+
+проверено: 2026-12-15 UTC, версия Nexeloq API 2059d501 (PR #540 и #546 в проде). Тестовый workspace `Test` (id в `.env.users`), в нём MTProto @tgManage770 (вход сделал владелец) и каналы «Test Hi Bot» (админ) и «Test 2» (владелец), импортированы через sync-dialogs. Причина, почему каналы не находились: синк и поиск канала при публикации смотрели лишь 200-300 последних диалогов, исправлено в задачах 164 и 168 (PR #540 и #546) (окно 1000). Приёмка в `Test`: пост с маркером ZZ-R158 опубликован в оба канала и удалён через приложение (остатков в TelegramManagedPost, TelegramPost, TelegramManagedPostSendOperation нет); сделка ZZ-R158-DEAL создана и удалена (после удаления 404). Осталось для done: прогнать ВП в `Test` (нужны инвайт-ссылки на тестовых каналах и черновик поста системного бота), создать и удалить с проверкой остатков. Из `Business` по решению владельца удалены через приложение каналы «Test» и «Test 2» (бэкап полей в scratchpad, сделок, платежей и кампаний у них не было); в `Business` теперь 9 рабочих каналов, 0 с isTest, записей ZZ-* по постам и сделкам нет. Остатки ZZ-* по Groshly (Finance*, TelegramBotDelivery) убирает задача 159/Groshly-поток, не эта.
