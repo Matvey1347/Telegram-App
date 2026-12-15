@@ -72,6 +72,17 @@ test("worktree folders map to tasks, reviews and PR numbers", () => {
   assert.equal(classifyCwd("/Users/x/Documents/Other").role, "other");
 });
 
+test("plan-<slug>-<id> and rv-<id><letter> worktrees belong to their task, not coordination", () => {
+  const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
+  const ids = new Set([27, 34, 37, 90]);
+  assert.deepEqual(classifyCwd(wt("plan-background-jobs-27"), { taskIds: ids }), { task: 27, role: "impl" });
+  assert.deepEqual(classifyCwd(wt("rv-37a-1797026160"), { taskIds: ids }), { task: 37, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-34b-1797027095"), { taskIds: ids }), { task: 34, role: "review" });
+  assert.deepEqual(classifyCwd(wt("rv-o27b-1796939909"), { prToTask: { 27: 1 }, taskIds: ids }), { task: 1, role: "review" });
+  // unknown task id stays coordination
+  assert.equal(classifyCwd(wt("plan-something-999"), { taskIds: ids }).task, null);
+});
+
 test("token spend is converted to weekly percent of its own account", () => {
   const wt = (name) => `/Users/x/.t3/worktrees/Telegram-App/${name}-0123456789abcdef`;
   const accounts = [{ id: OWNER, plan: "pro", weeklyPct: 40, weeklyResetsAt: "2026-12-15T00:00:00Z" }];
