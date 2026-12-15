@@ -2,7 +2,7 @@
 
 Generated 2026-12-15 by `node tools/agents/rank-split-candidates.mjs 25`.
 Score = commits touching the file in 90 days x lines / 100 x log2(importers + 2).
-Token-read cost per file is not recorded anywhere; lines x churn is the proxy.
+Importers are counted by a filename import regex (approximation of the graph). Token-read cost per file is not recorded anywhere; lines x churn is the proxy, so the by-tokens ranking is open until agent sessions log reads per file.
 146 files are over the 500-line warning limit, none over the 800 hard limit.
 
 Step 2 rules: one file per PR, <= 300 changed lines, pure move (no behaviour
