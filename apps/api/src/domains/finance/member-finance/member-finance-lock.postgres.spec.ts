@@ -82,13 +82,14 @@ const url = process.env.MEMBER_FINANCE_TEST_DATABASE_URL;
       reads as never,
     );
     const first = service.investCommission('owner', 'member', { amount: 10 });
+    let second: Promise<unknown> | undefined;
     try {
       await Promise.race([firstEntered, first]);
       const [{ acquired }] = await db.$queryRaw<Array<{ acquired: boolean }>>`
         SELECT pg_try_advisory_xact_lock(hashtextextended(${`member-finance:${workspaceId}`}, 0)) AS acquired
       `;
       expect(acquired).toBe(false);
-      const second = service.investCommission('owner', 'member', {
+      second = service.investCommission('owner', 'member', {
         amount: 10,
       });
       const pid = await secondPid;
@@ -107,6 +108,7 @@ const url = process.env.MEMBER_FINANCE_TEST_DATABASE_URL;
     } finally {
       release();
       await first.catch(() => undefined);
+      await second?.catch(() => undefined);
       await db.$disconnect();
     }
   });
