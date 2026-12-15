@@ -59,21 +59,22 @@ export function routeCandidates({ tier, kind, author, prefer, critical }) {
   if (tier === "quick")
     list = [CODEX("low", "gpt-6.1-luna"), CLAUDE("claude-haiku-5-5", "low"), CODEX("low"), sonnet("low")];
   else if (tier === "critical")
+    // Owner 2026-12-15: Sol is ~44% of spend; it is a last resort here. Terra
+    // and Sonnet at high effort first, Fable/Opus for the rare hard case.
     list = [
-      CODEX("high", "gpt-6.2-sol"),
+      CODEX("high"),
+      sonnet("high"),
       CLAUDE("claude-fable-5-2", "high"),
       CLAUDE("claude-opus-5-5", "high"),
-      sonnet("high"),
+      CODEX("high", "gpt-6.2-sol"),
     ];
   else if (tier === "complex")
     list = [CODEX("high"), sonnet("high")];
   else if (tier === "review") {
     // Cross-review: other provider than the author when possible; the Claude
     // reviewer is Sonnet unless the change is critical.
-    const claudeReviewer = critical
-      ? CLAUDE("claude-opus-5-5", "high")
-      : sonnet("medium");
-    const codexReviewer = CODEX(critical ? "high" : "medium", critical ? "gpt-6.2-sol" : "gpt-6.1-terra");
+    const claudeReviewer = sonnet(critical ? "high" : "medium");
+    const codexReviewer = CODEX(critical ? "high" : "medium");
     list =
       author === "claude"
         ? [codexReviewer, claudeReviewer]
