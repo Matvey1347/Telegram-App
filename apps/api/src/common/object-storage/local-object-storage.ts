@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 
-type ConfigReader = { get<T = string>(name: string): T | undefined };
+type ConfigReader = { get(name: string): string | undefined };
 
 /** Route prefix under which the local AI-posting stack serves stored media (outside the /api prefix). */
 export const LOCAL_OBJECT_STORAGE_ROUTE = '/local-object-storage';
@@ -12,9 +12,9 @@ export const LOCAL_OBJECT_STORAGE_ROUTE = '/local-object-storage';
  * process can never write or serve media from its own disk.
  */
 export function localObjectStorageDirectory(config: ConfigReader) {
-  const dir = config.get<string>('LOCAL_OBJECT_STORAGE_DIR')?.trim();
-  return config.get<string>('DATABASE_ENV') === 'local' &&
-    !config.get<string>('B2_KEY_ID')?.trim() &&
+  const dir = config.get('LOCAL_OBJECT_STORAGE_DIR')?.trim();
+  return config.get('DATABASE_ENV') === 'local' &&
+    !config.get('B2_KEY_ID')?.trim() &&
     dir &&
     isAbsolute(dir)
     ? dir
@@ -34,7 +34,7 @@ export function persistLocalObject(
 ) {
   const dir = localObjectStorageDirectory(config);
   const base = config
-    .get<string>('LOCAL_OBJECT_STORAGE_PUBLIC_URL')
+    .get('LOCAL_OBJECT_STORAGE_PUBLIC_URL')
     ?.trim()
     .replace(/\/+$/, '');
   if (!dir || !base) return null;
