@@ -44,8 +44,11 @@ export function withShareAmount(row, amount, sameCurrency) {
   return rowMethod(row) === REFUND_METHOD && !refundNeedsOwnAmount(row, sameCurrency) ? { ...next, refundAmount: amount } : next;
 }
 
-export function withRefundAccount(row, accountId, sameCurrency) {
-  return { ...row, refundAccountId: accountId, refundAmount: sameCurrency ? row.amount || '' : '' };
+// A partial refund saved earlier keeps its amount when the account changes
+// inside the same currency; otherwise the received amount follows the share.
+export function withRefundAccount(row, accountId, sameCurrency, wasSameCurrency = true) {
+  const keepPartial = sameCurrency && wasSameCurrency && refundNeedsOwnAmount(row, true);
+  return { ...row, refundAccountId: accountId, refundAmount: keepPartial ? row.refundAmount : sameCurrency ? row.amount || '' : '' };
 }
 
 export function isRowValid(row, { eligibleDebtIds, accountExists }) {

@@ -29,6 +29,13 @@ describe("shared expense refund row", () => {
     expect(withRefundAccount(refund, "cash", true).refundAmount).toBe("50");
   });
 
+  it("keeps a saved partial refund when the account changes within the same currency", () => {
+    const partial = { ...chooseMethod(base, "refund", "bank"), amount: "100", refundAmount: "30" };
+    expect(withRefundAccount(partial, "cash", true).refundAmount).toBe("30");
+    expect(withRefundAccount(partial, "eur", false).refundAmount).toBe("");
+    expect(withRefundAccount({ ...partial, refundAmount: "" }, "cash", true, false).refundAmount).toBe("100");
+  });
+
   it("separates new and existing debts and never mixes them with the refund fields", () => {
     const refund = chooseMethod(base, "refund", "bank");
     const debt = chooseMethod(refund, "debt", "bank");

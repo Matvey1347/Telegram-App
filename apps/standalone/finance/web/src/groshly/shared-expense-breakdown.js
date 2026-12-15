@@ -7,16 +7,23 @@ export function sharedExpenseBreakdown(tx, debts = []) {
   const participants = tx.sharedParticipants ?? [];
   const refunds = tx.refunds ?? [];
   if (!participants.length && !refunds.length) return null;
-  const refundedByName = new Map();
-  const refunded = refunds.map((refund) => {
-    const amount = num(refund.amountInExpenseCurrency ?? refund.amount);
-    refundedByName.set(refund.name, round((refundedByName.get(refund.name) ?? 0) + amount));
-    return { id: refund.id, name: refund.name, accountName: refund.accountName, amount, received: num(refund.amount), currency: refund.currency };
-  });
+  const refunded = refunds.map((refund) => ({
+    id: refund.id, name: refund.name, accountId: refund.accountId, accountName: refund.accountName,
+    amount: num(refund.amountInExpenseCurrency ?? refund.amount), received: num(refund.amount), currency: refund.currency,
+  }));
+  // Each refund belongs to exactly one participant: match by name and account, never pooled by name alone.
+  const used = new Set();
+  const refundFor = (participant) => {
+    const wanted = participant.refund?.accountId;
+    const index = refunded.findIndex((row, i) => !used.has(i) && row.name === participant.name && (!wanted || row.accountId === wanted));
+    const fallback = index >= 0 ? index : refunded.findIndex((row, i) => !used.has(i) && row.name === participant.name);
+    if (fallback >= 0) used.add(fallback);
+    return fallback >= 0 ? refunded[fallback] : undefined;
+  };
   const rows = participants.map((participant) => {
     const share = num(participant.amount);
-    const refundedPart = participant.refund ? Math.min(share, refundedByName.get(participant.name) ?? 0) : 0;
-    if (participant.refund) refundedByName.set(participant.name, round((refundedByName.get(participant.name) ?? 0) - refundedPart));
+    const match = participant.refund ? refundFor(participant) : undefined;
+    const refundedPart = match ? Math.min(share, match.amount) : 0;
     const debt = participant.debtId ? debts.find((item) => item.id === participant.debtId) : undefined;
     return { name: debt?.name || participant.name, amount: round(share - refundedPart) };
   }).filter((row) => row.amount > 0);

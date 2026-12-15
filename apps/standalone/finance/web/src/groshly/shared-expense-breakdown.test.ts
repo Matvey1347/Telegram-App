@@ -30,6 +30,22 @@ describe("shared expense breakdown", () => {
     expect(result?.own).toBe(70);
   });
 
+  it("does not mix refunds of participants who share a name", () => {
+    const result = sharedExpenseBreakdown({
+      amount: "200",
+      sharedParticipants: [
+        { name: "Ana", amount: "50", refund: { accountId: "bank", amount: "10" } },
+        { name: "Ana", amount: "80", refund: { accountId: "cash", amount: "60" } },
+      ],
+      refunds: [
+        { id: "r1", name: "Ana", accountId: "bank", accountName: "Bank", currency: "PLN", amount: "10", amountInExpenseCurrency: "10" },
+        { id: "r2", name: "Ana", accountId: "cash", accountName: "Cash", currency: "PLN", amount: "60", amountInExpenseCurrency: "60" },
+      ],
+    } as never);
+    expect(result?.debts).toEqual([{ name: "Ana", amount: 40 }, { name: "Ana", amount: 20 }]);
+    expect(result?.debtsTotal).toBe(60);
+  });
+
   it("keeps long debt lists intact for the compact view", () => {
     const sharedParticipants = Array.from({ length: 12 }, (_, i) => ({ name: `P${i}`, amount: "5" }));
     expect(sharedExpenseBreakdown({ amount: "100", sharedParticipants } as never)?.debts).toHaveLength(12);

@@ -653,7 +653,7 @@ function TransactionForm({kind,editing,prefill,embedded=false,recurringMode=fals
      <ChoiceSelect
       title={t('Обери рахунок повернення','Choose a refund account')}
       value={row.refundAccountId||f.accountId}
-      onChange={value=>patchRow(row.id,r=>withRefundAccount(r,value,account(value)?.currency===from?.currency))}
+      onChange={value=>patchRow(row.id,r=>withRefundAccount(r,value,account(value)?.currency===from?.currency,sameCurrency(r,f.accountId)))}
       options={data.accounts.filter(account=>!account.archivedAt).map(account=>({
        value:account.id,icon:account.emoji,label:account.name,sub:account.currency,
       }))}
