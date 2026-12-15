@@ -221,7 +221,9 @@ export class TelegramAiPostingAutopilotChannelService {
     await fill(slots.filter(({ scheduledAt }) => !reservedSlots.has(scheduledAt)));
     const remaining = slots.filter((slot) => !attemptedSlots.has(slot.scheduledAt));
     const stockAfterScheduling = readyBefore - summary.scheduled;
-    const requested = Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length);
+    const requested = needsRefill
+      ? Math.max(0, cadence.targetReadyDrafts - stockAfterScheduling + remaining.length)
+      : 0;
     const amount = reviewOnly ? Math.min(MAX_TELEGRAM_AI_POSTING_BATCH_SIZE, requested) : requested;
     if (amount && !summary.errors.length && !stopped && (await lease())) {
       if (!canGenerate) {

@@ -300,8 +300,7 @@ publication already scheduled.
 
 ## Stock top-up rule and run report (task 152)
 
-- Target stock per channel: `min(150, ceil(plannedPerDay × 50))` ready drafts
-  (`AUTOPILOT_STOCK_DAYS`, `AUTOPILOT_STOCK_CAP`).
+- Target stock per channel with content slots: `AUTOPILOT_STOCK_CAP` = 150 ready drafts.
 - A run generates and schedules the whole missing amount at once (39 → 150 in
   one run), so no per-day small increments.
 - Restart threshold (hysteresis): generation starts again only when ready stock

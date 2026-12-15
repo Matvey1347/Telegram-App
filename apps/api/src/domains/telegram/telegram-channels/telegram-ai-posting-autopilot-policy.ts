@@ -62,10 +62,8 @@ export async function readAutopilotCadence(
     weeklySlotsMin: minimumPerDay * 7,
     weeklySlotsMax: maximumPerDay * 7,
     plannedPerDay,
-    targetReadyDrafts: Math.min(
-      AUTOPILOT_STOCK_CAP,
-      Math.ceil(plannedPerDay * AUTOPILOT_STOCK_DAYS),
-    ),
+    // Every channel with content slots is stocked to the cap in one top-up.
+    targetReadyDrafts: plannedPerDay > 0 ? AUTOPILOT_STOCK_CAP : 0,
   };
 }
 
