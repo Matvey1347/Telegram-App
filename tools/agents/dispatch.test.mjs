@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { mkdtempSync, writeFileSync as write } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { LIMITS, backoffMs, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
+import { LIMITS, backoffMs, brief, launchOutcome, plan, prTaskId, withLock } from "./dispatch.mjs";
 
 const t = (id, status, extra = {}) => ({ id, status, project: "nexeloq", title: `task ${id}`, depends: [], ...extra });
 
@@ -98,4 +98,10 @@ test("a second tick waits while the lock is held, a stale lock is replaced", asy
   assert.deepEqual(withLock(file, () => "no", { isAlive: () => true }), { locked: true }, "a live owner keeps its lock at any age");
   await withLock(join(dir, "own"), () => write(join(dir, "own"), "other:token"));
   assert.equal((await import("node:fs")).readFileSync(join(dir, "own"), "utf8"), "other:token", "never removes another tick's lock");
+});
+
+test("brief tells executors not to wait for TDD seam confirmation", () => {
+  const text = brief("build", { id: 1, title: "t", body: "b" }, "abc");
+  assert.match(text, /Автономный режим/);
+  assert.match(text, /не останавливайся с вопросом/);
 });
