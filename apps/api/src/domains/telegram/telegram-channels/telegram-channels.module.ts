@@ -103,6 +103,7 @@ import { TelegramInviteAttributionService } from './telegram-invite-attribution.
 import { TelegramInviteHistoryService } from './telegram-invite-history.service';
 import { TelegramInvitePersistenceService } from './telegram-invite-persistence.service';
 import { TelegramInviteSnapshotStore } from './telegram-invite-snapshot.store';
+import { TelegramInviteMembershipService } from './telegram-invite-membership.service';
 import { TelegramInviteSyncService } from './telegram-invite-sync.service';
 import { TelegramInviteLinkRegistrationService } from './telegram-invite-link-registration.service';
 import { TelegramInviteLinkMaintenanceService } from './telegram-invite-link-maintenance.service';
@@ -242,6 +243,7 @@ import { TelegramChannelTrafficAttributionService } from './telegram-channel-tra
     TelegramChannelImportPolicyService,
     TelegramInviteAttributionService,
     TelegramInviteSnapshotStore,
+    TelegramInviteMembershipService,
     TelegramInvitePersistenceService,
     TelegramInviteHistoryService,
     TelegramInviteSyncService,
