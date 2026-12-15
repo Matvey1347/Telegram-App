@@ -75,7 +75,43 @@ apply to every agent (Claude, Codex, others) and to humans.
 
 The owner does not merge, review or accept by hand. Agents merge their own PRs
 when CI is green and the cross-provider review passed (outside the ±30 minute
-publication window), verify on prod, clean up test records and close the task.
+publication window), accept the task as described in "Acceptance: local first",
+clean up test records and close the task.
+
+## Acceptance: local first
+
+Owner decision 2026-12-15: testing must not wait for a production deploy. The
+acceptance scenario of a task runs **before the merge**, locally, and the result
+is written in the PR ("how it was verified"). After the merge only a cheap smoke
+check on prod remains.
+
+**Default (local acceptance):** run the scenario on the local stack (Docker
+PostgreSQL on `localhost:5433`, `LOCAL DATABASE` badge, never
+`DATABASE_URL_PRODUCTION`) on unique ports so other dev servers are not touched,
+or through the e2e owner flows (`pnpm test:e2e`, CI job `e2e-owner-flows`). Create
+test records with a unique marker, record the IDs, delete them, check they are gone.
+Telegram sending, MTProto sessions and publication workers stay disabled locally;
+what they would do is covered by the unit/integration tests plus the regressions in
+`docs/telegram/PUBLICATION_RELIABILITY.md`. Result `done` needs: green CI, review (when
+required), the local acceptance recorded in the PR and the task file, and after the
+merge the prod smoke: deploy `version` from `/api/health` contains the PR commit
+(`git merge-base --is-ancestor`) and the app opens. A task accepted this way gets
+`done` directly, there is no waiting `accepting` step and no separate prod verifier.
+
+**Prod acceptance stays mandatory (then `accepting` until an agent checks it on the
+`Test` workspace with test channels, as in "Production publication test cleanup")
+for tasks that touch:**
+
+- scheduling, claims, transport or publication of ads and VP (critical rule above);
+- Telegram bot or MTProto integrations and webhooks;
+- migrations with backfills or changes that depend on production data volume;
+- money, payments, balances and debts (check on the test account, never the
+  owner's personal data);
+- deployment, Railway, environment variables, cron and other infrastructure.
+
+If the local stack cannot reproduce the scenario (missing integration), say so in the
+PR and treat the task as one of the prod classes above. The owner's working
+workspace and personal Groshly are never test targets.
 Never stop a pipeline to wait for the owner on a process question; pick the
 recommended option and report it.
 
