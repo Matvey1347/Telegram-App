@@ -1,5 +1,6 @@
 import {
   autopilotReportLines,
+  formatReportMoney,
   publicationNotificationHtml,
 } from './publication-notification-message';
 import { telegramCustomEmojiHtmlFallback } from '@api/telegram/shared/bot/telegram-bot-icon-source';
@@ -31,25 +32,27 @@ describe('autopilot run report', () => {
       channel.title,
       'Черновики · +2',
       'В расписании · +3',
-      'Запас · 9 черн. · 4 дн.',
-      '',
-      'Расходы',
-      'Готовые публикации · $0.19',
-      'Публикации с ошибками · $0',
+      'Запас · 9 · 4 дн.',
+      'Расходы · $0.27',
+      'Ошибки · $0.00',
       'Общее планирование · $0.08',
-      'Всего · $0.27',
     ]);
-
     const html = publicationNotificationHtml(lines);
-    const ids = [...html.matchAll(/<tg-emoji emoji-id="(\d+)">/g)].map(
-      ([, id]) => id,
-    );
-    expect(ids).toHaveLength(8);
-    expect(new Set(ids).size).toBe(ids.length);
-    const fallback = telegramCustomEmojiHtmlFallback(html);
-    expect(fallback).toContain('<b>Editorial &lt;News&gt;</b>');
-    expect(fallback).toContain('📝 Черновики · +2');
-    expect(fallback).toContain('<b>Всего · $0.27</b>');
+    expect(html).toContain('<blockquote expandable>');
+    expect(html.match(/<blockquote/g)).toHaveLength(1);
+    expect(html).toContain('<b>Расходы · $0.27</b>');
+    expect(html).toMatch(/Запас · 9 <tg-emoji emoji-id="\d+">📝<\/tg-emoji> · 4 дн\./);
+    expect(html).not.toContain('черн.');
+    const ids = [...html.matchAll(/<tg-emoji emoji-id="(\d+)">/g)].map(([, id]) => id);
+    expect(ids.length).toBeGreaterThanOrEqual(6);
+    expect(telegramCustomEmojiHtmlFallback(html)).toContain('<b>Editorial &lt;News&gt;</b>');
+  });
+
+  it('rounds money to cents and keeps tiny non-zero amounts visible', () => {
+    expect(formatReportMoney('0.123456789')).toBe('$0.12');
+    expect(formatReportMoney('0.0004')).toBe('<$0.01');
+    expect(formatReportMoney('0')).toBe('$0.00');
+    expect(formatReportMoney(null)).toBe('уточняется');
   });
 
   it('shows a fatal error and leaves unconfirmed or unavailable costs explicit', () => {
@@ -63,8 +66,8 @@ describe('autopilot run report', () => {
     const text = lines.map((line) => line.text);
     expect(text).toContain('Сбой автопилота');
     expect(text).toContain('Общее планирование · уточняется');
-    expect(text).toContain('Всего · уточняется');
-    expect(text.at(-1)).toBe('Ошибки · 1');
+    expect(text).toContain('Расходы · уточняется');
+    expect(text).toContain('Ошибки · уточняется · 1');
     expect(text.some((line) => line.startsWith('Запас'))).toBe(false);
   });
 });

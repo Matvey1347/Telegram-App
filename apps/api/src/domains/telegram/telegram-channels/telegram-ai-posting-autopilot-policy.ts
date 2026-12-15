@@ -12,6 +12,15 @@ export const AUTOPILOT_COVERAGE_DAYS = 20;
 export const AUTOPILOT_STOCK_DAYS = 50;
 export const AUTOPILOT_STOCK_CAP = 150;
 
+/**
+ * Hysteresis: once generation tops a channel up to its target, it is not run
+ * again until stock falls below this share of the target (150 -> 100), so the
+ * daily publications do not trigger a tiny top-up and report every day.
+ */
+export const AUTOPILOT_RESTART_STOCK_RATIO = 2 / 3;
+export const autopilotRestartThreshold = (target: number) =>
+  Math.floor(target * AUTOPILOT_RESTART_STOCK_RATIO);
+
 type ChannelScope = { workspaceId: string; telegramChannelId: string };
 
 export async function readAutopilotCadence(

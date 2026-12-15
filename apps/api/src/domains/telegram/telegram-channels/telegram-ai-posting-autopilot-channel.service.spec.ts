@@ -194,7 +194,7 @@ describe('AI Posting Autopilot channel execution', () => {
   it('fills a deficit larger than one model batch under the same report run', async () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
-    prisma.telegramManagedPost.count.mockResolvedValueOnce(34).mockResolvedValueOnce(50);
+    prisma.telegramManagedPost.count.mockResolvedValueOnce(30).mockResolvedValueOnce(50);
     generator.generate.mockReset().mockImplementation((_user, _channel, count: number) =>
       Promise.resolve({ generated: Array.from({ length: count }, () => ({ imageUrl: 'stored', mediaReadiness: 'READY' })),
         failures: [], runId: 'test', version: 1 }));
@@ -202,15 +202,15 @@ describe('AI Posting Autopilot channel execution', () => {
       Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: 'saved' })) }));
     const result = await service.run('workspace', 'channel', 'run', 'worker');
     expect(generator.generate.mock.calls.map((args) => args.slice(2))).toEqual([
-      [10, 'AUTOMATIC', 'run'], [6, 'AUTOMATIC', 'run'],
+      [10, 'AUTOMATIC', 'run'], [10, 'AUTOMATIC', 'run'],
     ]);
-    expect(result).toMatchObject({ generated: 16, readyDrafts: 50, errors: [] });
+    expect(result).toMatchObject({ generated: 20, readyDrafts: 50, errors: [] });
   });
 
   it('keeps ready drafts and reports failures without buying replacement slots in the same run', async () => {
     const { service, prisma, calendar, generator, testRuns } = make();
     calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
-    prisma.telegramManagedPost.count.mockResolvedValueOnce(46).mockResolvedValueOnce(48);
+    prisma.telegramManagedPost.count.mockResolvedValueOnce(32).mockResolvedValueOnce(48);
     const ready = { imageUrl: 'stored', mediaReadiness: 'READY' };
     generator.generate.mockReset()
       .mockResolvedValueOnce({
@@ -219,7 +219,8 @@ describe('AI Posting Autopilot channel execution', () => {
           { code: 'AI_POSTING_IMAGE_QUALITY_INVALID' },
         ],
         runId: 'first-batch', version: 1,
-      });
+      })
+      .mockResolvedValue({ generated: [], failures: [], runId: 'next', version: 1 });
     testRuns.reviewPublication.mockReset().mockImplementation((_user, _channel, run, index: number, version: number) =>
       Promise.resolve({
         version: version + 1,
@@ -228,7 +229,7 @@ describe('AI Posting Autopilot channel execution', () => {
 
     const result = await service.run('workspace', 'channel', 'run', 'worker');
     expect(generator.generate.mock.calls.map((args) => args.slice(2))).toEqual([
-      [4, 'AUTOMATIC', 'run'],
+      [10, 'AUTOMATIC', 'run'], [8, 'AUTOMATIC', 'run'],
     ]);
     expect(result).toMatchObject({ generated: 2, readyDrafts: 48, status: 'PARTIAL' });
   });
@@ -258,31 +259,57 @@ describe('AI Posting Autopilot channel execution', () => {
     const { service, prisma, generator, publication, calendar, testRuns } = make();
     const slots = [slot(1), slot(2), slot(3), slot(4)];
     calendar.occurrencesByChannels.mockResolvedValue({ channel: slots });
-    prisma.telegramManagedPost.count.mockResolvedValue(50);
+    prisma.telegramManagedPost.count.mockResolvedValue(36);
     prisma.telegramManagedPost.findMany.mockResolvedValueOnce([
       { id: 'old-1' }, { id: 'old-2' },
     ]);
-    const ready = { imageUrl: 'stored-image', mediaReadiness: 'READY' };
-    generator.generate.mockReset().mockResolvedValue({
-      generated: [ready, ready], failures: [], runId: 'test-run', version: 1,
-    });
-    testRuns.reviewPublication.mockReset()
-      .mockResolvedValueOnce({ version: 2 })
-      .mockResolvedValueOnce({ version: 3, publications: [{ savedPostId: 'new-1' }] })
-      .mockResolvedValueOnce({ version: 4 })
-      .mockResolvedValueOnce({ version: 5, publications: [{}, { savedPostId: 'new-2' }] });
+    generator.generate.mockReset().mockImplementation((_user, _channel, count: number) =>
+      Promise.resolve({ generated: Array.from({ length: count }, () => ({ imageUrl: 'stored-image', mediaReadiness: 'READY' })),
+        failures: [], runId: 'test-run', version: 1 }));
+    testRuns.reviewPublication.mockReset().mockImplementation((_user, _channel, _run, index: number, version: number) =>
+      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, (_, i) => ({ savedPostId: `new-${index}-${i}` })) }));
 
     await expect(service.run('workspace', 'channel', 'run', 'worker'))
-      .resolves.toMatchObject({ scheduled: 4, generated: 2 });
-    expect(publication.scheduleManagedPost.mock.calls.map((call) => {
+      .resolves.toMatchObject({ scheduled: 4 });
+    const placed = publication.scheduleManagedPost.mock.calls.map((call) => {
       const [, , postId, payload] = call as unknown as [string, string, string, { scheduledAt: string }];
       return [postId, payload.scheduledAt];
-    })).toEqual([
+    });
+    expect(placed.slice(0, 2)).toEqual([
       ['old-1', slots[0].scheduledAt],
       ['old-2', slots[2].scheduledAt],
-      ['new-1', slots[1].scheduledAt],
-      ['new-2', slots[3].scheduledAt],
     ]);
+    expect(placed.slice(2).map(([, at]) => at)).toEqual([slots[1].scheduledAt, slots[3].scheduledAt]);
+    expect(placed[2][0]).toMatch(/^new-/);
+  });
+
+  it('tops stock 30 up to the 50-draft test target in one run and a repeat run changes nothing', async () => {
+    const { service, prisma, calendar, generator, testRuns } = make();
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    let stock = 30;
+    prisma.telegramManagedPost.count.mockImplementation(() => Promise.resolve(stock));
+    generator.generate.mockReset().mockImplementation((_user, _channel, count: number) => {
+      stock += count;
+      return Promise.resolve({ generated: Array.from({ length: count }, () => ({ imageUrl: 's', mediaReadiness: 'READY' })),
+        failures: [], runId: 't', version: 1 });
+    });
+    testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
+      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: 'x' })) }));
+    await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 20, readyDrafts: 50 });
+    generator.generate.mockClear();
+    await expect(service.run('workspace', 'channel', 'run-2', 'worker')).resolves.toMatchObject({ generated: 0, scheduled: 0 });
+    expect(generator.generate).not.toHaveBeenCalled();
+  });
+
+  it('is idempotent: a run at stock at or above the restart threshold generates nothing', async () => {
+    for (const stock of [50, 40, 33]) {
+      const { service, prisma, calendar, generator } = make();
+      calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+      prisma.telegramManagedPost.count.mockResolvedValue(stock);
+      await expect(service.run('workspace', 'channel', 'run', 'worker'))
+        .resolves.toMatchObject({ generated: 0, scheduled: 0 });
+      expect(generator.generate).not.toHaveBeenCalled();
+    }
   });
 
   it('fills all due vacancies from existing drafts when no generation is needed', async () => {

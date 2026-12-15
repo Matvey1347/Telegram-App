@@ -262,7 +262,7 @@ export class TelegramAiPostingAutopilotService {
             summary: result,
           },
         });
-        if (result.generated || result.scheduled || result.errors.length)
+        if (result.generated || result.errors.length)
           await this.notifications.emitRunSummary(
             row.workspaceId,
             row.telegramChannelId,

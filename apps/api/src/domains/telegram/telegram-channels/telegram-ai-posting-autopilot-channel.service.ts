@@ -13,6 +13,7 @@ import {
   AUTOPILOT_COVERAGE_DAYS,
   AUTOPILOT_LEASE_MS,
   AUTOPILOT_REFILL_DAYS,
+  autopilotRestartThreshold,
   autopilotReadyDraftWhere,
   autopilotContentSlots,
   automaticPostingAiAvailable,
@@ -206,7 +207,8 @@ export class TelegramAiPostingAutopilotChannelService {
       }
     };
 
-    const needsRefill = readyBefore < cadence.targetReadyDrafts + slots.length;
+    const needsRefill =
+      readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
     const canGenerate = needsRefill &&
       await lease() &&
       await automaticPostingAiAvailable(this.prisma, workspaceId);
@@ -345,7 +347,7 @@ export class TelegramAiPostingAutopilotChannelService {
     summary.nextCheckHours = summary.errors.length
       ? 6
       : !reviewOnly &&
-          (summary.readyDrafts < cadence.targetReadyDrafts ||
+          (summary.readyDrafts < autopilotRestartThreshold(cadence.targetReadyDrafts) ||
             summary.refillThrough !== null)
         ? 2
         : 24;
