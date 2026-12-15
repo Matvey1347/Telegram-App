@@ -224,7 +224,7 @@ export class AiUsageReadService {
     const rows = await this.prisma.$queryRaw<AiOperation[]>(Prisma.sql`
       SELECT "id", "operationId", "workspaceId", "category", "provider", "model", "providerModel",
         "createdAt", "finishedAt", "deadlineAt", "status", "pricingStatus", "actualCost", "reservedCost",
-        "inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteTokens", "reasoningTokens", "totalTokens",
+        "inputTokens", "outputTokens", "cachedInputTokens", "cacheWriteTokens", "reasoningTokens", "totalTokens", "webSearchCalls",
         "durationMs", "errorCategory", "pricingVersion", "pricingEffectiveAt", "businessObjectId",
         "audioDurationSeconds", "aiPostingChannelId", "aiPostingTestRunId", "aiPostingAutopilotRunId",
         "aiPostingPublicationIndex", "aiPostingAttempt", "aiPostingMode", "aiPostingManagedPostId"

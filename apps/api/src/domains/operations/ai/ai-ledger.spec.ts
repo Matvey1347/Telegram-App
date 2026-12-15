@@ -233,6 +233,8 @@ describe('AI locked admission and settlement', () => {
     });
     expect(settled.actualCost?.toString()).toBe('0.01015');
     expect(settled.pricingStatus).toBe('PRICED');
+    // The per-call fee is traceable: the ledger keeps how many search calls were billed.
+    expect(settled.webSearchCalls).toBe(1);
   });
 
   it('prices audio by provider duration and retains the reservation when usage is missing', async () => {

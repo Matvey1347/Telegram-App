@@ -1,0 +1,185 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../../prisma/prisma.service';
+import type { InviteMembershipEvent } from '@api/telegram/shared/invites/telegram-invite-membership-events';
+
+export type InviteLinkMembershipStats = {
+  joined: number;
+  left: number;
+  /** Share of people who joined through the link and later left; null without joins. */
+  unsubscribePercent: number | null;
+};
+
+type OpenMember = {
+  id: string | null; // null: created in this batch
+  eventId: bigint;
+  userId: string;
+  closed?: { eventId: bigint; at: Date };
+};
+
+/**
+ * Ledger of who joined a channel through which invite link and who left, fed by
+ * admin-log events. Telegram keeps the log for ~48 hours, so every read has to
+ * be recorded here before it is lost. Events are matched by admin-log id (not
+ * by second-precision time), so a quick leave and rejoin stays in order, and a
+ * replayed batch changes nothing. Cost per batch: at most five queries however
+ * many events there are.
+ */
+@Injectable()
+export class TelegramInviteMembershipService {
+  constructor(private readonly prisma: PrismaService) {}
+
+  async record(
+    workspaceId: string,
+    channelId: string,
+    events: readonly InviteMembershipEvent[],
+  ) {
+    if (!events.length) return;
+    const ordered = [...events].sort((a, b) => {
+      const diff = BigInt(a.eventId) - BigInt(b.eventId);
+      return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+    });
+    const joins = ordered.filter(
+      (event): event is Extract<InviteMembershipEvent, { kind: 'join' }> =>
+        event.kind === 'join',
+    );
+    const leaves = ordered.filter((event) => event.kind === 'leave');
+
+    const idByUrl = new Map<string, string>();
+    const known = new Set<string>();
+    if (joins.length) {
+      const links = await this.prisma.telegramInviteLink.findMany({
+        where: {
+          workspaceId,
+          telegramChannelId: channelId,
+          url: { in: [...new Set(joins.map(({ link }) => link))] },
+        },
+        select: { id: true, url: true },
+      });
+      for (const { id, url } of links) idByUrl.set(url, id);
+      const stored = await this.prisma.telegramInviteLinkMember.findMany({
+        where: {
+          workspaceId,
+          telegramChannelId: channelId,
+          joinEventId: { in: joins.map(({ eventId }) => BigInt(eventId)) },
+        },
+        select: { joinEventId: true },
+      });
+      for (const { joinEventId } of stored) known.add(String(joinEventId));
+    }
+
+    // Open memberships per user: stored ones, then joins of this batch.
+    const open = new Map<string, OpenMember[]>();
+    if (leaves.length) {
+      const stored = await this.prisma.telegramInviteLinkMember.findMany({
+        where: {
+          workspaceId,
+          telegramChannelId: channelId,
+          telegramUserId: { in: [...new Set(leaves.map(({ userId }) => userId))] },
+          leftAt: null,
+        },
+        orderBy: { joinEventId: 'asc' },
+        select: { id: true, joinEventId: true, telegramUserId: true },
+      });
+      for (const row of stored) {
+        const list = open.get(row.telegramUserId) ?? [];
+        list.push({ id: row.id, eventId: row.joinEventId, userId: row.telegramUserId });
+        open.set(row.telegramUserId, list);
+      }
+    }
+
+    const created: Array<{
+      data: {
+        workspaceId: string;
+        telegramChannelId: string;
+        inviteLinkId: string;
+        telegramUserId: string;
+        joinEventId: bigint;
+        joinedAt: Date;
+        leftEventId?: bigint;
+        leftAt?: Date;
+      };
+      member: OpenMember;
+    }> = [];
+    const closedStored: OpenMember[] = [];
+    for (const event of ordered) {
+      const eventId = BigInt(event.eventId);
+      if (event.kind === 'join') {
+        const inviteLinkId = idByUrl.get(event.link);
+        if (!inviteLinkId || known.has(event.eventId)) continue;
+        const member: OpenMember = { id: null, eventId, userId: event.userId };
+        created.push({
+          member,
+          data: {
+            workspaceId,
+            telegramChannelId: channelId,
+            inviteLinkId,
+            telegramUserId: event.userId,
+            joinEventId: eventId,
+            joinedAt: event.at,
+          },
+        });
+        const list = open.get(event.userId) ?? [];
+        list.push(member);
+        open.set(event.userId, list);
+      } else {
+        // The latest membership still open before this leave. A replayed old
+        // leave finds only memberships joined after it and changes nothing.
+        const list = open.get(event.userId) ?? [];
+        const index = list.findLastIndex(
+          (member) => !member.closed && member.eventId < eventId,
+        );
+        if (index < 0) continue;
+        const member = list[index];
+        member.closed = { eventId, at: event.at };
+        if (member.id) closedStored.push(member);
+      }
+    }
+
+    if (created.length) {
+      await this.prisma.telegramInviteLinkMember.createMany({
+        data: created.map(({ data, member }) => ({
+          ...data,
+          ...(member.closed
+            ? { leftEventId: member.closed.eventId, leftAt: member.closed.at }
+            : {}),
+        })),
+        skipDuplicates: true,
+      });
+    }
+    if (closedStored.length) {
+      await this.prisma.$executeRaw`
+        UPDATE "TelegramInviteLinkMember" AS m
+        SET "leftEventId" = v.left_event_id, "leftAt" = v.left_at
+        FROM unnest(${closedStored.map(({ id }) => id)}::text[],
+                    ${closedStored.map(({ closed }) => closed!.eventId)}::bigint[],
+                    ${closedStored.map(({ closed }) => closed!.at)}::timestamp[])
+          AS v(id, left_event_id, left_at)
+        WHERE m."id" = v.id AND m."workspaceId" = ${workspaceId}
+          AND m."telegramChannelId" = ${channelId} AND m."leftAt" IS NULL`;
+    }
+  }
+
+  async statsForLinks(workspaceId: string, linkIds: readonly string[]) {
+    const stats = new Map<string, InviteLinkMembershipStats>(
+      linkIds.map((id) => [id, { joined: 0, left: 0, unsubscribePercent: null }]),
+    );
+    if (!linkIds.length) return stats;
+    const rows = await this.prisma.telegramInviteLinkMember.groupBy({
+      by: ['inviteLinkId', 'leftAt'],
+      where: { workspaceId, inviteLinkId: { in: [...linkIds] } },
+      _count: { _all: true },
+    });
+    for (const row of rows) {
+      const entry = stats.get(row.inviteLinkId);
+      if (!entry) continue;
+      entry.joined += row._count._all;
+      if (row.leftAt) entry.left += row._count._all;
+    }
+    for (const entry of stats.values()) {
+      entry.unsubscribePercent = entry.joined
+        ? Math.round((entry.left / entry.joined) * 1000) / 10
+        : null;
+    }
+    return stats;
+  }
+}

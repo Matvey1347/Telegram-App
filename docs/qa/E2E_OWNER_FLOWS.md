@@ -14,6 +14,7 @@ DATABASE_URL="$E2E_DATABASE_URL" pnpm db:deploy:safe
 pnpm --filter api build
 NEXT_PUBLIC_API_URL=http://localhost:4000/api pnpm --filter web build
 pnpm --filter @telegram-system/finance-web build
+# Ports 3000/3001 busy? Set E2E_WEB_PORT / E2E_GROSHLY_PORT (default 3000 / 3001).
 # 3. Start API :4000 and web :3000 (Groshly :3001 for the refund), then run and stop
 pnpm test:e2e            # all scenarios
 pnpm test:e2e vp         # only scenario files whose name contains "vp"
@@ -42,6 +43,7 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
 | `groshly-partial-refund` | Partial reimbursement against a shared purchase preserves the original amount, creates one repayment, and credits the account after a cold-cache reload |
+| `groshly-debt` | Lend money in Groshly with the cash movement recorded, then settle the whole debt; debt is settled, ledger has two entries and the account returns to its opening balance |
 | `groshly-recurring-payment` | Existing payment moved to another account and marked required; database and reopened editor agree after a cold-cache reload |
 
 The Groshly scenarios use a dormant bot and a one-time browser transfer to
@@ -65,5 +67,5 @@ scenarios ~30 s). Not run on pushes to `main`.
 
 ## Backlog (next PRs)
 
-Full VP edit/activation (promo + tracking link), ad edit, campaign link,
-rescheduling, and additional Groshly debt flows.
+Full VP edit/activation (promo + tracking link), ad edit, campaign link
+registration and rescheduling.

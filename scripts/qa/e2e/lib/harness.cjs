@@ -15,7 +15,8 @@ const { PrismaClient } = apiReq('@prisma/client');
 const { PrismaPg } = apiReq('@prisma/adapter-pg');
 
 const API = 'http://localhost:4000/api';
-const ORIGIN = 'http://localhost:3000';
+const ORIGIN = 'http://localhost:' + (process.env.E2E_WEB_PORT ?? '3000');
+const GROSHLY = 'http://localhost:' + (process.env.E2E_GROSHLY_PORT ?? '3001');
 const TIMEZONE = 'Europe/Warsaw';
 
 function databaseUrl() {
@@ -139,4 +140,4 @@ async function openScenario(name, { channels = ['Alpha', 'Beta'], adProducts = t
   }
 }
 
-module.exports = { API, ORIGIN, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario };
+module.exports = { API, ORIGIN, GROSHLY, TIMEZONE, assert, dayKey, addDays, money, eventually, chooseDate, openScenario };
