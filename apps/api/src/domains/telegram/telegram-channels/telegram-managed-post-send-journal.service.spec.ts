@@ -165,6 +165,47 @@ describe('Managed post durable send journal', () => {
     }
   });
 
+  it('separates a sender refusal from a content refusal', async () => {
+    const cases: [string, string][] = [
+      ['Forbidden: bot was kicked from the channel chat', 'SENDER_REFUSED'],
+      ['Bad Request: message is too long', 'BLOCKED'],
+    ];
+    for (const [message, status] of cases) {
+      const { service, input, current } = setup();
+      await expect(
+        service.runOperation(
+          input,
+          async () => {
+            throw {
+              confirmedRejection: true,
+              errorCode: message.startsWith('Forbidden') ? 403 : 400,
+              message,
+            };
+          },
+          () => [],
+        ),
+      ).rejects.toMatchObject({ message });
+      expect(current().status).toBe(status);
+    }
+  });
+
+  it('keeps a sender refusal terminal until switching exists', async () => {
+    const { service, input, current } = setup();
+    await service.begin(input);
+    await service.rejected('operation', {
+      errorCode: 401,
+      message: 'Unauthorized',
+    });
+    expect(current().status).toBe('SENDER_REFUSED');
+    expect(current().retryAt).toBeNull();
+    await expect(service.begin(input)).rejects.toMatchObject({
+      retryAt: null,
+    });
+    await expect(
+      service.summarise('post', 'workspace', 'channel'),
+    ).resolves.toEqual({ state: 'BLOCKED', retryAt: null });
+  });
+
   it('refuses payload changes or cross-workspace use after an operation exists', async () => {
     const { service, input } = setup();
     await service.begin(input);
