@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { PrismaClient } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
+import { acquirePostgresTransactionLock } from '../../../prisma/postgres-advisory-lock';
 import { MemberFinanceService } from './member-finance.service';
 
 const url = process.env.MEMBER_FINANCE_TEST_DATABASE_URL;
@@ -92,7 +93,18 @@ const url = process.env.MEMBER_FINANCE_TEST_DATABASE_URL;
       second = service.investCommission('owner', 'member', {
         amount: 10,
       });
-      const pid = await secondPid;
+      const pid = await Promise.race([
+        secondPid,
+        second.then(() => {
+          throw new Error('Second operation finished before waiting on lock');
+        }),
+        new Promise<never>((_, reject) =>
+          setTimeout(
+            () => reject(new Error('Second transaction timeout')),
+            5000,
+          ),
+        ),
+      ]);
       let waiting = false;
       for (let i = 0; i < 100 && !waiting; i++) {
         const [row] = await db.$queryRaw<Array<{ waiting: boolean }>>`
@@ -109,6 +121,21 @@ const url = process.env.MEMBER_FINANCE_TEST_DATABASE_URL;
       release();
       await first.catch(() => undefined);
       await second?.catch(() => undefined);
+      await db.$disconnect();
+    }
+  });
+
+  it('acquires the shared transaction lock helper on real PostgreSQL', async () => {
+    const db = new PrismaClient({
+      adapter: new PrismaPg({ connectionString: url! }),
+    });
+    try {
+      await expect(
+        db.$transaction((tx) =>
+          acquirePostgresTransactionLock(tx, `crm:${randomUUID()}`),
+        ),
+      ).resolves.toBeUndefined();
+    } finally {
       await db.$disconnect();
     }
   });
