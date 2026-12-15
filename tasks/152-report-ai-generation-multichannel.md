@@ -3,7 +3,7 @@ id: 152
 title: Группа Nexeloq: отчёт генерации AI-постов под несколько каналов, запас до 150 за один раз
 project: nexeloq
 stage: 2
-status: in_progress
+status: accepting
 order: 42
 depends: [39]
 links: owner wish 2026-12-15 (скриншоты отчёта по каналу «Жіноча сила»); задача 39; иконки 118, 131
