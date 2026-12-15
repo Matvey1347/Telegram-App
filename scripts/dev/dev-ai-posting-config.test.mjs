@@ -1,0 +1,103 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  aiLimitRequests,
+  aiPostingEnvironment,
+  blankedEnvironment,
+  cleanBaseEnvironment,
+  envAllowlist,
+  isolatedDatabaseUrl,
+  localDatabaseTarget,
+  resolveAiPostingPorts,
+} from "./dev-ai-posting-config.mjs";
+
+test("ports default to a unique pair and honour overrides", () => {
+  assert.deepEqual(resolveAiPostingPorts({}), { api: 4310, web: 3310 });
+  assert.deepEqual(resolveAiPostingPorts({ NEXELOQ_LOCAL_API_PORT: "4410", NEXELOQ_LOCAL_WEB_PORT: "3410" }), { api: 4410, web: 3410 });
+});
+
+test("ports reject other dev servers, duplicates and invalid values", () => {
+  for (const reserved of ["3000", "3001", "4000", "4001", "5433"]) {
+    assert.throws(() => resolveAiPostingPorts({ NEXELOQ_LOCAL_API_PORT: reserved }), /another local dev server/u);
+    assert.throws(() => resolveAiPostingPorts({ NEXELOQ_LOCAL_WEB_PORT: reserved }), /another local dev server/u);
+  }
+  assert.throws(() => resolveAiPostingPorts({ NEXELOQ_LOCAL_API_PORT: "3500", NEXELOQ_LOCAL_WEB_PORT: "3500" }), /must differ/u);
+  assert.throws(() => resolveAiPostingPorts({ NEXELOQ_LOCAL_API_PORT: "80" }), /between 1024 and 65535/u);
+  assert.throws(() => resolveAiPostingPorts({ NEXELOQ_LOCAL_WEB_PORT: "abc" }), /between 1024 and 65535/u);
+});
+
+test("database must be local and is switched to the isolated database", () => {
+  assert.equal(
+    isolatedDatabaseUrl("postgresql://u:p@localhost:5433/telegram_system?schema=public"),
+    "postgresql://u:p@localhost:5433/telegram_system_ai_posting",
+  );
+  assert.equal(isolatedDatabaseUrl("postgresql://u:p@127.0.0.1:5433/x", "ai_scratch"), "postgresql://u:p@127.0.0.1:5433/ai_scratch");
+  assert.throws(() => localDatabaseTarget("postgresql://u:p@ep-1.neon.tech/neondb"), /local Docker database/u);
+  assert.throws(() => localDatabaseTarget("postgresql://u:p@db.railway.internal:5432/railway"), /local Docker database/u);
+  assert.throws(() => localDatabaseTarget(undefined), /DATABASE_URL/u);
+  assert.throws(() => isolatedDatabaseUrl("postgresql://u:p@localhost:5433/x", "telegram_system"), /shared development database/u);
+  assert.throws(() => isolatedDatabaseUrl("postgresql://u:p@localhost:5433/x", "Bad-Name"), /identifier/u);
+});
+
+test("environment disables Telegram traffic, workers and blanks every other env-file secret", () => {
+  const fileKeys = {
+    DATABASE_URL: "x", INTERNAL_AI_OPENAI_API_KEY: "x", TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN: "t",
+    TELEGRAM_API_HASH: "h", DATABASE_URL_PRODUCTION: "p", SMTP_PASSWORD: "s", B2_APP_KEY: "b",
+  };
+  assert.deepEqual(Object.keys(blankedEnvironment(fileKeys)).sort(), [
+    "B2_APP_KEY", "DATABASE_URL_PRODUCTION", "SMTP_PASSWORD", "TELEGRAM_API_HASH", "TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN",
+  ]);
+  const { api, web } = aiPostingEnvironment({
+    ports: { api: 4310, web: 3310 },
+    databaseUrl: "postgresql://u:p@localhost:5433/telegram_system_ai_posting",
+    openAiKey: "sk-test",
+    envFileContents: fileKeys,
+    secrets: { jwt: "j", botEncryption: "e" },
+  });
+  assert.equal(api.TELEGRAM_TRANSPORT_DISABLED, "true");
+  assert.equal(api.TELEGRAM_BOT_RUNTIME_ENVIRONMENT, "LOCAL");
+  assert.equal(api.CRM_RUNTIME_ENABLED, "false");
+  assert.equal(api.INTERNAL_AI_LOCAL_AUTOPILOT, "false");
+  assert.equal(api.PORT, "4310");
+  assert.equal(api.FRONTEND_URL, "http://localhost:3310");
+  assert.equal(api.NEXT_PUBLIC_API_URL, "http://localhost:4310/api");
+  assert.equal(web.NEXT_PUBLIC_API_URL, "http://localhost:4310/api");
+  for (const key of ["DATABASE_URL_PRODUCTION", "TELEGRAM_API_HASH", "TELEGRAM_SYSTEM_BOT_PRODUCTION_TOKEN", "SMTP_PASSWORD", "B2_APP_KEY"]) {
+    assert.equal(api[key], "", `${key} must be blanked`);
+  }
+  assert.equal(api.DATABASE_URL, "postgresql://u:p@localhost:5433/telegram_system_ai_posting");
+});
+
+test("without an AI key generation stays off", () => {
+  const { api } = aiPostingEnvironment({ ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/d", secrets: { jwt: "j", botEncryption: "e" } });
+  assert.equal(api.INTERNAL_AI_ENABLED, "false");
+  assert.equal(api.INTERNAL_AI_OPENAI_API_KEY, "");
+});
+
+test("the base environment carries no secrets", () => {
+  const base = cleanBaseEnvironment({ PATH: "/bin", HOME: "/h", DATABASE_URL_PRODUCTION: "p", TELEGRAM_API_HASH: "h" });
+  assert.deepEqual(base, { PATH: "/bin", HOME: "/h" });
+});
+
+test("image storage keys pass only with the explicit B2 opt-in", () => {
+  const fileKeys = { B2_KEY_ID: "id", B2_APP_KEY: "key", B2_BUCKET_NAME: "bucket", B2_ENDPOINT: "https://b2", SMTP_PASSWORD: "s" };
+  const common = { ports: { api: 4310, web: 3310 }, databaseUrl: "postgresql://u:p@localhost:5433/d", envFileContents: fileKeys, secrets: { jwt: "j", botEncryption: "e" } };
+  assert.deepEqual(envAllowlist({}).filter((key) => key.startsWith("B2_")), []);
+  const off = aiPostingEnvironment({ ...common, allowlist: envAllowlist({}) }).api;
+  assert.equal(off.B2_APP_KEY, "");
+  const on = aiPostingEnvironment({ ...common, allowlist: envAllowlist({ NEXELOQ_LOCAL_ALLOW_B2: "YES" }) }).api;
+  assert.equal(on.B2_APP_KEY, "key");
+  assert.equal(on.B2_BUCKET_NAME, "bucket");
+  assert.equal(on.SMTP_PASSWORD, "");
+});
+
+test("AI is enabled only inside the spending caps", () => {
+  const requests = aiLimitRequests();
+  assert.equal(requests[0].path, "/operations/ai/config");
+  assert.equal(requests.length, 5);
+  for (const { method, body } of requests) {
+    assert.equal(method, "PATCH");
+    assert.deepEqual(body, { enabled: true, dailyBudget: "2", monthlyBudget: "10", maxRequestCost: "0.5" });
+  }
+  assert.ok(requests.every(({ path }) => !path.includes("SALES") && !path.includes("LEAD") && !path.includes("SUPPORT")));
+});

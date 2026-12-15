@@ -1,0 +1,168 @@
+import { randomBytes } from "node:crypto";
+import { existsSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const { parse: parseEnv } = createRequire(new URL("../../apps/api/package.json", import.meta.url))("dotenv");
+
+export const DEFAULT_AI_POSTING_API_PORT = 4310;
+export const DEFAULT_AI_POSTING_WEB_PORT = 3310;
+export const DEFAULT_AI_POSTING_DATABASE = "telegram_system_ai_posting";
+/** Ports used by other local dev servers and the Docker database. Never reused here. */
+export const RESERVED_LOCAL_PORTS = [3000, 3001, 4000, 4001, 5433];
+
+/**
+ * The only variables copied from the developer's .env into the isolated
+ * AI-posting processes. Everything else in a root .env (bot tokens, MTProto
+ * credentials, SMTP, B2, VAPID, production database) is blanked, because the
+ * API loads `../../.env` itself and dotenv never overrides a set variable.
+ */
+export const AI_POSTING_ENV_ALLOWLIST = [
+  "DATABASE_URL",
+  "INTERNAL_AI_OPENAI_API_KEY",
+];
+
+/**
+ * Generated images are stored in the B2 bucket named in the env file, which is
+ * the real bucket. Passing it on is therefore an explicit opt-in
+ * (NEXELOQ_LOCAL_ALLOW_B2=YES); without it text is generated and images fail
+ * with AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING.
+ */
+export const AI_POSTING_IMAGE_STORAGE_KEYS = ["B2_KEY_ID", "B2_APP_KEY", "B2_BUCKET_NAME", "B2_ENDPOINT"];
+
+/** Spending caps applied once through the AI configuration API (USD). */
+export const AI_POSTING_LIMITS = { dailyBudget: "2", monthlyBudget: "10", maxRequestCost: "0.5" };
+export const AI_POSTING_CATEGORIES = ["TELEGRAM_POSTING_PLAN", "TELEGRAM_POSTING_TEXT", "TELEGRAM_POSTING_REVIEW", "TELEGRAM_POSTING_IMAGE"];
+
+/** Requests that enable AI for the local workspace, always inside AI_POSTING_LIMITS. */
+export function aiLimitRequests() {
+  return [
+    { method: "PATCH", path: "/operations/ai/config", body: { enabled: true, ...AI_POSTING_LIMITS } },
+    ...AI_POSTING_CATEGORIES.map((category) => ({
+      method: "PATCH",
+      path: `/operations/ai/categories/${category}`,
+      body: { enabled: true, ...AI_POSTING_LIMITS },
+    })),
+  ];
+}
+
+function parsePort(value, fallback, name) {
+  if (value === undefined || value === "") return fallback;
+  const port = Number(value);
+  if (!Number.isInteger(port) || port < 1024 || port > 65535) {
+    throw new Error(`${name} must be a TCP port between 1024 and 65535`);
+  }
+  return port;
+}
+
+export function resolveAiPostingPorts(environment = process.env) {
+  const api = parsePort(environment.NEXELOQ_LOCAL_API_PORT, DEFAULT_AI_POSTING_API_PORT, "NEXELOQ_LOCAL_API_PORT");
+  const web = parsePort(environment.NEXELOQ_LOCAL_WEB_PORT, DEFAULT_AI_POSTING_WEB_PORT, "NEXELOQ_LOCAL_WEB_PORT");
+  if (api === web) throw new Error("NEXELOQ_LOCAL_API_PORT and NEXELOQ_LOCAL_WEB_PORT must differ");
+  for (const [name, port] of [["API", api], ["web", web]]) {
+    if (RESERVED_LOCAL_PORTS.includes(port)) {
+      throw new Error(`The ${name} port ${port} belongs to another local dev server; choose a different one`);
+    }
+  }
+  return { api, web };
+}
+
+const LOCAL_DATABASE_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
+
+/** Parses only the connection target; never returns or logs credentials. */
+export function localDatabaseTarget(databaseUrl) {
+  let url;
+  try {
+    url = new URL(databaseUrl ?? "");
+  } catch {
+    throw new Error("DATABASE_URL is missing or not a valid URL");
+  }
+  if (!["postgres:", "postgresql:"].includes(url.protocol) || !LOCAL_DATABASE_HOSTS.has(url.hostname.toLowerCase())) {
+    throw new Error("AI posting runs only against the local Docker database (localhost); refusing the configured DATABASE_URL");
+  }
+  return url;
+}
+
+/** Same Docker server, a dedicated database that never holds a production snapshot. */
+export function isolatedDatabaseUrl(databaseUrl, name = DEFAULT_AI_POSTING_DATABASE) {
+  if (!/^[a-z][a-z0-9_]{0,62}$/u.test(name)) throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must be a plain lowercase identifier");
+  const url = localDatabaseTarget(databaseUrl);
+  if (name === "telegram_system" || name === "postgres") {
+    throw new Error("NEXELOQ_LOCAL_DATABASE_NAME must not be the shared development database");
+  }
+  url.pathname = `/${name}`;
+  url.search = "";
+  return url.toString();
+}
+
+export function readEnvFile(path) {
+  return path && existsSync(path) ? parseEnv(readFileSync(path)) : {};
+}
+
+/** Keys the API would pick up from env files, set to "" so dotenv cannot fill them in. */
+export function envAllowlist(environment = process.env) {
+  return environment.NEXELOQ_LOCAL_ALLOW_B2 === "YES"
+    ? [...AI_POSTING_ENV_ALLOWLIST, ...AI_POSTING_IMAGE_STORAGE_KEYS]
+    : AI_POSTING_ENV_ALLOWLIST;
+}
+
+export function blankedEnvironment(envFileContents, allowlist = AI_POSTING_ENV_ALLOWLIST) {
+  const allowed = new Set(allowlist);
+  return Object.fromEntries(
+    Object.keys(envFileContents).filter((key) => !allowed.has(key)).map((key) => [key, ""]),
+  );
+}
+
+export function aiPostingEnvironment({
+  ports,
+  databaseUrl,
+  openAiKey,
+  envFileContents = {},
+  allowlist = AI_POSTING_ENV_ALLOWLIST,
+  secrets = { jwt: randomBytes(32).toString("base64url"), botEncryption: randomBytes(32).toString("base64") },
+}) {
+  const apiOrigin = `http://localhost:${ports.api}`;
+  const webOrigin = `http://localhost:${ports.web}`;
+  const common = {
+    ...blankedEnvironment(envFileContents, allowlist),
+    ...Object.fromEntries(allowlist.filter((key) => AI_POSTING_IMAGE_STORAGE_KEYS.includes(key) && envFileContents[key]).map((key) => [key, envFileContents[key]])),
+    DATABASE_URL: databaseUrl,
+    DATABASE_ENV: "local",
+    NODE_ENV: "development",
+  };
+  return {
+    api: {
+      ...common,
+      API_DEV_WEBPACK_PATH: "webpack.ai-posting-dev.cjs",
+      PORT: String(ports.api),
+      API_PORT: String(ports.api),
+      API_PUBLIC_URL: apiOrigin,
+      FRONTEND_URL: webOrigin,
+      NEXT_PUBLIC_API_URL: `${apiOrigin}/api`,
+      JWT_SECRET: secrets.jwt,
+      // Fresh key: bot tokens copied from any other database cannot be decrypted.
+      BOT_TOKEN_ENCRYPTION_KEY: secrets.botEncryption,
+      INTERNAL_AI_ENABLED: openAiKey ? "true" : "false",
+      INTERNAL_AI_OPENAI_API_KEY: openAiKey ?? "",
+      INTERNAL_AI_LOCAL_AUTOPILOT: "false",
+      // Safety: no publication, scheduler, MTProto or Telegram traffic.
+      TELEGRAM_TRANSPORT_DISABLED: "true",
+      TELEGRAM_BOT_RUNTIME_ENVIRONMENT: "LOCAL",
+      TELEGRAM_SYSTEM_BOT_ENVIRONMENT: "",
+      TELEGRAM_SUPPORT_WEBHOOK_OWNER: "off",
+      CRM_RUNTIME_ENABLED: "false",
+      CRM_RUNTIME_PROXY_URL: "",
+      INVITE_LINKS_DISCOVERY_ENABLED: "false",
+      PRODUCTION_RECOVERY_ENABLED: "false",
+    },
+    web: {
+      NEXT_PUBLIC_API_URL: `${apiOrigin}/api`,
+      NEXT_PUBLIC_DATABASE_ENV: "local",
+    },
+  };
+}
+
+/** Process environment with no inherited secrets: only what a dev server needs to run. */
+export function cleanBaseEnvironment(environment = process.env) {
+  const keep = ["PATH", "HOME", "SHELL", "USER", "LANG", "LC_ALL", "TMPDIR", "TERM", "NODE_OPTIONS", "COREPACK_HOME", "PNPM_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "XDG_DATA_HOME"];
+  return Object.fromEntries(keep.filter((key) => environment[key] !== undefined).map((key) => [key, environment[key]]));
+}
