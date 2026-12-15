@@ -232,7 +232,7 @@ export class TelegramManagedPostPublicationService {
         postId,
         workspaceId,
         channelId,
-        status: { in: ['BLOCKED', 'REJECTED'] },
+        status: { in: ['BLOCKED', 'SENDER_REFUSED', 'REJECTED'] },
       },
     });
     return this.publishManagedPost(
@@ -339,7 +339,7 @@ export class TelegramManagedPostPublicationService {
         postId,
         workspaceId,
         channelId,
-        status: { in: ['BLOCKED', 'REJECTED'] },
+        status: { in: ['BLOCKED', 'SENDER_REFUSED', 'REJECTED'] },
       },
     });
     const result = await this.publishManagedPost(
