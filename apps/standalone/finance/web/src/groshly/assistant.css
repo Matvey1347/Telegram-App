@@ -34,7 +34,7 @@
 .groshly-assistant-error > svg { flex: none; color: var(--red); margin-top: 1px; }
 .groshly-assistant-error p { margin: 0; font-size: 13px; line-height: 1.52; }
 .groshly-assistant-error button { margin-top: 9px; background: var(--lime2); }
-.groshly-assistant-composer { flex: none; padding: 4px 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+.groshly-assistant-composer { flex: none; padding: 4px 0 0; padding-bottom: var(--chat-safe-bottom, env(safe-area-inset-bottom, 0px)); }
 /* Compact Groshly composer: 36px tools, one-line placeholder, wide text column */
 .groshly-assistant-input { align-items: flex-end; gap: 4px; padding: 5px !important; border: 1px solid var(--line); border-radius: 22px; background: var(--paper); }
 .groshly-assistant-input textarea { min-height: 36px !important; padding: 8px 6px !important; font-size: 16px; line-height: 20px; }
@@ -57,8 +57,7 @@
 .groshly-assistant-signin { padding: 20px; }
 .groshly-assistant-signin p { margin-bottom: 12px; }
 @media (max-width: 1023px) {
-  .app-shell .app-main.page-ai { bottom: calc(8px + env(safe-area-inset-bottom, 0px)) !important; }
-  .app-shell.keyboard-open .app-main.page-ai { bottom: calc(var(--groshly-kb, 0px) + 5px) !important; }
+  .app-shell .app-main.page-ai, .app-shell.keyboard-open .app-main.page-ai { bottom: var(--chat-viewport-bottom, 0px) !important; padding-bottom: 0 !important; }
 }
 @media (min-width: 1024px) {
   .shell-ai .desktop-header-heading { flex-direction: column-reverse; }

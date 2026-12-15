@@ -10,14 +10,12 @@ type CrossPromotionForm = Pick<
   CrossPromotionModalDraft,
   | "title"
   | "publisherIds"
-  | "partnerIds"
   | "targets"
   | "post"
   | "additionalPublisherPosts"
   | "date"
   | "time"
   | "publisherSettings"
-  | "partnerSettings"
   | "outboundMode"
   | "outboundPost"
 >;
@@ -59,10 +57,6 @@ export function canSubmitCrossPromotion({
 
   if (form.additionalPublisherPosts?.some(({ post, settings }) =>
     !hasCrossPromotionPostContent(post) || !hasFormats(form.publisherIds, settings)
-  )) return false;
-
-  if (form.partnerIds.length && (
-    !form.targets.length || !hasFormats(form.partnerIds, form.partnerSettings)
   )) return false;
 
   if (kind === "DIRECT_MUTUAL") {

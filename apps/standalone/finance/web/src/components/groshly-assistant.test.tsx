@@ -161,8 +161,7 @@ describe("Groshly AI", () => {
 
   it("does not reserve tab-bar space under the composer on mobile", () => {
     const css = readFileSync("src/groshly/assistant.css", "utf8");
-    const match = css.match(/^\s*\.app-shell \.app-main\.page-ai \{ bottom: ([^;]+);/m);
-    expect(match?.[1]).toBe("calc(8px + env(safe-area-inset-bottom, 0px)) !important");
+    expect(css).toContain("bottom: var(--chat-viewport-bottom, 0px) !important");
   });
 
   it("shows live dictation and sends only the transcript the user edited", async () => {
