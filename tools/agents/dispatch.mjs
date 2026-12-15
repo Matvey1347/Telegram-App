@@ -97,7 +97,7 @@ export function brief(lane, task, sha) {
 
 function sh(cmd, args, opts = {}) {
   const env = { ...process.env, PATH: `${homedir()}/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:${process.env.PATH ?? ""}` };
-  return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", ...opts });
+  return execFileSync(cmd === "node" ? process.execPath : cmd, args, { env, encoding: "utf8", maxBuffer: 64 << 20, ...opts });
 }
 
 // delegate.mjs prints the started thread as JSON on stdout and exits 75 when
