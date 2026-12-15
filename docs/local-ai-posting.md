@@ -135,11 +135,14 @@ pnpm dev:ai-posting:preview -- --status
 workspace выставляются при санитизации и при запуске (только категории
 `TELEGRAM_POSTING_*`, не больше 10 постов за прогон); без ключа AI выключен.
 
-Картинки сохраняются в B2. Боевые B2-ключи в процессы **не передаются**: текст
-генерируется, картинка завершается ошибкой `AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING`.
-Чтобы видеть картинки, создайте отдельный ТЕСТОВЫЙ бакет и задайте
-`NEXELOQ_LOCAL_B2_KEY_ID`, `NEXELOQ_LOCAL_B2_APP_KEY`, `NEXELOQ_LOCAL_B2_BUCKET_NAME`,
-`NEXELOQ_LOCAL_B2_ENDPOINT` (в env-файле; они проброшены в API как `B2_*`).
+Боевые B2-ключи в процессы **не передаются**. Сгенерированные картинки (задача 192)
+сохраняются на этой машине в игнорируемую папку `.local/ai-posting-media` и
+раздаются API по `http://localhost:4310/local-object-storage/...`: лаунчер задаёт
+`LOCAL_OBJECT_STORAGE_DIR` и `LOCAL_OBJECT_STORAGE_PUBLIC_URL`, хранилище
+использует их только при `DATABASE_ENV=local` и без `B2_KEY_ID`. Вместо этого можно
+задать отдельный ТЕСТОВЫЙ бакет: `NEXELOQ_LOCAL_B2_KEY_ID`, `NEXELOQ_LOCAL_B2_APP_KEY`,
+`NEXELOQ_LOCAL_B2_BUCKET_NAME`, `NEXELOQ_LOCAL_B2_ENDPOINT` (в env-файле; они
+проброшены в API как `B2_*`).
 
 Если API при первой сборке падает по памяти type-check, используется
 `apps/api/webpack.ai-posting-dev.cjs` (лимит type-check 6 ГБ).

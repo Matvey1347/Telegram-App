@@ -2,6 +2,7 @@ import { Injectable, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createHash, randomInt } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
+import { localObjectStorageDirectory, persistLocalObject } from './local-object-storage';
 
 type B2Context = {
   apiUrl: string;
@@ -59,7 +60,8 @@ export class B2ObjectStorageService {
     folder: 'post-images' | 'post-media',
   ): Promise<ImmutableImageUploadResult> {
     if (!images.length) return { urls: [], uploaded: 0, reused: 0 };
-    const context = await this.context();
+    const local = !this.config.get<string>('B2_KEY_ID')?.trim() && localObjectStorageDirectory(this.config);
+    const context = local ? null : await this.context();
     const operation = new Map<
       string,
       Promise<{ url: string; uploaded: boolean }>
@@ -79,7 +81,9 @@ export class B2ObjectStorageService {
           const key = `telegram/${folder}/${hash.slice(0, 2)}/${hash.slice(2, 4)}/${hash}.${extension}`;
           let pending = operation.get(hash);
           if (!pending) {
-            pending = this.persistOne(context, key, image.bytes, mimeType);
+            pending = context
+              ? this.persistOne(context, key, image.bytes, mimeType)
+              : Promise.resolve(persistLocalObject(this.config, key, image.bytes) ?? this.missingConfiguration());
             operation.set(hash, pending);
           }
           results[offset + localIndex] = await pending;
@@ -192,6 +196,10 @@ export class B2ObjectStorageService {
       files?: Array<{ fileName?: string }>;
     };
     return result.files?.[0]?.fileName === key;
+  }
+
+  private missingConfiguration(): never {
+    throw new InternalServerErrorException('B2 storage configuration is incomplete.');
   }
 
   private async context(): Promise<B2Context> {

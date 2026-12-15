@@ -3,6 +3,7 @@ import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
 
 const { parse: parseEnv } = createRequire(new URL("../../apps/api/package.json", import.meta.url))("dotenv");
 
@@ -48,6 +49,7 @@ export const AI_POSTING_ENV_ALLOWLIST = [
  * to B2_* for the API only. Without them images fail with
  * AI_POSTING_IMAGE_STORAGE_CONFIG_MISSING and text is still generated.
  */
+export const LOCAL_MEDIA_DIRECTORY = fileURLToPath(new URL("../../.local/ai-posting-media", import.meta.url));
 export const LOCAL_TEST_BUCKET_KEYS = ["KEY_ID", "APP_KEY", "BUCKET_NAME", "ENDPOINT"];
 
 export function localTestBucketEnvironment(environment = process.env) {
@@ -167,6 +169,9 @@ export function aiPostingEnvironment({
       INTERNAL_AI_ENABLED: openAiKey ? "true" : "false",
       INTERNAL_AI_OPENAI_API_KEY: openAiKey ?? "",
       INTERNAL_AI_LOCAL_AUTOPILOT: "false",
+      // No B2 here unless a TEST bucket is given: images go to an ignored folder, served by this API.
+      LOCAL_OBJECT_STORAGE_DIR: testBucket.B2_KEY_ID ? "" : LOCAL_MEDIA_DIRECTORY,
+      LOCAL_OBJECT_STORAGE_PUBLIC_URL: testBucket.B2_KEY_ID ? "" : `${apiOrigin}/local-object-storage`,
       // Safety: no publication, scheduler, MTProto or Telegram traffic.
       TELEGRAM_TRANSPORT_DISABLED: "true",
       TELEGRAM_BOT_RUNTIME_ENVIRONMENT: "LOCAL",
