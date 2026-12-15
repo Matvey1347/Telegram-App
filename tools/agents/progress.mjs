@@ -12,6 +12,7 @@ import { costFlags, optimizerReport, proposeSavingTask } from "./cost-ratio.mjs"
 import { INLINE_LOGOS, renderOwnerDigest } from "./digest-html.mjs";
 import { LAUNCHD_LABEL, isPublisherCheckout, launchdPlist, progressHostPublisher, watchTick } from "./progress-publisher.mjs";
 import { LOCAL_SITE_DIR, LOCAL_SNAP_DIR, SITE_URL, SNAP_DIR, buildSite, buildSnapshot, deploySite, saveSnapshot } from "./snapshot.mjs";
+import { activityMap, summarizeHealth } from "./health.mjs";
 import { summarizeBudget } from "./token-budget.mjs";
 import { USAGE_FILE, collect, collectWithQuotaReads, readConfig, readHistory, readUsageState, saveUsageState } from "./usage-collect.mjs";
 
@@ -113,6 +114,31 @@ export function mergedPullRequests(ref = TASKS_REF(), root = ROOT) {
   }
 }
 
+// Last commit date per task file on main (status changes land there).
+export function taskFileCommits(tasks, ref = TASKS_REF(), root = ROOT) {
+  const out = {};
+  try {
+    const log = gitRun(["log", "--name-only", "--format=%x00%cI", ref, "--", "tasks"], root).split("\0").slice(1);
+    for (const chunk of log) {
+      const [date, ...files] = chunk.trim().split("\n");
+      for (const f of files) {
+        const id = /^tasks\/(\d+)-/.exec(f)?.[1];
+        if (id && !out[id]) out[id] = date;
+      }
+    }
+  } catch {}
+  // Executor branches (any ref): commits titled "R<id> ..." are movement too.
+  try {
+    const log = gitRun(["log", "--all", "--since=14 days ago", "--format=%cI%x00%s"], root).split("\n");
+    for (const line of log) {
+      const [date, subject = ""] = line.split("\0");
+      const id = /^R(\d+)\b/.exec(subject)?.[1];
+      if (id && (!out[id] || date > out[id])) out[id] = date;
+    }
+  } catch {}
+  return out;
+}
+
 export function loadUsage(dir = join(ROOT, "tasks", "usage")) {
   let files = [];
   try {
@@ -176,10 +202,11 @@ function markSkipped(state) {
 }
 
 // The owner email: digest-html.mjs. Manual spend records still add flags.
-export function renderDigest({ tasks, usage = [], state = null, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit, snapshotAt }) {
+export function renderDigest({ tasks, usage = [], state = null, activity, history = [], deploys = null, optimizerNotes = "", now = new Date(), logos, publication, mainCommit, snapshotAt }) {
   const flags = summarizeUsage(tasks, usage).flags.filter((f) => !/нет свежего снимка/.test(f));
   const cost = costFlags(tasks, state).flags;
-  const notes = [optimizerNotes, ...cost, ...flags].filter(Boolean).join("\n");
+  const health = state?.perTask ? summarizeHealth({ tasks, perTask: state.perTask, activity, now }).lines.map((l) => `Бюджет и застревание: ${l}`) : [];
+  const notes = [optimizerNotes, ...cost, ...health, ...flags].filter(Boolean).join("\n");
   return renderOwnerDigest({ tasks, state, history, deploys, optimizerNotes: notes, now, logos, publication, mainCommit, snapshotAt });
 }
 
@@ -311,7 +338,7 @@ export function publishNow({ tasks = null, minGapMs = 15 * 60_000, force = false
       tasks ??= loadMainTasks(sha || TASKS_REF());
       const state = collect({ tasks, config: readConfig() });
       if (deploy) saveUsageState(state);
-      snapshot = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha });
+      snapshot = buildSnapshot({ tasks, state, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha });
     }
     const snap = snapshot;
     keepPublishedT3(snap, () => readPublishedSnapshot(previous));
@@ -390,8 +417,9 @@ async function main([cmd, ...rest]) {
     markSkipped(state);
     const deploys = o.deploys ? JSON.parse(readFileSync(o.deploys, "utf8")) : null;
     const logos = o.out ? INLINE_LOGOS : undefined;
-    const { plan } = renderDigest({ tasks, state, now: new Date(at) });
-    const snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
+    const activity = activityMap(tasks, { fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), merges: mergedPullRequests(sha || TASKS_REF()) });
+    const { plan } = renderDigest({ tasks, state, activity, now: new Date(at) });
+    const snap = buildSnapshot({ tasks, state, deploys, plan, merges: mergedPullRequests(sha || TASKS_REF()), fileCommits: taskFileCommits(tasks, sha || TASKS_REF()), mainCommit: sha, now: new Date(at) });
     if (!o["no-snapshot"]) saveSnapshot(snap, LOCAL_SNAP_DIR);
     if (o.publish) console.error(`site: ${publishNow({ snapshot: o["no-snapshot"] ? null : snap, sha })}`);
     // Counts and spend come from the snapshot the site shows, also after a failed or capped
@@ -502,6 +530,13 @@ async function main([cmd, ...rest]) {
     const r = coordinatorContext({ projectsDir: join(process.env.HOME ?? "", ".claude", "projects"), limit: o.limit ? Number(o.limit) : undefined });
     console.log(r.line);
     if (r.over.length) process.exitCode = 1;
+  } else if (cmd === "health") {
+    const tasks = loadMainTasks();
+    const { perTask } = o["no-collect"] ? (readUsageState() ?? {}) : collect({ tasks, config: readConfig() });
+    const activity = activityMap(tasks, { fileCommits: taskFileCommits(tasks), merges: mergedPullRequests() });
+    const h = summarizeHealth({ tasks, perTask, activity });
+    console.log(h.lines.length ? h.lines.join("\n") : "Бюджет и застревание: все задачи в норме.");
+    for (const st of h.stages) console.log(`Этап ${st.stage}: ${st.spent} п.п. из ${st.estimate} (${st.ratio ?? "—"}×)`);
   } else if (cmd === "budget") {
     const tasks = loadMainTasks();
     const { perTask } = collect({ tasks, config: readConfig() });
@@ -510,7 +545,7 @@ async function main([cmd, ...rest]) {
     const s = summarizeUsage(loadMainTasks(), loadUsage());
     console.log(JSON.stringify({ latest: s.latest, perTask: Object.fromEntries(s.perTask), flags: s.flags }, null, 2));
   } else {
-    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | cost [--create] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
+    console.log("usage: progress.mjs digest [--out f.html] [--deploys d.json] [--no-collect] [--no-snapshot] [--publish] | site [--snapshot] [--no-deploy] | collect | roadmap [--check] | log --task N --provider claude|codex --weekly P [--role plan|impl|review|fix] | snapshot --provider P --weekly-used P | usage | models | budget | health [--no-collect] | cost [--create] [--no-collect] | context [--limit tokens] | publish [--force] [--no-deploy] | watch [--once] [--no-deploy] | watch-install | watch-uninstall");
   }
 }
 
