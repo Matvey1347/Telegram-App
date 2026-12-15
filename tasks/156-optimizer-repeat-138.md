@@ -3,7 +3,7 @@ id: 156
 title: Повтор задачи 138: оптимизатор не работает — будильник не загружен, тред завершён, доля координации 62%
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 2
 depends: []
 links: повтор задачи 138 (PR #433); docs/agents/OPTIMIZER.md; docs/agents/COST_OPTIMIZER_PLAN.md
