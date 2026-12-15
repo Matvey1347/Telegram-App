@@ -3,7 +3,7 @@ import { MemberFinanceService } from './member-finance.service';
 
 describe('MemberFinanceService', () => {
   const tx = {
-    $queryRaw: jest.fn(),
+    $executeRaw: jest.fn(),
     telegramAdSalePayment: { findMany: jest.fn() },
     memberCompensationSettlement: {
       findMany: jest.fn(),
@@ -91,7 +91,7 @@ describe('MemberFinanceService', () => {
       accountId: 'account-1',
     });
 
-    expect(tx.$queryRaw).toHaveBeenCalled();
+    expect(tx.$executeRaw).toHaveBeenCalled();
     expect(tx.transaction.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         type: 'expense',

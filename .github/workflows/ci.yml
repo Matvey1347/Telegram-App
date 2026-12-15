@@ -86,6 +86,7 @@ jobs:
       - run: FINANCE_DEBT_TEST_DATABASE_URL="$DATABASE_URL" AI_USAGE_TEST_DATABASE_URL="$DATABASE_URL" INVITE_LINKS_TEST_DATABASE_URL="$DATABASE_URL" pnpm --filter api exec jest --runInBand
         env:
           FINANCE_WEB_PUBLIC_URL: https://finance.example.test
+          MEMBER_FINANCE_TEST_DATABASE_URL: ${{ env.DATABASE_URL }}
       - name: API lint (legacy debt report)
         continue-on-error: true
         run: pnpm --filter api lint
