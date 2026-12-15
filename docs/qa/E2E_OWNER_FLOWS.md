@@ -42,6 +42,7 @@ Needs Google Chrome (`QA_CHROMIUM_EXECUTABLE` overrides the path; CI uses
 | `vp-create-edit` | Create and reopen a VP draft on a simulated channel. Clear its post and click Update to verify that validation preserves the original draft. Then edit the title and post and click Save draft. After reload, the same draft shows both edits, stays in Draft, and has no placements or scheduling job. |
 | `ad-multi-channel` | One ad sale on two channels; one placement rescheduled, payment/revenue unchanged |
 | `deal-transaction` | Deal receipt shown in Finance; amount edited from the linked deal, ledger follows |
+| `campaign-link` | Create an ad campaign on a channel with an existing invite link, then edit its amount; the link stays attached and no second campaign appears. Registering a new link needs Telegram (MTProto), so the link row is seeded. |
 | `groshly-partial-refund` | Partial reimbursement against a shared purchase preserves the original amount, creates one repayment, and credits the account after a cold-cache reload |
 | `groshly-debt` | Lend money in Groshly with the cash movement recorded, then settle the whole debt; debt is settled, ledger has two entries and the account returns to its opening balance |
 | `groshly-recurring-payment` | Existing payment moved to another account and marked required; database and reopened editor agree after a cold-cache reload |
@@ -67,5 +68,5 @@ scenarios ~30 s). Not run on pushes to `main`.
 
 ## Backlog (next PRs)
 
-Full VP edit/activation (promo + tracking link), ad edit, campaign link
-registration and rescheduling.
+Full VP edit/activation (promo + tracking link); link registration against a
+Telegram test double.
