@@ -92,10 +92,22 @@ describe("Groshly expense category multiselect", () => {
     expect(options().find((option) => option.textContent === selectedName)).toHaveAttribute("aria-selected", "true");
   });
 
+  it("keeps a single category for shared expenses", () => {
+    const data = setup();
+    data.splitExpenses = true;
+    render(<App initialData={data} />);
+    open(/Add expense/);
+    fireEvent.click(screen.getByRole("switch"));
+    fireEvent.click(screen.getByRole("button", { name: "Choose category" }));
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
+  });
+
   it("keeps a single-select category picker for income", () => {
     render(<App initialData={setup()} />);
     open(/Add income/);
     fireEvent.click(screen.getByRole("button", { name: "Choose category" }));
-    expect(screen.queryByRole("listbox", { hidden: true })?.getAttribute("aria-multiselectable")).not.toBe("true");
+    expect(screen.queryByRole("listbox")).not.toBeInTheDocument();
+    expect(screen.queryAllByRole("option")).toHaveLength(0);
   });
 });
