@@ -3,7 +3,7 @@ id: 104
 title: Календарь: тестовые публикации и размещения помечаются флагом «тест»
 project: nexeloq
 stage: 2
-status: accepting
+status: done
 order: 30
 depends: []
 links: PR #127, PR #315
