@@ -93,6 +93,8 @@ export type TelegramPublicationPlanCalendarEvent = {
   adSaleId?: string | null;
   /** Agreed deal total when available in the workspace primary currency. */
   dealAmount?: DisplayMoney;
+  /** This placement's own agreed price in the workspace primary currency; a multi-channel deal has one per tile. */
+  placementAmount?: DisplayMoney;
   /** Sum of available observations for the displayed publication placements. */
   observedViews?: number;
   /** Join requests that arrived on the plan's tracked links; absent until observed. */

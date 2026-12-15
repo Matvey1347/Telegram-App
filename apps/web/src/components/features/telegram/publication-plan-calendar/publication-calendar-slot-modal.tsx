@@ -16,7 +16,7 @@ export function EventMarker({
   event: TelegramPublicationPlanCalendarEvent;
   showDealAmount?: boolean;
 }) {
-  const dealAmount = showDealAmount && event.kind === "AD" ? event.dealAmount : undefined;
+  const dealAmount = showDealAmount && event.kind === "AD" ? event.placementAmount ?? event.dealAmount : undefined;
   const label = event.kind === "AD" ? "Advertising" : "VP";
   return (
     <span className="inline-flex min-w-0 flex-wrap items-center gap-1 text-[10px] font-semibold text-neutral-200">
