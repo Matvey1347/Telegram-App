@@ -14,4 +14,4 @@ estimate: 8
 
 ## Прогресс
 - Шаг 1 готов: рейтинг и ~15 кандидатов с разрезом в `docs/agents/ARCHITECTURE_SPLIT_CANDIDATES.md`, скрипт `tools/agents/rank-split-candidates.mjs`.
-- Шаг 2: серия PR по одному файлу, начиная с кандидата 7.
+- Шаг 2: серия PR по одному файлу, начиная с кандидатов 2 и 7 (re-export), порядок в документе.
