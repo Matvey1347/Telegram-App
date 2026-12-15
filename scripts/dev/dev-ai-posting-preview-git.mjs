@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 
 // Git side of the local preview (task 180): a persistent `local-preview`
@@ -125,6 +126,7 @@ export function refreshPreview(cwd, state) {
 /** Serializes preview commands (an agent's merge and the launcher's periodic refresh). */
 export async function withLock(lockDir, task, { timeoutMs = 120_000, staleMs = 10 * 60_000 } = {}) {
   const deadline = Date.now() + timeoutMs;
+  mkdirSync(dirname(lockDir), { recursive: true });
   for (;;) {
     try {
       mkdirSync(lockDir);

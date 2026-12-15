@@ -132,7 +132,6 @@ async function main() {
   const startOnly = flag("--start");
   const positional = args.filter((arg) => !arg.startsWith("--"));
   await withLock(join(HOME, ".lock"), async () => {
-    mkdirSync(HOME, { recursive: true });
     ensureWorktree();
     ensureClean(WORKTREE);
     const state = readState(STATE_FILE);
