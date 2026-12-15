@@ -21,7 +21,9 @@ export const LIMITS = { total: 16, verify: 8, finish: 5, groshlyMin: 2, cooldown
 // Owner (2026-12-15): spend the fresh Claude weekly limit too. Every second
 // non-critical launch prefers Claude (Sonnet, the cheap model); the rest and all
 // critical work keep the Codex-first routing.
-export const preferFor = (index, critical) => (!critical && index % 2 === 0 ? ["--prefer", "claude"] : []);
+// A retry (an earlier thread of this task already ran: failed, limited or stalled
+// on Codex) always goes to Claude so the task is not stuck behind a Codex limit.
+export const preferFor = (index, critical, attempts = 0) => (attempts > 0 || (!critical && index % 2 === 0) ? ["--prefer", "claude"] : []);
 const LIVE = ["running", "starting", "waiting", "limited"];
 const PREFACE = {
   build: "Реализуй задачу целиком: план из 3-5 шагов, маленькие шаги, регрессионный тест, один PR до ~300 строк.",
@@ -211,7 +213,7 @@ async function tickUnlocked({ dryRun = false } = {}) {
     writeFileSync(file, brief(lane, task, sha));
     const critical = /публикац|расписан|финанс|миграц|деньг/i.test(`${task.title} ${task.body ?? ""}`);
     const args = ["tools/agents/delegate.mjs", "run", "--tier", lane === "verify" ? "standard" : critical ? "critical" : "standard",
-      ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical),
+      ...(lane === "verify" ? ["--kind", "verify"] : ["--kind", "backend"]), ...preferFor(index, critical, state[`n:${entry}`] ?? 0),
       "--branch", `${lane === "verify" ? "v" : "r"}${task.id}-${lane}-${Date.now().toString(36)}`,
       "--title", `${lane === "verify" ? "V" : "R"}${task.id} · ${task.title.slice(0, 60)}`, "--task-file", file];
     const outcome = launchOutcome(() => sh("node", args, { cwd: new URL("../..", import.meta.url).pathname, stdio: "pipe" }));

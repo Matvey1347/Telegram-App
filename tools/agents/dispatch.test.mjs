@@ -111,3 +111,8 @@ test("every second non-critical launch prefers Claude, critical never", () => {
   assert.deepEqual(preferFor(1, false), []);
   assert.deepEqual(preferFor(2, true), []);
 });
+
+test("a retried task always prefers Claude, even when critical", () => {
+  assert.deepEqual(preferFor(1, true, 1), ["--prefer", "claude"]);
+  assert.deepEqual(preferFor(1, true, 0), []);
+});
