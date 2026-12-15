@@ -10,6 +10,7 @@ import { channelLocalDateKey, channelLocalTime, isValidZonedDateTimeInput, toNum
 import { AdSaleSharedPostEditor } from "./ad-sale-shared-post-editor";
 import type { AdSaleApplyAllChanges } from "./ad-sale-deal-placement-actions";
 import type { RegisterPaymentPayload } from "./register-payment-form";
+import type { DealCurrencyChange } from "./deal-finance-transaction";
 import { DealFinanceTransactionDeleteModal } from "./deal-finance-transaction-delete-modal";
 import { adSaleClientName } from "./ad-sale-placement-value";
 import type { PlacementManagedPostDraft } from "./placement-post/placement-post-composer";
@@ -88,6 +89,7 @@ type SaleDetailsModalProps = {
     sale: TelegramAdSale,
     payload: RegisterPaymentPayload,
   ) => Promise<void>;
+  onChangeCurrency?: (sale: TelegramAdSale, payload: DealCurrencyChange) => Promise<void>;
   onSearchAdvertisers?: (query: string) => Promise<import("@telegram-system/shared").TelegramAdvertiser[]>;
   systemBotConnected?: boolean;
   systemBotUsername?: string | null;
@@ -537,6 +539,15 @@ function LoadedSaleDetailsModal(props: SaleDetailsModalProps & { sale: TelegramA
               ? async (payload) => {
                   if (stale) throw new Error("Reload the latest deal before creating a payment.");
                   await props.onCreatePayment?.(sale, payload);
+                  props.onClose();
+                }
+              : undefined
+          }
+          onChangeCurrency={
+            props.onChangeCurrency
+              ? async (payload) => {
+                  if (stale) throw new Error("Reload the latest deal before changing its currency.");
+                  await props.onChangeCurrency?.(sale, payload);
                   props.onClose();
                 }
               : undefined
