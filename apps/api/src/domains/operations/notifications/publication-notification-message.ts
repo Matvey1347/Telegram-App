@@ -106,20 +106,15 @@ export function autopilotReportLines(
     }`;
   return [
     heading,
+    // Top line: the total only. Everything else is hidden in one expandable quote.
+    { ...quoted('costs', costText('Расходы', metrics.totalCost, metrics.unknownCosts), true), quote: false },
     ...(metrics.coverageDays === null
-      ? [failure]
+      ? [{ ...failure, quote: true }]
       : [
+          quoted('draft', `Черновики · +${metrics.generated}`),
+          quoted('schedule', `В расписании · +${metrics.scheduled}`),
           {
-            icon: autopilotReportIcon('draft'),
-            text: `Черновики · +${metrics.generated}`,
-          },
-          {
-            icon: autopilotReportIcon('schedule'),
-            text: `В расписании · +${metrics.scheduled}`,
-          },
-          {
-            icon: autopilotReportIcon('stock'),
-            text: `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`,
+            ...quoted('stock', `Запас · ${metrics.readyDrafts} · ${metrics.coverageDays} дн.`),
             parts: [
               { text: `Запас · ${metrics.readyDrafts} ` },
               { text: '', icon: autopilotReportIcon('draft') },
@@ -127,7 +122,6 @@ export function autopilotReportLines(
             ],
           },
         ]),
-    quoted('costs', costText('Расходы', metrics.totalCost, metrics.unknownCosts), true),
     quoted(
       'error',
       costText('Ошибки', costs?.failed, costs?.unknownByBucket.failed, metrics.errorCount),
@@ -154,8 +148,6 @@ export function autopilotCombinedReportLines(
   });
   return [
     { text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`, strong: true },
-    { icon: autopilotReportIcon('draft'), text: `Черновики · +${sum((m) => m.generated)}` },
-    { icon: autopilotReportIcon('schedule'), text: `В расписании · +${sum((m) => m.scheduled)}` },
     {
       icon: autopilotReportIcon('costs'),
       text: `Расходы · ${formatReportMoney(money((m) => m.totalCost))}${
@@ -163,8 +155,10 @@ export function autopilotCombinedReportLines(
       }`,
       strong: true,
     },
+    quoted(`Черновики · +${sum((m) => m.generated)}`, 'draft'),
+    quoted(`В расписании · +${sum((m) => m.scheduled)}`, 'schedule'),
     ...(sum((m) => m.errorCount)
-      ? [{ icon: autopilotReportIcon('error'), text: `Ошибки · ${sum((m) => m.errorCount)}` }]
+      ? [quoted(`Ошибки · ${sum((m) => m.errorCount)}`, 'error')]
       : []),
     ...items.flatMap(({ channel, metrics }) => [
       { ...quoted(channel.title, undefined, true), icon: channel.iconPresentation },
