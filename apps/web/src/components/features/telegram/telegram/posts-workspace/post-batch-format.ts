@@ -18,13 +18,3 @@ export function postBatchLifetimeFromFormat(
 ): TelegramPostBatchLifetimeHours {
   return value === "permanent" ? null : (Number(value) as 24 | 48 | 72);
 }
-
-export function postBatchFormatLabel(
-  lifetime: TelegramPostBatchLifetimeHours,
-) {
-  return (
-    POST_BATCH_FORMAT_OPTIONS.find(
-      (option) => option.value === postBatchFormatValue(lifetime),
-    )?.label ?? "No auto-delete"
-  );
-}
