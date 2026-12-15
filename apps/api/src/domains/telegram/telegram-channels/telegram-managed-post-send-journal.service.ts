@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import { productionOperatorRequest } from '@api/telegram/shared/mtproto/production-recovery-relay-context';
 import { PrismaService } from '../../../prisma/prisma.service';
 import { assertManagedPostDeliveryActive } from './telegram-managed-post-delivery-context';
+import { isSenderRefusal } from './telegram-sender-refusal';
 
 export type ManagedPostSendInput = {
   postId: string;
@@ -26,6 +27,7 @@ type Rejection = {
   explicitRejected?: boolean;
   errorCode?: number;
   retryAfterSeconds?: number;
+  message?: string;
 };
 
 export class AmbiguousManagedPostSendError extends Error {
@@ -123,7 +125,7 @@ export class TelegramManagedPostSendJournalService {
     }
     if (row.status === 'ACKED')
       return { key: row.id, acknowledged: true, messageIds: row.messageIds };
-    if (row.status === 'BLOCKED')
+    if (row.status === 'BLOCKED' || row.status === 'SENDER_REFUSED')
       throw new DeferredManagedPostSendError(row.id, null);
     const now = new Date();
     if (row.status === 'REJECTED' && row.retryAt && row.retryAt > now)
@@ -181,7 +183,13 @@ export class TelegramManagedPostSendJournalService {
     await this.prisma.telegramManagedPostSendOperation.updateMany({
       where: { id: key, status: 'STARTED' },
       data: {
-        status: retryable ? 'REJECTED' : 'BLOCKED',
+        // A sender refusal (revoked token, bot removed, no right to post) is not
+        // a content refusal: a later slice may hand the operation to another bot.
+        status: retryable
+          ? 'REJECTED'
+          : isSenderRefusal(error)
+            ? 'SENDER_REFUSED'
+            : 'BLOCKED',
         errorCode: error.errorCode ?? null,
         retryAt: retryable ? new Date(Date.now() + seconds * 1000) : null,
       },
@@ -205,7 +213,11 @@ export class TelegramManagedPostSendJournalService {
       rows.some((row) => row.status === 'UNKNOWN' || row.status === 'STARTED')
     )
       return { state: 'UNKNOWN' as const, retryAt: null };
-    if (rows.some((row) => row.status === 'BLOCKED'))
+    if (
+      rows.some(
+        (row) => row.status === 'BLOCKED' || row.status === 'SENDER_REFUSED',
+      )
+    )
       return { state: 'BLOCKED' as const, retryAt: null };
     const retryAt = rows
       .filter((row) => row.status === 'REJECTED' && row.retryAt)
