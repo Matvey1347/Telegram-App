@@ -1,33 +1,40 @@
 import { Api } from 'telegram';
 
 export type InviteMembershipEvent =
-  | { kind: 'join'; userId: string; at: Date; link: string }
-  | { kind: 'leave'; userId: string; at: Date };
+  | { kind: 'join'; eventId: string; userId: string; at: Date; link: string }
+  | { kind: 'leave'; eventId: string; userId: string; at: Date };
 
 /**
  * Reduces channel admin-log events to the two facts the per-link unsubscribe
- * rate needs: who joined through which invite link, and who left. Other
- * actions (plain joins, bans, edits) are ignored. Telegram returns newest
- * first; the result is oldest first (stable for equal seconds) so a leave
- * always follows its join.
+ * rate needs: who joined through which invite link (directly or via an
+ * approved join request), and who left. Other actions are ignored. Events are
+ * returned oldest first by their admin-log id: ids are unique and monotonic,
+ * while timestamps only have second precision.
  */
 export function parseInviteMembershipEvents(
   events: readonly Api.ChannelAdminLogEvent[],
 ): InviteMembershipEvent[] {
   const parsed: InviteMembershipEvent[] = [];
-  for (const event of [...events].reverse()) {
-    if (event.userId == null || typeof event.date !== 'number') continue;
-    const userId = String(event.userId);
-    const at = new Date(event.date * 1000);
+  for (const event of events) {
+    if (event.id == null || event.userId == null || typeof event.date !== 'number') continue;
+    const base = {
+      eventId: String(event.id),
+      userId: String(event.userId),
+      at: new Date(event.date * 1000),
+    };
     const action = event.action;
-    if (action instanceof Api.ChannelAdminLogEventActionParticipantJoinByInvite) {
+    if (
+      action instanceof Api.ChannelAdminLogEventActionParticipantJoinByInvite ||
+      action instanceof Api.ChannelAdminLogEventActionParticipantJoinByRequest
+    ) {
       const link = (action.invite as { link?: unknown }).link;
-      if (typeof link === 'string' && link) {
-        parsed.push({ kind: 'join', userId, at, link });
-      }
+      if (typeof link === 'string' && link) parsed.push({ kind: 'join', ...base, link });
     } else if (action instanceof Api.ChannelAdminLogEventActionParticipantLeave) {
-      parsed.push({ kind: 'leave', userId, at });
+      parsed.push({ kind: 'leave', ...base });
     }
   }
-  return parsed.sort((a, b) => a.at.getTime() - b.at.getTime());
+  return parsed.sort((a, b) => {
+    const diff = BigInt(a.eventId) - BigInt(b.eventId);
+    return diff < 0n ? -1 : diff > 0n ? 1 : 0;
+  });
 }

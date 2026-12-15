@@ -4107,23 +4107,27 @@ model TelegramInviteLink {
   @@index([telegramChannelId, isRevoked])
 }
 
-/// Who joined a channel through an invite link and when they left, read from the
-/// channel admin log. Feeds the per-link unsubscribe rate.
+/// Who joined a channel through an invite link (including approved join
+/// requests) and when they left, read from the channel admin log. Events are
+/// ordered by their admin-log id, which is unique and monotonic, never by the
+/// second-precision timestamp. Feeds the per-link unsubscribe rate.
 model TelegramInviteLinkMember {
   id                String    @id @default(cuid())
   workspaceId       String
   telegramChannelId String
   inviteLinkId      String
   telegramUserId    String
+  joinEventId       BigInt
   joinedAt          DateTime
+  leftEventId       BigInt?
   leftAt            DateTime?
 
   inviteLink TelegramInviteLink @relation(fields: [inviteLinkId], references: [id], onDelete: Cascade)
 
   createdAt DateTime @default(now())
 
-  @@unique([inviteLinkId, telegramUserId, joinedAt])
-  @@index([workspaceId, telegramChannelId, telegramUserId, joinedAt], map: "TelegramInviteLinkMember_channel_user_joined_idx")
+  @@unique([telegramChannelId, joinEventId], map: "TelegramInviteLinkMember_channel_join_event_key")
+  @@index([telegramChannelId, telegramUserId, leftAt], map: "TelegramInviteLinkMember_channel_user_open_idx")
   @@index([workspaceId, inviteLinkId, leftAt], map: "TelegramInviteLinkMember_link_left_idx")
 }
 
