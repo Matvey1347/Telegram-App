@@ -73,6 +73,8 @@ export class TelegramAiPostingAutopilotChannelService {
       scheduledInWindow: 0,
       scheduledThrough: null as string | null,
       refillThrough: null as string | null,
+      /** An interrupted top-up resumes on the next run even above the restart threshold. */
+      topUpPending: false,
       timezone: 'Europe/Warsaw',
       coverageDays: 0,
       targetCoverageDays: AUTOPILOT_REFILL_DAYS,
@@ -207,7 +209,14 @@ export class TelegramAiPostingAutopilotChannelService {
       }
     };
 
+    const resumeTopUp =
+      !!previous &&
+      typeof previous === 'object' &&
+      !Array.isArray(previous) &&
+      previous.topUpPending === true &&
+      readyBefore < cadence.targetReadyDrafts + slots.length;
     const needsRefill =
+      resumeTopUp ||
       readyBefore < autopilotRestartThreshold(cadence.targetReadyDrafts) + slots.length;
     const canGenerate = needsRefill &&
       await lease() &&
@@ -339,6 +348,10 @@ export class TelegramAiPostingAutopilotChannelService {
     if (vacancies.some((slot) => !occupied.has(slot.scheduledAt)))
       summary.refillThrough = new Date(through).toISOString();
     summary.errors = [...new Set(summary.errors)];
+    summary.topUpPending =
+      needsRefill &&
+      (stopped || summary.errors.length > 0) &&
+      summary.readyDrafts < cadence.targetReadyDrafts;
     summary.status = stopped
       ? 'STOPPED'
       : summary.errors.length
@@ -350,6 +363,7 @@ export class TelegramAiPostingAutopilotChannelService {
       ? 6
       : !reviewOnly &&
           (summary.readyDrafts < autopilotRestartThreshold(cadence.targetReadyDrafts) ||
+            summary.topUpPending ||
             summary.refillThrough !== null)
         ? 2
         : 24;

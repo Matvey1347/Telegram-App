@@ -87,4 +87,16 @@ describe('combined autopilot report', () => {
     expect(lines.map(({ text }) => text)).toContain('Расходы · $0.81');
     expect(html).not.toContain('черн.');
   });
+
+  it('combined report keeps error and planning costs and flags unconfirmed amounts', () => {
+    const lines = autopilotCombinedReportLines(
+      ['A', 'B'].map((title) => ({
+        channel: { id: title, title, iconPresentation: null },
+        metrics: { ...metrics, unknownCosts: 1 },
+      })),
+    ).map(({ text }) => text);
+    expect(lines).toContain('Расходы · $0.54 · есть неподтверждённые расходы');
+    expect(lines).toContain('Ошибки · $0.00');
+    expect(lines).toContain('Общее планирование · $0.16');
+  });
 });

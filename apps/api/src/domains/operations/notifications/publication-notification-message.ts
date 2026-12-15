@@ -156,7 +156,13 @@ export function autopilotCombinedReportLines(
     { text: `Автопилот · ${items.length} ${items.length < 5 ? 'канала' : 'каналов'}`, strong: true },
     { icon: autopilotReportIcon('draft'), text: `Черновики · +${sum((m) => m.generated)}` },
     { icon: autopilotReportIcon('schedule'), text: `В расписании · +${sum((m) => m.scheduled)}` },
-    { icon: autopilotReportIcon('costs'), text: `Расходы · ${formatReportMoney(money((m) => m.totalCost))}`, strong: true },
+    {
+      icon: autopilotReportIcon('costs'),
+      text: `Расходы · ${formatReportMoney(money((m) => m.totalCost))}${
+        sum((m) => m.unknownCosts ?? 0) ? ' · есть неподтверждённые расходы' : ''
+      }`,
+      strong: true,
+    },
     ...(sum((m) => m.errorCount)
       ? [{ icon: autopilotReportIcon('error'), text: `Ошибки · ${sum((m) => m.errorCount)}` }]
       : []),
@@ -178,6 +184,12 @@ export function autopilotCombinedReportLines(
         }`,
       ),
     ]),
+    ...(items.every(({ metrics }) => metrics.costBreakdown)
+      ? [
+          quoted(`Ошибки · ${formatReportMoney(money((m) => m.costBreakdown?.failed))}`),
+          quoted(`Общее планирование · ${formatReportMoney(money((m) => m.costBreakdown?.shared))}`),
+        ]
+      : []),
   ];
 }
 

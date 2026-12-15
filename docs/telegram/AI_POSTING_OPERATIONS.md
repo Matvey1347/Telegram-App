@@ -314,3 +314,5 @@ publication already scheduled.
   collapsible `<blockquote expandable>` with bold total cost, errors and common
   planning. Money is rounded to cents; non-zero amounts below a cent show `<$0.01`.
 - A tick that processes several channels of one workspace sends one combined report (totals + one expandable quote with per-channel details).
+
+Прерванное пополнение (ошибка или остановка до цели 150) помечается `topUpPending` в последней сводке и продолжается следующим запуском даже выше порога перезапуска; завершённое пополнение снова запускается только ниже порога.

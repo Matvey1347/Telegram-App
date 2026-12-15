@@ -293,9 +293,15 @@ describe('AI Posting Autopilot channel execution', () => {
       return Promise.resolve({ generated: Array.from({ length: count }, () => ({ imageUrl: 's', mediaReadiness: 'READY' })),
         failures: [], runId: 't', version: 1 });
     });
-    testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
-      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: 'x' })) }));
+    const savedIds = new Set<string>();
+    let nextSaved = 0;
+    testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) => {
+      const id = `saved-${nextSaved++}`;
+      savedIds.add(id);
+      return Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: id })) });
+    });
     await expect(service.run('workspace', 'channel', 'run', 'worker')).resolves.toMatchObject({ generated: 111, readyDrafts: 150 });
+    expect(savedIds.size).toBeGreaterThanOrEqual(111);
     const generatedTotal = generator.generate.mock.calls.reduce((sum, args) => sum + (args[2] as number), 0);
     expect(generatedTotal).toBe(111);
     // every generated draft is reviewed/saved individually, none twice
@@ -305,6 +311,26 @@ describe('AI Posting Autopilot channel execution', () => {
     generator.generate.mockClear();
     await expect(service.run('workspace', 'channel', 'run-2', 'worker')).resolves.toMatchObject({ generated: 0, scheduled: 0 });
     expect(generator.generate).not.toHaveBeenCalled();
+  });
+
+  it('resumes an interrupted top-up above the restart threshold, then stops at the target', async () => {
+    const { service, prisma, calendar, generator, testRuns } = make();
+    prisma.telegramAiPostingSettings.findFirst.mockResolvedValue({
+      id: 'settings', mode: 'AUTOPILOT', aiMonthlyBudget: new Prisma.Decimal(20), draftExpirationDays: 60,
+      autopilotLastSummary: { topUpPending: true },
+    });
+    calendar.occurrencesByChannels.mockResolvedValue({ channel: [] });
+    let stock = 110;
+    prisma.telegramManagedPost.count.mockImplementation(() => Promise.resolve(stock));
+    generator.generate.mockReset().mockImplementation((_user, _channel, count: number) => {
+      stock += count;
+      return Promise.resolve({ generated: Array.from({ length: count }, () => ({ imageUrl: 's', mediaReadiness: 'READY' })),
+        failures: [], runId: 't', version: 1 });
+    });
+    testRuns.reviewPublication.mockReset().mockImplementation((_u, _c, _r, index: number, version: number) =>
+      Promise.resolve({ version: version + 1, publications: Array.from({ length: index + 1 }, () => ({ savedPostId: `r-${index}` })) }));
+    await expect(service.run('workspace', 'channel', 'run', 'worker'))
+      .resolves.toMatchObject({ generated: 40, readyDrafts: 150, topUpPending: false });
   });
 
   it('is idempotent: a run at stock at or above the restart threshold generates nothing', async () => {

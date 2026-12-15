@@ -134,6 +134,8 @@ export class TelegramAiPostingAutopilotNotificationService {
               readyDrafts: result.readyDrafts,
               errorCount: result.errors.length,
               totalCost: costs.length || (result.costBreakdown && !result.unknownCosts) ? total.toString() : null,
+              unknownCosts: result.unknownCosts,
+              costBreakdown: result.costBreakdown,
             },
           };
         }),
