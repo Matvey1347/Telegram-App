@@ -16,8 +16,7 @@ export function nextChatViewport(state: ChatViewportState, input: ChatViewportIn
   let baseline = state.baseline;
   if (input.innerWidth !== state.width) baseline = input.focused ? Math.max(input.innerHeight, input.height) : input.height;
   else if (!input.focused && !zoomed) baseline = input.height;
-  const keyboard = !zoomed && input.focused &&
-    Math.max(baseline - input.height, input.innerHeight - input.top - input.height) > KEYBOARD_MIN;
+  const keyboard = !zoomed && input.focused && baseline - input.height > KEYBOARD_MIN;
   const bottom = zoomed ? 0 : Math.max(0, input.shellBottom - input.top - input.height);
   // Any lift over the layout bottom (keyboard or its accessory row) already sits above the home indicator.
   const safeArea = !keyboard && !(input.focused && bottom > 1);
