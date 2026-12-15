@@ -51,9 +51,6 @@ vi.mock("../telegram/managed-posts-import-source", () => ({
     <div data-testid="managed-posts-import-source" />
   ),
 }));
-vi.mock("./ai-posting-chat", () => ({
-  AiPostingChat: () => <div data-testid="ai-posting-chat" />,
-}));
 
 const settings = {
   configuration: {
@@ -105,7 +102,7 @@ describe("AiPostingPage", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.get.mockImplementation(async (url?: string) => {
-      if (url?.endsWith("/chat") || url?.includes("/test-runs"))
+      if (url?.includes("/test-runs"))
         return { data: [] };
       return { data: settings };
     });
@@ -137,6 +134,17 @@ describe("AiPostingPage", () => {
     expect(tab.parentElement?.firstElementChild).toBe(tab);
   });
 
+  it("falls back to Autopilot for the removed chat tab URL", async () => {
+    const url = new URL(window.location.href);
+    url.searchParams.set("aiPostingTab", "chat");
+    window.history.replaceState(window.history.state, "", url);
+    renderPage();
+
+    expect(await screen.findByRole("link", { name: "Autopilot" })).toHaveAttribute("aria-current", "page");
+    expect(screen.queryByRole("link", { name: "Чат" })).not.toBeInTheDocument();
+    expect(mocks.get).not.toHaveBeenCalledWith(expect.stringMatching(/ai-posting\/chat/), expect.anything());
+  });
+
   it("keeps expanded subspheres and card edit actions accessible across settings tabs", async () => {
     const sphere = {
       id: "wellbeing", name: "Психологія та внутрішня опора", emoji: "🌿", tier: "PRIMARY",
@@ -147,7 +155,7 @@ describe("AiPostingPage", () => {
     const length = { id: "long", name: "Розгорнутий матеріал", emoji: "📖", minCharacters: 700, maxCharacters: 1200 };
     const media = { id: "real-photo", name: "Природні фотографії повсякденного життя", emoji: "🎨", purpose: "BOTH", description: "", references: [] };
     mocks.get.mockImplementation(async (url?: string) => ({
-      data: url?.endsWith("/chat") || url?.includes("/test-runs") ? [] : {
+      data: url?.includes("/test-runs") ? [] : {
         ...settings,
         configuration: { ...settings.configuration, spheres: [sphere, child], rubrics: [rubric], lengths: [length], mediaPreferences: [media] },
       },
@@ -265,7 +273,7 @@ describe("AiPostingPage", () => {
 
   it("restores the generated base ending without replacing custom ending text", async () => {
     mocks.get.mockImplementation(async (url?: string) => {
-      if (url?.endsWith("/chat") || url?.includes("/test-runs"))
+      if (url?.includes("/test-runs"))
         return { data: [] };
       return {
         data: {
@@ -311,7 +319,7 @@ describe("AiPostingPage", () => {
 
   it("renders the default ending as a Telegram preview with resolved premium emoji", async () => {
     mocks.get.mockImplementation(async (url?: string) => {
-      if (url?.endsWith("/chat") || url?.includes("/test-runs"))
+      if (url?.includes("/test-runs"))
         return { data: [] };
       return {
         data: {

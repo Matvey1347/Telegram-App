@@ -1,0 +1,157 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import test from "node:test";
+import { syncStateDirectory } from "./dev-ai-posting-config.mjs";
+import {
+  classifyChanges,
+  ensureClean,
+  fetchTarget,
+  mergeRef,
+  parseTarget,
+  refreshPreview,
+  withLock,
+} from "./dev-ai-posting-preview-git.mjs";
+
+const run = (cwd, ...args) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd, encoding: "utf8" }).trim();
+
+/** origin (bare) + `agent` clone + `preview` clone on branch local-preview. */
+function fixture() {
+  const root = mkdtempSync(join(tmpdir(), "preview-git-"));
+  const origin = join(root, "origin.git");
+  run(root, "init", "--bare", "-b", "main", origin);
+  const agent = join(root, "agent");
+  run(root, "clone", origin, agent);
+  writeFileSync(join(agent, "a.txt"), "one\n");
+  writeFileSync(join(agent, "b.txt"), "base\n");
+  run(agent, "add", "."); run(agent, "commit", "-m", "base"); run(agent, "push", "origin", "HEAD:main");
+  const preview = join(root, "preview");
+  run(root, "clone", origin, preview);
+  run(preview, "checkout", "-b", "local-preview");
+  const branch = (name, file, text) => {
+    run(agent, "checkout", "-B", name, "origin/main");
+    writeFileSync(join(agent, file), text);
+    run(agent, "commit", "-am", name); run(agent, "push", "-f", "origin", name);
+  };
+  return { origin, agent, preview, branch };
+}
+
+test("targets: PR number, URL and branch names, never options or main", () => {
+  assert.deepEqual(parseTarget("548"), { kind: "pr", number: 548 });
+  assert.deepEqual(parseTarget("#548"), { kind: "pr", number: 548 });
+  assert.deepEqual(parseTarget("https://github.com/o/r/pull/548/files"), { kind: "pr", number: 548 });
+  assert.deepEqual(parseTarget("task-167-remove-mass-publications-button"), { kind: "branch", name: "task-167-remove-mass-publications-button" });
+  for (const bad of ["--force", "a b", "x..y", "main", "local-preview", ""]) assert.throws(() => parseTarget(bad), bad || "empty");
+});
+
+test("only dependency and schema changes need more than hot reload", () => {
+  assert.deepEqual(classifyChanges(["apps/web/src/x.tsx"]), { install: false, prisma: false });
+  assert.deepEqual(classifyChanges(["pnpm-lock.yaml", "apps/api/prisma/migrations/1/migration.sql"]), { install: true, prisma: true });
+});
+
+test("a clean merge lands in the preview, a repeat is up to date", () => {
+  const { preview, branch } = fixture();
+  branch("feat-a", "a.txt", "changed\n");
+  const ref = fetchTarget(preview, { kind: "branch", name: "feat-a" });
+  assert.equal(ref, "refs/remotes/origin/feat-a");
+  const merged = mergeRef(preview, ref, "feat-a");
+  assert.deepEqual([merged.status, merged.files], ["merged", ["a.txt"]]);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "changed\n");
+  assert.equal(mergeRef(preview, ref, "feat-a").status, "up-to-date");
+});
+
+test("a conflict is rolled back completely and names the files", () => {
+  const { preview, branch } = fixture();
+  branch("feat-a", "a.txt", "from a\n");
+  branch("feat-b", "a.txt", "from b\n");
+  assert.equal(mergeRef(preview, fetchTarget(preview, { kind: "branch", name: "feat-a" }), "a").status, "merged");
+  const head = run(preview, "rev-parse", "HEAD");
+  const result = mergeRef(preview, fetchTarget(preview, { kind: "branch", name: "feat-b" }), "b");
+  assert.deepEqual([result.status, result.conflicts], ["conflict", ["a.txt"]]);
+  assert.equal(run(preview, "rev-parse", "HEAD"), head);
+  assert.equal(run(preview, "status", "--porcelain"), "");
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "from a\n");
+});
+
+test("unpushed commits of a local branch win over its older pushed tip; unknown branches are null", () => {
+  const { preview, branch } = fixture();
+  branch("feat-a", "a.txt", "pushed\n");
+  run(preview, "fetch", "origin");
+  run(preview, "branch", "feat-a", "origin/feat-a");
+  run(preview, "checkout", "feat-a");
+  writeFileSync(join(preview, "b.txt"), "local only\n");
+  run(preview, "commit", "-am", "unpushed");
+  run(preview, "checkout", "local-preview");
+  assert.equal(fetchTarget(preview, { kind: "branch", name: "feat-a" }), "refs/heads/feat-a");
+  assert.equal(fetchTarget(preview, { kind: "branch", name: "nope" }), null);
+});
+
+test("refresh follows main and tracked branches, drops deleted and conflicting ones", () => {
+  const { agent, preview, branch } = fixture();
+  branch("feat-a", "a.txt", "from a\n");
+  branch("feat-gone", "b.txt", "gone\n");
+  const state = { refs: [{ kind: "branch", name: "feat-a" }, { kind: "branch", name: "feat-gone" }] };
+  for (const target of state.refs) mergeRef(preview, fetchTarget(preview, target), target.name);
+  // main moves on, feat-gone is deleted after its merge, feat-a gets a new commit.
+  run(agent, "checkout", "-B", "work", "origin/main");
+  writeFileSync(join(agent, "c.txt"), "main change\n");
+  run(agent, "add", "."); run(agent, "commit", "-m", "main"); run(agent, "push", "origin", "HEAD:main");
+  run(agent, "push", "origin", "--delete", "feat-gone");
+  run(agent, "checkout", "feat-a"); writeFileSync(join(agent, "a.txt"), "from a v2\n"); run(agent, "commit", "-am", "v2"); run(agent, "push", "origin", "feat-a");
+  const result = refreshPreview(preview, state);
+  assert.deepEqual(result.state.refs, [{ kind: "branch", name: "feat-a" }]);
+  assert.match(result.notes.join("\n"), /feat-gone: ветки больше нет/u);
+  assert.equal(readFileSync(join(preview, "c.txt"), "utf8"), "main change\n");
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "from a v2\n");
+});
+
+test("a dirty preview worktree is refused and the lock serializes commands", async () => {
+  const { preview } = fixture();
+  writeFileSync(join(preview, "a.txt"), "edited\n");
+  assert.throws(() => ensureClean(preview), /незакоммиченные/u);
+  const dir = mkdtempSync(join(tmpdir(), "preview-lock-"));
+  const lock = join(dir, ".lock");
+  const order = [];
+  await Promise.all([
+    withLock(lock, async () => { order.push("a1"); await new Promise((r) => setTimeout(r, 700)); order.push("a2"); }),
+    withLock(lock, async () => { order.push("b1"); }),
+  ]);
+  assert.equal(order.indexOf("a2") < order.indexOf("b1") || order.indexOf("b1") < order.indexOf("a1"), true);
+  mkdirSync(join(dir, "x"));
+});
+
+test("a squash-merged branch that main changed afterwards no longer blocks main: the preview is rebuilt", () => {
+  const { agent, preview, branch } = fixture();
+  branch("feat-a", "a.txt", "v1\n");
+  const state = { refs: [{ kind: "branch", name: "feat-a" }] };
+  mergeRef(preview, fetchTarget(preview, state.refs[0]), "feat-a");
+  // Squash merge (no ancestry), a later main change to the same line, and the branch is deleted.
+  run(agent, "checkout", "-B", "work", "origin/main");
+  writeFileSync(join(agent, "a.txt"), "v1\n"); run(agent, "commit", "-am", "squash"); 
+  writeFileSync(join(agent, "a.txt"), "v2\n"); run(agent, "commit", "-am", "later"); run(agent, "push", "origin", "HEAD:main");
+  run(agent, "push", "origin", "--delete", "feat-a");
+  const result = refreshPreview(preview, state);
+  assert.deepEqual(result.state.refs, []);
+  assert.match(result.notes.join("\n"), /пересобрано/u);
+  assert.equal(readFileSync(join(preview, "a.txt"), "utf8"), "v2\n");
+  assert.equal(run(preview, "rev-parse", "HEAD"), run(preview, "rev-parse", "origin/main"));
+});
+
+test("an unreachable origin is an error, not a deleted branch", () => {
+  const { preview, branch } = fixture();
+  branch("feat-a", "a.txt", "v1\n");
+  run(preview, "remote", "set-url", "origin", join(tmpdir(), "no-such-origin.git"));
+  assert.throws(() => fetchTarget(preview, { kind: "branch", name: "feat-a" }), /недоступен/u);
+  assert.throws(() => fetchTarget(preview, { kind: "pr", number: 7 }), /недоступен/u);
+});
+
+test("sync state follows the preview worktree, elsewhere it stays in the working directory", () => {
+  const home = mkdtempSync(join(tmpdir(), "preview-home-"));
+  mkdirSync(join(home, "worktree"));
+  const environment = { NEXELOQ_LOCAL_PREVIEW_HOME: home };
+  assert.equal(syncStateDirectory(join(home, "worktree"), environment), home);
+  assert.equal(syncStateDirectory(tmpdir(), environment), ".");
+  assert.equal(syncStateDirectory(tmpdir(), { ...environment, NEXELOQ_LOCAL_STATE_DIR: "/x" }), "/x");
+});

@@ -135,6 +135,8 @@ async function main() {
     try {
       if (!hasProduction) return console.log("[ai-posting] sync skipped: DATABASE_URL_PRODUCTION is not set in the env file");
       const state = readSyncState();
+      // Without a snapshot record nobody can tell whether local settings were edited: never replace them unasked.
+      if (!force && !state) return console.log("[ai-posting] scheduled sync skipped: no snapshot record (pnpm dev:ai-posting:sync -- --force replaces the copy; a backup copy is kept)");
       if (!force && state && hasLocalChanges(dbUser, databaseName, state)) {
         return console.log("[ai-posting] scheduled sync skipped: local automation settings changed since the last snapshot (pnpm dev:ai-posting:sync -- --force replaces them; a backup copy is kept)");
       }
@@ -156,6 +158,14 @@ async function main() {
   };
   const hours = Number(process.env.NEXELOQ_LOCAL_SYNC_HOURS ?? 6);
   if (hasProduction && hours > 0) setInterval(() => void cycle(false), hours * 3_600_000).unref();
+  // Preview mode (task 180): follow origin/main and the tracked agent branches without a manual step.
+  const refreshMinutes = Number(process.env.NEXELOQ_LOCAL_PREVIEW_REFRESH_MINUTES ?? 5);
+  if (process.env.NEXELOQ_LOCAL_PREVIEW === "1" && refreshMinutes > 0) {
+    setInterval(() => {
+      spawn(process.execPath, ["scripts/dev/dev-ai-posting-preview.mjs", "--refresh"], { cwd: process.cwd(), env: process.env, stdio: ["ignore", "inherit", "inherit"] }).once("error", () => undefined);
+    }, refreshMinutes * 60_000).unref();
+    console.log(`[ai-posting] preview: origin/main and tracked branches are merged in every ${refreshMinutes} min (pnpm dev:ai-posting:preview -- <branch|PR#> adds a branch at once)`);
+  }
   process.on("SIGUSR2", () => {
     let force = false;
     try {
