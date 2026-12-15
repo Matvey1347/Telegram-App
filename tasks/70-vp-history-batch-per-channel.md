@@ -3,7 +3,7 @@ id: 70
 title: Перенос ВП: одно чтение истории Telegram на канал за пробуждение
 project: nexeloq
 stage: 1
-status: queued
+status: accepting
 order: 77
 depends: [1]
 links: остаток PR #65 (R1)
