@@ -94,10 +94,17 @@ describe("TelegramPostsHeaderWorkflows", () => {
     ).not.toBeInTheDocument();
   });
 
-  it("keeps header controls inside the right inset reserved for the floating currency and reload controls", () => {
+  // jsdom has no layout: real geometry (no overlap with the floating UAH/reload
+  // controls, no horizontal scroll at 1280/1024/768/320 px) is checked in the
+  // browser per the PR acceptance. This only guards against reintroducing the
+  // fixed 720px minimum width that pushed the buttons under those controls.
+  it("does not force a fixed minimum width on the header actions", () => {
     const { container } = renderHeader(channel);
-    const actions = container.querySelector("[data-app-page-header] > div:last-child > div");
+    const actions = container.querySelector(
+      "[data-app-page-header] > div:last-child > div",
+    );
 
-    expect(actions?.className).not.toMatch(/min-w-\[720px\]/);
+    expect(actions).not.toBeNull();
+    expect(actions?.className).not.toMatch(/min-w-\[\d+px\]/);
   });
 });
