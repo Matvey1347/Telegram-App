@@ -123,6 +123,32 @@ describe('TelegramMtprotoClient import resolution', () => {
     expect(downloadPhoto).toHaveBeenCalledWith(fakeClient, publicEntity, false);
   });
 
+  it('finds admin channels that sit beyond the 200 most recent dialogs', async () => {
+    const dialogs = Array.from({ length: 450 }, (_, index) => ({
+      id: returnBigInt(String(5000 + index)),
+      isChannel: index === 300,
+      title: index === 300 ? 'Old admin channel' : `Chat ${index}`,
+      entity: index === 300 ? { creator: false, adminRights: {} } : {},
+    }));
+    fakeClient.getDialogs.mockImplementation(
+      async (params: { limit?: number }) =>
+        dialogs.slice(0, params.limit ?? dialogs.length),
+    );
+    jest
+      .spyOn(client as never, 'getAccountProfileFromClient' as never)
+      .mockResolvedValue({ id: '42', photoUrl: null } as never);
+
+    const result = await client.getAdminChannelsWithProfile(
+      { apiId: '1', apiHash: 'hash', session: 'session' },
+      { includeChannelPhotos: false },
+    );
+
+    expect(result.channels.map((channel) => channel.title)).toEqual([
+      'Old admin channel',
+    ]);
+    expect(result.complete).toBe(true);
+  });
+
   it('loads one historical invite link from its selected channel with creator data', async () => {
     const peer = new Api.InputPeerChannel({
       channelId: returnBigInt('123456'),
