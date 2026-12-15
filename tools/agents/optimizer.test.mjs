@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { LIMIT_TICKS_MIN, QUIET_MS, buildReport, launchThread, pickThread, sh, shouldSend } from "./optimizer.mjs";
+import { LIMIT_TICKS_MIN, QUIET_MS, buildReport, duplicatePrGroups, launchThread, pickThread, sh, shouldSend } from "./optimizer.mjs";
 import { attribute, classifyCwd } from "./usage-collect.mjs";
 
 const usage = (coord, dev) => ({ coordination: { usd: coord }, perTask: { 1: { usd: dev } } });
@@ -8,14 +8,14 @@ const usage = (coord, dev) => ({ coordination: { usd: coord }, perTask: { 1: { u
 test("report flags coordination over 25%, duplicate PRs, stopped threads and a stale CI queue", () => {
   const r = buildReport({
     usage: usage(50, 100),
-    prs: [{ number: 1, head: "r7-build-a" }, { number: 2, head: "r7-build-b" }, { number: 3, head: "r8-x" }],
+    prs: [{ number: 1, head: "r7-build-a", files: ["a.ts", "b.ts"] }, { number: 2, head: "r7-build-b", files: ["a.ts", "b.ts"] }, { number: 3, head: "r8-x", files: ["z.ts"] }],
     ciQueued: 14, ciSuperseded: 3,
     dispatchLines: ['{"reason":"ok","stopped":["R100 768m"]}', '{"reason":"limits"}', "not json"],
     exhausted: { codex_2: Date.parse("2026-12-15T10:00:00Z") }, now: Date.parse("2026-12-14T22:00:00Z"),
   });
   assert.equal(r.actionable, true);
   assert.match(r.text, /Координация 50%.*превышен/);
-  assert.match(r.text, /Несколько открытых PR.*#7: PR 1, PR 2/);
+  assert.match(r.text, /Дубли PR.*#7: PR 1, PR 2/);
   assert.doesNotMatch(r.text, /#8:/);
   assert.match(r.text, /R100 768m/);
   assert.match(r.text, /в очереди 14, устаревших прогонов 3/);
@@ -92,4 +92,14 @@ test("regression 156: when the codex launch fails the optimizer thread starts on
   const out = launchThread("x", (p) => { calls.push(p); if (p === "codex") throw new Error("codex_2 down"); return "ok"; });
   assert.equal(out, "ok");
   assert.deepEqual(calls, ["codex", "claude"]);
+});
+
+test("duplicate PRs need >half shared files; slices and stacked PRs are not duplicates", () => {
+  const pr = (number, head, files, base = "main") => ({ number, head, base, files });
+  const ids = (prs) => duplicatePrGroups(prs).map(([id]) => id);
+  assert.deepEqual(ids([pr(1, "r7-a", ["a", "b", "c"]), pr(2, "r7-b", ["a", "b", "x"])]), ["7"], "2 of 3 shared");
+  assert.deepEqual(ids([pr(1, "r7-a", ["a", "b", "c", "d"]), pr(2, "r7-b", ["a", "x", "y", "z"])]), [], "slices of one task");
+  assert.deepEqual(ids([pr(1, "r7-a", ["a", "b"]), pr(2, "r7-b", ["a", "b"], "r7-a")]), [], "stack: base is the other head");
+  assert.deepEqual(ids([pr(1, "r7-a", ["a", "b"]), pr(2, "r7-b")]), [], "unknown files are not a duplicate");
+  assert.deepEqual(duplicatePrGroups([pr(1, "r7-a", ["a"]), pr(2, "r7-b", ["a"]), pr(3, "r7-c", ["q"])])[0][1], [1, 2]);
 });
